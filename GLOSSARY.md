@@ -1,0 +1,210 @@
+# toft
+
+toft is a personal, local-first data-engineering workbench: the one place where the owner
+develops, runs and keeps track of their work, under managed control instead of in scattered
+folders, Python installs and notes.
+
+## Language
+
+### Foundations
+
+**Storage**:
+The managed set of folders where everything toft holds lives, and the one way commands are
+run in them. Each kind of folder brings the commands it needs most, ready to use.
+_Avoid_: filesystem, disk
+
+**Scope**:
+One managed folder in storage, of a kind fixed when it is made. It belongs to one module, the
+only one that may change what is inside it, and it never sits inside another scope.
+_Avoid_: directory, folder (when the managed thing is meant)
+
+**Scoped path**:
+A path that names something inside one scope and can never point outside it. Every path toft
+works with is one.
+_Avoid_: path, file path (when a checked one is meant)
+
+**Catalog**:
+A module's own record store: what that module knows about its things.
+_Avoid_: database, registry, index
+
+**Artifact**:
+Anything the owner names and comes back to, such as a lake table, a query, a pipeline, a
+runtime, a notebook, a document or a task. It has one identity and one name, kept in one
+place, and links to other artifacts.
+_Avoid_: asset, item, object, resource
+
+**Link**:
+A typed relationship from one artifact to another, such as implements, derived from or
+mentions. Types come from one fixed list. Writing `[[name]]` in text makes a mentions link,
+and toft adds the links it knows about itself.
+_Avoid_: relation, edge, reference (references is one link type)
+
+**Dispatcher**:
+The one gate every action passes through, so that every action has the same interface and is
+permitted, recorded and observable.
+_Avoid_: router, bus
+
+### Levels
+
+**Personal**:
+The owner's own level, above every tenant: what they keep from job to job. Every tenant can
+read it; only work at the personal level changes it.
+_Avoid_: library, home, profile, workspace
+
+**Tenant**:
+One employer's sealed level: its work, data, credentials, documents and tasks. Nothing of one
+tenant reaches another tenant.
+_Avoid_: workspace, client, org
+
+**Global**:
+The view across personal and every tenant, for what is useful to see together, such as
+schedules and each tenant's metrics. It shows metadata only, never a tenant's content.
+_Avoid_: dashboard, overview, workspace
+
+**Promote**:
+Copying something the owner wrote (code, a query, a pipeline, a document) from a tenant to
+personal, after a scan for the employer's details and the owner's confirmation. Data is never
+promoted, and the personal copy keeps no trace of the tenant.
+_Avoid_: export, share, publish
+
+### Where work runs
+
+**Main**:
+The owner's interactive side of toft: the command line, the console and the main notebook,
+where tables are explored and processed and from which every job starts. toft fixes what it
+has installed; it is not a runtime.
+_Avoid_: host, core, main runtime
+
+**Console**:
+The web app where the owner works with everything toft holds: documents, tasks, the
+schedule, artifacts with their links and metadata, notebooks, and the global view.
+_Avoid_: dashboard, UI, portal, frontend
+
+**Runtime**:
+A managed place to run work, built from the features and kits picked for it rather than from
+libraries installed one by one. It only runs jobs: no notebook runs in it. It holds nothing
+worth keeping and can be reset at any time.
+_Avoid_: env, environment, venv, container, workspace
+
+**Job**:
+One run of work in a runtime. Only toft starts it, with everything it needs given at the
+start; once running it cannot ask for more. The temporary space it is given is cleared when it
+ends.
+_Avoid_: task, ticket, call
+
+**Project**:
+A fully isolated development scope, as bare as a fresh machine, for work that no runtime and
+plugin cover yet, or for a different kind of development. Nothing in it can reach toft.
+Each has a kind, such as library, component, prototype, experiment, benchmark or script. The
+owner works on it in VS Code; toft sets it up and records the runs it starts.
+_Avoid_: repo, sandbox, workspace, asset
+
+**Notebook**:
+Cells the owner runs, in main or in a project, never in a runtime. A main notebook may start
+jobs; a project's notebook cannot start jobs or reach toft at all.
+_Avoid_: worksheet, script
+
+**Session**:
+One notebook's or script's time working with toft: one tenant, an environment, and the jobs
+it started. It has a token, so that it can be resumed after a restart, and it expires when
+left unused. Ending one finishes what it left: its connections close, its running jobs pass
+to the session that resumes it, and its temporary space is cleared. A session never changes
+tenant.
+_Avoid_: connection, login, kernel
+
+**Context package**:
+The read-only copy of a project's linked designs, documents, decisions and open tasks that
+toft writes into the project for coding agents, refreshed when the owner asks. Nothing in it
+is ever read back.
+_Avoid_: docs folder
+
+### Building blocks
+
+**Plugin**:
+An installable part of toft that adds operations, such as db, dataset or files.
+_Avoid_: extension, add-on
+
+**Feature**:
+An optional part of a plugin together with the libraries it needs, such as `db[oracle]`.
+Runtimes are built from features and kits.
+_Avoid_: extra, package, tool
+
+**Kit**:
+A standalone script from the toolkit. toft runs only the kits that fit a flow (a file in and
+a file out, or a check that returns a report); the rest are run by hand.
+_Avoid_: tool, utility (when toft's managed kits are meant)
+
+**Pipeline**:
+A saved chain of steps (read a source, transform, write) that runs as one recorded action.
+It keeps only its definition; what a run needs while it lasts lives in the run's temporary
+space.
+_Avoid_: DAG, flow, workflow, job
+
+**Check**:
+Testing data against rules. Nothing else is called a check.
+_Avoid_: validation, test (when data rules are meant)
+
+**Doctor**:
+Testing that the owner's setup is healthy: installs, runtimes, catalogs. It never looks at
+data.
+_Avoid_: check, self-test
+
+### Around the work
+
+**Document**:
+A piece of writing kept in toft's central document store and linked to the work it is about,
+never left in a project's folder. Each has a kind, such as note, daily log, concept, idea,
+design, decision, runbook or meeting notes, which gives it a template and a few fields of its
+own. A new document is a note until it is given another kind.
+_Avoid_: page, doc file, note (a note is one kind of document)
+
+**Design**:
+A document of kind design: the context, goals, options and their trade-offs, the decision,
+interfaces and diagrams for something to be built. Its versions are kept, one of them can be
+marked as the agreed baseline, and a project can be started from it.
+_Avoid_: blueprint, architecture document
+
+**Stage**:
+How far an idea, a design or a project has come: captured, researching, designed, building,
+validated, reusable, in use or archived. Stages can be skipped or revisited.
+_Avoid_: status (a task has a status), maturity, phase
+
+**Library file**:
+A file the owner collects, such as a PDF, slides or an image, kept once in the library and
+linked to anything it is about. A document can show one inside it.
+_Avoid_: attachment, upload, asset
+
+**Initiative**:
+A piece of work with a goal, such as a migration or a report series. It has a status, dates
+and a level, and its tasks, documents, designs, projects, tables and runs link to it.
+_Avoid_: project (the development scope), epic, programme
+
+**Task**:
+A piece of work to do, with a status and an optional due date, linked to what it is about.
+_Avoid_: todo, issue, ticket, job (a job is a run in a runtime)
+
+**Inbox**:
+Where quick captures land, at the level the owner is working in, until they are sorted: given
+a kind, links or an initiative, or deleted.
+_Avoid_: drafts, queue
+
+**Schedule**:
+The calendar of meetings, deadlines, time blocks and task due dates. It never runs anything.
+_Avoid_: scheduler, cron, job
+
+### Safety
+
+**Vault**:
+The one place credentials are kept. Work gets them from the vault, never from `.env` files
+or notes.
+_Avoid_: secrets file, keychain
+
+**Profile**:
+A saved way to reach one source: its platform, settings, credential references and
+environment.
+_Avoid_: connection (the live link made from it), DSN, data profile
+
+**Environment**:
+A name such as `dev` or `prod` that decides which profiles apply. Nothing else is called an
+environment.
+_Avoid_: env (for a runtime), venv, stage
