@@ -65,6 +65,25 @@ def test_a_utility_readme_comes_from_its_files(tmp_path):
     assert "| `GIZMO_TIMES` | How many times to repeat each word, default 1. |" in text
 
 
+def test_a_code_listed_twice_shows_each_of_its_rows_once(tmp_path):
+    # A carrier and its blocks (*DB_ERRORS) may list one code for different settings: each
+    # row's hint names its own, so every distinct row shows, together, and a repeat once.
+    toolkit = write_sample_toolkit(tmp_path / "toolkit")
+    script = toolkit / "utils" / "gizmo" / "gizmo.py"
+    one = 'ERRORS = (("NO_WORDS", 2, "No word was given.", "Give at least one word."),)'
+    more = (
+        ', ("OTHER", 1, "x.", "y."), ("NO_WORDS", 2, "A block row.", "Its hint."),'
+        ' ("NO_WORDS", 2, "No word was given.", "Give at least one word."))'
+    )
+    text = script.read_text(encoding="utf-8")
+    assert one in text
+    script.write_text(text.replace(one, one.replace(",)", more)), encoding="utf-8")
+    assert _gen(toolkit).returncode == 0
+    readme = (toolkit / UTILITY).read_text(encoding="utf-8")
+    assert readme.count("| `NO_WORDS` |") == 2 and readme.count("Give at least one word.") == 1
+    assert readme.index("A block row.") < readme.index("| `OTHER` |")
+
+
 def test_notes_are_kept_when_regenerated(tmp_path):
     toolkit = _generated(tmp_path)
     readme = toolkit / TOOL
@@ -87,12 +106,12 @@ def test_notes_are_kept_when_regenerated(tmp_path):
 
 def test_a_new_readme_gets_its_first_notes_from_readme_notes(tmp_path):
     toolkit = write_sample_toolkit(tmp_path / "toolkit")
-    notes = toolkit / "template" / "readme_notes.py"
-    text = notes.read_text(encoding="utf-8")
-    text = text.replace(
-        "NOTES: dict[str, list[str]] = {}", 'NOTES: dict[str, list[str]] = {"demo": ["One."]}'
+    # Its own notes file: the real one names real kits, and "demo" is not one of them.
+    (toolkit / "template" / "readme_notes.py").write_text(
+        'NOTES: dict[str, list[str]] = {"demo": ["One."]}\nUTIL_NOTES: dict[str, list[str]] = {}\n',
+        encoding="utf-8",
+        newline="\n",
     )
-    notes.write_text(text, encoding="utf-8", newline="\n")
     _gen(toolkit)
     assert f"{gen.NOTES_BEGIN}\n- One.\n{gen.NOTES_END}" in (toolkit / TOOL).read_text(
         encoding="utf-8"

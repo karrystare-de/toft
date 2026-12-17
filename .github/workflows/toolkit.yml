@@ -118,7 +118,7 @@ jobs:
   # runs them as a user would. Each package must create its venv without network; a tool's run
   # then stops at the placeholder .env with exit code 2, which proves the bundled Python and
   # wheels work, and --self-test loads its drivers. changed_items.py deals the kits over up to
-  # three runners per system (bundle_parts), and each runner builds and runs four at a time.
+  # six runners per system (bundle_parts), and each runner builds and runs four at a time.
   bundles:
     name: Toolkit bundles (${{ matrix.target }}, part ${{ matrix.part.part }} of ${{ matrix.part.of }})
     needs: changes

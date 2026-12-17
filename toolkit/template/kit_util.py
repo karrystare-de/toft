@@ -16,11 +16,13 @@ import json
 import math
 import os
 import re
+import ssl
 import sys
+import tempfile
 import threading
 import time
 import tomllib
-from collections.abc import Callable, Mapping, MutableMapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -34,15 +36,26 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 SCRIPT_NAME = Path(__file__).stem
 DEFAULT_ENV = SCRIPT_DIR / ".env"
 MIN_SCRUB_LENGTH = 3  # shorter "secrets" would blank out ordinary letters
+MAX_DETAIL = 500  # a library's message is cut to this, after the scrub
 
 _ENV_LINE = re.compile(r"^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
 _PLACEHOLDER = re.compile(r"^<[^<>]+>$")
 _TRUE = ("1", "true", "yes", "on")
 _FALSE = ("0", "false", "no", "off")
 _SECRET_NAME = re.compile(r"(password|passwd|pwd|secret|token|apikey|accountkey|accesskey|sig)$")
+# Headers whose whole value is a credential, whatever their name ends with.
+_SECRET_HEADERS = ("authorization", "proxyauthorization", "cookie", "setcookie")
+# Schemes before a credential in a header value: "Bearer X" makes X a secret too.
+_AUTH_SCHEMES = frozenset(
+    {"basic", "bearer", "token", "digest", "negotiate", "ntlm", "apikey", "key", "ssws", "dpop"}
+)
 # key=value pairs in a connection string or a query string; a query may follow a path
 # with no scheme, as in md:shop?motherduck_token=...
 _PAIR = re.compile(r"""(?:^|[;\s&?])([A-Za-z][\w.\- ]*?)\s*=\s*('[^']*'|"[^"]*"|[^;\s&]+)""")
+# A URL's host[:port], or a list of them (mongodb://h1,h2:27017).
+_ONE_HOST = r"(?:\[[0-9A-Fa-f:.]+\]|[\w.-]+)(?::\d+)?"
+_HOST = re.compile(rf"{_ONE_HOST}(?:,{_ONE_HOST})*")
+_NEXT_URL = re.compile(r",(?=\s*[A-Za-z][\w+.-]*://)")  # the comma before a URL in a list
 
 # (regex searched in "<ExceptionType>: <message>", code, exit code, message, hint)
 Rule = tuple[str, str, int, str, str]
@@ -102,37 +115,122 @@ def local_path(value: str | None) -> Path | None:
     return path if path.is_absolute() else SCRIPT_DIR / path
 
 
+def _decoded(value: str) -> list[str]:
+    """A value as typed and as drivers decode it: unquote, or unquote_plus (+ is a space)."""
+    return [value, unquote(value), unquote_plus(value)]
+
+
+def secret_name(name: str) -> bool:
+    """Whether a setting, header or parameter of this name carries a secret: names ending in
+    password, secret, token, key (api, account, access) or sig, and the credential headers."""
+    plain = re.sub(r"[^a-z]", "", name.lower())
+    return bool(_SECRET_NAME.search(plain)) or plain in _SECRET_HEADERS
+
+
+def url_login(url: str) -> tuple[str, str]:
+    """A URL's user info and the URL without it; ("", url) when it has none. A password may
+    hold @, /, ? or #, so the user info runs to the last @ a host follows, unless the URL
+    starts with an ordinary host (an @ in its path or query is no login)."""
+    scheme, sep, rest = url.partition("://")
+    if not sep:
+        return "", url
+    authority = re.split(r"[/?#]", rest, maxsplit=1)[0]
+    if "@" not in authority and _HOST.fullmatch(authority):
+        return "", url
+    for at in reversed([m.start() for m in re.finditer("@", rest)]):
+        if _HOST.fullmatch(re.split(r"[/?#]", rest[at + 1 :], maxsplit=1)[0]):
+            return rest[:at], f"{scheme}://{rest[at + 1 :]}"
+    return "", url
+
+
 def embedded_secrets(value: str) -> list[str]:
-    """Credentials inside a URL (user:password@, ?token=) or a key=value string."""
+    """Credentials inside a URL (user:password@, a token as user info, ?token=) or a key=value
+    string (password=..., AccountKey=..., sig=...), so they are scrubbed like any other
+    secret. User info with no password (nats://TOKEN@host, or postgresql://postgres@host)
+    comes as //TOKEN@, which scrub hides only inside its URL."""
     found: list[str] = []
     if "://" in value:
-        for part in value.split(","):
+        for part in _NEXT_URL.split(value):
+            login, bare = url_login(part.strip())
+            user, colon, password = login.partition(":")
+            if password:
+                found += _decoded(password)
+            elif user and not colon:
+                found.append(f"//{user}@")
             with contextlib.suppress(ValueError):
-                parts = urlsplit(part.strip())
-                if parts.password:
-                    # Drivers decode user info with unquote or unquote_plus (+ is a space).
-                    found += [
-                        parts.password,
-                        unquote(parts.password),
-                        unquote_plus(parts.password),
-                    ]
-                for name, val in parse_qsl(parts.query):
-                    if _SECRET_NAME.search(re.sub(r"[^a-z]", "", name.lower())):
+                for name, val in parse_qsl(urlsplit(bare).query):
+                    if secret_name(name):
                         found.append(val)
     if "=" in value:
         for name, raw in _PAIR.findall(value):
-            if _SECRET_NAME.search(re.sub(r"[^a-z]", "", name.lower())):
-                found.append(raw.strip("'\""))
-    return [s for s in found if s and len(s) >= MIN_SCRUB_LENGTH]
+            if secret_name(name):
+                found += _decoded(raw.strip("'\""))
+    found = [s for s in found if s and len(s) >= MIN_SCRUB_LENGTH]
+    return list(dict.fromkeys(found))
 
 
 def scrub(text: str, secrets: Sequence[str]) -> str:
     for secret in sorted(secrets, key=len, reverse=True):
         if secret and len(secret) >= MIN_SCRUB_LENGTH:
+            # A user alone (//user@, see embedded_secrets) goes only where its URL shows it.
+            in_url = secret.startswith("//") and secret.endswith("@")
             # The secret as typed, and as a URL path (%20) or a query string (+) carries it.
             for form in dict.fromkeys((secret, quote(secret, safe=""), quote_plus(secret))):
-                text = text.replace(form, "***")
+                text = text.replace(form, "//***@" if in_url and form == secret else "***")
     return text
+
+
+def clip(text: str, secrets: Sequence[str], limit: int = 200) -> str:
+    """The first line of ``text``, scrubbed and then cut to ``limit`` characters. A cut made
+    first could leave part of a secret, which the scrub no longer recognises."""
+    lines = scrub(text, secrets).strip().splitlines()
+    return lines[0][:limit] if lines else ""
+
+
+def failure_reason(exc: BaseException, secrets: Sequence[str] = ()) -> str:
+    """'<Type>: <first line>' of a non-fatal failure, for a warning; scrubbed, then cut."""
+    return clip(f"{type(exc).__name__}: {exc}", secrets)
+
+
+def header_pairs(items: Sequence[str], report: Report, code: str = "BAD_INPUT") -> dict[str, str]:
+    """HTTP headers given as 'Name: value', one per item (each --header). The value of a
+    header whose name carries a secret (see secret_name) is scrubbed, and so is the credential
+    after an auth scheme: an error may echo either."""
+    headers: dict[str, str] = {}
+    for item in items:
+        name, sep, value = item.partition(":")
+        if not sep or not name.strip():
+            raise bad_input(code, f"Cannot read the header {name.strip()[:40]!r}.",
+                            "Write each header as 'Name: value'.")  # fmt: skip
+        name, value = name.strip(), value.strip()
+        headers[name] = value
+        if secret_name(name):
+            report.add_secret(value)
+            scheme, _, credential = value.partition(" ")
+            if scheme.lower() in _AUTH_SCHEMES and credential.strip():
+                report.add_secret(credential.strip())
+    return headers
+
+
+def network_hint(*settings: str) -> str:
+    """The hint for a connection that cannot get through, naming what to check:
+    ``network_hint("DEMO_HOST", "DEMO_PORT")``."""
+    names = settings[0] if len(settings) == 1 else f"{', '.join(settings[:-1])} and {settings[-1]}"
+    return f"Check {names}, and whether a firewall, proxy or VPN blocks the connection."
+
+
+def tls_context(
+    ca: str | None = None, verify: bool = True, cert: str | None = None, key: str | None = None
+) -> ssl.SSLContext:
+    """A client TLS context: trust ``ca`` (or the system store), check the server unless
+    ``verify`` is off, and present ``cert`` with ``key`` when a client certificate is set."""
+    context = ssl.create_default_context(cafile=ca)
+    if not verify:
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    if cert:
+        context.load_cert_chain(cert, key)
+    return context
 
 
 def scrub_value(value: Any, secrets: Sequence[str]) -> Any:
@@ -159,7 +257,9 @@ class Env:
         value = (self._environ.get(key) or "").strip()
         if _PLACEHOLDER.match(value):
             raise bad_input(
-                "PLACEHOLDER_SETTING", f"{key} still has its placeholder value.", "Edit .env."
+                "PLACEHOLDER_SETTING",
+                f"{key} still has its placeholder value.",
+                f"Set {key} in .env.",
             )
         for secret in embedded_secrets(value) if value else ():
             if secret not in self.secrets:
@@ -184,8 +284,11 @@ class Env:
     def require(self, *keys: str) -> None:
         missing = [key for key in keys if not self._raw(key)]
         if missing:
+            names = " and ".join([", ".join(missing[:-1]), missing[-1]] if missing[1:] else missing)
             raise bad_input(
-                "MISSING_SETTING", f"Missing settings: {', '.join(missing)}.", "Edit .env."
+                "MISSING_SETTING",
+                f"Missing settings: {', '.join(missing)}.",
+                f"Set {names} in .env.",
             )
 
     def integer(self, key: str, default: int, low: int = 0, high: int = 2**31) -> int:
@@ -241,6 +344,79 @@ class Env:
         if value is not None and must_exist and not value.exists():
             raise bad_input("FILE_NOT_FOUND", f"{key} points to a path that does not exist.")
         return value
+
+
+_DURATION = re.compile(r"\s*([0-9]+(?:\.[0-9]+)?)\s*([smhd]?)\s*", re.IGNORECASE)
+_DURATION_SCALE = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+def parse_duration(text: str) -> float | None:
+    """Seconds in a duration like 90, 90s, 30m, 2h or 1d; None when it is not one."""
+    match = _DURATION.fullmatch(text)
+    if not match:
+        return None
+    return float(match.group(1)) * _DURATION_SCALE[match.group(2).lower()]
+
+
+def short_duration(seconds: float) -> str:
+    """45s, 3m05s, 2h10m or 1d04h: the two largest units, for messages."""
+    minutes, rest = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    days, hours = divmod(hours, 24)
+    if days:
+        return f"{days}d{hours:02d}h"
+    if hours:
+        return f"{hours}h{minutes:02d}m"
+    return f"{minutes}m{rest:02d}s" if minutes else f"{rest}s"
+
+
+def human_size(size: float) -> str:
+    """A byte count in B, KB, MB, GB or TB (powers of 1024)."""
+    for unit in ("B", "KB", "MB", "GB"):
+        if abs(size) < 1024:
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} TB"
+
+
+def open_url(request: Any, timeout: float, context: ssl.SSLContext | None = None) -> Any:
+    """urllib's urlopen under one name, so a test can stand in for the network."""
+    import urllib.request  # most utilities never open a URL: keep it off the start-up path
+
+    return urllib.request.urlopen(request, timeout=timeout, context=context)  # noqa: S310
+
+
+def read_url(request: Any, timeout: float) -> tuple[int, bytes]:
+    """The status and body of any HTTP answer, error statuses included; a network failure
+    (no answer at all) raises OSError or ValueError."""
+    import urllib.error
+
+    try:
+        with open_url(request, timeout) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read()
+
+
+@contextlib.contextmanager
+def write_atomic(target: Path, *, private: bool = False) -> Iterator[Path]:
+    """A path to write ``target`` at, beside it: it replaces ``target`` in one move when the
+    block ends and is removed when the block fails, so a reader never sees half a file. The
+    path does not exist yet (DuckDB's COPY makes its own file); with ``private`` it is an
+    empty file only its owner may read, for keys and decrypted files."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{SCRIPT_NAME}-", suffix=target.suffix)
+    os.close(fd)
+    staging = Path(name)
+    if not private:
+        staging.unlink()
+    try:
+        yield staging
+        os.replace(staging, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            staging.unlink()
+        raise
 
 
 def parse_ports(raw: str, name: str = "ports") -> list[int]:
@@ -401,7 +577,7 @@ def classify_error(exc: BaseException, rules: Sequence[Rule], secrets: Sequence[
     if isinstance(exc, UtilError):
         return exc
     text = scrub(f"{type(exc).__name__}: {exc}".strip(), secrets)
-    first = text.splitlines()[0] if text else type(exc).__name__
+    first = clip(text, (), MAX_DETAIL) or type(exc).__name__
     for pattern, code, exit_code, message, hint in rules:
         if re.search(pattern, text, re.IGNORECASE):
             return UtilError(code, exit_code, f"{message} ({first})", hint)
@@ -456,8 +632,11 @@ def run(
     add_arguments: Callable[[argparse.ArgumentParser], None] | None = None,
     self_check: Callable[[Report], None] | None = None,
     rules: Sequence[Rule] = (),
+    argument_secrets: bool = True,
 ) -> int:
-    """Parse flags, load .env, run ``work`` and print the report. Returns the exit code."""
+    """Parse flags, load .env, run ``work`` and print the report. Returns the exit code.
+    Credentials in a URL given as an argument are secrets, like those in .env, unless
+    ``argument_secrets`` is off (a utility whose job is to print what it is given)."""
     utf8_streams()
     parser = argparse.ArgumentParser(prog=f"{SCRIPT_NAME}.py", description=description)
     parser.add_argument("--json", action="store_true", help="print JSON on stdout")
@@ -484,6 +663,10 @@ def run(
         return EXIT_OK
     merged: MutableMapping[str, str] = dict(os.environ if environ is None else environ)
     report = Report(json_mode=args.json, quiet=args.quiet, shape=shape)
+    if argument_secrets:
+        for item in sys.argv[1:] if argv is None else argv:
+            for secret in embedded_secrets(item) if "://" in item else ():
+                report.add_secret(secret)
     env = Env(merged, report.secrets)
     stack = contextlib.ExitStack()
     started = time.monotonic()
