@@ -33,6 +33,7 @@ from __future__ import annotations
 import argparse
 import ast
 import sys
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -238,6 +239,9 @@ RAW_PATH_FIX = (
 )
 
 
+IMPORT_RULES = "AGENTS.md, Import boundary"
+
+
 class Rule(StrEnum):
     LAYOUT = "plugin layout"
     PARSE = "parse"
@@ -249,6 +253,14 @@ class Rule(StrEnum):
     DISPATCH = "dispatch bypass"
     RAW_PATH = "raw path"
     OUTSIDE_PATH = "outside path"
+
+
+# where each rule is written, for main()'s summary: the import rules are AGENTS.md's
+RULES_TEXT = {
+    Rule.LAYOUT: "plugins/README.md, Layout",
+    Rule.RAW_PATH: "src/toft/core/README.md, Paths",
+    Rule.OUTSIDE_PATH: "src/toft/core/README.md, Paths",
+}
 
 
 @dataclass(frozen=True)
@@ -628,7 +640,33 @@ class _Paths:
         self.units = [_Unit(self, node) for node in _units(tree)]
         changed = True
         while changed:  # to a fixed point: self.<attr> set in one function, read in another
-            changed = any([unit.collect() for unit in self.units])
+            changed = any([unit.collect() for unit in self.units]) | self._infer()
+
+    def _infer(self) -> bool:
+        """Count a function's unannotated parameter as a scoped path when the function is
+        called in this file, and every call gives it one. True when that adds something."""
+        functions: dict[str, list[_Unit]] = {}
+        for unit in self.units:
+            if isinstance(unit.node, ast.FunctionDef | ast.AsyncFunctionDef):
+                functions.setdefault(unit.node.name, []).append(unit)
+        calls: dict[str, list[tuple[_Unit, ast.Call]]] = {}
+        for unit in self.units:
+            for node in ast.walk(unit.node):
+                if isinstance(node, ast.Call) and (callee := _callee(node)) in functions:
+                    calls.setdefault(callee, []).append((unit, node))
+        changed = False
+        for name, (unit, *others) in functions.items():
+            if others or name not in calls:
+                continue  # two functions of that name, or none called here: nothing to go by
+            for index, arg in enumerate(unit.parameters()):
+                if arg.annotation is not None or arg.arg in unit.scoped:
+                    continue
+                given = [_argument(call, index, arg.arg) for _, call in calls[name]]
+                pairs = zip(calls[name], given, strict=True)
+                if all(v is not None and caller.is_scoped(v) for (caller, _), v in pairs):
+                    unit.scoped.add(arg.arg)
+                    changed = True
+        return changed
 
     @staticmethod
     def _aliases(tree: ast.AST) -> dict[str, str]:
@@ -659,6 +697,15 @@ class _Paths:
         """(line, what) for each path built, and each file or folder opened, listed, made or
         removed from a value that is not a scoped path, by line and then what."""
         return sorted(use for unit in self.units for use in unit.uses())
+
+
+def _callee(node: ast.Call) -> str | None:
+    """The function of this file a call runs: `tidy(...)`, or `self.tidy(...)`."""
+    func = node.func
+    if isinstance(func, ast.Name):
+        return func.id
+    owner = func.value if isinstance(func, ast.Attribute) else None
+    return func.attr if isinstance(owner, ast.Name) and owner.id in ("self", "cls") else None
 
 
 def _units(tree: ast.Module) -> list[ast.AST]:
@@ -751,6 +798,24 @@ class _Unit:
         ):
             return FORMS[node.func.attr]
         return None
+
+    def parameters(self) -> list[ast.arg]:
+        """The function's parameters as a caller fills them: a method's self or cls left out."""
+        if not isinstance(self.node, ast.FunctionDef | ast.AsyncFunctionDef):
+            return []
+        args = [*self.node.args.posonlyargs, *self.node.args.args]
+        return args[1:] if args and args[0].arg in ("self", "cls") else args
+
+    def _unannotated(self, node: ast.expr) -> str:
+        """For a finding on an unannotated parameter, how to say it is a scoped path."""
+        if isinstance(node, ast.Name) and isinstance(
+            self.node, ast.FunctionDef | ast.AsyncFunctionDef
+        ):
+            args = self.node.args
+            every = [*args.posonlyargs, *args.args, *args.kwonlyargs]
+            if any(a.arg == node.id and a.annotation is None for a in every):
+                return f"; annotate `{node.id}` as a ScopedPath if it is one"
+        return ""
 
     def is_tenant(self, node: ast.expr) -> bool:
         """A tenant's context: `<x>.tenant`, a name holding one or ending in `tenant`, or a
@@ -889,7 +954,7 @@ class _Unit:
             elif self.is_scoped(value):
                 yield f"gives {call} a ScopedPath, not one of its OS forms"
             else:
-                yield _opens(call)
+                yield _opens(call) + self._unannotated(value)
 
     def _reached(self, node: ast.Call) -> str | None:
         """The file, process or path call `getattr(module, "name")` reaches, or None."""
@@ -979,7 +1044,7 @@ class _Unit:
             ):
                 raw = func.attr in RAW_ONLY_METHODS and self.is_raw(func.value)
                 if func.attr in PATH_METHODS or raw:
-                    yield node.lineno, _opens(f".{func.attr}")
+                    yield node.lineno, _opens(f".{func.attr}") + self._unannotated(func.value)
             if name not in FILE_CALLS.keys() | PROCESS_CALLS and not self.builds(node):
                 yield from self._library(name, node)
             kind = name.rpartition(".")[2]
@@ -1164,10 +1229,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     for violation in found:
         print(violation)
     if not found:
-        print("no import-boundary violations", file=sys.stderr)
+        print("no violations", file=sys.stderr)
         return 0
-    count = f"{len(found)} import-boundary violation{'s' if len(found) > 1 else ''}"
-    print(f"{count}; the rules: AGENTS.md, Import boundary", file=sys.stderr)
+    counts = Counter(v.rule for v in found)
+    each = ", ".join(f"{n} {rule}" for rule, n in counts.items())
+    rules = "; ".join(sorted({RULES_TEXT.get(rule, IMPORT_RULES) for rule in counts}))
+    many = "s" if len(found) > 1 else ""
+    print(f"{len(found)} violation{many}: {each}; the rules: {rules}", file=sys.stderr)
     return 1
 
 

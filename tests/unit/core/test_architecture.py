@@ -74,7 +74,7 @@ def test_the_real_tree_has_no_violation():
     assert arch.find_violations(ROOT) == []
     result = _run()
     assert (result.returncode, result.stdout) == (0, ""), result.stdout + result.stderr
-    assert "no import-boundary violations" in result.stderr
+    assert "no violations" in result.stderr
 
 
 def test_a_tree_with_violations_fails_with_one_line_per_violation(tmp_path):
@@ -92,7 +92,10 @@ def test_a_tree_with_violations_fails_with_one_line_per_violation(tmp_path):
         "plugins/p/src/toft_p/handlers.py:1: imports toft_q.MODULE "
         "(fix: module p reaches q with context.dispatch(...), never by import)",
     ]
-    assert "3 import-boundary violations" in result.stderr
+    assert (
+        "3 violations: 1 driver, 2 cross-module import; the rules: AGENTS.md, Import boundary"
+        in result.stderr
+    )
 
 
 def test_a_folder_that_is_not_a_checkout_is_refused_with_a_hint(tmp_path):
@@ -763,8 +766,9 @@ CAUGHT = {
         [f"5: {OPENS} (sqlite3.connect)"],
     ),
     "shutil's archives": (
-        "def f(s, d):\n    shutil.make_archive(s, 'zip')\n    shutil.unpack_archive(s, d)\n",
+        "def f():\n    shutil.make_archive(P('a'), 'zip')\n    shutil.unpack_archive('a', 'b')\n",
         [
+            "5: builds a path with Path(...)",
             f"5: {OPENS} (shutil.make_archive)",
             f"6: {OPENS} (shutil.unpack_archive)",
         ],
@@ -885,8 +889,26 @@ CAUGHT = {
             "8: opens a catalog at a path it did not get as a ScopedPath (NotesCatalog)",
         ],
     ),
+    "an unannotated helper with no caller here": (
+        "def tidy(target):\n    target.unlink()\n    open(target, 'w')\n",
+        [
+            f"5: {OPENS} (.unlink); annotate `target` as a ScopedPath if it is one",
+            f"6: {OPENS} (open); annotate `target` as a ScopedPath if it is one",
+        ],
+    ),
+    "an unannotated helper given a raw path": (
+        "def tidy(target):\n"
+        "    target.unlink()\n"
+        "def f(src: ScopedPath, root):\n"
+        "    tidy(src)\n"
+        "    tidy(P(root))\n",
+        [
+            f"5: {OPENS} (.unlink); annotate `target` as a ScopedPath if it is one",
+            "8: builds a path with Path(...)",
+        ],
+    ),
     "a raw path given by keyword": (
-        "def f(root):\n    open(file=root)\n    tarfile.open(name=root, mode='w')\n",
+        "def f(root):\n    open(file=root + 'x')\n    tarfile.open(name=root + 'x', mode='w')\n",
         [
             f"5: {OPENS} (open)",
             f"6: {OPENS} (tarfile.open)",
@@ -960,6 +982,18 @@ PASSES = {
         "    'a/b'.replace('/', '_'), name.split('/')\n"
         "    str(PurePath(name))\n"
     ),
+    "an unannotated helper every caller here gives a scoped path": (
+        "def tidy(target, keep=None):\n"
+        "    target.unlink()\n"
+        "class H:\n"
+        "    def clean(self, folder):\n"
+        "        for child in folder.iterdir():\n"
+        "            tidy(child)\n"
+        "    def on_handle(self, src: ScopedPath):\n"
+        "        tidy(src / 'a', keep=1)\n"
+        "        tidy(target=src)\n"
+        "        self.clean(src.parent)\n"
+    ),
     # the review's probe2.py: each was a finding
     "a read form given by keyword": (
         "def f(p: ScopedPath) -> None:\n"
@@ -984,3 +1018,16 @@ PASSES = {
 @pytest.mark.parametrize("body", PASSES.values(), ids=PASSES.keys())
 def test_a_handler_using_the_forms_as_they_are_meant_passes(tmp_path, body):
     assert _probe(tmp_path, body) == []
+
+
+def test_a_path_finding_is_reported_under_its_own_rule(tmp_path):
+    """The review: main() counted every finding as an import-boundary violation."""
+    _main(tmp_path, "a/handlers.py", "def f(root):\n    open(root + '/x')\n")
+    _main(tmp_path, "b/handlers.py", "from toft.a import x\n")
+    result = _run(str(tmp_path))
+    assert result.returncode == 1
+    assert "import-boundary" not in result.stderr
+    assert (
+        "2 violations: 1 raw path, 1 cross-module import; the rules: AGENTS.md, Import "
+        "boundary; src/toft/core/README.md, Paths"
+    ) in result.stderr
