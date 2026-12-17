@@ -1,7 +1,8 @@
 """uv on a project, and never beyond it: what `storage.uv` may run (`allowed_command`), what
 a project's own uv settings may say (`refuse_reaching_settings`), the index and proxy values
-a run's output hides (`network_secrets`), and running uv itself (`run_uv`, `sync`), with its
-reason for a failure (`reason`).
+a run's output hides (`network_secrets`) and a project's files must never hold
+(`index_credentials`), and running uv itself (`run_uv`, `sync`), with its reason for a failure
+(`reason`).
 
 Every uv call toft makes in a project runs in the project's folder, with its clean variables
 and `UV_NO_CONFIG=1`. These rules keep it there: not in another folder, not on the package
@@ -19,11 +20,12 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any, Protocol
-from urllib.parse import SplitResult, urlsplit
+from urllib.parse import SplitResult, unquote, urlsplit
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.redact import redact
+from toft.core.redact import REDACT_MIN, Scrubber, forms, redact
+from toft.core.scoped_paths import ScopedPath
 from toft.storage.catalog import ScopeRow
 from toft.storage.configs import PROXY_VARIABLES, UV_INDEX_VARIABLES
 
@@ -587,34 +589,99 @@ def _fixed_part(glob: str) -> str:
 NETWORK_VARIABLES = UV_INDEX_VARIABLES | PROXY_VARIABLES
 INDEX_SEPARATOR = re.compile(r"[\s,]+")  # between the entries of UV_INDEX, UV_EXTRA_INDEX_URL
 INDEX_NAME = re.compile(r"^[A-Za-z0-9_.-]+=")  # `name=` before a UV_INDEX entry's URL
+# the login of a named index (`UV_INDEX=corp=URL`): uv reads it, and writes it nowhere
+INDEX_LOGIN = re.compile(r"^UV_INDEX_[A-Z0-9_]+_(USERNAME|PASSWORD)$")
+# a piece of a path segment (between `-`, `_`, `.`, `~`) that no word or id of a path is:
+# long, letters and digits mixed (a hex or base62 token; a UUID's pieces are shorter)
+RANDOM_PIECE = re.compile(r"^(?=[A-Za-z0-9]*[A-Za-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{16,}$")
+NO_SECRETS = Scrubber()  # still takes out what looks like a token by its shape alone
 
 
 def index_variables() -> dict[str, str]:
-    """Main's index variables: they reach only toft's own uv calls."""
-    return {k: v for k, v in os.environ.items() if k.upper() in UV_INDEX_VARIABLES}
+    """Main's index variables, a named index's login included: they reach only toft's own
+    uv calls."""
+    return {k: v for k, v in os.environ.items() if _is_index_variable(k)}
+
+
+def _is_index_variable(name: str) -> bool:
+    upper = name.upper()
+    return upper in UV_INDEX_VARIABLES or INDEX_LOGIN.match(upper) is not None
+
+
+def looks_like_credential(segment: str) -> bool:
+    """Whether a URL's path segment looks like a credential: a token core knows by its shape
+    (GitHub's, Slack's, an AWS key id, a JWT, `sk-...`), or a long random piece."""
+    text = unquote(segment)
+    if NO_SECRETS.scrub(text) != text:
+        return True
+    return any(RANDOM_PIECE.match(piece) for piece in re.split(r"[-_.~]", text))
+
+
+def _index_urls(env: Mapping[str, str], names: frozenset[str]) -> Iterator[tuple[str, str]]:
+    """Each URL the variables `names` give in `env`, with the variable's name (upper case);
+    a `name=URL` entry's URL alone, without a trailing `/`."""
+    for name, value in env.items():
+        if name.upper() in names:
+            for entry in INDEX_SEPARATOR.split(value):
+                url = INDEX_NAME.sub("", entry).rstrip("/")
+                if url:
+                    yield name.upper(), url
 
 
 def network_secrets(env: Mapping[str, str]) -> tuple[str, ...]:
     """What a run's output hides of the index and proxy variables in `env` (others are left
-    alone): each entry whole (a `name=URL` entry's URL, so the index's name still shows),
-    the same URL without its login, as uv shows it (a token may sit in its path), and the
-    login, with its password alone, wherever a program shows it."""
-    hidden: set[str] = set()
-    for name, value in env.items():
-        if name.upper() not in NETWORK_VARIABLES:
-            continue
-        for entry in INDEX_SEPARATOR.split(value):
-            target = INDEX_NAME.sub("", entry).rstrip("/")
-            if not target:
-                continue
-            hidden.add(target)
-            parts = _split(target)
-            login, at, host = parts.netloc.rpartition("@")
-            if at:
-                hidden.update({login + "@", parts._replace(netloc=host).geturl().lstrip("/")})
-                if parts.password:
-                    hidden.add(parts.password)
-    return tuple(sorted(hidden, key=len, reverse=True))
+    alone): a named index's login; and of each URL, the URL whole, its path under its host
+    (all but the last segment: a file uv fetches lies below it, `.../T0KEN/files/x.whl`),
+    with and without its login, the login with its password alone, and each path segment
+    that looks like a credential."""
+    hidden = {value for name, value in env.items() if INDEX_LOGIN.match(name.upper())}
+    for _, url in _index_urls(env, NETWORK_VARIABLES):
+        hidden.add(url)
+        parts = _split(url)
+        login, at, host = parts.netloc.rpartition("@")
+        segments = [s for s in parts.path.split("/") if s]
+        under = "".join("/" + s for s in segments[:-1])
+        for netloc in (parts.netloc, host):
+            hidden.add(parts._replace(netloc=netloc, path=under).geturl().lstrip("/"))
+        if at:
+            hidden.update({login + "@", parts._replace(netloc=host).geturl().lstrip("/")})
+            if parts.password:
+                hidden.add(parts.password)
+        hidden.update(s for s in segments if looks_like_credential(s))
+    return tuple(sorted((h for h in hidden if h), key=len, reverse=True))
+
+
+def index_credentials(env: Mapping[str, str]) -> tuple[str, ...]:
+    """What of the index and proxy variables in `env` a project's files must never hold, in
+    each form a file could: a named index's password; of each URL, its login and its
+    password, and each path segment that looks like a credential. Not the URL itself:
+    uv.lock names the index, as it should. Values too short to tell from text are left out."""
+    found = {v for k, v in env.items() if INDEX_LOGIN.match(k.upper()) and k.upper().endswith(
+        "_PASSWORD")}  # fmt: skip
+    for _, url in _index_urls(env, NETWORK_VARIABLES):
+        parts = _split(url)
+        login, at, _ = parts.netloc.rpartition("@")
+        if at:
+            found.update({login + "@", parts.password or parts.username or ""})
+        found.update(s for s in parts.path.split("/") if s and looks_like_credential(s))
+    return tuple(sorted({f for v in found if v for f in forms(v) if len(f) >= REDACT_MIN}))
+
+
+def refuse_index_tokens(index: Mapping[str, str]) -> None:
+    """INDEX_TOKEN_IN_PATH when an index URL main's variables give holds what looks like a
+    credential in its path: uv writes the URL, path and all, into uv.lock, which git keeps
+    (only a login is dropped). Names the variable, never its value."""
+    for name, url in sorted(_index_urls(index, UV_INDEX_VARIABLES)):
+        if any(looks_like_credential(s) for s in _split(url).path.split("/") if s):
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "INDEX_TOKEN_IN_PATH",
+                f"main's variable {name} gives an index whose URL holds what looks like a "
+                "credential in its path, and uv would write it into uv.lock, which git keeps",
+                "Give the index's login in its URL's user part (https://user:token@host/simple) "
+                "or, for a named index (UV_INDEX=corp=URL), as UV_INDEX_<NAME>_USERNAME and "
+                "UV_INDEX_<NAME>_PASSWORD: uv writes neither down. Then start toft again.",
+            )
 
 
 def _split(url: str) -> SplitResult:
@@ -644,11 +711,13 @@ TAIL_LINES = 40  # lines of uv's output kept for its reason, which is at the end
 
 @dataclass(frozen=True)
 class Project:
-    """A project ready for a run: its row, its folder, its Python (`.python-version`), the
-    uv toft found, and the run's clean variables, with the warnings about what PATH lost."""
+    """A project ready for a run: its row, its folder (`root`, and `files`, the same to write
+    through), its Python (`.python-version`), the uv toft found, and the run's clean
+    variables, with the warnings about what PATH lost."""
 
     row: ScopeRow
     root: Path
+    files: ScopedPath
     python: str
     uv: str
     env: Mapping[str, str]
@@ -723,14 +792,55 @@ def run_uv(
     variables (`uv add` as it never writes them down). Its exit code, or `failed(code,
     reason)` raised, with uv's reason (`reason`, redacted)."""
     index = index_variables()
+    refuse_index_tokens(index)
     if words[0] == "add":
         index = unwritten_index(index)
     env = {**project.env, **index}
     tail: deque[str] = deque(maxlen=TAIL_LINES)
+    kept = {name: _read(project.files / name) for name in WATCHED}
     code = runner.spawn_in(project.root, [project.uv, *words], env, tail=tail, stdout=stdout)
+    _take_back_credentials(project, kept, index_credentials(env), code)
     if code != 0:
         raise failed(code, redact(reason("".join(tail)), network_secrets(env)))
     return code
+
+
+WATCHED = ("pyproject.toml", "uv.lock")  # what uv writes that git keeps
+
+
+def _read(path: ScopedPath) -> bytes | None:
+    return path.read_bytes() if path.is_file() else None
+
+
+def _take_back_credentials(
+    project: Project, kept: Mapping[str, bytes | None], credentials: Sequence[str], code: int
+) -> None:
+    """A backstop for what toft can't see coming: UV_WROTE_SECRET, with the files put back
+    as they were before the call (`kept`; one that was not there is removed), when uv wrote
+    one of the index's `credentials` into one."""
+    if not credentials:
+        return
+    written = []
+    for name in WATCHED:
+        now = _read(project.files / name)
+        text = (now or b"").decode("utf-8", errors="replace")
+        if any(credential in text for credential in credentials):
+            written.append(name)
+    if not written:
+        return
+    for name, data in kept.items():
+        if data is None:
+            (project.files / name).unlink(missing_ok=True)
+        else:
+            (project.files / name).write_bytes(data)
+    raise UvFailed(
+        "UV_WROTE_SECRET",
+        f"uv wrote a login of main's index variables into {' and '.join(written)} of "
+        f"{project.scope}; toft put {' and '.join(WATCHED)} back as they were before the call",
+        "Give the index's login in its URL's user part, or as UV_INDEX_<NAME>_USERNAME and "
+        "UV_INDEX_<NAME>_PASSWORD, never in its path or a project setting; then run it again.",
+        code,
+    )
 
 
 def sync(runner: Runner, project: Project) -> int:

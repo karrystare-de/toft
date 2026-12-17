@@ -364,10 +364,18 @@ as a uv tool, `~/.local/bin` holds both toft and uv), the run gets them through
 warns `PATH_FOLDER_DROPPED`, naming the folder. Keep toft's command in a folder of its own to
 give runs the folder's other programs. (Git for Windows' `git.exe` finds its install from
 its own place, so a copy of it does not run: keep toft out of git's folder.) uv's index
-variables (`UV_INDEX_URL`, `UV_EXTRA_INDEX_URL`, `UV_INDEX`, `UV_DEFAULT_INDEX`) go only to
-toft's own uv calls, never to a task or git. The output of every run toft starts in a
-project hides their values and the proxies' (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`; not
-`NO_PROXY`), and so do its error, its log and run history. No `TOFT_*` variable, no
+variables (`UV_INDEX_URL`, `UV_EXTRA_INDEX_URL`, `UV_INDEX`, `UV_DEFAULT_INDEX`, and a named
+index's login, `UV_INDEX_<NAME>_USERNAME` and `_PASSWORD`) go only to toft's own uv calls,
+never to a task or git. The output of every run toft starts in a project hides their values
+and the proxies' (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`; not `NO_PROXY`), each index
+URL's path under its host too (a file uv fetches lies below it), and so do its error, its
+log and run history. uv writes an index's URL into `uv.lock`, path and all (only a login is
+dropped), so an index URL whose path holds what looks like a credential (a token known by
+its shape, or a long random piece of letters and digits) is refused before uv starts
+(`INDEX_TOKEN_IN_PATH`): give the login in the URL's user part
+(`https://user:token@host/simple`) or as `UV_INDEX_<NAME>_PASSWORD`. As a backstop, after
+each uv call toft searches `pyproject.toml` and `uv.lock` for the index's logins; it puts
+both back as they were and fails with `UV_WROTE_SECRET` when it finds one. No `TOFT_*` variable, no
 session token, no `VIRTUAL_ENV`, no `PYTHON*` and no `GIT_*` gets through. `ProjectConfig`
 refuses an `env` or `secrets` name toft reserves (`TOFT_*`, `UV_*`, `PYTHON*`, `LD_*`,
 `DYLD_*`, or one of the system variables) with `INVALID_CONFIG`, and a hand-edited
@@ -511,6 +519,8 @@ the trash and of copies come with the operations that read them.
 | `UV_FAILED` | A uv command exited with an error; the message has its exit code and reason, its full output is above. |
 | `UV_COMMAND_REFUSED` | `storage.uv` was given a command or option that reaches beyond the project; nothing started. The hint names what it may run. |
 | `UV_CONFIG_REFUSED` | The project's `pyproject.toml` or `uv.toml` points uv beyond the project; the message names the keys. |
+| `INDEX_TOKEN_IN_PATH` | An index URL in main's variables holds what looks like a credential in its path, which uv would write into `uv.lock`; nothing started. Give the login in the URL's user part or as `UV_INDEX_<NAME>_USERNAME` and `_PASSWORD`. |
+| `UV_WROTE_SECRET` | uv wrote an index's login into `pyproject.toml` or `uv.lock`; toft put both back as they were. |
 | `UV_WORKSPACE_OUTSIDE` | uv would take a `pyproject.toml` above the project as its workspace; the hint names it. Add `[tool.uv.workspace]` with `members = []` to the project. |
 | `VENV_MISSING` | `outdated` or `uv pip` before the project has a venv; `toft storage sync SCOPE` makes it. |
 | `UV_OUTPUT_UNREADABLE` | `outdated` could not read uv's list (a uv older than 0.13?). |

@@ -818,7 +818,8 @@ class ProjectHandler(StorageHandler):
         uv.refuse_reaching_settings(row.name, pyproject or {}, uv_toml, self.folder(row, root))
         uv.refuse_outer_workspace(row.name, pyproject or {}, root)
         variables = run_variables(self.tenant, row, [uv_found, *filter(None, [find_git()])])
-        return uv.Project(row, root, python, uv_found, variables.env, variables.warnings)
+        files = scopes.scoped(self.tenant, row, writable=True)
+        return uv.Project(row, root, files, python, uv_found, variables.env, variables.warnings)
 
     def spawn_in(
         self,

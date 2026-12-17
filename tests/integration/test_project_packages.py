@@ -7,10 +7,17 @@ Run it on its own: uv run pytest -m "integration and uv" tests/integration"""
 
 from __future__ import annotations
 
+import base64
+import functools
+import hashlib
+import http.server
 import json
 import shutil
 import subprocess
+import threading
 import tomllib
+import zipfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -168,3 +175,78 @@ def test_a_workspace_above_the_project_never_takes_its_venv_or_lock(d, root):
     result = d.dispatch("storage.sync", scope="p")
     assert result.errors[0].code == "UV_WORKSPACE_OUTSIDE"
     assert not (above / ".venv").exists() and not (above / "uv.lock").exists()
+
+
+# -- a package index on this machine, its path holding a token as a corporate one may ------
+
+TOKEN = "T0KEN"  # too short to look like a credential: uv is let run, and hides it
+
+
+def wheel(folder: Path, version: str) -> Path:
+    """tinypkg `version` as a wheel in `folder`."""
+    info = f"tinypkg-{version}.dist-info"
+    files = {
+        "tinypkg/__init__.py": f"V = {version!r}\n",
+        f"{info}/METADATA": f"Metadata-Version: 2.1\nName: tinypkg\nVersion: {version}\n",
+        f"{info}/WHEEL": "Wheel-Version: 1.0\nGenerator: t\nRoot-Is-Purelib: true\n"
+        "Tag: py3-none-any\n",
+    }
+    record = []
+    for name, text in files.items():
+        digest = hashlib.sha256(text.encode()).digest()
+        b64 = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+        record.append(f"{name},sha256={b64},{len(text.encode())}")
+    files[f"{info}/RECORD"] = "\n".join([*record, f"{info}/RECORD,,"]) + "\n"
+    path = folder / f"tinypkg-{version}-py3-none-any.whl"
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, text in files.items():
+            archive.writestr(name, text)
+    return path
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        pass
+
+
+@pytest.fixture
+def index(tmp_path) -> Iterator[str]:
+    """An index serving tinypkg 0.1, and listing 0.2, whose file is missing: its base URL
+    (`http://127.0.0.1:PORT`); the index itself is under `/T0KEN/simple/`."""
+    base = tmp_path / "index" / TOKEN
+    (base / "simple" / "tinypkg").mkdir(parents=True)
+    (base / "files").mkdir()
+    made = wheel(base / "files", "0.1")
+    sha = hashlib.sha256(made.read_bytes()).hexdigest()
+    links = [f'<a href="../../files/{made.name}#sha256={sha}">{made.name}</a>',
+             '<a href="../../files/tinypkg-0.2-py3-none-any.whl">tinypkg-0.2</a>']  # fmt: skip
+    page = "<html><body>" + "\n".join(links) + "</body></html>"
+    (base / "simple" / "tinypkg" / "index.html").write_text(page, encoding="utf-8")
+    handler = functools.partial(Quiet, directory=str(tmp_path / "index"))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+def test_an_index_s_path_never_shows(d, root, index, monkeypatch, capsys):
+    """uv -v names each file it fetches, below the index's path: none of it shows, in the
+    terminal or the error (uv 0.13.1 printed the token 7 times)."""
+    monkeypatch.setenv("UV_INDEX", f"corp=http://reader:Ind3x-Pa55@{index[7:]}/{TOKEN}/simple")
+    capsys.readouterr()
+    result = d.dispatch("storage.uv", scope="p", args=("add", "-v", "tinypkg==0.2"))
+    assert result.errors[0].code == "UV_FAILED"
+    shown = capsys.readouterr().err + json.dumps(result.to_dict())
+    assert "tinypkg-0.2-py3-none-any.whl" in shown  # uv said which file it missed
+    for secret in (TOKEN, "Ind3x-Pa55"):
+        assert secret not in shown, secret
+
+
+def test_an_index_with_a_token_in_its_path_is_refused_before_uv_starts(d, root, index, monkeypatch):
+    monkeypatch.setenv("UV_INDEX_URL", f"{index}/q8Zr2LmX5vNc7TbK4wPa/simple")
+    before = (root / "pyproject.toml").read_bytes()
+    result = d.dispatch("storage.add", scope="p", packages=("tinypkg",))
+    assert result.errors[0].code == "INDEX_TOKEN_IN_PATH"
+    assert (root / "pyproject.toml").read_bytes() == before

@@ -1636,6 +1636,21 @@ reach an error, a report or run history: uv's output is redacted first, includin
 `name=URL` index entry (`UV_INDEX`), where a token may sit in the path. `NO_PROXY` names hosts
 and is not redacted.
 
+uv writes an index's URL into `uv.lock`, which git keeps, path and all; it drops only a login
+*(ticket 38 review)*. So a credential goes in the URL's user part, or in
+`UV_INDEX_<NAME>_USERNAME` and `UV_INDEX_<NAME>_PASSWORD` for a named index (they reach
+toft's uv calls as the index does), never in the path:
+- An index URL whose path holds what looks like a credential is refused before uv starts
+  (`INDEX_TOKEN_IN_PATH`): a token core's redactor knows by its shape (GitHub, Slack, AWS, a
+  JWT, `sk-`), or a long random piece (16 or more letters and digits, mixed, between `-`,
+  `_`, `.` or `/`) *(call)*. A short segment such as `/T0KEN/` looks like a word: it is let
+  through and stays in `uv.lock`.
+- Output hides each index URL's path under its host (all but its last segment), with and
+  without its login, so a file uv fetches below it shows nothing of it.
+- A backstop: after each uv call, `pyproject.toml` and `uv.lock` are searched for every
+  login and password the index and proxy variables hold. When one is found, both files are
+  put back as they were before the call, and the call fails with `UV_WROTE_SECRET`.
+
 ### The worker: running one ticket
 
 `python -m toft.worker` is part of the main package, so every runtime has it.

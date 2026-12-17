@@ -735,8 +735,13 @@ import os, re
 for name in ("HTTPS_PROXY", "HTTP_PROXY", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_INDEX"):
     print(name, os.environ.get(name, "-"))
 url = (os.environ.get("UV_INDEX") or os.environ["UV_EXTRA_INDEX_URL"]).split("=", 1)[-1]
-print("GET " + re.sub("//[^/@]+@", "//", url) + "/polars/")  # as uv shows one: no login
+login_free = re.sub("//[^/@]+@", "//", url)
+print("GET " + login_free + "/polars/")  # as uv shows one: no login
+# a file's URL, under the index's path (uv 0.13.1 -v: 7 such lines for one wheel)
+wheel = login_free.rsplit("/", 1)[0] + "/files/polars-1.0-py3-none-any.whl"
+print("Downloading " + wheel)
 print("error: Failed to fetch: " + url)
+print("  Caused by: " + wheel + " was not found")
 print("  Caused by: proxy " + os.environ["HTTP_PROXY"] + " refused the password Pr0xy-S3cret")
 raise SystemExit(3)
 """
@@ -767,6 +772,7 @@ def test_the_network_settings_never_show(recorded, monkeypatch, capsys, op):
     shown = capsys.readouterr().err
     assert "exit code 3" in e.message and "Failed to fetch" in e.message
     assert "HTTPS_PROXY <" in shown and f"GET {REDACTED}/polars/" in shown
+    assert f"Downloading {REDACTED}/files/polars-1.0" in shown  # the index's path is hidden
     assert "UV_INDEX corp=<" in shown or "UV_EXTRA_INDEX_URL <" in shown
     everything = shown + json.dumps(result.to_dict()) + repr(store.started_runs)
     everything += repr(store.results) + repr([log.text for log in store.logs if log])
@@ -776,16 +782,109 @@ def test_the_network_settings_never_show(recorded, monkeypatch, capsys, op):
 
 
 def test_the_network_settings_never_show_in_a_task_or_git_either(d, project, monkeypatch):
-    """Proxies reach a task (uv's index does not): spawn hides them from its output too."""
+    """Proxies reach a task (uv's index does not): spawn hides them from its output too, and
+    a path segment that looks like a credential on its own."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(
         projects, "spawn", lambda argv, **kw: calls.append(tuple(kw.get("hide", ()))) or 0
     )
-    monkeypatch.setenv("HTTPS_PROXY", NETWORK["HTTPS_PROXY"])
+    monkeypatch.setenv("HTTPS_PROXY", NETWORK["HTTPS_PROXY"] + "/" + GITHUB_TOKEN + "/x")
     ok(d.dispatch("storage.test", scope="p"))
     ok(d.dispatch("storage.git", scope="p", args=("status",)))
     for hide in calls:
-        assert "Pr0xy-S3cret" in hide
+        assert "Pr0xy-S3cret" in hide and GITHUB_TOKEN in hide
+
+
+GITHUB_TOKEN = "ghp_" + "a1B2c3D4e5F6g7H8i9J0" * 2  # core knows its shape
+RANDOM_TOKEN = "q8Zr2LmX5vNc7TbK4wPa"  # long, letters and digits: no word of a path
+
+
+@pytest.mark.parametrize("token", [GITHUB_TOKEN, RANDOM_TOKEN])
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("UV_INDEX", "corp=https://corp.example/{}/simple"),
+        ("UV_INDEX_URL", "https://u:pw@mirror.example/pypi/{}/simple"),
+        ("UV_EXTRA_INDEX_URL", "https://a.example/simple https://b.example/{}/simple/"),
+        ("UV_DEFAULT_INDEX", "https://mirror.example/{}"),
+    ],
+)
+def test_an_index_url_with_a_credential_in_its_path_is_refused(
+    d, project, fake, monkeypatch, token, name, value
+):
+    """uv writes an index's URL, path and all, into uv.lock (only the login is dropped):
+    a token in its path would end up in git. Refused before anything starts, naming the
+    variable, never its value."""
+    monkeypatch.setenv(name, value.format(token))
+    for op, params in [("storage.uv", {"args": ("lock",)}), ("storage.sync", {}),
+                       ("storage.test", {})]:  # fmt: skip
+        e = err(d.dispatch(op, scope="p", **params), "INDEX_TOKEN_IN_PATH")
+        assert name in e.message and token not in e.message + e.hint
+        assert "UV_INDEX_<NAME>_PASSWORD" in e.hint
+    assert not fake.calls
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/simple",
+        "/artifactory/api/pypi/pypi-remote/simple",
+        "/api/v4/projects/12345678/packages/pypi/simple",
+        "/org/_packaging/3f2a5c1e-8b7d-4e6f-9a0b-1c2d3e4f5a6b/pypi/simple",
+        "/repository/pypi-group-2024/simple",
+    ],
+)
+def test_an_index_path_of_plain_words_and_ids_is_kept(d, project, fake, monkeypatch, path):
+    monkeypatch.setenv("UV_INDEX_URL", "https://mirror.example" + path)
+    ok(d.dispatch("storage.sync", scope="p"))
+
+
+def test_an_index_login_given_by_name_reaches_uv_hidden(d, project, fake, monkeypatch):
+    """`UV_INDEX_<NAME>_USERNAME` and `_PASSWORD`, the login of a `name=URL` entry, reach
+    uv as the index does, and its output hides them."""
+    monkeypatch.setenv("UV_INDEX", "corp=https://corp.example/simple")
+    monkeypatch.setenv("UV_INDEX_CORP_USERNAME", "corp-reader")
+    monkeypatch.setenv("UV_INDEX_CORP_PASSWORD", "C0rp-Passw0rd")
+    ok(d.dispatch("storage.sync", scope="p"))
+    (call,) = fake.calls
+    assert call.env["UV_INDEX_CORP_PASSWORD"] == "C0rp-Passw0rd"
+    assert "C0rp-Passw0rd" in call.hide and "corp-reader" in call.hide
+
+
+@pytest.mark.parametrize("op", ["storage.uv", "storage.sync"])
+def test_a_credential_uv_writes_into_the_project_is_taken_back(d, project, fake, monkeypatch, op):
+    """A backstop for what toft can't see coming: after each uv call, pyproject.toml and
+    uv.lock are searched for the index's login; found, both go back as they were."""
+    monkeypatch.setenv("UV_INDEX_URL", "https://reader:Ind3x-Passw0rd@mirror.example/simple")
+    pyproject = project / "pyproject.toml"
+    before = pyproject.read_bytes()
+    lock = project / "uv.lock"
+    assert not lock.exists()
+
+    def writes_the_login(call: Call) -> None:
+        url = call.env["UV_INDEX_URL"]
+        lock.write_text(f'[[package]]\nsource = {{ registry = "{url}" }}\n', encoding="utf-8")
+        pyproject.write_bytes(before + f"\n# {url}\n".encode())
+
+    command = "lock" if op == "storage.uv" else "sync"
+    fake.does[command] = writes_the_login
+    params = {"args": ("lock",)} if op == "storage.uv" else {}
+    e = err(d.dispatch(op, scope="p", **params), "UV_WROTE_SECRET")
+    assert "pyproject.toml" in e.message and "uv.lock" in e.message
+    assert "back as they were" in e.message
+    assert "Ind3x-Passw0rd" not in e.message + e.hint
+    assert pyproject.read_bytes() == before and not lock.exists()
+
+
+def test_a_lock_uv_writes_with_no_credential_is_kept(d, project, fake, monkeypatch):
+    monkeypatch.setenv("UV_INDEX_URL", "https://reader:Ind3x-Passw0rd@mirror.example/simple")
+    lock = project / "uv.lock"
+    fake.does["lock"] = lambda call: lock.write_text(
+        '[[package]]\nsource = { registry = "https://mirror.example/simple" }\n',
+        encoding="utf-8",
+    )
+    ok(d.dispatch("storage.uv", scope="p", args=("lock",)))
+    assert "mirror.example" in lock.read_text("utf-8")
 
 
 @pytest.mark.parametrize(
