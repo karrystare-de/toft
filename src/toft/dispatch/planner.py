@@ -46,9 +46,10 @@ from toft.core.names import WINDOWS_NAME_RULE, name_problem
 from toft.core.params import Params, parse
 from toft.dispatch.connectors import platform_owners
 from toft.dispatch.handler import Handler, HandlerContext
-from toft.dispatch.wire import FOLDER_WRITE, fields_to_json, to_json
+from toft.dispatch.wire import fields_to_json, to_json
 
 PROFILE = "profile"  # the `complete` metadata of a param that names a profile
+FOLDER_WRITE = "storage.write_file"  # the one operation a `path_under` grant can allow
 RESOLVE_OPERATION = "vault.resolve"  # a profile's platform and settings, never its secret
 # the vault's read that gives a profile's secret: S0, so only this name keeps `ask` from it
 SECRET_OPERATION = "vault.secret"

@@ -492,7 +492,7 @@ def test_ask_and_defer_refuse_a_runtime_operation(d):
 def test_an_answer_json_cannot_carry_is_not_json_naming_its_type_never_its_value(d, marker):
     e = error_of(lambda: planner(d).ask("storage.raw"))
     assert (e.code, e.category) == ("NOT_JSON", ErrorCategory.INVALID_INPUT)
-    assert e.message == "the report of storage.raw holds a bytes, which JSON cannot carry"
+    assert e.message == "the report of storage.raw: holds a bytes, which JSON cannot carry"
     assert marker not in f"{e.message} {e.hint}"
 
 

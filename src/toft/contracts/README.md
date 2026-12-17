@@ -13,7 +13,7 @@ console, and the runtime contracts, the messages main and a runtime exchange for
 | `envelope.py` | `RuntimeResult` and `RUNTIME_RESULT_SCHEMA_VERSION`, with the `Effect`s in it. |
 | `cursor.py` | A cursor's messages: `BatchRequest` and `BatchMessage`. |
 | `schema.py` | How every contract is read and kept: `field_of`, `enum_of`, `located_items`, `refuse_other_version`, `invalid_contract`, `frozen` and `never_stored`. |
-| `_wire.py` | `WireContract`, the base of every runtime contract, and how one turns into bytes and back (private). |
+| `_wire.py` | `WireContract`, the base of every runtime contract, and how one turns into bytes and back (private), and the one `NOT_JSON` refusal: `refuse_not_json(value, where)` and `not_json(where, found)`, exported here. |
 
 `ErrorCategory` (from `toft.core.errors`) is exported here too, so a reader of results needs
 only `toft.contracts`.
@@ -244,6 +244,10 @@ bytes are not UTF-8). Writing anything JSON cannot carry is `NOT_JSON`, naming i
 never its value: a NaN or infinity, a type such as a datetime, a key that is not text, or
 nesting too deep. Reading `NaN` or `Infinity`, bytes that are not UTF-8 JSON or not a JSON
 object, or nesting too deep, is `INVALID_CONTRACT`. No refusal quotes the bytes.
+
+`refuse_not_json(value, where)` is that writing refusal on its own, for what will cross
+later: the planner refuses an answer with it (`the report of storage.raw: holds a bytes,
+which JSON cannot carry`), so a plan and the ticket it builds refuse alike.
 
 ```python
 try:

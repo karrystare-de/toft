@@ -13,7 +13,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations. |
 | `planner.py` | The `Planner` and its `Plan`: what main works out before a runtime call runs, and the `Ticket` it builds. |
 | `connectors.py` | `platform_owners`: which plugin owns a profile's platform. |
-| `wire.py` | `to_json` and `fields_to_json`: params and reports as the JSON values that cross to a runtime. |
+| `wire.py` | `to_json` and `fields_to_json`: params and reports as the JSON values that cross to a runtime (sets sorted, paths as text, configs as their fields); the rest is refused with the contracts' own `refuse_not_json`. |
 
 `HandlerError` (from `toft.core.errors`) is exported here too.
 
@@ -397,7 +397,7 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 | `ASK_SECRET` | `ask` was given `vault.secret`. Only `profile` fetches a secret, and never in explain. |
 | `NOT_A_MAIN_OPERATION` | `ask` or `defer` was given a runtime operation: use `child`. |
 | `NOT_A_RUNTIME_OPERATION` | `child` was given an operation that runs in main: use `ask` or `defer`. |
-| `NOT_JSON` | An `ask` answer holds a value JSON cannot carry (bytes, a date, a decimal). The message names its type, never the value. |
+| `NOT_JSON` | An `ask` answer holds a value JSON cannot carry (bytes, a date, a decimal, a NaN), or is nested too deeply. The message names its type, never the value, in the contracts' words: `the report of storage.raw: holds a bytes, which JSON cannot carry`. |
 | `PROFILE_PLATFORM_UNOWNED` | No registered plugin's `connector_configs` holds the profile's platform. Raised before the secret is fetched. |
 | `PLAN_CYCLE` | A `child` loops back to an operation being planned. The hint shows the loop. The same child planned by two siblings is fine. |
 | `PLAN_WRITE_IN_DRY_RUN` | `ask` was given `write=True` in a dry run or explain. |
