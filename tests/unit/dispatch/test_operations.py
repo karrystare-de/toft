@@ -46,6 +46,7 @@ class Peek(Handler):
     safety_tier = "S0"
     runs_in = "runtime"
     hidden = True
+    tables = {"seen": {"id": str, "rows": int}}
 
     def on_handle(self, request: Request) -> Outcome:
         return Outcome()
@@ -92,6 +93,14 @@ def test_a_record_says_what_the_cli_completion_and_facades_need():
         runs_in="main",
         dry_run=True,
     )
+
+
+def test_a_record_gives_the_tables_a_report_holds_and_their_column_types():
+    """So a facade's `to_arrow()` types each column, even with no row or no value."""
+    peek, trim = registered(ModuleSpec("a", ModuleConfig, (Trim, Peek))).operations()
+    assert peek.tables == {"seen": {"id": str, "rows": int}}
+    assert trim.tables == {}
+    assert hash(peek)  # still a value: the tables are not part of its hash
 
 
 def test_hidden_child_only_runtime_and_tenantless_operations_say_so():

@@ -136,6 +136,16 @@ def test_a_literal_is_named_in_the_error_with_its_choices():
     assert "Set `mode` to one of: a, b. Did you mean `a`?" in e.hint
 
 
+def test_an_optional_literal_names_the_closest_choice_too():
+    @dataclass(frozen=True, kw_only=True)
+    class Staged(Params):
+        stage: Literal["designed", "captured"] | None = None
+
+    with pytest.raises(HandlerError) as e:
+        parse(Staged, {"stage": "desgined"})
+    assert "Set `stage` to one of: designed, captured. Did you mean `designed`?" in e.value.hint
+
+
 def test_an_internal_field_is_refused_at_the_top_and_taken_from_a_child_call():
     e = err({"table": "t", "classification": "public"})
     assert e.message == "P: `classification` is internal and cannot be set directly"

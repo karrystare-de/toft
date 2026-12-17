@@ -10,6 +10,7 @@ import pyarrow as pa
 import pytest
 
 from toft.api import Item, Rows, wrap
+from toft.api.rows import is_records
 from toft.contracts import ExecutionResult, Status
 from toft.core.errors import ErrorCategory, HandlerError
 
@@ -42,6 +43,55 @@ def test_an_item_shows_as_an_html_table_that_escapes_keys_and_values():
     html = item._repr_html_()
     assert "&lt;script&gt;" in html and "<script>" not in html
     assert "&lt;b&gt;key&lt;/b&gt;" in html and "<b>" not in html
+
+
+GRAPH = {
+    "nodes": {"id": str, "kind": str, "depth": int},
+    "links": {"id": str, "weight": float, "drawn": bool},
+}
+
+
+def test_an_item_s_declared_tables_are_rows_of_their_own():
+    nodes = [{"id": f"<n{i}>", "kind": None, "depth": i} for i in range(60)]
+    item = wrap(result({"nodes": nodes, "links": [], "note": "x"}), GRAPH)
+    assert isinstance(item, Item) and isinstance(item.nodes, Rows) and isinstance(item.links, Rows)
+    assert item.nodes.result is item.result and item["nodes"][0]["id"] == "<n0>"
+    html = item._repr_html_()
+    assert html.count("<table>") == 2  # the key and value table, then nodes; links is empty
+    assert "<p>nodes</p>" in html and "<p>links</p>" in html and "10 more rows" in html
+    assert "&lt;n0&gt;" in html and "<n0>" not in html
+    assert isinstance(wrap(result({"nodes": nodes, "x": 1})).nodes, list)  # undeclared: as given
+
+
+def test_a_declared_table_has_typed_columns_even_empty_or_all_none():
+    item = wrap(result({"nodes": [{"id": "a", "kind": None, "depth": 1}], "links": []}), GRAPH)
+    nodes = item.nodes.to_arrow()
+    assert nodes.schema == pa.schema(
+        [("id", pa.string()), ("kind", pa.string()), ("depth", pa.int64())]
+    )
+    links = item.links.to_arrow()
+    assert links.num_rows == 0
+    assert links.schema == pa.schema(
+        [("id", pa.string()), ("weight", pa.float64()), ("drawn", pa.bool_())]
+    )
+    assert item.links[:1].to_arrow().schema == links.schema  # a slice keeps its columns
+    one = wrap(result({"nodes": []}), {"nodes": GRAPH["nodes"]})
+    assert isinstance(one, Rows) and one.to_arrow().num_columns == 3
+
+
+def test_an_item_holding_tables_names_them_instead_of_one_arrow_row():
+    item = wrap(result({"nodes": [], "links": []}), GRAPH)
+    for convert in (item.to_arrow, item.to_pandas):
+        with pytest.raises(HandlerError) as caught:
+            convert()
+        assert caught.value.code == "RESULT_HAS_TABLES"
+        assert ".nodes.to_arrow()" in (caught.value.hint or "") and ".links" in caught.value.hint
+
+
+def test_a_list_of_records_is_a_list_or_tuple_of_mappings_and_nothing_else():
+    assert is_records([{"a": 1}, {"a": 2}]) and is_records(({"a": 1},)) and is_records([])
+    for value in ([{"a": 1}, 2], [1], "ab", {"a": 1}, None, [[("a", 1)]]):
+        assert not is_records(value), value
 
 
 def test_an_item_is_a_read_only_mapping_whose_keys_are_attributes():

@@ -33,8 +33,8 @@ def commands() -> list[str]:
 
 def test_the_commands_a_person_runs():
     assert commands() == [
-        "describe", "doctor", "find", "get", "link", "recent", "related", "set_stage",
-        "set_status", "sort", "tag", "types", "unlink", "untag", "views",
+        "describe", "doctor", "find", "get", "graph", "link", "recent", "related", "search",
+        "set_stage", "set_status", "sort", "tag", "types", "unlink", "untag", "views",
     ]  # fmt: skip
 
 
@@ -45,9 +45,11 @@ def test_every_artifacts_command_takes_json(made, capsys):
         "doctor": [],
         "find": ["--name", "report"],
         "get": [a],
+        "graph": [a, "--depth", "2"],
         "link": [a, "explains", made["b"]],
         "recent": [],
         "related": [a],
+        "search": ["report", "--type", "report", "--stage", "designed"],
         "set_stage": [a, "designed"],
         "set_status": [made["b"], "archived"],
         "sort": [a],
@@ -79,11 +81,33 @@ def test_tab_offers_artifact_names_types_and_at_last(made, capsys):
     words = complete("artifacts", "get", "")
     assert {"first report", "second", "work", "@last"} <= set(words)
     assert "@last-run" not in words
-    assert {"report", "note", "scope", "project", "lake"} <= set(
-        complete("artifacts", "find", "--type", "")
-    )
+    for command in ("find", "search", "graph"):
+        assert {"report", "note", "scope", "project", "lake"} <= set(
+            complete("artifacts", command, "--type", "")
+        )
+    for command in ("search", "graph"):
+        assert {"captured", "designed", "in_use"} <= set(
+            complete("artifacts", command, "--stage", "")
+        )
+        assert {"tenant", "personal"} <= set(complete("artifacts", command, "--level", ""))
     assert {"derived_from", "mentions"} <= set(complete("artifacts", "link", made["a"], ""))
     assert "@last" in complete("storage", "show", "")
+
+
+def test_search_prints_a_table_with_its_snippets(made, capsys):
+    with Session("acme") as s:
+        ok(s.dispatch("artifacts.describe", id=made["b"], text="the second report's figures"))
+    assert main(["--tenant", "acme", "artifacts", "search", "report"]) == 0
+    out = capsys.readouterr().out
+    assert "first report" in out and "**report**" in out and "{" not in out
+    assert main(["--tenant", "acme", "artifacts", "search", ""]) == 2
+    assert "toft artifacts search" in capsys.readouterr().err
+
+
+def test_graph_prints_its_nodes_and_links_as_tables(made, capsys):
+    assert main(["--tenant", "acme", "artifacts", "graph", made["a"]]) == 0
+    out = capsys.readouterr().out
+    assert "nodes:" in out and "links:" in out and "supports" in out and "{" not in out
 
 
 def test_types_lists_each_module_s_types(made):

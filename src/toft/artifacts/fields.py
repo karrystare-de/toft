@@ -20,6 +20,7 @@ from toft.core.redact import Scrubber, is_secret_name
 
 NAME_MAX = 200
 TAG_MAX = 100
+KIND_MAX = 50
 DESCRIPTION_MAX = 2000
 SHOWN_MAX = 100  # a reference a message repeats is at most this long
 SECRET_MIN = 8  # a value after a secret's name shorter than this is no secret
@@ -49,11 +50,11 @@ def looks_secret(text: str) -> bool:
 
 def secret_shaped(value: str) -> bool:
     """Whether a value after a secret's name looks like a secret: `SECRET_MIN` characters
-    of two kinds (lower, upper, digit, symbol), or `SECRET_PLAIN` in one word."""
+    of two classes (lower, upper, digit, symbol), or `SECRET_PLAIN` in one word."""
     text = _SCHEME.sub("", value.strip().strip("'\""), count=1).strip()
     if " " in text or len(text) < SECRET_MIN:
         return False
-    kinds = sum(
+    classes = sum(
         (
             any(c.islower() for c in text),
             any(c.isupper() for c in text),
@@ -61,7 +62,7 @@ def secret_shaped(value: str) -> bool:
             any(not c.isalnum() and c not in "_-./" for c in text),
         )
     )
-    return kinds >= 2 or len(text) >= SECRET_PLAIN
+    return classes >= 2 or len(text) >= SECRET_PLAIN
 
 
 def refuse_secret(text: str, field: str) -> None:
@@ -107,6 +108,11 @@ def name_key(value: str) -> str:
     return unicodedata.normalize("NFC", unicodedata.normalize("NFC", value).strip().casefold())
 
 
+def kind(value: str | None) -> str | None:
+    """A kind, as its module names it within a type (a document's `design`), or None."""
+    return None if value is None else one_line(value, "kind", KIND_MAX)
+
+
 def description(value: str | None) -> str | None:
     """A description ('' or None clears it), at most `DESCRIPTION_MAX` characters."""
     text = unicodedata.normalize("NFC", value or "").strip()
@@ -146,3 +152,14 @@ def tag_matches(wanted: str, tag: str) -> bool:
     """Whether `tag` is `wanted` or nested under it, in any case."""
     w, t = wanted.casefold(), tag.casefold()
     return t == w or t.startswith(w + "/")
+
+
+def has_tags(have: Sequence[str], wanted: Sequence[str]) -> bool:
+    """Whether `have` holds each tag `wanted`, itself or one nested under it, in any case."""
+    return all(any(tag_matches(w, t) for t in have) for w in wanted)
+
+
+def check_limit(limit: int) -> None:
+    """INVALID_PARAMS for a `limit` below 1: a list of at most no rows is a mistake."""
+    if limit < 1:
+        raise invalid("`limit` is below 1", "Pass --limit 1 or more.")

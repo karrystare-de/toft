@@ -67,6 +67,15 @@ def test_a_nested_tag_is_found_by_its_parent(s):
         err(s.dispatch("artifacts.tag", id=a, tags=bad), "INVALID_PARAMS")
 
 
+def test_find_keeps_how_many_tags_it_filtered_on_never_the_tags(s):
+    """The tags filter is the same field as search's and graph's: history keeps a count."""
+    reg(s, "awr", tags=["quinceorchard"])
+    result = s.dispatch("artifacts.find", tags=["quinceorchard", "q3"])
+    shown = ok(s.dispatch("runs.show", run_id=result.run_id))
+    assert shown["params"]["tags"] == "<2 not recorded>"
+    assert "quinceorchard" not in str(shown)
+
+
 def test_find_exact_matches_the_whole_name_before_the_limit(s):
     """A part of a name matches many artifacts, newest first, cut at `limit`; `exact` asks
     for one name, so newer names that contain it never push it out."""

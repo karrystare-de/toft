@@ -17,10 +17,11 @@ from toft.artifacts.catalog import (
     Stage,
     now,
 )
-from toft.artifacts.levels import RUN, Levels
+from toft.artifacts.levels import RUN, Levels, personal_part
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.params import Params
+from toft.core.personal import PERSONAL, personal_read_only
 from toft.dispatch import Request
 
 TAGS = {
@@ -224,8 +225,9 @@ class Sort(ArtifactsHandler):
 
 
 class Link(ArtifactsHandler):
-    """Link an artifact to another one, to a run (run:RUN_ID) or, from a tenant, to a personal
-    artifact (personal:NAME)."""
+    """Link an artifact to another one, to a run (run:RUN_ID) or to a personal artifact.
+
+    A personal artifact is named personal:NAME, from a tenant."""
 
     name = "artifacts.link"
     params_cls = LinkParams
@@ -268,16 +270,21 @@ class Link(ArtifactsHandler):
 
 
 class Unlink(ArtifactsHandler):
-    """Remove one link (its id: toft artifacts related ID). Removing a supersedes link makes
-    the artifact it superseded active again."""
+    """Remove one link, by its id (toft artifacts related ID).
+
+    Removing a supersedes link makes the artifact it superseded active again."""
 
     name = "artifacts.unlink"
     params_cls = UnlinkParams
     history_keys = ("id", "link_id")
 
     def run(self, levels: Levels, p: UnlinkParams, r: Request) -> Report:
+        given = p.link_id.strip()
+        part = personal_part(given)
+        if part is not None and levels.from_tenant:  # one of personal's links
+            raise personal_read_only(PERSONAL, self.name)
         cat = self.catalog(levels)
-        link = self.find(cat, p.link_id)
+        link = self.find(cat, given if part is None else part)
         with cat.transaction():
             cat.drop_link(link.id)
             if link.type == "supersedes":  # the target is no longer superseded

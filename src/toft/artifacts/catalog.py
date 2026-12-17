@@ -1,7 +1,7 @@
 """The artifacts catalog (`catalogs/artifacts.sqlite`): one row per artifact, the typed links
-between artifacts (and from an artifact to a run or a personal artifact), and the saved views,
-pins and recent artifacts of the level it belongs to. Every statement on its tables is a
-method here.
+between artifacts (and from an artifact to a run or a personal artifact), the saved views,
+pins and recent artifacts of the level it belongs to, and the search index over the
+artifacts' names, descriptions and tags. Every statement on its tables is a method here.
 
 A name is kept in NFC, and compared by `name_key` (its NFC form, casefolded): `Report` and
 `report` are one name, unique per type among active artifacts."""
@@ -9,11 +9,14 @@ A name is kept in NFC, and compared by `name_key` (its NFC form, casefolded): `R
 from __future__ import annotations
 
 import json
+import sqlite3
 from dataclasses import dataclass, fields
 from datetime import UTC, datetime
 from typing import Any, Literal, get_args
 
+from toft.core.ages import stamp
 from toft.core.catalog import Catalog, CatalogPaths
+from toft.core.errors import ErrorCategory, HandlerError
 
 ArtifactStatus = Literal["active", "archived", "superseded"]
 Stage = Literal[
@@ -36,6 +39,55 @@ STAGES: tuple[str, ...] = get_args(Stage)
 LINK_TYPES: tuple[str, ...] = get_args(LinkType)
 OWNER = "owner"  # a link's `written_by` when the owner wrote it, not a module
 MAIN = "main"  # `made_in` for what was made in main, not in a project
+
+# The search index (migration 2) is an FTS5 table of each artifact's name, description, tags
+# (as text: `a, b/c`, JSON's escapes read) and name_key, under the artifact's rowid, kept in
+# step by triggers: every write to a row writes the index in the same statement, so no crash
+# can fall between the two. It keeps its own copy of the text (an external-content table
+# would read the tags through json_each, which FTS5 may not run), so a snippet needs nothing
+# else. name_key is indexed too, so a name matches casefolded (STRASSE finds Straße), as
+# `find` compares names; unicode61 folds a description's or tag's case letter by letter, so
+# there ß and ss stay apart. Only a VACUUM could renumber the rowids, and toft never runs one
+# on a catalog.
+_TAGS = "(SELECT group_concat(value, ', ') FROM json_each({0}.tags))"
+# How much a match counts in each indexed column (bm25), in the index's order: the name most,
+# then a tag, then the description. name_key counts as the name, as each name is in both.
+WEIGHTS = {"name": 4.0, "description": 1.0, "tags": 2.0, "name_key": 4.0}
+_INDEXED = ", ".join(WEIGHTS)
+
+
+def _indexed(row: str) -> str:
+    """The indexed values of `row` (`new`, `old`, or a table), in `_INDEXED`'s order."""
+    return f"{row}.name, {row}.description, {_TAGS.format(row)}, {row}.name_key"
+
+
+SEARCH = "artifacts_search"
+TRIGGERS = ("artifacts_search_add", "artifacts_search_drop", "artifacts_search_change")
+# The search index and what keeps it in step, filled from the rows: migration 2 makes it, and
+# `rebuild_index` makes it again.
+SEARCH_INDEX = (
+    f"""CREATE VIRTUAL TABLE {SEARCH} USING fts5(
+        {_INDEXED}, tokenize = 'unicode61 remove_diacritics 2'
+    )""",
+    f"""CREATE TRIGGER {TRIGGERS[0]} AFTER INSERT ON artifacts BEGIN
+        INSERT INTO {SEARCH} (rowid, {_INDEXED}) VALUES (new.rowid, {_indexed("new")});
+    END""",
+    f"""CREATE TRIGGER {TRIGGERS[1]} AFTER DELETE ON artifacts BEGIN
+        DELETE FROM {SEARCH} WHERE rowid = old.rowid;
+    END""",
+    f"""CREATE TRIGGER {TRIGGERS[2]}
+        AFTER UPDATE OF name, name_key, description, tags ON artifacts BEGIN
+        DELETE FROM {SEARCH} WHERE rowid = old.rowid;
+        INSERT INTO {SEARCH} (rowid, {_INDEXED}) VALUES (new.rowid, {_indexed("new")});
+    END""",
+    f"""INSERT INTO {SEARCH} (rowid, {_INDEXED})
+        SELECT rowid, {_indexed("artifacts")} FROM artifacts""",
+)
+INDEX_BROKEN = "SEARCH_INDEX_STALE"  # the search index is out of step, damaged or gone
+# how a person rebuilds the index of their level, and of personal from a tenant
+REPAIR = "toft artifacts doctor --repair"
+PERSONAL_REPAIR = "toft --tenant personal artifacts doctor --repair"
+
 
 MIGRATIONS = (
     f"""
@@ -90,22 +142,26 @@ MIGRATIONS = (
     CREATE UNIQUE INDEX views_name ON views (name) WHERE kind = 'view';
     CREATE UNIQUE INDEX views_artifact ON views (kind, artifact) WHERE kind != 'view'
     """,
+    # 2: an artifact's kind (a document's note or design), and the search index
+    ";\n".join(("ALTER TABLE artifacts ADD COLUMN kind TEXT", *SEARCH_INDEX)),
 )
 
 
 def now() -> str:
-    """The time a row records, in UTC, to the millisecond: `find` sorts on it."""
-    return datetime.now(UTC).isoformat(timespec="milliseconds")
+    """The time a row records now: `find` sorts on it."""
+    return stamp(datetime.now(UTC))
 
 
 @dataclass(frozen=True)
 class ArtifactRow:
     """An artifact, as its row holds it: `tags` read from their JSON, `unsorted` as yes/no.
+    `kind` is what its module calls it within its type (a document's `design`), if anything;
     `made_in` is `main` or the id of the project it was made in; `prior_stage` is the stage
     it had before it was archived, where leaving `archived` returns it."""
 
     id: str
     type: str
+    kind: str | None
     module: str
     name: str
     name_key: str
@@ -176,18 +232,65 @@ class ViewRow:
 
 @dataclass(frozen=True)
 class Filter:
-    """What `find` narrows on in the catalog: a type, a whole name (its `name_key`), a status
-    (None: every one), a stage, and whether it waits in the inbox."""
+    """What the catalog narrows artifacts on: a type, a whole name (its `name_key`), a status
+    (None: every one), a stage, whether it waits in the inbox, a time it was last changed
+    (`date` updated) or made (created) at or `since` and `before` (as `stamp` writes them),
+    and only these ids. Each None takes every artifact."""
 
     type: str | None = None
     name_key: str | None = None
     status: str | None = "active"
     stage: str | None = None
     unsorted: bool | None = None
+    since: str | None = None
+    before: str | None = None
+    date: Literal["updated", "created"] = "updated"
+    ids: tuple[str, ...] | None = None
+
+    def where(self, alias: str = "") -> tuple[str, tuple[Any, ...]]:
+        """The SQL condition on the artifacts' columns (`alias.` before each), and its
+        values: each part is fixed text, each value bound."""
+        a = f"{alias}." if alias else ""
+        at = {"updated": f"{a}updated_at", "created": f"{a}created_at"}[self.date]
+        parts = (
+            (f"{a}type = ?", self.type),
+            (f"{a}name_key = ?", self.name_key),
+            (f"{a}status = ?", self.status),
+            (f"{a}stage = ?", self.stage),
+            (f"{a}unsorted = ?", None if self.unsorted is None else int(self.unsorted)),
+            (f"{at} >= ?", self.since),
+            (f"{at} < ?", self.before),
+            (f"{a}id IN (SELECT value FROM json_each(?))", _listed(self.ids)),
+        )
+        kept = [(sql, value) for sql, value in parts if value is not None]
+        return " AND ".join(sql for sql, _ in kept) or "1", tuple(v for _, v in kept)
+
+
+def _listed(ids: tuple[str, ...] | None) -> str | None:
+    return None if ids is None else json.dumps(list(ids))
 
 
 _SELECT = f"SELECT {', '.join(COLUMNS)} FROM artifacts"
 _NEWEST = "ORDER BY updated_at DESC, id DESC"
+
+# What a search hit's text marks: the start and the end of a matched word, and text cut out.
+# The marks are control characters, which no name or tag holds, so a caller tells a match
+# from the text (a description given them shows them as marks).
+MATCH_START, MATCH_END, CUT = "\x02", "\x03", "\u2026"
+SNIPPET_WORDS = 12  # a snippet holds about this many words around the match
+
+
+@dataclass(frozen=True)
+class SearchHit:
+    """An artifact a search matched: its row, its rank (lower is better), and its name,
+    description and tags with each matched word marked (`MATCH_START`, `MATCH_END`); the
+    description and the tags cut to about `SNIPPET_WORDS` words around the match (`CUT`)."""
+
+    row: ArtifactRow
+    rank: float
+    name: str
+    description: str | None
+    tags: str | None
 
 
 class ArtifactCatalog(Catalog):
@@ -224,13 +327,107 @@ class ArtifactCatalog(Catalog):
 
     def found(self, f: Filter) -> list[ArtifactRow]:
         """The artifacts `f` narrows to, the newest change first."""
-        unsorted = None if f.unsorted is None else int(f.unsorted)
-        return self._rows(
-            "(? IS NULL OR type = ?) AND (? IS NULL OR name_key = ?) AND (? IS NULL OR status = ?)"
-            " AND (? IS NULL OR stage = ?) AND (? IS NULL OR unsorted = ?)",
-            (f.type, f.type, f.name_key, f.name_key, f.status, f.status, f.stage, f.stage,
-             unsorted, unsorted),
-        )  # fmt: skip
+        return self._rows(*f.where())
+
+    def matching(self, query: str, f: Filter) -> list[SearchHit]:
+        """The artifacts an FTS5 `query` matches that `f` narrows to, the best first (then
+        the newest change)."""
+        weights = ", ".join(str(w) for w in WEIGHTS.values())
+        marks = (MATCH_START, MATCH_END)
+        cut = (*marks, CUT, SNIPPET_WORDS)
+        narrowed, values = f.where("a")
+        rows = self.query(
+            f"SELECT {', '.join(f'a.{c}' for c in COLUMNS)}, "
+            f"bm25(artifacts_search, {weights}) AS search_rank, "
+            "highlight(artifacts_search, 0, ?, ?) AS search_name, "
+            "snippet(artifacts_search, 1, ?, ?, ?, ?) AS search_description, "
+            "snippet(artifacts_search, 2, ?, ?, ?, ?) AS search_tags "
+            "FROM artifacts_search JOIN artifacts AS a ON a.rowid = artifacts_search.rowid "
+            f"WHERE artifacts_search MATCH ? AND {narrowed} "
+            "ORDER BY search_rank, a.updated_at DESC, a.id DESC",
+            (*marks, *cut, *cut, query, *values),
+        )
+        return [
+            SearchHit(
+                ArtifactRow(**{c: r[c] for c in COLUMNS}),
+                r["search_rank"],
+                r["search_name"],
+                r["search_description"],
+                r["search_tags"],
+            )
+            for r in rows
+        ]
+
+    # -- the search index -----------------------------------------------------------------
+
+    def index_problem(self) -> str | None:
+        """What is wrong with the search index, or None when it is whole and in step: it is
+        missing, a trigger that keeps it in step is gone, FTS5's integrity check fails (a
+        damaged block), or it holds other text than the rows (a VACUUM renumbered them)."""
+        held = self.query("SELECT name FROM sqlite_master WHERE type IN ('table', 'trigger')")
+        missing = {SEARCH, *TRIGGERS} - {r["name"] for r in held}
+        if SEARCH in missing:
+            return "the search index is missing"
+        if missing:
+            return "changes no longer reach the search index: a trigger is missing"
+        try:
+            self.execute(f"INSERT INTO {SEARCH} ({SEARCH}) VALUES ('integrity-check')")
+        except HandlerError as exc:
+            if exc.code != INDEX_BROKEN:
+                raise
+            return "the search index is damaged"
+        text = self.query(f"SELECT rowid, {_INDEXED} FROM {SEARCH} ORDER BY rowid")
+        rows = self.query(f"SELECT rowid, {_indexed('artifacts')} FROM artifacts ORDER BY rowid")
+        if [tuple(r.values()) for r in text] != [tuple(r.values()) for r in rows]:
+            return "the search index holds other text than the artifacts"
+        return None
+
+    def rebuild_index(self) -> None:
+        """Make the search index and its triggers again, from the rows: dropping it reads
+        none of it, so a damaged one goes too."""
+        with self.transaction():
+            for trigger in TRIGGERS:
+                self.execute(f"DROP TRIGGER IF EXISTS {trigger}")
+            self.execute(f"DROP TABLE IF EXISTS {SEARCH}")
+            for statement in SEARCH_INDEX:
+                self.execute(statement)
+
+    def _damaged(self, name: str) -> HandlerError:
+        """A damaged virtual table is the search index (the catalog's only one): the rows are
+        whole, so it is rebuilt from them, never restored from a backup."""
+        if name != "SQLITE_CORRUPT_VTAB":
+            return super()._damaged(name)
+        return self._index_broken("is damaged")
+
+    def _statement_failed(self, code: int, name: str) -> HandlerError:
+        """A statement that failed while the search index is gone (a trigger writes to it)
+        failed for that."""
+        if code == sqlite3.SQLITE_ERROR and self._index_gone():
+            return self._index_broken("is missing")
+        return super()._statement_failed(code, name)
+
+    def _index_gone(self) -> bool:
+        """Whether the search index's table is gone, asked of the open connection itself:
+        a refusal is being chosen, so nothing here may fail into another."""
+        con = self._con
+        if con is None:
+            return False
+        try:
+            found = con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (SEARCH,)
+            ).fetchone()
+        except sqlite3.Error:
+            return False
+        return found is None
+
+    def _index_broken(self, what: str) -> HandlerError:
+        repair = PERSONAL_REPAIR if self.read_only else REPAIR
+        return HandlerError(
+            ErrorCategory.RESOURCE,
+            INDEX_BROKEN,
+            f"the search index in {self.path.name} {what}; the artifacts are whole",
+            f"Make it again from the artifacts: {repair}",
+        )
 
     def of_module(self, module: str) -> list[ArtifactRow]:
         return self._rows("module = ?", (module,))

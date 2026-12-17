@@ -17,6 +17,10 @@ if TYPE_CHECKING:
 
 HTML_ROWS = 50  # a notebook shows at most this many rows, and says how many more there are
 TEXT_WIDTH = 40  # a plain table cuts a longer cell
+# a declared column's Python type, as Arrow types it (`Handler.tables`)
+ARROW_TYPES = {str: "string", int: "int64", float: "float64", bool: "bool_"}
+
+type Columns = Mapping[str, type]
 
 
 def cell(value: Any) -> str:
@@ -75,14 +79,24 @@ class _Table:
     def _records(self) -> list[dict[str, Any]]:
         raise NotImplementedError
 
+    def _columns(self) -> Columns | None:
+        """The declared columns and their types, if any: Arrow then types each one."""
+        return None
+
     def to_arrow(self) -> pyarrow.Table:
-        """The records as a `pyarrow.Table`."""
+        """The records as a `pyarrow.Table`; a declared table's columns have their types,
+        even with no row, or no value in a column."""
         import pyarrow as pa
 
-        return pa.Table.from_pylist(self._records())
+        records, columns = self._records(), self._columns()
+        if columns is None:
+            return pa.Table.from_pylist(records)
+        schema = pa.schema([(name, getattr(pa, ARROW_TYPES[t])()) for name, t in columns.items()])
+        return pa.Table.from_pylist(records, schema=schema)
 
     def to_pandas(self) -> Any:
         """The records as a `pandas.DataFrame`; NOT_INSTALLED when pandas is not installed."""
+        records = self._records()
         try:
             import pandas as pd
         except ImportError:
@@ -93,7 +107,7 @@ class _Table:
                 "Use .to_arrow(), which needs nothing more, or install pandas beside toft: "
                 "uv pip install pandas",
             ) from None
-        return pd.DataFrame(self._records())
+        return pd.DataFrame(records)
 
 
 class Item(_Table, Mapping[str, Any]):
@@ -101,10 +115,22 @@ class Item(_Table, Mapping[str, Any]):
 
     `item.name` and `item["name"]` are the same. Keys named like a mapping method (`items`,
     `keys`, `values`, `get`) or starting with `_` are reached only as `item["items"]`.
-    `result` is the call's `ExecutionResult` (its run id and warnings)."""
+    `result` is the call's `ExecutionResult` (its run id and warnings). A list of records
+    `tables` declares (a graph's `nodes` and `links`) is `Rows` with those columns; an item
+    holding one turns into no single Arrow row: take each table's own."""
 
-    def __init__(self, data: Mapping[str, Any], result: ExecutionResult | None = None) -> None:
-        self._data = dict(data)
+    def __init__(
+        self,
+        data: Mapping[str, Any],
+        result: ExecutionResult | None = None,
+        tables: Mapping[str, Columns] | None = None,
+    ) -> None:
+        declared = tables or {}
+        self._data = {
+            k: Rows(v, result, declared[k]) if k in declared and is_records(v) else v
+            for k, v in data.items()
+        }
+        self._tables = [k for k, v in self._data.items() if isinstance(v, Rows)]
         self.result = result
 
     def __getitem__(self, key: str) -> Any:
@@ -127,12 +153,27 @@ class Item(_Table, Mapping[str, Any]):
         return [*super().__dir__(), *self._data]
 
     def __repr__(self) -> str:
-        return "\n".join(f"{visible(k)}: {cell(v)}" for k, v in self._data.items()) or "(empty)"
+        flat = [f"{visible(k)}: {cell(v)}" for k, v in self._data.items() if k not in self._tables]
+        tables = [f"{visible(k)}:\n{self._data[k]!r}" for k in self._tables]
+        return "\n".join(flat + tables) or "(empty)"
 
     def _repr_html_(self) -> str:
-        return _html_table(["key", "value"], [[k, v] for k, v in self._data.items()])
+        """A key and value table, and each table below it, under its key."""
+        flat = [[k, v] for k, v in self._data.items() if k not in self._tables]
+        out = [_html_table(["key", "value"], flat)] if flat or not self._tables else []
+        for key in self._tables:
+            out.append(f"<p>{html.escape(key)}</p>\n{self._data[key]._repr_html_()}")
+        return "\n".join(out)
 
     def _records(self) -> list[dict[str, Any]]:
+        if self._tables:
+            listed = ", ".join(f".{k}.to_arrow()" for k in self._tables)
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "RESULT_HAS_TABLES",
+                f"this result holds {len(self._tables)} tables, which make no single row",
+                f"Take one table: {listed} (or .to_pandas()).",
+            )
         return [dict(self._data)]
 
 
@@ -141,10 +182,14 @@ class Rows(_Table, Sequence[dict[str, Any]]):
     `result` is the call's `ExecutionResult`."""
 
     def __init__(
-        self, rows: Sequence[Mapping[str, Any]], result: ExecutionResult | None = None
+        self,
+        rows: Sequence[Mapping[str, Any]],
+        result: ExecutionResult | None = None,
+        columns: Columns | None = None,
     ) -> None:
         self._rows = [dict(r) for r in rows]
         self.result = result
+        self.columns = dict(columns) if columns is not None else None
 
     @overload
     def __getitem__(self, i: int) -> dict[str, Any]: ...
@@ -153,7 +198,9 @@ class Rows(_Table, Sequence[dict[str, Any]]):
     def __getitem__(self, i: slice) -> Rows: ...
 
     def __getitem__(self, i: int | slice) -> dict[str, Any] | Rows:
-        return Rows(self._rows[i], self.result) if isinstance(i, slice) else self._rows[i]
+        if isinstance(i, slice):
+            return Rows(self._rows[i], self.result, self.columns)
+        return self._rows[i]
 
     def __len__(self) -> int:
         return len(self._rows)
@@ -172,10 +219,15 @@ class Rows(_Table, Sequence[dict[str, Any]]):
     def _records(self) -> list[dict[str, Any]]:
         return [dict(r) for r in self._rows]
 
+    def _columns(self) -> Columns | None:
+        return self.columns
+
+
+def is_records(value: Any) -> bool:
+    """Whether `value` is a list of records (mappings), which shows as a table."""
+    return isinstance(value, list | tuple) and all(isinstance(r, Mapping) for r in value)
+
 
 def is_table(report: Mapping[str, Any]) -> bool:
     """Whether a report is one list of records, which shows as a table."""
-    if len(report) != 1:
-        return False
-    (only,) = report.values()
-    return isinstance(only, list | tuple) and all(isinstance(r, Mapping) for r in only)
+    return len(report) == 1 and is_records(next(iter(report.values())))
