@@ -14,7 +14,16 @@ import pytest
 
 from toft.core.config import Config
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.params import FieldInfo, Params, describe, parse, sanitize
+from toft.core.params import (
+    GLOBAL_FLAG_NAMES,
+    FieldInfo,
+    Params,
+    describe,
+    global_flag_clashes,
+    is_option_block,
+    parse,
+    sanitize,
+)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -580,3 +589,26 @@ def test_describe_gives_the_operation_a_field_holds_the_params_of():
     operation, params = describe(Explain)
     assert params.params_of == "operation"
     assert operation.params_of is None
+
+
+@dataclass(frozen=True, kw_only=True)
+class Opts(Config):
+    pretty: bool = False
+
+
+@dataclass(frozen=True, kw_only=True)
+class Clashing(Params):
+    tenant: str
+    version_: int = 1  # `version_` is --version on the CLI
+    environment: str | None = None
+    json: Opts | dict = field(default_factory=dict)  # an option block: --json-opts
+    help: str = field(default="", metadata={"internal": True})  # never on the CLI
+    table: str = ""
+
+
+def test_a_field_named_like_a_global_cli_flag_clashes_unless_it_is_an_option_block():
+    assert GLOBAL_FLAG_NAMES == ("json", "tenant", "environment", "help", "version")
+    assert global_flag_clashes(Clashing) == ["tenant", "version_", "environment"]
+    assert global_flag_clashes(P) == []
+    assert is_option_block(Opts | dict) and is_option_block(Opts)
+    assert not is_option_block(dict) and not is_option_block(str | None)

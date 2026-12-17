@@ -1,0 +1,138 @@
+# Plugins
+
+A plugin is one feature of toft in its own package: `plugins/<name>/`, installed as
+`toft-<name>` and imported as `toft_<name>`. The repository is a uv workspace, so every folder
+under `plugins/` is a member. This page is the guide for writing one. Copy the closest existing
+plugin (`echo` is the smallest) instead of starting from nothing.
+
+## Layout
+
+```
+plugins/<name>/
+  pyproject.toml     name "toft-<name>"; base dependency: toft only (a workspace source)
+                     [project.optional-dependencies]: `run` (execution dependencies) and one
+                     extra per engine, named after its platform (`oracle`, `postgres`, `sftp`)
+                     [tool.toft]: title, summary, module, tags, features (extra -> help)
+  README.md          generated above the notes markers, hand-written below
+  src/toft_<name>/
+    __init__.py      MODULE = ModuleSpec(...)
+    configs.py       module config and connector configs (light)
+    params.py        Params classes (light)
+    handlers.py      handlers with `runs_in` (light: no driver at import time)
+    cli.py, facade.py
+    types/<engine>/  driver code, imported lazily inside on_init or on_handle
+  tests/             unit tests with fake drivers, never shipped
+```
+
+`plugins/echo/` shows the smallest working shape: `pyproject.toml`, `README.md`,
+`src/toft_echo/{__init__,params,handlers}.py` and `tests/test_echo.py`.
+
+## The light part
+
+Everything outside `types/` is the light part. It imports with only `toft` installed, because
+main imports every plugin's `MODULE`, `cli` and `facade` to build the CLI, completion and help.
+Never import a driver there.
+
+- A plugin imports only itself, `toft.core.*`, `toft.dispatch` and `toft.contracts`. It
+  reaches another module through child dispatch, `self.context.dispatch(...)` (see
+  [the dispatch README](../src/toft/dispatch/README.md)).
+- Drivers (`oracledb`, `psycopg`, `paramiko`, `exchangelib`, `deltalake`, `duckdb`) are
+  imported only in `types/<engine>/`, lazily: inside `on_init` or `on_handle`, never at the
+  top of a module. `deltalake` and `duckdb` belong to the `dataset` and `pipeline` plugins
+  only. `keyring` belongs to main's vault: a plugin never imports it.
+- The packages of a plugin's other extras (its features) are imported only in `types/`,
+  lazily, like drivers: main may not have them.
+- A plugin that exists only for tests sets `[tool.toft] internal = true`. Main does not
+  depend on it and `toft.modules` does not list it; tests register it.
+- A first-party plugin (main installs it) is named in three places: the root
+  `pyproject.toml`'s `main` extra, its `[tool.uv.sources]` (`{ workspace = true }`), and
+  `toft.modules.FIRST_PARTY`. `toft.modules.MODULES` imports `toft_<name>` when it is first
+  read, never when `toft.modules` is imported.
+
+## Features
+
+- The base feature `<plugin>` installs the plugin with its `run` extra. A plugin with no
+  execution dependencies has an empty `run` extra (`run = []`, as echo has).
+- An engine feature is `<plugin>[<platform>]`. A profile's platform names the feature
+  directly; the plugin whose `ModuleSpec.connector_configs` holds that platform owns it, so
+  `db[oracle]` is the db plugin's `oracle` extra.
+- Every dependency has a lower bound and a cap on the next major. The one exception is
+  toft itself: a plugin names it bare (`dependencies = ["toft"]`) and takes it from the
+  workspace (`[tool.uv.sources] toft = { workspace = true }`), so it always gets the toft
+  beside it.
+
+## `runs_in`
+
+Every handler declares `runs_in`, `"main"` (the default) or `"runtime"`:
+
+- `main`: needs nothing beyond main's own dependencies, such as an operation on the plugin's
+  catalog.
+- `runtime`: touches a driver or a remote system. The Dispatcher builds the call's params and
+  records its run as for any call, then hands it to the executor, which runs it in a runtime
+  (built from the call's features) instead of in main. With no executor registered the call
+  is `NO_EXECUTOR`.
+
+`Dispatcher.register` refuses anything else with `INVALID_RUNS_IN`.
+
+```python
+from toft.dispatch import Handler, Outcome, Request
+from toft_echo.params import SayParams
+
+
+class Say(Handler):
+    """Say the text back (a fixture for runtime routing)."""
+
+    name = "echo.say"
+    module = "echo"
+    params_cls = SayParams
+    safety_tier = "S0"
+    runs_in = "runtime"
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report={"text": request.params.text})
+```
+
+## Tests
+
+- Unit tests live in `plugins/<name>/tests/` and use fake drivers: no network, no database.
+- Test an operation through the Dispatcher: register the plugin's `MODULE` and dispatch.
+  Drive a handler directly only for lifecycle and edge cases.
+- A `runtime` operation needs an executor. Until the runtimes module provides one, register a
+  small module whose spec sets `executor` to a stand-in that runs the call's handler in the
+  test's process, as `plugins/echo/tests/test_echo.py` does:
+
+  ```python
+  import toft_echo
+  from toft.core.config import ModuleConfig
+  from toft.dispatch import Dispatcher, ModuleSpec, NullRunStore
+
+
+  class InProcess:
+      """Runs a runtime call's handler here, as a runtime would (a test stand-in)."""
+
+      def __init__(self, context):
+          self.context = context
+
+      def execute(self, call):
+          handler = call.handler()
+          handler.init(self.context)
+          try:
+              return handler.handle(call.request)
+          finally:
+              handler.shutdown()
+
+      def close(self):
+          pass
+
+
+  def test_say():
+      d = Dispatcher(None, {}, NullRunStore())
+      d.register(toft_echo.MODULE)
+      d.register(ModuleSpec("runner", ModuleConfig, (), executor=InProcess))
+      assert dict(d.dispatch("echo.say", text="hi").report) == {"text": "hi"}
+  ```
+- The root `conftest.py` gives every test, plugin tests included, a temporary `TOFT_HOME`
+  and no `TOFT_TENANT`.
+- Run one plugin's tests with `uv run pytest plugins/<name>`. Set up the workspace first with
+  `uv sync --all-packages --all-extras`, which installs every plugin.
+- Cover the failure paths, and make sure no secret appears in output, errors or stored runs.

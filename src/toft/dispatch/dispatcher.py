@@ -1,0 +1,620 @@
+"""The Dispatcher: the one gate every call passes through, for one tenant.
+
+- Modules register their handlers through a ModuleSpec; `register` refuses a spec that breaks
+  a rule, and then registers nothing of it.
+- Params are built from the call into the handler's `params_cls` before `on_handle`.
+- A handler starts on its first call (`on_init`, once) and stops when the Dispatcher closes
+  (`on_shutdown`, newest first, also after an `on_init` that failed part way).
+- A refusal before a handler runs (an unknown operation, bad params, an archived tenant)
+  comes back as a failed result and is not recorded: nothing ran.
+- A handler reaches another module only by child dispatch (`HandlerContext.dispatch`): the
+  child runs on this Dispatcher and tenant, with `caller` set to the handler's module and
+  `parent_run_id` to its run. A `child_only` operation called at the top level is CHILD_ONLY.
+- An archived tenant refuses every S1 and S2 operation (TENANT_ARCHIVED), a child's too.
+- A `runs_in="runtime"` operation has its params built and its run recorded as any call,
+  then goes to the executor that one module provides (`ModuleSpec.executor`) instead of to
+  its handler; without one it is refused with NO_EXECUTOR.
+- Runs are recorded through the injected RunStore; a failing store never fails the run, it
+  adds a RUN_NOT_RECORDED warning.
+- An unexpected exception becomes UNEXPECTED_ERROR naming its type only: a driver's message
+  can hold a connection string or a bound value.
+- `dispatch` never raises a HandlerError: every failure is in the result.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import logging
+import re
+import threading
+from collections.abc import Callable, Mapping
+from contextvars import ContextVar
+from typing import Any, Protocol, get_args
+
+from toft.contracts import ExecutionResult, Issue, Status
+from toft.contracts.result import failed_without_error
+from toft.core.config import ModuleConfig
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.ids import new_id
+from toft.core.params import GLOBAL_FLAG_NAMES, global_flag_clashes, parse, sanitize
+from toft.dispatch.executor import Executor, RuntimeCall
+from toft.dispatch.handler import (
+    Handler,
+    HandlerContext,
+    Outcome,
+    Request,
+    RunsIn,
+    SafetyTier,
+    Tenant,
+)
+from toft.dispatch.module import ModuleSpec
+
+log = logging.getLogger("toft.dispatch")
+
+MAX_DEPTH = 8  # child dispatch nesting; deeper means a cycle
+SAFETY_TIERS: tuple[str, ...] = get_args(SafetyTier)
+RUNS_IN: tuple[str, ...] = get_args(RunsIn)
+SESSION_CALLER = "session"  # the caller of what a session runs for itself (its temp sweep)
+# what `dispatch` and `context.dispatch` take themselves: a param of these names could never
+# be passed
+DISPATCH_KEYWORDS = ("value", "check", "from_cli")
+OPERATION_RULE = "lower-case letters, digits and `_`, starting with a letter"
+_OPERATION = re.compile(r"[a-z][a-z0-9_]*")
+
+
+class RunStore(Protocol):
+    """Run history (the `runs` module keeps it). `params` arrive sanitized (secret fields and
+    bind values redacted); in-process values never reach the store."""
+
+    def started(
+        self,
+        *,
+        run_id: str,
+        operation: str,
+        module: str,
+        safety_tier: str,
+        caller: str | None,
+        parent_run_id: str | None,
+        environment: str | None,
+        params: dict[str, Any],
+    ) -> None: ...
+
+    def finished(self, result: ExecutionResult) -> None: ...
+
+    def cancelled(self, run_id: str, reason: str) -> None: ...
+
+
+class NullRunStore:
+    """Records nothing: what a Dispatcher uses until the runs module keeps run history."""
+
+    def started(self, **run: Any) -> None:
+        pass
+
+    def finished(self, result: ExecutionResult) -> None:
+        pass
+
+    def cancelled(self, run_id: str, reason: str) -> None:
+        pass
+
+
+def _internal(code: str, message: str, hint: str) -> HandlerError:
+    """An INTERNAL error: a bug in toft or a plugin (a module that breaks a rule, a call
+    cycle), never in what the caller gave."""
+    return HandlerError(ErrorCategory.INTERNAL, code, message, hint)
+
+
+class Dispatcher:
+    def __init__(
+        self,
+        tenant: Tenant | None,
+        configs: Mapping[str, ModuleConfig],
+        run_store: RunStore,
+    ) -> None:
+        self.tenant = tenant
+        self._configs = dict(configs)
+        self._store = run_store
+        self._executor: Executor | None = None
+        self._lock = threading.RLock()
+        self._specs: dict[str, ModuleSpec] = {}
+        self._ops: dict[str, type[Handler]] = {}
+        self._ready: dict[str, Handler] = {}
+        self._started: list[Handler] = []  # every handler whose init ran, in start order
+        self._failed_inits: dict[str, Handler] = {}  # the last failed init of each operation
+        self._contexts: list[HandlerContext] = []  # every context given out, for child calls
+        # the runs this thread is inside, outermost first: a child's parent is the last one
+        self._runs: ContextVar[tuple[str, ...]] = ContextVar(f"toft-runs-{id(self)}", default=())
+        self._closed = False
+
+    # -- registry ---------------------------------------------------------------------
+
+    def register(self, spec: ModuleSpec) -> None:
+        """Register a module and its handlers, or refuse the whole spec."""
+        with self._lock:
+            self._check_spec(spec)
+            names: set[str] = set()
+            for h in spec.handlers:
+                _check_handler(h, spec.name)
+                if h.name in self._ops or h.name in names:
+                    raise _internal(
+                        "OPERATION_EXISTS",
+                        f"operation {h.name!r} is already registered",
+                        "Give each handler a unique `<module>.<operation>` name.",
+                    )
+                names.add(h.name)
+            self._specs[spec.name] = spec
+            self._ops.update({h.name: h for h in spec.handlers})
+
+    def _check_spec(self, spec: ModuleSpec) -> None:
+        if spec.name == SESSION_CALLER:  # a module by that name could act as the session
+            raise _internal(
+                "MODULE_NAME_RESERVED",
+                f"no module may be named {SESSION_CALLER!r}",
+                f"`{SESSION_CALLER}` is the caller of what a session runs for itself (its temp "
+                "sweep); give the module another name.",
+            )
+        if spec.name in self._specs:
+            raise _internal(
+                "MODULE_EXISTS",
+                f"module {spec.name!r} is already registered",
+                "Register each module once per Dispatcher.",
+            )
+        if spec.executor is not None:
+            holder = self.executor_module()
+            if holder is not None:
+                raise _internal(
+                    "EXECUTOR_EXISTS",
+                    f"module {spec.name!r} provides an executor, but {holder!r} already does",
+                    f"Only one module may provide the executor, and `{holder}` has it. "
+                    f"Remove it from `{spec.name}`.",
+                )
+        config = self._configs.get(spec.name)
+        if config is not None and not isinstance(config, spec.config_cls):
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_CONFIG",
+                f"the config for module {spec.name!r} is a {type(config).__name__}",
+                f"Pass a {spec.config_cls.__name__} for module `{spec.name}`.",
+            )
+
+    def modules(self) -> list[ModuleSpec]:
+        """Every registered module's spec, in the order they were registered (storage reads
+        `owns_scope` from them, the vault `connector_configs`)."""
+        with self._lock:
+            return list(self._specs.values())
+
+    def executor_module(self) -> str | None:
+        """The name of the module whose spec provides the executor, if any."""
+        with self._lock:
+            return next((s.name for s in self._specs.values() if s.executor is not None), None)
+
+    # -- dispatch ---------------------------------------------------------------------
+
+    def dispatch(
+        self, operation: str, /, value: Any = None, *, from_cli: bool = False, **raw: Any
+    ) -> ExecutionResult:
+        """Run `operation` with keyword params. `value` is in-process input (an Arrow table)
+        that is never recorded; `from_cli` takes text for numbers and yes/no. A top-level
+        call has no caller: only child dispatch (`HandlerContext.dispatch`) sets one, so no
+        caller can be forged from outside a handler."""
+        return self._dispatch(
+            operation, value, caller=None, parent_run_id=None, from_cli=from_cli, raw=raw
+        )
+
+    def _dispatch(
+        self,
+        operation: str,
+        value: Any,
+        *,
+        caller: str | None,
+        parent_run_id: str | None,
+        from_cli: bool,
+        raw: dict[str, Any],
+    ) -> ExecutionResult:
+        run_id = new_id()
+        runs = self._runs.get()
+        try:
+            cls = self._preflight(operation, depth=len(runs))
+            if cls.child_only and caller is None:
+                raise _child_only(cls)
+            params = parse(cls.params_cls, raw, from_cli=from_cli, caller=caller)
+            kept = sanitize(params)
+        except HandlerError as exc:
+            return _failed(run_id, operation, exc)
+        except Exception as exc:  # a params class's own bug: its message may hold a value
+            return _failed_with(run_id, operation, _unexpected(run_id, operation, exc))
+        request = Request(run_id, operation, params, value, caller, parent_run_id)
+        note = self._record(
+            "started",
+            lambda: self._store.started(
+                run_id=run_id,
+                operation=operation,
+                module=cls.module,
+                safety_tier=cls.safety_tier,
+                caller=caller,
+                parent_run_id=parent_run_id,
+                environment=self.tenant.environment if self.tenant else None,
+                params=kept,
+            ),
+        )
+        token = self._runs.set((*runs, run_id))
+        try:
+            result = self._outcome(cls, request)
+            note = self._finish(result) or note
+            if note:
+                result = dataclasses.replace(result, warnings=(*result.warnings, note))
+            return result
+        except BaseException as exc:  # Ctrl-C, SIGTERM: the run did not finish
+            reason = type(exc).__name__
+            self._record("cancelled", lambda: self._store.cancelled(run_id, reason))
+            raise
+        finally:
+            self._runs.reset(token)
+
+    def dispatch_child(
+        self, context: HandlerContext, operation: str, /, value: Any = None, **params: Any
+    ) -> ExecutionResult:
+        """Run `operation` as a child of the run in progress, with `caller` set to the module
+        of `context`: what `HandlerContext.dispatch` calls. Only a context this Dispatcher
+        gave a handler or its executor is taken, so no caller can be forged; any other is
+        NOT_A_HANDLER_CONTEXT. Never raises a HandlerError."""
+        with self._lock:
+            given = any(c is context for c in self._contexts)
+        if not given:
+            return _failed(new_id(), operation, _not_a_handler_context(context.module))
+        runs = self._runs.get()
+        parent = runs[-1] if runs else None
+        return self._dispatch(
+            operation,
+            value,
+            caller=context.module,
+            parent_run_id=parent,
+            from_cli=False,
+            raw=params,
+        )
+
+    def _outcome(self, cls: type[Handler], request: Request) -> ExecutionResult:
+        """The result of running the request, a failure included."""
+        run_id, operation = request.run_id, request.operation
+        notes: list[Issue] = []  # what went wrong around the call, though not in it
+        try:
+            outcome = self._run(cls, request, notes)
+            if not isinstance(outcome, Outcome):
+                raise TypeError("on_handle must return an Outcome")
+            result = _result(run_id, operation, outcome)  # refuses a status it does not know
+        except HandlerError as exc:
+            result = _failed(run_id, operation, exc)
+        except Exception as exc:  # a bug in a handler: report the type only
+            result = _failed_with(run_id, operation, _unexpected(run_id, operation, exc))
+        if notes:
+            result = dataclasses.replace(result, warnings=(*result.warnings, *notes))
+        return result
+
+    def _run(self, cls: type[Handler], request: Request, notes: list[Issue]) -> Outcome:
+        if cls.runs_in == "runtime":
+            call = RuntimeCall(request, cls, dict(self._configs))
+            return self._executor_for_call().execute(call)
+        return self._acquire(cls, notes).handle(request)
+
+    def _executor_for_call(self) -> Executor:
+        """The executor, built on the first runtime call from its own module's context."""
+        with self._lock:
+            self._check_open()
+            if self._executor is None:
+                module = self.executor_module()
+                if module is None:  # the preflight found one; only a racing registry gets here
+                    raise _no_executor(None)
+                self._executor = self._specs[module].executor(self._context(module))
+            return self._executor
+
+    def _context(self, module: str) -> HandlerContext:
+        """A context that dispatches as `module`. Never handed out but to that module's own
+        handlers and executor: it could act as the module."""
+        config = self._configs.get(module)
+        if config is None:
+            config = self._specs[module].config_cls()
+        context = HandlerContext(self.tenant, config, module, self)
+        self._contexts.append(context)
+        return context
+
+    def _check_open(self) -> None:
+        if self._closed:
+            raise _internal(
+                "DISPATCHER_CLOSED",
+                "this Dispatcher has been closed",
+                "Open a new session: toft.init().",
+            )
+
+    def _preflight(self, operation: str, depth: int) -> type[Handler]:
+        """The handler class of `operation`, once nothing refuses the call before it runs."""
+        self._check_open()
+        cls = self._ops.get(operation)
+        if cls is None:
+            raise self._unknown(operation)
+        if self.tenant is not None and self.tenant.archived and cls.safety_tier != "S0":
+            raise tenant_archived(self.tenant.name, operation)
+        if depth > MAX_DEPTH:
+            raise _internal(
+                "DISPATCH_TOO_DEEP",
+                f"{operation}: child dispatch nested deeper than {MAX_DEPTH}",
+                "An operation probably calls itself in a cycle: look at its child dispatches.",
+            )
+        if cls.runs_in == "runtime" and self.executor_module() is None:
+            raise _no_executor(cls)
+        return cls
+
+    def _unknown(self, operation: str) -> HandlerError:
+        module = operation.split(".")[0]
+        names = sorted(self._ops)
+        ops = [n for n in names if n.split(".")[0] == module]
+        # within the module first, then over every full name (`echo` finds `a.echo`)
+        near = did_you_mean(operation, ops) or did_you_mean(operation, names)
+        modules = sorted({n.split(".")[0] for n in names} | set(self._specs))
+        listing = (
+            f"Operations in `{module}`: {', '.join(ops)}."
+            if ops
+            else f"Modules: {', '.join(modules) or '(none registered)'}."
+        )
+        return HandlerError(
+            ErrorCategory.NOT_FOUND,
+            "UNKNOWN_OPERATION",
+            f"unknown operation {operation!r}",
+            f"{near} {listing}".lstrip(),
+        )
+
+    def _acquire(self, cls: type[Handler], notes: list[Issue]) -> Handler:
+        """The handler of `cls`, started on its first call. A failed init is retried on the
+        next call with a new handler, after the failed one is shut down; a failure of that
+        shutdown goes into `notes`, for the call's result."""
+        # One lock is held during on_init, so a slow init holds up other threads' calls.
+        with self._lock:
+            self._check_open()  # close() may have run since the preflight
+            handler = self._ready.get(cls.name)
+            if handler is not None:
+                return handler
+            failed = self._failed_inits.pop(cls.name, None)
+            if failed is not None:
+                self._started.remove(failed)
+                notes.extend(_shut_down(failed))
+            handler = cls()
+            self._started.append(handler)
+            try:
+                handler.init(self._context(cls.module))
+            except HandlerError:
+                self._failed_inits[cls.name] = handler
+                raise
+            except Exception as exc:  # its message may hold what it failed to open
+                self._failed_inits[cls.name] = handler
+                raise _internal(
+                    "HANDLER_INIT_FAILED",
+                    f"{type(exc).__name__} while starting {cls.name}",
+                    "Run `toft doctor` to see whether the module's config and drivers work, "
+                    "then try again.",
+                ) from None
+            self._ready[cls.name] = handler
+            return handler
+
+    def _record(self, event: str, write: Callable[[], None]) -> Issue | None:
+        """Write one run event (`event` names it in the log); a failure becomes a note on
+        the result, never an error."""
+        try:
+            write()
+            return None
+        except Exception as exc:  # run history must never break the run itself
+            why = exc.code if isinstance(exc, HandlerError) else type(exc).__name__
+            log.warning("run history: %s failed (%s)", event, why)
+            hint = (
+                "Another toft process is writing the run history; later runs are recorded "
+                "once it is free (see them with: toft runs list)."
+                if why == "CATALOG_BUSY"
+                else "Free some disk space or fix the permissions of the tenant's catalogs "
+                "folder; toft doctor looks at the run history too."
+            )
+            return Issue(
+                "RUN_NOT_RECORDED",
+                f"the operation ran, but its run history was not saved ({why})",
+                hint,
+            )
+
+    def _finish(self, result: ExecutionResult) -> Issue | None:
+        failed = self._record("finished", lambda: self._store.finished(result))
+        if failed:  # once more: a short lock should not leave the run `running`
+            failed = self._record("finished", lambda: self._store.finished(result))
+        return failed
+
+    # -- shutdown ---------------------------------------------------------------------
+
+    def close(self) -> list[Issue]:
+        """Close the executor, then shut down every started handler, newest first.
+        Idempotent; returns problems."""
+        with self._lock:
+            self._closed = True
+            executor, self._executor = self._executor, None
+            handlers, self._started = self._started[::-1], []
+            self._ready.clear()
+            self._failed_inits.clear()
+            self._contexts.clear()
+        problems: list[Issue] = []
+        interrupted: BaseException | None = None
+        if executor is not None:
+            try:
+                executor.close()
+            except Exception as exc:
+                problems.append(
+                    Issue(
+                        "SHUTDOWN_FAILED",
+                        f"executor: {type(exc).__name__} during shutdown",
+                        "Runtime processes may still run; restart the process if they stay.",
+                        ErrorCategory.INTERNAL,
+                    )
+                )
+            except BaseException as exc:  # Ctrl-C: still shut down the handlers, then re-raise
+                interrupted = exc
+        for h in handlers:
+            try:
+                problems.extend(_shut_down(h))
+            except BaseException as exc:  # Ctrl-C: still shut down the rest, then re-raise
+                interrupted = interrupted or exc
+        if interrupted is not None:
+            raise interrupted
+        return problems
+
+    def __enter__(self) -> Dispatcher:
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        for issue in self.close():
+            log.warning("%s: %s", issue.code, issue.message)
+
+
+def tenant_archived(name: str, operation: str) -> HandlerError:
+    """An archived tenant refuses `operation`, which could change it (any tier but S0)."""
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "TENANT_ARCHIVED",
+        f"tenant {name!r} is archived; {operation} could change it",
+        f"toft tenant unarchive {name}",
+    )
+
+
+def _no_executor(cls: type[Handler] | None) -> HandlerError:
+    what = f"{cls.name} runs" if cls else "this operation runs"
+    return HandlerError(
+        ErrorCategory.UNSUPPORTED,
+        "NO_EXECUTOR",
+        f"{what} in a runtime, and no module here provides one",
+        "Run it in a session opened with toft.init(): its runtimes module runs it in a runtime.",
+    )
+
+
+def _child_only(cls: type[Handler]) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "CHILD_ONLY",
+        f"{cls.name} is run by toft itself when it needs to, not called directly",
+        f"Nothing to do here. See what you can run: toft {cls.module} --help",
+    )
+
+
+def _unexpected(run_id: str, operation: str, exc: BaseException) -> Issue:
+    """A bug's error, safe to keep: the exception's type only (a driver's message can hold a
+    connection string or a bound value)."""
+    return Issue(
+        "UNEXPECTED_ERROR",
+        f"{type(exc).__name__} in {operation}",
+        f"This is a bug in toft or its plugin; report it with run id {run_id}.",
+        ErrorCategory.INTERNAL,
+    )
+
+
+def _failed(run_id: str, operation: str, exc: HandlerError) -> ExecutionResult:
+    return _failed_with(run_id, operation, Issue.from_error(exc))
+
+
+def _failed_with(run_id: str, operation: str, error: Issue) -> ExecutionResult:
+    return ExecutionResult(
+        run_id=run_id, operation=operation, status=Status.FAILED, errors=(error,)
+    )
+
+
+def _result(run_id: str, operation: str, o: Outcome) -> ExecutionResult:
+    errors = o.errors
+    if o.status is Status.FAILED and not errors:
+        errors = (failed_without_error(operation, run_id),)
+    return ExecutionResult(
+        run_id=run_id,
+        operation=operation,
+        status=o.status,
+        report=o.report,
+        warnings=o.warnings,
+        errors=errors,
+        metrics=o.metrics,
+        classification=o.classification,
+        artifacts=o.artifacts,
+        value=o.value,
+    )
+
+
+def _shut_down(handler: Handler) -> list[Issue]:
+    """Shut a handler down; what failed, as SHUTDOWN_FAILED naming the exception's type."""
+    try:
+        handler.shutdown()
+    except Exception as exc:
+        return [
+            Issue(
+                "SHUTDOWN_FAILED",
+                f"{handler.name}: {type(exc).__name__} during shutdown",
+                "Resources may still be open; restart the process if files stay locked.",
+                ErrorCategory.INTERNAL,
+            )
+        ]
+    return []
+
+
+def _not_a_handler_context(module: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "NOT_A_HANDLER_CONTEXT",
+        f"a child call as module {module!r} came with a context this Dispatcher did not give",
+        "Dispatch a child call from a handler, through its own context: "
+        "self.context.dispatch(operation, ...).",
+    )
+
+
+def _check_handler(h: type[Handler], module: str) -> None:
+    """Refuse a handler that does not declare what every handler must."""
+    if getattr(h, "module", None) != module:
+        raise _internal(
+            "HANDLER_MODULE_MISMATCH",
+            f"handler {h.__name__} has module {getattr(h, 'module', None)!r}",
+            f"Set `module = {module!r}` on {h.__name__}.",
+        )
+    _check_name(h, module)
+    if getattr(h, "safety_tier", None) not in SAFETY_TIERS:
+        raise _internal(
+            "INVALID_SAFETY_TIER",
+            f"handler {h.__name__} has safety_tier {getattr(h, 'safety_tier', None)!r}",
+            f"Set `safety_tier` to one of: {', '.join(SAFETY_TIERS)}.",
+        )
+    if getattr(h, "runs_in", None) not in RUNS_IN:
+        raise _internal(
+            "INVALID_RUNS_IN",
+            f"handler {h.__name__} has runs_in {getattr(h, 'runs_in', None)!r}",
+            f"Set `runs_in` to one of: {', '.join(RUNS_IN)}.",
+        )
+    taken = [f.name for f in dataclasses.fields(h.params_cls) if f.name in DISPATCH_KEYWORDS]
+    if taken:
+        raise _internal(
+            "PARAM_NAME_RESERVED",
+            f"{h.name} has a param `{taken[0]}`, which dispatch takes as its own keyword",
+            f"Rename `{taken[0]}` in {h.params_cls.__name__} (e.g. `{taken[0]}_name`): "
+            f"{', '.join(DISPATCH_KEYWORDS)} are dispatch's own keywords, so a param of one "
+            "of these names could never be passed.",
+        )
+    clash = global_flag_clashes(h.params_cls)
+    if clash:
+        name, flag = clash[0], "--" + clash[0].rstrip("_")
+        raise _internal(
+            "PARAM_NAME_RESERVED",
+            f"{h.name} has a param `{name}`, which the CLI would read as its global {flag} flag",
+            f"Rename `{name}` in {h.params_cls.__name__} (e.g. `{name.rstrip('_')}_name`). "
+            "The CLI keeps "
+            + ", ".join("--" + n for n in GLOBAL_FLAG_NAMES)
+            + "; only an option block (a Config field) may share one of these names, and the "
+            "CLI shows it as --<name>-opts.",
+        )
+
+
+def _check_name(h: type[Handler], module: str) -> None:
+    """Refuse a name that is not `<module>.<operation>`, the operation following the rule."""
+    name = getattr(h, "name", None)
+    operation = name.partition(".")[2] if isinstance(name, str) else ""
+    if name == f"{module}.{operation}" and _OPERATION.fullmatch(operation):
+        return
+    what = f"is named {name!r}" if isinstance(name, str) else "has no name"
+    fix = f"{module}.{operation}" if _OPERATION.fullmatch(operation) else f"{module}.<operation>"
+    raise _internal(
+        "HANDLER_NAME_INVALID",
+        f"handler {h.__name__} {what}",
+        f"Name it `{fix}`: the module, a dot, then the operation in {OPERATION_RULE} (e.g. "
+        f"`{module}.fetch_all`).",
+    )

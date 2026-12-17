@@ -60,3 +60,12 @@ rulings of debox Tasks 14 and 17; debox `src/debox/cli/` (`main`, `render`, `com
       test passes a marker secret through a secret field and finds it nowhere.
 - [ ] `toft --help` and each operation's `--help` show every field's help; the README's CLI
       and notebook sections use commands that really run; ticket 08 is `Status: done`, criteria ticked.
+
+## Comments
+
+- 2026-12-17, from ticket 04's review: the Dispatcher has no `operations()` yet. This ticket
+  adds it: `Dispatcher.operations()` gives one record per registered operation (name, module,
+  safety tier, the docstring's first line as help, `params_cls`, `needs_tenant`, `hidden`,
+  `child_only`, `runs_in`, and whether the params take `dry_run`), as debox's
+  `operation_info` did (`runtime/dispatcher.py`). `--help`, completion and the facade's
+  signatures read it; hidden and child-only operations stay out of help and completion.

@@ -63,6 +63,30 @@ True
 `to_dict()` gives plain JSON values; `from_dict(data)` reads them back. A result never changes
 after it is made: its `report` and `metrics` are read-only copies.
 
+A result also has, in the process only:
+
+- `value`: the data a call gave back, such as an Arrow table. It is never written down,
+  compared or shown, so `to_dict()` leaves it out and `from_dict` gives None.
+- `ok`: whether the call did not fail (a `PARTIAL` result is ok).
+- `raise_for_error()`: the result itself, or, when it failed, its first error raised as a
+  `HandlerError` with the error's category, code, message and hint. A failed result with no
+  error raises `FAILED_WITHOUT_ERROR`, the error `failed_without_error(operation, run_id)`
+  in `toft.contracts.result` builds; the Dispatcher gives such a result the same error.
+
+```python
+failed = ExecutionResult(
+    run_id="01JFZ8Q4V6W7X8Y9Z0ABCDEFGH",
+    operation="notes.show",
+    status=Status.FAILED,
+    errors=(Issue.from_error(error),),
+)
+print(result.ok, failed.ok)  # True False
+try:
+    failed.raise_for_error()
+except HandlerError as e:
+    print(e)  # NOT_FOUND: no such note
+```
+
 ## Versioning
 
 A reader ignores a field it does not know, so a result written by a newer toft that only

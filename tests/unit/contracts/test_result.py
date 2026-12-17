@@ -208,3 +208,49 @@ def test_a_result_that_is_not_an_object_is_an_invalid_contract():
         ExecutionResult.from_dict(["not", "an", "object"])
 
     assert caught.value.code == "INVALID_CONTRACT"
+
+
+def test_a_value_stays_in_the_process():
+    table = object()  # an Arrow table, say: never written down
+    result = ExecutionResult(run_id=RUN_ID, operation="a.read", status=Status.SUCCESS, value=table)
+    assert result.value is table
+    assert "value" not in result.to_dict() and "value=" not in repr(result)
+    assert result == ExecutionResult(run_id=RUN_ID, operation="a.read", status=Status.SUCCESS)
+    assert ExecutionResult.from_dict(result.to_dict()).value is None
+
+
+def test_raise_for_error_raises_the_first_error_of_a_failed_result():
+    result = a_partial_result()
+    assert result.ok and result.raise_for_error() is result  # partial is not failed
+    failed = ExecutionResult(
+        run_id=RUN_ID,
+        operation="a.write",
+        status=Status.FAILED,
+        errors=(
+            Issue("DISK_FULL", "the disk is full", "Free space.", ErrorCategory.RESOURCE),
+            Issue("LATER", "a later error"),
+        ),
+    )
+    assert not failed.ok
+    with pytest.raises(HandlerError) as e:
+        failed.raise_for_error()
+    assert (e.value.category, e.value.code, e.value.message, e.value.hint) == (
+        ErrorCategory.RESOURCE,
+        "DISK_FULL",
+        "the disk is full",
+        "Free space.",
+    )
+
+
+def test_a_failed_result_without_errors_or_category_still_raises_a_handler_error():
+    bare = ExecutionResult(run_id=RUN_ID, operation="a.write", status=Status.FAILED)
+    with pytest.raises(HandlerError) as e:
+        bare.raise_for_error()
+    assert e.value.code == "FAILED_WITHOUT_ERROR" and e.value.category is ErrorCategory.INTERNAL
+    assert "a.write" in e.value.message and RUN_ID in e.value.hint
+    warned = ExecutionResult(
+        run_id=RUN_ID, operation="a.write", status=Status.FAILED, errors=(Issue("ODD", "odd"),)
+    )
+    with pytest.raises(HandlerError) as e:
+        warned.raise_for_error()
+    assert (e.value.code, e.value.category) == ("ODD", ErrorCategory.INTERNAL)

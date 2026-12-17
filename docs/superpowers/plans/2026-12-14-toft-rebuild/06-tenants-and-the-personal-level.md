@@ -49,3 +49,14 @@ personal level is new in toft.
       reachable through B.
 - [ ] The tenants README explains tenants, the personal level and how to create the first
       tenant; ticket 06 is `Status: done`, criteria ticked.
+
+## Comments
+
+- 2026-12-17, from ticket 04's review: the Dispatcher has no `needs_tenant` yet. This ticket
+  adds `Handler.needs_tenant: ClassVar[bool] = True`, False only for the tenant commands,
+  which run on `Dispatcher(None, ...)`. The preflight then refuses an operation that needs a
+  tenant on a Dispatcher without one with `TENANT_REQUIRED` (the hint lists the names, or
+  says `toft tenant create NAME`), after the unknown-operation check, so nothing is recorded.
+  As in debox (`runtime/dispatcher.py`, `_preflight`), `TENANT_ARCHIVED` applies only to an
+  operation that needs a tenant. `TenantContext` must satisfy `toft.dispatch.Tenant` (name,
+  environment, archived).

@@ -48,6 +48,9 @@ TYPES_TEXT = (
     "str, int, float, bool, None, a Literal, a Sequence or Mapping of those (their items may "
     "be Any), or a Config"
 )
+# The CLI's global flags (`--json`, `--tenant`, ...). A public field may share one of these
+# names only if it is an option block: the CLI spells it --<name>-opts (FileSource.json).
+GLOBAL_FLAG_NAMES = ("json", "tenant", "environment", "help", "version")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -137,6 +140,21 @@ def _allowed(annotation: Any, *, item: bool = False) -> bool:
     if (origin or annotation) in _CONTAINERS:
         return all(a is Ellipsis or _allowed(a, item=True) for a in args)
     return False
+
+
+def is_option_block(annotation: Any) -> bool:
+    """Whether a field holds an option block: a Config, maybe in a union (`CsvOptions | dict`)."""
+    return any(isinstance(a, type) and issubclass(a, Config) for a in union_members(annotation))
+
+
+def global_flag_clashes(cls: type[Params]) -> list[str]:
+    """The public fields the CLI could not tell from a global flag: named like one (`tenant`,
+    or `version_`, which is --version too) without being an option block."""
+    return [
+        f.name
+        for f in describe(cls)
+        if f.name.rstrip("_") in GLOBAL_FLAG_NAMES and not is_option_block(f.type)
+    ]
 
 
 def _choices(annotation: Any) -> tuple[Any, ...] | None:
