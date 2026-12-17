@@ -54,17 +54,17 @@ def ask_missing(raw: dict[str, Any], fields: list[FieldInfo], finder: NameFinder
     """Ask for each required field not given, and each optional one marked `ask`."""
     for f in fields:
         if (f.required or f.ask) and f.name not in raw:
-            answer = _prompt(f, finder)
+            answer = _prompt(f, finder, raw)
             if answer is not None:
                 raw[f.name] = answer
 
 
-def _prompt(f: FieldInfo, finder: NameFinder) -> str | None:
+def _prompt(f: FieldInfo, finder: NameFinder, given: dict[str, Any]) -> str | None:
     """Ask for one missing value until it fits (twice for a `confirm` field); choices and
     known names are numbered. Enter (or end of input) skips: the operation then reports a
     required value missing, and an optional one (`ask`) is left out. A secret is typed
     hidden and never shown back."""
-    options = values(f, finder)
+    options = values(f, finder, given)  # a project's tasks need the project given before
     for i, o in enumerate(options, 1):
         print(f"  {i}) {o}")
     label = f.name + (f" ({f.help.rstrip('.')})" if f.help else "")

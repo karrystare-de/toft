@@ -1,0 +1,578 @@
+"""Running things in a project from main: its tasks (`storage.run`, `lint`, `format`,
+`test`) and git (`storage.git`), each with a clean set of variables. uv is never run: a
+recorder stands in for `projects.spawn`, except where a real process proves the boundary
+(a stdlib venv stands in for the one uv makes). Git is real where it needs no network."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import venv
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+
+import toft
+from toft import modules
+from toft.cli import main
+from toft.contracts import ExecutionResult
+from toft.core.config import ModuleConfig
+from toft.core.tenant import TenantContext
+from toft.dispatch import Dispatcher, ModuleSpec, NullRunStore, RunLog, RunStart, Shortcut
+from toft.storage import MODULE as STORAGE
+from toft.storage import projects
+from toft.storage.catalog import ScopeRow, StorageCatalog, now
+
+from .conftest import err, ok
+
+OWN_BIN = Path(sys.prefix) / ("Scripts" if os.name == "nt" else "bin")
+
+
+@pytest.fixture
+def uv(monkeypatch, tmp_path) -> Path:
+    """The uv toft uses: a stand-in in a folder of its own, never run."""
+    folder = tmp_path / "uv-bin"
+    folder.mkdir()
+    exe = folder / ("uv.exe" if os.name == "nt" else "uv")
+    exe.write_bytes(b"")
+    monkeypatch.setattr(projects, "find_uv", lambda: str(exe))
+    return exe
+
+
+@dataclass
+class Spawned:
+    argv: list[str]
+    cwd: Path
+    env: dict[str, str]
+
+
+@dataclass
+class Recorder:
+    """What `projects.spawn` was asked to run; each call exits with `exit_code`."""
+
+    calls: list[Spawned] = field(default_factory=list)
+    exit_code: int = 0
+
+    def __call__(self, argv, *, cwd, env) -> int:
+        self.calls.append(Spawned(list(argv), Path(cwd), dict(env)))
+        return self.exit_code
+
+    @property
+    def last(self) -> Spawned:
+        return self.calls[-1]
+
+
+@pytest.fixture
+def spawned(monkeypatch) -> Recorder:
+    recorder = Recorder()
+    monkeypatch.setattr(projects, "spawn", recorder)
+    return recorder
+
+
+@pytest.fixture
+def project(d, files, uv) -> Path:
+    """Project `p` (package `p`), with a task of its own: its folder."""
+    tasks = {"load": "python -m p --all"}
+    ok(d.dispatch("storage.create", scope="p", kind="project", project={"tasks": tasks}))
+    return files / "p"
+
+
+def task_words(call: Spawned, root: Path, uv: Path) -> list[str]:
+    """The words after `uv run --project ROOT`, checking those."""
+    assert call.argv[:4] == [str(uv), "run", "--project", str(root)]
+    assert call.cwd == root
+    return call.argv[4:]
+
+
+def edit_pyproject(root: Path, before: str, after: str) -> None:
+    path = root / "pyproject.toml"
+    text = path.read_text("utf-8")
+    assert before in text
+    path.write_text(text.replace(before, after), encoding="utf-8", newline="\n")
+
+
+# -- running tasks -----------------------------------------------------------------------------
+
+
+def test_run_runs_a_task_in_the_project_folder_and_venv(d, project, uv, spawned):
+    report = ok(d.dispatch("storage.run", scope="p", task="load", args=("--day", "1")))
+    assert task_words(spawned.last, project, uv) == ["python", "-m", "p", "--all", "--day", "1"]
+    assert report == {"scope": "p", "task": "load", "command": "python -m p --all", "exit_code": 0}
+
+
+def test_lint_format_and_test_run_their_tasks_and_pass_words_on(d, project, uv, spawned):
+    ok(d.dispatch("storage.lint", scope="p", args=("--fix",)))
+    assert task_words(spawned.last, project, uv) == ["ruff", "check", ".", "--fix"]
+    assert ok(d.dispatch("storage.format", scope="p"))["check"] is False
+    assert task_words(spawned.last, project, uv) == ["ruff", "format", "."]
+    report = ok(d.dispatch("storage.format", scope="p", check_=True))
+    assert task_words(spawned.last, project, uv) == ["ruff", "format", ".", "--check"]
+    assert (report["task"], report["check"]) == ("format", True)
+    ok(d.dispatch("storage.test", scope="p", args=("-k", "name")))
+    assert task_words(spawned.last, project, uv) == ["pytest", "-k", "name"]
+    edit_pyproject(project, 'test = "pytest"', 'test = "pytest -x"')  # the owner's own
+    ok(d.dispatch("storage.test", scope="p", args=("-k", "name")))
+    assert task_words(spawned.last, project, uv) == ["pytest", "-x", "-k", "name"]
+
+
+def test_a_quoted_word_in_a_task_stays_one_word(d, project, uv, spawned):
+    edit_pyproject(project, 'load = "python -m p --all"', "load = 'python -c \"print(1)\"'")
+    ok(d.dispatch("storage.run", scope="p", task="load"))
+    assert task_words(spawned.last, project, uv) == ["python", "-c", "print(1)"]
+
+
+def test_a_failed_task_is_task_failed(d, project, spawned):
+    spawned.exit_code = 3
+    e = err(d.dispatch("storage.test", scope="p"), "TASK_FAILED")
+    assert "test" in e.message and "3" in e.message and "toft storage run p test" in e.hint
+
+
+def test_no_task_is_task_required_and_the_hint_names_them(d, project, spawned):
+    e = err(d.dispatch("storage.run", scope="p"), "TASK_REQUIRED")
+    assert "format, lint, load, test" in e.hint
+    assert not spawned.calls
+
+
+def test_an_unknown_task_suggests_the_closest_and_the_line_to_add(d, project, spawned):
+    e = err(d.dispatch("storage.run", scope="p", task="tset"), "TASK_NOT_FOUND")
+    assert "Did you mean `test`?" in e.hint and "[tool.toft.tasks]" in e.hint
+    assert 'tset = "COMMAND"' in e.hint
+    edit_pyproject(project, 'lint = "ruff check ."\n', "")
+    e = err(d.dispatch("storage.lint", scope="p"), "TASK_NOT_FOUND")
+    assert 'lint = "ruff check ."' in e.hint  # a default task's own line
+    assert not spawned.calls
+
+
+def test_the_tasks_are_listed_with_the_defaults_marked(d, project):
+    report = ok(d.dispatch("storage.tasks", scope="p"))
+    assert report["tasks"] == [
+        {"name": "format", "command": "ruff format .", "default": True},
+        {"name": "lint", "command": "ruff check .", "default": True},
+        {"name": "load", "command": "python -m p --all", "default": False},
+        {"name": "test", "command": "pytest", "default": True},
+    ]
+
+
+def test_a_project_asking_for_secrets_is_refused_until_they_are_approved(d, uv, spawned):
+    config = {"secrets": {"API": "fx-api"}}
+    ok(d.dispatch("storage.create", scope="s", kind="project", project=config))
+    e = err(d.dispatch("storage.test", scope="s"), "SECRET_NOT_APPROVED")
+    assert "API" in e.message and "approve" in e.hint
+    assert not spawned.calls
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "why"),
+    [
+        ("[tool.toft.tasks]", '[tool.toft.env]\nTOFT_HOME = "x"\n\n[tool.toft.tasks]', "reserves"),
+        ("[tool.toft.tasks]", '[tool.toft.env]\nPYTHONPATH = "x"\n\n[tool.toft.tasks]', "reserves"),
+        ('test = "pytest"', "test = 1", "text values"),
+        ('test = "pytest"', 'test = ""', "no command"),
+        ('test = "pytest"', '"a b" = "pytest"', "does not match"),
+        ("[tool.toft]", "[tool.toft", "TOML"),
+        ("[tool.toft.tasks]", '[tool.toft.tasks.more]\nx = "y"\n\n[tool.toft.tasks]', "text"),
+    ],
+)
+def test_a_hand_edited_pyproject_that_breaks_the_rules_is_bad_project(
+    d, project, spawned, before, after, why
+):
+    edit_pyproject(project, before, after)
+    e = err(d.dispatch("storage.test", scope="p"), "BAD_PROJECT")
+    assert why in e.message and "[tool.toft]" in e.hint
+    assert not spawned.calls
+
+
+def test_without_uv_a_run_is_not_installed(d, project, spawned, monkeypatch):
+    monkeypatch.setattr(projects, "find_uv", lambda: None)
+    e = err(d.dispatch("storage.test", scope="p"), "NOT_INSTALLED")
+    assert "uv" in e.message and "docs.astral.sh/uv" in e.hint
+
+
+# -- the clean set of variables ----------------------------------------------------------------
+
+
+def hostile(monkeypatch, tmp_path) -> dict[str, str]:
+    """Main's environment at its worst: toft's own variables, toft's venv first on PATH, a
+    folder holding a `toft` command, and a cloud secret. Returns what was set."""
+    other = tmp_path / "other-bin"
+    tools = tmp_path / "tools-bin"
+    for folder in (other, tools):
+        folder.mkdir()
+    (tools / ("toft.exe" if os.name == "nt" else "toft")).write_bytes(b"")
+    path = os.pathsep.join([str(OWN_BIN), str(tools), str(other), os.environ.get("PATH", "")])
+    values = {
+        "TOFT_SESSION_TOKEN": "t0ken-s3cret",
+        "toft_lower": "s3cret-lower",
+        "VIRTUAL_ENV": sys.prefix,
+        "PYTHONPATH": str(Path(toft.__file__).parents[1]),
+        "PYTHONHOME": sys.prefix,
+        "AWS_SECRET_ACCESS_KEY": "aws-s3cret",
+        "GIT_DIR": str(tmp_path),
+        "UV_PROJECT_ENVIRONMENT": str(Path(sys.prefix)),
+        "PATH": path,
+    }
+    for name, value in values.items():
+        monkeypatch.setenv(name, value)
+    return {**values, "other": str(other), "tools": str(tools)}
+
+
+def same(a: str, b: str) -> bool:
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def test_every_run_gets_a_clean_set_of_variables(
+    d, home, project, uv, spawned, monkeypatch, tmp_path
+):
+    edit_pyproject(
+        project, "[tool.toft.tasks]", '[tool.toft.env]\nFX_BASE = "EUR"\n\n[tool.toft.tasks]'
+    )
+    given = hostile(monkeypatch, tmp_path)
+    ok(d.dispatch("storage.lint", scope="p"))
+    env = spawned.last.env
+    assert not [k for k in env if k.upper().startswith("TOFT_")]
+    for name in ("VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME", "AWS_SECRET_ACCESS_KEY", "GIT_DIR"):
+        assert name not in env, name
+    assert "UV_PROJECT_ENVIRONMENT" not in env
+    assert not [v for v in env.values() if "s3cret" in v]
+    path = env["PATH"].split(os.pathsep)
+    assert not [p for p in path if same(p, str(OWN_BIN)) or same(p, given["tools"])]
+    assert given["other"] in path
+    assert env["UV_NO_CONFIG"] == "1" and env["FX_BASE"] == "EUR"
+    (row_id,) = {Path(env[n]).name for n in ("TEMP", "TMP", "TMPDIR")}
+    temp = home / "tenants/acme/temp/projects" / row_id
+    assert all(same(env[n], str(temp)) for n in ("TEMP", "TMP", "TMPDIR")) and temp.is_dir()
+
+
+def test_nothing_in_the_project_can_reach_toft(d, project, monkeypatch, tmp_path, capsys):
+    """A real process, run as a task: it can't import toft, sees no TOFT_* variable, and
+    finds neither toft's venv nor its source on its paths."""
+    project_venv = tmp_path / "project-venv"
+    venv.EnvBuilder(with_pip=False).create(project_venv)
+    python = project_venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    real_spawn = projects.spawn
+
+    def uv_run(argv, *, cwd, env):
+        """What `uv run --project ROOT python ...` does: the project's venv's python."""
+        assert argv[1:4] == ["run", "--project", str(cwd)] and argv[4] == "python"
+        return real_spawn([str(python), *argv[5:]], cwd=cwd, env=env)
+
+    monkeypatch.setattr(projects, "spawn", uv_run)
+    probe = """\
+import importlib.util, json, os, sys
+print(json.dumps({
+    "toft": importlib.util.find_spec("toft") is not None,
+    "toft_vars": sorted(k for k in os.environ if k.upper().startswith("TOFT_")),
+    "venv": os.environ.get("VIRTUAL_ENV"),
+    "path": os.environ.get("PATH", "").split(os.pathsep),
+    "sys_path": sys.path,
+    "temp": os.environ.get("TMPDIR"),
+}))
+"""
+    (project / "probe.py").write_text(probe, encoding="utf-8")
+    edit_pyproject(project, "[tool.toft.tasks]", '[tool.toft.tasks]\nprobe = "python probe.py"')
+    source = str(Path(toft.__file__).parents[1])
+    hostile(monkeypatch, tmp_path)
+    capsys.readouterr()
+    ok(d.dispatch("storage.run", scope="p", task="probe"))
+    seen = json.loads(capsys.readouterr().err.strip().splitlines()[-1])  # relayed to stderr
+    assert seen["toft"] is False and seen["toft_vars"] == [] and seen["venv"] is None
+    own = os.path.normcase(sys.prefix)
+    for entry in [*seen["path"], *seen["sys_path"]]:
+        assert not os.path.normcase(os.path.abspath(entry or ".")).startswith(own), entry
+        assert not same(entry or ".", source), entry
+    assert "temp" in seen["temp"] and "projects" in seen["temp"]
+
+
+def test_spawn_runs_a_list_never_a_shell(tmp_path, capsys):
+    """Words with shell meaning reach the program as they are: no shell reads them."""
+    marker = tmp_path / "made-by-a-shell"
+    words = ["a b", "&&", "echo", f">{marker}", "$HOME", "%PATH%"]
+    code = projects.spawn(
+        [sys.executable, "-c", "import json, sys; print(json.dumps(sys.argv[1:]))", *words],
+        cwd=tmp_path,
+        env=dict(os.environ),
+    )
+    assert code == 0 and not marker.exists()
+    assert json.loads(capsys.readouterr().err) == words
+
+
+# -- refusals ----------------------------------------------------------------------------------
+
+OPERATIONS = [
+    ("storage.run", {"task": "test"}),
+    ("storage.lint", {}),
+    ("storage.format", {"check_": True}),
+    ("storage.test", {}),
+    ("storage.git", {"args": ("status",)}),
+    ("storage.tasks", {}),
+]
+
+
+def add_runtime_row(home: Path, name: str) -> None:
+    """A runtime's scope, as the runtimes module will make it."""
+    moment = now()
+    row = ScopeRow(
+        id="r1", name=name, kind="runtime", status="open", alias=None, classification=None,
+        purpose=None, owner="runtimes", created_at=moment, updated_at=moment,
+    )  # fmt: skip
+    with StorageCatalog.for_tenant(TenantContext.at(home, "acme")) as cat, cat.transaction():
+        cat.add(row)
+
+
+@pytest.mark.parametrize(("operation", "params"), OPERATIONS)
+def test_every_operation_refuses_a_scope_that_is_not_a_project(
+    d, home, files, uv, spawned, operation, params
+):
+    ok(d.dispatch("storage.create", scope="f"))
+    add_runtime_row(home, "py312")
+    for scope in ("f", "py312"):
+        e = err(d.dispatch(operation, scope=scope, **params), "NOT_A_PROJECT")
+        assert (
+            scope in e.message and e.hint == "Create one: toft storage create NAME --kind project"
+        )
+    err(d.dispatch(operation, scope="nope", **params), "SCOPE_NOT_FOUND")
+    assert not spawned.calls
+
+
+@pytest.mark.parametrize(("operation", "params"), OPERATIONS[:4])
+def test_an_archived_tenant_runs_nothing_in_a_project(home, project, spawned, operation, params):
+    """Even lint and test (S0) change the project: its venv, its caches."""
+    tenant = TenantContext.at(home, "acme", archived=True)
+    with Dispatcher(tenant, {}, NullRunStore()) as archived:
+        archived.register(STORAGE)
+        e = err(archived.dispatch(operation, scope="p", **params), "TENANT_ARCHIVED")
+    assert "toft tenant unarchive acme" in e.hint and not spawned.calls
+
+
+# -- run history -------------------------------------------------------------------------------
+
+
+@dataclass
+class Store:
+    """A run store that keeps what it is told."""
+
+    max_log_bytes: int = 0
+    started_runs: list[RunStart] = field(default_factory=list)
+    results: list[ExecutionResult] = field(default_factory=list)
+
+    def started(self, run: RunStart) -> None:
+        self.started_runs.append(run)
+
+    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None:
+        self.results.append(result)
+
+    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None:
+        raise AssertionError("nothing is cancelled here")
+
+
+@pytest.fixture
+def recorded(home, project) -> Iterator[tuple[Dispatcher, Store]]:
+    store = Store()
+    with Dispatcher(TenantContext.at(home, "acme"), {}, store) as d:
+        d.register(STORAGE)
+        yield d, store
+
+
+def test_history_keeps_the_task_and_its_exit_code_never_its_words(recorded, spawned):
+    d, store = recorded
+    ok(d.dispatch("storage.test", scope="p", args=("-k", "s3cret-name")))
+    spawned.exit_code = 4
+    err(
+        d.dispatch("storage.run", scope="p", task="load", args=("--token", "s3cret-arg")),
+        "TASK_FAILED",
+    )
+    first, second = store.started_runs
+    assert (
+        first.params["args"] == "<2 not recorded>" and second.params["args"] == "<2 not recorded>"
+    )
+    assert second.params["task"] == "load"
+    passed, failed = store.results
+    assert dict(passed.report) == {"task": "test", "exit_code": 0}
+    assert "load" in failed.errors[0].message and "4" in failed.errors[0].message
+    everything = repr(store.started_runs) + repr(store.results)
+    assert "s3cret" not in everything
+
+
+# -- git ---------------------------------------------------------------------------------------
+
+
+def test_git_runs_the_machines_git_in_the_project_with_hooks_and_fsmonitor_off(
+    d, project, spawned, monkeypatch
+):
+    monkeypatch.setenv("SSH_AUTH_SOCK", "/run/agent.sock")
+    report = ok(d.dispatch("storage.git", scope="p", args=("status", "--short")))
+    git = projects.find_git()
+    assert spawned.last.argv == [
+        git, "-C", str(project), "-c", "core.fsmonitor=false",
+        "-c", f"core.hooksPath={os.devnull}", "status", "--short",
+    ]  # fmt: skip
+    assert spawned.last.cwd == project
+    assert spawned.last.env["SSH_AUTH_SOCK"] == "/run/agent.sock"  # push and pull: the owner's
+    assert not [k for k in spawned.last.env if k.upper().startswith(("TOFT_", "GIT_"))]
+    assert report == {"scope": "p", "command": "status", "exit_code": 0}
+    ok(d.dispatch("storage.test", scope="p"))
+    assert "SSH_AUTH_SOCK" not in spawned.last.env  # a task gets no agent
+
+
+def test_git_really_runs_and_its_output_reaches_the_terminal(d, project, capsys):
+    capsys.readouterr()
+    ok(d.dispatch("storage.git", scope="p", args=("log", "--oneline")))
+    assert "New project from toft's template" in capsys.readouterr().err
+    e = err(d.dispatch("storage.git", scope="p", args=("no-such-command",)), "GIT_FAILED")
+    assert "no-such-command" in e.message
+
+
+def test_a_commit_through_toft_runs_no_hook(d, project, tmp_path, monkeypatch):
+    marker = tmp_path / "ran.txt"
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    for name in ("pre-commit", "commit-msg", "post-commit"):
+        hook = hooks / name
+        hook.write_text(f"#!/bin/sh\necho ran >> '{marker.as_posix()}'\n", "utf-8", newline="\n")
+        hook.chmod(0o755)
+    xdg = tmp_path / "xdg"
+    (xdg / "git").mkdir(parents=True)
+    (xdg / "git/config").write_text(
+        f"[user]\n\tname = Owner\n\temail = owner@example.com\n"
+        f"[core]\n\thooksPath = {hooks.as_posix()}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
+    (project / "src/p/more.py").write_text("X = 1\n", encoding="utf-8")
+    ok(d.dispatch("storage.git", scope="p", args=("add", "src/p/more.py")))
+    ok(d.dispatch("storage.git", scope="p", args=("commit", "-q", "-m", "More")))
+    done = subprocess.run(
+        ["git", "-C", str(project), "rev-list", "--count", "HEAD"],
+        capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    assert done.stdout.strip() == "2" and not marker.exists()
+
+
+@pytest.mark.parametrize("args", [(), ("-c", "core.hooksPath=x", "commit"), ("--version",)])
+def test_git_refuses_an_option_first(d, project, spawned, args):
+    e = err(d.dispatch("storage.git", scope="p", args=args), "INVALID_PARAMS")
+    assert "toft storage git p status" in e.hint
+    assert not spawned.calls
+
+
+def test_without_git_storage_git_is_not_installed(d, project, monkeypatch):
+    monkeypatch.setattr(projects, "find_git", lambda: None)
+    e = err(d.dispatch("storage.git", scope="p", args=("status",)), "NOT_INSTALLED")
+    assert "git" in e.message and "git-scm.com" in e.hint
+
+
+# -- in a terminal -----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def cli(capsys, monkeypatch, create, uv, spawned):
+    """`cli(*argv)`: the CLI's exit code, stdout and stderr in tenant acme, which holds
+    project `p` and folder `f`; nothing is a terminal unless `tty` is set."""
+    create("acme")
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    assert main(["storage", "create", "p", "--kind", "project"]) == 0
+    assert main(["storage", "create", "f"]) == 0
+    capsys.readouterr()
+
+    def call(*argv: str) -> tuple[int, str, str]:
+        code = main(list(argv))
+        out, err = capsys.readouterr()
+        return code, out, err
+
+    return call
+
+
+COMMANDS = [
+    (("storage", "run", "p", "test", "-k", "name"), ["pytest", "-k", "name"]),
+    (("storage", "lint", "p", "--fix"), ["ruff", "check", ".", "--fix"]),
+    (("storage", "format", "p", "--check"), ["ruff", "format", ".", "--check"]),
+    (("storage", "test", "p", "-k", "name"), ["pytest", "-k", "name"]),
+    (("storage", "test", "p", "--", "-x"), ["pytest", "-x"]),
+    (("storage", "git", "p", "log", "-3"), ["log", "-3"]),
+]
+
+
+@pytest.mark.parametrize(("argv", "words"), COMMANDS)
+def test_every_project_command_takes_json_and_passes_words_on(cli, spawned, argv, words):
+    code, out, err = cli("--json", *argv)
+    assert code == 0, (out, err)
+    result = json.loads(out)
+    assert result["status"] == "success" and result["operation"] == f"storage.{argv[1]}"
+    assert spawned.last.argv[-len(words) :] == words
+
+
+def test_a_create_takes_the_project_config_as_json(cli):
+    config = json.dumps({"kind": "script", "tasks": {"go": "python -m s"}})
+    code, out, err = cli(
+        "--json", "storage", "create", "s", "--kind", "project", "--project", config
+    )
+    assert code == 0, err
+    report = json.loads(out)["report"]
+    assert report["project_kind"] == "script" and report["first_commit"]
+    assert (Path(report["path"]) / "src/s/__main__.py").is_file()
+
+
+def test_the_shell_completes_projects_and_their_tasks(cli):
+    def offered(*words: str) -> list[str]:
+        code, out, err = cli("_complete", *words)
+        assert code == 0 and err == ""
+        return out.split()
+
+    for op in ("run", "lint", "format", "test", "git"):
+        assert offered("storage", op, "") == ["p"]  # a folder is no project
+    assert offered("storage", "show", "") == ["f", "p"]
+    assert offered("storage", "run", "p", "") == ["format", "lint", "test"]
+    assert offered("storage", "run", "p", "l") == ["lint"]
+    assert offered("storage", "run", "f", "") == []  # no project: no tasks
+    assert offered("storage", "test", "p", "-") == []  # pytest's options, not toft's
+    assert offered("storage", "test", "p", "-k", "") == []
+    assert "--check" in offered("storage", "format", "p", "--")
+
+
+def test_a_terminal_lists_the_tasks_and_asks_which_to_run(cli, spawned, monkeypatch):
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    asked = []
+    monkeypatch.setattr("builtins.input", lambda prompt="": asked.append(prompt) or "2")
+    code, out, err = cli("storage", "run", "p")
+    assert code == 0, err
+    assert "1) format" in out and "2) lint" in out and "3) test" in out
+    assert spawned.last.argv[4:] == ["ruff", "check", "."]
+
+
+def test_at_last_names_the_newest_project(cli, spawned, monkeypatch):
+    keeper = ModuleSpec(
+        "keeper", ModuleConfig, (), shortcuts={"@last": Shortcut({"project"}, lambda d, c: "p")}
+    )
+    monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, keeper), raising=False)
+    code, out, err = cli("--json", "storage", "test", "@last")
+    assert code == 0, err
+    assert json.loads(out)["report"]["scope"] == "p"
+
+
+def test_the_help_of_each_operation_says_what_it_does(cli, capsys):
+    def help_of(op: str) -> str:
+        with pytest.raises(SystemExit) as e:
+            main(["storage", op, "--help"])
+        assert e.value.code == 0
+        return " ".join(capsys.readouterr().out.split())
+
+    assert "Run a project task in the project's folder and venv" in help_of("run")
+    assert "Run the project's `lint` task" in help_of("lint")
+    assert "--check, --no-check Only report what would change" in help_of("format")
+    test = help_of("test")
+    assert "Words passed on to the task, e.g. -k name." in test
+    assert "toft's own flags go before it" in test
+    assert "hooks and fsmonitor off" in help_of("git")
+
+
+def test_handlers_are_registered_with_the_storage_module():
+    names = {h.name for h in STORAGE.handlers}
+    assert {"storage.run", "storage.lint", "storage.format", "storage.test", "storage.git"} <= names
+    tiers = {h.name: h.safety_tier for h in STORAGE.handlers}
+    assert (tiers["storage.lint"], tiers["storage.test"]) == ("S0", "S0")
+    assert (tiers["storage.run"], tiers["storage.format"], tiers["storage.git"]) == ("S1",) * 3

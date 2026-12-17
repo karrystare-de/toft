@@ -838,3 +838,21 @@ def test_secret_values_are_the_values_sanitize_drops_at_any_depth():
         "key-8888",
     }
     assert secret_values(parse(Sign, {})) == set()  # nothing secret given, nothing to redact
+
+
+@dataclass(frozen=True, kw_only=True)
+class Passed(Params):
+    scope: str = field(metadata={"positional": True})
+    args: tuple[str, ...] = field(default=(), metadata={"positional": True, "rest": True})
+    words: tuple[str, ...] = field(default=(), metadata={"positional": True})
+
+
+def test_a_rest_field_keeps_the_words_as_given_from_the_cli():
+    """What an operation passes on to a tool (`toft storage test SCOPE -k name`) is never
+    read as JSON or `none`: each word reaches the tool as typed."""
+    given = ['["a", "b"]']
+    assert parse(Passed, {"scope": "p", "args": given}, from_cli=True).args == ('["a", "b"]',)
+    assert parse(Passed, {"scope": "p", "words": given}, from_cli=True).words == ("a", "b")
+    assert parse(Passed, {"scope": "p", "args": ["none"]}, from_cli=True).args == ("none",)
+    (rest,) = [f for f in describe(Passed) if f.rest]
+    assert rest.name == "args"

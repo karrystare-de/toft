@@ -13,6 +13,7 @@ HANDLERS = handlers.HANDLERS + projects.HANDLERS
 NAMES = {
     "scope": NameSource("storage.list", key="scopes"),
     "project": NameSource("storage.list", key="scopes", where={"kind": "project"}),
+    "task": NameSource("storage.tasks", key="tasks", given=("scope",)),
 }
 
 MODULE = ModuleSpec("storage", StorageConfig, HANDLERS, names=NAMES)

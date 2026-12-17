@@ -109,14 +109,20 @@ class NameFinder:
         self._tenantless = tenantless if tenantless is not None else LazyRunner(TenantCommands)
         self.shortcuts = shortcuts_of(specs)
 
-    def names(self, kind: str | None) -> list[str]:
+    def names(self, kind: str | None, known: Mapping[str, object] | None = None) -> list[str]:
+        """The names of type `kind`; `known` holds the values already given for the command
+        being completed, which a name list may need (`NameSource.given`)."""
         source = self._sources.get(kind) if kind else None
         if source is None:
             return []
+        known = known or {}
+        if any(not isinstance(known.get(name), str) for name in source.given):
+            return []
+        params = {name: known[name] for name in source.given}
         needs_tenant = self._needs_tenant.get(source.operation, True)
         try:
             runner = (self._in_tenant if needs_tenant else self._tenantless).get()
-            result = runner.dispatch(source.operation) if runner is not None else None
+            result = runner.dispatch(source.operation, **params) if runner is not None else None
         except HandlerError:  # no tenant to list them in, say
             return []
         if result is None or not result.ok:
@@ -137,17 +143,20 @@ class NameFinder:
         self._tenantless.close()
 
 
-def values(f: FieldInfo, finder: NameFinder | None) -> list[str]:
-    """What a field takes, to list: a Literal's choices, else the known names of its type."""
+def values(
+    f: FieldInfo, finder: NameFinder | None, known: Mapping[str, object] | None = None
+) -> list[str]:
+    """What a field takes, to list: a Literal's choices, else the known names of its type
+    (`known`: the values given so far, which some name lists need)."""
     if f.choices:
         return [str(c) for c in f.choices]
-    return finder.names(f.complete) if finder is not None else []
+    return finder.names(f.complete, known) if finder is not None else []
 
 
-def _completions(f: FieldInfo, finder: NameFinder) -> list[str]:
+def _completions(f: FieldInfo, finder: NameFinder, known: Mapping[str, str]) -> list[str]:
     """Values to offer on Tab: choices, known names and the shortcut words filled for them."""
     filled = [w for w in SHORTCUT_WORDS if filling(finder.shortcuts, w, f.complete)]
-    return values(f, finder) + filled
+    return values(f, finder, known) + filled
 
 
 def _join_equals(words: list[str]) -> list[str]:
@@ -208,25 +217,31 @@ def _candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) 
     fields = describe(info.params_cls)
     valued = {flag(f): f for f in fields if not f.positional and not is_bool(f)}
     positional = [f for f in fields if f.positional]
-    used, skip = 0, False
+    used, flag_of = 0, None
     listed: list[str] = []  # the words a list positional took: not offered again
+    known: dict[str, str] = {}  # the values typed so far, by field
     for w in rest[2:]:
-        if skip:
-            skip = False
+        if used < len(positional) and positional[used].rest:
+            return []  # every word from here on is passed on, as typed
+        if flag_of is not None:
+            known[flag_of.name], flag_of = w, None
         elif w.startswith("-"):
-            skip = w in valued
+            flag_of = valued.get(w)
         elif used < len(positional):
             if list_type(positional[used].type) is None:  # a list takes every word after it
+                known[positional[used].name] = w
                 used += 1
             else:
                 listed.append(w)
     if prev in valued:
-        return _completions(valued[prev], finder)
+        return _completions(valued[prev], finder, known)
+    if used < len(positional) and positional[used].rest and used and cur.startswith("-"):
+        return []  # an option here is the tool's, not toft's
     if cur.startswith("-"):
         return operation_flags(info, fields)
     if used == len(positional):
         return []
-    return [c for c in _completions(positional[used], finder) if c not in listed]
+    return [c for c in _completions(positional[used], finder, known) if c not in listed]
 
 
 def complete(words: list[str], ops: list[OperationInfo], specs: Iterable[ModuleSpec]) -> list[str]:

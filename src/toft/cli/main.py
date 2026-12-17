@@ -172,7 +172,9 @@ def _field_help(f: FieldInfo) -> str:
         text += " (required)"
     elif not f.required and f.default not in (None, (), [], {}):  # empty says nothing
         text += f" (default: {f.default})"
-    if list_type(f.type) is not None:
+    if f.rest:
+        text += " (every word after it, options too: toft's own flags go before it)"
+    elif list_type(f.type) is not None:
         text += " (several: " + ("one word each)" if f.positional else "repeat the flag)")
     elif _takes_pairs(f):
         text += " (KEY=VALUE, repeat the flag; or one JSON object)"
@@ -188,11 +190,11 @@ def _add_field(p: argparse.ArgumentParser, f: FieldInfo) -> None:
     """One argument per field. A list field takes several values: positional words
     (`nargs="*"`) or a repeated flag (`append`); `params.cli_value` reads them, a single JSON
     list included. A mapping field is a repeated flag too: one KEY=VALUE each, or one JSON
-    object."""
+    object. A `rest` field takes every word after the positionals before it, as given."""
     dest, help_ = PREFIX + f.name, _field_help(f)
     many = list_type(f.type) is not None or _takes_pairs(f)
     if f.positional:
-        nargs = "*" if many else "?"
+        nargs = argparse.REMAINDER if f.rest else "*" if many else "?"
         action = p.add_argument(
             dest, nargs=nargs, default=argparse.SUPPRESS, metavar=flag(f), help=help_
         )
