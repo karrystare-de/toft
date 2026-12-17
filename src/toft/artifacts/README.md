@@ -1,0 +1,177 @@
+# artifacts: what each module made, and how it connects
+
+An **artifact** is something a module made and keeps: a scope, a project, a lake, and, as
+the other modules come, a query, a notebook, a document. Each module keeps the artifact
+itself; this module, `artifacts`, keeps one catalog of them per level
+(`TOFT_HOME/tenants/<tenant>/catalogs/artifacts.sqlite`, and personal's own), so you can find,
+tag, describe and link them in one place, and name the last one with `@last`.
+
+```sh
+toft --tenant acme storage create work/q3 --purpose "Q3 numbers"   # a scope: an artifact
+toft --tenant acme artifacts find --type scope
+toft --tenant acme artifacts tag work/q3 finance oracle/performance
+toft --tenant acme artifacts set_stage @last researching            # @last: work/q3
+toft --tenant acme artifacts get work/q3
+toft --tenant acme storage create work/q4
+toft --tenant acme artifacts link work/q4 derived_from work/q3
+toft --tenant acme artifacts related work/q3
+toft --tenant acme artifacts doctor
+```
+
+```python
+import toft
+
+s = toft.init(tenant="acme")
+print(s.artifacts.find(tags=["finance"]))  # a table in a notebook; .to_arrow() too
+q3 = s.artifacts.get(id="work/q3")
+print(q3.id, q3.stage, q3.tags)
+s.artifacts.link(source="work/q4", type="derived_from", target=q3.id)  # linked once only
+s.close()
+```
+
+Every command takes `--json`, and the shell completes artifact names (Tab after
+`toft artifacts get`), artifact types (after `--type`) and link types.
+
+## What an artifact holds
+
+| Field | What it is |
+|---|---|
+| `id` | A ULID. A scope's artifact has its scope's id. |
+| `type` | One of the types its module declares (`ModuleSpec.artifact_types`); `toft artifacts types` lists them. Storage's are `scope`, `project` and `lake`. |
+| `module` | The module that registered it: its owner. |
+| `name` | Unique per type among active artifacts: an archived one frees its name. |
+| `made_in` | `main`, or the name of the project scope it was made in. |
+| `description`, `tags` | Text anyone at the level sets: `describe`, `tag`, `untag`. A tag may nest (`oracle/performance`); `find --tags oracle` finds it too. |
+| `classification` | How sensitive its data is; only its module sets it. |
+| `status` | `active`, `archived` or `superseded` (then `superseded_by` names the newer one). |
+| `stage` | Where the work is: `captured`, `researching`, `designed`, `building`, `validated`, `reusable`, `in_use` or `archived`, in any order (`set_stage`). Optional. |
+| `unsorted` | It waits in the inbox, until `sort` takes it out. |
+| `created_at`, `updated_at` | In UTC. `find` lists the newest change first. |
+
+Only its module **registers, renames, removes or classifies** an artifact (a child call
+from that module); anyone else is `NOT_OWNER`, with the module's commands in the hint.
+Everything else is open to anyone at the level. `remove` deletes the links an artifact makes;
+links to it stay, broken, until `toft artifacts doctor --repair` drops them.
+
+Nothing an artifact keeps may hold a secret: a name, description, tag or saved view that
+looks like one (a password, a token, a key, a connection string) is `SECRET_IN_TEXT`, which
+names the field and never the text. Keep credentials in the vault.
+
+## Finding one
+
+A field that takes an artifact takes its id, the first characters of its id (in any case), or
+its name when that is unique; `get --type TYPE --name NAME` names one by both. Several matches
+are `ARTIFACT_ID_AMBIGUOUS`, with the matches in the hint; none is `ARTIFACT_NOT_FOUND`, with
+the closest name.
+
+```sh
+toft --tenant acme artifacts find --name q                 # part of the name, any case
+toft --tenant acme artifacts find --name work/q3 --exact   # the whole name
+toft --tenant acme artifacts find --text "q3 review" --status all
+toft --tenant acme artifacts find --stage researching
+toft --tenant acme artifacts find --unsorted               # the inbox (--no-unsorted: the rest)
+toft --tenant acme artifacts recent --limit 5              # what the latest runs touched
+```
+
+**`@last`** in a field that takes an artifact names the last artifact the tenant's runs
+touched (its id); in a scope field, the last scope, project or lake (its name). A read
+(`get`, `find`) touches nothing, so it never moves `@last`. Each tenant has its own.
+
+**`personal:`** names one of personal's artifacts from a tenant: `personal:orders`, or
+`personal:<id>`. `find --name personal:orders`, `get personal:orders`, completion and `@last`
+show them that way. From a tenant they are read-only (`PERSONAL_READ_ONLY`): change them in a
+personal session. A personal session reads no tenant's artifacts.
+
+## Links
+
+`link SOURCE TYPE TARGET` says how one artifact relates to another, to a run
+(`run:RUN_ID`), or, from a tenant, to a personal artifact (`personal:NAME`). A link keeps its
+target's id, so a rename breaks nothing. Linking twice changes nothing; an artifact can't link
+to itself (`SELF_LINK`).
+
+| Type | Source ... target |
+|---|---|
+| `explains` | explains the target (a document explains a pipeline). |
+| `supports` | is evidence for it. |
+| `references` | cites it. |
+| `derived_from` | was made from it. |
+| `produced_by` | was made by it (a run, a pipeline). |
+| `depends_on` | needs it to work. |
+| `part_of` | belongs to it. |
+| `supersedes` | replaces it: the target becomes `superseded` (a cycle is `SUPERSEDES_CYCLE`). |
+| `related_to` | is related, no more said. |
+| `implements` | builds what it designs. |
+| `used_by` | is used by it. |
+| `alternative_to` | does the same another way. |
+| `solves` | answers it (a task, a question). |
+| `validates` | checks it. |
+| `mentions` | names it in passing. |
+
+Any other type is `INVALID_PARAMS`, with the closest one. `related ID` shows an artifact's
+links both ways (`--direction out|in`, `--depth 1-5`), each with its link id, who wrote it
+(`owner`, or the module that did) and when; `unlink LINK_ID` (or its first characters) removes
+one (`LINK_NOT_FOUND`). `set_status ID superseded --superseded-by NEW` and the `supersedes`
+link are one: each sets the other, and `set_status ID active` drops the link.
+
+## Stages
+
+`set_stage ID STAGE` moves an artifact to any stage, in any order: work is revisited.
+`archived` archives the artifact too, and moving it from `archived` to another stage makes it
+active again. `set_status` leaves the stage as it is.
+
+## Views, pins and recent artifacts
+
+`artifacts.views` keeps, per level, saved views (a `find` filter, the columns and the sort a
+list shows), pinned artifacts, and the 20 artifacts opened last. A view is checked as `find`
+checks its params, so a saved one always runs; saving a name again replaces it.
+
+```sh
+toft --tenant acme artifacts views save weekly --filter type=scope --filter tags=finance \
+  --columns name --columns stage --sort=-updated_at
+toft --tenant acme artifacts views pin --id work/q3
+toft --tenant acme artifacts views visit --id work/q3
+toft --tenant acme artifacts views                         # views, pins, recent
+toft --tenant acme artifacts views delete weekly
+```
+
+## Scopes are artifacts
+
+Storage registers each scope a person makes (`storage create`: a `scope`, `project` or
+`lake`) and each module's own scope (on its first write), under the scope's own id. `rename`
+and `move` rename the artifact, `mark` keeps its classification and purpose (its description),
+and `trash` archives it, which frees the name. The scope is written first, its artifact
+second: when registering fails, the scope is undone; when the undo fails too, the call warns
+`ARTIFACT_MISSING`. Any other update that fails is a warning too. `doctor` finds them all.
+
+## Doctor
+
+`toft artifacts doctor` lists what is out of step, each with its fix, and changes nothing:
+
+| Code | What | Fix |
+|---|---|---|
+| `ARTIFACT_LINKS_BROKEN` | A link whose target artifact is gone. | `toft artifacts unlink LINK_ID` |
+| `ARTIFACT_MISSING` | A scope with no artifact. | `--repair` registers it. |
+| `ARTIFACT_STALE` | A scope whose artifact has another name or classification. | `--repair` brings it in step. |
+| `ARTIFACT_INACTIVE` | A scope whose artifact is archived. | `toft artifacts set_status ID active` |
+| `ARTIFACT_ORPHANED` | An active scope artifact whose scope is gone. | `toft artifacts set_status ID archived` |
+
+`toft artifacts doctor --repair` fixes them all: it drops the broken links, archives the
+orphans, updates the stale ones, reactivates the inactive ones and registers the missing ones,
+and reports how many of each. `--repair` is refused in an archived tenant (`TENANT_ARCHIVED`)
+and on personal read from a tenant (`PERSONAL_READ_ONLY`); the plain run works everywhere.
+Links to runs are not checked.
+
+## Errors
+
+| Code | When |
+|---|---|
+| `NOT_OWNER` | `register`, `rename`, `remove` or `set_classification` from anyone but the artifact's module. |
+| `ARTIFACT_EXISTS` | An active artifact of that type has the name; the hint names it. |
+| `ARTIFACT_NOT_FOUND`, `ARTIFACT_ID_AMBIGUOUS` | No artifact, or several, match; the hint has the closest name or the matches. |
+| `NO_ARTIFACTS` | `@last` with no artifact of that type touched yet. |
+| `SECRET_IN_TEXT` | A name, description, tag or view that looks like it holds a secret. |
+| `SELF_LINK`, `SUPERSEDES_CYCLE` | A link to itself; a supersedes chain that would loop. |
+| `LINK_NOT_FOUND`, `LINK_ID_AMBIGUOUS` | `unlink` of no link, or of a first part several share. |
+| `VIEW_NOT_FOUND` | `views delete` or `unpin` of what is not there. |
+| `PERSONAL_READ_ONLY`, `TENANT_ARCHIVED` | A change to personal from a tenant, or in an archived tenant. |
+| `INVALID_PARAMS` | A type, stage, status, tag, column or filter it does not take; the hint has the closest. |

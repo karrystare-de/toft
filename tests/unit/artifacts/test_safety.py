@@ -36,6 +36,7 @@ def test_secret_looking_text_is_refused_wherever_an_artifact_keeps_text(s, home,
         assert MARKER not in e.message and MARKER not in (e.hint or "")
         assert "vault" in e.hint
     assert MARKER.encode() not in catalog_bytes(home)
+    assert MARKER.encode() not in catalog_bytes(home, name="runs")  # the refused calls' params
     assert ok(s.dispatch("artifacts.get", id=a))["name"] == "a"
 
 

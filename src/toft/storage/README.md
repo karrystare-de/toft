@@ -140,6 +140,23 @@ Windows (Excel, an editor) is `RESOURCE_BUSY`, and everything stays where it was
 whole scope is refused (`SCOPE_OWNED`); a path in a lake is the dataset module's to drop
 (`LAKE_READ_ONLY`).
 
+## Scopes are artifacts
+
+Each `folder`, `project` and `lake` scope is an artifact (`scope`, `project`, `lake`) under
+the scope's own id, so `toft artifacts find`, tags, links and `@last` reach it
+(`src/toft/artifacts/README.md`). Storage keeps it in step through the artifacts module
+(`registration.py`): `create` registers it, a module's own scope is registered on its first
+write, `rename` and `move` rename it, `mark` sets its classification and its description
+(the purpose), and trashing the whole scope archives it. `storage list` shows each scope's
+`id`.
+
+The scope is written first, its artifact second. When registering a new scope fails, the
+scope is undone (its row, its `lake.toml`, the folders it made) and the call fails with the
+reason; when the undo fails too, the scope stays and the call warns `ARTIFACT_MISSING`. A
+rename, mark or trash whose artifact update fails is done all the same, with an
+`ARTIFACT_STALE`, `ARTIFACT_MISSING` or `ARTIFACT_ORPHANED` warning; `toft artifacts doctor
+--repair` fixes each.
+
 ## Config
 
 `StorageConfig` holds what every module's config holds (`scope`, `catalog`); the limits of

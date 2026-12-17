@@ -22,32 +22,32 @@ and `personal:` targets are new in toft.
 
 ## Acceptance criteria
 
-- [ ] An artifact has an id (a ULID), type, module (its owner), name (unique per type among
+- [x] An artifact has an id (a ULID), type, module (its owner), name (unique per type among
       active artifacts), `made_in` (`main` or a project scope's name), description, tags
       (nested ones such as `oracle/performance` allowed), classification, status (`active`,
       `archived` or `superseded`), superseded_by, stage, `unsorted`, created_at and
       updated_at. A link has an id, source, type, target, created_at and `written_by` (`owner`
       or the module that wrote it).
-- [ ] `register`, `rename`, `remove` and `set_classification` are refused for any caller but
+- [x] `register`, `rename`, `remove` and `set_classification` are refused for any caller but
       the artifact's module (`NOT_OWNER`); registering an active name is `ARTIFACT_EXISTS`;
       `remove` deletes the artifact's outgoing links and leaves its incoming ones broken.
-- [ ] `get` takes an id, a unique first part of one, or a type and name
+- [x] `get` takes an id, a unique first part of one, or a type and name
       (`ARTIFACT_ID_AMBIGUOUS`; `ARTIFACT_NOT_FOUND` with close names). `find` (type, part of a
       name or the whole one with `exact`, tags, text, status), `recent`, `related` (both
       directions), `tag`, `untag` and `describe` work.
-- [ ] `set_status` archives or supersedes (a supersede cycle is `SUPERSEDES_CYCLE`);
+- [x] `set_status` archives or supersedes (a supersede cycle is `SUPERSEDES_CYCLE`);
       `set_stage` takes `captured`, `researching`, `designed`, `building`, `validated`,
       `reusable`, `in_use` or `archived` in any order, and `archived` archives the artifact;
       `sort` clears `unsorted`.
-- [ ] `link(source, type, target)` takes only `explains`, `supports`, `references`,
+- [x] `link(source, type, target)` takes only `explains`, `supports`, `references`,
       `derived_from`, `produced_by`, `depends_on`, `part_of`, `supersedes`, `related_to`,
       `implements`, `used_by`, `alternative_to`, `solves`, `validates` and `mentions` (another
       type is `INVALID_PARAMS` with the close name). A target is an artifact id,
       `run:<run_id>` or, from a tenant, `personal:<id>`; a link to itself is `SELF_LINK`;
       `unlink` takes a link id (`LINK_NOT_FOUND`).
-- [ ] `artifacts.views` saves, lists and deletes views (a name, a filter, columns and a sort)
+- [x] `artifacts.views` saves, lists and deletes views (a name, a filter, columns and a sort)
       and keeps pins and recent artifacts, per level.
-- [ ] `storage.create` registers a `scope`, `project` or `lake` artifact, `rename` renames it
+- [x] `storage.create` registers a `scope`, `project` or `lake` artifact, `rename` renames it
       and `trash` archives it. When registering fails, the scope's row and folder are undone;
       when the undo fails too, the run records an `ARTIFACT_MISSING` warning.
 - [ ] `artifacts.doctor` lists broken links (`ARTIFACT_LINKS_BROKEN`) and scopes out of step
@@ -55,7 +55,7 @@ and `personal:` targets are new in toft.
       `ARTIFACT_ORPHANED`), each with its fix; `--repair` drops broken links and registers
       what is missing, and is refused in an archived tenant (`TENANT_ARCHIVED`). `toft doctor`
       includes it.
-- [ ] `@last` in a field marked `complete` resolves to the last artifact of that type this
+- [x] `@last` in a field marked `complete` resolves to the last artifact of that type this
       tenant touched, in the CLI and the facade; `personal:<name>` names a personal artifact
       in `find`, `@last` and completion from a tenant session.
 - [ ] Every artifacts command takes `--json`; artifact names and types complete in the shell;
@@ -72,3 +72,12 @@ and `personal:` targets are new in toft.
   of the call it serves. Registering refuses a word toft lacks (`SHORTCUT_UNKNOWN`) and a
   second module filling one word (`SHORTCUT_EXISTS`). Until it is filled the word is
   `NOT_AVAILABLE`, and Tab offers it only once it is.
+- 2026-12-17, from ticket 13: everything is built but `toft doctor` itself, which ticket 11
+  brings (open as PR #19, not merged when 13 finished). `artifacts.doctor` already meets 11's
+  rule for a doctor (`_check_doctor` on its branch: S0, in main, shown, every param with a
+  default; `--repair` refuses itself in an archived tenant and on personal read from a
+  tenant). Whoever merges the second of 11 and 13 wires it with one line in
+  `src/toft/artifacts/__init__.py`: `ModuleSpec(..., doctor="artifacts.doctor")`, plus a test
+  that `toft doctor` lists an `ARTIFACT_LINKS_BROKEN` finding; then tick the doctor criterion
+  and the last one, and set this ticket to `done`. Both tickets change the `MODULE` line in
+  `src/toft/storage/__init__.py` (13: `artifact_types`, 11: `doctor`): keep both arguments.

@@ -135,7 +135,7 @@ class FindParams(Params):
     )
     stage: Stage | None = field(default=None, metadata={"help": "Only this stage."})
     unsorted: bool | None = field(
-        default=None, metadata={"help": "Only those in the inbox (true), or sorted (false)."}
+        default=None, metadata={"help": "Only those in the inbox (--unsorted), or the sorted ones."}
     )
     limit: int = field(default=100, metadata={"help": "At most this many (default 100)."})
 
