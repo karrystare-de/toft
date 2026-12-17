@@ -1219,6 +1219,12 @@ after it.
 - **The boundary prevents mistakes, not hostile code.** Project code runs as the same OS user,
   with a clean environment: no `TOFT_*`, toft not on its path, and only its approved secrets
   in a run toft started. It is not sandboxed.
+- **The project is given no pointer to toft.** No file git keeps names a path of the
+  machine: VS Code's buttons call `toft` by name from the owner's own PATH, and name the
+  tenant or `TOFT_HOME` only when toft would not take them by default, in a git-ignored
+  `.vscode/tasks.json`. That stops a mistake, not a search: a process running as the owner
+  could still find toft on disk (its default home is `~/.toft`). Real isolation is the
+  runtimes' job *(call, ticket 37 review)*.
 - **VS Code's terminal is the owner's own tool.** It can run anything in the project, and
   toft does not try to stop it (ADR 0005). Only runs toft starts are recorded, and only they
   get secrets.

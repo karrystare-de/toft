@@ -250,20 +250,33 @@ def test_every_run_gets_a_clean_set_of_variables(
     assert not [v for v in others if os.path.normcase(str(home)) in os.path.normcase(v)]
 
 
-def test_nothing_in_the_project_can_reach_toft(d, project, monkeypatch, tmp_path, capsys):
-    """A real process, run as a task: it can't import toft, sees no TOFT_* variable, and
-    finds neither toft's venv nor its source on its paths."""
+@pytest.fixture
+def venv_uv(monkeypatch, tmp_path):
+    """uv as a stdlib venv plays it: a task's `python` is a venv's of its own (toft is not
+    in it), run for real; a sync does nothing."""
     project_venv = tmp_path / "project-venv"
     venv.EnvBuilder(with_pip=False).create(project_venv)
     python = project_venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     real_spawn = projects.spawn
 
-    def uv_run(argv, *, cwd, env):
-        """What `uv run --project ROOT python ...` does: the project's venv's python."""
-        assert argv[1:4] == ["run", "--project", str(cwd)] and argv[4] == "python"
-        return real_spawn([str(python), *argv[5:]], cwd=cwd, env=env)
+    def uv(argv, *, cwd, env, **kwargs):
+        words = argv[argv.index("--project") + 2 :]
+        if "sync" in argv[1:3]:
+            return 0
+        assert argv[1] == "run" and words[0] == "python", argv
+        return real_spawn([str(python), *words[1:]], cwd=cwd, env=env, **kwargs)
 
-    monkeypatch.setattr(projects, "spawn", uv_run)
+    monkeypatch.setattr(projects, "spawn", uv)
+
+
+def task_output(capsys) -> dict:
+    """The JSON a task printed last: its output is relayed to toft's stderr."""
+    return json.loads(capsys.readouterr().err.strip().splitlines()[-1])
+
+
+def test_nothing_in_the_project_can_reach_toft(d, project, venv_uv, monkeypatch, tmp_path, capsys):
+    """A real process, run as a task: it can't import toft, sees no TOFT_* variable, and
+    finds neither toft's venv nor its source on its paths."""
     probe = """\
 import importlib.util, json, os, sys
 print(json.dumps({
@@ -281,13 +294,47 @@ print(json.dumps({
     hostile(monkeypatch, tmp_path)
     capsys.readouterr()
     ok(d.dispatch("storage.run", scope="p", task="probe"))
-    seen = json.loads(capsys.readouterr().err.strip().splitlines()[-1])  # relayed to stderr
+    seen = task_output(capsys)
     assert seen["toft"] is False and seen["toft_vars"] == [] and seen["venv"] is None
     own = os.path.normcase(sys.prefix)
     for entry in [*seen["path"], *seen["sys_path"]]:
         assert not os.path.normcase(os.path.abspath(entry or ".")).startswith(own), entry
         assert not same(entry or ".", source), entry
     assert "temp" in seen["temp"] and "projects" in seen["temp"]
+
+
+REACH = """\
+import json, os, shutil, subprocess
+button = json.load(open(".vscode/tasks.json", encoding="utf-8"))["tasks"][0]
+env = {**os.environ, **button.get("options", {}).get("env", {})}
+try:
+    done = subprocess.run(
+        [button["command"], *button["args"][:-3], "--json", "storage", "list"],
+        env=env, capture_output=True, text=True,
+    )
+    reached = done.returncode == 0
+except OSError:
+    reached = False
+print(json.dumps({"reached": reached, "found": shutil.which(button["command"])}))
+"""
+
+
+def test_a_task_finds_no_route_back_to_toft(default_home, create, uv, venv_uv, capsys):
+    """The review's reach.py: a task reads VS Code's buttons and runs the toft they name,
+    with what they set. They name `toft` alone, which the task's PATH does not hold."""
+    create("acme")
+    with Dispatcher(TenantContext.at(default_home, "acme"), {}, NullRunStore()) as d:
+        d.register(STORAGE)
+        tasks = {"reach": "python reach.py"}
+        ok(d.dispatch("storage.create", scope="p", kind="project", project={"tasks": tasks}))
+        root = default_home / "tenants/acme/files/p"
+        (root / "reach.py").write_text(REACH, encoding="utf-8")
+        capsys.readouterr()
+        ok(d.dispatch("storage.run", scope="p", task="reach"))
+    assert task_output(capsys) == {"reached": False, "found": None}
+    for rel in (".vscode/tasks.json", ".vscode/settings.json", ".vscode/launch.json"):
+        text = (root / rel).read_text("utf-8").lower()
+        assert str(default_home).lower() not in text and "toft_home" not in text
 
 
 def test_spawn_runs_a_list_never_a_shell(tmp_path, capsys):

@@ -27,7 +27,13 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import personal_read_only
 from toft.core.scoped_paths import ScopedPath
-from toft.core.tenant import TenantContext, toft_home
+from toft.core.tenant import (
+    HOME_VARIABLE,
+    TenantContext,
+    default_tenant,
+    read_tenants,
+    toft_home,
+)
 from toft.dispatch import Handler, Outcome, Request, tenant_archived
 from toft.storage import scopes, template
 from toft.storage.catalog import ScopeRow, read_catalog
@@ -40,6 +46,7 @@ from toft.storage.configs import (
     check_task,
     split_command,
 )
+from toft.storage.template import Template
 
 TEMP_VARIABLES = ("TEMP", "TMP", "TMPDIR")
 TOFT_COMMANDS = ("toft", "toft.exe", "toft.cmd", "toft.bat")
@@ -95,12 +102,17 @@ def git_command() -> str:
     return git
 
 
-def main_toft() -> Path:
-    """Main's own `toft` command: the one in the environment toft runs from, which VS Code's
-    buttons call from outside the project's venv."""
-    if os.name == "nt":
-        return Path(sys.prefix) / "Scripts" / "toft.exe"
-    return Path(sys.prefix) / "bin" / "toft"
+def buttons_template(tenant: TenantContext, row: ScopeRow, config: ProjectConfig) -> Template:
+    """What a project's files are made from. VS Code's buttons name the tenant only when toft
+    would not take it by default, and `TOFT_HOME` only when it is set."""
+    home = toft_home()
+    default = default_tenant(read_tenants(home))
+    return Template(
+        scope=row.name,
+        config=config,
+        tenant=None if default == tenant.name else tenant.name,
+        toft_home=home if os.environ.get(HOME_VARIABLE) else None,
+    )
 
 
 # -- the clean set of variables ----------------------------------------------------------------
@@ -250,10 +262,7 @@ def scaffold(
     it undoes itself before it raises. A folder that already holds a git repository keeps it,
     and gets no commit."""
     root = scopes.checked_folder(tenant, row.name)
-    made = template.Template(
-        scope=row.name, config=config, tenant=tenant.name, home=toft_home(), toft=main_toft(),
-        uv=Path(found.uv),
-    )  # fmt: skip
+    made = buttons_template(tenant, row, config)
     written: list[ScopedPath] = []
     folders: list[ScopedPath] = []
     repo = root / ".git"
@@ -302,7 +311,8 @@ def scaffold(
         else:
             made_repo = True
             env = clean_variables(project_temp(tenant, row))
-            report["first_commit"] = first_commit(found.git, root, env, report["files"])
+            kept_by_git = [p for p in report["files"] if p not in template.local_files(made)]
+            report["first_commit"] = first_commit(found.git, root, env, kept_by_git)
     except BaseException:
         undo()
         raise

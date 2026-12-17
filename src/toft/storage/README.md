@@ -179,17 +179,24 @@ name Python can't import, a standard module's or a dev tool's gets `p_` in front
 - `README.md`, `CHANGELOG.md`, `.editorconfig`, `.python-version` and a `.gitignore` that
   also ignores `.toft/`;
 - `.vscode/`: `settings.json` (the `.venv` interpreter, Test Explorer on `tests/`, ruff
-  formatting on save, notebooks on the project's venv, caches hidden, toft's uv on the
-  terminal's path), `launch.json` (attach to a debug run toft starts, debug the current test
-  file), `tasks.json` (lint, format, test, sync, lock, add a package and a debug run, each
-  calling main's own `toft`, from outside the project's venv) and `extensions.json`
-  (Python, Pylance, Ruff, Jupyter).
+  formatting on save, notebooks on the project's venv, caches hidden), `launch.json` (debug
+  the current test file), `tasks.json` (buttons for lint, format and test, each calling
+  `toft` by name from your own PATH, outside the project's venv) and `extensions.json`
+  (Python, Pylance, Ruff, Jupyter). The buttons for sync, lock, adding a package and a debug
+  run, and the "attach" configuration, come with their operations.
 
 Each kind adds its extras: a library a `py.typed` and a CHANGELOG with its first version; a
 script a `[project.scripts]` command for the package's `__main__`; a prototype or an
 experiment a first notebook; a benchmark a `benchmarks/` folder with one benchmark, run by a
 `bench` task. Every file is UTF-8 with `\n` line ends, and none holds a secret: no `.env`,
 no value in `launch.json`.
+
+**The project is given no pointer to toft.** No file git keeps holds a path of the machine:
+no toft command's path, no `TOFT_HOME`, no tenant. The buttons name the tenant (`--tenant`)
+only when toft would not take it by default, and `TOFT_HOME` only when it is set; then
+`.vscode/tasks.json` is this machine's own, git-ignored and left out of the first commit. A
+process running as you could still find toft on disk (its default home is `~/.toft`): real
+isolation is the runtimes' job.
 
 Creation ends with `git init` (without git's template, so the project has no hooks) and one
 first commit of the files toft wrote, made with hooks and fsmonitor off. A folder already at

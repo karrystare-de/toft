@@ -2,9 +2,10 @@
 by relative path. Nothing here touches the disk; `projects.scaffold` writes them.
 
 Every file ends its lines with `\\n` alone, on Windows too, and the Python it holds passes
-the template's own `ruff check` and `ruff format --check`. No file holds a secret: the
-buttons in `.vscode/tasks.json` name main's own `toft`, the tenant and `TOFT_HOME`, and
-nothing a run needs beyond that."""
+the template's own `ruff check` and `ruff format --check`. No file holds a secret, and no
+file git keeps holds a path of the machine: VS Code's buttons call `toft` by name, from the
+owner's own PATH, and name the tenant or `TOFT_HOME` only where toft would not take them by
+default, in `.vscode/tasks.json`, which is then git-ignored (`local_files`)."""
 
 from __future__ import annotations
 
@@ -33,7 +34,6 @@ DEV_GROUP = (
 BUILD_BACKEND = "hatchling>=1.27,<2"
 DEFAULT_TASKS = {"lint": "ruff check .", "format": "ruff format .", "test": "pytest"}
 RUFF_RULES = ("E", "F", "I", "B", "UP", "SIM")
-DEBUG_PORT = 5678  # where a debug run toft starts waits for VS Code (debugpy's own default)
 EXTENSIONS = (
     "ms-python.python",
     "ms-python.vscode-pylance",
@@ -42,17 +42,10 @@ EXTENSIONS = (
 )
 KEEP_DIRS = ("inputs", "outputs", "notebooks")  # kept in git by a .gitkeep
 BENCH_FILE = "benchmarks/bench_import.py"  # a benchmark project's first benchmark
-# The buttons: each runs `toft storage <op> SCOPE`, then these words.
-BUTTONS = (
-    ("lint", ()),
-    ("format", ()),
-    ("test", ()),
-    ("sync", ()),
-    ("lock", ()),
-    ("add", ("${input:package}",)),
-    ("debug", ("${input:task}",)),
-)
-BUTTON_LABELS = {"add": "add a package", "debug": "debug a task"}
+# VS Code's buttons, each `toft storage <op> SCOPE`: the operations there are (sync, lock,
+# add and a debug run come with their operations, tickets 38 and 39)
+BUTTONS = ("lint", "format", "test")
+TASKS_FILE = ".vscode/tasks.json"
 # a package may shadow none of these: the dev tools, and the folder of the tests
 TAKEN_NAMES = frozenset(
     {"debugpy", "ipykernel", "pytest", "pytest_cov", "ruff", "hatchling", "coverage", "tests"}
@@ -66,7 +59,7 @@ inputs/*
 !inputs/.gitkeep
 outputs/*
 !outputs/.gitkeep
-# the environment, caches and builds, all made again on demand
+# the project's venv, caches and builds, all made again on demand
 .venv/
 __pycache__/
 .pytest_cache/
@@ -96,18 +89,26 @@ indent_size = 2
 
 @dataclass(frozen=True)
 class Template:
-    """What a new project's files are made from: its scope's name and config, and where the
-    buttons find toft (the tenant, `TOFT_HOME`, main's own `toft` command) and the `uv` toft
-    uses, for the platform the project is made on."""
+    """What a new project's files are made from: its scope's name and config, for the
+    platform the project is made on; and the tenant and `toft_home` VS Code's buttons must
+    name, when toft would not take them by default (None otherwise)."""
 
     scope: str
     config: ProjectConfig
-    tenant: str
-    home: Path
-    toft: Path
-    uv: Path
+    tenant: str | None = None
+    toft_home: Path | None = None
     platform: str = sys.platform
     today: date = field(default_factory=date.today)
+
+    @property
+    def names_this_machine(self) -> bool:
+        """Whether the buttons name this machine's tenant or home: git then never keeps them."""
+        return self.tenant is not None or self.toft_home is not None
+
+
+def venv_python(platform: str = sys.platform) -> str:
+    """Where a venv keeps its Python, from the venv's folder: `Scripts` on Windows."""
+    return "Scripts/python.exe" if platform == "win32" else "bin/python"
 
 
 def package_name(scope: str) -> str:
@@ -135,13 +136,22 @@ def project_tasks(config: ProjectConfig) -> dict[str, str]:
     return {**tasks, **config.tasks}
 
 
+def local_files(t: Template) -> set[str]:
+    """The files of a new project git never keeps: what names this machine."""
+    return {TASKS_FILE} if t.names_this_machine else set()
+
+
 def project_files(t: Template) -> dict[str, str]:
     """The files of a new project, relative path -> text."""
     package = package_name(t.scope)
+    ignored = "".join(
+        f"# this machine's own: it names the tenant or TOFT_HOME\n{rel}\n"
+        for rel in sorted(local_files(t))
+    )
     files = {
         "pyproject.toml": _pyproject(t, package),
         ".python-version": t.config.python + "\n",
-        ".gitignore": GITIGNORE,
+        ".gitignore": GITIGNORE + ignored,
         ".editorconfig": EDITORCONFIG,
         "README.md": _readme(t, package),
         "CHANGELOG.md": _changelog(t, package),
@@ -152,7 +162,7 @@ def project_files(t: Template) -> dict[str, str]:
         f"tests/test_{package}.py": _first_test(package),
         ".vscode/settings.json": _json(_settings(t)),
         ".vscode/launch.json": _json(_launch()),
-        ".vscode/tasks.json": _json(_tasks(t)),
+        TASKS_FILE: _json(_tasks(t)),
         ".vscode/extensions.json": _json({"recommendations": list(EXTENSIONS)}),
         **{f"{folder}/.gitkeep": "" for folder in KEEP_DIRS},
     }
@@ -327,16 +337,11 @@ def _json(value: Any) -> str:
     return json.dumps(value, indent=2, ensure_ascii=False) + "\n"
 
 
-def _windows(t: Template) -> bool:
-    return t.platform == "win32"
-
-
 def _settings(t: Template) -> dict[str, Any]:
-    python = ".venv/Scripts/python.exe" if _windows(t) else ".venv/bin/python"
-    terminal = {"win32": "windows", "darwin": "osx"}.get(t.platform, "linux")
-    separator = ";" if _windows(t) else ":"
+    """The project's own settings. uv, which its terminal uses, is on the owner's own PATH,
+    where toft found it: no path of the machine is written here."""
     return {
-        "python.defaultInterpreterPath": "${workspaceFolder}/" + python,
+        "python.defaultInterpreterPath": "${workspaceFolder}/.venv/" + venv_python(t.platform),
         "python.terminal.activateEnvironment": True,
         "python.testing.pytestEnabled": True,
         "python.testing.unittestEnabled": False,
@@ -357,23 +362,15 @@ def _settings(t: Template) -> dict[str, Any]:
             "**/.ipynb_checkpoints": True,
             ".coverage": True,
         },
-        f"terminal.integrated.env.{terminal}": {
-            "PATH": str(t.uv.parent) + separator + "${env:PATH}"
-        },
     }
 
 
 def _launch() -> dict[str, Any]:
+    """Debugging the current test file. Attaching to a debug run toft starts comes with
+    `storage.debug` (ticket 39)."""
     return {
         "version": "0.2.0",
         "configurations": [
-            {
-                "name": "Attach to a debug run toft started",
-                "type": "debugpy",
-                "request": "attach",
-                "connect": {"host": "127.0.0.1", "port": DEBUG_PORT},
-                "justMyCode": True,
-            },
             {
                 "name": "Debug the current test file",
                 "type": "debugpy",
@@ -390,26 +387,25 @@ def _launch() -> dict[str, Any]:
 
 
 def _tasks(t: Template) -> dict[str, Any]:
-    """VS Code's buttons: each runs main's own `toft` (never the project's venv) in the
-    project's tenant, so toft records the run and gives it the project's clean variables."""
+    """VS Code's buttons: each runs main's `toft`, by name from the owner's own PATH (never
+    the project's venv), so toft records the run and gives it the project's clean variables.
+    They name the tenant and `TOFT_HOME` only where toft would not take them by default."""
+    tenant = ["--tenant", t.tenant] if t.tenant is not None else []
     tasks = []
-    for op, extra in BUTTONS:
+    for op in BUTTONS:
         task: dict[str, Any] = {
-            "label": f"toft: {BUTTON_LABELS.get(op, op)}",
+            "label": f"toft: {op}",
             "type": "process",
-            "command": str(t.toft),
-            "args": ["--tenant", t.tenant, "storage", op, t.scope, *extra],
-            "options": {"env": {"TOFT_HOME": str(t.home)}},
+            "command": "toft",
+            "args": [*tenant, "storage", op, t.scope],
             "problemMatcher": [],
         }
+        if t.toft_home is not None:
+            task["options"] = {"env": {"TOFT_HOME": str(t.toft_home)}}
         if op == "test":
             task["group"] = {"kind": "test", "isDefault": True}
         tasks.append(task)
-    inputs = [
-        {"id": "package", "type": "promptString", "description": "The package, e.g. polars"},
-        {"id": "task", "type": "promptString", "description": "The task", "default": "test"},
-    ]
-    return {"version": "2.0.0", "tasks": tasks, "inputs": inputs}
+    return {"version": "2.0.0", "tasks": tasks}
 
 
 # -- the agent files and the docs --------------------------------------------------------------
@@ -483,14 +479,14 @@ def _agents(t: Template, package: str) -> str:
 
 - `.toft/docs/`: the context package toft writes for this project (its linked designs,
   documents, decisions and open tasks, with their acceptance criteria). It is a read-only
-  copy, refreshed with `toft storage context {scope}`: an edit there is lost.
+  copy that toft refreshes on request: an edit there is lost.
 - `README.md`: what the project is for and how it is laid out.
 
 ## Rules
 
 - Code lives in `src/{package}/`, tests in `tests/`. Write the failing test first.
 - Ruff is the law: line length 100, rules `E F I B UP SIM`.
-- Run the checks through toft, from main: `toft storage lint {scope}`,
+- Run lint, format and tests through toft, from main: `toft storage lint {scope}`,
   `toft storage format {scope} --check` and `toft storage test {scope}`.
 - Nothing in this project imports or calls toft: toft is not installed in `.venv`.
 - Data comes in through `inputs/` and results go to `outputs/`; both stay out of git.

@@ -198,76 +198,110 @@ def test_vscode_settings_point_at_the_project_venv(d, files, uv):
     assert settings["jupyter.notebookFileRoot"] == "${workspaceFolder}"
     hidden = {k for k, v in settings["files.exclude"].items() if v}
     assert {"**/__pycache__", "**/.pytest_cache", "**/.ruff_cache"} <= hidden
-    key = {"win32": "windows", "darwin": "osx"}.get(sys.platform, "linux")
-    path = settings[f"terminal.integrated.env.{key}"]["PATH"]
-    assert path == str(uv.parent) + os.pathsep + "${env:PATH}"
+    # uv is on the owner's own PATH, where toft found it: no machine path in the project
+    assert not [k for k in settings if k.startswith("terminal.integrated.env")]
 
 
 @pytest.mark.parametrize(
-    ("platform", "python", "key", "sep"),
+    ("platform", "python"),
     [
-        ("win32", ".venv/Scripts/python.exe", "windows", ";"),
-        ("linux", ".venv/bin/python", "linux", ":"),
-        ("darwin", ".venv/bin/python", "osx", ":"),
+        ("win32", ".venv/Scripts/python.exe"),
+        ("linux", ".venv/bin/python"),
+        ("darwin", ".venv/bin/python"),
     ],
 )
-def test_vscode_settings_follow_the_platform(platform, python, key, sep):
+def test_vscode_settings_follow_the_platform(platform, python):
     from toft.storage.configs import ProjectConfig
     from toft.storage.template import Template, project_files
 
-    made = project_files(
-        Template(
-            scope="p", config=ProjectConfig(), tenant="acme", home=Path("/h"),
-            toft=Path("/main/toft"), uv=Path("/tools/uv"), platform=platform,
-        )
-    )  # fmt: skip
+    made = project_files(Template(scope="p", config=ProjectConfig(), platform=platform))
     settings = json.loads(made[".vscode/settings.json"])
     assert settings["python.defaultInterpreterPath"] == "${workspaceFolder}/" + python
-    (env_key,) = [k for k in settings if k.startswith("terminal.integrated.env.")]
-    assert env_key == f"terminal.integrated.env.{key}"
-    assert settings[env_key]["PATH"] == str(Path("/tools")) + sep + "${env:PATH}"
 
 
-def test_vscode_tasks_call_mains_own_toft(d, files, uv):
+@pytest.fixture
+def at_default(default_home, create, uv):
+    """A Dispatcher on the only tenant, acme, in toft's default home."""
+    from toft.dispatch import Dispatcher, NullRunStore
+    from toft.storage import MODULE as STORAGE
+
+    home = default_home
+    create("acme")
+    with Dispatcher(TenantContext.at(home, "acme"), {}, NullRunStore()) as d:
+        d.register(STORAGE)
+        yield d, home / "tenants/acme/files"
+
+
+def test_vscode_buttons_call_toft_by_name_for_the_operations_there_are(at_default):
+    """Main's toft, from the owner's own PATH: the project is told no path to it, and with
+    the default home and tenant, nothing of toft's at all."""
+    d, files = at_default
     make(d, **CONFIG)
     root = files / "jobs/fx.rates"
     tasks = vscode(root, "tasks.json")
-    toft = Path(sys.prefix) / ("Scripts/toft.exe" if os.name == "nt" else "bin/toft")
-    by_label = {t["label"]: t for t in tasks["tasks"]}
     ops = {}
     for task in tasks["tasks"]:
         assert task["type"] == "process"  # no shell between VS Code and toft
-        assert task["command"] == str(toft)  # main's own, outside the project's venv
-        assert not Path(task["command"]).is_relative_to(root)
-        args = task["args"]
-        assert args[:3] == ["--tenant", "acme", "storage"] and args[4] == "jobs/fx.rates"
-        assert task["options"]["env"] == {"TOFT_HOME": str(toft_home())}
-        ops[args[3]] = args[5:]
-    assert ops == {
-        "lint": [],
-        "format": [],
-        "test": [],
-        "sync": [],
-        "lock": [],
-        "add": ["${input:package}"],
-        "debug": ["${input:task}"],
-    }
-    assert by_label["toft: test"]["group"] == {"kind": "test", "isDefault": True}
-    assert {i["id"] for i in tasks["inputs"]} == {"package", "task"}
+        assert task["command"] == "toft"
+        assert "options" not in task  # no TOFT_HOME
+        assert task["args"][:1] == ["storage"] and task["args"][2:] == ["jobs/fx.rates"]
+        ops[task["args"][1]] = task["label"]
+    assert ops == {"lint": "toft: lint", "format": "toft: format", "test": "toft: test"}
+    assert "inputs" not in tasks
+    assert ".vscode/tasks.json" not in (root / ".gitignore").read_text("utf-8")
+    assert ".vscode/tasks.json" in git(root, "ls-files").split()
 
 
-def test_vscode_launch_attaches_to_a_debug_run_and_debugs_a_test_file(d, files, uv):
+def test_a_tenant_or_home_toft_does_not_take_by_default_stays_out_of_git(d, files, uv):
+    """Here TOFT_HOME is set and acme is one of two tenants: the buttons need both, so they
+    are this machine's own, git-ignored and never committed."""
     make(d, **CONFIG)
-    attach, test_file = vscode(files / "jobs/fx.rates", "launch.json")["configurations"]
-    assert (attach["type"], attach["request"]) == ("debugpy", "attach")
-    assert attach["connect"]["host"] == "127.0.0.1" and isinstance(attach["connect"]["port"], int)
+    root = files / "jobs/fx.rates"
+    for task in vscode(root, "tasks.json")["tasks"]:
+        assert task["command"] == "toft"
+        assert task["args"][:3] == ["--tenant", "acme", "storage"]
+        assert task["options"]["env"] == {"TOFT_HOME": str(toft_home())}
+    assert ".vscode/tasks.json" in (root / ".gitignore").read_text("utf-8").splitlines()
+    assert ".vscode/tasks.json" not in git(root, "ls-files").split()
+    assert git(root, "status", "--porcelain", "--untracked-files=all") == ""
+
+
+def committed_text(root: Path) -> dict[str, str]:
+    """Each file of the first commit, as git holds it."""
+    return {rel: git(root, "show", f"HEAD:{rel}") for rel in git(root, "ls-files").split()}
+
+
+def spellings(path: str | Path) -> set[str]:
+    """`path` as a file could hold it: as is, with `/`, and escaped for JSON or TOML."""
+    text = str(path)
+    return {s.lower() for s in (text, Path(text).as_posix(), text.replace("\\", "\\\\"))}
+
+
+@pytest.mark.parametrize("where", ["default", "set"])
+def test_the_first_commit_holds_no_machine_path(where, request):
+    if where == "default":
+        d, files = request.getfixturevalue("at_default")
+    else:
+        d, files = request.getfixturevalue("d"), request.getfixturevalue("files")
+        request.getfixturevalue("uv")
+    make(d, **CONFIG)
+    needles = spellings(Path.home()) | spellings(toft_home()) | spellings(sys.prefix)
+    for rel, text in committed_text(files / "jobs/fx.rates").items():
+        found = [n for n in needles if n in text.lower()]
+        assert not found, (rel, found)
+
+
+def test_vscode_launch_debugs_the_current_test_file(d, files, uv):
+    """Attaching to a debug run comes with `storage.debug` (ticket 39)."""
+    make(d, **CONFIG)
+    (test_file,) = vscode(files / "jobs/fx.rates", "launch.json")["configurations"]
     assert (test_file["type"], test_file["request"], test_file["module"]) == (
         "debugpy",
         "launch",
         "pytest",
     )
     assert "${file}" in test_file["args"] and "--no-cov" in test_file["args"]
-    assert "env" not in attach and "env" not in test_file  # never a value toft holds
+    assert "env" not in test_file  # never a value toft holds
 
 
 def test_vscode_recommends_the_extensions(d, files, uv):
@@ -351,7 +385,8 @@ def test_creation_ends_with_one_first_commit_holding_every_file(d, files, uv):
     assert git(root, "rev-list", "--count", "HEAD").strip() == "1"
     assert report["first_commit"] == git(root, "rev-parse", "HEAD").strip()
     assert git(root, "status", "--porcelain", "--untracked-files=all") == ""
-    assert sorted(git(root, "ls-files").split()) == files_in(root)
+    local = [".vscode/tasks.json"]  # it names this tenant and TOFT_HOME: git-ignored
+    assert sorted(git(root, "ls-files").split()) == [f for f in files_in(root) if f not in local]
     assert not (root / ".git/hooks").exists() or not list((root / ".git/hooks").iterdir())
 
 
