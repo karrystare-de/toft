@@ -56,7 +56,10 @@ Never import a driver there.
 - An engine feature is `<plugin>[<platform>]`. A profile's platform names the feature
   directly; the plugin whose `ModuleSpec.connector_configs` holds that platform owns it, so
   `db[oracle]` is the db plugin's `oracle` extra.
-- Every dependency has a lower bound and a cap on the next major.
+- Every dependency has a lower bound and a cap on the next major. The one exception is
+  toft itself: a plugin names it bare (`dependencies = ["toft"]`) and takes it from the
+  workspace (`[tool.uv.sources] toft = { workspace = true }`), so it always gets the toft
+  beside it.
 
 ## `runs_in`
 

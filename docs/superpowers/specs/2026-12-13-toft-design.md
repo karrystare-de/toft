@@ -640,7 +640,7 @@ No module may be named `session` (`MODULE_NAME_RESERVED`).
 - It refuses S1+ operations when the tenant is archived (`TENANT_ARCHIVED`); the planner
   refuses an S1+ child or deferred write the same way (see "Tiers" under the fetchers).
 - It records runs through the injected `RunStore`.
-- **Child dispatch:** `context.dispatch(op, value=None, **params) -> Outcome` runs on the same
+- **Child dispatch:** `context.dispatch(op, value=None, **params) -> ExecutionResult` runs on the same
   Dispatcher and tenant, records `parent_run_id`, and sets `request.caller` to the calling
   handler's `module`. A top-level call has `caller=None`.
 - **Routing.** For a `runtime` operation, it parses the params, runs the preflight checks and

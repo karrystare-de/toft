@@ -72,3 +72,28 @@ repository", "Rules every plugin follows"
   `TENANT_REQUIRED` (06), `operations()` for the CLI (08), `history_keys` and `recorded`
   (09), `session_call` and `session_id` (11), `plan()` and `dispatch_for` (17), cursors (20)
   and `TOFT_DEBUG` traces (22).
+- 2026-12-17, after two reviews, fixed on this branch:
+  - `dispatch` never raises: a bug in a params class while the params are built, and an
+    `Outcome` that cannot become a result (an unknown status, a report that is no mapping),
+    are `UNEXPECTED_ERROR` naming the type only; the second is recorded as failed, not
+    cancelled.
+  - `register` refuses a param named `value`, `check` or `from_cli` (`PARAM_NAME_RESERVED`),
+    and a missing name or one that is not `<module>.<operation>` (`HANDLER_NAME_INVALID`).
+  - A failed child's note stays one short note, `(child run X; failed N levels down, in run
+    Y)`, instead of growing a run id per level.
+  - A failed shutdown before an init retry is a `SHUTDOWN_FAILED` warning on that call.
+  - Child calls go through `Dispatcher.dispatch_child(context, ...)`, which takes only a
+    context it gave out (`NOT_A_HANDLER_CONTEXT`), so a caller still cannot be forged.
+  - `FAILED_WITHOUT_ERROR` is built once (`toft.contracts.result.failed_without_error`);
+    `SAFETY_TIERS` and `RUNS_IN` come from the Literals; `_record` takes the store call;
+    `_dispatch` takes its flags by keyword; `_unexpected` is private and takes
+    `(run_id, operation, exc)` like `_failed`; the failed-init map is `_failed_inits`.
+  - Hints and docs no longer say "check" for what is not a data check.
+  - The dispatch tests share `tenant`, `store` and `marker` through
+    `tests/unit/dispatch/conftest.py`; the echo plugin's tests keep their own tenant.
+  - `plugins/README.md` says toft itself is the exception to "lower bound and a cap".
+  - Kept from debox ahead of ticket 09's real store: a run store that fails never fails the
+    call; the result gets a `RUN_NOT_RECORDED` warning instead. `finished` is tried once
+    more first, so a short lock does not leave a run `running`.
+  - Tickets 06 (`needs_tenant`) and 08 (`operations()`) have a Comments note each, and the
+    design's child-dispatch line says `-> ExecutionResult`.
