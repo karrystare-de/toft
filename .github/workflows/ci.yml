@@ -37,24 +37,50 @@ jobs:
             fetch -q --depth=1 --no-tags origin "$GITHUB_SHA"
           git checkout -q --detach FETCH_HEAD
           git log -1 --format='Checked out %H'
+      # A change to the toolkit alone is the toolkit workflow's (toolkit.yml). The job still runs,
+      # so its required check reports, but every later step is skipped. Without a commit to
+      # compare with, nothing is skipped.
+      - name: Skip toolkit-only changes
+        id: scope
+        env:
+          TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TOOLKIT_ONLY: '^(toolkit/|\.github/workflows/toolkit(-live)?\.yml$)'
+        run: |
+          if [ -z "$BASE" ] || [ "${BASE//0/}" = "" ]; then exit 0; fi
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth=1 --no-tags origin "$BASE" || exit 0
+          changed=$(git diff --name-only "$BASE" HEAD) || exit 0
+          others=$(printf '%s\n' "$changed" | grep -vE "$TOOLKIT_ONLY" | grep . || true)
+          if [ -n "$changed" ] && [ -z "$others" ]; then
+            echo "Only the toolkit changed; toolkit.yml tests it."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        if: steps.scope.outputs.skip != 'true'
         with:
           python-version: "3.12"
           enable-cache: true
       - name: Install the locked environment
+        if: steps.scope.outputs.skip != 'true'
         run: uv sync --locked --all-packages --all-extras
       - name: Lint
+        if: steps.scope.outputs.skip != 'true'
         run: |
           uv run ruff check .
           uv run ruff format --check .
       # One worker per CPU thread (-n logical; not auto, which counts only physical cores).
       - name: Unit tests
+        if: steps.scope.outputs.skip != 'true'
         run: uv run pytest -m "not integration and not e2e" -n logical --dist worksteal
       - name: CLI smoke test
+        if: steps.scope.outputs.skip != 'true'
         run: uv run toft --version
       # Ignored files count too: a stray catalog or lake file matches .gitignore, so plain
       # `git status` would not show it. Only the venv and the tools' caches may appear.
       - name: No state written into the repository
+        if: steps.scope.outputs.skip != 'true'
         run: |
           changes=$(git status --porcelain --ignored \
             | grep -vE '^!! (\.venv|\.pytest_cache|\.ruff_cache)/$|__pycache__/$' || true)

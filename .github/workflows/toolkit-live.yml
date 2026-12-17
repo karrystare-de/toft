@@ -1,0 +1,74 @@
+name: Toolkit live checks
+
+# Runs kits as a user would (`uv run <kit>.py`) against disposable service containers: for a
+# tool, the login must pass with --all (exit 0) and a wrong password must exit 3. Utilities
+# that talk to a service run here too. Runs when kits, their template or this workflow change,
+# or by hand (Actions -> Toolkit live checks).
+#
+# The `changes` job asks template/changed_items.py which live jobs to run: the jobs that run a
+# changed kit, the jobs whose own steps changed, and all of them when shared kit code or
+# template/live.sh changed. Each live job, one per family of services, is added with its kits:
+# it says `needs: changes`, runs only when picked
+# (`if: contains(needs.changes.outputs.live, ' <job> ')`), checks out the repository with plain
+# git like the changes job, sets up uv like the main CI, and runs each kit through
+# `bash toolkit/template/live.sh <kit> <expected exit> [args...]` with its settings in `env`.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "toolkit/tools/**"
+      - "toolkit/utils/**"
+      - "toolkit/template/**"
+      - ".github/workflows/toolkit-live.yml"
+  pull_request:
+    paths:
+      - "toolkit/tools/**"
+      - "toolkit/utils/**"
+      - "toolkit/template/**"
+      - ".github/workflows/toolkit-live.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: toolkit-live-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: Live checks to run
+    runs-on: ubuntu-latest
+    outputs:
+      live: ${{ steps.pick.outputs.live }}
+    steps:
+      # The repository uses the SHA-256 object format, which actions/checkout cannot fetch (it
+      # initializes a SHA-1 repository). Check out with git directly.
+      - name: Checkout (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth=1 --no-tags origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - name: Pick the jobs
+        id: pick
+        env:
+          TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Fetch the commit to compare with; when it cannot be fetched, run every job.
+          args="--everything"
+          if [ "$EVENT" != workflow_dispatch ] && [ -n "$BASE" ] && [ "${BASE//0/}" != "" ]; then
+            auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+            if git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
+                fetch -q --depth=1 --no-tags origin "$BASE"; then
+              args="--base $BASE --head HEAD"
+            fi
+          fi
+          python3 toolkit/template/changed_items.py $args \
+            --live-workflow .github/workflows/toolkit-live.yml --github-output "$GITHUB_OUTPUT"

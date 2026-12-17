@@ -1,0 +1,57 @@
+[project]
+name = "toft-kit"
+version = "0.1.0"
+description = "The instant toolkit: standalone kits, and the kit command that lists, shows, bundles and verifies them."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[project.scripts]
+kit = "toft_kit.cli:main"
+
+[tool.uv]
+default-groups = ["dev", "utils"]
+
+[dependency-groups]
+dev = [
+    "hatchling>=1.27,<2",  # the wheel test builds the toolkit's wheel in-process, offline
+    "psutil>=6,<8",  # tests/ports.py asks which ports this process listens on
+    "pytest>=8.3,<10",
+    "pytest-xdist>=3.6,<4",
+    "ruff>=0.17,<0.18",
+]
+# What the utilities in utils/ import, so their tests run against the real libraries. Each
+# utility adds its own here.
+utils = []
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+only-include = ["src/toft_kit", "tools", "utils"]
+# Each kit's tests/ folder stays in the source tree.
+exclude = ["tools/*/tests", "utils/*/tests", "__pycache__"]
+# Editable installs import from src/ and find tools/ and utils/ next to it.
+dev-mode-dirs = ["src"]
+
+[tool.hatch.build.targets.wheel.sources]
+"src" = ""
+"tools" = "toft_kit/tools"
+"utils" = "toft_kit/utils"
+
+[tool.pytest.ini_options]
+# Each kit keeps its own tests in <folder>/tests/; tests/ holds the kit's own tests and the
+# shared harness (tool_harness.py), importable from every test.
+testpaths = ["tests", "tools", "utils"]
+pythonpath = ["tests"]
+addopts = "-ra --strict-markers --import-mode=importlib"
+markers = [
+    "integration: needs a disposable database or an installed driver (not run in default CI)",
+]
+
+[tool.ruff]
+extend = "../pyproject.toml"
+src = ["src", "tests"]
+# One cache, the repository's, also when the root's lint covers this folder.
+cache-dir = "../.ruff_cache"

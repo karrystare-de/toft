@@ -256,7 +256,14 @@ uv sync --all-packages --all-extras                                            #
 uv run ruff check . && uv run ruff format --check .
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal     # the unit tests
 uv run toft --version
+# toolkit changes, from toolkit/ (all its tests, or only the kits you changed):
+uv sync --locked
+uv run ruff check . && uv run ruff format --check .
+uv run python template/sync_common.py --check
+uv run python template/gen_readmes.py --check
+uv run pytest -m "not integration" -n logical --dist worksteal
+uv run pytest -m "not integration" -n logical --dist worksteal tests/test_kit_contract.py tools/<name>/tests
 ```
 
 Tickets add their commands here as they build them: the architecture checker, affected tests
-and plugin READMEs (05), the end-to-end test (28), and the toolkit's checks (40).
+and plugin READMEs (05), and the end-to-end test (28).

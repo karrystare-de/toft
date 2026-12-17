@@ -1,0 +1,214 @@
+# toft-kit: the instant toolkit
+
+Small, self-contained scripts, called **kits**, that each do one job on a machine that has
+nothing installed. There are two kinds:
+
+- **Tools** (`tools/`) answer one question about one system: "can I reach it, log in, and
+  what can my account do?".
+- **Utilities** (`utils/`) are quick fixes that are not connection checks: a port listener, a
+  file peek, a JWT decoder.
+
+Each kit is one folder with its settings, its script, its project file and a README:
+
+```
+postgres/
+  .env            settings, with empty values or <placeholders> only
+  postgres.py     the script
+  pyproject.toml  its dependencies, plus [tool.kit] metadata
+  README.md       how to use it, what to expect, troubleshooting and FAQ (generated)
+  tests/          its tests; never shipped
+```
+
+`kit` lists, shows, bundles and verifies kits as ready-to-copy zips. It needs nothing from
+toft, and no kit imports toft or `toft_kit`. toft offers the same commands through its toolkit
+plugin (`toft toolkit list|show|bundle|verify|cache|doctor`).
+
+Where to read next:
+
+- `tools/<name>/README.md` or `utils/<name>/README.md`: everything about one kit, for the
+  person running it.
+- [`tools/README.md`](tools/README.md): what a tool is, and how to add, check and ship one.
+- [`utils/README.md`](utils/README.md): how a utility differs from a tool, and how to add one.
+- [`template/README.md`](template/README.md): the shared blocks, the generators and the CI
+  helpers.
+
+## Quick start
+
+From the repository:
+
+```sh
+uv run --project toolkit kit list                  # every kit, with its kind, engine and summary
+uv run --project toolkit kit list --kind utility   # only utilities (or --kind tool)
+uv run --project toolkit kit list --tag database   # filter by tag, or by --engine
+uv run --project toolkit kit show <kit>            # settings, run commands, files
+uv run --project toolkit kit show <kit> --file .env   # print one of the kit's files
+uv run --project toolkit kit bundle <kit>          # writes ./dist/<kit>-slim.zip
+uv run --project toolkit kit bundle <kit> <kit> --mode package --target linux
+uv run --project toolkit kit bundle --all --mode box --target windows
+uv run --project toolkit kit verify dist/<kit>-slim.zip
+uv run --project toolkit kit doctor                # uv, git, cache, and whether the download hosts answer
+uv run --project toolkit kit cache list            # what is cached, and how big
+uv run --project toolkit kit cache clean --what wheels
+```
+
+`kit bundle` takes one or more kit names, or `--all` (`--kind tool` or `--kind utility`
+narrows it). It writes to `./dist` (`--out` picks another folder) and refuses to replace an
+existing zip unless you pass `--force`. Zips are named by mode and target:
+
+| Mode | Zip |
+|---|---|
+| slim | `<kit>-slim.zip` |
+| box | `<kit>-box-linux.zip`, `<kit>-box-windows.zip` |
+| package | `<kit>-package-linux.zip`, `<kit>-package-windows.zip` |
+
+With several names (or `--all`) it prints one line per kit and exits 1 if any failed. Each
+zip gets a `<zip>.sha256` file next to it. `kit verify` checks a zip against that checksum,
+refuses one with filled-in settings, and says when the kit has changed in the checkout since
+the zip was built. `kit --json <command>` prints the result as JSON, and `kit doctor
+--offline` skips the network checks. Exit codes: 0 ok, 1 a failure while working (a download,
+a kit that did not build), 2 invalid input.
+
+Or install `kit` once and use it from any folder:
+
+```sh
+uv tool install ./toolkit
+kit bundle <kit>
+```
+
+Inside a toft checkout, `kit` uses that checkout's `toolkit/tools/` and `toolkit/utils/`.
+Anywhere else, it uses the copy installed with it. `kit list` says which one, and
+`--kits-dir` reads one other folder instead.
+
+Then copy the zip to the machine, unzip it, fill in `.env` and run it. Each bundle records
+how it was built in `[tool.kit.build]` of its `pyproject.toml` (commit, mode, target, and the
+toft-kit version), which `<kit>.py --version` prints.
+
+## Modes
+
+| Mode | `kit bundle <kit> ...` | The machine needs | Run with |
+|---|---|---|---|
+| slim (default) | | Python 3.12+, uv, internet | `uv run <kit>.py` |
+| box | `--mode box --target linux\|windows` | internet | `./run.sh` or `run.cmd` |
+| package | `--mode package --target linux\|windows` | nothing (offline) | `./run.sh` or `run.cmd` |
+
+- **box** carries the uv binary. On the first run uv downloads its own Python 3.12 and the
+  packages into the folder (`.python/`, `.uv-cache/`, `.venv/`) and never uses a Python
+  already on the machine.
+- **package** carries uv, a standalone Python 3.12 and the dependency wheels. On the first run
+  uv builds `.venv` from them in a few seconds, with no network.
+- `--target` defaults to the current system (Linux or Windows). On macOS, box and package need
+  it.
+- Linux bundles need glibc 2.17 or newer (RHEL 7 and later), unless the kit sets a newer floor
+  (`glibc = "2.28"` in `[tool.kit]`) because its driver ships no older wheels. Alpine (musl)
+  is not supported. Unzip Linux bundles with `unzip` or `tar`, which keep the symlinks inside
+  them.
+- Building box and package zips downloads uv, Python and wheels once, then caches them in
+  `~/.cache/toft-kit` (`%LOCALAPPDATA%\toft-kit\cache` on Windows, or `TOFT_KIT_CACHE`). The
+  uv download is checked against a SHA-256 pinned in `kit`, and each wheel against the hash in
+  its resolved requirements.
+- Every kit runs on Python 3.12 only (`requires-python = ">=3.12,<3.13"`), and each dependency
+  is capped below its next major release, so a new major cannot break a bundle.
+- `run.sh` and `run.cmd` work from any folder, a path with spaces, and a read-only folder (a
+  share or a CD). In a read-only folder they keep the virtual environment in
+  `~/.cache/toft-kit-run/` (`%LOCALAPPDATA%\toft-kit-run\` on Windows) instead.
+- If `run.sh` says uv cannot run, the folder is probably mounted `noexec`: copy the bundle to
+  your home folder. If `run.cmd` says the same on Windows, the zip was blocked as downloaded:
+  unblock it (file Properties) before unzipping.
+- ARM Linux and macOS targets are not built.
+- `--with-client` (package mode only) adds Oracle Instant Client to a kit that declares
+  `client = "oracle-instantclient"` in `[tool.kit]`, for setups that need the driver's thick
+  mode. Any other kit, or another mode, refuses it. `kit cache clean --what instantclient`
+  removes the cached download.
+
+### Proxies and mirrors
+
+uv reads these from the environment, and the run wrappers pass the environment through:
+`HTTPS_PROXY`, `UV_INDEX_URL` (an internal package mirror), `UV_PYTHON_INSTALL_MIRROR`,
+`SSL_CERT_FILE` and `UV_SYSTEM_CERTS` (use the system's certificate store, for TLS inspection
+proxies). The same variables work when `kit` builds bundles.
+
+## Settings are never shipped filled in
+
+`kit bundle` refuses to build if a kit's `.env` has anything other than empty values or
+`<placeholders>`, so real credentials cannot end up in a zip or in Git. Try a kit in an
+unzipped copy, never by editing the files under `toolkit/tools/` or `toolkit/utils/`. Each zip
+records the commit it was built from in its archive comment (`unzip -z`), and `kit bundle`
+warns when the kit has uncommitted changes.
+
+## Tools
+
+Every tool behaves the same way:
+
+```sh
+uv run <tool>.py            # settings, network pre-check, login, one trivial probe
+uv run <tool>.py --info     # plus identity and server facts
+uv run <tool>.py --perms    # plus what the account may do
+uv run <tool>.py --all      # both
+uv run <tool>.py --json     # the same as JSON on stdout
+uv run <tool>.py --env other.env
+uv run <tool>.py --ask      # prompt for empty passwords and tokens instead of storing them
+uv run <tool>.py --timeout 5 --deadline 60   # per-connection and whole-run limits
+uv run <tool>.py --strict   # exit 1 when an info or permission probe errors
+uv run <tool>.py --quiet    # one line on success
+uv run <tool>.py --self-test   # only check that the drivers load: no settings, no network
+uv run <tool>.py --version  # how this copy was built
+```
+
+`SHOW_INFO=1` and `SHOW_PERMISSIONS=1` in `.env` act like `--info` and `--perms`. Probes the
+account may not run print "not visible" and do not fail the run. Passwords and tokens are never
+printed, and are scrubbed from driver errors, URLs and connection strings. Relative paths in
+`.env` are relative to the script's folder. Checks are read-only by default: a tool that can
+test writing does it only when you set its `*_WRITE_TEST=1` or `*_SEND_TEST=1` key, and deletes
+what it wrote.
+
+The network pre-check honours `HTTPS_PROXY` and `NO_PROXY` for HTTP-based tools, and for HTTPS
+it warns when the server's certificate expires within 30 days. `--json` output carries
+`schema_version`, the tool, its build, `duration_ms`, and `failed_after` (the last step that
+worked) next to the steps, info, permissions, warnings and error.
+
+| Exit | Meaning |
+|---|---|
+| 0 | ok (warnings allowed) |
+| 1 | network or other failure (refused, timed out, DNS, server busy) |
+| 2 | invalid settings (placeholders left, unknown database, TLS mismatch, bad file) |
+| 3 | login or permission (wrong password, locked account, host not allowed) |
+| 4 | driver problem, or a feature the driver cannot do |
+| 130 | interrupted (Ctrl-C); a `--deadline` that runs out exits 1 with `DEADLINE` |
+
+Each tool's README lists the driver errors it recognises, with the exit code and what to do.
+The tools, one row each (the README generator reads the Checks and Also covers columns):
+
+| Tool | Checks | Also covers |
+|---|---|---|
+
+## Utilities
+
+Utilities ship the same way (`kit bundle <name>`). Each has a shape: **oneshot** (input in,
+result out), **check** (connect and report) or **server** (runs until Ctrl-C or
+`--duration S`). They share `--json`, `--quiet`, `--env`, `--self-test` and `--version`, the
+exit codes 0 ok, 1 failure, 2 invalid settings or input, 3 refused, 4 dependency problem (130
+when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
+
+| Utility | What it does | Shape |
+|---|---|---|
+
+## Adding a kit
+
+See [`tools/README.md`](tools/README.md) for the folder contract, a step-by-step guide, the
+checks to run and what CI does with a new kit; [`utils/README.md`](utils/README.md) for what
+differs for a utility.
+
+## Working on the toolkit itself
+
+`toolkit/` is its own uv project (`toft-kit`, import name `toft_kit`, with its own `uv.lock`),
+not a member of the repository's uv workspace. Its code is `src/toft_kit/` (the `kit`
+command), its own tests are in `tests/` (with the shared harness every kit's tests import),
+and `template/` holds the shared blocks and generators. Run the checks from `toolkit/`:
+
+```sh
+uv sync --locked
+uv run ruff check . && uv run ruff format --check .
+uv run python template/sync_common.py --check
+uv run python template/gen_readmes.py --check
+uv run pytest -m "not integration" -n logical --dist worksteal
+```

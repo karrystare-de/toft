@@ -1,0 +1,99 @@
+"""template/gen_readmes.py writes each kit's README from the kit's own files and keeps the
+hand-written notes; --check catches a README that no longer matches."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+from kit_samples import write_sample_toolkit
+from tool_harness import TOOLKIT_DIR, load_path
+
+gen = load_path("kit_gen_readmes", TOOLKIT_DIR / "template" / "gen_readmes.py")
+TOOL = Path("tools", "demo", "README.md")
+UTILITY = Path("utils", "gizmo", "README.md")
+
+
+def _gen(toolkit: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    script = toolkit / "template" / "gen_readmes.py"
+    return subprocess.run(
+        [sys.executable, str(script), *args], capture_output=True, text=True, encoding="utf-8"
+    )
+
+
+def _generated(tmp_path) -> Path:
+    toolkit = write_sample_toolkit(tmp_path / "toolkit")
+    assert _gen(toolkit).returncode == 0
+    return toolkit
+
+
+def test_check_fails_until_the_readmes_are_written(tmp_path):
+    toolkit = write_sample_toolkit(tmp_path / "toolkit")
+    checked = _gen(toolkit, "--check")
+    assert checked.returncode == 1
+    assert checked.stdout.splitlines() == ["demo/README.md: differs", "gizmo/README.md: differs"]
+    assert not (toolkit / TOOL).exists()  # --check writes nothing
+    written = _gen(toolkit)
+    assert written.returncode == 0 and "demo/README.md: updated" in written.stdout
+    assert (toolkit / TOOL).read_bytes().count(b"\r\n") == 0  # LF on every system
+    assert _gen(toolkit, "--check").returncode == 0
+
+
+def test_a_tool_readme_comes_from_its_files(tmp_path):
+    text = (_generated(tmp_path) / TOOL).read_text(encoding="utf-8")
+    assert text.startswith("# Demo connection check\n")
+    assert "Logs in to a demo database through the DB-API driver `demodb`" in text  # docstring
+    assert "**Checks:** login, `select 1`, user and grants." in text  # toolkit README table
+    assert "**Also works with:** Demo Cloud." in text
+    assert "| `DEMO_USER` | User to log in as. |" in text  # .env and its comments
+    assert "| `AUTH_FAILED` | 3 | The user or password is wrong. |" in text  # RULES
+    assert "kit bundle demo --mode package --target windows" in text
+    assert "It does not need toft." in text and "toft toolkit bundle demo" in text
+    for heading in ("## How to use it", "## Settings", "## Troubleshooting", "## Common questions"):
+        assert heading in text
+
+
+def test_a_utility_readme_comes_from_its_files(tmp_path):
+    text = (_generated(tmp_path) / UTILITY).read_text(encoding="utf-8")
+    assert text.startswith("# Gizmo\n")
+    assert "**Shape:** oneshot." in text and "`psutil>=6,<8`" in text  # [tool.kit], dependencies
+    assert "uv run gizmo.py hello" in text  # EXAMPLES
+    assert "| `NO_WORDS` | 2 | No word was given. | Give at least one word. |" in text  # ERRORS
+    assert "| `GIZMO_TIMES` | How many times to repeat each word, default 1. |" in text
+
+
+def test_notes_are_kept_when_regenerated(tmp_path):
+    toolkit = _generated(tmp_path)
+    readme = toolkit / TOOL
+    text = readme.read_text(encoding="utf-8")
+    assert f"{gen.NOTES_BEGIN}\n- (none yet)\n{gen.NOTES_END}" in text
+    edited = text.replace("- (none yet)", "- Demo Cloud needs `DEMO_PORT=6432`.")
+    readme.write_text(edited, encoding="utf-8", newline="\n")
+    assert _gen(toolkit, "--check").returncode == 0  # notes are not generated text
+    env = toolkit / "tools" / "demo" / ".env"
+    env.write_text(
+        env.read_text(encoding="utf-8").replace("User to log in as.", "Login user."),
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert _gen(toolkit, "--check").stdout == "demo/README.md: differs\n"
+    _gen(toolkit)
+    text = readme.read_text(encoding="utf-8")
+    assert "| `DEMO_USER` | Login user. |" in text and "Demo Cloud needs `DEMO_PORT=6432`" in text
+
+
+def test_a_new_readme_gets_its_first_notes_from_readme_notes(tmp_path):
+    toolkit = write_sample_toolkit(tmp_path / "toolkit")
+    notes = toolkit / "template" / "readme_notes.py"
+    text = notes.read_text(encoding="utf-8")
+    text = text.replace(
+        "NOTES: dict[str, list[str]] = {}", 'NOTES: dict[str, list[str]] = {"demo": ["One."]}'
+    )
+    notes.write_text(text, encoding="utf-8", newline="\n")
+    _gen(toolkit)
+    assert f"{gen.NOTES_BEGIN}\n- One.\n{gen.NOTES_END}" in (toolkit / TOOL).read_text("utf-8")
+
+
+def test_the_committed_readmes_match_the_generator():
+    assert gen.sync(check=True) == [], "run: uv run python template/gen_readmes.py"

@@ -1,0 +1,189 @@
+"""The toolkit's CI: .github/workflows/toolkit.yml (lint, checks, tests and bundles of what a
+change touches) and toolkit-live.yml (kits run as a user would, against real services), with
+the helper the live jobs run kits through, template/live.sh."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from kit_samples import write_sample_tool
+from tool_harness import TOOLKIT_DIR, load_path
+
+WORKFLOWS = TOOLKIT_DIR.parent / ".github" / "workflows"
+TOOLKIT_YML = WORKFLOWS / "toolkit.yml"
+LIVE_YML = WORKFLOWS / "toolkit-live.yml"
+ci = load_path("kit_workflows_changed_items", TOOLKIT_DIR / "template" / "changed_items.py")
+
+
+def _text(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def _trigger_paths(text: str, event: str) -> list[str]:
+    block = re.search(rf"^  {event}:\n(?:    .*\n)*?    paths:\n((?:      - .*\n)+)", text, re.M)
+    assert block, f"no {event} paths"
+    return re.findall(r'- "([^"]+)"', block.group(1))
+
+
+def _setup_uv(path: Path) -> set[str]:
+    return set(re.findall(r"uses: (astral-sh/setup-uv@\S+)", _text(path)))
+
+
+@pytest.mark.parametrize("path", [TOOLKIT_YML, LIVE_YML])
+def test_checkout_is_plain_git_for_the_sha256_repository(path):
+    text = _text(path)
+    assert "uses: actions/checkout" not in text
+    assert "git init --object-format=sha256" in text
+
+
+@pytest.mark.parametrize("path", [TOOLKIT_YML, LIVE_YML])
+def test_every_action_is_pinned_to_a_commit(path):
+    uses = re.findall(r"uses: (\S+)", _text(path))
+    assert [u for u in uses if not re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", u)] == []
+
+
+@pytest.mark.parametrize("path", [TOOLKIT_YML, LIVE_YML])
+def test_setup_uv_is_pinned_like_the_main_ci(path):
+    pinned = _setup_uv(WORKFLOWS / "ci.yml")
+    assert len(pinned) == 1 and re.fullmatch(r"astral-sh/setup-uv@[0-9a-f]{40}", next(iter(pinned)))
+    assert _setup_uv(path) <= pinned
+    assert 'python-version: "3.12"' in _text(path) or not _setup_uv(path)
+
+
+def test_toolkit_ci_runs_only_for_toolkit_changes():
+    text = _text(TOOLKIT_YML)
+    for event in ("push", "pull_request"):
+        assert _trigger_paths(text, event) == ["toolkit/**", ".github/workflows/toolkit.yml"]
+
+
+def test_toolkit_ci_runs_the_checks_on_linux_and_windows():
+    text = _text(TOOLKIT_YML)
+    assert "os: [ubuntu-latest, windows-latest]" in text
+    assert "target: [linux, windows]" in text
+    for command in (
+        "uv sync --locked",
+        "uv run ruff check .",
+        "uv run ruff format --check .",
+        "uv run python template/sync_common.py --check",
+        "uv run python template/gen_readmes.py --check",
+        'uv run pytest -m "not integration" -n logical --dist worksteal',
+        "python3 toolkit/template/changed_items.py",
+        "kit bundle",
+    ):
+        assert command in text, command
+    assert "TOFT_KIT_CACHE" in text and "toolkit/src/toft_kit/runtimes.py" in text
+
+
+def test_the_toolkit_ci_names_are_not_the_required_checks():
+    """The main CI's `test (<os>)` jobs are required; a toolkit job by that name would stand in
+    for them."""
+    names = re.findall(r"^    name: (.+)$", _text(TOOLKIT_YML), re.M)
+    assert names and not any(name.startswith("test (") for name in names)
+
+
+def test_live_ci_runs_for_kits_their_template_and_itself():
+    text = _text(LIVE_YML)
+    expected = [
+        "toolkit/tools/**",
+        "toolkit/utils/**",
+        "toolkit/template/**",
+        ".github/workflows/toolkit-live.yml",
+    ]
+    for event in ("push", "pull_request"):
+        assert _trigger_paths(text, event) == expected
+    assert "--live-workflow .github/workflows/toolkit-live.yml" in text
+    jobs = ci.live_jobs(text)
+    assert "changes" in jobs
+    # Every other job is a live job: it waits for the pick and runs only when picked.
+    for name, body in jobs.items():
+        if name not in ("", "changes"):
+            assert "needs: changes" in body and f"' {name} '" in body, name
+            assert "toolkit/template/live.sh" in body, name
+
+
+# -- template/live.sh ----------------------------------------------------------------------
+
+
+def _bash() -> str | None:
+    """Git's bash on Windows (not WSL's, which System32 may put first), else bash on PATH."""
+    if sys.platform != "win32":
+        return shutil.which("bash")
+    git = shutil.which("git")
+    for parent in Path(git).resolve().parents if git else ():
+        if (parent / "bin" / "bash.exe").is_file():
+            return str(parent / "bin" / "bash.exe")
+    return None
+
+
+@pytest.fixture
+def live(tmp_path):
+    bash, uv = _bash(), shutil.which("uv")
+    if bash is None or uv is None:
+        pytest.skip("needs bash and uv")
+    toolkit = tmp_path / "toolkit"
+    (toolkit / "template").mkdir(parents=True)
+    shutil.copyfile(TOOLKIT_DIR / "template" / "live.sh", toolkit / "template" / "live.sh")
+    write_sample_tool(toolkit / "tools")
+    (toolkit / "utils").mkdir()
+    runner_temp = tmp_path / "runner"
+    runner_temp.mkdir()
+    env = {
+        **os.environ,
+        "RUNNER_TEMP": str(runner_temp),
+        # This interpreter, and no download: the sample needs nothing else.
+        "UV_PYTHON": sys.executable,
+        "UV_OFFLINE": "1",
+        "UV_NO_CONFIG": "1",
+    }
+    env.pop("VIRTUAL_ENV", None)
+
+    def run(*args: str) -> subprocess.CompletedProcess[str]:
+        script = (toolkit / "template" / "live.sh").as_posix()
+        return subprocess.run(
+            [bash, script, *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+            timeout=300,
+        )
+
+    return run, toolkit, runner_temp
+
+
+def test_live_passes_when_the_kit_exits_as_expected(live):
+    run, toolkit, runner_temp = live
+    assert b"\r" not in (TOOLKIT_DIR / "template" / "live.sh").read_bytes()  # bash needs LF
+    # The shipped .env holds placeholders: the sample stops at its settings with exit 2.
+    result = run("demo", "2", "--json")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "PLACEHOLDER_SETTING" in result.stdout
+    assert not (runner_temp / "live-demo").exists()  # the copy is removed after a pass
+    assert sorted(p.name for p in (toolkit / "tools" / "demo").iterdir()) == [
+        ".env",
+        "demo.py",
+        "pyproject.toml",
+        "tests",
+    ]  # the run used a copy: nothing was written into the kit's folder
+
+
+def test_live_fails_when_the_exit_code_differs(live):
+    run, _, _ = live
+    result = run("demo", "0")
+    assert result.returncode == 1
+    assert "::error::demo: exit 2, expected 0" in result.stdout
+
+
+def test_live_refuses_an_unknown_kit_and_missing_arguments(live):
+    run, _, _ = live
+    unknown = run("nope", "0")
+    assert unknown.returncode == 2 and "::error::no kit named nope" in unknown.stdout
+    usage = run("demo")
+    assert usage.returncode == 2 and "usage: live.sh KIT EXPECTED_EXIT" in usage.stderr

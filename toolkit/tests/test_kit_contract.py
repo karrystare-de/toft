@@ -1,0 +1,199 @@
+"""The kit contract: every committed kit keeps it, kits built from the template keep it, and
+each way of breaking it is refused."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+
+from kit_contract import forbidden_imports, kit_problems
+from kit_samples import write_sample_toolkit
+from toft_kit.catalog import find_source, list_kits
+from tool_harness import TOOLKIT_DIR
+
+KINDS = {"tools": "tool", "utils": "utility"}
+TOFT = frozenset({"toft"})
+
+
+def _problems(toolkit: Path, folder: Path) -> list[str]:
+    readme = (toolkit / "README.md").read_text(encoding="utf-8")
+    return kit_problems(folder, KINDS[folder.parent.name], toolkit_readme=readme)
+
+
+@pytest.fixture(scope="module")
+def toolkit(tmp_path_factory) -> Path:
+    """The sample toolkit, with READMEs generated and a note in each."""
+    root = write_sample_toolkit(tmp_path_factory.mktemp("contract") / "toolkit")
+    script = root / "template" / "gen_readmes.py"
+    subprocess.run([sys.executable, str(script)], check=True, capture_output=True)
+    for readme in root.glob("*/*/README.md"):
+        text = readme.read_text(encoding="utf-8").replace("- (none yet)", "- A note.")
+        readme.write_text(text, encoding="utf-8", newline="\n")
+    return root
+
+
+@pytest.fixture
+def kit_copy(toolkit, tmp_path):
+    """A fresh copy of the sample toolkit, for a test that breaks one of its kits."""
+    root = tmp_path / "toolkit"
+    shutil.copytree(toolkit, root)
+    return root
+
+
+def _edit(path: Path, old: str, new: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    assert old in text, old
+    path.write_text(text.replace(old, new, 1), encoding="utf-8", newline="\n")
+
+
+TOOL = Path("tools", "demo")
+UTILITY = Path("utils", "gizmo")
+
+
+@pytest.mark.parametrize("item", [TOOL, UTILITY])
+def test_kits_built_from_the_template_keep_the_contract(toolkit, item):
+    assert _problems(toolkit, toolkit / item) == []
+
+
+IMPORTS = [
+    "import toft",
+    "import toft.core.names",
+    "from toft import api",
+    "import toft_kit",
+    "from toft_kit.catalog import Kit",
+]
+
+
+@pytest.mark.parametrize("item", [TOOL, UTILITY])
+@pytest.mark.parametrize("statement", IMPORTS)
+def test_a_kit_that_imports_toft_or_toft_kit_is_refused(kit_copy, item, statement):
+    script = kit_copy / item / f"{item.name}.py"
+    # Inside a function, where the top-level rule would not see it.
+    _edit(script, "\ndef main(", f"\ndef sneaky() -> None:\n    {statement}\n\n\ndef main(")
+    module = statement.split()[1]
+    assert f"imports {module}; a kit runs without toft and toft-kit" in _problems(
+        kit_copy, kit_copy / item
+    )
+
+
+BREAKS = [
+    # (kit, file, old, new, the problem it must give)
+    (
+        TOOL,
+        "pyproject.toml",
+        'name = "kit-demo"',
+        'name = "demo"',
+        '[project] name must be "kit-demo"',
+    ),
+    (TOOL, "pyproject.toml", ">=3.12,<3.13", ">=3.12", "requires-python must be"),
+    (
+        TOOL,
+        "pyproject.toml",
+        "package = false",
+        "package = true",
+        "[tool.uv] package must be false",
+    ),
+    (
+        TOOL,
+        "pyproject.toml",
+        'script = "demo.py"',
+        'script = "other.py"',
+        '[tool.kit] script must be "demo.py"',
+    ),
+    (TOOL, "pyproject.toml", 'engine = "demo"', 'engine = ""', "[tool.kit] needs engine"),
+    (UTILITY, "pyproject.toml", 'shape = "oneshot"', 'shape = "daemon"', "shape must be one of"),
+    (UTILITY, "pyproject.toml", '"psutil>=6,<8"', '"psutil>=6"', "needs a lower bound and a cap"),
+    (UTILITY, "pyproject.toml", '"psutil>=6,<8"', '"psutil<8"', "needs a lower bound and a cap"),
+    (TOOL, "demo.py", "\nimport ", "\nimport psutil\nimport ", "imports psutil at the top level"),
+    (TOOL, "demo.py", "# --- kit common: begin", "# --- common", "no kit common block"),
+    (
+        UTILITY,
+        "gizmo.py",
+        "\ndef main(",
+        "\n# --- kit common: begin ---\ndef main(",
+        "does not carry the kit common block",
+    ),
+    (TOOL, ".env", "DEMO_USER=<user>", "DEMO_USER=scott", ".env sets DEMO_USER"),
+    (TOOL, ".env", "DEMO_PORT=", "OTHER_PORT=", ".env keys must share one prefix"),
+    (TOOL, ".env", "SHOW_PERMISSIONS=", "", ".env needs SHOW_INFO and SHOW_PERMISSIONS"),
+    (
+        TOOL,
+        "README.md",
+        "## Common questions",
+        "## Questions",
+        "README.md has no ## Common questions",
+    ),
+    (UTILITY, "README.md", "- A note.", "- (none yet)", "README.md has no notes yet"),
+    (
+        TOOL,
+        "demo.py",
+        "def check(ctx: Ctx) -> None:",
+        "def check(ctx: Ctx) -> None:\n    return",
+        "exits 0, not 2",
+    ),
+    (
+        UTILITY,
+        "gizmo.py",
+        'add_argument("--json"',
+        'add_argument("--jsn"',
+        "--help does not list --json",
+    ),
+    (
+        UTILITY,
+        "gizmo.py",
+        '("NO_WORDS", 2,',
+        '("NO_WORDS", 7,',
+        "needs an upper-case code, exit 1-4",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("item", "file", "old", "new", "problem"), BREAKS, ids=[b[4] for b in BREAKS]
+)
+def test_each_break_of_the_contract_is_refused(kit_copy, item, file, old, new, problem):
+    _edit(kit_copy / item / file, old, new)
+    found = _problems(kit_copy, kit_copy / item)
+    assert any(problem in p for p in found), found
+
+
+def test_a_kit_missing_from_the_toolkit_readme_is_refused(kit_copy):
+    _edit(kit_copy / "README.md", "| `gizmo` |", "| `other` |")
+    assert "not listed in the utilities table of toolkit/README.md" in _problems(
+        kit_copy, kit_copy / UTILITY
+    )
+
+
+def test_every_committed_kit_keeps_the_contract():
+    source = find_source(cwd=TOOLKIT_DIR)
+    problems: list = []
+    kits = list_kits(source, problems=problems)
+    assert [f"{p.code}: {p.message}" for p in problems] == []
+    readme = (TOOLKIT_DIR / "README.md").read_text(encoding="utf-8")
+
+    def check(kit):
+        return kit.name, kit_problems(kit.path, kit.kind, toolkit_readme=readme)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        found = {name: problems for name, problems in pool.map(check, kits) if problems}
+    assert found == {}
+
+
+def test_nothing_in_the_toolkit_imports_toft():
+    """The kit command, the template and the tests run without toft installed."""
+    own = [
+        path
+        for folder in ("src", "template", "tests", "tools", "utils")
+        for path in (TOOLKIT_DIR / folder).rglob("*.py")
+    ]
+    found = {
+        str(path.relative_to(TOOLKIT_DIR)): problems
+        for path in [*own, TOOLKIT_DIR / "conftest.py"]
+        if (problems := forbidden_imports(path.read_text(encoding="utf-8"), TOFT))
+    }
+    assert own and found == {}

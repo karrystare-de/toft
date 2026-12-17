@@ -1,0 +1,33 @@
+# toolkit/template: shared code, generators and CI helpers for the kits
+
+Nothing here ships on its own. These files keep the kits under `../tools/` and `../utils/`
+consistent, and tell CI what a change touches.
+
+| File | What it is | Run it |
+|---|---|---|
+| `kit_common.py` | The shared block every tool script carries between `# --- kit common: begin` and `# --- kit common: end ---`: settings reader, `.env` loader, secret scrubbing, network and TLS pre-check, report, JSON output, flags and exit codes. | not directly |
+| `kit_util.py` | The shared block every utility script carries between `# --- kit util: begin` and `# --- kit util: end ---`: settings, common flags, report, scrubbing and `serve()`. | not directly |
+| `sync_common.py` | Copies `kit_common.py` into every tool script and `kit_util.py` into every utility script. | `uv run python template/sync_common.py` (`--check` only reports, and exits 1 when a copy differs) |
+| `gen_readmes.py` | Writes each kit's `README.md` from its docstring, `.env`, error table (`RULES`, or `ERRORS` and `EXAMPLES` for a utility), `[tool.kit]` and the tables in `../README.md`. Keeps the hand-written notes between the notes markers. | `uv run python template/gen_readmes.py` (`--check` only reports, and exits 1 when a README is stale) |
+| `readme_notes.py` | The first notes for each kit, used only when a README has no notes section yet. | not directly |
+| `changed_items.py` | Which kits a change touches, so CI tests and bundles only those; with `--live-workflow`, which live jobs to run. | by CI: `python3 toolkit/template/changed_items.py --base <sha> --head HEAD` |
+| `live.sh` | Runs a fresh copy of a kit as a user would (`uv run <kit>.py`) and checks its exit code, for the live jobs. | by CI: `bash toolkit/template/live.sh <kit> <exit> [args...]` |
+
+## Changing a shared block
+
+1. Edit `kit_common.py` or `kit_util.py`, never the copy inside a script. A check fails when a
+   copy differs.
+2. Run `sync_common.py`, then the toolkit tests (`uv run pytest -m "not integration"`).
+   `tests/test_kit_common.py` and `tests/test_kit_util.py` test the blocks themselves; each
+   kit's tests cover its copy.
+3. If you changed a flag, exit code or common error, run `gen_readmes.py` too: every README
+   lists them.
+4. Keep it standard library only, Python 3.12, and working on Linux and Windows: it runs on
+   machines with nothing but the bundle. A test fails when a block imports anything else.
+
+## Changing a README
+
+- Text above the notes markers is generated: change `gen_readmes.py` (or the kit's `.env`,
+  error table, docstring or `[tool.kit]`) and regenerate.
+- Text between the markers is yours: edit it in the README directly. CI runs
+  `gen_readmes.py --check`, which fails when the generated part is stale.
