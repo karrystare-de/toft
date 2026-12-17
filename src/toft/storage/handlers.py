@@ -1,7 +1,7 @@
 """Storage's operations on scopes: create, show, list, mark, rename, move, trash and path;
-the temp scope operations (temp_create, temp_discard, temp_sweep); and doctor. Each opens the
-tenant's storage catalog for the call; a read opens it only if it exists (`read_catalog`), so
-a read of personal from a tenant session makes nothing there."""
+the temp scope operations (temp_create, temp_discard, temp_sweep, temp_finish); and doctor.
+Each opens the tenant's storage catalog for the call; a read opens it only if it exists
+(`read_catalog`), so a read of personal from a tenant session makes nothing there."""
 
 from __future__ import annotations
 
@@ -20,7 +20,13 @@ from toft.core.params import Params
 from toft.core.personal import personal_read_only
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
-from toft.dispatch import SESSION_CALLER, HandlerContext, Outcome, Request
+from toft.dispatch import (
+    HandlerContext,
+    Outcome,
+    Request,
+    refuse_unless_session,
+    refuse_unless_sessions_module,
+)
 from toft.storage import doctor, projects, registration, scopes, temp, temp_locks, temp_sweep
 from toft.storage.base import StorageHandler
 from toft.storage.catalog import Kind, Status, StorageCatalog, TempRow, read_catalog
@@ -412,6 +418,16 @@ class TempSweepParams(Params):
     )
 
 
+@dataclass(frozen=True, kw_only=True)
+class TempHoldParams(Params):
+    session: str = field(metadata={"help": "The session's id (Dispatcher.session_id)."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class TempFinishParams(Params):
+    session: str = field(metadata={"help": "The session being finished, one that is gone."})
+
+
 class _Temp(StorageHandler):
     """Temp scopes, for the modules that need scratch space and the session only (the design,
     "Temp scopes"). A session makes, discards and sweeps its own temp scopes only. The handler
@@ -444,6 +460,14 @@ class _Temp(StorageHandler):
             raise temp.not_this_session(f"session {session} is not this session ({mine})")
         return session
 
+    def finisher(self, request: Request) -> str:
+        """This session, finishing another of its own tenant for the sessions module: never
+        from a read-only tenant, whose temp is not its own (personal read from a tenant)."""
+        refuse_unless_sessions_module(request, self.name)
+        if self.tenant.read_only:
+            raise personal_read_only(self.tenant.name, self.name)
+        return self.own(self.context.dispatcher.session_id)
+
     def hold(self, session: str) -> None:
         with self._holding:
             if session not in self._sessions:
@@ -453,6 +477,9 @@ class _Temp(StorageHandler):
         for path in getattr(self, "_sessions", {}).values():  # a partial init holds none
             temp_locks.release(path)
         self._sessions = {}
+        # a finish its session never let go of (it failed between temp_finish and release)
+        for path in temp_locks.claims_of(temp_locks.claimer(self.context.dispatcher)):
+            temp_locks.unclaim(path, temp_locks.claimer(self.context.dispatcher))
 
 
 class TempCreate(_Temp):
@@ -511,17 +538,82 @@ class TempSweep(_Temp):
 
     def on_handle(self, request: Request) -> Outcome:
         p: TempSweepParams = request.params
-        if request.caller != SESSION_CALLER:
-            raise HandlerError(
-                ErrorCategory.PERMISSION,
-                "SESSION_ONLY",
-                f"the temp sweep runs for the session itself, not for the {request.caller} module",
-                "Nothing to do: a session sweeps when it opens and when it closes. To see what "
-                "stayed, run: toft doctor",
-            )
+        refuse_unless_session(
+            request,
+            self.name,
+            "Nothing to do: a session sweeps when it opens and when it closes. To see what "
+            "stayed, run: toft doctor",
+        )
         self.hold(self.own(p.session))
         swept = temp_sweep.sweep(self.temp_tenant, p.session, p.closing)
         return Outcome(report=swept.report(), warnings=tuple(swept.issues))
+
+
+class TempHold(_Temp):
+    """Take the session's own lock as it starts, before anything records it.
+
+    A session whose lock is free is gone, and may be finished: so a session holds its lock
+    from its start until it shuts down (the session itself runs it)."""
+
+    name = "storage.temp_hold"
+    params_cls = TempHoldParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: TempHoldParams = request.params
+        refuse_unless_session(
+            request, self.name, "Nothing to do: a session holds its lock from its start."
+        )
+        self.hold(self.own(p.session))
+        return Outcome(report={"session": p.session, "held": True})
+
+
+class TempFinish(_Temp):
+    """Take the lock of a session that is gone, and discard every temp scope it left.
+
+    The sessions module runs it as it finishes the session, and lets the lock go with
+    temp_release when the finish is done; SESSION_LIVE while someone holds it."""
+
+    name = "storage.temp_finish"
+    params_cls = TempFinishParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: TempFinishParams = request.params
+        mine = self.finisher(request)
+        if check_session(p.session) == mine:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "SESSION_CURRENT",  # as the sessions module says it
+                f"session {mine} would finish itself",
+                "A session never finishes itself: close it instead (s.close(), or the end of "
+                "its `with` block).",
+            )
+        self.hold(mine)
+        path = temp_locks.lock_path(self.tenant, p.session)
+        by = temp_locks.claimer(self.context.dispatcher)
+        if temp_locks.claim(self.tenant, p.session, by) is None:
+            where = "this process" if temp_locks.held_here(path) else "another process"
+            raise temp_sweep.session_live(p.session, where)
+        try:
+            swept = temp_sweep.finish(self.tenant, p.session)
+        except BaseException:
+            temp_locks.unclaim(path, by)
+            raise
+        report = {"session": p.session, "discarded": swept.discarded, "left": swept.left}
+        return Outcome(report=report, warnings=tuple(swept.issues))
+
+
+class TempRelease(_Temp):
+    """Let go of the lock of a session this one finished (temp_finish took it)."""
+
+    name = "storage.temp_release"
+    params_cls = TempFinishParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: TempFinishParams = request.params
+        self.finisher(request)
+        path = temp_locks.lock_path(self.tenant, p.session)
+        released = temp_locks.unclaim(path, temp_locks.claimer(self.context.dispatcher))
+        return Outcome(report={"session": p.session, "released": released})
 
 
 class Doctor(StorageHandler):
@@ -566,4 +658,5 @@ class SyncArtifact(StorageHandler):
 
 
 HANDLERS = (Create, Show, ListScopes, Mark, Rename, Move, Trash, ResolvePath)
-HANDLERS += (TempCreate, TempDiscard, TempSweep, Doctor, SyncArtifact)
+HANDLERS += (TempCreate, TempDiscard, TempHold, TempSweep, TempFinish, TempRelease)
+HANDLERS += (Doctor, SyncArtifact)

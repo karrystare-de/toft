@@ -36,7 +36,7 @@ completion record nothing.
 | `level` | `personal` for a run at personal (through `s.personal`, or in a personal session), else `tenant`. `runs list` shows it and filters on it. |
 | `parent_run_id`, `caller` | The run that started it, and the module that called it. Empty for a call you made. |
 | `session_id` | The session's token (a notebook's or a script's), or the CLI command's own id. |
-| `status` | `running`, `success`, `partial`, `failed` or `cancelled` (Ctrl-C or SIGTERM stopped it). A run still `running` whose process has ended shows as `interrupted`. |
+| `status` | `running`, `success`, `partial`, `failed` or `cancelled` (Ctrl-C or SIGTERM stopped it). A run still `running` whose process has ended, or whose session was finished (see the sessions README), shows as `interrupted`. |
 | `started_at`, `finished_at` | When it started and ended, in UTC. A run inside a runtime keeps the runtime's times, held within its parent run's. |
 | `params` | Its params, sanitized: secret fields and bind values are `<redacted>`, and so is a secret quoted in any other text. |
 | `result` | The result contract as history keeps it: of the report, only the keys the operation names in `history_keys` (short values only), and every warning and error, redacted. |
@@ -98,6 +98,7 @@ and a child process writing to the file descriptor itself, reaches the terminal 
 | `runs.show RUN_ID` | S0 | One run: its params, result, artifacts and child runs as a tree (each level indented). |
 | `runs.log RUN_ID` | S0 | The run's log, with how many bytes it wrote and how many were cut, or a note saying why there is none. |
 | `runs.recent` | S0 | The latest runs, child runs too, with the artifacts they touched (`--top-level` leaves child runs out). What `@last-run` and completion read. |
+| `runs.session_finished` | S0, hidden | Ends each run a finished session left running, so it shows as `interrupted`; its result is a failed result contract like any run's, whose error is `INTERRUPTED` (run it again). Child-only, run by the sessions module as it finishes a session (`SESSIONS_MODULE_ONLY` for any other); not a run itself. |
 
 ### Filters of `runs list`
 

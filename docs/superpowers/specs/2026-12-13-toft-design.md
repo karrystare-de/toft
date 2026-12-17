@@ -830,9 +830,11 @@ For each tenant and for personal, side by side *(owner)*:
 A session is one notebook's, script's or CLI command's time with toft: one Dispatcher bound
 to one tenant, an environment, and the jobs it started.
 
-- **Opening one.** `toft.init(tenant=None, environment=None, token=None, **module_configs) ->
-  Session` opens a session (or resumes one, below), makes it the process's current session
-  and returns it. After that, calls need no `with` block and no object:
+- **Opening one.** `toft.init(token=None, *, tenant=None, environment=None,
+  **module_configs) -> Session` opens a session (or resumes the one `token` names, below),
+  makes it the process's current session and returns it. Tenant and environment are
+  keywords: `toft.init("acme")` is refused (`NOT_A_TOKEN`, hint `toft.init(tenant="acme")`).
+  After that, calls need no `with` block and no object:
   ```python
   import toft
   toft.init()                       # the tenant comes from the notebook's folder
@@ -848,7 +850,8 @@ to one tenant, an environment, and the jobs it started.
 - **The CLI** opens one short session per command. It has no token and is never resumed.
 - **Which tenant.**
   - A notebook kept in a tenant's notebook folder belongs to that tenant, and `init` takes it
-    from there. Asking for another tenant is refused (`TENANT_MISMATCH`).
+    from there. Asking for another tenant is refused (`TENANT_MISMATCH`), and so is resuming
+    another tenant's token there (its hint: a fresh session, or that tenant's folder).
   - Otherwise: the argument, then `TOFT_TENANT`, then the single employer tenant if exactly
     one exists (personal isn't counted). Otherwise `TENANT_REQUIRED`. An unknown tenant gives `TENANT_NOT_FOUND`.
   - **A session never changes tenant.** `toft.use(tenant=...)` works only before the
@@ -873,7 +876,8 @@ to one tenant, an environment, and the jobs it started.
   - closes its cursors and connections, because the kernel that held them is gone;
   - hands its running jobs to the new session, so their results still arrive and their
     effects are applied;
-  - carries over its tenant and environment;
+  - carries over its tenant and environment (an environment named in `toft.init()` wins over
+    the one carried; `TOFT_ENVIRONMENT` does not);
   - clears its temp scopes once its jobs end, then closes it.
 
   `toft.init(token)` finishes any open session the same way (one opened from another
@@ -5468,7 +5472,8 @@ of step with the text, library files without their file) and `toolkit.doctor`.
 params, so every doctor it runs stays in main and offline. Registering refuses a doctor it
 could not run so: not S0, not in main, hidden or child-only, or a param with no default
 (`DOCTOR_INVALID`). A doctor only reads unless a param asks it to fix (`--repair`, with
-`dry_run`), and `toft doctor` passes none. So `dataset.doctor` opens a Delta table only with
+`dry_run`), and `toft doctor` passes none; `sessions.doctor` alone writes without being
+asked: it finishes each expired session whose process is gone (`--dry-run` only lists them). So `dataset.doctor` opens a Delta table only with
 `deep=True`, in a runtime (see "Settled when it
 was built (Task 21b)").
 

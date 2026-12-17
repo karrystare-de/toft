@@ -163,7 +163,9 @@ class Forger(Handler):
         return Outcome(report={"code": child.errors[0].code, "hint": child.errors[0].hint})
 
 
-@pytest.mark.parametrize("operation", ["sessions.open", "sessions.touch", "sessions.close"])
+@pytest.mark.parametrize(
+    "operation", ["sessions.open", "sessions.touch", "sessions.close", "sessions.resume"]
+)
 def test_only_the_session_runs_its_bookkeeping(create, operation):
     home = create("acme")
     d = session(home)
@@ -185,12 +187,15 @@ def test_the_bookkeeping_never_writes_personal_read_from_a_tenant(create):
     assert ok(reader.dispatch("sessions.list"))["sessions"] == []  # reading personal is fine
 
 
-def test_the_operations_are_hidden_but_list(create):
+def test_the_session_s_own_operations_are_hidden(create):
     hidden = {h.name: h.hidden for h in MODULE.handlers}
     assert hidden == {
         "sessions.open": True,
         "sessions.touch": True,
         "sessions.close": True,
+        "sessions.resume": True,
         "sessions.list": False,
+        "sessions.finish": False,
+        "sessions.doctor": False,
     }
     assert {h.name: h.safety_tier for h in MODULE.handlers} == dict.fromkeys(hidden, "S0")

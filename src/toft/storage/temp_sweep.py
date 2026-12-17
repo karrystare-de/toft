@@ -12,7 +12,11 @@ It also removes what no row owns: anything in `temp/scopes/` without a row, by a
 row is written before its folder and deleted after it, so nothing will claim it; toft puts
 nothing else there), each through the guarded delete, a link as a link; the lock files of
 sessions that ended with nothing left, and `temp/inline/`, where earlier versions kept a
-call's files."""
+call's files.
+
+Finishing a session that is gone (`finish`, for the sessions module) discards its temp scopes
+the same way, with no time limit, while the finisher holds its lock (`temp_locks.claim`); a
+session whose lock is held is open or being finished, and is SESSION_LIVE."""
 
 from __future__ import annotations
 
@@ -24,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from toft.contracts import Issue
-from toft.core.errors import HandlerError
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.locks import drop
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
@@ -131,17 +135,52 @@ def _sweep_other(
     if not SESSION.fullmatch(owner):  # no session can hold it: nobody comes back
         swept.discard(cat, tenant, rows)
         return
+
+    def gone() -> None:
+        swept.sessions_gone += 1
+        swept.discard(cat, tenant, rows)
+
+    _while_gone(tenant, owner, gone)
+
+
+def _while_gone(tenant: TenantContext, owner: str, work: Callable[[], None]) -> bool:
+    """Run `work` holding the lock of session `owner` when nobody holds it, as it is gone;
+    False, and nothing run, when it is open in this process or another."""
     path = temp_locks.lock_path(tenant, owner)
     if temp_locks.held_here(path):
-        return
+        return False
     handle = temp_locks.take_free(tenant, path)
     if handle is None:  # open in another process
-        return
-    swept.sessions_gone += 1
+        return False
     try:
-        swept.discard(cat, tenant, rows)
+        work()
     finally:
         drop(handle, path)
+    return True
+
+
+def finish(tenant: TenantContext, owner: str) -> Swept:
+    """Discard every temp scope of session `owner`, which is gone and whose lock the caller
+    claimed (`temp_locks.claim`), with no time limit: what finishing it needs."""
+    swept = Swept()
+    catalog = StorageCatalog.existing(tenant)  # none yet: no temp scope was ever made
+    if catalog is None:
+        return swept
+    with catalog as cat:
+        swept.discard(cat, tenant, [r for r in cat.temps() if r.session_id == owner])
+    return swept
+
+
+def session_live(session: str, where: str) -> HandlerError:
+    """SESSION_LIVE: session `session` holds its lock in `where`, so it is open there."""
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "SESSION_LIVE",
+        f"session {session} is held in {where}: it is open there, or being finished",
+        "Only a session whose process is gone can be finished: close it where it runs "
+        "(s.close()), or restart that kernel first. toft sessions list shows the open "
+        "sessions.",
+    )
 
 
 def _remove_free_locks(tenant: TenantContext, known: set[str]) -> None:
