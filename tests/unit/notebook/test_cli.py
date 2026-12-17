@@ -9,9 +9,7 @@ import pytest
 
 import toft
 from toft.cli import main
-from toft.core import drift
 from toft.core.errors import HandlerError
-from toft.notebook import handlers
 
 
 @pytest.fixture
@@ -37,8 +35,7 @@ def as_json(capsys, *argv: str) -> tuple[int, dict]:
         (("notebook", "doctor"), "drifted"),
     ],
 )
-def test_every_notebook_command_takes_json(acme, lab, code, capsys, monkeypatch, argv, key):
-    monkeypatch.setattr(drift, "drifted", lambda packages, lock: [])  # whatever main holds
+def test_every_notebook_command_takes_json(acme, lab, code, capsys, argv, key):
     exit_code, contract = as_json(capsys, *argv)
     assert exit_code == 0 and contract["status"] == "success", contract
     assert key in contract["report"]
@@ -61,8 +58,8 @@ def test_start_help_names_the_port_and_wait(capsys):
     assert "--port" in out and "--wait" in out
 
 
-def test_without_jupyterlab_the_cli_prints_the_sync_command(acme, capsys, monkeypatch):
-    monkeypatch.setattr(handlers, "installed", lambda name: False)
+def test_without_jupyterlab_the_cli_prints_the_sync_command(acme, capsys, notebook_machine):
+    notebook_machine.missing.add("jupyterlab")
     assert main(["--tenant", "acme", "notebook", "start"]) != 0
     printed = capsys.readouterr()
     assert "NOT_INSTALLED" in printed.err and "uv sync --extra main --extra notebook" in (
@@ -79,14 +76,20 @@ def test_the_cli_takes_toft_environment_for_the_kernels(acme, lab, capsys, monke
 def test_a_kernel_opens_its_tenant_with_no_argument_and_refuses_another(
     acme, lab, capsys, monkeypatch
 ):
-    """What JupyterLab's kernels get, set in this process as a kernel has it."""
+    """What JupyterLab's kernels get, set in this process as a kernel has it, with the
+    notebook it runs, which lies in the server's root (`JPY_SESSION_NAME`): another tenant
+    is TENANT_MISMATCH, as the folder and TOFT_TENANT agree on beta."""
     assert main(["--tenant", "beta", "--environment", "dev", "notebook", "start"]) == 0
-    kernel = lab.starts[0]["env"]
+    (start,) = lab.starts
+    kernel = start["env"]
     for name in ("TOFT_HOME", "TOFT_TENANT", "TOFT_ENVIRONMENT"):
         monkeypatch.setenv(name, kernel[name])
+    notebook = start["cwd"] / "q3" / "orders.ipynb"
+    monkeypatch.setenv("JPY_SESSION_NAME", str(notebook))
     s = toft.init()
     assert (s.context.name, s.context.environment) == ("beta", "dev")
-    with pytest.raises(HandlerError) as e:
-        toft.init(tenant="acme")
-    assert e.value.code == "TENANT_LOCKED"
+    for other in ("acme", "personal"):
+        with pytest.raises(HandlerError) as e:
+            toft.init(tenant=other)
+        assert e.value.code == "TENANT_MISMATCH"
     s.close()

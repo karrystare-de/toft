@@ -1,27 +1,34 @@
-"""The editors main's notebooks run in: a tenant's JupyterLab servers, and VS Code on its
-notebooks folder (the design, "Notebooks"). The notebook module starts both through here.
+"""JupyterLab servers for a tenant, and VS Code's `code` command (the design, "Notebooks").
+The notebook module runs main's notebooks through here; it names its own folder, codes and
+commands (`Names`), so another module can run its servers the same way.
 
-- **Runtime files.** A tenant's servers keep theirs (`jpserver-<pid>.json`, the kernels'
-  connection files, the config toft writes and the server's log) in the tenant's
-  `temp/notebook/`, a private folder. A server is found through those files, and its
-  liveness and shutdown go over its HTTP API, so they work the same on every platform (no
-  signals), and never through a proxy (the token is in the request).
-- **What keeps a server to its owner,** all in the config file toft writes for each start:
-  it listens on 127.0.0.1 only, never as root, with a token toft makes, never disabled and
-  never on its command line (anyone on the machine can read a command line); its terminal
-  is off and its extension manager read-only, as either could install packages into main
-  and break what toft fixed. Its own log shows the URL as `token=...` for a token from a
-  config, and the log lines toft repeats are redacted too.
-- **What its kernels get:** `TOFT_HOME`, `TOFT_TENANT` and the session's environment
-  (`TOFT_ENVIRONMENT`), so `toft.init()` there opens the tenant with no argument, and the
-  tenant's `temp/` as `TEMP`, `TMP` and `TMPDIR` (`kernel_variables`).
-- **The seams.** `popen` and `launch` run processes, `alive` and `shutdown` call a server:
-  tests replace them, so no unit test starts a process or listens anywhere.
+- **Runtime files.** A module's servers keep theirs (`jpserver-<pid>.json`, the kernels'
+  connection files, the config toft writes, the server's log, and the server's own Jupyter
+  config and data folders) in a private folder in the tenant's `temp/` (`Names.runtime`). A
+  server is found through those files, and its liveness and shutdown go over its HTTP API,
+  so they work the same on every platform (no signals), never through a proxy (the token is
+  in the request).
+- **What keeps a server to its owner.** Its token is in the config file toft writes for each
+  start, never on its command line (anyone on the machine can read a command line). The
+  settings that guard it are pinned on its command line (`PINNED`), which no config file
+  overrides: 127.0.0.1 only, never as root, no other origin, XSRF checked, the terminal off,
+  the extension manager read-only, toft's identity provider and authorizer, and the caller's
+  contents manager. And no other Jupyter config is read at all: the server gets Jupyter
+  folders of its own and `JUPYTER_NO_CONFIG`, and none of the caller's `JUPYTER_*`
+  variables, so a `jupyter_config.json` in the user's, the system's or a variable's folder
+  changes nothing, and nothing the server writes reaches the user's own Jupyter folders.
+- **What its kernels get** (`kernel_variables`): `TOFT_HOME`, `TOFT_TENANT` and the
+  session's environment (`TOFT_ENVIRONMENT`), so `toft.init()` there opens the tenant with no
+  argument, and the tenant's `temp/` as `TEMP`, `TMP` and `TMPDIR`.
+- **The seams.** `Processes` starts a server and calls it (`LOCAL` is the real one), and
+  `launch`, `find_code` and `open_browser` run VS Code and the browser: tests replace them, so
+  no unit test starts a process or listens anywhere.
 """
 
 from __future__ import annotations
 
 import contextlib
+import html
 import json
 import os
 import re
@@ -31,7 +38,9 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+import webbrowser
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -47,16 +56,35 @@ from toft.core.tenant import (
     toft_home,
 )
 
-RUNTIME = "notebook"  # temp/notebook/: the tenant's servers' runtime files
-CONFIG = "toft-server.json"  # the config toft writes for a start
+CONFIG = "toft-server.json"
+OPEN_PAGE = "toft-open.html"  # opens a server's page in the browser, logged in
 LOG = "server.log"  # a server's output, when it runs in the background
 INFO = "jpserver-*.json"  # what a running server writes about itself
-LOCAL = "127.0.0.1"
+LOOPBACK = "127.0.0.1"
 START_TIMEOUT = 120.0  # seconds: a first start builds JupyterLab's caches
 STOP_TIMEOUT = 30.0  # seconds a foreground server has to end once its shutdown is asked
 POLL = 0.25
 TOKEN = re.compile(r"(token=)[^\s&]+")
 TEMP_VARIABLES = ("TEMP", "TMP", "TMPDIR")
+# the caller's variables a server never inherits: Jupyter's own, which would point it at other
+# config, data or kernels, and a running server's or kernel's
+FOREIGN = ("JUPYTER_", "JPY_")
+# the settings that guard a server, on its command line, which wins over every config file
+PINNED: dict[str, str] = {
+    "ServerApp.ip": LOOPBACK,
+    "ServerApp.allow_remote_access": "False",
+    "ServerApp.local_hostnames": "localhost",
+    "ServerApp.allow_origin": "",
+    "ServerApp.allow_origin_pat": "",
+    "ServerApp.disable_check_xsrf": "False",
+    "ServerApp.allow_root": "False",
+    "ServerApp.terminals_enabled": "False",
+    "ServerApp.identity_provider_class": "jupyter_server.auth.identity.PasswordIdentityProvider",
+    "ServerApp.authorizer_class": "jupyter_server.auth.authorizer.AllowAllAuthorizer",
+    "PasswordIdentityProvider.hashed_password": "",
+    "PasswordIdentityProvider.allow_password_change": "False",
+    "LabApp.extension_manager": "readonly",
+}
 _NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -99,7 +127,16 @@ class Server:
     @property
     def full_url(self) -> str:
         """The address that logs in: for a terminal's eyes only, never a report."""
-        return f"{self.lab_url}?token={self.token}"
+        return self.login_url()
+
+    def page_url(self, path: str = "") -> str:
+        """JupyterLab's address of `path` (a notebook, by its path in the root), or of the
+        root, without the token."""
+        return f"{self.lab_url}/tree/{urllib.parse.quote(path)}" if path else self.lab_url
+
+    def login_url(self, path: str = "") -> str:
+        """`page_url(path)` with the token: for a terminal or a private page only."""
+        return f"{self.page_url(path)}?token={urllib.parse.quote(self.token)}"
 
     def public(self) -> dict[str, Any]:
         """What a report may show of it: everything but the token."""
@@ -114,6 +151,32 @@ class Launched:
     server: Server
     process: Process = field(repr=False)
     log: str | None
+
+
+@dataclass(frozen=True)
+class Names:
+    """What the module running the servers calls things: the folder in the tenant's `temp/`
+    for their runtime files, the codes of a start that fails or is slow, the command that
+    lists its servers, and its contents manager (a `jupyter_server` class, by import
+    path), if it has one."""
+
+    runtime: str
+    failed: str
+    slow: str
+    list_command: str
+    contents_manager: str | None = None
+
+
+class Processes(Protocol):
+    """How servers are started and called: `LOCAL` for real, a fake in tests."""
+
+    def popen(
+        self, argv: list[str], *, cwd: Path, env: Mapping[str, str], log: Path | None
+    ) -> Process: ...
+
+    def alive(self, server: Server) -> bool: ...
+
+    def shutdown(self, server: Server) -> None: ...
 
 
 # -- the seams --------------------------------------------------------------------------------
@@ -166,6 +229,24 @@ def shutdown(server: Server) -> None:
     _call(server, "/api/shutdown", "POST")
 
 
+class _Local:
+    """Real processes and HTTP calls."""
+
+    def popen(
+        self, argv: list[str], *, cwd: Path, env: Mapping[str, str], log: Path | None
+    ) -> Process:
+        return popen(argv, cwd=cwd, env=env, log=log)
+
+    def alive(self, server: Server) -> bool:
+        return alive(server)
+
+    def shutdown(self, server: Server) -> None:
+        shutdown(server)
+
+
+LOCAL: Processes = _Local()
+
+
 def launch(argv: list[str], *, cwd: Path) -> int:
     """Run a short command and give its exit code: VS Code's `code`, which hands the folder
     to VS Code and ends. It gets main's process variables as they are: a VS Code it starts
@@ -187,7 +268,20 @@ def find_code() -> str | None:
     return shutil.which("code")
 
 
+def open_browser(page: Path) -> None:
+    """Open a local page (a server's redirect file) in the default browser."""
+    webbrowser.open(page.as_uri())
+
+
 # -- what a tenant's kernels get --------------------------------------------------------------
+
+
+def within_root(os_path: str, root: str) -> bool:
+    """Whether `os_path`, a file a server serves, lies in its `root` once links and junctions
+    are followed: a contents manager refuses any other (the notebook module's)."""
+    real = os.path.normcase(os.path.realpath(os_path))
+    top = os.path.normcase(os.path.realpath(root))
+    return real == top or real.startswith(top.rstrip(os.sep) + os.sep)
 
 
 def kernel_variables(tenant: TenantContext) -> dict[str, str]:
@@ -205,23 +299,48 @@ def kernel_variables(tenant: TenantContext) -> dict[str, str]:
     return found
 
 
-def _environment(variables: Mapping[str, str]) -> dict[str, str]:
-    """Main's process variables with `variables` over them, and no environment but theirs."""
-    kept = {k: v for k, v in os.environ.items() if k.upper() != ENVIRONMENT_VARIABLE}
+def _process_variables(variables: Mapping[str, str]) -> dict[str, str]:
+    """Main's process variables, without its environment and its Jupyter variables
+    (`FOREIGN`), with `variables` over them."""
+    kept = {
+        k: v
+        for k, v in os.environ.items()
+        if k.upper() != ENVIRONMENT_VARIABLE and not k.upper().startswith(FOREIGN)
+    }
     return {**kept, **variables}
 
 
-def settings(root: str, port: int | None, token: str, *, browser: bool) -> dict[str, Any]:
-    """The config a server starts with (the module's docstring says why each is there):
-    rooted at `root`, on `port` (else a free one), behind `token`, opening a browser only
-    when `browser`."""
+def jupyter_variables(runtime: Path) -> dict[str, str]:
+    """The Jupyter folders a server keeps to itself, all in its runtime folder, and no other
+    Jupyter config read (`JUPYTER_NO_CONFIG`)."""
+    return {
+        "JUPYTER_RUNTIME_DIR": str(runtime),
+        "JUPYTER_CONFIG_DIR": str(runtime / "config"),
+        "JUPYTER_DATA_DIR": str(runtime / "data"),
+        "JUPYTER_CONFIG_PATH": "",
+        "JUPYTER_PATH": "",
+        "JUPYTER_NO_CONFIG": "1",
+    }
+
+
+def pinned(names: Names, *, browser: bool) -> list[str]:
+    """The command-line words that pin a server's guarding settings (`PINNED`), its contents
+    manager and whether it opens a browser."""
+    words = {**PINNED, "ServerApp.open_browser": str(browser)}
+    if names.contents_manager:
+        words["ServerApp.contents_manager_class"] = names.contents_manager
+    return [f"--{key}={value}" for key, value in words.items()]
+
+
+def settings(root: str, port: int | None, token: str) -> dict[str, Any]:
+    """The config file a server starts with: rooted at `root`, on `port` (else a free one),
+    behind `token`. The guarding settings are in it too, and pinned on its command line."""
     server: dict[str, Any] = {
-        "ip": LOCAL,
+        "ip": LOOPBACK,
         "allow_remote_access": False,
         "allow_root": False,
         "terminals_enabled": False,
         "root_dir": root,
-        "open_browser": browser,
     }
     if port is not None:
         server |= {"port": port, "port_retries": 0}
@@ -236,11 +355,13 @@ def settings(root: str, port: int | None, token: str, *, browser: bool) -> dict[
 
 
 class Servers:
-    """A tenant's JupyterLab servers, through their runtime files in its `temp/notebook/`."""
+    """A tenant's JupyterLab servers, through their runtime files in its `temp/<runtime>/`."""
 
-    def __init__(self, tenant: TenantContext) -> None:
+    def __init__(self, tenant: TenantContext, names: Names, processes: Processes = LOCAL) -> None:
         self._tenant = tenant
-        self._folder = Path(tenant.temp) / RUNTIME
+        self._names = names
+        self._processes = processes
+        self._folder = Path(tenant.temp) / names.runtime
 
     def running(self, *, prune: bool = False) -> list[Server]:
         """The servers that answer, by their runtime files' names. `prune` removes the files
@@ -248,26 +369,32 @@ class Servers:
         found = []
         for file in sorted(self._folder.glob(INFO)) if self._folder.is_dir() else []:
             server = _read(file)
-            if server is not None and alive(server):
+            if server is not None and self._processes.alive(server):
                 found.append(server)
             elif prune:
                 file.unlink(missing_ok=True)
         return found
 
     def start(self, root: Path, *, port: int | None, foreground: bool) -> Launched:
-        """Start a server rooted at `root` (the notebooks scope's folder), wait until it
+        """Start a server rooted at `root` (the folder its file browser shows), wait until it
         answers and give it. In the foreground its output goes to the terminal and it opens
         a browser; in the background its output goes to its log."""
         folder = self._made()
         token = secrets.token_urlsafe(32)
         config = folder / CONFIG
-        chosen = settings(str(root), port, token, browser=foreground)
-        write_atomic(config, json.dumps(chosen, indent=2).encode("utf-8"))
-        variables = {**kernel_variables(self._tenant), "JUPYTER_RUNTIME_DIR": str(folder)}
-        argv = [sys.executable, "-m", "jupyterlab", f"--config={config}"]
+        write_atomic(config, json.dumps(settings(str(root), port, token), indent=2).encode())
+        variables = {**kernel_variables(self._tenant), **jupyter_variables(folder)}
+        argv = [
+            sys.executable,
+            "-m",
+            "jupyterlab",
+            f"--config={config}",
+            *pinned(self._names, browser=foreground),
+        ]
         log = None if foreground else folder / LOG
         before = set(folder.glob(INFO))
-        process = popen(argv, cwd=root, env=_environment(variables), log=log)
+        env = _process_variables(variables)
+        process = self._processes.popen(argv, cwd=root, env=env, log=log)
         server = self._answering(before, process, log)
         return Launched(server, process, None if log is None else str(log))
 
@@ -286,12 +413,25 @@ class Servers:
     def stop(self, server: Server) -> bool:
         """Ask `server` to stop; False when it can't be reached (it is gone already)."""
         try:
-            shutdown(server)
+            self._processes.shutdown(server)
         except urllib.error.HTTPError:
             return True  # it answered: it is shutting down
         except OSError:
             return False
         return True
+
+    def redirect(self, server: Server, path: str = "") -> Path:
+        """A private page in the runtime folder that opens `server`'s page of `path` logged
+        in, for the browser: the token goes in no command line and no report."""
+        page = self._made() / OPEN_PAGE
+        url = html.escape(server.login_url(path), quote=True)
+        text = (
+            '<!DOCTYPE html><html><head><meta charset="utf-8">'
+            f'<meta http-equiv="refresh" content="0;url={url}"><title>JupyterLab</title>'
+            f'</head><body><a href="{url}">Open JupyterLab</a></body></html>\n'
+        )
+        write_atomic(page, text.encode("utf-8"))
+        return page
 
     def _made(self) -> Path:
         """The runtime folder, made private when missing, and refused when a link on its
@@ -301,11 +441,13 @@ class Servers:
                 with contextlib.suppress(FileExistsError):  # made meanwhile; a file: below
                     make_private_folder(folder)
         where = locate(toft_home(), self._tenant.name, self._folder)
-        if (where.area, where.rest.casefold()) != (TEMP, RUNTIME) or not self._folder.is_dir():
+        wanted = (TEMP, self._names.runtime.casefold())
+        if (where.area, where.rest.casefold()) != wanted or not self._folder.is_dir():
             raise HandlerError(
                 ErrorCategory.PERMISSION,
                 "PATH_OUTSIDE_SCOPE",
-                "the tenant's temp/notebook folder leads elsewhere through a link, or is a file",
+                f"the tenant's temp/{self._names.runtime} folder leads elsewhere through a link, "
+                "or is a file",
                 f"Remove the link (or junction, or file) at {self._folder} itself, never what "
                 "it leads to, then run the command again.",
             )
@@ -319,13 +461,13 @@ class Servers:
         while True:
             for file in sorted(set(self._folder.glob(INFO)) - before):
                 server = _read(file)
-                if server is not None and alive(server):
+                if server is not None and self._processes.alive(server):
                     return server
             code = process.poll()
             if code is not None:
                 raise HandlerError(
                     ErrorCategory.EXTERNAL,
-                    "NOTEBOOK_FAILED",
+                    self._names.failed,
                     f"JupyterLab stopped while starting (exit code {code})",
                     _log_hint(log),
                 )
@@ -333,10 +475,10 @@ class Servers:
                 where = log or "its output above"
                 raise HandlerError(
                     ErrorCategory.EXTERNAL,
-                    "NOTEBOOK_SLOW",
+                    self._names.slow,
                     f"JupyterLab did not answer within {START_TIMEOUT:g}s",
                     f"It may still be starting: see {where}, then list the running servers: "
-                    f"toft --tenant {self._tenant.name} notebook list",
+                    f"{self._names.list_command}",
                 )
             time.sleep(POLL)
 

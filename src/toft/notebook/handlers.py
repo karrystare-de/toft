@@ -1,28 +1,32 @@
-"""Start, list and stop the tenant's JupyterLab, rooted at its `notebooks` scope, or open that
-scope in VS Code (see README.md). The servers and VS Code's command are `toft.core.jupyter`'s:
-this module asks storage for its scope, starts what the tenant needs there and reports it,
-never with the server's token. The token goes only to a terminal: a start prints the full
-URL to a terminal's stderr, and marks the token secret first, so the run's log keeps it
-redacted."""
+"""Start, list and stop the tenant's JupyterLab, rooted at its `notebooks` scope, open a
+notebook in it or the folder in VS Code, and test main's packages (see README.md). The
+servers and VS Code's command are `toft.core.jupyter`'s, reached through the machine
+(machine.py): this module asks storage for its scope, starts what the tenant needs there and
+reports it, never with the server's token. The token goes only to a terminal, and to the
+page that opens a notebook in the browser, in the tenant's private `temp/notebook/`: a start
+prints the full URL to a terminal's stderr, and marks the token secret first, so the run's
+log keeps it redacted."""
 
 from __future__ import annotations
 
 import dataclasses
-import importlib.util
 import json
 import sys
 from dataclasses import dataclass, field
 from typing import Any
 
 from toft.contracts import Issue
-from toft.core import drift, jupyter
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core import jupyter
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import Params
 from toft.core.scoped_paths import ScopedPath
-from toft.dispatch import DoctorNote, Handler, Outcome, Request
-from toft.notebook import registry
+from toft.core.tenant import TenantContext, read_tenants, toft_home
+from toft.dispatch import DoctorNote, Handler, HandlerContext, Outcome, Request
+from toft.notebook import drift, machine, registration
 
 SCOPE = "notebooks"  # the module's scope (MODULE.scope), made on first use
+RUNTIME = "notebook"  # the servers' runtime files, in the tenant's temp/
+CONTENTS = "toft.notebook.types.jupyterlab.contents.InsideContentsManager"
 INSTALL_HINT = "Run: uv sync --extra main --extra notebook"
 CODE_HINT = (
     "Install VS Code (https://code.visualstudio.com) and put its `code` command on PATH: its "
@@ -31,6 +35,7 @@ CODE_HINT = (
 )
 VSCODE = ".vscode"  # VS Code's folder settings, in the notebooks folder
 ENV_FILE = "toft.env"  # what VS Code's kernels get: `python.envFile` names it
+PORTS = range(1, 65536)
 
 type Report = dict[str, Any]
 
@@ -38,7 +43,7 @@ type Report = dict[str, Any]
 @dataclass(frozen=True, kw_only=True)
 class StartParams(Params):
     port: int | None = field(
-        default=None, metadata={"help": "The port to listen on (default: a free one)."}
+        default=None, metadata={"help": "The port to listen on, 1-65535 (default: a free one)."}
     )
     wait: bool = field(
         default=False,
@@ -46,14 +51,35 @@ class StartParams(Params):
     )
 
 
-def installed(name: str) -> bool:
-    """Whether package `name` can be imported in main (JupyterLab is the `notebook` extra)."""
-    return importlib.util.find_spec(name) is not None
+@dataclass(frozen=True, kw_only=True)
+class OpenParams(Params):
+    notebook: str | None = field(
+        default=None,
+        metadata={
+            "help": "A notebook in the folder, e.g. q3/orders.ipynb (default: the folder).",
+            "positional": True,
+        },
+    )
+    vscode: bool = field(
+        default=False,
+        metadata={"help": "Open the folder in VS Code, with main's Python as kernel."},
+    )
 
 
-def not_installed(what: str) -> HandlerError:
+def names(tenant: str) -> jupyter.Names:
+    """What the notebook module calls its servers' runtime folder, failures and commands."""
+    return jupyter.Names(
+        runtime=RUNTIME,
+        failed="NOTEBOOK_FAILED",
+        slow="NOTEBOOK_SLOW",
+        list_command=f"toft --tenant {tenant} notebook list",
+        contents_manager=CONTENTS,
+    )
+
+
+def not_installed(what: str, hint: str = INSTALL_HINT) -> HandlerError:
     return HandlerError(
-        ErrorCategory.UNSUPPORTED, "NOT_INSTALLED", f"{what} is not installed in main", INSTALL_HINT
+        ErrorCategory.UNSUPPORTED, "NOT_INSTALLED", f"{what} is not installed in main", hint
     )
 
 
@@ -64,15 +90,14 @@ def show(server: jupyter.Server) -> None:
         print(f"JupyterLab: {server.full_url}", file=sys.stderr)
 
 
-@dataclass(frozen=True, kw_only=True)
-class OpenParams(Params):
-    vscode: bool = field(
-        default=False, metadata={"help": "Open it in VS Code, with main's Python as kernel."}
-    )
-
-
-class _Notebook(Handler):
+class _OnMachine(Handler):
     module = "notebook"
+
+    def on_init(self, context: HandlerContext) -> None:
+        self.machine = machine.current()
+
+
+class _Notebook(_OnMachine):
     safety_tier = "S1"
 
     def folder(self) -> ScopedPath:
@@ -80,18 +105,23 @@ class _Notebook(Handler):
         return self.context.dispatch("storage.path", scope=SCOPE, write=True).value
 
     def servers(self) -> jupyter.Servers:
-        return jupyter.Servers(self.context.tenant)
+        tenant = self.context.tenant
+        return jupyter.Servers(tenant, names(tenant.name), self.machine.processes)
 
     def command(self, words: str) -> str:
         """The CLI command `toft notebook <words>` for this tenant."""
         return f"toft --tenant {self.context.tenant.name} notebook {words}"
 
+    def need_jupyterlab(self) -> None:
+        if not self.machine.importable("jupyterlab"):
+            raise not_installed("JupyterLab")
+
     def synced(self, folder: ScopedPath | None, report: Report) -> Outcome:
         """`report`, after the tenant's notebook artifacts were brought in step with
-        `folder` (see registry.py); nothing to do without a folder."""
+        `folder` (see registration.py); nothing to do without a folder."""
         if folder is None:
             return Outcome(report=report)
-        done = registry.sync(self.context, folder)
+        done = registration.sync(self.context, folder)
         return Outcome(
             report={**report, **done.report()},
             warnings=tuple(done.warnings),
@@ -105,6 +135,15 @@ class _Notebook(Handler):
         show(server)
         return server.public()
 
+    def started(
+        self, servers: jupyter.Servers, root: ScopedPath, port: int | None
+    ) -> tuple[jupyter.Server, Outcome]:
+        """Start a server in the background rooted at `root`, after the artifacts' sync."""
+        outcome = self.synced(root, {})
+        launched = servers.start(root.os_path_to_write(), port=port, foreground=False)
+        report = {**self.shown(launched.server), **outcome.report, "log": launched.log}
+        return launched.server, dataclasses.replace(outcome, report=report)
+
 
 class Start(_Notebook):
     """Start JupyterLab for this tenant, rooted at its notebooks folder (in the background,
@@ -116,8 +155,15 @@ class Start(_Notebook):
 
     def on_handle(self, request: Request) -> Outcome:
         p: StartParams = request.params
-        if not installed("jupyterlab"):
-            raise not_installed("JupyterLab")
+        if p.port is not None and p.port not in PORTS:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                f"port {p.port} is outside 1-65535",
+                "Pass a port from 1 to 65535, or leave it out for a free one: "
+                f"{self.command('start')}",
+            )
+        self.need_jupyterlab()
         root = self.folder()
         servers = self.servers()
         running = servers.running(prune=True)
@@ -125,13 +171,12 @@ class Start(_Notebook):
             server = running[0]
             report = {**self.shown(server), "note": self.restart_note(server, p)}
             return self.synced(root, report)
-        outcome = self.synced(root, {})  # before a foreground server holds the call
-        launched = servers.start(root.os_path_to_write(), port=p.port, foreground=p.wait)
+        if not p.wait:
+            return self.started(servers, root, p.port)[1]
+        outcome = self.synced(root, {})  # before the server holds the call
+        launched = servers.start(root.os_path_to_write(), port=p.port, foreground=True)
         report = {**self.shown(launched.server), **outcome.report}
-        if p.wait:
-            report["exit_code"] = servers.wait(launched)
-        else:
-            report["log"] = launched.log
+        report["exit_code"] = servers.wait(launched)
         return dataclasses.replace(outcome, report=report)
 
     def restart_note(self, server: jupyter.Server, p: StartParams) -> str:
@@ -149,15 +194,27 @@ class Stop(_Notebook):
     """Stop this tenant's JupyterLab."""
 
     name = "notebook.stop"
+    # stopping changes no data: it works in an archived tenant too, where a server started
+    # before the archive would go on writing; the artifacts' sync is skipped there
+    safety_tier = "S0"
 
     def on_handle(self, request: Request) -> Outcome:
         servers = self.servers()
         running = servers.running(prune=True)
         report: Report = {"stopped": [s.public() for s in running if servers.stop(s)]}
-        if not running:
-            report["note"] = f"no JupyterLab runs for {self.context.tenant.name}"
-        folder = self.context.dispatch("storage.path", scope=SCOPE, check=False)
-        return self.synced(folder.value if folder.ok else None, report)  # none until made
+        notes = [] if running else [f"no JupyterLab runs for {self.context.tenant.name}"]
+        tenant = self.context.tenant
+        folder = None
+        if tenant.archived or tenant.read_only:
+            notes.append(
+                f"the notebooks' artifacts are left as they are: {tenant.name} takes no change"
+            )
+        else:
+            found = self.context.dispatch("storage.path", scope=SCOPE, check=False)
+            folder = found.value if found.ok else None  # none until the scope is made
+        if notes:
+            report["note"] = "; ".join(notes)
+        return self.synced(folder, report)
 
 
 class List(_Notebook):
@@ -171,39 +228,75 @@ class List(_Notebook):
 
 
 class Open(_Notebook):
-    """Open this tenant's notebooks folder in VS Code (--vscode), with main's Python as the
-    kernel and the tenant set."""
+    """Open a notebook (or the notebooks folder) in JupyterLab in the browser, starting it if
+    it is not running; or, with --vscode, open the folder in VS Code on main's Python."""
 
     name = "notebook.open"
     params_cls = OpenParams
-    history_keys = ("folder", "editor")
+    history_keys = ("folder", "editor", "url")
 
     def on_handle(self, request: Request) -> Outcome:
         p: OpenParams = request.params
         if not p.vscode:
+            return self.browser(p.notebook)
+        if p.notebook is not None:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
-                "EDITOR_REQUIRED",
-                "which editor? VS Code is the one notebook.open opens",
-                f"Run: {self.command('open --vscode')} (or, for JupyterLab: "
-                f"{self.command('start')})",
+                "INVALID_PARAMS",
+                "VS Code opens the notebooks folder, not one notebook",
+                "Leave out the notebook and open it from VS Code's explorer: "
+                f"{self.command('open --vscode')}; or leave out --vscode to open it in "
+                "JupyterLab.",
             )
-        code = jupyter.find_code()
+        return self.vscode()
+
+    def browser(self, notebook: str | None) -> Outcome:
+        self.need_jupyterlab()
+        folder = self.folder()
+        path = self.notebook(folder, notebook) if notebook else ""
+        servers = self.servers()
+        running = servers.running(prune=True)
+        if running:
+            server = running[0]
+            outcome = self.synced(folder, self.shown(server))
+        else:
+            server, outcome = self.started(servers, folder, None)
+        self.machine.open_browser(servers.redirect(server, path))
+        report = {
+            **outcome.report,
+            "folder": server.folder,
+            "editor": "jupyterlab",
+            "url": server.page_url(path),
+            "started": not running,
+        }
+        return dataclasses.replace(outcome, report=report)
+
+    def notebook(self, folder: ScopedPath, notebook: str) -> str:
+        """`notebook`, a notebook in the folder, as JupyterLab names it; NOTEBOOK_NOT_FOUND
+        with the closest names otherwise."""
+        parts = [part for part in notebook.replace("\\", "/").split("/") if part]
+        if parts and folder.joinpath(*parts).is_file():
+            return "/".join(parts)
+        known, _ = registration.notebooks(folder)
+        raise HandlerError(
+            ErrorCategory.NOT_FOUND,
+            "NOTEBOOK_NOT_FOUND",
+            f"no notebook {notebook!r} in {self.context.tenant.name}'s notebooks folder",
+            f"{did_you_mean(notebook, known)} Its notebooks: {', '.join(known) or '(none)'}.",
+        )
+
+    def vscode(self) -> Outcome:
+        code = self.machine.find_code()
         if code is None:
-            raise HandlerError(
-                ErrorCategory.UNSUPPORTED,
-                "NOT_INSTALLED",
-                "VS Code's `code` command is not on PATH",
-                CODE_HINT,
-            )
-        if not installed("ipykernel"):
+            raise not_installed("VS Code's `code` command", CODE_HINT)
+        if not self.machine.importable("ipykernel"):
             raise not_installed("ipykernel (main's kernel in VS Code)")
         folder = self.folder()
         kept = self.settings(folder / VSCODE)
         where = folder.os_path_to_write()
         # one constant argument, the folder as cwd: `code` is a batch file on Windows, where
         # a path in its arguments could be read as commands
-        exit_code = jupyter.launch([code, "."], cwd=where)
+        exit_code = self.machine.launch([code, "."], cwd=where)
         if exit_code != 0:
             raise HandlerError(
                 ErrorCategory.EXTERNAL,
@@ -248,18 +341,17 @@ class Open(_Notebook):
         return ()
 
 
-class Doctor(Handler):
-    """Test main's packages against the repository's lock: a `!pip install` from a cell can
-    change them."""
+class Doctor(_OnMachine):
+    """Test main's packages against the repository's lock (a cell's `!pip install` can change
+    them), and find servers running for archived tenants."""
 
     name = "notebook.doctor"
-    module = "notebook"
     safety_tier = "S0"
-    needs_tenant = False  # main's packages: it runs with no tenant chosen too
+    needs_tenant = False  # main's packages, and every tenant's servers
 
     def on_handle(self, request: Request) -> Outcome:
         notes: list[DoctorNote] = []
-        if jupyter.find_code() is None:
+        if self.machine.find_code() is None:
             notes.append(
                 DoctorNote(
                     code="VSCODE_NOT_INSTALLED",
@@ -268,8 +360,14 @@ class Doctor(Handler):
                     hint=CODE_HINT,
                 )
             )
-        checkout = drift.checkout()
-        if checkout is None:
+        findings, report = self.drift(notes)
+        findings += self.archived_servers()
+        return Outcome(report={**report, "notes": notes}, warnings=tuple(findings))
+
+    def drift(self, notes: list[DoctorNote]) -> tuple[list[Issue], Report]:
+        """A PACKAGE_DRIFT finding per package out of step with the lock."""
+        data = self.machine.lock()
+        if data is None:
             notes.append(
                 DoctorNote(
                     code="NOT_A_CHECKOUT",
@@ -278,24 +376,35 @@ class Doctor(Handler):
                     hint="Install toft from its repository: clone it and run uv sync in it.",
                 )
             )
-            return Outcome(report={"drifted": [], "notes": notes})
-        lock = drift.read_lock(checkout / drift.LOCK)
-        packages = drift.installed()
+            return [], {"drifted": []}
+        lock = drift.Lock.read(data)
+        packages = drift.named(self.machine.packages())
         drifted = drift.drifted(packages, lock)
         fix = f"In toft's checkout, run: {drift.sync_command(packages, lock)}"
-        findings = tuple(Issue("PACKAGE_DRIFT", _drift_text(d), fix) for d in drifted)
         shown = [
             {"name": d.name, "installed": d.installed, "locked": list(d.locked)} for d in drifted
         ]
-        return Outcome(report={"drifted": shown, "notes": notes}, warnings=findings)
+        return [Issue("PACKAGE_DRIFT", d.text(), fix) for d in drifted], {"drifted": shown}
 
-
-def _drift_text(found: drift.Drift) -> str:
-    """What a finding says of one drifted package."""
-    have = f"{found.name} {found.installed} is installed in main"
-    if not found.locked:
-        return f"{have}, and the lock does not hold it (a !pip install from a cell?)"
-    return f"{have}, and the lock holds {', '.join(found.locked)}"
+    def archived_servers(self) -> list[Issue]:
+        """A finding per JupyterLab that runs for an archived tenant: it may write there."""
+        home = toft_home()
+        found = []
+        for record in read_tenants(home):
+            if record.status != "archived":
+                continue
+            tenant = TenantContext.at(home, record.name, archived=True)
+            servers = jupyter.Servers(tenant, names(tenant.name), self.machine.processes)
+            found += [
+                Issue(
+                    "NOTEBOOK_IN_ARCHIVED_TENANT",
+                    f"JupyterLab (pid {server.pid}) runs for {tenant.name}, which is archived, "
+                    "and may still save notebooks there",
+                    f"Stop it: toft --tenant {tenant.name} notebook stop",
+                )
+                for server in servers.running()
+            ]
+        return found
 
 
 HANDLERS = (Start, Stop, List, Open, Doctor)

@@ -6,7 +6,7 @@ from __future__ import annotations
 from toft.core.config import ModuleConfig
 from toft.dispatch import ModuleSpec
 from toft.notebook.handlers import HANDLERS
-from toft.notebook.registry import TYPE
+from toft.notebook.registration import TYPE
 
 MODULE = ModuleSpec(
     "notebook",
@@ -14,5 +14,5 @@ MODULE = ModuleSpec(
     HANDLERS,
     owns_scope=True,
     scope="notebooks",
-    artifact_types=(TYPE,),  # each notebook in the scope (registry.py)
+    artifact_types=(TYPE,),  # each notebook in the scope (registration.py)
 )

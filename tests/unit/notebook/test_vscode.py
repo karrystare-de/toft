@@ -8,8 +8,6 @@ from __future__ import annotations
 import json
 import sys
 
-from toft.notebook import handlers
-
 from .conftest import err, ok
 
 
@@ -74,8 +72,8 @@ def test_settings_toft_cant_read_are_kept_with_a_warning_saying_what_to_add(d, c
     assert code.launches  # VS Code opens all the same
 
 
-def test_open_without_an_editor_is_refused_naming_the_flag(d, code):
-    e = err(d.dispatch("notebook.open"), "EDITOR_REQUIRED")
+def test_vscode_opens_the_folder_not_one_notebook(d, code, scope):
+    e = err(d.dispatch("notebook.open", notebook="orders.ipynb", vscode=True), "INVALID_PARAMS")
     assert "toft --tenant acme notebook open --vscode" in e.hint
     assert code.launches == []
 
@@ -87,8 +85,8 @@ def test_without_vs_codes_code_command_open_says_how_to_install_it(d, code, scop
     assert code.launches == [] and not scope.exists()
 
 
-def test_without_ipykernel_open_says_to_sync_the_notebook_extra(d, code, monkeypatch):
-    monkeypatch.setattr(handlers, "installed", lambda name: name != "ipykernel")
+def test_without_ipykernel_open_says_to_sync_the_notebook_extra(d, code, notebook_machine):
+    notebook_machine.missing.add("ipykernel")
     e = err(d.dispatch("notebook.open", vscode=True), "NOT_INSTALLED")
     assert e.hint == "Run: uv sync --extra main --extra notebook"
 

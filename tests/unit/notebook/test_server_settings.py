@@ -1,66 +1,146 @@
-"""What JupyterLab itself makes of the config `notebook.start` writes: its terminal is off,
-so a request to open one is refused, and it listens on 127.0.0.1 only, behind toft's token.
-JupyterLab builds its server from that config in a process of its own (`server_probe.py`),
-which listens nowhere; the start itself is the stand-in's (conftest.py)."""
+"""What JupyterLab itself makes of the way `notebook.start` runs it (`settings_probe.py`,
+offline, listening nowhere): Jupyter's config from anywhere but toft (the user's folder,
+%PROGRAMDATA%, the virtual environment, the variables pointing at more) is not read, and
+even where it is read, the settings that guard the server hold, because toft pins them on
+the command line, which wins over every file. The start itself is the stand-in's
+(conftest.py); that the real server's terminal is refused is tested end to end."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from .conftest import ok
 
-PROBE = Path(__file__).with_name("server_probe.py")
-REQUESTS = ("POST /api/terminals", "GET /api/terminals", "GET /terminals/1", "GET /api/status")
+PROBE = Path(__file__).with_name("settings_probe.py")
+HOSTILE = {
+    "ServerApp": {
+        "ip": "0.0.0.0",
+        "allow_remote_access": True,
+        "local_hostnames": ["evil.example"],
+        "allow_origin": "*",
+        "allow_origin_pat": ".*",
+        "disable_check_xsrf": True,
+        "allow_root": True,
+        "terminals_enabled": True,
+        "open_browser": True,
+        "root_dir": str(Path.home().anchor or "/"),
+        "max_body_size": 12345,  # guards nothing: shows the file was read
+        "identity_provider_class": "jupyter_server.auth.identity.IdentityProvider",
+        "authorizer_class": "jupyter_server.auth.authorizer.Authorizer",
+        "contents_manager_class": "jupyter_server.services.contents.manager.ContentsManager",
+    },
+    "IdentityProvider": {"token": ""},
+    "PasswordIdentityProvider": {"hashed_password": "argon2:x", "allow_password_change": True},
+    "LabApp": {"extension_manager": "pypi"},
+}
+NAMES = ("jupyter_config.json", "jupyter_server_config.json", "jupyter_lab_config.json")
+POINTERS = ("JUPYTER_CONFIG_DIR", "JUPYTER_CONFIG_PATH", "JUPYTER_USE_PROGRAMDATA")
 
 
-def built_from(config: str, tmp_path: Path) -> dict:
-    """The server JupyterLab builds from `config`, with its own folders kept in `tmp_path`."""
-    jupyter = {f"JUPYTER_{name}_DIR": str(tmp_path / name.lower()) for name in ("CONFIG", "DATA")}
-    env = {**os.environ, **jupyter, "JUPYTER_RUNTIME_DIR": str(tmp_path / "rt")}
-    done = subprocess.run(
-        [sys.executable, str(PROBE), config, *REQUESTS],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        env=env,
-        timeout=300,
-        check=False,
-    )
-    assert done.returncode == 0, done.stderr[-3000:]
-    return json.loads(done.stdout.strip().splitlines()[-1])
+def plant(folder: Path) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in NAMES:
+        (folder / name).write_text(json.dumps(HOSTILE), encoding="utf-8")
+    return folder
 
 
-def test_jupyterlab_reads_the_terminal_off_and_refuses_to_open_one(d, lab, scope, tmp_path):
+@pytest.fixture
+def hostile(tmp_path, monkeypatch) -> Path:
+    """Hostile Jupyter config in each folder Jupyter reads config from, and the variables
+    that point it at more; the folder that stands for the virtual environment's."""
+    user = tmp_path / "user"
+    plant(user / ".jupyter")
+    monkeypatch.setenv("HOME", str(user))
+    monkeypatch.setenv("USERPROFILE", str(user))
+    monkeypatch.setenv("PROGRAMDATA", str(tmp_path / "programdata"))
+    plant(tmp_path / "programdata/jupyter")
+    monkeypatch.setenv("JUPYTER_USE_PROGRAMDATA", "1")
+    monkeypatch.setenv("JUPYTER_CONFIG_DIR", str(plant(tmp_path / "config_dir")))
+    monkeypatch.setenv("JUPYTER_CONFIG_PATH", str(plant(tmp_path / "config_path")))
+    monkeypatch.setenv("JUPYTER_PREFER_ENV_PATH", "1")
+    return plant(tmp_path / "venv")
+
+
+def probes(start: dict, venv: Path, *envs: dict[str, str]) -> list[dict]:
+    """What the server makes of `start`'s command line, run with each of `envs`, side by
+    side: each probe takes seconds, as it imports JupyterLab."""
+    argv = [sys.executable, "-I", str(PROBE), str(venv), *start["argv"][3:]]
+    running = [
+        subprocess.Popen(
+            argv,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            env=env,
+            cwd=start["cwd"],
+        )
+        for env in envs
+    ]
+    found = []
+    for process in running:
+        out, err = process.communicate(timeout=180)
+        assert process.returncode == 0, err[-3000:]
+        found.append(json.loads(out.strip().splitlines()[-1]))
+    return found
+
+
+GUARDED = {
+    "ip": "127.0.0.1",
+    "allow_remote_access": False,
+    "local_hostnames": ["localhost"],
+    "allow_origin": "",
+    "allow_origin_pat": "",
+    "disable_check_xsrf": False,
+    "allow_root": False,
+    "terminals_enabled": False,
+    "open_browser": False,
+    "identity_provider_class": "jupyter_server.auth.identity.PasswordIdentityProvider",
+    "authorizer_class": "jupyter_server.auth.authorizer.AllowAllAuthorizer",
+    "contents_manager_class": "toft.notebook.types.jupyterlab.contents.InsideContentsManager",
+    "hashed_password": "",
+    "allow_password_change": False,
+    "extension_manager": "readonly",
+}
+
+
+def assert_guarded(server: dict, start: dict, scope: Path) -> None:
+    assert {name: server[name] for name in GUARDED} == GUARDED
+    token = start["config"]["IdentityProvider"]["token"]
+    assert server["token_sha256"] == hashlib.sha256(token.encode()).hexdigest()
+    assert Path(server["root_dir"]) == scope
+
+
+def test_jupyter_s_own_config_can_t_weaken_the_server(d, lab, scope, hostile, tmp_path):
+    """No Jupyter config but toft's is read. Even as if Jupyter ignored
+    `JUPYTER_NO_CONFIG` and kept the variables toft drops, so that it reads the hostile
+    files, the settings that guard the server hold."""
     ok(d.dispatch("notebook.start"))
     (start,) = lab.starts
-    (word,) = [w for w in start["argv"] if w.startswith("--config=")]
-    server = built_from(word.removeprefix("--config="), tmp_path)
-    assert server["terminals_enabled"] is False
-    assert "jupyter_server_terminals" in server["extensions"]  # there, and it added nothing
-    routes = server["routes"]
-    assert routes["POST /api/terminals"] == routes["GET /terminals/1"] == "Template404"
-    assert routes["GET /api/terminals"] == "Template404"
-    assert routes["GET /api/status"] == "APIStatusHandler"  # the server answers the rest
-    assert (server["ip"], server["allow_remote_access"], server["allow_root"]) == (
-        "127.0.0.1",
-        False,
-        False,
-    )
-    assert server["token"] == start["config"]["IdentityProvider"]["token"]
-    assert server["token_generated"] is False  # so its own log shows `token=...`
-    assert Path(server["root_dir"]) == scope and server["extension_manager"] == "readonly"
+    env = start["env"]
+    runtime = Path(env["JUPYTER_RUNTIME_DIR"])
+    assert runtime == (Path(os.environ["TOFT_HOME"]) / "tenants/acme/temp/notebook").resolve()
+    assert env["JUPYTER_CONFIG_DIR"] == str(runtime / "config")
+    assert env["JUPYTER_CONFIG_PATH"] == "" and env["JUPYTER_NO_CONFIG"] == "1"
+    assert all(name not in env for name in ("JUPYTER_USE_PROGRAMDATA", "JUPYTER_PREFER_ENV_PATH"))
+    reading = {k: v for k, v in env.items() if k != "JUPYTER_NO_CONFIG"}
+    reading |= {name: os.environ[name] for name in (*POINTERS, "JUPYTER_PREFER_ENV_PATH")}
+    clean, read = probes(start, hostile, env, reading)
 
+    (config_word,) = [w for w in start["argv"] if w.startswith("--config=")]
+    assert clean["loaded"] == [config_word.removeprefix("--config=")]
+    planted = [str(tmp_path / name) for name in ("user", "programdata", "config_", "venv")]
+    assert not [p for p in clean["config_paths"] if any(p.startswith(x) for x in planted)]
+    assert clean["max_body_size"] != 12345
+    assert_guarded(clean, start, scope)
 
-def test_the_probe_sees_a_terminal_where_the_config_leaves_it_on(d, lab, tmp_path):
-    """So the refusal above is the config's doing, not the probe's."""
-    ok(d.dispatch("notebook.start"))
-    config = lab.starts[0]["config"]
-    del config["ServerApp"]["terminals_enabled"]
-    on = tmp_path / "terminals-on.json"
-    on.write_text(json.dumps(config), encoding="utf-8")
-    routes = built_from(str(on), tmp_path)["routes"]
-    assert routes["POST /api/terminals"] != "Template404"
+    assert read["max_body_size"] == 12345  # the hostile files were read
+    assert len(read["loaded"]) > 2
+    assert_guarded(read, start, scope)

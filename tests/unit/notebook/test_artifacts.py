@@ -108,3 +108,25 @@ def test_a_link_out_of_the_folder_is_neither_followed_nor_a_failure(
     (warning,) = result.warnings
     assert warning.code == "PATH_OUTSIDE_SCOPE" and warning.message.startswith("elsewhere:")
     assert warning.hint
+
+
+def test_a_notebook_renamed_in_case_only_renames_its_artifact(d, lab, started):
+    two = notebook(started, "two.ipynb")
+    ok(d.dispatch("notebook.start"))
+    first = artifacts(d)["two.ipynb"]["id"]
+    two.rename(started / "Two.ipynb")
+    report = ok(d.dispatch("notebook.stop"))
+    assert report["renamed"] == ["Two.ipynb"] and "registered" not in report
+    assert artifacts(d) == {"Two.ipynb": artifacts(d)["Two.ipynb"]}
+    assert artifacts(d)["Two.ipynb"]["id"] == first
+
+
+def test_a_notebook_whose_name_is_written_decomposed_is_a_warning(d, lab, started):
+    decomposed = "cafe\u0301.ipynb"  # é as e and a combining accent (NFD)
+    notebook(started, decomposed)
+    notebook(started, "orders.ipynb")
+    result = d.dispatch("notebook.start")
+    assert ok(result)["registered"] == ["orders.ipynb"]
+    (warning,) = result.warnings
+    assert warning.message.startswith(f"{decomposed}: left out of the notebooks")
+    assert warning.hint

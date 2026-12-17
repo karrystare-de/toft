@@ -15,10 +15,9 @@ from toft.core import jupyter
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.notebook import MODULE as NOTEBOOK
-from toft.notebook import handlers
 from toft.storage import MODULE as STORAGE
 
-from .conftest import Process, err, ok
+from .conftest import err, ok
 
 
 def test_start_runs_jupyterlab_for_the_tenant_rooted_at_its_notebooks_scope(d, lab, scope):
@@ -71,8 +70,23 @@ def test_the_server_listens_on_127_0_0_1_with_a_token_no_root_and_no_terminal(d,
     server = config["ServerApp"]
     assert server["ip"] == "127.0.0.1" and server["allow_remote_access"] is False
     assert server["terminals_enabled"] is False and server["allow_root"] is False
-    assert server["open_browser"] is False  # in the background
     assert config["LabApp"]["extension_manager"] == "readonly"  # no pip install from it
+    pinned = start["argv"][4:]  # after python -m jupyterlab --config=...: they win over it
+    for word in (
+        "--ServerApp.ip=127.0.0.1",
+        "--ServerApp.allow_remote_access=False",
+        "--ServerApp.allow_origin=",
+        "--ServerApp.allow_origin_pat=",
+        "--ServerApp.disable_check_xsrf=False",
+        "--ServerApp.local_hostnames=localhost",
+        "--ServerApp.allow_root=False",
+        "--ServerApp.terminals_enabled=False",
+        "--LabApp.extension_manager=readonly",
+        "--ServerApp.open_browser=False",  # in the background
+        "--ServerApp.contents_manager_class="
+        "toft.notebook.types.jupyterlab.contents.InsideContentsManager",
+    ):
+        assert word in pinned
     token = config["IdentityProvider"]["token"]
     assert len(token) >= 32
     assert all(token not in word for word in start["argv"])
@@ -138,7 +152,7 @@ def test_wait_keeps_it_in_the_foreground_until_it_ends(d, lab):
     report = ok(d.dispatch("notebook.start", wait=True))
     (start,) = lab.starts
     assert report["exit_code"] == 0 and start["log"] is None  # its output to the terminal
-    assert start["config"]["ServerApp"]["open_browser"] is True
+    assert "--ServerApp.open_browser=True" in start["argv"]
 
 
 def test_ctrl_c_in_the_foreground_stops_the_server(d, lab):
@@ -148,8 +162,8 @@ def test_ctrl_c_in_the_foreground_stops_the_server(d, lab):
     assert lab.stopped == [77]
 
 
-def test_without_jupyterlab_start_is_not_installed(d, lab, scope, monkeypatch):
-    monkeypatch.setattr(handlers, "installed", lambda name: False)
+def test_without_jupyterlab_start_is_not_installed(d, lab, scope, notebook_machine):
+    notebook_machine.missing.add("jupyterlab")
     e = err(d.dispatch("notebook.start"), "NOT_INSTALLED")
     assert "JupyterLab" in e.message and e.hint == "Run: uv sync --extra main --extra notebook"
     assert lab.starts == [] and not scope.exists()
@@ -166,21 +180,31 @@ def test_a_start_that_fails_shows_the_end_of_its_log_without_the_token(d, lab):
 
 def test_a_start_that_never_answers_is_notebook_slow(d, lab, monkeypatch):
     monkeypatch.setattr(jupyter, "START_TIMEOUT", 0.0)
-    monkeypatch.setattr(jupyter, "popen", lambda argv, *, cwd, env, log: Process(5))
+    lab.hang = True
     e = err(d.dispatch("notebook.start"), "NOTEBOOK_SLOW")
     assert "toft --tenant acme notebook list" in e.hint
 
 
-def test_an_archived_tenant_starts_and_stops_nothing_but_lists(d, lab, scope, create):
-    """Start and stop are changes, which an archived tenant refuses: a server started before
-    the archive is listed, and stops once the tenant is back (the refusal's hint)."""
+def test_an_archived_tenant_starts_nothing_but_lists_and_stops_what_runs(d, lab, scope, create):
+    """A server started before the tenant was archived would go on writing there: stopping
+    it is never refused. The notebooks' artifacts are left as they are, and it says so."""
     ok(d.dispatch("notebook.start"))
+    (scope / "orders.ipynb").write_text("{}", encoding="utf-8")
     home = create()
     with Dispatcher(TenantContext.at(home, "acme", archived=True), {}, NullRunStore()) as a:
         for spec in (STORAGE, ARTIFACTS, NOTEBOOK):
             a.register(spec)
         err(a.dispatch("notebook.start"), "TENANT_ARCHIVED")
         assert ok(a.dispatch("notebook.list"))["servers"][0]["pid"] == 77
-        e = err(a.dispatch("notebook.stop"), "TENANT_ARCHIVED")
-        assert e.hint == "toft tenant unarchive acme"
-    assert len(lab.starts) == 1 and lab.stopped == []
+        stopped = a.dispatch("notebook.stop")
+        report = ok(stopped)
+        assert report["stopped"][0]["pid"] == 77 and "registered" not in report
+        assert "artifacts are left as they are" in report["note"] and stopped.warnings == ()
+    assert len(lab.starts) == 1 and lab.stopped == [77]
+
+
+@pytest.mark.parametrize("port", [0, -5, 65536])
+def test_a_port_outside_1_to_65535_is_refused(d, lab, port):
+    e = err(d.dispatch("notebook.start", port=port), "INVALID_PARAMS")
+    assert str(port) in e.message and "65535" in e.hint and "-5" not in e.hint
+    assert lab.starts == []

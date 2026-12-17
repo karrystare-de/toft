@@ -1,13 +1,15 @@
-"""Main's packages against the repository's lock (`toft.core.drift`): which differ from it or
-are not in it, and the `uv sync` command that puts main back as it was installed."""
+"""Main's packages against the repository's lock (`toft.notebook.drift`): which differ from
+it, are not in it, or are missing from main, and the `uv sync` command that puts main back
+as it was installed."""
 
 from __future__ import annotations
 
-from pathlib import Path
+import tomllib
 
 import pytest
 
-from toft.core import drift
+from toft.core import checkout
+from toft.notebook import drift
 
 LOCK = """\
 version = 1
@@ -20,11 +22,11 @@ members = ["toft", "toft-echo"]
 name = "toft"
 version = "0.1.0"
 source = { editable = "." }
-dependencies = [{ name = "pyarrow" }]
+dependencies = [{ name = "pyarrow" }, { name = "tzdata", marker = "sys_platform == 'win32'" }]
 
 [package.optional-dependencies]
-notebook = [{ name = "jupyterlab" }]
-oracle = [{ name = "oracledb" }, { name = "colorama", marker = "sys_platform == 'win32'" }]
+notebook = [{ name = "jupyterlab" }, { name = "ipykernel" }]
+oracle = [{ name = "oracledb" }]
 
 [package.dev-dependencies]
 dev = [{ name = "pytest" }, { name = "ruff" }]
@@ -40,10 +42,20 @@ source = { editable = "plugins/echo" }
 [[package]]
 name = "pyarrow"
 version = "18.1.0"
+dependencies = [{ name = "numpy" }]
+
+[[package]]
+name = "tzdata"
+version = "2024.2"
 
 [[package]]
 name = "jupyterlab"
 version = "4.7.0"
+dependencies = [{ name = "Typing_Extensions" }]
+
+[[package]]
+name = "ipykernel"
+version = "7.4.0"
 
 [[package]]
 name = "oracledb"
@@ -75,6 +87,7 @@ EVERYTHING = {
     "toft-echo": "0.1.0",
     "pyarrow": "18.1.0",
     "jupyterlab": "4.7.0",
+    "ipykernel": "7.4.0",
     "oracledb": "3.1.0",
     "typing-extensions": "4.12.2",
     "numpy": "2.2.1",
@@ -84,10 +97,8 @@ EVERYTHING = {
 
 
 @pytest.fixture
-def lock(tmp_path) -> drift.Lock:
-    file = tmp_path / "uv.lock"
-    file.write_text(LOCK, encoding="utf-8")
-    return drift.read_lock(file)
+def lock() -> drift.Lock:
+    return drift.Lock.read(tomllib.loads(LOCK))
 
 
 def test_a_clean_install_drifts_nowhere(lock):
@@ -95,13 +106,39 @@ def test_a_clean_install_drifts_nowhere(lock):
 
 
 def test_a_version_the_lock_does_not_hold_drifts(lock):
-    pandas = {**EVERYTHING, "pyarrow": "19.0.0", "numpy": "1.26.4"}
-    assert drift.drifted(pandas, lock) == [drift.Drift("pyarrow", "19.0.0", ("18.1.0",))]
+    changed = {**EVERYTHING, "pyarrow": "19.0.0", "numpy": "1.26.4"}
+    assert drift.drifted(changed, lock) == [drift.Drift("pyarrow", "19.0.0", ("18.1.0",))]
 
 
-def test_a_package_the_lock_does_not_hold_drifts_and_names_compare_canonically(lock):
-    pip = {**EVERYTHING, "pandas": "2.2.3", "typing-extensions": "4.12.2"}
+def test_a_package_the_lock_does_not_hold_drifts(lock):
+    pip = {**EVERYTHING, "pandas": "2.2.3"}
     assert drift.drifted(pip, lock) == [drift.Drift("pandas", "2.2.3", ())]
+
+
+def test_names_are_compared_canonically():
+    assert drift.named({"Typing_Extensions": "4.12.2"}) == {"typing-extensions": "4.12.2"}
+
+
+@pytest.mark.parametrize(
+    ("gone", "locked"),
+    [
+        ("pyarrow", ("18.1.0",)),  # toft needs it
+        ("typing-extensions", ("4.12.2",)),  # jupyterlab needs it, as the notebook extra is in
+        ("ruff", ("0.8.4",)),  # the dev group is in
+    ],
+)
+def test_a_package_main_needs_that_is_missing_drifts(lock, gone, locked):
+    uninstalled = {k: v for k, v in EVERYTHING.items() if k != gone}
+    assert drift.drifted(uninstalled, lock) == [drift.Drift(gone, None, locked)]
+    assert "not installed" in drift.drifted(uninstalled, lock)[0].text()
+
+
+def test_what_one_platform_needs_is_not_counted_and_a_forked_package_is(lock):
+    """tzdata is needed on one platform only (a marker): never missing. numpy is locked in
+    two versions (a fork), and pyarrow needs it everywhere: missing, with both versions."""
+    assert "tzdata" not in EVERYTHING and drift.drifted(EVERYTHING, lock) == []
+    no_numpy = {k: v for k, v in EVERYTHING.items() if k != "numpy"}
+    assert drift.drifted(no_numpy, lock) == [drift.Drift("numpy", None, ("1.26.4", "2.2.1"))]
 
 
 @pytest.mark.parametrize(
@@ -110,8 +147,9 @@ def test_a_package_the_lock_does_not_hold_drifts_and_names_compare_canonically(l
         ((), "uv sync --all-packages --all-extras"),
         (("toft-echo",), "uv sync --all-extras"),
         (("oracledb",), "uv sync --all-packages --extra main --extra notebook"),
-        (("oracledb", "jupyterlab", "toft-echo"), "uv sync --extra main"),
-        (("pytest",), "uv sync --all-packages --all-extras --no-dev"),
+        (("jupyterlab",), "uv sync --all-packages --all-extras"),  # ipykernel is still there
+        (("oracledb", "jupyterlab", "ipykernel", "toft-echo"), "uv sync --extra main"),
+        (("pytest", "ruff"), "uv sync --all-packages --all-extras --no-dev"),
     ],
 )
 def test_the_sync_command_puts_back_what_was_installed(lock, missing, command):
@@ -119,21 +157,9 @@ def test_the_sync_command_puts_back_what_was_installed(lock, missing, command):
     assert drift.sync_command(installed, lock) == command
 
 
-def test_installed_reads_main_with_canonical_names():
-    found = drift.installed()
-    assert found["toft"] and found["pyarrow"]
-    assert all(name == drift.canonical(name) for name in found)
-
-
-def test_the_checkout_is_found_from_the_source(tmp_path):
-    root = drift.checkout()
+def test_the_checkout_and_its_lock_are_found_from_the_source(tmp_path):
+    root = checkout.checkout()
     assert root is not None and (root / "uv.lock").is_file()
-    assert drift.checkout(tmp_path / "src/toft/core/drift.py") is None  # no checkout there
-
-
-def test_this_checkouts_lock_is_read():
-    root = drift.checkout()
-    assert root is not None
-    lock = drift.read_lock(root / "uv.lock")
+    assert checkout.checkout(tmp_path / "src/toft/core/checkout.py") is None
+    lock = drift.Lock.read(checkout.lock(root) or {})
     assert "toft" in lock.versions and {"main", "notebook"} <= set(lock.extras)
-    assert Path(root / "pyproject.toml").is_file()

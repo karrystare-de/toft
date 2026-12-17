@@ -1,51 +1,60 @@
-"""Build JupyterLab's server from a config file as `python -m jupyterlab --config=FILE` does,
-without listening anywhere, and print what it ended up with as one JSON line: its settings,
-and which handler would answer each request named on the command line (`POST /api/terminals`).
-`test_server_settings.py` runs it in a process of its own, as the server sets up signal
-handlers and an event loop for the process that builds it.
-
-    python server_probe.py CONFIG "POST /api/terminals" ...
-"""
+"""Offline: what JupyterLab's server makes of a start's command line, as `python -m
+jupyterlab` reads it, listening nowhere: the command line (argv[2:]) on a ServerApp, then
+JupyterLab's own config files pushed into it, as a server extension's are. argv[1] is a
+folder put first on the virtual environment's config path, where an installed package's
+config lives. Prints, as JSON, the settings that guard the server and the config files read;
+the token only as its SHA-256."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 
-from jupyter_server.serverapp import ServerApp
-from tornado.httputil import HTTPHeaders, HTTPServerRequest, RequestStartLine
+from jupyter_core import paths
 
+paths.ENV_CONFIG_PATH.insert(0, sys.argv[1])
 
-def main(config: str, requests: list[str]) -> None:
-    app = ServerApp()
-    app.initialize(argv=[f"--config={config}"], find_extensions=True, new_httpserver=False)
-    points = app.extension_manager.extensions["jupyterlab"].extension_points.values()
-    lab = next(point.app for point in points if point.app is not None)
-    routes = {}
-    for request in requests:
-        method, uri = request.split(" ", 1)
-        found = HTTPServerRequest(
-            start_line=RequestStartLine(method, uri, "HTTP/1.1"),
-            headers=HTTPHeaders({"Host": "127.0.0.1:8888"}),
-        )
-        routes[request] = app.web_app.find_handler(found).handler_class.__name__
-    print(
-        json.dumps(
-            {
-                "ip": app.ip,
-                "allow_remote_access": app.allow_remote_access,
-                "allow_root": app.allow_root,
-                "terminals_enabled": app.terminals_enabled,
-                "token": app.identity_provider.token,
-                "token_generated": app.identity_provider.token_generated,
-                "root_dir": app.root_dir,
-                "extension_manager": lab.extension_manager,
-                "extensions": sorted(app.extension_manager.extensions),
-                "routes": routes,
-            }
-        )
-    )
+from jupyter_core.application import JupyterApp  # noqa: E402
+from jupyter_server.serverapp import ServerApp  # noqa: E402
+from jupyterlab.labapp import LabApp  # noqa: E402
 
+GUARDS = (
+    "ip",
+    "allow_remote_access",
+    "local_hostnames",
+    "allow_origin",
+    "allow_origin_pat",
+    "disable_check_xsrf",
+    "allow_root",
+    "terminals_enabled",
+    "open_browser",
+    "root_dir",
+    "max_body_size",
+)
+CLASSES = ("identity_provider_class", "authorizer_class", "contents_manager_class")
 
-if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2:])
+server = ServerApp()
+JupyterApp.initialize(server, sys.argv[2:])
+lab = LabApp()
+lab.serverapp = server
+lab.load_config_file()
+lab.update_config(server.config)
+lab.parse_command_line(server.extra_args)
+server.update_config(lab.config)
+
+settings = {name: getattr(server, name) for name in GUARDS}
+for name in CLASSES:
+    cls = getattr(server, name)
+    settings[name] = f"{cls.__module__}.{cls.__qualname__}"
+identity = server.identity_provider_class(config=server.config)  # the config, parsed
+token = identity.token
+settings |= {
+    "hashed_password": getattr(identity, "hashed_password", None),
+    "allow_password_change": getattr(identity, "allow_password_change", None),
+    "extension_manager": lab.extension_manager,
+    "token_sha256": hashlib.sha256(token.encode()).hexdigest(),
+    "config_paths": server.config_file_paths,
+    "loaded": [*server.loaded_config_files, *lab.loaded_config_files],
+}
+print(json.dumps(settings))

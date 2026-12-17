@@ -1,13 +1,21 @@
-"""What every unit test may use: a link to a folder, of each kind the system makes, and
-tenants made as the owner makes them."""
+"""What every unit test may use: a link to a folder, of each kind the system makes, tenants
+made as the owner makes them, and the machine the notebook module sees, faked for every test
+(`notebook_machine`), so no unit test starts JupyterLab or VS Code, opens a browser, or reads
+main's real packages, lock or PATH."""
 
 from __future__ import annotations
 
+import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import pytest
+
+from toft.core import jupyter
+from toft.notebook import machine
 
 # Windows has junctions as well as symlinks; a planted link of either kind must be caught.
 LINK_KINDS = ("symlink", "junction") if sys.platform == "win32" else ("symlink",)
@@ -60,3 +68,132 @@ def create() -> Callable[..., Path]:
         return toft_home()
 
     return make
+
+
+@dataclass
+class Process:
+    """A started server process: it runs until it is stopped."""
+
+    pid: int
+    returncode: int | None = None
+    interrupt: bool = False  # its first wait() raises KeyboardInterrupt, as Ctrl-C does
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def wait(self, timeout: float | None = None) -> int:
+        if self.interrupt:
+            self.interrupt = False
+            raise KeyboardInterrupt
+        self.returncode = 0 if self.returncode is None else self.returncode
+        return self.returncode
+
+
+@dataclass
+class FakeJupyter:
+    """JupyterLab's processes and HTTP API (`jupyter.Processes`): every start (its command
+    line, folder, variables and config file), every stop, and what the next start does:
+    answer (the default), exit at once writing `log` first, or never answer (`hang`)."""
+
+    starts: list[dict[str, Any]] = field(default_factory=list)
+    stopped: list[int] = field(default_factory=list)
+    exit_code: int | None = None  # the next start exits with it instead of answering
+    log: str = ""  # what the next start writes to its log
+    interrupt: bool = False  # the next start's wait() is stopped by Ctrl-C
+    hang: bool = False  # the next start never writes its runtime file
+    next_pid: int = 77
+
+    def popen(self, argv: list[str], *, cwd: Path, env: Any, log: Path | None) -> Process:
+        (config_word,) = [w for w in argv if w.startswith("--config=")]
+        config = json.loads(Path(config_word.removeprefix("--config=")).read_text("utf-8"))
+        server = config["ServerApp"]
+        start = {"argv": argv, "cwd": Path(cwd), "env": env, "log": log, "config": config}
+        self.starts.append(start)
+        if log is not None and self.log:
+            log.write_text(self.log, encoding="utf-8")
+        pid, self.next_pid = self.next_pid, self.next_pid + 1
+        if self.exit_code is not None:
+            return Process(pid, returncode=self.exit_code)
+        if self.hang:
+            return Process(pid)
+        port = server.get("port", 8888)
+        info = {
+            "pid": pid,
+            "port": port,
+            "url": f"http://127.0.0.1:{port}/",
+            "token": config["IdentityProvider"]["token"],
+            "root_dir": server["root_dir"],
+        }
+        runtime = Path(env["JUPYTER_RUNTIME_DIR"])
+        (runtime / f"jpserver-{pid}.json").write_text(json.dumps(info), encoding="utf-8")
+        return Process(pid, interrupt=self.interrupt)
+
+    def alive(self, server: jupyter.Server) -> bool:
+        return server.pid not in self.stopped
+
+    def shutdown(self, server: jupyter.Server) -> None:
+        self.stopped.append(server.pid)
+
+
+@dataclass
+class FakeCode:
+    """VS Code's `code` command: each launch's argv and folder; `path` None when it is not
+    installed."""
+
+    path: str | None = "/opt/vscode/bin/code"
+    exit_code: int = 0
+    launches: list[dict[str, Any]] = field(default_factory=list)
+
+    def launch(self, argv: list[str], *, cwd: Path) -> int:
+        self.launches.append({"argv": argv, "cwd": cwd})
+        return self.exit_code
+
+
+@dataclass
+class FakeMachine:
+    """The machine the notebook module sees (`toft.notebook.machine.Machine`): JupyterLab,
+    ipykernel and VS Code installed (`missing` names what is not), main's packages as its
+    lock holds them, and each page opened in the browser."""
+
+    jupyter: FakeJupyter = field(default_factory=FakeJupyter)
+    code: FakeCode = field(default_factory=FakeCode)
+    missing: set[str] = field(default_factory=set)
+    installed: dict[str, str] = field(default_factory=lambda: {"toft": "0.1.0"})
+    lock_data: dict[str, Any] | None = field(
+        default_factory=lambda: {
+            "manifest": {"members": ["toft"]},
+            "package": [{"name": "toft", "version": "0.1.0", "source": {"editable": "."}}],
+        }
+    )
+    opened: list[Path] = field(default_factory=list)
+
+    @property
+    def processes(self) -> jupyter.Processes:
+        return self.jupyter
+
+    def importable(self, name: str) -> bool:
+        return name not in self.missing
+
+    def find_code(self) -> str | None:
+        return self.code.path
+
+    def launch(self, argv: list[str], *, cwd: Path) -> int:
+        return self.code.launch(argv, cwd=cwd)
+
+    def open_browser(self, page: Path) -> None:
+        self.opened.append(page)
+
+    def packages(self) -> dict[str, str]:
+        return dict(self.installed)
+
+    def lock(self) -> dict[str, Any] | None:
+        return self.lock_data
+
+
+@pytest.fixture(autouse=True)
+def notebook_machine() -> Iterator[FakeMachine]:
+    """The machine every unit test's notebook module sees: a fake one."""
+    fake = FakeMachine()
+    real = machine.use(fake)
+    yield fake
+    machine.use(real)
