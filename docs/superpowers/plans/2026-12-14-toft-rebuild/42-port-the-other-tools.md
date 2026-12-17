@@ -66,3 +66,22 @@ in the `files`, `apps`, `messaging` and `compute` parts of
   themselves (an exclusive queue, keys that expire in 60s, an ephemeral znode); a failed
   delete there is named in the step. A Livy session or SQL Gateway session the test could
   not close is named in a warning.
+- 2026-12-17, ticket 42 after review: fixed what the standards and spec reviews found.
+  Secrets: a token as a URL's user info (`nats://TOKEN@host`) is scrubbed; `API_HEADERS`,
+  `GRPC_METADATA` and `SPARK_CONNECT_HEADERS` go through one shared `header_pairs`, which
+  scrubs each value and the credential after an auth scheme; key=value secrets (a SAS `sig`)
+  are scrubbed decoded too; driver messages are scrubbed before they are cut (`clip`).
+  Writing nothing unless asked: Memcached sends a `-Y` login only when the server asks for
+  one, so a default run stores nothing; `write_then_delete` names what a write that stopped
+  part-way may leave; one shared `clean_up` names what a failed delete leaves, with the
+  reason; the MQTT, NATS and ActiveMQ steps say other subscribers get the message (and a
+  JetStream stream or durable subscription keeps it); ActiveMQ acknowledges only its own
+  marker. Shared helpers replace copies: `tls_context`, `http_session`, `kerberos_auth`,
+  `as_text`, `failure_reason`. Tests: `writes_nothing_case` and `failed_delete_case` for the
+  file tools, `refuse_network` in the harness, FTP's settings test. Live runs: helpers run
+  through `template/with_deps.py` with their kit's dependencies; a change to a
+  `toolkit/tests/live_*.py` server runs the job that starts it; `changed_items.py` reads
+  `git diff -z`. Pulsar bundles for glibc 2.28, so Linux gets pulsar-client 3.13 like Windows.
+  A `uv.lock` in a kit folder is git-ignored and refused by the kit contract. The fake uv
+  archive in `test_downloads.py` carried the time, so the checksum test failed when a second
+  passed under load; it is now the same bytes every time.
