@@ -1,0 +1,172 @@
+"""Finishing a session whose process is gone (the design, "Sessions": resuming after a kernel
+restart, expiry): what the dead kernel held is let go, and the session is marked `finished`.
+
+- **Gone, never live.** Storage proves the session is gone first: it takes the session's lock
+  (`storage.temp_finish`), which a session holds from its first temp operation until it shuts
+  down and the OS drops when its process dies. A session whose lock is held, in this process
+  or another, is open there: SESSION_LIVE, and nothing of it is touched. So a live session is
+  never finished by naming its token, which is not a password.
+- **Its temp scopes** go through the sweep's guarded delete, all of them (`temp_finish`).
+- **Its runs** still `running` end as `interrupted` (`runs.session_finished`), when run
+  history is kept here.
+- **Its record** is marked `finished` last, so a finish that fails part way leaves it open,
+  to be finished again.
+
+Only the session's tenant's catalogs are touched: a session finishes only sessions of its
+own tenant."""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from toft.contracts import Issue
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.dispatch import HandlerContext
+from toft.sessions.catalog import SessionRecord, SessionsCatalog, SessionStatus
+
+TEMP_FINISH = "storage.temp_finish"  # proves the session is gone, then clears its temp scopes
+RUNS_FINISHED = "runs.session_finished"  # ends the runs it left running
+LIVE = "SESSION_LIVE"  # storage's refusal of a session that holds its lock
+LAST = "@last"  # resume: the tenant's most recent session
+LIST_HINT = "toft sessions list shows the open sessions and their tokens"
+
+type Report = dict[str, Any]
+
+
+def report_of(record: SessionRecord) -> Report:
+    return {**dataclasses.asdict(record), "status": record.status.value}
+
+
+@dataclass(frozen=True)
+class Finished:
+    """A session finished: its record now, the temp scopes discarded and left (the next sweep
+    takes those), how many of its runs were ended, and a warning for what stayed."""
+
+    record: SessionRecord
+    discarded: tuple[str, ...] = ()
+    left: tuple[str, ...] = ()
+    interrupted: int = 0
+    warnings: tuple[Issue, ...] = ()
+
+    def report(self) -> Report:
+        return {
+            **report_of(self.record),
+            "temp_discarded": list(self.discarded),
+            "temp_left": list(self.left),
+            "runs_interrupted": self.interrupted,
+        }
+
+
+def finish(context: HandlerContext, record: SessionRecord) -> Finished:
+    """Finish open session `record`, another than this Dispatcher's: SESSION_LIVE when its
+    process still holds it."""
+    temp = context.dispatch(TEMP_FINISH, check=False, session=record.token).raise_for_error()
+    interrupted, warnings = _end_runs(context, record.token)
+    with SessionsCatalog.for_tenant(context.tenant) as catalog:
+        done = catalog.finished(record.token) or record
+    return Finished(
+        done,
+        tuple(temp.report["discarded"]),
+        tuple(temp.report["left"]),
+        interrupted,
+        (*temp.warnings, *warnings),
+    )
+
+
+def finish_if_gone(context: HandlerContext, record: SessionRecord) -> Finished | None:
+    """`finish`, or None, nothing touched, when the session is open in a live process."""
+    try:
+        return finish(context, record)
+    except HandlerError as exc:
+        if exc.code == LIVE:
+            return None
+        raise
+
+
+def _end_runs(context: HandlerContext, token: str) -> tuple[int, tuple[Issue, ...]]:
+    """End the runs session `token` left running, when run history is kept here; a warning
+    when that fails (they show as interrupted anyway once their process is gone)."""
+    ended = context.dispatch(RUNS_FINISHED, check=False, session=token)
+    if ended.ok:
+        return int(ended.report["interrupted"]), ()
+    problem = ended.errors[0]
+    if problem.code == "UNKNOWN_OPERATION":  # no runs module here: no run history to end
+        return 0, ()
+    warning = Issue(
+        "SESSION_RUNS_NOT_ENDED",
+        f"the runs session {token} left running were not ended ({problem.code}); they show "
+        "as interrupted once their process is gone",
+        problem.hint,
+    )
+    return 0, (warning,)
+
+
+def by_activity(records: Sequence[SessionRecord]) -> list[SessionRecord]:
+    """`records`, the most recently active first (their last call, else their opening)."""
+    return sorted(records, key=lambda r: (r.last_active, r.token), reverse=True)
+
+
+# -- refusals ---------------------------------------------------------------------------------
+
+
+def not_found(what: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "SESSION_NOT_FOUND",
+        f"{what} is no session of this tenant",
+        f"Pass the token of an open session: {LIST_HINT}. toft.init() opens a fresh one.",
+    )
+
+
+def not_open(record: SessionRecord) -> HandlerError:
+    ended = "finished" if record.status is SessionStatus.FINISHED else "closed"
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "SESSION_NOT_OPEN",
+        f"session {record.token} is {ended} already (at {record.closed_at})",
+        f"Nothing to finish or resume: {LIST_HINT}. toft.init() opens a fresh one.",
+    )
+
+
+def expired(record: SessionRecord) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "SESSION_EXPIRED",
+        f"session {record.token} expired at {record.expires_at}: 12 hours without a call",
+        "An expired session can't be resumed: open a fresh session with toft.init(), which "
+        "also finishes this one.",
+    )
+
+
+def current(token: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "SESSION_CURRENT",
+        f"session {token} is the session this call runs in",
+        "A session never finishes itself: close it instead (s.close(), or the end of its "
+        "`with` block).",
+    )
+
+
+def named(catalog: SessionsCatalog | None, token: str, mine: str | None) -> SessionRecord:
+    """The open session `token` names in this tenant: SESSION_CURRENT for the calling
+    session's own, SESSION_NOT_FOUND for none, SESSION_NOT_OPEN for one that ended. A token
+    that is no session id is never repeated."""
+    if token == mine:
+        raise current(token)
+    if not is_token(token):
+        raise not_found("that token")
+    record = catalog.record(token) if catalog is not None else None
+    if record is None:
+        raise not_found(f"session {token}")
+    if record.status is not SessionStatus.OPEN:
+        raise not_open(record)
+    return record
+
+
+def is_token(text: str) -> bool:
+    """Whether `text` is shaped like a session's token: 26 letters and digits (a ULID)."""
+    return len(text) == 26 and text.isascii() and text.isalnum()

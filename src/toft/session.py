@@ -22,6 +22,13 @@ reaches its facades, as the returned `Session` does (`s.<group>`).
   (`sessions.touch`, its last call and expiry) and when it closes (`sessions.close`), through
   `Dispatcher.session_call`. A call whose record fails still runs, with a
   SESSION_NOT_RECORDED warning.
+- **Resuming.** A notebook's or script's session opens by finishing the one it carries on
+  from (`sessions.resume`, before it records itself): the notebook's own open session whose
+  kernel is gone, or the one `toft.init(token)` names, or `toft.init("@last")` the tenant's
+  most recent one. Its tenant and environment carry over: the tenant is looked up from the
+  token, and a tenant named otherwise must be the same (TENANT_MISMATCH, or TENANT_LOCKED
+  for `TOFT_TENANT` and the process's tenant). Every expired session whose process is gone
+  is finished then too. A CLI command's session (`record=False`) resumes nothing.
 - **Its temp scopes.** The session sweeps (`storage.temp_sweep`, through
   `Dispatcher.session_call`) when it opens and when it closes: it discards the temp scopes
   of the sessions that are gone, and its own when it closes. A sweep that fails, or leaves
@@ -59,7 +66,9 @@ from toft.core.names import validate_tenant_name
 from toft.core.params import describe
 from toft.core.personal import PERSONAL
 from toft.core.tenant import (
+    TENANT_VARIABLE,
     TenantContext,
+    locked_tenant,
     read_tenants,
     resolve_tenant,
     tenant_not_found,
@@ -79,6 +88,9 @@ from toft.dispatch import (
 
 log = logging.getLogger("toft.session")
 SWEEP = "storage.temp_sweep"  # what a session runs when it opens and when it closes
+RESUME = "sessions.resume"  # what a session runs as it opens: finish the one it carries on from
+SESSIONS = "sessions"  # the module that records sessions
+LAST = "@last"  # a token that names the tenant's most recent session
 
 # what `toft.session()` was: removed, there is one way in
 REMOVED = "session"
@@ -351,8 +363,13 @@ class Session(_Facades):
     `with toft.init() as s:` close it at the end of the block.
 
     `record=False` opens a session that never records itself in the `sessions` catalog, so it
-    has no token and is never resumed: a CLI command's. `runs=False` records none of its
-    runs either and sweeps no temp scopes: shell completion's, as a Tab press is no run."""
+    has no token and is never resumed, nor resumes one: a CLI command's. `runs=False` records
+    none of its runs either and sweeps no temp scopes: shell completion's, as a Tab press is
+    no run.
+
+    `resume` names the session this one carries on from: a token, or `@last` for the
+    tenant's most recent one; None takes the notebook's own open session, if its kernel is
+    gone. Its tenant and environment carry over (an environment named here wins)."""
 
     def __init__(
         self,
@@ -362,6 +379,7 @@ class Session(_Facades):
         configs: Mapping[str, ModuleConfig] | None = None,
         record: bool = True,
         runs: bool = True,
+        resume: str | None = None,
     ) -> None:
         choice = Choice(tenant, environment)
         self._home = toft_home()
@@ -378,6 +396,7 @@ class Session(_Facades):
         self._lock = threading.RLock()
         self._called = False  # set by the first call: the tenant is fixed from then on
         self._closed = False
+        self._resumed: str | None = None  # the token of the session it carries on from
         self._reader: Dispatcher | None = None  # personal, read-only: made on first use
         self._running: dict[Dispatcher, int] = {}  # calls running, by Dispatcher
         # left by the session: closed after their calls, swept first when the value is True
@@ -388,7 +407,10 @@ class Session(_Facades):
             lambda: self.context.name != PERSONAL,
         )
         with _PROCESS.lock:
-            self._open(choice.resolve(self._home))
+            if record:
+                choice = self._owner_choice(choice, resume)
+            carry = _Carry(resume, keeps_environment=environment is not None) if record else None
+            self._open(choice.resolve(self._home), carry=carry)
         # the tee on sys.stderr from the session's start, so a stream bound before the first
         # call (`logging.basicConfig()`) is the tee and what it writes reaches the call's log
         self._holds_stderr = self._store.max_log_bytes > 0
@@ -409,6 +431,11 @@ class Session(_Facades):
         return self._token
 
     @property
+    def resumed(self) -> str | None:
+        """The token of the session this one finished and carries on from, or None."""
+        return self._resumed
+
+    @property
     def personal(self) -> Personal:
         """Personal: read-only from a tenant session (PERSONAL_READ_ONLY for S1 and S2)."""
         return self._personal
@@ -427,6 +454,7 @@ class Session(_Facades):
             state = "closed"
         else:
             state = "not recorded" if self._token is None else f"expires {self._expires_at}"
+            state += f", resumed {self._resumed}" if self._resumed else ""
         return (
             f"<toft session {self.context.name}, environment {self.context.environment}, "
             f"token {self.token}, {state}; groups: {', '.join(sorted(self.groups))}>"
@@ -565,17 +593,73 @@ class Session(_Facades):
 
     # -- building, recording and closing ------------------------------------------------------
 
-    def _open(self, context: TenantContext) -> None:
-        """Open the session in `context` with a new token, and record it. Nothing changes
-        when that fails. Once the process's tenant is fixed, only that tenant opens."""
+    def _open(self, context: TenantContext, *, carry: _Carry | None = None) -> None:
+        """Open the session in `context` with a new token, and record it; first, with
+        `carry`, finish the session it carries on from and take its environment. Nothing of
+        this session is recorded when that fails. Once the process's tenant is fixed, only
+        that tenant opens."""
         _PROCESS.refuse_other(context.name)
         token = new_id() if self._records else None
         store = self._run_store(context)
         own = self._build(context, token, store)
+        if carry is not None:
+            own = self._carry_on(own, context, store, carry)
+            context = own_context(own, context)
         expires_at = self._record_open(own)
         self._sweep(own, closing=False)
         self._token, self._store, self._expires_at = token, store, expires_at
         self._context, self._own = context, own
+
+    def _owner_choice(self, choice: Choice, resume: str | None) -> Choice:
+        """`choice` with the tenant of session `resume` when a tenant holds it open: a
+        session never changes tenant through a resume, so a tenant named here must be that
+        one (TENANT_MISMATCH), and so must `TOFT_TENANT` (TENANT_LOCKED)."""
+        owner = None if resume in (None, LAST) else self._owner_of(str(resume))
+        if owner is None:
+            return choice
+        if choice.tenant not in (None, owner):
+            raise tenant_mismatch(str(resume), owner, choice.tenant)
+        locked = locked_tenant()
+        if locked is not None and locked != owner:
+            raise token_locked_out(str(resume), owner, locked)
+        return Choice(owner, choice.environment)
+
+    def _owner_of(self, token: str) -> str | None:
+        """The tenant whose sessions catalog holds `token` open, read through each tenant's
+        `sessions.list` on a read-only Dispatcher, so no catalog is made or changed; None
+        when no tenant's does."""
+        spec = next((s for s in self._specs if s.name == SESSIONS), None)
+        if spec is None:
+            return None
+        for tenant in read_tenants(self._home):
+            context = TenantContext.at(self._home, tenant.name, read_only=True)
+            with _registered(Dispatcher(context, {}, NullRunStore()), (spec,)) as reader:
+                listed = reader.dispatch("sessions.list")
+            if listed.ok and any(r["token"] == token for r in listed.report["sessions"]):
+                return tenant.name
+        return None
+
+    def _carry_on(
+        self, own: Dispatcher, context: TenantContext, store: RunStore, carry: _Carry
+    ) -> Dispatcher:
+        """Finish the session this one carries on from (`sessions.resume`) through `own`;
+        `own`, or one for the environment carried over. A refusal closes `own` and raises."""
+        result = own.session_call(RESUME, token=carry.token, notebook=self._notebook)
+        if not result.ok:
+            _close_quietly(own)
+            result.raise_for_error()
+        for issue in result.warnings:  # what stays is the doctor's to report
+            log.debug("finishing a session: %s: %s", issue.code, issue.message)
+        resumed = result.report["resumed"]
+        if resumed is None:
+            return own
+        self._resumed = str(resumed["token"])
+        environment = resumed["environment"]
+        if carry.keeps_environment or environment == context.environment:
+            return own
+        _close_quietly(own)  # its handlers started for another environment
+        moved = dataclasses.replace(context, environment=environment)
+        return self._build(moved, own.session_id, store)
 
     def _run_store(self, context: TenantContext) -> RunStore:
         """The tenant's run history, from the module that keeps it (`ModuleSpec.run_store`)
@@ -684,6 +768,47 @@ def _refuse_unknown_modules(configs: Mapping[str, Any], specs: Sequence[ModuleSp
                 f"no module named {name!r} takes a config",
                 f"{did_you_mean(name, names)} Modules: {', '.join(names)}.".lstrip(),
             )
+
+
+@dataclass(frozen=True)
+class _Carry:
+    """What a session carries on from as it opens: the token named (a token, `@last`, or
+    None for the notebook's own open session), and whether an environment named for it
+    wins over the one carried."""
+
+    token: str | None
+    keeps_environment: bool
+
+
+def own_context(dispatcher: Dispatcher, fallback: TenantContext) -> TenantContext:
+    """The context `dispatcher` runs for (a session's always has one), else `fallback`."""
+    tenant = dispatcher.tenant
+    return tenant if isinstance(tenant, TenantContext) else fallback
+
+
+def tenant_mismatch(token: str, owner: str, named: str) -> HandlerError:
+    """TENANT_MISMATCH: session `token` belongs to `owner`, and the caller named `named`."""
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "TENANT_MISMATCH",
+        f"session {token} belongs to tenant {owner!r}, not {named!r}: a session never "
+        "changes tenant",
+        f"Leave the tenant out to resume it in {owner} (toft.init(token)), or open a fresh "
+        f'session in {named}: toft.init(tenant="{named}")',
+    )
+
+
+def token_locked_out(token: str, owner: str, locked: str) -> HandlerError:
+    """TENANT_LOCKED: session `token` belongs to `owner`, and TOFT_TENANT holds this process
+    to `locked`."""
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "TENANT_LOCKED",
+        f"session {token} belongs to tenant {owner!r}, and {TENANT_VARIABLE} holds this "
+        f"process to {locked!r}",
+        f"Resume it from a process that works in {owner}; here, open a fresh session in "
+        f"{locked}: toft.init()",
+    )
 
 
 def tenant_locked(tenant: str, wanted: str) -> HandlerError:
@@ -800,13 +925,22 @@ def _the_current(what: str) -> Session:
 
 
 def init(
-    tenant: str | None = None, environment: str | None = None, **module_configs: ModuleConfig
+    token: str | None = None,
+    *,
+    tenant: str | None = None,
+    environment: str | None = None,
+    **module_configs: ModuleConfig,
 ) -> Session:
     """Open a session and make it the process's current one: `toft.<group>` reaches it. The
     current session before it is closed. Once a current session made a call, any other tenant
-    is TENANT_LOCKED (restart the kernel)."""
+    is TENANT_LOCKED (restart the kernel).
+
+    It carries on from a session whose process is gone, finishing it and taking its tenant
+    and environment: `token`'s, the tenant's most recent one for `"@last"`, and with no
+    token the notebook's own open session, if its kernel is gone (else it opens fresh). An
+    expired session is never resumed (SESSION_EXPIRED), nor a live one (SESSION_LIVE)."""
     with _PROCESS.lock:  # no call of the previous session runs between the new one and its close
-        session = Session(tenant, environment, configs=module_configs)
+        session = Session(tenant, environment, configs=module_configs, resume=token)
         previous, _PROCESS.current = _PROCESS.current, session
         if previous is not None:
             previous.close()

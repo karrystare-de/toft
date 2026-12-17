@@ -16,7 +16,8 @@ IDLE = timedelta(hours=12)
 
 class SessionStatus(StrEnum):
     OPEN = "open"
-    CLOSED = "closed"
+    CLOSED = "closed"  # it closed itself (`s.close()`, the end of a `with` block)
+    FINISHED = "finished"  # another session finished it: its process was gone
 
 
 @dataclass(frozen=True)
@@ -49,8 +50,22 @@ class SessionRecord:
     def __post_init__(self) -> None:
         object.__setattr__(self, "status", SessionStatus(self.status))
 
+    @property
+    def last_active(self) -> str:
+        """When it last did something: its last call, else when it opened."""
+        return self.last_call_at or self.opened_at
+
     def expired(self, now: datetime) -> bool:
-        return datetime.fromisoformat(self.expires_at) <= now
+        """Whether it has expired by `now`: 12 hours without a call. An expiry that can't be
+        read, or lies further ahead than a call at `now` would set it (a clock that was
+        ahead, a row changed by hand), counts as expired too, so nothing resumes it."""
+        try:
+            expires = datetime.fromisoformat(self.expires_at)
+        except (TypeError, ValueError):
+            return True
+        if expires.tzinfo is None:
+            return True
+        return expires <= now or expires > now + IDLE
 
 
 def now() -> datetime:
@@ -147,8 +162,16 @@ class SessionsCatalog(Catalog):
     def closed(self, token: str) -> SessionRecord | None:
         """Mark session `token` closed now, if it is open; its record, or None when there is
         none."""
+        return self._ended(token, SessionStatus.CLOSED)
+
+    def finished(self, token: str) -> SessionRecord | None:
+        """Mark session `token` finished now, if it is open; its record, or None when there
+        is none. Two sessions finishing it at once mark it once."""
+        return self._ended(token, SessionStatus.FINISHED)
+
+    def _ended(self, token: str, status: SessionStatus) -> SessionRecord | None:
         self.execute(
             "UPDATE sessions SET status = ?, closed_at = ? WHERE token = ? AND status = ?",
-            (SessionStatus.CLOSED.value, _text(now()), token, SessionStatus.OPEN.value),
+            (status.value, _text(now()), token, SessionStatus.OPEN.value),
         )
         return self.record(token)

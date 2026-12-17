@@ -1,24 +1,35 @@
-"""The sessions module's operations. `open`, `touch` and `close` are the session's own
-bookkeeping: hidden, child-only, run only by the session (`Dispatcher.session_call`, caller
-`session`). They are S0, as they change nothing of the tenant's work, only the session's own
-record, so an archived tenant's sessions record themselves too. `list` shows the open
-sessions."""
+"""The sessions module's operations. `open`, `touch`, `close` and `resume` are the session's
+own bookkeeping: hidden, child-only, run only by the session (`Dispatcher.session_call`, caller
+`session`). They are S0, as they change nothing of the tenant's work, only the record of the
+session and of the gone ones it finishes, so an archived tenant's sessions record themselves
+too. `list` shows the open sessions, `finish` ends one whose process is gone, and `doctor`
+finishes every expired one (see `finish.py`)."""
 
 from __future__ import annotations
 
-import dataclasses
 import os
 from dataclasses import dataclass, field
-from typing import Any
+from datetime import datetime
 
+from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import personal_read_only
 from toft.core.tenant import TenantContext
-from toft.dispatch import SESSION_CALLER, Handler, Outcome, Request
-from toft.sessions.catalog import Opening, SessionRecord, SessionsCatalog, now
-
-type Report = dict[str, Any]
+from toft.dispatch import SESSION_CALLER, Handler, HandlerContext, Outcome, Request
+from toft.sessions import catalog as sessions_catalog  # its `now` is the clock tests set
+from toft.sessions.catalog import Opening, SessionRecord, SessionsCatalog
+from toft.sessions.finish import (
+    LAST,
+    Finished,
+    by_activity,
+    expired,
+    finish,
+    finish_if_gone,
+    named,
+    not_found,
+    report_of,
+)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -28,8 +39,69 @@ class OpenParams(Params):
     )
 
 
-class _Bookkeeping(Handler):
-    """What the session records of itself, in its own tenant's catalog."""
+@dataclass(frozen=True, kw_only=True)
+class ResumeParams(Params):
+    token: str | None = field(
+        default=None,
+        metadata={
+            "help": "The session to carry on from: its token, or @last for the tenant's most "
+            "recent one; none: the notebook's own open session, if there is one."
+        },
+    )
+    notebook: str | None = field(
+        default=None, metadata={"help": "The notebook the new session runs, when known."}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class FinishParams(Params):
+    token: str = field(
+        metadata={
+            "help": "The token of an open session whose process is gone (toft sessions list "
+            "shows them).",
+            "positional": True,
+            "complete": "session",
+        }
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class DoctorParams(Params):
+    dry_run: bool = field(
+        default=False,
+        metadata={"help": "Only list the expired sessions it would finish; finish none."},
+    )
+
+
+def _refuse_read_only(tenant: TenantContext, operation: str) -> None:
+    """S0 as the steps every call needs, yet these write: refused on personal read from a
+    tenant session before its catalog is opened, with the error that says why, though that
+    catalog would refuse the write too."""
+    if tenant.read_only:
+        raise personal_read_only(tenant.name, operation)
+
+
+def _open_sessions(tenant: TenantContext, mine: str | None) -> list[SessionRecord]:
+    """The tenant's open sessions but the calling one, the newest first; reading makes no
+    catalog."""
+    catalog = SessionsCatalog.existing(tenant)
+    if catalog is None:
+        return []
+    with catalog:
+        return [r for r in catalog.open_sessions() if r.token != mine]
+
+
+def _named(tenant: TenantContext, token: str, mine: str | None) -> SessionRecord:
+    """The open session `token` names in `tenant` (the refusals of `named`)."""
+    catalog = SessionsCatalog.existing(tenant)
+    if catalog is None:
+        return named(None, token, mine)
+    with catalog:
+        return named(catalog, token, mine)
+
+
+class _SessionOnly(Handler):
+    """What the session runs for itself, in its own tenant's catalog."""
 
     module = "sessions"
     safety_tier = "S0"
@@ -37,7 +109,8 @@ class _Bookkeeping(Handler):
     child_only = True
     recorded = False  # it runs around every call: part of the call, never a run of its own
 
-    def on_handle(self, request: Request) -> Outcome:
+    def refuse_others(self, request: Request) -> TenantContext:
+        """The session's tenant; SESSION_ONLY for anyone but the session itself."""
         if request.caller != SESSION_CALLER:
             raise HandlerError(
                 ErrorCategory.PERMISSION,
@@ -47,11 +120,15 @@ class _Bookkeeping(Handler):
                 "with toft.sessions.list(), or in a terminal: toft sessions list",
             )
         tenant: TenantContext = self.context.tenant
-        # S0 as a step every call needs (the design's "steps a read needs"), yet it writes:
-        # refused on personal read from a tenant session before its catalog is opened, with
-        # the error that says why, though that catalog would refuse the write too
-        if tenant.read_only:
-            raise personal_read_only(tenant.name, self.name)
+        _refuse_read_only(tenant, self.name)
+        return tenant
+
+
+class _Bookkeeping(_SessionOnly):
+    """What the session records of itself."""
+
+    def on_handle(self, request: Request) -> Outcome:
+        tenant = self.refuse_others(request)
         with SessionsCatalog.for_tenant(tenant) as catalog:
             record = self.record(catalog, request, self.context.dispatcher.session_id)
         if record is None:
@@ -61,7 +138,7 @@ class _Bookkeeping(Handler):
                 f"this session is not open in {tenant.name}",
                 "It was closed or finished: open a new session with toft.init().",
             )
-        return Outcome(report=_report(record))
+        return Outcome(report=report_of(record))
 
     def record(
         self, catalog: SessionsCatalog, request: Request, token: str
@@ -107,6 +184,112 @@ class Close(_Bookkeeping):
         return catalog.closed(token)
 
 
+class Resume(_SessionOnly):
+    """Finish the session this one carries on from (the notebook's own, a token, or @last),
+    and every expired session whose process is gone."""
+
+    name = "sessions.resume"
+    params_cls = ResumeParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        tenant = self.refuse_others(request)
+        p: ResumeParams = request.params
+        mine = self.context.dispatcher.session_id
+        others = _open_sessions(tenant, mine)
+        if not others and p.token is None:  # the common case: nothing to carry on from
+            return Outcome(report={"resumed": None, "finished": []})
+        moment = sessions_catalog.now()
+        warnings: list[Issue] = []
+        if p.token is None:
+            resumed = self._notebooks(others, p.notebook, moment, warnings)
+        elif p.token == LAST:
+            resumed = self._last(others, moment)
+        else:
+            record = _named(tenant, p.token, mine)
+            if record.expired(moment):
+                raise expired(record)
+            resumed = finish(self.context, record)
+        handled = {resumed.record.token} if resumed is not None else set()
+        finished, _ = _finish_expired(self.context, others, moment, handled, warnings)
+        for done in (resumed, *finished):
+            if done is not None:
+                warnings += done.warnings
+        report = {
+            "resumed": resumed.report() if resumed is not None else None,
+            "finished": [f.report() for f in finished],
+        }
+        return Outcome(report=report, warnings=tuple(warnings))
+
+    def _notebooks(
+        self,
+        others: list[SessionRecord],
+        notebook: str | None,
+        moment: datetime,
+        warnings: list[Issue],
+    ) -> Finished | None:
+        """The notebook's most recent session whose process is gone and that has not expired,
+        finished; None when there is none (a script names no notebook). A failure to finish
+        it is a warning: the new session opens fresh all the same."""
+        if notebook is None:
+            return None
+        own = [r for r in others if r.notebook == notebook and not r.expired(moment)]
+        for record in by_activity(own):
+            try:
+                done = finish_if_gone(self.context, record)
+            except HandlerError as exc:
+                warnings.append(_not_finished(record, exc))
+                return None
+            if done is not None:
+                return done
+        return None
+
+    def _last(self, others: list[SessionRecord], moment: datetime) -> Finished:
+        """The tenant's most recent session (its last call, else its opening) whose process
+        is gone, finished; one open in a live process is passed over. SESSION_EXPIRED when
+        the most recent one left has expired, SESSION_NOT_FOUND when there is none."""
+        for record in by_activity(others):
+            if record.expired(moment):
+                raise expired(record)
+            done = finish_if_gone(self.context, record)
+            if done is not None:
+                return done
+        raise not_found("@last (no open session whose process is gone)")
+
+
+def _finish_expired(
+    context: HandlerContext,
+    others: list[SessionRecord],
+    moment: datetime,
+    handled: set[str],
+    warnings: list[Issue],
+) -> tuple[list[Finished], list[SessionRecord]]:
+    """Every expired session of `others` whose process is gone, finished, and those a live
+    process still holds; one that fails is a warning, as this is housekeeping that never
+    stops a session's start."""
+    finished, live = [], []
+    for record in others:
+        if record.token in handled or not record.expired(moment):
+            continue
+        try:
+            done = finish_if_gone(context, record)
+        except HandlerError as exc:
+            warnings.append(_not_finished(record, exc))
+            continue
+        if done is None:
+            live.append(record)
+        else:
+            finished.append(done)
+    return finished, live
+
+
+def _not_finished(record: SessionRecord, exc: HandlerError) -> Issue:
+    return Issue(
+        "SESSION_NOT_FINISHED",
+        f"session {record.token} could not be finished ({exc.code}): {exc.message}",
+        f"{exc.hint or ''} Then finish it: toft sessions finish {record.token}".lstrip(),
+    )
+
+
 class ListSessions(Handler):
     """List the open sessions of this tenant: notebook, environment and expiry."""
 
@@ -115,25 +298,103 @@ class ListSessions(Handler):
     safety_tier = "S0"
 
     def on_handle(self, request: Request) -> Outcome:
+        mine = self.context.dispatcher.session_id
         catalog = SessionsCatalog.existing(self.context.tenant)
         if catalog is None:
             records = []
         else:
             with catalog:
                 records = catalog.open_sessions()
-        moment, mine = now(), self.context.dispatcher.session_id
+        moment = sessions_catalog.now()
         return Outcome(
             report={
                 "sessions": [
-                    {**_report(r), "expired": r.expired(moment), "current": r.token == mine}
+                    {**report_of(r), "expired": r.expired(moment), "current": r.token == mine}
                     for r in records
                 ]
             }
         )
 
 
-def _report(record: SessionRecord) -> Report:
-    return {**dataclasses.asdict(record), "status": record.status.value}
+class Finish(Handler):
+    """Finish an open session whose process is gone: its temp scopes are cleared, its runs
+    end, and it is listed no more."""
+
+    name = "sessions.finish"
+    module = "sessions"
+    # S0: it ends only the record and the scratch of a session that is gone, as the sweep
+    # does, so a gone session of an archived tenant is finished too
+    safety_tier = "S0"
+    params_cls = FinishParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        tenant: TenantContext = self.context.tenant
+        _refuse_read_only(tenant, self.name)
+        record = _named(tenant, request.params.token, self.context.dispatcher.session_id)
+        done = finish(self.context, record)
+        return Outcome(report=done.report(), warnings=done.warnings)
 
 
-HANDLERS: tuple[type[Handler], ...] = (Open, Touch, Close, ListSessions)
+class Doctor(Handler):
+    """Finish every expired session whose process is gone, and list each one."""
+
+    name = "sessions.doctor"
+    module = "sessions"
+    safety_tier = "S0"  # toft doctor runs every doctor, in an archived tenant too
+    params_cls = DoctorParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        tenant: TenantContext = self.context.tenant
+        dry_run = request.params.dry_run
+        if not dry_run:
+            _refuse_read_only(tenant, self.name)
+        moment = sessions_catalog.now()
+        others = _open_sessions(tenant, self.context.dispatcher.session_id)
+        stale = [r for r in others if r.expired(moment)]
+        if dry_run:
+            notes = [_note("SESSION_WOULD_FINISH", r, "would be finished") for r in stale]
+            report = {"expired": [report_of(r) for r in stale], "finished": [], "live": []}
+            return Outcome(report={**report, "dry_run": True, "notes": notes})
+        warnings: list[Issue] = []
+        finished, live = _finish_expired(self.context, stale, moment, set(), warnings)
+        for f in finished:
+            warnings += f.warnings
+        notes = [_note("SESSION_FINISHED", f.record, "was finished") for f in finished]
+        notes += [_note("SESSION_IDLE", r, "is held by its live process") for r in live]
+        report = {
+            "expired": [report_of(r) for r in stale],
+            "finished": [f.report() for f in finished],
+            "live": [report_of(r) for r in live],
+            "dry_run": False,
+            "notes": notes,
+        }
+        return Outcome(report=report, warnings=tuple(warnings))
+
+
+_NOTE_HINTS = {
+    "SESSION_WOULD_FINISH": "toft doctor finishes it, unless its process still holds it.",
+    "SESSION_FINISHED": "Nothing to do: it had no call for 12 hours and its process was gone.",
+    "SESSION_IDLE": "Its next call renews it. If it is not needed, close it where it runs "
+    "(s.close()), or restart that kernel.",
+}
+
+
+def _note(code: str, record: SessionRecord, what: str) -> dict[str, str]:
+    """A doctor's note (shown, never counted) on an expired session."""
+    where = f"notebook {record.notebook}" if record.notebook else "a script"
+    return {
+        "code": code,
+        "message": f"session {record.token} ({where}, expired at {record.expires_at}) {what}",
+        "hint": _NOTE_HINTS[code],
+    }
+
+
+HANDLERS: tuple[type[Handler], ...] = (
+    Open,
+    Touch,
+    Close,
+    Resume,
+    ListSessions,
+    Finish,
+    Doctor,
+)
