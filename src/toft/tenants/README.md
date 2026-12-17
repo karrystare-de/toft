@@ -87,11 +87,12 @@ in:
 
 1. the tenant you name (`--tenant NAME`, `toft.init(tenant=NAME)`), `personal` included;
 2. else `TOFT_TENANT`;
-3. else the only employer tenant. Personal is not counted: with `acme` and `personal`, toft
-   takes `acme`.
+3. else the only employer tenant that is not archived. Personal is not counted: with `acme`
+   and `personal`, toft takes `acme`; with `acme` and an archived `old`, it takes `acme` too.
 
-With two or more employer tenants and none named, the call is `TENANT_REQUIRED` and its hint
-lists them. While `TOFT_TENANT` is set, naming any other tenant is `TENANT_LOCKED`: a process
+With two or more active employer tenants and none named, the call is `TENANT_REQUIRED` and its
+hint lists them, the archived marked. When every employer tenant is archived, the hint says
+`toft tenant unarchive NAME`; naming one still opens it, to read. While `TOFT_TENANT` is set, naming any other tenant is `TENANT_LOCKED`: a process
 started for one tenant stays in it.
 
 A path you give toft (a file to copy in, say) is refused with `OTHER_TENANT_PATH` when it lies
@@ -109,7 +110,7 @@ to a tenant: every tenant may read it. A personal session reaches no tenant's fo
 | `TENANT_FOLDER_BLOCKED` | A link or a file is where one of the tenant's folders goes. | Move it aside, then create the tenant again. |
 | `TENANT_NOT_FOUND` | No tenant has that name. | The closest name and every tenant, or `toft tenant create NAME`. |
 | `PERSONAL_NOT_ARCHIVABLE` | `tenant.archive personal`. | Personal is never archived. |
-| `TENANT_REQUIRED` | No tenant named, and not exactly one employer tenant. | The tenants, or `toft tenant create NAME`. |
+| `TENANT_REQUIRED` | No tenant named, and not exactly one active employer tenant. | The tenants, `toft tenant unarchive NAME` when all are archived, or `toft tenant create NAME`. |
 | `TENANT_COMMAND_IN_TENANT` | A tenant command on a tenant's Dispatcher (a session in a tenant). | Run it on its own, with no tenant: `toft tenant list`. |
 | `TENANT_LOCKED` | A tenant other than a set `TOFT_TENANT`. | Leave it out, or start a new process. |
 | `OTHER_TENANT_PATH` | A path in another tenant's folder. | Open a session in that tenant. |

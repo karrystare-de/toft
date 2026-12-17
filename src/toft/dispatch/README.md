@@ -137,7 +137,8 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
 - **Refused before it runs.** An unknown operation is `UNKNOWN_OPERATION`, with a "Did you
   mean" hint and the module's operations. A `child_only` operation called at the top level is
   `CHILD_ONLY`. Without a tenant, an operation that needs one is `TENANT_REQUIRED`, whose
-  hint lists the tenants (or says `toft tenant create NAME`). In an archived tenant, an `S1` or
+  hint says how to name one; the Dispatcher does not read the tenant list for it, so a
+  damaged list cannot change the refusal. In an archived tenant, an `S1` or
   `S2` operation that needs it is `TENANT_ARCHIVED`, whose hint is `toft tenant unarchive
   NAME`; an `S0` one still runs. A refused call is not recorded: nothing ran.
 - **Run history.** Every call that runs is recorded through the injected `RunStore`:

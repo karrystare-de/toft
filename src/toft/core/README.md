@@ -395,8 +395,8 @@ files temp
   `set_archived`); only the tenants module writes it. `read_tenants(home)` reads it, and
   makes nothing when there is none yet.
 - **`resolve_tenant(home, requested=None)`** gives the context a session runs in: the
-  tenant named, then `TOFT_TENANT`, then the only employer tenant (personal is not counted).
-  It refuses `TENANT_REQUIRED` (none chosen), `TENANT_NOT_FOUND` (with the close name) and
+  tenant named, then `TOFT_TENANT`, then the only employer tenant that is not archived
+  (personal is not counted). It refuses `TENANT_REQUIRED` (none chosen), `TENANT_NOT_FOUND` (with the close name) and
   `TENANT_LOCKED` (a tenant other than a set `TOFT_TENANT`). On a home with no tenant:
 
 ```python

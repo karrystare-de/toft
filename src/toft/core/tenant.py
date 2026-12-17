@@ -185,12 +185,12 @@ def employers(records: Sequence[TenantRecord]) -> list[TenantRecord]:
 
 def default_tenant(records: Sequence[TenantRecord]) -> str | None:
     """The tenant toft takes when none is named: `TOFT_TENANT`, else the only employer
-    tenant (personal is not counted); None when neither picks one."""
+    tenant that is not archived (personal is not counted); None when neither picks one."""
     named = locked_tenant()
     if named is not None:
         return named
-    found = employers(records)
-    return found[0].name if len(found) == 1 else None
+    active = [r for r in employers(records) if not r.archived]
+    return active[0].name if len(active) == 1 else None
 
 
 def _named(name: str, otherwise: str) -> str:
@@ -214,17 +214,27 @@ def tenant_not_found(name: str, names: Sequence[str]) -> HandlerError:
     )
 
 
-def tenant_required(employer_records: Sequence[TenantRecord]) -> HandlerError:
-    """TENANT_REQUIRED: no tenant was named and none is the only one. The hint lists the
-    employer tenants, or says how to make the first."""
-    if not employer_records:
+_NAME_IT = f"toft --tenant NAME, toft.init(tenant=NAME) or {TENANT_VARIABLE}=NAME"
+
+
+def tenant_required(employer_records: Sequence[TenantRecord] | None = None) -> HandlerError:
+    """TENANT_REQUIRED: no tenant was named and no employer tenant is the only active one.
+    The hint lists the employer tenants (the archived marked), says how to unarchive one when
+    every one is archived, or how to make the first. Without the records (a caller that does
+    not read the tenant list) it says how to choose one."""
+    if employer_records is None:
+        hint = f"Name the tenant: {_NAME_IT}. toft tenant list shows them."
+    elif not employer_records:
         hint = "Run: toft tenant create NAME"
-    else:
+    elif all(r.archived for r in employer_records):
         names = ", ".join(sorted(r.name for r in employer_records))
         hint = (
-            f"Name the tenant: {names}, or {PERSONAL} "
-            f"(toft --tenant NAME, toft.init(tenant=NAME) or {TENANT_VARIABLE}=NAME)."
+            f"Every employer tenant is archived ({names}): run toft tenant unarchive NAME, "
+            f"or name one to read it ({_NAME_IT})."
         )
+    else:
+        marked = (f"{r.name} (archived)" if r.archived else r.name for r in employer_records)
+        hint = f"Name the tenant: {', '.join(sorted(marked))}, or {PERSONAL} ({_NAME_IT})."
     return HandlerError(ErrorCategory.INVALID_INPUT, "TENANT_REQUIRED", "no tenant chosen", hint)
 
 

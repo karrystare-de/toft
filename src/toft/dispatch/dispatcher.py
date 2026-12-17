@@ -39,7 +39,7 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.params import GLOBAL_FLAG_NAMES, global_flag_clashes, parse, sanitize
-from toft.core.tenant import employers, read_tenants, tenant_required, toft_home
+from toft.core.tenant import tenant_required
 from toft.dispatch.executor import Executor, RuntimeCall
 from toft.dispatch.handler import (
     Handler,
@@ -334,7 +334,7 @@ class Dispatcher:
         if cls is None:
             raise self._unknown(operation)
         if cls.needs_tenant and self.tenant is None:
-            raise tenant_required(employers(read_tenants(toft_home())))
+            raise tenant_required()  # the tenant list is not read: a damaged one is not this call's
         if cls.needs_tenant and self.tenant.archived and cls.safety_tier != "S0":
             raise tenant_archived(self.tenant.name, operation)
         if depth > MAX_DEPTH:

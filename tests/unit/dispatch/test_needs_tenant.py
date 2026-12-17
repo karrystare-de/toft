@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from toft.core.config import ModuleConfig
-from toft.core.tenant import TenantCatalog, toft_home
+from toft.core.tenant import toft_home
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
 
 
@@ -52,19 +52,23 @@ def test_without_a_tenant_an_operation_that_needs_one_is_refused_and_not_recorde
     d = Dispatcher(None, {}, store)
     d.register(SPEC)
     (e,) = d.dispatch("a.write").errors
-    assert e.code == "TENANT_REQUIRED" and e.hint == "Run: toft tenant create NAME"
+    assert e.code == "TENANT_REQUIRED"
+    assert "toft --tenant NAME" in e.hint and "toft tenant list" in e.hint
     assert store.events == [] and Write.started == 0  # nothing ran
     assert d.dispatch("a.wrte").errors[0].code == "UNKNOWN_OPERATION"  # that comes first
 
 
-def test_the_refusals_hint_lists_the_tenants_there_are():
+def test_the_refusal_does_not_read_the_tenant_list():
+    """The Dispatcher says how to choose a tenant without opening `tenants.sqlite`: a damaged
+    list is not this call's error, and the refusal stays TENANT_REQUIRED."""
+    home = toft_home()
+    home.mkdir()
+    (home / "tenants.sqlite").write_bytes(b"not a database" * 100)
     d = Dispatcher(None, {}, NullRunStore())
     d.register(SPEC)
-    with TenantCatalog.at(toft_home()) as catalog:
-        for name in ("beta", "acme"):
-            catalog.add(name, None)
     (e,) = d.dispatch("a.write").errors
-    assert e.code == "TENANT_REQUIRED" and "acme, beta" in e.hint
+    assert e.code == "TENANT_REQUIRED"
+    assert (home / "tenants.sqlite").read_bytes() == b"not a database" * 100
 
 
 def test_an_operation_that_needs_no_tenant_runs_without_one_and_its_child_is_refused(store):

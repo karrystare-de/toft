@@ -115,6 +115,26 @@ def test_with_two_employer_tenants_one_must_be_named_and_the_hint_lists_them(see
     assert resolve_tenant(home, "beta").name == "beta"
 
 
+def test_an_archived_employer_is_not_counted_for_the_only_one(seed):
+    home = seed("personal", "acme", "old", archived=("old",))
+    assert resolve_tenant(home, None).name == "acme"
+    assert resolve_tenant(home, "old").archived is True  # named, it is taken: reads work
+
+
+@pytest.mark.parametrize("archived", [("old",), ("old", "older")])
+def test_with_only_archived_employers_the_hint_says_how_to_unarchive_one(seed, archived):
+    home = seed("personal", *archived, archived=archived)
+    e = refused(home, None, "TENANT_REQUIRED")
+    assert "toft tenant unarchive NAME" in e.hint and ", ".join(sorted(archived)) in e.hint
+    assert "--tenant" in e.hint  # naming one still opens it to read
+
+
+def test_with_two_active_employers_the_archived_are_listed_and_marked(seed):
+    home = seed("personal", "beta", "acme", "old", archived=("old",))
+    e = refused(home, None, "TENANT_REQUIRED")
+    assert "acme, beta, old (archived), or personal" in e.hint
+
+
 def test_toft_tenant_comes_before_the_only_employer_tenant(seed, monkeypatch):
     home = seed("personal", "acme")
     monkeypatch.setenv("TOFT_TENANT", "personal")
