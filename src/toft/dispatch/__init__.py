@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 from toft.core.errors import HandlerError
-from toft.dispatch.dispatcher import SESSION_CALLER, Dispatcher, NullRunStore, RunStore
+from toft.dispatch.dispatcher import (
+    SESSION_CALLER,
+    Dispatcher,
+    NullRunStore,
+    RunStore,
+    tenant_archived,
+)
 from toft.dispatch.executor import Executor, RuntimeCall
 from toft.dispatch.handler import (
     Handler,
@@ -36,4 +42,5 @@ __all__ = [
     "RuntimeCall",
     "SafetyTier",
     "Tenant",
+    "tenant_archived",
 ]

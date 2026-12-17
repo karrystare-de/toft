@@ -164,6 +164,7 @@ class Acme:
 def _reset():
     SEEN.clear()
     EVENTS.clear()
+    CAUGHT.clear()
 
 
 def make(store=None, configs=None, tenant=Acme()) -> Dispatcher:
@@ -438,3 +439,244 @@ def test_a_call_stopped_with_ctrl_c_is_recorded_as_cancelled():
     with pytest.raises(KeyboardInterrupt):
         d.dispatch("c.stop")
     assert store.events[-1][0] == "cancelled" and store.events[-1][2] == "KeyboardInterrupt"
+
+
+# -- child dispatch ---------------------------------------------------------------------
+
+
+class Child(Handler):
+    """Records its request; fails when asked to."""
+
+    name = "b.child"
+    module = "b"
+    params_cls = EchoParams
+    safety_tier = "S0"
+
+    def on_handle(self, request):
+        SEEN.append(request)
+        if request.params.name == "fail":
+            raise HandlerError(
+                ErrorCategory.CONFLICT, "CHILD_BROKE", "child broke", "Fix the child."
+            )
+        return Outcome(report={"token": request.params.token}, value=[1, 2])
+
+
+@dataclass(frozen=True, kw_only=True)
+class ParentParams(Params):
+    child_name: str = "ok"
+    check: bool = True
+
+
+CAUGHT: list[HandlerError] = []
+
+
+class Parent(Handler):
+    """Calls the child."""
+
+    name = "a.parent"
+    module = "a"
+    params_cls = ParentParams
+    safety_tier = "S0"
+
+    def on_handle(self, request):
+        SEEN.append(request)
+        p = request.params
+        try:
+            res = self.context.dispatch(
+                "b.child", value="v", check=p.check, name=p.child_name, token="internal-ok"
+            )
+        except HandlerError as exc:
+            CAUGHT.append(exc)
+            raise
+        return Outcome(report={"child_status": res.status.value}, value=res.value)
+
+
+class Loop(Handler):
+    """Calls itself forever."""
+
+    name = "a.loop"
+    module = "a"
+    safety_tier = "S0"
+
+    def on_handle(self, request):
+        return Outcome(value=self.context.dispatch("a.loop").value)
+
+
+def family(store=None, tenant=Acme()) -> Dispatcher:
+    d = Dispatcher(tenant, {}, store or NullRunStore())
+    d.register(ModuleSpec("a", ModuleConfig, (Parent, Loop, Echo)))
+    d.register(ModuleSpec("b", ModuleConfig, (Child,)))
+    return d
+
+
+def test_a_child_runs_on_the_same_dispatcher_and_tenant_with_its_caller_and_parent():
+    store = Store()
+    res = family(store).dispatch("a.parent")
+    assert res.ok and res.value == [1, 2]
+    parent, child = SEEN
+    assert (parent.caller, parent.parent_run_id) == (None, None)
+    assert (child.caller, child.parent_run_id) == ("a", parent.run_id)
+    assert child.value == "v"
+    assert child.params.token == "internal-ok"  # a child may set an internal field
+    started = store.started_runs
+    assert [(r["operation"], r["caller"], r["parent_run_id"]) for r in started] == [
+        ("a.parent", None, None),
+        ("b.child", "a", parent.run_id),
+    ]
+    assert [e[0] for e in store.events] == ["started", "started", "finished", "finished"]
+
+
+def test_a_child_gets_the_parents_tenant():
+    seen: list = []
+
+    class Peek(Handler):
+        """Sees its tenant."""
+
+        name = "b.peek"
+        module = "b"
+        safety_tier = "S0"
+
+        def on_handle(self, request):
+            seen.append(self.context.tenant)
+            return Outcome()
+
+    class Calls(Handler):
+        """Calls peek."""
+
+        name = "a.calls"
+        module = "a"
+        safety_tier = "S0"
+
+        def on_handle(self, request):
+            seen.append(self.context.tenant)
+            self.context.dispatch("b.peek")
+            return Outcome()
+
+    acme = Acme()
+    d = Dispatcher(acme, {}, NullRunStore())
+    d.register(ModuleSpec("a", ModuleConfig, (Calls,)))
+    d.register(ModuleSpec("b", ModuleConfig, (Peek,)))
+    assert d.dispatch("a.calls").ok
+    assert seen == [acme, acme] and seen[1] is acme
+
+
+def test_a_failed_child_raises_in_its_parent_unless_check_is_false():
+    res = family().dispatch("a.parent", child_name="fail")
+    e = err(res)
+    child_run = SEEN[1].run_id
+    assert (e.code, e.message, e.hint, e.category) == (
+        "CHILD_BROKE",
+        "child broke",
+        f"Fix the child. (child run {child_run})",
+        ErrorCategory.CONFLICT,
+    )
+    assert CAUGHT[-1].code == "CHILD_BROKE"
+    res = family().dispatch("a.parent", child_name="fail", check=False)
+    assert res.ok and dict(res.report) == {"child_status": "failed"}
+
+
+def test_a_child_dispatch_that_loops_is_stopped():
+    e = err(family().dispatch("a.loop"))
+    assert (e.code, e.category) == ("DISPATCH_TOO_DEEP", ErrorCategory.INTERNAL)
+
+
+# -- child-only operations --------------------------------------------------------------
+
+
+def test_a_hidden_child_only_operation_runs_only_as_a_child():
+    seen: list = []
+
+    class Inner(Handler):
+        """Runs only for another module."""
+
+        name = "c.inner"
+        module = "c"
+        safety_tier = "S0"
+        hidden = True
+        child_only = True
+
+        def on_handle(self, request):
+            seen.append(request.caller)
+            return Outcome()
+
+    class Outer(Handler):
+        """Calls it."""
+
+        name = "c.outer"
+        module = "c"
+        safety_tier = "S0"
+
+        def on_handle(self, request):
+            self.context.dispatch("c.inner")
+            return Outcome()
+
+    store = Store()
+    d = make(store)
+    d.register(ModuleSpec("c", ModuleConfig, (Inner, Outer)))
+    e = err(d.dispatch("c.inner"))
+    assert (e.code, e.category) == ("CHILD_ONLY", ErrorCategory.PERMISSION)
+    assert "c.inner" in e.message and "toft c --help" in e.hint
+    assert store.events == [] and seen == []  # refused before anything ran: not recorded
+    assert d.dispatch("c.outer").ok and seen == ["c"]
+
+
+# -- archived tenants -------------------------------------------------------------------
+
+
+class Write(Handler):
+    """Changes something."""
+
+    name = "w.write"
+    module = "w"
+    safety_tier = "S1"
+
+    def on_handle(self, request):
+        return Outcome()
+
+
+class Drop(Write):
+    """Changes something for good."""
+
+    name = "w.drop"
+    safety_tier = "S2"
+
+
+class Look(Write):
+    """Reads something."""
+
+    name = "w.look"
+    safety_tier = "S0"
+
+
+def test_an_archived_tenant_refuses_s1_and_s2_and_still_runs_s0():
+    store = Store()
+    d = Dispatcher(Acme(archived=True), {}, store)
+    d.register(ModuleSpec("w", ModuleConfig, (Write, Drop, Look)))
+    for operation in ("w.write", "w.drop"):
+        e = err(d.dispatch(operation))
+        assert (e.code, e.category) == ("TENANT_ARCHIVED", ErrorCategory.PERMISSION)
+        assert "acme" in e.message and operation in e.message
+        assert e.hint == "toft tenant unarchive acme"
+    assert store.events == []  # refused before anything ran: not recorded
+    assert d.dispatch("w.look").ok
+    live = Dispatcher(Acme(), {}, NullRunStore())
+    live.register(ModuleSpec("w", ModuleConfig, (Write, Drop, Look)))
+    assert live.dispatch("w.write").ok and live.dispatch("w.drop").ok
+
+
+def test_a_child_that_would_change_an_archived_tenant_is_refused_too():
+    class Reads(Handler):
+        """Reads, then tries to write."""
+
+        name = "r.reads"
+        module = "r"
+        safety_tier = "S0"
+
+        def on_handle(self, request):
+            self.context.dispatch("w.write")
+            return Outcome()
+
+    d = Dispatcher(Acme(archived=True), {}, NullRunStore())
+    d.register(ModuleSpec("w", ModuleConfig, (Write,)))
+    d.register(ModuleSpec("r", ModuleConfig, (Reads,)))
+    assert err(d.dispatch("r.reads")).code == "TENANT_ARCHIVED"

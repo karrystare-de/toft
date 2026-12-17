@@ -5,8 +5,12 @@
 - Params are built from the call into the handler's `params_cls` before `on_handle`.
 - A handler starts on its first call (`on_init`, once) and stops when the Dispatcher closes
   (`on_shutdown`, newest first, also after an `on_init` that failed part way).
-- A refusal before a handler runs (an unknown operation, bad params) comes back as a failed
-  result and is not recorded: nothing ran.
+- A refusal before a handler runs (an unknown operation, bad params, an archived tenant)
+  comes back as a failed result and is not recorded: nothing ran.
+- A handler reaches another module only by child dispatch (`HandlerContext.dispatch`): the
+  child runs on this Dispatcher and tenant, with `caller` set to the handler's module and
+  `parent_run_id` to its run. A `child_only` operation called at the top level is CHILD_ONLY.
+- An archived tenant refuses every S1 and S2 operation (TENANT_ARCHIVED), a child's too.
 - Runs are recorded through the injected RunStore; a failing store never fails the run, it
   adds a RUN_NOT_RECORDED warning.
 - An unexpected exception becomes UNEXPECTED_ERROR naming its type only: a driver's message
@@ -33,6 +37,7 @@ from toft.dispatch.module import ModuleSpec
 
 log = logging.getLogger("toft.dispatch")
 
+MAX_DEPTH = 8  # child dispatch nesting; deeper means a cycle
 SAFETY_TIERS = ("S0", "S1", "S2")
 RUNS_IN = ("main", "runtime")
 SESSION_CALLER = "session"  # the caller of what a session runs for itself (its temp sweep)
@@ -183,7 +188,9 @@ class Dispatcher:
         run_id = new_id()
         runs = self._runs.get()
         try:
-            cls = self._preflight(operation)
+            cls = self._preflight(operation, depth=len(runs))
+            if cls.child_only and caller is None:
+                raise _child_only(cls)
             params = parse(cls.params_cls, raw, from_cli=from_cli, caller=caller)
         except HandlerError as exc:
             return _failed(run_id, operation, exc)
@@ -212,6 +219,14 @@ class Dispatcher:
         finally:
             self._runs.reset(token)
 
+    def _child(
+        self, module: str, operation: str, value: Any, params: dict[str, Any]
+    ) -> ExecutionResult:
+        """Run `operation` for a handler of `module`, as a child of the run it is in."""
+        runs = self._runs.get()
+        parent = runs[-1] if runs else None
+        return self._dispatch(operation, value, module, parent, False, params)
+
     def _outcome(self, cls: type[Handler], request: Request) -> Outcome:
         """What running the request gave, a failure included."""
         try:
@@ -237,12 +252,20 @@ class Dispatcher:
                 "Open a new session: toft.init().",
             )
 
-    def _preflight(self, operation: str) -> type[Handler]:
+    def _preflight(self, operation: str, depth: int) -> type[Handler]:
         """The handler class of `operation`, once nothing refuses the call before it runs."""
         self._check_open()
         cls = self._ops.get(operation)
         if cls is None:
             raise self._unknown(operation)
+        if self.tenant is not None and self.tenant.archived and cls.safety_tier != "S0":
+            raise tenant_archived(self.tenant.name, operation)
+        if depth > MAX_DEPTH:
+            raise _internal(
+                "DISPATCH_TOO_DEEP",
+                f"{operation}: child dispatch nested deeper than {MAX_DEPTH}",
+                "An operation probably calls itself in a cycle; check its child dispatches.",
+            )
         return cls
 
     def _unknown(self, operation: str) -> HandlerError:
@@ -359,6 +382,25 @@ class Dispatcher:
     def __exit__(self, *exc_info: object) -> None:
         for issue in self.close():
             log.warning("%s: %s", issue.code, issue.message)
+
+
+def tenant_archived(name: str, operation: str) -> HandlerError:
+    """An archived tenant refuses `operation`, which could change it (any tier but S0)."""
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "TENANT_ARCHIVED",
+        f"tenant {name!r} is archived; {operation} could change it",
+        f"toft tenant unarchive {name}",
+    )
+
+
+def _child_only(cls: type[Handler]) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "CHILD_ONLY",
+        f"{cls.name} is run by toft itself when it needs to, not called directly",
+        f"Nothing to do here. See what you can run: toft {cls.module} --help",
+    )
 
 
 def unexpected(exc: BaseException, operation: str, run_id: str) -> Issue:
