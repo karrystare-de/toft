@@ -43,12 +43,28 @@ def fts_query(text: str) -> str:
     words, as the tokenizer would; the text is read in NFC, as artifacts keep theirs.
     INVALID_PARAMS when no word is left.
 
+    A word that casefolds to other letters than its lower case (`Straße` to `strasse`) may
+    also match casefolded in the names' `name_key`, so a name matches both ways, as `find`
+    compares names; the index folds case letter by letter, so `STRASSE` finds `Straße`'s
+    key already.
+
     Ported from debox dc3289409f21, `debox.state.sqlite.fts_query`."""
     shown = "".join(c if c.isprintable() else " " for c in unicodedata.normalize("NFC", text))
     words = shown.split()
     if not words:
         raise fields.invalid("there is no text to search for", f"Pass the words: {EXAMPLE}")
-    return " ".join('"' + word.replace('"', '""') + '"' for word in words)
+    return " AND ".join(_word(word) for word in words)
+
+
+def _word(word: str) -> str:
+    typed, key = _phrase(word), fields.name_key(word)
+    if key == word.lower():
+        return typed
+    return f"({typed} OR name_key : {_phrase(key)})"
+
+
+def _phrase(word: str) -> str:
+    return '"' + word.replace('"', '""') + '"'
 
 
 def snippet(hit: SearchHit) -> str:

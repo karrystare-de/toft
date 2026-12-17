@@ -409,14 +409,16 @@ class ArtifactCatalog(Catalog):
     def _index_gone(self) -> bool:
         """Whether the search index's table is gone, asked of the open connection itself:
         a refusal is being chosen, so nothing here may fail into another."""
+        con = self._con
+        if con is None:
+            return False
         try:
-            con = self._con
-            found = con is not None and con.execute(
+            found = con.execute(
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (SEARCH,)
             ).fetchone()
         except sqlite3.Error:
             return False
-        return con is not None and found is None
+        return found is None
 
     def _index_broken(self, what: str) -> HandlerError:
         repair = PERSONAL_REPAIR if self.read_only else REPAIR

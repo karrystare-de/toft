@@ -146,9 +146,16 @@ artifacts, so the order across the two is close, not exact.
 
 The text is only ever words. Each one is searched as it is, so FTS5's own syntax (`"`, `*`,
 `-`, `NEAR`, `AND`, `name:`) is plain text and never a syntax error: `-draft` finds `draft`,
-`NEAR` finds the word near. A name matches in any case and Unicode form, as names compare:
-`STRASSE` finds an artifact named `Straße`. In a description or a tag, case is folded one
-letter at a time (SQLite's `unicode61` tokenizer), so there `STRASSE` does not find `Straße`.
+`NEAR` finds the word near.
+
+What matches what:
+
+- **A name** matches in any case and Unicode form, as `find` compares names (casefolded):
+  `STRASSE`, `strasse` and `Straße` each find an artifact named `Straße`, and one named
+  `STRASSE`.
+- **A description or a tag** is folded one letter at a time (SQLite's `unicode61`
+  tokenizer): any case, and accents aside (`CAFE` finds `café`), but `ß` and `ss` stay
+  apart, so there `STRASSE` does not find `Straße`, and `Straße` does not find `strasse`.
 
 The index lives in the catalog beside the rows, and each change to an artifact rewrites its
 entry in the same statement, so the two never disagree. If the index is damaged anyway (a
