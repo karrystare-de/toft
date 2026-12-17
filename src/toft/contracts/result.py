@@ -63,10 +63,11 @@ class ExecutionResult:
         }
 
     @classmethod
-    def from_dict(cls, data: Any) -> ExecutionResult:
+    def from_dict(cls, data: Any, where: str = "result") -> ExecutionResult:
         """Read a result, ignoring fields it does not know. Another schema version is
-        `UNSUPPORTED_SCHEMA_VERSION`; a malformed one is `INVALID_CONTRACT`."""
-        w = "result"
+        `UNSUPPORTED_SCHEMA_VERSION`; a malformed one is `INVALID_CONTRACT`. `where` names it
+        in a refusal when it sits inside another contract (`runtime result.outcome`)."""
+        w = where
         refuse_other_version(data, RESULT_SCHEMA_VERSION, w)
         return cls(
             run_id=field_of(data, "run_id", str, w),

@@ -79,6 +79,16 @@ def test_enum_of_reads_a_known_value_and_refuses_an_unknown_one_with_advice():
     )
 
 
+def test_an_unknown_value_in_a_runtime_contract_is_fixed_by_rebuilding_the_runtime():
+    """Upgrading toft would not help: main and the runtime must run the same toft."""
+    where = "runtime result.outcome"
+    error = refusal(lambda: enum_of({"colour": MARKER}, "colour", Colour, where))
+
+    assert error.message == f"{where}: `colour` holds a value this toft does not know"
+    assert error.hint == invalid_contract(where, "x").hint
+    assert error.hint is not None and "`toft runtimes reset NAME`" in error.hint
+
+
 def test_refuse_other_version_lets_its_own_version_through():
     assert refuse_other_version({"schema_version": 3}, 3, "probe") is None
 

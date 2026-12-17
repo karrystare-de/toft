@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, ClassVar
 
-from toft.contracts._wire import WireContract, canonical, plain, read_only
+from toft.contracts._wire import WireContract, canonical, listed, plain, read_only
 from toft.contracts.schema import field_of, invalid_contract, refuse_other_version
 
 TICKET_SCHEMA_VERSION = 1
@@ -192,18 +192,13 @@ class Ticket(WireContract):
             caller=field_of(data, "caller", str | None, w, None),
             features=tuple(field_of(data, "features", list[str], w, [])),
             configs=field_of(data, "configs", dict[str, dict[str, Any]], w, {}),
-            answers=tuple(Answer.from_dict(x, at) for at, x in _items(data, "answers", w)),
-            children=tuple(Call.from_dict(x, at) for at, x in _items(data, "children", w)),
-            deferred=tuple(DeferredGrant.from_dict(x, at) for at, x in _items(data, "deferred", w)),
+            answers=tuple(Answer.from_dict(x, at) for at, x in listed(data, "answers", w)),
+            children=tuple(Call.from_dict(x, at) for at, x in listed(data, "children", w)),
+            deferred=tuple(DeferredGrant.from_dict(x, at) for at, x in listed(data, "deferred", w)),
             temp=field_of(data, "temp", str, w),
             value_in=field_of(data, "value_in", str | None, w, None),
             planned_at=_planned_at(data, w),
         )
-
-
-def _items(data: Any, key: str, where: str) -> list[tuple[str, Any]]:
-    """The items of list `key`, each with where it is (`ticket.answers[0]`)."""
-    return [(f"{where}.{key}[{i}]", x) for i, x in enumerate(field_of(data, key, list, where, []))]
 
 
 def _planned_at(data: Any, where: str) -> datetime:

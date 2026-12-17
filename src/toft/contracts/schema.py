@@ -91,11 +91,12 @@ def enum_of[E: StrEnum](
         return enum(raw)
     except ValueError:
         pass  # refused below, outside the handler: the ValueError quotes the value
-    raise invalid_contract(
-        where,
-        f"`{key}` holds a value this toft does not know",
-        f"A newer toft may have written this {_contract(where)}: upgrade toft, then read it again.",
-    )
+    contract = _contract(where)
+    if contract in _RUNTIME_CONTRACTS:
+        advice = None  # upgrading toft would not help: main and the runtime must match
+    else:
+        advice = f"A newer toft may have written this {contract}: upgrade toft, then read it again."
+    raise invalid_contract(where, f"`{key}` holds a value this toft does not know", advice)
 
 
 def refuse_other_version(

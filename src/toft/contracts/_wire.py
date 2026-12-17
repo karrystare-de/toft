@@ -9,7 +9,14 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any, ClassVar, Self
 
-from toft.contracts.schema import invalid_contract
+from toft.contracts.schema import field_of, invalid_contract
+
+
+def listed(data: Any, key: str, where: str) -> list[tuple[str, Any]]:
+    """The items of list `key` (none when it is missing), each with where it is, such as
+    `ticket.answers[0]`, for reading it as a contract of its own."""
+    items = field_of(data, key, list, where, [])
+    return [(f"{where}.{key}[{i}]", item) for i, item in enumerate(items)]
 
 
 def read_only(data: Mapping[str, Any]) -> Mapping[str, Any]:
