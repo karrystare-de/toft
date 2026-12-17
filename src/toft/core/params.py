@@ -46,10 +46,10 @@ _BIND_FIELDS = ("binds", "values")
 REDACT_MIN = 4
 # What looks like a secret in text no param named: a value after a name `SECRET_KEY` matches
 # (`password=x`, `"api_key": "x"`), the password of a URL, and a bearer or basic credential.
-_NAMED_VALUE = re.compile(
-    r"(?<![A-Za-z0-9_])(?P<key>[A-Za-z0-9_]+)(?P<quote>[\"']?)(?P<sep>\s*[:=]\s*)"
-    r"(?P<value>\"[^\"\n]*\"|'[^'\n]*'|[^\s,;&\"'<>]+)"
-)
+# An unquoted value runs on through a `<redacted>` already in it: a longer password holding a
+# known secret goes whole, never leaving its rest behind.
+_SECRET_NAME = re.compile(r"(?<![A-Za-z0-9_])(?P<key>[A-Za-z0-9_]+)[\"']?\s*[:=]\s*")
+_VALUE = re.compile(r"\"[^\"\n]*\"|'[^'\n]*'|(?:<redacted>|[^\s,;&\"'<>])+")
 _URL_PASSWORD = re.compile(r"(?P<head>\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]*:)[^\s/@]+@")
 _CREDENTIAL = re.compile(r"(?P<head>\b(?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE)
 
@@ -489,14 +489,23 @@ def redact(text: str, secrets: set[str] | frozenset[str]) -> str:
     keep text this way."""
     for secret in sorted((s for s in secrets if len(s) >= REDACT_MIN), key=len, reverse=True):
         text = text.replace(secret, _REDACTED)
-    text = _NAMED_VALUE.sub(_redacted_value, text)
+    text = _named_values(text)
     text = _URL_PASSWORD.sub(rf"\g<head>{_REDACTED}@", text)
     return _CREDENTIAL.sub(rf"\g<head>{_REDACTED}", text)
 
 
-def _redacted_value(m: re.Match[str]) -> str:
-    if not SECRET_KEY.fullmatch(m["key"]):
-        return m[0]
-    value = m["value"]
-    quote = value[0] if value[:1] in ("'", '"') else ""
-    return f"{m['key']}{m['quote']}{m['sep']}{quote}{_REDACTED}{quote}"
+def _named_values(text: str) -> str:
+    """`text` with the value after each secret's name redacted. Only a secret's name takes
+    its value: after any other name the scan goes on at the value, so `user=a/password=x`
+    still finds `password`."""
+    out, pos = [], 0
+    for m in _SECRET_NAME.finditer(text):
+        if m.start() < pos or not SECRET_KEY.fullmatch(m["key"]):
+            continue
+        value = _VALUE.match(text, m.end())
+        if value is None:
+            continue
+        quote = value[0][0] if value[0][0] in ("'", '"') else ""
+        out += [text[pos : m.end()], quote, _REDACTED, quote]
+        pos = value.end()
+    return "".join([*out, text[pos:]])

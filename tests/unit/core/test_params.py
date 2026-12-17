@@ -776,6 +776,13 @@ def test_redact_leaves_a_value_too_short_to_be_a_secret():
     assert redact("row 7 of 777, key abc", {"7", "abc"}) == "row 7 of 777, key abc"
 
 
+def test_a_secret_named_value_holding_a_known_secret_goes_whole():
+    """The known secret is replaced first; the rest of the value after `password=` must not
+    be left behind as a piece of a longer password."""
+    assert redact("password=hunter22x next", {"hunter22"}) == "password=<redacted> next"
+    assert redact("token=ab<redacted>cd", set()) == "token=<redacted>"
+
+
 @pytest.mark.parametrize(
     ("text", "said"),
     [
@@ -785,6 +792,8 @@ def test_redact_leaves_a_value_too_short_to_be_a_secret():
         ("{'secret': 'hunter2'}", "{'secret': '<redacted>'}"),
         ("url?access_token=hunter2&user=a", "url?access_token=<redacted>&user=a"),
         ("--pwd=hunter2", "--pwd=<redacted>"),
+        ("user=scott/password=hunter2", "user=scott/password=<redacted>"),
+        ("opt=password=hunter2", "opt=password=<redacted>"),
         ("oracle://scott:hunter2@db:1521/x", "oracle://scott:<redacted>@db:1521/x"),
         ("Authorization: Bearer abcdefgh12345", "Authorization: Bearer <redacted>"),
     ],
