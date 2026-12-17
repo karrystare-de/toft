@@ -5,15 +5,18 @@ token (its id, a ULID) that the `sessions` module records in the tenant's `sessi
 `toft.init()` opens one and makes it the process's current session; `toft.<group>` then
 reaches its facades, as the returned `Session` does (`s.<group>`).
 
-- **The tenant** is chosen as `resolve_tenant` chooses it. `use(tenant=...)` switches it only
+- **The tenant** is chosen as `resolve_tenant` chooses it, except in a notebook kept in a
+  tenant's notebooks folder (the notebook module's scope): it belongs to that tenant, and
+  asking for another is TENANT_MISMATCH. `use(tenant=...)` switches it only
   before the session's first call: the switch closes the session in the old tenant and opens
   one, with a new token, in the new one. After the first call it is TENANT_LOCKED: data
   already read sits in the kernel's memory and must not reach another tenant. For the same
   reason, once a current session made a call, the process keeps its tenant: no session opens
   in another (TENANT_LOCKED), also after that one closed. Sessions opened as `Session(...)`
   (the console's) are never current, so their calls do not fix the process's tenant.
-- **The environment** changes at any time. The session's handlers are started again for it,
-  so nothing opened for the old environment is used for the new one.
+- **The environment** is the one named, else `TOFT_ENVIRONMENT`, and changes at any time.
+  The session's handlers are started again for it, so nothing opened for the old
+  environment is used for the new one.
 - **Personal.** A tenant session reads personal through `s.personal`: a second Dispatcher on a
   read-only context of personal, whose S1 and S2 operations are PERSONAL_READ_ONLY and whose
   paths open catalogs read-only. Its runs go to the tenant's run history, never personal's.
@@ -68,10 +71,12 @@ from toft.core.errors import ErrorCategory, HandlerError, did_you_mean, with_nam
 from toft.core.ids import new_id
 from toft.core.names import validate_tenant_name
 from toft.core.params import describe
+from toft.core.paths import FILES, locate
 from toft.core.personal import PERSONAL
 from toft.core.tenant import (
     TENANT_VARIABLE,
     TenantContext,
+    default_environment,
     locked_tenant,
     read_tenants,
     resolve_tenant,
@@ -90,6 +95,7 @@ from toft.dispatch import (
     failed_result,
     runlog,
 )
+from toft.notebook import MODULE as NOTEBOOK
 
 log = logging.getLogger("toft.session")
 SWEEP = "storage.temp_sweep"  # what a session runs when it opens and when it closes
@@ -157,6 +163,41 @@ def notebook_path() -> str | None:
     if isinstance(found, str) and found:
         return found
     return os.environ.get(JUPYTERLAB_NOTEBOOK) or None
+
+
+def notebook_tenant(home: Path, notebook: str | None) -> str | None:
+    """The tenant whose notebooks folder (`files/notebooks/`, the notebook module's scope)
+    holds `notebook`, by where it lies on disk (links followed); None for a script, or a
+    notebook kept anywhere else."""
+    if not notebook:
+        return None
+    try:
+        place = locate(home, "", Path(notebook))  # no tenant is "": each one's folder is theirs
+    except (OSError, ValueError):  # a name the OS refuses: no folder holds it
+        return None
+    parts = [part.casefold() for part in place.rest.split("/")]
+    if place.area != "tenant" or len(parts) < 3 or parts[:2] != [FILES, str(NOTEBOOK.scope)]:
+        return None
+    return place.tenant
+
+
+def folder_mismatch(belongs_to: str, wanted: str, *, locked: bool) -> HandlerError:
+    """TENANT_MISMATCH: a notebook kept in `belongs_to`'s notebooks folder asked for
+    `wanted`, by name or (`locked`) through `TOFT_TENANT`."""
+    if locked:
+        how = (
+            f"{TENANT_VARIABLE} holds this process to {wanted}: open the notebook in a kernel "
+            f"for {belongs_to} (toft --tenant {belongs_to} notebook start), or unset it."
+        )
+    else:
+        how = (
+            f"Leave the tenant out: toft.init() takes {belongs_to} from the notebook's folder. "
+            f"To work in {wanted}, keep the notebook in {wanted}'s notebooks folder "
+            f"(toft --tenant {wanted} notebook start opens it)."
+        )
+    return tenant_mismatch(
+        f"this notebook is kept in {belongs_to}'s notebooks folder, so it", belongs_to, wanted, how
+    )
 
 
 @dataclass(frozen=True)
@@ -354,11 +395,21 @@ class Choice:
         if self.environment is not None:
             validate_tenant_name(self.environment, "environment name")
 
-    def resolve(self, home: Path, environment_now: str | None = None) -> TenantContext:
-        """The context a session opens in: the tenant as `resolve_tenant` chooses it, with
-        this environment, or `environment_now` when the choice names none."""
+    def resolve(
+        self, home: Path, environment_now: str | None = None, *, belongs_to: str | None = None
+    ) -> TenantContext:
+        """The context a session opens in: the tenant as `resolve_tenant` chooses it, or
+        `belongs_to`, the tenant whose notebooks folder holds the notebook (another one
+        named, or set in `TOFT_TENANT`, is TENANT_MISMATCH); with this environment, or
+        `environment_now` when the choice names none."""
+        tenant = self.tenant
+        if belongs_to is not None:
+            wanted = tenant or locked_tenant()
+            if wanted is not None and wanted != belongs_to:
+                raise folder_mismatch(belongs_to, wanted, locked=tenant is None)
+            tenant = belongs_to
         environment = self.environment if self.environment is not None else environment_now
-        return dataclasses.replace(resolve_tenant(home, self.tenant), environment=environment)
+        return dataclasses.replace(resolve_tenant(home, tenant), environment=environment)
 
 
 class Session(_Facades):
@@ -388,6 +439,8 @@ class Session(_Facades):
         specs: Sequence[ModuleSpec] | None = None,
         resume: str | None = None,
     ) -> None:
+        if environment is None:
+            environment = default_environment()
         choice = Choice(tenant, environment)
         self._home = toft_home()
         self._specs: tuple[ModuleSpec, ...] = tuple(modules.MODULES if specs is None else specs)
@@ -400,6 +453,7 @@ class Session(_Facades):
         self._shortcuts = shortcuts_of(self._specs)
         super().__init__(SessionGroups.of(ops))
         self._notebook = notebook_path()
+        self._belongs_to = notebook_tenant(self._home, self._notebook)  # its folder's tenant
         self._lock = threading.RLock()
         self._called = False  # set by the first call: the tenant is fixed from then on
         self._closed = False
@@ -414,10 +468,10 @@ class Session(_Facades):
             lambda: self.context.name != PERSONAL,
         )
         with _PROCESS.lock:
-            if record:
+            if record:  # the token's tenant first, then the notebook's folder holds it to its own
                 choice = self._owner_choice(choice, resume)
             carry = _Carry(resume, keeps_environment=environment is not None) if record else None
-            self._open(choice.resolve(self._home), carry=carry)
+            self._open(choice.resolve(self._home, belongs_to=self._belongs_to), carry=carry)
         # the tee on sys.stderr from the session's start, so a stream bound before the first
         # call (`logging.basicConfig()`) is the tee and what it writes reaches the call's log
         self._holds_stderr = self._store.max_log_bytes > 0
@@ -579,7 +633,7 @@ class Session(_Facades):
         """Close the session in its tenant and open it, with a new token, in the chosen one."""
         if self._called:
             raise tenant_locked(self.context.name, str(choice.tenant))
-        context = choice.resolve(self._home, self.context.environment)
+        context = choice.resolve(self._home, self.context.environment, belongs_to=self._belongs_to)
         own, reader = self._own, self._reader
         self._reader = None
         self._open(context)
@@ -639,8 +693,9 @@ class Session(_Facades):
                 f"session {resume}",
                 owner,
                 choice.tenant,
-                f"Leave the tenant out to resume it in {owner} (toft.init(token)), or open a "
-                f'fresh session in {choice.tenant}: toft.init(tenant="{choice.tenant}")',
+                f"A session never changes tenant. Leave the tenant out to resume it in {owner} "
+                f"(toft.init(token)), or open a fresh session in {choice.tenant}: "
+                f'toft.init(tenant="{choice.tenant}")',
             )
         locked = locked_tenant()
         if locked is not None and locked != owner:
@@ -834,13 +889,13 @@ def own_context(dispatcher: Dispatcher, fallback: TenantContext) -> TenantContex
 
 
 def tenant_mismatch(what: str, belongs_to: str, wanted: str, hint: str) -> HandlerError:
-    """TENANT_MISMATCH: `what` (a session resumed, a notebook kept in a tenant's folder)
-    belongs to tenant `belongs_to`, and `wanted` was asked for. The one builder of that code:
-    a session never changes tenant."""
+    """TENANT_MISMATCH: `what` (a session to resume, a notebook kept in a tenant's notebooks
+    folder) works in tenant `belongs_to`, and `wanted` was asked for. The one builder of that
+    code: a session never changes tenant."""
     return HandlerError(
         ErrorCategory.PERMISSION,  # as TENANT_LOCKED: it guards the tenant's data
         "TENANT_MISMATCH",
-        f"{what} belongs to tenant {belongs_to!r}, not {wanted!r}: a session never changes tenant",
+        f"{what} works in {belongs_to}, not {wanted}",
         hint,
     )
 

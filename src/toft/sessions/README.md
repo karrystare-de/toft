@@ -86,6 +86,13 @@ session of its own that records nothing of itself (no token, never resumed:
   calls do not fix the process's tenant; it still opens only in that tenant once it is fixed.
 - **`TOFT_TENANT`.** When it is set (by `notebook.start` for JupyterLab's kernels, say), any
   other tenant is `TENANT_LOCKED`, even before the first call.
+- **A notebook kept in a tenant's notebooks folder belongs to that tenant.** In a notebook
+  under `tenants/beta/files/notebooks/` (the notebook module's scope, where `toft notebook
+  start` and `toft notebook open --vscode` keep them), `toft.init()` opens beta with no
+  argument, and naming another tenant, or a `TOFT_TENANT` that names one, is
+  `TENANT_MISMATCH`: work for acme goes in acme's folder. The kernel tells toft where its
+  notebook is (JupyterLab's `JPY_SESSION_NAME`, VS Code's `__vsc_ipynb_file__`). A notebook
+  kept anywhere else, and a script, choose as above.
 
 ```python
 from toft.core.errors import HandlerError
@@ -173,6 +180,8 @@ finding; one it could not finish is a finding (`SESSION_NOT_FINISHED`) with the 
 
 ## The environment
 
+The environment is the one you name, else `TOFT_ENVIRONMENT` (which `notebook.start` sets for
+its kernels to the environment it ran in), else none. Unlike `TOFT_TENANT` it holds nothing:
 `toft.use(environment="prod")` changes the environment at any time; the name follows the
 tenant name rule (`INVALID_NAME` otherwise). The session's handlers start again for it, so
 nothing opened for the old environment is used for the new one. A session with no
@@ -265,7 +274,7 @@ tenant with no sessions yet leaves its `catalogs/` folder as it was.
 |---|---|---|
 | `NO_SESSION` | `toft.<group>`, `toft.use()` or `toft.current()` with no session open. | `toft.init()` |
 | `TENANT_LOCKED` | Another tenant after the session's, or the process's, first call; or other than a set `TOFT_TENANT` (a resumed token's tenant too). | Restart the kernel, or leave the tenant out. |
-| `TENANT_MISMATCH` | `toft.init(token, tenant=...)` names another tenant than the token's. | Leave the tenant out. |
+| `TENANT_MISMATCH` | A notebook kept in one tenant's notebooks folder asked for another, by name or through `TOFT_TENANT`; or `toft.init(token, tenant=...)` names another tenant than the token's. | Leave the tenant out, or keep the notebook in the other tenant's folder. |
 | `TENANT_REQUIRED`, `TENANT_NOT_FOUND`, `INVALID_NAME` | As in the tenants README. | The tenants, the close name, the rule. |
 | `INVALID_CONFIG` | A config of the wrong class, or for a module that is not registered. | The right class, or the close module name. |
 | `PERSONAL_READ_ONLY` | An S1 or S2 operation on personal from a tenant session. | A personal session, or promote. |
