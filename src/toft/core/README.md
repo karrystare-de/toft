@@ -16,10 +16,12 @@ tenant a call runs in:
 | `sizes.py` | `human_size` (`3.4 GiB`) and `Progress`, a long copy's progress lines. |
 | `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`; `parse_moment`: an age back from now, or an ISO time. |
 | `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps. |
-| `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant` and `locked_out`. |
+| `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant`, `locked_out`, and `default_environment` (`TOFT_ENVIRONMENT`). |
 | `paths.py` | `TOFT_HOME`'s layout names, `locate` (where a path lies under `TOFT_HOME`, by file identity), `refuse_other_tenant`, `make_private_folder`, `same_name_key` (one key for one name: NFC, then casefolded on Windows and macOS), and `path_too_long` / `held_open` for Windows' errors. |
 | `scoped_paths.py` | The three kinds of path a handler holds (`ScopedPath`, `OutsidePath`, `ReadOnlyPath`) and `relative_parts`. |
 | `personal.py` | `PERSONAL`, the personal level's name, and `personal_read_only`, the error a tenant session gets for changing it. |
+| `jupyter.py` | A tenant's JupyterLab servers (`Servers`: start, find, wait for, stop, the page that opens one logged in), named by the caller (`Names`: its runtime folder, failure codes, list command and contents manager) and run through `Processes` (`LOCAL`, or a fake). A server reads no Jupyter config but toft's (`jupyter_variables`, its temporary files in its runtime folder too), its guarding settings and server extensions are pinned on its command line (`PINNED`, `EXTENSIONS`, the terminal's only when the caller turns it on), its kernels start from toft's spec (`kernel_spec`), `within_root` tells a contents manager what lies in its root, `kernel_variables` is what its kernels get, and `find_code` / `launch` run VS Code's `code` command. The notebook module runs both through it. |
+| `checkout.py` | toft's own checkout, when main is installed from one (`checkout`), and its `uv.lock` (`lock`). |
 | `locks.py` | OS file locks that the OS drops when the process dies (msvcrt on Windows, flock on POSIX): `try_lock`, `wait_for`, `unlock`, `drop`. Storage holds each session's lock with them, so a sweep in another process can tell an open session from one that is gone. |
 
 ## Errors

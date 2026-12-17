@@ -12,6 +12,15 @@ dependencies = [
 [project.scripts]
 toft = "toft.cli:main"
 
+[project.optional-dependencies]
+# What main itself uses and the first-party plugins; the tickets that need them fill it.
+main = []
+# JupyterLab for the main notebooks (`toft notebook start`), with ipykernel for VS Code.
+notebook = [
+    "ipykernel>=6.29,<8",
+    "jupyterlab>=4.4,<5",
+]
+
 [tool.uv.workspace]
 members = ["plugins/*"]
 
@@ -35,7 +44,7 @@ testpaths = ["tests", "plugins"]
 addopts = "-ra --strict-markers --import-mode=importlib"
 markers = [
     "integration: needs a disposable database or an installed driver (not run in default CI)",
-    "e2e: runs a real runtime (builds a virtual environment)",
+    "e2e: runs something real end to end: a runtime (builds a virtual environment), JupyterLab",
     "oracle: needs the disposable Oracle database",
     "postgres: needs the disposable PostgreSQL database",
     "sftp: needs the disposable SFTP server",
