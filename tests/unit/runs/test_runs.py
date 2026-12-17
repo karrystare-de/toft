@@ -244,6 +244,13 @@ def test_a_bad_filter_is_invalid_params_with_an_example(s, params, example):
     assert error.code == "INVALID_PARAMS" and example in error.hint
 
 
+@pytest.mark.parametrize("edge", ["0001-01-01", "9999-12-31T23:59:59", "99999d"])
+def test_a_time_at_the_edge_of_the_calendar_is_a_filter_or_refused_never_a_bug(s, edge):
+    """In a zone east of UTC the first day of year 1 has no UTC time."""
+    result = s.dispatch("runs.list", since=edge)
+    assert result.ok or result.errors[0].code == "INVALID_PARAMS"
+
+
 def test_where_matches_a_key_history_keeps_as_text(s):
     one = s.dispatch("probe.ok", text="one")
     s.dispatch("probe.ok", text="two")

@@ -102,7 +102,7 @@ def _since(text: str) -> str:
         return iso(datetime.now(UTC) - parse_age(text, "since"))
     try:
         return iso(datetime.fromisoformat(text))  # no zone: local time
-    except ValueError:
+    except (ValueError, OverflowError, OSError):  # past the calendar in UTC, or the OS's
         raise _invalid(
             "`since` is neither an age nor a time",
             "Use an age like 1h or 2d, or an ISO time like 2026-12-01 or 2026-12-01T09:30.",
