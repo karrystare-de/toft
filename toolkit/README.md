@@ -298,6 +298,15 @@ when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
 | `dataprofile` | Per-column statistics for CSV, Parquet, JSON or Excel: nulls, distinct counts, min/max, top values and pattern shapes like 999-AAA. | oneshot |
 | `dbspace` | Largest tables and indexes, and tablespace, file or database use, with a fill limit. | check |
 | `ddldump` | Export the DDL of tables, views, routines, triggers, sequences and grants of a schema to files. | check |
+| `dedupe` | Find duplicate rows by key or fuzzy match and write keep and drop lists. | oneshot |
+| `diffdata` | Compare two CSV, Parquet or JSON files by key: added, removed and changed rows, with the changed columns named. | oneshot |
+| `diffdir` | Compares two folders by content hash: files missing on one side, extra on the other, and changed, with optional ignore patterns and a quick size-only mode. | oneshot |
+| `diskhog` | Largest folders and files under a path, with growth since a saved snapshot when run twice. | oneshot |
+| `dnscheck` | Look up A, AAAA, CNAME, MX, TXT, SRV and PTR records and compare this machine's resolver with named DNS servers to spot split-horizon DNS. | check |
+| `encode` | Base64, Base32, Base58, Base85, hex, URL, HTML and gzip encode or decode, numbers between bases, and HTTP Basic auth headers, for text, files or stdin. | oneshot |
+| `envaudit` | Environment variables with secrets hidden, plus PATH problems: missing folders, duplicates and commands shadowed by an earlier folder. | oneshot |
+| `envdiff` | Compares two .env, properties, YAML, JSON or TOML files key by key (nested keys flattened) with values hidden: missing, extra and changed keys. | oneshot |
+| `epoch` | Converts timestamps between epoch seconds, millis, micros or nanos, ISO 8601 and local or any time zone, guessing the unit from the size. | oneshot |
 
 ## Adding a kit
 

@@ -226,7 +226,8 @@ jobs:
           for engine in PG MY MS; do
             url_var="${engine}_URL"; pw_var="${engine}_PW"
             for kit in CHARSETCHECK DBSPACE DDLDUMP; do
-              export ${kit}_URL=${!url_var} ${kit}_PASSWORD=${!pw_var}
+              # Quoted: a password with a space must stay one word.
+              export "${kit}_URL=${!url_var}" "${kit}_PASSWORD=${!pw_var}"
             done
             bash toolkit/template/live.sh charsetcheck 0
             bash toolkit/template/live.sh dbspace 0

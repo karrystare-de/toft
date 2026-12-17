@@ -570,4 +570,73 @@ UTIL_NOTES: dict[str, list[str]] = {
         "**Objects it cannot read** (wrapped code, missing rights) are listed and the run exits "
         "1; every other file is still written.",
     ],
+    "dedupe": [
+        "**Never changes the source:** it writes `keep.csv` and `drop.csv`; `_row` is the "
+        "1-based row in the file and `_dup_of` the row that was kept.",
+        "**Cleaning:** spaces, case and Vietnamese accents are ignored unless `--strict`. Rows "
+        "whose key columns are all empty are never treated as duplicates.",
+        "**Fuzzy cost:** pairs are only compared inside a block (`--key` columns plus `--block`, "
+        "or the first three letters), so pick a block that keeps groups small.",
+    ],
+    "diffdata": [
+        "**CSV values are compared as text,** so `007` and `7` differ and `1.50` and `1.5` "
+        "differ; add `--numeric` to compare numbers by value.",
+        "**The key must be unique** on both sides; when it is not, add columns "
+        "(`--key order_id,line_no`) instead of getting a wrong diff.",
+        "**Big files** work: DuckDB streams them, so files larger than memory are fine.",
+        "**`--out diff/`** writes `added.csv`, `removed.csv` and `changed.csv` (one row per "
+        "changed value, with the key, the column, the old and the new value).",
+    ],
+    "diffdir": [
+        "Files are compared by SHA-256. `--quick` compares sizes only, which is faster on big"
+        " trees but misses an edit that keeps the size.",
+        "Paths are matched case-insensitively on Windows. `--ignore` takes a name or a glob and"
+        " applies at any depth; `DIFFDIR_IGNORE` holds the defaults, comma separated.",
+    ],
+    "diskhog": [
+        "**Sizes include sub-folders:** a folder's size is everything below it, so the top of "
+        "the list is often the root itself; read down the list to find where the space goes.",
+        "**Safe walk:** it never follows symbolic links or junctions and stays on the file "
+        "system it started on, so mounted shares are not counted.",
+        "**Growth:** `--save` writes folder sizes to a small JSON file (written atomically); "
+        "`--compare` with that file on a later run lists what grew most. Save and compare in "
+        "one run to keep a rolling snapshot.",
+    ],
+    "dnscheck": [
+        "**Split-horizon DNS:** a company DNS often answers inside names with private addresses "
+        "and the internet with public ones. Compare `--servers 10.0.0.53,8.8.8.8` to see both.",
+        "**The `os` line** is what programs actually get: it includes the hosts file and VPN "
+        "resolvers. When it differs from `system`, look at the hosts file first.",
+        "**SRV records** (`_ldap._tcp.corp.example`, `_kerberos._udp...`) show which domain "
+        "controllers a Windows domain advertises.",
+    ],
+    "encode": [
+        "`basic` asks for the password (or reads `ENCODE_PASSWORD`) and prints the whole header;"
+        " `basic -d` shows the user and only the password's length.",
+        "Binary output (for example `gzip -d`) needs `-o FILE`, so it never garbles the terminal.",
+        "`base85` is the RFC 1924 alphabet that git and Python use; `ascii85` is the PDF and"
+        " PostScript one, with or without `<~ ~>`.",
+    ],
+    "envaudit": [
+        "**What is hidden:** values of names containing password, secret, token, key, auth, "
+        "credential, cookie, session, private or sig, names matching `ENVAUDIT_HIDE`, and "
+        "passwords inside URLs and connection strings. Hidden values show their length only.",
+        "**Shadowed commands:** a command found in two PATH folders runs from the first one; "
+        "use `whichall` to see each copy's version.",
+        "**Windows:** PATH folders compare case-insensitively and commands are found by "
+        "`PATHEXT` (`.exe`, `.cmd` and so on).",
+    ],
+    "envdiff": [
+        "Reads `.env`, `.properties`, YAML (every document merged in order), JSON and TOML,"
+        " flattened to dotted keys, so `server.port` in YAML matches `server.port=` in"
+        " properties.",
+        "Values stay hidden unless you pass `--show-values`; keys that look like secrets"
+        " (password, token, key, secret) stay hidden even then.",
+    ],
+    "epoch": [
+        "Numbers are read as seconds, millis, micros or nanos from their size (below 1e11 is"
+        " seconds). Say `--unit` when a value is ambiguous, such as a small millisecond count.",
+        "ISO text without an offset is read in the chosen zone (`--tz`, `EPOCH_TZ`, or this"
+        " computer's), which is what a person usually means.",
+    ],
 }
