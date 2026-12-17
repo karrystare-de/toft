@@ -182,3 +182,43 @@ def tenant_not_found(name: str, names: Sequence[str]) -> HandlerError:
     return HandlerError(
         ErrorCategory.NOT_FOUND, "TENANT_NOT_FOUND", f"{shown} does not exist", hint
     )
+
+
+def tenant_required(employer_names: Sequence[str]) -> HandlerError:
+    """TENANT_REQUIRED: no tenant was named and none is the only one. The hint lists the
+    employer tenants, or says how to make the first."""
+    if not employer_names:
+        hint = "Run: toft tenant create NAME"
+    else:
+        hint = (
+            f"Name the tenant: {', '.join(sorted(employer_names))}, or {PERSONAL} "
+            f"(toft --tenant NAME, toft.init(tenant=NAME) or {TENANT_VARIABLE}=NAME)."
+        )
+    return HandlerError(ErrorCategory.INVALID_INPUT, "TENANT_REQUIRED", "no tenant chosen", hint)
+
+
+def resolve_tenant(home: Path, requested: str | None = None) -> TenantContext:
+    """The context of the tenant a call runs in: `requested`, then `TOFT_TENANT`, then the
+    only employer tenant (personal is not counted). Refused: no such tenant
+    (TENANT_NOT_FOUND), none chosen (TENANT_REQUIRED), and while `TOFT_TENANT` is set, any
+    other tenant (TENANT_LOCKED). Resolving makes nothing."""
+    locked = os.environ.get(TENANT_VARIABLE) or None
+    if requested and locked and requested != locked:
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "TENANT_LOCKED",
+            f"this process works in tenant {locked!r} only",
+            f"{TENANT_VARIABLE} is set: leave the tenant out, or start a new process without "
+            f"{TENANT_VARIABLE} to work in another tenant.",
+        )
+    records = read_tenants(home)
+    name = requested or default_tenant(employers(records))
+    if name is None:
+        raise tenant_required(employers(records))
+    record = next((r for r in records if r.name == name), None)
+    if record is None:
+        error = tenant_not_found(name, [r.name for r in records])
+        if name == locked:
+            error.hint += f" {TENANT_VARIABLE} names it: change it or unset it."
+        raise error
+    return TenantContext.at(home, name, archived=record.archived)

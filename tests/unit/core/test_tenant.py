@@ -1,4 +1,5 @@
-"""toft.core.tenant: TOFT_HOME, the tenant name rule and a tenant's context."""
+"""toft.core.tenant: TOFT_HOME, the tenant name rule, a tenant's context and which tenant a
+call runs in."""
 
 from __future__ import annotations
 
@@ -7,9 +8,12 @@ from pathlib import Path
 
 import pytest
 
+from toft.contracts import Status
 from toft.core.catalog import Catalog
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.tenant import NAME_RULE, TenantContext, check_name, toft_home
+from toft.core.tenant import NAME_RULE, TenantContext, check_name, resolve_tenant, toft_home
+from toft.dispatch import Dispatcher, NullRunStore
+from toft.tenants import MODULE as TENANTS
 
 
 def test_toft_home_is_the_variable_or_dot_toft_in_the_user_folder(monkeypatch, tmp_path):
@@ -95,3 +99,81 @@ def test_a_tenant_name_is_checked_too(root):
     with pytest.raises(HandlerError) as e:
         TenantContext("Acme", root, None, False)
     assert e.value.code == "INVALID_NAME" and e.value.message.startswith("tenant name")
+
+
+def create(*names: str) -> Path:
+    """Create tenants through the tenant commands; TOFT_HOME."""
+    with Dispatcher(None, {}, NullRunStore()) as d:
+        d.register(TENANTS)
+        for name in names:
+            assert d.dispatch("tenant.create", name=name).status is Status.SUCCESS
+    return toft_home()
+
+
+def refused(home: Path, requested: str | None, code: str) -> HandlerError:
+    with pytest.raises(HandlerError) as e:
+        resolve_tenant(home, requested)
+    assert e.value.code == code and e.value.hint
+    return e.value
+
+
+def test_the_only_employer_tenant_is_taken_personal_is_not_counted():
+    home = create("acme")
+    ctx = resolve_tenant(home, None)
+    assert ctx == TenantContext("acme", home / "tenants" / "acme", None, False)
+    assert resolve_tenant(home, "personal").name == "personal"  # named, it is taken
+
+
+def test_with_no_tenant_the_hint_says_how_to_create_one():
+    home = toft_home()
+    e = refused(home, None, "TENANT_REQUIRED")
+    assert e.hint == "Run: toft tenant create NAME"
+    assert not home.exists()  # resolving makes nothing
+
+
+def test_with_two_employer_tenants_one_must_be_named_and_the_hint_lists_them():
+    home = create("beta", "acme")
+    e = refused(home, None, "TENANT_REQUIRED")
+    assert "acme, beta" in e.hint and "TOFT_TENANT=NAME" in e.hint and "--tenant" in e.hint
+    assert resolve_tenant(home, "beta").name == "beta"
+
+
+def test_toft_tenant_comes_before_the_only_employer_tenant(monkeypatch):
+    home = create("acme")
+    monkeypatch.setenv("TOFT_TENANT", "personal")
+    assert resolve_tenant(home, None).name == "personal"
+    create("beta")
+    monkeypatch.setenv("TOFT_TENANT", "beta")
+    assert resolve_tenant(home, None).name == "beta"
+    assert resolve_tenant(home, "beta").name == "beta"  # naming it again is fine
+
+
+def test_asking_for_another_tenant_than_toft_tenant_is_locked(monkeypatch):
+    home = create("acme", "beta")
+    monkeypatch.setenv("TOFT_TENANT", "acme")
+    for other in ("beta", "personal"):
+        e = refused(home, other, "TENANT_LOCKED")
+        assert e.category is ErrorCategory.PERMISSION
+        assert "'acme'" in e.message and "TOFT_TENANT" in e.hint
+
+
+def test_an_unknown_tenant_is_not_found_with_the_close_name(monkeypatch):
+    home = create("acme")
+    e = refused(home, "acmee", "TENANT_NOT_FOUND")
+    assert e.hint == "Did you mean `acme`? Tenants: acme, personal."
+    monkeypatch.setenv("TOFT_TENANT", "acmee")
+    e = refused(home, None, "TENANT_NOT_FOUND")
+    assert e.hint.startswith("Did you mean `acme`?") and "TOFT_TENANT names it" in e.hint
+    monkeypatch.delenv("TOFT_TENANT")
+    e = refused(toft_home().parent / "empty_home", "acme", "TENANT_NOT_FOUND")
+    assert e.hint.startswith("Run: toft tenant create NAME")
+
+
+def test_the_context_of_an_archived_tenant_says_archived():
+    home = create("acme")
+    with Dispatcher(None, {}, NullRunStore()) as d:
+        d.register(TENANTS)
+        d.dispatch("tenant.archive", name="acme")
+        assert resolve_tenant(home, "acme").archived is True
+        d.dispatch("tenant.unarchive", name="acme")
+        assert resolve_tenant(home, "acme").archived is False
