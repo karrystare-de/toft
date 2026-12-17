@@ -11,6 +11,9 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `module.py` | `ModuleSpec`: what every module and plugin exports as `MODULE`. |
 | `dispatcher.py` | The `Dispatcher`, `RunStore` and `NullRunStore`. |
 | `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations. |
+| `planner.py` | The `Planner` and its `Plan`: what main works out before a runtime call runs, and the `Ticket` it builds. |
+| `connectors.py` | `platform_owners`: which plugin owns a profile's platform. |
+| `wire.py` | `to_json` and `fields_to_json`: params and reports as the JSON values that cross to a runtime. |
 
 `HandlerError` (from `toft.core.errors`) is exported here too.
 
@@ -24,7 +27,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `module` | The module it belongs to: the first part of `name`. |
 | `params_cls` | Its keyword-only `Params` (see `toft.core.params`). The base `Params` takes none. |
 | `safety_tier` | `S0` reads only; `S1` changes something; `S2` changes something for good. |
-| `runs_in` | `"main"` (the default) or `"runtime"`, for anything that touches a driver or a remote system. |
+| `runs_in` | `"main"` (the default) or `"runtime"`, for anything that touches a driver or a remote system. A runtime operation may also have a `plan()` hook (see "Planning a runtime call"). |
 | `hidden` | `True`: left out of the CLI, completion and the facades. Default `False`. |
 | `child_only` | `True`: only another operation runs it; a top-level call is `CHILD_ONLY`. Default `False`. |
 
@@ -171,6 +174,11 @@ calls deeper than 8 is `DISPATCH_TOO_DEEP`: an operation that calls itself.
 Dispatcher gave a handler or its executor, so no caller can be forged; any other is
 `NOT_A_HANDLER_CONTEXT`. Call `context.dispatch`, not `dispatch_child`.
 
+`context.dispatch_for(module, operation, value=None, check=True, **params)` dispatches a
+child as another module: `request.caller` is `module`. It is for the module that provides
+the executor, which acts for a plugin when it applies the writes a job asked for. Any other
+module gets `NOT_EXECUTOR`, whose hint names the executor's module.
+
 ```python
 class Welcome(Handler):
     """Welcome someone, through hello.greet."""
@@ -195,6 +203,151 @@ dispatcher.close()
 ```text
 {'said': 'hello, ada'}
 ```
+
+## Planning a runtime call
+
+A runtime operation runs as a job: it gets everything it needs at the start, in one ticket,
+and can never ask main for more. So before it runs, main plans it with a `Planner`:
+
+1. It adds the plugin's base feature, its module's name (`hello`): the plugin with its
+   `run` extra.
+2. It plans every param whose metadata has `complete="profile"` with `planner.profile`.
+3. It runs the handler's own `plan(params, planner)` classmethod, if it has one.
+
+Every question runs now, through the Dispatcher, as the plugin's own module: owner checks see
+the plugin, not main, and run history records the question. The executor plans each call
+(you never build a `Planner` outside a unit test). A `plan()` hook may use:
+
+| Verb | What it does |
+|---|---|
+| `planner.feature(name)` | The runtime must install this feature, e.g. `db[oracle]`. |
+| `planner.profile(name)` | Resolves the profile (`vault.resolve`) and fetches its secret (`vault.secret`) now, keeping both answers for the job, and adds the feature of the plugin whose `connector_configs` holds the profile's platform: `db[oracle]` for an `oracle` profile. Returns the resolved profile, never the secret. A profile planned twice is fetched once. |
+| `planner.ask(operation, **params)` | Runs a main-side read now and keeps its report for the job, which gets it without asking main again. Only S0 operations: a write is planned with `defer`. Returns the report as the job sees it, in JSON values (a path as text, a set as a sorted list). |
+| `planner.child(operation, **params)` | The job may run this runtime operation itself, in the same runtime. It is planned too: its features, profiles, questions and writes join the plan. |
+| `planner.defer(operation, allocate=(), path_under=None, **params)` | The job may ask main to run this main-side write once it finishes. Each `defer` grants one write. `allocate` names params main fills now with a new id each; `defer` returns them, and the job leaves them out. `path_under` grants a folder instead of one path, for `storage.write_file` only. |
+| `planner.use_runtime(name, made_for=None)` | The call must run in this runtime (a pipeline's own). |
+
+`planner.dry_run` is true in a dry run and in explain. Then `defer` grants nothing (it still
+returns the ids) and an `ask` with `write=True` is refused, so the plan cannot write.
+`Planner.for_explain` plans the same way and never fetches a secret: `profile` still
+resolves the profile, so the features are right.
+
+```python
+from dataclasses import dataclass, field
+
+from toft.core.config import ModuleConfig
+from toft.core.params import Params
+from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Planner, Request
+
+
+@dataclass(frozen=True, kw_only=True)
+class TableParams(Params):
+    table: str = field(metadata={"help": "The table.", "positional": True})
+    id: str | None = field(default=None, metadata={"internal": True})
+
+
+class Where(Handler):
+    """Say where a table lives (a read, in main)."""
+
+    name = "hello.where"
+    module = "hello"
+    params_cls = TableParams
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report={"schema": "sales", "caller": request.caller})
+
+
+class Keep(Handler):
+    """Keep a table's name under an id main gives it (a write, in main)."""
+
+    name = "hello.keep"
+    module = "hello"
+    params_cls = TableParams
+    safety_tier = "S1"
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report={"id": request.params.id})
+
+
+class Fetch(Handler):
+    """Read a table, in a runtime."""
+
+    name = "hello.fetch"
+    module = "hello"
+    params_cls = TableParams
+    safety_tier = "S0"
+    runs_in = "runtime"
+
+    @classmethod
+    def plan(cls, params: TableParams, planner: Planner) -> None:
+        planner.feature("hello[fast]")
+        where = planner.ask("hello.where", table=params.table)  # runs now, in main
+        if where["schema"] == "sales":
+            planner.defer("hello.keep", table=params.table, allocate=("id",))
+
+    def on_handle(self, request: Request) -> Outcome:
+        raise NotImplementedError  # runs in a runtime, from the ticket
+
+
+dispatcher = Dispatcher(None, {}, NullRunStore())
+dispatcher.register(ModuleSpec("hello", ModuleConfig, (Where, Keep, Fetch)))
+
+# what the executor does before a runtime call; a unit test of a plan hook does the same
+planner = Planner(dispatcher._context("hello"), run_id="R1", temp_scope=None)
+plan = planner.plan(Fetch, TableParams(table="orders"))
+print(plan)
+print([(a.call.operation, dict(a.report)) for a in plan.answers])
+print([(d.call.operation, sorted(d.ids)) for d in plan.deferred])
+
+dry = Planner(dispatcher._context("hello"), run_id="R2", temp_scope=None, dry_run=True)
+print(dry.plan(Fetch, TableParams(table="orders")).deferred)
+```
+
+```text
+Plan(features=('hello', 'hello[fast]'), answers=1, children=0, deferred=1, runtime=None)
+[('hello.where', {'schema': 'sales', 'caller': 'hello'})]
+[('hello.keep', ['id'])]
+()
+```
+
+### The plan and its ticket
+
+`Plan` holds the features, the answers (`Answer`: the call and its report), the children
+(`Call`), the deferred writes (`DeferredGrant`, with `path_under` and the allocated `ids`),
+the runtime, the tenant and its environment, the run id, the call's temp scope and
+`planned_at`: main's local time, with its UTC offset, when planning started. The runtime
+fills `{date}` and `{time}` with it, so a folder planned before midnight is the one written
+after it.
+
+`plan.ticket(operation=..., params=..., configs=..., value_in=None, caller=None)` builds the
+single-use `toft.contracts.Ticket` from it, with a new ticket id, toft's version and main's
+version of each `toft-<name>` plugin its calls name. `ticket_params(params, caller)` gives
+the params a ticket carries: every field as JSON, less the internal fields of a top-level
+call. Calls in a plan are made with `call_of(module, operation, params)`: every param,
+defaults too, as JSON, so a call matches whether a param was given or left to its default.
+
+An answer can hold a secret (a profile's), so the ticket carries it, and no `repr` of a plan,
+a planner or a ticket shows params, answers or reports.
+
+### When planning is refused
+
+Every refusal raises a `HandlerError` whose hint says how to fix it, and the call fails
+before any runtime starts. A planned call that does not exist or has bad params gets the
+Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
+
+| Code | When |
+|---|---|
+| `ASK_NOT_READ_ONLY` | `ask` was given an operation that is not S0. Plan the write with `defer`. (`profile` fetches `vault.secret` itself, whatever its tier.) |
+| `NOT_A_MAIN_OPERATION` | `ask` or `defer` was given a runtime operation: use `child`. |
+| `NOT_A_RUNTIME_OPERATION` | `child` was given an operation that runs in main: use `ask` or `defer`. |
+| `NOT_JSON` | An `ask` answer holds a value JSON cannot carry (bytes, a date, a decimal). The message names its type, never the value. |
+| `PROFILE_PLATFORM_UNOWNED` | No registered plugin's `connector_configs` holds the profile's platform. Raised before the secret is fetched. |
+| `PLAN_CYCLE` | A `child` loops back to an operation being planned. The hint shows the loop. The same child planned by two siblings is fine. |
+| `PLAN_WRITE_IN_DRY_RUN` | `ask` was given `write=True` in a dry run or explain. |
+| `INVALID_ALLOCATE` | `allocate` names a param the deferred operation does not have (with a close name and its params), or one the call also gives. |
+| `PATH_UNDER_NOT_SUPPORTED` | `path_under` was given for an operation other than `storage.write_file`. |
+| `TENANT_ARCHIVED` | In an archived tenant, a planned child or deferred write is not S0. |
 
 ## Tests
 

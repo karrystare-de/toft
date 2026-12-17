@@ -126,8 +126,8 @@ class HandlerContext:
         **params: Any,
     ) -> ExecutionResult:
         """Like `dispatch`, but as module `module`: the executor's module acting for a plugin
-        (planning its job, applying the writes the job asked for). Only the module that
-        provides the executor may; any other is NOT_EXECUTOR."""
+        (applying the writes its job asked for). Only the module that provides the executor
+        may; any other is NOT_EXECUTOR."""
         result = self.dispatcher.dispatch_for(self, module, operation, value, **params)
         return _checked(result, check)
 
