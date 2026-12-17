@@ -513,7 +513,7 @@ def test_a_child_that_loops_back_is_a_plan_cycle(tenant):
 
 def test_the_same_child_planned_by_two_siblings_is_fine(tenant):
     plan = planner(cycles(tenant), "cyc").plan(_Twice, QueryParams())
-    # in planning order, depth first; the leaf both plan is allowed once
+    # in planning order, depth first; the leaf they both plan is listed once
     assert [c.operation for c in plan.children] == ["cyc.left", "cyc.leaf", "cyc.right"]
 
 
