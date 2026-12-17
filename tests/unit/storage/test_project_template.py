@@ -483,3 +483,13 @@ def test_purpose_and_classification_come_from_the_config_too(d, uv):
     assert (report["purpose"], report["classification"]) == ("FX", "internal")
     shown = ok(d.dispatch("storage.show", scope="p"))
     assert (shown["purpose"], shown["kind"]) == ("FX", "project")
+
+
+def test_a_folder_holding_every_template_file_gets_no_git(d, home, files, uv):
+    make(d, scope="x")
+    assert projects.remove_tree(files / "x/.git")
+    with StorageCatalog.for_tenant(TenantContext.at(home, "acme")) as cat, cat.transaction():
+        cat.removed("x")  # the folder stays, as if made by hand
+    report = make(d, scope="x")
+    assert report["files"] == [] and report["first_commit"] is None
+    assert "every file" in report["note"] and not (files / "x/.git").exists()

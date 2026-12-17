@@ -126,15 +126,16 @@ def clean_variables(temp: Path) -> dict[str, str]:
 
 
 def without_toft(path: str) -> str:
-    """`path` (a PATH value) without toft's own environment, nor any folder holding a `toft`
-    command (a uv tool or pipx install of it)."""
-    own = os.path.normcase(os.path.abspath(sys.prefix))
+    """`path` (a PATH value) without toft's own venv, nor any folder holding a `toft` command
+    (a uv tool or pipx install of it). A toft run from a Python that is no venv has no
+    environment of its own to drop: its prefix may be `/usr`, which every program needs."""
+    own = os.path.normcase(os.path.abspath(sys.prefix)) if sys.prefix != sys.base_prefix else None
     kept = []
     for entry in path.split(os.pathsep):
         if not entry:
             continue
         full = os.path.normcase(os.path.abspath(entry))
-        if full == own or full.startswith(own.rstrip(os.sep) + os.sep):
+        if own is not None and (full == own or full.startswith(own.rstrip(os.sep) + os.sep)):
             continue
         if any(os.path.isfile(os.path.join(entry, name)) for name in TOFT_COMMANDS):
             continue
@@ -259,6 +260,11 @@ def scaffold(
     made_repo = False
 
     def undo() -> None:
+        for path in reversed(written):
+            path.unlink(missing_ok=True)
+        for path in reversed(folders):
+            with contextlib.suppress(OSError):  # one that gained a file of someone else's
+                path.rmdir()
         if made_repo and not remove_tree(repo):
             raise HandlerError(
                 ErrorCategory.RESOURCE,
@@ -266,11 +272,6 @@ def scaffold(
                 f"making project {row.name!r} failed, and its new .git could not be removed",
                 f"Close the programs using {root}, delete its .git folder, then retry.",
             )
-        for path in reversed(written):
-            path.unlink(missing_ok=True)
-        for path in reversed(folders):
-            with contextlib.suppress(OSError):
-                path.rmdir()
 
     try:
         kept = []
@@ -296,6 +297,8 @@ def scaffold(
                 "the folder already holds a git repository, so toft made no commit: add "
                 f"and commit the new files with toft storage git {row.name} add ."
             )
+        elif not written:
+            report["note"] = "the folder already held every file of the template: no git init"
         else:
             made_repo = True
             env = clean_variables(project_temp(tenant, row))

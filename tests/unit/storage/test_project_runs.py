@@ -579,3 +579,15 @@ def test_handlers_are_registered_with_the_storage_module():
     tiers = {h.name: h.safety_tier for h in STORAGE.handlers}
     assert (tiers["storage.lint"], tiers["storage.test"]) == ("S0", "S0")
     assert (tiers["storage.run"], tiers["storage.format"], tiers["storage.git"]) == ("S1",) * 3
+
+
+def test_a_toft_on_a_plain_python_keeps_its_prefix_on_path(monkeypatch, tmp_path):
+    """Only a venv is toft's own to drop: a plain Python's prefix may be /usr."""
+    usr = tmp_path / "usr"
+    (usr / "bin").mkdir(parents=True)
+    monkeypatch.setenv("PATH", str(usr / "bin"))
+    monkeypatch.setattr(sys, "prefix", str(usr))
+    monkeypatch.setattr(sys, "base_prefix", str(usr))
+    assert projects.clean_variables(tmp_path)["PATH"] == str(usr / "bin")
+    monkeypatch.setattr(sys, "base_prefix", str(tmp_path / "base"))  # a venv at usr
+    assert projects.clean_variables(tmp_path)["PATH"] == ""

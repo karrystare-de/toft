@@ -9,7 +9,7 @@ set of variables. Nothing in the project can reach toft.
 
 **Blocked by:** 09 Runs and their logs, 10 Scopes and scoped paths
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "The project template", "Running project tasks", "Storage as the Makefile",
 "Where work runs", "Project boundary strength", "Project QoL", "Tests"
@@ -22,7 +22,7 @@ tests to start from.
 
 ## Acceptance criteria
 
-- [ ] `toft storage create NAME --kind project` takes `ProjectConfig(python, dependencies,
+- [x] `toft storage create NAME --kind project` takes `ProjectConfig(python, dependencies,
   tasks, env, secrets, purpose, classification, kind)` and writes a `pyproject.toml` with a
   build setting (so `uv sync` installs `src/<package>/` in editable mode), a `dev` group (ruff,
   pytest, pytest-cov, ipykernel, debugpy, each with a lower bound and a cap on the next major),
@@ -30,48 +30,48 @@ tests to start from.
   (`testpaths = ["tests"]`, coverage of the package) and `[tool.toft.tasks]` with
   `lint = "ruff check ."`, `format = "ruff format ."` and `test = "pytest"`. Tasks passed in
   `ProjectConfig.tasks` are added next to them and win on a clash.
-- [ ] The project has `src/<package>/`, `tests/` with a `conftest.py` and one passing test that
+- [x] The project has `src/<package>/`, `tests/` with a `conftest.py` and one passing test that
   imports the package, `notebooks/`, `inputs/` and `outputs/` (git-ignored but kept as
   folders), `AGENTS.md` pointing coding agents at the context package (`.toft/docs/`) and the
   project's rules, a `CLAUDE.md` that imports it, `README.md`, `CHANGELOG.md`, `.editorconfig`,
   `.python-version`, and a `.gitignore` that also ignores `.toft/`.
-- [ ] `.vscode/` has `settings.json` (the project's `.venv` as the interpreter, Test Explorer on
+- [x] `.vscode/` has `settings.json` (the project's `.venv` as the interpreter, Test Explorer on
   `tests/`, ruff as the formatter on save, notebooks on the project's venv, caches hidden, the
   uv toft uses on the terminal's path), `launch.json` (attach to a debug run toft starts, and
   debug the current test file), `tasks.json` (lint, format, test, sync, lock, add a package and
   a debug run, each calling main's own `toft` from outside the project's venv and variables)
   and `extensions.json` (Python, Pylance, Ruff, Jupyter). Unit tests read the generated files.
-- [ ] Each kind gets its extras: `library` is ready to build and version, with the CHANGELOG
+- [x] Each kind gets its extras: `library` is ready to build and version, with the CHANGELOG
   in use; `script` has a `[project.scripts]` entry for the package's `__main__`; `prototype`
   and `experiment` have a first notebook in `notebooks/`; `benchmark` has a `benchmarks/`
   folder with one benchmark run by a `bench` task.
-- [ ] Creation ends with `git init` and one first commit, made with hooks and fsmonitor off;
+- [x] Creation ends with `git init` and one first commit, made with hooks and fsmonitor off;
   the template adds no git hooks. Without git it fails with `NOT_INSTALLED` and a hint to
   install it. A create that fails part-way leaves no scope row, folder or `.git` behind.
-- [ ] `storage.run SCOPE TASK` runs a `[tool.toft.tasks]` entry in the project's folder and
+- [x] `storage.run SCOPE TASK` runs a `[tool.toft.tasks]` entry in the project's folder and
   venv, records the task and its exit code (never its extra arguments) and fails with
   `TASK_FAILED` when the task does. With no task in a terminal it lists the tasks, the default
   ones included, and asks which to run; elsewhere the hint names them. An unknown task is
   `TASK_NOT_FOUND`, with a close-name suggestion and the `[tool.toft.tasks]` line to add.
-- [ ] `storage.lint SCOPE [ARGS...]` (S0), `storage.format SCOPE [--check]` (S1, `--check`
+- [x] `storage.lint SCOPE [ARGS...]` (S0), `storage.format SCOPE [--check]` (S1, `--check`
   passed to the task) and `storage.test SCOPE [ARGS...]` (S0) run the `lint`, `format` and
   `test` tasks, with extra arguments passed on (`toft storage test SCOPE -k name`). An
   integration test, marked as needing uv and the package index, shows a new project's `lint`,
   `format --check` and `test` passing straight away.
-- [ ] `storage.git SCOPE ARGS...` (S1) runs the machine's git in the project's folder with
+- [x] `storage.git SCOPE ARGS...` (S1) runs the machine's git in the project's folder with
   hooks and fsmonitor off. A first argument that is an option is refused (`INVALID_PARAMS`),
   so `-c` cannot switch hooks back on. Without git it is `NOT_INSTALLED` with a hint. `push`
   and `pull` use the owner's own git setup, and toft stores no git credentials.
-- [ ] Every run toft starts in a project gets a clean set of variables: no `TOFT_*`, no session
+- [x] Every run toft starts in a project gets a clean set of variables: no `TOFT_*`, no session
   token, toft not on its path, `UV_NO_CONFIG=1`, and `TEMP`, `TMP` and `TMPDIR` inside the
   tenant's `temp/`. `ProjectConfig` refuses `env` and `secrets` names toft reserves (`TOFT_*`,
   `UV_*`, `PYTHON*`, `LD_*`, `DYLD_*`) with `INVALID_CONFIG`. A project whose
   `[tool.toft.secrets]` asks for secrets is refused with `SECRET_NOT_APPROVED` until they are
   approved (ticket 39). The project never installs from the package store.
-- [ ] Every operation here refuses a scope that is not a project, a runtime included
+- [x] Every operation here refuses a scope that is not a project, a runtime included
   (`NOT_A_PROJECT`, hint: `toft storage create NAME --kind project`). No secret is ever written
   into a project's files: no `.env`, no `launch.json` value.
-- [ ] Scope and task names complete in the shell, `@last` works, and `--json` prints each
+- [x] Scope and task names complete in the shell, `@last` works, and `--json` prints each
   result.
-- [ ] The storage README, the help text of each new operation and the ticket's status are
+- [x] The storage README, the help text of each new operation and the ticket's status are
   updated (`Status: done`, criteria ticked).
