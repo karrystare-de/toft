@@ -371,12 +371,12 @@ toft storage uv work/fx -- export -o requirements.txt
 | `lock SCOPE` | S1 | `uv lock` |
 | `upgrade SCOPE [PKG...]` | S1 | `uv lock --upgrade` (or `--upgrade-package PKG` each), then toft's sync |
 | `outdated SCOPE` | S0 | `uv pip list --outdated` on the project's venv (`VENV_MISSING` before a sync) |
-| `python_pin SCOPE PYTHON` | S1 | `uv python pin PYTHON` (`3.13` or `3.13.1`; uv checks it against `requires-python`), then toft's sync |
+| `python_pin SCOPE PYTHON` | S1 | `uv python pin PYTHON` (`3.13` or `3.13.1`; uv refuses one outside `requires-python`), then toft's sync |
 | `uv SCOPE ARGS...` | S1 | any uv command that stays on the project (below) |
 
 Each runs in the project's folder with the run's clean variables, `UV_NO_CONFIG=1` (so no
 `uv.toml` of yours or the project's applies), the project's Python from `.python-version`,
-and the package index from main's environment; never the package store. A package is a plain
+and the package index from main's variables; never the package store. A package is a plain
 requirement (`polars`, `'httpx>=0.27'`): a URL, a path, an option or toft itself is
 `INVALID_PARAMS`. The report and run history keep uv's exit code; a uv command that fails is
 `UV_FAILED` (`SYNC_FAILED` for the sync) with the code and uv's reason, redacted, and its
@@ -392,7 +392,7 @@ Anything else is `UV_COMMAND_REFUSED`, before anything starts: `uv tool`, `uv se
 `uv cache`, `uv python install`/`uninstall`, `uv run` (use `toft storage run`), `uv venv`
 (use `toft storage sync`), `uv pip compile`/`sync`, and a command toft does not know. So are
 the options that reach beyond the project: an index (`--index-url`, `--index`,
-`--find-links`; it comes from main's environment), `--emit-index-url` (it would copy the
+`--find-links`; it comes from main's variables), `--emit-index-url` (it would copy the
 index's login into a file), `--target`, `--prefix`, `--system`, `--user`, `--active`,
 `--config-file`, `--keyring-provider`, requirement files (`-r`, `-c`), and any option toft
 does not know. A path (`--project`, `--directory`, `--cache-dir`, `--python`, `-o`, a

@@ -131,7 +131,7 @@ def test_an_index_s_password_never_shows(d, root, monkeypatch, capsys):
     result = d.dispatch("storage.add", scope="p", packages=("six",))
     assert result.errors[0].code == "UV_FAILED"
     shown = capsys.readouterr().err + json.dumps(result.to_dict())
-    assert "***" in shown
+    assert "<redacted>" in shown or "<connection string>" in shown
     for secret in ("Fake-Pa55word", "T0ken", "127.0.0.1"):
         assert secret not in shown, secret
     assert "six" not in dependencies(root)  # uv add changes nothing it can't lock

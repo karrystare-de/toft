@@ -19,6 +19,7 @@ from toft import modules
 from toft.cli import main
 from toft.contracts import ExecutionResult
 from toft.core.config import ModuleConfig
+from toft.core.redact import REDACTED, Scrubber
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, ModuleSpec, NullRunStore, RunLog, RunStart, Shortcut
 from toft.storage import MODULE as STORAGE
@@ -65,9 +66,9 @@ class FakeUv:
         call = Call(list(argv), Path(cwd), dict(env), tuple(hide))
         self.calls.append(call)
         command = argv[1] if argv[1] not in ("pip", "python") else " ".join(argv[1:3])
-        for line in self.says.get(command, []):
-            for text in hide:
-                line = line.replace(text, "***")
+        scrubber = Scrubber(hide)  # as spawn shows a line
+        for said in self.says.get(command, []):
+            line = scrubber.scrub(said)
             sys.stderr.write(line + "\n")
             if tail is not None:
                 tail.append(line + "\n")
@@ -284,6 +285,44 @@ def test_an_option_that_reaches_beyond_the_project_is_refused(d, project, fake, 
     e = err(d.dispatch("storage.uv", scope="p", args=args), "UV_COMMAND_REFUSED")
     assert "option" in e.message and "storage.uv runs uv on the project alone" in e.hint
     assert not fake.calls
+
+
+REFUSAL_SENTENCES = {
+    ("sync", "--directory", ".."): "the path given to --directory leads outside the project's "
+    "folder",
+    ("add", "../lib"): "a path given to uv leads outside the project's folder",
+    ("lock", "--index-url", "x"): "storage.uv does not pass the option --index-url to uv: ",
+    ("lock", "--frob"): "storage.uv does not pass an option it does not know to uv",
+    ("tool", "list"): "storage.uv does not run uv tool: ",
+    ("python", "install", "3.13"): "storage.uv does not run uv python install: ",
+    ("frobnicate",): "storage.uv does not run this uv command: ",
+}
+
+
+def test_a_refusal_is_a_sentence(d, project, fake):
+    for args, start in REFUSAL_SENTENCES.items():
+        e = err(d.dispatch("storage.uv", scope="p", args=args), "UV_COMMAND_REFUSED")
+        assert e.message.startswith(start), e.message
+
+
+TOKEN = "ghp_S3cretT0kenXYZ0123456789abcdef"
+
+
+@pytest.mark.parametrize(
+    "args",
+    [(TOKEN,), ("pip", TOKEN), ("python", TOKEN), ("lock", f"--{TOKEN}"), ("lock", f"-{TOKEN}")],
+)
+def test_a_refusal_never_repeats_a_word_uv_does_not_know(recorded, fake, args):
+    """It may be a token pasted in the wrong place: run history keeps the error."""
+    d, store = recorded
+    e = err(d.dispatch("storage.uv", scope="p", args=args), "UV_COMMAND_REFUSED")
+    kept = e.message + e.hint + repr(store.started_runs) + repr(store.results)
+    assert "S3cret" not in kept
+
+
+def test_a_setting_for_one_package_is_no_path(d, project, fake):
+    ok(d.dispatch("storage.uv", scope="p", args=("lock", "--config-settings-package", "x:y=z")))
+    ok(d.dispatch("storage.uv", scope="p", args=("lock", "-C", "editable_mode=compat")))
 
 
 def test_a_refused_index_says_where_the_index_comes_from(d, project, fake):
@@ -616,8 +655,8 @@ def test_the_network_settings_never_show(recorded, monkeypatch, capsys, op):
     e = err(result, code)
     shown = capsys.readouterr().err
     assert "exit code 3" in e.message and "Failed to fetch" in e.message
-    assert "HTTPS_PROXY ***" in shown and "GET ***/polars/" in shown
-    assert "UV_INDEX corp=***" in shown or "UV_EXTRA_INDEX_URL ***" in shown
+    assert "HTTPS_PROXY <" in shown and f"GET {REDACTED}/polars/" in shown
+    assert "UV_INDEX corp=<" in shown or "UV_EXTRA_INDEX_URL <" in shown
     everything = shown + json.dumps(result.to_dict()) + repr(store.started_runs)
     everything += repr(store.results) + repr([log.text for log in store.logs if log])
     assert store.logs[-1] is not None and "Caused by" in store.logs[-1].text

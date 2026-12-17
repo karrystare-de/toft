@@ -6,11 +6,11 @@ from __future__ import annotations
 import pytest
 
 from toft.core.errors import HandlerError
-from toft.core.packages import check_packages, normal
+from toft.core.packages import normalized_name, plain_packages
 
 
 def test_plain_requirements_pass_with_their_spaces_squeezed():
-    assert check_packages(["requests", "requests  >= 2.31", "pytest[x]>=8"]) == (
+    assert plain_packages(["requests", "requests  >= 2.31", "pytest[x]>=8"], flag="--package") == (
         "requests",
         "requests >= 2.31",
         "pytest[x]>=8",
@@ -33,7 +33,7 @@ def test_plain_requirements_pass_with_their_spaces_squeezed():
 )
 def test_a_refused_spec_is_named_by_position_never_by_value(spec):
     with pytest.raises(HandlerError) as caught:
-        check_packages(["requests", spec], flag="PKG")
+        plain_packages(["requests", spec], flag="PKG")
     e = caught.value
     assert e.code == "INVALID_PARAMS" and e.message.startswith("PKG #2 is ")
     assert "UNKNOWN-S3CRET-7" not in e.message + (e.hint or "")
@@ -43,11 +43,11 @@ def test_a_refused_spec_is_named_by_position_never_by_value(spec):
 @pytest.mark.parametrize("spec", ["toft", "Toft_Db", "toft-dataset>=1", "TOFT.kit"])
 def test_toft_itself_is_refused(spec):
     with pytest.raises(HandlerError) as caught:
-        check_packages([spec])
+        plain_packages([spec], flag="--package")
     e = caught.value
     assert e.code == "INVALID_PARAMS" and e.message.startswith("--package #1 is part of toft")
     assert e.hint
 
 
 def test_normal_is_the_one_comparable_form():
-    assert normal("Foo_Bar.baz") == "foo-bar-baz"
+    assert normalized_name("Foo_Bar.baz") == "foo-bar-baz"

@@ -273,7 +273,8 @@ def test_the_syncs_output_never_shows_an_index_url(d, project, monkeypatch, caps
     capsys.readouterr()
     e = err(d.dispatch("storage.test", scope="p"), "SYNC_FAILED")
     shown = capsys.readouterr().err
-    assert "UV_INDEX_URL ***" in shown and "UV_INDEX corp=***" in shown  # the rest stays
+    # each value is replaced by core's Scrubber; the names stay
+    assert "UV_INDEX_URL <" in shown and "UV_INDEX corp=<" in shown
     hidden = ("1ndex-s3cret", "c0rp-s3cret", "tok:", "me:", "example/simple", ".example")
     for secret in hidden:
         assert secret not in shown and secret not in e.message + (e.hint or "")

@@ -1,24 +1,30 @@
-"""uv on a project, and never beyond it: what `storage.uv` may run (`check_command`), what a
-project's own uv settings may say (`reaching_settings`), and uv's reason for a failure
-(`reason`).
+"""uv on a project, and never beyond it: what `storage.uv` may run (`allowed_command`), what
+a project's own uv settings may say (`refuse_reaching_settings`), the index and proxy values
+a run's output hides (`network_secrets`), and running uv itself (`run_uv`, `sync`), with its
+reason for a failure (`reason`).
 
 Every uv call toft makes in a project runs in the project's folder, with its clean variables
-and `UV_NO_CONFIG=1` (`projects`). These rules keep it there: not in another folder, not on
-the package store, not on an index main's environment does not name, and never into a venv
-or a Python other than the project's own. They are an allow rule: a command, or an option,
-that is not here is refused, whatever a later uv adds. The option lists are uv 0.13's, for
-the commands allowed."""
+and `UV_NO_CONFIG=1`. These rules keep it there: not in another folder, not on the package
+store, not on an index main's variables do not name, and never into a venv or a Python other
+than the project's own. They are an allow rule: a command, or an option, that is not here is
+refused, whatever a later uv adds. The option lists are uv 0.13's, for the commands allowed."""
 
 from __future__ import annotations
 
 import os
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections import deque
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import IO, Any, Protocol
+from urllib.parse import SplitResult, urlsplit
 
+from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.redact import redact
+from toft.storage.catalog import ScopeRow
+from toft.storage.configs import PROXY_VARIABLES, UV_INDEX_VARIABLES
 
 # -- commands --------------------------------------------------------------------------------
 
@@ -34,12 +40,36 @@ GROUPS: dict[str, tuple[str, ...]] = {
 ALLOWED = f"{', '.join(PROJECT_COMMANDS)}, help, " + ", ".join(
     f"{group} ({', '.join(subs)})" for group, subs in GROUPS.items()
 )
+SHARED_PYTHONS = "it changes the Pythons every project shares"
+REQUIREMENT_FILE = (
+    "uv reads more from a requirement file (options, an index, paths) than toft looks into"
+)
+# uv's other commands, which storage.uv names when it refuses one: why each is refused
+REFUSED_COMMANDS = {
+    "tool": "it installs and runs tools outside the project",
+    "self": "it changes uv itself",
+    "cache": "it acts on uv's cache, which every project shares",
+    "run": "a command runs in the project as one of its tasks",
+    "init": "toft makes a project",
+    "venv": "toft makes the project's venv when it syncs it",
+    "auth": "the index's login comes from main's variables",
+    "publish": "it uploads beyond the project",
+    "format": "the project formats with its own task",
+    "generate-shell-completion": "it does not act on the project",
+    "pip compile": REQUIREMENT_FILE,
+    "pip sync": REQUIREMENT_FILE,
+    "python install": SHARED_PYTHONS,
+    "python uninstall": SHARED_PYTHONS,
+    "python upgrade": SHARED_PYTHONS,
+    "python update-shell": "it changes the user's shell settings",
+}
 # a refused command that another toft operation does instead
 INSTEAD = {
     "run": "To run a command in the project, make it a project task and run it: toft "
     "storage run {scope} TASK.",
     "venv": "toft storage sync {scope} makes the project's venv.",
     "init": "toft storage create NAME --kind project makes a project.",
+    "format": "toft storage format {scope} formats it.",
     "python install": "A sync installs the Python the project pins: toft storage python_pin "
     "{scope} 3.13.",
 }
@@ -103,7 +133,7 @@ SHORT = {
 SHORT_FOR = {"pip show": {"f": "--files"}, "build": {"o": "--out-dir"}}
 
 INDEX_WHY = (
-    "the index comes from main's environment (UV_INDEX_URL, UV_EXTRA_INDEX_URL, UV_INDEX, "
+    "the index comes from main's variables (UV_INDEX_URL, UV_EXTRA_INDEX_URL, UV_INDEX, "
     "UV_DEFAULT_INDEX), never from a call or the project"
 )
 VENV_WHY = "it would install, or pin, beyond the project's own venv and its .python-version"
@@ -126,25 +156,39 @@ REFUSED_OPTIONS = {
     **dict.fromkeys(
         ("--requirements", "--constraints", "--build-constraints", "--overrides", "--excludes",
          "--script"),
-        "uv reads more from that file (options, an index, paths) than toft checks: name the "
-        "packages instead",
+        f"{REQUIREMENT_FILE}: name the packages instead",
     ),
     "--keyring-provider": "it makes uv run a command to find credentials",
     "--config-file": "toft's uv reads no config file (UV_NO_CONFIG=1)",
     **dict.fromkeys(
         ("--allow-insecure-host", "--cert", "--python-downloads-json-url"),
-        "uv's network settings come from main's environment (HTTPS_PROXY, SSL_CERT_FILE, "
+        "uv's network settings come from main's variables (HTTPS_PROXY, SSL_CERT_FILE, "
         "UV_NATIVE_TLS)",
     ),
 }  # fmt: skip
 # options that take a value in one command and none in another (`pip install -e PATH`,
 # `pip list -e`): what follows is their value when it is no option
 MAYBE_OPTIONS = frozenset({"--editable", "--no-binary"})
+KNOWN_OPTIONS = VALUE_OPTIONS | FLAG_OPTIONS | MAYBE_OPTIONS | REFUSED_OPTIONS.keys()
+UNKNOWN_OPTION = "storage.uv does not pass an option it does not know to uv"
 WILDCARDS = re.compile(r"[*?\[]")
-URL = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
-# a package from a URL or a path: `name[extras] @ where`
-REFERENCE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\s*(\[[^\]]*\])?\s*@\s*(?P<url>.+)$")
 DRIVE = re.compile(r"^[A-Za-z]:")
+# a requirement from a URL or a path (PEP 508): `name[extras] @ where[ ; marker]`
+DIRECT_REFERENCE = re.compile(
+    r"^\s*[A-Za-z0-9][A-Za-z0-9._-]*\s*(?:\[[^\]]*\])?\s*@\s*(?P<target>.*?)\s*(?:\s;.*)?$"
+)
+
+
+class Folder(Protocol):
+    """The project's folder, as the rules here ask about it."""
+
+    def inside(self, path: str) -> bool:
+        """Whether `path` (relative to the folder) stays in it, links followed."""
+        ...
+
+    def holds(self, name: str) -> bool:
+        """Whether the folder holds an entry `name` (a link too, wherever it leads)."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -177,10 +221,11 @@ class UvCommand:
         return self.words[0] == "pip"
 
 
-def check_command(args: Sequence[str], root: Path, scope: str) -> UvCommand:
+def allowed_command(args: Sequence[str], folder: Folder, scope: str) -> UvCommand:
     """`args` (a uv command and its words) as a command `storage.uv` runs on the project in
-    `root`: INVALID_PARAMS when the first word is no command, UV_COMMAND_REFUSED when a
-    command, an option or a path would take uv beyond the project."""
+    `folder`: INVALID_PARAMS when the first word is no command, UV_COMMAND_REFUSED when a
+    command, an option or a path would take uv beyond the project. A refusal names only
+    what uv itself has: a word it does not know may be a token pasted in the wrong place."""
     if not args or args[0].startswith("-"):
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
@@ -192,32 +237,42 @@ def check_command(args: Sequence[str], root: Path, scope: str) -> UvCommand:
     group = args[0]
     if group in GROUPS:
         sub = args[1] if len(args) > 1 else ""
-        if sub not in GROUPS[group]:
-            raise _refused(f"uv {group} {sub}".rstrip(), "it does not act on the project", scope)
         words: tuple[str, ...] = (group, sub)
+        if sub not in GROUPS[group]:
+            name = f"{group} {sub}"
+            what = f"uv {name}" if name in REFUSED_COMMANDS else f"this uv {group} command"
+            why = REFUSED_COMMANDS.get(name, "toft does not know it")
+            raise _refused(f"run {what}", why, scope, INSTEAD.get(name))
     elif group in PROJECT_COMMANDS or group == "help":
         words = (group,)
     else:
-        raise _refused(f"uv {group}", "it does not act on the project", scope)
+        what = f"uv {group}" if group in REFUSED_COMMANDS else "this uv command"
+        why = REFUSED_COMMANDS.get(group, "toft does not know it")
+        raise _refused(f"run {what}", why, scope, INSTEAD.get(group))
     rest = tuple(args[len(words) :])
-    return UvCommand(words, rest, _checked_words(" ".join(words), rest, root, scope))
+    return UvCommand(words, rest, _options_given(" ".join(words), rest, folder, scope))
 
 
-def _refused(what: str, why: str, scope: str) -> HandlerError:
-    instead = INSTEAD.get(what.removeprefix("uv "), "").format(scope=scope)
+def _refused(what: str, why: str, scope: str, instead: str | None = None) -> HandlerError:
+    return _refusal(f"storage.uv does not {what}: {why}", scope, instead)
+
+
+def _refusal(message: str, scope: str, instead: str | None = None) -> HandlerError:
     return HandlerError(
         ErrorCategory.PERMISSION,
         "UV_COMMAND_REFUSED",
-        f"toft runs no {what} in a project: {why}",
-        (instead + " " if instead else "")
+        message,
+        (instead.format(scope=scope) + " " if instead else "")
         + f"storage.uv runs uv on the project alone: {ALLOWED}, each with options that stay "
         f"in the project's folder. Run anything else in VS Code's terminal.",
     )
 
 
-def _checked_words(command: str, words: Sequence[str], root: Path, scope: str) -> frozenset:
-    """Check each word after the command: every option must be one uv has and toft takes,
-    and every path stay in the project. The options given, by long name."""
+def _options_given(
+    command: str, words: Sequence[str], folder: Folder, scope: str
+) -> frozenset[str]:
+    """The options in the words after the command, by long name, once each word passed the
+    rules: every option one uv has and toft takes, every path in the project."""
     given: set[str] = set()
     at = 0
     while at < len(words):
@@ -225,21 +280,21 @@ def _checked_words(command: str, words: Sequence[str], root: Path, scope: str) -
         at += 1
         if word == "--":  # what follows is the command's own words
             for rest in words[at:]:
-                _check_value(rest, None, root, scope)
+                _refuse_reaching_value(rest, None, folder, scope)
             break
         if not word.startswith("-") or word == "-":
-            _check_value(word, None, root, scope)
+            _refuse_reaching_value(word, None, folder, scope)
             continue
         for option, value in _options(word, command, scope):
-            _check_option(option, command, scope)
+            _refuse_option(option, command, scope)
             given.add(option)
-            # a value is never taken from a word that is an option: that word is checked
+            # a value is never taken from a word that is an option: that word is looked at
             # as one, so nothing is let through as a value uv would read as an option
             following = words[at] if at < len(words) else "-"
             if value is None and _takes_value(option) and not following.startswith("-"):
                 value, at = following, at + 1
             if value is not None:
-                _check_value(value, option, root, scope)
+                _refuse_reaching_value(value, option, folder, scope)
     return frozenset(given)
 
 
@@ -254,7 +309,7 @@ def _options(word: str, command: str, scope: str) -> Iterator[tuple[str, str | N
     for i, letter in enumerate(letters):
         option = SHORT_FOR.get(command, {}).get(letter) or SHORT.get(letter)
         if option is None:
-            raise _refused(f"option -{letter}", "toft does not know it", scope)
+            raise _refusal(UNKNOWN_OPTION, scope)
         if not _takes_value(option):
             yield option, None
             continue
@@ -267,35 +322,44 @@ def _takes_value(option: str) -> bool:
     return option in VALUE_OPTIONS or option in MAYBE_OPTIONS
 
 
-def _check_option(option: str, command: str, scope: str) -> None:
+def _refuse_option(option: str, command: str, scope: str) -> None:
+    if option not in KNOWN_OPTIONS:
+        raise _refusal(UNKNOWN_OPTION, scope)
     why = REFUSED_OPTIONS.get(option)
     if why is None and option == "--python" and command.startswith("pip "):
         why = "toft points uv pip at the project's own venv"
-    if why is None and option not in VALUE_OPTIONS | FLAG_OPTIONS | MAYBE_OPTIONS:
-        why = "toft does not know it"
     if why is not None:
-        raise _refused(f"option {option}", why, scope)
+        raise _refused(f"pass the option {option} to uv", why, scope)
 
 
-def _check_value(value: str, option: str | None, root: Path, scope: str) -> None:
+def _refuse_reaching_value(value: str, option: str | None, folder: Folder, scope: str) -> None:
     """A word given to uv: a local file URL is refused, a network URL passes (a package's
-    `name @ URL` too), and a path (always, for a path option; a word that names a file in
-    the project too) must stay in the project. `--python`'s is a version request (`3.12`)
-    or a path in the project."""
+    `name @ URL` too), and a path must stay in the project: a path option's value, a
+    `--python` that names a file, and a plain word that looks like a path or names an entry
+    of the project's folder. Other options' values (`--config-settings-package x:y=z`) are
+    no paths."""
     if "file:" in value.lower():
-        raise _refused("local file URL", "it could install from anywhere on disk", scope)
-    reference = REFERENCE.match(value)
-    target = reference["url"].strip() if reference else value
-    if URL.match(target):
+        raise _refusal("a local file URL would let uv install from anywhere on this machine", scope)
+    reference = DIRECT_REFERENCE.match(value)
+    target = reference["target"] if reference else value
+    if network_url(target):
         return  # from the network, never from a folder of this machine
-    path = (
-        option in PATH_OPTIONS
-        or looks_like_path(target)
-        or (option != "--python" and _exists(root, target))
-    )
-    if path and not inside(target, root):
-        named = f"a path given to {option}" if option else "a path"
-        raise _refused(named + " outside the project", "it leads out of its folder", scope)
+    if option is None:
+        path = looks_like_path(target) or folder.holds(target)
+    elif option == "--python":
+        path = looks_like_path(target)
+    else:
+        path = option in PATH_OPTIONS
+    if path and not folder.inside(target):
+        named = f"the path given to {option}" if option else "a path given to uv"
+        raise _refusal(f"{named} leads outside the project's folder", scope)
+
+
+def network_url(text: str) -> bool:
+    """Whether `text` is a URL of a host on the network (`https://`, `git+ssh://`), never a
+    file of this machine (`file:`, `C:/x`)."""
+    parts = urlsplit(text)
+    return bool(parts.scheme and parts.netloc) and not parts.scheme.lower().endswith("file")
 
 
 def looks_like_path(text: str) -> bool:
@@ -310,30 +374,12 @@ def looks_like_path(text: str) -> bool:
     )
 
 
-def _exists(root: Path, word: str) -> bool:
-    try:
-        return os.path.lexists(os.path.join(root, word))
-    except (ValueError, OSError):  # a NUL, a name the system refuses
-        return False
-
-
-def inside(path: str, root: Path) -> bool:
-    """Whether `path` (relative to `root`, absolute, or from `~`) is `root` or lies under it,
-    links resolved. A path the system can't resolve is not."""
-    try:
-        full = os.path.join(root, os.path.expanduser(path))
-        real, top = (os.path.normcase(os.path.realpath(p)) for p in (full, root))
-        return os.path.commonpath([real, top]) == top
-    except (ValueError, OSError):  # another drive, a NUL
-        return False
-
-
 # -- a project's own uv settings -------------------------------------------------------------
 
 # Settings (in [tool.uv], or a uv.toml) that point uv at another place: an index, a folder of
 # wheels, a cache, a Python mirror or install folder, a command for credentials, or a looser
-# TLS. UV_NO_CONFIG=1 makes toft's uv skip them (checked with uv 0.13.1), and VS Code's
-# terminal still reads them: toft refuses them rather than ignore them unseen.
+# TLS. UV_NO_CONFIG=1 makes toft's uv skip them (uv 0.13.1), and VS Code's terminal still
+# reads them: toft refuses them rather than ignore them unseen.
 REACHING_SETTINGS = frozenset(
     {
         "index", "index-url", "extra-index-url", "find-links", "cache-dir",
@@ -346,46 +392,74 @@ PIP_SETTINGS = REACHING_SETTINGS | {"target", "prefix", "python", "system", "bre
 # requirement lists a project's metadata holds: uv reads them whatever UV_NO_CONFIG says
 REQUIREMENT_LISTS = ("dev-dependencies", "constraint-dependencies", "override-dependencies",
                      "build-constraint-dependencies")  # fmt: skip
+# what uv writes in a project: each must be the project's own, never a link out of it
+UV_WRITES = (".venv", "uv.lock", "dist")
+
+
+def refuse_reaching_settings(
+    scope: str, pyproject: Mapping[str, Any], uv_toml: Mapping[str, Any] | None, folder: Folder
+) -> None:
+    """UV_CONFIG_REFUSED when what uv reads in the project (its `pyproject.toml`, and its
+    `uv.toml`) would take uv beyond it (`reaching_settings`), or a place uv writes (`.venv`,
+    `uv.lock`, `dist`) is a link out of it. The error names the keys, never their values,
+    which may hold a login."""
+    keys = reaching_settings(pyproject, uv_toml, folder)
+    keys += [name for name in UV_WRITES if not folder.inside(name)]
+    if keys:
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "UV_CONFIG_REFUSED",
+            f"what uv reads in {scope} points beyond the project: {', '.join(keys)}",
+            f"Change or remove each in the project's folder (toft storage show {scope} gives "
+            "it). toft takes the index from main's variables (UV_INDEX_URL, UV_INDEX), keeps "
+            "uv's cache and Pythons where main's uv keeps them, and installs a package of the "
+            "project's own from a folder inside it ([tool.uv.sources] name = { path = "
+            '"libs/name" }). .venv, uv.lock and dist must be the project\'s own folders and '
+            "files, not links.",
+        )
 
 
 def reaching_settings(
-    pyproject: Mapping[str, Any], uv_toml: Mapping[str, Any] | None, root: Path
+    pyproject: Mapping[str, Any], uv_toml: Mapping[str, Any] | None, folder: Folder
 ) -> list[str]:
     """The keys of a project's `pyproject.toml` (and its `uv.toml`) that would take uv beyond
-    the project in `root`, by name (never their values, which may hold a login): the
-    settings above; a source (`[tool.uv.sources]`) that is a path outside it or a local git
-    or file URL; a workspace member outside it; and a requirement that is a local file URL.
-    These last ones apply whatever UV_NO_CONFIG says."""
-    tool = _table(pyproject.get("tool"))
-    uv = _table(tool.get("uv"))
-    found = [f"tool.uv.{key}" for key in sorted(REACHING_SETTINGS & uv.keys())]
-    pip = _table(uv.get("pip"))
-    found += [f"tool.uv.pip.{key}" for key in sorted(PIP_SETTINGS & pip.keys())]
+    the project in `folder`, by name: the settings above; a source (`[tool.uv.sources]`)
+    that is a path outside it or a local git or file URL; a workspace member outside it; and
+    a requirement that is a local file URL. These last ones apply whatever UV_NO_CONFIG
+    says."""
+    tool_uv = _table(_table(pyproject.get("tool")).get("uv"))
+    keys = [f"tool.uv.{key}" for key in sorted(REACHING_SETTINGS & tool_uv.keys())]
+    pip = _table(tool_uv.get("pip"))
+    keys += [f"tool.uv.pip.{key}" for key in sorted(PIP_SETTINGS & pip.keys())]
     if uv_toml is not None:
-        found += [f"uv.toml {key}" for key in sorted(REACHING_SETTINGS & uv_toml.keys())]
-        found += [
-            f"uv.toml pip.{key}" for key in sorted(PIP_SETTINGS & _table(uv_toml.get("pip")).keys())
-        ]
-    for name, source in _table(uv.get("sources")).items():
-        if any(_source_reaches(each, root) for each in _listed(source)):
-            found.append(f"tool.uv.sources.{name}")
-    members = _listed(_table(uv.get("workspace")).get("members"))
-    if any(not isinstance(m, str) or not inside(_fixed_part(m), root) for m in members):
-        found.append("tool.uv.workspace.members")
+        keys += [f"uv.toml {key}" for key in sorted(REACHING_SETTINGS & uv_toml.keys())]
+        toml_pip = _table(uv_toml.get("pip")).keys()
+        keys += [f"uv.toml pip.{key}" for key in sorted(PIP_SETTINGS & toml_pip)]
+    for name, source in _table(tool_uv.get("sources")).items():
+        if any(_source_reaches(each, folder) for each in _listed(source)):
+            keys.append(f"tool.uv.sources.{name}")
+    members = _listed(_table(tool_uv.get("workspace")).get("members"))
+    if any(not isinstance(m, str) or not folder.inside(_fixed_part(m)) for m in members):
+        keys.append("tool.uv.workspace.members")
+    for key, requirements in requirement_lists(pyproject).items():
+        if any(isinstance(r, str) and "file:" in r.lower() for r in _listed(requirements)):
+            keys.append(key)
+    return keys
+
+
+def requirement_lists(pyproject: Mapping[str, Any]) -> dict[str, Any]:
+    """Every requirement list of a project's `pyproject.toml`, by its key."""
     project = _table(pyproject.get("project"))
     optional = _table(project.get("optional-dependencies"))
     groups = _table(pyproject.get("dependency-groups"))
-    lists = {
+    tool_uv = _table(_table(pyproject.get("tool")).get("uv"))
+    return {
         "project.dependencies": project.get("dependencies"),
         **{f"project.optional-dependencies.{k}": v for k, v in optional.items()},
         **{f"dependency-groups.{k}": v for k, v in groups.items()},
-        **{f"tool.uv.{k}": uv.get(k) for k in REQUIREMENT_LISTS},
+        **{f"tool.uv.{k}": tool_uv.get(k) for k in REQUIREMENT_LISTS},
         "build-system.requires": _table(pyproject.get("build-system")).get("requires"),
     }
-    for key, requirements in lists.items():
-        if any(isinstance(r, str) and "file:" in r.lower() for r in _listed(requirements)):
-            found.append(key)
-    return found
 
 
 def _table(value: Any) -> Mapping[str, Any]:
@@ -400,19 +474,17 @@ def _listed(value: Any) -> list[Any]:
     return list(value) if isinstance(value, list) else [value]
 
 
-def _source_reaches(source: Any, root: Path) -> bool:
+def _source_reaches(source: Any, folder: Folder) -> bool:
     """Whether one `[tool.uv.sources]` entry leaves the project: a path outside it, or a git
     or URL source on this machine (`file:`, or no network URL at all)."""
     if not isinstance(source, Mapping):
         return False
     path = source.get("path")
-    if path is not None and (not isinstance(path, str) or not inside(path, root)):
+    if path is not None and (not isinstance(path, str) or not folder.inside(path)):
         return True
     for key in ("git", "url"):
         url = source.get(key)
-        if url is not None and (
-            not isinstance(url, str) or "file:" in url.lower() or not URL.match(url)
-        ):
+        if url is not None and (not isinstance(url, str) or not network_url(url)):
             return True
     return False
 
@@ -423,9 +495,169 @@ def _fixed_part(glob: str) -> str:
     return glob[: match.start()] if match else glob or "."
 
 
+# -- the index and the proxies ---------------------------------------------------------------
+
+# the variables whose values a run's output hides
+NETWORK_VARIABLES = UV_INDEX_VARIABLES | PROXY_VARIABLES
+INDEX_SEPARATOR = re.compile(r"[\s,]+")  # between the entries of UV_INDEX, UV_EXTRA_INDEX_URL
+INDEX_NAME = re.compile(r"^[A-Za-z0-9_.-]+=")  # `name=` before a UV_INDEX entry's URL
+
+
+def index_variables() -> dict[str, str]:
+    """Main's index variables: they reach only toft's own uv calls."""
+    return {k: v for k, v in os.environ.items() if k.upper() in UV_INDEX_VARIABLES}
+
+
+def network_secrets(env: Mapping[str, str]) -> tuple[str, ...]:
+    """What a run's output hides of the index and proxy variables in `env` (others are left
+    alone): each entry whole (a `name=URL` entry's URL, so the index's name still shows),
+    the same URL without its login, as uv shows it (a token may sit in its path), and the
+    login, with its password alone, wherever a program shows it."""
+    hidden: set[str] = set()
+    for name, value in env.items():
+        if name.upper() not in NETWORK_VARIABLES:
+            continue
+        for entry in INDEX_SEPARATOR.split(value):
+            target = INDEX_NAME.sub("", entry).rstrip("/")
+            if not target:
+                continue
+            hidden.add(target)
+            parts = _split(target)
+            login, at, host = parts.netloc.rpartition("@")
+            if at:
+                hidden.update({login + "@", parts._replace(netloc=host).geturl().lstrip("/")})
+                if parts.password:
+                    hidden.add(parts.password)
+    return tuple(sorted(hidden, key=len, reverse=True))
+
+
+def _split(url: str) -> SplitResult:
+    """A URL's parts; a proxy given without its scheme (`user:pw@host:3128`) too."""
+    return urlsplit(url if "://" in url else "//" + url)
+
+
+def unwritten_index(index: Mapping[str, str]) -> dict[str, str]:
+    """Main's index variables `index` as `uv add` takes them without writing them down: it
+    writes an index given as UV_DEFAULT_INDEX or UV_INDEX into the project's pyproject.toml
+    (`[[tool.uv.index]]`, which git keeps), never one given as UV_INDEX_URL or
+    UV_EXTRA_INDEX_URL (uv 0.13.1). The same indexes, in the same order; a UV_INDEX entry's
+    name is dropped."""
+    given = {k.upper(): v for k, v in index.items()}
+    default = given.get("UV_DEFAULT_INDEX") or given.get("UV_INDEX_URL")
+    entries = INDEX_SEPARATOR.split(given.get("UV_INDEX", ""))
+    extra = [INDEX_NAME.sub("", e) for e in entries if e]
+    extra += [e for e in INDEX_SEPARATOR.split(given.get("UV_EXTRA_INDEX_URL", "")) if e]
+    out = {"UV_INDEX_URL": default} if default else {}
+    return out | ({"UV_EXTRA_INDEX_URL": " ".join(extra)} if extra else {})
+
+
+# -- running uv ------------------------------------------------------------------------------
+
+TAIL_LINES = 40  # lines of uv's output kept for its reason, which is at the end
+
+
+@dataclass(frozen=True)
+class Project:
+    """A project ready for a run: its row, its folder, its Python (`.python-version`), the
+    uv toft found, and the run's clean variables, with the warnings about what PATH lost."""
+
+    row: ScopeRow
+    root: Path
+    python: str
+    uv: str
+    env: Mapping[str, str]
+    warnings: tuple[Issue, ...] = ()
+
+    @property
+    def scope(self) -> str:
+        return self.row.name
+
+
+class Runner(Protocol):
+    """What starts a process in a project, hiding the network secrets of its variables."""
+
+    def spawn_in(
+        self,
+        root: Path,
+        argv: Sequence[str],
+        env: Mapping[str, str],
+        *,
+        tail: deque[str] | None = None,
+        stdout: IO[bytes] | None = None,
+    ) -> int: ...
+
+
+class UvFailed(HandlerError):
+    """A uv command that exited with an error: its exit code goes in the run's report too."""
+
+    def __init__(self, code: str, message: str, hint: str, exit_code: int) -> None:
+        super().__init__(ErrorCategory.EXTERNAL, code, message, hint)
+        self.exit_code = exit_code
+
+    def __reduce__(self) -> tuple[Any, ...]:  # type: ignore[override]
+        return (type(self), (self.code, self.message, self.hint, self.exit_code))
+
+    def issue(self) -> Issue:
+        return Issue(self.code, self.message, self.hint, self.category)
+
+
+def uv_failed(scope: str, command: str, exit_code: int, why: str) -> UvFailed:
+    return UvFailed(
+        "UV_FAILED",
+        f"uv {command} failed in {scope} (exit code {exit_code}): {why}",
+        "uv's full output is above (and in the run's log: toft runs log @last-run): fix what "
+        "it says (a package's name or version, the project's pyproject.toml, the network), "
+        "then run it again.",
+        exit_code,
+    )
+
+
+def sync_failed(scope: str, exit_code: int, why: str) -> UvFailed:
+    return UvFailed(
+        "SYNC_FAILED",
+        f"uv could not make or sync the venv of {scope} (exit code {exit_code}): {why}",
+        "uv's full output is above: fix what it says (the project's dependencies, its "
+        ".python-version, the network), then run it again.",
+        exit_code,
+    )
+
+
+Failed = Callable[[int, str], UvFailed]
+
+
+def run_uv(
+    runner: Runner,
+    project: Project,
+    words: Sequence[str],
+    failed: Failed,
+    *,
+    stdout: IO[bytes] | None = None,
+) -> int:
+    """uv with `words` in the project: toft's own uv call, so it alone gets main's index
+    variables (`uv add` as it never writes them down). Its exit code, or `failed(code,
+    reason)` raised, with uv's reason (`reason`, redacted)."""
+    index = index_variables()
+    if words[0] == "add":
+        index = unwritten_index(index)
+    env = {**project.env, **index}
+    tail: deque[str] = deque(maxlen=TAIL_LINES)
+    code = runner.spawn_in(project.root, [project.uv, *words], env, tail=tail, stdout=stdout)
+    if code != 0:
+        raise failed(code, redact(reason("".join(tail)), network_secrets(env)))
+    return code
+
+
+def sync(runner: Runner, project: Project) -> int:
+    """toft's own `uv sync` on the project's Python (`.python-version`, which UV_NO_CONFIG=1
+    makes uv skip): the one call that makes and syncs a project's venv, `storage.sync`'s and
+    the one before each task. SYNC_FAILED when it fails."""
+    words = ["sync", "--python", project.python, "--project", str(project.root)]
+    return run_uv(runner, project, words, lambda code, why: sync_failed(project.scope, code, why))
+
+
 # -- uv's reason -----------------------------------------------------------------------------
 
-REASON = 400  # characters of uv's reason quoted in a message
+REASON_CHARS = 400  # characters of uv's reason quoted in a message
 TOLD = re.compile(r"(?i)(error|caused by|cause):")
 
 
@@ -436,4 +668,4 @@ def reason(text: str) -> str:
     told = [ln for ln in lines if TOLD.match(ln)]
     picked = [told[0], told[-1]] if len(told) > 1 else told or lines[-1:]
     said = " / ".join(dict.fromkeys(picked))
-    return said if len(said) <= REASON else said[: REASON - 3] + "..."
+    return said if len(said) <= REASON_CHARS else said[: REASON_CHARS - 3] + "..."
