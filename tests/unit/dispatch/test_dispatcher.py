@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import pytest
 
@@ -20,9 +20,9 @@ from toft.dispatch import (
     NullRunStore,
     Outcome,
     Request,
+    Tenant,
 )
 
-MARKER = "hunter2-marker-secret"  # a secret: it must appear in no result, message or run
 SEEN: list[Request] = []
 EVENTS: list[str] = []
 
@@ -68,8 +68,13 @@ class Counted(Handler):
         EVENTS.append("shutdown")
 
 
+@dataclass(frozen=True, kw_only=True)
+class AConfig(ModuleConfig):
+    dsn: str = ""
+
+
 class BadInit(Handler):
-    """Fails half way through starting."""
+    """Fails half way through starting, saying more than it should."""
 
     name = "a.badinit"
     module = "a"
@@ -77,7 +82,7 @@ class BadInit(Handler):
 
     def on_init(self, context: HandlerContext) -> None:
         EVENTS.append("init")
-        raise RuntimeError(f"cannot open password={MARKER}")
+        raise RuntimeError(f"cannot open {context.config.dsn}")
 
     def on_handle(self, request: Request) -> Outcome:  # pragma: no cover - never reached
         EVENTS.append("handle")
@@ -97,15 +102,21 @@ class RefusesInit(BadInit):
         raise HandlerError(ErrorCategory.UNSUPPORTED, "NO_DRIVER", "no driver", "Install it.")
 
 
+@dataclass(frozen=True, kw_only=True)
+class BoomParams(Params):
+    dsn: str = field(default="", metadata={"secret": True})
+
+
 class Boom(Handler):
-    """Fails with an unexpected error."""
+    """Fails with an unexpected error, whose message holds what it was given."""
 
     name = "a.boom"
     module = "a"
+    params_cls = BoomParams
     safety_tier = "S0"
 
     def on_handle(self, request: Request) -> Outcome:
-        raise ValueError(f"password={MARKER} dsn=oracle://scott@db")
+        raise ValueError(f"cannot connect to {request.params.dsn}")
 
 
 class NotAnOutcome(Handler):
@@ -130,35 +141,7 @@ class Silent(Handler):
         return Outcome(status=Status.FAILED)
 
 
-A = ModuleSpec("a", ModuleConfig, (Echo, Counted, BadInit, RefusesInit, Boom, NotAnOutcome, Silent))
-
-
-class Store:
-    """A run store that keeps what it is told."""
-
-    def __init__(self, fail: bool = False) -> None:
-        self.events: list[tuple] = []
-        self.started_runs: list[dict] = []
-        self.fail = fail
-
-    def started(self, **run):
-        if self.fail:
-            raise OSError("disk full")
-        self.started_runs.append(run)
-        self.events.append(("started", run["run_id"], run["operation"]))
-
-    def finished(self, result):
-        self.events.append(("finished", result.run_id, result.status))
-
-    def cancelled(self, run_id, reason):
-        self.events.append(("cancelled", run_id, reason))
-
-
-@dataclass(frozen=True)
-class Acme:
-    name: str = "acme"
-    environment: str | None = None
-    archived: bool = False
+A = ModuleSpec("a", AConfig, (Echo, Counted, BadInit, RefusesInit, Boom, NotAnOutcome, Silent))
 
 
 @pytest.fixture(autouse=True)
@@ -168,7 +151,7 @@ def _reset():
     CAUGHT.clear()
 
 
-def make(store=None, configs=None, tenant=Acme()) -> Dispatcher:
+def make(tenant: Tenant, store=None, configs=None) -> Dispatcher:
     d = Dispatcher(tenant, configs or {}, store or NullRunStore())
     d.register(A)
     return d
@@ -187,20 +170,19 @@ def everything_said(res: ExecutionResult) -> str:
 # -- params, then the handler -----------------------------------------------------------
 
 
-def test_the_params_are_built_before_the_handler_runs():
-    res = make().dispatch("a.echo", name="x", count=3)
+def test_the_params_are_built_before_the_handler_runs(tenant):
+    res = make(tenant).dispatch("a.echo", name="x", count=3)
     assert res.ok and dict(res.report) == {"name": "x", "count": 3}
     (req,) = SEEN
     assert isinstance(req.params, EchoParams) and req.params.count == 3
     assert (req.operation, req.run_id) == ("a.echo", res.run_id)
     assert len(res.run_id) == 26
     # the CLI's text is taken as the field's type
-    assert make().dispatch("a.echo", from_cli=True, name="x", count="4").report["count"] == 4
+    assert make(tenant).dispatch("a.echo", from_cli=True, name="x", count="4").report["count"] == 4
 
 
-def test_bad_params_fail_with_invalid_params_and_the_handler_never_runs():
-    store = Store()
-    d = make(store)
+def test_bad_params_fail_with_invalid_params_and_the_handler_never_runs(tenant, store):
+    d = make(tenant, store)
     e = err(d.dispatch("a.echo", name="x", cuont=2))
     assert e.code == "INVALID_PARAMS" and e.category is ErrorCategory.INVALID_INPUT
     assert "Did you mean `count`?" in e.hint
@@ -210,23 +192,23 @@ def test_bad_params_fail_with_invalid_params_and_the_handler_never_runs():
     assert SEEN == [] and store.events == []  # refused before anything ran: not recorded
 
 
-def test_a_top_level_call_cannot_forge_its_caller():
-    d = make()
+def test_a_top_level_call_cannot_forge_its_caller(tenant):
+    d = make(tenant)
     for forged in ({"caller": "a"}, {"parent_run_id": "X"}):
         e = err(d.dispatch("a.echo", name="x", **forged))
         assert (
             e.code == "INVALID_PARAMS" and f"unknown parameter `{next(iter(forged))}`" in e.message
         )
     assert SEEN == []
-    assert make().dispatch("a.echo", name="x").ok and SEEN[0].caller is None
+    assert make(tenant).dispatch("a.echo", name="x").ok and SEEN[0].caller is None
     assert SEEN[0].parent_run_id is None
 
 
 # -- the lifecycle ----------------------------------------------------------------------
 
 
-def test_on_init_runs_once_before_the_first_call_and_on_shutdown_at_close():
-    d = make(configs={"a": ModuleConfig(scope="s1")})
+def test_on_init_runs_once_before_the_first_call_and_on_shutdown_at_close(tenant):
+    d = make(tenant, configs={"a": AConfig(scope="s1")})
     for _ in range(3):
         assert d.dispatch("a.counted").ok
     assert EVENTS == ["init:s1", "handle", "handle", "handle"]
@@ -237,38 +219,40 @@ def test_on_init_runs_once_before_the_first_call_and_on_shutdown_at_close():
     assert e.code == "DISPATCHER_CLOSED" and EVENTS[-1] == "shutdown"
 
 
-def test_a_module_without_a_config_gets_its_defaults():
-    with make() as d:
+def test_a_module_without_a_config_gets_its_defaults(tenant):
+    with make(tenant) as d:
         d.dispatch("a.counted")
     assert EVENTS == ["init:None", "handle", "shutdown"]
 
 
-def test_no_hook_runs_for_a_handler_never_called():
-    d = make()
+def test_no_hook_runs_for_a_handler_never_called(tenant):
+    d = make(tenant)
     d.close()
     assert EVENTS == []
 
 
-def test_a_failed_init_is_handler_init_failed_and_still_shut_down_at_close():
-    d = make()
-    e = err(d.dispatch("a.badinit"))
+def test_a_failed_init_is_handler_init_failed_and_still_shut_down_at_close(tenant, marker):
+    d = make(tenant, configs={"a": AConfig(dsn=f"oracle://scott:{marker}@db")})
+    res = d.dispatch("a.badinit")
+    e = err(res)
     assert (e.code, e.category) == ("HANDLER_INIT_FAILED", ErrorCategory.INTERNAL)
     assert "RuntimeError" in e.message and "a.badinit" in e.message
-    assert MARKER not in everything_said(d.dispatch("a.badinit"))
+    assert marker not in everything_said(res)
+    assert marker not in everything_said(d.dispatch("a.badinit"))
     assert EVENTS == ["init", "shutdown", "init"]  # a retry releases the failed attempt first
     assert d.close() == []
     assert EVENTS == ["init", "shutdown", "init", "shutdown"]
 
 
-def test_an_init_that_refuses_keeps_its_own_error():
-    d = make()
+def test_an_init_that_refuses_keeps_its_own_error(tenant):
+    d = make(tenant)
     e = err(d.dispatch("a.refusesinit"))
     assert (e.code, e.hint) == ("NO_DRIVER", "Install it.")
     d.close()
     assert EVENTS == ["init", "shutdown"]
 
 
-def test_close_shuts_down_every_handler_newest_first_even_on_ctrl_c():
+def test_close_shuts_down_every_handler_newest_first_even_on_ctrl_c(tenant):
     class Interrupting(Handler):
         """Ctrl-C while shutting down."""
 
@@ -283,7 +267,7 @@ def test_close_shuts_down_every_handler_newest_first_even_on_ctrl_c():
             EVENTS.append("interrupted")
             raise KeyboardInterrupt
 
-    d = make()
+    d = make(tenant)
     d.register(ModuleSpec("c", ModuleConfig, (Interrupting,)))
     d.dispatch("a.counted")
     d.dispatch("c.int")  # started last, shut down first
@@ -292,7 +276,7 @@ def test_close_shuts_down_every_handler_newest_first_even_on_ctrl_c():
     assert EVENTS[-2:] == ["interrupted", "shutdown"]
 
 
-def test_a_failing_shutdown_before_a_retry_is_a_warning_on_that_call():
+def test_a_failing_shutdown_before_a_retry_is_a_warning_on_that_call(tenant, marker):
     class Flaky(Handler):
         """Starts on the second try, and cannot let go of the first."""
 
@@ -310,9 +294,9 @@ def test_a_failing_shutdown_before_a_retry_is_a_warning_on_that_call():
             return Outcome()
 
         def on_shutdown(self):
-            raise OSError(f"locked by {MARKER}")
+            raise OSError(f"locked by {marker}")
 
-    d = make()
+    d = make(tenant)
     d.register(ModuleSpec("c", ModuleConfig, (Flaky,)))
     assert err(d.dispatch("c.flaky")).code == "HANDLER_INIT_FAILED"
     res = d.dispatch("c.flaky")  # shuts the failed one down first, then starts again
@@ -320,10 +304,10 @@ def test_a_failing_shutdown_before_a_retry_is_a_warning_on_that_call():
     (warning,) = res.warnings
     assert warning.code == "SHUTDOWN_FAILED" and "OSError" in warning.message
     assert "c.flaky" in warning.message and warning.hint
-    assert MARKER not in everything_said(res)
+    assert marker not in everything_said(res)
 
 
-def test_a_failing_shutdown_is_reported_by_close():
+def test_a_failing_shutdown_is_reported_by_close(tenant, marker):
     class Leaky(Handler):
         """Cannot let go."""
 
@@ -335,21 +319,21 @@ def test_a_failing_shutdown_is_reported_by_close():
             return Outcome()
 
         def on_shutdown(self):
-            raise OSError(f"locked by {MARKER}")
+            raise OSError(f"locked by {marker}")
 
-    d = make()
+    d = make(tenant)
     d.register(ModuleSpec("c", ModuleConfig, (Leaky,)))
     d.dispatch("c.leaky")
     (problem,) = d.close()
     assert problem.code == "SHUTDOWN_FAILED" and "OSError" in problem.message
-    assert problem.hint and MARKER not in repr(problem)
+    assert problem.hint and marker not in repr(problem)
 
 
 # -- refusals and bugs ------------------------------------------------------------------
 
 
-def test_an_unknown_operation_suggests_the_closest():
-    d = make()
+def test_an_unknown_operation_suggests_the_closest(tenant):
+    d = make(tenant)
     d.register(ModuleSpec("b", ModuleConfig, ()))
     e = err(d.dispatch("a.ecoh"))
     assert (e.code, e.category) == ("UNKNOWN_OPERATION", ErrorCategory.NOT_FOUND)
@@ -358,23 +342,22 @@ def test_an_unknown_operation_suggests_the_closest():
     assert "Did you mean `a.echo`?" in e.hint and "Modules: a, b." in e.hint
     e = err(d.dispatch("echo"))  # over the full names too
     assert "`a.echo`" in e.hint
-    e = err(Dispatcher(Acme(), {}, NullRunStore()).dispatch("a.echo"))
+    e = err(Dispatcher(tenant, {}, NullRunStore()).dispatch("a.echo"))
     assert e.code == "UNKNOWN_OPERATION" and "(none registered)" in e.hint
 
 
-def test_an_unexpected_exception_names_its_type_only():
-    store = Store()
-    res = make(store).dispatch("a.boom")
+def test_an_unexpected_exception_names_its_type_only(tenant, store, marker):
+    res = make(tenant, store).dispatch("a.boom", dsn=f"oracle://scott:{marker}@db")
     e = err(res)
     assert (e.code, e.category) == ("UNEXPECTED_ERROR", ErrorCategory.INTERNAL)
     assert e.message == "ValueError in a.boom" and res.run_id in e.hint
-    assert MARKER not in everything_said(res) and "oracle://" not in everything_said(res)
-    assert MARKER not in repr(store.events)
+    assert marker not in everything_said(res) and "oracle://" not in everything_said(res)
+    assert marker not in repr(store.events) + repr(store.started_runs)
     assert store.events[-1] == ("finished", res.run_id, Status.FAILED)
 
 
-def test_a_handler_that_returns_no_outcome_is_a_bug():
-    e = err(make().dispatch("a.wrong"))
+def test_a_handler_that_returns_no_outcome_is_a_bug(tenant):
+    e = err(make(tenant).dispatch("a.wrong"))
     assert (e.code, e.message) == ("UNEXPECTED_ERROR", "TypeError in a.wrong")
 
 
@@ -399,14 +382,13 @@ class Fetch(Handler):
         return Outcome()
 
 
-def test_a_bug_while_building_params_is_unexpected_error_and_never_raised():
-    store = Store()
-    d = make(store)
+def test_a_bug_while_building_params_is_unexpected_error_and_never_raised(tenant, store, marker):
+    d = make(tenant, store)
     d.register(ModuleSpec("u", ModuleConfig, (Fetch,)))
-    res = d.dispatch("u.fetch", url=f"https://u:{MARKER}@h")
+    res = d.dispatch("u.fetch", url=f"https://u:{marker}@h")
     e = err(res)
     assert (e.code, e.message) == ("UNEXPECTED_ERROR", "ValueError in u.fetch")
-    assert MARKER not in everything_said(res)
+    assert marker not in everything_said(res)
     assert store.events == []  # nothing ran: not recorded
 
 
@@ -432,9 +414,10 @@ class NotAReport(Malformed):
         return Outcome(report=5)  # type: ignore[arg-type]
 
 
-def test_an_outcome_that_cannot_be_a_result_is_unexpected_error_and_recorded_as_failed():
-    store = Store()
-    d = make(store)
+def test_an_outcome_that_cannot_be_a_result_is_unexpected_error_and_recorded_as_failed(
+    tenant, store
+):
+    d = make(tenant, store)
     d.register(ModuleSpec("u", ModuleConfig, (Malformed, NotAReport)))
     for operation, kind in (("u.malformed", "ValueError"), ("u.notareport", "TypeError")):
         res = d.dispatch(operation)
@@ -446,8 +429,8 @@ def test_an_outcome_that_cannot_be_a_result_is_unexpected_error_and_recorded_as_
         ]
 
 
-def test_a_failure_without_an_error_gets_one_the_same_as_raise_for_error_gives():
-    res = make().dispatch("a.silent")
+def test_a_failure_without_an_error_gets_one_the_same_as_raise_for_error_gives(tenant):
+    res = make(tenant).dispatch("a.silent")
     e = err(res)
     assert (e.code, e.category) == ("FAILED_WITHOUT_ERROR", ErrorCategory.INTERNAL)
     bare = ExecutionResult(run_id=res.run_id, operation="a.silent", status=Status.FAILED)
@@ -478,11 +461,10 @@ class Login(Handler):
         return Outcome(report={"user": request.params.user})
 
 
-def test_the_run_store_gets_each_run_with_sanitized_params():
-    store = Store()
-    d = make(store, tenant=Acme(environment="dev"))
+def test_the_run_store_gets_each_run_with_sanitized_params(tenant, store, marker):
+    d = make(replace(tenant, environment="dev"), store)
     d.register(ModuleSpec("c", ModuleConfig, (Login,)))
-    res = d.dispatch("c.login", user="scott", password=MARKER, binds={"id": MARKER})
+    res = d.dispatch("c.login", user="scott", password=marker, binds={"id": marker})
     assert res.ok
     (run,) = store.started_runs
     assert run["params"] == {"user": "scott", "password": "<redacted>", "binds": "<redacted>"}
@@ -494,40 +476,42 @@ def test_the_run_store_gets_each_run_with_sanitized_params():
     )
     assert (run["environment"], run["caller"], run["parent_run_id"]) == ("dev", None, None)
     assert store.events[-1] == ("finished", res.run_id, Status.SUCCESS)
-    assert MARKER not in repr(store.started_runs)
+    assert marker not in repr(store.started_runs)
 
 
-def test_a_failing_run_store_never_fails_the_run_and_says_so():
-    res = make(Store(fail=True)).dispatch("a.echo", name="x")
+def test_a_failing_run_store_never_fails_the_run_and_says_so(tenant, store):
+    store.fail = True
+    res = make(tenant, store).dispatch("a.echo", name="x")
     assert res.ok
     (note,) = res.warnings
     assert note.code == "RUN_NOT_RECORDED" and "OSError" in note.message
     assert "toft doctor" in note.hint
 
 
-def test_a_busy_run_history_says_another_process_holds_it():
-    class Busy(Store):
-        def started(self, **run):
-            raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "busy", "wait")
+def test_a_busy_run_history_says_another_process_holds_it(tenant, store):
+    def busy(**run):
+        raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "busy", "wait")
 
-    (note,) = make(Busy()).dispatch("a.echo", name="x").warnings
+    store.started = busy
+    (note,) = make(tenant, store).dispatch("a.echo", name="x").warnings
     assert "CATALOG_BUSY" in note.message and "Another toft process" in note.hint
 
 
-def test_finishing_a_run_is_tried_twice():
-    class Flaky(Store):
-        def finished(self, result):
-            if self.events[-1][0] != "retry":
-                self.events.append(("retry",))
-                raise OSError("blip")
-            super().finished(result)
+def test_finishing_a_run_is_tried_twice(tenant, store):
+    finished = store.finished
 
-    store = Flaky()
-    res = make(store).dispatch("a.echo", name="x")
+    def flaky(result):
+        if store.events[-1][0] != "retry":
+            store.events.append(("retry",))
+            raise OSError("blip")
+        finished(result)
+
+    store.finished = flaky
+    res = make(tenant, store).dispatch("a.echo", name="x")
     assert not res.warnings and store.events[-1] == ("finished", res.run_id, Status.SUCCESS)
 
 
-def test_a_call_stopped_with_ctrl_c_is_recorded_as_cancelled():
+def test_a_call_stopped_with_ctrl_c_is_recorded_as_cancelled(tenant, store):
     class Stop(Handler):
         """Interrupted."""
 
@@ -538,8 +522,7 @@ def test_a_call_stopped_with_ctrl_c_is_recorded_as_cancelled():
         def on_handle(self, request):
             raise KeyboardInterrupt
 
-    store = Store()
-    d = make(store)
+    d = make(tenant, store)
     d.register(ModuleSpec("c", ModuleConfig, (Stop,)))
     with pytest.raises(KeyboardInterrupt):
         d.dispatch("c.stop")
@@ -607,16 +590,15 @@ class Loop(Handler):
         return Outcome(value=self.context.dispatch("a.loop").value)
 
 
-def family(store=None, tenant=Acme()) -> Dispatcher:
+def family(tenant: Tenant, store=None) -> Dispatcher:
     d = Dispatcher(tenant, {}, store or NullRunStore())
     d.register(ModuleSpec("a", ModuleConfig, (Parent, Loop, Echo)))
     d.register(ModuleSpec("b", ModuleConfig, (Child,)))
     return d
 
 
-def test_a_child_runs_on_the_same_dispatcher_and_tenant_with_its_caller_and_parent():
-    store = Store()
-    res = family(store).dispatch("a.parent")
+def test_a_child_runs_on_the_same_dispatcher_and_tenant_with_its_caller_and_parent(tenant, store):
+    res = family(tenant, store).dispatch("a.parent")
     assert res.ok and res.value == [1, 2]
     parent, child = SEEN
     assert (parent.caller, parent.parent_run_id) == (None, None)
@@ -631,7 +613,7 @@ def test_a_child_runs_on_the_same_dispatcher_and_tenant_with_its_caller_and_pare
     assert [e[0] for e in store.events] == ["started", "started", "finished", "finished"]
 
 
-def test_a_child_gets_the_parents_tenant():
+def test_a_child_gets_the_parents_tenant(tenant):
     seen: list = []
 
     class Peek(Handler):
@@ -657,16 +639,15 @@ def test_a_child_gets_the_parents_tenant():
             self.context.dispatch("b.peek")
             return Outcome()
 
-    acme = Acme()
-    d = Dispatcher(acme, {}, NullRunStore())
+    d = Dispatcher(tenant, {}, NullRunStore())
     d.register(ModuleSpec("a", ModuleConfig, (Calls,)))
     d.register(ModuleSpec("b", ModuleConfig, (Peek,)))
     assert d.dispatch("a.calls").ok
-    assert seen == [acme, acme] and seen[1] is acme
+    assert seen == [tenant, tenant] and seen[1] is tenant
 
 
-def test_a_failed_child_raises_in_its_parent_unless_check_is_false():
-    res = family().dispatch("a.parent", child_name="fail")
+def test_a_failed_child_raises_in_its_parent_unless_check_is_false(tenant):
+    res = family(tenant).dispatch("a.parent", child_name="fail")
     e = err(res)
     child_run = SEEN[1].run_id
     assert (e.code, e.message, e.hint, e.category) == (
@@ -676,7 +657,7 @@ def test_a_failed_child_raises_in_its_parent_unless_check_is_false():
         ErrorCategory.CONFLICT,
     )
     assert CAUGHT[-1].code == "CHILD_BROKE"
-    res = family().dispatch("a.parent", child_name="fail", check_child=False)
+    res = family(tenant).dispatch("a.parent", child_name="fail", check_child=False)
     assert res.ok and dict(res.report) == {"child_status": "failed"}
 
 
@@ -693,8 +674,8 @@ class Grandparent(Handler):
         return Outcome()  # pragma: no cover - the child fails
 
 
-def test_a_failure_deep_down_names_the_child_run_and_where_it_failed():
-    d = family()
+def test_a_failure_deep_down_names_the_child_run_and_where_it_failed(tenant):
+    d = family(tenant)
     d.register(ModuleSpec("g", ModuleConfig, (Grandparent,)))
     e = err(d.dispatch("g.top"))
     _, parent, child = SEEN
@@ -703,17 +684,17 @@ def test_a_failure_deep_down_names_the_child_run_and_where_it_failed():
     )
 
 
-def test_a_child_dispatch_that_loops_is_stopped_with_a_short_hint():
-    e = err(family().dispatch("a.loop"))
+def test_a_child_dispatch_that_loops_is_stopped_with_a_short_hint(tenant):
+    e = err(family(tenant).dispatch("a.loop"))
     assert (e.code, e.category) == ("DISPATCH_TOO_DEEP", ErrorCategory.INTERNAL)
     assert "failed 9 levels down" in e.hint
     assert len(re.findall(r"run [0-9A-Z]{26}", e.hint)) == 2  # the first and the last only
     assert len(e.hint) < 250
 
 
-def test_only_a_context_the_dispatcher_gave_can_dispatch_a_child():
-    d = make()
-    forged = HandlerContext(Acme(), ModuleConfig(), "vault", d)  # acting as another module
+def test_only_a_context_the_dispatcher_gave_can_dispatch_a_child(tenant):
+    d = make(tenant)
+    forged = HandlerContext(tenant, ModuleConfig(), "vault", d)  # acting as another module
     res = forged.dispatch("a.echo", check=False, name="x")
     e = err(res)
     assert (e.code, e.category) == ("NOT_A_HANDLER_CONTEXT", ErrorCategory.PERMISSION)
@@ -727,7 +708,7 @@ def test_only_a_context_the_dispatcher_gave_can_dispatch_a_child():
 # -- child-only operations --------------------------------------------------------------
 
 
-def test_a_hidden_child_only_operation_runs_only_as_a_child():
+def test_a_hidden_child_only_operation_runs_only_as_a_child(tenant, store):
     seen: list = []
 
     class Inner(Handler):
@@ -754,8 +735,7 @@ def test_a_hidden_child_only_operation_runs_only_as_a_child():
             self.context.dispatch("c.inner")
             return Outcome()
 
-    store = Store()
-    d = make(store)
+    d = make(tenant, store)
     d.register(ModuleSpec("c", ModuleConfig, (Inner, Outer)))
     e = err(d.dispatch("c.inner"))
     assert (e.code, e.category) == ("CHILD_ONLY", ErrorCategory.PERMISSION)
@@ -792,9 +772,8 @@ class Look(Write):
     safety_tier = "S0"
 
 
-def test_an_archived_tenant_refuses_s1_and_s2_and_still_runs_s0():
-    store = Store()
-    d = Dispatcher(Acme(archived=True), {}, store)
+def test_an_archived_tenant_refuses_s1_and_s2_and_still_runs_s0(tenant, store):
+    d = Dispatcher(replace(tenant, archived=True), {}, store)
     d.register(ModuleSpec("w", ModuleConfig, (Write, Drop, Look)))
     for operation in ("w.write", "w.drop"):
         e = err(d.dispatch(operation))
@@ -803,12 +782,12 @@ def test_an_archived_tenant_refuses_s1_and_s2_and_still_runs_s0():
         assert e.hint == "toft tenant unarchive acme"
     assert store.events == []  # refused before anything ran: not recorded
     assert d.dispatch("w.look").ok
-    live = Dispatcher(Acme(), {}, NullRunStore())
+    live = Dispatcher(tenant, {}, NullRunStore())
     live.register(ModuleSpec("w", ModuleConfig, (Write, Drop, Look)))
     assert live.dispatch("w.write").ok and live.dispatch("w.drop").ok
 
 
-def test_a_child_that_would_change_an_archived_tenant_is_refused_too():
+def test_a_child_that_would_change_an_archived_tenant_is_refused_too(tenant):
     class Reads(Handler):
         """Reads, then tries to write."""
 
@@ -820,7 +799,7 @@ def test_a_child_that_would_change_an_archived_tenant_is_refused_too():
             self.context.dispatch("w.write")
             return Outcome()
 
-    d = Dispatcher(Acme(archived=True), {}, NullRunStore())
+    d = Dispatcher(replace(tenant, archived=True), {}, NullRunStore())
     d.register(ModuleSpec("w", ModuleConfig, (Write,)))
     d.register(ModuleSpec("r", ModuleConfig, (Reads,)))
     assert err(d.dispatch("r.reads")).code == "TENANT_ARCHIVED"

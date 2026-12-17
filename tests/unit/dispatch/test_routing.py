@@ -20,9 +20,8 @@ from toft.dispatch import (
     Outcome,
     Request,
     RuntimeCall,
+    Tenant,
 )
-
-MARKER = "hunter2-marker-secret"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -76,53 +75,31 @@ class FakeExecutor:
         if call.request.params.text == "refuse":
             raise HandlerError(ErrorCategory.EXTERNAL, "RUNTIME_DOWN", "no runtime", "Start it.")
         if call.request.params.text == "crash":
-            raise OSError(f"broken pipe to {MARKER}")
+            raise OSError(f"broken pipe, password {call.request.params.password}")
         return Outcome(report={"ran": call.request.operation}, value=call.request.value)
 
     def close(self) -> None:
         self.closed = True
 
 
-class Store:
-    def __init__(self) -> None:
-        self.events: list[tuple] = []
-        self.params: list[dict] = []
-
-    def started(self, **run):
-        self.events.append(("started", run["operation"], run["caller"]))
-        self.params.append(run["params"])
-
-    def finished(self, result):
-        self.events.append(("finished", result.operation, result.status))
-
-    def cancelled(self, run_id, reason):
-        self.events.append(("cancelled", run_id))
-
-
-@dataclass(frozen=True)
-class Acme:
-    name: str = "acme"
-    environment: str | None = None
-    archived: bool = False
-
-
-def with_executor(store=None, configs=None) -> tuple[Dispatcher, list[FakeExecutor]]:
+def with_executor(
+    tenant: Tenant, store=None, configs=None
+) -> tuple[Dispatcher, list[FakeExecutor]]:
     made: list[FakeExecutor] = []
 
     def provide(context) -> FakeExecutor:
         made.append(FakeExecutor(context))
         return made[-1]
 
-    d = Dispatcher(Acme(), configs or {}, store or NullRunStore())
+    d = Dispatcher(tenant, configs or {}, store or NullRunStore())
     d.register(R)
     d.register(M)
     d.register(ModuleSpec("exec", ModuleConfig, (), executor=provide))
     return d, made
 
 
-def test_a_runtime_operation_without_an_executor_is_no_executor():
-    store = Store()
-    d = Dispatcher(Acme(), {}, store)
+def test_a_runtime_operation_without_an_executor_is_no_executor(tenant, store):
+    d = Dispatcher(tenant, {}, store)
     d.register(R)
     res = d.dispatch("r.say", text="hi")
     assert res.status is Status.FAILED
@@ -132,11 +109,10 @@ def test_a_runtime_operation_without_an_executor_is_no_executor():
     assert store.events == []  # refused before anything ran: not recorded
 
 
-def test_a_runtime_operation_is_parsed_recorded_and_handed_to_the_executor():
-    store = Store()
+def test_a_runtime_operation_is_parsed_recorded_and_handed_to_the_executor(tenant, store, marker):
     cfg = RConfig(retries=2)
-    d, made = with_executor(store, {"r": cfg})
-    res = d.dispatch("r.say", "a value", text="hi", password=MARKER)
+    d, made = with_executor(tenant, store, {"r": cfg})
+    res = d.dispatch("r.say", "a value", text="hi", password=marker)
     assert res.ok and dict(res.report) == {"ran": "r.say"} and res.value == "a value"
     (ex,) = made
     (call,) = ex.calls
@@ -144,49 +120,52 @@ def test_a_runtime_operation_is_parsed_recorded_and_handed_to_the_executor():
     assert isinstance(call.request.params, SayParams) and call.request.params.text == "hi"
     assert (call.request.run_id, call.request.caller) == (res.run_id, None)
     assert ex.context.module == "exec"  # the executor is built from its own module's context
-    assert store.events == [("started", "r.say", None), ("finished", "r.say", Status.SUCCESS)]
-    assert store.params == [{"text": "hi", "password": "<redacted>"}]
+    assert store.events == [
+        ("started", res.run_id, "r.say"),
+        ("finished", res.run_id, Status.SUCCESS),
+    ]
+    (run,) = store.started_runs
+    assert run["caller"] is None and run["params"] == {"text": "hi", "password": "<redacted>"}
     assert d.dispatch("r.say", text="again").ok
     assert len(made) == 1  # one executor per Dispatcher
     assert d.close() == [] and ex.closed
 
 
-def test_bad_params_for_a_runtime_operation_never_reach_the_executor():
-    d, made = with_executor()
+def test_bad_params_for_a_runtime_operation_never_reach_the_executor(tenant):
+    d, made = with_executor(tenant)
     res = d.dispatch("r.say", txt="hi")
     assert res.errors[0].code == "INVALID_PARAMS" and "Did you mean `text`?" in res.errors[0].hint
     assert made == []  # not even built
 
 
-def test_a_child_runtime_operation_goes_to_the_executor_with_its_caller():
-    store = Store()
-    d, made = with_executor(store)
+def test_a_child_runtime_operation_goes_to_the_executor_with_its_caller(tenant, store):
+    d, made = with_executor(tenant, store)
     res = d.dispatch("m.relay")
     assert res.ok and res.report["said"] == "r.say"
     (call,) = made[0].calls
     assert call.request.caller == "m" and call.request.parent_run_id == res.run_id
-    assert [e[:3] for e in store.events[:2]] == [
-        ("started", "m.relay", None),
-        ("started", "r.say", "m"),
+    assert [(r["operation"], r["caller"]) for r in store.started_runs] == [
+        ("m.relay", None),
+        ("r.say", "m"),
     ]
 
 
-def test_what_the_executor_raises_fails_the_call_safely():
-    d, _ = with_executor()
+def test_what_the_executor_raises_fails_the_call_safely(tenant, marker):
+    d, _ = with_executor(tenant)
     (e,) = d.dispatch("r.say", text="refuse").errors
     assert (e.code, e.hint) == ("RUNTIME_DOWN", "Start it.")
-    res = d.dispatch("r.say", text="crash")
+    res = d.dispatch("r.say", text="crash", password=marker)
     (e,) = res.errors
     assert (e.code, e.message) == ("UNEXPECTED_ERROR", "OSError in r.say")
-    assert MARKER not in repr(res) + str(res.to_dict())
+    assert marker not in repr(res) + str(res.to_dict())
 
 
-def test_an_executor_that_fails_to_close_is_reported():
+def test_an_executor_that_fails_to_close_is_reported(tenant):
     class Stuck(FakeExecutor):
         def close(self):
             raise OSError("stuck")
 
-    d = Dispatcher(Acme(), {}, NullRunStore())
+    d = Dispatcher(tenant, {}, NullRunStore())
     d.register(R)
     d.register(ModuleSpec("exec", ModuleConfig, (), executor=Stuck))
     assert d.dispatch("r.say", text="hi").ok
@@ -194,8 +173,8 @@ def test_an_executor_that_fails_to_close_is_reported():
     assert problem.code == "SHUTDOWN_FAILED" and "executor" in problem.message and problem.hint
 
 
-def test_a_second_module_with_an_executor_is_refused():
-    d, _ = with_executor()
+def test_a_second_module_with_an_executor_is_refused(tenant):
+    d, _ = with_executor(tenant)
     with pytest.raises(HandlerError) as e:
         d.register(ModuleSpec("other", ModuleConfig, (), executor=FakeExecutor))
     assert e.value.code == "EXECUTOR_EXISTS" and "`exec`" in e.value.hint
@@ -210,7 +189,7 @@ class PgConnector(ConnectorConfig):
     port: int = 5432
 
 
-def test_modules_gives_every_registered_spec_with_what_other_modules_read():
+def test_modules_gives_every_registered_spec_with_what_other_modules_read(tenant):
     def store_for(tenant):
         return NullRunStore()
 
@@ -223,7 +202,7 @@ def test_modules_gives_every_registered_spec_with_what_other_modules_read():
         connector_configs={"postgres": PgConnector},
     )
     runs = ModuleSpec("runs", ModuleConfig, (), run_store=store_for)
-    d, _ = with_executor()
+    d, _ = with_executor(tenant)
     for spec in (notebook, db, runs):
         d.register(spec)
     specs = {m.name: m for m in d.modules()}
