@@ -87,6 +87,9 @@ def test_errors(tmp_path, capsys):
 def test_stops_name_the_settings(tmp_path, capsys):
     code, data, _ = run_util(sf, [str(tmp_path / "nope.sql")], {}, capsys)
     assert (code, data["error"]["code"]) == (2, "FILE_NOT_FOUND")
+    assert "the command line" in data["error"]["hint"]
+    code, data, _ = run_util(sf, [], {"SQLFORMAT_FILES": str(tmp_path / "nope.sql")}, capsys)
+    assert (code, data["error"]["code"]) == (2, "FILE_NOT_FOUND")
     assert "SQLFORMAT_FILES" in data["error"]["hint"]
     path = write(tmp_path, "select from where (")
     data = run_util(sf, [str(path)], {"SQLFORMAT_DIALECT": "cobol"}, capsys)[1]
@@ -110,3 +113,16 @@ def test_a_file_that_is_not_utf8_is_refused_with_a_hint(tmp_path, capsys):
     assert (code, data["error"]["code"]) == (2, "NOT_UTF8")
     assert "q.sql is not UTF-8" in data["error"]["message"]
     assert "UTF-8" in data["error"]["hint"]
+
+
+def test_stops_name_the_flag_when_the_flag_was_given(tmp_path, capsys):
+    """--dialect wins over SQLFORMAT_DIALECT, so a stop names the one that was used."""
+    path = write(tmp_path, "select from where (")
+    env = {"SQLFORMAT_DIALECT": "oracle"}
+    data = run_util(sf, [str(path), "--dialect", "cobol"], env, capsys)[1]
+    assert data["error"]["code"] == "BAD_DIALECT"
+    assert "--dialect" in data["error"]["message"] + data["error"]["hint"]
+    assert "SQLFORMAT_DIALECT" not in data["error"]["message"] + data["error"]["hint"]
+    data = run_util(sf, [str(path), "--dialect", "postgres"], env, capsys)[1]
+    assert data["error"]["code"] == "BAD_SQL" and "--dialect" in data["error"]["hint"]
+    assert "SQLFORMAT_DIALECT" not in data["error"]["hint"]

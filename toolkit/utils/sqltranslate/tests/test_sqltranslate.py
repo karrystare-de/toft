@@ -70,12 +70,31 @@ def test_stops_name_the_settings(tmp_path, capsys):
     argv = [str(tmp_path / "nope.sql"), "--from", "oracle", "--to", "postgres"]
     code, data, _ = run_util(st, argv, {}, capsys)
     assert (code, data["error"]["code"]) == (2, "FILE_NOT_FOUND")
+    assert "the command line" in data["error"]["hint"]
+    env = {"SQLTRANSLATE_FILE": str(tmp_path / "nope.sql")}
+    code, data, _ = run_util(st, ["--from", "oracle", "--to", "postgres"], env, capsys)
+    assert (code, data["error"]["code"]) == (2, "FILE_NOT_FOUND")
     assert "SQLTRANSLATE_FILE" in data["error"]["hint"]
     path = write(tmp_path, "select from where (")
-    data = run_util(st, [str(path), "--from", "oracle", "--to", "postgres"], {}, capsys)[1]
+    env = {"SQLTRANSLATE_FROM": "oracle", "SQLTRANSLATE_TO": "cobol"}
+    data = run_util(st, [str(path)], env, capsys)[1]
+    assert data["error"]["code"] == "BAD_DIALECT" and "SQLTRANSLATE_TO" in data["error"]["hint"]
+    data = run_util(st, [str(path), "--to", "postgres"], env, capsys)[1]
     assert data["error"]["code"] == "BAD_SQL" and "SQLTRANSLATE_FROM" in data["error"]["hint"]
-    data = run_util(st, [str(path), "--from", "oracle", "--to", "cobol"], {}, capsys)[1]
-    assert "SQLTRANSLATE_TO" in data["error"]["hint"]
+
+
+def test_stops_name_the_flag_when_the_flag_was_given(tmp_path, capsys):
+    """--from and --to win over the settings, so a stop names the one that was used."""
+    path = write(tmp_path, "select from where (")
+    env = {"SQLTRANSLATE_FROM": "oracle", "SQLTRANSLATE_TO": "postgres"}
+    data = run_util(st, [str(path), "--from", "cobol"], env, capsys)[1]
+    assert data["error"]["code"] == "BAD_DIALECT" and "--from" in data["error"]["hint"]
+    assert "SQLTRANSLATE_FROM" not in data["error"]["message"] + data["error"]["hint"]
+    data = run_util(st, [str(path), "--to", "cobol"], env, capsys)[1]
+    assert "--to" in data["error"]["hint"] and "SQLTRANSLATE_TO" not in data["error"]["hint"]
+    data = run_util(st, [str(path), "--from", "oracle"], env, capsys)[1]
+    assert data["error"]["code"] == "BAD_SQL" and "--from" in data["error"]["hint"]
+    assert "SQLTRANSLATE_FROM" not in data["error"]["hint"]
     assert "SQLTRANSLATE_FROM" in run_util(st, [str(path)], {}, capsys)[1]["error"]["hint"]
 
 

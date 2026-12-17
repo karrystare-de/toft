@@ -786,22 +786,28 @@ def sql_text_errors(
 SQL_TEXT_ERRORS = sql_text_errors(f"{SCRIPT_NAME.upper()}_FILE", f"{SCRIPT_NAME.upper()}_DIALECT")
 
 
+def chosen(given: str | None, flag: str, env: Env, setting: str) -> tuple[str, str]:
+    """The value ``flag`` gave, else ``setting``'s, and the one it came from:
+    ("cobol", "--dialect") or ("oracle", "SQLFORMAT_DIALECT")."""
+    return (given, flag) if given else (env.text(setting), setting)
+
+
 def dialect_names() -> list[str]:
     return sorted(name for name in need("sqlglot").Dialect.classes if name)
 
 
-def check_dialect(name: str, setting: str) -> str:
-    """``name`` when sqlglot knows it (or it is empty: generic SQL)."""
+def check_dialect(name: str, source: str) -> str:
+    """``name``, read from ``source``, when sqlglot knows it (or it is empty: generic SQL)."""
     if name and name not in dialect_names():
-        raise bad_input("BAD_DIALECT", f"Unknown dialect {name!r} in {setting}.",
-                        f"Set {setting} to one of: {', '.join(dialect_names())}.")  # fmt: skip
+        raise bad_input("BAD_DIALECT", f"Unknown dialect {name!r} in {source}.",
+                        f"Use one of these in {source}: {', '.join(dialect_names())}.")  # fmt: skip
     return name
 
 
-def parse_sql(text: str, dialect: str, where: str, setting: str) -> list[Any]:
-    """The statements of ``text`` in ``dialect`` (read from ``setting``)."""
+def parse_sql(text: str, dialect: str, where: str, source: str) -> list[Any]:
+    """The statements of ``text`` in ``dialect`` (read from ``source``)."""
     sqlglot = need("sqlglot")
-    hint = f"Fix the statement, or set the right dialect in {setting}."
+    hint = f"Fix the statement, or give the right dialect in {source}."
     try:
         return [e for e in sqlglot.parse(text, read=dialect or None) if e is not None]
     except sqlglot.ParseError as exc:
@@ -813,11 +819,10 @@ def parse_sql(text: str, dialect: str, where: str, setting: str) -> list[Any]:
         raise bad_input("BAD_SQL", f"{where}: {exc}"[:400], hint) from None
 
 
-def read_sql(path: Path, setting: str) -> str:
+def read_sql(path: Path, source: str) -> str:
+    """The text of the SQL file ``path``, named in ``source``."""
     if not path.is_file():
-        raise bad_input(
-            "FILE_NOT_FOUND", f"{path} does not exist.", f"Check the path in {setting}."
-        )
+        raise bad_input("FILE_NOT_FOUND", f"{path} does not exist.", f"Check the path in {source}.")
     return read_utf8(path)
 
 
@@ -871,11 +876,13 @@ def own_checks(statement: Any, source: str, target: str) -> list[str]:
     return list(dict.fromkeys(found))
 
 
-def translate(text: str, source: str, target: str, where: str) -> tuple[str, list[dict]]:
+def translate(
+    text: str, source: str, target: str, where: str, read_from: str = "SQLTRANSLATE_FROM"
+) -> tuple[str, list[dict]]:
     from sqlglot.dialects.dialect import Dialect
     from sqlglot.errors import ErrorLevel
 
-    statements = parse_sql(text, source, where, "SQLTRANSLATE_FROM")
+    statements = parse_sql(text, source, where, read_from)
     out, issues = [], []
     for number, statement in enumerate(statements, 1):
         generator = Dialect.get_or_raise(target).generator(
@@ -889,17 +896,17 @@ def translate(text: str, source: str, target: str, where: str) -> tuple[str, lis
 
 def work(ctx: Ctx) -> None:
     env, args, report = ctx.env, ctx.args, ctx.report
-    name = args.file or env.text("SQLTRANSLATE_FILE")
-    source = args.source or env.text("SQLTRANSLATE_FROM")
-    target = args.target or env.text("SQLTRANSLATE_TO")
+    name, named_in = chosen(args.file, "the command line", env, "SQLTRANSLATE_FILE")
+    source, read_from = chosen(args.source, "--from", env, "SQLTRANSLATE_FROM")
+    target, write_to = chosen(args.target, "--to", env, "SQLTRANSLATE_TO")
     if not name or not source or not target:
         raise bad_input("MISSING_INPUT", "Name the file, --from and --to.",
                         "Give them, or set SQLTRANSLATE_FILE, SQLTRANSLATE_FROM and "
                         "SQLTRANSLATE_TO.")  # fmt: skip
-    check_dialect(source, "SQLTRANSLATE_FROM")
-    check_dialect(target, "SQLTRANSLATE_TO")
+    check_dialect(source, read_from)
+    check_dialect(target, write_to)
     path = Path(name).expanduser()
-    text, issues = translate(read_sql(path, "SQLTRANSLATE_FILE"), source, target, str(path))
+    text, issues = translate(read_sql(path, named_in), source, target, str(path), read_from)
     out_name = args.out or env.text("SQLTRANSLATE_OUT")
     if out_name:
         out = Path(out_name).expanduser()
