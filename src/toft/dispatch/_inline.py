@@ -20,12 +20,12 @@ from typing import Any
 
 from toft.contracts import Issue, RuntimeResult, Status, Ticket
 from toft.core.errors import HandlerError
+from toft.dispatch._ticketrun import TicketRun
 from toft.dispatch.apply import apply_result
 from toft.dispatch.calls import Temp, discard_temp, make_temp, plan_call, ticket_for, with_issue
 from toft.dispatch.executor import RuntimeCall
 from toft.dispatch.handler import HandlerContext, Outcome
 from toft.dispatch.module import ModuleSpec
-from toft.dispatch.ticketrun import TicketRun
 
 log = logging.getLogger("toft.inline")
 

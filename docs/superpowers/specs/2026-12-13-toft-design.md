@@ -732,7 +732,11 @@ included), and fails the build in these cases:
 - **A call around the Dispatcher:** a module or plugin that calls its context's Dispatcher
   (`self.context.dispatcher.dispatch(...)`, anything but `modules()` and `session_id`) or
   builds a `Dispatcher`. A call made that way has no caller, so it would run as a top-level
-  call; run another operation with `context.dispatch(...)`.
+  call; run another operation with `context.dispatch(...)`. The same goes for running a
+  ticket itself (`TicketRun`, `InlineExecutor`), which would run runtime handlers with
+  nothing recorded: they live in `toft.dispatch`'s private parts, for the worker and
+  `toft.testing`, and no module or plugin reaches a core package's `_name` parts *(ticket 18
+  review)*.
 - **A plugin laid out another way:** a plugin whose package is not
   `plugins/<name>/src/toft_<name>/`, or Python outside it and its `tests/`.
 - **A path that is not a scoped path *(owner)*:** outside storage, a handler that opens,

@@ -402,6 +402,44 @@ def test_the_core_packages_and_the_roots_may_use_the_dispatcher(tmp_path, place)
     assert _find(tmp_path) == []
 
 
+# what runs a ticket in this process: toft's own (the worker's, toft.testing's), never a module's
+RUNNERS = (
+    "import sys\n"
+    "from toft.dispatch._ticketrun import TicketRun\n"
+    "import toft.dispatch._inline\n"
+    "from toft.dispatch import _ticketrun\n"
+    "def on_handle(context, ticket):\n"
+    "    TicketRun(ticket, context.dispatcher.modules()).result()\n"
+    "    sys.modules['toft.dispatch._ticketrun'].TicketRun(ticket, ()).result()\n"
+    "    toft.dispatch._inline.InlineExecutor(context)\n"
+)
+
+
+def test_a_module_or_plugin_running_a_ticket_itself_is_a_violation(tmp_path):
+    _main(tmp_path, "a/handlers.py", RUNNERS)
+    _plugin(tmp_path, "p", "handlers.py", RUNNERS)
+    found = _find(tmp_path)
+    expected = [
+        "2: imports toft.dispatch._ticketrun.TicketRun",
+        "3: imports toft.dispatch._inline",
+        "4: imports toft.dispatch._ticketrun",
+        "6: runs a ticket itself (TicketRun)",
+        "7: runs a ticket itself (TicketRun)",
+        "8: runs a ticket itself (InlineExecutor)",
+    ]
+    assert _where(found) == [
+        *(f"src/toft/a/handlers.py:{line}" for line in expected),
+        *(f"plugins/p/src/toft_p/handlers.py:{line}" for line in expected),
+    ]
+    assert all("context.dispatch(" in v.fix for v in found)
+
+
+@pytest.mark.parametrize("place", ["dispatch/calls.py", "testing/__init__.py", "worker/run.py"])
+def test_the_core_packages_and_the_roots_may_run_a_ticket(tmp_path, place):
+    _main(tmp_path, place, RUNNERS)
+    assert _find(tmp_path) == []
+
+
 # -- the roots -------------------------------------------------------------------------------
 
 

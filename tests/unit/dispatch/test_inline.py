@@ -33,7 +33,8 @@ from toft.core.config import ConnectorConfig, ModuleConfig
 from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.core.tenant import toft_home
-from toft.dispatch import Handler, InlineExecutor, ModuleSpec, Outcome, Request
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request
+from toft.dispatch._inline import InlineExecutor
 from toft.session import Session
 from toft.testing import inline_session
 

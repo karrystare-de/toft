@@ -16,10 +16,10 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `connectors.py` | `platform_owners`: which plugin owns a profile's platform. |
 | `wire.py` | `to_json` and `fields_to_json`: params and reports as the JSON values that cross to a runtime (sets sorted, paths as text, an outside path as the text it was given, configs as their fields); the rest is refused with the contracts' own `refuse_not_json`. `fields_from_json` gives them back in the shapes a params or config class declares. |
 | `grants.py` | `Grants`: what one ticket allows inside a runtime (a child, an answer, a deferred write), each deferred grant once. |
-| `ticketrun.py` | `TicketRun`: one ticket run as a runtime runs it, its main-side operations replaced by stand-ins (`StandIn`); `BufferedRunStore` keeps the runtime's child runs for main. |
+| `_ticketrun.py` | `TicketRun` (private: the worker's and `toft.testing`'s only): one ticket run as a runtime runs it, its main-side operations replaced by stand-ins (`StandIn`); `BufferedRunStore` keeps the runtime's child runs for main. |
 | `apply.py` | `apply_result`: what main does with a runtime's result (effects in order, child runs recorded). |
 | `calls.py` | Main's side of a runtime call, for every executor: its temp scope, its plan and its ticket. |
-| `inline.py` | `InlineExecutor`: the whole ticket path in this process, for tests (`toft.testing.inline_session`). |
+| `_inline.py` | `InlineExecutor` (private): the whole ticket path in this process, for tests (`toft.testing.inline_session`). |
 
 `HandlerError` (from `toft.core.errors`) is exported here too.
 
@@ -555,8 +555,10 @@ Dispatcher in worker mode (`Dispatcher(..., grants=Grants.from_ticket(ticket))`)
   (`TenantContext.for_runtime`): opening a catalog or reaching `files/` is `NOT_GRANTED`.
   `dispatch_for` and `planner_for` are `NOT_EXECUTOR`: a runtime has no executor.
 
-`TicketRun(ticket, modules, value)` builds that Dispatcher from the modules the runtime
-loads. Their runtime handlers are registered as themselves and every main-side handler as a
+`TicketRun(ticket, modules, value)` (in `_ticketrun.py`) builds that Dispatcher from the
+modules the runtime loads. It runs runtime handlers with nothing recorded in main, so it is
+not exported: only the worker and `toft.testing` import it, and the architecture checker
+refuses it in a module or plugin, however it is reached. Their runtime handlers are registered as themselves and every main-side handler as a
 **stand-in**, with the same name and params, that never runs the real one. Stand-ins are
 not recorded: main records the questions when it plans and the writes when it applies them.
 The runtime's own child runs are kept in a `BufferedRunStore`, sanitized. `result()` runs

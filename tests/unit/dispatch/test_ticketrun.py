@@ -12,7 +12,8 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.core.scoped_paths import OutsidePath
-from toft.dispatch import Handler, ModuleSpec, Outcome, Request, TicketRun
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request
+from toft.dispatch._ticketrun import TicketRun
 
 opened: list[str] = []
 

@@ -9,12 +9,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from toft import modules as registry
+from toft import modules as known_modules
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_tenant_name
 from toft.core.tenant import read_tenants, toft_home
-from toft.dispatch import HandlerContext, InlineExecutor, ModuleSpec
+from toft.dispatch import HandlerContext, ModuleSpec
+from toft.dispatch._inline import InlineExecutor
 from toft.session import Session, TenantCommands
 
 EXECUTOR_MODULE = "runtimes"
@@ -29,9 +30,9 @@ def inline_session(
 ) -> Session:
     """A session for `tenant` (created in TOFT_HOME if missing) with every module
     `toft.modules` lists, `modules`, and a stand-in `runtimes` module whose executor runs
-    every runtime call inline (`toft.dispatch.InlineExecutor`). A module in both (a
-    first-party plugin's MODULE) is registered once; another module with a listed name is
-    MODULE_EXISTS. `configs` are per-module configs, as for `toft.init()`.
+    every runtime call inline (`InlineExecutor`, toft's own: no module may import it). A
+    module in both (a first-party plugin's MODULE) is registered once; another module with a
+    listed name is MODULE_EXISTS. `configs` are per-module configs, as for `toft.init()`.
 
         with inline_session(modules=(toft_echo.MODULE,)) as s:
             assert s.dispatch("echo.say", text="hi").report["text"] == "hi"
@@ -40,7 +41,7 @@ def inline_session(
     if environment is not None:
         validate_tenant_name(environment, "environment name")
     # the stand-in replaces the real runtimes module, which is never registered here
-    managing = tuple(m for m in registry.MODULES if m.name != EXECUTOR_MODULE)
+    managing = tuple(m for m in known_modules.MODULES if m.name != EXECUTOR_MODULE)
     specs = _with_modules(managing, modules)  # before the tenant: a refusal leaves none
     if tenant not in {r.name for r in read_tenants(toft_home())}:
         TenantCommands().dispatch("tenant.create", name=tenant).raise_for_error()
