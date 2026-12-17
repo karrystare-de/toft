@@ -10,7 +10,7 @@ tickets something real to register.
 
 **Blocked by:** 02 Errors, params and configs, 03 Contracts and catalogs
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Handlers", "Modules: `ModuleSpec`", "The Dispatcher", "What runs where", "The
 repository", "Rules every plugin follows"
