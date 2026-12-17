@@ -21,6 +21,41 @@ Early build. The plan builds toft ticket by ticket. So far there is:
 toft rebuilds [debox](https://github.com/karrystare-de/debox) to a new design. It ports
 debox's code where the design keeps it.
 
+## Use it from a terminal
+
+Every operation is a command, `toft <module> <operation>`, generated from its params:
+
+```sh
+uv run toft tenant create acme --display-name "Acme Corp"   # your first tenant, and personal
+uv run toft tenant list
+uv run toft sessions list                   # the open notebook and script sessions
+uv run toft --json tenant show acme         # the result contract, for scripts
+uv run toft tenant show --help              # every field, with its help
+eval "$(uv run toft completion bash)"       # Tab completion (zsh and PowerShell too)
+```
+
+In a terminal `toft` asks for what is missing (a secret typed hidden); each error prints its
+hint, and the exit code says what went wrong. The CLI's README:
+[src/toft/cli/README.md](src/toft/cli/README.md).
+
+## Use it from Python
+
+A notebook or a script opens a session, then calls the operations through facades with real
+signatures; results show as tables in a notebook and turn into Arrow:
+
+```python
+import toft
+
+s = toft.init()  # the only employer tenant, or toft.init(tenant="acme")
+rows = s.sessions.list()  # Rows: a table in a notebook; rows.to_arrow() is a pyarrow.Table
+print(rows[0]["tenant"], rows.to_arrow().num_rows)
+s.close()
+```
+
+`toft.<module>.<operation>?` in Jupyter shows the signature and each field's help. Sessions:
+[src/toft/sessions/README.md](src/toft/sessions/README.md); facades and results:
+[src/toft/api/README.md](src/toft/api/README.md).
+
 ## Set up, lint and test
 
 toft needs [uv](https://docs.astral.sh/uv/); uv brings Python 3.12 if it is missing.

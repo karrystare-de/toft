@@ -13,6 +13,7 @@ from toft.dispatch import (
     Handler,
     HandlerError,
     ModuleSpec,
+    Names,
     NullRunStore,
     Outcome,
     Request,
@@ -107,6 +108,25 @@ def test_a_refused_module_registers_nothing():
         d,
     )
     d.register(ModuleSpec("a", ModuleConfig, (Echo,)))  # neither `a` nor `a.echo` was kept
+    assert [m.name for m in d.modules()] == ["a"]
+
+
+def test_a_module_names_the_complete_types_it_lists():
+    d = Dispatcher(None, {}, NullRunStore())
+    listed = Names("a.echo", key="echoes", where={"status": "active"})
+    d.register(ModuleSpec("a", ModuleConfig, (Echo,), names={"echo": listed}))
+    (spec,) = d.modules()
+    assert spec.names["echo"] == listed and dict(listed.where) == {"status": "active"}
+    with pytest.raises(TypeError):
+        spec.names["other"] = listed  # read-only, like connector_configs
+
+
+def test_a_second_module_naming_one_complete_type_is_refused():
+    d = Dispatcher(None, {}, NullRunStore())
+    d.register(ModuleSpec("a", ModuleConfig, (Echo,), names={"echo": Names("a.echo", key="x")}))
+    twice = ModuleSpec("b", ModuleConfig, (), names={"echo": Names("b.list", key="x")})
+    e = refused(twice, "NAMES_EXIST", d)
+    assert "'echo'" in e.message and "`a`" in e.hint
     assert [m.name for m in d.modules()] == ["a"]
 
 

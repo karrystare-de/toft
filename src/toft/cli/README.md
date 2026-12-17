@@ -1,0 +1,140 @@
+# cli: the `toft` command line
+
+`toft` runs every operation from a terminal. Its commands are generated from each registered
+operation's params, so a new operation is a new command with no CLI code:
+
+```sh
+toft [--tenant T] [--environment E] [--json] <module> <operation> [--field value ...]
+```
+
+| File | What it does |
+|---|---|
+| `main.py` | `main()`: builds the parser from `Dispatcher.operations()`, asks for what is missing, runs the command, closes its session. |
+| `render.py` | What is printed: a short table or `key: value` lines, the result contract with `--json`, each warning and error with its hint, and the exit code. |
+| `complete.py` | `toft completion SHELL` and the hidden `toft _complete WORDS...`. |
+
+## Commands
+
+```sh
+toft tenant create acme --display-name "Acme Corp"
+toft tenant list
+toft tenant show acme
+toft sessions list
+toft tenant show --help        # every field, with its help
+toft --help                    # every command group and its operations
+```
+
+- **Names.** `toft <module> <operation>`: `tenant.show` is `toft tenant show`. A dashed name
+  works as well as the operation's own (`fetch-many`, `fetch_many`). Hidden and child-only
+  operations are not offered.
+- **Fields.** A field is `--name value` (`display_name` is `--display-name`); a positional
+  one is a bare word (`NAME`). A `bool` field is `--dry-run` / `--no-dry-run`. A `Literal`
+  field lists its choices in `--help` and completes them on Tab.
+- **Several values.** A tuple or list field takes one word each when it is positional, a
+  repeated flag (`--kit a --kit b`), or one JSON list (`--kit '["a", "b"]'`). A mapping
+  field with text keys takes `--settings KEY=VALUE` once per key, each VALUE read as JSON
+  only when it reads back the same (`1521`, `true` and `[1,2]` do; `3.10`, `01` and `True`
+  stay text), or one JSON object (`--settings '{"host": "db1"}'`).
+- **Global flags** go anywhere: `--tenant` (default: `TOFT_TENANT`, else the only employer
+  tenant), `--environment` and `--json`. The tenant commands need no tenant: `--tenant` and
+  `--environment` have no effect there, and a `TENANT_FLAG_IGNORED` warning says so.
+- **One short session per command.** Each command runs in a session of its own that records
+  nothing of itself (no token, never resumed, not in `toft sessions list`), and closes it
+  when it ends, on Ctrl-C (exit 130) and SIGTERM too. The tenant commands run on a
+  Dispatcher with no tenant.
+
+## Output and exit codes
+
+Plain output is a short table (a report that is one list of records) or `key: value` lines,
+never a raw dict: `None` is `-`, a bool is `yes`/`no`, a long cell is cut. Control
+characters in a value show as escapes, so a value cannot break the table or recolor the
+terminal; a character the output's code page lacks (a Windows pipe) shows as `☃`.
+
+`--json` prints the result contract (`ExecutionResult.to_dict()`) and nothing else on
+stdout, for scripts:
+
+```sh
+toft --json tenant show acme
+```
+
+Warnings and errors go to stderr, each with its hint:
+
+```text
+error TENANT_NOT_FOUND: tenant 'nope' does not exist
+hint: Tenants: acme, personal.
+```
+
+| Exit code | When |
+|---|---|
+| 0 | It worked. |
+| 2 | Invalid input: a bad flag or value, a missing param, `CONFIRM_MISMATCH`. |
+| 3 | Not found (`TENANT_NOT_FOUND`, `NOT_AVAILABLE`). |
+| 4 | Refused permission. |
+| 5 | A partial result (its report and warnings are printed), or findings. |
+| 1 | Anything else. |
+| 130 | Interrupted (Ctrl-C). |
+
+An unknown command gets "Did you mean" with the closest name. An unknown flag gets the
+closest valid flag; nothing typed after a flag is ever shown back, since it may be a
+password:
+
+```text
+$ toft tenant create acme --dispay-name "Acme Corp"
+error INVALID_ARGS: unknown flag `--dispay-name` (and 1 word not shown)
+hint: Did you mean `--display-name`? Run: toft tenant create --help
+```
+
+## Asked for in a terminal
+
+When stdin and stdout are a terminal and `--json` is not given, `toft` asks for:
+
+- each required param left out. A `Literal`'s choices and the known names of a field's
+  `complete` type (`toft tenant show` lists the tenants) are numbered: type the number or
+  the value. A wrong answer is asked again. Enter leaves it out, and the operation says
+  what is missing;
+- each optional field marked `ask`; Enter leaves it out.
+
+A secret field is typed hidden (`getpass`) and never shown back. A field marked `confirm`
+(a passphrase that seals an export, say) is typed twice; after three pairs that differ the
+command stops with `CONFIRM_MISMATCH`, having done nothing.
+
+Off a terminal nothing is asked: a missing param is `INVALID_PARAMS`, whose hint names its
+flag (`Pass `--n` (int).`).
+
+A secret can also be given as `-`: in a terminal it is then typed hidden (twice for a
+`confirm` field), from a pipe it is the first line of stdin (`... --password - < file`).
+A pipe gives one secret only (`STDIN_USED`); an empty one is `STDIN_EMPTY`. Pass a secret
+that way, never as its value: a value on the command line stays in the shell's history.
+
+## `@last`
+
+A field marked `complete` takes `@last` (and a run field `@last-run`): the newest name of its
+type, found at the call's own level. The artifacts module fills `@last` (ticket 13) and runs
+`@last-run` (ticket 09), through `toft.session.SHORTCUTS`. Until then they are
+`NOT_AVAILABLE`, whose hint says to pass the name itself. The same words work in Python
+(`s.<module>.<operation>(name="@last")`).
+
+## Shell completion
+
+```sh
+eval "$(toft completion bash)"                          # in ~/.bashrc
+eval "$(toft completion zsh)"                           # in ~/.zshrc
+toft completion powershell | Out-String | Invoke-Expression   # in $PROFILE
+```
+
+Tab completes command groups, operations, flags, a `Literal`'s choices and the known names
+of each field's `complete` type (`--tenant` offers the active tenants), and offers `@last`
+where it is filled. A module lists the names of a type with `ModuleSpec.names`
+(`Names("tenant.list", key="tenants")`, see the dispatch README); completion dispatches
+that operation in a session that records no run and nothing of itself, and opens one only
+when a name list needs a tenant. Completion never prints an error: a failure offers nothing.
+
+## Errors of its own
+
+| Code | When |
+|---|---|
+| `INVALID_ARGS` | An unknown command, flag or word, or no operation with `--json`. |
+| `CONFIRM_MISMATCH` | A `confirm` field typed differently three times; nothing was done. |
+| `STDIN_USED` | A second secret given as `-` from a pipe. |
+| `STDIN_EMPTY` | A secret given as `-` from an empty pipe. |
+| `TENANT_FLAG_IGNORED` | (warning) `--tenant` or `--environment` given to a tenant command. |

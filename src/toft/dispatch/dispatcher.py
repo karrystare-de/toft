@@ -185,6 +185,15 @@ class Dispatcher:
                     f"Only one module may provide the executor, and `{holder}` has it. "
                     f"Remove it from `{spec.name}`.",
                 )
+        for kind in spec.names:
+            holder = next((m.name for m in self._specs.values() if kind in m.names), None)
+            if holder is not None:
+                raise _internal(
+                    "NAMES_EXIST",
+                    f"module {spec.name!r} lists the names of {kind!r}; {holder!r} already does",
+                    f"One module lists each `complete` type's names, and `{holder}` lists "
+                    f"{kind!r}. Remove it from `{spec.name}`, or give the field another type.",
+                )
         config = self._configs.get(spec.name)
         if config is not None and not isinstance(config, spec.config_cls):
             raise HandlerError(

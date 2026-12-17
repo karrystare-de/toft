@@ -31,13 +31,13 @@ part way are taken over.
 ## Create your first tenant
 
 Pick a short name for the employer: lower-case letters, digits, `_` and `-`, starting with a
-letter or digit, at most 100 characters. From the command line (ticket 08 adds the CLI):
+letter or digit, at most 100 characters. From the command line:
 
 ```sh
 toft tenant create acme
 ```
 
-The same call through the Dispatcher, as the CLI makes it, runs today:
+The same call through the Dispatcher, as the CLI makes it:
 
 ```python
 from toft.dispatch import Dispatcher, NullRunStore
@@ -75,6 +75,9 @@ Archiving or unarchiving a tenant that already is changes nothing; the report sa
 refuses its `S1` and `S2` ones with `TENANT_ARCHIVED`.
 
 The current tenant in the list is the tenant toft takes when none is named (below).
+
+The module lists the tenants' names for the CLI (`MODULE.names`): `toft tenant show` lists
+them when asked in a terminal, and Tab completes them; `--tenant` completes the active ones.
 
 The tenant commands are the only operations without a tenant context: they run on a
 Dispatcher with no tenant, as the CLI's `toft tenant ...` does. A session in a tenant cannot

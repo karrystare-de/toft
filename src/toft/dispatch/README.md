@@ -107,6 +107,7 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`:
 | `connector_configs` | Platform to `ConnectorConfig` class; the plugin that holds a platform owns its feature. |
 | `run_store` | Set by the module that keeps run history (`runs`): its tenant to its `RunStore`. |
 | `executor` | Set by the one module that runs runtime operations (`runtimes`): its context to the `Executor`. |
+| `names` | `complete` type to `Names(operation, key, field="name", where={})`: the operation, run with no params, whose report lists that type's names under `key` (each record's `field`, only those matching `where`). The CLI's completion and prompts dispatch it. |
 
 `dispatcher.modules()` gives the registered specs, in the order they were registered. That is
 how storage reads `owns_scope` and the vault finds `connector_configs`.
@@ -131,6 +132,7 @@ says how to fix it:
 | `MODULE_NAME_RESERVED` | The module is named `session`: that is the caller of what a session runs for itself. |
 | `PARAM_NAME_RESERVED` | A param is named `value`, `check` or `from_cli`, which `dispatch` and `context.dispatch` take themselves; or like a global CLI flag (`json`, `tenant`, `environment`, `help`, `version`) without being an option block (a `Config` field). |
 | `EXECUTOR_EXISTS` | A second module sets `executor`. |
+| `NAMES_EXIST` | A second module lists the names of one `complete` type. |
 | `INVALID_CONFIG` | The config given for the module is not its `config_cls`. |
 
 ## The Dispatcher

@@ -1,0 +1,379 @@
+"""`toft [--tenant T] [--environment E] [--json] <module> <operation> [--field value ...]`:
+commands generated from every operation's params, plain and JSON output, errors with their
+hints, exit codes, and one short session per command, always closed."""
+
+from __future__ import annotations
+
+import builtins
+import io
+import json
+import signal
+import sqlite3
+import sys
+from contextlib import closing
+
+import pytest
+
+from toft import modules
+from toft.cli import main
+from toft.core.config import ModuleConfig
+from toft.dispatch import Dispatcher, ModuleSpec
+
+# -- commands generated from params -------------------------------------------------------------
+
+
+def test_a_command_is_generated_from_its_params(acme, run):
+    code, out, err = run(
+        "demo", "say", "hi", "--color", "red", "--times", "2", "--display-name", "X"
+    )
+    assert code == 0, err
+    assert "text: hi" in out and "times: 2" in out and "tenant: acme" in out
+
+
+def test_an_operation_s_help_shows_every_field_s_help(capsys):
+    with pytest.raises(SystemExit) as e:
+        main(["demo", "say", "--help"])
+    assert e.value.code == 0
+    out = " ".join(capsys.readouterr().out.split())
+    assert "Echo text back." in out
+    for word in ("TEXT", "Text to echo.", "--color {red,blue}", "Ink color. (required)"):
+        assert word in out
+    assert "How often. (default: 1)" in out and "--display-name" in out and "Shown name." in out
+    assert "--text" not in out  # positional
+    assert "API token. (secret: pass - to type it hidden)" in out
+
+
+def test_toft_help_lists_every_group_and_operation(capsys):
+    with pytest.raises(SystemExit) as e:
+        main(["--help"])
+    assert e.value.code == 0
+    out = capsys.readouterr().out
+    for word in ("tenant", "sessions", "demo", "--tenant", "--environment", "--json"):
+        assert word in out
+    assert "tenant archive, create, list, show, unarchive" in " ".join(out.split())
+    with pytest.raises(SystemExit):
+        main(["tenant", "--help"])
+    out = " ".join(capsys.readouterr().out.split())
+    assert "create Create a tenant with its folders" in out and "unarchive" in out
+
+
+def test_toft_alone_prints_its_help(run):
+    code, out, _ = run()
+    assert code == 0 and out.startswith("usage: toft")
+
+
+def test_a_dashed_name_works_as_well_as_the_operation_s_own(acme, run):
+    assert run("demo", "fetch-many", "--n", "3")[1] == "n: 3\n"
+    assert run("demo", "fetch_many", "--n", "3")[1] == "n: 3\n"
+
+
+def test_global_flags_work_before_and_after_the_command(acme, run):
+    run("tenant", "create", "beta")
+    code, out, _ = run("--tenant", "beta", "demo", "say", "hi", "--color", "red", "--json")
+    assert code == 0 and json.loads(out)["report"]["tenant"] == "beta"
+    code, out, _ = run("demo", "say", "hi", "--color", "red", "--tenant", "beta", "--json")
+    assert code == 0 and json.loads(out)["report"]["tenant"] == "beta"
+    code, out, _ = run(
+        "--environment", "prod", "--tenant", "acme", "demo", "say", "x", "--color", "red"
+    )
+    assert "environment: prod" in out
+
+
+def test_hidden_and_child_only_operations_are_not_offered(acme, run, capsys):
+    for op in ("peek", "helper"):
+        code, _, err = run("demo", op)
+        assert code == 2 and "INVALID_ARGS" in err
+    code, _, err = run("sessions", "open")  # the session's own bookkeeping
+    assert code == 2 and "INVALID_ARGS" in err
+    with pytest.raises(SystemExit):
+        main(["demo", "--help"])
+    out = capsys.readouterr().out
+    assert "say" in out and "peek" not in out and "helper" not in out
+
+
+def test_an_operation_named_like_a_python_keyword_keeps_its_name(acme, run):
+    assert run("demo", "import")[1] == "imported: yes\n"
+
+
+def test_the_tenant_commands_work(run):
+    code, out, err = run("tenant", "create", "acme", "--display-name", "Acme Corp")
+    assert code == 0, err
+    assert "name: acme" in out and "personal_created: yes" in out
+    code, out, _ = run("tenant", "list")
+    assert code == 0 and "acme" in out and "personal" in out
+    assert run("tenant", "show", "acme")[0] == 0
+    code, out, _ = run("tenant", "archive", "acme")
+    assert code == 0 and "status: archived" in out
+    code, out, _ = run("tenant", "unarchive", "acme")
+    assert code == 0 and "status: active" in out
+
+
+def test_a_tenant_command_ignores_the_tenant_and_environment_flags_and_says_so(acme, run):
+    code, out, err = run("--tenant", "acme", "--environment", "prod", "tenant", "list")
+    assert code == 0 and "acme" in out
+    assert "warning TENANT_FLAG_IGNORED: --tenant and --environment have no effect" in err
+
+
+def test_a_tenant_command_ignores_a_tenant_set_in_toft_tenant(monkeypatch, run):
+    monkeypatch.setenv("TOFT_TENANT", "demo")
+    code, _, err = run("tenant", "create", "demo")
+    assert code == 0, err
+
+
+def test_tenant_required_and_not_found_say_which_tenants_there_are(acme, run):
+    run("tenant", "create", "beta")
+    code, _, err = run("demo", "say", "hi", "--color", "red")
+    assert code == 2 and "TENANT_REQUIRED" in err and "acme" in err and "beta" in err
+    code, _, err = run("--tenant", "acmee", "demo", "say", "hi", "--color", "red")
+    assert code == 3 and "TENANT_NOT_FOUND" in err and "acme" in err
+
+
+# -- output, errors and exit codes ----------------------------------------------------------------
+
+
+def test_json_prints_the_result_contract(run):
+    code, out, _ = run("--json", "tenant", "create", "acme")
+    data = json.loads(out)
+    assert code == 0 and data["schema_version"] == 1 and data["status"] == "success"
+    assert data["operation"] == "tenant.create" and data["report"]["name"] == "acme"
+    assert set(data) >= {"run_id", "warnings", "errors", "metrics", "artifacts"}
+    code, out, _ = run("tenant", "list", "--json")
+    names = [t["name"] for t in json.loads(out)["report"]["tenants"]]
+    assert names == ["personal", "acme"]
+    code, out, _ = run("--json", "tenant", "show", "acmee")
+    data = json.loads(out)
+    assert code == 3 and data["status"] == "failed"
+    assert data["errors"][0]["code"] == "TENANT_NOT_FOUND" and "acme" in data["errors"][0]["hint"]
+
+
+def test_plain_output_is_a_table_or_key_value_lines_never_a_raw_dict(acme, run):
+    code, out, _ = run("demo", "rows")
+    lines = out.splitlines()
+    assert code == 0 and lines[0].split() == ["id", "name"] and lines[1].split() == ["0", "<n0>"]
+    code, out, _ = run("tenant", "show", "acme")
+    assert "name: acme" in out.splitlines() and "status: active" in out.splitlines()
+    for listing in (run("tenant", "list")[1], out):
+        assert "{" not in listing and "'" not in listing
+
+
+def test_text_the_output_cannot_carry_is_escaped_never_a_crash(acme, monkeypatch):
+    """A Windows pipe takes the locale's code page (cp1252), which has no snowman."""
+    stream = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", stream)
+    assert main(["demo", "say", "snow \u2603", "--color", "red"]) == 0
+    stream.flush()
+    assert "text: snow \\u2603" in stream.buffer.getvalue().decode("cp1252")
+
+
+def test_an_error_prints_its_code_message_and_hint(run):
+    code, out, err = run("tenant", "show", "nope")
+    assert code == 3 and out == ""
+    assert err.splitlines()[0] == "error TENANT_NOT_FOUND: tenant 'nope' does not exist"
+    assert err.splitlines()[1].startswith("hint: ")
+
+
+@pytest.mark.parametrize(
+    "kind,code",
+    [("not_found", 3), ("permission", 4), ("partial", 5), ("conflict", 1), ("invalid", 2)],
+)
+def test_exit_codes_say_what_went_wrong(acme, run, kind, code):
+    assert run("demo", "fail", kind)[0] == code
+
+
+def test_a_partial_result_prints_its_report_and_its_warnings(acme, run):
+    code, out, err = run("demo", "fail", "partial")
+    assert code == 5 and "done: 1" in out
+    assert "warning PARTIAL: demo.fail finished only partly (1 warning below)" in err
+    assert "warning DEMO_SKIPPED: 1 item skipped" in err and "hint: retry it" in err
+
+
+def test_warnings_go_to_stderr_with_their_hint(acme, run):
+    code, _, err = run("demo", "say", "hi", "--color", "red", "--mode", "loud")
+    assert code == 0 and "warning DEMO_WARN: just a warning" in err and "hint: ignore it" in err
+
+
+def test_a_params_error_names_flags_not_field_names(acme, run, no_tty):
+    code, _, err = run("demo", "say", "hi", "--color", "red", "--times", "x")
+    assert code == 2 and "`--times`" in err
+    code, out, err = run("demo", "say")
+    assert code == 2 and out == ""
+    lines = err.splitlines()
+    assert lines[0].startswith("error INVALID_PARAMS: ") and lines[1].startswith("hint: ")
+    assert "--color" in err and "TEXT" in err and "`color`" not in err
+
+
+def test_json_without_a_command_is_invalid_args_with_how_to_get_help(run):
+    for argv in (["--json"], ["--json", "tenant"]):
+        code, out, _ = run(*argv)
+        error = json.loads(out)["errors"][0]
+        assert code == 2 and error["code"] == "INVALID_ARGS" and "--help" in error["hint"]
+
+
+def test_a_group_without_an_operation_lists_its_operations(run):
+    code, _, err = run("tenant")
+    assert code == 2 and "create" in err and "archive" in err
+
+
+# -- unknown commands and flags ---------------------------------------------------------------
+
+
+def test_an_unknown_module_or_operation_gets_did_you_mean(run):
+    code, _, err = run("tenat", "list")
+    assert code == 2 and "Did you mean `tenant`?" in err and err.startswith("error INVALID_ARGS")
+    code, out, _ = run("--json", "tenat", "list")
+    assert code == 2 and json.loads(out)["errors"][0]["category"] == "INVALID_INPUT"
+    code, _, err = run("tenant", "lst")
+    assert code == 2 and "Did you mean `list`?" in err
+
+
+def test_an_unknown_flag_gets_the_closest_valid_flag(acme, run):
+    code, _, err = run("demo", "say", "hi", "--color", "red", "--display_name", "x")
+    assert code == 2 and "Did you mean `--display-name`?" in err
+    assert "toft demo say --help" in err
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        ["install", "dev", "--pakage", "UNKNOWN-S3CRET-7"],
+        ["install", "dev", "--pakage=UNKNOWN-S3CRET-7"],
+        ["install", "dev", "--pakage", "-UNKNOWN-S3CRET-7"],
+        ["install", "dev", "-UNKNOWN-S3CRET-7"],
+        ["rows", "UNKNOWN-S3CRET-7"],
+        ["install", "dev", "--dry-run=UNKNOWN-S3CRET-7"],
+        ["say", "hi", "--color", "red", "--t=UNKNOWN-S3CRET-7"],  # --times, --token, --table
+    ],
+)
+def test_nothing_typed_after_a_flag_is_echoed_only_a_flag_is_named(acme, run, words):
+    for as_json in ([], ["--json"]):
+        code, out, err = run("demo", *words, *as_json)
+        said = out + err
+        assert code == 2 and "UNKNOWN-S3CRET-7" not in said, said
+        if words[2:3] in (["--pakage"], ["--pakage=UNKNOWN-S3CRET-7"]):
+            assert "`--pakage`" in said and "Did you mean `--package`?" in said
+        assert f"toft demo {words[0]} --help" in said
+        if "--dry-run=UNKNOWN-S3CRET-7" in words:
+            assert "`--dry-run` takes no value" in said
+
+
+def test_bare_words_after_a_flag_say_positional_words_go_together(acme, run):
+    code, out, err = run("demo", "install", "dev", "db", "--kit", "a", "UNKNOWN-S3CRET-7")
+    said = out + err
+    assert code == 2 and "UNKNOWN-S3CRET-7" not in said
+    assert "Positional words go together, before the flags" in said
+    code, out, err = run("demo", "rows", "UNKNOWN-S3CRET-7")  # no positional list
+    assert code == 2 and "Positional words" not in out + err
+
+
+# -- @last ----------------------------------------------------------------------------------------
+
+
+def test_at_last_in_a_field_marked_complete_is_not_available_yet(acme, run):
+    code, _, err = run("demo", "say", "hi", "--color", "red", "--table", "@last")
+    assert code == 3 and "error NOT_AVAILABLE: @last is not available yet" in err
+    assert "hint: Pass the table's name itself" in err
+    code, _, err = run("tenant", "show", "@last")
+    assert code == 3 and "NOT_AVAILABLE" in err
+
+
+def test_at_last_is_resolved_through_the_hook_once_a_module_fills_it(acme, run, monkeypatch):
+    from toft.session import SHORTCUTS, Shortcut
+
+    newest = Shortcut(frozenset({"table"}), lambda dispatch, complete: f"newest-{complete}")
+    monkeypatch.setitem(SHORTCUTS, "@last", newest)
+    code, out, err = run("demo", "say", "@last", "--color", "red", "--table", "@last", "--json")
+    report = json.loads(out)["report"]
+    assert code == 0 and report["table"] == "newest-table"
+    assert report["text"] == "@last"  # TEXT is no name: kept as typed
+
+
+# -- one short session per command ------------------------------------------------------------
+
+
+def test_each_command_opens_one_session_and_closes_it(acme, run, monkeypatch):
+    made, closed = [], []
+    real_init, real_close = Dispatcher.__init__, Dispatcher.close
+
+    def init(self, *args, **kwargs):
+        made.append(self)
+        real_init(self, *args, **kwargs)
+
+    def close(self):
+        closed.append(self)
+        return real_close(self)
+
+    monkeypatch.setattr(Dispatcher, "__init__", init)
+    monkeypatch.setattr(Dispatcher, "close", close)
+    assert run("demo", "say", "hi", "--color", "red")[0] == 0
+    working = [d for d in made if d.tenant is not None]
+    assert len(working) == 1 and working[0] in closed
+    made.clear()
+    assert run("tenant", "list")[0] == 0
+    assert all(d in closed for d in made)
+
+
+def test_a_command_s_session_has_no_token_and_is_never_recorded(acme, run, tmp_path):
+    assert run("demo", "say", "hi", "--color", "red")[0] == 0
+    code, out, _ = run("sessions", "list", "--json")
+    assert code == 0 and json.loads(out)["report"]["sessions"] == []
+    path = tmp_path / "toft_home" / "tenants" / "acme" / "catalogs" / "sessions.sqlite"
+    if path.exists():
+        with closing(sqlite3.connect(path)) as con:
+            assert con.execute("SELECT count(*) FROM sessions").fetchone()[0] == 0
+
+
+@pytest.fixture
+def interrupted(monkeypatch):
+    """The demo module's `say` raises Ctrl-C while it runs; each Dispatcher's close is kept."""
+    closed: list[Dispatcher] = []
+    real_close = Dispatcher.close
+
+    def close(self):
+        closed.append(self)
+        return real_close(self)
+
+    monkeypatch.setattr(Dispatcher, "close", close)
+    return closed
+
+
+def test_ctrl_c_while_a_call_runs_closes_the_session_and_exits_130(acme, run, interrupted):
+    from .conftest import Say
+
+    def stop(self, request):
+        raise KeyboardInterrupt
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Say, "on_handle", stop)
+        code, _, err = run("demo", "say", "hi", "--color", "red")
+    assert code == 130 and "interrupted" in err
+    assert any(d.tenant is not None for d in interrupted)
+
+
+def test_ctrl_c_at_a_prompt_closes_the_session_and_exits_130(
+    acme, run, tty, monkeypatch, interrupted
+):
+    def ctrl_c(prompt=""):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(builtins, "input", ctrl_c)
+    code, _, err = run("demo", "say")
+    assert code == 130 and "interrupted" in err
+    assert any(d.tenant is not None for d in interrupted)
+
+
+def test_sigterm_is_put_back_after_the_command(acme, run):
+    before = signal.getsignal(signal.SIGTERM)
+    run("demo", "rows")
+    assert signal.getsignal(signal.SIGTERM) is before
+
+
+def test_a_broken_module_is_an_error_with_its_fix_not_a_traceback(run, monkeypatch):
+    from .conftest import Say
+
+    class Twice(Say):
+        name = "demo.say"  # the same operation twice
+
+    broken = ModuleSpec("demo", ModuleConfig, (Say, Twice))
+    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, broken), raising=False)
+    code, _, err = run("tenant", "list")
+    assert code == 1 and "error OPERATION_EXISTS" in err and "hint: " in err
