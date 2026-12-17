@@ -11,6 +11,9 @@
   child runs on this Dispatcher and tenant, with `caller` set to the handler's module and
   `parent_run_id` to its run. A `child_only` operation called at the top level is CHILD_ONLY.
 - An archived tenant refuses every S1 and S2 operation (TENANT_ARCHIVED), a child's too.
+- A `runs_in="runtime"` operation has its params built and its run recorded as any call,
+  then goes to the executor that one module provides (`ModuleSpec.executor`) instead of to
+  its handler; without one it is refused with NO_EXECUTOR.
 - Runs are recorded through the injected RunStore; a failing store never fails the run, it
   adds a RUN_NOT_RECORDED warning.
 - An unexpected exception becomes UNEXPECTED_ERROR naming its type only: a driver's message
@@ -32,6 +35,7 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.params import GLOBAL_FLAG_NAMES, global_flag_clashes, parse, sanitize
+from toft.dispatch.executor import Executor, RuntimeCall
 from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request, Tenant
 from toft.dispatch.module import ModuleSpec
 
@@ -93,6 +97,7 @@ class Dispatcher:
         self.tenant = tenant
         self._configs = dict(configs)
         self._store = run_store
+        self._executor: Executor | None = None
         self._lock = threading.RLock()
         self._specs: dict[str, ModuleSpec] = {}
         self._ops: dict[str, type[Handler]] = {}
@@ -242,7 +247,29 @@ class Dispatcher:
             )
 
     def _run(self, cls: type[Handler], request: Request) -> Outcome:
+        if cls.runs_in == "runtime":
+            call = RuntimeCall(request, cls, dict(self._configs))
+            return self._executor_for_call().execute(call)
         return self._acquire(cls).handle(request)
+
+    def _executor_for_call(self) -> Executor:
+        """The executor, built on the first runtime call from its own module's context."""
+        with self._lock:
+            self._check_open()
+            if self._executor is None:
+                module = self.executor_module()
+                if module is None:  # the preflight checked; only a racing registry gets here
+                    raise _no_executor(None)
+                self._executor = self._specs[module].executor(self._context(module))
+            return self._executor
+
+    def _context(self, module: str) -> HandlerContext:
+        """A context that dispatches as `module`. Never handed out but to that module's own
+        handlers and executor: it could act as the module."""
+        config = self._configs.get(module)
+        if config is None:
+            config = self._specs[module].config_cls()
+        return HandlerContext(self.tenant, config, module, self)
 
     def _check_open(self) -> None:
         if self._closed:
@@ -266,6 +293,8 @@ class Dispatcher:
                 f"{operation}: child dispatch nested deeper than {MAX_DEPTH}",
                 "An operation probably calls itself in a cycle; check its child dispatches.",
             )
+        if cls.runs_in == "runtime" and self.executor_module() is None:
+            raise _no_executor(cls)
         return cls
 
     def _unknown(self, operation: str) -> HandlerError:
@@ -300,13 +329,10 @@ class Dispatcher:
             if failed is not None:
                 self._started.remove(failed)
                 _shutdown_quietly(failed)
-            config = self._configs.get(cls.module)
-            if config is None:
-                config = self._specs[cls.module].config_cls()
             handler = cls()
             self._started.append(handler)
             try:
-                handler.init(HandlerContext(self.tenant, config, cls.module, self))
+                handler.init(self._context(cls.module))
             except HandlerError:
                 self._failed[cls.name] = handler
                 raise
@@ -350,14 +376,30 @@ class Dispatcher:
     # -- shutdown ---------------------------------------------------------------------
 
     def close(self) -> list[Issue]:
-        """Shut down every started handler, newest first. Idempotent; returns problems."""
+        """Close the executor, then shut down every started handler, newest first.
+        Idempotent; returns problems."""
         with self._lock:
             self._closed = True
+            executor, self._executor = self._executor, None
             handlers, self._started = self._started[::-1], []
             self._ready.clear()
             self._failed.clear()
         problems: list[Issue] = []
         interrupted: BaseException | None = None
+        if executor is not None:
+            try:
+                executor.close()
+            except Exception as exc:
+                problems.append(
+                    Issue(
+                        "SHUTDOWN_FAILED",
+                        f"executor: {type(exc).__name__} during shutdown",
+                        "Runtime processes may still run; restart the process if they stay.",
+                        ErrorCategory.INTERNAL,
+                    )
+                )
+            except BaseException as exc:  # Ctrl-C: still shut down the handlers, then re-raise
+                interrupted = exc
         for h in handlers:
             try:
                 h.shutdown()
@@ -391,6 +433,16 @@ def tenant_archived(name: str, operation: str) -> HandlerError:
         "TENANT_ARCHIVED",
         f"tenant {name!r} is archived; {operation} could change it",
         f"toft tenant unarchive {name}",
+    )
+
+
+def _no_executor(cls: type[Handler] | None) -> HandlerError:
+    what = f"{cls.name} runs" if cls else "this operation runs"
+    return HandlerError(
+        ErrorCategory.UNSUPPORTED,
+        "NO_EXECUTOR",
+        f"{what} in a runtime, and no module here provides one",
+        "Run it in a session opened with toft.init(): its runtimes module runs it in a runtime.",
     )
 
 
