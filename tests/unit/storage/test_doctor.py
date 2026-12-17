@@ -4,6 +4,7 @@ or out of step with their scope, each a finding with its fix. It only reads."""
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,16 @@ from toft.storage import MODULE as STORAGE
 from toft.storage import temp_problems
 
 from .conftest import err, ok
-from .test_temp import RUNTIMES, by, catalog_rows, insert_temp_row, make, refusing
+from .test_temp import (
+    RUNTIMES,
+    by,
+    catalog_rows,
+    dispatcher,
+    insert_temp_row,
+    make,
+    refusing,
+    sweep,
+)
 
 
 def doctor(d: Dispatcher):
@@ -37,7 +47,13 @@ def test_storage_names_its_doctor_and_toft_doctor_can_run_it(d):
 
 def test_a_clean_tenant_has_no_findings(d, files):
     clean = doctor(d)
-    assert clean.report == {"temp_kept": [], "lake_toml_drift": []} and not clean.warnings
+    assert clean.report == {
+        "temp_kept": [],
+        "temp_linked": [],
+        "lake_toml_drift": [],
+        "lake_toml_linked": [],
+    }
+    assert not clean.warnings
     ok(d.dispatch("storage.create", scope="erp", kind="lake"))
     ok(d.dispatch("storage.create", scope="work"))
     assert not doctor(d).warnings
@@ -125,7 +141,11 @@ def test_a_lake_toml_that_says_another_classification_or_purpose_is_drift(d, fil
     assert [w.code for w in doctor(d).warnings] == ["LAKE_TOML_DRIFT"]
 
 
-def test_a_lake_toml_that_is_a_link_out_of_the_lake_is_drift_never_read(d, files, tmp_path):
+def test_a_lake_toml_that_is_a_link_out_of_the_lake_is_its_own_finding_never_read(
+    d, files, tmp_path
+):
+    """`toft storage mark` would not fix it (it never writes through a link): the fix is to
+    remove the link, named inside TOFT_HOME, then rewrite the file."""
     ok(d.dispatch("storage.create", scope="erp", kind="lake"))
     outside = tmp_path / "lake.toml"
     outside.write_text('alias = "erp"\n', encoding="utf-8")  # it would match, if followed
@@ -134,11 +154,50 @@ def test_a_lake_toml_that_is_a_link_out_of_the_lake_is_drift_never_read(d, files
         (files / "erp" / "lake.toml").symlink_to(outside)
     except OSError:
         pytest.skip("this system makes no file symlinks")
-    assert [w.code for w in doctor(d).warnings] == ["LAKE_TOML_DRIFT"]
+    found = doctor(d)
+    (finding,) = found.warnings
+    assert finding.code == "LAKE_TOML_LINKED" and found.report["lake_toml_drift"] == []
+    assert found.report["lake_toml_linked"] == [{"scope": "erp", "alias": "erp"}]
+    assert str(files / "erp" / "lake.toml") in finding.hint and str(tmp_path) not in (
+        finding.hint.replace(str(files), "")
+    )
+    assert "Remove the link" in finding.hint and "toft storage mark erp" in finding.hint
+    (files / "erp" / "lake.toml").unlink()  # the fix it gives fixes it
+    ok(d.dispatch("storage.mark", scope="erp", alias="erp"))
+    assert not doctor(d).warnings and outside.read_text(encoding="utf-8") == 'alias = "erp"\n'
+
+
+@pytest.mark.parametrize("where", ["temp", "temp/scopes"])
+def test_a_temp_folder_that_leads_elsewhere_is_a_finding_that_names_the_link(
+    home, link, link_kind, tmp_path, where
+):
+    """A link at temp/ or temp/scopes/ that leads elsewhere: nothing is deleted through it,
+    and the doctor says to remove the link itself, naming it inside TOFT_HOME, never to
+    delete a folder that resolves outside."""
+    with dispatcher(home) as gone:
+        made = make(gone)
+        (Path(made["path"]) / "value.arrow").write_bytes(b"ARROW1")
+    temp = home / "tenants" / "acme" / "temp"
+    moved = temp.joinpath(*where.split("/")[1:])
+    outside = tmp_path / "outside"
+    shutil.copytree(moved, outside)  # what was there, now outside, behind the link
+    shutil.rmtree(moved)
+    link(moved, outside, link_kind)
+    kept = outside.joinpath(*where.split("/")[2:], *(["scopes"] if where == "temp" else []))
+    with dispatcher(home) as d:
+        sweep(d)  # nothing is deleted through the link
+        found = doctor(d)
+    assert (kept / made["scope"] / "value.arrow").is_file()
+    assert found.report["temp_linked"] == [str(moved)]
+    codes = [w.code for w in found.warnings]
+    assert codes == (["TEMP_LINKED"] if where == "temp" else ["PATH_OUTSIDE_SCOPE", "TEMP_LINKED"])
+    for w in found.warnings:
+        assert f"Remove the link (or junction) at {moved}" in w.hint, w.hint
+        assert "by hand" not in w.hint and str(outside) not in w.hint
 
 
 def test_the_doctor_runs_in_an_archived_tenant(home):
     with Dispatcher(TenantContext.at(home, "acme", archived=True), {}, NullRunStore()) as d:
         d.register(STORAGE)
-        assert doctor(d).report == {"temp_kept": [], "lake_toml_drift": []}
+        assert not doctor(d).warnings
         err(d.dispatch("storage.create", scope="work"), "TENANT_ARCHIVED")

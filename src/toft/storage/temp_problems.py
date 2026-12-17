@@ -1,6 +1,8 @@
 """Why a temp scope stayed, and how it goes: one table of the problems a discard can have
 (`PROBLEMS`), read by the warning a call gets (`not_removed`) and by `storage.doctor`
-(`kept`). A message never carries the OS's own text: it can quote paths outside toft."""
+(`kept`, `linked`). A message never carries the OS's own text: it can quote paths outside
+toft. A fix never names a folder to delete that leads elsewhere through a link: it names the
+link to remove instead."""
 
 from __future__ import annotations
 
@@ -11,15 +13,25 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
-from toft.core.paths import held_open
+from toft.core.paths import TEMP, held_open
 from toft.core.tenant import TenantContext
 from toft.storage.catalog import StorageCatalog, TempRow
-from toft.storage.temp_folders import folder_of, shown
+from toft.storage.temp_folders import (
+    SCOPES,
+    SESSIONS,
+    checked,
+    folder_of,
+    link_on_the_way,
+    remove_link,
+    shown,
+)
 
 BUSY = "TEMP_BUSY"
 ACCESS_DENIED = "TEMP_ACCESS_DENIED"
 BAD_NAME = "TEMP_BAD_NAME"
 DISCARD_FAILED = "TEMP_DISCARD_FAILED"
+OUTSIDE = "PATH_OUTSIDE_SCOPE"  # a link on its way leads elsewhere: nothing went through it
+LINKED = "TEMP_LINKED"  # the doctor's finding: a folder of temp/ is a link
 NOT_REMOVED = "TEMP_NOT_REMOVED"  # the warning's code; its message names the problem
 BUSY_FIX = "Close the session that holds it; the next toft command sweeps it."
 
@@ -52,6 +64,13 @@ def _bad_name(tenant: TenantContext, row: TempRow, folder: Path | None) -> str:
     )
 
 
+def _outside(tenant: TenantContext, row: TempRow, folder: Path | None) -> str:
+    return (
+        "A link (or junction) inside it led elsewhere, and toft deleted nothing through it. "
+        "The next toft command removes that link as a link."
+    )
+
+
 def _failed(tenant: TenantContext, row: TempRow, folder: Path | None) -> str:
     return (
         f"The next toft command tries again; if {folder} stays, close what uses it and "
@@ -66,15 +85,18 @@ PROBLEMS = {
         "its row names it the way toft never names one, so nothing was deleted for it",
         _bad_name,
     ),
+    OUTSIDE: Problem(
+        "a link on its way leads elsewhere, so nothing was deleted through it", _outside
+    ),
     DISCARD_FAILED: Problem("deleting it failed", _failed),
 }
 
 
 def problem_of(exc: OSError | HandlerError) -> str:
-    """The problem a refused deletion had. A HandlerError is a link swapped in, or a name toft
-    cannot serve: nothing was deleted through it."""
+    """The problem a refused deletion had. A HandlerError is a link that leads elsewhere, or a
+    name toft cannot serve: nothing was deleted through it."""
     if isinstance(exc, HandlerError):
-        return DISCARD_FAILED
+        return OUTSIDE if exc.code == OUTSIDE else DISCARD_FAILED
     if held_open(exc):
         return BUSY
     if isinstance(exc, PermissionError):
@@ -87,10 +109,19 @@ def _known(problem: str | None) -> str:
 
 
 def hint_for(tenant: TenantContext, row: TempRow, problem: str) -> str:
-    """How temp scope `row`, kept for `problem`, goes."""
+    """How temp scope `row`, kept for `problem`, goes: first, whatever its problem was, the
+    link on its way that leads elsewhere, if there is one now."""
     folder = folder_of(tenant, row.name)
-    problem = BAD_NAME if folder is None else _known(problem)
-    return PROBLEMS[problem].hint(tenant, row, folder)
+    if folder is None:
+        return PROBLEMS[BAD_NAME].hint(tenant, row, None)
+    link = link_on_the_way(tenant, SCOPES, row.name)
+    if link is not None:
+        return remove_link(link)
+    try:
+        checked(tenant, folder, f"{SCOPES}/{row.name}")
+    except HandlerError as exc:  # it leads elsewhere above temp/: never deleted by hand
+        return exc.hint or PROBLEMS[OUTSIDE].hint(tenant, row, folder)
+    return PROBLEMS[_known(problem)].hint(tenant, row, folder)
 
 
 def not_removed(tenant: TenantContext, row: TempRow, problem: str) -> Issue:
@@ -110,6 +141,32 @@ def leftover_not_removed(where: str, problem: str) -> Issue:
         f"the leftover temp/{where} was not removed ({problem}): {PROBLEMS[_known(problem)].why}",
         "The next toft command tries again; if it stays, close what uses it and delete it by hand.",
     )
+
+
+def linked(tenant: TenantContext) -> tuple[list[str], list[Issue]]:
+    """The folders of `temp/` that are links leading elsewhere (`temp/` itself, or its
+    `scopes/` and `sessions/`), and a finding for each: toft makes and deletes nothing
+    through one, so the sweep can't work until it goes. A link at `temp/` is the only one."""
+    top = link_on_the_way(tenant)
+    if top is not None:
+        found = [top]
+    else:
+        found = [p for n in (SCOPES, SESSIONS) if (p := link_on_the_way(tenant, n)) is not None]
+    findings = [
+        Issue(
+            LINKED,
+            f"{_in_temp(tenant, path)} is a link that leads elsewhere: temp scopes are neither "
+            "made nor swept there",
+            remove_link(path),
+        )
+        for path in found
+    ]
+    return [str(path) for path in found], findings
+
+
+def _in_temp(tenant: TenantContext, path: Path) -> str:
+    """`path` in `temp/` as a message shows it: `temp`, `temp/scopes`."""
+    return Path(TEMP, path.relative_to(tenant.temp)).as_posix()
 
 
 def kept(cat: StorageCatalog, tenant: TenantContext) -> tuple[list[dict[str, Any]], list[Issue]]:

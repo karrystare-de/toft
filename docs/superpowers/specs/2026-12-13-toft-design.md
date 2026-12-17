@@ -1189,10 +1189,13 @@ after it.
     A crashed session's leftovers go at the next session's sweep.
 - **Windows.** A value file that is still memory-mapped can't be deleted. A failed discard
   keeps the folder and the row (marked `discard_failed`, with the problem) for the next
-  sweep. `temp_discard` warns `TEMP_BUSY` (a file in it is open), `TEMP_ACCESS_DENIED` (toft
-  may not delete a file in it), `TEMP_BAD_NAME` (a row named the way toft never names one:
-  nothing is deleted for it) or `TEMP_DISCARD_FAILED` (anything else); the call gets a
-  `TEMP_NOT_REMOVED` warning with storage's fix. A session's own sweeps say nothing about what
+  sweep. `temp_discard` then warns `TEMP_NOT_REMOVED`, with storage's fix as its hint, and
+  its report says the problem (`report["problem"]`): `TEMP_BUSY` (a file in it is open),
+  `TEMP_ACCESS_DENIED` (toft may not delete a file in it), `PATH_OUTSIDE_SCOPE` (a link on
+  its way leads elsewhere: nothing is deleted through it), `TEMP_BAD_NAME` (a row named the
+  way toft never names one: nothing is deleted for it) or `TEMP_DISCARD_FAILED` (anything
+  else). A fix never says to delete a folder that leads elsewhere through a link: it names
+  the link to remove, inside `TOFT_HOME`. A session's own sweeps say nothing about what
   stays (a debug log on `toft.session` has it, and a sweep that fails leaves the session
   working): `toft doctor` (`storage.doctor`, which exits 5 when it finds anything) lists each
   one with the fix for its problem (for a busy file: close the session that holds it; the
@@ -5347,8 +5350,11 @@ terminal, `--json` everywhere, shell completion, `@last` / `@last-run`, notebook
 `toft doctor` runs the doctors and lists each finding with the command that fixes it. It
 exits 5 when it finds anything. The console's Doctor screen shows the same findings.
 - **`storage.doctor`:** temp scopes that could not be removed, each with the fix for its
-  problem (see "Temp scopes"), and lakes whose `lake.toml` is missing or out of step with the
-  scope (`LAKE_TOML_DRIFT`; `storage mark SCOPE --alias ALIAS` rewrites it).
+  problem (see "Temp scopes"); a folder of `temp/` that is a link leading elsewhere
+  (`TEMP_LINKED`: remove the link, which it names); lakes whose `lake.toml` is missing or out
+  of step with the scope (`LAKE_TOML_DRIFT`; `storage mark SCOPE --alias ALIAS` rewrites it),
+  or leads out of the lake through a link (`LAKE_TOML_LINKED`: remove the link, then
+  rewrite it).
 - **`runtimes.doctor`:** each runtime's first problem (half-removed, expired, unused, broken,
   stale, unpinned packages) and the store's size (see "Settled when it was built (Task 16b)").
 - **Projects** whose template is missing parts, with the `project_update` command.

@@ -174,8 +174,14 @@ problem, and the call gets a `TEMP_NOT_REMOVED` warning with the fix, never an e
 |---|---|---|
 | `TEMP_BUSY` | A file in it is still open (Windows error 32). | Close the session that holds it; the next toft command sweeps it. |
 | `TEMP_ACCESS_DENIED` | toft may not delete a file in it. | Check the files' permissions; the next command tries again. |
+| `PATH_OUTSIDE_SCOPE` | A link (or junction) on its way leads elsewhere: nothing is deleted through it. | Remove the link itself (the fix names it, inside `TOFT_HOME`); one inside the temp scope goes at the next sweep, as a link. |
 | `TEMP_BAD_NAME` | Its row names no folder toft would make: nothing is deleted. | Remove the row (the fix names its id and the catalog). |
-| `TEMP_DISCARD_FAILED` | Anything else (a link swapped in, a disk error). | The next command tries again; else delete it by hand. |
+| `TEMP_DISCARD_FAILED` | Anything else (a disk error, say). | The next command tries again; else delete it by hand. |
+
+A fix never says to delete a folder that leads elsewhere through a link: whatever the
+problem was, a link on the way at `temp/` or `temp/scopes/` makes the fix "remove the link
+at ..." instead. `temp_discard`'s report has the problem (`report["problem"]`) and its
+`TEMP_NOT_REMOVED` warning the fix.
 
 The next sweep removes the folder once it is free. A sweep that fails never stops a session:
 what stays is the doctor's to report, so a session logs it at debug level only.
@@ -195,9 +201,15 @@ names what is in `temp/` and checks each path; `temp_locks.py` holds the session
 a warning whose hint is its fix:
 
 - each temp scope that stayed, with its problem (above) and its fix;
+- `temp/`, `temp/scopes/` or `temp/sessions/` when it is a link that leads elsewhere
+  (`TEMP_LINKED`): toft makes and sweeps nothing through it, and the fix names the link to
+  remove;
 - each lake whose `lake.toml` is missing, unreadable, or says another alias, classification
   or purpose than its scope (`LAKE_TOML_DRIFT`), fixed by
-  `toft storage mark SCOPE --alias ALIAS`. A lake whose folder is gone is not listed.
+  `toft storage mark SCOPE --alias ALIAS`. A lake whose folder is gone is not listed;
+- each lake whose `lake.toml` leads out of the lake through a link (`LAKE_TOML_LINKED`):
+  toft never reads or writes it, so the fix is to remove the link, which it names, then run
+  `toft storage mark`.
 
 ```sh
 toft doctor              # every module's doctor; exit 5 when any finds something
@@ -235,5 +247,7 @@ the trash and of copies come with the operations that read them.
 | `SESSION_ONLY` | `temp_sweep` dispatched by a module. |
 | `SESSION_IN_USE` | The session's lock is held by another process (a session copied there). |
 | `TEMP_NOT_CREATED`, `TEMP_LOCK_FAILED` | The temp scope's folder, or the session's lock, could not be made. |
-| `TEMP_NOT_REMOVED` | A warning: a temp scope stayed (`TEMP_BUSY`, `TEMP_ACCESS_DENIED`, `TEMP_BAD_NAME`, `TEMP_DISCARD_FAILED`). |
+| `TEMP_NOT_REMOVED` | A warning: a temp scope stayed (`TEMP_BUSY`, `TEMP_ACCESS_DENIED`, `PATH_OUTSIDE_SCOPE`, `TEMP_BAD_NAME`, `TEMP_DISCARD_FAILED`). |
+| `TEMP_LINKED` | A doctor finding: a folder of `temp/` is a link that leads elsewhere. |
 | `LAKE_TOML_DRIFT` | A doctor finding: a lake's `lake.toml` is missing or out of step. |
+| `LAKE_TOML_LINKED` | A doctor finding: a lake's `lake.toml` leads out of the lake through a link. |

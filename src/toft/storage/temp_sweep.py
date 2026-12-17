@@ -122,8 +122,10 @@ def _remove_leftovers(tenant: TenantContext) -> list[Issue]:
         root = temp_folders.folder(tenant, SCOPES)
     except HandlerError as exc:  # it leads elsewhere: nothing is removed through it
         root = None
+        link = temp_folders.link_on_the_way(tenant, SCOPES)
         message = f"nothing in temp/{SCOPES} was removed ({exc.code}): {exc.message}"
-        issues.append(Issue(NOT_REMOVED, message, exc.hint))
+        hint = exc.hint if link is None else temp_folders.remove_link(link)
+        issues.append(Issue(NOT_REMOVED, message, hint))
     if root is not None:
         for name in _unowned(tenant, root):
             issues += _removed_or_issue(root, name, f"{SCOPES}/{name}")

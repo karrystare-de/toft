@@ -702,7 +702,9 @@ def test_a_folder_swapped_for_a_link_while_emptied_is_never_followed(
     with monkeypatch.context() as m:
         m.setattr(tree, "_empty", swapping)
         gone = by(d, "runtimes", "storage.temp_discard", scope=made["scope"])
-    assert gone.report["problem"] == "TEMP_DISCARD_FAILED" and survived(outside)
+    assert gone.report["problem"] == "PATH_OUTSIDE_SCOPE" and survived(outside)
+    (warning,) = gone.warnings
+    assert "removes that link as a link" in warning.hint and "by hand" not in warning.hint
     assert folder.is_dir()  # kept, with its row, for the next sweep
     ok(sweep(d, closing=True))  # the link goes as a link now
     assert not os.path.lexists(folder) and survived(outside)
@@ -749,7 +751,10 @@ def test_a_scopes_folder_that_leads_elsewhere_is_never_used(d, home, link, link_
     swept = sweep(d, closing=True)  # nothing is deleted through it, and the sweep goes on
     assert swept.status is Status.SUCCESS and swept.report["left"] == [made["scope"]]
     assert [w.code for w in swept.warnings] == ["TEMP_NOT_REMOVED"] * 2
-    assert "PATH_OUTSIDE_SCOPE" in swept.warnings[1].message
+    assert all("PATH_OUTSIDE_SCOPE" in w.message for w in swept.warnings)
+    for w in swept.warnings:  # the link to remove, never a folder to delete through it
+        assert f"Remove the link (or junction) at {scopes_folder(home)}" in w.hint
+        assert "by hand" not in w.hint and str(outside) not in w.hint
     assert sorted(os.listdir(outside)) == ["deep", "keep.txt"] and survived(outside)
 
 

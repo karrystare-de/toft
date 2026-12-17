@@ -74,6 +74,25 @@ def made(tenant: TenantContext, *names: str) -> ScopedPath:
     return ScopedPath(scope=TEMP, folder=checked(tenant, path, "/".join(names)), writable=True)
 
 
+def link_on_the_way(tenant: TenantContext, *names: str) -> Path | None:
+    """The first link (or junction) on the way to `temp/<names>`, `temp/` included: toft
+    makes none there, so one leads elsewhere. None when there is none."""
+    for depth in range(len(names) + 1):
+        path = tenant.temp.joinpath(*names[:depth])
+        if os.path.islink(path) or os.path.isjunction(path):
+            return path
+    return None
+
+
+def remove_link(link: Path) -> str:
+    """The fix for a link on the way in `temp/`: remove the link itself, named where it is
+    in TOFT_HOME, never what it leads to."""
+    return (
+        f"Remove the link (or junction) at {link} itself, never what it leads to: toft makes "
+        "and deletes nothing through it. Then run toft again; its sweep removes what is left."
+    )
+
+
 def folder_of(tenant: TenantContext, name: str) -> Path | None:
     """Where temp scope `name`'s folder is; None for a name toft never gives one, which is
     never joined to a path."""
