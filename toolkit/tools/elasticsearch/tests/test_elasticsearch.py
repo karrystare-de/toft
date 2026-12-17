@@ -6,7 +6,7 @@ import base64
 
 import pytest
 
-from tool_checks import SECRET, untried_codes
+from tool_checks import SECRET, assert_scrubbed, leaky_errors, untried_codes
 from tool_harness import FakeRequests, FakeResponse, isolate, load_script, run_json
 
 es = load_script("elasticsearch")
@@ -121,3 +121,11 @@ def test_elasticsearch_network_rules(text, code, exit_code, monkeypatch, tmp_pat
 
 def test_every_rule_code_is_tried():
     assert untried_codes(es, RULE_CASES) == []
+
+
+@pytest.mark.parametrize("text", leaky_errors())
+def test_a_secret_in_a_url_or_connection_string_is_scrubbed(text, monkeypatch, tmp_path):
+    isolate(monkeypatch, es, tmp_path)
+    got, data = run_json(es, ES_ENV, FakeRequests({}, RuntimeError(text)))
+    assert got != 0
+    assert_scrubbed(data)

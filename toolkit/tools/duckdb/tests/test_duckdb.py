@@ -6,7 +6,7 @@ import types
 
 import pytest
 
-from tool_checks import untried_codes
+from tool_checks import assert_scrubbed, leaky_errors, untried_codes
 from tool_harness import FakeConnection, load_script
 
 dk = load_script("duckdb")
@@ -107,3 +107,10 @@ def test_duckdb_failed_probe_not_fatal(env, capsys):
 def test_duckdb_missing_driver_exit_4(env, monkeypatch):
     monkeypatch.setitem(sys.modules, "duckdb", None)
     assert dk.main([], environ=env) == 4
+
+
+@pytest.mark.parametrize("text", leaky_errors("tok-123456"))
+def test_a_token_in_a_url_or_connection_string_is_scrubbed(text, capsys):
+    env = {"DUCKDB_PATH": "md:prod", "DUCKDB_MOTHERDUCK_TOKEN": "tok-123456"}
+    assert dk.main(["--json"], driver=Driver(error=RuntimeError(text)), environ=env) != 0
+    assert_scrubbed(capsys.readouterr().out, "tok-123456")

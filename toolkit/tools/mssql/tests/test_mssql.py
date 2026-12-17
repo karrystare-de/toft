@@ -6,7 +6,7 @@ import types
 
 import pytest
 
-from tool_checks import untried_codes
+from tool_checks import assert_scrubbed, leaky_errors, untried_codes
 from tool_harness import FakeConnection, load_script, no_network
 
 ms = load_script("mssql")
@@ -174,3 +174,9 @@ def test_mssql_encryption_also_set_through_freetds_conf(env, monkeypatch):
     env["MSSQL_ENCRYPT"] = "require"
     assert ms.main([], driver=Recording(), environ=env) == 0
     assert "encryption = require" in seen["conf"] and "FREETDSCONF" not in os.environ
+
+
+@pytest.mark.parametrize("text", leaky_errors(BASE["MSSQL_PASSWORD"]))
+def test_a_secret_in_a_url_or_connection_string_is_scrubbed(env, text, capsys):
+    assert ms.main(["--json"], driver=Driver(error=RuntimeError(text)), environ=env) != 0
+    assert_scrubbed(capsys.readouterr().out, BASE["MSSQL_PASSWORD"])

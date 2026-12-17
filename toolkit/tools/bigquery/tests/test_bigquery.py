@@ -137,3 +137,10 @@ def test_bigquery_rules(text, code, exit_code, monkeypatch, tmp_path):
 
 def test_every_rule_code_is_tried():
     assert untried_codes(bq, RULE_CASES) == []
+
+
+def test_bigquery_missing_settings_exit_2(monkeypatch, tmp_path):
+    isolate(monkeypatch, bq, tmp_path)
+    got, data = run_json(bq, {}, bq_driver())
+    assert (got, data["error"]["code"]) == (2, "MISSING_SETTING")
+    assert "BIGQUERY_PROJECT" in data["error"]["message"]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tool_checks import SECRET, untried_codes
+from tool_checks import SECRET, assert_scrubbed, leaky_errors, untried_codes
 from tool_harness import FakeRequests, FakeResponse, isolate, load_script, run_json
 
 influx = load_script("influxdb")
@@ -122,3 +122,12 @@ def test_influxdb_network_rules(text, code, exit_code, monkeypatch, tmp_path):
 
 def test_every_rule_code_is_tried():
     assert untried_codes(influx, RULE_CASES) == []
+
+
+@pytest.mark.parametrize("text", leaky_errors())
+def test_a_secret_in_a_url_or_connection_string_is_scrubbed(text, monkeypatch, tmp_path):
+    isolate(monkeypatch, influx, tmp_path)
+    env = {"INFLUX_URL": "https://i", "INFLUX_TOKEN": SECRET}
+    got, data = run_json(influx, env, FakeRequests({}, RuntimeError(text)))
+    assert got != 0
+    assert_scrubbed(data)

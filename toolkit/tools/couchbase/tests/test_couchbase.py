@@ -7,7 +7,7 @@ from collections import namedtuple
 
 import pytest
 
-from tool_checks import SECRET, error_rule_case, untried_codes
+from tool_checks import SECRET, assert_scrubbed, error_rule_case, leaky_errors, untried_codes
 from tool_harness import isolate, load_script, run_json
 
 cb = load_script("couchbase")
@@ -130,3 +130,11 @@ def test_couchbase_rules(text, code, exit_code, monkeypatch, tmp_path):
 
 def test_every_rule_code_is_tried():
     assert untried_codes(cb, RULE_CASES) == []
+
+
+@pytest.mark.parametrize("text", leaky_errors())
+def test_a_secret_in_a_url_or_connection_string_is_scrubbed(text, monkeypatch, tmp_path):
+    isolate(monkeypatch, cb, tmp_path)
+    got, data = run_json(cb, CB_ENV, cb_driver(error=RuntimeError(text)))
+    assert got != 0
+    assert_scrubbed(data)

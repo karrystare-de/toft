@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import types
+from urllib.parse import quote
 
 from tool_harness import Recorder, isolate, run_json
 
@@ -34,6 +35,22 @@ def run_no_sleep(module, env, driver, monkeypatch, tmp_path, *argv):
 
 def expect(got, data, code, exit_code):
     assert (data["error"]["code"], got) == (code, exit_code), data
+
+
+def leaky_errors(secret: str = SECRET) -> list[str]:
+    """Driver errors that echo ``secret`` inside a URL (percent-encoded, as in a URL's
+    user:password@) and inside a key=value connection string, as drivers do when a connection
+    fails."""
+    return [
+        f"could not reach scheme://app:{quote(secret, safe='')}@db.example:1/x",
+        f"bad connection string: Server=db.example;User Id=app;Password={secret};",
+    ]
+
+
+def assert_scrubbed(data, secret: str = SECRET) -> None:
+    """Neither ``secret`` nor its percent-encoded form is anywhere in ``data``."""
+    text = data if isinstance(data, str) else json.dumps(data)
+    assert secret not in text and quote(secret, safe="") not in text, text
 
 
 def rule_codes(module) -> set[str]:

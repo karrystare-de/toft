@@ -13,7 +13,7 @@ import sys
 
 import pytest
 
-from tool_checks import SECRET, untried_codes
+from tool_checks import SECRET, assert_scrubbed, leaky_errors, untried_codes
 from tool_harness import Recorder, isolate, load_script, run_json
 
 
@@ -54,6 +54,14 @@ def test_secret_scrubbed_from_driver_errors(tool):
     _, module, spec = tool
     code, data = run_json(module, spec["env"], Recorder(error=RuntimeError(f"boom {SECRET}")))
     assert code == 1 and SECRET not in str(data)
+
+
+@pytest.mark.parametrize("text", leaky_errors())
+def test_secret_in_a_url_or_connection_string_is_scrubbed(tool, text):
+    _, module, spec = tool
+    code, data = run_json(module, spec["env"], Recorder(error=RuntimeError(text)))
+    assert code != 0
+    assert_scrubbed(data)
 
 
 def test_denied_probe_is_not_visible(tool):

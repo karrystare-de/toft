@@ -6,7 +6,7 @@ import types
 
 import pytest
 
-from tool_checks import untried_codes
+from tool_checks import assert_scrubbed, leaky_errors, untried_codes
 from tool_harness import FakeConnection, load_script, no_network
 
 my = load_script("mysql")
@@ -131,3 +131,9 @@ def test_mysql_denied_probes_not_fatal(env, capsys):
 def test_mysql_missing_driver_exit_4(env, monkeypatch):
     monkeypatch.setitem(sys.modules, "pymysql", None)
     assert my.main([], environ=env) == 4
+
+
+@pytest.mark.parametrize("text", leaky_errors(BASE["MYSQL_PASSWORD"]))
+def test_a_secret_in_a_url_or_connection_string_is_scrubbed(env, text, capsys):
+    assert my.main(["--json"], driver=Driver(error=RuntimeError(text)), environ=env) != 0
+    assert_scrubbed(capsys.readouterr().out, BASE["MYSQL_PASSWORD"])

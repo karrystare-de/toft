@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tool_checks import SECRET, engine_driver, untried_codes
+from tool_checks import SECRET, assert_scrubbed, engine_driver, leaky_errors, untried_codes
 from tool_harness import isolate, load_script, run_json
 
 trino = load_script("trino")
@@ -86,3 +86,27 @@ def test_trino_cert_auth(monkeypatch, tmp_path):
     code, data = run_json(trino, env, driver)
     assert driver.dbapi.calls[0][1]["auth"] == ("cert", str(cert), str(key))
     assert driver.dbapi.calls[0][1]["verify"] is False and data["warnings"]
+
+
+TRINO_PASSWORD_ENV = {
+    "TRINO_HOST": "h",
+    "TRINO_USER": "u",
+    "TRINO_AUTH": "password",
+    "TRINO_PASSWORD": SECRET,
+    "TRINO_HTTPS": "1",
+}
+
+
+@pytest.mark.parametrize("text", leaky_errors())
+def test_a_secret_in_a_url_or_connection_string_is_scrubbed(text, monkeypatch, tmp_path):
+    isolate(monkeypatch, trino, tmp_path)
+    got, data = run_json(trino, TRINO_PASSWORD_ENV, engine_driver(error=RuntimeError(text)))
+    assert got != 0
+    assert_scrubbed(data)
+
+
+def test_trino_missing_settings_exit_2(monkeypatch, tmp_path):
+    isolate(monkeypatch, trino, tmp_path)
+    got, data = run_json(trino, {"TRINO_HOST": "h"}, engine_driver())
+    assert (got, data["error"]["code"]) == (2, "MISSING_SETTING")
+    assert "TRINO_USER" in data["error"]["message"]

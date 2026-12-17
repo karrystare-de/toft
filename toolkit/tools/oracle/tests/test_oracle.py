@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from tool_checks import assert_scrubbed, leaky_errors
+
 TOOLS_DIR = Path(__file__).resolve().parents[2]
 
 _spec = importlib.util.spec_from_file_location("oracle_tool", TOOLS_DIR / "oracle" / "oracle.py")
@@ -425,3 +427,17 @@ def test_multi_host_precheck_passes_when_one_host_answers(fake_driver, env, monk
     env["ORACLE_DSN"] = "dead,live:1521/svc"
     assert oracle.main([], driver=fake_driver, environ=env) == 0
     assert "dead:1521 is not reachable" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("text", leaky_errors("pw-Secret#1"))
+def test_a_secret_in_a_url_or_connection_string_is_scrubbed(fake_driver, env, text, capsys):
+    fake_driver.connect_error = Exception(text)
+    assert oracle.main(["--json"], driver=fake_driver, environ=env) != 0
+    assert_scrubbed(capsys.readouterr().out, env["ORACLE_PASSWORD"])
+
+
+def test_the_wallet_password_is_scrubbed(fake_driver, env, capsys):
+    env["ORACLE_WALLET_PASSWORD"] = "wallet-Secret#2"
+    fake_driver.connect_error = Exception("DPY-4011: wallet wallet-Secret#2 was refused")
+    assert oracle.main(["--json"], driver=fake_driver, environ=env) == 1
+    assert_scrubbed(capsys.readouterr().out, "wallet-Secret#2")

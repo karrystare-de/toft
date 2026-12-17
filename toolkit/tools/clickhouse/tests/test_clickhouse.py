@@ -6,7 +6,7 @@ import types
 
 import pytest
 
-from tool_checks import SECRET, untried_codes
+from tool_checks import SECRET, assert_scrubbed, leaky_errors, untried_codes
 from tool_harness import isolate, load_script, run_json
 
 ch = load_script("clickhouse")
@@ -118,3 +118,18 @@ def test_every_rule_code_is_tried():
 
 
 # -- BigQuery --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("text", leaky_errors())
+def test_a_secret_in_a_url_or_connection_string_is_scrubbed(text, monkeypatch, tmp_path):
+    isolate(monkeypatch, ch, tmp_path)
+    got, data = run_json(ch, CH_ENV, ClickDriver(error=RuntimeError(text)))
+    assert got != 0
+    assert_scrubbed(data)
+
+
+def test_clickhouse_missing_settings_exit_2(monkeypatch, tmp_path):
+    isolate(monkeypatch, ch, tmp_path)
+    got, data = run_json(ch, {"CLICKHOUSE_PASSWORD": SECRET}, ClickDriver())
+    assert (got, data["error"]["code"]) == (2, "MISSING_SETTING")
+    assert "CLICKHOUSE_HOST" in data["error"]["message"]

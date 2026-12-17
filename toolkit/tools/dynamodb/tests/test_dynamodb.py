@@ -6,7 +6,7 @@ import types
 
 import pytest
 
-from tool_checks import SECRET, error_rule_case, untried_codes
+from tool_checks import SECRET, assert_scrubbed, error_rule_case, leaky_errors, untried_codes
 from tool_harness import isolate, load_script, run_json
 
 ddb = load_script("dynamodb")
@@ -144,3 +144,11 @@ def test_dynamodb_rules(text, code, exit_code, monkeypatch, tmp_path):
 
 def test_every_rule_code_is_tried():
     assert untried_codes(ddb, RULE_CASES) == []
+
+
+@pytest.mark.parametrize("text", leaky_errors())
+def test_a_secret_in_a_url_or_connection_string_is_scrubbed(text, monkeypatch, tmp_path):
+    isolate(monkeypatch, ddb, tmp_path)
+    got, data = run_json(ddb, DDB_ENV, ddb_driver(error=RuntimeError(text)))
+    assert got != 0
+    assert_scrubbed(data)

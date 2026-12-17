@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import json
 import types
+from urllib.parse import quote
 
 import pytest
 
-from tool_checks import untried_codes
+from tool_checks import SECRET, assert_scrubbed, leaky_errors, untried_codes
 from tool_harness import FakeConnection, load_script, no_network
 
 pg = load_script("postgres")
@@ -152,3 +153,17 @@ def test_postgres_denied_probes_not_fatal(env, capsys):
 def test_postgres_missing_driver_exit_4(env, monkeypatch):
     monkeypatch.setitem(__import__("sys").modules, "psycopg", None)
     assert pg.main([], environ=env) == 4
+
+
+@pytest.mark.parametrize("text", leaky_errors(BASE["PG_PASSWORD"]))
+def test_a_secret_in_a_url_or_connection_string_is_scrubbed(env, text, capsys):
+    assert pg.main(["--json"], driver=Driver(error=RuntimeError(text)), environ=env) != 0
+    assert_scrubbed(capsys.readouterr().out, BASE["PG_PASSWORD"])
+
+
+def test_a_password_inside_pg_dsn_is_scrubbed(env, capsys):
+    dsn = f"postgresql://u:{quote(SECRET, safe='')}@h1/x"
+    env = {"PG_DSN": dsn}
+    error = RuntimeError(f'connection to server at "h1" failed: {dsn} and password={SECRET}')
+    assert pg.main(["--json"], driver=Driver(error=error), environ=env) != 0
+    assert_scrubbed(capsys.readouterr().out)

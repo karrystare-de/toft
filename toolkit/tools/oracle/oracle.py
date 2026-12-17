@@ -1353,6 +1353,10 @@ def main(
         password = environ.get("ORACLE_PASSWORD") or ""
         if password:
             ctx.env.secrets.append(password)
+        # A driver error may echo the wallet password: scrub it like the login password.
+        wallet_password = environ.get("ORACLE_WALLET_PASSWORD") or ""
+        if wallet_password:
+            ctx.env.secrets.append(wallet_password)
         settings = read_settings(environ)
         target = f"{settings.host}:{settings.port}" if settings.host else "TNS alias/descriptor"
         if len(settings.endpoints) > 1:

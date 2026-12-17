@@ -6,7 +6,7 @@ import types
 
 import pytest
 
-from tool_checks import SECRET, error_rule_case, untried_codes
+from tool_checks import SECRET, assert_scrubbed, error_rule_case, leaky_errors, untried_codes
 from tool_harness import isolate, load_script, run_json
 
 neo = load_script("neo4j")
@@ -135,3 +135,18 @@ def test_neo4j_rules(text, code, exit_code, monkeypatch, tmp_path):
 
 def test_every_rule_code_is_tried():
     assert untried_codes(neo, RULE_CASES) == []
+
+
+@pytest.mark.parametrize("text", leaky_errors())
+def test_a_secret_in_a_url_or_connection_string_is_scrubbed(text, monkeypatch, tmp_path):
+    isolate(monkeypatch, neo, tmp_path)
+    got, data = run_json(neo, NEO_ENV, neo_driver(error=RuntimeError(text)))
+    assert got != 0
+    assert_scrubbed(data)
+
+
+def test_neo4j_missing_settings_exit_2(monkeypatch, tmp_path):
+    isolate(monkeypatch, neo, tmp_path)
+    got, data = run_json(neo, {"NEO4J_USER": "neo4j", "NEO4J_PASSWORD": SECRET}, neo_driver())
+    assert (got, data["error"]["code"]) == (2, "MISSING_SETTING")
+    assert "NEO4J_URI" in data["error"]["message"]

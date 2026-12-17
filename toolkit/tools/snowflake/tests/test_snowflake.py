@@ -12,6 +12,7 @@ from sql_checks import (  # noqa: F401 (pytest collects the shared checks here)
     test_missing_driver_exit_4,
     test_ok_with_all_probes,
     test_rules,
+    test_secret_in_a_url_or_connection_string_is_scrubbed,
     test_secret_scrubbed_from_driver_errors,
     tool_fixtures,
 )
