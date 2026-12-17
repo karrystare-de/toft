@@ -3,7 +3,8 @@ of each call (what it wrote to stderr) beside it.
 
 A row is written as `running` when the run starts and updated when it ends. A process that
 dies mid-run leaves `running` behind; readers show such a row as `interrupted` once its
-process (`pid`) is gone. Params arrive sanitized and results as history keeps them (the
+process (`pid`) is gone, or once its session is finished (`end_session` gives it an end
+without a result). Params arrive sanitized and results as history keeps them (the
 handler's `history_keys`, every issue redacted) from the Dispatcher, and so does the log:
 redacted and cut to its end. Logs older than `RunsConfig.keep_log_days` are pruned whenever
 a new one is kept; the run's row stays."""
@@ -25,7 +26,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import Level, RunLog, RunStart
 
 # A run's status as readers show it. A row stores every one but `interrupted`: a `running`
-# row whose process is gone (`status_of`).
+# row whose process is gone, or that ended with its session (`status_of`).
 RunStatus = Literal["running", "interrupted", "success", "partial", "failed", "cancelled"]
 STATUSES: tuple[str, ...] = get_args(RunStatus)
 RUNNING, INTERRUPTED = "running", "interrupted"
@@ -323,10 +324,26 @@ class RunHistory:
 
 
 def status_of(row: RunRow) -> str:
-    """The stored status, or `interrupted` for a `running` row whose process is gone."""
-    if row.status == RUNNING and not pid_alive(row.pid or 0):
+    """The stored status, or `interrupted` for a `running` row that ended with its session
+    (it has an end) or whose process is gone."""
+    if row.status == RUNNING and (row.finished_at is not None or not pid_alive(row.pid or 0)):
         return INTERRUPTED
     return row.status
+
+
+# the result of a run its finished session left running
+SESSION_FINISHED = {"status": INTERRUPTED, "reason": "its session was finished, its process gone"}
+
+
+def end_session(cat: RunCatalog, session: str, moment: datetime) -> int:
+    """End each run session `session` left `running` at `moment`, without a result, so
+    readers show it `interrupted` whatever process now has its pid: how many."""
+    ended = cat.execute(
+        "UPDATE runs SET finished_at = ?, result_json = ? "
+        "WHERE session_id = ? AND status = ? AND finished_at IS NULL RETURNING id",
+        (iso(moment), json.dumps(SESSION_FINISHED), session, RUNNING),
+    )
+    return len(ended)
 
 
 def pid_alive(pid: int) -> bool:

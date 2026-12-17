@@ -1,7 +1,7 @@
 """Storage's operations on scopes: create, show, list, mark, rename, move, trash and path;
-the temp scope operations (temp_create, temp_discard, temp_sweep); and doctor. Each opens the
-tenant's storage catalog for the call; a read opens it only if it exists (`read_catalog`), so
-a read of personal from a tenant session makes nothing there."""
+the temp scope operations (temp_create, temp_discard, temp_sweep, temp_finish); and doctor.
+Each opens the tenant's storage catalog for the call; a read opens it only if it exists
+(`read_catalog`), so a read of personal from a tenant session makes nothing there."""
 
 from __future__ import annotations
 
@@ -381,6 +381,14 @@ class TempSweepParams(Params):
     )
 
 
+@dataclass(frozen=True, kw_only=True)
+class TempFinishParams(Params):
+    session: str = field(metadata={"help": "The session being finished, one that is gone."})
+
+
+FINISHER = "sessions"  # the module that finishes sessions: temp_finish's one caller
+
+
 class _Temp(StorageHandler):
     """Temp scopes, for the modules that need scratch space and the session only (the design,
     "Temp scopes"). A session makes, discards and sweeps its own temp scopes only. The handler
@@ -486,6 +494,37 @@ class TempSweep(_Temp):
         return Outcome(report=swept.report(), warnings=tuple(swept.issues))
 
 
+class TempFinish(_Temp):
+    """Discard the temp scopes of a session that is gone, for the sessions module finishing
+    it (SESSION_LIVE while it holds its lock)."""
+
+    name = "storage.temp_finish"
+    params_cls = TempFinishParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: TempFinishParams = request.params
+        if request.caller != FINISHER:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "SESSION_ONLY",
+                f"{self.name} runs when the sessions module finishes a session, not for the "
+                f"{request.caller} module",
+                "Nothing to do here: finish a session with: toft sessions finish TOKEN",
+            )
+        mine = self.own(self.context.dispatcher.session_id)
+        if check_session(p.session) == mine:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "SESSION_MISMATCH",
+                f"session {mine} would finish itself",
+                "A session finishes another one, never itself: it ends when it closes (s.close()).",
+            )
+        self.hold(mine)
+        swept = temp_sweep.finish(self.tenant, p.session)
+        report = {"session": p.session, "discarded": swept.discarded, "left": swept.left}
+        return Outcome(report=report, warnings=tuple(swept.issues))
+
+
 class Doctor(StorageHandler):
     """Test storage: temp scopes that stayed, and lakes whose lake.toml is out of step."""
 
@@ -499,4 +538,4 @@ class Doctor(StorageHandler):
 
 
 HANDLERS = (Create, Show, ListScopes, Mark, Rename, Move, Trash, ResolvePath)
-HANDLERS += (TempCreate, TempDiscard, TempSweep, Doctor)
+HANDLERS += (TempCreate, TempDiscard, TempSweep, TempFinish, Doctor)

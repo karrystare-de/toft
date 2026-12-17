@@ -155,6 +155,11 @@ are S0, so they run in an archived tenant too, and they are no runs of their own
   made for, in the session that made it (`SCOPE_OWNED`, `SESSION_MISMATCH`). A scope already
   gone is no error.
 - `storage.temp_sweep(session, closing)` is the session's alone (`SESSION_ONLY` for a module).
+- `storage.temp_finish(session)` is the sessions module's alone, as it finishes a session
+  that is gone (`SESSION_ONLY` for another; see the sessions README): it takes that
+  session's lock, discards all its temp scopes with no time limit, then drops the lock. A
+  session whose lock is held, in this process or another, is open, and is `SESSION_LIVE`:
+  nothing of it is touched. A session never finishes itself (`SESSION_MISMATCH`).
 
 A session's first temp operation takes its lock, `temp/sessions/<session>.lock`, and holds it
 until the session shuts down; the OS drops it when the process dies. Every session (a CLI
@@ -393,8 +398,9 @@ the trash and of copies come with the operations that read them.
 | `RESOURCE_BUSY` | A file to move is open in another program; nothing moved. |
 | `TEMP_MANAGED` | `mark`, `rename`, `move`, `trash` or `path` of a temp scope by its owner. |
 | `NOT_A_TEMP_SCOPE` | `temp_discard` of a scope that is no temp scope. |
-| `SESSION_MISMATCH` | A temp operation for another session than the Dispatcher's. |
-| `SESSION_ONLY` | `temp_sweep` dispatched by a module. |
+| `SESSION_MISMATCH` | A temp operation for another session than the Dispatcher's; `temp_finish` of the session itself. |
+| `SESSION_ONLY` | `temp_sweep` dispatched by a module; `temp_finish` by any module but sessions. |
+| `SESSION_LIVE` | `temp_finish` of a session that holds its lock: it is open here or in another process. |
 | `SESSION_IN_USE` | The session's lock is held by another process (a session copied there). |
 | `TEMP_NOT_CREATED`, `TEMP_LOCK_FAILED` | The temp scope's folder, or the session's lock, could not be made. |
 | `TEMP_NOT_REMOVED` | A warning: a temp scope stayed (`TEMP_BUSY`, `TEMP_ACCESS_DENIED`, `PATH_OUTSIDE_SCOPE`, `TEMP_BAD_NAME`, `TEMP_READ_ONLY_LINK`, `TEMP_DISCARD_FAILED`). |
