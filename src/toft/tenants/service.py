@@ -11,8 +11,8 @@ from typing import Any
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_tenant_name
 from toft.core.paths import TENANTS
+from toft.core.personal import PERSONAL
 from toft.core.tenant import (
-    PERSONAL,
     TENANT_VARIABLE,
     TenantCatalog,
     TenantContext,

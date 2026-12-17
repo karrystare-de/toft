@@ -1,0 +1,570 @@
+"""toft.core.paths: a scoped path never points outside its scope, an outside path never points
+into TOFT_HOME, and a read-only path refuses every write. Each escape is tried on every
+platform; a link is tried as a symlink and, on Windows, as a junction too."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+from toft.core.errors import HandlerError
+from toft.core.scoped_paths import (
+    Outside,
+    OutsidePath,
+    ReadOnlyPath,
+    ScopedPath,
+    hard_link_refused,
+    relative_parts,
+)
+
+
+@pytest.fixture
+def home(seed) -> Path:
+    return seed("acme", "beta", "personal")
+
+
+@pytest.fixture
+def work(home) -> Path:
+    """Scope `work`'s folder in acme's files, holding `raw/a.csv`."""
+    folder = home / "tenants/acme/files/work"
+    (folder / "raw").mkdir(parents=True)
+    (folder / "raw/a.csv").write_bytes(b"id\n1\n")
+    return folder
+
+
+@pytest.fixture
+def outside(tmp_path) -> Path:
+    """A folder outside TOFT_HOME, holding `secret.txt`."""
+    folder = tmp_path / "outside"
+    folder.mkdir()
+    (folder / "secret.txt").write_bytes(b"not toft's")
+    return folder
+
+
+def scoped(folder: Path, relative: str = "", *, writable: bool = True) -> ScopedPath:
+    return ScopedPath(scope="work", folder=folder, relative=relative, writable=writable)
+
+
+def refused(code: str, call, *args, **kwargs) -> HandlerError:
+    with pytest.raises(HandlerError) as caught:
+        call(*args, **kwargs)
+    assert caught.value.code == code, caught.value
+    assert caught.value.hint
+    return caught.value
+
+
+def echoes(given: str, error: HandlerError) -> bool:
+    """Whether the error repeats what was given (a name of three characters or more: `..` is
+    also how the rule is said)."""
+    return len(given) > 2 and given in error.message + error.hint
+
+
+def listing(folder: Path) -> list[str]:
+    return sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*"))
+
+
+# -- resolving ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("given", "relative"),
+    [
+        ("", ""),
+        (".", ""),
+        ("raw/a.csv", "raw/a.csv"),
+        ("raw//./a.csv", "raw/a.csv"),
+        ("raw\\a.csv", "raw/a.csv"),  # either separator, on every platform
+        ("raw/", "raw"),
+    ],
+)
+def test_a_path_inside_the_scope_resolves_to_its_folder(work, given, relative):
+    path = scoped(work, given)
+    assert (path.scope, path.relative) == ("work", relative)
+    assert path.os_path_to_read() == Path(os.path.realpath(work.joinpath(*relative.split("/"))))
+    assert str(path) == f"work:{relative}"
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "..",
+        "../acme",
+        "raw/../../x",
+        "raw\\..\\..\\x",
+        "/etc/passwd",
+        "/",
+        "\\",
+        "\\\\host\\share\\x",
+        "//host/share/x",
+        "\\\\?\\C:\\x",
+        "\\\\.\\CON",
+        "C:\\x",
+        "C:x",
+        "c:",
+        "C:/Windows",
+    ],
+)
+def test_dot_dot_a_root_a_drive_or_unc_is_outside_the_scope(work, given):
+    assert not echoes(given, refused("PATH_OUTSIDE_SCOPE", scoped, work, given))
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "CON",
+        "raw/nul.txt",
+        "com1",
+        "LPT1/x",
+        "ConIn$.txt",
+        "a.csv.",
+        "a.csv ",
+        "a.csv:stream",
+        "a.csv::$DATA",
+        "a?.csv",
+        "a\x00b",
+    ],
+)
+def test_a_name_windows_refuses_or_changes_is_an_invalid_name(work, given):
+    assert not echoes(given, refused("INVALID_NAME", scoped, work, given))
+
+
+@pytest.mark.parametrize("name", ["会议记录：2026.docx", "Q＆A？.txt", "．．", "ＣＯＮ", "a∕b"])
+def test_a_name_that_only_looks_like_a_refused_one_is_served(work, name):
+    path = scoped(work, f"raw/{name}")
+    path.write_text("kept")
+    assert path.read_text() == "kept" and name in os.listdir(work / "raw")
+    entries = list(scoped(work, "raw").iterdir())
+    assert sorted(p.name for p in entries) == sorted(["a.csv", name])
+    assert all(p.note is None for p in entries)
+
+
+def test_names_are_kept_composed_so_two_spellings_of_one_never_both_exist(work):
+    decomposed, composed = "cafe\u0301.txt", "caf\u00e9.txt"
+    assert relative_parts(f"raw/{decomposed}") == ("raw", composed)
+    scoped(work, f"raw/{decomposed}").write_text("one")
+    scoped(work, f"raw/{composed}").write_text("two")
+    assert sorted(os.listdir(work / "raw")) == ["a.csv", composed]
+    assert scoped(work, f"raw/{decomposed}").read_text() == "two"
+
+
+def test_a_listing_shows_every_name_and_notes_one_it_cannot_serve(work):
+    raw = work / "raw"
+    unservable = ["cafe\u0301.txt"]  # written decomposed by another program
+    if sys.platform != "win32":
+        unservable.append("b.csv:stream")  # a name Windows refuses, made on POSIX
+    for name in unservable:
+        (raw / name).write_bytes(b"theirs")
+    entries = {p.name: p for p in scoped(work, "raw").iterdir()}
+    assert sorted(entries) == sorted(["a.csv", *unservable])  # nothing left out
+    assert entries["a.csv"].note is None and entries["a.csv"].read_bytes() == b"id\n1\n"
+    for name in unservable:
+        assert entries[name].note
+        e = refused("INVALID_NAME", entries[name].read_bytes)
+        assert name not in e.message + e.hint
+
+
+def test_a_link_inside_the_scope_that_stays_inside_is_followed(work, link, link_kind):
+    link(work / "also", work / "raw", link_kind)
+    assert scoped(work, "also/a.csv").read_bytes() == b"id\n1\n"
+
+
+def test_a_link_that_leads_out_is_outside_the_scope(work, outside, link, link_kind):
+    link(work / "out", outside, link_kind)
+    for given in ("out", "out/secret.txt", "out/new/deeper.txt"):
+        e = refused("PATH_OUTSIDE_SCOPE", scoped, work, given)
+        assert str(outside) not in e.message + e.hint
+
+
+def test_a_link_to_another_tenants_folder_is_outside_the_scope(home, work, link, link_kind):
+    (home / "tenants/beta/files/theirs").mkdir()
+    link(work / "beta", home / "tenants/beta/files/theirs", link_kind)
+    refused("PATH_OUTSIDE_SCOPE", scoped, work, "beta/x.csv")
+    link(work / "acme", home / "tenants/acme/files", link_kind)  # its own files: another scope
+    refused("PATH_OUTSIDE_SCOPE", scoped, work, "acme/other/x.csv")
+
+
+def test_case_differences_name_the_same_place_where_the_volume_ignores_case(work):
+    path = scoped(work, "RAW/A.CSV")
+    if (work / "RAW").exists():  # Windows, macOS: the same folder and file
+        assert path.read_bytes() == b"id\n1\n"
+    else:
+        assert not path.exists()
+
+
+# -- a link made after resolving: checked again at every use ---------------------------------
+
+
+def test_a_link_swapped_in_after_resolving_is_refused_at_use(work, outside, link, link_kind):
+    target = scoped(work, "raw/b.csv")
+    reader = scoped(work, "raw/a.csv")
+    shutil.rmtree(work / "raw")
+    link(work / "raw", outside, link_kind)  # raw/ now leads out of the scope
+    before = listing(outside)
+    refused("PATH_OUTSIDE_SCOPE", target.write_bytes, b"sneaked")
+    refused("PATH_OUTSIDE_SCOPE", target.open, "wb")
+    refused("PATH_OUTSIDE_SCOPE", target.mkdir)
+    refused("PATH_OUTSIDE_SCOPE", reader.read_bytes)
+    refused("PATH_OUTSIDE_SCOPE", reader.os_path_to_read)
+    refused("PATH_OUTSIDE_SCOPE", target.os_path_to_write)
+    refused("PATH_OUTSIDE_SCOPE", lambda: list(scoped(work, "").iterdir())[0].read_bytes())
+    assert listing(outside) == before
+
+
+def test_a_scope_folder_replaced_by_a_link_after_resolving_is_refused(work, outside, link):
+    path = scoped(work, "raw/a.csv")
+    moved = work.with_name("moved")
+    work.rename(moved)
+    link(work, outside)
+    e = refused("PATH_OUTSIDE_SCOPE", path.read_bytes)
+    assert "work" in e.message
+
+
+def test_a_folder_moved_while_a_write_is_staged_never_takes_the_write_out(work, outside, link):
+    staged = scoped(work, "raw/b.csv").open("wb")
+    staged.write(b"half")
+    try:
+        os.rename(work / "raw", work / "raw-old")
+    except PermissionError:  # Windows: a folder holding an open file can't be moved
+        assert sys.platform == "win32"
+        staged.close()
+        assert (work / "raw/b.csv").read_bytes() == b"half"
+        return
+    link(work / "raw", outside)  # raw/ now leads out of the scope
+    refused("PATH_OUTSIDE_SCOPE", staged.close)
+    assert listing(outside) == ["secret.txt"]
+    assert listing(work / "raw-old") == ["a.csv"]  # the staged file is gone too
+
+
+# -- writing ---------------------------------------------------------------------------------
+
+
+def test_writes_are_atomic_and_leave_no_staged_file(work):
+    target = scoped(work, "raw/a.csv")
+    target.write_text("id\n2\n")
+    assert target.read_text() == "id\n2\n" and listing(work) == ["raw", "raw/a.csv"]
+    with pytest.raises(RuntimeError), target.open("wb") as fh:
+        fh.write(b"half")
+        raise RuntimeError("the writer failed")
+    assert target.read_bytes() == b"id\n2\n" and listing(work) == ["raw", "raw/a.csv"]
+
+
+def test_text_mode_is_utf_8_on_every_platform_whatever_the_locale(work):
+    # the review's enc.py: "café ✓" read back as "cafÃ© âœ“" where the locale is cp1252
+    target = scoped(work, "notes.txt")
+    with target.open("w") as fh:
+        fh.write("café ✓")
+    assert (work / "notes.txt").read_bytes() == "café ✓".encode()
+    with target.open("r") as fh:
+        assert fh.read() == "café ✓"
+    with target.open("rt") as fh:
+        assert fh.read() == "café ✓"
+    assert target.read_text() == "café ✓"
+
+
+def test_mkdir_iterdir_unlink_and_rmdir_stay_in_the_scope(work):
+    deeper = scoped(work, "made/deeper")
+    deeper.mkdir(parents=True)
+    (deeper / "x.txt").write_bytes(b"x")
+    assert [p.relative for p in scoped(work, "made").iterdir()] == ["made/deeper"]
+    assert [p.name for p in deeper.iterdir()] == ["x.txt"]
+    (deeper / "x.txt").unlink()
+    deeper.rmdir()
+    assert not (work / "made/deeper").exists()
+    refused("PATH_OUTSIDE_SCOPE", deeper.__truediv__, "../../..")
+    refused("SCOPE_FOLDER", scoped(work).rmdir)
+
+
+def test_a_path_given_to_read_refuses_every_write(work):
+    reader = scoped(work, "raw/a.csv", writable=False)
+    assert reader.read_bytes() == b"id\n1\n" and not reader.writable
+    for call in (
+        lambda: reader.write_bytes(b"x"),
+        lambda: reader.open("w"),
+        lambda: reader.unlink(),
+        lambda: (reader.parent / "new").mkdir(),
+        lambda: reader.parent.rmdir(),
+    ):
+        refused("PATH_READ_ONLY", call)
+    raw = reader.os_path_to_read()  # what a library is given to read: it refuses writes too
+    assert isinstance(raw, ReadOnlyPath)
+    refused("PATH_READ_ONLY", raw.write_bytes, b"x")
+    refused("PATH_READ_ONLY", reader.os_path_to_write)  # and no form to write is given
+    assert (work / "raw/a.csv").read_bytes() == b"id\n1\n"
+
+
+def test_a_library_gets_one_form_to_read_and_one_to_write_only_where_it_may(work):
+    real = Path(os.path.realpath(work / "raw/a.csv"))
+    writer = scoped(work, "raw/a.csv")
+    to_read, to_write = writer.os_path_to_read(), writer.os_path_to_write()
+    assert to_read == real and isinstance(to_read, ReadOnlyPath)
+    assert to_write == real and not isinstance(to_write, ReadOnlyPath)
+    with open(to_write, "wb") as fh:  # a library writing by path, as it would
+        fh.write(b"id\n3\n")
+    assert scoped(work, "raw/a.csv").read_bytes() == b"id\n3\n"
+    assert not hasattr(writer, "os_path")  # one form to read, one to write: no third
+
+
+@pytest.mark.parametrize("mode", ["a", "ab", "r+", "w+b", "x"])
+def test_an_update_in_place_is_refused(work, mode):
+    refused("WRITE_MODE_UNSUPPORTED", scoped(work, "raw/a.csv").open, mode)
+
+
+def test_a_path_in_a_read_only_level_refuses_every_write(home):
+    folder = ReadOnlyPath(home / "tenants/personal/files/notes")
+    Path(folder).mkdir()
+    (Path(folder) / "mine.md").write_bytes(b"mine")
+    note = ScopedPath(scope="notes", folder=folder, relative="mine.md", writable=True)
+    assert note.read_only and not note.writable and note.read_bytes() == b"mine"
+    for call in (
+        lambda: note.write_bytes(b"sneaked"),
+        lambda: note.open("wb"),
+        lambda: note.unlink(),
+        lambda: (note.parent / "sneaked").mkdir(),
+        note.os_path_to_write,
+        note.parent.os_path_to_write,
+    ):
+        e = refused("PERSONAL_READ_ONLY", call)
+        assert "personal" in e.message
+    assert listing(home / "tenants/personal/files") == ["notes", "notes/mine.md"]
+
+
+def test_a_read_only_path_refuses_every_write_and_reads(home):
+    root = ReadOnlyPath(home / "tenants/personal")
+    (home / "tenants/personal/files/kept.txt").write_bytes(b"kept")
+    for call in (
+        lambda: (root / "sneaked.txt").write_text("x", encoding="utf-8"),
+        lambda: (root / "sneaked.txt").write_bytes(b"x"),
+        lambda: (root / "sneaked.txt").touch(),
+        lambda: (root / "sneaked").mkdir(),
+        lambda: (root / "files/kept.txt").unlink(),
+        lambda: (root / "files").rmdir(),
+        lambda: (root / "files/kept.txt").rename(root / "moved.txt"),
+        lambda: (root / "files/kept.txt").replace(root / "moved.txt"),
+        lambda: (root / "files/kept.txt").open("w"),
+        lambda: (root / "files/kept.txt").open("a"),
+        lambda: (root / "files/kept.txt").open("r+b"),
+        lambda: (root / "files/kept.txt").chmod(0o777),
+    ):
+        refused("PATH_READ_ONLY", call)
+    assert (root / "files/kept.txt").read_bytes() == b"kept"
+    with (root / "files/kept.txt").open() as fh:
+        assert fh.read() == "kept"
+    assert sorted(p.name for p in root.iterdir()) == ["catalogs", "files", "temp"]
+
+
+def test_a_hard_linked_file_in_a_scope_is_not_read(home, work):
+    theirs = home / "tenants/beta/files/theirs.csv"
+    theirs.write_bytes(b"beta's")
+    try:
+        os.link(theirs, work / "raw/theirs.csv")
+    except OSError:
+        pytest.skip("this volume makes no hard links")
+    e = refused("HARD_LINKED_FILE", scoped(work, "raw/theirs.csv").read_bytes)
+    assert "theirs" not in e.message
+    refused("HARD_LINKED_FILE", scoped(work, "raw/theirs.csv").os_path_to_read)
+    refused("HARD_LINKED_FILE", scoped(work, "raw/theirs.csv").os_path_to_write)
+    scoped(work, "raw/theirs.csv").write_bytes(b"acme's")  # replaced whole: beta's stays
+    assert theirs.read_bytes() == b"beta's"
+
+
+# -- outside paths -----------------------------------------------------------------------------
+
+
+FOLDER_TO_WRITE = Outside(folder=True, write=True)
+
+
+def bound(given: str | Path, own: str = "acme", use: Outside = FOLDER_TO_WRITE) -> OutsidePath:
+    from toft.core.tenant import toft_home
+
+    return OutsidePath(given).bound(toft_home(), own, "source", use)
+
+
+def test_an_outside_path_reads_and_writes_outside_toft_home(home, outside):
+    found = bound(outside)
+    assert [p.name for p in found.iterdir()] == ["secret.txt"]
+    assert (found / "secret.txt").read_bytes() == b"not toft's"
+    (found / "made.txt").write_bytes(b"made")
+    assert (outside / "made.txt").read_bytes() == b"made"
+    assert found.os_path_to_read() == Path(os.path.realpath(outside))
+    assert OutsidePath(outside).given == str(outside)
+
+
+def test_an_outside_file_is_exactly_what_was_given_and_only_read(home, outside):
+    # the review's probe_outside.py: source.parent.parent / "unrelated/victim.txt" wrote, and
+    # source.unlink() deleted the source
+    given = bound(outside / "secret.txt", use=Outside())
+    assert given.read_bytes() == b"not toft's" and given.name == "secret.txt"
+    for call in (lambda: given.parent, lambda: given / "x"):
+        e = refused("PATH_OUTSIDE_GIVEN", call)
+        assert "`source`" in e.message and str(outside) not in e.message + e.hint
+    for call in (lambda: given.write_bytes(b"x"), given.unlink, given.os_path_to_write):
+        e = refused("PATH_READ_ONLY", call)
+        assert "`source`" in e.message
+    assert listing(outside) == ["secret.txt"]
+
+
+def test_an_outside_folder_reaches_only_what_is_inside_it(home, outside, tmp_path):
+    (tmp_path / "unrelated").mkdir()
+    folder = bound(outside)
+    assert (folder / "secret.txt").parent == folder
+    refused("PATH_OUTSIDE_GIVEN", lambda: folder.parent)
+    refused("PATH_OUTSIDE_GIVEN", lambda: (folder / "secret.txt").parent.parent)
+    refused("PATH_OUTSIDE_SCOPE", folder.__truediv__, "../unrelated/victim.txt")
+    read_only = bound(outside, use=Outside(folder=True))
+    assert (read_only / "secret.txt").read_bytes() == b"not toft's"
+    refused("PATH_READ_ONLY", (read_only / "made.txt").write_bytes, b"x")
+    assert listing(tmp_path / "unrelated") == [] and listing(outside) == ["secret.txt"]
+
+
+def test_a_link_in_an_outside_folder_that_leads_out_of_it_is_refused(
+    home, outside, tmp_path, link, link_kind
+):
+    (tmp_path / "elsewhere").mkdir()
+    link(outside / "door", tmp_path / "elsewhere", link_kind)
+    folder = bound(outside)
+    e = refused("PATH_OUTSIDE_GIVEN", (folder / "door" / "x.txt").write_bytes, b"x")
+    assert str(tmp_path) not in e.message + e.hint
+    refused("PATH_OUTSIDE_GIVEN", lambda: list((folder / "door").iterdir()))
+    assert listing(tmp_path / "elsewhere") == []
+
+
+def test_a_hard_link_outside_is_refused_only_on_toft_home_s_volume(outside):
+    plain = os.stat(outside / "secret.txt")
+    try:
+        os.link(outside / "secret.txt", outside / "twin.txt")
+    except OSError:
+        pytest.skip("this volume makes no hard links")
+    linked = os.stat(outside / "secret.txt")
+    assert hard_link_refused(linked, linked.st_dev)
+    # a hard link can't cross volumes: one elsewhere can't share a name with toft's files
+    assert not hard_link_refused(linked, linked.st_dev + 1)
+    assert not hard_link_refused(plain, plain.st_dev) and plain.st_nlink == 1
+    assert not hard_link_refused(os.stat(outside), linked.st_dev)  # a folder is no file
+
+
+def test_an_outside_path_in_another_tenants_folder_is_other_tenant_path(home):
+    for given in (home / "tenants/beta/files", home / "tenants/beta"):
+        e = refused("OTHER_TENANT_PATH", bound, given)
+        assert "`source`" in e.message and str(given) not in e.message + e.hint
+    refused("OTHER_TENANT_PATH", bound, home / "tenants/acme/files", own="personal")
+
+
+def test_personal_s_folder_is_inside_toft_home_to_a_tenant(home):
+    e = refused("INSIDE_TOFT_HOME", bound, home / "tenants/personal/files")
+    assert "s.personal" in e.hint
+
+
+def test_an_outside_path_linked_into_another_tenant_is_other_tenant_path(home, tmp_path, link):
+    link(tmp_path / "door", home / "tenants/beta/files")
+    e = refused("OTHER_TENANT_PATH", bound, tmp_path / "door" / "x.csv")
+    assert str(tmp_path) not in e.message + e.hint
+
+
+@pytest.mark.parametrize(
+    "inside", ["", "tenants", "tenants/acme", "tenants/acme/files", "tenants/acme/catalogs"]
+)
+def test_an_outside_path_inside_toft_home_is_refused(home, inside):
+    refused("INSIDE_TOFT_HOME", bound, home / inside if inside else home)
+    refused("INSIDE_TOFT_HOME", bound, home.parent)  # it holds TOFT_HOME
+
+
+def test_an_outside_folder_linked_into_toft_home_later_is_refused_at_use(
+    home, outside, tmp_path, link, link_kind
+):
+    found = bound(outside)
+    shutil.rmtree(outside)
+    link(outside, home / "tenants/beta/files", link_kind)
+    refused("OTHER_TENANT_PATH", lambda: list(found.iterdir()))
+    refused("OTHER_TENANT_PATH", (found / "x.txt").write_bytes, b"sneaked")
+    assert not (home / "tenants/beta/files/x.txt").exists()
+
+
+def test_an_outside_hard_link_to_a_tenants_file_is_refused(home, outside):
+    theirs = home / "tenants/beta/files/theirs.csv"
+    theirs.write_bytes(b"beta's")
+    try:
+        os.link(theirs, outside / "door.csv")
+    except OSError:
+        pytest.skip("this volume makes no hard links")
+    refused("HARD_LINKED_FILE", bound, outside / "door.csv")
+    refused("HARD_LINKED_FILE", (bound(outside) / "door.csv").read_bytes)
+
+
+def test_an_outside_path_is_used_only_once_bound(outside):
+    refused("OUTSIDE_PATH_UNBOUND", OutsidePath(outside).read_bytes)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' own forms of a path")
+@pytest.mark.parametrize("prefix", ["\\\\?\\", "\\\\.\\"])
+def test_a_device_or_long_form_of_a_path_in_another_tenant_is_refused(home, prefix):
+    refused("OTHER_TENANT_PATH", bound, prefix + str(home / "tenants/beta/files"))
+
+
+def test_relative_parts_are_the_names_of_a_path_inside_a_scope():
+    assert relative_parts("a\\b//./c/") == ("a", "b", "c")
+    assert relative_parts("") == ()
+
+
+# the review's rel.py: each spelling is refused, without echoing it, or is one name inside the
+# scope, in composed form; a look-alike of a refused name is a name like any other
+REL_REFUSED = {
+    "a/..\\..": "PATH_OUTSIDE_SCOPE",
+    "C:": "PATH_OUTSIDE_SCOPE",
+    "c:x": "PATH_OUTSIDE_SCOPE",
+    "\\\\?\\UNC\\h\\s": "PATH_OUTSIDE_SCOPE",
+    "CON": "INVALID_NAME",
+    "con.txt": "INVALID_NAME",
+    "nul .txt": "INVALID_NAME",
+    "COM\u00b9": "INVALID_NAME",
+    "LPT\u00b3.log": "INVALID_NAME",
+    "a.txt:secret": "INVALID_NAME",
+    "a.txt::$DATA": "INVALID_NAME",
+    "a ": "INVALID_NAME",
+    "CONIN$": "INVALID_NAME",
+    "clock$": "INVALID_NAME",
+    ".\u200b.": "INVALID_NAME",
+}
+REL_SERVED = {
+    "\u2025": "\u2025",
+    "\uff0e\uff0e": "\uff0e\uff0e",
+    "a\u2215b": "a\u2215b",
+    "PROGRA~1": "PROGRA~1",
+    "con\u200b": "con\u200b",
+    " a": " a",
+    "a\u3000": "a\u3000",
+    "\u212a": "K",  # the Kelvin sign is K, composed
+    "a\u0338": "a\u0338",
+    "..\u200b": "..\u200b",
+    "\u0130": "\u0130",
+    "e\u0301": "\u00e9",
+    "a\u2024": "a\u2024",
+    "\u2024\u2024": "\u2024\u2024",
+    "x\ufe52": "x\ufe52",
+    "\uff1a": "\uff1a",
+    "\u2236": "\u2236",
+    "a\u037e": "a;",  # the Greek question mark is ;, composed
+    "\uff3c": "\uff3c",
+    "\u00a5": "\u00a5",
+    "\u20a9": "\u20a9",
+    "AUX\u3002txt": "AUX\u3002txt",
+}
+
+
+@pytest.mark.parametrize(("given", "code"), REL_REFUSED.items())
+def test_the_review_s_refused_spellings_are_refused_without_echoing_them(given, code):
+    fixed_hint = refused(code, relative_parts, "CON" if code == "INVALID_NAME" else "..").hint
+    e = refused(code, relative_parts, given)
+    assert not echoes(given, HandlerError(e.category, e.code, e.message, ""))
+    assert e.hint == fixed_hint  # the hint states the rule, the same for every name
+
+
+@pytest.mark.parametrize(("given", "name"), REL_SERVED.items())
+def test_the_review_s_served_spellings_are_one_composed_name(work, given, name):
+    assert relative_parts(given) == (name,)
+    scoped(work, given).write_bytes(b"kept")
+    assert scoped(work, name).read_bytes() == b"kept"
+    assert name in os.listdir(work)  # one name, in the scope's own folder

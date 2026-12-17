@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from toft.core.paths import case_insensitive, locate
+from toft.core.paths import case_insensitive, locate, write_atomic
 
 
 @pytest.fixture
@@ -79,3 +79,26 @@ def test_listdir_is_cached_and_skipped_when_names_match(home, monkeypatch):
 
 def test_the_case_probe_says_when_it_works():
     assert "letters" in case_insensitive.__doc__
+
+
+# -- write_atomic --------------------------------------------------------------------------
+
+
+def test_write_atomic_writes_the_file_whole_and_leaves_nothing_else(tmp_path):
+    target = tmp_path / "origin.json"
+    write_atomic(target, b'{"a": 1}')
+    write_atomic(target, b'{"a": 2}')
+    assert target.read_bytes() == b'{"a": 2}' and os.listdir(tmp_path) == ["origin.json"]
+
+
+def test_write_atomic_that_fails_leaves_the_old_file_and_no_staged_one(tmp_path, monkeypatch):
+    target = tmp_path / "origin.json"
+    target.write_bytes(b"old")
+
+    def refused(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "replace", refused)
+    with pytest.raises(OSError):
+        write_atomic(target, b"new")
+    assert target.read_bytes() == b"old" and os.listdir(tmp_path) == ["origin.json"]

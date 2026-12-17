@@ -7,6 +7,7 @@ import typing
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
 
@@ -29,6 +30,7 @@ from toft.core.params import (
     sanitize,
     secret_values,
 )
+from toft.core.scoped_paths import OutsidePath
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -193,6 +195,39 @@ def test_describe_gives_every_public_field_in_order():
         confirm=True,
         positional=False,
     )
+
+
+class Level(StrEnum):
+    LOW = "low"
+    HIGH = "high"
+
+
+@dataclass(frozen=True, kw_only=True)
+class Leveled(Params):
+    level: Level = Level.LOW
+    maybe: Level | None = None
+
+
+def test_a_str_enum_field_takes_its_values_from_any_caller():
+    """A StrEnum is a field's choices as a Literal is (ticket 10's review: Classification),
+    and the field holds the member, whichever way it came."""
+    p = parse(Leveled, {"level": "high", "maybe": Level.LOW})
+    assert p.level is Level.HIGH and p.maybe is Level.LOW
+    assert parse(Leveled, {"level": "high"}, from_cli=True).level is Level.HIGH
+    assert parse(Leveled, {"maybe": "none"}, from_cli=True).maybe is None
+    info = {f.name: f for f in describe(Leveled)}
+    assert info["level"].choices == info["maybe"].choices == (Level.LOW, Level.HIGH)
+    assert sanitize(p) == {"level": "high", "maybe": "low"}
+
+
+def test_a_str_enum_field_refuses_another_value_with_its_choices():
+    with pytest.raises(HandlerError) as e:
+        parse(Leveled, {"level": "hihg"})
+    assert e.value.code == "INVALID_PARAMS"
+    assert "one of low|high" in e.value.message and "hihg" not in e.value.message
+    assert "Set `level` to one of: low, high. Did you mean `high`?" in e.value.hint
+    with pytest.raises(HandlerError):
+        parse(Leveled, {"level": 1})
 
 
 def test_an_optional_literal_has_its_choices_in_describe():
@@ -726,6 +761,35 @@ def test_cli_value_and_cli_mismatch_read_words_as_the_cli_does():
     assert cli_mismatch("7", int) is None
     assert cli_mismatch("seven", int) == "expected int"
     assert cli_mismatch("a=1", Mapping[str, int]) is None
+
+
+# -- outside paths ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class CopyInParams(Params):
+    source: OutsidePath = field(metadata={"help": "A file or folder outside toft."})
+    also: OutsidePath | None = None
+
+
+def test_an_outside_path_field_takes_text_or_a_path_from_any_caller(tmp_path):
+    for given in (str(tmp_path / "a.csv"), tmp_path / "a.csv"):
+        p = parse(CopyInParams, {"source": given})
+        assert isinstance(p.source, OutsidePath) and p.source.given == str(tmp_path / "a.csv")
+        assert p.also is None
+    p = parse(CopyInParams, {"source": "a.csv", "also": "b.csv"}, from_cli=True)
+    assert (p.source.given, p.also.given) == ("a.csv", "b.csv")
+
+
+def test_an_outside_path_field_refuses_anything_but_text_or_a_path():
+    with pytest.raises(HandlerError) as e:
+        parse(CopyInParams, {"source": 7})
+    assert e.value.code == "INVALID_PARAMS" and "OutsidePath" in e.value.message
+
+
+def test_run_history_keeps_an_outside_path_as_it_was_given(tmp_path):
+    kept = sanitize(parse(CopyInParams, {"source": str(tmp_path / "a.csv")}))
+    assert kept == {"source": str(tmp_path / "a.csv"), "also": None}
 
 
 # -- redacting text: what a run's log and its errors keep -----------------------------------

@@ -147,7 +147,15 @@ def test_a_tenant_name_refusal_says_what_was_named_and_why():
 # -- a file or folder name -----------------------------------------------------------------
 
 
-@pytest.mark.parametrize("ok", ["orders", "Orders 2026", "b.csv", "x" * 255, "é" * 127, "com10"])
+@pytest.mark.parametrize(
+    "ok",
+    [
+        "orders", "Orders 2026", "b.csv", "x" * 255, "é" * 127, "com10",
+        # characters that look like refused ones are names Windows takes (fullwidth colon,
+        # ampersand, question mark, dots and letters; a division slash)
+        "会议记录：2026.docx", "Q＆A？.txt", "．．", "ＣＯＮ", "a∕b",
+    ],
+)  # fmt: skip
 def test_a_file_or_folder_name_windows_takes_has_no_problem(ok):
     assert names.name_problem(ok) is None
 

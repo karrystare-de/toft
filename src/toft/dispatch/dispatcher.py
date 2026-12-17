@@ -2,7 +2,9 @@
 
 - Modules register their handlers through a ModuleSpec; `register` refuses a spec that breaks
   a rule, and then registers nothing of it.
-- Params are built from the call into the handler's `params_cls` before `on_handle`.
+- Params are built from the call into the handler's `params_cls` before `on_handle`, and
+  each outside path in them is bound to the tenant and checked (OTHER_TENANT_PATH,
+  INSIDE_TOFT_HOME): a refusal like bad params, so nothing runs or is recorded.
 - A handler starts on its first call (`on_init`, once) and stops when the Dispatcher closes
   (`on_shutdown`, newest first, also after an `on_init` that failed part way).
 - A refusal before a handler runs (an unknown operation, bad params, an archived tenant)
@@ -57,9 +59,17 @@ from toft.contracts.result import failed_without_error
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
-from toft.core.params import GLOBAL_FLAG_NAMES, global_flag_clashes, parse, sanitize, secret_values
+from toft.core.params import (
+    GLOBAL_FLAG_NAMES,
+    bind_outside_paths,
+    global_flag_clashes,
+    parse,
+    sanitize,
+    secret_values,
+)
+from toft.core.personal import PERSONAL, personal_read_only
 from toft.core.redact import Scrubber, redact
-from toft.core.tenant import PERSONAL, personal_read_only, tenant_required
+from toft.core.tenant import tenant_required, toft_home
 from toft.dispatch.executor import Executor, RuntimeCall
 from toft.dispatch.handler import (
     Handler,
@@ -376,6 +386,9 @@ class Dispatcher:
             if cls.child_only and caller is None:
                 raise _child_only(cls)
             params = parse(cls.params_cls, raw, from_cli=from_cli, caller=caller)
+            params = bind_outside_paths(
+                params, toft_home(), self.tenant.name if self.tenant else ""
+            )
         except HandlerError as exc:
             return _failed(run_id, operation, exc)
         except Exception as exc:  # a params class's own bug: its message may hold a value

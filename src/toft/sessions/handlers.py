@@ -13,7 +13,8 @@ from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.core.tenant import TenantContext, personal_read_only
+from toft.core.personal import personal_read_only
+from toft.core.tenant import TenantContext
 from toft.dispatch import SESSION_CALLER, Handler, Outcome, Request
 from toft.sessions.catalog import Opening, SessionRecord, SessionsCatalog, now
 

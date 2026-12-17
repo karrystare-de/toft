@@ -1,8 +1,8 @@
 """Tenants as the rest of toft sees them: `TOFT_HOME`, a tenant's context (the folders a module
 finds its catalog and files in), the tenant list (`TenantCatalog`, at
-`TOFT_HOME/tenants.sqlite`, which the tenants module writes), which tenant a call runs in,
-and the refusal of a path in another tenant's folder. The tenant name rule is in
-`toft.core.names`."""
+`TOFT_HOME/tenants.sqlite`, which the tenants module writes) and which tenant a call runs in.
+The tenant name rule is in `toft.core.names`; the refusal of a path in another tenant's
+folder is `toft.core.paths.refuse_other_tenant`."""
 
 from __future__ import annotations
 
@@ -17,21 +17,12 @@ from typing import Self
 from toft.core.catalog import Catalog
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import TENANT_NAME, validate_segment, validate_tenant_name
-from toft.core.paths import (
-    CATALOGS,
-    FILES,
-    TEMP,
-    TENANTS,
-    Area,
-    Listing,
-    Place,
-    ReadOnlyPath,
-    locate,
-)
+from toft.core.paths import CATALOGS, FILES, TEMP, TENANTS, Area
+from toft.core.personal import PERSONAL
+from toft.core.scoped_paths import ReadOnlyPath
 
 HOME_VARIABLE = "TOFT_HOME"
 TENANT_VARIABLE = "TOFT_TENANT"
-PERSONAL = "personal"  # the owner's own level, kept like a tenant under this reserved name
 LIST_FILE = "tenants.sqlite"
 
 
@@ -270,18 +261,6 @@ def tenant_required(employer_records: Sequence[TenantRecord] | None = None) -> H
     return HandlerError(ErrorCategory.INVALID_INPUT, "TENANT_REQUIRED", "no tenant chosen", hint)
 
 
-def personal_read_only(name: str, operation: str) -> HandlerError:
-    """PERSONAL_READ_ONLY: a tenant session reads personal (`name`) and never changes it;
-    `operation` could."""
-    return HandlerError(
-        ErrorCategory.PERMISSION,
-        "PERSONAL_READ_ONLY",
-        f"{name} is read-only from a tenant session; {operation} could change it",
-        f'Change it in a personal session, toft.init(tenant="{PERSONAL}") in a new kernel or '
-        "process, or promote what you wrote (code, a query, a document) from this tenant.",
-    )
-
-
 def resolve_tenant(home: Path, requested: str | None = None) -> TenantContext:
     """The context of the tenant a call runs in: `requested`, then `TOFT_TENANT`, then the
     only employer tenant (personal is not counted). Refused: no such tenant
@@ -305,22 +284,3 @@ def resolve_tenant(home: Path, requested: str | None = None) -> TenantContext:
             error.hint += f" {TENANT_VARIABLE} names it: change it or unset it."
         raise error
     return TenantContext.at(home, name, archived=record.archived)
-
-
-def refuse_other_tenant(
-    home: Path, own: str, path: Path, label: str, cache: Listing | None = None
-) -> Place:
-    """Where `path` (links followed) lies for tenant `own`; OTHER_TENANT_PATH, naming `label`
-    (the path as the caller gave it), when that is another tenant's folder. Personal's folder
-    is not refused to a tenant: every tenant may read personal, and its place comes back as
-    area `tenant`, tenant `personal`, for the caller to keep to reading. Decided by file
-    identity, so `TENANTS/Beta` on a case-insensitive volume is beta's folder."""
-    place = locate(home, own, path, cache)
-    if place.area == "tenant" and not (place.tenant == PERSONAL and own != PERSONAL):
-        raise HandlerError(
-            ErrorCategory.PERMISSION,
-            "OTHER_TENANT_PATH",
-            f"{label} is in another tenant's folder",
-            f"Open a session in that tenant to use it; this one works in {own!r}.",
-        )
-    return place
