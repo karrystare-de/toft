@@ -8,7 +8,7 @@ and changed only inside transactions.
 
 **Blocked by:** 02 Errors, params and configs
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "`toft.contracts`", "`toft.core`", "`TOFT_HOME`"
 
