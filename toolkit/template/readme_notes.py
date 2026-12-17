@@ -1250,4 +1250,50 @@ UTIL_NOTES: dict[str, list[str]] = {
         "**Passwords** go in TABLECHECKSUM_SOURCE_PASSWORD and _TARGET_PASSWORD, not in the "
         "URLs, and are never printed.",
     ],
+    "objectfind": [
+        "**Filters:** `--name` matches the file name, `--key` the path below the prefix "
+        "(both shell patterns, repeatable); `--since`/`--until` take `24h`, `7d` or a date; "
+        "`--min-size`/`--max-size` take `500`, `20MB`, `1.5GB`; `--class` a storage class.",
+        "**Exit 1** when nothing matches, so `objectfind s3://in/today --name '*.csv' "
+        "--since 24h` can gate a job on a file's arrival.",
+    ],
+    "presign": [
+        "**Clouds:** `s3://` (AWS and S3-compatible storage, SigV4), `gs://` (V4 signed URL) "
+        "and `az://` or the blob URL (SAS). The settings are all `PRESIGN_...`, one block per "
+        "cloud. Upload links are made with `--put`; a download link is fetched once (the first "
+        "byte only) before it is shown, and `--no-try` skips that.",
+        "**Signing without a key:** GCS signs through the IAM API when the login has no "
+        "private key (`PRESIGN_GCS_SIGNER`, needs Service Account Token Creator). Azure uses a "
+        "user delegation key from the Entra login when no account key is set.",
+        "**The link is a credential:** anyone who has it can use it until it expires, and "
+        "seven days is the most any of the three allows. A link signed with temporary AWS "
+        "credentials carries the session token and dies with the session.",
+    ],
+    "s3du": [
+        "**Settings:** the same `S3_` names as the `s3` connection probe, so one `.env` serves "
+        "both; works with AWS and S3-compatible storage through `S3_ENDPOINT`.",
+        "**Why is the bucket bigger than its files?** `--versions` adds old versions and "
+        "delete markers, which a plain listing never shows. `--by-class` splits the size by "
+        "storage class.",
+        "**Big buckets:** listing reads 1000 keys per request; `--max-objects` stops early "
+        "and exits 1 so a partial total is never mistaken for the whole.",
+    ],
+    "s3synccheck": [
+        "**How content is compared:** the S3 ETag is the file's MD5, or for multipart uploads "
+        "the MD5 of the parts' MD5s with the part count. The tool recomputes it with the part "
+        "sizes common clients use (8, 16, 5, 64 MiB ...) or `--part-size`.",
+        "**Not comparable:** objects encrypted with SSE-KMS or SSE-C have ETags that are not "
+        "MD5s; same-size files of that kind are listed apart and do not fail the run.",
+        "**Exit 1** when a file is missing on either side or differs in size or content.",
+    ],
+    "sparklog": [
+        "**Where the log is:** the folder in `spark.eventLog.dir` (the history server reads "
+        "the same files). Plain, `.gz`, `.bz2` and `.zstd` files and `eventlog_v2_*` rolling "
+        "folders work; lz4, snappy and lzf use Spark-only framing and are refused.",
+        "**Skew:** a stage is listed when its slowest successful task takes `--skew` times "
+        "(default 3) the median and at least a second, with the executor and the shuffle "
+        "read of that task next to the median's.",
+        "**Settings:** only a short list of sizing settings is printed, because Spark "
+        "properties can hold passwords and keys.",
+    ],
 }

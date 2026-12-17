@@ -714,34 +714,49 @@ def run(
 # --- kit util: end ---
 
 # --- s3 block: begin (from template/blocks/s3.py; do not edit) ---
-# The settings use the S3_ names of the s3 connection probe, so one .env serves all of them
-# (presign, which signs for three clouds, reads them as PRESIGN_S3_...).
-S3_RULES = (
-    (r"InvalidAccessKeyId|InvalidClientTokenId|SignatureDoesNotMatch|ExpiredToken|"
-     r"RequestExpired|InvalidToken", "LOGIN_FAILED", EXIT_REFUSED,
-     "S3 refused the credentials.", "Check S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY."),
-    (r"NoSuchBucket", "NO_BUCKET", EXIT_INPUT, "The bucket does not exist.",
-     "Check the bucket name and S3_ENDPOINT."),
-    (r"AuthorizationHeaderMalformed|PermanentRedirect|IllegalLocationConstraint", "WRONG_REGION",
-     EXIT_INPUT, "The bucket lives in another region.", "Set S3_REGION to its region."),
-    (r"AccessDenied|\(403\)|Forbidden|not authorized", "DENIED", EXIT_REFUSED,
-     "The credentials may not do this.", "Check the IAM and bucket policies."),
-    (r"NoCredentialsError|Unable to locate credentials|PartialCredentialsError",
-     "NO_CREDENTIALS", EXIT_INPUT, "No AWS credentials were found.",
-     "Set S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or S3_PROFILE."),
-    (r"ProfileNotFound|config profile .* could not be found", "NO_PROFILE", EXIT_INPUT,
-     "The AWS profile does not exist.", "Check S3_PROFILE against ~/.aws/config."),
-    (r"SSLError|CERTIFICATE_VERIFY_FAILED", "TLS_FAILED", EXIT_INPUT,
-     "The TLS connection failed.", "Check S3_ENDPOINT (http or https) and S3_CA."),
-    (r"EndpointConnectionError|Could not connect to the endpoint|ConnectTimeout|ReadTimeout",
-     "UNREACHABLE", EXIT_FAILED, "S3 did not answer.", network_hint("S3_ENDPOINT")),
-)  # fmt: skip
-# The block's rows for the carrier's ERRORS table: ERRORS = (..., *S3_ERRORS).
-S3_ERRORS = (
-    *((code, exit_code, meaning, hint) for _, code, exit_code, meaning, hint in S3_RULES),
-    ("FILE_NOT_FOUND", EXIT_INPUT, "S3_CA names a file that does not exist.",
-     "Check the path in S3_CA."),
-)  # fmt: skip
+# The settings use the S3_ names of the s3 connection probe, so one .env serves all of them;
+# presign, which signs for three clouds, reads them as PRESIGN_S3_... and passes that prefix.
+
+
+def s3_rules(prefix: str = "S3") -> tuple[Rule, ...]:
+    """What S3 and botocore say, as codes, with hints naming the <prefix>_ settings."""
+    return (
+        (r"InvalidAccessKeyId|InvalidClientTokenId|SignatureDoesNotMatch|ExpiredToken|"
+         r"RequestExpired|InvalidToken", "LOGIN_FAILED", EXIT_REFUSED,
+         "S3 refused the credentials.",
+         f"Check {prefix}_ACCESS_KEY_ID and {prefix}_SECRET_ACCESS_KEY."),
+        (r"NoSuchBucket", "NO_BUCKET", EXIT_INPUT, "The bucket does not exist.",
+         f"Check the bucket name and {prefix}_ENDPOINT."),
+        (r"AuthorizationHeaderMalformed|PermanentRedirect|IllegalLocationConstraint",
+         "WRONG_REGION", EXIT_INPUT, "The bucket lives in another region.",
+         f"Set {prefix}_REGION to its region."),
+        (r"AccessDenied|\(403\)|Forbidden|not authorized", "DENIED", EXIT_REFUSED,
+         "The credentials may not do this.", "Check the IAM and bucket policies."),
+        (r"NoCredentialsError|Unable to locate credentials|PartialCredentialsError",
+         "NO_CREDENTIALS", EXIT_INPUT, "No AWS credentials were found.",
+         f"Set {prefix}_ACCESS_KEY_ID and {prefix}_SECRET_ACCESS_KEY, or {prefix}_PROFILE."),
+        (r"ProfileNotFound|config profile .* could not be found", "NO_PROFILE", EXIT_INPUT,
+         "The AWS profile does not exist.", f"Check {prefix}_PROFILE against ~/.aws/config."),
+        (r"SSLError|CERTIFICATE_VERIFY_FAILED", "TLS_FAILED", EXIT_INPUT,
+         "The TLS connection failed.", f"Check {prefix}_ENDPOINT (http or https) and {prefix}_CA."),
+        (r"EndpointConnectionError|Could not connect to the endpoint|ConnectTimeout|ReadTimeout",
+         "UNREACHABLE", EXIT_FAILED, "S3 did not answer.", network_hint(f"{prefix}_ENDPOINT")),
+    )  # fmt: skip
+
+
+def s3_errors(prefix: str = "S3") -> tuple[tuple[str, int, str, str], ...]:
+    """The block's rows for the carrier's ERRORS table: ERRORS = (..., *S3_ERRORS), or
+    *s3_errors("PRESIGN_S3") for other settings."""
+    return (
+        *((code, exit_code, meaning, hint)
+          for _, code, exit_code, meaning, hint in s3_rules(prefix)),
+        ("FILE_NOT_FOUND", EXIT_INPUT, f"{prefix}_CA names a file that does not exist.",
+         f"Check the path in {prefix}_CA."),
+    )  # fmt: skip
+
+
+S3_RULES = s3_rules()
+S3_ERRORS = s3_errors()
 
 
 def s3_client(env: Env, prefix: str = "S3") -> Any:

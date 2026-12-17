@@ -350,16 +350,20 @@ when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
 | `loggrep` | Filters big logs by time window, level and regex, gzip, bz2 and xz included, keeping stack traces with the line they belong to. | oneshot |
 | `masker` | Copies a table with personal data masked: consistent tokens, deterministic fake names, phones, emails and CCCDs, partial masks, date shifts and number noise, to another database table or a CSV or JSON lines file. | check |
 | `numwords` | Reads numbers out in Vietnamese words for invoices and contracts (một triệu hai trăm nghìn đồng), with lẻ or linh, nghìn or ngàn, decimals and negative numbers. | oneshot |
+| `objectfind` | Finds objects under a bucket prefix by name pattern, date range, size and storage class. Read-only. | check |
 | `oracleunwrap` | Turn wrapped PL/SQL (10g and later) back into source, from files or ALL_SOURCE. | oneshot |
 | `parquetmeta` | Row groups, column stats, codecs and encodings of Parquet files; flags tiny files, skew and missing stats. | oneshot |
 | `passgen` | Passwords, passphrases, API keys or hex secrets with chosen rules, from the system's secure random source. | oneshot |
 | `pdftools` | Merges, splits, picks and rotates PDF pages, and extracts the text or the tables (to CSV or Excel), including password-protected files. | oneshot |
 | `peek` | Show the schema, row count, empty values and first rows of a CSV, Parquet, JSON or Excel file. | oneshot |
 | `piiscan` | Flag columns that look like e-mails, Vietnamese phone, CCCD/CMND or tax numbers, or payment cards, with masked examples. | oneshot |
+| `presign` | Makes a time-limited download or upload link for one object in S3, Google Cloud Storage or Azure Blob, and tries the download link before it hands it over. | oneshot |
 | `qr` | Makes QR codes from text, a URL, Wi-Fi details or a contact card, as PNG, SVG or in the terminal. | oneshot |
 | `regextest` | Tests a regular expression against sample lines and shows each match with its numbered and named groups, positions, and an optional replacement preview. | oneshot |
 | `render` | Renders a Jinja template with values from a .env file, --set or a CSV (one output file per row), in a sandbox that fails on missing values. | oneshot |
 | `rowcountcompare` | Row counts per table between a source and a target database, with the difference. | check |
+| `s3du` | Size and object count per bucket and folder, with old versions and storage classes. Works with AWS and S3-compatible storage. Read-only. | check |
+| `s3synccheck` | Compares a local folder with a bucket prefix by size and MD5 (multipart ETags too): missing, extra and different files. Read-only. | check |
 | `samldecode` | Decode a SAML request or response (POST or Redirect binding, or a whole URL) and show issuer, audience, subject, attributes and validity window. | oneshot |
 | `sample` | Random or stratified sample of a big CSV, Parquet, JSON or Excel file, repeatable with a seed. | oneshot |
 | `schemadiff` | Compare two database schemas: missing tables and columns, type and nullability differences. | check |
@@ -367,6 +371,7 @@ when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
 | `secretscan` | Find keys, passwords and tokens in a folder or its git history, masked in the report. | oneshot |
 | `seqcheck` | Sequences, identity and auto-increment columns close to their maximum value. | check |
 | `sessiontop` | Active sessions, blockers and waiters, and the longest-running queries of a database. | check |
+| `sparklog` | Summarises a Spark event log: slowest stages, skewed tasks, spill, shuffle sizes and failures. | oneshot |
 | `splitfile` | Split a big CSV by rows, size or a column value, with the header in every part. | oneshot |
 | `sqlformat` | Format and lint SQL files for any dialect: SELECT *, UPDATE or DELETE without WHERE, comma joins. | oneshot |
 | `sqlrun` | Run a SQL script statement by statement with timings and results to CSV; rolls back unless told to commit. | check |
