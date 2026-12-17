@@ -43,7 +43,11 @@ class CreateParams(Params):
     )
     kind: Kind = field(
         default="folder",
-        metadata={"help": "folder (the default), project or lake; fixed once created."},
+        metadata={
+            "help": "folder (the default), project or lake; fixed once created. runtime and "
+            "store are made by the runtimes module (toft runtimes create NAME), temp by toft "
+            "for a call that needs one."
+        },
     )
     alias: str | None = field(
         default=None,
@@ -74,7 +78,10 @@ class ShowParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class ListParams(Params):
-    kind: Kind | None = field(default=None, metadata={"help": "Only scopes of this kind."})
+    kind: Kind | None = field(
+        default=None,
+        metadata={"help": "Only scopes of this kind (temp scopes are listed only by it)."},
+    )
     status: Status | None = field(default=None, metadata={"help": "Only scopes with it."})
     under: str | None = field(
         default=None,
@@ -331,7 +338,7 @@ class ResolvePath(StorageHandler):
                 path, folder = self.in_temp(held, p, request)
                 return Outcome(report=_where(held.name, "temp", path, folder), value=path)
         if p.write:
-            scopes.refuse_non_owner(row, who, "writing")
+            scopes.refuse_write(row, who, "a path to write in it")
             folder = scopes.checked_folder(self.tenant, row.name)
             scopes.make_folders(self.tenant.files_root, folder)
         path = scopes.scoped(self.tenant, row, p.relative, writable=p.write)

@@ -21,9 +21,9 @@ from toft.storage.scopes import (
     checked_folder,
     find_scope,
     move_error,
-    refuse_module_scope,
     refuse_non_owner,
     refuse_temp,
+    refuse_whole,
     scoped,
     tree_size,
     validate_scope_name,
@@ -46,7 +46,7 @@ def trash(
     row = find_scope(cat, validate_scope_name(scope))
     refuse_temp(row, "trashing")
     if relative is None:
-        refuse_module_scope(row, who, "trash")
+        refuse_whole(row, who, "trash")
         src = checked_folder(tenant, scope)
         report: dict[str, Any] = {"scope": scope, "kind": TrashKind.SCOPE, "path": None}
         snapshot: str | None = json.dumps(row.report())
@@ -61,8 +61,11 @@ def trash(
                 f"Leave out the path to trash the whole scope: toft storage trash {scope}",
             )
         # the folder holding it is resolved and checked; the entry itself is not followed:
-        # a link at its name goes, never what it leads to
-        holder = scoped(tenant, row, "/".join(parts[:-1]), writable=True).os_path_to_write()
+        # a link at its name goes, never what it leads to. In a runtime or the store only
+        # their owner, the runtimes module, got past the check above (`runtimes remove`).
+        holder = scoped(
+            tenant, row, "/".join(parts[:-1]), writable=True, env_write=True
+        ).os_path_to_write()
         src = holder / parts[-1]
         if not os.path.lexists(src):
             raise _not_found(holder, parts[-1], scope)
