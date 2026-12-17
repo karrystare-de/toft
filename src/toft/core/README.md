@@ -8,7 +8,7 @@ tenant a call runs in:
 | File | What it gives |
 |---|---|
 | `errors.py` | `HandlerError`, `ErrorCategory` and `did_you_mean`. |
-| `params.py` | `Params`, `parse`, `describe`, `sanitize` and `global_flag_clashes`. |
+| `params.py` | `Params`, `parse`, `describe`, `sanitize`, `global_flag_clashes`, and how the CLI reads words (`cli_value`, `check_cli`, `list_type`, `pairs_type`). |
 | `config.py` | `Config`, `ModuleConfig` and `ConnectorConfig`. |
 | `ids.py` | `new_id()`: a 26-character ULID that sorts in the order it was made. |
 | `names.py` | The name rules: `validate_segment` (scopes), `validate_tenant_name` (tenants, environments), `is_reserved`, `slug`. |
@@ -112,6 +112,19 @@ the CLI, with `from_cli=True`. Numbers are ASCII digits with an optional sign (`
 
 ```python
 print(parse(FetchParams, {"table": "orders", "limit": "10"}, from_cli=True).limit)  # 10
+```
+
+From the CLI a list or tuple field takes several words, one per value (a repeated flag or
+several positional words), each read as the item type; one word that is a JSON list works
+too. A mapping field with text keys takes `KEY=VALUE` words, or one JSON object. A VALUE is
+read as JSON only when it reads back the same: `1521`, `true` and `[1,2]` are JSON, while
+`3.10`, `01` and `True` stay text. `cli_value(words, type)` reads words as the CLI does,
+`check_cli(text, type)` says what a terminal's answer should have been (`expected int`), and
+`list_type` and `pairs_type` say whether a field takes several words or `KEY=VALUE` words:
+
+```python
+print(parse(FetchParams, {"table": "orders", "columns": ["id", "total"]}, from_cli=True).columns)
+# ('id', 'total')
 ```
 
 A field's type is one of `str`, `int`, `float`, `bool`, `None`, a `Literal`, a nested
