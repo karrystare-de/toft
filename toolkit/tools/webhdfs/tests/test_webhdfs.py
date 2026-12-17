@@ -223,3 +223,14 @@ def test_a_remote_error_is_scrubbed_before_it_is_cut(monkeypatch, tmp_path):
     got, data = run_json(hdfs, BASIC_ENV, fake)
     assert got != 0
     assert_no_part(data)
+
+
+def test_webhdfs_kerberos_without_gssapi_says_how_to_add_it(monkeypatch, tmp_path):
+    def missing(name, script):
+        raise hdfs.CheckError("DRIVER_MISSING", hdfs.EXIT_DRIVER, "x")
+
+    isolate(monkeypatch, hdfs, tmp_path)
+    monkeypatch.setattr(hdfs, "require_driver", missing)
+    env = {"WEBHDFS_URL": "http://nn1:9870", "WEBHDFS_AUTH": "kerberos"}
+    got, data = run_json(hdfs, env, FakeRequests({}))
+    assert got == 4 and "uv run --with requests-gssapi webhdfs.py" in data["error"]["hint"]

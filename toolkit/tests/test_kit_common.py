@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import socket
+import ssl
+import types
 from urllib.parse import quote, quote_plus
 
 import pytest
@@ -748,3 +750,81 @@ def test_the_shared_blocks_use_the_standard_library_only(name):
         if isinstance(node, ast.ImportFrom)
     }
     assert imported <= set(sys.stdlib_module_names) | {"__future__"}
+
+
+# -- TLS and HTTP sessions shared by the tools ------------------------------------------
+
+
+def test_tls_context_verifies_unless_told_not_to():
+    strict = kc.tls_context()
+    assert strict.verify_mode == ssl.CERT_REQUIRED and strict.check_hostname
+    loose = kc.tls_context(None, verify=False)
+    assert loose.verify_mode == ssl.CERT_NONE and not loose.check_hostname
+
+
+def test_tls_context_trusts_the_ca_and_presents_a_client_certificate(monkeypatch):
+    made = []
+
+    class Context:
+        check_hostname = True
+        verify_mode = ssl.CERT_REQUIRED
+
+        def load_cert_chain(self, cert, key):
+            made.append(("chain", cert, key))
+
+    def create(cafile=None):
+        made.append(("ca", cafile))
+        return Context()
+
+    monkeypatch.setattr(kc.ssl, "create_default_context", create)
+    kc.tls_context("ca.pem", cert="c.pem", key="k.pem")
+    kc.tls_context("ca.pem")
+    assert made == [("ca", "ca.pem"), ("chain", "c.pem", "k.pem"), ("ca", "ca.pem")]
+
+
+class _Session:
+    def __init__(self):
+        self.headers = {}
+        self.auth = None
+
+
+SPNEGO = types.SimpleNamespace(
+    HTTPSPNEGOAuth=lambda mutual_authentication: ("spnego", mutual_authentication), OPTIONAL=2
+)
+
+
+def test_http_session_logs_in_as_its_settings_say(monkeypatch):
+    driver = types.SimpleNamespace(Session=_Session)
+    basic = kc.http_session(driver, {"auth": "basic", "user": "u", "password": "p"})
+    assert basic.auth == ("u", "p") and basic.headers == {"User-Agent": "toft-kit"}
+    bearer = kc.http_session(driver, {"auth": "bearer", "token": "t1"})
+    assert bearer.auth is None and bearer.headers["Authorization"] == "Bearer t1"
+    assert kc.http_session(driver, {"auth": "none"}).auth is None
+    monkeypatch.setattr(kc.importlib, "import_module", lambda name: SPNEGO)
+    assert kc.http_session(driver, {"auth": "kerberos"}).auth == ("spnego", 2)
+
+
+def test_kerberos_auth_says_how_to_add_requests_gssapi(monkeypatch):
+    def missing(name):
+        raise ModuleNotFoundError(f"No module named {name!r}", name=name)
+
+    monkeypatch.setattr(kc.importlib, "import_module", missing)
+    with pytest.raises(kc.CheckError) as err:
+        kc.kerberos_auth()
+    assert err.value.code == "DRIVER_MISSING" and err.value.exit_code == kc.EXIT_DRIVER
+    assert "--with requests-gssapi" in err.value.hint
+
+
+def test_kerberos_auth_keeps_a_native_library_failure(monkeypatch):
+    def broken(name):
+        raise ImportError("libgssapi_krb5.so.2: cannot open shared object file")
+
+    monkeypatch.setattr(kc.importlib, "import_module", broken)
+    with pytest.raises(kc.CheckError) as err:
+        kc.kerberos_auth()
+    assert err.value.code == "DRIVER_LOAD_FAILED" and "libgssapi" in err.value.message
+
+
+def test_as_text_decodes_bytes_and_passes_the_rest_through_str():
+    assert kc.as_text(b"ok\xff") == "ok\ufffd"
+    assert kc.as_text(5) == "5" and kc.as_text("x") == "x"

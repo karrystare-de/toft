@@ -5,7 +5,7 @@ consistent, and tell CI what a change touches.
 
 | File | What it is | Run it |
 |---|---|---|
-| `kit_common.py` | The shared block every tool script carries between `# --- kit common: begin` and `# --- kit common: end ---`: settings reader, `.env` loader, secret scrubbing, network and TLS pre-check, report, JSON output, flags and exit codes. | not directly |
+| `kit_common.py` | The shared block every tool script carries between `# --- kit common: begin` and `# --- kit common: end ---`: settings reader, `.env` loader, secret scrubbing (`clip` scrubs, then cuts), the header parser (`header_pairs`), network and TLS pre-check, `tls_context`, the HTTP session (`http_session`, `kerberos_auth`), write tests and clean-up (`write_then_delete`, `clean_up`), report, JSON output, flags and exit codes. | not directly |
 | `kit_util.py` | The shared block every utility script carries between `# --- kit util: begin` and `# --- kit util: end ---`: settings, common flags, report, scrubbing and `serve()`. | not directly |
 | `sync_common.py` | Copies `kit_common.py` into every tool script and `kit_util.py` into every utility script. | `uv run python template/sync_common.py` (`--check` only reports, and exits 1 when a copy differs) |
 | `gen_readmes.py` | Writes each kit's `README.md` from its docstring, `.env`, error table (`RULES`, or `ERRORS` and `EXAMPLES` for a utility), `[tool.kit]` and the tables in `../README.md`. Keeps the hand-written notes between the notes markers. | `uv run python template/gen_readmes.py` (`--check` only reports, and exits 1 when a README is stale) |

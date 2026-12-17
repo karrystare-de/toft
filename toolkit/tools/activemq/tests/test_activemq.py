@@ -61,11 +61,13 @@ def amq_driver(error=None, send_error=None, waiting=None):
                 return
             self.listener.on_receipt(NS(headers={"receipt-id": headers["receipt"]}))
             if waiting:
-                self.listener.on_message(NS(body=waiting, headers={"ack": "m-1"}))
-            self.listener.on_message(NS(body=body, headers={"ack": "m-2"}))
+                headers = {"message-id": "m-1", "subscription": "kit"}
+                self.listener.on_message(NS(body=waiting, headers=headers))
+            headers = {"message-id": "m-2", "subscription": "kit"}
+            self.listener.on_message(NS(body=body, headers=headers))
 
-        def ack(self, id, transaction=None, receipt=None):
-            calls.append(("ack", id))
+        def ack(self, id, subscription, transaction=None, receipt=None):  # STOMP 1.1
+            calls.append(("ack", id, subscription))
 
         def unsubscribe(self, id):
             pass
@@ -109,7 +111,7 @@ def test_activemq_acknowledges_only_its_own_message(monkeypatch, tmp_path):
     got, data = run(activemq, env, driver, monkeypatch, tmp_path)
     assert got == 0, data
     assert ("ack-mode", "client-individual") in driver.calls
-    assert [c for c in driver.calls if c[0] == "ack"] == [("ack", "m-2")]
+    assert [c for c in driver.calls if c[0] == "ack"] == [("ack", "m-2", "kit")]
     assert steps(data)["write test"] == "sent and received one message on /queue/orders"
 
 

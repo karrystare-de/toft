@@ -447,12 +447,26 @@ def check_tcp(
             tls_facts(parts.hostname or "", parts.port or 443, timeout, report, ca=ca)
 
 
+def tls_context(
+    ca: str | None = None, verify: bool = True, cert: str | None = None, key: str | None = None
+) -> ssl.SSLContext:
+    """A client TLS context: trust ``ca`` (or the system store), check the server unless
+    ``verify`` is off, and present ``cert`` with ``key`` when a client certificate is set."""
+    context = ssl.create_default_context(cafile=ca)
+    if not verify:
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    if cert:
+        context.load_cert_chain(cert, key)
+    return context
+
+
 def tls_facts(host: str, port: int, timeout: float, report: Report, *, ca: str | None = None):
     """Certificate subject, issuer and expiry of a direct TLS server (verified handshake).
 
     Adds a warning when the certificate expires within CERT_WARN_DAYS, and an info item with
     --info. Silent when the handshake fails: the tool's own client reports that."""
-    context = ssl.create_default_context(cafile=ca)
+    context = tls_context(ca)
     with (
         socket.create_connection((host, port), timeout=timeout) as sock,
         context.wrap_socket(sock, server_hostname=host) as tls,
@@ -623,6 +637,45 @@ def require_driver(import_name: str, script: str) -> Any:
         ) from None
     finally:
         sys.path[:] = saved
+
+
+def kerberos_auth() -> Any:
+    """requests-gssapi's SPNEGO login for an HTTP session. It is not bundled, because it needs
+    the system Kerberos library, so a missing package says how to add it."""
+    script = f"{SCRIPT_NAME}.py"
+    try:
+        gssapi = require_driver("requests_gssapi", script)
+    except CheckError as exc:
+        if exc.code != "DRIVER_MISSING":
+            raise
+        raise CheckError(
+            "DRIVER_MISSING",
+            EXIT_DRIVER,
+            "Kerberos needs the requests-gssapi package, which is not installed.",
+            f"Run `uv run --with requests-gssapi {script}` on a machine with Kerberos "
+            "(MIT krb5 or Heimdal; on Windows it uses SSPI).",
+        ) from None
+    return gssapi.HTTPSPNEGOAuth(mutual_authentication=gssapi.OPTIONAL)
+
+
+def http_session(driver: Any, settings: Mapping[str, Any]) -> Any:
+    """A requests session with the toft-kit User-Agent that logs in as ``settings["auth"]``
+    says: basic (user, password), bearer (token) or kerberos. Other values send no login."""
+    session = driver.Session()
+    session.headers["User-Agent"] = "toft-kit"
+    auth = settings.get("auth")
+    if auth == "basic":
+        session.auth = (settings.get("user") or "", settings.get("password") or "")
+    elif auth == "bearer":
+        session.headers["Authorization"] = f"Bearer {settings['token']}"
+    elif auth == "kerberos":
+        session.auth = kerberos_auth()
+    return session
+
+
+def as_text(value: Any) -> str:
+    """A driver's bytes as text (undecodable bytes replaced); anything else through str."""
+    return value.decode(errors="replace") if isinstance(value, bytes) else str(value)
 
 
 @dataclass
@@ -1096,17 +1149,9 @@ def read_settings(env: Env) -> dict[str, Any]:
 class Http:
     def __init__(self, driver: Any, settings: dict[str, Any]) -> None:
         self.settings = settings
-        self.session = driver.Session()
-        self.session.headers["User-Agent"] = "toft-kit"
+        self.session = http_session(driver, settings)
         # Livy rejects state-changing calls without this header when CSRF protection is on.
         self.session.headers["X-Requested-By"] = "toft-kit"
-        if settings["auth"] == "basic":
-            self.session.auth = (settings["user"], settings["password"])
-        elif settings["auth"] == "bearer":
-            self.session.headers["Authorization"] = f"Bearer {settings['token']}"
-        elif settings["auth"] == "kerberos":
-            gssapi = _gssapi("spark.py")
-            self.session.auth = gssapi.HTTPSPNEGOAuth(mutual_authentication=gssapi.OPTIONAL)
 
     def call(self, method: str, path: str, **kwargs: Any) -> Any:
         response = self.session.request(
@@ -1285,20 +1330,6 @@ def check(ctx: Ctx) -> None:
         check_history(ctx, http)
     else:
         check_livy(ctx, http, settings)
-
-
-def _gssapi(script: str) -> Any:
-    """Kerberos support is optional: requests-gssapi needs the system Kerberos library."""
-    try:
-        return require_driver("requests_gssapi", script)
-    except CheckError:
-        raise CheckError(
-            "DRIVER_MISSING",
-            EXIT_DRIVER,
-            "Kerberos needs the requests-gssapi package, which is not installed.",
-            f"Run `uv run --with requests-gssapi {script}` on a machine with Kerberos "
-            "(MIT krb5 or Heimdal; on Windows it uses SSPI).",
-        ) from None
 
 
 def main(

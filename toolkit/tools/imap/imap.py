@@ -447,12 +447,26 @@ def check_tcp(
             tls_facts(parts.hostname or "", parts.port or 443, timeout, report, ca=ca)
 
 
+def tls_context(
+    ca: str | None = None, verify: bool = True, cert: str | None = None, key: str | None = None
+) -> ssl.SSLContext:
+    """A client TLS context: trust ``ca`` (or the system store), check the server unless
+    ``verify`` is off, and present ``cert`` with ``key`` when a client certificate is set."""
+    context = ssl.create_default_context(cafile=ca)
+    if not verify:
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    if cert:
+        context.load_cert_chain(cert, key)
+    return context
+
+
 def tls_facts(host: str, port: int, timeout: float, report: Report, *, ca: str | None = None):
     """Certificate subject, issuer and expiry of a direct TLS server (verified handshake).
 
     Adds a warning when the certificate expires within CERT_WARN_DAYS, and an info item with
     --info. Silent when the handshake fails: the tool's own client reports that."""
-    context = ssl.create_default_context(cafile=ca)
+    context = tls_context(ca)
     with (
         socket.create_connection((host, port), timeout=timeout) as sock,
         context.wrap_socket(sock, server_hostname=host) as tls,
@@ -623,6 +637,45 @@ def require_driver(import_name: str, script: str) -> Any:
         ) from None
     finally:
         sys.path[:] = saved
+
+
+def kerberos_auth() -> Any:
+    """requests-gssapi's SPNEGO login for an HTTP session. It is not bundled, because it needs
+    the system Kerberos library, so a missing package says how to add it."""
+    script = f"{SCRIPT_NAME}.py"
+    try:
+        gssapi = require_driver("requests_gssapi", script)
+    except CheckError as exc:
+        if exc.code != "DRIVER_MISSING":
+            raise
+        raise CheckError(
+            "DRIVER_MISSING",
+            EXIT_DRIVER,
+            "Kerberos needs the requests-gssapi package, which is not installed.",
+            f"Run `uv run --with requests-gssapi {script}` on a machine with Kerberos "
+            "(MIT krb5 or Heimdal; on Windows it uses SSPI).",
+        ) from None
+    return gssapi.HTTPSPNEGOAuth(mutual_authentication=gssapi.OPTIONAL)
+
+
+def http_session(driver: Any, settings: Mapping[str, Any]) -> Any:
+    """A requests session with the toft-kit User-Agent that logs in as ``settings["auth"]``
+    says: basic (user, password), bearer (token) or kerberos. Other values send no login."""
+    session = driver.Session()
+    session.headers["User-Agent"] = "toft-kit"
+    auth = settings.get("auth")
+    if auth == "basic":
+        session.auth = (settings.get("user") or "", settings.get("password") or "")
+    elif auth == "bearer":
+        session.headers["Authorization"] = f"Bearer {settings['token']}"
+    elif auth == "kerberos":
+        session.auth = kerberos_auth()
+    return session
+
+
+def as_text(value: Any) -> str:
+    """A driver's bytes as text (undecodable bytes replaced); anything else through str."""
+    return value.decode(errors="replace") if isinstance(value, bytes) else str(value)
 
 
 @dataclass
@@ -1101,22 +1154,15 @@ def read_settings(env: Env) -> dict[str, Any]:
     }
 
 
-def tls_context(settings: dict[str, Any]) -> ssl.SSLContext:
-    context = ssl.create_default_context(cafile=settings["ca"])
-    if not settings["verify"]:
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
-    return context
-
-
 def open_client(settings: dict[str, Any], lib: Any) -> Any:
     host, port, timeout = settings["host"], settings["port"], settings["timeout"]
+    context = tls_context(settings["ca"], settings["verify"])
     if settings["tls"] == "ssl":
-        client = lib.IMAP4_SSL(host, port, ssl_context=tls_context(settings), timeout=timeout)
+        client = lib.IMAP4_SSL(host, port, ssl_context=context, timeout=timeout)
     else:
         client = lib.IMAP4(host, port, timeout=timeout)
         if settings["tls"] == "starttls":
-            client.starttls(ssl_context=tls_context(settings))
+            client.starttls(ssl_context=context)
     return client
 
 
@@ -1129,16 +1175,12 @@ def login(client: Any, settings: dict[str, Any]) -> str:
     return "LOGIN"
 
 
-def _text(value: Any) -> str:
-    return value.decode(errors="replace") if isinstance(value, bytes) else str(value)
-
-
 def mailbox_names(client: Any) -> list[str]:
     """Folder names from LIST answers like (\\HasNoChildren) "/" "INBOX"."""
     typ, lines = client.list()
     names = []
     for raw in lines or []:
-        line = _text(raw)
+        line = as_text(raw)
         name = (
             line.rsplit(' "', 1)[-1].rstrip('"') if line.endswith('"') else line.rsplit(" ", 1)[-1]
         )
@@ -1170,18 +1212,20 @@ def check(ctx: Ctx) -> None:
     lib = ctx.driver or imaplib
     client = open_client(settings, lib)
     ctx.stack.callback(_logout, client)
-    capabilities = sorted(_text(c) for c in getattr(client, "capabilities", ()))
+    capabilities = sorted(as_text(c) for c in getattr(client, "capabilities", ()))
     method = login(client, settings)
     ctx.report.step("login", method)
     typ, data = client.select(quote_mailbox(settings["mailbox"]), readonly=True)
     if typ != "OK":
-        raise RuntimeError(f"SELECT {settings['mailbox']}: {_text(data[0] if data else '')}")
-    ctx.report.step("open folder", f"{settings['mailbox']}: {_text(data[0])} messages (read-only)")
+        raise RuntimeError(f"SELECT {settings['mailbox']}: {as_text(data[0] if data else '')}")
+    ctx.report.step(
+        "open folder", f"{settings['mailbox']}: {as_text(data[0])} messages (read-only)"
+    )
     if ctx.show_info:
-        ctx.report.info.append(Item("greeting", _text(getattr(client, "welcome", b""))))
+        ctx.report.info.append(Item("greeting", as_text(getattr(client, "welcome", b""))))
         ctx.report.info.append(Item("capabilities", capabilities))
         if "NAMESPACE" in capabilities:
-            ctx.probe(ctx.report.info, "namespace", lambda: _text(client.namespace()[1][0]))
+            ctx.probe(ctx.report.info, "namespace", lambda: as_text(client.namespace()[1][0]))
     if ctx.show_perms:
         names = mailbox_names(client)
         more = [f"(+{len(names) - LIST_LIMIT} more)"] if len(names) > LIST_LIMIT else []
@@ -1192,7 +1236,7 @@ def check(ctx: Ctx) -> None:
             ctx.probe(
                 ctx.report.permissions,
                 "my_rights",
-                lambda: _text(client.myrights(quote_mailbox(settings["mailbox"]))[1][0]),
+                lambda: as_text(client.myrights(quote_mailbox(settings["mailbox"]))[1][0]),
             )
 
 
@@ -1202,7 +1246,7 @@ def _quota(client: Any, mailbox: str) -> list[str]:
     for part in data or []:
         for line in part if isinstance(part, list) else [part]:
             if line:
-                lines.append(_text(line))
+                lines.append(as_text(line))
     return [line for line in lines if "(" in line] or lines or ["(no quota)"]
 
 

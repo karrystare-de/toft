@@ -113,7 +113,8 @@ def test_rabbitmq_external_login_with_certificate(monkeypatch, tmp_path):
     for name in ("c.pem", "k.pem"):
         (tmp_path / name).write_text("x")
     driver = rabbit_driver()
-    monkeypatch.setattr(rabbitmq, "tls_context", lambda settings: "ctx")
+    made = []
+    monkeypatch.setattr(rabbitmq, "tls_context", lambda *args: made.append(args) or "ctx")
     env = {
         "RABBITMQ_HOST": "mq.example",
         "RABBITMQ_CLIENT_CERT": str(tmp_path / "c.pem"),
@@ -123,6 +124,7 @@ def test_rabbitmq_external_login_with_certificate(monkeypatch, tmp_path):
     assert got == 0, data
     params = driver.calls[0][1][0]
     assert params["credentials"] == ("external",) and params["port"] == 5671
+    assert made == [(None, True, str(tmp_path / "c.pem"), str(tmp_path / "k.pem"))]
 
 
 @pytest.mark.parametrize(
