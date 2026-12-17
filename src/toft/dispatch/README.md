@@ -82,7 +82,8 @@ calls them; a handler never calls its own.
 - `on_init(context)` runs once, on the operation's first call: make sure the config and the
   drivers are usable, open long-lived resources. When it raises anything but a `HandlerError`, the call
   fails with `HANDLER_INIT_FAILED` naming the exception's type, and the next call tries again
-  with a new handler.
+  with a new handler, after shutting the failed one down. When that shutdown fails, the
+  retrying call's result carries a `SHUTDOWN_FAILED` warning.
 - `on_handle(request)` runs for each call, with the params already built.
 - `on_shutdown()` runs once, when the Dispatcher closes (`dispatcher.close()`, or the end of
   `with dispatcher:`), newest handler first. It also runs after an `on_init` that failed part
@@ -139,8 +140,10 @@ result.
   `finished` with the result, or `cancelled` when Ctrl-C stops it. `NullRunStore` records
   nothing; it serves until the runs module keeps run history. A store that fails never fails
   the call: the result gets a `RUN_NOT_RECORDED` warning.
-- **Bugs.** An unexpected exception in a handler becomes `UNEXPECTED_ERROR`, which names the
-  exception's type only: its message can hold a connection string or a bound value.
+- **Bugs.** An unexpected exception in a handler, or in a params class while the params are
+  built, becomes `UNEXPECTED_ERROR`, which names the exception's type only: its message can
+  hold a connection string or a bound value. So does an `Outcome` that cannot become a
+  result (a status it does not know).
 - **Runtime operations.** A `runs_in="runtime"` operation has its params built and its run
   recorded like any call, then goes to the executor instead of to its handler. The one
   module whose spec sets `executor` provides it, built on the first runtime call and closed
@@ -158,8 +161,15 @@ Dispatcher and tenant, as a run of its own whose `parent_run_id` is the calling 
 child call may set a param marked `internal`.
 
 A failed child raises its error in the parent as a `HandlerError`, whose hint names the
-child's run. Pass `check=False` to get the failed result instead. A chain of child calls
-deeper than 8 is `DISPATCH_TOO_DEEP`: an operation that calls itself.
+child's run: `(child run 01J...)`. From further down, the note says how many levels down the
+call failed and in which run, `(child run 01J...; failed 3 levels down, in run 01K...)`, so it
+stays one short note. Pass `check=False` to get the failed result instead. A chain of child
+calls deeper than 8 is `DISPATCH_TOO_DEEP`: an operation that calls itself.
+
+`context.dispatch` goes through `dispatcher.dispatch_child(context, operation, value=None,
+**params)`, the Dispatcher's entry point for child calls. It takes only a context the
+Dispatcher gave a handler or its executor, so no caller can be forged; any other is
+`NOT_A_HANDLER_CONTEXT`. Call `context.dispatch`, not `dispatch_child`.
 
 ```python
 class Welcome(Handler):

@@ -14,6 +14,7 @@ must tolerate a partial init.
 
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -31,6 +32,12 @@ if TYPE_CHECKING:
 
 SafetyTier = Literal["S0", "S1", "S2"]
 RunsIn = Literal["main", "runtime"]
+# the note a failed child's error carries up to its parent: which child run failed, and,
+# from further down, how many levels down and in which run
+_CHILD_RUN = re.compile(
+    r" ?\(child run (?P<first>[0-9A-Z]+)"
+    r"(?:; failed (?P<levels>[0-9]+) levels down, in run (?P<last>[0-9A-Z]+))?\)$"
+)
 
 
 class Tenant(Protocol):
@@ -105,15 +112,28 @@ class HandlerContext:
     ) -> ExecutionResult:
         """Run another operation as a child of the current run, on the same Dispatcher and
         tenant, with `caller` set to this module. A failed child raises its error as a
-        HandlerError unless `check=False`."""
-        result = self.dispatcher._child(self.module, operation, value, params)
+        HandlerError unless `check=False`; its hint names the child run."""
+        result = self.dispatcher.dispatch_child(self, operation, value, **params)
         if not check:
             return result
         try:
             return result.raise_for_error()
         except HandlerError as exc:
-            exc.hint = f"{exc.hint or ''} (child run {result.run_id})".lstrip()
+            exc.hint = _with_child_run(exc.hint, result.run_id)
             raise
+
+
+def _with_child_run(hint: str | None, run_id: str) -> str:
+    """`hint` with a note naming the failed child run. A note from further down becomes how
+    many levels down the call failed, and in which run, so a deep chain stays one short note."""
+    hint = hint or ""
+    found = _CHILD_RUN.search(hint)
+    if found is None:
+        return f"{hint} (child run {run_id})".lstrip()
+    levels = int(found["levels"] or 1) + 1
+    last = found["last"] or found["first"]
+    note = f"(child run {run_id}; failed {levels} levels down, in run {last})"
+    return f"{hint[: found.start()]} {note}".lstrip()
 
 
 class Handler(ABC):

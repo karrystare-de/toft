@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 
 import pytest
@@ -289,6 +290,37 @@ def test_close_shuts_down_every_handler_newest_first_even_on_ctrl_c():
     with pytest.raises(KeyboardInterrupt):
         d.close()
     assert EVENTS[-2:] == ["interrupted", "shutdown"]
+
+
+def test_a_failing_shutdown_before_a_retry_is_a_warning_on_that_call():
+    class Flaky(Handler):
+        """Starts on the second try, and cannot let go of the first."""
+
+        name = "c.flaky"
+        module = "c"
+        safety_tier = "S0"
+        tries = 0
+
+        def on_init(self, context):
+            type(self).tries += 1
+            if type(self).tries == 1:
+                raise RuntimeError("not yet")
+
+        def on_handle(self, request):
+            return Outcome()
+
+        def on_shutdown(self):
+            raise OSError(f"locked by {MARKER}")
+
+    d = make()
+    d.register(ModuleSpec("c", ModuleConfig, (Flaky,)))
+    assert err(d.dispatch("c.flaky")).code == "HANDLER_INIT_FAILED"
+    res = d.dispatch("c.flaky")  # shuts the failed one down first, then starts again
+    assert res.ok
+    (warning,) = res.warnings
+    assert warning.code == "SHUTDOWN_FAILED" and "OSError" in warning.message
+    assert "c.flaky" in warning.message and warning.hint
+    assert MARKER not in everything_said(res)
 
 
 def test_a_failing_shutdown_is_reported_by_close():
@@ -643,9 +675,48 @@ def test_a_failed_child_raises_in_its_parent_unless_check_is_false():
     assert res.ok and dict(res.report) == {"child_status": "failed"}
 
 
-def test_a_child_dispatch_that_loops_is_stopped():
+class Grandparent(Handler):
+    """Calls the parent, which calls the child."""
+
+    name = "g.top"
+    module = "g"
+    safety_tier = "S0"
+
+    def on_handle(self, request):
+        SEEN.append(request)
+        self.context.dispatch("a.parent", child_name="fail")
+        return Outcome()  # pragma: no cover - the child fails
+
+
+def test_a_failure_deep_down_names_the_child_run_and_where_it_failed():
+    d = family()
+    d.register(ModuleSpec("g", ModuleConfig, (Grandparent,)))
+    e = err(d.dispatch("g.top"))
+    _, parent, child = SEEN
+    assert e.hint == (
+        f"Fix the child. (child run {parent.run_id}; failed 2 levels down, in run {child.run_id})"
+    )
+
+
+def test_a_child_dispatch_that_loops_is_stopped_with_a_short_hint():
     e = err(family().dispatch("a.loop"))
     assert (e.code, e.category) == ("DISPATCH_TOO_DEEP", ErrorCategory.INTERNAL)
+    assert "failed 9 levels down" in e.hint
+    assert len(re.findall(r"run [0-9A-Z]{26}", e.hint)) == 2  # the first and the last only
+    assert len(e.hint) < 250
+
+
+def test_only_a_context_the_dispatcher_gave_can_dispatch_a_child():
+    d = make()
+    forged = HandlerContext(Acme(), ModuleConfig(), "vault", d)  # acting as another module
+    res = forged.dispatch("a.echo", check=False, name="x")
+    e = err(res)
+    assert (e.code, e.category) == ("NOT_A_HANDLER_CONTEXT", ErrorCategory.PERMISSION)
+    assert "self.context.dispatch" in e.hint
+    with pytest.raises(HandlerError) as raised:
+        d.dispatch_child(forged, "a.echo", name="x").raise_for_error()
+    assert raised.value.code == "NOT_A_HANDLER_CONTEXT"
+    assert SEEN == []
 
 
 # -- child-only operations --------------------------------------------------------------

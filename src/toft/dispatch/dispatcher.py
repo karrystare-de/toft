@@ -111,6 +111,7 @@ class Dispatcher:
         self._ready: dict[str, Handler] = {}
         self._started: list[Handler] = []  # every handler whose init ran, in start order
         self._failed: dict[str, Handler] = {}  # the last failed init of each operation
+        self._contexts: list[HandlerContext] = []  # every context given out, for child calls
         # the runs this thread is inside, outermost first: a child's parent is the last one
         self._runs: ContextVar[tuple[str, ...]] = ContextVar(f"toft-runs-{id(self)}", default=())
         self._closed = False
@@ -234,32 +235,43 @@ class Dispatcher:
         finally:
             self._runs.reset(token)
 
-    def _child(
-        self, module: str, operation: str, value: Any, params: dict[str, Any]
+    def dispatch_child(
+        self, context: HandlerContext, operation: str, /, value: Any = None, **params: Any
     ) -> ExecutionResult:
-        """Run `operation` for a handler of `module`, as a child of the run it is in."""
+        """Run `operation` as a child of the run in progress, with `caller` set to the module
+        of `context`: what `HandlerContext.dispatch` calls. Only a context this Dispatcher
+        gave a handler or its executor is taken, so no caller can be forged; any other is
+        NOT_A_HANDLER_CONTEXT. Never raises a HandlerError."""
+        with self._lock:
+            given = any(c is context for c in self._contexts)
+        if not given:
+            return _failed(new_id(), operation, _not_a_handler_context(context.module))
         runs = self._runs.get()
         parent = runs[-1] if runs else None
-        return self._dispatch(operation, value, module, parent, False, params)
+        return self._dispatch(operation, value, context.module, parent, False, params)
 
     def _outcome(self, cls: type[Handler], request: Request) -> ExecutionResult:
         """The result of running the request, a failure included."""
         run_id, operation = request.run_id, request.operation
+        notes: list[Issue] = []  # what went wrong around the call, though not in it
         try:
-            outcome = self._run(cls, request)
+            outcome = self._run(cls, request, notes)
             if not isinstance(outcome, Outcome):
                 raise TypeError("on_handle must return an Outcome")
-            return _result(run_id, operation, outcome)  # refuses a status it does not know
+            result = _result(run_id, operation, outcome)  # refuses a status it does not know
         except HandlerError as exc:
-            return _failed(run_id, operation, exc)
+            result = _failed(run_id, operation, exc)
         except Exception as exc:  # a bug in a handler: report the type only
-            return _failed_with(run_id, operation, unexpected(exc, operation, run_id))
+            result = _failed_with(run_id, operation, unexpected(exc, operation, run_id))
+        if notes:
+            result = dataclasses.replace(result, warnings=(*result.warnings, *notes))
+        return result
 
-    def _run(self, cls: type[Handler], request: Request) -> Outcome:
+    def _run(self, cls: type[Handler], request: Request, notes: list[Issue]) -> Outcome:
         if cls.runs_in == "runtime":
             call = RuntimeCall(request, cls, dict(self._configs))
             return self._executor_for_call().execute(call)
-        return self._acquire(cls).handle(request)
+        return self._acquire(cls, notes).handle(request)
 
     def _executor_for_call(self) -> Executor:
         """The executor, built on the first runtime call from its own module's context."""
@@ -278,7 +290,9 @@ class Dispatcher:
         config = self._configs.get(module)
         if config is None:
             config = self._specs[module].config_cls()
-        return HandlerContext(self.tenant, config, module, self)
+        context = HandlerContext(self.tenant, config, module, self)
+        self._contexts.append(context)
+        return context
 
     def _check_open(self) -> None:
         if self._closed:
@@ -325,9 +339,10 @@ class Dispatcher:
             f"{near} {listing}".lstrip(),
         )
 
-    def _acquire(self, cls: type[Handler]) -> Handler:
+    def _acquire(self, cls: type[Handler], notes: list[Issue]) -> Handler:
         """The handler of `cls`, started on its first call. A failed init is retried on the
-        next call with a new handler, after the failed one is shut down."""
+        next call with a new handler, after the failed one is shut down; a failure of that
+        shutdown goes into `notes`, for the call's result."""
         # One lock is held during on_init, so a slow init holds up other threads' calls.
         with self._lock:
             self._check_open()  # close() may have run since the preflight
@@ -337,7 +352,7 @@ class Dispatcher:
             failed = self._failed.pop(cls.name, None)
             if failed is not None:
                 self._started.remove(failed)
-                _shutdown_quietly(failed)
+                notes.extend(_shut_down(failed))
             handler = cls()
             self._started.append(handler)
             try:
@@ -393,6 +408,7 @@ class Dispatcher:
             handlers, self._started = self._started[::-1], []
             self._ready.clear()
             self._failed.clear()
+            self._contexts.clear()
         problems: list[Issue] = []
         interrupted: BaseException | None = None
         if executor is not None:
@@ -411,16 +427,7 @@ class Dispatcher:
                 interrupted = exc
         for h in handlers:
             try:
-                h.shutdown()
-            except Exception as exc:
-                problems.append(
-                    Issue(
-                        "SHUTDOWN_FAILED",
-                        f"{h.name}: {type(exc).__name__} during shutdown",
-                        "Resources may still be open; restart the process if files stay locked.",
-                        ErrorCategory.INTERNAL,
-                    )
-                )
+                problems.extend(_shut_down(h))
             except BaseException as exc:  # Ctrl-C: still shut down the rest, then re-raise
                 interrupted = interrupted or exc
         if interrupted is not None:
@@ -510,12 +517,30 @@ def _result(run_id: str, operation: str, o: Outcome) -> ExecutionResult:
     )
 
 
-def _shutdown_quietly(handler: Handler) -> None:
-    """Shut down a handler whose init failed, before its retry: nobody is left to tell."""
+def _shut_down(handler: Handler) -> list[Issue]:
+    """Shut a handler down; what failed, as SHUTDOWN_FAILED naming the exception's type."""
     try:
         handler.shutdown()
     except Exception as exc:
-        log.warning("shutdown of failed %s: %s", handler.name, type(exc).__name__)
+        return [
+            Issue(
+                "SHUTDOWN_FAILED",
+                f"{handler.name}: {type(exc).__name__} during shutdown",
+                "Resources may still be open; restart the process if files stay locked.",
+                ErrorCategory.INTERNAL,
+            )
+        ]
+    return []
+
+
+def _not_a_handler_context(module: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "NOT_A_HANDLER_CONTEXT",
+        f"a child call as module {module!r} came with a context this Dispatcher did not give",
+        "Dispatch a child call from a handler, through its own context: "
+        "self.context.dispatch(operation, ...).",
+    )
 
 
 def _check_handler(h: type[Handler], module: str) -> None:
