@@ -10,7 +10,7 @@ at once.
 
 **Blocked by:** 07 Sessions, 11 Temp scopes, the sweep and Doctor
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Sessions", "Temp scopes", "Doctor", "Tests"
 
