@@ -5,7 +5,8 @@ the bytes alone, with no process.
 The bytes are ASCII so any text crosses, a lone surrogate too (a Linux file name with bytes
 that are not UTF-8): encoding one as UTF-8 would fail with an error that quotes the whole
 contract, secrets included. Neither side writes or reads anything JSON cannot carry (a NaN,
-infinity, a datetime), and no refusal quotes the contract."""
+infinity, a datetime), and no refusal quotes the contract. `refuse_not_json` is that one
+refusal for writing; the planner's answers use it too (`toft.dispatch.wire.to_json`)."""
 
 from __future__ import annotations
 
@@ -15,8 +16,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from typing import Any, ClassVar, NoReturn, Self
 
-from toft.contracts.schema import invalid_contract, never_stored
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.contracts.schema import NestedTooDeeply, invalid_contract, never_stored, not_json
 
 
 def json_value(value: Any) -> Any:
@@ -26,6 +26,18 @@ def json_value(value: Any) -> Any:
     if isinstance(value, list | tuple):
         return [json_value(item) for item in value]
     return value
+
+
+def refuse_not_json(value: Any, where: str) -> None:
+    """Refuse `value` with NOT_JSON when JSON cannot carry it as it is: a NaN or infinity, a
+    value of another type (bytes, a datetime, a set), a key that is not text, or nesting too
+    deep. The refusal names a type, never a value."""
+    try:
+        found = _unwritable(value)
+    except RecursionError:
+        raise not_json(where, None) from None
+    if found is not None:
+        raise not_json(where, found) from None
 
 
 def canonical(value: Any) -> str:
@@ -58,24 +70,11 @@ class WireContract(ABC):
 
     def to_bytes(self) -> bytes:
         """The contract as ASCII JSON. A value JSON cannot carry is `NOT_JSON`, naming its type,
-        never its value."""
+        never its value (`refuse_not_json`)."""
         data = self.to_dict()
-        try:
-            found = _unwritable(data)
-        except RecursionError:
-            found = "nested too deeply"
-        else:
-            if found is None:
-                text = json.dumps(data, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
-                return text.encode("ascii")
-            found = f"holds {found}, which JSON cannot carry"
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "NOT_JSON",
-            f"{self.WHERE}: {found}",
-            "Give it only JSON values: text, finite numbers, true, false, null, lists and "
-            "objects with text keys.",
-        )
+        refuse_not_json(data, self.WHERE)
+        text = json.dumps(data, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+        return text.encode("ascii")
 
     @classmethod
     def from_bytes(cls, raw: bytes) -> Self:
@@ -92,7 +91,7 @@ class WireContract(ABC):
         else:
             try:
                 return cls.from_dict(data, cls.WHERE)
-            except RecursionError:
+            except (RecursionError, NestedTooDeeply):  # too deep to read, or to keep
                 problem = "nested too deeply"
         raise invalid_contract(cls.WHERE, problem)
 

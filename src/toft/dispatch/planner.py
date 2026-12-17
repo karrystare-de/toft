@@ -1,0 +1,531 @@
+"""The planner: what main works out before a call runs in a runtime.
+
+A job gets everything it needs at the start and can never ask for more, so main plans the
+call first. `Planner.plan(handler, params)` adds the plugin's base feature, plans every
+`complete="profile"` param with `profile`, then runs the handler's `plan(params, planner)`
+hook, which may name:
+
+- `feature(name)`: a feature the runtime must install (`db[oracle]`);
+- `profile(name)`: a profile's settings and secret, answered now, and its engine feature;
+- `ask(operation, **params)`: a main-side S0 read, run now and answered from the ticket;
+- `child(operation, **params)`: a runtime operation the job may run, planned too;
+- `defer(operation, **params)`: a main-side write main runs once the job is done;
+- `use_runtime(name)`: the runtime the call must run in.
+
+Each question runs through the Dispatcher now, as the plugin's own module, so owner checks
+see the plugin, not main, and run history records it. `Plan.ticket(...)` turns the result
+into the single-use `Ticket` handed to the runtime.
+
+Only the executor's module gets a planner (`Dispatcher.planner_for`): planning asks main's
+questions in the plugin's name. A dry run (`dry_run=True`) plans no write: it defers nothing
+and refuses an ask that would write. Explain (`explain=True`) plans the same way and never
+fetches a secret, so neither changes anything.
+
+A plan has one time, `planned_at`: main's local time with its UTC offset, fixed when planning
+starts, so the runtime fills `{date}` and `{time}` as main would have, after midnight too.
+
+Secrets: `profile` keeps a profile's secret as an `Answer` for the ticket. No `repr` here
+shows answers, params or reports, and no error carries a value.
+"""
+
+from __future__ import annotations
+
+import copy
+import dataclasses
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import StrEnum
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import PurePosixPath, PureWindowsPath
+from typing import Any
+
+from toft.contracts import Answer, Call, DeferredGrant, Ticket
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.ids import new_id
+from toft.core.names import WINDOWS_NAME_RULE, name_problem
+from toft.core.params import Params, parse
+from toft.core.tenant import tenant_required
+from toft.dispatch.connectors import platform_owners
+from toft.dispatch.handler import Handler, HandlerContext
+from toft.dispatch.wire import fields_to_json, to_json
+
+PROFILE = "profile"  # the `complete` metadata of a param that names a profile
+FOLDER_WRITE = "storage.write_file"  # the one operation a `path_under` grant can allow
+RESOLVE_OPERATION = "vault.resolve"  # a profile's platform and settings, never its secret
+# the vault's read that gives a profile's secret: S0, so only this name keeps `ask` from it
+SECRET_OPERATION = "vault.secret"
+
+
+class _Verb(StrEnum):
+    """The verb a planned call came through: it says where the operation must run."""
+
+    ASK = "ask"  # a main-side read, run now
+    DEFER = "defer"  # a main-side write, run after the call
+    CHILD = "child"  # a runtime operation the job runs itself
+
+    @property
+    def runs_in(self) -> str:
+        return "runtime" if self is _Verb.CHILD else "main"
+
+
+def call_of(caller: str, operation: str, params: Params) -> Call:
+    """The `Call` of `operation` made by module `caller`, with every param (defaults too) as
+    JSON values. Planning and the runtime's grants both build calls with this, so they match
+    whether a param was given or left to its default."""
+    return Call(caller, operation, fields_to_json(params, f"the params of {operation}"))
+
+
+def ticket_params(params: Params, caller: str | None) -> dict[str, Any]:
+    """The params a ticket carries, for the runtime to parse them as main did: every field as
+    JSON, less the internal fields of a top-level call (`caller` None). Only a calling module
+    can set those, so they hold their defaults, and a top-level parse refuses them."""
+    data = fields_to_json(params, "the call's params")
+    if caller is None:
+        internal = {f.name for f in dataclasses.fields(params) if f.metadata.get("internal")}
+        data = {k: v for k, v in data.items() if k not in internal}
+    return data
+
+
+def _plugin_versions(*operations: str) -> dict[str, str]:
+    """Main's version of each plugin the ticket's calls name, the modules the worker loads
+    for it, so a runtime built for an older plugin is caught (RUNTIME_STALE). A module with
+    no `toft-<name>` distribution (a managing module: toft's own version covers it) is left
+    out."""
+    versions: dict[str, str] = {}
+    for name in dict.fromkeys(op.split(".")[0] for op in operations):
+        try:
+            versions[name] = version(f"toft-{name}")
+        except PackageNotFoundError:
+            continue
+    return versions
+
+
+def _local_now() -> datetime:
+    """Now, in main's local time zone, with its UTC offset (a test stands in for it)."""
+    return datetime.now().astimezone()
+
+
+@dataclass(frozen=True, kw_only=True)
+class Plan:
+    """What one call was planned to need and be allowed. Its answers can hold secrets, so its
+    repr counts them."""
+
+    features: tuple[str, ...]
+    answers: tuple[Answer, ...]
+    children: tuple[Call, ...]
+    deferred: tuple[DeferredGrant, ...]
+    runtime: str | None = None  # the runtime the call must run in; None: the executor picks
+    made_for: str | None = None  # what that runtime was made for (a pipeline's id)
+    tenant: str | None  # None outside a tenant: such a plan builds no ticket
+    environment: str | None
+    run_id: str
+    temp: str | None  # the call's temp scope, where its runtime works; None in explain
+    planned_at: datetime
+
+    def __repr__(self) -> str:
+        return (
+            f"Plan(features={self.features!r}, answers={len(self.answers)}, "
+            f"children={len(self.children)}, deferred={len(self.deferred)}, "
+            f"runtime={self.runtime!r})"
+        )
+
+    def ticket(
+        self,
+        *,
+        operation: str,
+        params: Mapping[str, Any],
+        configs: Mapping[str, Mapping[str, Any]],
+        value_in: str | None = None,
+        caller: str | None = None,
+    ) -> Ticket:
+        """The single-use ticket for this plan: the call (`params` as `ticket_params` gives
+        them), the module configs the job needs, and everything planned. A job runs in a
+        tenant and works in its call's temp scope: TENANT_REQUIRED or TEMP_REQUIRED when the
+        plan has none."""
+        if self.tenant is None:
+            raise tenant_required()
+        if self.temp is None:
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "TEMP_REQUIRED",
+                f"the plan of {operation} has no temp scope for its runtime to work in",
+                "This is a bug in the executor: plan a call that will run with "
+                "dispatcher.planner_for(..., temp_scope=...), never an explain planner.",
+            )
+        return Ticket(
+            ticket_id=new_id(),
+            toft_version=version("toft"),
+            plugin_versions=_plugin_versions(
+                operation,
+                *(c.operation for c in self.children),
+                *(a.call.operation for a in self.answers),
+                *(d.call.operation for d in self.deferred),
+            ),
+            tenant=self.tenant,
+            environment=self.environment,
+            runtime=self.runtime,
+            run_id=self.run_id,
+            operation=operation,
+            params=params,
+            caller=caller,
+            features=self.features,
+            configs=configs,
+            answers=self.answers,
+            children=self.children,
+            deferred=self.deferred,
+            temp=self.temp,
+            value_in=value_in,
+            planned_at=self.planned_at,
+        )
+
+
+@dataclass(frozen=True)
+class _Profile:
+    """A planned profile's two reports, fetched once for the whole plan."""
+
+    resolved: Mapping[str, Any]
+    secret: Mapping[str, Any] | None = field(repr=False)  # None when explaining
+
+
+@dataclass
+class _State:
+    """What one plan collects; a child's planner adds to its parent's."""
+
+    planned_at: datetime
+    features: dict[str, None] = field(default_factory=dict)  # an ordered set
+    answers: dict[str, Answer] = field(default_factory=dict)  # by Call.key()
+    children: dict[str, Call] = field(default_factory=dict)  # by Call.key()
+    deferred: list[DeferredGrant] = field(default_factory=list)  # each one grants one write
+    profiles: dict[str, _Profile] = field(default_factory=dict)  # by name
+    runtime: str | None = None
+    made_for: str | None = None
+    chain: list[str] = field(default_factory=list)  # operations being planned, outermost first
+
+
+class Planner:
+    """Collects what one call needs. Get one from `Dispatcher.planner_for`. `context` is the
+    planned module's own context: every question is asked as that module, and `contexts`
+    gives a child's module its own. Both stay private: a plan hook has the planner's verbs
+    only, so it cannot dispatch past them (fetch a secret in explain, say)."""
+
+    def __init__(
+        self,
+        context: HandlerContext,
+        *,
+        contexts: Callable[[str], HandlerContext],
+        run_id: str,
+        temp_scope: str | None,
+        dry_run: bool = False,
+        explain: bool = False,
+    ) -> None:
+        self._context = context
+        self.run_id = run_id
+        self.temp_scope = temp_scope
+        self.dry_run = dry_run or explain  # explaining must not change anything either
+        self.explain = explain
+        self._contexts = contexts
+        self._state = _State(planned_at=_local_now())
+
+    def __repr__(self) -> str:
+        return f"Planner(module={self.module!r}, run_id={self.run_id!r})"
+
+    @property
+    def module(self) -> str:
+        """The module this planner asks as: the planned call's, or a child's."""
+        return self._context.module
+
+    @property
+    def planned_at(self) -> datetime:
+        """The plan's one time: main's local time when planning started, with its UTC
+        offset. The ticket carries it."""
+        return self._state.planned_at
+
+    # -- planning a call ----------------------------------------------------------------
+
+    def plan(self, handler: type[Handler], params: Params) -> Plan:
+        """Plan one call: its base feature, its profile params, then its own `plan` hook."""
+        self._plan_handler(handler, params)
+        return self.finish()
+
+    def finish(self) -> Plan:
+        """The plan so far."""
+        s, tenant = self._state, self._context.tenant
+        return Plan(
+            features=tuple(s.features),
+            answers=tuple(s.answers.values()),
+            children=tuple(s.children.values()),
+            deferred=tuple(s.deferred),
+            runtime=s.runtime,
+            made_for=s.made_for,
+            tenant=tenant.name if tenant else None,
+            environment=tenant.environment if tenant else None,
+            run_id=self.run_id,
+            temp=self.temp_scope,
+            planned_at=s.planned_at,
+        )
+
+    def _plan_handler(self, handler: type[Handler], params: Params) -> None:
+        chain = self._state.chain
+        if handler.name in chain:
+            loop = " → ".join([*chain[chain.index(handler.name) :], handler.name])
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "PLAN_CYCLE",
+                f"planning {handler.name} loops back to an operation being planned",
+                f"{loop}: remove the `planner.child` call that loops.",
+            )
+        chain.append(handler.name)
+        try:
+            self.feature(handler.module)
+            for f in dataclasses.fields(params):
+                value = getattr(params, f.name)
+                if f.metadata.get("complete") == PROFILE and value is not None:
+                    self.profile(value)
+            self._run_hook(handler, params)
+        finally:
+            chain.pop()
+
+    def _run_hook(self, handler: type[Handler], params: Params) -> None:
+        """Run `handler`'s plan hook. A bug in it (any exception but a HandlerError) becomes
+        UNEXPECTED_ERROR naming its type only, as the Dispatcher reports a handler's: its
+        message can hold a secret or a bound value."""
+        try:
+            handler.plan(params, self)
+        except HandlerError:
+            raise
+        except Exception as exc:
+            report = f" with run id {self.run_id}" if self.run_id else ""
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "UNEXPECTED_ERROR",
+                f"{type(exc).__name__} while planning {handler.name}",
+                f"This is a bug in the {handler.module} plugin's plan() hook; report it{report}.",
+            ) from None
+
+    def _for_module(self, module: str) -> Planner:
+        """A planner that asks as `module` (a child's) and adds to this plan."""
+        planner = copy.copy(self)  # the same state: what the child needs is the call's too
+        planner._context = self._contexts(module)
+        return planner
+
+    # -- what a plan() hook may do --------------------------------------------------------
+
+    def feature(self, name: str) -> None:
+        """The runtime must install feature `name` (`db[oracle]`, `toolkit[xlsx]`)."""
+        self._state.features.setdefault(name, None)
+
+    def profile(self, name: str) -> Mapping[str, Any]:
+        """Resolve profile `name` (`vault.resolve`) and fetch its secret (`vault.secret`) now,
+        keeping both answers, and add the engine feature of the plugin that owns its platform
+        (`<plugin>[<platform>]`). Returns the resolved profile, never the secret. A profile
+        planned twice is fetched once, and answered for each module that plans it (the job's
+        vault calls are granted by module); explaining, the secret is never fetched."""
+        known = self._state.profiles.get(name)
+        if known is None:
+            resolved = self.ask(RESOLVE_OPERATION, name=name)
+            platform = resolved.get("platform")
+            for spec in platform_owners(self._context.dispatcher.modules(), platform, name):
+                self.feature(f"{spec.name}[{platform}]")
+            secret = None
+            if not self.explain:  # the planner's own read: `ask` refuses it
+                _, parsed = self._parse(_Verb.ASK, SECRET_OPERATION, {"name": name})
+                secret = self._answer(SECRET_OPERATION, {"name": name}, parsed)
+            self._state.profiles[name] = _Profile(resolved, secret)
+            return resolved
+        for operation, report in (
+            (RESOLVE_OPERATION, known.resolved),
+            (SECRET_OPERATION, known.secret),
+        ):
+            if report is not None:
+                _, parsed = self._parse(_Verb.ASK, operation, {"name": name})
+                self._keep(operation, parsed, report)
+        return known.resolved
+
+    def ask(self, operation: str, /, **params: Any) -> Mapping[str, Any]:
+        """Run the read-only (S0) main-side `operation` now, as this module, and keep its
+        report for the job, which gets it without asking main again. Returns the report as
+        the job will see it (JSON values). A write is planned with `defer`, never asked, and a
+        secret with `profile`."""
+        if operation == SECRET_OPERATION:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "ASK_SECRET",
+                f"`ask` never fetches a secret ({SECRET_OPERATION})",
+                "Plan the profile with planner.profile(name): it fetches the secret for the "
+                "job, never in explain, and adds the feature of the plugin that owns its "
+                "platform.",
+            )
+        cls, parsed = self._parse(_Verb.ASK, operation, params)
+        if cls.safety_tier != "S0":
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "ASK_NOT_READ_ONLY",
+                f"{operation} is {cls.safety_tier}, so it may change something, and `ask` "
+                "would run it now, while planning",
+                f"`ask` runs read-only (S0) operations only. Plan it with "
+                f"`planner.defer({operation!r}, ...)`: main runs it after the call, and never "
+                "in a dry run.",
+            )
+        if self.dry_run and getattr(parsed, "write", False) is True:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "PLAN_WRITE_IN_DRY_RUN",
+                f"{operation} with write=True would write, which a dry run or explain must not",
+                "Leave write=True out of the ask in a dry run (planner.dry_run), or plan the "
+                "write with `planner.defer`.",
+            )
+        return self._answer(operation, params, parsed)
+
+    def _answer(self, operation: str, params: dict[str, Any], parsed: Params) -> Mapping[str, Any]:
+        """Run `operation` now, as this module, and keep its report as an answer."""
+        done = self._context.dispatch(operation, **params)
+        report = to_json(done.report, f"the report of {operation}")
+        self._keep(operation, parsed, report)
+        return report
+
+    def _keep(self, operation: str, parsed: Params, report: Mapping[str, Any]) -> None:
+        """Keep `report` as this module's answer to `operation` with `parsed` params."""
+        call = call_of(self._context.module, operation, parsed)
+        self._state.answers[call.key()] = Answer(call, report)
+
+    def child(self, operation: str, /, **params: Any) -> None:
+        """The job may run the runtime operation `operation` itself, in the same runtime.
+        It is planned too (its features, profiles, questions and writes join this plan)."""
+        cls, parsed = self._parse(_Verb.CHILD, operation, params)
+        self._context.dispatcher.refuse_by_tenant(cls)
+        call = call_of(self._context.module, operation, parsed)
+        self._state.children.setdefault(call.key(), call)
+        self._for_module(cls.module)._plan_handler(cls, parsed)
+
+    def defer(
+        self,
+        operation: str,
+        /,
+        *,
+        allocate: Sequence[str] = (),
+        path_under: str | None = None,
+        **params: Any,
+    ) -> Mapping[str, str]:
+        """The job may ask main to run the main-side write `operation` once it finishes: one
+        write per `defer` (defer twice for two). `allocate` names params of `operation` that
+        main fills now, each with a new id, which the job gets back from the write's stand-in
+        (it leaves them out). Returns those ids, in a dry run too, where nothing is granted.
+        `path_under` grants a folder instead of one path, for `storage.write_file` only: a
+        relative folder (`orders/2026`, or "" for the scope itself) whose names Windows takes
+        as they are."""
+        ids = self._allocate(operation, allocate, params)
+        cls, parsed = self._parse(_Verb.DEFER, operation, {**params, **ids})
+        self._context.dispatcher.refuse_by_tenant(cls)
+        if path_under is not None and operation != FOLDER_WRITE:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "PATH_UNDER_NOT_SUPPORTED",
+                f"path_under= cannot grant {operation}: no write of it could ever match a folder",
+                f"A folder grant allows only {FOLDER_WRITE}. Defer {operation} with its exact "
+                f"params, or defer {FOLDER_WRITE} with path_under= for files named at run time.",
+            )
+        if path_under is not None:
+            _refuse_folder(path_under)
+        grant = DeferredGrant(call_of(self._context.module, operation, parsed), path_under, ids)
+        if not self.dry_run:
+            self._state.deferred.append(grant)
+        return ids
+
+    def use_runtime(self, name: str, *, made_for: str | None = None) -> None:
+        """The call must run in runtime `name` (a pipeline's own, or one its document names),
+        made for `made_for` (the pipeline's id)."""
+        self._state.runtime = name
+        self._state.made_for = made_for
+
+    # -- checks -------------------------------------------------------------------------
+
+    def _allocate(
+        self, operation: str, names: Sequence[str], params: Mapping[str, Any]
+    ) -> dict[str, str]:
+        """A new id for each name, which must be a param of `operation` the plan leaves to
+        main (not given in `params`); INVALID_ALLOCATE otherwise."""
+        fields = [f.name for f in dataclasses.fields(self._handler(operation).params_cls)]
+        for name in names:
+            if name not in fields:
+                near = did_you_mean(name, fields)
+                raise HandlerError(
+                    ErrorCategory.INVALID_INPUT,
+                    "INVALID_ALLOCATE",
+                    f"allocate= names `{name}`, which is not a param of {operation}",
+                    f"{near} allocate= names params of the deferred operation, each filled "
+                    f"with a new id: {', '.join(fields)}.".lstrip(),
+                )
+            if name in params:
+                raise HandlerError(
+                    ErrorCategory.INVALID_INPUT,
+                    "INVALID_ALLOCATE",
+                    f"`{name}` is both given and allocated for {operation}",
+                    f"Leave `{name}` out of the params: allocate= fills it with a new id.",
+                )
+        return {name: new_id() for name in names}
+
+    def _handler(self, operation: str) -> type[Handler]:
+        return self._context.dispatcher.handler_for(operation)
+
+    def _parse(
+        self, verb: _Verb, operation: str, raw: Mapping[str, Any]
+    ) -> tuple[type[Handler], Params]:
+        """The handler and parsed params of a call the plan declares through `verb`, parsed
+        as a child of this module would be, once the operation runs where `verb` needs it."""
+        cls = self._handler(operation)
+        if cls.runs_in != verb.runs_in:
+            raise _runs_elsewhere(verb, operation)
+        return cls, parse(cls.params_cls, raw, caller=self._context.module)
+
+
+def _runs_elsewhere(verb: _Verb, operation: str) -> HandlerError:
+    """`operation` runs where `verb` can never plan it: NOT_A_MAIN_OPERATION for `ask` and
+    `defer`, NOT_A_RUNTIME_OPERATION for `child`."""
+    if verb is _Verb.CHILD:
+        return HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "NOT_A_RUNTIME_OPERATION",
+            f"{operation} runs in main, so a runtime cannot run it as a child",
+            f"Use `ask` to run a read of {operation} now, in main, or `defer` a write of it "
+            "for main to run after the call.",
+        )
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "NOT_A_MAIN_OPERATION",
+        f"{operation} runs in a runtime, so `{verb}` can never be granted it",
+        f"Use `planner.child({operation!r}, ...)` to let the job run it itself.",
+    )
+
+
+def _refuse_folder(folder: Any) -> None:
+    """Refuse a folder grant (`path_under`) that no file could ever match, INVALID_PARAMS: a
+    backslash (POSIX keeps it in one name), a drive, a leading `/` or a `..`; or one with a
+    name Windows would refuse or change, INVALID_NAME: folder names are never rewritten
+    silently. Neither error holds the folder: a name is named by its place."""
+    example = "e.g. path_under='orders/2026'"
+    if not isinstance(folder, str):
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            f"path_under is not text ({type(folder).__name__})",
+            f"Give the folder as text with `/` between names, {example}.",
+        )
+    path = PurePosixPath(folder)
+    if "\\" in folder or PureWindowsPath(folder).drive or path.is_absolute() or ".." in path.parts:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            "path_under is not a folder inside a scope, so no file could match the grant",
+            "Use a relative folder with `/` between names: no `..`, no backslash, no drive or "
+            f"leading `/`, {example}.",
+        )
+    for place, name in enumerate(path.parts, start=1):
+        why = name_problem(name)
+        if why is not None:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_NAME",
+                f"folder name {place} in path_under {why}",
+                f"Rename the folder: {WINDOWS_NAME_RULE}; {example}.",
+            )
