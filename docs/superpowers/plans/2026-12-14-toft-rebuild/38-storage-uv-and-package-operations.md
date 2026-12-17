@@ -9,7 +9,7 @@ refused before anything starts.
 
 **Blocked by:** 37 The connected project template
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Storage as the Makefile", "Where work runs", "uv reads no config file",
 "Network settings", "Tests"
