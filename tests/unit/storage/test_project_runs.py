@@ -462,7 +462,11 @@ def test_git_runs_the_machines_git_in_the_project_with_hooks_and_fsmonitor_off(
     ]  # fmt: skip
     assert spawned.last.cwd == project
     assert spawned.last.env["SSH_AUTH_SOCK"] == "/run/agent.sock"  # push and pull: the owner's
-    assert not [k for k in spawned.last.env if k.upper().startswith(("TOFT_", "GIT_"))]
+    assert not [k for k in spawned.last.env if k.upper().startswith("TOFT_")]
+    assert [k for k in spawned.last.env if k.upper().startswith("GIT_")] == [
+        "GIT_CEILING_DIRECTORIES"
+    ]  # git never climbs above the project
+    assert spawned.last.env["GIT_CEILING_DIRECTORIES"] == str(project.parent)
     assert report == {"scope": "p", "command": "status", "exit_code": 0}
     ok(d.dispatch("storage.test", scope="p"))
     assert "SSH_AUTH_SOCK" not in spawned.last.env  # a task gets no agent
@@ -542,7 +546,7 @@ COMMANDS = [
     (("storage", "format", "p", "--check"), ["ruff", "format", ".", "--check"]),
     (("storage", "test", "p", "-k", "name"), ["pytest", "-k", "name"]),
     (("storage", "test", "p", "--", "-x"), ["pytest", "-x"]),
-    (("storage", "git", "p", "log", "-3"), ["log", "-3"]),
+    (("storage", "git", "p", "log", "-3"), ["log", "--no-ext-diff", "--no-textconv", "-3"]),
 ]
 
 

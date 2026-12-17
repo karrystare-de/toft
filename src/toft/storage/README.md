@@ -223,6 +223,15 @@ hooks and fsmonitor off. The first word must be git's command: an option there (
 is `INVALID_PARAMS`, so nothing can switch the hooks back on. `push` and `pull` use your own
 git setup (its credential helper, your SSH agent): toft stores no git credentials.
 
+A project's own git config is not trusted: one copied in can name commands git runs
+(`diff.external`, a filter's `clean`, `core.sshCommand`, a remote's `uploadpack` and the
+like). Before each call toft lists that config, includes followed (listing runs nothing), and
+refuses with `GIT_CONFIG_RUNS_COMMAND` when it sets a key that runs a command, or includes a
+file from outside the project; the hint names the keys and how to remove them. Your global
+git config stays yours. `diff`, `log` and `show` also get `--no-ext-diff --no-textconv`, and
+git never climbs above the project's folder to a repository it sits in. A `.git` *file*
+that points to a repository elsewhere is not checked beyond its config.
+
 Every run toft starts in a project gets only main's system variables (`PATH`, `HOME`, the
 locale, proxies and the like), with toft's venv and any folder holding a `toft` command taken
 off `PATH`, `UV_NO_CONFIG=1`, and `TEMP`, `TMP` and `TMPDIR` in the tenant's
@@ -273,4 +282,5 @@ the trash and of copies come with the operations that read them.
 | `BAD_PROJECT` | The project's `pyproject.toml` breaks a rule of `[tool.toft]`. |
 | `TASK_REQUIRED`, `TASK_NOT_FOUND` | No task given, or one the project lacks; the hint names its tasks. |
 | `TASK_FAILED`, `GIT_FAILED` | The task or git exited with an error; its output is above. |
+| `GIT_CONFIG_RUNS_COMMAND` | The project's own git config sets a key that runs a command, or includes a file from outside the project; the hint names the keys. |
 | `SECRET_NOT_APPROVED` | The project asks for secrets that are not approved yet. |

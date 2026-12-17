@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import difflib
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -63,6 +64,34 @@ GIT_TIMEOUT = 60
 # what `storage.git` adds to the clean variables, so push and pull use the owner's own SSH
 # agent: a socket's path, no secret
 GIT_PASS = ("SSH_AUTH_SOCK",)
+# Keys of a repository's own config that make git run a command: (section, subsection: True
+# required, False none, None either, variables: None any). Git never reads them from a
+# project's config here (GIT_CONFIG_RUNS_COMMAND); the owner's own global config stays trusted.
+COMMAND_KEYS: tuple[tuple[str, bool | None, frozenset[str] | None], ...] = (
+    ("core", False, frozenset({
+        "sshcommand", "pager", "editor", "askpass", "fsmonitor", "hookspath", "gitproxy",
+        "alternaterefscommand",
+    })),
+    ("diff", False, frozenset({"external"})),
+    ("diff", True, frozenset({"textconv", "command"})),
+    ("filter", True, frozenset({"clean", "smudge", "process"})),
+    ("merge", True, frozenset({"driver"})),
+    ("remote", True, frozenset({"uploadpack", "receivepack"})),
+    ("credential", None, frozenset({"helper"})),
+    ("gpg", None, frozenset({"program"})),
+    ("sequence", False, frozenset({"editor"})),
+    ("alias", False, None),  # `!cmd`, or options such as `-c core.pager=...`
+    ("pager", False, None),
+    ("difftool", True, frozenset({"cmd"})),
+    ("mergetool", True, frozenset({"cmd"})),
+    ("interactive", False, frozenset({"difffilter"})),
+    ("protocol", None, frozenset({"allow"})),  # `ext::` runs a command
+)  # fmt: skip
+INCLUDES = ("include", "includeif")  # a file of config: refused when it is outside the repo
+BOOLEANS = frozenset({"", "true", "false", "yes", "no", "on", "off", "1", "0"})
+# commands that would run a diff driver or textconv the repository's attributes name
+DIFFING = frozenset({"diff", "log", "show"})
+NO_DIFF_COMMANDS = ("--no-ext-diff", "--no-textconv")
 GIT_HINT = "Install git (https://git-scm.com/downloads) so `git` is on PATH, then retry."
 UV_HINT = "Install uv (https://docs.astral.sh/uv/getting-started/installation/), then retry."
 NEW_PROJECT = "Create one: toft storage create NAME --kind project"
@@ -197,6 +226,75 @@ def spawn(argv: Sequence[str], *, cwd: Path, env: Mapping[str, str]) -> int:
         return process.wait()
 
 
+def git_variables(tenant: TenantContext, row: ScopeRow, root: Path) -> dict[str, str]:
+    """The clean variables, and a ceiling at the project's folder: git never climbs above it
+    to a repository the folder happens to sit in."""
+    env = clean_variables(project_temp(tenant, row))
+    env["GIT_CEILING_DIRECTORIES"] = str(root.parent)
+    return env
+
+
+def refuse_config_commands(git: str, root: Path, env: Mapping[str, str], scope: str) -> None:
+    """GIT_CONFIG_RUNS_COMMAND when the project's own git config (includes followed) sets a
+    key that makes git run a command, or includes a file from outside the project. Listing
+    it runs nothing. A folder with no repository has no config of its own."""
+    listed = git_output(git, root, env, "config", "--local", "--list", "--null", "--includes")
+    if listed is None:
+        if os.path.lexists(root / ".git"):
+            raise HandlerError(
+                ErrorCategory.EXTERNAL,
+                "GIT_FAILED",
+                f"git could not read the git config of {scope}",
+                f"Check .git/config in the project's folder (toft storage show {scope} gives "
+                "it): git reads it before anything else.",
+            )
+        return
+    found = []
+    for item in listed.split("\0"):
+        key, newline, value = item.partition("\n")
+        if key and runs_command(key, value if newline else None, root):
+            found.append(re.sub(r"//[^/@\s]*@", "//", key))  # a URL's login stays out
+    if found:
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "GIT_CONFIG_RUNS_COMMAND",
+            f"the git config of {scope} sets keys that run a command: {', '.join(found)}",
+            f"Check each one, then remove it in the project's folder (toft storage show "
+            f"{scope} gives it): git config --local --unset KEY, or delete its line in "
+            ".git/config (or in the file an include names). toft runs no command a project's "
+            "own config names; your global git config stays yours.",
+        )
+
+
+def runs_command(key: str, value: str | None, root: Path) -> bool:
+    """Whether config `key` (`section[.subsection].variable`) makes git run a command, or
+    includes a file from outside `root`."""
+    section, _, rest = key.partition(".")
+    subsection, _, variable = rest.rpartition(".")
+    section, variable = section.lower(), variable.lower()
+    if section in INCLUDES and variable == "path":
+        return value is None or _outside(value, root)
+    if section == "core" and variable == "fsmonitor" and (value or "").lower() in BOOLEANS:
+        return False  # off, or git's own daemon: no command
+    for name, sub, variables in COMMAND_KEYS:
+        if name != section or (sub is not None and sub != bool(subsection)):
+            continue
+        if variables is None or variable in variables:
+            return True
+    return False
+
+
+def _outside(path: str, root: Path) -> bool:
+    """Whether config file `path` (relative to `.git`, `~` for the user's folder) is outside
+    `root`."""
+    full = os.path.join(root, ".git", os.path.expanduser(path))
+    real, top = (os.path.normcase(os.path.realpath(p)) for p in (full, root))
+    try:
+        return os.path.commonpath([real, top]) != top
+    except ValueError:  # another drive
+        return True
+
+
 def git_output(git: str, root: Path, env: Mapping[str, str], *args: str) -> str | None:
     """`git -C root args` with hooks and fsmonitor off: its stdout, or None when it fails."""
     try:
@@ -310,7 +408,7 @@ def scaffold(
             report["note"] = "the folder already held every file of the template: no git init"
         else:
             made_repo = True
-            env = clean_variables(project_temp(tenant, row))
+            env = git_variables(tenant, row, root)
             kept_by_git = [p for p in report["files"] if p not in template.local_files(made)]
             report["first_commit"] = first_commit(found.git, root, env, kept_by_git)
     except BaseException:
@@ -675,9 +773,13 @@ class Git(_Project):
         self.refuse_changes()
         git = git_command()
         root = scopes.checked_folder(self.tenant, row.name)
-        env = clean_variables(project_temp(self.tenant, row))
+        env = git_variables(self.tenant, row, root)
+        refuse_config_commands(git, root, env, row.name)
         env.update({k: v for k, v in os.environ.items() if k.upper() in GIT_PASS})
-        code = spawn([git, "-C", str(root), *GIT_SAFE, *p.args], cwd=root, env=env)
+        args = list(p.args)
+        if args[0] in DIFFING:  # a diff driver or textconv the attributes name runs nothing
+            args[1:1] = NO_DIFF_COMMANDS
+        code = spawn([git, "-C", str(root), *GIT_SAFE, *args], cwd=root, env=env)
         if code != 0:
             raise HandlerError(
                 ErrorCategory.EXTERNAL,
