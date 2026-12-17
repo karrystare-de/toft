@@ -1,11 +1,11 @@
-"""Couchbase connection check.
+"""Couchbase connection probe.
 
 Logs in with the Couchbase SDK, waits until the cluster is ready, pings its services, runs
 ``SELECT 1`` on the query service and, on request, prints the services, the user's roles
 and the buckets it may see. Works with Couchbase Server and Capella (``couchbases://``).
 Self-contained: needs only this file, ``.env`` and ``pyproject.toml``. Run it with::
 
-    uv run couchbase.py            # login check
+    uv run couchbase.py            # login probe
     uv run couchbase.py --all      # plus services, roles and buckets
     uv run couchbase.py --json     # machine-readable output
 
@@ -1120,7 +1120,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "Couchbase connection check.",
+        "Couchbase connection probe.",
         check,
         argv=argv,
         environ=environ,

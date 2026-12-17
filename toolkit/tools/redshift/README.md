@@ -1,4 +1,4 @@
-# Amazon Redshift connection check
+# Amazon Redshift connection probe
 
 Log in (password or IAM, provisioned or serverless), select 1, print user, groups and privileges.
 
@@ -8,7 +8,7 @@ Log in (password or IAM, provisioned or serverless), select 1, print user, group
 
 Logs in with a database password or IAM temporary credentials (provisioned clusters and serverless workgroups), runs `select 1` and, on request, prints the session, the user's groups and roles, and database and schema privileges.
 
-**Checks:** login (password, IAM), `select 1`, session info, database and schema privileges.
+**Probes:** login (password, IAM), `select 1`, session info, database and schema privileges.
 
 **Also works with:** Redshift Serverless.
 

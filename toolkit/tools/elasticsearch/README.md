@@ -1,4 +1,4 @@
-# Elasticsearch and OpenSearch connection check
+# Elasticsearch and OpenSearch connection probe
 
 Log in over REST (basic, API key, bearer), read cluster health, print user, roles, privileges and indices. Also Elastic Cloud, OpenSearch.
 
@@ -8,7 +8,7 @@ Log in over REST (basic, API key, bearer), read cluster health, print user, role
 
 Logs in over the REST API, reads the cluster banner and health and, on request, prints the authenticated user, its roles, its cluster privileges and the indices it may see. Works with Elasticsearch (self-managed and Elastic Cloud), OpenSearch and Amazon OpenSearch Service with fine-grained access control (basic auth).
 
-**Checks:** REST login (basic, API key, bearer), cluster health, user, roles, cluster privileges, indices.
+**Probes:** REST login (basic, API key, bearer), cluster health, user, roles, cluster privileges, indices.
 
 **Also works with:** OpenSearch, Elastic Cloud (Cloud ID), Amazon OpenSearch (basic auth).
 

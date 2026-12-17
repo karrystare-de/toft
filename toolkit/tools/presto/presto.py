@@ -1,10 +1,10 @@
-"""Presto connection check.
+"""Presto connection probe.
 
 Logs in to a Presto (prestodb) coordinator, runs ``SELECT 1`` and, on request, prints the
 user, the server version, and the catalogs and schemas this user can see. Self-contained:
 needs only this file, ``.env`` and ``pyproject.toml``. Run it with::
 
-    uv run presto.py            # login check
+    uv run presto.py            # login probe
     uv run presto.py --all      # plus server facts, catalogs and schemas
     uv run presto.py --json     # machine-readable output
 
@@ -1143,7 +1143,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        f"{NAME} connection check.", check, argv=argv, environ=environ, rules=RULES, driver=driver
+        f"{NAME} connection probe.", check, argv=argv, environ=environ, rules=RULES, driver=driver
     )
 
 

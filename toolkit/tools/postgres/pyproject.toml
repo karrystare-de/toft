@@ -8,7 +8,7 @@ dependencies = ["psycopg[binary]>=3.2,<4"]
 package = false
 
 [tool.kit]
-title = "PostgreSQL connection check"
+title = "PostgreSQL connection probe"
 summary = "Log in, select 1, print role, settings and privileges. Also CockroachDB, YugabyteDB, Greenplum, TimescaleDB, AlloyDB, Aurora."
 engine = "postgres"
 script = "postgres.py"

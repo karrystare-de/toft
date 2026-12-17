@@ -1,11 +1,11 @@
-"""Amazon DynamoDB connection check.
+"""Amazon DynamoDB connection probe.
 
 Signs in with AWS credentials, lists tables and, on request, prints the caller identity,
 the table description and account limits. Works with DynamoDB Local and other compatible
 endpoints (``DYNAMODB_ENDPOINT``). Self-contained: needs only this file, ``.env`` and
 ``pyproject.toml``. Run it with::
 
-    uv run dynamodb.py            # login check
+    uv run dynamodb.py            # login probe
     uv run dynamodb.py --all      # plus identity, table, limits and visible tables
     uv run dynamodb.py --json     # machine-readable output
 
@@ -1162,7 +1162,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "Amazon DynamoDB connection check.",
+        "Amazon DynamoDB connection probe.",
         check,
         argv=argv,
         environ=environ,

@@ -8,7 +8,7 @@ dependencies = ["pymssql>=2.3,<3"]
 package = false
 
 [tool.kit]
-title = "SQL Server connection check"
+title = "SQL Server connection probe"
 summary = "Log in, select 1, print login, roles and permissions. Also Azure SQL, Managed Instance, Synapse, Fabric warehouse."
 engine = "mssql"
 script = "mssql.py"

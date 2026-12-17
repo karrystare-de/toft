@@ -1,10 +1,10 @@
-"""Db2 connection check.
+"""Db2 connection probe.
 
 Logs in to Db2 for Linux, Unix and Windows, runs ``select 1 from sysibm.sysdummy1`` and, on
 request, prints session info, database authorities, roles and table privileges. The ibm_db
 wheel carries its own CLI driver, so nothing else needs installing. Run it with::
 
-    uv run db2.py            # login check
+    uv run db2.py            # login probe
     uv run db2.py --all      # plus session info and authorities
     uv run db2.py --json     # machine-readable output
 
@@ -1138,7 +1138,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "Db2 connection check.", check, argv=argv, environ=environ, rules=RULES, driver=driver
+        "Db2 connection probe.", check, argv=argv, environ=environ, rules=RULES, driver=driver
     )
 
 

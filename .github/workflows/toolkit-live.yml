@@ -1,9 +1,9 @@
-name: Toolkit live checks
+name: Toolkit live runs
 
 # Runs kits as a user would (`uv run <kit>.py`) against disposable service containers: for a
 # tool, the login must pass with --all (exit 0) and a wrong password must exit 3. Utilities
 # that talk to a service run here too. Runs when kits, their template or this workflow change,
-# or by hand (Actions -> Toolkit live checks).
+# or by hand (Actions -> Toolkit live runs).
 #
 # The `changes` job asks template/changed_items.py which live jobs to run: the jobs that run a
 # changed kit, the jobs whose own steps changed, and all of them when shared kit code or
@@ -40,7 +40,7 @@ concurrency:
 
 jobs:
   changes:
-    name: Live checks to run
+    name: Live runs to start
     runs-on: ubuntu-latest
     outputs:
       live: ${{ steps.pick.outputs.live }}
@@ -71,7 +71,7 @@ jobs:
             --live-workflow .github/workflows/toolkit-live.yml --github-output "$GITHUB_OUTPUT"
 
   sql:
-    name: Toolkit live checks (SQL)
+    name: Toolkit live runs (SQL)
     needs: changes
     if: contains(needs.changes.outputs.live, ' sql ')
     runs-on: ubuntu-latest
@@ -191,7 +191,7 @@ jobs:
           LIVE_WAIT=180 bash toolkit/template/live.sh trino 0 --all
 
   nosql:
-    name: Toolkit live checks (NoSQL)
+    name: Toolkit live runs (NoSQL)
     needs: changes
     if: contains(needs.changes.outputs.live, ' nosql ')
     runs-on: ubuntu-latest

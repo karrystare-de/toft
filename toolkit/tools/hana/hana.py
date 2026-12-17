@@ -1,10 +1,10 @@
-"""SAP HANA connection check.
+"""SAP HANA connection probe.
 
 Logs in, runs ``select 1 from dummy`` and, on request, prints the session user, schema,
 system facts, granted roles and effective system privileges. Works with HANA Cloud. The hdbcli
 wheel carries SAP's client, so nothing else needs installing. Run it with::
 
-    uv run hana.py            # login check
+    uv run hana.py            # login probe
     uv run hana.py --all      # plus session info, roles and privileges
     uv run hana.py --json     # machine-readable output
 
@@ -1102,7 +1102,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "SAP HANA connection check.", check, argv=argv, environ=environ, rules=RULES, driver=driver
+        "SAP HANA connection probe.", check, argv=argv, environ=environ, rules=RULES, driver=driver
     )
 
 

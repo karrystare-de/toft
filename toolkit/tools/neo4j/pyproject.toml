@@ -8,7 +8,7 @@ dependencies = ["neo4j>=5.20,<7"]
 package = false
 
 [tool.kit]
-title = "Neo4j connection check"
+title = "Neo4j connection probe"
 summary = "Log in over Bolt, RETURN 1, print server, user, roles, privileges and databases. Also clusters and Aura."
 engine = "neo4j"
 script = "neo4j.py"

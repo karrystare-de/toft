@@ -8,7 +8,7 @@ dependencies = ["oracledb>=3.4,<27"]
 package = false
 
 [tool.kit]
-title = "Oracle connection check"
+title = "Oracle connection probe"
 summary = "Log in, select 1 from dual, print account info and permissions."
 engine = "oracle"
 script = "oracle.py"

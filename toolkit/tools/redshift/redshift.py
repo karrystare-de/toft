@@ -1,10 +1,10 @@
-"""Amazon Redshift connection check.
+"""Amazon Redshift connection probe.
 
 Logs in with a database password or IAM temporary credentials (provisioned clusters and
 serverless workgroups), runs ``select 1`` and, on request, prints the session, the user's
 groups and roles, and database and schema privileges. Run it with::
 
-    uv run redshift.py            # login check
+    uv run redshift.py            # login probe
     uv run redshift.py --all      # plus session info and privileges
     uv run redshift.py --json     # machine-readable output
 
@@ -1144,7 +1144,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "Amazon Redshift connection check.",
+        "Amazon Redshift connection probe.",
         check,
         argv=argv,
         environ=environ,

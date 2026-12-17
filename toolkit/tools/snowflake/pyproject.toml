@@ -8,7 +8,7 @@ dependencies = ["snowflake-connector-python>=3.12,<6"]
 package = false
 
 [tool.kit]
-title = "Snowflake connection check"
+title = "Snowflake connection probe"
 summary = "Log in (password, key pair, OAuth or PAT), select 1, print role, warehouse and grants."
 engine = "snowflake"
 script = "snowflake.py"

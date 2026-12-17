@@ -1,4 +1,4 @@
-# Couchbase connection check
+# Couchbase connection probe
 
 Log in with the SDK, ping services, SELECT 1, print roles and buckets. Also Capella.
 
@@ -8,7 +8,7 @@ Log in with the SDK, ping services, SELECT 1, print roles and buckets. Also Cape
 
 Logs in with the Couchbase SDK, waits until the cluster is ready, pings its services, runs `SELECT 1` on the query service and, on request, prints the services, the user's roles and the buckets it may see. Works with Couchbase Server and Capella (`couchbases://`).
 
-**Checks:** SDK login, service ping, bucket read, `SELECT 1`, roles, buckets.
+**Probes:** SDK login, service ping, bucket read, `SELECT 1`, roles, buckets.
 
 **Also works with:** Capella.
 

@@ -1,10 +1,10 @@
-"""DuckDB / MotherDuck check.
+"""DuckDB / MotherDuck probe.
 
 Opens a DuckDB database file (read-only by default) or a MotherDuck database, runs
 ``select 1`` and, on request, prints database facts. Self-contained: needs only this file,
 ``.env`` and ``pyproject.toml``. Run it with::
 
-    uv run duckdb.py            # open check
+    uv run duckdb.py            # open probe
     uv run duckdb.py --all      # plus database facts and access rights
     uv run duckdb.py --json     # machine-readable output
 
@@ -1081,7 +1081,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "DuckDB / MotherDuck check.", check, argv=argv, environ=environ, rules=RULES, driver=driver
+        "DuckDB / MotherDuck probe.", check, argv=argv, environ=environ, rules=RULES, driver=driver
     )
 
 

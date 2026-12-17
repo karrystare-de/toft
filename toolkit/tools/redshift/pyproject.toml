@@ -8,7 +8,7 @@ dependencies = ["redshift-connector>=2.1,<3"]
 package = false
 
 [tool.kit]
-title = "Amazon Redshift connection check"
+title = "Amazon Redshift connection probe"
 summary = "Log in (password or IAM, provisioned or serverless), select 1, print user, groups and privileges."
 engine = "redshift"
 script = "redshift.py"

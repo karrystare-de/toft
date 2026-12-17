@@ -8,7 +8,7 @@ dependencies = ["trino>=0.330,<1"]
 package = false
 
 [tool.kit]
-title = "Trino connection check"
+title = "Trino connection probe"
 summary = "Log in (none, password, JWT or certificate), SELECT 1, print user, catalogs and schemas. Also Starburst."
 engine = "trino"
 script = "trino.py"

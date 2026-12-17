@@ -5,7 +5,7 @@ nothing installed. There are two kinds:
 
 - **Tools** (`tools/`) answer one question about one system: "can I reach it, log in, and
   what can my account do?".
-- **Utilities** (`utils/`) are quick fixes that are not connection checks: a port listener, a
+- **Utilities** (`utils/`) are quick fixes that are not connection probes: a port listener, a
   file peek, a JWT decoder.
 
 Each kit is one folder with its settings, its script, its project file and a README:
@@ -160,7 +160,7 @@ uv run <tool>.py --version  # how this copy was built
 `SHOW_INFO=1` and `SHOW_PERMISSIONS=1` in `.env` act like `--info` and `--perms`. Probes the
 account may not run print "not visible" and do not fail the run. Passwords and tokens are never
 printed, and are scrubbed from driver errors, URLs and connection strings. Relative paths in
-`.env` are relative to the script's folder. Checks are read-only by default: a tool that can
+`.env` are relative to the script's folder. Probes are read-only by default: a tool that can
 test writing does it only when you set its `*_WRITE_TEST=1` or `*_SEND_TEST=1` key, and deletes
 what it wrote.
 
@@ -179,12 +179,12 @@ worked) next to the steps, info, permissions, warnings and error.
 | 130 | interrupted (Ctrl-C); a `--deadline` that runs out exits 1 with `DEADLINE` |
 
 Each tool's README lists the driver errors it recognises, with the exit code and what to do.
-The tools, one table per family and one row each (the README generator reads the Checks and
+The tools, one table per family and one row each (the README generator reads the Probes and
 Also covers columns):
 
 ### Databases
 
-| Tool | Checks | Also covers |
+| Tool | Probes | Also covers |
 |---|---|---|
 | `postgres` | login, `select 1`, session info, role attributes, database, schema and table privileges | CockroachDB, YugabyteDB, Greenplum, TimescaleDB, AlloyDB, Aurora |
 | `mysql` | login, `select 1`, account info, `SHOW GRANTS`, visible databases | MariaDB, Percona, TiDB, SingleStore, Aurora MySQL |

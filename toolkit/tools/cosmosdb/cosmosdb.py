@@ -1,11 +1,11 @@
-"""Azure Cosmos DB (NoSQL API) connection check.
+"""Azure Cosmos DB (NoSQL API) connection probe.
 
 Signs in with an account key or a Microsoft Entra ID service principal, lists databases
 and, on request, prints the account facts, the container settings and what the identity may
 see. For the MongoDB API use the mongodb tool, for Cassandra the cassandra tool.
 Self-contained: needs only this file, ``.env`` and ``pyproject.toml``. Run it with::
 
-    uv run cosmosdb.py            # login check
+    uv run cosmosdb.py            # login probe
     uv run cosmosdb.py --all      # plus account facts, container and databases
     uv run cosmosdb.py --json     # machine-readable output
 
@@ -1134,7 +1134,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "Azure Cosmos DB (NoSQL API) connection check.",
+        "Azure Cosmos DB (NoSQL API) connection probe.",
         check,
         argv=argv,
         environ=environ,

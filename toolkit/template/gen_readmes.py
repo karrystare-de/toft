@@ -135,7 +135,7 @@ def render(tool: str, notes: str) -> str:
     out += ["## What it is", ""]
     out += [description(script) or table["summary"], ""]
     if checks:
-        out += [f"**Checks:** {checks}.", ""]
+        out += [f"**Probes:** {checks}.", ""]
     if covers:
         out += [f"**Also works with:** {covers}.", ""]
     out += [

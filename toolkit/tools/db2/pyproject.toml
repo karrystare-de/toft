@@ -8,7 +8,7 @@ dependencies = ["ibm-db>=3.2,<4"]
 package = false
 
 [tool.kit]
-title = "Db2 connection check"
+title = "Db2 connection probe"
 summary = "Log in to Db2 for LUW, select 1 from sysibm.sysdummy1, print authorities and roles."
 engine = "db2"
 script = "db2.py"

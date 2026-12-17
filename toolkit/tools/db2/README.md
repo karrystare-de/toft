@@ -1,4 +1,4 @@
-# Db2 connection check
+# Db2 connection probe
 
 Log in to Db2 for LUW, select 1 from sysibm.sysdummy1, print authorities and roles.
 
@@ -8,7 +8,7 @@ Log in to Db2 for LUW, select 1 from sysibm.sysdummy1, print authorities and rol
 
 Logs in to Db2 for Linux, Unix and Windows, runs `select 1 from sysibm.sysdummy1` and, on request, prints session info, database authorities, roles and table privileges. The ibm_db wheel carries its own CLI driver, so nothing else needs installing.
 
-**Checks:** login, `select 1 from sysibm.sysdummy1`, server and session info, authorities.
+**Probes:** login, `select 1 from sysibm.sysdummy1`, server and session info, authorities.
 
 **Also works with:** Db2 LUW, Db2 on Cloud, Db2 Warehouse.
 

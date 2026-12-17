@@ -8,7 +8,7 @@ dependencies = ["pymysql>=1.1,<2", "cryptography>=51,<52"]
 package = false
 
 [tool.kit]
-title = "MySQL / MariaDB connection check"
+title = "MySQL / MariaDB connection probe"
 summary = "Log in, select 1, print account info and grants. Also MariaDB, Percona, TiDB, SingleStore, Aurora MySQL."
 engine = "mysql"
 script = "mysql.py"

@@ -8,7 +8,7 @@ dependencies = ["teradatasql>=20.0,<21"]
 package = false
 
 [tool.kit]
-title = "Teradata connection check"
+title = "Teradata connection probe"
 summary = "Log in (TD2, LDAP, Kerberos or JWT), select 1, print session, roles and access rights. Also VantageCloud."
 engine = "teradata"
 script = "teradata.py"

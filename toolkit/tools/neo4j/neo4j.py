@@ -1,11 +1,11 @@
-"""Neo4j connection check.
+"""Neo4j connection probe.
 
 Logs in over Bolt, runs ``RETURN 1`` and, on request, prints the server components, the
 current user, its roles and privileges, and the databases it may see. Works with Neo4j
 Community and Enterprise, clusters (``neo4j://`` routing) and Aura (``neo4j+s://``).
 Self-contained: needs only this file, ``.env`` and ``pyproject.toml``. Run it with::
 
-    uv run neo4j.py            # login check
+    uv run neo4j.py            # login probe
     uv run neo4j.py --all      # plus server, user, roles, privileges and databases
     uv run neo4j.py --json     # machine-readable output
 
@@ -1144,7 +1144,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "Neo4j connection check.",
+        "Neo4j connection probe.",
         check,
         argv=argv,
         environ=environ,

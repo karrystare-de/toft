@@ -1,4 +1,4 @@
-# BigQuery connection check
+# BigQuery connection probe
 
 Authenticate (service account key or ADC), run SELECT 1, print identity, datasets and IAM permissions.
 

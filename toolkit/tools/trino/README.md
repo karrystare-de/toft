@@ -1,4 +1,4 @@
-# Trino connection check
+# Trino connection probe
 
 Log in (none, password, JWT or certificate), SELECT 1, print user, catalogs and schemas. Also Starburst.
 
@@ -8,7 +8,7 @@ Log in (none, password, JWT or certificate), SELECT 1, print user, catalogs and 
 
 Logs in to a Trino (or Starburst) coordinator, runs `SELECT 1` and, on request, prints the user, the server version, and the catalogs and schemas this user can see.
 
-**Checks:** login (none, password, JWT), `select 1`, catalog, schema, roles, visible catalogs.
+**Probes:** login (none, password, JWT), `select 1`, catalog, schema, roles, visible catalogs.
 
 **Also works with:** Starburst.
 

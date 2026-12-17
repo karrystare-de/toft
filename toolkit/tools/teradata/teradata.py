@@ -1,10 +1,10 @@
-"""Teradata connection check.
+"""Teradata connection probe.
 
 Logs in, runs ``select 1`` and, on request, prints session facts, roles and access rights.
 Works with VantageCloud. The teradatasql driver needs no other Teradata software. Run it
 with::
 
-    uv run teradata.py            # login check
+    uv run teradata.py            # login probe
     uv run teradata.py --all      # plus session info, roles and rights
     uv run teradata.py --json     # machine-readable output
 
@@ -1097,7 +1097,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "Teradata connection check.", check, argv=argv, environ=environ, rules=RULES, driver=driver
+        "Teradata connection probe.", check, argv=argv, environ=environ, rules=RULES, driver=driver
     )
 
 

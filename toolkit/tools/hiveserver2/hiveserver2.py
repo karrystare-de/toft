@@ -1,15 +1,15 @@
-"""HiveServer2 connection check.
+"""HiveServer2 connection probe.
 
 Logs in to anything that speaks the HiveServer2 protocol (Apache Hive, Impala, Spark Thrift
 Server, Kyuubi, Cloudera and EMR clusters), runs ``select 1`` and, on request, prints the
 user, the databases this user can see and the current roles. Run it with::
 
-    uv run hiveserver2.py            # login check
+    uv run hiveserver2.py            # login probe
     uv run hiveserver2.py --all      # plus user, databases and roles
     uv run hiveserver2.py --json     # machine-readable output
 
 Kerberos (HIVE_AUTH=GSSAPI) needs a ticket (kinit) and the system Kerberos libraries; the
-check says so if they are missing. Exit codes: 0 ok, 1 network or other failure, 2 invalid
+probe says so if they are missing. Exit codes: 0 ok, 1 network or other failure, 2 invalid
 settings, 3 login or permission problem, 4 driver problem.
 """
 
@@ -1117,7 +1117,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "HiveServer2 connection check.",
+        "HiveServer2 connection probe.",
         check,
         argv=argv,
         environ=environ,

@@ -1,4 +1,4 @@
-# HiveServer2 connection check
+# HiveServer2 connection probe
 
 Log in to Hive, Impala, Spark Thrift Server or Kyuubi (none, password/LDAP, Kerberos, JWT), select 1, print databases and roles.
 
@@ -8,9 +8,9 @@ Log in to Hive, Impala, Spark Thrift Server or Kyuubi (none, password/LDAP, Kerb
 
 Logs in to anything that speaks the HiveServer2 protocol (Apache Hive, Impala, Spark Thrift Server, Kyuubi, Cloudera and EMR clusters), runs `select 1` and, on request, prints the user, the databases this user can see and the current roles.
 
-Kerberos (HIVE_AUTH=GSSAPI) needs a ticket (kinit) and the system Kerberos libraries; the check says so if they are missing. Exit codes: 0 ok, 1 network or other failure, 2 invalid settings, 3 login or permission problem, 4 driver problem.
+Kerberos (HIVE_AUTH=GSSAPI) needs a ticket (kinit) and the system Kerberos libraries; the probe says so if they are missing. Exit codes: 0 ok, 1 network or other failure, 2 invalid settings, 3 login or permission problem, 4 driver problem.
 
-**Checks:** login (NOSASL, NONE, PLAIN, LDAP, Kerberos, JWT), `select 1`, databases.
+**Probes:** login (NOSASL, NONE, PLAIN, LDAP, Kerberos, JWT), `select 1`, databases.
 
 **Also works with:** Hive, Impala, Spark Thrift Server, Kyuubi.
 

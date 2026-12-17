@@ -59,7 +59,7 @@ def test_show_lists_env_keys_without_values(oracle_kit, capsys):
 def test_show_human(oracle_kit, capsys):
     assert main([*_from(oracle_kit), "show", "oracle"]) == 0
     out = capsys.readouterr().out
-    assert "Oracle connection check" in out and "ORACLE_USER" in out and "./run.sh" in out
+    assert "Oracle connection probe" in out and "ORACLE_USER" in out and "./run.sh" in out
 
 
 def test_show_file(oracle_kit, capsys):

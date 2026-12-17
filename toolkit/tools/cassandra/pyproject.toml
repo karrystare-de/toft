@@ -8,7 +8,7 @@ dependencies = ["cassandra-driver>=3.29,<4"]
 package = false
 
 [tool.kit]
-title = "Cassandra connection check"
+title = "Cassandra connection probe"
 summary = "Log in over CQL, read system.local, print cluster facts, roles, permissions and keyspaces. Also ScyllaDB, DSE, Astra, Amazon Keyspaces."
 engine = "cassandra"
 script = "cassandra.py"

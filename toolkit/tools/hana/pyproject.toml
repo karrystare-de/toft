@@ -8,7 +8,7 @@ dependencies = ["hdbcli>=2.20,<3"]
 package = false
 
 [tool.kit]
-title = "SAP HANA connection check"
+title = "SAP HANA connection probe"
 summary = "Log in, select 1 from dummy, print user, schema, roles and privileges. Also HANA Cloud."
 engine = "hana"
 script = "hana.py"

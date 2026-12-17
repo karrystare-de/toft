@@ -9,7 +9,7 @@ from __future__ import annotations
 # Notes for tools in toolkit/tools, by tool name.
 NOTES: dict[str, list[str]] = {
     "bigquery": [
-        "**Cost:** `SELECT 1` processes no bytes, so the check is free. Listing datasets and "
+        "**Cost:** `SELECT 1` processes no bytes, so the probe is free. Listing datasets and "
         "`testIamPermissions` are free metadata calls.",
         "**Credentials:** `BIGQUERY_CREDENTIALS` points at a service account JSON key. Empty uses "
         "Application Default Credentials (`gcloud auth application-default login`, workload "
@@ -24,7 +24,7 @@ NOTES: dict[str, list[str]] = {
         "the password (user `token`).",
         "**Amazon Keyspaces:** port 9142, TLS on, service-specific credentials; Keyspaces "
         "reports a fixed `system.local` and no roles.",
-        "**ScyllaDB:** works as is; shard-aware drivers are not needed for a check.",
+        "**ScyllaDB:** works as is; shard-aware drivers are not needed for a probe.",
         "**`AuthenticationFailed` vs `NoHostAvailable`:** the first is a wrong login (exit 3); "
         "the second usually hides a network or TLS problem, and the message lists each host.",
     ],
@@ -51,7 +51,7 @@ NOTES: dict[str, list[str]] = {
         "**`SELECT 1` fails but login works:** the query service may not run on any node.",
     ],
     "databricks": [
-        "**A stopped warehouse starts** when the check connects, which can take minutes and "
+        "**A stopped warehouse starts** when the probe connects, which can take minutes and "
         "costs DBUs. Use `DATABRICKS_TIMEOUT` (default 120 s) to bound the wait.",
         "**HTTP path:** copy it from the warehouse's Connection details "
         "(`/sql/1.0/warehouses/<id>`).",
@@ -65,7 +65,7 @@ NOTES: dict[str, list[str]] = {
         "**Windows:** ibm-db needs the Microsoft Visual C++ Redistributable (x64).",
     ],
     "duckdb": [
-        "**Read-only:** the file is opened read-only, so it never changes and can be checked "
+        "**Read-only:** the file is opened read-only, so it never changes and can be probed "
         "while another process holds it read-only, but not while a writer holds the lock.",
         "**MotherDuck:** use an `md:` path and set `DUCKDB_MOTHERDUCK_TOKEN`.",
         "**Version mismatch:** a file written by a newer DuckDB cannot be opened by an older one; "
@@ -187,9 +187,9 @@ NOTES: dict[str, list[str]] = {
     ],
     "sqlite": [
         "**Read-only:** the file is opened with `mode=ro`, so nothing changes.",
-        "**Access checks** open the file for reading and writing without changing it, and "
+        "**Access probes** open the file for reading and writing without changing it, and "
         "create a temporary file in the folder, so Windows permissions are honoured.",
-        "**Network shares:** SQLite locking is unreliable on SMB/NFS; checks pass but "
+        "**Network shares:** SQLite locking is unreliable on SMB/NFS; probes pass but "
         "concurrent writers can corrupt the file.",
     ],
     "teradata": [

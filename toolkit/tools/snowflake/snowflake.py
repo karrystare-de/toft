@@ -1,10 +1,10 @@
-"""Snowflake connection check.
+"""Snowflake connection probe.
 
 Logs in with a password, a key pair, an OAuth token or a programmatic access token, runs
 ``select 1`` and, on request, prints the session context and the grants of the current role
 and user. Browser and MFA prompts are never used, so it runs headless. Run it with::
 
-    uv run snowflake.py            # login check
+    uv run snowflake.py            # login probe
     uv run snowflake.py --all      # plus session context and grants
     uv run snowflake.py --json     # machine-readable output
 
@@ -1160,7 +1160,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "Snowflake connection check.", check, argv=argv, environ=environ, rules=RULES, driver=driver
+        "Snowflake connection probe.", check, argv=argv, environ=environ, rules=RULES, driver=driver
     )
 
 

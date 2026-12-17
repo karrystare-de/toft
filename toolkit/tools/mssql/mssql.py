@@ -1,11 +1,11 @@
-"""SQL Server connection check.
+"""SQL Server connection probe.
 
 Logs in, runs ``select 1`` and, on request, prints login info, roles and permissions. Works
 with Azure SQL Database, Managed Instance, Synapse and Fabric warehouses too. SQL logins and
 Windows (NTLM) logins as DOMAIN\\user. Self-contained: needs only this file, ``.env`` and
 ``pyproject.toml``. Run it with::
 
-    uv run mssql.py            # login check
+    uv run mssql.py            # login probe
     uv run mssql.py --all      # plus login info, roles and permissions
     uv run mssql.py --json     # machine-readable output
 
@@ -1181,7 +1181,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "SQL Server connection check.",
+        "SQL Server connection probe.",
         check,
         argv=argv,
         environ=environ,

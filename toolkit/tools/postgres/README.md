@@ -1,4 +1,4 @@
-# PostgreSQL connection check
+# PostgreSQL connection probe
 
 Log in, select 1, print role, settings and privileges. Also CockroachDB, YugabyteDB, Greenplum, TimescaleDB, AlloyDB, Aurora.
 
@@ -8,7 +8,7 @@ Log in, select 1, print role, settings and privileges. Also CockroachDB, Yugabyt
 
 Logs in, runs `select 1` and, on request, prints session info and privileges. Works with PostgreSQL-compatible servers too (CockroachDB, YugabyteDB, Greenplum, TimescaleDB, AlloyDB, Aurora, Azure and Cloud SQL).
 
-**Checks:** login, `select 1`, session info, role attributes, database, schema and table privileges.
+**Probes:** login, `select 1`, session info, role attributes, database, schema and table privileges.
 
 **Also works with:** CockroachDB, YugabyteDB, Greenplum, TimescaleDB, AlloyDB, Aurora.
 

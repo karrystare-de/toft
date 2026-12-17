@@ -1,4 +1,4 @@
-"""Elasticsearch and OpenSearch connection check.
+"""Elasticsearch and OpenSearch connection probe.
 
 Logs in over the REST API, reads the cluster banner and health and, on request, prints the
 authenticated user, its roles, its cluster privileges and the indices it may see. Works with
@@ -6,7 +6,7 @@ Elasticsearch (self-managed and Elastic Cloud), OpenSearch and Amazon OpenSearch
 with fine-grained access control (basic auth). Self-contained: needs only this file,
 ``.env`` and ``pyproject.toml``. Run it with::
 
-    uv run elasticsearch.py            # login check
+    uv run elasticsearch.py            # login probe
     uv run elasticsearch.py --all      # plus user, roles, privileges and indices
     uv run elasticsearch.py --json     # machine-readable output
 
@@ -1179,7 +1179,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "Elasticsearch and OpenSearch connection check.",
+        "Elasticsearch and OpenSearch connection probe.",
         check,
         argv=argv,
         environ=environ,

@@ -1,4 +1,4 @@
-# Azure Cosmos DB connection check
+# Azure Cosmos DB connection probe
 
 Sign in with an account key or Entra ID, list databases, query a container, print account facts. NoSQL API.
 
@@ -8,7 +8,7 @@ Sign in with an account key or Entra ID, list databases, query a container, prin
 
 Signs in with an account key or a Microsoft Entra ID service principal, lists databases and, on request, prints the account facts, the container settings and what the identity may see. For the MongoDB API use the mongodb tool, for Cassandra the cassandra tool.
 
-**Checks:** account key or Entra ID, databases, `SELECT VALUE 1` on a container, account facts.
+**Probes:** account key or Entra ID, databases, `SELECT VALUE 1` on a container, account facts.
 
 **Also works with:** NoSQL API (use `mongodb` or `cassandra` for those APIs).
 

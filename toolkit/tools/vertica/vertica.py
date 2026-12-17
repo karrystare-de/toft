@@ -1,9 +1,9 @@
-"""Vertica connection check.
+"""Vertica connection probe.
 
 Logs in, runs ``select 1`` and, on request, prints the session, the user's roles and its
 grants. Self-contained: needs only this file, ``.env`` and ``pyproject.toml``. Run it with::
 
-    uv run vertica.py            # login check
+    uv run vertica.py            # login probe
     uv run vertica.py --all      # plus session info, roles and grants
     uv run vertica.py --json     # machine-readable output
 
@@ -1107,7 +1107,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "Vertica connection check.", check, argv=argv, environ=environ, rules=RULES, driver=driver
+        "Vertica connection probe.", check, argv=argv, environ=environ, rules=RULES, driver=driver
     )
 
 

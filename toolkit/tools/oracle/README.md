@@ -1,4 +1,4 @@
-# Oracle connection check
+# Oracle connection probe
 
 Log in, select 1 from dual, print account info and permissions.
 
@@ -8,7 +8,7 @@ Log in, select 1 from dual, print account info and permissions.
 
 Logs in, runs `select 1 from dual` and, on request, prints account info and permissions.
 
-**Checks:** login, `select 1 from dual`, account info, roles and privileges.
+**Probes:** login, `select 1 from dual`, account info, roles and privileges.
 
 **Also works with:** Autonomous DB (wallet), RAC (multi-host DSN).
 

@@ -1,4 +1,4 @@
-"""InfluxDB connection check.
+"""InfluxDB connection probe.
 
 Pings the server, logs in over the HTTP API and, on request, prints the server facts and
 the organizations, buckets or databases the credentials may see. Detects the API from the
@@ -6,7 +6,7 @@ server version: 1.x (user and password, InfluxQL), 2.x and Cloud (token, orgs an
 or 3.x Core / Enterprise (token, databases, SQL). Self-contained: needs only this file,
 ``.env`` and ``pyproject.toml``. Run it with::
 
-    uv run influxdb.py            # login check
+    uv run influxdb.py            # login probe
     uv run influxdb.py --all      # plus server facts and visible buckets or databases
     uv run influxdb.py --json     # machine-readable output
 
@@ -1194,7 +1194,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "InfluxDB connection check.",
+        "InfluxDB connection probe.",
         check,
         argv=argv,
         environ=environ,

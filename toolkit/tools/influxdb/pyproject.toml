@@ -8,7 +8,7 @@ dependencies = ["requests>=2.31,<3"]
 package = false
 
 [tool.kit]
-title = "InfluxDB connection check"
+title = "InfluxDB connection probe"
 summary = "Ping, log in over HTTP, list organizations, buckets or databases. InfluxDB 1.x, 2.x, Cloud and 3.x."
 engine = "influxdb"
 script = "influxdb.py"

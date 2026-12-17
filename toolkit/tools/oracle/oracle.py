@@ -1,9 +1,9 @@
-"""Oracle connection check.
+"""Oracle connection probe.
 
 Logs in, runs ``select 1 from dual`` and, on request, prints account info and permissions.
 Self-contained: needs only this file, ``.env`` and ``pyproject.toml``. Run it with::
 
-    uv run oracle.py            # login check
+    uv run oracle.py            # login probe
     uv run oracle.py --all      # plus account info and permissions
     uv run oracle.py --json     # machine-readable output
 
@@ -1369,7 +1369,7 @@ def main(
         if ctx.show_perms:
             ctx.report.permissions = permissions(conn, password)
 
-    return run("Oracle connection check.", check, argv=argv, environ=environ, driver=driver)
+    return run("Oracle connection probe.", check, argv=argv, environ=environ, driver=driver)
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ dependencies = ["databricks-sql-connector>=3.4,<5"]
 package = false
 
 [tool.kit]
-title = "Databricks SQL connection check"
+title = "Databricks SQL connection probe"
 summary = "Log in to a SQL warehouse or cluster (PAT or OAuth M2M), SELECT 1, print user, catalogs and schemas."
 engine = "databricks"
 script = "databricks.py"

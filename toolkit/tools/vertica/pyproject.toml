@@ -8,7 +8,7 @@ dependencies = ["vertica-python>=1.4,<2"]
 package = false
 
 [tool.kit]
-title = "Vertica connection check"
+title = "Vertica connection probe"
 summary = "Log in, select 1, print session, roles and grants."
 engine = "vertica"
 script = "vertica.py"

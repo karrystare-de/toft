@@ -1,10 +1,10 @@
-"""Trino connection check.
+"""Trino connection probe.
 
 Logs in to a Trino (or Starburst) coordinator, runs ``SELECT 1`` and, on request, prints the
 user, the server version, and the catalogs and schemas this user can see. Self-contained:
 needs only this file, ``.env`` and ``pyproject.toml``. Run it with::
 
-    uv run trino.py            # login check
+    uv run trino.py            # login probe
     uv run trino.py --all      # plus server facts, catalogs and schemas
     uv run trino.py --json     # machine-readable output
 
@@ -1155,7 +1155,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        f"{NAME} connection check.", check, argv=argv, environ=environ, rules=RULES, driver=driver
+        f"{NAME} connection probe.", check, argv=argv, environ=environ, rules=RULES, driver=driver
     )
 
 

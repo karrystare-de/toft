@@ -1,4 +1,4 @@
-# Snowflake connection check
+# Snowflake connection probe
 
 Log in (password, key pair, OAuth or PAT), select 1, print role, warehouse and grants.
 

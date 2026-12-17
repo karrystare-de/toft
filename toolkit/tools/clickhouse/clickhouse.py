@@ -1,10 +1,10 @@
-"""ClickHouse connection check.
+"""ClickHouse connection probe.
 
 Logs in over the HTTP(S) interface, runs ``SELECT 1`` and, on request, prints the user,
 server facts, grants and roles. Works with ClickHouse Cloud. Self-contained: needs only this
 file, ``.env`` and ``pyproject.toml``. Run it with::
 
-    uv run clickhouse.py            # login check
+    uv run clickhouse.py            # login probe
     uv run clickhouse.py --all      # plus server facts, grants and roles
     uv run clickhouse.py --json     # machine-readable output
 
@@ -1110,7 +1110,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "ClickHouse connection check.",
+        "ClickHouse connection probe.",
         check,
         argv=argv,
         environ=environ,

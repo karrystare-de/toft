@@ -8,7 +8,7 @@ dependencies = ["azure-cosmos>=4.7,<5", "azure-identity>=1.16,<2"]
 package = false
 
 [tool.kit]
-title = "Azure Cosmos DB connection check"
+title = "Azure Cosmos DB connection probe"
 summary = "Sign in with an account key or Entra ID, list databases, query a container, print account facts. NoSQL API."
 engine = "cosmosdb"
 script = "cosmosdb.py"

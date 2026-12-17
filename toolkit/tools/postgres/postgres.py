@@ -1,11 +1,11 @@
-"""PostgreSQL connection check.
+"""PostgreSQL connection probe.
 
 Logs in, runs ``select 1`` and, on request, prints session info and privileges. Works with
 PostgreSQL-compatible servers too (CockroachDB, YugabyteDB, Greenplum, TimescaleDB, AlloyDB,
 Aurora, Azure and Cloud SQL). Self-contained: needs only this file, ``.env`` and
 ``pyproject.toml``. Run it with::
 
-    uv run postgres.py            # login check
+    uv run postgres.py            # login probe
     uv run postgres.py --all      # plus session info and privileges
     uv run postgres.py --json     # machine-readable output
 
@@ -1228,7 +1228,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "PostgreSQL connection check.",
+        "PostgreSQL connection probe.",
         check,
         argv=argv,
         environ=environ,

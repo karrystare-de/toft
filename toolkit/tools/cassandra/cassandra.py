@@ -1,4 +1,4 @@
-"""Cassandra connection check.
+"""Cassandra connection probe.
 
 Logs in over the CQL native protocol, reads ``system.local`` and, on request, prints the
 cluster facts, the user's roles and permissions, and the keyspaces it may see. Works with
@@ -6,7 +6,7 @@ Apache Cassandra, ScyllaDB, DataStax Enterprise, DataStax Astra (secure connect 
 Amazon Keyspaces. Self-contained: needs only this file, ``.env`` and ``pyproject.toml``.
 Run it with::
 
-    uv run cassandra.py            # login check
+    uv run cassandra.py            # login probe
     uv run cassandra.py --all      # plus cluster facts, roles, permissions and keyspaces
     uv run cassandra.py --json     # machine-readable output
 
@@ -1156,7 +1156,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "Cassandra connection check.",
+        "Cassandra connection probe.",
         check,
         argv=argv,
         environ=environ,

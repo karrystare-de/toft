@@ -8,7 +8,7 @@ dependencies = ["requests>=2.31,<3"]
 package = false
 
 [tool.kit]
-title = "Elasticsearch and OpenSearch connection check"
+title = "Elasticsearch and OpenSearch connection probe"
 summary = "Log in over REST (basic, API key, bearer), read cluster health, print user, roles, privileges and indices. Also Elastic Cloud, OpenSearch."
 engine = "elasticsearch"
 script = "elasticsearch.py"

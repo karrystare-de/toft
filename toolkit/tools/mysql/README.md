@@ -1,4 +1,4 @@
-# MySQL / MariaDB connection check
+# MySQL / MariaDB connection probe
 
 Log in, select 1, print account info and grants. Also MariaDB, Percona, TiDB, SingleStore, Aurora MySQL.
 
@@ -8,7 +8,7 @@ Log in, select 1, print account info and grants. Also MariaDB, Percona, TiDB, Si
 
 Logs in, runs `select 1` and, on request, prints account info and grants. Works with MySQL-compatible servers too (MariaDB, Percona, TiDB, SingleStore, Aurora MySQL, Azure and Cloud SQL).
 
-**Checks:** login, `select 1`, account info, `SHOW GRANTS`, visible databases.
+**Probes:** login, `select 1`, account info, `SHOW GRANTS`, visible databases.
 
 **Also works with:** MariaDB, Percona, TiDB, SingleStore, Aurora MySQL.
 

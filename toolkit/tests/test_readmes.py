@@ -42,9 +42,9 @@ def test_check_fails_until_the_readmes_are_written(tmp_path):
 
 def test_a_tool_readme_comes_from_its_files(tmp_path):
     text = (_generated(tmp_path) / TOOL).read_text(encoding="utf-8")
-    assert text.startswith("# Demo connection check\n")
+    assert text.startswith("# Demo connection probe\n")
     assert "Logs in to a demo database through the DB-API driver `demodb`" in text  # docstring
-    assert "**Checks:** login, `select 1`, user and grants." in text  # toolkit README table
+    assert "**Probes:** login, `select 1`, user and grants." in text  # toolkit README table
     assert "**Also works with:** Demo Cloud." in text
     assert "| `DEMO_USER` | User to log in as. |" in text  # .env and its comments
     assert "| `AUTH_FAILED` | 3 | The user or password is wrong. |" in text  # RULES

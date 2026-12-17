@@ -1,4 +1,4 @@
-# SAP HANA connection check
+# SAP HANA connection probe
 
 Log in, select 1 from dummy, print user, schema, roles and privileges. Also HANA Cloud.
 
@@ -8,7 +8,7 @@ Log in, select 1 from dummy, print user, schema, roles and privileges. Also HANA
 
 Logs in, runs `select 1 from dummy` and, on request, prints the session user, schema, system facts, granted roles and effective system privileges. Works with HANA Cloud. The hdbcli wheel carries SAP's client, so nothing else needs installing.
 
-**Checks:** login, `select 1 from dummy`, session info, granted roles and privileges.
+**Probes:** login, `select 1 from dummy`, session info, granted roles and privileges.
 
 **Also works with:** HANA Cloud.
 

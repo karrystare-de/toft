@@ -1,4 +1,4 @@
-# Amazon DynamoDB connection check
+# Amazon DynamoDB connection probe
 
 Sign in with AWS keys, a profile or the default chain, list tables, print identity, table and limits. Also DynamoDB Local.
 
@@ -10,7 +10,7 @@ Signs in with AWS credentials, lists tables and, on request, prints the caller i
 
 Credentials come from the .env keys, or, when those are empty, from the usual AWS chain (DYNAMODB_PROFILE, AWS_* environment variables, ~/.aws, SSO, instance role).
 
-**Checks:** AWS keys, profile or default chain, `ListTables`, identity, table, limits.
+**Probes:** AWS keys, profile or default chain, `ListTables`, identity, table, limits.
 
 **Also works with:** DynamoDB Local.
 

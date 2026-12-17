@@ -1,11 +1,11 @@
-"""BigQuery connection check.
+"""BigQuery connection probe.
 
 Authenticates with a service account key or Application Default Credentials, runs
 ``SELECT 1`` as a query job and, on request, prints the identity, the datasets this identity
 can see and which BigQuery IAM permissions it holds on the project. ``SELECT 1`` processes no
 bytes, so it costs nothing. Run it with::
 
-    uv run bigquery.py            # login check
+    uv run bigquery.py            # login probe
     uv run bigquery.py --all      # plus identity, datasets and IAM permissions
     uv run bigquery.py --json     # machine-readable output
 
@@ -1125,7 +1125,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "BigQuery connection check.", check, argv=argv, environ=environ, rules=RULES, driver=driver
+        "BigQuery connection probe.", check, argv=argv, environ=environ, rules=RULES, driver=driver
     )
 
 

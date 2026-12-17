@@ -129,7 +129,7 @@ def test_the_three_definitions_of_toolkit_only_agree(path):
     if scope.is_toolkit_only(path):
         assert toolkit_ci, "the main CI skips it, so the toolkit's CI must run"
     if live_ci:
-        assert toolkit_ci, "what the live checks run for, the toolkit's tests check too"
+        assert toolkit_ci, "what the live runs start for, the toolkit's tests check too"
     if toolkit_ci and not scope.is_toolkit_only(path):
         assert path == SCOPE_SCRIPT
 

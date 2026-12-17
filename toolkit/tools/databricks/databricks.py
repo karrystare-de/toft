@@ -1,10 +1,10 @@
-"""Databricks SQL connection check.
+"""Databricks SQL connection probe.
 
 Logs in to a SQL warehouse or an all-purpose cluster with a personal access token or a
 service principal (OAuth machine-to-machine), runs ``SELECT 1`` and, on request, prints the
 user, versions, and the catalogs and schemas this identity can see. Run it with::
 
-    uv run databricks.py            # login check (may start a stopped warehouse)
+    uv run databricks.py            # login probe (may start a stopped warehouse)
     uv run databricks.py --all      # plus user, catalogs and schemas
     uv run databricks.py --json     # machine-readable output
 
@@ -1140,7 +1140,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "Databricks SQL connection check.",
+        "Databricks SQL connection probe.",
         check,
         argv=argv,
         environ=environ,

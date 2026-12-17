@@ -1,4 +1,4 @@
-# InfluxDB connection check
+# InfluxDB connection probe
 
 Ping, log in over HTTP, list organizations, buckets or databases. InfluxDB 1.x, 2.x, Cloud and 3.x.
 
@@ -8,7 +8,7 @@ Ping, log in over HTTP, list organizations, buckets or databases. InfluxDB 1.x, 
 
 Pings the server, logs in over the HTTP API and, on request, prints the server facts and the organizations, buckets or databases the credentials may see. Detects the API from the server version: 1.x (user and password, InfluxQL), 2.x and Cloud (token, orgs and buckets) or 3.x Core / Enterprise (token, databases, SQL).
 
-**Checks:** ping, login, organizations, buckets or databases, `SELECT 1` on 3.x.
+**Probes:** ping, login, organizations, buckets or databases, `SELECT 1` on 3.x.
 
 **Also works with:** InfluxDB 1.x, 2.x, Cloud, 3.x Core / Enterprise.
 

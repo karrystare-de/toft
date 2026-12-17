@@ -8,7 +8,7 @@ Open a DuckDB file read-only (or MotherDuck), select 1, print database facts.
 
 Opens a DuckDB database file (read-only by default) or a MotherDuck database, runs `select 1` and, on request, prints database facts.
 
-**Checks:** opens the file read-only, `select 1`, databases, extensions.
+**Probes:** opens the file read-only, `select 1`, databases, extensions.
 
 **Also works with:** MotherDuck (`md:` paths).
 

@@ -1,4 +1,4 @@
-# ClickHouse connection check
+# ClickHouse connection probe
 
 Log in over HTTP(S), SELECT 1, print user, settings, grants and roles. Also ClickHouse Cloud.
 
@@ -8,7 +8,7 @@ Log in over HTTP(S), SELECT 1, print user, settings, grants and roles. Also Clic
 
 Logs in over the HTTP(S) interface, runs `SELECT 1` and, on request, prints the user, server facts, grants and roles. Works with ClickHouse Cloud.
 
-**Checks:** HTTP(S) login, `select 1`, server info, current grants.
+**Probes:** HTTP(S) login, `select 1`, server info, current grants.
 
 **Also works with:** ClickHouse Cloud.
 

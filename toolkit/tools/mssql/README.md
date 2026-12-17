@@ -1,4 +1,4 @@
-# SQL Server connection check
+# SQL Server connection probe
 
 Log in, select 1, print login, roles and permissions. Also Azure SQL, Managed Instance, Synapse, Fabric warehouse.
 
@@ -8,7 +8,7 @@ Log in, select 1, print login, roles and permissions. Also Azure SQL, Managed In
 
 Logs in, runs `select 1` and, on request, prints login info, roles and permissions. Works with Azure SQL Database, Managed Instance, Synapse and Fabric warehouses too. SQL logins and Windows (NTLM) logins as DOMAIN\user.
 
-**Checks:** login, `select 1`, login info, server and database roles, `fn_my_permissions`.
+**Probes:** login, `select 1`, login info, server and database roles, `fn_my_permissions`.
 
 **Also works with:** Azure SQL, Managed Instance, Synapse, Fabric warehouse.
 

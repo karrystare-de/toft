@@ -1,6 +1,6 @@
 # toolkit/utils: one folder per utility
 
-A **utility** is the other kind of kit: a one-script quick fix that is not a connection check,
+A **utility** is the other kind of kit: a one-script quick fix that is not a connection probe,
 such as a port listener, a file peek, a JWT decoder or a certificate generator. It ships
 exactly like a tool in [`../tools`](../tools/README.md) (`kit bundle <name>`, slim, box or
 package mode) and follows the same folder contract: `.env`, `<name>.py`, `pyproject.toml`, a
@@ -62,5 +62,5 @@ Names are unique across `tools/` and `utils/`: `kit` refuses a name used in both
 `toolkit.yml` runs when something under `toolkit/` changes: lint, the block and README
 checks, the kit contract and the tests of the utilities the change touches, then a package
 bundle of each of them for Linux and Windows, run with no network: `--help` and `--self-test`
-must pass. A utility that talks to a service can have a live check in `toolkit-live.yml`, run
+must pass. A utility that talks to a service can have a live run in `toolkit-live.yml`, run
 through `bash toolkit/template/live.sh <name> <exit> [args...]`.

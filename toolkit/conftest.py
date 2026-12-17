@@ -66,7 +66,7 @@ def oracle_kit(tmp_path):
     path.mkdir(parents=True)
     _write(
         path / ".env",
-        "# Oracle connection check settings.\n\n# User to log in as.\nORACLE_USER=<user>\n"
+        "# Oracle connection probe settings.\n\n# User to log in as.\nORACLE_USER=<user>\n"
         "# Password; leave it empty and add --ask.\nORACLE_PASSWORD=\n",
     )
     shutil.copyfile(TEMPLATE, path / "oracle.py")
@@ -75,11 +75,11 @@ def oracle_kit(tmp_path):
         '[project]\nname = "kit-oracle"\nversion = "0.1.0"\n'
         'requires-python = ">=3.12,<3.13"\ndependencies = ["oracledb>=3.4,<4"]\n\n'
         "[tool.uv]\npackage = false\n\n[tool.kit]\n"
-        'title = "Oracle connection check"\nsummary = "Log in to Oracle."\n'
+        'title = "Oracle connection probe"\nsummary = "Log in to Oracle."\n'
         'engine = "oracle"\nscript = "oracle.py"\ntags = ["database"]\n'
         'client = "oracle-instantclient"\n',
     )
-    _write(path / "README.md", "# Oracle connection check\n")
+    _write(path / "README.md", "# Oracle connection probe\n")
     return get_kit(KitSource(path.parent, "override"), "oracle")
 
 

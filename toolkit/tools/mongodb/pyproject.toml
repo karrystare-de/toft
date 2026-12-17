@@ -8,7 +8,7 @@ dependencies = ["pymongo>=4.6,<5"]
 package = false
 
 [tool.kit]
-title = "MongoDB connection check"
+title = "MongoDB connection probe"
 summary = "Log in, ping, print server facts, user, roles, privileges and databases. Also Atlas, replica sets, mongos, Cosmos DB for MongoDB."
 engine = "mongodb"
 script = "mongodb.py"

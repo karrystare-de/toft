@@ -1,4 +1,4 @@
-# Cassandra connection check
+# Cassandra connection probe
 
 Log in over CQL, read system.local, print cluster facts, roles, permissions and keyspaces. Also ScyllaDB, DSE, Astra, Amazon Keyspaces.
 
@@ -8,7 +8,7 @@ Log in over CQL, read system.local, print cluster facts, roles, permissions and 
 
 Logs in over the CQL native protocol, reads `system.local` and, on request, prints the cluster facts, the user's roles and permissions, and the keyspaces it may see. Works with Apache Cassandra, ScyllaDB, DataStax Enterprise, DataStax Astra (secure connect bundle) and Amazon Keyspaces.
 
-**Checks:** CQL login, `system.local`, cluster facts, roles, permissions, keyspaces.
+**Probes:** CQL login, `system.local`, cluster facts, roles, permissions, keyspaces.
 
 **Also works with:** ScyllaDB, DSE, Astra (secure connect bundle), Amazon Keyspaces.
 

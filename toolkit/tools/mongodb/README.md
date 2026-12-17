@@ -1,4 +1,4 @@
-# MongoDB connection check
+# MongoDB connection probe
 
 Log in, ping, print server facts, user, roles, privileges and databases. Also Atlas, replica sets, mongos, Cosmos DB for MongoDB.
 
@@ -8,7 +8,7 @@ Log in, ping, print server facts, user, roles, privileges and databases. Also At
 
 Logs in, runs `ping` and, on request, prints the server facts, the authenticated user, its roles and privileges, and the databases it may see. Works with replica sets, sharded clusters (mongos), Atlas (`mongodb+srv://`) and Cosmos DB for MongoDB.
 
-**Checks:** login, `ping`, server facts, topology, user roles and privileges, databases.
+**Probes:** login, `ping`, server facts, topology, user roles and privileges, databases.
 
 **Also works with:** Atlas (`mongodb+srv://`), replica sets, mongos, Cosmos DB for MongoDB, DocumentDB.
 

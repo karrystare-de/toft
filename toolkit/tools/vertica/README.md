@@ -1,4 +1,4 @@
-# Vertica connection check
+# Vertica connection probe
 
 Log in, select 1, print session, roles and grants.
 

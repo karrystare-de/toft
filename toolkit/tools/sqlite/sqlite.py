@@ -1,10 +1,10 @@
-"""SQLite file check.
+"""SQLite file probe.
 
 Opens a SQLite database file (read-only by default), runs ``select 1`` and, on request,
 prints file facts and what this account may do with the file. Uses only Python's built-in
 sqlite3. Run it with::
 
-    uv run sqlite.py            # open check
+    uv run sqlite.py            # open probe
     uv run sqlite.py --all      # plus file facts and access rights
     uv run sqlite.py --json     # machine-readable output
 
@@ -1110,7 +1110,7 @@ def main(
     driver: Any = None,
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
-    return run("SQLite file check.", check, argv=argv, environ=environ, rules=RULES, driver=driver)
+    return run("SQLite file probe.", check, argv=argv, environ=environ, rules=RULES, driver=driver)
 
 
 if __name__ == "__main__":

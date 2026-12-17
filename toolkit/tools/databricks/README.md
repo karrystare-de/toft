@@ -1,4 +1,4 @@
-# Databricks SQL connection check
+# Databricks SQL connection probe
 
 Log in to a SQL warehouse or cluster (PAT or OAuth M2M), SELECT 1, print user, catalogs and schemas.
 
@@ -8,7 +8,7 @@ Log in to a SQL warehouse or cluster (PAT or OAuth M2M), SELECT 1, print user, c
 
 Logs in to a SQL warehouse or an all-purpose cluster with a personal access token or a service principal (OAuth machine-to-machine), runs `SELECT 1` and, on request, prints the user, versions, and the catalogs and schemas this identity can see.
 
-**Checks:** login (PAT, OAuth M2M), `select 1`, catalog, schema, visible catalogs.
+**Probes:** login (PAT, OAuth M2M), `select 1`, catalog, schema, visible catalogs.
 
 **Also works with:** Databricks SQL warehouses, clusters.
 

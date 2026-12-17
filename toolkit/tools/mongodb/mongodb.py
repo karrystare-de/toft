@@ -1,11 +1,11 @@
-"""MongoDB connection check.
+"""MongoDB connection probe.
 
 Logs in, runs ``ping`` and, on request, prints the server facts, the authenticated user, its
 roles and privileges, and the databases it may see. Works with replica sets, sharded clusters
 (mongos), Atlas (``mongodb+srv://``) and Cosmos DB for MongoDB. Self-contained: needs only
 this file, ``.env`` and ``pyproject.toml``. Run it with::
 
-    uv run mongodb.py            # login check
+    uv run mongodb.py            # login probe
     uv run mongodb.py --all      # plus server facts, roles, privileges and databases
     uv run mongodb.py --json     # machine-readable output
 
@@ -1148,7 +1148,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "MongoDB connection check.",
+        "MongoDB connection probe.",
         check,
         argv=argv,
         environ=environ,

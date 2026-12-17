@@ -1,4 +1,4 @@
-# Presto connection check
+# Presto connection probe
 
 Log in (none or password), SELECT 1, print user, catalogs and schemas.
 
@@ -8,7 +8,7 @@ Log in (none or password), SELECT 1, print user, catalogs and schemas.
 
 Logs in to a Presto (prestodb) coordinator, runs `SELECT 1` and, on request, prints the user, the server version, and the catalogs and schemas this user can see.
 
-**Checks:** login (none, password), `select 1`, visible catalogs.
+**Probes:** login (none, password), `select 1`, visible catalogs.
 
 **Also works with:** PrestoDB servers (Ahana, Amazon EMR).
 

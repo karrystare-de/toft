@@ -1,10 +1,10 @@
-"""MySQL / MariaDB connection check.
+"""MySQL / MariaDB connection probe.
 
 Logs in, runs ``select 1`` and, on request, prints account info and grants. Works with
 MySQL-compatible servers too (MariaDB, Percona, TiDB, SingleStore, Aurora MySQL, Azure and
 Cloud SQL). Self-contained: needs only this file, ``.env`` and ``pyproject.toml``. Run it with::
 
-    uv run mysql.py            # login check
+    uv run mysql.py            # login probe
     uv run mysql.py --all      # plus account info and grants
     uv run mysql.py --json     # machine-readable output
 
@@ -1147,7 +1147,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "MySQL / MariaDB connection check.",
+        "MySQL / MariaDB connection probe.",
         check,
         argv=argv,
         environ=environ,

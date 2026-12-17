@@ -8,7 +8,7 @@ dependencies = ["presto-python-client>=0.8,<1"]
 package = false
 
 [tool.kit]
-title = "Presto connection check"
+title = "Presto connection probe"
 summary = "Log in (none or password), SELECT 1, print user, catalogs and schemas."
 engine = "presto"
 script = "presto.py"

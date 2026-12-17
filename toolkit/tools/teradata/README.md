@@ -1,4 +1,4 @@
-# Teradata connection check
+# Teradata connection probe
 
 Log in (TD2, LDAP, Kerberos or JWT), select 1, print session, roles and access rights. Also VantageCloud.
 
@@ -8,7 +8,7 @@ Log in (TD2, LDAP, Kerberos or JWT), select 1, print session, roles and access r
 
 Logs in, runs `select 1` and, on request, prints session facts, roles and access rights. Works with VantageCloud. The teradatasql driver needs no other Teradata software. Run it with::
 
-**Checks:** login (TD2, LDAP), `select 1`, session info, role and database rights.
+**Probes:** login (TD2, LDAP), `select 1`, session info, role and database rights.
 
 **Also works with:** Vantage.
 

@@ -1,4 +1,4 @@
-# Neo4j connection check
+# Neo4j connection probe
 
 Log in over Bolt, RETURN 1, print server, user, roles, privileges and databases. Also clusters and Aura.
 
@@ -8,7 +8,7 @@ Log in over Bolt, RETURN 1, print server, user, roles, privileges and databases.
 
 Logs in over Bolt, runs `RETURN 1` and, on request, prints the server components, the current user, its roles and privileges, and the databases it may see. Works with Neo4j Community and Enterprise, clusters (`neo4j://` routing) and Aura (`neo4j+s://`).
 
-**Checks:** Bolt login (password, token), `RETURN 1`, components, user, roles, privileges, databases.
+**Probes:** Bolt login (password, token), `RETURN 1`, components, user, roles, privileges, databases.
 
 **Also works with:** clusters, Aura.
 
