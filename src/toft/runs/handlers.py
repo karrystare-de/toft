@@ -442,8 +442,10 @@ FINISHER = "sessions"  # the module that finishes sessions: session_finished's o
 
 
 class SessionFinished(Handler):
-    """End each run a finished session left running: its process is gone, so it shows as
-    interrupted. Run by the sessions module as it finishes the session, never a run itself."""
+    """End each run a finished session left running, so it shows as interrupted.
+
+    Its process is gone. The sessions module runs it as it finishes the session; it is never
+    a run itself."""
 
     name = "runs.session_finished"
     module = "runs"

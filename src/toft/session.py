@@ -618,7 +618,7 @@ class Session(_Facades):
         if owner is None:
             return choice
         if choice.tenant not in (None, owner):
-            raise tenant_mismatch(str(resume), owner, choice.tenant)
+            raise token_mismatch(str(resume), owner, choice.tenant)
         locked = locked_tenant()
         if locked is not None and locked != owner:
             raise token_locked_out(str(resume), owner, locked)
@@ -786,10 +786,10 @@ def own_context(dispatcher: Dispatcher, fallback: TenantContext) -> TenantContex
     return tenant if isinstance(tenant, TenantContext) else fallback
 
 
-def tenant_mismatch(token: str, owner: str, named: str) -> HandlerError:
+def token_mismatch(token: str, owner: str, named: str) -> HandlerError:
     """TENANT_MISMATCH: session `token` belongs to `owner`, and the caller named `named`."""
     return HandlerError(
-        ErrorCategory.INVALID_INPUT,
+        ErrorCategory.PERMISSION,  # as TENANT_LOCKED: it guards the tenant's data
         "TENANT_MISMATCH",
         f"session {token} belongs to tenant {owner!r}, not {named!r}: a session never "
         "changes tenant",

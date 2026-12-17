@@ -185,8 +185,10 @@ class Close(_Bookkeeping):
 
 
 class Resume(_SessionOnly):
-    """Finish the session this one carries on from (the notebook's own, a token, or @last),
-    and every expired session whose process is gone."""
+    """Finish the session this one carries on from, and every expired gone one.
+
+    It carries on from the notebook's own open session, the one a token names, or the
+    tenant's most recent one (@last), and never from one that expired or is still live."""
 
     name = "sessions.resume"
     params_cls = ResumeParams
@@ -317,8 +319,10 @@ class ListSessions(Handler):
 
 
 class Finish(Handler):
-    """Finish an open session whose process is gone: its temp scopes are cleared, its runs
-    end, and it is listed no more."""
+    """Finish an open session whose process is gone, so it is listed no more.
+
+    Its temp scopes are cleared and its runs end. One open in a live process is SESSION_LIVE:
+    close it where it runs."""
 
     name = "sessions.finish"
     module = "sessions"

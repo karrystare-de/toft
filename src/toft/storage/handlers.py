@@ -518,8 +518,10 @@ class TempSweep(_Temp):
 
 
 class TempFinish(_Temp):
-    """Discard the temp scopes of a session that is gone, for the sessions module finishing
-    it (SESSION_LIVE while it holds its lock)."""
+    """Discard every temp scope of a session that is gone, which is being finished.
+
+    The sessions module runs it as it finishes the session; SESSION_LIVE while the session
+    holds its lock."""
 
     name = "storage.temp_finish"
     params_cls = TempFinishParams
