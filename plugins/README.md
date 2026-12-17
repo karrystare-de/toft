@@ -132,4 +132,4 @@ class Say(Handler):
   and no `TOFT_TENANT`.
 - Run one plugin's tests with `uv run pytest plugins/<name>`. Set up the workspace first with
   `uv sync --all-packages --all-extras`, which installs every plugin.
-- Cover the failure paths, and check that no secret appears in output, errors or stored runs.
+- Cover the failure paths, and make sure no secret appears in output, errors or stored runs.

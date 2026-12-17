@@ -66,7 +66,8 @@ A result also has, in the process only:
 - `ok`: whether the call did not fail (a `PARTIAL` result is ok).
 - `raise_for_error()`: the result itself, or, when it failed, its first error raised as a
   `HandlerError` with the error's category, code, message and hint. A failed result with no
-  error raises `FAILED_WITHOUT_ERROR`.
+  error raises `FAILED_WITHOUT_ERROR`, the error `failed_without_error(operation, run_id)`
+  in `toft.contracts.result` builds; the Dispatcher gives such a result the same error.
 
 ```python
 failed = ExecutionResult(

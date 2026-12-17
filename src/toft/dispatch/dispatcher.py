@@ -27,24 +27,33 @@ import dataclasses
 import logging
 import re
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextvars import ContextVar
-from typing import Any, Protocol
+from typing import Any, Protocol, get_args
 
 from toft.contracts import ExecutionResult, Issue, Status
+from toft.contracts.result import failed_without_error
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.params import GLOBAL_FLAG_NAMES, global_flag_clashes, parse, sanitize
 from toft.dispatch.executor import Executor, RuntimeCall
-from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request, Tenant
+from toft.dispatch.handler import (
+    Handler,
+    HandlerContext,
+    Outcome,
+    Request,
+    RunsIn,
+    SafetyTier,
+    Tenant,
+)
 from toft.dispatch.module import ModuleSpec
 
 log = logging.getLogger("toft.dispatch")
 
 MAX_DEPTH = 8  # child dispatch nesting; deeper means a cycle
-SAFETY_TIERS = ("S0", "S1", "S2")
-RUNS_IN = ("main", "runtime")
+SAFETY_TIERS: tuple[str, ...] = get_args(SafetyTier)
+RUNS_IN: tuple[str, ...] = get_args(RunsIn)
 SESSION_CALLER = "session"  # the caller of what a session runs for itself (its temp sweep)
 # what `dispatch` and `context.dispatch` take themselves: a param of these names could never
 # be passed
@@ -110,7 +119,7 @@ class Dispatcher:
         self._ops: dict[str, type[Handler]] = {}
         self._ready: dict[str, Handler] = {}
         self._started: list[Handler] = []  # every handler whose init ran, in start order
-        self._failed: dict[str, Handler] = {}  # the last failed init of each operation
+        self._failed_inits: dict[str, Handler] = {}  # the last failed init of each operation
         self._contexts: list[HandlerContext] = []  # every context given out, for child calls
         # the runs this thread is inside, outermost first: a child's parent is the last one
         self._runs: ContextVar[tuple[str, ...]] = ContextVar(f"toft-runs-{id(self)}", default=())
@@ -187,12 +196,15 @@ class Dispatcher:
         that is never recorded; `from_cli` takes text for numbers and yes/no. A top-level
         call has no caller: only child dispatch (`HandlerContext.dispatch`) sets one, so no
         caller can be forged from outside a handler."""
-        return self._dispatch(operation, value, None, None, from_cli, raw)
+        return self._dispatch(
+            operation, value, caller=None, parent_run_id=None, from_cli=from_cli, raw=raw
+        )
 
     def _dispatch(
         self,
         operation: str,
         value: Any,
+        *,
         caller: str | None,
         parent_run_id: str | None,
         from_cli: bool,
@@ -209,18 +221,20 @@ class Dispatcher:
         except HandlerError as exc:
             return _failed(run_id, operation, exc)
         except Exception as exc:  # a params class's own bug: its message may hold a value
-            return _failed_with(run_id, operation, unexpected(exc, operation, run_id))
+            return _failed_with(run_id, operation, _unexpected(run_id, operation, exc))
         request = Request(run_id, operation, params, value, caller, parent_run_id)
         note = self._record(
             "started",
-            run_id=run_id,
-            operation=operation,
-            module=cls.module,
-            safety_tier=cls.safety_tier,
-            caller=caller,
-            parent_run_id=parent_run_id,
-            environment=self.tenant.environment if self.tenant else None,
-            params=kept,
+            lambda: self._store.started(
+                run_id=run_id,
+                operation=operation,
+                module=cls.module,
+                safety_tier=cls.safety_tier,
+                caller=caller,
+                parent_run_id=parent_run_id,
+                environment=self.tenant.environment if self.tenant else None,
+                params=kept,
+            ),
         )
         token = self._runs.set((*runs, run_id))
         try:
@@ -230,7 +244,8 @@ class Dispatcher:
                 result = dataclasses.replace(result, warnings=(*result.warnings, note))
             return result
         except BaseException as exc:  # Ctrl-C, SIGTERM: the run did not finish
-            self._record("cancelled", run_id, type(exc).__name__)
+            reason = type(exc).__name__
+            self._record("cancelled", lambda: self._store.cancelled(run_id, reason))
             raise
         finally:
             self._runs.reset(token)
@@ -248,7 +263,14 @@ class Dispatcher:
             return _failed(new_id(), operation, _not_a_handler_context(context.module))
         runs = self._runs.get()
         parent = runs[-1] if runs else None
-        return self._dispatch(operation, value, context.module, parent, False, params)
+        return self._dispatch(
+            operation,
+            value,
+            caller=context.module,
+            parent_run_id=parent,
+            from_cli=False,
+            raw=params,
+        )
 
     def _outcome(self, cls: type[Handler], request: Request) -> ExecutionResult:
         """The result of running the request, a failure included."""
@@ -262,7 +284,7 @@ class Dispatcher:
         except HandlerError as exc:
             result = _failed(run_id, operation, exc)
         except Exception as exc:  # a bug in a handler: report the type only
-            result = _failed_with(run_id, operation, unexpected(exc, operation, run_id))
+            result = _failed_with(run_id, operation, _unexpected(run_id, operation, exc))
         if notes:
             result = dataclasses.replace(result, warnings=(*result.warnings, *notes))
         return result
@@ -279,7 +301,7 @@ class Dispatcher:
             self._check_open()
             if self._executor is None:
                 module = self.executor_module()
-                if module is None:  # the preflight checked; only a racing registry gets here
+                if module is None:  # the preflight found one; only a racing registry gets here
                     raise _no_executor(None)
                 self._executor = self._specs[module].executor(self._context(module))
             return self._executor
@@ -349,7 +371,7 @@ class Dispatcher:
             handler = self._ready.get(cls.name)
             if handler is not None:
                 return handler
-            failed = self._failed.pop(cls.name, None)
+            failed = self._failed_inits.pop(cls.name, None)
             if failed is not None:
                 self._started.remove(failed)
                 notes.extend(_shut_down(failed))
@@ -358,22 +380,24 @@ class Dispatcher:
             try:
                 handler.init(self._context(cls.module))
             except HandlerError:
-                self._failed[cls.name] = handler
+                self._failed_inits[cls.name] = handler
                 raise
             except Exception as exc:  # its message may hold what it failed to open
-                self._failed[cls.name] = handler
+                self._failed_inits[cls.name] = handler
                 raise _internal(
                     "HANDLER_INIT_FAILED",
                     f"{type(exc).__name__} while starting {cls.name}",
-                    "Check the module's config and drivers (toft doctor), then try again.",
+                    "Run `toft doctor` to see whether the module's config and drivers work, "
+                    "then try again.",
                 ) from None
             self._ready[cls.name] = handler
             return handler
 
-    def _record(self, event: str, *args: Any, **kwargs: Any) -> Issue | None:
-        """Write one run event; a failure becomes a note on the result, never an error."""
+    def _record(self, event: str, write: Callable[[], None]) -> Issue | None:
+        """Write one run event (`event` names it in the log); a failure becomes a note on
+        the result, never an error."""
         try:
-            getattr(self._store, event)(*args, **kwargs)
+            write()
             return None
         except Exception as exc:  # run history must never break the run itself
             why = exc.code if isinstance(exc, HandlerError) else type(exc).__name__
@@ -382,7 +406,7 @@ class Dispatcher:
                 "Another toft process is writing the run history; later runs are recorded "
                 "once it is free (see them with: toft runs list)."
                 if why == "CATALOG_BUSY"
-                else "Check the free disk space and the permissions of the tenant's catalogs "
+                else "Free some disk space or fix the permissions of the tenant's catalogs "
                 "folder; toft doctor looks at the run history too."
             )
             return Issue(
@@ -392,9 +416,9 @@ class Dispatcher:
             )
 
     def _finish(self, result: ExecutionResult) -> Issue | None:
-        failed = self._record("finished", result)
+        failed = self._record("finished", lambda: self._store.finished(result))
         if failed:  # once more: a short lock should not leave the run `running`
-            failed = self._record("finished", result)
+            failed = self._record("finished", lambda: self._store.finished(result))
         return failed
 
     # -- shutdown ---------------------------------------------------------------------
@@ -407,7 +431,7 @@ class Dispatcher:
             executor, self._executor = self._executor, None
             handlers, self._started = self._started[::-1], []
             self._ready.clear()
-            self._failed.clear()
+            self._failed_inits.clear()
             self._contexts.clear()
         problems: list[Issue] = []
         interrupted: BaseException | None = None
@@ -471,7 +495,7 @@ def _child_only(cls: type[Handler]) -> HandlerError:
     )
 
 
-def unexpected(exc: BaseException, operation: str, run_id: str) -> Issue:
+def _unexpected(run_id: str, operation: str, exc: BaseException) -> Issue:
     """A bug's error, safe to keep: the exception's type only (a driver's message can hold a
     connection string or a bound value)."""
     return Issue(
@@ -495,14 +519,7 @@ def _failed_with(run_id: str, operation: str, error: Issue) -> ExecutionResult:
 def _result(run_id: str, operation: str, o: Outcome) -> ExecutionResult:
     errors = o.errors
     if o.status is Status.FAILED and not errors:
-        errors = (
-            Issue(
-                "FAILED_WITHOUT_ERROR",
-                f"{operation} failed without saying why",
-                f"This is a bug in toft or its plugin; report it with run id {run_id}.",
-                ErrorCategory.INTERNAL,
-            ),
-        )
+        errors = (failed_without_error(operation, run_id),)
     return ExecutionResult(
         run_id=run_id,
         operation=operation,

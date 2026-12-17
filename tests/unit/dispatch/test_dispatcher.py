@@ -383,7 +383,7 @@ class UrlParams(Params):
     url: str
 
     def __post_init__(self) -> None:
-        if "@" in self.url:  # a params class's own check, and a careless message
+        if "@" in self.url:  # a params class's own rule, and a careless message
             raise ValueError(f"url holds a login: {self.url}")
 
 
@@ -446,9 +446,14 @@ def test_an_outcome_that_cannot_be_a_result_is_unexpected_error_and_recorded_as_
         ]
 
 
-def test_a_failure_without_an_error_gets_one():
-    e = err(make().dispatch("a.silent"))
+def test_a_failure_without_an_error_gets_one_the_same_as_raise_for_error_gives():
+    res = make().dispatch("a.silent")
+    e = err(res)
     assert (e.code, e.category) == ("FAILED_WITHOUT_ERROR", ErrorCategory.INTERNAL)
+    bare = ExecutionResult(run_id=res.run_id, operation="a.silent", status=Status.FAILED)
+    with pytest.raises(HandlerError) as raised:
+        bare.raise_for_error()
+    assert Issue.from_error(raised.value) == e
 
 
 # -- run history ------------------------------------------------------------------------

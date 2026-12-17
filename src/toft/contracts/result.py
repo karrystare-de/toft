@@ -60,14 +60,7 @@ class ExecutionResult:
         """The result itself, or its first error raised as a HandlerError when it failed."""
         if self.status is not Status.FAILED:
             return self
-        if not self.errors:
-            raise HandlerError(
-                ErrorCategory.INTERNAL,
-                "FAILED_WITHOUT_ERROR",
-                f"{self.operation} failed without saying why",
-                f"This is a bug in toft; report it with run id {self.run_id}.",
-            )
-        e = self.errors[0]
+        e = self.errors[0] if self.errors else failed_without_error(self.operation, self.run_id)
         raise HandlerError(e.category or ErrorCategory.INTERNAL, e.code, e.message, e.hint)
 
     def to_dict(self) -> dict[str, Any]:
@@ -106,3 +99,13 @@ class ExecutionResult:
 def _issues(data: Any, key: str, where: str) -> tuple[Issue, ...]:
     raw = field_of(data, key, list, where, [])
     return tuple(Issue.from_dict(x, f"{where}.{key}[{i}]") for i, x in enumerate(raw))
+
+
+def failed_without_error(operation: str, run_id: str) -> Issue:
+    """The error of a run that failed without saying why: a bug in its handler."""
+    return Issue(
+        "FAILED_WITHOUT_ERROR",
+        f"{operation} failed without saying why",
+        f"This is a bug in toft or its plugin; report it with run id {run_id}.",
+        ErrorCategory.INTERNAL,
+    )
