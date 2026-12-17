@@ -917,6 +917,54 @@ def _read(path: ScopedPath) -> bytes | None:
     return path.read_bytes() if path.is_file() else None
 
 
+def _put_back(project: Project, kept: Mapping[str, bytes | None]) -> None:
+    """The project's files as `kept` holds them; one it held as None is removed."""
+    for name, data in kept.items():
+        if data is None:
+            (project.files / name).unlink(missing_ok=True)
+        else:
+            (project.files / name).write_bytes(data)
+
+
+def dry_run(
+    runner: Runner, project: Project, words: Sequence[str], failed: Failed
+) -> list[dict[str, str | None]]:
+    """What uv `words` would change in uv.lock, by package: uv runs on the project's files,
+    which are then put back as they were, whatever uv did (`uv add` and `uv remove` have no
+    dry run of their own, uv 0.13.1)."""
+    kept = {name: _read(project.files / name) for name in WATCHED}
+    try:
+        run_uv(runner, project, words, failed)
+        after = _read(project.files / "uv.lock")
+    finally:
+        _put_back(project, kept)
+    return lock_changes(kept["uv.lock"], after)
+
+
+def lock_changes(before: bytes | None, after: bytes | None) -> list[dict[str, str | None]]:
+    """The packages whose version differs between two uv.lock files (None where one has no
+    such package), by name."""
+    old, new = _locked(before), _locked(after)
+    names = sorted({*old, *new} - {n for n in old.keys() & new.keys() if old[n] == new[n]})
+    return [{"name": n, "before": old.get(n), "after": new.get(n)} for n in names]
+
+
+def _locked(lock: bytes | None) -> dict[str, str | None]:
+    if lock is None:
+        return {}
+    try:
+        meta = tomllib.loads(lock.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+        raise HandlerError(
+            ErrorCategory.EXTERNAL,
+            "UV_OUTPUT_UNREADABLE",
+            "the uv.lock uv wrote could not be read",
+            "Look at uv --version: toft reads uv.lock as uv 0.13 writes it, then retry.",
+        ) from None
+    packages = [p for p in _listed(meta.get("package")) if isinstance(p, Mapping)]
+    return {p["name"]: p.get("version") for p in packages if isinstance(p.get("name"), str)}
+
+
 def _take_back_credentials(
     project: Project, kept: Mapping[str, bytes | None], credentials: Sequence[str], code: int
 ) -> None:
@@ -933,11 +981,7 @@ def _take_back_credentials(
             written.append(name)
     if not written:
         return
-    for name, data in kept.items():
-        if data is None:
-            (project.files / name).unlink(missing_ok=True)
-        else:
-            (project.files / name).write_bytes(data)
+    _put_back(project, kept)
     raise UvFailed(
         "UV_WROTE_SECRET",
         f"uv wrote a login of main's index variables into {' and '.join(written)} of "

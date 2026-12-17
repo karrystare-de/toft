@@ -674,6 +674,57 @@ def test_uv_pip_install_of_a_wheel_or_from_the_index_is_kept(d, project, fake):
     )
 
 
+def locked(**versions: str) -> str:
+    """A uv.lock holding these packages at these versions."""
+    entries = [f'[[package]]\nname = "{name}"\nversion = "{version}"\n'
+               for name, version in versions.items()]  # fmt: skip
+    return "version = 1\n\n" + "\n".join(entries)
+
+
+DRY_RUNS = [
+    ("storage.add", {"packages": ("polars>=1", "httpx")}, "add",
+     ["add", "--python", PY, "--project", "{root}", "--no-sync", "polars>=1", "httpx"]),
+    ("storage.remove", {"packages": ("six", "httpx")}, "remove",
+     ["remove", "--python", PY, "--project", "{root}", "--no-sync", "six", "httpx"]),
+    ("storage.upgrade", {}, "lock", ["lock", "--python", PY, "--project", "{root}", "--upgrade"]),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("op", "params", "command", "argv"), DRY_RUNS)
+def test_a_dry_run_lists_what_the_lock_would_change_and_changes_nothing(
+    d, project, fake, op, params, command, argv
+):
+    """uv changes the project's files, then toft puts them back: the report lists the
+    change uv made to uv.lock, by package. No sync."""
+    lock, pyproject = project / "uv.lock", project / "pyproject.toml"
+    lock.write_text(locked(p="0.1.0", six="1.16.0", httpx="0.27.0"), encoding="utf-8")
+    before = {path: path.read_bytes() for path in (lock, pyproject)}
+
+    def changes(call: Call) -> None:  # as uv would
+        pyproject.write_bytes(before[pyproject] + b"\n# changed\n")
+        lock.write_text(locked(p="0.1.0", six="1.17.0", polars="1.2.0"), encoding="utf-8")
+
+    fake.does[command] = changes
+    report = ok(d.dispatch(op, scope="p", dry_run=True, **params))
+    assert report["dry_run"] is True and report["changes"] == [
+        {"name": "httpx", "before": "0.27.0", "after": None},
+        {"name": "polars", "before": None, "after": "1.2.0"},
+        {"name": "six", "before": "1.16.0", "after": "1.17.0"},
+    ]
+    assert fake.argvs == [[w.replace("{root}", str(project)) for w in argv]]
+    assert {path: path.read_bytes() for path in (lock, pyproject)} == before
+
+
+def test_a_dry_run_that_fails_changes_nothing_either(d, project, fake):
+    lock = project / "uv.lock"
+    assert not lock.exists()
+    fake.does["add"] = lambda call: lock.write_text(locked(x="1"), encoding="utf-8")
+    fake.exits["add"] = 1
+    result = d.dispatch("storage.add", scope="p", packages=("x",), dry_run=True)
+    err(result, "UV_FAILED")
+    assert not lock.exists() and result.report["exit_code"] == 1
+
+
 def test_lock_runs_uv_lock(d, project, fake):
     assert ok(d.dispatch("storage.lock", scope="p"))["exit_code"] == 0
     assert fake.argvs == [["lock", "--python", PY, "--project", str(project)]]

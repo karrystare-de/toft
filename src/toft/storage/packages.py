@@ -53,6 +53,9 @@ class UvParams(Params):
 class PackagesParams(Params):
     scope: str = field(metadata=PROJECT_FIELD)
     packages: tuple[str, ...] = field(metadata=_PACKAGES)
+    dry_run: bool = field(
+        default=False, metadata={"help": "Only list what would change in uv.lock; no sync."}
+    )
 
     def __post_init__(self) -> None:
         # before the run is recorded: a URL with a token in it never reaches run history
@@ -120,15 +123,26 @@ class PackageHandler(ProjectHandler):
 
     def uv_on_project(self, project: uv.Project, command: str, *flags: str) -> int:
         """`uv COMMAND --python PYTHON --project ROOT FLAGS...`."""
-        words = [*command.split(), "--python", project.python, "--project", str(project.root)]
         failed = partial(uv.uv_failed, project.scope, command)
-        return uv.run_uv(self, project, [*words, *flags], failed)
+        return uv.run_uv(self, project, on_project(project, command, *flags), failed)
 
     def change(self, p: PackagesParams, project: uv.Project, command: str) -> dict[str, Any]:
         """`uv add` or `uv remove` the packages without a sync, then toft's own sync."""
-        self.uv_on_project(project, command, "--no-sync", *p.packages)
-        code = uv.sync(self, project)
-        return {"packages": list(p.packages), "exit_code": code}
+        return self.lock_then_sync(p, project, command, "--no-sync", *p.packages)
+
+    def lock_then_sync(
+        self, p: PackagesParams, project: uv.Project, command: str, *flags: str
+    ) -> dict[str, Any]:
+        """`uv COMMAND` on the project, then toft's own sync; with `dry_run`, only what it
+        would change in uv.lock (`uv.dry_run`)."""
+        words = on_project(project, command, *flags)
+        failed = partial(uv.uv_failed, project.scope, command)
+        report: dict[str, Any] = {"packages": list(p.packages)}
+        if p.dry_run:
+            changes = uv.dry_run(self, project, words, failed)
+            return {**report, "dry_run": True, "changes": changes, "exit_code": 0}
+        uv.run_uv(self, project, words, failed)
+        return {**report, "exit_code": uv.sync(self, project)}
 
     def uv_json(self, project: uv.Project, words: list[str], failed: uv.Failed) -> Any:
         """uv `words`, whose answer on stdout is JSON: the answer, None when it is not."""
@@ -153,6 +167,11 @@ class PackageHandler(ProjectHandler):
                 f"Make it, then retry: toft storage sync {project.scope}",
             )
         return python
+
+
+def on_project(project: uv.Project, command: str, *flags: str) -> list[str]:
+    """uv's words for `COMMAND` on the project and its Python, then `flags`."""
+    return [command, "--python", project.python, "--project", str(project.root), *flags]
 
 
 def _need_packages(p: PackagesParams, scope: str, operation: str) -> None:
@@ -261,9 +280,7 @@ class Upgrade(PackageHandler):
 
     def act(self, p: UpgradeParams, project: uv.Project, first: None) -> dict[str, Any]:
         flags = [w for name in p.packages for w in ("--upgrade-package", name)] or ["--upgrade"]
-        self.uv_on_project(project, "lock", *flags)
-        code = uv.sync(self, project)
-        return {"packages": list(p.packages), "exit_code": code}
+        return self.lock_then_sync(p, project, "lock", *flags)
 
 
 class Outdated(PackageHandler):

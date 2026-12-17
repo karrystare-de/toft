@@ -450,10 +450,10 @@ toft storage uv work/fx -- export -o requirements.txt
 
 | Operation | Tier | What uv runs |
 |---|---|---|
-| `add SCOPE PKG...`, `remove SCOPE PKG...` | S1 | `uv add` / `uv remove --no-sync`, then toft's sync |
+| `add SCOPE PKG...`, `remove SCOPE PKG...` | S1 | `uv add` / `uv remove --no-sync`, then toft's sync. `--dry-run` lists what would change in `uv.lock` (`changes`: name, before, after) and changes nothing |
 | `sync SCOPE` | S1 | toft's own sync, the same one a task runs first (see "The project's code never sees the index") |
 | `lock SCOPE` | S1 | `uv lock` |
-| `upgrade SCOPE [PKG...]` | S1 | `uv lock --upgrade` (or `--upgrade-package PKG` each), then toft's sync |
+| `upgrade SCOPE [PKG...]` | S1 | `uv lock --upgrade` (or `--upgrade-package PKG` each), then toft's sync. `--dry-run` as for `add` |
 | `outdated SCOPE` | S0 | `uv pip list --outdated` on the project's venv (`VENV_MISSING` before a sync) |
 | `python_pin SCOPE PYTHON` | S1 | `uv python pin PYTHON` (`3.13` or `3.13.1`; uv refuses one outside `requires-python`), then toft's sync. A version no Python answers, installed or to download, is `PYTHON_NOT_FOUND` before anything changes; a sync that fails puts the old pin back |
 | `uv SCOPE ARGS...` | S1 | any uv command that stays on the project (below) |

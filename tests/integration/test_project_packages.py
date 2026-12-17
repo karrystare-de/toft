@@ -302,3 +302,13 @@ def test_the_project_s_build_code_never_sees_mains_index_variables(d, root, inde
     seen.unlink()
     passes(d.dispatch("storage.test", scope="p"))  # a task's sync: the same
     assert not seen.exists() or json.loads(seen.read_text("utf-8")) == []
+
+
+def test_a_dry_run_lists_the_lock_s_change_and_changes_nothing(d, root):
+    passes(d.dispatch("storage.sync", scope="p"))
+    files = {name: (root / name).read_bytes() for name in ("pyproject.toml", "uv.lock")}
+    report = passes(d.dispatch("storage.add", scope="p", packages=("six<1.17",), dry_run=True))
+    (six,) = [c for c in report["changes"] if c["name"] == "six"]
+    assert six["before"] is None and six["after"].startswith("1.16")
+    assert {name: (root / name).read_bytes() for name in files} == files
+    assert in_venv(root, "import importlib.util as u; print(u.find_spec('six'))") == "None"
