@@ -17,6 +17,7 @@ import pytest
 
 from toft import modules
 from toft.contracts import ExecutionResult, Issue, Status
+from toft.core.errors import ErrorCategory
 from toft.core.names import TENANT_NAME_RULE
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
@@ -257,3 +258,66 @@ def test_an_existing_toft_home_keeps_its_mode(tenants):
     home.chmod(chosen)
     ok(tenants.dispatch("tenant.create", name="acme"))
     assert mode(home) == chosen
+
+
+AREAS = ("", "catalogs", "files", "temp")  # the tenant's folder, then the three it holds
+
+
+def unlink(path: Path) -> None:
+    """Remove the link at `path`, not what it leads to: a symlink, or a junction (a folder)."""
+    if path.is_junction():
+        path.rmdir()
+    else:
+        path.unlink()
+
+
+@pytest.mark.parametrize("area", AREAS)
+def test_a_link_where_a_new_tenants_folder_goes_is_refused(create, tenants, link, link_kind, area):
+    """A link planted at a new tenant's folder, or at one of its three, would make the new
+    tenant read and write another tenant's data: the create is refused and records nothing."""
+    home = create("beta")
+    gamma = home / "tenants" / "gamma"
+    if area:
+        gamma.mkdir()
+    link(gamma / area if area else gamma, home / "tenants" / "beta" / area, link_kind)
+    e = err(tenants.dispatch("tenant.create", name="gamma"))
+    assert (e.code, e.category) == ("TENANT_FOLDER_BLOCKED", ErrorCategory.CONFLICT)
+    planted = "/".join(filter(None, ("tenants/gamma", area)))
+    assert e.message == f"{planted} is a link, not a folder of its own"
+    assert "toft did not make it" in e.hint and "create the tenant again" in e.hint
+    assert "gamma" not in stored(home)
+
+
+def test_a_link_at_personal_or_the_tenants_folder_is_refused_too(
+    tenants, link, link_kind, tmp_path
+):
+    home = toft_home()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (home / "tenants").mkdir(parents=True)
+    link(home / "tenants" / "personal", elsewhere, link_kind)
+    e = err(tenants.dispatch("tenant.create", name="acme"))
+    assert (e.code, e.message.split(" is ")[0]) == ("TENANT_FOLDER_BLOCKED", "tenants/personal")
+    assert not (home / "tenants.sqlite").exists() or stored(home) == {}  # nothing recorded
+    unlink(home / "tenants" / "personal")
+    (home / "tenants").rmdir()
+    link(home / "tenants", elsewhere, link_kind)
+    e = err(tenants.dispatch("tenant.create", name="acme"))
+    assert e.code == "TENANT_FOLDER_BLOCKED" and e.message.startswith("tenants is a link")
+
+
+@pytest.mark.parametrize("area", AREAS)
+def test_a_file_where_a_new_tenants_folder_goes_is_refused_with_how_to_fix_it(
+    create, tenants, area
+):
+    home = create("beta")
+    blocked = home / "tenants" / "eps" / area if area else home / "tenants" / "eps"
+    blocked.parent.mkdir(parents=True, exist_ok=True)
+    blocked.write_text("x", encoding="utf-8")
+    e = err(tenants.dispatch("tenant.create", name="eps"))
+    assert e.code == "TENANT_FOLDER_BLOCKED"
+    assert e.message == f"{blocked.relative_to(home).as_posix()} is a file, not a folder"
+    assert str(blocked) in e.hint and "create the tenant again" in e.hint
+    assert "eps" not in stored(home)
+    blocked.unlink()  # moved aside, as the hint says: now it works
+    assert ok(tenants.dispatch("tenant.create", name="eps"))["name"] == "eps"

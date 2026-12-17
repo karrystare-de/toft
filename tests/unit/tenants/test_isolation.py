@@ -6,9 +6,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+import pytest
+
 from toft.contracts import Status
 from toft.core.catalog import Catalog
 from toft.core.config import ModuleConfig
+from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.core.tenant import refuse_other_tenant, resolve_tenant, toft_home
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
@@ -105,3 +108,23 @@ def test_nothing_of_tenant_a_is_reachable_through_tenant_b(create):
     held = [p for p in beta.root.rglob("*") if p.is_file()]
     assert held  # B's catalog and file are there to be searched
     assert not [p for p in held if MARKER in p.name or MARKER.encode() in p.read_bytes()]
+
+
+@pytest.mark.parametrize("planted", ["", "catalogs", "files"])
+def test_a_link_planted_at_a_new_tenants_folder_reaches_nothing_of_another(
+    create, tenants, link, link_kind, planted
+):
+    """A link at gamma's folder (or one of its own) to acme's would hand gamma acme's rows and
+    files: gamma is not made, so no session can open in it."""
+    home = create("acme")
+    with in_tenant("acme") as a:
+        assert a.dispatch("notes.add", title=MARKER).status is Status.SUCCESS
+    gamma = home / "tenants" / "gamma"
+    if planted:
+        gamma.mkdir()
+    link(gamma / planted if planted else gamma, home / "tenants" / "acme" / planted, link_kind)
+    created = tenants.dispatch("tenant.create", name="gamma")
+    assert created.errors[0].code == "TENANT_FOLDER_BLOCKED"
+    with pytest.raises(HandlerError) as e:
+        in_tenant("gamma")
+    assert e.value.code == "TENANT_NOT_FOUND"

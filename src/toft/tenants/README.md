@@ -23,7 +23,10 @@ TOFT_HOME/
 ```
 
 On Linux and macOS the folders are made at mode 0700 and the tenant list at 0600: only you can
-read them.
+read them. `tenant.create` makes each folder itself, and refuses a link (a symlink or a
+junction) or a file where one goes: a link there would let the new tenant read and write
+wherever it leads, another tenant's folder included. Folders left by a create that stopped
+part way are taken over.
 
 ## Create your first tenant
 
@@ -100,6 +103,7 @@ to a tenant: every tenant may read it. A personal session reaches no tenant's fo
 | `INVALID_NAME` | The name breaks `^[a-z0-9][a-z0-9_-]{0,99}$` or is a Windows reserved name (`con`, `nul`, `com1`, ...). | The rule. |
 | `TENANT_NAME_RESERVED` | `tenant.create personal`. | Pick another name. |
 | `TENANT_EXISTS` | The name is taken. | `toft tenant show NAME`, or another name. |
+| `TENANT_FOLDER_BLOCKED` | A link or a file is where one of the tenant's folders goes. | Move it aside, then create the tenant again. |
 | `TENANT_NOT_FOUND` | No tenant has that name. | The closest name and every tenant, or `toft tenant create NAME`. |
 | `PERSONAL_NOT_ARCHIVABLE` | `tenant.archive personal`. | Personal is never archived. |
 | `TENANT_REQUIRED` | No tenant named, and not exactly one employer tenant. | The tenants, or `toft tenant create NAME`. |

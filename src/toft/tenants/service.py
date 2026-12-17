@@ -30,7 +30,8 @@ def create(home: Path, name: str, display_name: str | None = None) -> Report:
     if name == PERSONAL:
         raise _reserved()
     if not home.exists():  # an existing home may be a folder the owner chose: keep its mode
-        _make_folder(home)
+        home.mkdir(mode=0o700, parents=True, exist_ok=True)  # two creates may race to it
+        home.chmod(0o700)  # mkdir's mode is masked by the umask
     with TenantCatalog.at(home) as catalog, catalog.transaction():
         # inside the write lock: a create running at the same moment waits for this one
         if catalog.record(name) is not None:
@@ -86,17 +87,22 @@ def _find(catalog: TenantCatalog, name: str) -> TenantRecord:
 def _add(catalog: TenantCatalog, home: Path, name: str, display_name: str | None) -> TenantRecord:
     """Lay out tenant `name`'s folders, then write its row. Folders left by a create that
     stopped before its row are taken over, with what they hold."""
-    _make_folder(home / TENANTS)
-    for folder in TenantContext.at(home, name).folders.values():
-        _make_folder(folder)
+    for folder in (home / TENANTS, *TenantContext.at(home, name).folders.values()):
+        _make_folder(home, folder)
     catalog.add(name, display_name)
     return _find(catalog, name)
 
 
-def _make_folder(path: Path) -> None:
-    """`path` at mode 0700, made if missing: only the owner may read a tenant's folders."""
-    path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path.chmod(0o700)  # mkdir's mode is masked by the umask, and a half-made folder kept its own
+def _make_folder(home: Path, folder: Path) -> None:
+    """`folder` at mode 0700, made if missing: only the owner may read a tenant's folders. A
+    link there (a symlink or a junction) is refused, as it would make the new tenant read and
+    write wherever it leads, another tenant's folder included; so is a file."""
+    if folder.is_symlink() or folder.is_junction():
+        raise _blocked(home, folder, "a link, not a folder of its own")
+    if folder.exists() and not folder.is_dir():
+        raise _blocked(home, folder, "a file, not a folder")
+    folder.mkdir(mode=0o700, exist_ok=True)
+    folder.chmod(0o700)  # mkdir's mode is masked by the umask; a half-made folder kept its own
 
 
 def _report(home: Path, record: TenantRecord) -> Report:
@@ -124,6 +130,16 @@ def _exists(name: str) -> HandlerError:
         "TENANT_EXISTS",
         f"tenant {name!r} already exists",
         f"See it with: toft tenant show {name}. Or pick another name.",
+    )
+
+
+def _blocked(home: Path, folder: Path, what: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "TENANT_FOLDER_BLOCKED",
+        f"{folder.relative_to(home).as_posix()} is {what}",
+        f"toft keeps a tenant's data there, and toft did not make it: move {folder} aside, "
+        "then create the tenant again.",
     )
 
 
