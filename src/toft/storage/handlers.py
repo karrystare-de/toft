@@ -44,7 +44,11 @@ class CreateParams(Params):
     )
     kind: Kind = field(
         default="folder",
-        metadata={"help": "folder (the default), project or lake; fixed once created."},
+        metadata={
+            "help": "folder (the default), project or lake; fixed once created. runtime and "
+            "store are made by the runtimes module (toft runtimes create NAME), temp by toft "
+            "for a call that needs one."
+        },
     )
     alias: str | None = field(
         default=None,
@@ -75,7 +79,10 @@ class ShowParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class ListParams(Params):
-    kind: Kind | None = field(default=None, metadata={"help": "Only scopes of this kind."})
+    kind: Kind | None = field(
+        default=None,
+        metadata={"help": "Only scopes of this kind (temp scopes are listed only by it)."},
+    )
     status: Status | None = field(default=None, metadata={"help": "Only scopes with it."})
     under: str | None = field(
         default=None,
@@ -342,7 +349,7 @@ class ResolvePath(StorageHandler):
             # a module's own scope is made on its first write; a read makes nothing
             with StorageCatalog.for_tenant(self.tenant) as cat:
                 first = cat.scope(scope) is None
-                row = scopes.module_scope(cat, self.tenant, module, scope)
+                row = scopes.module_scope(cat, self.tenant, who, scope)
                 if first:
                     warnings = registration.module_scope_made(self.context, row)
         else:
@@ -353,8 +360,8 @@ class ResolvePath(StorageHandler):
                 path, folder = self.in_temp(held, p, request)
                 return Outcome(report=_where(held.name, "temp", path, folder), value=path)
         if p.write:
-            scopes.refuse_non_owner(row, who, "writing")
-            folder = scopes.checked_folder(self.tenant, row.name)
+            scopes.refuse_write(row, who, "writing")
+            folder = scopes.folder_to_change(self.tenant, row.name, who, "writing inside it")
             scopes.make_folders(self.tenant.files_root, folder)
         path = scopes.scoped(self.tenant, row, p.relative, writable=p.write)
         folder = scopes.named_folder(self.tenant.files_root, row.name)

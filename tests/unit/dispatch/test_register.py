@@ -10,6 +10,7 @@ from toft.core.config import Config, ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import (
     CLI_COMMANDS,
+    RUNTIMES_FOLDER,
     Dispatcher,
     Handler,
     HandlerError,
@@ -188,6 +189,26 @@ def test_no_module_may_take_the_name_of_a_command_of_toft_s_own(name):
     e = refused(ModuleSpec(name, ModuleConfig, ()), "MODULE_NAME_RESERVED")
     assert f"toft {name}" in e.message and "another name" in e.hint
     assert set(CLI_COMMANDS) == {"completion", "doctor"}
+
+
+@pytest.mark.parametrize(
+    ("name", "scope"), [("runtimes", None), ("notes", "runtimes"), ("notes", "runtimes/x")]
+)
+def test_no_module_keeps_its_scope_at_or_in_the_runtimes_folder(name, scope):
+    """`runtimes/` holds the runtimes and the package store, and is no scope: a module's own
+    scope there would take the name the runtimes module makes them under."""
+    spec = ModuleSpec(name, ModuleConfig, (), owns_scope=True, scope=scope)
+    e = refused(spec, "MODULE_SCOPE_RESERVED")
+    assert RUNTIMES_FOLDER == "runtimes" and "'runtimes'" in e.message
+    assert "scope=" in e.hint
+
+
+@pytest.mark.parametrize("scope", ["runtimes-2", "my-runtimes", "runtime"])
+def test_a_scope_named_like_the_runtimes_folder_registers(scope):
+    d = Dispatcher(None, {}, NullRunStore())
+    d.register(ModuleSpec("notes", ModuleConfig, (), owns_scope=True, scope=scope))
+    d.register(ModuleSpec("runtimes", ModuleConfig, ()))  # owning no scope, it registers too
+    assert [m.name for m in d.modules()] == ["notes", "runtimes"]
 
 
 @dataclass(frozen=True, kw_only=True)
