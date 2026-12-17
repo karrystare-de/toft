@@ -8,7 +8,7 @@ and explain plans without fetching a secret, so neither can change anything.
 
 **Blocked by:** 04 The Dispatcher and the handler lifecycle, 16 Ticket and result contracts
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Planning a call: features and the ticket", "Handlers", "Rules every plugin
 follows" (Features), "Calls between processors"
