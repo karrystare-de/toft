@@ -444,7 +444,7 @@ class Dispatcher:
             cls = self._preflight(operation, depth=len(runs), caller=caller)
             if ticket is not None:
                 rules.take_ticket_call(operation, cls.runs_in)
-                caller = ticket.caller  # as main called it: parsed and refused the same
+                caller = ticket.caller  # as main called it, so its params parse the same
             elif caller is not None:
                 rules.allow(cls.runs_in, caller, operation, None)  # by name: a clearer refusal
             if cls.child_only and caller is None:
@@ -698,7 +698,7 @@ class Dispatcher:
     def _preflight(self, operation: str, depth: int, caller: str | None) -> type[Handler]:
         """The handler class of `operation`, once nothing refuses the call before it runs."""
         refused = self._rules.unknown(caller, operation) if operation not in self._ops else None
-        if refused is not None:  # a runtime names the caller's plan(), not its ticket's
+        if refused is not None:  # in a runtime: NOT_GRANTED, never UNKNOWN_OPERATION
             raise refused
         cls = self.handler_for(operation)
         self.refuse_by_tenant(cls)
