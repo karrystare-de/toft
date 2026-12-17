@@ -1,0 +1,270 @@
+name: Toolkit
+
+# The instant toolkit (toolkit/): lint, the shared-block and README checks, the kit's own
+# tests, each changed kit's tests (toolkit/<tools|utils>/<name>/tests) and a real package
+# bundle of each changed kit. Only what a change touches runs: template/changed_items.py picks
+# the kits. A change to code they all share (the kit package, the test harness, this workflow)
+# selects everything; a uv.lock change selects the kits whose packages changed, and a test
+# helper the kits whose tests import it. Tests and bundles run on Linux and Windows, the two
+# systems the toolkit supports. The main CI (ci.yml) skips its steps for toolkit-only changes
+# (.github/scripts/ci_changes.py decides), so this workflow runs for every one of them,
+# toolkit-live.yml included, and for that script.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "toolkit/**"
+      - ".github/workflows/toolkit.yml"
+      - ".github/workflows/toolkit-live.yml"
+      - ".github/scripts/ci_changes.py"
+  pull_request:
+    paths:
+      - "toolkit/**"
+      - ".github/workflows/toolkit.yml"
+      - ".github/workflows/toolkit-live.yml"
+      - ".github/scripts/ci_changes.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: toolkit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: Changed toolkit kits
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.pick.outputs.run }}
+      everything: ${{ steps.pick.outputs.everything }}
+      names: ${{ steps.pick.outputs.names }}
+      tests: ${{ steps.pick.outputs.tests }}
+      bundle_parts: ${{ steps.pick.outputs.bundle_parts }}
+    steps:
+      # The repository uses the SHA-256 object format, which actions/checkout cannot fetch (it
+      # initializes a SHA-1 repository). Check out with git directly.
+      - name: Checkout (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth=1 --no-tags origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - name: Pick the changed kits
+        id: pick
+        env:
+          TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # With no commit to compare with, test everything.
+          base=$(python3 .github/scripts/ci_changes.py base)
+          if [ -n "$base" ]; then args="--base $base --head HEAD"; else args="--everything"; fi
+          python3 toolkit/template/changed_items.py $args --github-output "$GITHUB_OUTPUT"
+
+  test:
+    name: Toolkit tests (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+        working-directory: toolkit
+    steps:
+      # See the changes job: actions/checkout cannot fetch a SHA-256 repository.
+      - name: Checkout (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+        working-directory: .
+        run: |
+          git init --object-format=sha256 -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth=1 --no-tags origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Install the locked dependencies
+        run: uv sync --locked
+      - name: Lint
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+      - name: Shared blocks and generated READMEs are current
+        run: |
+          uv run python template/sync_common.py --check
+          uv run python template/gen_readmes.py --check
+      # One worker per CPU thread (-n logical; not auto, which counts only physical cores).
+      - name: Tests (${{ needs.changes.outputs.names || 'the kit only' }})
+        if: needs.changes.outputs.tests != ''
+        env:
+          TESTS: ${{ needs.changes.outputs.tests }}
+        run: uv run pytest -m "not integration" -n logical --dist worksteal $TESTS
+
+  # Builds real package bundles (uv, Python and wheels downloaded) for every selected kit and
+  # runs them as a user would. Each package must create its venv without network; a tool's run
+  # then stops at the placeholder .env with exit code 2, which proves the bundled Python and
+  # wheels work, and --self-test loads its drivers. changed_items.py deals the kits over up to
+  # three runners per system (bundle_parts), and each runner builds and runs four at a time.
+  bundles:
+    name: Toolkit bundles (${{ matrix.target }}, part ${{ matrix.part.part }} of ${{ matrix.part.of }})
+    needs: changes
+    if: needs.changes.outputs.names != ''
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux, windows]
+        part: ${{ fromJSON(needs.changes.outputs.bundle_parts) }}
+        include:
+          - target: linux
+            os: ubuntu-latest
+          - target: windows
+            os: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      TOFT_KIT_CACHE: ${{ github.workspace }}/.kit-cache
+      NAMES: ${{ matrix.part.names }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      # See the changes job: actions/checkout cannot fetch a SHA-256 repository.
+      - name: Checkout (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth=1 --no-tags origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      # The parts of a system share one cache: the first part to finish saves it and the others
+      # skip with a warning. A cache per part would multiply its size past the repository's
+      # limit. The wheels a part adds but does not save are kept by kit, so a later run
+      # downloads only those again.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .kit-cache
+          key: kit-${{ matrix.target }}-${{ hashFiles('toolkit/tools/*/pyproject.toml', 'toolkit/utils/*/pyproject.toml', 'toolkit/src/toft_kit/downloads.py') }}
+          restore-keys: kit-${{ matrix.target }}-
+      - name: Install the kit command
+        run: uv sync --locked --project toolkit
+      - name: Build a package bundle for each kit of this part
+        run: |
+          mkdir -p "$RUNNER_TEMP/log"
+          build() {
+            uv run --no-sync --project toolkit kit bundle "$1" --mode package --target "$TARGET" \
+              --out "$RUNNER_TEMP/kit" > "$RUNNER_TEMP/log/build-$1.txt" 2>&1 && return
+            echo "$1" >> "$RUNNER_TEMP/build-failed.txt"
+            return 1
+          }
+          export -f build
+          set -- $NAMES
+          # The kit command writes uv and Python into its cache without a lock, so build one
+          # kit at a time until one succeeds (it has them both then); the rest only read them,
+          # four at a time. A failure is collected in build-failed.txt and reported below.
+          while [ $# -gt 0 ] && ! build "$1"; do shift; done
+          if [ $# -gt 0 ]; then shift; fi
+          printf '%s\n' "$@" | xargs -r -P 4 -I {} bash -c 'build "$1" || true' _ {}
+          for kit in $NAMES; do
+            echo "::group::$kit"; cat "$RUNNER_TEMP/log/build-$kit.txt"; echo "::endgroup::"
+          done
+          if [ -s "$RUNNER_TEMP/build-failed.txt" ]; then
+            echo "::error::not built: $(tr '\n' ' ' < "$RUNNER_TEMP/build-failed.txt")"
+            exit 1
+          fi
+      - name: Run them offline (Linux, network namespace without interfaces)
+        if: matrix.target == 'linux'
+        run: |
+          check() {
+            local kit=$1 run="$RUNNER_TEMP/pkg/$1/run.sh" err="$RUNNER_TEMP/log/err-$1.txt"
+            local failed=0 code
+            unzip -q "$RUNNER_TEMP/kit/$kit-package-linux.zip" -d "$RUNNER_TEMP/pkg"
+            if [ -d "toolkit/utils/$kit" ]; then
+              # Utilities have no required settings: --help and --self-test must pass offline.
+              for flag in --help --self-test; do
+                if ! sudo unshare --net -- "$run" $flag > "$err" 2>&1; then
+                  echo "::error::$kit: $flag failed"; cat "$err"; failed=1
+                fi
+              done
+            else
+              # Placeholder settings stop the check early, so its report ("[failed] before the
+              # first step") is expected; only the exit code and the error matter here.
+              sudo unshare --net -- "$run" > /dev/null 2> "$err"
+              code=$?
+              if [ "$code" -ne 2 ] || ! grep -q PLACEHOLDER_SETTING "$err"; then
+                echo "::error::$kit: exit $code"; cat "$err"; failed=1
+              fi
+              # --self-test imports every bundled driver, so a missing native library fails here.
+              if ! sudo unshare --net -- "$run" --self-test > "$err" 2>&1; then
+                echo "::error::$kit: --self-test failed"; cat "$err"; failed=1
+              fi
+            fi
+            if [ "$failed" -eq 0 ]; then echo "$kit: ok"; fi
+            return "$failed"
+          }
+          export -f check
+          mkdir -p "$RUNNER_TEMP/pkg"
+          printf '%s\n' $NAMES | xargs -P 4 -I {} bash -c \
+            'check "$1" > "$RUNNER_TEMP/log/run-$1.txt" 2>&1 || echo "$1" >> "$RUNNER_TEMP/run-failed.txt"' _ {}
+          for kit in $NAMES; do cat "$RUNNER_TEMP/log/run-$kit.txt"; done
+          [ ! -s "$RUNNER_TEMP/run-failed.txt" ]
+      - name: Run them (Windows, offline settings)
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          # Native stderr must not stop the step; the exit codes are checked below.
+          $ErrorActionPreference = 'Continue'
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\pkg" | Out-Null
+          $results = -split $env:NAMES | ForEach-Object -ThrottleLimit 4 -Parallel {
+            $ErrorActionPreference = 'Continue'
+            $kit = $_
+            $run = "$env:RUNNER_TEMP\pkg\$kit\run.cmd"
+            $err = "$env:RUNNER_TEMP\log\err-$kit.txt"
+            $problems = @()
+            Expand-Archive "$env:RUNNER_TEMP\kit\$kit-package-windows.zip" "$env:RUNNER_TEMP\pkg"
+            if (Test-Path "$env:GITHUB_WORKSPACE\toolkit\utils\$kit") {
+              # Utilities have no required settings: --help and --self-test must pass offline.
+              foreach ($flag in @('--help', '--self-test')) {
+                & cmd.exe /d /c "$run $flag >$err 2>&1"
+                if ($LASTEXITCODE -ne 0) { $problems += "::error::${kit}: $flag failed"; $problems += @(Get-Content $err) }
+              }
+            } else {
+              # The expected "[failed] before the first step" report goes to NUL, as on Linux.
+              & cmd.exe /d /c "$run >NUL 2>$err"
+              $code = $LASTEXITCODE
+              $placeholder = Select-String -Quiet -Path $err -Pattern PLACEHOLDER_SETTING
+              if (-not ($code -eq 2 -and $placeholder)) { $problems += "::error::${kit}: exit $code"; $problems += @(Get-Content $err) }
+              # --self-test imports every bundled driver, so a missing native library fails here.
+              & cmd.exe /d /c "$run --self-test >$err 2>&1"
+              if ($LASTEXITCODE -ne 0) { $problems += "::error::${kit}: --self-test failed"; $problems += @(Get-Content $err) }
+            }
+            [pscustomobject]@{ Kit = $kit; Problems = $problems }
+          }
+          $failed = 0
+          foreach ($result in $results | Sort-Object Kit) {
+            if ($result.Problems.Count -gt 0) { $result.Problems; $failed = 1 } else { "$($result.Kit): ok" }
+          }
+          # A runspace stopped by an error returns nothing, so a kit without a result fails.
+          $missing = -split $env:NAMES | Where-Object { $_ -notin $results.Kit }
+          if ($missing) { "::error::no result for: $missing"; $failed = 1 }
+          exit $failed

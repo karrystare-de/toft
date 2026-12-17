@@ -54,3 +54,12 @@ xmltable), the Utilities table of `toolkit/README.md`, the notes in
 - [ ] No `debox` name is left in these folders (user agents and temp-file names included), and
   the toolkit README's Utilities table lists them.
 - [ ] The ticket's status is updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-17, from ticket 40: ticket 40 left out two shared test helpers from debox's
+  `toolkit/tests/`; ticket 43 ports them first. If it has not, port them with the first
+  utility here whose tests import them:
+  - `certs_helper.py`: pythoncheck and tlsinspect;
+  - `s3_fixtures.py` (needs `moto[iam,s3,sts]>=5,<6` in the dev group): objectfind, presign,
+    s3du and s3synccheck. presign's tests also import moto directly.

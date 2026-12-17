@@ -15,8 +15,8 @@ request in the conversation conflicts with it, ask, then do what the person says
   the new design. Where the design keeps a behaviour debox built, port debox's code and tests
   to toft's names and shape instead of writing them again, and name the debox commit you
   ported from in your commit message. The design names the two commits that matter.
-- Setup and layout: `README.md`. Once they exist: `toolkit/README.md`,
-  `toolkit/tools/README.md`, `toolkit/template/README.md`, `plugins/README.md`.
+- Setup and layout: `README.md`. The toolkit: `toolkit/README.md`, `toolkit/tools/README.md`,
+  `toolkit/utils/README.md`, `toolkit/template/README.md`. Once it exists: `plugins/README.md`.
 - Read the code you will touch and its tests before you change it. Copy the closest existing
   example (a handler, an adapter, a tool) instead of inventing a new shape.
 
@@ -256,7 +256,14 @@ uv sync --all-packages --all-extras                                            #
 uv run ruff check . && uv run ruff format --check .
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal     # the unit tests
 uv run toft --version
+# toolkit changes, from toolkit/ (all its tests, or only the kits you changed):
+uv sync --locked
+uv run ruff check . && uv run ruff format --check .
+uv run python template/sync_common.py --check
+uv run python template/gen_readmes.py --check
+uv run pytest -m "not integration" -n logical --dist worksteal
+uv run pytest -m "not integration" -n logical --dist worksteal tests/test_kit_contract.py tools/<name>/tests
 ```
 
 Tickets add their commands here as they build them: the architecture checker, affected tests
-and plugin READMEs (05), the end-to-end test (28), and the toolkit's checks (40).
+and plugin READMEs (05), and the end-to-end test (28).

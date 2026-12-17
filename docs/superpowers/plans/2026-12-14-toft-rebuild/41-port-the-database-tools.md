@@ -46,3 +46,9 @@ their steps in the `sql` and `nosql` parts of `.github/workflows/toolkit-live.ym
 - [ ] No `debox` name is left in these folders, and the toolkit README's Databases table
   lists the 26 tools.
 - [ ] The ticket's status is updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-17, from ticket 40: debox's teradata tool depends on `teradatasql>=20.0` with no
+  cap, which the kit contract now refuses (every dependency needs a lower bound and a cap on
+  its next major). Port it as `teradatasql>=20.0,<21` (or the cap of the version you test).
