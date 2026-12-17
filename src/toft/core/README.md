@@ -386,7 +386,9 @@ files temp
 - **Names.** A tenant's name, and an environment's, match `^[a-z0-9][a-z0-9_-]{0,99}$` and
   are not a Windows reserved name. `toft.core.names.validate_tenant_name(name, what)` refuses
   any other with `INVALID_NAME`; the hint states the rule, and neither message nor hint
-  repeats the name. `TenantContext` validates its name and environment when it is made.
+  repeats the name. `TenantContext` validates its name and environment when it is made, and
+  `catalog_path(module)` validates the module name with the segment rule, so a catalog's path
+  never leads out of the tenant's `catalogs/` folder.
 - **The tenant list** is `TenantCatalog`, one file for the whole home,
   `TOFT_HOME/tenants.sqlite`: name, display name, status (`active` or `archived`), created
   and archived times. Its statements are its methods (`records`, `record`, `add`,

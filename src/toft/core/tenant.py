@@ -16,7 +16,7 @@ from typing import Self
 
 from toft.core.catalog import Catalog
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
-from toft.core.names import TENANT_NAME, validate_tenant_name
+from toft.core.names import TENANT_NAME, validate_segment, validate_tenant_name
 from toft.core.paths import CATALOGS, FILES, TEMP, TENANTS, Area, Listing, Place, locate
 
 HOME_VARIABLE = "TOFT_HOME"
@@ -59,8 +59,9 @@ class TenantContext:
         return cls(name, home / TENANTS / name, environment, archived)
 
     def catalog_path(self, module: str) -> Path:
-        """Where `module` keeps its catalog: `catalogs/<module>.sqlite`."""
-        return self.root / CATALOGS / f"{module}.sqlite"
+        """Where `module` keeps its catalog: `catalogs/<module>.sqlite`. The module name
+        follows the segment rule, so the path stays in the tenant's catalogs folder."""
+        return self.root / CATALOGS / f"{validate_segment(module, 'module name')}.sqlite"
 
     @property
     def files_root(self) -> Path:
@@ -237,7 +238,7 @@ def resolve_tenant(home: Path, requested: str | None = None) -> TenantContext:
         raise HandlerError(
             ErrorCategory.PERMISSION,
             "TENANT_LOCKED",
-            f"this process works in tenant {locked!r} only",
+            f"this process works only in {_named(locked, 'the tenant TOFT_TENANT names')}",
             f"{TENANT_VARIABLE} is set: leave the tenant out, or start a new process without "
             f"{TENANT_VARIABLE} to work in another tenant.",
         )

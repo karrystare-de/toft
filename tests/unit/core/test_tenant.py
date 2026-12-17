@@ -45,6 +45,17 @@ def test_a_context_gives_its_catalogs_files_and_temp(root):
     assert ctx.temp == root / "temp"
 
 
+@pytest.mark.parametrize("module", ["../../beta/catalogs/vault", "a/b", "..", "Vault", "", "con"])
+def test_a_catalog_path_is_only_for_a_module_name_that_follows_the_segment_rule(root, module):
+    """A module name is joined into the tenant's catalogs folder: one that is not a plain name
+    (`../../beta/catalogs/vault`) would lead out of it, into another tenant's."""
+    ctx = TenantContext("acme", root, None, False)
+    with pytest.raises(HandlerError) as e:
+        ctx.catalog_path(module)
+    assert e.value.code == "INVALID_NAME" and e.value.message.startswith("module name")
+    assert ctx.catalog_path("vault.v2") == root / "catalogs" / "vault.v2.sqlite"
+
+
 def test_a_context_is_frozen(root):
     ctx = TenantContext("acme", root, None, False)
     with pytest.raises(FrozenInstanceError):
@@ -121,6 +132,17 @@ def test_asking_for_another_tenant_than_toft_tenant_is_locked(seed, monkeypatch)
         e = refused(home, other, "TENANT_LOCKED")
         assert e.category is ErrorCategory.PERMISSION
         assert "'acme'" in e.message and "TOFT_TENANT" in e.hint
+
+
+@pytest.mark.parametrize("locked", ["Acme", "../x", "acme\nsecret", "x" * 101])
+def test_a_locked_tenant_is_repeated_only_when_it_follows_the_name_rule(seed, monkeypatch, locked):
+    """TOFT_TENANT may hold anything: like TENANT_NOT_FOUND, TENANT_LOCKED repeats it only
+    when it is a tenant name."""
+    home = seed("personal", "acme")
+    monkeypatch.setenv("TOFT_TENANT", locked)
+    e = refused(home, "acme", "TENANT_LOCKED")
+    assert locked not in e.message and locked not in e.hint
+    assert e.message == "this process works only in the tenant TOFT_TENANT names"
 
 
 def test_an_unknown_tenant_is_not_found_with_the_close_name(seed, monkeypatch):
