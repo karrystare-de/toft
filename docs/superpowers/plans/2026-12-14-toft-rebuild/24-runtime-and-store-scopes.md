@@ -10,7 +10,7 @@ scope, so no scope sits inside another. The refusals that keep runtimes and proj
 
 **Blocked by:** 10 Scopes and scoped paths
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Runtime scopes and the package store", "Scopes and the storage catalog", "Module
 scopes", "Where work runs"
