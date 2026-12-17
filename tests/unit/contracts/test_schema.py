@@ -7,8 +7,14 @@ from typing import Any
 
 import pytest
 
-from toft.contracts.schema import enum_of, field_of, invalid_contract, refuse_other_version
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.contracts.schema import (
+    enum_of,
+    field_of,
+    invalid_contract,
+    never_stored,
+    refuse_other_version,
+)
+from toft.core.errors import ErrorCategory
 
 MARKER = "SECRET-MARKER"
 
@@ -16,14 +22,6 @@ MARKER = "SECRET-MARKER"
 class Colour(StrEnum):
     RED = "red"
     BLUE = "blue"
-
-
-def refusal(call) -> HandlerError:
-    with pytest.raises(HandlerError) as caught:
-        call()
-    error = caught.value
-    assert MARKER not in f"{error.message} {error.hint} {error.__context__!r}"
-    return error
 
 
 def test_field_of_gives_a_field_that_matches_its_type():
@@ -54,7 +52,7 @@ def test_field_of_gives_a_field_that_matches_its_type():
     ],
 )
 def test_field_of_refuses_a_missing_or_mistyped_field_naming_it_not_its_value(
-    data, key, kind, said
+    data, key, kind, said, refusal
 ):
     error = refusal(lambda: field_of(data, key, kind, "probe"))
 
@@ -62,7 +60,7 @@ def test_field_of_refuses_a_missing_or_mistyped_field_naming_it_not_its_value(
     assert error.message == said
 
 
-def test_enum_of_reads_a_known_value_and_refuses_an_unknown_one_with_advice():
+def test_enum_of_reads_a_known_value_and_refuses_an_unknown_one_with_advice(refusal):
     assert enum_of({"colour": "red"}, "colour", Colour, "probe") is Colour.RED
     assert enum_of({}, "colour", Colour, "probe", optional=True) is None
     assert enum_of({"colour": None}, "colour", Colour, "probe", optional=True) is None
@@ -90,7 +88,7 @@ def test_refuse_other_version_lets_its_own_version_through():
         (2, "An older toft wrote this probe: read it with that toft."),
     ],
 )
-def test_refuse_other_version_says_which_version_this_toft_reads(version, advice):
+def test_refuse_other_version_says_which_version_this_toft_reads(version, advice, refusal):
     error = refusal(lambda: refuse_other_version({"schema_version": version}, 3, "probe"))
 
     assert (error.code, error.category) == ("UNSUPPORTED_SCHEMA_VERSION", ErrorCategory.UNSUPPORTED)
@@ -98,7 +96,7 @@ def test_refuse_other_version_says_which_version_this_toft_reads(version, advice
     assert error.hint == f"This toft reads probe schema version 3. {advice}"
 
 
-def test_refuse_other_version_refuses_a_missing_or_mistyped_version():
+def test_refuse_other_version_refuses_a_missing_or_mistyped_version(refusal):
     assert refusal(lambda: refuse_other_version({}, 1, "probe")).code == "INVALID_CONTRACT"
     error = refusal(lambda: refuse_other_version({"schema_version": "1"}, 1, "probe"))
     assert error.message == "probe: `schema_version` has the wrong type"
@@ -114,3 +112,44 @@ def test_invalid_contract_names_the_contract_in_its_advice():
         "or restore the catalog it came from (toft backup restore NAME)."
     )
     assert invalid_contract("result", "x", "Fix it.").hint == "Fix it."
+
+
+REBUILD = "rebuild the runtime with `toft runtimes reset NAME`, then run the call again."
+
+
+@pytest.mark.parametrize("version", [0, 2])
+def test_a_contract_never_stored_is_refused_with_its_code_and_told_to_rebuild_the_runtime(
+    version, refusal
+):
+    never_stored("probe message")
+
+    error = refusal(
+        lambda: refuse_other_version(
+            {"schema_version": version}, 1, "probe message", code="PROBE_VERSION"
+        )
+    )
+
+    assert (error.code, error.category) == ("PROBE_VERSION", ErrorCategory.UNSUPPORTED)
+    assert error.message == (
+        f"probe message schema version {version} is not supported (this toft reads 1)"
+    )
+    assert error.hint == (
+        f"This toft reads probe message schema version 1. Main and the runtime run different "
+        f"tofts: {REBUILD}"
+    )
+
+
+def test_a_damaged_contract_never_stored_is_fixed_by_rebuilding_the_runtime(refusal):
+    """No backup holds a good copy of a message never stored, nor of anything inside one."""
+    never_stored("probe message")
+    damaged = (
+        "This probe message is not as toft wrote it: main and the runtime may run different "
+        f"tofts, so {REBUILD}"
+    )
+
+    assert invalid_contract("probe message.items[0].call", "missing `x`").hint == damaged
+    unknown = refusal(lambda: enum_of({"colour": MARKER}, "colour", Colour, "probe message.c"))
+    assert unknown.message == "probe message.c: `colour` holds a value this toft does not know"
+    assert unknown.hint == damaged  # upgrading toft would not help: the two sides must match
+    stored = invalid_contract("probe.items[0]", "missing `x`").hint
+    assert stored is not None and stored.endswith("(toft backup restore NAME).")

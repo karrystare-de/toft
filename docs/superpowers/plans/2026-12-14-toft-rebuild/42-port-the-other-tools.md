@@ -54,3 +54,9 @@ in the `files`, `apps`, `messaging` and `compute` parts of
 - [ ] No `debox` name is left in these folders, and the toolkit README's tables list the 25
   tools by kind.
 - [ ] The ticket's status is updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-17, from ticket 40: ticket 40 left out debox's `toolkit/tests/live_grpc_server.py`,
+  the throwaway gRPC server the grpc tool's live job starts (`toolkit-live.yml`, the `apps`
+  part, ports 50051 and 50052). Port it with the grpc tool and its live job.

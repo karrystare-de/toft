@@ -597,8 +597,10 @@ toft code a module or plugin may import.
   and "Results, effects and run history"); the effect record (`module`, `operation`, `params`,
   `value_file`); the cursor's messages: the next-batch request (`size`, or `close`) and the
   batch message (`rows`, `value_file`, `done`).
-- **Versioning.** Every contract has a schema version. Readers ignore unknown fields and reject
-  other schema versions. Removing or changing a field needs a new schema version.
+- **Versioning.** Every contract has a schema version, except a cursor's two messages: they
+  pass only between main and the worker that already read the ticket, after its version
+  matched. Readers ignore unknown fields and reject other schema versions. Removing or
+  changing a field needs a new schema version.
 
 ## Handlers and the Dispatcher
 

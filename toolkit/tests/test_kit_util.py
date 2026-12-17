@@ -1,0 +1,288 @@
+"""The utilities' shared block (template/kit_util.py)."""
+
+from __future__ import annotations
+
+import json
+import sys
+import threading
+import time
+
+import pytest
+
+from tool_harness import load_util_template
+
+ku = load_util_template()
+
+
+def _run(work, argv=(), environ=None, shape="oneshot", **kw):
+    return ku.run("demo", work, argv=list(argv), environ=dict(environ or {}), shape=shape, **kw)
+
+
+@pytest.mark.parametrize(
+    "raw,ports",
+    [("80", [80]), ("80, 8080-8082", [80, 8080, 8081, 8082]), ("22,22", [22])],
+)
+def test_parse_ports(raw, ports):
+    assert ku.parse_ports(raw) == ports
+
+
+@pytest.mark.parametrize("raw", ["0", "70000", "9-3", "http", "1-5000"])
+def test_bad_ports_exit_2(raw):
+    with pytest.raises(ku.UtilError) as e:
+        ku.parse_ports(raw)
+    assert e.value.exit_code == 2 and e.value.code == "BAD_SETTING"
+
+
+def test_placeholder_setting_exits_2(capsys, monkeypatch, tmp_path):
+    monkeypatch.setattr(ku, "DEFAULT_ENV", tmp_path / "none")
+
+    def work(ctx):
+        ctx.env.get("DEMO_HOST")
+
+    assert _run(work, environ={"DEMO_HOST": "<host>"}) == 2
+    assert "PLACEHOLDER_SETTING" in capsys.readouterr().err
+
+
+def test_json_report_shape(capsys, monkeypatch, tmp_path):
+    monkeypatch.setattr(ku, "DEFAULT_ENV", tmp_path / "none")
+
+    def work(ctx):
+        ctx.report.result["answer"] = 42
+        ctx.report.warn("careful")
+
+    assert _run(work, ["--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["schema"] == "kit-utility-report" and data["schema_version"] == 1
+    assert {
+        "tool",
+        "build",
+        "kind",
+        "shape",
+        "ok",
+        "exit_code",
+        "result",
+        "warnings",
+        "error",
+        "duration_ms",
+    } <= set(data)
+    assert data["kind"] == "utility" and data["result"] == {"answer": 42}
+    assert data["warnings"] == ["careful"]
+
+
+def test_secrets_are_scrubbed_everywhere(capsys, monkeypatch, tmp_path):
+    monkeypatch.setattr(ku, "DEFAULT_ENV", tmp_path / "none")
+
+    def work(ctx):
+        secret = ctx.env.secret("DEMO_PASSWORD")
+        ctx.report.say(f"line {secret}")
+        ctx.report.result["v"] = f"x{secret}x"
+        ctx.report.warn(f"w {secret}")
+        raise ku.UtilError("BAD", 1, f"m {secret}", f"h {secret}")
+
+    assert _run(work, environ={"DEMO_PASSWORD": "hunter22"}) == 1
+    out, err = capsys.readouterr()
+    assert "hunter22" not in out + err and "***" in out
+    assert _run(work, ["--json"], environ={"DEMO_PASSWORD": "hunter22"}) == 1
+    out, err = capsys.readouterr()
+    assert "hunter22" not in out + err
+
+
+def test_unexpected_exception_reports_type_only(capsys, monkeypatch, tmp_path):
+    monkeypatch.setattr(ku, "DEFAULT_ENV", tmp_path / "none")
+
+    def work(ctx):
+        raise ValueError("secret detail")
+
+    assert _run(work) == 1
+    err = capsys.readouterr().err
+    assert "UNEXPECTED: ValueError" in err and "secret detail" not in err
+
+
+def test_version_and_help(capsys):
+    assert _run(lambda ctx: None, ["--version"]) == 0
+    assert "not bundled with kit" in capsys.readouterr().out
+    assert _run(lambda ctx: None, ["--help"]) == 0
+    assert _run(lambda ctx: None, ["--nope"]) == 2
+
+
+def test_server_has_duration_and_serve_stops():
+    started = time.monotonic()
+    assert ku.serve(ku.Report(), 0.2) == "duration"
+    assert 0.15 < time.monotonic() - started < 2
+    stop = threading.Event()
+    threading.Timer(0.1, stop.set).start()
+    assert ku.serve(ku.Report(), None, stop) == "stopped"
+
+
+def test_server_events_are_json_lines(capsys, monkeypatch, tmp_path):
+    monkeypatch.setattr(ku, "DEFAULT_ENV", tmp_path / "none")
+
+    def work(ctx):
+        ctx.report.event("connect", "from 1.2.3.4", peer="1.2.3.4")
+        ctx.report.result["connections"] = 1
+
+    assert _run(work, ["--json", "--duration", "1"], shape="server") == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert json.loads(lines[0])["event"] == "connect"
+    assert json.loads(lines[-1])["result"] == {"connections": 1}
+
+
+def test_env_file_and_relative_paths(tmp_path, monkeypatch):
+    env_file = tmp_path / "x.env"
+    env_file.write_text('DEMO_DIR="out dir" # comment\nDEMO_N=5\n', encoding="utf-8")
+    seen = {}
+
+    def work(ctx):
+        seen["dir"] = ctx.env.path("DEMO_DIR")
+        seen["n"] = ctx.env.integer("DEMO_N", 1)
+
+    assert _run(work, ["--env", str(env_file)]) == 0
+    assert seen["dir"] == ku.SCRIPT_DIR / "out dir" and seen["n"] == 5
+    assert _run(work, ["--env", str(tmp_path / "missing.env")]) == 2
+
+
+def test_options_between_optional_positionals(capsys, monkeypatch, tmp_path):
+    # Python 3.12.3's parse_args leaves the second "?" positional unmatched after an option.
+    monkeypatch.setattr(ku, "DEFAULT_ENV", tmp_path / "none")
+    seen = {}
+
+    def add(parser):
+        parser.add_argument("kind", nargs="?")
+        parser.add_argument("text", nargs="?")
+        parser.add_argument("-d", action="store_true")
+
+    def work(ctx):
+        seen.update(vars(ctx.args))
+
+    code = _run(work, ["--json", "hex", "-d", "41"], add_arguments=add)
+    assert code == 0 and (seen["kind"], seen["text"], seen["d"]) == ("hex", "41", True)
+
+
+def test_remainder_still_parses(monkeypatch, tmp_path):
+    monkeypatch.setattr(ku, "DEFAULT_ENV", tmp_path / "none")
+    seen = {}
+
+    def add(parser):
+        parser.add_argument("command", nargs="...")
+
+    def work(ctx):
+        seen["command"] = ctx.args.command
+
+    assert _run(work, ["--", "echo", "-n", "x"], add_arguments=add) == 0
+    assert seen["command"][-3:] == ["echo", "-n", "x"]
+
+
+def test_non_utf8_stdout_still_prints_vietnamese(monkeypatch, tmp_path):
+    """A redirected stdout on Windows is cp1252; help and output in Vietnamese must not crash."""
+    import io
+
+    monkeypatch.setattr(ku, "DEFAULT_ENV", tmp_path / "none")
+    raw = io.BytesIO()
+    stream = io.TextIOWrapper(raw, encoding="cp1252")
+    monkeypatch.setattr(ku.sys, "stdout", stream)
+
+    def work(ctx):
+        ctx.report.say("Một triệu đồng")
+
+    def add(parser):
+        parser.add_argument("--unit", help="đơn vị, mặc định đồng")
+
+    assert ku.run("tiền", work, argv=["--help"], environ={}, shape="oneshot",
+                  add_arguments=add) == 0  # fmt: skip
+    assert _run(work) == 0
+    ku.sys.stdout.flush()
+    text = raw.getvalue().decode("utf-8")
+    assert "mặc định đồng" in text and "Một triệu đồng" in text
+
+
+def test_need_imports_a_module_but_never_the_scripts_own_file(monkeypatch, tmp_path):
+    script_dir, lib = tmp_path / "script", tmp_path / "lib"
+    for folder, value in ((script_dir, "the script"), (lib, "the library")):
+        folder.mkdir()
+        (folder / "kit_need_probe.py").write_text(f"WHO = {value!r}\n", encoding="utf-8")
+    monkeypatch.setattr(ku, "SCRIPT_DIR", script_dir.resolve())
+    monkeypatch.setattr(sys, "path", [str(script_dir), str(lib), *sys.path])
+    monkeypatch.delitem(sys.modules, "kit_need_probe", raising=False)
+    assert ku.need("kit_need_probe").WHO == "the library"
+
+
+def test_need_returns_an_imported_module_without_walking_sys_path(monkeypatch):
+    """Rebuilding sys.path costs about 0.5 ms an entry on Windows, and procwatch calls need()
+    for every running process."""
+
+    class Unresolvable(type(ku.SCRIPT_DIR)):
+        def resolve(self, strict=False):
+            raise AssertionError("need() walked sys.path for a module already imported")
+
+    monkeypatch.setattr(ku, "Path", Unresolvable)
+    assert ku.need("json") is json
+    with pytest.raises(AssertionError):  # a new import still skips the script's folder
+        ku.need("kit_need_probe_not_imported")
+
+
+def test_need_waits_for_a_module_another_thread_is_still_importing(tmp_path, monkeypatch):
+    """The module is in sys.modules while its code runs; need() must not hand it out then."""
+    gate = type(sys)("kit_need_gate")
+    gate.started, gate.release = threading.Event(), threading.Event()
+    monkeypatch.setitem(sys.modules, "kit_need_gate", gate)
+    (tmp_path / "kit_need_slow.py").write_text(
+        "import kit_need_gate\nkit_need_gate.started.set()\nkit_need_gate.release.wait(5)\n"
+        "READY = True\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.delitem(sys.modules, "kit_need_slow", raising=False)
+    importer = threading.Thread(target=ku.importlib.import_module, args=("kit_need_slow",))
+    importer.start()
+    assert gate.started.wait(5)
+    seen = []
+    caller = threading.Thread(target=lambda: seen.append(ku.need("kit_need_slow").__dict__.copy()))
+    caller.start()
+    caller.join(0.3)  # a need() that does not wait returns the half-imported module by now
+    gate.release.set()
+    importer.join(5)
+    caller.join(5)
+    assert seen and seen[0].get("READY") is True
+
+
+# -- added in toft: every exit code, and --self-test -------------------------------------
+
+
+def test_exit_codes(capsys, monkeypatch, tmp_path):
+    monkeypatch.setattr(ku, "DEFAULT_ENV", tmp_path / "none")
+    rules = ((r"HTTP 401", "REFUSED", ku.EXIT_REFUSED, "The login was refused.", "Check X_TOKEN."),)
+
+    def failed(ctx):
+        raise ku.UtilError("FAILED", ku.EXIT_FAILED, "It broke.")
+
+    def bad_input(ctx):
+        raise ku.bad_input("BAD_INPUT", "Nothing given.")
+
+    def refused(ctx):
+        raise RuntimeError("HTTP 401 Unauthorized")
+
+    def missing(ctx):
+        ku.need("no_such_module_xyz")
+
+    def interrupted(ctx):
+        raise KeyboardInterrupt
+
+    codes = [_run(w, rules=rules) for w in (failed, bad_input, refused, missing, interrupted)]
+    assert codes == [1, 2, 3, 4, 130]
+    err = capsys.readouterr().err
+    for code in ("FAILED", "BAD_INPUT", "REFUSED", "DRIVER_MISSING", "INTERRUPTED"):
+        assert f"error: {code}:" in err
+
+
+def test_self_test_runs_the_offline_check(capsys, monkeypatch, tmp_path):
+    monkeypatch.setattr(ku, "DEFAULT_ENV", tmp_path / "none")
+
+    def check(report):
+        report.result["checked"] = True
+
+    def work(ctx):
+        raise AssertionError("--self-test must not run the work")
+
+    assert _run(work, ["--json", "--self-test"], self_check=check) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["result"] == {"checked": True, "self_test": "ok"}

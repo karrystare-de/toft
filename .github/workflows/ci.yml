@@ -37,24 +37,45 @@ jobs:
             fetch -q --depth=1 --no-tags origin "$GITHUB_SHA"
           git checkout -q --detach FETCH_HEAD
           git log -1 --format='Checked out %H'
+      # uv sets up Python 3.12, which the scope step needs on every system.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           python-version: "3.12"
           enable-cache: true
-      - name: Install the locked environment
+      # A change to the toolkit alone is the toolkit workflow's (toolkit.yml). The job still runs,
+      # so its required check reports, but every later step is skipped. Without a commit to
+      # compare with, nothing is skipped.
+      - name: Skip toolkit-only changes
+        id: scope
+        env:
+          TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          base=$(uv run --no-project python .github/scripts/ci_changes.py base)
+          if [ -n "$base" ]; then
+            uv run --no-project python .github/scripts/ci_changes.py toolkit-only "$base" \
+              --github-output "$GITHUB_OUTPUT"
+          fi
+      - name: Install the locked dependencies
+        if: steps.scope.outputs.skip != 'true'
         run: uv sync --locked --all-packages --all-extras
       - name: Lint
+        if: steps.scope.outputs.skip != 'true'
         run: |
           uv run ruff check .
           uv run ruff format --check .
       # One worker per CPU thread (-n logical; not auto, which counts only physical cores).
       - name: Unit tests
+        if: steps.scope.outputs.skip != 'true'
         run: uv run pytest -m "not integration and not e2e" -n logical --dist worksteal
       - name: CLI smoke test
+        if: steps.scope.outputs.skip != 'true'
         run: uv run toft --version
       # Ignored files count too: a stray catalog or lake file matches .gitignore, so plain
       # `git status` would not show it. Only the venv and the tools' caches may appear.
       - name: No state written into the repository
+        if: steps.scope.outputs.skip != 'true'
         run: |
           changes=$(git status --porcelain --ignored \
             | grep -vE '^!! (\.venv|\.pytest_cache|\.ruff_cache)/$|__pycache__/$' || true)
