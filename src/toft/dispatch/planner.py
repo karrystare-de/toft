@@ -35,6 +35,7 @@ import dataclasses
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from enum import StrEnum
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any
@@ -53,6 +54,18 @@ FOLDER_WRITE = "storage.write_file"  # the one operation a `path_under` grant ca
 RESOLVE_OPERATION = "vault.resolve"  # a profile's platform and settings, never its secret
 # the vault's read that gives a profile's secret: S0, so only this name keeps `ask` from it
 SECRET_OPERATION = "vault.secret"
+
+
+class _Verb(StrEnum):
+    """The verb a planned call came through: it says where the operation must run."""
+
+    ASK = "ask"  # a main-side read, run now
+    DEFER = "defer"  # a main-side write, run after the call
+    CHILD = "child"  # a runtime operation the job runs itself
+
+    @property
+    def runs_in(self) -> str:
+        return "runtime" if self is _Verb.CHILD else "main"
 
 
 def call_of(caller: str, operation: str, params: Params) -> Call:
@@ -315,7 +328,7 @@ class Planner:
                 self.feature(f"{spec.name}[{platform}]")
             secret = None
             if not self.explain:  # the planner's own read: `ask` refuses it
-                _, parsed = self._parse(SECRET_OPERATION, {"name": name}, main_side="ask")
+                _, parsed = self._parse(_Verb.ASK, SECRET_OPERATION, {"name": name})
                 secret = self._answer(SECRET_OPERATION, {"name": name}, parsed)
             self._state.profiles[name] = _Profile(resolved, secret)
             return resolved
@@ -324,7 +337,7 @@ class Planner:
             (SECRET_OPERATION, known.secret),
         ):
             if report is not None:
-                _, parsed = self._parse(operation, {"name": name}, main_side="ask")
+                _, parsed = self._parse(_Verb.ASK, operation, {"name": name})
                 self._keep(operation, parsed, report)
         return known.resolved
 
@@ -342,7 +355,7 @@ class Planner:
                 "job, never in explain, and adds the feature of the plugin that owns its "
                 "platform.",
             )
-        cls, parsed = self._parse(operation, params, main_side="ask")
+        cls, parsed = self._parse(_Verb.ASK, operation, params)
         if cls.safety_tier != "S0":
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
@@ -378,16 +391,8 @@ class Planner:
     def child(self, operation: str, /, **params: Any) -> None:
         """The job may run the runtime operation `operation` itself, in the same runtime.
         It is planned too (its features, profiles, questions and writes join this plan)."""
-        cls, parsed = self._parse(operation, params)
+        cls, parsed = self._parse(_Verb.CHILD, operation, params)
         self.context.dispatcher.refuse_by_tenant(cls)
-        if cls.runs_in != "runtime":
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "NOT_A_RUNTIME_OPERATION",
-                f"{operation} runs in main, so a runtime cannot run it as a child",
-                f"Use `ask` to run a read of {operation} now, in main, or `defer` a write of "
-                "it for main to run after the call.",
-            )
         call = call_of(self.context.module, operation, parsed)
         self._state.children.setdefault(call.key(), call)
         self._for_module(cls.module)._plan_handler(cls, parsed)
@@ -409,7 +414,7 @@ class Planner:
         relative folder (`orders/2026`, or "" for the scope itself) whose names Windows takes
         as they are."""
         ids = self._allocate(operation, allocate, params)
-        cls, parsed = self._parse(operation, {**params, **ids}, main_side="defer")
+        cls, parsed = self._parse(_Verb.DEFER, operation, {**params, **ids})
         self.context.dispatcher.refuse_by_tenant(cls)
         if path_under is not None and operation != FOLDER_WRITE:
             raise HandlerError(
@@ -463,20 +468,33 @@ class Planner:
         return self.context.dispatcher.handler_for(operation)
 
     def _parse(
-        self, operation: str, raw: Mapping[str, Any], *, main_side: str | None = None
+        self, verb: _Verb, operation: str, raw: Mapping[str, Any]
     ) -> tuple[type[Handler], Params]:
-        """The handler and parsed params of a call the plan declares, parsed as a child of
-        this module would be. `main_side` names the verb that takes only main-side
-        operations (ask, defer)."""
+        """The handler and parsed params of a call the plan declares through `verb`, parsed
+        as a child of this module would be, once the operation runs where `verb` needs it."""
         cls = self._handler(operation)
-        if main_side and cls.runs_in == "runtime":
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "NOT_A_MAIN_OPERATION",
-                f"{operation} runs in a runtime, so `{main_side}` can never be granted it",
-                f"Use `planner.child({operation!r}, ...)` to let the job run it itself.",
-            )
+        if cls.runs_in != verb.runs_in:
+            raise _runs_elsewhere(verb, operation)
         return cls, parse(cls.params_cls, raw, caller=self.context.module)
+
+
+def _runs_elsewhere(verb: _Verb, operation: str) -> HandlerError:
+    """`operation` runs where `verb` can never plan it: NOT_A_MAIN_OPERATION for `ask` and
+    `defer`, NOT_A_RUNTIME_OPERATION for `child`."""
+    if verb is _Verb.CHILD:
+        return HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "NOT_A_RUNTIME_OPERATION",
+            f"{operation} runs in main, so a runtime cannot run it as a child",
+            f"Use `ask` to run a read of {operation} now, in main, or `defer` a write of it "
+            "for main to run after the call.",
+        )
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "NOT_A_MAIN_OPERATION",
+        f"{operation} runs in a runtime, so `{verb}` can never be granted it",
+        f"Use `planner.child({operation!r}, ...)` to let the job run it itself.",
+    )
 
 
 def _refuse_folder(folder: Any) -> None:
