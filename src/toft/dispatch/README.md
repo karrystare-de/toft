@@ -27,6 +27,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `runs_in` | `"main"` (the default) or `"runtime"`, for anything that touches a driver or a remote system. |
 | `hidden` | `True`: left out of the CLI, completion and the facades. Default `False`. |
 | `child_only` | `True`: only another operation runs it; a top-level call is `CHILD_ONLY`. Default `False`. |
+| `needs_tenant` | `False` only for the tenant commands, which run without a tenant. Default `True`. |
 
 The docstring's first line is its one-line help. `on_handle(request)` does the work and
 returns an `Outcome`: a status, a report, warnings, errors, metrics, a value, the data's
@@ -38,6 +39,7 @@ from dataclasses import dataclass, field
 
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
+from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
 
 
@@ -60,7 +62,8 @@ class Greet(Handler):
 
 MODULE = ModuleSpec("hello", ModuleConfig, (Greet,))
 
-dispatcher = Dispatcher(None, {}, NullRunStore())
+acme = TenantContext.at(toft_home(), "acme")  # a session resolves its tenant this way
+dispatcher = Dispatcher(acme, {}, NullRunStore())
 dispatcher.register(MODULE)
 result = dispatcher.dispatch("hello.greet", name="ada")
 print(result.status, dict(result.report))
@@ -122,19 +125,21 @@ says how to fix it:
 
 ## The Dispatcher
 
-`Dispatcher(tenant, configs, run_store)` runs calls for one tenant (None for the commands
-that make tenants). `configs` maps a module's name to its config; a module without one gets
-its `config_cls()` defaults. `dispatch(operation, value=None, **params)` runs a call and
-returns its `ExecutionResult`. It never raises a `HandlerError`: every failure is in the
-result.
+`Dispatcher(tenant, configs, run_store)` runs calls for one tenant: a
+`toft.core.tenant.TenantContext`, or anything with its `name`, `environment` and `archived`
+(the `Tenant` protocol). It is None only before a tenant is chosen, for the tenant commands.
+`configs` maps a module's name to its config; a module without one gets its `config_cls()`
+defaults. `dispatch(operation, value=None, **params)` runs a call and returns its
+`ExecutionResult`. It never raises a `HandlerError`: every failure is in the result.
 
 - **Params first.** It builds `params_cls` from the call before the handler runs, so a bad
   call fails with `INVALID_PARAMS` and the handler never runs.
 - **Refused before it runs.** An unknown operation is `UNKNOWN_OPERATION`, with a "Did you
   mean" hint and the module's operations. A `child_only` operation called at the top level is
-  `CHILD_ONLY`. In an archived tenant, an `S1` or `S2` operation is `TENANT_ARCHIVED`, whose
-  hint is `toft tenant unarchive NAME`; an `S0` one still runs. A refused call is not
-  recorded: nothing ran.
+  `CHILD_ONLY`. Without a tenant, an operation that needs one is `TENANT_REQUIRED`, whose
+  hint lists the tenants (or says `toft tenant create NAME`). In an archived tenant, an `S1` or
+  `S2` operation that needs it is `TENANT_ARCHIVED`, whose hint is `toft tenant unarchive
+  NAME`; an `S0` one still runs. A refused call is not recorded: nothing ran.
 - **Run history.** Every call that runs is recorded through the injected `RunStore`:
   `started` (with the params sanitized: secret fields and bind values redacted), then
   `finished` with the result, or `cancelled` when Ctrl-C stops it. `NullRunStore` records
@@ -185,7 +190,7 @@ class Welcome(Handler):
         return Outcome(report={"said": greeted.report["greeting"]})
 
 
-dispatcher = Dispatcher(None, {}, NullRunStore())
+dispatcher = Dispatcher(acme, {}, NullRunStore())
 dispatcher.register(MODULE)
 dispatcher.register(ModuleSpec("door", ModuleConfig, (Welcome,)))
 print(dict(dispatcher.dispatch("door.welcome", name="ada").report))

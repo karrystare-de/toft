@@ -149,6 +149,8 @@ class Handler(ABC):
     hidden: ClassVar[bool] = False  # left out of the CLI, completion and facades
     # True: only a child dispatch runs it; a top-level call gets CHILD_ONLY
     child_only: ClassVar[bool] = False
+    # False only for the tenant commands, which run on a Dispatcher without a tenant
+    needs_tenant: ClassVar[bool] = True
 
     def __init__(self) -> None:
         self.state = HandlerState.CREATED

@@ -244,3 +244,16 @@ def test_the_tenant_commands_are_a_managing_module():
         "tenant.unarchive": "S1",
     }
     assert all(h.__doc__.splitlines()[0].endswith(".") for h in ops.values())  # their help
+
+
+def test_the_tenant_commands_need_no_tenant_and_an_archived_one_does_not_refuse_them():
+    assert not any(h.needs_tenant for h in MODULE.handlers)
+    with Dispatcher(None, {}, NullRunStore()) as d:
+        d.register(MODULE)
+        ok(d.dispatch("tenant.create", name="acme"))
+        ok(d.dispatch("tenant.archive", name="acme"))
+    archived = TenantContext.at(toft_home(), "acme", archived=True)
+    with Dispatcher(archived, {}, NullRunStore()) as d:
+        d.register(MODULE)
+        assert ok(d.dispatch("tenant.unarchive", name="acme"))["status"] == "active"
+        assert ok(d.dispatch("tenant.create", name="beta"))["name"] == "beta"
