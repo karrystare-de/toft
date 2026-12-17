@@ -701,4 +701,62 @@ UTIL_NOTES: dict[str, list[str]] = {
         " `FILESHARE_MAX_MB`.",
         "It is plain HTTP: use it on a network you trust, and stop it when done (`--duration`).",
     ],
+    "filewatch": [
+        "**`--by HH:MM`:** after that local time, alerts once a day when no matching file "
+        "has been modified since midnight, and again when it lands. A file modified in the "
+        "last `--settle` seconds (30) is still being written and does not count yet.",
+        "**`--stale`:** alerts when the newest matching file is older than the duration "
+        "(or there are none), and again when a new one arrives.",
+        "**Patterns:** a folder means every file in it; otherwise a glob such as "
+        "`/data/in/sales_*.csv`. `**` matches subfolders with `--recursive`.",
+    ],
+    "firewallmatrix": [
+        "**Input:** any CSV with a host column (host, target, destination, ip...) and a port "
+        "column (port, ports). Ports can be lists and ranges: `443,8080-8082`. An optional "
+        "`expect` column marks rows that should be closed (deny, block, drop).",
+        "**Run it on every source server** of the request; each result row records the "
+        "machine and IP address it ran from, so the files can be merged.",
+        "**Filtered vs refused:** refused means the firewall let the packet through but nothing "
+        "listens; filtered means it was dropped on the way.",
+    ],
+    "fixedwidth": [
+        "**Layout CSV:** a header `name,start,length,type,scale,format`; `end` may replace "
+        "`length`. Start is 1-based. Types: text, int, decimal (implied decimals with `scale`), "
+        "date (`YYYYMMDD` unless `format` says otherwise; all-zero dates become empty).",
+        "**Rejects:** lines that are too short, too long or hold a bad value go to "
+        "`<out>.rejects.txt` with their line number and reason, and the run exits 1. `--pad` "
+        "accepts lines whose trailing spaces were trimmed.",
+    ],
+    "freeport": [
+        "A port is free when this computer lets the script bind it, so a port held by another"
+        " program, or reserved by Windows, counts as taken.",
+        "`--check` exits 1 when any port is taken, which suits a start script.",
+    ],
+    "gitstats": [
+        "Merge commits are left out, because their diff repeats work already counted. Binary"
+        " files count as touched but add no lines.",
+        "Names come from git, so a `.mailmap` in the repository merges an author's aliases.",
+    ],
+    "grantdiff": [
+        "**Oracle needs the DBA views** (`DBA_SYS_PRIVS`, `DBA_TAB_PRIVS`, `DBA_ROLE_PRIVS`): "
+        "use a DBA login or one with `SELECT ANY DICTIONARY`; otherwise it exits 3 and says so.",
+        "**Roles are listed, not expanded:** two users with different roles that grant the "
+        "same thing still show as different. MySQL accounts are `user` or `user@host`.",
+    ],
+    "graphqltry": [
+        "**Introspection** is often turned off in production. Then ask the team for the "
+        "schema file (SDL) or try a test server; queries still work without it.",
+        "**Variables:** `--var id=42` is sent as the number 42 and `--var flag=true` as a "
+        "boolean; quote JSON for strings that look like numbers, or use `--vars`.",
+        "**Exit code:** 1 when the answer has `errors`, even with partial data, so scripts notice.",
+    ],
+    "harreplay": [
+        "**Saving a HAR:** in Chrome or Edge DevTools, Network tab, right-click a request, "
+        "Save all as HAR with content. Firefox: the gear menu, Save All As HAR.",
+        "**What is sent:** the recorded method, URL, headers and body; pseudo-headers "
+        "(`:authority`), `Host`, `Content-Length` and `Accept-Encoding` are left for the "
+        "client to set. `--no-cookies` drops cookies and `-H` replaces a header.",
+        "**Secrets:** HAR files hold live cookies and tokens. They are hidden in the output, "
+        "but treat the file itself like a password and delete it when done.",
+    ],
 }

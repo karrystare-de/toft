@@ -315,6 +315,14 @@ when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
 | `filecrypt` | Encrypt or decrypt a file with a passphrase (AES-256-GCM, scrypt) to send it over chat or email. | oneshot |
 | `fileql` | Run a SQL query over the CSV, Parquet, JSON and Excel files in a folder (each file is a view) and print or save the result. | oneshot |
 | `fileshare` | Serves a folder over HTTP on the LAN behind a password made fresh each run, read-only unless --upload, hiding dotfiles and refusing paths outside the folder. | server |
+| `filewatch` | Alerts on Slack, Teams, Telegram, email or a webhook when an expected file has not landed by a deadline, or when a folder stops changing, and again when it recovers. | server |
+| `firewallmatrix` | Test every host and port row of a firewall request CSV from this machine and write a pass/fail CSV for the network team. | check |
+| `fixedwidth` | Turn a fixed-width mainframe or core-banking extract into CSV or Parquet from a layout file, with a rejects file. | oneshot |
+| `freeport` | Finds a free local TCP or UDP port, checks whether given ports are taken, or lists the free ones in a range. | oneshot |
+| `gitstats` | Commits per author and churn (lines added and removed) per file and folder over a date range, from git log, merges left out. | oneshot |
+| `grantdiff` | Compare the grants of two users or roles, on one database or two. | check |
+| `graphqltry` | Introspects a GraphQL endpoint to list its queries, mutations and their arguments, and runs a query with variables and your token. | check |
+| `harreplay` | Replays a request saved from the browser's network tab (a HAR file), optionally against another host, and compares the status and size with the recording. | check |
 
 ## Adding a kit
 

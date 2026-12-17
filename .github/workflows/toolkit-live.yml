@@ -191,7 +191,7 @@ jobs:
           # The server takes a while to start; it runs with no authentication, so there is no
           # wrong password to try.
           LIVE_WAIT=180 bash toolkit/template/live.sh trino 0 --all
-      - name: Database utilities (charsetcheck, dbspace, ddldump, explain)
+      - name: Database utilities (charsetcheck, dbspace, ddldump, explain, grantdiff)
         env:
           PG_URL: postgresql://postgres@127.0.0.1:5432/demo
           MY_URL: mysql://root@127.0.0.1:3306/kit
@@ -207,11 +207,16 @@ jobs:
           with psycopg.connect(host="127.0.0.1", dbname="demo", user="postgres",
                                password=os.environ["PG_PW"], autocommit=True) as con:
               con.execute("create table if not exists orders (id int primary key, name text)")
+              con.execute("create role kit_a")
+              con.execute("create role kit_b")
+              con.execute("grant select on orders to kit_a")
           con = pymysql.connect(host="127.0.0.1", user="root", password=os.environ["MY_PW"],
                                 autocommit=True)
           with con.cursor() as cur:
               cur.execute("create database if not exists kit character set utf8mb4")
               cur.execute("create table if not exists kit.orders (id int primary key, name varchar(20))")
+              cur.execute("create user kit_a, kit_b")
+              cur.execute("grant select on kit.* to kit_a")
           con.close()
           con = pymssql.connect(server="127.0.0.1", user="sa", password=os.environ["MS_PW"],
                                 autocommit=True)
@@ -220,12 +225,15 @@ jobs:
           cur.execute("use kit")
           cur.execute("if object_id('dbo.orders') is null "
                       "create table dbo.orders (id int primary key, name nvarchar(20))")
+          for sql in ("create user kit_a without login", "create user kit_b without login",
+                      "grant select on dbo.orders to kit_a"):
+              cur.execute(sql)
           con.close()
           PY
           # The same utilities on each engine: the URL and password come from PG_, MY_ and MS_.
           for engine in PG MY MS; do
             url_var="${engine}_URL"; pw_var="${engine}_PW"
-            for kit in CHARSETCHECK DBSPACE DDLDUMP EXPLAIN; do
+            for kit in CHARSETCHECK DBSPACE DDLDUMP EXPLAIN GRANTDIFF; do
               # Quoted: a password with a space must stay one word.
               export "${kit}_URL=${!url_var}" "${kit}_PASSWORD=${!pw_var}"
             done
@@ -236,6 +244,8 @@ jobs:
             table=orders; [ "$engine" = MS ] && table=dbo.orders
             bash toolkit/template/live.sh explain 0 --sql "select * from $table where id = 1"
             bash toolkit/template/live.sh explain 2 --sql "drop table $table"
+            bash toolkit/template/live.sh grantdiff 1 --a kit_a --b kit_b
+            bash toolkit/template/live.sh grantdiff 0 --a kit_a --b kit_a
             CHARSETCHECK_PASSWORD=wrong bash toolkit/template/live.sh charsetcheck 3
             DBSPACE_PASSWORD=wrong bash toolkit/template/live.sh dbspace 3
           done
@@ -625,6 +635,17 @@ jobs:
           GRPC_TARGET=localhost:50052 GRPC_TOKEN=kit-token bash toolkit/template/live.sh grpc 2
           # Stop the servers: a running `uv run` holds the uv cache that setup-uv prunes.
           pkill -f live_grpc_server.py || true
+      - name: Alerts (filewatch)
+        env:
+          FILEWATCH_WEBHOOK_URL: http://127.0.0.1:8081/post
+        run: |
+          drop="$RUNNER_TEMP/drop" && mkdir -p "$drop"
+          bash toolkit/template/live.sh filewatch 1 "$drop/*.csv" --by 00:00 --once
+          echo a > "$drop/today.csv" && touch -d '-1 min' "$drop/today.csv"
+          bash toolkit/template/live.sh filewatch 0 "$drop/*.csv" --by 00:00 --once
+          bash toolkit/template/live.sh filewatch 0 "$drop" --stale 10m --once
+          bash toolkit/template/live.sh filewatch 1 "$drop" --stale 10s --once
+          bash toolkit/template/live.sh filewatch 2 "$drop" --stale 10s --once --to pager
       - name: airflowstatus (Airflow 3)
         env:
           AIRFLOW_URL: http://127.0.0.1:8088
