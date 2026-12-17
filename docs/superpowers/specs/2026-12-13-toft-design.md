@@ -493,7 +493,7 @@ toft code a module or plugin may import.
 
 ### `toft.core`
 
-- **`toft.core.catalog`:** `Catalog(path, migrations)`.
+- **`toft.core.catalog`:** `Catalog(path)`; a subclass sets `NAME` and `MIGRATIONS`.
   - **Opening:** numbered migrations recorded in `PRAGMA user_version`, each applied inside
     `BEGIN IMMEDIATE`. A file migrated by a newer toft is refused. WAL mode, `busy_timeout`,
     foreign keys on.
@@ -509,8 +509,11 @@ toft code a module or plugin may import.
   - `ConnectorConfig(Config)` is the base for engine configs.
 - **`toft.core.params`:**
   - `Params` is a frozen `kw_only` dataclass base.
-  - Allowed field types are `str`, `int`, `float`, `bool`, `None`, `Literal`,
-    `Sequence`/`Mapping` of those, and nested `Config`.
+  - Allowed field types are `str`, `int`, `float`, `bool`, `None`, `Literal`, nested
+    `Config`, and `Sequence`/`list`/`tuple`/`Mapping`/`dict` of those, alone or in a union
+    (`CsvOptions | dict[str, Any]`). Containers may hold containers, a container's items may
+    be `Any`, and a bare `tuple` or `Mapping` takes any items. Any other type is
+    `PARAMS_TYPE_UNSUPPORTED` (`INTERNAL`).
   - Field help lives in `field(metadata={"help": ...})`. Other metadata keys used here:
     `secret` (never recorded), `unrecorded` (run history keeps how many items, as
     `"<2 not recorded>"`, never the items: `storage.write_files`' `names`; None stays
@@ -541,7 +544,7 @@ toft code a module or plugin may import.
       is refused with `code` (the `sql` rule passes `INVALID_RULES`); blank SQL before it is
       parsed. `con` is the caller's DuckDB connection, typed by the `Statements` protocol
       (`extract_statements`, each statement's `.type.name`).
-    - `sql_error(exc)`: a DuckDB error as a `ToftError`, judged by its class name.
+    - `sql_error(exc)`: a DuckDB error as a `HandlerError`, judged by its class name.
       `ParserException`, `BinderException` and `CatalogException` keep DuckDB's words
       (`SQL_ERROR`); `PermissionException` is `SQL_SANDBOX_REFUSED`; any other names its type
       only (`SQL_ERROR`), because DuckDB puts row values in its other messages. A plain
@@ -611,7 +614,8 @@ toft code a module or plugin may import.
   *(call)*. `Dispatcher.register` refuses any other `runs_in` with `INVALID_RUNS_IN`.
 - **A runtime handler may implement `plan(params, planner)`** (see "Planning a call").
 - **Expected failures** raise `HandlerError(category, CODE, message)` with a stable upper-case
-  code and a `hint` that says how to fix it.
+  code and a `hint` that says how to fix it. It lives in `toft.core.errors` (core raises it
+  too) and is re-exported from `toft.dispatch`.
 - **Hidden, child-only operations** (internal steps such as `vault.secret` or
   `storage.temp_create`) are not in the CLI. A top-level call gets `CHILD_ONLY`.
 
@@ -2168,7 +2172,7 @@ Maintenance operations, list size, recent runs, completion.
   to finish; never `building`, which a call would rebuild), `storage.trash` as owner (store
   users and test logs with it), the runtime's active artifact (`artifacts.remove`; archived
   ones stay, as history), and the catalog row last. Storage refusing the trash on purpose (a
-  `ToftError` that is not `INTERNAL`) puts the row back as it was (storage puts back what it
+  `HandlerError` that is not `INTERNAL`) puts the row back as it was (storage puts back what it
   moved). Anything else proves nothing: a bug's `UNEXPECTED_ERROR`, Ctrl-C, or any failure
   once the scope is in the trash leaves the row as marked (`broken`, `REMOVING`; the
   failure's code is the remove's error and its run's), and its hint says to run the remove
@@ -3335,7 +3339,7 @@ docs.
     `TIMESTAMP_TRUNCATED` come exactly when the write's would), counts the rows and reports
     the version a write would make. It asks a read path, writes nothing and defers nothing.
   - deltalake's messages can hold row values, so a failed write names the exception's type
-    only: `VALUE_STREAM_FAILED` when the value's producer failed (a producer's own `ToftError`
+    only: `VALUE_STREAM_FAILED` when the value's producer failed (a producer's own `HandlerError`
     passes through), `TABLE_NOT_WRITTEN` for deltalake's own failures (a `DeltaError`, an
     Arrow error, or the bare `Exception` deltalake 1.7 raises). Anything else is a bug: the
     Dispatcher's `UNEXPECTED_ERROR`, which names its type. A value that does not cast never
@@ -3533,7 +3537,7 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the SQL check in core.
 
 The expression language and the rule engine in `toft.core`.
 
-- **`ExpressionError`** is a `ToftError` (`INVALID_INPUT`, `EXPRESSION_INVALID`) and always
+- **`ExpressionError`** is a `HandlerError` (`INVALID_INPUT`, `EXPRESSION_INVALID`) and always
   has a hint: the allowed functions for an unknown one, the close names (else the available
   columns) for an unknown column. Its messages speak of "the expression". `parse(expr)` checks
   syntax only; column names are checked when it compiles.

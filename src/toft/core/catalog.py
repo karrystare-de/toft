@@ -1,0 +1,353 @@
+"""Catalogs: a module's own SQLite file, migrated in numbered steps.
+
+`PRAGMA user_version` counts the migrations a file has. Opening reads it first and takes the
+write lock only when the file is behind; each missing migration then runs in its own
+`BEGIN IMMEDIATE`, which reads the version again under the lock, so two processes opening a
+new file never apply one twice, and opening an up-to-date file never waits for a writer.
+
+No error a catalog raises quotes SQLite's text: SQLite puts values in some of its messages
+(an FTS5 query, a JSON path, a trigger's `RAISE`), so each error names the file and SQLite's
+error code instead, and the error SQLite raised is chained to nothing.
+"""
+
+from __future__ import annotations
+
+import functools
+import os
+import sqlite3
+import time
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Protocol, Self, overload
+
+from toft.core.errors import ErrorCategory, HandlerError
+
+BUSY_TIMEOUT_MS = 5000
+# How hard each commit is flushed to disk (PRAGMA synchronous). FULL survives a power cut. The
+# root conftest.py sets OFF: tests never need that, and the flushes were most of their time.
+SYNCHRONOUS = "FULL"
+
+type Row = dict[str, Any]
+# An error's SQLite code (0 when it has none) and name (SQLITE_ERROR) to its refusal.
+type Refusal = Callable[[int, str], HandlerError]
+
+_DAMAGED = {sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB}
+# The file or the machine cannot do the work: no permission, no memory, no space, an I/O error.
+_UNAVAILABLE = {
+    sqlite3.SQLITE_PERM,
+    sqlite3.SQLITE_NOMEM,
+    sqlite3.SQLITE_READONLY,
+    sqlite3.SQLITE_IOERR,
+    sqlite3.SQLITE_FULL,
+    sqlite3.SQLITE_CANTOPEN,
+    sqlite3.SQLITE_PROTOCOL,
+    sqlite3.SQLITE_NOLFS,
+    sqlite3.SQLITE_AUTH,
+}
+_DUPLICATE = {sqlite3.SQLITE_CONSTRAINT_UNIQUE, sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY}
+# What making the file or running a statement can raise. A value SQLite cannot take raises a
+# UnicodeEncodeError or an OverflowError; the UnicodeEncodeError holds the whole value.
+_FAILURES = (sqlite3.Error, OSError, UnicodeError, OverflowError)
+
+
+class CatalogPaths(Protocol):
+    """Where a tenant keeps each module's catalog (`TenantContext` gives it)."""
+
+    def catalog_path(self, module: str) -> Path: ...
+
+
+def _name(exc: BaseException, code: int) -> str:
+    """SQLite's name for the error (`SQLITE_CONSTRAINT_UNIQUE`, or its code where Python has
+    no name for it), the system's (`Permission denied`), or the Python error's type: never a
+    text that could hold a value."""
+    name = getattr(exc, "sqlite_errorname", None)
+    if name and name != "unknown":
+        return name
+    if code:
+        return f"SQLite code {code}"
+    if isinstance(exc, OSError) and exc.strerror:
+        return exc.strerror
+    return type(exc).__name__
+
+
+class Catalog:
+    """One SQLite catalog file. A subclass names its module in `NAME` and adds its tables as
+    `MIGRATIONS`; the base has none. The connection belongs to the thread that opened it."""
+
+    NAME: str = ""
+    MIGRATIONS: tuple[str, ...] = ()
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._con: sqlite3.Connection | None = None
+        self._in_transaction = False
+
+    @classmethod
+    def for_tenant(cls, tenant: CatalogPaths) -> Self:
+        """The subclass's catalog at the tenant's `catalogs/<NAME>.sqlite`."""
+        if not cls.NAME:
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "CATALOG_NAME_MISSING",
+                f"{cls.__name__} has no NAME, so it has no file in a tenant",
+                f'Set NAME on {cls.__name__} to its module\'s name, e.g. NAME = "runs".',
+            )
+        return cls(tenant.catalog_path(cls.NAME))
+
+    def __enter__(self) -> Self:
+        self.open()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def open(self) -> None:
+        """Create the file if needed (folder 0700, file 0600) and apply the migrations it
+        lacks. Opening an open catalog does nothing."""
+        self._connection()
+
+    def close(self) -> None:
+        if self._con is not None:
+            self._con.close()
+            self._con = None
+
+    # -- refusals: one place decides which code an error gets ---------------------------------
+
+    def _attempt[T](self, work: Callable[[], T], failed: Refusal) -> T:
+        """`work()`, with anything it raises from SQLite or the file system turned into its
+        `HandlerError`: a lock, a damaged file and an unusable file have their own codes;
+        any other error is `failed(name)`."""
+        try:
+            return work()
+        except _FAILURES as exc:
+            code = getattr(exc, "sqlite_errorcode", None) or 0
+            name = _name(exc, code)
+            if code & 0xFF == sqlite3.SQLITE_BUSY:
+                error = self._busy()
+            elif code & 0xFF in _DAMAGED:
+                error = self._damaged(name)
+            elif code & 0xFF in _UNAVAILABLE:
+                error = self._unavailable(code, name)
+            else:
+                error = failed(code, name)
+        raise error  # outside the handler, so SQLite's error is chained to nothing
+
+    def _busy(self) -> HandlerError:
+        return HandlerError(
+            ErrorCategory.RESOURCE,
+            "CATALOG_BUSY",
+            f"{self.path.name} is still locked by another process after {BUSY_TIMEOUT_MS} ms",
+            "Another toft process is writing to it: try again in a moment.",
+        )
+
+    def _damaged(self, name: str) -> HandlerError:
+        return HandlerError(
+            ErrorCategory.RESOURCE,
+            "CATALOG_CORRUPT",
+            f"{self.path.name} is damaged: SQLite cannot read it ({name})",
+            f"Move {self.path} aside, then restore it from a backup (toft backup restore NAME).",
+        )
+
+    def _unavailable(self, code: int, name: str) -> HandlerError:
+        return HandlerError(
+            ErrorCategory.RESOURCE,
+            "CATALOG_UNAVAILABLE",
+            f"{self.path.name} cannot be opened or written ({name})",
+            f"Check the disk has space and {self.path.parent} can be written to.",
+        )
+
+    def _statement_failed(self, code: int, name: str) -> HandlerError:
+        if code in _DUPLICATE:
+            return HandlerError(
+                ErrorCategory.CONFLICT,
+                "CATALOG_DUPLICATE",
+                f"{self.path.name} already holds a row with that key ({name})",
+                "Pick another name, or change the row that is there.",
+            )
+        if code & 0xFF == sqlite3.SQLITE_CONSTRAINT:
+            return HandlerError(
+                ErrorCategory.CONFLICT,
+                "CATALOG_CONSTRAINT",
+                f"a write to {self.path.name} broke one of its rules ({name})",
+                "A row it refers to may be missing, or a value is out of bounds: check the "
+                "values given. If they are right, this is a bug in toft or a plugin.",
+            )
+        return HandlerError(
+            ErrorCategory.INTERNAL,
+            "CATALOG_STATEMENT_FAILED",
+            f"a statement on {self.path.name} failed ({name})",
+            "This is a bug in toft or a plugin. To see SQLite's own message, run the statement "
+            "against a copy of the catalog in the sqlite3 shell.",
+        )
+
+    def _migration_failed(self, step: int) -> Refusal:
+        def failed(code: int, name: str) -> HandlerError:
+            return HandlerError(
+                ErrorCategory.INTERNAL,
+                "CATALOG_MIGRATION_FAILED",
+                f"{self.path.name} migration {step} failed ({name})",
+                "This is a bug in toft or a plugin: report it with this message. To see "
+                "SQLite's own message, run the migration against a copy of the catalog in the "
+                "sqlite3 shell.",
+            )
+
+        return failed
+
+    # -- opening ------------------------------------------------------------------------------
+
+    def _connection(self) -> sqlite3.Connection:
+        if self._con is not None:
+            return self._con
+        con = self._attempt(self._connect, self._unavailable)
+        try:
+            self._attempt(functools.partial(self._prepare, con), self._unavailable)
+        except BaseException:
+            con.close()
+            raise
+        self._con = con
+        return con
+
+    def _connect(self) -> sqlite3.Connection:
+        os.makedirs(self.path.parent, mode=0o700, exist_ok=True)
+        if not self.path.exists():  # private before SQLite writes anything into it
+            os.close(os.open(self.path, os.O_CREAT | os.O_WRONLY, 0o600))
+        return sqlite3.connect(self.path, autocommit=True)
+
+    def _prepare(self, con: sqlite3.Connection) -> None:
+        con.row_factory = sqlite3.Row
+        con.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
+        con.execute("PRAGMA foreign_keys = ON")
+        self._use_wal(con)
+        con.execute(f"PRAGMA synchronous = {SYNCHRONOUS}")
+        self._migrate(con)
+
+    def _use_wal(self, con: sqlite3.Connection) -> None:
+        if con.execute("PRAGMA journal_mode").fetchone()[0] == "wal":
+            return  # the mode persists: an existing catalog needs no lock to keep it
+        # Switching a new file to WAL fails at once with SQLITE_BUSY while another connection
+        # holds it (the busy timeout does not apply), so retry until it sticks.
+        deadline = time.monotonic() + BUSY_TIMEOUT_MS / 1000
+        while True:
+            try:
+                mode = con.execute("PRAGMA journal_mode = WAL").fetchone()[0]
+                break
+            except sqlite3.OperationalError as exc:
+                if exc.sqlite_errorcode != sqlite3.SQLITE_BUSY or time.monotonic() > deadline:
+                    raise
+                time.sleep(0.01)
+        if mode != "wal":  # SQLite keeps the old mode where it has no shared memory
+            raise HandlerError(
+                ErrorCategory.UNSUPPORTED,
+                "CATALOG_WAL_UNAVAILABLE",
+                f"{self.path.name} cannot use SQLite's WAL mode here (it stayed in {mode} mode)",
+                "Keep TOFT_HOME on a local disk: WAL needs shared memory, which a network "
+                "share does not give.",
+            )
+
+    def _version(self, con: sqlite3.Connection) -> int:
+        version = con.execute("PRAGMA user_version").fetchone()[0]
+        if version > len(self.MIGRATIONS):
+            raise HandlerError(
+                ErrorCategory.UNSUPPORTED,
+                "CATALOG_TOO_NEW",
+                f"{self.path.name} is at schema version {version}; "
+                f"this toft knows {len(self.MIGRATIONS)}",
+                "A newer toft migrated it: upgrade toft to open it.",
+            )
+        return version
+
+    def _migrate(self, con: sqlite3.Connection) -> None:
+        if self._version(con) == len(self.MIGRATIONS):
+            return  # up to date: no write lock, so opening never waits for a writer
+        while True:
+            con.execute("BEGIN IMMEDIATE")
+            try:
+                # Read again under the lock: another process may have migrated it meanwhile.
+                version = self._version(con)
+                if version == len(self.MIGRATIONS):
+                    con.execute("COMMIT")
+                    return
+                # executescript adds no COMMIT in autocommit mode, so the migration and its
+                # version stay inside this transaction.
+                script = f"{self.MIGRATIONS[version]};\nPRAGMA user_version = {version + 1};"
+                self._attempt(
+                    functools.partial(con.executescript, script),
+                    self._migration_failed(version + 1),
+                )
+                con.execute("COMMIT")
+            except BaseException:
+                if con.in_transaction:
+                    con.execute("ROLLBACK")
+                raise
+
+    # -- transactions, queries and writes -----------------------------------------------------
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Run the block as one transaction: all its writes are committed, or none when it
+        raises. Transactions do not nest."""
+        con = self._connection()
+        if self._in_transaction:
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "NESTED_TRANSACTION",
+                "a catalog transaction cannot start inside another",
+                "Do the work inside the transaction that is already open.",
+            )
+        self._attempt(functools.partial(con.execute, "BEGIN IMMEDIATE"), self._statement_failed)
+        self._in_transaction = True
+        try:
+            yield
+            self._attempt(functools.partial(con.execute, "COMMIT"), self._statement_failed)
+        except BaseException:
+            if con.in_transaction:
+                con.execute("ROLLBACK")
+            raise
+        finally:
+            self._in_transaction = False
+
+    @overload
+    def query(self, sql: str, args: Sequence[Any] = (), *, row: None = None) -> list[Row]: ...
+    @overload
+    def query[T](self, sql: str, args: Sequence[Any] = (), *, row: Callable[..., T]) -> list[T]: ...
+    def query(
+        self, sql: str, args: Sequence[Any] = (), *, row: Callable[..., Any] | None = None
+    ) -> list[Any]:
+        """Every row the statement gives, as dicts, or built as `row(**columns)` when a row
+        type (a dataclass, a `NamedTuple`, a `Config`) is given.
+
+        `execute` is this same call, named for a statement that changes the catalog: it gives
+        the rows its `RETURNING` clause gives, or none. Outside `transaction()` a statement
+        is a transaction of its own."""
+
+        def fetch() -> list[sqlite3.Row]:
+            return self._connection().execute(sql, tuple(args)).fetchall()
+
+        return [_typed(found, row) for found in self._attempt(fetch, self._statement_failed)]
+
+    execute = query
+
+    @overload
+    def one(self, sql: str, args: Sequence[Any] = (), *, row: None = None) -> Row | None: ...
+    @overload
+    def one[T](self, sql: str, args: Sequence[Any] = (), *, row: Callable[..., T]) -> T | None: ...
+    def one(
+        self, sql: str, args: Sequence[Any] = (), *, row: Callable[..., Any] | None = None
+    ) -> Any:
+        """The first row the statement gives, typed as `query` types it, or None."""
+
+        def fetch() -> sqlite3.Row | None:
+            cursor = self._connection().execute(sql, tuple(args))
+            try:
+                return cursor.fetchone()
+            finally:
+                cursor.close()  # an unfinished read would hold its snapshot open
+
+        found = self._attempt(fetch, self._statement_failed)
+        return None if found is None else _typed(found, row)
+
+
+def _typed(found: sqlite3.Row, row: Callable[..., Any] | None) -> Any:
+    columns = dict(found)
+    return columns if row is None else row(**columns)
