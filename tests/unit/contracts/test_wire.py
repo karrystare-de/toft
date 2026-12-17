@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import sys
 from datetime import UTC, datetime
 from typing import Any, ClassVar
 
@@ -148,6 +149,49 @@ def test_writing_a_contract_nested_too_deeply_is_refused(refusal):
     error = refusal(RuntimeResult(ticket_id="t", outcome=outcome).to_bytes)
 
     assert (error.code, error.message) == ("NOT_JSON", "runtime result: nested too deeply")
+
+
+OK = ExecutionResult(run_id=RUN_ID, operation="echo.say", status=Status.SUCCESS)
+
+
+def nested(levels: int) -> list[object]:
+    deep: list[object] = []
+    for _ in range(levels):
+        deep = [deep]
+    return deep
+
+
+@pytest.mark.parametrize(
+    ("make", "where"),
+    [
+        (lambda deep: Call("m", "m.o", {"deep": deep}), "call"),
+        (lambda deep: Answer(Call("m", "m.o", {}), {"deep": deep}), "answer"),
+        (lambda deep: a_ticket(deep=deep), "ticket"),
+        (lambda deep: RuntimeResult(ticket_id="t", outcome=OK, child_runs=({"d": deep},)), None),
+    ],
+    ids=["call params", "answer report", "ticket params", "child runs"],
+)
+def test_making_a_contract_nested_too_deeply_is_refused_as_writing_it_is(make, where, refusal):
+    error = refusal(lambda: make(nested(100_000)))
+
+    where = where or RuntimeResult.WHERE
+    assert (error.code, error.message) == ("NOT_JSON", f"{where}: nested too deeply")
+    assert error.__cause__ is None and error.__suppress_context__
+
+
+def test_bytes_json_reads_but_too_deep_to_keep_are_an_invalid_contract(refusal):
+    """JSON's reader nests as deep as C allows; keeping the value nests Python frames, which
+    stop sooner. A read refused there is still an invalid contract, not a write's NOT_JSON."""
+    raw = b'{"module": "m", "operation": "m.o", "params": {"x": ' + b"[" * 400
+    raw += b"]" * 400 + b"}}"
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(300)  # Python frames only: JSON's reader still reads 400 deep
+    try:
+        error = refusal(lambda: Call.from_bytes(raw))
+    finally:
+        sys.setrecursionlimit(limit)
+
+    assert (error.code, error.message) == ("INVALID_CONTRACT", "call: nested too deeply")
 
 
 def every_runtime_contract() -> set[type[WireContract]]:

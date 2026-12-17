@@ -47,15 +47,52 @@ def invalid_contract(where: str, what: str, hint: str | None = None) -> HandlerE
     return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_CONTRACT", f"{where}: {what}", hint)
 
 
-def frozen(value: Any) -> Any:
+_NOT_JSON_HINT = (
+    "Give it only JSON values: text, finite numbers, true, false, null, lists and objects "
+    "with text keys. Turn dates, decimals and bytes into text first."
+)
+
+
+class NestedTooDeeply(HandlerError):
+    """NOT_JSON for a value nested too deeply to keep or write. A contract made with one
+    raises it (`frozen`), so reading one can tell it apart and refuse the bytes instead."""
+
+    def __init__(self, where: str) -> None:
+        super().__init__(
+            ErrorCategory.INVALID_INPUT, "NOT_JSON", f"{where}: nested too deeply", _NOT_JSON_HINT
+        )
+
+
+def not_json(where: str, found: str | None) -> HandlerError:
+    """NOT_JSON for `where` (a contract's name, or what a value is): `found` names what JSON
+    cannot carry by its type, never its value; None means it is nested too deeply."""
+    if found is None:
+        return NestedTooDeeply(where)
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "NOT_JSON",
+        f"{where}: holds {found}, which JSON cannot carry",
+        _NOT_JSON_HINT,
+    )
+
+
+def frozen(value: Any, where: str) -> Any:
     """`value` copied so that nothing can change it: every mapping read-only, every list or
     tuple a tuple, all the way down. A contract keeps its JSON values this way, so a caller
     changing its own dicts and lists later changes nothing in the contract, and a value
-    given as a tuple equals the same value read back from JSON."""
+    given as a tuple equals the same value read back from JSON. A value nested too deeply to
+    copy is NOT_JSON (`NestedTooDeeply`, `where` naming the contract), as writing it is."""
+    try:
+        return _frozen(value)
+    except RecursionError:
+        raise NestedTooDeeply(where) from None
+
+
+def _frozen(value: Any) -> Any:
     if isinstance(value, Mapping):
-        return MappingProxyType({key: frozen(item) for key, item in value.items()})
+        return MappingProxyType({key: _frozen(item) for key, item in value.items()})
     if isinstance(value, list | tuple):
-        return tuple([frozen(item) for item in value])  # a list, not a generator: no frame each
+        return tuple([_frozen(item) for item in value])  # a list, not a generator: no frame each
     return value
 
 
