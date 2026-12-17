@@ -8,46 +8,36 @@ they print; an effect's params can hold secrets, so an effect's repr leaves them
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, ClassVar
 
-from toft.contracts._wire import WireContract, listed, plain
-from toft.contracts.result import RESULT_SCHEMA_VERSION, ExecutionResult
-from toft.contracts.schema import field_of, frozen, refuse_other_version
+from toft.contracts._wire import WireContract, json_value
+from toft.contracts.result import ExecutionResult
+from toft.contracts.schema import field_of, frozen, located_items, refuse_other_version
+from toft.contracts.ticket import Call
 
 RUNTIME_RESULT_SCHEMA_VERSION = 1
 
 
 @dataclass(frozen=True)
 class Effect(WireContract):
-    """A main-side write the job asks main to run once it finishes, as `module`: main owns the
-    catalogs. `value_file` names the Arrow file in the job's temp scope that holds the write's
-    value, if it has one. Main runs only the effects the ticket granted."""
+    """A main-side write the job asks main to run once it finishes: its `call`, as the call's
+    module (main owns the catalogs). `value_file` names the Arrow file in the job's temp scope
+    that holds the write's value, if it has one. Main runs only the effects the ticket
+    granted. Its bytes are the call's fields with `value_file` beside them."""
 
     WHERE: ClassVar[str] = "effect"
 
-    module: str
-    operation: str
-    params: Mapping[str, Any] = field(repr=False)
+    call: Call
     value_file: str | None = None
 
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "params", frozen(self.params))
-
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "module": self.module,
-            "operation": self.operation,
-            "params": plain(self.params),
-            "value_file": self.value_file,
-        }
+        return {**self.call.to_dict(), "value_file": self.value_file}
 
     @classmethod
     def from_dict(cls, data: Any, where: str = WHERE) -> Effect:
         return cls(
-            field_of(data, "module", str, where),
-            field_of(data, "operation", str, where),
-            field_of(data, "params", dict[str, Any], where),
+            Call.from_dict(data, where),
             field_of(data, "value_file", str | None, where, None),
         )
 
@@ -78,30 +68,22 @@ class RuntimeResult(WireContract):
             "ticket_id": self.ticket_id,
             "outcome": self.outcome.to_dict(),
             "value_file": self.value_file,
-            "child_runs": [plain(r) for r in self.child_runs],
+            "child_runs": json_value(self.child_runs),
             "effects": [e.to_dict() for e in self.effects],
         }
 
     @classmethod
-    def from_dict(cls, data: Any) -> RuntimeResult:
+    def from_dict(cls, data: Any, where: str = WHERE) -> RuntimeResult:
         """Read a runtime result, ignoring fields it does not know. Another schema version, of
-        the envelope or of its outcome, is `RESULT_VERSION`; a malformed one is
-        `INVALID_CONTRACT`."""
-        w = cls.WHERE
+        the envelope or of its outcome, is `RESULT_VERSION`: either means the runtime runs
+        another toft. A malformed one is `INVALID_CONTRACT`."""
+        w = where
         refuse_other_version(data, RUNTIME_RESULT_SCHEMA_VERSION, w, code="RESULT_VERSION")
+        outcome = field_of(data, "outcome", dict, w)
         return cls(
             ticket_id=field_of(data, "ticket_id", str, w),
-            outcome=_outcome(data, w),
+            outcome=ExecutionResult.from_dict(outcome, f"{w}.outcome", code="RESULT_VERSION"),
             value_file=field_of(data, "value_file", str | None, w, None),
             child_runs=tuple(field_of(data, "child_runs", list[dict[str, Any]], w, [])),
-            effects=tuple(Effect.from_dict(x, at) for at, x in listed(data, "effects", w)),
+            effects=tuple(Effect.from_dict(x, at) for at, x in located_items(data, "effects", w)),
         )
-
-
-def _outcome(data: Any, where: str) -> ExecutionResult:
-    """The envelope's outcome. A result of another version means the runtime runs another
-    toft, like an envelope of another version, so it is refused the same way."""
-    outcome = field_of(data, "outcome", dict, where)
-    at = f"{where}.outcome"
-    refuse_other_version(outcome, RESULT_SCHEMA_VERSION, at, code="RESULT_VERSION")
-    return ExecutionResult.from_dict(outcome, at)

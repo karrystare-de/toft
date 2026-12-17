@@ -33,12 +33,12 @@ class BatchRequest(WireContract):
         return {"size": self.size, "close": self.close}
 
     @classmethod
-    def from_dict(cls, data: Any) -> BatchRequest:
+    def from_dict(cls, data: Any, where: str = WHERE) -> BatchRequest:
         """Read a request. Anything else its data holds is dropped: a request grants nothing."""
-        size = field_of(data, "size", int | None, cls.WHERE, None)
-        close = field_of(data, "close", bool, cls.WHERE, False)
+        size = field_of(data, "size", int | None, where, None)
+        close = field_of(data, "close", bool, where, False)
         if size is not None and close:
-            raise invalid_contract(cls.WHERE, "holds both `size` and `close`")
+            raise invalid_contract(where, "holds both `size` and `close`")
         return cls(size, close)
 
 
@@ -57,9 +57,9 @@ class BatchMessage(WireContract):
         return {"rows": self.rows, "value_file": self.value_file, "done": self.done}
 
     @classmethod
-    def from_dict(cls, data: Any) -> BatchMessage:
+    def from_dict(cls, data: Any, where: str = WHERE) -> BatchMessage:
         return cls(
-            field_of(data, "rows", int, cls.WHERE),
-            field_of(data, "value_file", str | None, cls.WHERE, None),
-            field_of(data, "done", bool, cls.WHERE),
+            field_of(data, "rows", int, where),
+            field_of(data, "value_file", str | None, where, None),
+            field_of(data, "done", bool, where),
         )

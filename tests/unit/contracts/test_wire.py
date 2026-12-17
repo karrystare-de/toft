@@ -3,8 +3,10 @@ cannot carry when written and anything that is not JSON when read, never quoting
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from datetime import UTC, datetime
+from typing import Any, ClassVar
 
 import pytest
 
@@ -21,6 +23,8 @@ from toft.contracts import (
     Status,
     Ticket,
 )
+from toft.contracts._wire import WireContract
+from toft.contracts.schema import field_of
 
 SECRET = "SECRET-MARKER"
 RUN_ID = "01JFZ8Q4V6W7X8Y9Z0ABCDEFGH"
@@ -144,3 +148,64 @@ def test_writing_a_contract_nested_too_deeply_is_refused(refusal):
     error = refusal(RuntimeResult(ticket_id="t", outcome=outcome).to_bytes)
 
     assert (error.code, error.message) == ("NOT_JSON", "runtime result: nested too deeply")
+
+
+def every_runtime_contract() -> set[type[WireContract]]:
+    found: set[type[WireContract]] = set()
+    todo = [WireContract]
+    while todo:
+        for sub in todo.pop().__subclasses__():
+            found.add(sub)
+            todo.append(sub)
+    return found
+
+
+def test_every_runtime_contract_says_to_rebuild_the_runtime_when_it_is_damaged(refusal):
+    """None is ever stored, so no backup holds a good copy: the runtime must match main."""
+    kinds = every_runtime_contract()
+    assert set(WIRE_CONTRACTS) <= kinds  # every exported one, and any defined later
+
+    for cls in kinds:
+        error = refusal(lambda cls=cls: cls.from_bytes(b"[1]"))
+        assert error.message == f"{cls.WHERE}: expected an object"
+        assert error.hint == (
+            f"This {cls.WHERE} is not as toft wrote it: main and the runtime may run different "
+            "tofts, so rebuild the runtime with `toft runtimes reset NAME`, then run the call "
+            "again."
+        )
+
+
+def test_a_new_runtime_contract_is_never_stored_without_saying_so(refusal):
+    @dataclasses.dataclass(frozen=True)
+    class Lease(WireContract):
+        WHERE: ClassVar[str] = "lease"
+
+        holder: str
+
+        def to_dict(self) -> dict[str, Any]:
+            return {"holder": self.holder}
+
+        @classmethod
+        def from_dict(cls, data: Any, where: str = WHERE) -> Lease:
+            return cls(field_of(data, "holder", str, where))
+
+    assert Lease.from_bytes(Lease("main").to_bytes()) == Lease("main")
+    hint = refusal(lambda: Lease.from_bytes(b'{"holder": 1}')).hint
+    assert hint is not None and "`toft runtimes reset NAME`" in hint
+
+
+def test_a_runtime_contract_must_name_itself_and_read_and_write_itself():
+    with pytest.raises(TypeError, match="WHERE"):
+
+        class Nameless(WireContract):  # no WHERE: its refusals could not say what it is
+            pass
+
+    class Unwritable(WireContract):
+        WHERE: ClassVar[str] = "unwritable"
+
+        @classmethod
+        def from_dict(cls, data: Any, where: str = WHERE) -> Unwritable:
+            return cls()
+
+    with pytest.raises(TypeError, match="to_dict"):
+        Unwritable()

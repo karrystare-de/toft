@@ -11,46 +11,50 @@ from __future__ import annotations
 
 import json
 import math
+from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from typing import Any, ClassVar, NoReturn, Self
 
-from toft.contracts.schema import field_of, invalid_contract
+from toft.contracts.schema import invalid_contract, never_stored
 from toft.core.errors import ErrorCategory, HandlerError
 
 
-def listed(data: Any, key: str, where: str) -> list[tuple[str, Any]]:
-    """The items of list `key` (none when it is missing), each with where it is, such as
-    `ticket.answers[0]`, for reading it as a contract of its own."""
-    items = field_of(data, key, list, where, [])
-    return [(f"{where}.{key}[{i}]", item) for i, item in enumerate(items)]
-
-
-def plain(value: Any) -> Any:
-    """`value` with every mapping a dict and every tuple a list, as JSON holds them."""
+def json_value(value: Any) -> Any:
+    """`value` as JSON holds it: every mapping a dict, every tuple a list, all the way down."""
     if isinstance(value, Mapping):
-        return {k: plain(v) for k, v in value.items()}
+        return {key: json_value(item) for key, item in value.items()}
     if isinstance(value, list | tuple):
-        return [plain(v) for v in value]
+        return [json_value(item) for item in value]
     return value
 
 
 def canonical(value: Any) -> str:
     """`value` as JSON with sorted keys: the same data gives the same text in any order."""
-    return json.dumps(plain(value), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return json.dumps(json_value(value), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
-class WireContract:
-    """A runtime contract: `to_bytes()` and `from_bytes()` over its `to_dict()` and
-    `from_dict()`. `WHERE` names it in a refusal (`ticket`, `batch request`)."""
+class WireContract(ABC):
+    """A runtime contract: a message main and a runtime exchange for one job, never stored.
+    `to_bytes()` and `from_bytes()` work over its `to_dict()` and `from_dict()`, which it must
+    define. `WHERE` names it in a refusal (`ticket`, `batch request`); defining one marks that
+    name never stored, so its refusals say to rebuild the runtime."""
 
     WHERE: ClassVar[str]
 
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        if not isinstance(cls.__dict__.get("WHERE"), str):
+            raise TypeError(f"{cls.__name__} needs WHERE, the name its refusals give it")
+        never_stored(cls.WHERE)
+
+    @abstractmethod
     def to_dict(self) -> dict[str, Any]:
-        raise NotImplementedError
+        """The contract as JSON values."""
 
     @classmethod
-    def from_dict(cls, data: Any) -> Self:
-        raise NotImplementedError
+    @abstractmethod
+    def from_dict(cls, data: Any, where: str) -> Self:
+        """Read the contract from JSON values; `where` names it in a refusal."""
 
     def to_bytes(self) -> bytes:
         """The contract as ASCII JSON. A value JSON cannot carry is `NOT_JSON`, naming its type,
@@ -87,7 +91,7 @@ class WireContract:
             problem = "nested too deeply"
         else:
             try:
-                return cls.from_dict(data)
+                return cls.from_dict(data, cls.WHERE)
             except RecursionError:
                 problem = "nested too deeply"
         raise invalid_contract(cls.WHERE, problem)

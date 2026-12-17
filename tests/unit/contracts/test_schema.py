@@ -7,7 +7,13 @@ from typing import Any
 
 import pytest
 
-from toft.contracts.schema import enum_of, field_of, invalid_contract, refuse_other_version
+from toft.contracts.schema import (
+    enum_of,
+    field_of,
+    invalid_contract,
+    never_stored,
+    refuse_other_version,
+)
 from toft.core.errors import ErrorCategory
 
 MARKER = "SECRET-MARKER"
@@ -71,16 +77,6 @@ def test_enum_of_reads_a_known_value_and_refuses_an_unknown_one_with_advice(refu
     )
 
 
-def test_an_unknown_value_in_a_runtime_contract_is_fixed_by_rebuilding_the_runtime(refusal):
-    """Upgrading toft would not help: main and the runtime must run the same toft."""
-    where = "runtime result.outcome"
-    error = refusal(lambda: enum_of({"colour": MARKER}, "colour", Colour, where))
-
-    assert error.message == f"{where}: `colour` holds a value this toft does not know"
-    assert error.hint == invalid_contract(where, "x").hint
-    assert error.hint is not None and "`toft runtimes reset NAME`" in error.hint
-
-
 def test_refuse_other_version_lets_its_own_version_through():
     assert refuse_other_version({"schema_version": 3}, 3, "probe") is None
 
@@ -98,27 +94,6 @@ def test_refuse_other_version_says_which_version_this_toft_reads(version, advice
     assert (error.code, error.category) == ("UNSUPPORTED_SCHEMA_VERSION", ErrorCategory.UNSUPPORTED)
     assert error.message == f"probe schema version {version} is not supported (this toft reads 3)"
     assert error.hint == f"This toft reads probe schema version 3. {advice}"
-
-
-@pytest.mark.parametrize("version", [0, 2])
-@pytest.mark.parametrize(
-    ("contract", "code"), [("ticket", "TICKET_VERSION"), ("runtime result", "RESULT_VERSION")]
-)
-def test_a_runtime_contract_of_another_version_names_its_code_and_the_runtime_fix(
-    contract, code, version, refusal
-):
-    error = refusal(
-        lambda: refuse_other_version({"schema_version": version}, 1, contract, code=code)
-    )
-
-    assert (error.code, error.category) == (code, ErrorCategory.UNSUPPORTED)
-    assert (
-        error.message == f"{contract} schema version {version} is not supported (this toft reads 1)"
-    )
-    assert error.hint == (
-        f"This toft reads {contract} schema version 1. Main and the runtime run different "
-        "tofts: rebuild the runtime with `toft runtimes reset NAME`, then run the call again."
-    )
 
 
 def test_refuse_other_version_refuses_a_missing_or_mistyped_version(refusal):
@@ -139,25 +114,42 @@ def test_invalid_contract_names_the_contract_in_its_advice():
     assert invalid_contract("result", "x", "Fix it.").hint == "Fix it."
 
 
-@pytest.mark.parametrize(
-    ("where", "contract"),
-    [
-        ("ticket.answers[0].call", "ticket"),
-        ("runtime result.effects[1]", "runtime result"),
-        ("call", "call"),
-        ("answer", "answer"),
-        ("deferred grant", "deferred grant"),
-        ("effect", "effect"),
-        ("batch request", "batch request"),
-        ("batch message", "batch message"),
-    ],
-)
-def test_a_damaged_runtime_contract_is_fixed_by_rebuilding_the_runtime(where, contract):
-    """The runtime contracts are never stored, so no backup holds a good copy of one."""
-    error = invalid_contract(where, "missing `call`")
+REBUILD = "rebuild the runtime with `toft runtimes reset NAME`, then run the call again."
 
-    assert error.message == f"{where}: missing `call`"
-    assert error.hint == (
-        f"This {contract} is not as toft wrote it: main and the runtime may run different "
-        "tofts, so rebuild the runtime with `toft runtimes reset NAME`, then run the call again."
+
+@pytest.mark.parametrize("version", [0, 2])
+def test_a_contract_never_stored_is_refused_with_its_code_and_told_to_rebuild_the_runtime(
+    version, refusal
+):
+    never_stored("probe message")
+
+    error = refusal(
+        lambda: refuse_other_version(
+            {"schema_version": version}, 1, "probe message", code="PROBE_VERSION"
+        )
     )
+
+    assert (error.code, error.category) == ("PROBE_VERSION", ErrorCategory.UNSUPPORTED)
+    assert error.message == (
+        f"probe message schema version {version} is not supported (this toft reads 1)"
+    )
+    assert error.hint == (
+        f"This toft reads probe message schema version 1. Main and the runtime run different "
+        f"tofts: {REBUILD}"
+    )
+
+
+def test_a_damaged_contract_never_stored_is_fixed_by_rebuilding_the_runtime(refusal):
+    """No backup holds a good copy of a message never stored, nor of anything inside one."""
+    never_stored("probe message")
+    damaged = (
+        "This probe message is not as toft wrote it: main and the runtime may run different "
+        f"tofts, so {REBUILD}"
+    )
+
+    assert invalid_contract("probe message.items[0].call", "missing `x`").hint == damaged
+    unknown = refusal(lambda: enum_of({"colour": MARKER}, "colour", Colour, "probe message.c"))
+    assert unknown.message == "probe message.c: `colour` holds a value this toft does not know"
+    assert unknown.hint == damaged  # upgrading toft would not help: the two sides must match
+    stored = invalid_contract("probe.items[0]", "missing `x`").hint
+    assert stored is not None and stored.endswith("(toft backup restore NAME).")

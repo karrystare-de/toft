@@ -13,8 +13,14 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, ClassVar
 
-from toft.contracts._wire import WireContract, canonical, listed, plain
-from toft.contracts.schema import field_of, frozen, invalid_contract, refuse_other_version
+from toft.contracts._wire import WireContract, canonical, json_value
+from toft.contracts.schema import (
+    field_of,
+    frozen,
+    invalid_contract,
+    located_items,
+    refuse_other_version,
+)
 
 TICKET_SCHEMA_VERSION = 1
 
@@ -40,7 +46,11 @@ class Call(WireContract):
         return canonical([self.module, self.operation, self.params])
 
     def to_dict(self) -> dict[str, Any]:
-        return {"module": self.module, "operation": self.operation, "params": plain(self.params)}
+        return {
+            "module": self.module,
+            "operation": self.operation,
+            "params": json_value(self.params),
+        }
 
     @classmethod
     def from_dict(cls, data: Any, where: str = WHERE) -> Call:
@@ -65,7 +75,7 @@ class Answer(WireContract):
         object.__setattr__(self, "report", frozen(self.report))
 
     def to_dict(self) -> dict[str, Any]:
-        return {"call": self.call.to_dict(), "report": plain(self.report)}
+        return {"call": self.call.to_dict(), "report": json_value(self.report)}
 
     @classmethod
     def from_dict(cls, data: Any, where: str = WHERE) -> Answer:
@@ -158,10 +168,10 @@ class Ticket(WireContract):
             "runtime": self.runtime,
             "run_id": self.run_id,
             "operation": self.operation,
-            "params": plain(self.params),
+            "params": json_value(self.params),
             "caller": self.caller,
             "features": list(self.features),
-            "configs": plain(self.configs),
+            "configs": json_value(self.configs),
             "answers": [a.to_dict() for a in self.answers],
             "children": [c.to_dict() for c in self.children],
             "deferred": [d.to_dict() for d in self.deferred],
@@ -171,10 +181,10 @@ class Ticket(WireContract):
         }
 
     @classmethod
-    def from_dict(cls, data: Any) -> Ticket:
+    def from_dict(cls, data: Any, where: str = WHERE) -> Ticket:
         """Read a ticket, ignoring fields it does not know. Another schema version is
         `TICKET_VERSION`; a malformed one is `INVALID_CONTRACT`."""
-        w = cls.WHERE
+        w = where
         refuse_other_version(data, TICKET_SCHEMA_VERSION, w, code="TICKET_VERSION")
         return cls(
             ticket_id=field_of(data, "ticket_id", str, w),
@@ -189,9 +199,11 @@ class Ticket(WireContract):
             caller=field_of(data, "caller", str | None, w, None),
             features=tuple(field_of(data, "features", list[str], w, [])),
             configs=field_of(data, "configs", dict[str, dict[str, Any]], w, {}),
-            answers=tuple(Answer.from_dict(x, at) for at, x in listed(data, "answers", w)),
-            children=tuple(Call.from_dict(x, at) for at, x in listed(data, "children", w)),
-            deferred=tuple(DeferredGrant.from_dict(x, at) for at, x in listed(data, "deferred", w)),
+            answers=tuple(Answer.from_dict(x, at) for at, x in located_items(data, "answers", w)),
+            children=tuple(Call.from_dict(x, at) for at, x in located_items(data, "children", w)),
+            deferred=tuple(
+                DeferredGrant.from_dict(x, at) for at, x in located_items(data, "deferred", w)
+            ),
             temp=field_of(data, "temp", str, w),
             value_in=field_of(data, "value_in", str | None, w, None),
             planned_at=_planned_at(data, w),
