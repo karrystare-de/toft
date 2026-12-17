@@ -65,6 +65,11 @@ jobs:
         run: |
           uv run ruff check .
           uv run ruff format --check .
+      - name: Import boundary and plugin READMEs
+        if: steps.scope.outputs.skip != 'true'
+        run: |
+          uv run python scripts/architecture.py
+          uv run python scripts/gen_plugin_readmes.py --check
       # One worker per CPU thread (-n logical; not auto, which counts only physical cores).
       - name: Unit tests
         if: steps.scope.outputs.skip != 'true'
@@ -84,3 +89,48 @@ jobs:
             echo "$changes"
             exit 1
           fi
+
+  # Main with no plugin extra, so no driver: every plugin's light part (its MODULE and the
+  # modules beside it) must still import, and the CLI build, as main imports them.
+  light-main:
+    name: light main
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # As in the test job: git checks out the SHA-256 repository, and a toolkit-only change
+      # skips every step after the scope step.
+      - name: Checkout (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth=1 --no-tags origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='Checked out %H'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Skip toolkit-only changes
+        id: scope
+        env:
+          TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          base=$(uv run --no-project python .github/scripts/ci_changes.py base)
+          if [ -n "$base" ]; then
+            uv run --no-project python .github/scripts/ci_changes.py toolkit-only "$base" \
+              --github-output "$GITHUB_OUTPUT"
+          fi
+      - name: Install main with no plugin extras
+        if: steps.scope.outputs.skip != 'true'
+        run: uv sync --locked --all-packages
+      - name: Plugins import without drivers
+        if: steps.scope.outputs.skip != 'true'
+        run: uv run --no-sync pytest tests/unit/core/test_light_main.py

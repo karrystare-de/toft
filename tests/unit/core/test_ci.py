@@ -1,7 +1,7 @@
 """The main CI (.github/workflows/ci.yml): its `test (<os>)` jobs are required checks, so they
 run on every pull request; for a change that touches only the toolkit, which has its own
-workflow (toolkit.yml), they skip their steps. .github/scripts/ci_changes.py decides, with
-real git here."""
+workflow (toolkit.yml), they and the `light main` job skip their steps.
+.github/scripts/ci_changes.py decides, with real git here."""
 
 from __future__ import annotations
 
@@ -26,11 +26,26 @@ ci_changes = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ci_changes)
 
 
-def _steps(text: str) -> list[str]:
-    """The steps of the one job, each as its text."""
-    body = text.split("\n    steps:\n", 1)[1]
-    # Each step starts at its "- "; comment lines before it end the previous chunk.
-    return [s for s in re.split(r"\n(?=      - )", body.strip("\n")) if s.startswith("      - ")]
+def _jobs(text: str) -> dict[str, list[str]]:
+    """Each job's steps, each as its text, by the job's id."""
+    body = text.split("\njobs:\n", 1)[1]
+    heads = list(re.finditer(r"^  ([\w-]+):$", body, re.M))
+    jobs = {}
+    for head, after in zip(heads, [*heads[1:], None], strict=True):
+        job = body[head.end() : after.start() if after else len(body)]
+        steps = job.split("\n    steps:\n", 1)[1]
+        # Each step starts at its "- "; comment lines before it end the previous chunk.
+        chunks = re.split(r"\n(?=      - )", steps.strip("\n"))
+        jobs[head[1]] = [s for s in chunks if s.startswith("      - ")]
+    return jobs
+
+
+def _run_lines(step: str) -> list[str]:
+    """The commands a step runs, one per line, without the `run:` key or the comments that
+    end its chunk."""
+    script = step.split("run:", 1)[1]
+    lines = [line.strip() for line in script.splitlines()]
+    return [line for line in lines if line and line not in {"|", ">-"} and line[0] != "#"]
 
 
 def test_the_required_jobs_keep_their_names_and_always_run():
@@ -41,8 +56,9 @@ def test_the_required_jobs_keep_their_names_and_always_run():
     assert not re.search(r"^    if:", CI, re.M)
 
 
-def test_every_step_after_the_scope_check_skips_for_toolkit_only_changes():
-    steps = _steps(CI)
+@pytest.mark.parametrize("job", ["test", "light-main"])
+def test_every_step_after_the_scope_check_skips_for_toolkit_only_changes(job):
+    steps = _jobs(CI)[job]
     scope = next(i for i, step in enumerate(steps) if "id: scope" in step)
     assert "name: Skip toolkit-only changes" in steps[scope]
     assert "ci_changes.py base" in steps[scope] and "ci_changes.py toolkit-only" in steps[scope]
@@ -51,6 +67,27 @@ def test_every_step_after_the_scope_check_skips_for_toolkit_only_changes():
     assert scope == 2
     for step in steps[scope + 1 :]:
         assert SKIP in step, step.splitlines()[0]
+
+
+def test_the_jobs_are_the_tests_and_light_main():
+    assert list(_jobs(CI)) == ["test", "light-main"]
+    assert re.search(r"^    name: light main$", CI, re.M)
+
+
+def test_every_pull_request_checks_the_import_boundary_and_the_plugin_readmes():
+    (step,) = [s for s in _jobs(CI)["test"] if "name: Import boundary and plugin READMEs" in s]
+    assert _run_lines(step) == [
+        "uv run python scripts/architecture.py",
+        "uv run python scripts/gen_plugin_readmes.py --check",
+    ]
+
+
+def test_light_main_installs_no_plugin_extras_and_imports_every_plugin():
+    install, run = _jobs(CI)["light-main"][3:]
+    assert _run_lines(install) == ["uv sync --locked --all-packages"]  # no --all-extras
+    # --no-sync: uv run would otherwise sync the project before running
+    assert _run_lines(run) == ["uv run --no-sync pytest tests/unit/core/test_light_main.py"]
+    assert (ROOT / "tests" / "unit" / "core" / "test_light_main.py").is_file()
 
 
 # -- .github/scripts/ci_changes.py, with real git -------------------------------------------
