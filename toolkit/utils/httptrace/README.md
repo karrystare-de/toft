@@ -42,7 +42,7 @@ uv run httptrace.py https://api.corp/ --header 'Accept: application/json'  # add
 | `HTTPTRACE_URL` | The URL to request. Or name it on the command line. |
 | `HTTPTRACE_METHOD` | GET (default), HEAD, POST, PUT, DELETE or OPTIONS. |
 | `HTTPTRACE_HEADERS` | Extra request headers, separated by \| e.g. Accept: application/json\|X-Request-Id: test1 Values of Authorization, Cookie and *token*/*key* headers are never printed. |
-| `HTTPTRACE_PROXY` | Proxy: empty uses HTTPS_PROXY / HTTP_PROXY / NO_PROXY from the environment; none goes direct; or a URL such as http://proxy.corp:8080 (user:password@ in it is never printed). |
+| `HTTPTRACE_PROXY` | Proxy: empty uses HTTPS_PROXY / HTTP_PROXY / NO_PROXY environment variables; none goes direct; or a URL such as http://proxy.corp:8080 (user:password@ in it is never printed). |
 | `HTTPTRACE_CA` | CA bundle (PEM) to trust instead of this machine's store; HTTPTRACE_VERIFY=0 skips the check. |
 | `HTTPTRACE_VERIFY` | see `HTTPTRACE_CA` above |
 | `HTTPTRACE_REDIRECTS` | Redirects to follow. Empty: 5. |

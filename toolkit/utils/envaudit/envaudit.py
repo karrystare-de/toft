@@ -1,4 +1,4 @@
-"""Environment audit.
+"""Environment variable audit.
 
 Lists the environment variables of this shell with secret values hidden (by name, such as
 ``*_PASSWORD`` or ``*_TOKEN``, by shape, such as a ``ghp_`` token or a webhook URL, and
@@ -788,7 +788,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def main(argv: list[str] | None = None, environ: MutableMapping[str, str] | None = None) -> int:
     return run(
-        "Environment audit: variables with secrets hidden, and PATH problems.",
+        "Environment variable audit: values with secrets hidden, and PATH problems.",
         work,
         argv=argv,
         environ=environ,

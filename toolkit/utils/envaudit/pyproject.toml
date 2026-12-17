@@ -8,10 +8,10 @@ dependencies = []
 package = false
 
 [tool.kit]
-title = "Environment audit"
+title = "Environment variable audit"
 summary = "Environment variables with secrets hidden, plus PATH problems: missing folders, duplicates and commands shadowed by an earlier folder."
 engine = "system"
 script = "envaudit.py"
 kind = "utility"
 shape = "oneshot"
-tags = ["utility", "system", "environment"]
+tags = ["utility", "system", "variables"]

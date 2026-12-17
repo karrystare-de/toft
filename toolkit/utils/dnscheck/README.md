@@ -1,4 +1,4 @@
-# DNS check
+# DNS probe
 
 Look up A, AAAA, CNAME, MX, TXT, SRV and PTR records and compare this machine's resolver with named DNS servers to spot split-horizon DNS.
 

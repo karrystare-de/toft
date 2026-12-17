@@ -97,7 +97,7 @@ NOTES: dict[str, list[str]] = {
     ],
     "dynamodb": [
         "**Credentials order:** keys in `.env`, then `DYNAMODB_PROFILE`, then the AWS default "
-        "chain (environment, `~/.aws`, SSO, instance role).",
+        "chain (environment variables, `~/.aws`, SSO, instance role).",
         "**Region matters:** tables are regional; an empty table list often means the wrong "
         "region.",
         "**DynamoDB Local:** set `DYNAMODB_ENDPOINT=http://localhost:8000` and any keys.",
@@ -493,8 +493,8 @@ UTIL_NOTES: dict[str, list[str]] = {
         "and run `update-ca-certificates`; Java `keytool -importcert -cacerts -file ...`.",
         "**For a real CA:** `--mode csr` writes the key and the CSR; send only the `.csr`. The "
         "key never leaves this machine and is written readable by you only.",
-        "**Windows, IIS and Java** take the `.pfx` (`--pfx`). Set `CERTGEN_PFX_PASSWORD` in the "
-        "environment; without one the PFX is unprotected.",
+        "**Windows, IIS and Java** take the `.pfx` (`--pfx`). Set `CERTGEN_PFX_PASSWORD` as an "
+        "environment variable; without one the PFX is unprotected.",
         "**Browsers** refuse server certificates valid for more than 397 days and always check "
         "the names in CERTGEN_SANS, not the common name.",
     ],

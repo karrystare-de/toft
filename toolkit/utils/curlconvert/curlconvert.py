@@ -921,7 +921,7 @@ def read_input(ctx: Ctx) -> str:
 
 def hide_url_secrets(call: Call, report: Report) -> None:
     """A password in the URL and a token in its query string show as ***, with a warning: the
-    code cannot read them from the environment the way it reads a header."""
+    code cannot read them from environment variables the way it reads a header."""
     found = embedded_secrets(call.url) + [v for k, v in call.params if secret_name(k)]
     for secret in found:
         report.add_secret(secret)

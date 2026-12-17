@@ -41,7 +41,7 @@ uv run jwtdecode.py <token> --jwks <url> --aud api://x  # check against the issu
 | Key | What it is |
 |---|---|
 | `JWT_TOKEN` | The token to decode. Better: pass it as an argument or on stdin (-) so it never sits in a file. |
-| `JWT_SECRET` | HMAC secret for HS256/384/512 tokens. Set it in the environment rather than here. |
+| `JWT_SECRET` | HMAC secret for HS256/384/512 tokens. Set it as an environment variable rather than here. |
 | `JWT_PUBLIC_KEY` | Public key for RS/ES/PS tokens: a PEM file path, or the PEM text itself. |
 | `JWT_JWKS_URL` | The issuer's JWKS URL (…/.well-known/jwks.json); the key is picked by the token's kid. |
 | `JWT_AUDIENCE` | Expected audience (aud). Empty: not checked. |

@@ -8,7 +8,7 @@ dependencies = ["dnspython>=2.6,<3"]
 package = false
 
 [tool.kit]
-title = "DNS check"
+title = "DNS probe"
 summary = "Look up A, AAAA, CNAME, MX, TXT, SRV and PTR records and compare this machine's resolver with named DNS servers to spot split-horizon DNS."
 engine = "network"
 script = "dnscheck.py"

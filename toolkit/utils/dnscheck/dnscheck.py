@@ -1,4 +1,4 @@
-"""DNS check.
+"""DNS probe.
 
 Looks up names the way this machine does and, side by side, the way other DNS servers do, so
 "it resolves on my laptop but not on the server" becomes one table. Shows A, AAAA, CNAME, MX,
@@ -827,7 +827,7 @@ def check_offline(report: Report) -> None:
 
 def main(argv: list[str] | None = None, environ: MutableMapping[str, str] | None = None) -> int:
     return run(
-        "DNS check: records as this machine and other DNS servers see them.",
+        "DNS probe: records as this machine and other DNS servers see them.",
         work,
         argv=argv,
         environ=environ,

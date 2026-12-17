@@ -176,7 +176,7 @@ Network, TLS and setup errors every tool shares:
 ## Tool notes and FAQ
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
-- **Credentials order:** keys in `.env`, then `DYNAMODB_PROFILE`, then the AWS default chain (environment, `~/.aws`, SSO, instance role).
+- **Credentials order:** keys in `.env`, then `DYNAMODB_PROFILE`, then the AWS default chain (environment variables, `~/.aws`, SSO, instance role).
 - **Region matters:** tables are regional; an empty table list often means the wrong region.
 - **DynamoDB Local:** set `DYNAMODB_ENDPOINT=http://localhost:8000` and any keys.
 <!-- notes: end -->

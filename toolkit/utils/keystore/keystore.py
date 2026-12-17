@@ -4,8 +4,9 @@ Looks inside and converts the files that hold certificates and keys: PEM, DER, P
 JKS. ``show`` lists every entry with its alias, whether it holds a private key, the certificate's
 subject, issuer, expiry and chain length. ``convert`` turns one format into another (PFX to JKS
 for an old Java app, JKS to PEM for nginx, PEM to PFX for Windows). ``truststore`` builds a JKS
-or PFX truststore from the CA certificates you give it. Passwords come only from .env or the
-environment, never from the command line, and are never printed. Java's keytool is not needed.
+or PFX truststore from the CA certificates you give it. Passwords come only from .env or
+environment variables, never from the command line, and are never printed. Java's keytool is
+not needed.
 
 Run it with::
 

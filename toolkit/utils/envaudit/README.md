@@ -1,4 +1,4 @@
-# Environment audit
+# Environment variable audit
 
 Environment variables with secrets hidden, plus PATH problems: missing folders, duplicates and commands shadowed by an earlier folder.
 
@@ -10,7 +10,7 @@ Lists the environment variables of this shell with secret values hidden (by name
 
 **Shape:** oneshot. It reads its input, prints the result and exits.
 
-**Needs:** Python standard library only. **Tags:** utility, system, environment.
+**Needs:** Python standard library only. **Tags:** utility, system, variables.
 
 It is one of toft's instant toolkit's utilities: a folder with this README, `.env`, `envaudit.py` and `pyproject.toml`, and nothing else. It does not need toft.
 

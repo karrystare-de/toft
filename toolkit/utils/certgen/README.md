@@ -54,7 +54,7 @@ uv run certgen.py --cn app.local --pfx          # also app.local.pfx (CERTGEN_PF
 | `CERTGEN_CA_KEY` | see `CERTGEN_CA_CERT` above |
 | `CERTGEN_CA_KEY_PASSWORD` | see `CERTGEN_CA_CERT` above |
 | `CERTGEN_PFX` | 1 to also write a .pfx (PKCS#12) for Windows, IIS and Java. |
-| `CERTGEN_PFX_PASSWORD` | Password for the .pfx. Set it in the environment rather than here. |
+| `CERTGEN_PFX_PASSWORD` | Password for the .pfx. Set it as an environment variable rather than here. |
 
 - Empty means the default. A value like `<host>` is a placeholder and stops the run with exit 2 until you replace it.
 - Real environment variables win over `.env`; `--env other.env` reads another file.
@@ -105,6 +105,6 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 - **Self-signed or a local CA?** A self-signed certificate must be trusted one by one. For a team, make one CA (`--mode ca`), trust its `.crt` once on each machine, and sign every server with `--mode signed`; servers then send `*.fullchain.crt`.
 - **Trusting the CA:** Windows `certutil -addstore Root team-dev-ca.crt` (admin); macOS Keychain Access, System, Always Trust; Linux copy to `/usr/local/share/ca-certificates/` and run `update-ca-certificates`; Java `keytool -importcert -cacerts -file ...`.
 - **For a real CA:** `--mode csr` writes the key and the CSR; send only the `.csr`. The key never leaves this machine and is written readable by you only.
-- **Windows, IIS and Java** take the `.pfx` (`--pfx`). Set `CERTGEN_PFX_PASSWORD` in the environment; without one the PFX is unprotected.
+- **Windows, IIS and Java** take the `.pfx` (`--pfx`). Set `CERTGEN_PFX_PASSWORD` as an environment variable; without one the PFX is unprotected.
 - **Browsers** refuse server certificates valid for more than 397 days and always check the names in CERTGEN_SANS, not the common name.
 <!-- notes: end -->
