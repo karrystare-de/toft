@@ -39,8 +39,9 @@ follows" (Features), "Calls between processors"
   close name; `path_under` for any operation but `storage.write_file` is
   `PATH_UNDER_NOT_SUPPORTED`.
 - [x] A dry-run plan holds no deferred write and refuses an `ask` with `write=True`
-  (`PLAN_WRITE_IN_DRY_RUN`). `Planner.for_explain` plans the same way and never calls
-  `vault.secret`, yet still resolves the profile.
+  (`PLAN_WRITE_IN_DRY_RUN`). An explain planner (`planner_for(..., explain=True)`, the
+  design's `Planner.for_explain`) plans the same way and never calls `vault.secret`, yet
+  still resolves the profile.
 - [x] `planner.use_runtime(name, made_for=None)` names the runtime the call must run in.
 - [x] A plan builds a `Ticket` with its features, answers, children, deferred grants and
   `planned_at`: main's local time, with its offset, when planning started.
@@ -56,14 +57,14 @@ follows" (Features), "Calls between processors"
   `Plan`, `call_of`, `ticket_params`), with `platform_owners` in `connectors.py` and
   `to_json` / `fields_to_json` in `wire.py`, as in debox. `Handler.plan` is a classmethod that
   does nothing by default. The planner asks as the planned module's own context; the
-  Dispatcher now keeps one context per module (`_context`, `UNKNOWN_MODULE` for one it does
-  not know), so planning many calls keeps no more of them. `dispatch_for` is
+  Dispatcher now keeps one context per module (`UNKNOWN_MODULE` for one it does not know),
+  so planning many calls keeps no more of them. `dispatch_for` is
   `Dispatcher.dispatch_for(context, module, ...)` behind `HandlerContext.dispatch_for`; it
   returns a failed result like `dispatch_child`. `Dispatcher.handler_for(operation)` gives a
   handler class or `UNKNOWN_OPERATION`.
 - Calls made while building it:
   - `to_json` refuses a float that is not finite and a mapping key that is not text
-    (`NOT_JSON`), as the contracts' bytes do, where debox let both through.
+    (`NOT_JSON`), with the contracts' own refusal, where debox let both through.
   - `profile` keeps the resolved profile, so a profile planned twice runs `vault.resolve`
     once too, not only `vault.secret`.
   - `ask`, `child` and `defer` take the operation positional-only, so a param may be named
@@ -71,8 +72,44 @@ follows" (Features), "Calls between processors"
   - Ported from debox though no criterion names it: the planner refuses an S1+ child or
     deferred write in an archived tenant (`TENANT_ARCHIVED`), as the design's Dispatcher
     section says.
-- Left to their tickets: `stage`, `fetch_targets`, `download_targets` and the `path_under`
-  folder check (`INVALID_PARAMS`, `INVALID_NAME`) go with `files.py` (21); explain's
-  `would_ask`, `would_defer`, `profiles` and `for_explain(dry_run=)` (28); `explain_plan`
-  and `plan_call` (18, 28); a marker that lets `child` take dataset's main-side lake reads
-  and writes (31, ADR 0004); `needs_tenant` in the archived check (06).
+- Left to their tickets: `stage`, `fetch_targets` and `download_targets` go with `files.py`
+  (21); explain's `would_ask`, `would_defer`, `profiles` and `planner_for(explain=True,
+  dry_run=)` (28); `explain_plan` and `plan_call` (18, 28); a marker that lets `child` take
+  dataset's main-side lake reads and writes (31, ADR 0004).
+- 2026-12-17, the fixes after two reviews (standards and spec):
+  - `ask` refuses `vault.secret` (`ASK_SECRET`): the design makes it S0, so its tier let a
+    plan hook fetch a secret, in explain too. Only `profile` fetches it, never in explain.
+    The tests' fake `vault.secret` is S0 as in the design (a profile now plans in an
+    archived tenant, as it will with the real vault).
+  - A plan hook raising anything but a `HandlerError` is `UNEXPECTED_ERROR` naming the type
+    and operation only (`from None`), as the Dispatcher reports a handler's bug.
+  - `path_under` is refused at plan time: `INVALID_PARAMS` for `..`, a backslash, a drive,
+    a leading `/` or a value that is not text; `INVALID_NAME` for a folder name Windows
+    would refuse or change, named by its place, never its text. Windows' name rule is
+    `toft.core.names.name_problem` and `WINDOWS_NAME_RULE`, for ticket 21's `safe_name`
+    and storage's writes to share.
+  - A dry run or explain plans an S1 runtime child, as the design says: a child's planner
+    keeps its parent's dry run, so none of the child's writes is granted and a write ask is
+    refused. A child that would write anyway is refused by its own plan
+    (`DRY_RUN_CHILD_WRITES`, ticket 31). A test shows it.
+  - A profile planned by a second module is still fetched once, and answered under each
+    module that plans it, as the job's grants are keyed by module.
+  - `Plan.tenant` and `Plan.temp` are `None` when there is none; `Plan.ticket` refuses
+    them with 06's `TENANT_REQUIRED` and `TEMP_REQUIRED` (INTERNAL: an executor's bug).
+  - One `NOT_JSON` refusal: `toft.contracts.refuse_not_json` (and `not_json`), which
+    `WireContract.to_bytes` and `to_json` both use; `to_json` only turns sets, paths,
+    tuples and configs into JSON first. A report nested too deeply is `NOT_JSON`, not a
+    `RecursionError`. `FOLDER_WRITE` lives in `planner.py`.
+  - A planner comes only from `Dispatcher.planner_for(context, module, ...)`, which, like
+    `dispatch_for`, takes only the executor's module's own context (`NOT_EXECUTOR`,
+    `NOT_A_HANDLER_CONTEXT`); nothing outside the Dispatcher calls `_context`.
+    `Planner.for_explain` is `planner_for(..., explain=True)`.
+  - The tenant rules are one Dispatcher method, `refuse_by_tenant(cls)` (06's
+    `needs_tenant` and `TENANT_REQUIRED`, then `TENANT_ARCHIVED`), which the preflight and
+    the planner's `child` and `defer` share; the preflight starts with `handler_for`.
+  - `_parse` takes a `_Verb` (ask, defer, child) instead of the verb's text as a flag;
+    `platform_owners` tests the platform's type once and names a non-text one's type.
+  - The tests use conftest's `marker` and share bases (`RuntimeOp`, `Cyc`) instead of
+    inheriting from siblings.
+  - Ticket 09 has a note: `vault.secret`'s report reaches `RunStore.finished`, so
+    `history_keys` must drop it.

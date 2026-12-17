@@ -48,3 +48,9 @@ at 1291f13. Run logs and the session token on each run are new in toft.
 - [ ] Every runs command takes `--json`, and run ids complete in the shell.
 - [ ] The runs README explains history, logs, filters and `@last-run`; `RunsConfig` fields have
       help; ticket 09 is `Status: done`, criteria ticked.
+
+## Comments
+
+- 2026-12-17, from ticket 17 (the planner): `planner.profile` child-dispatches
+  `vault.secret`, so its result, the secret in its report, reaches `RunStore.finished` like
+  any run's. `history_keys` must drop it: `vault.secret` keeps no report key.
