@@ -123,3 +123,8 @@ def test_packet_layout():
     packet = nc.request(0.0)
     assert len(packet) == 48 and packet[0] == 0x23
     assert struct.unpack("!I", packet[40:44])[0] == nc.NTP_EPOCH
+
+
+def test_a_server_is_read_without_its_login():
+    assert nc.parse_server("ntp://tok@time.example") == ("time.example", 123)
+    assert nc.parse_server("hu:pw@[::1]:1123") == ("::1", 1123)

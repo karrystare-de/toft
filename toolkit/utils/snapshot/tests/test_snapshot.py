@@ -6,6 +6,7 @@ import zipfile
 
 import pytest
 
+from ports import closed_port
 from tool_harness import load_util, run_util
 
 sn = load_util("snapshot")
@@ -166,3 +167,14 @@ def test_a_token_or_webhook_in_a_log_line_is_hidden(tmp_path, capsys):
     log_text = next(t for n, t in read_zip(tmp_path, data).items() if n.startswith("logs/"))
     assert "LogPatSecret" not in log_text and "LogHookSecret" not in log_text
     assert "pushing with ***" in log_text
+
+
+def test_a_login_in_a_probe_target_is_dropped(tmp_path, capsys):
+    with closed_port() as port:
+        probes = f"tokZ9q@127.0.0.1:{port},hu:p@Z9q@127.0.0.1:{port}"
+        code, data, err = run_util(
+            sn, ["--probes", probes], {"SNAPSHOT_OUT": str(tmp_path)}, capsys
+        )
+    assert code == 0, data
+    assert [(p["host"], p["port"]) for p in data["result"]["probes"]] == [("127.0.0.1", port)] * 2
+    assert "Z9q" not in json.dumps(data) + err + "".join(read_zip(tmp_path, data).values())

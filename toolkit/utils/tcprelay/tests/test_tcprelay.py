@@ -184,3 +184,8 @@ def test_no_event_after_the_summary_when_stopped_mid_connect(start, monkeypatch)
     assert code == 0
     assert "result" in summary
     assert [e["event"] for e in events] == ["failed"]
+
+
+def test_an_endpoint_is_read_without_its_login():
+    assert tr.parse_endpoint("tok@db1:1521", need_host=True) == ("db1", 1521)
+    assert tr.parse_endpoint("tcp://hu:p@ss@[fe80::1]:22", need_host=True) == ("fe80::1", 22)

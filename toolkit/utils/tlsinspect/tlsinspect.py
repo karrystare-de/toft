@@ -768,17 +768,56 @@ ERRORS = (
 )  # fmt: skip
 
 
-def parse_target(raw: str) -> tuple[str, int]:
-    raw = raw.strip()
-    raw = re.sub(r"^[a-z]+://", "", raw).split("/", 1)[0]
-    match = re.fullmatch(r"\[([^\]]+)\](?::(\d+))?|([^:\s]+)(?::(\d+))?", raw)
+# --- host port block: begin (from template/blocks/host_port.py; do not edit) ---
+
+_HOST_PORT = re.compile(r"\[([^\]]+)\](?::(\d+))?|([^:\s\[\]@/]+)(?::(\d+))?|([0-9a-fA-F:]+)")
+
+
+def bare_target(item: str) -> str:
+    """``item`` without its scheme, login and path: https://hu:pw@db01:8443/x reads db01:8443."""
+    item = item.strip()
+    scheme, sep, rest = item.partition("://")
+    if not sep:
+        rest = item
+    rest = url_login(f"x://{rest}")[1].partition("://")[2]
+    if "@" in rest.split("/", 1)[0]:  # user@host with a login url_login cannot place
+        rest = rest.rpartition("@")[2]
+    return re.split(r"[/?#]", rest, maxsplit=1)[0]
+
+
+def split_target(item: str, code: str = "BAD_TARGET") -> tuple[str, int | None]:
+    """The host and port ``item`` names, the port None when it names none. Refuses with
+    ``code`` when it is not host[:port] or the port is not 1 to 65535."""
+    target = bare_target(item)
+    match = _HOST_PORT.fullmatch(target)
     if not match:
-        raise bad_input("BAD_TARGET", f"Cannot read {raw!r} as host[:port].")
-    host = match.group(1) or match.group(3)
-    port = int(match.group(2) or match.group(4) or 443)
+        raise bad_input(code, f"Cannot read {target[:60]!r} as host or host:port.")
+    host = match.group(1) or match.group(3) or match.group(5)
+    text = match.group(2) or match.group(4)
+    if text is None:
+        return host, None
+    port = int(text)
     if not 0 < port < 65536:
-        raise bad_input("BAD_TARGET", f"{raw}: port out of range.")
+        raise bad_input(code, f"{target[:60]}: the port must be from 1 to 65535.")
     return host, port
+
+
+def host_port(item: str, default_port: int | None, code: str = "BAD_TARGET") -> tuple[str, int]:
+    """The host and port ``item`` names; ``default_port`` when it names none. With no default
+    the port must be given."""
+    host, port = split_target(item, code)
+    port = port or default_port
+    if port is None:
+        raise bad_input(code, f"{bare_target(item)[:60]!r} names no port; write host:port.")
+    return host, port
+
+
+# --- host port block: end ---
+
+
+def parse_target(raw: str) -> tuple[str, int]:
+    """host[:port] or a URL, port 443 by default; a login in it is dropped."""
+    return host_port(raw, 443)
 
 
 # --- tunnel block: begin (from template/blocks/tunnel.py; do not edit) ---

@@ -83,3 +83,13 @@ def test_filtered_when_connect_times_out(monkeypatch, capsys):
     monkeypatch.setattr(ps, "tcp_connect", slow)
     code, data, _ = run_util(ps, ["10.0.0.1:1521"], capsys=capsys)
     assert code == 1 and data["result"]["results"][0]["status"] == "filtered"
+
+
+def test_a_login_in_a_target_is_dropped(closed_port, capsys):
+    assert ps.parse_targets(["tok@h:80", "tcp://hu:p@ss@[::1]:22"], []) == [
+        ("h", 80),
+        ("::1", 22),
+    ]
+    code, data, err = run_util(ps, [f"tokZ9q@127.0.0.1:{closed_port}"], capsys=capsys)
+    assert code == 1 and data["result"]["results"][0]["host"] == "127.0.0.1"
+    assert "Z9q" not in str(data) + err

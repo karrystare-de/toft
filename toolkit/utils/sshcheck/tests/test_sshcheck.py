@@ -204,3 +204,23 @@ def test_a_handshake_cut_short(monkeypatch, capsys):
     with closed_port() as port:
         got, data, _ = run_util(sc, [f"127.0.0.1:{port}"], {}, capsys)
     assert (got, data["error"]["code"]) == (1, "SSH_FAILED")
+
+
+@pytest.mark.parametrize(
+    "raw,parsed",
+    [
+        ("hu@h:2222", ("h", 2222)),
+        ("ssh://hu:p@ss@h", ("h", 22)),
+        ("fe80::1", ("fe80::1", 22)),
+        ("[::1]:2200", ("::1", 2200)),
+    ],
+)
+def test_a_target_is_read_without_its_login(raw, parsed):
+    assert sc.parse_target(raw, 22) == parsed
+
+
+def test_a_login_in_the_host_never_prints(capsys):
+    with closed_port() as port:
+        code, data, err = run_util(sc, [f"ssh://hu:pwZ9q@127.0.0.1:{port}"], {}, capsys)
+    assert (code, data["error"]["code"]) == (1, "CONNECT_FAILED")
+    assert "Z9q" not in str(data) + err

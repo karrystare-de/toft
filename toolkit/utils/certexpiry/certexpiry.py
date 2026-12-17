@@ -847,18 +847,56 @@ def expand(target: str) -> list[Path] | None:
     return [path] if looks_like_path else None
 
 
+# --- host port block: begin (from template/blocks/host_port.py; do not edit) ---
+
+_HOST_PORT = re.compile(r"\[([^\]]+)\](?::(\d+))?|([^:\s\[\]@/]+)(?::(\d+))?|([0-9a-fA-F:]+)")
+
+
+def bare_target(item: str) -> str:
+    """``item`` without its scheme, login and path: https://hu:pw@db01:8443/x reads db01:8443."""
+    item = item.strip()
+    scheme, sep, rest = item.partition("://")
+    if not sep:
+        rest = item
+    rest = url_login(f"x://{rest}")[1].partition("://")[2]
+    if "@" in rest.split("/", 1)[0]:  # user@host with a login url_login cannot place
+        rest = rest.rpartition("@")[2]
+    return re.split(r"[/?#]", rest, maxsplit=1)[0]
+
+
+def split_target(item: str, code: str = "BAD_TARGET") -> tuple[str, int | None]:
+    """The host and port ``item`` names, the port None when it names none. Refuses with
+    ``code`` when it is not host[:port] or the port is not 1 to 65535."""
+    target = bare_target(item)
+    match = _HOST_PORT.fullmatch(target)
+    if not match:
+        raise bad_input(code, f"Cannot read {target[:60]!r} as host or host:port.")
+    host = match.group(1) or match.group(3) or match.group(5)
+    text = match.group(2) or match.group(4)
+    if text is None:
+        return host, None
+    port = int(text)
+    if not 0 < port < 65536:
+        raise bad_input(code, f"{target[:60]}: the port must be from 1 to 65535.")
+    return host, port
+
+
+def host_port(item: str, default_port: int | None, code: str = "BAD_TARGET") -> tuple[str, int]:
+    """The host and port ``item`` names; ``default_port`` when it names none. With no default
+    the port must be given."""
+    host, port = split_target(item, code)
+    port = port or default_port
+    if port is None:
+        raise bad_input(code, f"{bare_target(item)[:60]!r} names no port; write host:port.")
+    return host, port
+
+
+# --- host port block: end ---
+
+
 def endpoint(target: str) -> tuple[str, int]:
     """host[:port], or a URL's host and port (its login is never used, nor shown)."""
-    if "://" in target:
-        parts = urlsplit(url_login(target.strip())[1])
-        if not parts.hostname:
-            raise ValueError("the URL names no host")
-        return parts.hostname, parts.port or 443
-    match = re.fullmatch(r"\[([^\]]+)\](?::(\d+))?|([^:]+)(?::(\d+))?", target.strip())
-    if not match:
-        raise ValueError("cannot read host[:port]")
-    host = match.group(1) or match.group(3)
-    return host, int(match.group(2) or match.group(4) or 443)
+    return host_port(target, 443)
 
 
 def check_target(
@@ -866,11 +904,13 @@ def check_target(
 ) -> list[dict[str, Any]]:
     files = expand(target)
     if files is None:
-        label = "the URL" if "://" in target else target
+        label = bare_target(target) or "the URL"
         try:
             host, port = endpoint(target)
             label = f"{host}:{port}"
             return [row_for(label, fetch(host, port, timeout), warn_days, now)]
+        except UtilError as exc:
+            return [error_row(label, exc.message)]
         except (OSError, ValueError, ssl.SSLError) as exc:
             return [error_row(label, str(exc) or type(exc).__name__)]
     rows: list[dict[str, Any]] = []

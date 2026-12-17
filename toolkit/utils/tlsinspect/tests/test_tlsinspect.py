@@ -159,3 +159,21 @@ def test_a_proxy_that_refuses_the_tunnel(capsys, monkeypatch, tmp_path):
 
 def test_self_test(capsys):
     assert ti.main(["--self-test"], {}) == 0
+
+
+@pytest.mark.parametrize("login", ["tokZ9q", "hu:pwZ9q", "hu:p@ss/Z9q x"])
+def test_a_login_in_a_target_is_dropped_before_connecting(login, capsys, monkeypatch, tmp_path):
+    """The login never reaches a message, and the host after it is the one dialled."""
+    with closed_port() as port:
+        code, data = _run([f"https://{login}@127.0.0.1:{port}/p"], capsys, monkeypatch, tmp_path)
+    assert (code, data["error"]["code"]) == (1, "UNREACHABLE")
+    assert data["result"]["targets"][0]["target"] == f"127.0.0.1:{port}"
+    assert "Z9q" not in json.dumps(data)
+
+
+@pytest.mark.parametrize(
+    "raw,parsed",
+    [("tok@h:8443", ("h", 8443)), ("https://hu:p@ss@h/x", ("h", 443)), ("[::1]", ("::1", 443))],
+)
+def test_parse_target_drops_a_login(raw, parsed):
+    assert ti.parse_target(raw) == parsed
