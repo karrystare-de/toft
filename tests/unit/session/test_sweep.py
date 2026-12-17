@@ -173,9 +173,7 @@ def test_another_process_s_open_session_keeps_its_temp_scopes(home, tmp_path):
             assert scopes_in(home) == [theirs]  # its session holds its lock: it stays
         assert scopes_in(home) == [theirs]
     finally:
-        assert proc.stdin is not None
-        proc.stdin.close()
-        _, errs = proc.communicate(timeout=60)
+        _, errs = proc.communicate(timeout=60)  # closes its stdin: its session ends
     assert proc.returncode == 0, errs
     with Session("acme"):  # that session ended without a sweep: this one sweeps it
         assert scopes_in(home) == []

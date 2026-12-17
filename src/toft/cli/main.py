@@ -23,6 +23,7 @@ import toft
 from toft import modules
 from toft.api import command_groups
 from toft.cli.complete import COMPLETION, SCRIPTS, SHELLS, LazyRunner, NameFinder, Runner, complete
+from toft.cli.doctor import DOCTOR, doctor
 from toft.cli.flags import (
     GLOBALS,
     HELP,
@@ -112,6 +113,8 @@ def _unknown_args(
         valid = operation_flags(info, describe(info.params_cls))
     elif group is not None:
         valid = [*(g.spelled for g in globals_of(group.values())), HELP]
+    elif args.command == DOCTOR:
+        valid = [*(g.spelled for g in GLOBALS), HELP]
     else:
         valid = list(TOP_FLAGS)
     raise ArgError(*_unrecognized(extra, info, where, valid))
@@ -239,6 +242,12 @@ def build_parser(ops: list[OperationInfo]) -> Parser:
                 _add_field(op, f)
     comp = sub.add_parser(COMPLETION, help="print a shell completion script")
     comp.add_argument("shell", choices=SHELLS)
+    about = (
+        "run every module's doctor and print each finding with its fix; exits 5 when any "
+        "doctor finds something, 0 when all are clean"
+    )
+    doc = sub.add_parser(DOCTOR, help=about, description=about)
+    _globals(doc, top=False)
     return parser
 
 
@@ -415,6 +424,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             _unix_lines()
             print(SCRIPTS[args.shell], end="")
             return 0
+        if args.command == DOCTOR:
+            operation = DOCTOR
+            return doctor(args, ops)
         info: OperationInfo | None = getattr(args, "info", None)
         if info is None:
             hint = f"Run: toft {args.command} --help"

@@ -11,7 +11,8 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from toft.api import command_groups
-from toft.cli.flags import GLOBALS, TOP_FLAGS, flag, is_bool, operation_flags
+from toft.cli.doctor import DOCTOR
+from toft.cli.flags import GLOBALS, HELP, TOP_FLAGS, flag, is_bool, operation_flags
 from toft.contracts import ExecutionResult
 from toft.core.errors import HandlerError
 from toft.core.params import FieldInfo, describe, list_type
@@ -194,9 +195,11 @@ def _candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) 
             rest.append(w)
     tree = command_groups(ops)
     if not rest:
-        return [*sorted(tree), COMPLETION, *TOP_FLAGS]
+        return [*sorted(tree), COMPLETION, DOCTOR, *TOP_FLAGS]
     if rest[0] == COMPLETION:
         return list(SHELLS) if len(rest) == 1 else []
+    if rest[0] == DOCTOR:  # it takes the global flags alone
+        return [*(g.spelled for g in GLOBALS), HELP]
     if rest[0] not in tree:
         return []
     if len(rest) == 1:  # `fetch-many` is an alias of `fetch_many`: offered once a dash is typed
