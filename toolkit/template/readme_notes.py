@@ -1340,4 +1340,80 @@ UTIL_NOTES: dict[str, list[str]] = {
         "when it is back (with how long it was down). Nothing in between.",
         "**`--once`** checks once, alerts on anything down and exits 1, for cron or a scheduler.",
     ],
+    "mockapi": [
+        "**Layout:** `users.json` answers `GET /users`, `users/7.json` answers `GET /users/7`, "
+        "`users/_id.json` answers any `GET /users/<x>`, `users.POST.json` answers "
+        "`POST /users`, and `index.json` answers a folder's own path. Unknown paths get 404 "
+        "with the list of routes.",
+        '**Status and headers:** a fixture like `{"$mock": {"status": 409, "headers": '
+        '{"Retry-After": "5"}, "delay": 1, "body": {...}}}` controls its answer. POST answers '
+        "201 by default.",
+        "**Chaos:** `--delay 0.2-1.0` adds a random delay and `--error-rate 0.1` answers 10% "
+        "of requests with 500; `--seed` makes both repeatable. Paths cannot leave the folder.",
+    ],
+    "portwho": [
+        "**Admin rights:** without them, Linux and Windows still list every socket but hide the "
+        "process of other users' sockets (shown as `pid hidden`); macOS refuses the list "
+        "entirely. Run it with `sudo` or as administrator to see everything.",
+        "**Secrets:** values after `--password`, `--token`, `-p` and passwords inside URLs on "
+        "a command line are replaced with `***` in all output.",
+        "**Free ports:** a port nobody holds is listed under `free`, so the same command answers "
+        "'is 8080 free?'.",
+    ],
+    "pythoncheck": [
+        "**Pythons:** every `python`, `python3` and `python3.N` on PATH (links to the same "
+        "file count once) and, on Windows, the `py` launcher's list. Each one is run once with "
+        "`-I` to read its version, OpenSSL, pip and certifi.",
+        "**Bundles:** `PIP_CERT`, `REQUESTS_CA_BUNDLE`, `SSL_CERT_FILE`, each Python's certifi "
+        "and pip's own vendored copy. `--ca` passes when every certificate in your file is in "
+        "a bundle; `--url` tries a real handshake with each (through `HTTPS_PROXY` when set).",
+        "**Fixing a missing CA:** point `PIP_CERT` and `REQUESTS_CA_BUNDLE` at a bundle that "
+        "has it, or install `truststore` so Python uses the system store.",
+    ],
+    "snapshot": [
+        "**Before sending it outside,** open the zip: secrets are hidden by variable name and by "
+        "pattern (password=, token:, Bearer, JWTs, user:password@ in URLs), but a log can hold "
+        "a secret in a shape nothing can recognise.",
+        "**More words to hide:** SNAPSHOT_HIDE=customer_id,iban hides variables and log values "
+        "with those names too.",
+        "**Logs** keep their last SNAPSHOT_LOG_LINES lines (200 by default) so the zip stays "
+        "small enough to attach.",
+    ],
+    "sysinfo": [
+        "**For a ticket:** `./run.sh --json > facts.json` and attach it; run it on the working "
+        "and the broken machine and diff the two files.",
+        "**Safe to share:** proxy passwords are replaced by `***`. Host names, user name and IP "
+        "addresses are shown, so read it before posting publicly.",
+        "**Java:** shows the `java` on PATH and JAVA_HOME separately; when they differ, tools "
+        "that use JAVA_HOME (Spark, Maven, many launchers) run another Java than your shell.",
+        "**ODBC:** on Windows the 64-bit drivers registered in the registry; on Linux and macOS "
+        "the sections of `odbcinst.ini`.",
+        "**Disks:** mounts under 1 GB (snap, squashfs) are left out; add a folder to "
+        "SYSINFO_PATHS to see the space where it lives.",
+    ],
+    "tcprelay": [
+        "**Data passes untouched:** TLS stays end to end, so certificates are checked against "
+        "the real server name; point the client at the relay but keep the original host name "
+        "where the client allows it (hosts file, SNI setting).",
+        "**Limit who may use it** with TCPRELAY_ALLOW, and stop it when done: `--duration` "
+        "ends it on its own.",
+        "**A target that refuses** is logged as `failed` and the client is closed; the relay "
+        "keeps serving the next connection.",
+    ],
+    "webhookcatch": [
+        "**Safe default:** it listens on 127.0.0.1 only. Use `--host 0.0.0.0` (and open the "
+        "firewall) when the sender is another machine.",
+        "**Secrets:** values of `Authorization`, `Cookie`, API key, token and signature "
+        "headers, and of token-like query values, are replaced with `***` on screen and in "
+        "saved files.",
+        "**Answer:** every request gets `WEBHOOKCATCH_STATUS` (200) and `WEBHOOKCATCH_REPLY`; "
+        "use `--status 500` to test the sender's retries.",
+    ],
+    "whichall": [
+        "**Order:** copies are listed in PATH order and the `*` marks the one that runs; the "
+        "real location follows symbolic links (for example `/usr/bin/java` to the JDK).",
+        "**Versions:** each copy is run once with `--version` (or `--version-flag`), with no "
+        "input and a timeout of `WHICHALL_TIMEOUT` seconds. Use `--no-version` to run nothing.",
+        "**Exit code:** 1 when any command is not on PATH at all, so scripts can test for it.",
+    ],
 }

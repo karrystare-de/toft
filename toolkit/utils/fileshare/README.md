@@ -81,9 +81,10 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
 | `BAD_INPUT` | 2 | The folder does not exist. | Give a folder to share. |
-| `PORT_IN_USE` | 1 | Another program listens on that port. | Use --port with another one. |
-| `PORT_DENIED` | 3 | Ports below 1024 need admin rights. | Use a port above 1024. |
-| `BIND_FAILED` | 1 | It cannot listen on that address. | Check --host (FILESHARE_HOST): an address of this machine, or 0.0.0.0. |
+| `PORT_IN_USE` | 1 | Another program listens on that port. | Use another port (FILESHARE_PORT), or stop the program that holds it. |
+| `PORT_DENIED` | 3 | The system refused the port: ports below 1024 need administrator or root rights. | Use a port above 1024 (FILESHARE_PORT), or run as admin. |
+| `BAD_ADDRESS` | 2 | The address is not one of this machine's. | Set FILESHARE_HOST to one of its addresses, or leave it empty for all of them. |
+| `BIND_FAILED` | 1 | The system would not listen there. | Check FILESHARE_HOST and FILESHARE_PORT; the message says why. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |
 | `UNEXPECTED` | 1 | an error no rule knows | the message has the error type |

@@ -165,13 +165,16 @@ def test_a_taken_port_exits_1(share, capsys):
 
 @pytest.mark.parametrize(("error", "port", "code"), [
     (PermissionError(13, "Permission denied"), 80, "PORT_DENIED"),
-    (OSError(99, "Cannot assign requested address"), 8000, "BIND_FAILED"),
+    (OSError(99, "Cannot assign requested address"), 8000, "BAD_ADDRESS"),
+    (OSError(22, "Invalid argument"), 8000, "BIND_FAILED"),
 ])  # fmt: skip
 def test_refused_addresses(share, monkeypatch, capsys, error, port, code):
     def refuse(*args, **kwargs):
         raise error
 
-    monkeypatch.setattr(fs, "Server", refuse)
+    monkeypatch.setattr(fs, "http_server", refuse)
     got = fs.main(["--json", "--host", "10.9.9.9", "--port", str(port), str(share)], {})
-    assert json.loads(capsys.readouterr().out)["error"]["code"] == code
-    assert got == {"PORT_DENIED": 3, "BIND_FAILED": 1}[code]
+    data = json.loads(capsys.readouterr().out)
+    assert data["error"]["code"] == code
+    assert got == {"PORT_DENIED": 3, "BAD_ADDRESS": 2, "BIND_FAILED": 1}[code]
+    assert "FILESHARE_" in data["error"]["hint"]

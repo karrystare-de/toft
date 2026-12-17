@@ -89,11 +89,11 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
-| `PORT_IN_USE` | 1 | Another program already listens on that port. | Pick another port, or stop the other program (the message names the port). |
-| `PORT_DENIED` | 3 | The system refused the port: ports below 1024 need administrator or root rights. | Run as administrator/root, or use a port above 1024. |
-| `BAD_ADDRESS` | 2 | LISTEN_HOST is not an address of this machine. | Leave it empty for every interface, or use one of this machine's IP addresses. |
 | `BAD_CIDR` | 2 | LISTEN_ALLOW has an entry that is not an IP or CIDR. | Use 10.0.0.0/8,192.168.1.5 |
-| `BIND_FAILED` | 1 | The system would not listen on the port. | The message says why. |
+| `PORT_IN_USE` | 1 | Another program listens on that port. | Use another port (LISTEN_TCP or LISTEN_UDP), or stop the program that holds it. |
+| `PORT_DENIED` | 3 | The system refused the port: ports below 1024 need administrator or root rights. | Use a port above 1024 (LISTEN_TCP or LISTEN_UDP), or run as admin. |
+| `BAD_ADDRESS` | 2 | The address is not one of this machine's. | Set LISTEN_HOST to one of its addresses, or leave it empty for all of them. |
+| `BIND_FAILED` | 1 | The system would not listen there. | Check LISTEN_HOST and LISTEN_TCP or LISTEN_UDP; the message says why. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |
 | `UNEXPECTED` | 1 | an error no rule knows | the message has the error type |
