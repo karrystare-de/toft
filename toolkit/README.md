@@ -348,6 +348,14 @@ when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
 | `llmping` | Checks an LLM API endpoint and key (OpenAI-compatible, Anthropic or Azure OpenAI): reachability, the model list, and one tiny call, with plain reasons for 401, 403, 404 and 429. | check |
 | `loadtable` | Bulk loads a CSV, Parquet or JSON lines file into a table on Oracle, PostgreSQL, MySQL, SQL Server or SQLite, in batches inside one transaction, creating the table from the file's types if asked. | check |
 | `loggrep` | Filters big logs by time window, level and regex, gzip, bz2 and xz included, keeping stack traces with the line they belong to. | oneshot |
+| `numwords` | Reads numbers out in Vietnamese words for invoices and contracts (một triệu hai trăm nghìn đồng), with lẻ or linh, nghìn or ngàn, decimals and negative numbers. | oneshot |
+| `passgen` | Passwords, passphrases, API keys or hex secrets with chosen rules, from the system's secure random source. | oneshot |
+| `qr` | Makes QR codes from text, a URL, Wi-Fi details or a contact card, as PNG, SVG or in the terminal. | oneshot |
+| `regextest` | Tests a regular expression against sample lines and shows each match with its numbered and named groups, positions, and an optional replacement preview. | oneshot |
+| `uuidulid` | Generate UUIDs of every version (1-8, nil, max) and ULIDs, and decode their version and time. | oneshot |
+| `vietqr` | Makes a VietQR (NAPAS 247) payment code for a bank account, amount and message, as the payload text, a PNG or an SVG, and decodes and checks an existing VietQR payload. | oneshot |
+| `vnid` | Validates and decodes Vietnamese identifiers in values or a CSV column: CCCD (province, gender, birth year), old CMND, tax codes (MST check digit), phone numbers (carrier), and bank account or card numbers. | oneshot |
+| `vntext` | Convert TCVN3 (ABC) and VNI legacy Vietnamese text to Unicode, normalise to NFC or NFD, and strip diacritics for search keys. | oneshot |
 
 ## Adding a kit
 

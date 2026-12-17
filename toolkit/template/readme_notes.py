@@ -981,4 +981,67 @@ UTIL_NOTES: dict[str, list[str]] = {
         "**Files:** plain, `.gz`, `.bz2` and `.xz`; folders and globs expand; `-` reads "
         "stdin. Exit 1 when nothing matched.",
     ],
+    "numwords": [
+        "Writes amounts the way Vietnamese invoices and cheques do: `1.250.000` becomes"
+        ' "Một triệu hai trăm năm mươi nghìn đồng". Dots, commas and spaces in the number are'
+        " ignored.",
+        "Regional words are switches: `--zero-tens linh` instead of `lẻ`, `--thousand ngàn`"
+        ' instead of `nghìn`, and `--even` adds "chẵn" to round amounts.',
+    ],
+    "passgen": [
+        "**Symbols are shell-safe:** no quotes, backslashes or spaces, so the result can go "
+        "into a .env file or a command line. Use PASSGEN_SYMBOLS when a system accepts fewer.",
+        "**Passphrases** use made-up pronounceable words; five words are about 98 bits, "
+        "stronger than a 14-character password and easier to type.",
+        "**Nothing is stored or logged;** the values are only printed.",
+    ],
+    "qr": [
+        "The Wi-Fi password comes from `QR_WIFI_PASSWORD` or a prompt and is never printed;"
+        " anyone who scans the code can read it, so print it only where guests should join.",
+        "Error level M (the default) survives a smudge; use H for codes printed small or on"
+        " rough surfaces, L to fit more text.",
+    ],
+    "regextest": [
+        "Uses Python's `re`. `(?<name>...)` from other languages is read as `(?P<name>...)` with"
+        " a warning; PCRE-only syntax such as `\\h` or `[[:digit:]]` is flagged.",
+        "`--expect` makes a missing match exit 1, which suits CI checks.",
+    ],
+    "uuidulid": [
+        "**Which version for database keys?** v7 (or a ULID): random enough to be unguessable, "
+        "but ordered by time, so B-tree indexes stay compact. v4 is fully random; v1 and v6 "
+        "carry the machine's MAC address unless it is random.",
+        "**Repeatable IDs:** v5 (SHA-1) or v3 (MD5) always give the same UUID for the same "
+        "namespace and name, e.g. `--namespace url --name https://example.com/order/42`.",
+        "**ULID vs UUID:** a ULID is the same 128 bits written as 26 Crockford base32 letters; "
+        "`decode` shows the UUID form, which fits a `uuid` column.",
+        "**Windows GUIDs:** `--upper --braces` prints `{XXXXXXXX-...}`; decode accepts braces, "
+        "`urn:uuid:` and hex without dashes.",
+        "**Bulk:** `--count 100000` writes one per line, ready to pipe into a file or a loader.",
+    ],
+    "vietqr": [
+        "The payload follows the NAPAS VietQR (EMVCo) format with a CRC16 checksum; any"
+        " Vietnamese banking app scans it. With `--amount` the code is dynamic and the payer"
+        " cannot change the amount.",
+        'Messages lose their accents ("Hóa đơn" becomes "Hoa don"), because bank apps show'
+        " only plain characters reliably. Images need `segno`, which `uv run` installs.",
+        "`--decode` checks the checksum before it shows anything, so a changed or cut payload"
+        " is refused.",
+    ],
+    "vnid": [
+        "Checks shape and the parts that can be checked offline: CCCD province, gender and"
+        " century digit; the MST check digit; mobile prefixes and carriers; Luhn for cards. A"
+        " valid number may still not be issued to anyone.",
+        "With `--file` it adds `vnid_valid`, `vnid_kind` and `vnid_detail` columns and exits 1"
+        " when any value is invalid, so it can gate an import.",
+    ],
+    "vntext": [
+        "**Which encoding?** Text typed with .VnTime fonts is TCVN3 (ABC); with VNI-Times fonts "
+        "it is VNI. Auto detection picks the one that yields more Vietnamese letters; name it "
+        "with `--from` when a short text is ambiguous.",
+        "**TCVN3 upper case:** TCVN3 used one code for a toned letter in both cases (the font "
+        "decided), so `TRƯỜNG` typed in .VnTimeH comes out as `TRườNG`; fix the case afterwards.",
+        "**Excel files:** save as CSV, run `--file data.csv --out fixed.csv`, open the result. "
+        "Text already in Unicode is left alone, so mixed files are safe.",
+        "**Search keys:** `--strip` turns `Đường Hồ Chí Minh` into `Duong Ho Chi Minh`.",
+    ],
 }
