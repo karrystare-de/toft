@@ -89,3 +89,7 @@ own CI on Linux and Windows. It ships with no kits yet: tickets 41 to 44 port th
   - Deferred, noted in tickets 41 to 44: `certs_helper.py`, `s3_fixtures.py` and
     `live_grpc_server.py`, the `moto` dev dependency, and a cap for teradata's
     `teradatasql>=20.0`.
+- 2026-12-17, follow-ups: `COMMAND_FAILED` redacts the user, password and credential query
+  parameters of every URL in uv's output (`downloads.redact_urls`) before it reaches the
+  error, and the main CI's install step is "Install the locked dependencies", as in
+  `toolkit.yml`.

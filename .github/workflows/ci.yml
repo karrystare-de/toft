@@ -57,7 +57,7 @@ jobs:
             uv run --no-project python .github/scripts/ci_changes.py toolkit-only "$base" \
               --github-output "$GITHUB_OUTPUT"
           fi
-      - name: Install the locked environment
+      - name: Install the locked dependencies
         if: steps.scope.outputs.skip != 'true'
         run: uv sync --locked --all-packages --all-extras
       - name: Lint

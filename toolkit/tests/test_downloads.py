@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from toft_kit.downloads import CachedDownloads, default_cache_dir
+from toft_kit.downloads import CachedDownloads, default_cache_dir, run_checked
 from toft_kit.errors import ExecutionFailed
 
 NEEDS_SYMLINKS = pytest.mark.skipif(
@@ -383,3 +383,31 @@ def test_wheels_are_checked_against_their_resolved_hashes(tmp_path, oracle_kit, 
     assert "--generate-hashes" in compile_cmd
     resolved = compile_cmd[compile_cmd.index("-o") + 1]
     assert download_cmd[download_cmd.index("-r") + 1] == resolved
+
+
+UV_LIKE_FAILURES = [
+    "error: Failed to fetch: `https://alice:s3cret@example.com/simple/demo/`",
+    "  Caused by: --index-url https://alice:s3cret@example.com/simple returned 401",
+    "error: request to https://example.com/simple?token=s3cret failed",
+    "error: https://alice:s3cr%40t@example.com/simple: 403",
+]
+
+
+def test_a_failed_command_never_shows_credentials_from_its_output():
+    """uv prints index URLs in its errors, with the user and password if they hold them."""
+    script = "import sys; sys.stderr.write(sys.argv[1]); sys.exit(2)"
+    with pytest.raises(ExecutionFailed) as err:
+        run_checked([sys.executable, "-c", script, "\n".join(UV_LIKE_FAILURES[1:])])
+    said = f"{err.value.message} {err.value.hint}"
+    assert err.value.code == "COMMAND_FAILED"
+    assert "s3cret" not in said and "s3cr%40t" not in said and "alice" not in said
+    assert "example.com/simple" in said  # the host still says where it failed
+
+
+@pytest.mark.parametrize("line", UV_LIKE_FAILURES)
+def test_each_uv_like_line_loses_its_credentials(line):
+    from toft_kit.downloads import redact_urls
+
+    redacted = redact_urls(line)
+    assert "s3cret" not in redacted and "s3cr%40t" not in redacted and "alice" not in redacted
+    assert "example.com/simple" in redacted

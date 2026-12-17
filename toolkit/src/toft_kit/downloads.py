@@ -113,6 +113,21 @@ def http_fetch(url: str, dest: Path) -> None:
         ) from None
 
 
+# A URL's user and password (scheme://user:password@host), up to the last @ before the path.
+_URL_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s?#]+@")
+# A query parameter that holds a credential (?token=..., &X-Amz-Signature=...).
+_SECRET_QUERY = re.compile(
+    r"(?i)([?&][\w.-]*(?:password|passwd|secret|token|signature|sig|key)[\w.-]*=)[^&\s#`'\"]+"
+)
+
+
+def redact_urls(text: str) -> str:
+    """``text`` with the credentials of every URL in it replaced by ``***``. uv prints index
+    URLs in its errors, with the user and password they were given; the kit's shared block
+    scrubs known settings, but this is free text from another program."""
+    return _SECRET_QUERY.sub(r"\1***", _URL_USERINFO.sub(r"\1***@", text))
+
+
 def run_checked(cmd: list[str]) -> None:
     try:
         subprocess.run(
@@ -125,7 +140,7 @@ def run_checked(cmd: list[str]) -> None:
             hint=f"Install {Path(cmd[0]).name} and put it on PATH; `kit doctor` checks it.",
         ) from None
     except subprocess.CalledProcessError as exc:
-        tail = (exc.stderr or exc.stdout or "").strip().splitlines()[-3:]
+        tail = redact_urls(exc.stderr or exc.stdout or "").strip().splitlines()[-3:]
         raise ExecutionFailed(
             "COMMAND_FAILED",
             f"{Path(cmd[0]).name} {cmd[1]} failed: {' | '.join(tail)}",
