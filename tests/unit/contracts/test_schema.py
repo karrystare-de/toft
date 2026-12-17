@@ -98,6 +98,27 @@ def test_refuse_other_version_says_which_version_this_toft_reads(version, advice
     assert error.hint == f"This toft reads probe schema version 3. {advice}"
 
 
+@pytest.mark.parametrize("version", [0, 2])
+@pytest.mark.parametrize(
+    ("contract", "code"), [("ticket", "TICKET_VERSION"), ("runtime result", "RESULT_VERSION")]
+)
+def test_a_runtime_contract_of_another_version_names_its_code_and_the_runtime_fix(
+    contract, code, version
+):
+    error = refusal(
+        lambda: refuse_other_version({"schema_version": version}, 1, contract, code=code)
+    )
+
+    assert (error.code, error.category) == (code, ErrorCategory.UNSUPPORTED)
+    assert (
+        error.message == f"{contract} schema version {version} is not supported (this toft reads 1)"
+    )
+    assert error.hint == (
+        f"This toft reads {contract} schema version 1. Main and the runtime run different "
+        "tofts: rebuild the runtime with `toft runtimes reset NAME`, then run the call again."
+    )
+
+
 def test_refuse_other_version_refuses_a_missing_or_mistyped_version():
     assert refusal(lambda: refuse_other_version({}, 1, "probe")).code == "INVALID_CONTRACT"
     error = refusal(lambda: refuse_other_version({"schema_version": "1"}, 1, "probe"))
@@ -114,3 +135,27 @@ def test_invalid_contract_names_the_contract_in_its_advice():
         "or restore the catalog it came from (toft backup restore NAME)."
     )
     assert invalid_contract("result", "x", "Fix it.").hint == "Fix it."
+
+
+@pytest.mark.parametrize(
+    ("where", "contract"),
+    [
+        ("ticket.answers[0].call", "ticket"),
+        ("runtime result.effects[1]", "runtime result"),
+        ("call", "call"),
+        ("answer", "answer"),
+        ("deferred grant", "deferred grant"),
+        ("effect", "effect"),
+        ("batch request", "batch request"),
+        ("batch message", "batch message"),
+    ],
+)
+def test_a_damaged_runtime_contract_is_fixed_by_rebuilding_the_runtime(where, contract):
+    """The runtime contracts are never stored, so no backup holds a good copy of one."""
+    error = invalid_contract(where, "missing `call`")
+
+    assert error.message == f"{where}: missing `call`"
+    assert error.hint == (
+        f"This {contract} is not as toft wrote it: main and the runtime may run different "
+        "tofts, so rebuild the runtime with `toft runtimes reset NAME`, then run the call again."
+    )

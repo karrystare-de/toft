@@ -12,6 +12,23 @@ from toft.core.errors import ErrorCategory, HandlerError
 
 _REQUIRED: Any = object()  # no default: the field must be there
 
+# The messages main and a runtime exchange for one job. They are never stored, so no backup
+# holds a good copy: one that is damaged or of another version means the two sides run
+# different tofts, and rebuilding the runtime gives it main's.
+_RUNTIME_CONTRACTS = frozenset(
+    {
+        "ticket",
+        "call",
+        "answer",
+        "deferred grant",
+        "runtime result",
+        "effect",
+        "batch request",
+        "batch message",
+    }
+)
+_REBUILD = "rebuild the runtime with `toft runtimes reset NAME`, then run the call again."
+
 
 def _contract(where: str) -> str:
     """The contract `where` is in: `result` for `result.errors[0]`."""
@@ -21,12 +38,18 @@ def _contract(where: str) -> str:
 def invalid_contract(where: str, what: str, hint: str | None = None) -> HandlerError:
     """`INVALID_CONTRACT` for `where` (`result.errors[0]`). `what` names a field, never its
     value: a contract can hold anything, a secret too."""
+    contract = _contract(where)
+    if hint is None and contract in _RUNTIME_CONTRACTS:
+        hint = (
+            f"This {contract} is not as toft wrote it: main and the runtime may run different "
+            f"tofts, so {_REBUILD}"
+        )
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
         "INVALID_CONTRACT",
         f"{where}: {what}",
         hint
-        or f"This {_contract(where)} is not as toft wrote it: run the call again for a new one, "
+        or f"This {contract} is not as toft wrote it: run the call again for a new one, "
         "or restore the catalog it came from (toft backup restore NAME).",
     )
 
@@ -75,19 +98,24 @@ def enum_of[E: StrEnum](
     )
 
 
-def refuse_other_version(data: Any, expected: int, where: str) -> None:
-    """Refuse a contract whose `schema_version` is not `expected` with
-    `UNSUPPORTED_SCHEMA_VERSION`, whose hint names the version this toft reads."""
+def refuse_other_version(
+    data: Any, expected: int, where: str, *, code: str = "UNSUPPORTED_SCHEMA_VERSION"
+) -> None:
+    """Refuse a contract whose `schema_version` is not `expected` with `code`, whose hint names
+    the version this toft reads. A runtime contract passes its own code (`TICKET_VERSION`),
+    and its hint says to rebuild the runtime: main and the runtime run different tofts."""
     version = field_of(data, "schema_version", int, where)
     if version == expected:
         return
-    if version > expected:
+    if _contract(where) in _RUNTIME_CONTRACTS:
+        advice = f"Main and the runtime run different tofts: {_REBUILD}"
+    elif version > expected:
         advice = f"A newer toft wrote this {where}: upgrade toft to read it."
     else:
         advice = f"An older toft wrote this {where}: read it with that toft."
     raise HandlerError(
         ErrorCategory.UNSUPPORTED,
-        "UNSUPPORTED_SCHEMA_VERSION",
+        code,
         f"{where} schema version {version} is not supported (this toft reads {expected})",
         f"This toft reads {where} schema version {expected}. {advice}",
     )
