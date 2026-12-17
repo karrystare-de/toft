@@ -8,7 +8,7 @@ one shows its params or answers.
 
 **Blocked by:** 03 Contracts and catalogs
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "`toft.contracts`", "Planning a call: features and the ticket", "Results, effects
 and run history", "Cursors (`fetch_many`)", "Single use, spelled out"
