@@ -110,21 +110,22 @@ class TenantContext:
 @dataclass(frozen=True)
 class RuntimeTenantContext(TenantContext):
     """A runtime's tenant: `root` and `temp` are the call's temp folder, which is all a job
-    holds of the tenant. Main checked `archived` when it planned the call."""
+    holds of the tenant. `archived` is False: main refused an archived tenant's writes before
+    it sent the call."""
 
     def catalog_path(self, module: str) -> Path:
         raise _not_in_a_runtime(
             f"a job cannot open the {module} catalog: catalogs stay in main",
-            "Declare what the call needs in its plugin's plan(): planner.ask for a read, "
-            "planner.defer for a write.",
+            "Ask main for what the call reads, and let main make what it writes, through the "
+            "module's operations; the dispatch README says how a plugin declares them.",
         )
 
     @property
     def files_root(self) -> Path:
         raise _not_in_a_runtime(
             "a job cannot reach the tenant's files: they stay in main",
-            "Ask main for a path in the plugin's plan() (planner.ask('storage.path', ...)), "
-            "or write through a deferred storage.write_file.",
+            "Ask main for a path through storage's operations, and let main write the file "
+            "after the call; the dispatch README says how a plugin declares them.",
         )
 
     @property

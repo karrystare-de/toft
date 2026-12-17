@@ -469,7 +469,8 @@ files temp
 - **In a runtime** a job's tenant is `TenantContext.for_runtime(name, environment, temp)`:
   its name, its environment and the call's temp folder (its `root` and `temp`). Catalogs and
   files stay in main, so `catalog_path` and `files_root` are `NOT_GRANTED`, with a hint to
-  declare what the call needs in its plugin's `plan()`.
+  ask main for reads and let main make the writes (core names no dispatch API; the dispatch
+  README says how a plugin declares them).
 - **The tenant list** is `TenantCatalog`, one file for the whole home,
   `TOFT_HOME/tenants.sqlite`: name, display name, status (`active` or `archived`), created
   and archived times. Its statements are its methods (`records`, `record`, `add`,

@@ -309,11 +309,12 @@ def test_a_runtimes_tenant_has_its_name_environment_and_the_calls_temp_folder_on
         with pytest.raises(HandlerError) as e:
             reach()
         assert (e.value.code, e.value.category) == ("NOT_GRANTED", ErrorCategory.PERMISSION), what
-        assert "plan()" in e.value.hint, what
+        # core's words only: how a plugin declares its reads and writes is dispatch's
+        assert "main" in e.value.hint and "plan" not in e.value.hint, what
     assert list(temp.iterdir()) == []
 
 
-def test_a_runtimes_tenant_checks_its_names(tmp_path):
+def test_a_runtimes_tenant_refuses_a_name_the_rule_refuses(tmp_path):
     with pytest.raises(HandlerError) as e:
         TenantContext.for_runtime("Acme", None, tmp_path)
     assert e.value.code == "INVALID_NAME"
