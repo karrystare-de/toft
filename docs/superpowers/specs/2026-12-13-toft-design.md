@@ -761,7 +761,10 @@ A plugin's light part (everything outside `types/`) imports with only `toft` ins
     and mention personal's documents, designs, library files, queries, saved pipelines and
     presets, and fetch a personal lake table into main (a notebook, say). Writes to personal
     from a tenant session are refused (`PERSONAL_READ_ONLY`, hint: open a personal session,
-    or promote). The console shows personal items read-only inside a tenant, and a tenant's
+    or promote). A read there that runs in a runtime (an S0 runtime call through
+    `s.personal`) runs: its temp scope is made where the session makes its own, in the
+    session's tenant, since toft's scratch for a call is no write to personal; what it plans
+    to write is still refused *(ticket 18 review)*. The console shows personal items read-only inside a tenant, and a tenant's
     graph includes them.
   - **Copy to use *(owner)*.** To run or change a personal item in a tenant (a query, a
     pipeline, a preset, a template, a kit), the tenant first takes a copy ("Use here"),

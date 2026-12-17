@@ -609,8 +609,13 @@ class Session(_Facades):
             records = read_tenants(self._home)
             if not any(r.name == PERSONAL for r in records):
                 raise tenant_not_found(PERSONAL, [r.name for r in records])
+            # a read's temp scopes are the session's own, in its tenant: none in personal
             reader = TenantContext.at(
-                self._home, PERSONAL, self.context.environment, read_only=True
+                self._home,
+                PERSONAL,
+                self.context.environment,
+                read_only=True,
+                temp_home=self.context,
             )
             self._reader = self._build(reader, self.token, self._store)
         return self._reader

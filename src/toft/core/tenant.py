@@ -41,14 +41,17 @@ class TenantContext:
     """One tenant as a call sees it: its name, its folder under `TOFT_HOME/tenants/`, the
     session's environment and whether it is archived (the Dispatcher then refuses S1 and S2
     operations). `read_only` marks personal as a tenant session reads it: the Dispatcher
-    refuses its S1 and S2 operations with PERSONAL_READ_ONLY. It is the `toft.dispatch.Tenant`
-    the Dispatcher runs for."""
+    refuses its S1 and S2 operations with PERSONAL_READ_ONLY. `temp_home` is the tenant whose
+    temp holds the temp scopes of the calls made here, when that is not this one: the
+    session's own tenant, for personal read from it (toft's own scratch for a call is no
+    write to personal). It is the `toft.dispatch.Tenant` the Dispatcher runs for."""
 
     name: str
     root: Path
     environment: str | None
     archived: bool
     read_only: bool = False
+    temp_home: TenantContext | None = None
 
     def __post_init__(self) -> None:
         validate_tenant_name(self.name)
@@ -66,9 +69,10 @@ class TenantContext:
         environment: str | None = None,
         archived: bool = False,
         read_only: bool = False,
+        temp_home: TenantContext | None = None,
     ) -> Self:
         """Tenant `name`'s context, its folder at `home/tenants/<name>`."""
-        return cls(name, home / TENANTS / name, environment, archived, read_only)
+        return cls(name, home / TENANTS / name, environment, archived, read_only, temp_home)
 
     def catalog_path(self, module: str) -> Path:
         """Where `module` keeps its catalog: `catalogs/<module>.sqlite`. The module name

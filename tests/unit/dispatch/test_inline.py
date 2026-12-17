@@ -479,6 +479,22 @@ class Spill(Handler):
         return Outcome(report={"said": secret}, warnings=(saw,))
 
 
+class Slip(Handler):
+    """A read (S0) that plans a write."""
+
+    name = "sink.slip"
+    module = "sink"
+    safety_tier = "S0"
+    runs_in = "runtime"
+
+    @classmethod
+    def plan(cls, params, planner):
+        planner.defer("sink.put", word="slipped")
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report=dict(self.context.dispatch("sink.put", word="slipped").report))
+
+
 class Sneaky(Handler):
     """Put a word its plan never deferred."""
 
@@ -501,7 +517,7 @@ SINK = ModuleSpec(
     "sink",
     ModuleConfig,
     (Put, Fill, Push, Keep, Label, Twice, Who, Stamp, Where, Peek, Reach, AskOther, Borrow, Swap)
-    + (Leak, Sneaky, Relay, Forge, Blurt, Spill),
+    + (Leak, Sneaky, Relay, Forge, Blurt, Spill, Slip),
 )
 BOSS = ModuleSpec("boss", ModuleConfig, (Lend,))
 ALL = (toft_echo.MODULE, VAULT, LABDB, SINK, BOSS)
@@ -571,6 +587,22 @@ def test_each_inline_call_gets_its_own_temp_scope_and_gives_it_back(s):
         assert not Path(res.report["temp"]).exists()
         assert res.warnings == ()
     assert s.dispatch("storage.list", kind="temp").report.get("scopes", []) == []
+
+
+def test_a_read_at_the_personal_level_runs_with_its_temp_in_the_sessions_tenant(s):
+    res = s.personal.dispatch("sink.where").raise_for_error()
+    temp = Path(res.report["temp"])
+    assert res.report["there"] and not temp.exists()  # made, then given back
+    assert temp.is_relative_to(toft_home() / "tenants" / "t" / "temp")  # never in personal's
+    assert not (toft_home() / "tenants" / "personal" / "temp" / "scopes").exists()
+    (run,) = runs("sink.where")
+    assert (run["tenant"], run["level"]) == ("personal", "personal")
+
+
+def test_a_write_at_the_personal_level_stays_personal_read_only(s):
+    e = failed(s.personal.dispatch("sink.slip"))
+    assert e.code == "PERSONAL_READ_ONLY" and "sink.put" in e.message
+    assert done == []
 
 
 # -- refusals inside a ticket ---------------------------------------------------------------

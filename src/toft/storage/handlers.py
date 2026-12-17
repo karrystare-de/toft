@@ -19,6 +19,7 @@ from toft.core.names import validate_segment
 from toft.core.params import Params
 from toft.core.personal import personal_read_only
 from toft.core.scoped_paths import ScopedPath
+from toft.core.tenant import TenantContext
 from toft.dispatch import SESSION_CALLER, HandlerContext, Outcome, Request
 from toft.storage import doctor, projects, registration, scopes, temp, temp_locks, temp_sweep
 from toft.storage.base import StorageHandler
@@ -426,10 +427,17 @@ class _Temp(StorageHandler):
         self._sessions: dict[str, Path] = {}
         self._holding = threading.Lock()
 
+    @property
+    def temp_tenant(self) -> TenantContext:
+        """The tenant whose temp holds this session's temp scopes: this one, or for personal
+        read from a tenant session, the session's own tenant (`TenantContext.temp_home`)."""
+        return self.tenant.temp_home or self.tenant
+
     def own(self, session: str) -> str:
         """`session`, when it is this Dispatcher's: a session holds no other session's lock.
-        Its temp folder is a write, so personal read from a tenant session has none."""
-        if self.tenant.read_only:
+        Its temp folder is a write, so a read-only tenant with no temp home of its own has
+        none."""
+        if self.tenant.read_only and self.tenant.temp_home is None:
             raise personal_read_only(self.tenant.name, self.name)
         mine = self.context.dispatcher.session_id
         if check_session(session) != mine:
@@ -439,7 +447,7 @@ class _Temp(StorageHandler):
     def hold(self, session: str) -> None:
         with self._holding:
             if session not in self._sessions:
-                self._sessions[session] = temp_locks.hold(self.tenant, session)
+                self._sessions[session] = temp_locks.hold(self.temp_tenant, session)
 
     def on_shutdown(self) -> None:
         for path in getattr(self, "_sessions", {}).values():  # a partial init holds none
@@ -457,8 +465,8 @@ class TempCreate(_Temp):
     def on_handle(self, request: Request) -> Outcome:
         p: TempCreateParams = request.params
         self.hold(self.own(p.session))
-        with StorageCatalog.for_tenant(self.tenant) as cat:
-            report, path = temp.create(cat, self.tenant, p.purpose, p.session, request.caller)
+        with StorageCatalog.for_tenant(self.temp_tenant) as cat:
+            report, path = temp.create(cat, self.temp_tenant, p.purpose, p.session, request.caller)
         return Outcome(report=report, value=path)
 
 
@@ -471,11 +479,11 @@ class TempDiscard(_Temp):
     def on_handle(self, request: Request) -> Outcome:
         p: TempDiscardParams = request.params
         session = self.own(self.context.dispatcher.session_id)
-        with read_catalog(self.tenant) as cat:
+        with read_catalog(self.temp_tenant) as cat:
             if cat is None or cat.scope(p.scope) is None:
                 note = "it was gone already"
                 return Outcome(report={"scope": p.scope, "discarded": False, "note": note})
-        with StorageCatalog.for_tenant(self.tenant) as cat:
+        with StorageCatalog.for_tenant(self.temp_tenant) as cat:
             row = cat.temp(p.scope)
             if row is None:
                 raise HandlerError(
@@ -486,11 +494,11 @@ class TempDiscard(_Temp):
                     f"trash {p.scope}",
                 )
             temp.check_use(row, request.caller, session)
-            problem = temp.discard(cat, self.tenant, row)
+            problem = temp.discard(cat, self.temp_tenant, row)
         report: dict[str, Any] = {"scope": p.scope, "discarded": problem is None}
         if problem is None:
             return Outcome(report=report)
-        warning = not_removed(self.tenant, row, problem)
+        warning = not_removed(self.temp_tenant, row, problem)
         return Outcome(report={**report, "problem": problem}, warnings=(warning,))
 
 
@@ -512,7 +520,7 @@ class TempSweep(_Temp):
                 "stayed, run: toft doctor",
             )
         self.hold(self.own(p.session))
-        swept = temp_sweep.sweep(self.tenant, p.session, p.closing)
+        swept = temp_sweep.sweep(self.temp_tenant, p.session, p.closing)
         return Outcome(report=swept.report(), warnings=tuple(swept.issues))
 
 

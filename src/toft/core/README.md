@@ -442,7 +442,9 @@ its tenant as a `TenantContext(name, root, environment, archived, read_only=Fals
 and the `toft.dispatch.Tenant` the Dispatcher runs for. `read_only` marks personal as a tenant
 session reads it: the Dispatcher refuses its S1 and S2 operations with `PERSONAL_READ_ONLY`
 (`toft.core.personal.personal_read_only(name, operation)` builds that error), and its `root`, and so every path
-made from it, is a `ReadOnlyPath` (see Catalogs). It says where each module finds its things:
+made from it, is a `ReadOnlyPath` (see Catalogs). `temp_home` is the tenant whose temp holds
+the temp scopes of the calls made there, when that is another one: the session's own tenant,
+for personal read from it. It says where each module finds its things:
 
 ```python
 from toft.core.tenant import TenantContext, resolve_tenant, toft_home
