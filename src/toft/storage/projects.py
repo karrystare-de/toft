@@ -815,7 +815,10 @@ class ProjectHandler(StorageHandler):
             scopes.scoped(self.tenant, row, UV_TOML, writable=False),
             f"Fix the project's {UV_TOML}, or delete it: toft's uv reads no config file.",
         )
-        uv.refuse_reaching_settings(row.name, pyproject or {}, uv_toml, self.folder(row, root))
+        folder = self.folder(row, root)
+        uv.refuse_reaching_settings(
+            row.name, pyproject or {}, uv_toml, folder, uv.index_variables()
+        )
         uv.refuse_outer_workspace(row.name, pyproject or {}, root)
         variables = run_variables(self.tenant, row, [uv_found, *filter(None, [find_git()])])
         files = scopes.scoped(self.tenant, row, writable=True)

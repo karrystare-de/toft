@@ -887,31 +887,68 @@ def test_a_lock_uv_writes_with_no_credential_is_kept(d, project, fake, monkeypat
     assert "mirror.example" in lock.read_text("utf-8")
 
 
+MAIN_INDEXES = {
+    "UV_DEFAULT_INDEX": "https://reader:D3fault-Pw@default.example/simple",
+    "UV_INDEX": "corp=https://reader:C0rp-Pw@corp.example/T0KEN/simple https://more.example/s",
+    "UV_EXTRA_INDEX_URL": "https://extra.example/simple",
+}
+
+
 @pytest.mark.parametrize(
     ("op", "params"),
     [("storage.add", {"packages": ("polars",)}), ("storage.uv", {"args": ("add", "x")})],
 )
-def test_uv_add_gets_the_index_in_the_variables_it_never_writes_down(
-    d, project, fake, monkeypatch, op, params
-):
-    """uv add writes an index given as UV_INDEX or UV_DEFAULT_INDEX into the project's
-    pyproject.toml (as [[tool.uv.index]], which git keeps): it gets the same index as
-    UV_INDEX_URL and UV_EXTRA_INDEX_URL, which it never writes down. Every other uv call
-    gets main's variables as they are."""
-    monkeypatch.setenv("UV_DEFAULT_INDEX", "https://default.example/simple")
-    monkeypatch.setenv("UV_INDEX", "corp=https://corp.example/simple https://more.example/s")
-    monkeypatch.setenv("UV_EXTRA_INDEX_URL", "https://extra.example/simple")
+def test_uv_add_gets_mains_index_variables_as_they_are(d, project, fake, monkeypatch, op, params):
+    """A named index (`corp=URL`) keeps its name, so `[tool.uv.sources] x = { index =
+    "corp" }` finds it. uv writes such an index, and UV_DEFAULT_INDEX, into pyproject.toml
+    without their login (uv 0.13.1); toft keeps that table when it names main's index."""
+    for name, value in MAIN_INDEXES.items():
+        monkeypatch.setenv(name, value)
     ok(d.dispatch(op, scope="p", **params))
-    add, *others = fake.calls
-    assert add.argv[1] == "add"
-    index = {k: v for k, v in add.env.items() if k.startswith("UV_") and "INDEX" in k}
-    assert index == {
-        "UV_INDEX_URL": "https://default.example/simple",
-        "UV_EXTRA_INDEX_URL": "https://corp.example/simple https://more.example/s "
-        "https://extra.example/simple",
-    }
-    for call in others:  # the sync
-        assert call.env["UV_INDEX"].startswith("corp=") and "UV_INDEX_URL" not in call.env
+    for call in fake.calls:  # the add, and the sync
+        index = {k: v for k, v in call.env.items() if k.startswith("UV_") and "INDEX" in k}
+        assert index == MAIN_INDEXES
+
+
+@pytest.mark.parametrize(
+    "toml",
+    [
+        '[[tool.uv.index]]\nname = "corp"\nurl = "https://corp.example/T0KEN/simple"\n'
+        '\n[tool.uv.sources]\ntinypkg = { index = "corp" }\n',
+        '[[tool.uv.index]]\nurl = "https://default.example/simple/"\ndefault = true\n',
+        '[[tool.uv.index]]\nname = "corp"\nurl = "https://corp.example/T0KEN/simple"\n'
+        'explicit = true\n\n[[tool.uv.index]]\nurl = "https://more.example/s"\n',
+    ],
+)
+def test_an_index_table_that_names_mains_index_is_kept(d, project, fake, monkeypatch, toml):
+    for name, value in MAIN_INDEXES.items():
+        monkeypatch.setenv(name, value)
+    add_to_pyproject(project, toml)
+    ok(d.dispatch("storage.sync", scope="p"))
+
+
+@pytest.mark.parametrize(
+    "toml",
+    [
+        '[[tool.uv.index]]\nname = "corp"\nurl = "https://elsewhere.example/simple"\n',
+        '[[tool.uv.index]]\nname = "corp"\nurl = "https://reader:C0rp-Pw@corp.example/T0KEN/simple"\n',
+        '[[tool.uv.index]]\nname = "other"\nurl = "https://corp.example/T0KEN/simple"\n',
+        '[[tool.uv.index]]\nname = "corp"\nurl = "https://corp.example/T0KEN/simple"\n'
+        'format = "flat"\n',
+        '[[tool.uv.index]]\nurl = "file:///C:/store/simple"\n',
+        "[tool.uv]\nindex = 3\n",
+    ],
+)
+def test_an_index_table_main_does_not_give_is_refused(d, project, fake, monkeypatch, toml):
+    """Another URL, a login, another name, a setting beyond name, url, default and
+    explicit: refused, the value never repeated."""
+    for name, value in MAIN_INDEXES.items():
+        monkeypatch.setenv(name, value)
+    add_to_pyproject(project, toml)
+    e = err(d.dispatch("storage.sync", scope="p"), "UV_CONFIG_REFUSED")
+    assert "tool.uv.index" in e.message and "C0rp-Pw" not in e.message + e.hint
+    assert "names an index main's variables give" in e.hint
+    assert not fake.calls
 
 
 def test_history_keeps_the_command_and_exit_code_never_the_words(recorded, fake):

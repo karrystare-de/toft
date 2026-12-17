@@ -250,3 +250,21 @@ def test_an_index_with_a_token_in_its_path_is_refused_before_uv_starts(d, root, 
     result = d.dispatch("storage.add", scope="p", packages=("tinypkg",))
     assert result.errors[0].code == "INDEX_TOKEN_IN_PATH"
     assert (root / "pyproject.toml").read_bytes() == before
+
+
+def test_a_named_index_is_written_down_without_its_login_and_kept(d, root, index, monkeypatch):
+    """uv add writes a `name=URL` index into pyproject.toml (`[[tool.uv.index]]`) with the
+    package's source; toft passes the name on, keeps that table (it names main's index), and
+    neither file holds the login."""
+    login = "reader:Ind3x-Pa55"
+    monkeypatch.setenv("UV_INDEX", f"corp=http://{login}@{index[7:]}/{TOKEN}/simple")
+    passes(d.dispatch("storage.add", scope="p", packages=("tinypkg==0.1",)))
+    meta = tomllib.loads((root / "pyproject.toml").read_text("utf-8"))
+    tables = meta["tool"]["uv"].get("index", [])
+    assert [t["name"] for t in tables] == ["corp"] and "@" not in tables[0]["url"]
+    assert in_venv(root, "import tinypkg; print(tinypkg.V)") == "0.1"
+    passes(d.dispatch("storage.sync", scope="p"))  # the table names main's index: kept
+    passes(d.dispatch("storage.remove", scope="p", packages=("tinypkg",)))
+    for name in ("pyproject.toml", "uv.lock"):
+        text = (root / name).read_text("utf-8")
+        assert "Ind3x-Pa55" not in text and "reader" not in text, name

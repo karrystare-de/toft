@@ -411,16 +411,22 @@ REQUIREMENT_LISTS = ("dev-dependencies", "constraint-dependencies", "override-de
                      "build-constraint-dependencies")  # fmt: skip
 # what uv writes in a project: each must be the project's own, never a link out of it
 UV_WRITES = (".venv", "uv.lock", "dist")
+# what a [[tool.uv.index]] table that names main's index may say: uv add writes these
+INDEX_KEYS = frozenset({"name", "url", "default", "explicit"})
 
 
 def refuse_reaching_settings(
-    scope: str, pyproject: Mapping[str, Any], uv_toml: Mapping[str, Any] | None, folder: Folder
+    scope: str,
+    pyproject: Mapping[str, Any],
+    uv_toml: Mapping[str, Any] | None,
+    folder: Folder,
+    index: Mapping[str, str],
 ) -> None:
     """UV_CONFIG_REFUSED when what uv reads in the project (its `pyproject.toml`, and its
-    `uv.toml`) would take uv beyond it (`reaching_settings`), or a place uv writes (`.venv`,
-    `uv.lock`, `dist`) is a link out of it. The error names the keys, never their values,
-    which may hold a login."""
-    keys = reaching_settings(pyproject, uv_toml, folder)
+    `uv.toml`) would take uv beyond it (`reaching_settings`, against main's index variables
+    `index`), or a place uv writes (`.venv`, `uv.lock`, `dist`) is a link out of it. The
+    error names the keys, never their values, which may hold a login."""
+    keys = reaching_settings(pyproject, uv_toml, folder, main_indexes(index))
     keys += [name for name in UV_WRITES if not folder.inside(name)]
     if keys:
         raise HandlerError(
@@ -428,7 +434,9 @@ def refuse_reaching_settings(
             "UV_CONFIG_REFUSED",
             f"what uv reads in {scope} points beyond the project: {', '.join(keys)}",
             f"Change or remove each in the project's folder (toft storage show {scope} gives "
-            "it). toft takes the index from main's variables (UV_INDEX_URL, UV_INDEX), keeps "
+            "it). toft takes the index from main's variables (UV_INDEX_URL, UV_INDEX): a "
+            "[[tool.uv.index]] table stays only when it names an index main's variables give, "
+            "by its URL without a login, as uv add writes it. toft keeps "
             "uv's cache and Pythons where main's uv keeps them, and installs a package of the "
             "project's own from a folder inside it ([tool.uv.sources] name = { path = "
             '"libs/name" }). .venv, uv.lock and dist must be the project\'s own folders and '
@@ -437,7 +445,10 @@ def refuse_reaching_settings(
 
 
 def reaching_settings(
-    pyproject: Mapping[str, Any], uv_toml: Mapping[str, Any] | None, folder: Folder
+    pyproject: Mapping[str, Any],
+    uv_toml: Mapping[str, Any] | None,
+    folder: Folder,
+    indexes: Mapping[str, str | None],
 ) -> list[str]:
     """The keys of a project's `pyproject.toml` (and its `uv.toml`) that would take uv beyond
     the project in `folder`, by name: the settings above; any value holding a variable uv
@@ -447,13 +458,13 @@ def reaching_settings(
     `name @ where`, where is no network URL). These last ones apply whatever UV_NO_CONFIG
     says."""
     tool_uv = _table(_table(pyproject.get("tool")).get("uv"))
-    keys = [f"tool.uv.{key}" for key in sorted(REACHING_SETTINGS & tool_uv.keys())]
+    keys = [f"tool.uv.{key}" for key in _reaching(tool_uv, indexes)]
     pip = _table(tool_uv.get("pip"))
     keys += [f"tool.uv.pip.{key}" for key in sorted(PIP_SETTINGS & pip.keys())]
     keys += [f"tool.uv.{key}" for key, value in tool_uv.items() if key != "sources"
              and _expands(value)]  # fmt: skip
     if uv_toml is not None:
-        keys += [f"uv.toml {key}" for key in sorted(REACHING_SETTINGS & uv_toml.keys())]
+        keys += [f"uv.toml {key}" for key in _reaching(uv_toml, indexes)]
         toml_pip = _table(uv_toml.get("pip")).keys()
         keys += [f"uv.toml pip.{key}" for key in sorted(PIP_SETTINGS & toml_pip)]
         keys += [f"uv.toml {key}" for key, value in uv_toml.items() if _expands(value)]
@@ -467,6 +478,49 @@ def reaching_settings(
         if any(_requirement_reaches(r) for r in _listed(requirements)):
             keys.append(key)
     return list(dict.fromkeys(keys))
+
+
+def _reaching(settings: Mapping[str, Any], indexes: Mapping[str, str | None]) -> list[str]:
+    """The keys of `settings` (`[tool.uv]`, a `uv.toml`) that set where uv goes: an `index`
+    table only when it names an index main's variables do not give (`indexes`)."""
+    found = sorted(REACHING_SETTINGS & settings.keys())
+    return [k for k in found if k != "index" or _names_other_index(settings[k], indexes)]
+
+
+def _names_other_index(tables: Any, indexes: Mapping[str, str | None]) -> bool:
+    """Whether `[[tool.uv.index]]` reaches beyond main's indexes (`indexes`: URL without a
+    login or a trailing `/`, to its name): each table must hold `name`, `url`, `default` and
+    `explicit` alone, its URL one of main's with no login, and its name, if any, main's."""
+    if not isinstance(tables, list):
+        return True
+    for table in tables:
+        if not isinstance(table, Mapping) or not INDEX_KEYS.issuperset(table.keys()):
+            return True
+        url = table.get("url")
+        if not isinstance(url, str) or "@" in _split(url).netloc:
+            return True
+        name = table.get("name")
+        given = url.rstrip("/")
+        if given not in indexes or name not in (None, indexes[given]):
+            return True
+    return False
+
+
+def main_indexes(index: Mapping[str, str]) -> dict[str, str | None]:
+    """The indexes main's index variables `index` give, by URL without its login or a
+    trailing `/`, each with its name (`name=URL` in UV_INDEX), or None."""
+    found: dict[str, str | None] = {}
+    for name, value in index.items():
+        if name.upper() not in UV_INDEX_VARIABLES:
+            continue
+        for entry in INDEX_SEPARATOR.split(value):
+            label = INDEX_NAME.match(entry)
+            url = INDEX_NAME.sub("", entry).rstrip("/")
+            if url:
+                parts = _split(url)
+                bare = parts._replace(netloc=parts.netloc.rpartition("@")[2]).geturl()
+                found[bare] = label[0][:-1] if label else None
+    return found
 
 
 def _expands(value: Any) -> bool:
@@ -689,21 +743,6 @@ def _split(url: str) -> SplitResult:
     return urlsplit(url if "://" in url else "//" + url)
 
 
-def unwritten_index(index: Mapping[str, str]) -> dict[str, str]:
-    """Main's index variables `index` as `uv add` takes them without writing them down: it
-    writes an index given as UV_DEFAULT_INDEX or UV_INDEX into the project's pyproject.toml
-    (`[[tool.uv.index]]`, which git keeps), never one given as UV_INDEX_URL or
-    UV_EXTRA_INDEX_URL (uv 0.13.1). The same indexes, in the same order; a UV_INDEX entry's
-    name is dropped."""
-    given = {k.upper(): v for k, v in index.items()}
-    default = given.get("UV_DEFAULT_INDEX") or given.get("UV_INDEX_URL")
-    entries = INDEX_SEPARATOR.split(given.get("UV_INDEX", ""))
-    extra = [INDEX_NAME.sub("", e) for e in entries if e]
-    extra += [e for e in INDEX_SEPARATOR.split(given.get("UV_EXTRA_INDEX_URL", "")) if e]
-    out = {"UV_INDEX_URL": default} if default else {}
-    return out | ({"UV_EXTRA_INDEX_URL": " ".join(extra)} if extra else {})
-
-
 # -- running uv ------------------------------------------------------------------------------
 
 TAIL_LINES = 40  # lines of uv's output kept for its reason, which is at the end
@@ -789,12 +828,10 @@ def run_uv(
     stdout: IO[bytes] | None = None,
 ) -> int:
     """uv with `words` in the project: toft's own uv call, so it alone gets main's index
-    variables (`uv add` as it never writes them down). Its exit code, or `failed(code,
-    reason)` raised, with uv's reason (`reason`, redacted)."""
+    variables. Its exit code, or `failed(code, reason)` raised, with uv's reason (`reason`,
+    redacted)."""
     index = index_variables()
     refuse_index_tokens(index)
-    if words[0] == "add":
-        index = unwritten_index(index)
     env = {**project.env, **index}
     tail: deque[str] = deque(maxlen=TAIL_LINES)
     kept = {name: _read(project.files / name) for name in WATCHED}

@@ -58,10 +58,13 @@ variables from ticket 37.
   `uv sync --python <.python-version> --project ROOT` first (`projects._Project.run_task`):
   that sync is the only uv call that gets main's index variables (`UV_INDEX_VARIABLES`), and
   its output hides them (`projects.index_secrets`). `storage.sync` should be the same call.
-- 2026-12-17, from ticket 38: every uv call in a project goes through
-  `projects.ProjectHandler.run_uv` (the sync too, as `ProjectHandler.sync`); `spawn_in` hides
-  the index and proxy variables (`projects.network_secrets`) in every run in a project, git
-  and tasks included, and marks them secret. `uv add` gets main's index as `UV_INDEX_URL` and
-  `UV_EXTRA_INDEX_URL` (`projects.unwritten_index`): given as `UV_INDEX` or
-  `UV_DEFAULT_INDEX`, uv 0.13.1 writes it into the project's `pyproject.toml`. A project
-  whose own `[tool.uv]`, `uv.toml` or sources point uv beyond it is `UV_CONFIG_REFUSED`.
+- 2026-12-17, from ticket 38: every uv call in a project goes through `storage.uv.run_uv`
+  (the sync too, `uv.sync`); `ProjectHandler.spawn_in` hides the index and proxy variables
+  (`uv.network_secrets`, each index URL's path under its host included) in every run in a
+  project, git and tasks included, and marks them secret. Every uv call gets main's index
+  variables as they are, a named index's login (`UV_INDEX_<NAME>_PASSWORD`) included: uv add
+  writes a `UV_INDEX` or `UV_DEFAULT_INDEX` index into `pyproject.toml` without its login,
+  and toft keeps a `[[tool.uv.index]]` that names main's index. An index URL with a
+  credential in its path is `INDEX_TOKEN_IN_PATH`; a login uv writes into `pyproject.toml` or
+  `uv.lock` is taken back (`UV_WROTE_SECRET`). A project whose own `[tool.uv]`, `uv.toml`,
+  sources, members or requirements point uv beyond it is `UV_CONFIG_REFUSED`.

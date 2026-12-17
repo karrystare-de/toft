@@ -435,7 +435,9 @@ would fill in (`${HOME}`, `$HOME`, `%USERPROFILE%`) is refused too, as it could 
 **The project's own uv settings can't point uv elsewhere either.** Before each uv call, a
 task's sync included, toft reads the project's `pyproject.toml` and `uv.toml` and refuses
 with `UV_CONFIG_REFUSED`, naming the keys (never their values), when one sets an index
-(`index-url`, `extra-index-url`, `[[tool.uv.index]]`, `find-links`), `cache-dir`,
+(`index-url`, `extra-index-url`, `find-links`, or a `[[tool.uv.index]]` other than one
+naming an index main's variables give, by its URL without a login and its name, as `uv add`
+writes it for a `UV_INDEX` or `UV_DEFAULT_INDEX`), `cache-dir`,
 `python-install-dir`, `keyring-provider` or the like in `[tool.uv]`, `[tool.uv.pip]` or
 `uv.toml`; when a `[tool.uv.sources]` entry is a path outside the project or a `file:` git or
 url source; when a workspace member climbs out (`..`) or matches a link out of it; when a
