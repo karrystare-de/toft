@@ -17,7 +17,7 @@ tenant a call runs in:
 | `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`. |
 | `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps. |
 | `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant` and `locked_out`. |
-| `paths.py` | `TOFT_HOME`'s layout names, `locate` (where a path lies under `TOFT_HOME`, by file identity), `refuse_other_tenant`, `make_private_folder`, `same_name_key` (a name as Windows and macOS compare it), and `path_too_long` / `held_open` for Windows' errors. |
+| `paths.py` | `TOFT_HOME`'s layout names, `locate` (where a path lies under `TOFT_HOME`, by file identity), `refuse_other_tenant`, `make_private_folder`, `same_name_key` (one key for one name: NFC, then casefolded on Windows and macOS), and `path_too_long` / `held_open` for Windows' errors. |
 | `scoped_paths.py` | The three kinds of path a handler holds (`ScopedPath`, `OutsidePath`, `ReadOnlyPath`) and `relative_parts`. |
 | `personal.py` | `PERSONAL`, the personal level's name, and `personal_read_only`, the error a tenant session gets for changing it. |
 | `locks.py` | OS file locks that the OS drops when the process dies (msvcrt on Windows, flock on POSIX): `try_lock`, `wait_for`, `unlock`, `drop`. Storage holds each session's lock with them, so a sweep in another process can tell an open session from one that is gone. |

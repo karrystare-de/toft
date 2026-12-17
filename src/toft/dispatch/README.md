@@ -524,7 +524,7 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 | `PLAN_WRITE_IN_DRY_RUN` | `ask` was given `write=True` in a dry run or explain. |
 | `INVALID_ALLOCATE` | `allocate` names a param the deferred operation does not have (with a close name and its params), or one the call also gives. |
 | `PATH_UNDER_NOT_SUPPORTED` | `path_under` was given for an operation other than `storage.write_file`. |
-| `INVALID_PARAMS` | `path_under` is a folder no file could match: `..`, a backslash, a drive or a leading `/` (or not text). |
+| `INVALID_PARAMS` | `path_under` is a folder no file could match: `..`, a drive or a leading `/`, read as storage reads a path in a scope (`relative_parts`; or not text). |
 | `INVALID_NAME` | A folder name in `path_under` breaks Windows' name rule (`core.names.WINDOWS_NAME_RULE`: a forbidden character, a dot or a space at the end, a device name, more than 255 bytes). The message names the folder by its place, never by its text. |
 | `UNEXPECTED_ERROR` | A `plan()` hook raised something other than a `HandlerError`. The message names the exception's type and the operation only, never the exception's text, which could hold a secret. |
 | `TENANT_ARCHIVED` | In an archived tenant, a planned child or deferred write is not S0. |
@@ -545,7 +545,9 @@ Dispatcher in worker mode (`Dispatcher(..., grants=Grants.from_ticket(ticket))`)
   on `call_of(caller, operation, params)`, so a param left out matches its default, and a
   grant belongs to the module whose plan declared it: a child in another module cannot use
   it. A folder grant (`path_under=`) takes `storage.write_file` of a file strictly inside
-  its folder, once per file (names differing only in case once on Windows and macOS).
+  its folder, read by storage's own rule (`relative_parts`, so `a.csv.`, `CON` or a NUL byte
+  is no file), once per file: names are keyed as storage spells them (`same_name_key`: NFC,
+  then casefolded on Windows and macOS).
 - **Anything else is `NOT_GRANTED`**, an operation with no handler too (never
   `UNKNOWN_OPERATION`). The hint names the operation and the plugin whose `plan()` must
   declare it. A deferred write whose grant was used already is `NOT_GRANTED`, and its hint

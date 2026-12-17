@@ -1450,7 +1450,8 @@ plugin's light part, and goes through the normal gates.
   - `NEEDS_DATASET`: `planner.fetch_targets` was given `to=` and no `dataset.write` is
     registered;
   - `INVALID_PARAMS`: `defer` was given a `path_under`, or `planner.download_targets` a
-    `to_dir`, that no folder grant can match (`..`, a backslash, a drive or a leading `/`), or
+    `to_dir`, that no folder grant can match (`..`, a drive or a leading `/`, read as storage
+    reads a path in a scope: `relative_parts`, where `\` separates names too), or
     `download_targets` an unknown `{placeholder}`;
   - `INVALID_NAME`: a folder name in `path_under` or `to_dir` that `safe_name` would change
     (characters Windows forbids, a dot or a space at the end). Folder names are never
@@ -1713,11 +1714,14 @@ How matching works:
 - Calls are compared as `call_of(caller, operation, parsed params)`, so a param left out at
   run time matches its default in the plan.
 - A folder grant matches only `storage.write_file`. Its `path` must name a file inside the
-  folder: relative, no `..`, no drive. A path with a backslash never matches: Windows reads it
-  as a separator, but POSIX storage writes it into one file name beside the folder. A
-  `staged` or `from_file` must be a file staged inside the ticket's own temp scope. Every
-  other param must match the plan. A folder grant's one write per file counts names that
-  differ only in case once on Windows and macOS (`same_name_key`).
+  folder, read by storage's own rule for a path in a scope (`relative_parts`: `/` or `\`
+  between names, no root, drive or `..`, and every name one Windows keeps as it is, so
+  `a.csv.`, `a.csv ` (Windows drops the dot or space), `CON` or a NUL byte is no file and is
+  refused). A `staged` or `from_file` must be a file staged inside the ticket's own temp
+  scope. Every other param must match the plan. A folder grant's one write per file keys
+  each name as storage spells it: composed (NFC), then casefolded on Windows and macOS
+  (`same_name_key`), so `out\a.csv`, `out/./a.csv` and `out/a.csv` are one file, and so are
+  `é` written as one character and as `e` and a combining mark *(ticket 18 review)*.
 - **Each deferred grant allows one write.** A second write that matches only a used grant is
   `NOT_GRANTED`, and the hint says the grant was already used: plan one `defer` per write. A
   folder grant allows one write per file path, so a download that writes `a.csv` twice is

@@ -124,21 +124,32 @@ def test_allocated_params_are_mains_whatever_the_runtime_passes(make_ticket):
     refused(grants, "echo", "artifacts.register", {**planned, "name": "b"})  # the rest must match
 
 
+# what storage reads as no file inside `out` (relative_parts and name_problem)
+NOT_INSIDE = (
+    "out/../x",
+    "out/..\\x",
+    "other/a.csv",
+    "/out/a.csv",
+    "C:/out/a.csv",
+    "\\\\server\\share\\out\\a.csv",
+    "out",  # the folder itself is no file inside it
+    "outer/a.csv",
+    "out/a.csv.",  # Windows drops a trailing dot or space: another name than the one given
+    "out/a.csv ",
+    "out/CON",  # a device, not a file
+    "out/con.txt",
+    "out/a\x00.csv",
+    "out/a.csv:s",  # a stream of a.csv
+    "out/a?.csv",
+)
+
+
 def test_a_folder_grant_matches_only_a_file_inside_its_folder(make_ticket):
     grants = Grants.from_ticket(make_ticket("dl.get", deferred=(folder_grant(),)))
-    for ok in ("out/a.csv", "out/sub/b.csv", "out/./c.csv"):
+    # storage reads `\` as a separator on every system, so these are inside `out` too
+    for ok in ("out/a.csv", "out/sub/b.csv", "out/./c.csv", "out\\a.csv", "out/sub\\a.csv"):
         assert grants.match("dl", WRITE, write(ok)) == "deferred", ok
-    for path in (
-        "out/../x",
-        "out/..\\x",
-        "out\\a.csv",  # POSIX storage writes `out\a.csv` beside the folder, not in it
-        "out/sub\\a.csv",
-        "other/a.csv",
-        "/out/a.csv",
-        "C:/out/a.csv",
-        "out",  # the folder itself is no file inside it
-        "outer/a.csv",
-    ):
+    for path in (*NOT_INSIDE, 3, None):
         with pytest.raises(HandlerError) as e:
             grants.match("dl", WRITE, write(path))
         assert e.value.code == "NOT_GRANTED", path
@@ -162,9 +173,12 @@ def test_a_folder_grant_allows_one_write_per_file(make_ticket):
     grants = Grants.from_ticket(make_ticket("dl.get", deferred=(folder_grant(),)))
     grants.use("dl", WRITE, write("out/a.csv"))
     grants.use("dl", WRITE, write("out/b.csv"))
-    for same in ("out/a.csv", "out/./a.csv", "out//a.csv"):
+    grants.use("dl", WRITE, write("out/caf\u00e9.csv"))  # composed (NFC)
+    for same in ("out/a.csv", "out/./a.csv", "out//a.csv", "out\\a.csv", "out/cafe\u0301.csv"):
         error = refused(grants, "dl", WRITE, write(same))
         assert "already used" in error.hint, same
+    for other in ("out/a.csv.", "out/a.csv "):  # never a second spelling of a.csv: refused
+        assert "already used" not in refused(grants, "dl", WRITE, write(other)).hint
 
 
 def test_a_folder_grant_counts_names_differing_in_case_once_where_case_is_ignored(make_ticket):

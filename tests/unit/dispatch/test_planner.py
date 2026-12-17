@@ -667,7 +667,7 @@ def test_path_under_grants_a_folder_for_storage_write_file_only(d):
         assert p.finish().deferred == ()
 
 
-@pytest.mark.parametrize("folder", ["", "orders", "orders/2026", "Orders 2026/a.b"])
+@pytest.mark.parametrize("folder", ["", "orders", "orders/2026", "Orders 2026/a.b", "a\\b"])
 def test_path_under_grants_a_relative_folder(d, folder):
     p = planner(d)
     p.defer("storage.write_file", path="x", path_under=folder)
@@ -675,7 +675,7 @@ def test_path_under_grants_a_relative_folder(d, folder):
 
 
 @pytest.mark.parametrize(
-    "folder", ["../..", "a/../b", "/abs", "C:\\x", "C:x", "a\\b", "//server/share"]
+    "folder", ["../..", "a/../b", "/abs", "C:\\x", "C:x", "\\\\server\\share", "//server/share"]
 )
 def test_path_under_no_folder_grant_could_match_is_invalid_params(d, folder):
     p = planner(d)
@@ -688,7 +688,16 @@ def test_path_under_no_folder_grant_could_match_is_invalid_params(d, folder):
 
 @pytest.mark.parametrize(
     ("folder", "where"),
-    [("out/con", "2"), ("out./a", "1"), ("a/b /c", "2"), ("a/b?c", "2"), ("x" * 256, "1")],
+    [
+        ("out/con", "2"),
+        ("out./a", "1"),
+        ("a/b /c", "2"),
+        ("a/b?c", "2"),
+        ("x" * 256, "1"),
+        ("./a\\b./c", "2"),  # `\\` between names, `.` dropped: as storage reads it
+        ("a/b\x00", "2"),
+        ("a/CON.txt", "2"),
+    ],
 )
 def test_path_under_holding_a_name_windows_would_change_is_invalid_name(d, folder, where):
     p = planner(d)

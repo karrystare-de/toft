@@ -32,12 +32,12 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from importlib.metadata import PackageNotFoundError, version
-from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any
 
 from toft.contracts import Answer, Call, DeferredGrant, Ticket
@@ -45,6 +45,7 @@ from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.names import WINDOWS_NAME_RULE, name_problem
 from toft.core.params import Params, parse
+from toft.core.scoped_paths import relative_parts
 from toft.core.tenant import tenant_required
 from toft.dispatch.connectors import platform_owners
 from toft.dispatch.handler import Handler, HandlerContext
@@ -499,10 +500,11 @@ def _runs_elsewhere(verb: _Verb, operation: str) -> HandlerError:
 
 
 def _refuse_folder(folder: Any) -> None:
-    """Refuse a folder grant (`path_under`) that no file could ever match, INVALID_PARAMS: a
-    backslash (POSIX keeps it in one name), a drive, a leading `/` or a `..`; or one with a
-    name Windows would refuse or change, INVALID_NAME: folder names are never rewritten
-    silently. Neither error holds the folder: a name is named by its place."""
+    """Refuse a folder grant (`path_under`) that no file could ever match, read by storage's
+    own rule (`relative_parts`, which the grant matches files by): INVALID_PARAMS for a
+    folder outside a scope (a drive, a root, a `..`), INVALID_NAME for a name Windows would
+    refuse or change (`name_problem`): folder names are never rewritten silently. Neither
+    error holds the folder: a name is named by its place."""
     example = "e.g. path_under='orders/2026'"
     if not isinstance(folder, str):
         raise HandlerError(
@@ -511,21 +513,31 @@ def _refuse_folder(folder: Any) -> None:
             f"path_under is not text ({type(folder).__name__})",
             f"Give the folder as text with `/` between names, {example}.",
         )
-    path = PurePosixPath(folder)
-    if "\\" in folder or PureWindowsPath(folder).drive or path.is_absolute() or ".." in path.parts:
+    try:
+        relative_parts(folder)
+    except HandlerError as exc:
+        if exc.code == "INVALID_NAME":  # storage's own error, should no place be found
+            raise (_folder_name(folder, example) or exc) from None
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "INVALID_PARAMS",
             "path_under is not a folder inside a scope, so no file could match the grant",
-            "Use a relative folder with `/` between names: no `..`, no backslash, no drive or "
-            f"leading `/`, {example}.",
-        )
-    for place, name in enumerate(path.parts, start=1):
-        why = name_problem(name)
+            "Use a relative folder with `/` between names: no `..`, no drive or leading `/`, "
+            f"{example}.",
+        ) from None
+
+
+def _folder_name(folder: str, example: str) -> HandlerError | None:
+    """The INVALID_NAME of the first name in `folder` storage refuses, by its place among the
+    names storage reads (`/` or `\\` between them, `.` and empty ones dropped)."""
+    names = [n for n in folder.replace("\\", "/").split("/") if n not in ("", ".")]
+    for place, name in enumerate(names, start=1):
+        why = name_problem(unicodedata.normalize("NFC", name))
         if why is not None:
-            raise HandlerError(
+            return HandlerError(
                 ErrorCategory.INVALID_INPUT,
                 "INVALID_NAME",
                 f"folder name {place} in path_under {why}",
                 f"Rename the folder: {WINDOWS_NAME_RULE}; {example}.",
             )
+    return None

@@ -22,12 +22,13 @@ from __future__ import annotations
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path
 from typing import Any, Literal
 
 from toft.contracts import Answer, Call, DeferredGrant, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.paths import same_name_key
+from toft.core.scoped_paths import relative_parts
 from toft.dispatch.planner import FOLDER_WRITE
 
 GrantKind = Literal["child", "answer", "deferred"]
@@ -59,18 +60,20 @@ def already_used(module: str, operation: str) -> HandlerError:
     )
 
 
-def under(path: Any, folder: str) -> bool:
-    """`path` names a file strictly inside `folder`: relative, no `..`, no drive. A path with
-    a backslash never matches: Windows reads it as a separator, but POSIX storage keeps it in
-    one file name beside the folder, so the path would be inside on one system only."""
-    if not isinstance(path, str) or "\\" in path or "\\" in folder:
-        return False
-    if PureWindowsPath(path).drive:
-        return False
-    p, f = PurePosixPath(path), PurePosixPath(folder)
-    if p.is_absolute() or f.is_absolute() or ".." in p.parts or ".." in f.parts:
-        return False
-    return len(p.parts) > len(f.parts) and p.parts[: len(f.parts)] == f.parts
+def file_key(path: Any, folder: str) -> str | None:
+    """The key of the file `path` names strictly inside `folder`, or None when it names none.
+    Both are read by storage's own rule (`relative_parts`: `/` or `\\` between names, `.`
+    dropped, no root, drive or `..`, and every name one Windows keeps as it is, so `a.csv.`,
+    `CON` or a NUL byte is no file), then each name keyed as `same_name_key` says: two
+    spellings of one file have one key."""
+    try:
+        names, inside = relative_parts(path), relative_parts(folder)
+    except HandlerError:  # not text, outside a scope, or a name storage refuses
+        return None
+    keys = [same_name_key(n) for n in names]
+    if len(keys) <= len(inside) or keys[: len(inside)] != [same_name_key(n) for n in inside]:
+        return None
+    return "/".join(keys)
 
 
 @dataclass(frozen=True)
@@ -181,25 +184,25 @@ class Grants:
             if grant.path_under is None:
                 if Call(caller, operation, filled).key() == grant.call.key():
                     slots.append(_Slot(grant, (place, "")))
-            elif self._in_folder(grant, caller, operation, filled):
-                # out/./a.csv is out/a.csv, and A.csv is a.csv where case does not matter
-                file = same_name_key(PurePosixPath(filled["path"]).as_posix())
+            elif (file := self._in_folder(grant, caller, operation, filled)) is not None:
                 slots.append(_Slot(grant, (place, file)))
         return slots
 
     def _in_folder(
         self, grant: DeferredGrant, caller: str, operation: str, params: Mapping[str, Any]
-    ) -> bool:
+    ) -> str | None:
+        """The key of the file this write names inside the grant's folder (`file_key`), or
+        None when the grant does not allow it."""
         planned = grant.call
         if (caller, operation) != (planned.module, planned.operation) or operation != FOLDER_WRITE:
-            return False
+            return None
         rest = {k: v for k, v in params.items() if k not in _LOOSE}
         if Call(caller, operation, rest).key() != Call(caller, operation, _fixed(planned)).key():
-            return False
+            return None
         sources = [params[k] for k in ("from_file", "staged") if params.get(k) is not None]
-        return under(params.get("path"), grant.path_under or "") and all(
-            self._staged(source) for source in sources
-        )
+        if not all(self._staged(source) for source in sources):
+            return None
+        return file_key(params.get("path"), grant.path_under or "")
 
     def _staged(self, source: Any) -> bool:
         """`source` is a file inside this call's temp scope (links resolved)."""
