@@ -15,13 +15,13 @@ import pytest
 import toft
 from toft import modules
 from toft.api import Item, OperationError, Rows
-from toft.contracts import Issue
+from toft.contracts import ExecutionResult, Issue
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
-from toft.dispatch import Handler, ModuleSpec, Outcome, Request, Shortcut
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request, RunLog, RunStart, Shortcut
 from toft.session import Session
 
-from .conftest import PROBE
+from .conftest import MANAGING, PROBE
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -196,12 +196,31 @@ def test_a_session_opened_with_record_false_has_no_token_and_no_record(home):
     assert sessions_recorded(home) == 0
 
 
-def test_a_session_opened_with_runs_false_records_no_run(home):
-    history = home / "tenants" / "acme" / "catalogs" / "runs.sqlite"
+class Store:
+    """A run store that keeps the operations it is told of, and no log."""
+
+    max_log_bytes = 0
+
+    def __init__(self) -> None:
+        self.operations: list[str] = []
+
+    def started(self, run: RunStart) -> None:
+        self.operations.append(run.operation)
+
+    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None:
+        pass
+
+    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None:
+        pass
+
+
+def test_a_session_opened_with_runs_false_records_no_run(home, monkeypatch):
+    store = Store()
+    history = ModuleSpec("history", ModuleConfig, (), run_store=lambda tenant, config: store)
+    monkeypatch.setattr(modules, "MODULES", (*MANAGING, PROBE, history), raising=False)
     with Session(record=False, runs=False) as quiet:
         quiet.probe.look()
-    assert not history.exists()
+    assert store.operations == []
     with Session(record=False) as command:
         command.probe.look()
-        listed = command.runs.list().result.report["runs"]
-    assert [r["operation"] for r in listed] == ["probe.look"]
+    assert store.operations == ["probe.look"]

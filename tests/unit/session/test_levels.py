@@ -8,8 +8,14 @@ from pathlib import Path
 import pytest
 
 import toft
+from toft import modules
 from toft.contracts import ErrorCategory, ExecutionResult
+from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
+from toft.core.tenant import TenantContext
+from toft.dispatch import ModuleSpec, RunLog, RunStart
+
+from .conftest import MANAGING, PROBE
 
 
 def fails(result: ExecutionResult, code: str) -> None:
@@ -127,13 +133,46 @@ def test_without_personal_a_read_of_it_is_not_found(home):
     assert s.probe.look().result.ok  # the session itself works on
 
 
-def test_a_read_of_personal_is_recorded_in_the_tenants_history_never_personals(home):
+class Store:
+    """A run store that keeps the operations it is told of, and no log."""
+
+    max_log_bytes = 0
+
+    def __init__(self) -> None:
+        self.operations: list[str] = []
+
+    def started(self, run: RunStart) -> None:
+        self.operations.append(run.operation)
+
+    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None:
+        pass
+
+    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None:
+        pass
+
+
+@pytest.fixture
+def stores(monkeypatch) -> dict[str, Store]:
+    """A module that keeps run history, one store per tenant it is asked for."""
+    made: dict[str, Store] = {}
+
+    def store_for(tenant: TenantContext, config: ModuleConfig) -> Store:
+        return made.setdefault(tenant.name, Store())
+
+    history = ModuleSpec("history", ModuleConfig, (), run_store=store_for)
+    monkeypatch.setattr(modules, "MODULES", (*MANAGING, PROBE, history), raising=False)
+    return made
+
+
+def test_a_read_of_personal_is_recorded_in_the_tenants_history_never_personals(home, stores):
     s = toft.init()
     s.personal.probe.look()
     s.probe.look()
-    listed = s.runs.list().result.report["runs"]
-    assert [r["operation"] for r in listed] == ["probe.look", "probe.look"]
-    assert not (home / "tenants" / "personal" / "catalogs" / "runs.sqlite").exists()
+    assert set(stores) == {"acme"}
+    assert [op for op in stores["acme"].operations if op.startswith("probe.")] == [
+        "probe.look",
+        "probe.look",
+    ]
 
 
 # -- a personal session reaches no tenant -----------------------------------------------------

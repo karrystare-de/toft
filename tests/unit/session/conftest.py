@@ -153,10 +153,15 @@ def _said(result: ExecutionResult) -> Any:
 PROBE = ModuleSpec("probe", ProbeConfig, (Look, Change, Drop, Reach, Wait, Note))
 
 
+# toft's managing modules but runs: these tests keep no run history (a test that needs one
+# registers a fake store), so a change to the runs module never changes them
+MANAGING = tuple(m for m in modules.MANAGING if m.name != "runs")
+
+
 @pytest.fixture(autouse=True)
 def probe(monkeypatch) -> ModuleSpec:
     """toft's modules and the probe: what every session in these tests registers."""
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, PROBE), raising=False)
+    monkeypatch.setattr(modules, "MODULES", (*MANAGING, PROBE), raising=False)
     SHUT_DOWN.clear()
     STARTED.clear()
     RELEASE.clear()

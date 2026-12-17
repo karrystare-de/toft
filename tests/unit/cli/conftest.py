@@ -297,10 +297,15 @@ def fill_shortcut(monkeypatch, word: str, shortcut: Shortcut) -> None:
 type Run = Callable[..., tuple[int, str, str]]
 
 
+# toft's managing modules but runs: these tests keep no run history (a test that needs one
+# registers a fake store), so a change to the runs module never changes them
+MANAGING = tuple(m for m in modules.MANAGING if m.name != "runs")
+
+
 @pytest.fixture(autouse=True)
 def demo(monkeypatch) -> ModuleSpec:
     """toft's modules and the demo module: what every command in these tests sees."""
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, DEMO), raising=False)
+    monkeypatch.setattr(modules, "MODULES", (*MANAGING, DEMO), raising=False)
     return DEMO
 
 
