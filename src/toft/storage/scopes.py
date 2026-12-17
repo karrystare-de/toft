@@ -40,8 +40,7 @@ MAX_DEPTH = 8
 # made by toft itself, never by the owner's storage.create
 RESERVED_KINDS: tuple[Kind, ...] = ("runtime", "store", "temp")
 RUNTIMES = "runtimes"  # the module that makes runtimes and the store, and owns them
-RUNTIMES_GROUP = RUNTIMES_FOLDER  # the plain folder they sit in side by side: no scope
-STORE = f"{RUNTIMES_GROUP}/store"  # the tenant's one package store
+STORE = f"{RUNTIMES_FOLDER}/store"  # the tenant's one package store
 LAKE_OWNER = "dataset"
 _OWNERS: dict[Kind, str] = {"lake": LAKE_OWNER, "runtime": RUNTIMES, "store": RUNTIMES}
 
@@ -60,7 +59,7 @@ class _Sealed:
 _SEALED: dict[Kind, _Sealed] = {
     "runtime": _Sealed(
         what="a runtime",
-        shape=f"{RUNTIMES_GROUP}/NAME",
+        shape=f"{RUNTIMES_FOLDER}/NAME",
         made="Run: toft runtimes create NAME",
         changes=f"Only the {RUNTIMES} module changes a runtime, through storage's runtime "
         "operations: toft runtimes install NAME, toft runtimes reset NAME or toft runtimes "
@@ -196,12 +195,12 @@ def find_scope(
             f"It is the {module} module's own scope: the {module} module makes it on its "
             "first write, and until then it holds nothing.",
         )
-    if name == RUNTIMES_GROUP:
+    if name == RUNTIMES_FOLDER:
         raise HandlerError(
             ErrorCategory.NOT_FOUND,
             "SCOPE_NOT_FOUND",
             "runtimes is no scope: it is a plain folder holding the runtimes and the package store",
-            f"See them: toft storage list --under {RUNTIMES_GROUP}",
+            f"See them: toft storage list --under {RUNTIMES_FOLDER}",
         )
     names = [] if cat is None else cat.names()
     near = difflib.get_close_matches(name, names, n=1)
@@ -275,11 +274,11 @@ def refuse_out_of_shape(kind: Kind, name: str) -> None:
     if kind == "store":
         fits, why = name == STORE, "a tenant has one package store, and it sits there"
     else:
-        fits = top == RUNTIMES_GROUP and bool(rest) and "/" not in rest and name != STORE
+        fits = top == RUNTIMES_FOLDER and bool(rest) and "/" not in rest and name != STORE
         why = (
             "'store' is the package store's"
             if name == STORE
-            else f"a runtime sits right in {RUNTIMES_GROUP}/, one segment below it"
+            else f"a runtime sits right in {RUNTIMES_FOLDER}/, one segment below it"
         )
     if fits:
         return
@@ -293,8 +292,14 @@ def refuse_out_of_shape(kind: Kind, name: str) -> None:
 
 
 def in_runtimes_folder(name: str) -> bool:
-    """Whether `name` is the runtimes folder or lies in it."""
-    return name.partition("/")[0] == RUNTIMES_GROUP
+    """Whether `name` is the runtimes folder (a plain folder, side by side with the scopes:
+    no scope) or lies in it."""
+    return name.partition("/")[0] == RUNTIMES_FOLDER
+
+
+def _kept_for_runtimes(name: str, kind: Kind) -> bool:
+    """Whether `name` is in the runtimes folder, where only a runtime or the store sits."""
+    return in_runtimes_folder(name) and kind not in SEALED_KINDS
 
 
 def _kept_by_other(name: str, who: Requester) -> str | None:
@@ -319,11 +324,11 @@ def refuse_placement(
     - SCOPE_NESTED inside a scope or above one (`moving`, the scope's old name, left out);
     - SCOPE_RESERVED at a module's own scope's name, for anyone but that module.
     A hint offers only names this guard takes and nothing is at yet."""
-    if in_runtimes_folder(name) and kind not in SEALED_KINDS:
+    if _kept_for_runtimes(name, kind):
         raise HandlerError(
             ErrorCategory.CONFLICT,
             "SCOPE_RESERVED",
-            f"{RUNTIMES_GROUP}/ is a plain folder that holds only the runtimes and the package "
+            f"{RUNTIMES_FOLDER}/ is a plain folder that holds only the runtimes and the package "
             f"store, which the {RUNTIMES} module makes; it is no scope and holds no other one",
             _such_as(free_places(cat, files, name, who, kind=kind, moving=moving, first=True)),
         )
@@ -349,7 +354,7 @@ def placeable(
 ) -> bool:
     """Whether the placement guard takes `name`, with no scope, folder or file at it yet."""
     return (
-        not (in_runtimes_folder(name) and kind not in SEALED_KINDS)
+        not _kept_for_runtimes(name, kind)
         and cat.nested(name, other_than=moving) is None
         and _kept_by_other(name, who) is None
         and not taken(cat, files, name)
@@ -404,9 +409,9 @@ def refuse_runtimes_folder(
     raise HandlerError(
         ErrorCategory.PERMISSION,
         "RUNTIME_MANAGED",
-        f"{name} is in {RUNTIMES_GROUP}/, which holds the runtimes and the package store: "
+        f"{name} is in {RUNTIMES_FOLDER}/, which holds the runtimes and the package store: "
         f"{action} there is for the {RUNTIMES} module alone",
-        f"See what is there: toft storage list --under {RUNTIMES_GROUP}",
+        f"See what is there: toft storage list --under {RUNTIMES_FOLDER}",
     )
 
 
