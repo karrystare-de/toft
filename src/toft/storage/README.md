@@ -146,7 +146,7 @@ runtimes install from. Both are **sealed** scopes, owned by the `runtimes` modul
   `SCOPE_NOT_FOUND`, and nothing else is made, renamed or moved to `runtimes` or into it
   (`SCOPE_RESERVED`); a scope inside a runtime or the store is `SCOPE_NESTED`.
 - **Who writes in them.** Only storage's own runtime operations, for the runtimes module.
-  A path to write in one (`storage.path(write=True)`) is `ENV_MANAGED` for every caller, the
+  A path to write in one (`storage.path(write=True)`) is `RUNTIME_MANAGED` for every caller, the
   runtimes module included, and so is every other write storage makes there.
 - **What you can do.** List and show them, and read the files in them:
 
@@ -157,7 +157,7 @@ runtimes install from. Both are **sealed** scopes, owned by the `runtimes` modul
   toft storage show runtimes/default --json
   ```
 
-  You can't write in them, mark them (`ENV_MANAGED`), rename or move them, or trash one or a
+  You can't write in them, mark them (`RUNTIME_MANAGED`), rename or move them, or trash one or a
   path in one (`SCOPE_OWNED`): only the runtimes module trashes them, when
   `toft runtimes remove NAME` removes a runtime.
 
@@ -440,7 +440,7 @@ the trash and of copies come with the operations that read them.
 | `KIND_RESERVED` | `create` of a `temp` scope, or of a `runtime` or `store` scope by anyone but the runtimes module. |
 | `KIND_FIXED` | `mark --kind`: a scope's kind never changes. |
 | `SCOPE_OWNED` | A write inside a scope, or a rename, move or trash of a module's scope, that is its owner's alone; a trash of a runtime or the store, or of a path in one, by anyone but the runtimes module. |
-| `ENV_MANAGED` | A write in a runtime or the store (`storage.path --write`), or `mark` of one: storage's own runtime operations alone change them. |
+| `RUNTIME_MANAGED` | A write in a runtime or the store (`storage.path --write`), or `mark` of one: storage's own runtime operations alone change them. |
 | `LAKE_READ_ONLY` | A write inside a lake by anyone but the dataset module. |
 | `ALIAS_TAKEN`, `INVALID_ALIAS`, `NOT_A_LAKE` | A lake's alias is taken, invalid, or given to another kind. |
 | `LAKE_FOLDER_NOT_EMPTY` | A lake created where files already are. |

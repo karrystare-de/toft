@@ -1521,8 +1521,8 @@ the names)*.
 - **Who creates them.** Only the `runtimes` module, through `storage.create`. A top-level
   `storage.create --kind runtime` is refused with `KIND_RESERVED` and the hint
   `toft runtimes create NAME`.
-- **Who writes in them.** Only storage's own environment operations, never the owner through
-  `storage.path(write=True)` (`ENV_MANAGED`), and never the owner directly. Users can `show`
+- **Who writes in them.** Only storage's runtime operations, never the owner through
+  `storage.path(write=True)` (`RUNTIME_MANAGED`), and never the owner directly. Users can `show`
   and `list` them. Only `runtimes.remove` (through `storage.trash` as owner) deletes one.
 - **Strict separation from projects *(owner)*.** Environment operations refuse a `project`
   (`NOT_A_RUNTIME`), and the project operations refuse a `runtime` (`NOT_A_PROJECT`).

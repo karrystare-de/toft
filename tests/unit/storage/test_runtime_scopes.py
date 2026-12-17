@@ -198,7 +198,7 @@ def test_runtimes_linked_elsewhere_makes_no_runtime_there(
 @pytest.mark.parametrize("who", (*OTHERS, "runtimes"))
 def test_no_caller_gets_a_path_to_write_in_one(d, files, scope, who):
     make_sealed(d, files)
-    e = err(call(d, who, "storage.path", scope=scope, relative="x.txt", write=True), "ENV_MANAGED")
+    e = err(call(d, who, "storage.path", scope=scope, relative="x.txt", write=True), "RUNTIME_MANAGED")
     assert "runtimes module" in e.hint and scope in e.message
     path = call(d, who, "storage.path", scope=scope, relative="x.txt").value  # a read is fine
     with pytest.raises(HandlerError) as caught:
@@ -210,7 +210,7 @@ def test_no_caller_gets_a_path_to_write_in_one(d, files, scope, who):
 def test_the_runtimes_module_writes_nothing_through_storage_path(d, files):
     make_sealed(d, files)
     for scope in SEALED:
-        err(d.dispatch("runtimes.write", scope=scope, relative="x.txt"), "ENV_MANAGED")
+        err(d.dispatch("runtimes.write", scope=scope, relative="x.txt"), "RUNTIME_MANAGED")
     untouched(files)
 
 
@@ -223,7 +223,7 @@ def test_only_storages_runtime_operations_get_the_write_form(d, files, home):
         row = scopes.find_scope(cat, "runtimes/dev")
     with pytest.raises(HandlerError) as caught:
         scopes.scoped(tenant, row, "runtime.toml", writable=True)
-    assert caught.value.code == "ENV_MANAGED"
+    assert caught.value.code == "RUNTIME_MANAGED"
     path = scopes.scoped(tenant, row, "runtime.toml", writable=True, env_write=True)
     path.write_text("features = ['db']\n")
     assert (files / "runtimes/dev/runtime.toml").read_text(encoding="utf-8") == (
@@ -265,7 +265,7 @@ def test_nobody_renames_moves_marks_or_rekinds_one(d, files, scope, who):
     err(call(d, who, "storage.rename", scope=scope, new="prod"), "SCOPE_OWNED")
     err(call(d, who, "storage.move", scope=scope, under="old"), "SCOPE_OWNED")
     for change in ({"status": "done"}, {"classification": "restricted"}, {"purpose": "x"}):
-        err(call(d, who, "storage.mark", scope=scope, **change), "ENV_MANAGED")
+        err(call(d, who, "storage.mark", scope=scope, **change), "RUNTIME_MANAGED")
     err(call(d, who, "storage.mark", scope=scope, kind="folder"), "KIND_FIXED")
     shown = ok(d.dispatch("storage.show", scope=scope))
     assert (shown["status"], shown["classification"], shown["purpose"]) == ("open", None, None)

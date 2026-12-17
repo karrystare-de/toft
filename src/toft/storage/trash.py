@@ -62,7 +62,7 @@ def trash(
             )
         # the folder holding it is resolved and checked; the entry itself is not followed:
         # a link at its name goes, never what it leads to. In a runtime or the store only
-        # their owner, the runtimes module, got past the check above (`runtimes remove`).
+        # their owner, the runtimes module, gets past the refusal above (`runtimes remove`).
         holder = scoped(
             tenant, row, "/".join(parts[:-1]), writable=True, env_write=True
         ).os_path_to_write()
