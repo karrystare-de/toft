@@ -116,6 +116,17 @@ def test_each_run_a_finished_session_left_running_is_interrupted(d, history):
     assert finished(d, OLD).raise_for_error().report["interrupted"] == 0  # once
 
 
+def test_an_interrupted_run_keeps_a_result_contract_like_any_run(d, history):
+    top = started(history, OLD)
+    finished(d, OLD).raise_for_error()
+    stored = d.dispatch("runs.show", run_id=top).raise_for_error().report["result"]
+    result = ExecutionResult.from_dict(stored)  # its schema version, as every run's
+    assert (result.run_id, result.operation, result.status) == (top, "probe.call", Status.FAILED)
+    (error,) = result.errors
+    assert error.code == "INTERRUPTED" and OLD in error.message
+    assert error.hint and "run it again" in error.hint.lower()
+
+
 def test_a_run_that_ended_keeps_its_status(d, history, home):
     with dispatcher(home, history) as old:
         ended = old.dispatch("probe.call", op="runs.list").run_id

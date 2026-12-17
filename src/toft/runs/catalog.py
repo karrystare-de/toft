@@ -4,10 +4,10 @@ of each call (what it wrote to stderr) beside it.
 A row is written as `running` when the run starts and updated when it ends. A process that
 dies mid-run leaves `running` behind; readers show such a row as `interrupted` once its
 process (`pid`) is gone, or once its session is finished (`end_session` gives it an end
-without a result). Params arrive sanitized and results as history keeps them (the
-handler's `history_keys`, every issue redacted) from the Dispatcher, and so does the log:
-redacted and cut to its end. Logs older than `RunsConfig.keep_log_days` are pruned whenever
-a new one is kept; the run's row stays."""
+and a failed result contract, INTERRUPTED). Params arrive sanitized and results as history
+keeps them (the handler's `history_keys`, every issue redacted) from the Dispatcher, and so
+does the log: redacted and cut to its end. Logs older than `RunsConfig.keep_log_days` are
+pruned whenever a new one is kept; the run's row stays."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from toft.contracts import ExecutionResult
 from toft.core.catalog import Catalog, CatalogPaths
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.dispatch import Level, RunLog, RunStart
+from toft.dispatch import Level, RunLog, RunStart, failed_result
 
 # A run's status as readers show it. A row stores every one but `interrupted`: a `running`
 # row whose process is gone, or that ended with its session (`status_of`).
@@ -332,18 +332,35 @@ def status_of(row: RunRow) -> str:
 
 
 # the result of a run its finished session left running
-SESSION_FINISHED = {"status": INTERRUPTED, "reason": "its session was finished, its process gone"}
+def interrupted_result(run_id: str, operation: str, session: str) -> ExecutionResult:
+    """The result contract of a run its finished session left `running`: failed, as
+    INTERRUPTED (the CLI's code for a run stopped part way)."""
+    error = HandlerError(
+        ErrorCategory.EXTERNAL,
+        "INTERRUPTED",
+        f"the run never finished: its process was gone when session {session} was finished",
+        "It stopped part way: run it again (toft runs show shows its params).",
+    )
+    return failed_result(operation, error, run_id=run_id)
 
 
 def end_session(cat: RunCatalog, session: str, moment: datetime) -> int:
-    """End each run session `session` left `running` at `moment`, without a result, so
-    readers show it `interrupted` whatever process now has its pid: how many."""
-    ended = cat.execute(
-        "UPDATE runs SET finished_at = ?, result_json = ? "
-        "WHERE session_id = ? AND status = ? AND finished_at IS NULL RETURNING id",
-        (iso(moment), json.dumps(SESSION_FINISHED), session, RUNNING),
-    )
-    return len(ended)
+    """End each run session `session` left `running` at `moment`, with its result contract
+    (`interrupted_result`), so readers show it `interrupted` whatever process now has its
+    pid: how many."""
+    with cat.transaction():
+        left = cat.query(
+            "SELECT id, operation FROM runs "
+            "WHERE session_id = ? AND status = ? AND finished_at IS NULL",
+            (session, RUNNING),
+        )
+        for row in left:
+            result = interrupted_result(row["id"], row["operation"], session)
+            cat.execute(
+                "UPDATE runs SET finished_at = ?, result_json = ? WHERE id = ?",
+                (iso(moment), json.dumps(_fit(result.to_dict()), default=str), row["id"]),
+            )
+    return len(left)
 
 
 def pid_alive(pid: int) -> bool:

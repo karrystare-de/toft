@@ -23,6 +23,7 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from toft.contracts import Issue
@@ -167,11 +168,20 @@ def not_open(record: SessionRecord) -> HandlerError:
     )
 
 
-def expired(record: SessionRecord) -> HandlerError:
+def expired(record: SessionRecord, now: datetime) -> HandlerError:
+    """SESSION_EXPIRED: 12 hours without a call, or an expiry that can't be trusted."""
+    if record.trusted_expiry(now) is None:
+        why = (
+            f"session {record.token} is refused: its expiry can't be trusted (it can't be "
+            "read, or lies further ahead than a call could set it: a clock that was ahead, "
+            "or a record changed by hand)"
+        )
+    else:
+        why = f"session {record.token} expired at {record.expires_at}: 12 hours without a call"
     return HandlerError(
         ErrorCategory.CONFLICT,
         "SESSION_EXPIRED",
-        f"session {record.token} expired at {record.expires_at}: 12 hours without a call",
+        why,
         "An expired session can't be resumed: open a fresh session with toft.init(), which "
         "also finishes this one.",
     )

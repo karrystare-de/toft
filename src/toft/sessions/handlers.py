@@ -207,7 +207,7 @@ class Resume(_SessionOnly):
         else:
             record = _named(tenant, p.token, mine)
             if record.expired(moment):
-                raise expired(record)
+                raise expired(record, moment)
             resumed = finish(self.context, record)
         handled = {resumed.record.token} if resumed is not None else set()
         finished, _ = _finish_expired(self.context, others, moment, handled, warnings)
@@ -249,7 +249,7 @@ class Resume(_SessionOnly):
         the most recent one left has expired, SESSION_NOT_FOUND when there is none."""
         for record in by_activity(others):
             if record.expired(moment):
-                raise expired(record)
+                raise expired(record, moment)
             done = finish_if_gone(self.context, record)
             if done is not None:
                 return done

@@ -56,16 +56,22 @@ class SessionRecord:
         return self.last_call_at or self.opened_at
 
     def expired(self, now: datetime) -> bool:
-        """Whether it has expired by `now`: 12 hours without a call. An expiry that can't be
-        read, or lies further ahead than a call at `now` would set it (a clock that was
-        ahead, a row changed by hand), counts as expired too, so nothing resumes it."""
+        """Whether it has expired by `now`: 12 hours without a call, or an expiry that can't
+        be trusted (`trusted_expiry`), so nothing resumes it."""
+        expires = self.trusted_expiry(now)
+        return expires is None or expires <= now
+
+    def trusted_expiry(self, now: datetime) -> datetime | None:
+        """When it expires; None when that can't be trusted: it can't be read, has no time
+        zone, or lies further ahead than a call at `now` would set it (a clock that was
+        ahead, a row changed by hand)."""
         try:
             expires = datetime.fromisoformat(self.expires_at)
         except (TypeError, ValueError):
-            return True
-        if expires.tzinfo is None:
-            return True
-        return expires <= now or expires > now + IDLE
+            return None
+        if expires.tzinfo is None or expires > now + IDLE:
+            return None
+        return expires
 
 
 def now() -> datetime:

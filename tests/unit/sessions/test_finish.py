@@ -427,6 +427,7 @@ def test_an_expired_session_is_never_resumed(home, me, clock):
     for token in (dead.token, "@last"):
         e = err(resume(me, token=token), "SESSION_EXPIRED")
         assert "toft.init()" in e.hint and dead.token in e.message
+        assert "12 hours without a call" in e.message
     assert rows(home)[dead.token]["status"] == "open"  # refused: nothing changed
     report = ok(resume(me, notebook="orders.ipynb"))  # the next plain toft.init()
     assert report["resumed"] is None
@@ -460,13 +461,16 @@ def test_every_resume_finishes_each_expired_gone_session_and_leaves_a_live_one(h
     ["2026-12-18T09:00:01+00:00", "not a time", "2026-12-17T20:00:00"],  # ahead, junk, no zone
 )
 def test_an_expiry_no_call_could_have_set_counts_as_expired(home, me, expires):
-    """A clock that was ahead, or a row changed by hand: no route resumes it."""
+    """A clock that was ahead, or a row changed by hand: no route resumes it, and it is not
+    told as 12 hours without a call."""
     dead = dead_kernel(home)
     path = home / "tenants" / "acme" / "catalogs" / "sessions.sqlite"
     with closing(sqlite3.connect(path)) as con:
         con.execute("UPDATE sessions SET expires_at = ? WHERE token = ?", (expires, dead.token))
         con.commit()
-    err(resume(me, token=dead.token), "SESSION_EXPIRED")
+    e = err(resume(me, token=dead.token), "SESSION_EXPIRED")
+    assert "can't be trusted" in e.message and "12 hours" not in e.message
+    assert "toft.init()" in (e.hint or "")
 
 
 def test_resume_is_the_sessions_own_and_never_writes_personal(home, me):

@@ -141,9 +141,10 @@ acme dev 01JF3ZK8Q2N4V6W8Y0A2C4E6G8
   another is `TENANT_MISMATCH`; one other than a set `TOFT_TENANT`, or than the tenant this
   kernel already works in, is `TENANT_LOCKED`. After the new session's first call, a switch
   stays `TENANT_LOCKED` as for any session.
-- **Expiry.** A session with no call for 12 hours has expired (`expires_at`, also when that
-  time is unreadable or further ahead than a call could set it). Resuming it, by token or by
-  `@last`, is `SESSION_EXPIRED`, whose hint is to open a fresh session with `toft.init()`.
+- **Expiry.** A session with no call for 12 hours has expired (`expires_at`). So has one
+  whose expiry can't be trusted: unreadable, or further ahead than a call could set it (a
+  clock that was ahead, a record changed by hand); its refusal says so. Resuming it, by token
+  or by `@last`, is `SESSION_EXPIRED`, whose hint is to open a fresh session with `toft.init()`.
   That next `toft.init()` (any of the tenant's) finishes every expired session whose process
   is gone. A session that is still running is renewed by its next call.
 - **A CLI command's session** has no token: it is never listed, resumed or finished.
@@ -267,7 +268,7 @@ tenant with no sessions yet leaves its `catalogs/` folder as it was.
 | `SESSION_CLOSED` | A call or `use()` on a closed session. | `toft.init()` |
 | `SESSION_NOT_OPEN` | The session's record was closed or is gone; or the token named was closed or finished. | `toft.init()`; `toft sessions list` |
 | `SESSION_NOT_FOUND` | No open session of this tenant has that token, or `@last` found none whose process is gone. | `toft sessions list`, or `toft.init()` |
-| `SESSION_EXPIRED` | Resuming a session with no call for 12 hours. | Open a fresh session: `toft.init()`, which finishes it. |
+| `SESSION_EXPIRED` | Resuming a session with no call for 12 hours, or whose expiry can't be trusted. | Open a fresh session: `toft.init()`, which finishes it. |
 | `SESSION_LIVE` | Finishing or resuming a session whose lock is held: its process still runs, or another session is finishing it. | Close it where it runs, or restart that kernel. |
 | `SESSION_CURRENT` | A session tried to finish itself. | `s.close()` |
 | `SESSION_ONLY` | A module ran the session's bookkeeping. | Nothing: the session records itself. |
