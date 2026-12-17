@@ -670,6 +670,46 @@ def test_only_storage_makes_a_scoped_path(tmp_path):
     assert all(v.rule is Rule.RAW_PATH for v in found)
 
 
+CHANGES_ACCESS = (
+    "class H:\n"  # 1
+    "    def on_handle(self, request):\n"
+    "        path = self.context.dispatch('storage.path', scope='a').value\n"
+    "        path.writable = True\n"
+    "        path.read_only = False\n"  # 5
+    "        path.writable |= True\n"
+    "        setattr(path, 'writable', True)\n"
+    "        object.__setattr__(path, 'writable', True)\n"
+    "        object.__delattr__(path, 'read_only')\n"
+    "        del path.read_only\n"  # 10
+    "        self.writable = True\n"
+    "        object.__setattr__(self, 'kind', 'x')\n"
+    "        setattr(request, 'note', 1)\n"
+)
+ACCESS_FOUND = [
+    "4: changes a path's access (.writable = ...)",
+    "5: changes a path's access (.read_only = ...)",
+    "6: changes a path's access (.writable = ...)",
+    "7: changes a path's access (setattr(..., 'writable'))",
+    "8: changes a path's access (object.__setattr__)",
+    "9: changes a path's access (object.__delattr__)",
+    "10: changes a path's access (del .read_only)",
+]
+
+
+@pytest.mark.parametrize("place", ["a/handlers.py", "storage/scopes.py"])
+def test_changing_a_paths_access_is_a_violation_even_in_storage(tmp_path, place):
+    """What storage gave a path to do is fixed (ScopedPath refuses it at run time too): a
+    module, storage included, never sets it after."""
+    _main(tmp_path, place, CHANGES_ACCESS)
+    _plugin(tmp_path, "p", "handlers.py", CHANGES_ACCESS)
+    found = _find(tmp_path)
+    assert _where(found) == [
+        *(f"src/toft/{place}:{line}" for line in ACCESS_FOUND),
+        *(f"plugins/p/src/toft_p/handlers.py:{line}" for line in ACCESS_FOUND),
+    ]
+    assert all(v.rule is Rule.PATH_ACCESS and "write=True" in v.fix for v in found)
+
+
 def _outside_params(field: str, cls: str = "P") -> str:
     return (
         "from dataclasses import dataclass\n"

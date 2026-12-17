@@ -104,6 +104,9 @@ SESSION_CALLER = "session"  # the caller of what a session runs for itself (its 
 # toft's own commands beside the modules' command groups (`toft completion`, `toft doctor`):
 # a module of one of these names would make every command fail to parse
 CLI_COMMANDS = ("completion", "doctor")
+# the plain folder in a tenant's files that holds the runtimes and the package store, which
+# the runtimes module makes through storage: no scope, and no module's own scope either
+RUNTIMES_FOLDER = "runtimes"
 # what `dispatch` and `context.dispatch` take themselves: a param of these names could never
 # be passed
 DISPATCH_KEYWORDS = ("value", "check", "from_cli")
@@ -255,6 +258,18 @@ class Dispatcher:
                 f"no module may be named {spec.name!r}: `toft {spec.name}` is a command of "
                 "toft's own",
                 "Its command group would hide toft's own command: give the module another name.",
+            )
+        top = (spec.scope or "").split("/")[0]
+        if spec.owns_scope and top == RUNTIMES_FOLDER:
+            raise _internal(
+                "MODULE_SCOPE_RESERVED",
+                f"module {spec.name!r} may not keep its own scope at {spec.scope!r}: "
+                f"{RUNTIMES_FOLDER!r} is the folder that holds the runtimes and the package "
+                "store, and no scope",
+                f'Give the module another scope: ModuleSpec(..., scope="{spec.name}-files")'
+                if spec.name == RUNTIMES_FOLDER
+                else "Give the module another scope: ModuleSpec(..., scope=NAME) with another "
+                "NAME, or none for its own name.",
             )
         if spec.name in self._specs:
             raise _internal(

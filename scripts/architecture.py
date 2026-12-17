@@ -28,6 +28,9 @@ checkout.
   (`Path(...)`, `os.path.join`, text such as `f"{root}/x"`), reads none of the tenant's own
   folders and makes neither kind. Storage and the tenant module place folders themselves.
   What this can't see is in the core README, "What the architecture checker finds".
+- No module or plugin, storage included, changes a path's access once storage made it
+  (`.writable`, `.read_only`, by assignment, `setattr` or `object.__setattr__`): a
+  ScopedPath refuses it at run time too (PATH_FIXED).
 
 Plain Python only: it imports nothing of toft, so it runs before anything is installed. It
 reads toft's core packages and roots (`CORE_PACKAGES`, `ROOTS`) from `src/toft/__init__.py`
@@ -267,6 +270,7 @@ class Rule(StrEnum):
     DISPATCH = "dispatch bypass"
     RAW_PATH = "raw path"
     OUTSIDE_PATH = "outside path"
+    PATH_ACCESS = "path access"
 
 
 # where each rule is written, for main()'s summary: the import rules are AGENTS.md's
@@ -274,6 +278,7 @@ RULES_TEXT = {
     Rule.LAYOUT: "plugins/README.md, Layout",
     Rule.RAW_PATH: "src/toft/core/README.md, Paths",
     Rule.OUTSIDE_PATH: "src/toft/core/README.md, Paths",
+    Rule.PATH_ACCESS: "src/toft/core/README.md, Paths",
 }
 
 
@@ -563,6 +568,62 @@ def _dispatch_bypasses(tree: ast.AST) -> Iterator[tuple[int, str]]:
             called = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
             if called == "Dispatcher":
                 yield node.lineno, "builds a Dispatcher"
+
+
+# what storage fixes when it makes a ScopedPath: what it may do
+ACCESS = frozenset({"writable", "read_only"})
+ACCESS_FIX = (
+    "a path's access is fixed when storage makes it: ask storage for the one you need, "
+    "storage.path(scope, relative, write=True), which gives a path to write to the scope's "
+    "owner only; anyone else writes with storage.write_file"
+)
+# the calls that set or delete any attribute, whatever guards it
+RAW_SETTERS = frozenset({"object.__setattr__", "object.__delattr__"})
+
+
+def _own(node: ast.expr) -> bool:
+    """Whether `node` is `self` or `cls`: an object of the class's own, not a path."""
+    return isinstance(node, ast.Name) and node.id in ("self", "cls")
+
+
+def _targets(node: ast.AST) -> list[ast.expr]:
+    """What an assignment or a `del` sets, tuples unpacked."""
+    if isinstance(node, ast.Assign | ast.Delete):
+        found = list(node.targets)
+    elif isinstance(node, ast.AugAssign | ast.AnnAssign):
+        found = [node.target]
+    else:
+        return []
+    flat: list[ast.expr] = []
+    while found:
+        target = found.pop(0)
+        found[:0] = target.elts if isinstance(target, ast.Tuple | ast.List) else []
+        flat += [] if isinstance(target, ast.Tuple | ast.List) else [target]
+    return flat
+
+
+def _access_changes(tree: ast.AST) -> Iterator[tuple[int, str]]:
+    """(line, what) for each change of a path's access (`ACCESS`) after storage made it: an
+    assignment or a `del` of the attribute, `setattr` with its name, or `object.__setattr__`
+    and `object.__delattr__` on anything but the class's own object."""
+    for node in ast.walk(tree):
+        for target in _targets(node):
+            if (
+                isinstance(target, ast.Attribute)
+                and target.attr in ACCESS
+                and not _own(target.value)
+            ):
+                deleted = isinstance(node, ast.Delete)
+                shown = f"del .{target.attr}" if deleted else f".{target.attr} = ..."
+                yield node.lineno, f"changes a path's access ({shown})"
+        if not isinstance(node, ast.Call) or not node.args or _own(node.args[0]):
+            continue
+        name = ast.unparse(node.func)
+        given = _constant(node.args[1]) if len(node.args) > 1 else None
+        if name == "setattr" and given in ACCESS:
+            yield node.lineno, f"changes a path's access (setattr(..., {given!r}))"
+        elif name in RAW_SETTERS:
+            yield node.lineno, f"changes a path's access ({name})"
 
 
 def _names_type(annotation: ast.expr | None, types: Sequence[str] | frozenset[str]) -> bool:
@@ -1185,6 +1246,8 @@ def violations(
         fix = "run another operation with context.dispatch(...), which records the caller"
         for line, what in _dispatch_bypasses(tree):
             add(line, Rule.DISPATCH, what, fix)
+        for line, what in _access_changes(tree):  # storage too: it never changes one either
+            add(line, Rule.PATH_ACCESS, what, ACCESS_FIX)
         exempt = not source.plugin and source.owner in PATH_OWNERS
         for line, what in [] if exempt else _Paths(tree, fields).uses():
             add(line, Rule.RAW_PATH, what, RAW_PATH_FIX)

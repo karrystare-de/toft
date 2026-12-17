@@ -8,6 +8,7 @@ from toft.dispatch.connectors import platform_owners
 from toft.dispatch.dispatcher import (
     CLI_COMMANDS,
     HISTORY_TEXT_MAX,
+    RUNTIMES_FOLDER,
     SESSION_CALLER,
     Dispatcher,
     Level,
@@ -41,6 +42,7 @@ __all__ = [
     "CLI_COMMANDS",
     "DOCTOR",
     "HISTORY_TEXT_MAX",
+    "RUNTIMES_FOLDER",
     "SESSION_CALLER",
     "SHORTCUT_WORDS",
     "Dispatcher",
