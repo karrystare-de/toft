@@ -13,7 +13,7 @@ from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
-from toft.storage import temp
+from toft.storage import temp_problems
 
 from .conftest import err, ok
 from .test_temp import RUNTIMES, by, catalog_rows, insert_temp_row, make, refusing
@@ -72,7 +72,7 @@ def test_each_kept_temp_scope_is_a_finding_with_its_problem_and_fix(d, home, mon
         d.session_id,
         "TEMP_BUSY",
     )
-    assert kept["failed_at"] and temp.BUSY_FIX in kept["fix"]
+    assert kept["failed_at"] and temp_problems.BUSY_FIX in kept["fix"]
     assert rows[denied["scope"]]["problem"] == "TEMP_ACCESS_DENIED"
     assert "permissions" in rows[denied["scope"]]["fix"]
     by_code = {w.code: w for w in found.warnings}

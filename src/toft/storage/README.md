@@ -183,6 +183,11 @@ The owner looks at a temp scope and does nothing else with it: `toft storage lis
 temp` and `toft storage show ID` (its module, session and discard) work, and `mark`,
 `rename`, `move`, `trash` and `path` are `TEMP_MANAGED`.
 
+The code, by concern: `temp.py` makes, hands out and discards a temp scope; `temp_folders.py`
+names what is in `temp/` and checks each path; `temp_locks.py` holds the session locks;
+`temp_sweep.py` sweeps; `temp_problems.py` is the table of problems above, with their fixes;
+`tree.py` deletes a tree through scoped paths (emptying the trash will use it too).
+
 ## Doctor
 
 `storage.doctor` (S0, it only reads) is what `toft doctor` runs for storage. Each finding is

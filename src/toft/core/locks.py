@@ -13,12 +13,12 @@ import os
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import IO
 
 POLL_S = 0.05
 
 
-def try_lock(path: Path) -> Any:
+def try_lock(path: Path) -> IO[bytes] | None:
     """An exclusive OS lock on `path` (created if missing): the open handle, or None when
     someone else holds it. Release it with `unlock` (or `drop`)."""
     fh = open(path, "a+b")  # noqa: SIM115 (the caller keeps it open)
@@ -41,7 +41,7 @@ def try_lock(path: Path) -> Any:
     return fh
 
 
-def _still_there(fh: Any, path: Path) -> bool:
+def _still_there(fh: IO[bytes], path: Path) -> bool:
     """Whether `path` is still the file `fh` opened. POSIX lets another process remove it
     (`drop`), and make a new one, between our open and our lock; Windows refuses to remove
     a file that is open. A path that can't be looked at at all (gone, its folder gone, a
@@ -52,7 +52,7 @@ def _still_there(fh: Any, path: Path) -> bool:
         return False
 
 
-def unlock(fh: Any) -> None:
+def unlock(fh: IO[bytes]) -> None:
     """Release a lock `try_lock` took, now, and close its handle. Windows frees a lock only
     some time after its handle closes, so the byte is unlocked first."""
     try:
@@ -66,7 +66,7 @@ def unlock(fh: Any) -> None:
         fh.close()  # POSIX: closing the descriptor releases the flock at once
 
 
-def drop(fh: Any, path: Path) -> None:
+def drop(fh: IO[bytes], path: Path) -> None:
     """Release a lock and remove its file. POSIX removes it while still holding the lock,
     and a lock someone takes on it afterwards, through a handle opened before, is refused
     (`try_lock` checks the file is still there); Windows cannot remove an open file, so it

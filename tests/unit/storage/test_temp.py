@@ -26,7 +26,7 @@ from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
 from toft.storage import MODULE as STORAGE
-from toft.storage import temp
+from toft.storage import temp_folders, temp_locks, temp_problems, tree
 
 from .conftest import CallParams, err, ok
 
@@ -128,7 +128,7 @@ def test_the_row_is_written_before_the_folder(d, home, monkeypatch):
     real = ScopedPath.mkdir
 
     def watching(self, **kwargs):
-        if temp.NAME.fullmatch(self.name):  # the temp scope's own folder
+        if temp_folders.NAME.fullmatch(self.name):  # the temp scope's own folder
             seen.append([r["name"] for r in catalog_rows(home)])
         return real(self, **kwargs)
 
@@ -141,7 +141,7 @@ def test_a_folder_that_cannot_be_made_leaves_no_row(d, home, monkeypatch):
     real = ScopedPath.mkdir
 
     def refused(self, **kwargs):
-        if not temp.NAME.fullmatch(self.name):  # temp/ and temp/sessions/ are made
+        if not temp_folders.NAME.fullmatch(self.name):  # temp/ and temp/sessions/ are made
             return real(self, **kwargs)
         raise PermissionError(13, "Permission denied", str(self.os_path_to_write()))
 
@@ -348,7 +348,8 @@ def test_the_first_temp_operation_takes_the_sessions_lock_until_shutdown(home):
 def test_os_safety_of_names_on_disk(d, home):
     """A temp scope is named by a lower-case id: a valid scope name, never a path."""
     report = make(d)
-    assert temp.NAME.fullmatch(report["scope"]) and report["scope"] == report["scope"].lower()
+    name = report["scope"]
+    assert temp_folders.NAME.fullmatch(name) and name == name.lower()
     assert os.sep not in report["scope"]
 
 
@@ -384,7 +385,7 @@ def test_a_busy_file_keeps_the_scope_and_its_row_for_the_next_sweep(home, monkey
         assert gone.report == {"scope": made["scope"], "discarded": False, "problem": "TEMP_BUSY"}
         (w,) = gone.warnings
         assert w.code == "TEMP_NOT_REMOVED" and "TEMP_BUSY" in w.message
-        assert str(folder) in w.hint and temp.BUSY_FIX in w.hint
+        assert str(folder) in w.hint and temp_problems.BUSY_FIX in w.hint
         assert "the OS's own words" not in w.message + w.hint
         shown = ok(d.dispatch("storage.show", scope=made["scope"]))
         assert shown["discard_failed"] and shown["discard_problem"] == "TEMP_BUSY"
@@ -502,11 +503,14 @@ def test_sweep_takes_rows_no_session_can_hold(d, home):
 # -- the sweep and other processes ------------------------------------------------------------
 
 HOLDER = """
-import sys
+import os, sys
 from pathlib import Path
 from toft.core.locks import try_lock, unlock
 fh = try_lock(Path(sys.argv[1]))
-Path(sys.argv[2]).write_text("locked" if fh else "busy", encoding="utf-8")
+ready = Path(sys.argv[2])
+staged = ready.with_name(ready.name + ".part")  # whole once it is there: never read half
+staged.write_text("locked" if fh else "busy", encoding="utf-8")
+os.replace(staged, ready)
 sys.stdin.read()
 if fh:
     unlock(fh)
@@ -556,7 +560,7 @@ def test_sweep_discards_a_gone_sessions_scopes_and_keeps_an_open_ones(home, tmp_
 
 
 def test_a_session_id_another_process_holds_is_session_in_use(d, home, tmp_path, monkeypatch):
-    monkeypatch.setattr(temp, "LOCK_WAIT", 0.3)  # how long it retries before giving up
+    monkeypatch.setattr(temp_locks, "LOCK_WAIT", 0.3)  # how long it retries before giving up
     with held_by_another_process(lock_of(home, d.session_id), tmp_path / "ready"):
         e = err(sweep(d), "SESSION_IN_USE")
     assert d.session_id in e.message and "session_id" in e.hint
@@ -687,7 +691,7 @@ def test_a_folder_swapped_for_a_link_while_emptied_is_never_followed(
     folder = Path(made["path"])
     (folder / "sub").mkdir()
     (folder / "sub" / "a.txt").write_text("x", encoding="utf-8")
-    real = temp._empty
+    real = tree._empty
 
     def swapping(path: ScopedPath) -> None:
         if path.name == "sub":  # listed as a folder; now a link to outside
@@ -696,7 +700,7 @@ def test_a_folder_swapped_for_a_link_while_emptied_is_never_followed(
         real(path)
 
     with monkeypatch.context() as m:
-        m.setattr(temp, "_empty", swapping)
+        m.setattr(tree, "_empty", swapping)
         gone = by(d, "runtimes", "storage.temp_discard", scope=made["scope"])
     assert gone.report["problem"] == "TEMP_DISCARD_FAILED" and survived(outside)
     assert folder.is_dir()  # kept, with its row, for the next sweep
@@ -776,7 +780,7 @@ def test_a_lock_that_cannot_be_opened_is_temp_lock_failed(d, home, monkeypatch):
     def denied(path):
         raise PermissionError(13, "Permission denied", str(path))
 
-    monkeypatch.setattr(temp, "try_lock", denied)
+    monkeypatch.setattr(temp_locks, "try_lock", denied)
     e = err(
         by(d, "runtimes", "storage.temp_create", purpose="p", session=d.session_id),
         "TEMP_LOCK_FAILED",
@@ -788,7 +792,7 @@ def test_release_is_not_blocked_by_a_slow_lock(d, monkeypatch):
     """Taking a session's lock may wait up to LOCK_WAIT; another thread's release (a
     session closing, or a finalizer) goes on meanwhile."""
     entered, go = threading.Event(), threading.Event()
-    real = temp._lock
+    real = temp_locks.take_free
 
     def slow(tenant, path):
         if path.stem == "SLOW":
@@ -796,13 +800,13 @@ def test_release_is_not_blocked_by_a_slow_lock(d, monkeypatch):
             go.wait(20)
         return real(tenant, path)
 
-    monkeypatch.setattr(temp, "_lock", slow)
-    fast = temp.hold(d.tenant, "FAST")
-    taker = threading.Thread(target=temp.hold, args=(d.tenant, "SLOW"), daemon=True)
+    monkeypatch.setattr(temp_locks, "take_free", slow)
+    fast = temp_locks.hold(d.tenant, "FAST")
+    taker = threading.Thread(target=temp_locks.hold, args=(d.tenant, "SLOW"), daemon=True)
     taker.start()
     try:
         assert entered.wait(20)
-        releaser = threading.Thread(target=temp.release, args=(fast,), daemon=True)
+        releaser = threading.Thread(target=temp_locks.release, args=(fast,), daemon=True)
         releaser.start()
         releaser.join(5)
         assert not releaser.is_alive()  # it did not wait for the slow take
@@ -810,18 +814,18 @@ def test_release_is_not_blocked_by_a_slow_lock(d, monkeypatch):
     finally:
         go.set()
         taker.join(20)
-    slow_lock = temp.lock_path(d.tenant, "SLOW")
+    slow_lock = temp_locks.lock_path(d.tenant, "SLOW")
     assert slow_lock.is_file()
-    temp.release(slow_lock)
+    temp_locks.release(slow_lock)
     assert not slow_lock.exists()
 
 
 def test_two_threads_hold_one_session_at_once(d, monkeypatch):
     """The second holder waits for the first's lock instead of taking it again (which
     would find it held and give up after LOCK_WAIT)."""
-    monkeypatch.setattr(temp, "LOCK_WAIT", 0.3)
+    monkeypatch.setattr(temp_locks, "LOCK_WAIT", 0.3)
     entered, go = threading.Event(), threading.Event()
-    real = temp._lock
+    real = temp_locks.take_free
     calls: list[str] = []
 
     def slow(tenant, path):
@@ -831,12 +835,12 @@ def test_two_threads_hold_one_session_at_once(d, monkeypatch):
             go.wait(20)
         return real(tenant, path)
 
-    monkeypatch.setattr(temp, "_lock", slow)
+    monkeypatch.setattr(temp_locks, "take_free", slow)
     errors: list[BaseException] = []
 
     def hold() -> None:
         try:
-            temp.hold(d.tenant, "SAME")
+            temp_locks.hold(d.tenant, "SAME")
         except Exception as exc:  # the test's own boundary: what the thread raised
             errors.append(exc)
 
@@ -850,21 +854,21 @@ def test_two_threads_hold_one_session_at_once(d, monkeypatch):
     first.join(20)
     second.join(20)
     assert errors == [] and calls == ["SAME"]
-    path = temp.lock_path(d.tenant, "SAME")
-    temp.release(path)
+    path = temp_locks.lock_path(d.tenant, "SAME")
+    temp_locks.release(path)
     assert path.is_file()  # one holder left
-    temp.release(path)
+    temp_locks.release(path)
     assert not path.exists()
 
 
 def test_release_from_a_finalizer_inside_the_guard(d):
     """gc can run a finalizer (a dropped session closing) while this thread is inside the
     registry's guard: its release must not wait for itself."""
-    path = temp.hold(d.tenant, "INNER")
+    path = temp_locks.hold(d.tenant, "INNER")
 
     def nested() -> None:
-        with temp._guard:
-            temp.release(path)
+        with temp_locks._guard:
+            temp_locks.release(path)
 
     t = threading.Thread(target=nested, daemon=True)
     t.start()

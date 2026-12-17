@@ -61,10 +61,10 @@ def test_wait_for_retries_until_the_lock_is_free_or_the_wait_ends(tmp_path):
 
 
 def test_storage_uses_the_core_locks():
-    from toft.storage import temp
+    from toft.storage import temp_locks, temp_sweep
 
-    assert temp.try_lock is locks.try_lock and temp.drop is locks.drop
-    assert temp.wait_for is locks.wait_for  # one poll loop for every lock wait
+    assert temp_locks.try_lock is locks.try_lock and temp_sweep.drop is locks.drop
+    assert temp_locks.wait_for is locks.wait_for  # one poll loop for every lock wait
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX: Windows can't remove an open file")

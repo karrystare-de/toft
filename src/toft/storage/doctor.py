@@ -11,7 +11,7 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
 from toft.core.tenant import TenantContext
-from toft.storage import temp
+from toft.storage import temp_problems
 from toft.storage.catalog import ScopeRow, StorageCatalog
 from toft.storage.scopes import LAKE_TOML, checked_folder, scoped
 
@@ -26,7 +26,7 @@ def examine(
     None when the tenant has no storage catalog yet: nothing can be wrong."""
     if cat is None:
         return {"temp_kept": [], "lake_toml_drift": []}, []
-    kept, findings = temp.kept(cat, tenant)
+    kept, findings = temp_problems.kept(cat, tenant)
     drifted = [row for row in cat.scopes(kind="lake") if _drifted(tenant, row)]
     findings += [
         Issue(

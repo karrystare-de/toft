@@ -16,10 +16,13 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_segment
 from toft.core.params import Params
 from toft.core.personal import personal_read_only
+from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import SESSION_CALLER, Handler, HandlerContext, Outcome, Request, tenant_archived
-from toft.storage import doctor, scopes, temp
-from toft.storage.catalog import Kind, Status, StorageCatalog, read_catalog
+from toft.storage import doctor, scopes, temp, temp_locks, temp_sweep
+from toft.storage.catalog import Kind, Status, StorageCatalog, TempRow, read_catalog
+from toft.storage.temp_folders import check_session
+from toft.storage.temp_problems import not_removed
 from toft.storage.trash import trash
 
 type Report = dict[str, Any]
@@ -316,38 +319,35 @@ class ResolvePath(_Storage):
                 row = scopes.find_scope(cat, scope, who.reserved)
                 held = cat.temp(row.name) if cat is not None and row.kind == "temp" else None
             if held is not None:
-                return self.in_temp(held, p, request)
+                path, folder = self.in_temp(held, p, request)
+                return Outcome(report=_where(held.name, "temp", path, folder), value=path)
         if p.write:
             scopes.refuse_non_owner(row, who, "writing")
             folder = scopes.checked_folder(self.tenant, row.name)
             scopes.make_folders(self.tenant.files_root, folder)
         path = scopes.scoped(self.tenant, row, p.relative, writable=p.write)
         folder = scopes.named_folder(self.tenant.files_root, row.name)
-        report = {
-            "scope": row.name,
-            "relative": path.relative,
-            "kind": row.kind,
-            "writable": path.writable,
-            # where it is, for people: a library gets one of the path's two forms instead
-            "path": str(folder.joinpath(*path.relative.split("/")) if path.relative else folder),
-        }
-        return Outcome(report=report, value=path)
+        return Outcome(report=_where(row.name, row.kind, path, folder), value=path)
 
-    def in_temp(self, held: temp.TempRow, p: PathParams, request: Request) -> Outcome:
-        """A path in a temp scope: only for the module it was made for, in its session."""
+    def in_temp(self, held: TempRow, p: PathParams, request: Request) -> tuple[ScopedPath, Path]:
+        """A path in a temp scope, and its folder: only for the module it was made for, in its
+        session."""
         if request.caller is None:
             raise scopes.temp_managed(held.name, "a path in")
         temp.check_use(held, request.caller, self.context.dispatcher.session_id)
-        path = temp.scoped(self.tenant, held, p.relative, writable=p.write)
-        folder = self.tenant.temp / temp.SCOPES / held.name  # checked by scoped() above
-        report = {
-            "scope": held.name,
-            "relative": path.relative,
-            "kind": "temp",
-            "writable": path.writable,
-            "path": str(folder.joinpath(*path.relative.split("/")) if path.relative else folder),
-        }
-        return Outcome(report=report, value=path)
+        return temp.scoped(self.tenant, held, p.relative, writable=p.write)
+
+
+def _where(scope: str, kind: str, path: ScopedPath, folder: Path) -> dict[str, Any]:
+    """What `storage.path` says of `path` in `scope`, whose folder is `folder`."""
+    return {
+        "scope": scope,
+        "relative": path.relative,
+        "kind": kind,
+        "writable": path.writable,
+        # where it is, for people: a library gets one of the path's two forms instead
+        "path": str(folder.joinpath(*path.relative.split("/")) if path.relative else folder),
+    }
 
 
 # -- temp scopes ------------------------------------------------------------------------------
@@ -393,18 +393,18 @@ class _Temp(_Storage):
         if self.tenant.read_only:
             raise personal_read_only(self.tenant.name, self.name)
         mine = self.context.dispatcher.session_id
-        if temp.check_session(session) != mine:
+        if check_session(session) != mine:
             raise temp.not_this_session(f"session {session} is not this session ({mine})")
         return session
 
     def hold(self, session: str) -> None:
         with self._holding:
             if session not in self._sessions:
-                self._sessions[session] = temp.hold(self.tenant, session)
+                self._sessions[session] = temp_locks.hold(self.tenant, session)
 
     def on_shutdown(self) -> None:
         for path in getattr(self, "_sessions", {}).values():  # a partial init holds none
-            temp.release(path)
+            temp_locks.release(path)
         self._sessions = {}
 
 
@@ -451,7 +451,7 @@ class TempDiscard(_Temp):
         report: dict[str, Any] = {"scope": p.scope, "discarded": problem is None}
         if problem is None:
             return Outcome(report=report)
-        warning = temp.not_removed(self.tenant, row, problem)
+        warning = not_removed(self.tenant, row, problem)
         return Outcome(report={**report, "problem": problem}, warnings=(warning,))
 
 
@@ -473,8 +473,8 @@ class TempSweep(_Temp):
                 "stayed, run: toft doctor",
             )
         self.hold(self.own(p.session))
-        report, issues = temp.sweep(self.tenant, p.session, p.closing)
-        return Outcome(report=report, warnings=tuple(issues))
+        swept = temp_sweep.sweep(self.tenant, p.session, p.closing)
+        return Outcome(report=swept.report(), warnings=tuple(swept.issues))
 
 
 class Doctor(_Storage):
