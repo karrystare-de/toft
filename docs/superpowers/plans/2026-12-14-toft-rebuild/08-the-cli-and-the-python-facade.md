@@ -10,7 +10,7 @@ show as HTML tables and turn into Arrow.
 
 **Blocked by:** 07 Sessions
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The CLI", "Quality of life", "Settled when it was built (Task 14)", "Settled when
 it was built (Task 17a)", "Settled when it was built (Task 17b)"
