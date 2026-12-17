@@ -1,7 +1,7 @@
 """The import-boundary checker, scripts/architecture.py (AGENTS.md, "Import boundary").
 
 Each test writes a small checkout (`src/toft/...` and `plugins/<name>/src/toft_<name>/...`)
-under `tmp_path` and checks it.
+under `tmp_path` and looks for violations in it.
 """
 
 from __future__ import annotations
@@ -19,9 +19,9 @@ _spec = importlib.util.spec_from_file_location("architecture", SCRIPT)
 arch = importlib.util.module_from_spec(_spec)
 sys.modules["architecture"] = arch  # its dataclasses look their module up there
 _spec.loader.exec_module(arch)
+Rule = arch.Rule
 
-DRIVERS = ("oracledb", "psycopg", "paramiko", "exchangelib", "keyring", "deltalake", "duckdb")
-ROOTS = ("cli", "api", "session", "console", "modules")
+ROOTS = ("cli", "api", "session", "console", "modules", "worker", "testing")
 
 
 def _write(repo: Path, rel: str, text: str) -> None:
@@ -40,9 +40,14 @@ def _plugin(repo: Path, name: str, rel: str, text: str) -> None:
     _write(repo, f"plugins/{name}/src/toft_{name}/{rel}", text)
 
 
-def _check(repo: Path) -> list[str]:
+def _find(repo: Path) -> list:
     (repo / "src" / "toft").mkdir(parents=True, exist_ok=True)
-    return arch.check(repo)
+    return arch.find_violations(repo)
+
+
+def _where(found: list) -> list[str]:
+    """`<file>:<line>: <what>` of each violation, without its fix."""
+    return [f"{v.file}:{v.line}: {v.what}" for v in found]
 
 
 def _run(*args: str) -> subprocess.CompletedProcess[str]:
@@ -59,7 +64,7 @@ def _run(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 def test_the_real_tree_has_no_violation():
-    assert arch.check(ROOT) == []
+    assert arch.find_violations(ROOT) == []
     result = _run()
     assert (result.returncode, result.stdout) == (0, ""), result.stdout + result.stderr
     assert "no import-boundary violations" in result.stderr
@@ -73,11 +78,11 @@ def test_a_tree_with_violations_fails_with_one_line_per_violation(tmp_path):
 
     assert result.returncode == 1
     assert result.stdout.splitlines() == [
-        "src/toft/a/x.py:1: imports oracledb "
-        "(fix: import it lazily under src/toft/a/types/<engine>/)",
-        "src/toft/a/x.py:2: imports toft.b.y "
+        "src/toft/a/x.py:1: imports oracledb (fix: main imports no driver but keyring; "
+        "oracledb belongs in a plugin's types/<engine>/)",
+        "src/toft/a/x.py:2: imports toft.b.y.z "
         "(fix: module a reaches b with context.dispatch(...), never by import)",
-        "plugins/p/src/toft_p/handlers.py:1: imports toft_q "
+        "plugins/p/src/toft_p/handlers.py:1: imports toft_q.MODULE "
         "(fix: module p reaches q with context.dispatch(...), never by import)",
     ]
     assert "3 import-boundary violations" in result.stderr
@@ -92,16 +97,16 @@ def test_a_folder_that_is_not_a_checkout_is_refused_with_a_hint(tmp_path):
 
 def test_a_file_that_does_not_parse_is_a_violation(tmp_path):
     _main(tmp_path, "a/x.py", "x = 1\ndef broken(:\n")
-    (v,) = _check(tmp_path)
-    assert v.startswith("src/toft/a/x.py:2: does not parse")
+    (v,) = _find(tmp_path)
+    assert (v.file, v.line, v.rule) == ("src/toft/a/x.py", 2, Rule.PARSE)
+    assert v.what == "does not parse"
 
 
 def test_a_file_with_a_byte_order_mark_is_read_as_python_reads_it(tmp_path):
     path = tmp_path / "src" / "toft" / "a" / "x.py"
     path.parent.mkdir(parents=True)
     path.write_bytes("\ufefffrom toft.b import c\n".encode())
-    (v,) = _check(tmp_path)
-    assert v.startswith("src/toft/a/x.py:1: imports toft.b")
+    assert _where(_find(tmp_path)) == ["src/toft/a/x.py:1: imports toft.b.c"]
 
 
 # -- cross-module imports --------------------------------------------------------------------
@@ -110,44 +115,48 @@ def test_a_file_with_a_byte_order_mark_is_read_as_python_reads_it(tmp_path):
 def test_a_module_importing_another_module_is_one_violation_naming_both(tmp_path):
     _main(tmp_path, "a/x.py", "from toft.b.y import z\n")
     _main(tmp_path, "b/y.py", "z = 1\n")
-    (v,) = _check(tmp_path)
-    assert v.startswith("src/toft/a/x.py:1: imports toft.b.y")
-    assert "module a reaches b with context.dispatch" in v
+    (v,) = _find(tmp_path)
+    assert (v.file, v.line, v.what, v.rule) == (
+        "src/toft/a/x.py",
+        1,
+        "imports toft.b.y.z",
+        Rule.CROSS_MODULE,
+    )
+    assert "module a reaches b with context.dispatch" in v.fix
 
 
 def test_a_plugin_importing_another_plugin_is_one_violation_naming_both(tmp_path):
     _plugin(tmp_path, "a", "x.py", "from toft_b import MODULE\n")
     _plugin(tmp_path, "b", "__init__.py", "MODULE = 1\n")
-    (v,) = _check(tmp_path)
-    assert v.startswith("plugins/a/src/toft_a/x.py:1: imports toft_b")
-    assert "module a reaches b with context.dispatch" in v
+    (v,) = _find(tmp_path)
+    assert (v.file, v.what) == ("plugins/a/src/toft_a/x.py", "imports toft_b.MODULE")
+    assert v.rule is Rule.CROSS_MODULE and "module a reaches b" in v.fix
 
 
 @pytest.mark.parametrize(
-    "source",
+    ("source", "what"),
     [
-        "from toft.storage import x\n",  # a managing module
-        "import toft.cli\n",  # a root
-        "from toft import storage\n",
+        ("from toft.storage import x\n", "imports toft.storage.x"),  # a managing module
+        ("import toft.cli\n", "imports toft.cli"),  # a root
+        ("from toft import storage\n", "imports toft.storage"),
+        ("import toft\n", "imports toft"),  # the toft package: a root
+        ("from toft import init\n", "imports toft.init"),
     ],
 )
-def test_a_plugin_importing_main_beyond_the_core_packages_is_a_violation(tmp_path, source):
+def test_a_plugin_importing_main_beyond_the_core_packages_is_a_violation(tmp_path, source, what):
     _main(tmp_path, "storage/__init__.py", "")
-    _main(tmp_path, "cli/__init__.py", "")
     _plugin(tmp_path, "a", "x.py", source)
-    (v,) = _check(tmp_path)
-    assert v.startswith("plugins/a/src/toft_a/x.py:1: imports toft.")
+    (v,) = _find(tmp_path)
+    assert (v.file, v.what, v.rule) == ("plugins/a/src/toft_a/x.py", what, Rule.CROSS_MODULE)
 
 
 def test_a_module_of_main_importing_a_plugin_is_a_violation(tmp_path):
     _main(tmp_path, "storage/s.py", "import toft_a\n")
-    (v,) = _check(tmp_path)
-    assert v.startswith("src/toft/storage/s.py:1: imports toft_a")
+    assert _where(_find(tmp_path)) == ["src/toft/storage/s.py:1: imports toft_a"]
 
 
 def test_the_core_packages_and_itself_pass(tmp_path):
     allowed = (
-        "import toft\n"
         "import toft.core.ids\n"
         "from toft.core import errors\n"
         "from toft import core, dispatch, contracts\n"
@@ -160,141 +169,240 @@ def test_the_core_packages_and_itself_pass(tmp_path):
     _main(tmp_path, "a/sub/w.py", "from .. import x\nfrom ..y import z\n")
     _plugin(tmp_path, "p", "x.py", allowed + "from toft_p.y import z\nfrom .y import z\n")
     _plugin(tmp_path, "p", "__init__.py", "from . import x\nfrom .x import y\n")
-    assert _check(tmp_path) == []
+    assert _find(tmp_path) == []
 
 
 def test_a_relative_import_into_another_module_is_a_violation(tmp_path):
     _main(tmp_path, "a/x.py", "from ..b import q\n")
-    (v,) = _check(tmp_path)
-    assert v.startswith("src/toft/a/x.py:1: imports toft.b")
+    assert _where(_find(tmp_path)) == ["src/toft/a/x.py:1: imports toft.b.q"]
 
 
 def test_a_relative_import_beyond_the_package_is_a_violation(tmp_path):
     _main(tmp_path, "a/x.py", "from ... import q\n")
     _plugin(tmp_path, "p", "x.py", "from .. import q\n")
-    vs = _check(tmp_path)
-    assert len(vs) == 2
-    assert vs[0].startswith("src/toft/a/x.py:1: imports ...")
-    assert vs[1].startswith("plugins/p/src/toft_p/x.py:1: imports ..")
-    assert all("climbs out of" in v for v in vs)
+    found = _find(tmp_path)
+    assert _where(found) == [
+        "src/toft/a/x.py:1: imports ...",
+        "plugins/p/src/toft_p/x.py:1: imports ..",
+    ]
+    assert all(v.rule is Rule.RELATIVE and "climbs out of" in v.fix for v in found)
 
 
-def test_a_lazy_import_inside_a_function_is_checked_too(tmp_path):
+def test_a_lazy_import_inside_a_function_is_found_too(tmp_path):
     _main(tmp_path, "a/x.py", "def f():\n    from toft.b import y\n    return y\n")
-    (v,) = _check(tmp_path)
-    assert v.startswith("src/toft/a/x.py:2: imports toft.b")
+    assert _where(_find(tmp_path)) == ["src/toft/a/x.py:2: imports toft.b.y"]
+
+
+def test_an_import_by_a_constant_name_is_found_too(tmp_path):
+    _main(
+        tmp_path,
+        "a/x.py",
+        "import importlib\n"
+        "from importlib import import_module\n"
+        "def f(name):\n"
+        "    importlib.import_module('toft.tenants')\n"
+        "    import_module('toft_b.handlers')\n"
+        "    __import__('toft.core.ids')\n"
+        "    import_module('.handlers', 'toft.b')\n"
+        "    import_module(name)\n"  # not a constant: nothing to read
+        "    import_module('.y', package='toft.a')\n",
+    )
+    _plugin(tmp_path, "p", "x.py", "def f():\n    return __import__('oracledb')\n")
+    found = _find(tmp_path)
+    assert _where(found) == [
+        "src/toft/a/x.py:4: imports toft.tenants",
+        "src/toft/a/x.py:5: imports toft_b.handlers",
+        "src/toft/a/x.py:7: imports toft.b.handlers",
+        "plugins/p/src/toft_p/x.py:2: imports oracledb",
+    ]
+    assert [v.rule for v in found] == [Rule.CROSS_MODULE] * 3 + [Rule.DRIVER]
+
+
+@pytest.mark.parametrize("place", ["a/x.py", "core/x.py", "dispatch/x.py"])
+def test_import_toft_is_a_root_import(tmp_path, place):
+    """`import toft` then `toft.tenants.handlers.H` would reach anything: only roots may."""
+    _main(tmp_path, place, "import toft\n")
+    assert _where(_find(tmp_path)) == [f"src/toft/{place}:1: imports toft"]
 
 
 def test_core_imports_only_core(tmp_path):
     _main(tmp_path, "core/x.py", "import toft.core.ids\nfrom toft.core import errors\n")
     _main(tmp_path, "core/y.py", "from toft.contracts import Thing\nimport toft.dispatch\n")
     _main(tmp_path, "core/z.py", "from toft import contracts\nfrom toft.a.b import c\n")
-    vs = _check(tmp_path)
-    assert [v.split(" (fix")[0] for v in vs] == [
-        "src/toft/core/y.py:1: imports toft.contracts",
+    found = _find(tmp_path)
+    assert _where(found) == [
+        "src/toft/core/y.py:1: imports toft.contracts.Thing",
         "src/toft/core/y.py:2: imports toft.dispatch",
         "src/toft/core/z.py:1: imports toft.contracts",
-        "src/toft/core/z.py:2: imports toft.a.b",
+        "src/toft/core/z.py:2: imports toft.a.b.c",
     ]
-    assert all("toft.core imports only toft.core" in v for v in vs)
+    assert all(v.rule is Rule.CORE and "toft.core imports only toft.core" in v.fix for v in found)
 
 
 def test_dispatch_and_contracts_import_only_the_core_packages(tmp_path):
     _main(tmp_path, "dispatch/x.py", "from toft.contracts import R\nfrom toft.core import ids\n")
     _main(tmp_path, "contracts/x.py", "from toft.core.errors import E\nimport toft.dispatch\n")
-    assert _check(tmp_path) == []
+    assert _find(tmp_path) == []
     _main(tmp_path, "dispatch/y.py", "from toft.storage import x\nimport toft.modules\n")
     _main(tmp_path, "contracts/y.py", "import toft_echo\n")
-    vs = _check(tmp_path)
-    assert [v.split(" (fix")[0] for v in vs] == [
+    found = _find(tmp_path)
+    assert _where(found) == [
         "src/toft/contracts/y.py:1: imports toft_echo",
-        "src/toft/dispatch/y.py:1: imports toft.storage",
+        "src/toft/dispatch/y.py:1: imports toft.storage.x",
         "src/toft/dispatch/y.py:2: imports toft.modules",
     ]
-    assert all("a core package imports only toft.core, toft.dispatch and" in v for v in vs)
+    assert all("a core package imports only toft.core, toft.dispatch and" in v.fix for v in found)
 
 
 # -- drivers ---------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    ("driver", "place"),
+    ("driver", "plugin"),
     [
-        ("oracledb", "main:db"),
-        ("psycopg", "plugin:db"),
-        ("paramiko", "plugin:transfer"),
-        ("exchangelib", "plugin:mail"),
-        ("keyring", "main:vault"),
-        ("deltalake", "plugin:dataset"),
-        ("duckdb", "plugin:pipeline"),
+        ("oracledb", "db"),
+        ("psycopg", "db"),
+        ("paramiko", "transfer"),
+        ("exchangelib", "mail"),
+        ("deltalake", "dataset"),
+        ("duckdb", "pipeline"),
     ],
 )
-def test_a_driver_outside_its_engine_is_a_violation(tmp_path, driver, place):
-    side, name = place.split(":")
+def test_a_driver_outside_its_plugins_engine_is_a_violation(tmp_path, driver, plugin):
+    _plugin(
+        tmp_path, plugin, f"types/{driver}/engine.py", f"import {driver}\nfrom {driver} import t\n"
+    )
+    _plugin(tmp_path, plugin, "types/engine/lazy.py", f"def connect():\n    import {driver}.sub\n")
+    assert _find(tmp_path) == []
 
-    def write(rel: str, text: str) -> None:
-        if side == "main":
-            _main(tmp_path, f"{name}/{rel}", text)
-        else:
-            _plugin(tmp_path, name, rel, text)
-
-    write(f"types/{driver}/engine.py", f"import {driver}\nfrom {driver} import thing\n")
-    write("types/engine/lazy.py", f"def connect():\n    import {driver}.sub\n")
-    assert _check(tmp_path) == []
-
-    write("handlers.py", f"def on_init():\n    import {driver}\n")  # lazy, still outside
-    write("types/flat.py", f"import {driver}\n")  # types/ itself is not an engine
-    vs = _check(tmp_path)
-    assert len(vs) == 2
-    assert all(f"imports {driver} " in v and "/types/<engine>/" in v for v in vs)
+    _plugin(tmp_path, plugin, "handlers.py", f"def on_init():\n    import {driver}\n")  # lazy
+    _plugin(tmp_path, plugin, "types/flat.py", f"import {driver}\n")  # types/ is no engine
+    found = _find(tmp_path)
+    assert _where(found) == [
+        f"plugins/{plugin}/src/toft_{plugin}/handlers.py:2: imports {driver}",
+        f"plugins/{plugin}/src/toft_{plugin}/types/flat.py:1: imports {driver}",
+    ]
+    home = f"plugins/{plugin}/src/toft_{plugin}/types/<engine>/"
+    assert all(v.rule is Rule.DRIVER and home in v.fix for v in found)
 
 
-def test_keyring_belongs_to_the_vault_of_main(tmp_path):
+@pytest.mark.parametrize(
+    ("driver", "place"),
+    [
+        ("oracledb", "db/types/oracle/x.py"),
+        ("paramiko", "storage/types/sftp/x.py"),
+        ("psycopg", "a/x.py"),
+        ("exchangelib", "mail/types/ews/x.py"),
+        ("deltalake", "dataset/types/delta/x.py"),
+        ("duckdb", "pipeline/types/duckdb/x.py"),
+    ],
+)
+def test_main_imports_no_driver_but_keyring(tmp_path, driver, place):
+    _main(tmp_path, place, f"import {driver}\n")
+    (v,) = _find(tmp_path)
+    assert (v.file, v.what, v.rule) == (f"src/toft/{place}", f"imports {driver}", Rule.DRIVER)
+    assert f"main imports no driver but keyring; {driver} belongs in a plugin's" in v.fix
+
+
+def test_keyring_belongs_to_the_engine_of_mains_vault(tmp_path):
     _main(tmp_path, "vault/types/keyring/store.py", "import keyring\n")
+    assert _find(tmp_path) == []
+    _main(tmp_path, "vault/store.py", "def f():\n    import keyring\n")
     _main(tmp_path, "files/types/keyring/store.py", "import keyring\n")
     _plugin(tmp_path, "vault", "types/keyring/store.py", "import keyring\n")
     _plugin(tmp_path, "a", "types/x/store.py", "import keyring.backends\n")
-    vs = _check(tmp_path)
-    assert [v.split(" (fix")[0] for v in vs] == [
+    found = _find(tmp_path)
+    assert _where(found) == [
         "src/toft/files/types/keyring/store.py:1: imports keyring",
+        "src/toft/vault/store.py:2: imports keyring",
         "plugins/a/src/toft_a/types/x/store.py:1: imports keyring.backends",
         "plugins/vault/src/toft_vault/types/keyring/store.py:1: imports keyring",
     ]
-    assert all("only main's vault imports keyring" in v for v in vs)
-    assert all("a plugin gets secrets from the vault" in v for v in vs[1:])
+    assert "only main's vault imports keyring" in found[0].fix
+    assert "import it lazily under src/toft/vault/types/<engine>/" in found[1].fix
+    assert all("a plugin gets secrets from the vault" in v.fix for v in found[2:])
 
 
-def test_deltalake_and_duckdb_belong_to_dataset_and_pipeline(tmp_path):
+def test_deltalake_and_duckdb_belong_to_the_dataset_and_pipeline_plugins(tmp_path):
     for driver in ("deltalake", "duckdb"):
         _plugin(tmp_path, "dataset", f"types/{driver}/e.py", f"import {driver}\n")
         _plugin(tmp_path, "pipeline", f"types/{driver}/e.py", f"import {driver}\n")
         _plugin(tmp_path, "files", f"types/{driver}/e.py", f"import {driver}\n")
-        _main(tmp_path, f"storage/types/{driver}/e.py", f"import {driver}\n")
-    vs = _check(tmp_path)
-    assert [v.split(" (fix")[0] for v in vs] == [
-        "src/toft/storage/types/deltalake/e.py:1: imports deltalake",
-        "src/toft/storage/types/duckdb/e.py:1: imports duckdb",
+    found = _find(tmp_path)
+    assert _where(found) == [
         "plugins/files/src/toft_files/types/deltalake/e.py:1: imports deltalake",
         "plugins/files/src/toft_files/types/duckdb/e.py:1: imports duckdb",
     ]
-    assert all("only dataset and pipeline import" in v for v in vs)
+    assert all("only the dataset and pipeline plugins import" in v.fix for v in found)
 
 
 @pytest.mark.parametrize("place", ["core/x.py", "dispatch/x.py", "cli/x.py", "modules.py"])
 def test_a_core_package_or_a_root_imports_no_driver(tmp_path, place):
     _main(tmp_path, place, "import oracledb\n")
-    (v,) = _check(tmp_path)
-    assert v.startswith(f"src/toft/{place}:1: imports oracledb")
-    assert "drivers belong to a module's engine" in v
+    assert _where(_find(tmp_path)) == [f"src/toft/{place}:1: imports oracledb"]
 
 
-# -- the roots: cli, api, session, console, modules ------------------------------------------
+# -- the dispatcher: a module calls context.dispatch -----------------------------------------
+
+
+BYPASSES = (
+    "from toft.dispatch import Dispatcher\n"
+    "import toft.dispatch\n"
+    "class H:\n"
+    "    def on_handle(self, request):\n"
+    "        self.context.dispatcher.dispatch('b.op')\n"
+    "        self.context.dispatcher.dispatch_child(self.context, 'b.op')\n"
+    "        self.context.dispatcher._context('b')\n"
+    "        Dispatcher(None, {}, None)\n"
+    "        toft.dispatch.Dispatcher(None, {}, None)\n"
+    "        run = self.context.dispatcher.dispatch\n"
+    "        dispatcher = self.context.dispatcher\n"
+    "        dispatcher.dispatch('b.op')\n"
+    "        self.context.dispatcher.modules()\n"  # the design's: storage reads owns_scope
+    "        self.context.dispatcher.session_id\n"
+    "        return self.context.dispatch('b.op')\n"
+)
+
+
+def test_a_module_or_plugin_calling_the_dispatcher_itself_is_a_violation(tmp_path):
+    _main(tmp_path, "a/handlers.py", BYPASSES)
+    _plugin(tmp_path, "p", "handlers.py", BYPASSES)
+    found = _find(tmp_path)
+    expected = [
+        "5: calls dispatcher.dispatch",
+        "6: calls dispatcher.dispatch_child",
+        "7: calls dispatcher._context",
+        "8: builds a Dispatcher",
+        "9: builds a Dispatcher",
+        "10: calls dispatcher.dispatch",
+        "12: calls dispatcher.dispatch",
+    ]
+    assert _where(found) == [
+        *(f"src/toft/a/handlers.py:{line}" for line in expected),
+        *(f"plugins/p/src/toft_p/handlers.py:{line}" for line in expected),
+    ]
+    assert all(v.rule is Rule.DISPATCH and "context.dispatch(" in v.fix for v in found)
+
+
+@pytest.mark.parametrize("place", ["dispatch/planner.py", "session.py", "testing/__init__.py"])
+def test_the_core_packages_and_the_roots_may_use_the_dispatcher(tmp_path, place):
+    _main(
+        tmp_path, place, BYPASSES.replace("import toft.dispatch\n", "from toft import dispatch\n")
+    )
+    assert _find(tmp_path) == []
+
+
+# -- the roots -------------------------------------------------------------------------------
 
 
 def _root(repo: Path, root: str, text: str) -> str:
-    """Write `text` as a file of root `root` (a package for cli, a file for the others);
-    return the file's path as the checker prints it."""
-    rel = f"{root}/__init__.py" if root == "cli" else f"{root}.py"
+    """Write `text` as a file of root `root` (a package for cli, worker and testing, a file
+    for the others); return the file's path as the checker prints it."""
+    rel = {
+        "cli": "cli/__init__.py",
+        "worker": "worker/__main__.py",
+        "testing": "testing/__init__.py",
+    }.get(root, f"{root}.py")
     _main(repo, rel, text)
     return f"src/toft/{rel}"
 
@@ -305,24 +413,27 @@ def test_a_root_may_import_a_modules_cli_facade_and_module(tmp_path, root):
     _root(
         tmp_path,
         root,
+        "import toft\n"
         "from toft.a import MODULE, cli, facade\n"
         "from toft.a.cli import app\n"
         "import toft.a.facade\n"
         "from toft_p import MODULE as P\n"
         "from toft_p.cli import app as p_app\n"
         "import toft_p.facade\n"
-        "from toft import core, dispatch, contracts, modules, session\n"
+        "from toft import core, dispatch, contracts, modules, session, worker, testing\n"
         "from toft import __version__\n"
         "import toft.core.ids\n"
-        "from . import modules\n",
+        "from toft.modules import MANAGING\n"
+        "import importlib\n"
+        "importlib.import_module(f'toft_{name}')\n",  # by a name it reads, as the worker does
     )
-    assert _check(tmp_path) == []
+    assert _find(tmp_path) == []
 
 
 @pytest.mark.parametrize("root", ROOTS)
 def test_a_root_reaching_into_a_modules_internals_is_a_violation(tmp_path, root):
     _main(tmp_path, "a/__init__.py", "MODULE = 1\n")
-    shown = _root(
+    file = _root(
         tmp_path,
         root,
         "from toft.a.handlers import H\n"
@@ -334,33 +445,65 @@ def test_a_root_reaching_into_a_modules_internals_is_a_violation(tmp_path, root)
         "from toft_p import X\n"
         "import toft_p\n",
     )
-    vs = _check(tmp_path)
-    assert [v.split(" (fix")[0] for v in vs] == [
-        f"{shown}:1: imports toft.a.handlers",
-        f"{shown}:2: imports toft.a.handlers",
-        f"{shown}:3: imports toft.a",
-        f"{shown}:4: imports toft.a",
-        f"{shown}:5: imports toft.a.Thing",
-        f"{shown}:6: imports toft_p.handlers",
-        f"{shown}:7: imports toft_p.X",
-        f"{shown}:8: imports toft_p",
+    found = _find(tmp_path)
+    assert _where(found) == [
+        f"{file}:1: imports toft.a.handlers.H",
+        f"{file}:2: imports toft.a.handlers",
+        f"{file}:3: imports toft.a",
+        f"{file}:4: imports toft.a",
+        f"{file}:5: imports toft.a.Thing",
+        f"{file}:6: imports toft_p.handlers",
+        f"{file}:7: imports toft_p.X",
+        f"{file}:8: imports toft_p",
     ]
-    assert all("only through its cli, its facade or MODULE" in v for v in vs)
+    fix = "only through its cli, its facade or MODULE"
+    assert all(v.rule is Rule.ROOT and fix in v.fix for v in found)
 
 
-def test_the_toft_package_itself_is_checked_as_a_root(tmp_path):
+def test_the_toft_package_itself_is_a_root(tmp_path):
     _main(tmp_path, "__init__.py", "from toft.session import init\nfrom toft.a import handlers\n")
     _main(tmp_path, "a/__init__.py", "")
-    (v,) = _check(tmp_path)
-    assert v.startswith("src/toft/__init__.py:2: imports toft.a.handlers")
+    assert _where(_find(tmp_path)) == ["src/toft/__init__.py:2: imports toft.a.handlers"]
 
 
 def test_a_module_may_not_import_a_root_or_the_toft_package(tmp_path):
     _main(tmp_path, "a/x.py", "from toft import init\nimport toft.modules\nfrom toft import cli\n")
     _main(tmp_path, "cli/__init__.py", "")
-    vs = _check(tmp_path)
-    assert [v.split(" (fix")[0] for v in vs] == [
+    assert _where(_find(tmp_path)) == [
         "src/toft/a/x.py:1: imports toft.init",
         "src/toft/a/x.py:2: imports toft.modules",
         "src/toft/a/x.py:3: imports toft.cli",
     ]
+
+
+# -- the plugins' layout ---------------------------------------------------------------------
+
+
+def test_a_plugin_with_another_layout_fails_loudly(tmp_path):
+    """A plugin's package is plugins/<name>/src/toft_<name>/; one elsewhere is not skipped."""
+    _write(tmp_path, "plugins/flat/pyproject.toml", "")
+    _write(tmp_path, "plugins/flat/toft_flat/handlers.py", "import oracledb\n")
+    _plugin(tmp_path, "ok", "handlers.py", "")
+    _write(tmp_path, "plugins/ok/tests/test_ok.py", "import oracledb\n")  # tests: any import
+    _write(tmp_path, "plugins/ok/setup.py", "import oracledb\n")
+    _write(tmp_path, "plugins/ok/src/toft_other/x.py", "")
+    found = _find(tmp_path)
+    assert _where(found) == [
+        "plugins/flat:None: has no src/toft_flat/",
+        "plugins/flat/toft_flat/handlers.py:None: is outside plugins/flat/src/toft_flat/",
+        "plugins/ok/setup.py:None: is outside plugins/ok/src/toft_ok/",
+        "plugins/ok/src/toft_other/x.py:None: is outside plugins/ok/src/toft_ok/",
+    ]
+    assert all(v.rule is Rule.LAYOUT and "plugins/README.md" in v.fix for v in found)
+    assert str(found[0]) == (
+        "plugins/flat: has no src/toft_flat/ (fix: a plugin's package is "
+        "plugins/<name>/src/toft_<name>/; see plugins/README.md, Layout)"
+    )
+
+
+def test_the_plugin_folders_are_every_folder_under_plugins(tmp_path):
+    for name in ("b", "a", "__pycache__", ".hidden"):
+        (tmp_path / "plugins" / name).mkdir(parents=True)
+    _write(tmp_path, "plugins/README.md", "")
+    assert [f.name for f in arch.plugin_folders(tmp_path)] == ["a", "b"]
+    assert arch.plugin_package(tmp_path / "plugins" / "a") == tmp_path / "plugins/a/src/toft_a"
