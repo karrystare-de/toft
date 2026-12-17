@@ -30,6 +30,7 @@ from toft.storage.projects import (
     ProjectFolder,
     ProjectHandler,
     ScopeParams,
+    dry_run_folder,
     project_temp,
     rest_field,
 )
@@ -139,7 +140,8 @@ class PackageHandler(ProjectHandler):
         failed = partial(uv.uv_failed, project.scope, command)
         report: dict[str, Any] = {"packages": list(p.packages)}
         if p.dry_run:
-            changes = uv.dry_run(self, project, words, failed)
+            kept = dry_run_folder(self.tenant, project.row)
+            changes = uv.dry_run(self, project, words, failed, kept)
             return {**report, "dry_run": True, "changes": changes, "exit_code": 0}
         uv.run_uv(self, project, words, failed)
         return {**report, "exit_code": uv.sync(self, project)}

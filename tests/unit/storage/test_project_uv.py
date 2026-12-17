@@ -18,11 +18,13 @@ import pytest
 
 from toft.cli import main
 from toft.contracts import ExecutionResult
+from toft.core import locks
 from toft.core.redact import REDACTED, Scrubber
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore, RunLog, RunStart
 from toft.storage import MODULE as STORAGE
 from toft.storage import projects, template
+from toft.storage import uv as uv_rules
 from toft.storage.catalog import ScopeRow, StorageCatalog, now
 
 from .conftest import err, ok
@@ -837,6 +839,50 @@ def test_a_dry_run_that_fails_changes_nothing_either(d, project, fake):
     result = d.dispatch("storage.add", scope="p", packages=("x",), dry_run=True)
     err(result, "UV_FAILED")
     assert not lock.exists() and result.report["exit_code"] == 1
+
+
+class Died(BaseException):
+    """The process dying: nothing after it runs, as nothing runs after a kill."""
+
+
+def test_a_dry_run_that_died_before_its_put_back_is_put_back_by_the_next_operation(
+    d, project, fake, monkeypatch
+):
+    """The dry run keeps copies of the files, and a marker, in the project's temp folder
+    before uv starts. A dry run that died leaves them: the next operation on the project
+    puts the files back before it reads them, unless that dry run still runs."""
+    lock, pyproject = project / "uv.lock", project / "pyproject.toml"
+    lock.write_text(locked(p="0.1.0", six="1.16.0"), encoding="utf-8")
+    before = {path: path.read_bytes() for path in (lock, pyproject)}
+
+    def changes(call: Call) -> None:  # as uv would
+        pyproject.write_bytes(before[pyproject] + b"\n# changed\n")
+        lock.write_text(locked(p="0.1.0", six="1.17.0"), encoding="utf-8")
+
+    def dies(*args: Any) -> None:  # between uv's run and the put-back
+        monkeypatch.setattr(uv_rules, "put_back", put_back)
+        raise Died
+
+    put_back = uv_rules.put_back
+    monkeypatch.setattr(uv_rules, "put_back", dies)
+    fake.does["add"] = changes
+    with pytest.raises(Died):
+        d.dispatch("storage.add", scope="p", packages=("six",), dry_run=True)
+    assert lock.read_bytes() != before[lock]  # left as uv changed it
+    (marker,) = Path(os.environ["TOFT_HOME"]).glob("tenants/*/temp/projects/*/dry-run/kept")
+
+    held = locks.try_lock(marker.parent / "lock")  # as if that dry run still ran
+    assert held is not None
+    try:
+        e = err(d.dispatch("storage.lock", scope="p"), "DRY_RUN_RUNNING")
+        assert "storage.add" not in e.message and lock.read_bytes() != before[lock]
+    finally:
+        locks.unlock(held)
+    seen: dict[Path, bytes] = {}
+    fake.does["lock"] = lambda call: seen.update({p: p.read_bytes() for p in (lock, pyproject)})
+    ok(d.dispatch("storage.lock", scope="p"))
+    assert seen == before and not marker.exists()
+    assert {path: path.read_bytes() for path in (lock, pyproject)} == before
 
 
 def test_lock_runs_uv_lock(d, project, fake):

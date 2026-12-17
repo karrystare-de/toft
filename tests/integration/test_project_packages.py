@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import threading
 import tomllib
 import zipfile
@@ -313,6 +314,32 @@ def test_a_dry_run_lists_the_lock_s_change_and_changes_nothing(d, root):
     assert six["before"] is None and six["after"].startswith("1.16")
     assert {name: (root / name).read_bytes() for name in files} == files
     assert in_venv(root, "import importlib.util as u; print(u.find_spec('six'))") == "None"
+
+
+DIES = """\
+import os
+from toft.artifacts import MODULE as ARTIFACTS
+from toft.core.tenant import TenantContext, toft_home
+from toft.dispatch import Dispatcher, NullRunStore
+from toft.storage import MODULE as STORAGE, uv
+uv.put_back = lambda *args: os._exit(9)  # the process dies after uv's run, before the put-back
+with Dispatcher(TenantContext.at(toft_home(), "acme"), {}, NullRunStore()) as d:
+    d.register(STORAGE)
+    d.register(ARTIFACTS)
+    d.dispatch("storage.add", scope="p", packages=("six<1.17",), dry_run=True)
+"""
+
+
+def test_a_dry_run_killed_before_its_put_back_is_put_back_by_the_next_operation(d, root):
+    """A dry run in a process that dies between uv's run and the put-back leaves the files
+    as uv changed them, and its copies: the next operation puts them back first."""
+    passes(d.dispatch("storage.sync", scope="p"))
+    files = {name: (root / name).read_bytes() for name in ("pyproject.toml", "uv.lock")}
+    died = subprocess.run([sys.executable, "-c", DIES], capture_output=True, check=False)
+    assert died.returncode == 9, died.stderr
+    assert dependencies(root) == ["six<1.17"]  # left as uv changed it
+    passes(d.dispatch("storage.lock", scope="p"))
+    assert {name: (root / name).read_bytes() for name in files} == files
 
 
 # -- the project's own packages: each held to the project as the project is ----------------

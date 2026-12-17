@@ -480,6 +480,14 @@ command that fails is `UV_FAILED` (`SYNC_FAILED` for the sync) with the code and
 full output stays above and in the run's log. With no package in a terminal, `add` and
 `remove` ask for one.
 
+**A dry run puts the files back, even after a crash.** uv has no dry run for `add` and
+`remove`, so toft runs uv on the project's own files and puts them back. Before uv starts,
+it copies `pyproject.toml` and `uv.lock`, then a marker, into
+`temp/projects/<scope id>/dry-run/`, and holds a lock there while it runs. Each file goes
+back the way toft writes every file: written beside, then moved over (`os.replace`). If the
+process dies before that, the next operation on the project puts them back before it reads
+them. One that comes while the dry run still runs is refused with `DRY_RUN_RUNNING`.
+
 **`storage.uv` runs uv on the project alone.** Its first word is a uv command (an option
 there is `INVALID_PARAMS`), and toft adds the project and its Python where the command takes
 them (`uv pip` acts on the project's venv). It may run `add`, `remove`, `lock`, `tree`,
@@ -604,6 +612,7 @@ the trash and of copies come with the operations that read them.
 | `UV_CONFIG_REFUSED` | The project's `pyproject.toml` or `uv.toml`, or a member's or path source's, points uv beyond the project; the message names each file and key. |
 | `INDEX_TOKEN_IN_PATH` | An index URL in main's variables holds what looks like a credential in its path, which uv would write into `uv.lock`; nothing started. Give the login in the URL's user part or as `UV_INDEX_<NAME>_USERNAME` and `_PASSWORD`. |
 | `UV_WROTE_SECRET` | uv wrote an index's login into `pyproject.toml` or `uv.lock`; toft put both back as they were. |
+| `DRY_RUN_RUNNING` | A dry run is running on the project, and its `pyproject.toml` and `uv.lock` are not back yet. Wait for it to end, then run again. |
 | `UV_WORKSPACE_OUTSIDE` | uv would take a `pyproject.toml` above the project as its workspace; the hint names it. Add `[tool.uv.workspace]` with `members = []` to the project. |
 | `VENV_MISSING` | `outdated` or `uv pip` before the project has a venv; `toft storage sync SCOPE` makes it. |
 | `UV_OUTPUT_UNREADABLE` | `outdated` could not read uv's list (a uv older than 0.13?). |

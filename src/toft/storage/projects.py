@@ -105,6 +105,7 @@ PYTHON_FILE = ".python-version"
 UV_TOML = "uv.toml"
 VENV = uv.VENV
 TOOLS_FOLDER = "bin"  # in a project's temp: the uv and git toft found, when PATH lost them
+DRY_RUN = "dry-run"  # in a project's temp: a dry run's copies of pyproject.toml and uv.lock
 
 
 # -- the tools -------------------------------------------------------------------------------
@@ -282,20 +283,30 @@ def project_temp(tenant: TenantContext, row: ScopeRow) -> Path:
     return _temp_folder(tenant, row.id)
 
 
+def dry_run_folder(tenant: TenantContext, row: ScopeRow) -> ScopedPath:
+    """Where a dry run keeps copies of project `row`'s `pyproject.toml` and `uv.lock` while
+    uv changes them (`uv.dry_run`): `temp/projects/<scope id>/dry-run`, made on first use."""
+    return _temp_scoped(tenant, row.id, DRY_RUN)
+
+
 def _temp_folder(tenant: TenantContext, *names: str) -> Path:
+    """`temp/projects/<names>` (`_temp_scoped`) as its real path, for the processes a run
+    starts."""
+    return _temp_scoped(tenant, *names).os_path_to_write()
+
+
+def _temp_scoped(tenant: TenantContext, *names: str) -> ScopedPath:
     """`temp/projects/<names>`, made (0700) each folder through the checked one above it
-    (`temp_folders.made`), as its real path, for the processes a run starts. A link on the
-    way that leads elsewhere (at `temp/` too) is PATH_OUTSIDE_SCOPE, whose fix names it:
-    nothing is made through it."""
+    (`temp_folders.made`). A link on the way that leads elsewhere (at `temp/` too) is
+    PATH_OUTSIDE_SCOPE, whose fix names it: nothing is made through it."""
     try:
-        made = temp_folders.made(tenant, temp_folders.PROJECTS, *names)
+        return temp_folders.made(tenant, temp_folders.PROJECTS, *names)
     except HandlerError as exc:
         link = temp_folders.link_on_the_way(tenant, temp_folders.PROJECTS, *names)
         if link is None:
             raise
         hint = temp_folders.remove_link(link)
         raise HandlerError(exc.category, exc.code, exc.message, hint) from None
-    return made.os_path_to_write()
 
 
 # -- processes ---------------------------------------------------------------------------------
@@ -814,7 +825,16 @@ class ProjectHandler(StorageHandler):
                 f"{name} is a {row.kind}, not a project",
                 NEW_PROJECT,
             )
+        self.put_back_dry_run(row)
         return row
+
+    def put_back_dry_run(self, row: ScopeRow) -> None:
+        """Project `row`'s `pyproject.toml` and `uv.lock` put back, before anything reads
+        them, when a dry run died before it put them back (`uv.put_back_left`)."""
+        kept = temp_folders.folder(self.tenant, temp_folders.PROJECTS, row.id, DRY_RUN)
+        if kept is not None:
+            files = scopes.scoped(self.tenant, row, writable=True)
+            uv.put_back_left(row.name, files, kept)
 
     def settings(self, row: ScopeRow) -> Settings:
         return read_settings(scopes.scoped(self.tenant, row, PYPROJECT, writable=False))

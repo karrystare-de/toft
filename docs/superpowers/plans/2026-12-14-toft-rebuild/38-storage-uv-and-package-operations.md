@@ -67,8 +67,12 @@ variables from ticket 37.
   and toft keeps a `[[tool.uv.index]]` that names main's index. An index URL with a
   credential in its path is `INDEX_TOKEN_IN_PATH`; a login uv writes into `pyproject.toml` or
   `uv.lock` is taken back (`UV_WROTE_SECRET`). A project whose own `[tool.uv]`, `uv.toml`,
-  sources, members or requirements point uv beyond it is `UV_CONFIG_REFUSED`. `uv.sync` runs
+  sources, members or requirements point uv beyond it is `UV_CONFIG_REFUSED`, and so is one
+  whose member or path source does, however deep (`uv.own_packages`). `uv.sync` runs
   in steps so the project's own code never sees the index: with it, `--no-install-local` and
   the build backends (`Project.build_requires`); without it, `--frozen --offline
   --no-build-isolation`. `storage.uv` refuses `uv sync`, `uv build` and a local
-  `uv pip install`. `uv.dry_run` gives add, remove and upgrade their `dry_run`.
+  `uv pip install`. `uv.dry_run` gives add, remove and upgrade their `dry_run`; it keeps
+  copies and a marker in the project's temp folder, which `ProjectHandler.project` puts back
+  when a dry run died (`DRY_RUN_RUNNING` while one runs). `core.packages.normal` is the
+  PEP 503 name rule; notebook's drift uses it.
