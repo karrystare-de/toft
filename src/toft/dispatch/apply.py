@@ -6,7 +6,9 @@ each effect in order as a child dispatch from the effect's module, through the n
 only if the ticket deferred it and the grant is still free; allocated params take the
 grant's ids, whatever the envelope says. The first effect that fails makes the call PARTIAL
 (it stays FAILED when the call failed) with that effect's error; the effects after it are
-not applied, since they may depend on it, and an EFFECTS_SKIPPED warning says how many. The
+not applied, since they may depend on it, and an EFFECTS_SKIPPED warning says how many. An
+effect applied in part (PARTIAL) makes the call PARTIAL with its errors, and the next one
+still runs. The
 applied effects' reports go, in order, in the report's `effects` (replacing any the handler
 set), and the artifacts they touched join the call's. Then it records the runtime's child
 runs under the call's run (`Dispatcher.record_imported`).
@@ -53,8 +55,11 @@ def apply_result(context: HandlerContext, ticket: Ticket, result: RuntimeResult)
             break
         reports.append(dict(res.report))
         warnings += res.warnings
+        errors += res.errors  # an effect applied in part: what it could not do
         artifacts += [a for a in res.artifacts if a not in artifacts]
     status = ran.status
+    if status is Status.SUCCESS and len(errors) > len(ran.errors):
+        status = Status.PARTIAL
     if failed is not None:
         errors.append(failed)
         status = Status.FAILED if ran.status is Status.FAILED else Status.PARTIAL

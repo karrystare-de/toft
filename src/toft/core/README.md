@@ -17,7 +17,7 @@ tenant a call runs in:
 | `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`. |
 | `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps. |
 | `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant` and `locked_out`. |
-| `paths.py` | `TOFT_HOME`'s layout names, `locate` (where a path lies under `TOFT_HOME`, by file identity), `refuse_other_tenant`, `make_private_folder`, and `path_too_long` / `held_open` for Windows' errors. |
+| `paths.py` | `TOFT_HOME`'s layout names, `locate` (where a path lies under `TOFT_HOME`, by file identity), `refuse_other_tenant`, `make_private_folder`, `same_name_key` (a name as Windows and macOS compare it), and `path_too_long` / `held_open` for Windows' errors. |
 | `scoped_paths.py` | The three kinds of path a handler holds (`ScopedPath`, `OutsidePath`, `ReadOnlyPath`) and `relative_parts`. |
 | `personal.py` | `PERSONAL`, the personal level's name, and `personal_read_only`, the error a tenant session gets for changing it. |
 | `locks.py` | OS file locks that the OS drops when the process dies (msvcrt on Windows, flock on POSIX): `try_lock`, `wait_for`, `unlock`, `drop`. Storage holds each session's lock with them, so a sweep in another process can tell an open session from one that is gone. |
@@ -464,6 +464,10 @@ files temp
   repeats the name. `TenantContext` validates its name and environment when it is made, and
   `catalog_path(module)` validates the module name with the segment rule, so a catalog's path
   never leads out of the tenant's `catalogs/` folder.
+- **In a runtime** a job's tenant is `TenantContext.for_runtime(name, environment, temp)`:
+  its name, its environment and the call's temp folder (its `root` and `temp`). Catalogs and
+  files stay in main, so `catalog_path` and `files_root` are `NOT_GRANTED`, with a hint to
+  declare what the call needs in its plugin's `plan()`.
 - **The tenant list** is `TenantCatalog`, one file for the whole home,
   `TOFT_HOME/tenants.sqlite`: name, display name, status (`active` or `archived`), created
   and archived times. Its statements are its methods (`records`, `record`, `add`,

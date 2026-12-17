@@ -20,7 +20,15 @@ import pytest
 
 import toft_echo
 from toft import modules
-from toft.contracts import Call, DeferredGrant, ErrorCategory, RuntimeResult, Status, Ticket
+from toft.contracts import (
+    Call,
+    DeferredGrant,
+    ErrorCategory,
+    Issue,
+    RuntimeResult,
+    Status,
+    Ticket,
+)
 from toft.core.config import ConnectorConfig, ModuleConfig
 from toft.core.errors import HandlerError
 from toft.core.params import Params
@@ -111,6 +119,9 @@ class Put(Handler):
         if request.params.item == "bad":
             raise HandlerError(ErrorCategory.INVALID_INPUT, "BAD_ITEM", "a bad item", "Drop it.")
         done.append(f"put {request.params.item}")
+        if request.params.item == "half":
+            half = Issue("HALF_PUT", "only half of it was kept", "Put it again.")
+            return Outcome(Status.PARTIAL, {"item": "half"}, errors=(half,))
         return Outcome(report={"item": request.params.item})
 
 
@@ -604,6 +615,13 @@ def test_a_failed_effect_makes_the_call_partial_and_skips_the_rest(s):
     assert skipped.message.startswith("2 later effect(s)")
     assert done == ["handled", "put a"]
     assert res.report["effects"] == [{"item": "a"}]
+
+
+def test_an_effect_applied_in_part_makes_the_call_partial_with_its_error(s):
+    res = s.dispatch("sink.fill", items=["half", "b"])
+    assert res.status is Status.PARTIAL and [e.code for e in res.errors] == ["HALF_PUT"]
+    assert done == ["handled", "put half", "put b"]  # applied: the next one still runs
+    assert res.report["effects"] == [{"item": "half"}, {"item": "b"}]
 
 
 def test_a_failed_call_still_gets_the_effects_it_asked_for(s):
