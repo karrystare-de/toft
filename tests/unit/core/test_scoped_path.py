@@ -321,9 +321,15 @@ def test_an_outside_path_reads_and_writes_outside_toft_home(home, outside):
 
 
 def test_an_outside_path_in_another_tenants_folder_is_other_tenant_path(home):
-    for given in (home / "tenants/beta/files", home / "tenants/beta", home / "tenants/personal"):
+    for given in (home / "tenants/beta/files", home / "tenants/beta"):
         e = refused("OTHER_TENANT_PATH", bound, given)
         assert "`source`" in e.message and str(given) not in e.message + e.hint
+    refused("OTHER_TENANT_PATH", bound, home / "tenants/acme/files", own="personal")
+
+
+def test_personal_s_folder_is_inside_toft_home_to_a_tenant(home):
+    e = refused("INSIDE_TOFT_HOME", bound, home / "tenants/personal/files")
+    assert "s.personal" in e.hint
 
 
 def test_an_outside_path_linked_into_another_tenant_is_other_tenant_path(home, tmp_path, link):

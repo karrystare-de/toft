@@ -696,9 +696,9 @@ class OutsidePath(_Checked):
     a handler takes, and only the operations on the architecture checker's list take one (a
     params field typed `OutsidePath`). The Dispatcher binds it to the call's tenant before the
     handler runs (`bound`), and every use checks it again, links followed: one in another
-    tenant's folder (personal's too) is OTHER_TENANT_PATH, one anywhere else in TOFT_HOME or
-    above it INSIDE_TOFT_HOME, and a hard-linked file HARD_LINKED_FILE. Errors name the
-    param (`label`), never the path."""
+    tenant's folder is OTHER_TENANT_PATH, one anywhere else in TOFT_HOME (personal's folder
+    included) or above it INSIDE_TOFT_HOME, and a hard-linked file HARD_LINKED_FILE. Errors
+    name the param (`label`), never the path."""
 
     __slots__ = ("_home", "_label", "_own", "_path", "given")
 
@@ -727,7 +727,9 @@ class OutsidePath(_Checked):
             )
         real = Path(os.path.realpath(self._path))
         place = locate(self._home, self._own, real)
-        if place.area == "tenant":
+        # personal is no other tenant to a tenant (every tenant reads it), but it is in
+        # TOFT_HOME, so INSIDE_TOFT_HOME below refuses it: a session reads it as s.personal
+        if place.area == "tenant" and not (place.tenant == PERSONAL and self._own != PERSONAL):
             raise HandlerError(
                 ErrorCategory.PERMISSION,
                 "OTHER_TENANT_PATH",
@@ -741,7 +743,7 @@ class OutsidePath(_Checked):
                 "INSIDE_TOFT_HOME",
                 f"`{self._label}` is in TOFT_HOME, or holds it: toft's own folders",
                 "Give a path outside TOFT_HOME; a scope's files are reached with storage "
-                "(toft storage path SCOPE PATH).",
+                "(toft storage path SCOPE PATH), and personal's with s.personal.",
             )
         return real
 

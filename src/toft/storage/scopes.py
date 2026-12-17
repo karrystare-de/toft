@@ -444,7 +444,7 @@ def create(
         folder = place(tenant, name)
         if kind == "lake":
             alias = check_alias(cat, alias or default_alias(name), name)
-            if folder.is_dir() and any(os.scandir(folder)):
+            if _holds_anything(folder):
                 raise HandlerError(
                     ErrorCategory.CONFLICT,
                     "LAKE_FOLDER_NOT_EMPTY",
@@ -471,6 +471,13 @@ def create(
     if adopted:
         report["note"] = "the folder already existed; what it holds now belongs to this scope"
     return report
+
+
+def _holds_anything(folder: Path) -> bool:
+    if not folder.is_dir():
+        return False
+    with os.scandir(folder) as entries:
+        return any(True for _ in entries)
 
 
 def describe(tenant: TenantContext, row: ScopeRow) -> dict[str, Any]:

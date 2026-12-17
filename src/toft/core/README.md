@@ -477,8 +477,9 @@ makes or removes a file any other way.
   `vault.export`, `vault.import`, a backup's `dir`): a params field typed `OutsidePath`, which
   the architecture checker allows only there. The Dispatcher binds it to the call's tenant
   before the handler runs, and each use checks it again, links followed: one in another
-  tenant's folder (personal's too) is `OTHER_TENANT_PATH`, one anywhere else in `TOFT_HOME`
-  (or a folder holding it) `INSIDE_TOFT_HOME`. Errors name the param, never the path; run
+  tenant's folder is `OTHER_TENANT_PATH`, one anywhere else in `TOFT_HOME` (personal's
+  folder included, which a session reads as `s.personal`) or a folder holding it
+  `INSIDE_TOFT_HOME`. Errors name the param, never the path; run
   history keeps the path as it was given.
 - **`ReadOnlyPath`**: a `Path` that refuses its own writes (`write_text`, `mkdir`,
   `unlink`, `rename`, `open("w")`, ...) with `PATH_READ_ONLY`. Every path of a read-only

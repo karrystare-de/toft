@@ -148,3 +148,26 @@ def test_a_path_to_write_on_an_archived_tenant_is_refused(d, work, home):
         err(old.dispatch("storage.path", scope="work", relative="x", write=True),
             "TENANT_ARCHIVED")  # fmt: skip
         assert ok(old.dispatch("storage.path", scope="work", relative="raw/a.csv"))
+
+
+def test_an_archived_tenant_makes_no_module_scope(home):
+    from dataclasses import replace
+
+    from toft.core.config import ModuleConfig
+    from toft.core.tenant import TenantContext
+    from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome
+    from toft.storage import MODULE
+
+    class Read(Handler):
+        name, module, safety_tier = "notes.read", "notes", "S0"
+
+        def on_handle(self, request):
+            return Outcome(report=self.context.dispatch("storage.path", scope="notes").report)
+
+    archived = replace(TenantContext.at(home, "acme"), archived=True)
+    with Dispatcher(archived, {}, NullRunStore()) as old:
+        old.register(MODULE)
+        old.register(ModuleSpec("notes", ModuleConfig, (Read,), owns_scope=True))
+        err(old.dispatch("notes.read"), "SCOPE_NOT_FOUND")
+    assert not (home / "tenants/acme/files/notes").exists()
+    assert not (home / "tenants/acme/catalogs/storage.sqlite").exists()

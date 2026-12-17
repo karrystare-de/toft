@@ -16,7 +16,7 @@ from toft.core.paths import personal_read_only
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, Outcome, Request, tenant_archived
 from toft.storage import scopes
-from toft.storage.catalog import Kind, Status, StorageCatalog
+from toft.storage.catalog import Kind, ScopeRow, Status, StorageCatalog
 from toft.storage.trash import trash
 
 type Report = dict[str, Any]
@@ -292,14 +292,12 @@ class ResolvePath(_Storage):
         if p.write and self.tenant.archived:
             raise tenant_archived(self.tenant.name, f"{self.name} --write")
         module = self.reserved().get(scope)
-        if self.tenant.read_only or (module is None or module != request.caller):
-            cat = StorageCatalog.existing(self.tenant)
-            row = scopes.get(cat, scope)
-            if cat is not None:
-                cat.close()
-        else:  # the module's own scope: made on its first use
+        # the module's own scope is made on its first use, but never in a level only read
+        if module is not None and module == request.caller and not self._frozen():
             with StorageCatalog.for_tenant(self.tenant) as cat:
                 row = scopes.module_scope(cat, self.tenant, module, scope)
+        else:
+            row = self._existing(scope)
         if p.write:
             scopes.gate(row, request.caller, "writing")
             folder = scopes.place(self.tenant, row.name)
@@ -313,6 +311,18 @@ class ResolvePath(_Storage):
             "path": str(path.os_path),
         }
         return Outcome(report=report, value=path)
+
+    def _frozen(self) -> bool:
+        """Whether the tenant may not change: personal read from a tenant session, or an
+        archived tenant."""
+        return self.tenant.read_only or self.tenant.archived
+
+    def _existing(self, scope: str) -> ScopeRow:
+        cat = StorageCatalog.existing(self.tenant)
+        if cat is None:
+            return scopes.get(None, scope)
+        with cat:
+            return scopes.get(cat, scope)
 
 
 HANDLERS = (Create, Show, ListScopes, Mark, Rename, Move, Trash, ResolvePath)

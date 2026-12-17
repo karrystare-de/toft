@@ -70,3 +70,12 @@ def test_the_shell_completes_scope_names(run):
         assert offered("storage", op, "e") == ["erp"]
     assert offered("storage", "list", "--under", "") == ["erp", "work/q3", "work/q4"]
     assert "create" in offered("storage", "")
+
+
+def test_every_storage_config_field_has_help():
+    import dataclasses
+
+    from toft.storage.configs import StorageConfig
+
+    fields = dataclasses.fields(StorageConfig)
+    assert fields and all(f.metadata.get("help") for f in fields)
