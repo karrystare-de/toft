@@ -1,0 +1,469 @@
+"""toft.contracts.ticket: the ticket main hands a runtime for one job, and the calls in it."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import traceback
+from datetime import UTC, datetime, timedelta, timezone
+from typing import Any
+
+import pytest
+
+from toft.contracts import TICKET_SCHEMA_VERSION, Answer, Call, DeferredGrant, Ticket
+from toft.core.errors import ErrorCategory, HandlerError
+
+SECRET = "SECRET-MARKER"
+TICKET_ID = "01JFZ8Q4V6W7X8Y9Z0TICKET00"
+RUN_ID = "01JFZ8Q4V6W7X8Y9Z0ABCDEFGH"
+ARTIFACT_ID = "01JFZ8Q4V6W7X8Y9Z0ARTIFACT"
+NEW_YORK_WINTER = timezone(timedelta(hours=-5))
+# 23:59:59 on main's clock, already 04:59:59 the next day in UTC
+PLANNED = datetime(2020, 1, 1, 23, 59, 59, tzinfo=NEW_YORK_WINTER)
+
+
+def chain_text(error: BaseException) -> str:
+    """Everything the error and the errors chained to it say."""
+    text = ""
+    seen: BaseException | None = error
+    while seen is not None:
+        text += "".join(traceback.format_exception_only(seen)) + repr(seen.args)
+        seen = seen.__cause__ or seen.__context__
+    return text
+
+
+def refusal(call) -> HandlerError:
+    with pytest.raises(HandlerError) as caught:
+        call()
+    error = caught.value
+    assert SECRET not in f"{error.message} {error.hint} {chain_text(error)}"
+    return error
+
+
+def a_ticket() -> Ticket:
+    secret = Call("echo", "vault.secret", {"name": "db", "token": SECRET})
+    return Ticket(
+        ticket_id=TICKET_ID,
+        toft_version="0.1.0",
+        plugin_versions={"toft-echo": "0.1.0"},
+        tenant="acme",
+        environment="prod",
+        runtime="default",
+        run_id=RUN_ID,
+        operation="echo.say",
+        params={"text": SECRET, "times": 2},
+        caller="pipeline",
+        features=("echo",),
+        configs={"echo": {"loud": True}},
+        answers=(Answer(secret, {"password": SECRET}),),
+        children=(Call("echo", "echo.say", {"text": "hi"}),),
+        deferred=(
+            DeferredGrant(
+                Call("echo", "storage.write_file", {"to_name": "a.csv"}),
+                path_under="files/out",
+                ids={"artifact_id": ARTIFACT_ID},
+            ),
+        ),
+        temp="tenants/acme/temp/01JFZ8Q4V6W7X8Y9Z0TEMP0000",
+        value_in="tenants/acme/temp/01JFZ8Q4V6W7X8Y9Z0TEMP0000/in.arrow",
+        planned_at=PLANNED,
+    )
+
+
+def ticket_data() -> dict[str, Any]:
+    return json.loads(a_ticket().to_bytes())
+
+
+def read(data: Any) -> Ticket:
+    return Ticket.from_bytes(json.dumps(data).encode("utf-8"))
+
+
+# -- the ticket's fields -----------------------------------------------------------------
+
+
+def test_a_ticket_holds_what_the_runtime_needs_and_no_path_to_a_tenants_catalogs():
+    assert [f.name for f in dataclasses.fields(Ticket)] == [
+        "ticket_id",
+        "toft_version",
+        "plugin_versions",
+        "tenant",
+        "environment",
+        "runtime",
+        "run_id",
+        "operation",
+        "params",
+        "caller",
+        "features",
+        "configs",
+        "answers",
+        "children",
+        "deferred",
+        "temp",
+        "value_in",
+        "planned_at",
+        "schema_version",
+    ]
+    assert a_ticket().schema_version == TICKET_SCHEMA_VERSION == 1
+
+
+def test_a_ticket_turns_into_compact_json_bytes():
+    assert ticket_data() == {
+        "schema_version": 1,
+        "ticket_id": TICKET_ID,
+        "toft_version": "0.1.0",
+        "plugin_versions": {"toft-echo": "0.1.0"},
+        "tenant": "acme",
+        "environment": "prod",
+        "runtime": "default",
+        "run_id": RUN_ID,
+        "operation": "echo.say",
+        "params": {"text": SECRET, "times": 2},
+        "caller": "pipeline",
+        "features": ["echo"],
+        "configs": {"echo": {"loud": True}},
+        "answers": [
+            {
+                "call": {
+                    "module": "echo",
+                    "operation": "vault.secret",
+                    "params": {"name": "db", "token": SECRET},
+                },
+                "report": {"password": SECRET},
+            }
+        ],
+        "children": [{"module": "echo", "operation": "echo.say", "params": {"text": "hi"}}],
+        "deferred": [
+            {
+                "call": {
+                    "module": "echo",
+                    "operation": "storage.write_file",
+                    "params": {"to_name": "a.csv"},
+                },
+                "path_under": "files/out",
+                "ids": {"artifact_id": ARTIFACT_ID},
+            }
+        ],
+        "temp": "tenants/acme/temp/01JFZ8Q4V6W7X8Y9Z0TEMP0000",
+        "value_in": "tenants/acme/temp/01JFZ8Q4V6W7X8Y9Z0TEMP0000/in.arrow",
+        "planned_at": "2020-01-01T23:59:59-05:00",
+    }
+    assert b": " not in a_ticket().to_bytes()
+
+
+def test_a_ticket_comes_back_unchanged_from_its_bytes():
+    ticket = a_ticket()
+
+    again = Ticket.from_bytes(ticket.to_bytes())
+
+    assert again == ticket
+    assert again.answers[0].report["password"] == SECRET  # the runtime gets the secret
+    assert again.deferred[0].ids == {"artifact_id": ARTIFACT_ID}
+    assert again.deferred[0].path_under == "files/out"
+
+
+def test_a_ticket_with_only_what_it_must_have_takes_the_defaults():
+    data = {
+        "schema_version": 1,
+        "ticket_id": TICKET_ID,
+        "toft_version": "0.1.0",
+        "tenant": "acme",
+        "run_id": RUN_ID,
+        "operation": "echo.say",
+        "params": {},
+        "temp": "tenants/acme/temp/x",
+        "planned_at": "2020-01-01T23:59:59+00:00",
+    }
+
+    ticket = read(data)
+
+    assert ticket == Ticket(
+        ticket_id=TICKET_ID,
+        toft_version="0.1.0",
+        tenant="acme",
+        run_id=RUN_ID,
+        operation="echo.say",
+        params={},
+        temp="tenants/acme/temp/x",
+        planned_at=datetime(2020, 1, 1, 23, 59, 59, tzinfo=UTC),
+    )
+    assert (ticket.environment, ticket.runtime, ticket.caller, ticket.value_in) == (None,) * 4
+    assert (dict(ticket.plugin_versions), dict(ticket.configs)) == ({}, {})
+    assert (ticket.features, ticket.answers, ticket.children, ticket.deferred) == ((),) * 4
+    assert read(ticket.to_dict()) == ticket
+
+
+def test_a_ticket_never_changes_after_the_fact():
+    params = {"text": "hi"}
+    configs = {"echo": {"loud": True}}
+    ticket = dataclasses.replace(a_ticket(), params=params, configs=configs)
+
+    params["text"] = "changed"  # the caller's own dicts are copied, not kept
+    configs["echo"]["loud"] = False
+    assert (ticket.params["text"], ticket.configs["echo"]["loud"]) == ("hi", True)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        ticket.operation = "echo.other"  # type: ignore[misc]
+    with pytest.raises(TypeError):
+        ticket.params["text"] = "x"  # type: ignore[index]
+    with pytest.raises(TypeError):
+        ticket.configs["echo"]["loud"] = False  # type: ignore[index]
+    with pytest.raises(TypeError):
+        ticket.plugin_versions["toft-echo"] = "9"  # type: ignore[index]
+    with pytest.raises(TypeError):
+        ticket.answers[0].report["password"] = "x"  # type: ignore[index]
+    with pytest.raises(TypeError):
+        ticket.deferred[0].ids["artifact_id"] = "x"  # type: ignore[index]
+
+
+# -- planned_at --------------------------------------------------------------------------
+
+
+def test_planned_at_keeps_mains_own_utc_offset_through_a_round_trip():
+    again = Ticket.from_bytes(a_ticket().to_bytes())
+
+    assert again.planned_at.utcoffset() == timedelta(hours=-5)
+    assert again.planned_at.strftime("%Y-%m-%d %H:%M:%S") == "2020-01-01 23:59:59"  # main's date
+    assert again.to_dict()["planned_at"] == "2020-01-01T23:59:59-05:00"
+
+
+def test_planned_at_keeps_its_microseconds_and_reads_a_z_as_utc():
+    precise = datetime(2020, 1, 1, 0, 0, 0, 123456, tzinfo=timezone(timedelta(hours=5, minutes=30)))
+    again = Ticket.from_bytes(dataclasses.replace(a_ticket(), planned_at=precise).to_bytes())
+    assert (again.planned_at.microsecond, again.planned_at.utcoffset()) == (
+        123456,
+        timedelta(hours=5, minutes=30),
+    )
+
+    data = {**ticket_data(), "planned_at": "2020-01-01T23:59:59Z"}
+    assert read(data).planned_at.utcoffset() == timedelta(0)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "2020-01-01T23:59:59",  # no offset: whose midnight?
+        "2020-01-01",
+        "yesterday",
+        "2020-13-01T00:00:00+00:00",
+        SECRET,
+    ],
+)
+def test_a_planned_time_without_a_utc_offset_is_refused_when_read(bad):
+    error = refusal(lambda: read({**ticket_data(), "planned_at": bad}))
+
+    assert (error.code, error.category) == ("INVALID_CONTRACT", ErrorCategory.INVALID_INPUT)
+    assert error.message == "ticket: `planned_at` is not an ISO 8601 time with a UTC offset"
+
+
+@pytest.mark.parametrize(
+    ("bad", "said"),
+    [
+        (None, "ticket: `planned_at` has the wrong type"),
+        (1577923199, "ticket: `planned_at` has the wrong type"),
+    ],
+)
+def test_a_planned_time_that_is_not_text_is_refused(bad, said):
+    assert refusal(lambda: read({**ticket_data(), "planned_at": bad})).message == said
+    data = ticket_data()
+    del data["planned_at"]
+    assert refusal(lambda: read(data)).message == "ticket: missing `planned_at`"
+
+
+def test_a_ticket_made_with_a_time_without_an_offset_is_refused():
+    with pytest.raises(ValueError, match="UTC offset"):
+        dataclasses.replace(a_ticket(), planned_at=datetime(2020, 1, 1, 23, 59, 59))
+
+
+# -- versions and unknown fields ---------------------------------------------------------
+
+
+def test_the_reader_ignores_fields_it_does_not_know():
+    data = ticket_data()
+    data["added_later"] = {"anything": [1, 2]}
+    data["answers"][0]["added_later"] = 1
+    data["answers"][0]["call"]["added_later"] = 1
+    data["deferred"][0]["added_later"] = 1
+    data["children"][0]["added_later"] = 1
+
+    assert read(data) == a_ticket()
+
+
+@pytest.mark.parametrize("version", [0, 2, 99])
+def test_another_schema_version_is_ticket_version_with_a_hint_naming_a_real_command(version):
+    error = refusal(lambda: read({**ticket_data(), "schema_version": version}))
+
+    assert (error.code, error.category) == ("TICKET_VERSION", ErrorCategory.UNSUPPORTED)
+    assert error.message == f"ticket schema version {version} is not supported (this toft reads 1)"
+    assert error.hint is not None and "`toft runtimes reset NAME`" in error.hint
+
+
+# -- malformed tickets -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        ({"schema_version": "1"}, "ticket: `schema_version` has the wrong type"),
+        ({"ticket_id": None}, "ticket: `ticket_id` has the wrong type"),
+        ({"params": [SECRET]}, "ticket: `params` has the wrong type"),
+        ({"plugin_versions": {"toft-echo": 1}}, "ticket: `plugin_versions` has the wrong type"),
+        ({"configs": {"echo": [SECRET]}}, "ticket: `configs` has the wrong type"),
+        ({"features": [SECRET, 1]}, "ticket: `features` has the wrong type"),
+        ({"environment": 7}, "ticket: `environment` has the wrong type"),
+        ({"runtime": [SECRET]}, "ticket: `runtime` has the wrong type"),
+        ({"caller": 1}, "ticket: `caller` has the wrong type"),
+        ({"value_in": False}, "ticket: `value_in` has the wrong type"),
+        ({"answers": {"call": SECRET}}, "ticket: `answers` has the wrong type"),
+        ({"answers": [SECRET]}, "ticket.answers[0]: expected an object"),
+        ({"answers": [{"call": {}}]}, "ticket.answers[0].call: missing `module`"),
+        (
+            {"answers": [{"call": {"module": "m", "operation": "m.o", "params": {}}}]},
+            "ticket.answers[0]: missing `report`",
+        ),
+        (
+            {
+                "answers": [
+                    {"call": {"module": "m", "operation": "m.o", "params": {}}, "report": [SECRET]}
+                ]
+            },
+            "ticket.answers[0]: `report` has the wrong type",
+        ),
+        (
+            {"children": [{"module": "m", "operation": "m.o"}]},
+            "ticket.children[0]: missing `params`",
+        ),
+        (
+            {"children": [{"module": 1, "operation": "m.o", "params": {}}]},
+            "ticket.children[0]: `module` has the wrong type",
+        ),
+        ({"deferred": [SECRET]}, "ticket.deferred[0]: expected an object"),
+        ({"deferred": [{"path_under": "x"}]}, "ticket.deferred[0]: missing `call`"),
+        (
+            {"deferred": [{"call": {"module": "m", "operation": "m.o", "params": [SECRET]}}]},
+            "ticket.deferred[0].call: `params` has the wrong type",
+        ),
+        (
+            {
+                "deferred": [
+                    {"call": {"module": "m", "operation": "m.o", "params": {}}, "path_under": 1}
+                ]
+            },
+            "ticket.deferred[0]: `path_under` has the wrong type",
+        ),
+        (
+            {
+                "deferred": [
+                    {"call": {"module": "m", "operation": "m.o", "params": {}}, "ids": {"a": 1}}
+                ]
+            },
+            "ticket.deferred[0]: `ids` has the wrong type",
+        ),
+    ],
+)
+def test_malformed_data_is_an_invalid_contract_that_names_where_and_echoes_no_value(change, said):
+    error = refusal(lambda: read({**ticket_data(), **change}))
+
+    assert (error.code, error.category) == ("INVALID_CONTRACT", ErrorCategory.INVALID_INPUT)
+    assert error.message == said
+    assert error.hint is not None and "toft runtimes reset NAME" in error.hint
+
+
+@pytest.mark.parametrize(
+    "key", ["ticket_id", "toft_version", "tenant", "run_id", "operation", "params", "temp"]
+)
+def test_a_ticket_missing_a_field_it_must_have_is_refused(key):
+    data = ticket_data()
+    del data[key]
+
+    assert refusal(lambda: read(data)).message == f"ticket: missing `{key}`"
+
+
+@pytest.mark.parametrize(
+    ("raw", "said"),
+    [
+        (b"[1, 2]", "ticket: expected an object"),
+        (b'"' + SECRET.encode() + b'"', "ticket: expected an object"),
+        (b"null", "ticket: expected an object"),
+        (b"{not json " + SECRET.encode(), "ticket: not UTF-8 JSON"),
+        (b"\xff\xfe" + SECRET.encode(), "ticket: not UTF-8 JSON"),
+        (b"", "ticket: not UTF-8 JSON"),
+    ],
+)
+def test_bytes_that_are_not_a_json_object_are_an_invalid_contract(raw, said):
+    error = refusal(lambda: Ticket.from_bytes(raw))
+
+    assert error.code == "INVALID_CONTRACT"
+    assert error.message == said
+
+
+# -- what prints -------------------------------------------------------------------------
+
+
+def test_repr_and_str_of_a_ticket_show_only_its_id_and_operation():
+    ticket = a_ticket()
+
+    assert repr(ticket) == f"Ticket(ticket_id='{TICKET_ID}', operation='echo.say')"
+    assert str(ticket) == repr(ticket)
+    assert f"{ticket}" == repr(ticket)
+    assert SECRET not in f"{ticket!r} {ticket!s} {[ticket]!r} {(ticket,)}"
+
+
+def test_no_part_of_a_ticket_prints_a_param_or_an_answer():
+    ticket = a_ticket()
+    parts = (*ticket.answers, *ticket.children, *ticket.deferred, ticket.answers[0].call)
+
+    for part in parts:
+        assert SECRET not in f"{part!r} {part!s}"
+    assert repr(ticket.children[0]) == "Call(module='echo', operation='echo.say')"
+
+
+# -- the calls in it ---------------------------------------------------------------------
+
+
+def test_a_call_key_is_the_same_for_the_same_params_in_any_order():
+    one = Call("echo", "echo.say", {"a": 1, "b": {"x": 1, "y": [1, {"p": 1, "q": 2}]}})
+    two = Call("echo", "echo.say", {"b": {"y": [1, {"q": 2, "p": 1}], "x": 1}, "a": 1})
+
+    assert one.key() == two.key()
+    assert one.key() != Call("echo", "echo.say", {"a": 2, "b": {}}).key()
+    assert one.key() != Call("other", "echo.say", dict(one.params)).key()
+    assert one.key() != Call("echo", "echo.other", dict(one.params)).key()
+    assert Call.from_bytes(one.to_bytes()).key() == one.key()
+
+
+@pytest.mark.parametrize(
+    "contract",
+    [
+        Call("echo", "echo.say", {"text": SECRET, "nested": {"list": [1, "two"]}}),
+        Answer(Call("echo", "storage.path", {"lake": "sales"}), {"path": "files/sales"}),
+        DeferredGrant(
+            Call("echo", "storage.write_file", {"to_name": "a.csv"}),
+            path_under="files/out",
+            ids={"artifact_id": ARTIFACT_ID},
+        ),
+        DeferredGrant(Call("echo", "artifacts.register", {})),
+    ],
+    ids=["call", "answer", "deferred grant", "deferred grant with defaults"],
+)
+def test_each_part_of_a_ticket_comes_back_unchanged_from_its_bytes(contract):
+    assert type(contract).from_bytes(contract.to_bytes()) == contract
+
+
+@pytest.mark.parametrize(
+    ("cls", "where"), [(Call, "call"), (Answer, "answer"), (DeferredGrant, "deferred grant")]
+)
+def test_a_part_of_a_ticket_that_is_not_an_object_is_an_invalid_contract(cls, where):
+    error = refusal(lambda: cls.from_bytes(b"[1]"))
+
+    assert (error.code, error.message) == ("INVALID_CONTRACT", f"{where}: expected an object")
+    assert refusal(lambda: cls.from_bytes(b"{")).message == f"{where}: not UTF-8 JSON"
+
+
+def test_the_contracts_are_frozen():
+    call = Call("echo", "echo.say", {})
+    for contract, name in [
+        (call, "module"),
+        (Answer(call, {}), "report"),
+        (DeferredGrant(call), "path_under"),
+    ]:
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            setattr(contract, name, None)
