@@ -29,8 +29,8 @@ from toft_kit.catalog import (
     is_placeholder,
 )
 from toft_kit.catalog import list_kits as _list_kits
+from toft_kit.downloads import Downloads, default_cache_dir
 from toft_kit.errors import InvalidInput, KitError
-from toft_kit.runtimes import RuntimeProvider, default_cache_dir
 
 
 def _source(kits_dir: Path | None, cwd: Path | None) -> KitSource:
@@ -74,14 +74,14 @@ def list_kits(
     problems: list[InvalidInput] = []
     kits = _list_kits(source, problems=problems)
     if tag:
-        kits = [t for t in kits if tag.lower() in (x.lower() for x in t.tags)]
+        kits = [kit for kit in kits if tag.lower() in (x.lower() for x in kit.tags)]
     if engine:
-        kits = [t for t in kits if t.engine.lower() == engine.lower()]
+        kits = [kit for kit in kits if kit.engine.lower() == engine.lower()]
     if kind:
-        kits = [t for t in kits if t.kind == kind]
+        kits = [kit for kit in kits if kit.kind == kind]
     return {
         "source": _source_dict(source),
-        "kits": [_summary(t) for t in kits],
+        "kits": [_summary(kit) for kit in kits],
         "problems": [{"code": p.code, "message": p.message} for p in problems],
     }
 
@@ -95,7 +95,7 @@ def show_kit(
 ) -> dict[str, Any]:
     source = _source(kits_dir, cwd)
     kit = get_kit(source, name)
-    files = [".env", kit.script, "pyproject.toml", *kit.extras]
+    files = [".env", kit.script, "pyproject.toml", *kit.other_files]
     commit, dirty = git_state(kit.path)
     data: dict[str, Any] = {
         "source": _source_dict(source),
@@ -109,8 +109,8 @@ def show_kit(
         "env": [{"key": e.key, "comment": e.comment} for e in env_entries(kit)],
         "run": {
             "slim": run_command(kit, "slim", None),
-            "box": {t: run_command(kit, "box", t) for t in TARGETS},
-            "package": {t: run_command(kit, "package", t) for t in TARGETS},
+            "box": {target: run_command(kit, "box", target) for target in TARGETS},
+            "package": {target: run_command(kit, "package", target) for target in TARGETS},
         },
     }
     if file is not None:
@@ -130,7 +130,7 @@ def bundle_kit(
     with_client: bool = False,
     kits_dir: Path | None = None,
     cwd: Path | None = None,
-    runtimes: RuntimeProvider | None = None,
+    downloads: Downloads | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     if mode not in MODES:
@@ -149,7 +149,7 @@ def bundle_kit(
         out_dir=out,
         force=force,
         with_client=with_client,
-        runtimes=runtimes,
+        downloads=downloads,
         progress=progress,
     )
     return result.to_dict()
@@ -174,7 +174,7 @@ def bundle_kits(
     _check_kind(kind)
     if all_kits:
         listed = list_kits(kits_dir=kits_dir, cwd=cwd, kind=kind)
-        names = [t["name"] for t in listed["kits"]]
+        names = [kit["name"] for kit in listed["kits"]]
     if not names:
         raise InvalidInput("MISSING_NAME", "name at least one kit, or use --all")
     results, errors = [], []
@@ -247,7 +247,7 @@ def verify_zip(
             kit = None
         if kit is not None:
             changed = []
-            for name in (".env", kit.script, *kit.extras):
+            for name in (".env", kit.script, *kit.other_files):
                 inside = members.get(name)
                 data = archive.read(inside) if inside else None
                 source = (kit.path / name).read_bytes()
@@ -363,7 +363,7 @@ def doctor(
     add("proxy", True, ", ".join(f"{k}: {_hide_login(v)}" for k, v in proxies.items()) or "none")
     source = _source(kits_dir, cwd)
     listed = list_kits(kits_dir=kits_dir, cwd=cwd)
-    utilities = sum(1 for t in listed["kits"] if t["kind"] == "utility")
+    utilities = sum(1 for kit in listed["kits"] if kit["kind"] == "utility")
     add(
         "kits",
         not listed["problems"],

@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from toft_kit.downloads import CachedDownloads, default_cache_dir
 from toft_kit.errors import ExecutionFailed
-from toft_kit.runtimes import DownloadingRuntimes, default_cache_dir
 
 NEEDS_SYMLINKS = pytest.mark.skipif(
     sys.platform == "win32", reason="creating symlinks needs extra rights on Windows"
@@ -24,11 +24,11 @@ def _uv_archive(url: str) -> bytes:
             z.writestr("uv.exe", b"MZ fake uv")
         return buf.getvalue()
     buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as t:
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         data = b"#!/bin/sh\necho fake uv\n"
         info = tarfile.TarInfo("uv-x86_64-unknown-linux-gnu/uv")
         info.size, info.mode = len(data), 0o755
-        t.addfile(info, io.BytesIO(data))
+        tar.addfile(info, io.BytesIO(data))
     return buf.getvalue()
 
 
@@ -97,7 +97,7 @@ def test_cache_dir_default_elsewhere(monkeypatch, tmp_path):
 
 def test_uv_binary_downloads_once_and_verifies_checksum(tmp_path):
     fetch = FakeFetch()
-    rt = DownloadingRuntimes(tmp_path, fetch=fetch, run=RecordRun(), uv_sha256={})
+    rt = CachedDownloads(tmp_path, fetch=fetch, run=RecordRun(), uv_sha256={})
     p1 = rt.uv_binary("linux")
     p2 = rt.uv_binary("linux")
     assert p1 == p2 and p1.name == "uv" and p1.read_bytes().startswith(b"#!/bin/sh")
@@ -105,12 +105,12 @@ def test_uv_binary_downloads_once_and_verifies_checksum(tmp_path):
 
 
 def test_uv_binary_windows_is_exe(tmp_path):
-    rt = DownloadingRuntimes(tmp_path, fetch=FakeFetch(), run=RecordRun(), uv_sha256={})
+    rt = CachedDownloads(tmp_path, fetch=FakeFetch(), run=RecordRun(), uv_sha256={})
     assert rt.uv_binary("windows").name == "uv.exe"
 
 
 def test_uv_binary_checksum_mismatch(tmp_path):
-    rt = DownloadingRuntimes(tmp_path, fetch=FakeFetch(valid=False), run=RecordRun(), uv_sha256={})
+    rt = CachedDownloads(tmp_path, fetch=FakeFetch(valid=False), run=RecordRun(), uv_sha256={})
     with pytest.raises(ExecutionFailed) as e:
         rt.uv_binary("windows")
     assert e.value.code == "CHECKSUM_MISMATCH"
@@ -120,7 +120,7 @@ def test_uv_binary_checksum_mismatch(tmp_path):
 def test_python_dir_uses_uv_python_install(tmp_path, monkeypatch):
     monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/uv")
     run = RecordRun()
-    rt = DownloadingRuntimes(tmp_path, fetch=no_fetch, run=run)
+    rt = CachedDownloads(tmp_path, fetch=no_fetch, run=run)
     d = rt.python_dir("windows")
     assert run.calls[0][1:4] == ["python", "install", "cpython-3.12.13-windows-x86_64-none"]
     assert "--install-dir" in run.calls[0] and any(d.iterdir())
@@ -131,7 +131,7 @@ def test_python_dir_uses_uv_python_install(tmp_path, monkeypatch):
 def test_wheels_resolve_for_target_platform(tmp_path, oracle_kit, monkeypatch):
     monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
     run = RecordRun()
-    rt = DownloadingRuntimes(tmp_path, fetch=no_fetch, run=run)
+    rt = CachedDownloads(tmp_path, fetch=no_fetch, run=run)
     d = rt.wheels(oracle_kit, "linux")
     flat = " ".join(" ".join(c) for c in run.calls)
     assert "--python-platform x86_64-manylinux2014" in flat
@@ -144,7 +144,7 @@ def test_wheels_honour_a_tool_glibc_floor(tmp_path, oracle_kit, monkeypatch):
 
     monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
     run = RecordRun()
-    rt = DownloadingRuntimes(tmp_path, fetch=no_fetch, run=run)
+    rt = CachedDownloads(tmp_path, fetch=no_fetch, run=run)
     rt.wheels(dataclasses.replace(oracle_kit, glibc="2.28"), "linux")
     flat = " ".join(" ".join(c) for c in run.calls)
     assert "--python-platform x86_64-manylinux_2_28" in flat
@@ -160,7 +160,7 @@ def test_instant_client_licence_notice_shown_once(tmp_path):
     payload = buf.getvalue()
     url = "https://example.invalid/ic-linux.zip"
     notes: list[str] = []
-    rt = DownloadingRuntimes(
+    rt = CachedDownloads(
         tmp_path,
         fetch=FakeFetch(payloads={url: payload}),
         run=RecordRun(),
@@ -185,7 +185,7 @@ def test_instant_client_keeps_symlinks_and_exec_bits(tmp_path):
         z.writestr(link, "libclntsh.so.23.1")
     payload = buf.getvalue()
     url = "https://example.invalid/ic.zip"
-    rt = DownloadingRuntimes(
+    rt = CachedDownloads(
         tmp_path,
         fetch=FakeFetch(payloads={url: payload}),
         run=RecordRun(),
@@ -203,7 +203,7 @@ def test_archive_with_escaping_entry_is_refused(tmp_path):
         z.writestr("../evil.txt", "x")
     payload = buf.getvalue()
     url = "https://example.invalid/bad.zip"
-    rt = DownloadingRuntimes(
+    rt = CachedDownloads(
         tmp_path / "cache",
         fetch=FakeFetch(payloads={url: payload}),
         run=RecordRun(),
@@ -225,11 +225,11 @@ def test_failed_python_install_does_not_poison_the_cache(tmp_path, monkeypatch):
         (d / ".temp").mkdir()
         raise ExecutionFailed("COMMAND_FAILED", "uv python install failed")
 
-    rt = DownloadingRuntimes(tmp_path, fetch=no_fetch, run=failing)
+    rt = CachedDownloads(tmp_path, fetch=no_fetch, run=failing)
     with pytest.raises(ExecutionFailed):
         rt.python_dir("linux")
     run = RecordRun()
-    rt = DownloadingRuntimes(tmp_path, fetch=no_fetch, run=run)
+    rt = CachedDownloads(tmp_path, fetch=no_fetch, run=run)
     d = rt.python_dir("linux")
     assert len(run.calls) == 1 and any(p.name.startswith("cpython-") for p in d.iterdir())
 
@@ -263,7 +263,7 @@ class SdistRun:
 
 
 def test_python_key_pins_a_patch_version():
-    from toft_kit.runtimes import PYTHON_KEYS
+    from toft_kit.downloads import PYTHON_KEYS
 
     assert all(key.startswith("cpython-3.12.") for key in PYTHON_KEYS.values())
 
@@ -271,7 +271,7 @@ def test_python_key_pins_a_patch_version():
 def test_wheels_build_pure_sdist(tmp_path, oracle_kit, monkeypatch):
     monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
     run = SdistRun("purepkg-1.0-py3-none-any.whl")
-    d = DownloadingRuntimes(tmp_path, fetch=no_fetch, run=run).wheels(oracle_kit, "windows")
+    d = CachedDownloads(tmp_path, fetch=no_fetch, run=run).wheels(oracle_kit, "windows")
     assert sorted(p.name for p in d.iterdir()) == [
         "oracledb-3.4.0-cp312-cp312-manylinux2014_x86_64.whl",
         "purepkg-1.0-py3-none-any.whl",
@@ -282,7 +282,7 @@ def test_wheels_build_pure_sdist(tmp_path, oracle_kit, monkeypatch):
 def test_wheels_reject_native_sdist(tmp_path, oracle_kit, monkeypatch):
     monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
     run = SdistRun("purepkg-1.0-cp312-cp312-linux_x86_64.whl")
-    rt = DownloadingRuntimes(tmp_path, fetch=no_fetch, run=run)
+    rt = CachedDownloads(tmp_path, fetch=no_fetch, run=run)
     with pytest.raises(ExecutionFailed) as err:
         rt.wheels(oracle_kit, "linux")
     assert err.value.code == "NO_WHEEL" and "purepkg" in err.value.message
@@ -301,7 +301,7 @@ def test_wheels_for_a_kit_without_dependencies_is_an_empty_folder(tmp_path, make
         else:
             raise AssertionError(f"unexpected command {cmd}")
 
-    d = DownloadingRuntimes(tmp_path, fetch=no_fetch, run=run).wheels(kit, "linux")
+    d = CachedDownloads(tmp_path, fetch=no_fetch, run=run).wheels(kit, "linux")
     assert d.is_dir() and not any(d.iterdir())
 
 
@@ -320,13 +320,13 @@ def test_wheels_fall_back_to_free_resolution_for_sdist_only_dependencies(
                 raise ExecutionFailed("COMMAND_FAILED", "no wheel for purepkg")
         run(cmd)
 
-    DownloadingRuntimes(tmp_path, fetch=no_fetch, run=strict_fails).wheels(oracle_kit, "linux")
+    CachedDownloads(tmp_path, fetch=no_fetch, run=strict_fails).wheels(oracle_kit, "linux")
     assert ["--only-binary" in c for c in compiles] == [True, False]
 
 
 def test_uv_checksum_is_pinned_not_read_from_the_release(tmp_path):
     fetch = FakeFetch()
-    rt = DownloadingRuntimes(tmp_path, fetch=fetch, run=RecordRun())
+    rt = CachedDownloads(tmp_path, fetch=fetch, run=RecordRun())
     with pytest.raises(ExecutionFailed) as err:  # the fake archive is not the real uv
         rt.uv_binary("linux")
     assert err.value.code == "CHECKSUM_MISMATCH"
@@ -334,7 +334,7 @@ def test_uv_checksum_is_pinned_not_read_from_the_release(tmp_path):
 
 
 def test_requirement_blocks_keep_hashes(tmp_path):
-    from toft_kit.runtimes import _requirement_blocks
+    from toft_kit.downloads import _requirement_blocks
 
     reqs = tmp_path / "r.txt"
     reqs.write_text(
@@ -349,18 +349,18 @@ def test_requirement_blocks_keep_hashes(tmp_path):
 def test_interrupted_wheel_copy_leaves_no_folder(tmp_path, oracle_kit, monkeypatch):
     import shutil
 
-    from toft_kit import runtimes
+    from toft_kit import downloads
 
     monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
 
     def broken_copy(*args, **kwargs):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(runtimes.shutil, "copytree", broken_copy)
-    rt = DownloadingRuntimes(tmp_path, fetch=no_fetch, run=RecordRun())
+    monkeypatch.setattr(downloads.shutil, "copytree", broken_copy)
+    rt = CachedDownloads(tmp_path, fetch=no_fetch, run=RecordRun())
     with pytest.raises(KeyboardInterrupt):
         rt.wheels(oracle_kit, "linux")
-    monkeypatch.setattr(runtimes.shutil, "copytree", shutil.copytree)
+    monkeypatch.setattr(downloads.shutil, "copytree", shutil.copytree)
     leftovers = list((tmp_path / "wheels").rglob("*"))
     assert not any(p.name == "linux" for p in leftovers)
 
@@ -370,7 +370,7 @@ def test_wheels_are_checked_against_their_resolved_hashes(tmp_path, oracle_kit, 
     that file: pip refuses any wheel whose hash differs."""
     monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
     run = RecordRun()
-    DownloadingRuntimes(tmp_path, fetch=no_fetch, run=run).wheels(oracle_kit, "linux")
+    CachedDownloads(tmp_path, fetch=no_fetch, run=run).wheels(oracle_kit, "linux")
     compile_cmd = next(c for c in run.calls if "compile" in c)
     download_cmd = next(c for c in run.calls if "download" in c)
     assert "--generate-hashes" in compile_cmd

@@ -78,7 +78,7 @@ INSTANT_CLIENT_NOTICE = (
 )
 
 
-class RuntimeProvider(Protocol):
+class Downloads(Protocol):
     def uv_binary(self, target: Target) -> Path: ...
 
     def python_dir(self, target: Target) -> Path: ...
@@ -217,7 +217,7 @@ def _filled(path: Path) -> bool:
     return path.is_dir() and any(path.iterdir())
 
 
-class DownloadingRuntimes:
+class CachedDownloads:
     def __init__(
         self,
         cache_dir: Path | None = None,
@@ -260,7 +260,7 @@ class DownloadingRuntimes:
             raise ExecutionFailed("UV_MISSING", "uv is not installed on this machine")
         return str(self.uv_binary(host))
 
-    # -- RuntimeProvider ---------------------------------------------------------------
+    # -- Downloads ---------------------------------------------------------------------
 
     def uv_binary(self, target: Target) -> Path:
         folder = self.cache_dir / "uv" / UV_VERSION / target
@@ -296,9 +296,9 @@ class DownloadingRuntimes:
                 if member is None:
                     raise missing
                 return z.read(member)
-        with tarfile.open(archive) as t:
-            found = next((m for m in t.getmembers() if m.name.rsplit("/", 1)[-1] == name), None)
-            extracted = t.extractfile(found) if found is not None else None
+        with tarfile.open(archive) as tar:
+            found = next((m for m in tar.getmembers() if m.name.rsplit("/", 1)[-1] == name), None)
+            extracted = tar.extractfile(found) if found is not None else None
             if extracted is None:
                 raise missing
             return extracted.read()

@@ -23,7 +23,7 @@ def test_list_kits_reads_tool_kit_metadata(make_kit, tmp_path):
         kit={"title": "Demo", "summary": "S", "engine": "demo", "script": "demo.py", "tags": ["x"]}
     )
     kits = list_kits(KitSource(tmp_path / "tools", "override"))
-    assert [(t.name, t.title, t.script, t.tags) for t in kits] == [
+    assert [(kit.name, kit.title, kit.script, kit.tags) for kit in kits] == [
         ("demo", "Demo", "demo.py", ("x",))
     ]
 
@@ -112,7 +112,7 @@ def test_committed_kits_have_placeholder_env_only():
 def test_kit_run_in_place_still_lists(make_kit, tmp_path):
     p = make_kit()
     (p / "uv.lock").write_text("version = 1\n")  # `uv run` in place creates it
-    assert [t.name for t in list_kits(KitSource(tmp_path / "tools", "override"))] == ["demo"]
+    assert [kit.name for kit in list_kits(KitSource(tmp_path / "tools", "override"))] == ["demo"]
 
 
 def test_one_bad_kit_does_not_hide_the_others(make_kit, tmp_path):
@@ -120,7 +120,7 @@ def test_one_bad_kit_does_not_hide_the_others(make_kit, tmp_path):
     make_kit(name="bad", files={"notes.txt": "x"})
     problems: list = []
     kits = list_kits(KitSource(tmp_path / "tools", "override"), problems=problems)
-    assert [t.name for t in kits] == ["good"]
+    assert [kit.name for kit in kits] == ["good"]
     assert [p.code for p in problems] == ["BAD_KIT"] and "notes.txt" in problems[0].message
 
 
@@ -159,7 +159,7 @@ def test_utils_folder_is_listed_with_kind_and_shape(make_kit, tmp_path):
     make_kit()
     _make_util(tmp_path / "utils", "uuidulid")
     src = KitSource(tmp_path / "tools", "checkout", tmp_path / "utils")
-    kits = {t.name: t for t in list_kits(src)}
+    kits = {kit.name: kit for kit in list_kits(src)}
     assert (kits["demo"].kind, kits["demo"].shape) == ("tool", None)
     assert (kits["uuidulid"].kind, kits["uuidulid"].shape) == ("utility", "oneshot")
     assert get_kit(src, "uuidulid").path == tmp_path / "utils" / "uuidulid"
@@ -170,7 +170,7 @@ def test_duplicate_name_across_tools_and_utils_is_a_problem(make_kit, tmp_path):
     _make_util(tmp_path / "utils", "same")
     src = KitSource(tmp_path / "tools", "checkout", tmp_path / "utils")
     problems: list = []
-    assert [t.name for t in list_kits(src, problems=problems)] == ["same"]
+    assert [kit.name for kit in list_kits(src, problems=problems)] == ["same"]
     assert problems[0].code == "BAD_KIT" and "tools/ and utils/" in problems[0].message
     with pytest.raises(InvalidInput) as e:
         get_kit(src, "same")
@@ -196,7 +196,7 @@ def test_bad_shape_is_rejected(tmp_path, shape):
 def test_override_reads_kind_from_pyproject(make_kit, tmp_path):
     _make_util(tmp_path / "tools", "u")
     make_kit()
-    kinds = {t.name: t.kind for t in list_kits(KitSource(tmp_path / "tools", "override"))}
+    kinds = {kit.name: kit.kind for kit in list_kits(KitSource(tmp_path / "tools", "override"))}
     assert kinds == {"demo": "tool", "u": "utility"}
 
 
@@ -210,7 +210,7 @@ def test_checkout_source_includes_utils(tmp_path):
 def test_declared_data_file_is_accepted_and_listed(make_kit, tmp_path):
     make_kit(files={"rules.toml": "x = 1\n", "README.md": "# r\n"}, kit={"data": ["rules.toml"]})
     (kit,) = list_kits(KitSource(tmp_path / "tools", "override"))
-    assert kit.extras == ("README.md", "rules.toml")
+    assert kit.other_files == ("README.md", "rules.toml")
 
 
 def test_declared_data_file_that_is_missing_is_rejected(make_kit, tmp_path):
@@ -255,4 +255,4 @@ def test_a_kits_tests_folder_is_allowed_and_not_one_of_its_files(make_kit, tmp_p
     (path / "tests").mkdir()
     (path / "tests" / "test_demo.py").write_text("def test_x():\n    pass\n", encoding="utf-8")
     (kit,) = list_kits(KitSource(tmp_path / "tools", "override"))
-    assert kit.extras == ("README.md",)
+    assert kit.other_files == ("README.md",)

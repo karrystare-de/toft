@@ -3,8 +3,8 @@
 #
 # Copies toolkit/tools/KIT (or toolkit/utils/KIT) without its tests/ to a fresh folder under
 # $RUNNER_TEMP, runs `uv run KIT.py ARGS...` there, and fails unless the kit exits with
-# EXPECTED_EXIT. Settings come from the environment, which wins over the kit's .env. The live
-# jobs in .github/workflows/toolkit-live.yml call it as `bash toolkit/template/live.sh ...`;
+# EXPECTED_EXIT. Settings come from environment variables, which win over the kit's .env. The
+# live jobs in .github/workflows/toolkit-live.yml call it as `bash toolkit/template/live.sh ...`;
 # template/changed_items.py finds the kits a job runs by that call.
 set -euo pipefail
 

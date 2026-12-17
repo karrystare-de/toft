@@ -7,9 +7,9 @@
   offline. The venv is created on first run from those files, without network. Optionally
   Oracle Instant Client for thick mode.
 
-Symlinks inside bundled runtimes: Linux bundles keep links that point inside the tree, as
-relative links (``unzip`` restores them). Windows bundles store the linked file instead. Links
-to directories outside the tree and broken links are dropped.
+Symlinks inside the bundled Python and client: Linux bundles keep links that point inside the
+tree, as relative links (``unzip`` restores them). Windows bundles store the linked file
+instead. Links to directories outside the tree and broken links are dropped.
 
 Everything is validated before anything is written, and the zip is written to a temporary
 file and moved into place, so a failed build never leaves a half-written zip behind.
@@ -30,11 +30,11 @@ from typing import TYPE_CHECKING, Literal
 
 from toft_kit import __version__
 from toft_kit.catalog import Kit, env_entries, env_lines_not_understood, is_placeholder
+from toft_kit.downloads import PYTHON_VERSION
 from toft_kit.errors import InvalidInput
-from toft_kit.runtimes import PYTHON_VERSION
 
 if TYPE_CHECKING:
-    from toft_kit.runtimes import RuntimeProvider
+    from toft_kit.downloads import Downloads
 
 Mode = Literal["slim", "box", "package"]
 Target = Literal["linux", "windows"]
@@ -45,7 +45,7 @@ FILE_MODE = 0o644
 EXEC_MODE = 0o755
 LINK_MODE = 0o120777
 # uv bookkeeping in a managed-Python folder that must not travel.
-RUNTIME_SKIP = frozenset({".lock", ".temp", ".gitignore"})
+PYTHON_SKIP = frozenset({".lock", ".temp", ".gitignore"})
 # Files that are zips themselves; the bundle stores them as they are.
 ALREADY_COMPRESSED = (".whl", ".zip")
 PACKAGE_UV_SETTINGS = (
@@ -390,7 +390,7 @@ def build(
     out_dir: Path = Path("dist"),
     force: bool = False,
     with_client: bool = False,
-    runtimes: RuntimeProvider | None = None,
+    downloads: Downloads | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> BuildResult:
     mode, target = _validate(kit, mode, target, with_client)
@@ -404,20 +404,20 @@ def build(
     say = progress or (lambda message: None)
     uv = python = wheels = client = None
     if mode != "slim":
-        if runtimes is None:
-            from toft_kit.runtimes import DownloadingRuntimes
+        if downloads is None:
+            from toft_kit.downloads import CachedDownloads
 
-            runtimes = DownloadingRuntimes()
+            downloads = CachedDownloads()
         say(f"getting uv for {target}")
-        uv = runtimes.uv_binary(target)
+        uv = downloads.uv_binary(target)
         if mode == "package":
             say(f"getting Python for {target}")
-            python = runtimes.python_dir(target)
+            python = downloads.python_dir(target)
             say(f"getting wheels for {target}")
-            wheels = runtimes.wheels(kit, target)
+            wheels = downloads.wheels(kit, target)
             if with_client:
                 say(f"getting Oracle Instant Client for {target}")
-                client = runtimes.instant_client(target)
+                client = downloads.instant_client(target)
 
     commit, dirty = git_state(kit.path)
     warnings: list[str] = []
@@ -446,8 +446,8 @@ def build(
             }
             pyproject = stamp_pyproject(pyproject, build_stamp)
             writer.add_bytes("pyproject.toml", pyproject.encode())
-            for extra in kit.extras:
-                writer.add_file(extra, kit.path / extra)
+            for name in kit.other_files:
+                writer.add_file(name, kit.path / name)
             if uv is not None:
                 writer.add_file(uv.name, uv, executable=True)
                 if target == "windows":
@@ -463,7 +463,7 @@ def build(
                     )
             keep_links = target == "linux"
             if python is not None:
-                writer.add_tree("python", python, keep_links=keep_links, skip=RUNTIME_SKIP)
+                writer.add_tree("python", python, keep_links=keep_links, skip=PYTHON_SKIP)
             if wheels is not None:
                 # A kit with no dependencies still needs the folder: uv reads find-links.
                 writer.add_dir("wheels")

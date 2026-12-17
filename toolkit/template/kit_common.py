@@ -738,7 +738,7 @@ def _dependency_names() -> list[str]:
 
 def _driver_imports(tops: set[str]) -> list[str]:
     """The modules this script loads with require_driver("..."), when a dependency or the
-    standard library provides them. Optional extras (installed with --with) are left out."""
+    standard library provides them. Optional dependencies (installed with --with) are left out."""
     try:
         source = Path(__file__).read_text(encoding="utf-8")
     except OSError:

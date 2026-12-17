@@ -60,7 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _print_list(data: dict[str, Any]) -> None:
     kits = data["kits"]
-    width = max((len(t["name"]) for t in kits), default=4)
+    width = max((len(kit["name"]) for kit in kits), default=4)
     for kit in kits:
         print(f"{kit['name']:<{width}}  {kit['kind']:<7}  {kit['engine']:<8}  {kit['summary']}")
     if not kits:

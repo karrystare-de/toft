@@ -120,17 +120,17 @@ def description(script: Path) -> str:
     return "\n\n".join(text).replace("``", "`")
 
 
-def folder_files(script: Path, kit: dict) -> str:
+def folder_files(script: Path, table: dict) -> str:
     """ "`x.py` and `pyproject.toml`", with the declared data files between them."""
-    names = [script.name, *kit.get("data", [])]
+    names = [script.name, *table.get("data", [])]
     return ", ".join(f"`{n}`" for n in names) + " and `pyproject.toml`"
 
 
 def render(tool: str, notes: str) -> str:
     folder = TOOLS_DIR / tool
     meta = tomllib.loads((folder / "pyproject.toml").read_text(encoding="utf-8"))
-    kit = meta["tool"]["kit"]
-    script = folder / kit["script"]
+    table = meta["tool"]["kit"]
+    script = folder / table["script"]
     deps = meta["project"].get("dependencies", [])
     checks, covers = tools_table().get(tool, ("", ""))
     entries = env_entries(folder / ".env")
@@ -138,21 +138,21 @@ def render(tool: str, notes: str) -> str:
     secret_keys = [k for k, _ in entries if k.endswith(("PASSWORD", "TOKEN"))]
     example_key = secret_keys[0] if secret_keys else (entries[0][0] if entries else "KEY")
     write_keys = [k for k, _ in entries if WRITE_KEYS.search(k)]
-    glibc = kit.get("glibc")
-    out: list[str] = [f"# {kit['title']}", "", kit["summary"], "", GENERATED, ""]
+    glibc = table.get("glibc")
+    out: list[str] = [f"# {table['title']}", "", table["summary"], "", GENERATED, ""]
 
     out += ["## What it is", ""]
-    out += [description(script) or kit["summary"], ""]
+    out += [description(script) or table["summary"], ""]
     if checks:
         out += [f"**Checks:** {checks}.", ""]
     if covers:
         out += [f"**Also works with:** {covers}.", ""]
     out += [
         f"**Driver:** {', '.join(f'`{d}`' for d in deps) or 'Python standard library only'}. "
-        f"**Tags:** {', '.join(kit.get('tags', []))}.",
+        f"**Tags:** {', '.join(table.get('tags', []))}.",
         "",
         "It is one of toft's instant toolkit's tools: a folder with this README, `.env`, "
-        f"{folder_files(script, kit)}, and nothing else. It does not need toft.",
+        f"{folder_files(script, table)}, and nothing else. It does not need toft.",
         "",
     ]
 
@@ -197,7 +197,7 @@ def render(tool: str, notes: str) -> str:
             "Linux bundles need glibc 2.17 or newer (RHEL 7 and later). Alpine is not supported.",
             "",
         ]
-    if kit.get("client"):
+    if table.get("client"):
         out += [
             "Package mode can add Oracle Instant Client for thick mode: "
             f"`kit bundle {tool} --mode package --with-client`, then uncomment the two lines at "
@@ -386,24 +386,24 @@ def render_utility(name: str, notes: str) -> str:
     """README for a utility in toolkit/utils."""
     folder = UTILS_DIR / name
     meta = tomllib.loads((folder / "pyproject.toml").read_text(encoding="utf-8"))
-    kit = meta["tool"]["kit"]
-    script = folder / kit["script"]
+    table = meta["tool"]["kit"]
+    script = folder / table["script"]
     deps = meta["project"].get("dependencies", [])
     entries = env_entries(folder / ".env")
     module = _load(script)
     examples = getattr(module, "EXAMPLES", ())
     errors = getattr(module, "ERRORS", ())
-    shape = kit["shape"]
-    out: list[str] = [f"# {kit['title']}", "", kit["summary"], "", GENERATED, ""]
-    out += ["## What it is", "", description(script) or kit["summary"], ""]
+    shape = table["shape"]
+    out: list[str] = [f"# {table['title']}", "", table["summary"], "", GENERATED, ""]
+    out += ["## What it is", "", description(script) or table["summary"], ""]
     out += [
         f"**Shape:** {shape}. {SHAPE_TEXT[shape]}",
         "",
         f"**Needs:** {', '.join(f'`{d}`' for d in deps) or 'Python standard library only'}. "
-        f"**Tags:** {', '.join(kit.get('tags', []))}.",
+        f"**Tags:** {', '.join(table.get('tags', []))}.",
         "",
         "It is one of toft's instant toolkit's utilities: a folder with this README, `.env`, "
-        f"{folder_files(script, kit)}, and nothing else. It does not need toft.",
+        f"{folder_files(script, table)}, and nothing else. It does not need toft.",
         "",
     ]
     out += [
@@ -533,8 +533,8 @@ def utils(utils_dir: Path = UTILS_DIR) -> list[str]:
 
 def sync(*, check: bool) -> list[str]:
     stale = []
-    jobs = [(t, TOOLS_DIR, render) for t in tools()] + [
-        (u, UTILS_DIR, render_utility) for u in utils()
+    jobs = [(name, TOOLS_DIR, render) for name in tools()] + [
+        (name, UTILS_DIR, render_utility) for name in utils()
     ]
     for name, root, renderer in jobs:
         path = root / name / "README.md"

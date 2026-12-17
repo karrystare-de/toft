@@ -46,7 +46,7 @@ class Kit:
     client: str | None
     dependencies: tuple[str, ...]
     # Optional files the kit has (README.md, declared data), bundled with it.
-    extras: tuple[str, ...] = ()
+    other_files: tuple[str, ...] = ()
     # Oldest glibc the Linux package supports, as "2.28"; None means manylinux2014 (2.17).
     glibc: str | None = None
     # "tool" (a connection check) or "utility"; utilities also have a shape.
@@ -125,19 +125,19 @@ def _load_kit(path: Path) -> Kit:
         data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as exc:
         raise InvalidInput("BAD_KIT", f"{path.name}: pyproject.toml is not valid TOML") from exc
-    kit = data.get("tool", {}).get("kit")
-    if not isinstance(kit, dict) or not kit.get("script"):
+    table = data.get("tool", {}).get("kit")
+    if not isinstance(table, dict) or not table.get("script"):
         raise InvalidInput("BAD_KIT", f"{path.name}: pyproject.toml has no [tool.kit] script")
-    script = str(kit["script"])
-    data_files = _data_files(path, kit, script)
+    script = str(table["script"])
+    data_files = _data_files(path, table, script)
     expected = {".env", script, "pyproject.toml", *data_files}
     present = {
         p.name
         for p in path.iterdir()
         if not (p.is_dir() and p.name in IGNORED_DIRS) and p.name not in IGNORED_FILES
     }
-    extras = tuple(f for f in OPTIONAL_FILES if f in present)
-    present -= set(extras)
+    other_files = tuple(f for f in OPTIONAL_FILES if f in present)
+    present -= set(other_files)
     if present != expected:
         extra = sorted(present - expected)
         missing = sorted(expected - present)
@@ -153,13 +153,13 @@ def _load_kit(path: Path) -> Kit:
             "BAD_KIT",
             f"{path.name}: a kit has exactly .env, {script} and pyproject.toml ({detail})",
         )
-    glibc = str(kit["glibc"]) if kit.get("glibc") else None
+    glibc = str(table["glibc"]) if table.get("glibc") else None
     if glibc is not None and not re.fullmatch(r"2\.\d{2}", glibc):
         raise InvalidInput("BAD_KIT", f'{path.name}: [tool.kit] glibc must look like "2.28"')
-    kind = str(kit.get("kind", "tool"))
+    kind = str(table.get("kind", "tool"))
     if kind not in KINDS:
         raise InvalidInput("BAD_KIT", f"{path.name}: [tool.kit] kind must be tool or utility")
-    shape = str(kit["shape"]) if kit.get("shape") else None
+    shape = str(table["shape"]) if table.get("shape") else None
     if kind == "utility" and shape not in SHAPES:
         raise InvalidInput(
             "BAD_KIT", f"{path.name}: a utility needs [tool.kit] shape = check, oneshot or server"
@@ -169,23 +169,23 @@ def _load_kit(path: Path) -> Kit:
     return Kit(
         name=path.name,
         path=path,
-        title=str(kit.get("title", path.name)),
-        summary=str(kit.get("summary", "")),
-        engine=str(kit.get("engine", "")),
+        title=str(table.get("title", path.name)),
+        summary=str(table.get("summary", "")),
+        engine=str(table.get("engine", "")),
         script=script,
-        tags=tuple(str(t) for t in kit.get("tags", [])),
-        client=str(kit["client"]) if kit.get("client") else None,
-        dependencies=tuple(str(d) for d in data.get("project", {}).get("dependencies", [])),
+        tags=tuple(str(tag) for tag in table.get("tags", [])),
+        client=str(table["client"]) if table.get("client") else None,
+        dependencies=tuple(str(dep) for dep in data.get("project", {}).get("dependencies", [])),
         glibc=glibc,
-        extras=extras + data_files,
+        other_files=other_files + data_files,
         kind=kind,
         shape=shape,
     )
 
 
-def _data_files(path: Path, kit: dict, script: str) -> tuple[str, ...]:
+def _data_files(path: Path, table: dict, script: str) -> tuple[str, ...]:
     """Files declared in ``[tool.kit] data``: plain names in the folder, shipped with it."""
-    declared = kit.get("data", [])
+    declared = table.get("data", [])
     if not isinstance(declared, list) or not all(isinstance(d, str) for d in declared):
         raise InvalidInput("BAD_KIT", f"{path.name}: [tool.kit] data must be a list of names")
     reserved = {".env", script, "pyproject.toml", *OPTIONAL_FILES}
@@ -234,7 +234,7 @@ def list_kits(source: KitSource, *, problems: list[InvalidInput] | None = None) 
                 )
                 continue
             kits[kit.name] = kit
-    return sorted(kits.values(), key=lambda t: t.name)
+    return sorted(kits.values(), key=lambda kit: kit.name)
 
 
 def get_kit(source: KitSource, name: str) -> Kit:

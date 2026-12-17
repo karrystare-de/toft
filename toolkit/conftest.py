@@ -106,7 +106,7 @@ def make_kit_in_git_repo(tmp_path, make_kit):
 
 @pytest.fixture(autouse=True)
 def _no_proxy_env(monkeypatch):
-    """Kits check the proxy from the environment; tests must not depend on the runner's."""
+    """Kits read the proxy from environment variables; tests must not depend on the runner's."""
     for name in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY"):
         monkeypatch.delenv(name, raising=False)
         monkeypatch.delenv(name.lower(), raising=False)

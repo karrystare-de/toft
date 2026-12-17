@@ -162,7 +162,7 @@ def test_toolkit_ci_runs_the_checks_on_linux_and_windows():
         "kit bundle",
     ):
         assert command in text, command
-    assert "TOFT_KIT_CACHE" in text and "toolkit/src/toft_kit/runtimes.py" in text
+    assert "TOFT_KIT_CACHE" in text and "toolkit/src/toft_kit/downloads.py" in text
 
 
 def test_the_toolkit_ci_names_are_not_the_required_checks():

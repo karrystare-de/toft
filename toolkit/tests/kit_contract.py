@@ -63,7 +63,7 @@ def metadata_problems(folder: Path, kind: str) -> list[str]:
         meta = tomllib.loads((folder / "pyproject.toml").read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as exc:
         return [f"pyproject.toml cannot be read ({type(exc).__name__})"]
-    project, kit = meta.get("project", {}), meta.get("tool", {}).get("kit", {})
+    project, table = meta.get("project", {}), meta.get("tool", {}).get("kit", {})
     found = []
     if not _NAME.fullmatch(name):
         found.append("the folder name must be lower-case letters and digits")
@@ -73,14 +73,14 @@ def metadata_problems(folder: Path, kind: str) -> list[str]:
         found.append('[project] requires-python must be ">=3.12,<3.13"')
     if meta.get("tool", {}).get("uv", {}).get("package") is not False:
         found.append("[tool.uv] package must be false")
-    if kit.get("script") != f"{name}.py":
+    if table.get("script") != f"{name}.py":
         found.append(f'[tool.kit] script must be "{name}.py"')
-    missing = [key for key in ("title", "summary", "engine", "tags") if not kit.get(key)]
+    missing = [key for key in ("title", "summary", "engine", "tags") if not table.get(key)]
     if missing:
         found.append(f"[tool.kit] needs {', '.join(missing)}")
-    if kit.get("kind", "tool") != kind:
+    if table.get("kind", "tool") != kind:
         found.append(f'[tool.kit] kind must be "{kind}"')
-    if kind == "utility" and kit.get("shape") not in SHAPES:
+    if kind == "utility" and table.get("shape") not in SHAPES:
         found.append(f"[tool.kit] shape must be one of {', '.join(SHAPES)}")
     for dependency in project.get("dependencies", []):
         if ">=" not in dependency or "<" not in dependency.replace("<=", ""):
@@ -161,8 +161,8 @@ def readme_problems(path: Path, kind: str) -> list[str]:
 
 
 def _run(script: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    # Plain Python with no dependency installed, and an environment without the caller's
-    # settings, so only the kit's own .env counts.
+    # Plain Python with no dependency installed, and none of the caller's environment
+    # variables, so only the kit's own .env counts.
     env = {"PATH": "", "SYSTEMROOT": os.environ.get("SYSTEMROOT", "")}
     return subprocess.run(
         [sys.executable, str(script), *args],

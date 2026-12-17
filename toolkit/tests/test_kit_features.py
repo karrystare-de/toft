@@ -27,7 +27,7 @@ def test_list_filters_by_tag_and_engine(make_kit, tmp_path):
     make_kit("a", kit={"tags": ["database", "sql"], "engine": "pg"})
     make_kit("b", kit={"tags": ["messaging"], "engine": "kafka"})
     kits_dir = tmp_path / "tools"
-    names = lambda **kw: [t["name"] for t in api.list_kits(kits_dir=kits_dir, **kw)["kits"]]  # noqa: E731
+    names = lambda **kw: [kit["name"] for kit in api.list_kits(kits_dir=kits_dir, **kw)["kits"]]  # noqa: E731
     assert names(tag="SQL") == ["a"] and names(engine="kafka") == ["b"] and names() == ["a", "b"]
 
 

@@ -189,7 +189,7 @@ values could be committed.
   job for its family) if your tool's server runs in a container: one good run with `--all`,
   one wrong password (exit 3), and one bad setting (exit 2). Run the tool with
   `bash toolkit/template/live.sh <tool> <exit> [args...]`, which runs a fresh copy of it with
-  the step's environment; the picker finds the kits a job runs by that call.
+  the step's `env` settings; the picker finds the kits a job runs by that call.
 
 ## How tools reach users
 

@@ -18,7 +18,7 @@ NEEDS_SYMLINKS = pytest.mark.skipif(
 )
 
 
-class FakeRuntimes:
+class FakeDownloads:
     def __init__(self, root: Path, symlinks: bool = False):
         self.root = root
         self.symlinks = symlinks
@@ -62,21 +62,21 @@ class FakeRuntimes:
 
 
 @pytest.fixture
-def fake_runtimes(tmp_path):
-    return FakeRuntimes(tmp_path / "rt")
+def fake_downloads(tmp_path):
+    return FakeDownloads(tmp_path / "rt")
 
 
 @pytest.fixture
-def fake_runtimes_with_symlink(tmp_path):
-    return FakeRuntimes(tmp_path / "rt", symlinks=True)
+def fake_downloads_with_symlink(tmp_path):
+    return FakeDownloads(tmp_path / "rt", symlinks=True)
 
 
 def _mode(z, name):
     return z.getinfo(name).external_attr >> 16
 
 
-def test_box_linux_contents_and_exec_bits(oracle_kit, tmp_path, fake_runtimes):
-    r = build(oracle_kit, mode="box", target="linux", out_dir=tmp_path, runtimes=fake_runtimes)
+def test_box_linux_contents_and_exec_bits(oracle_kit, tmp_path, fake_downloads):
+    r = build(oracle_kit, mode="box", target="linux", out_dir=tmp_path, downloads=fake_downloads)
     z = zipfile.ZipFile(r.path)
     names = set(z.namelist())
     assert r.path.name == "oracle-box-linux.zip" and r.run_command == "./run.sh"
@@ -89,18 +89,20 @@ def test_box_linux_contents_and_exec_bits(oracle_kit, tmp_path, fake_runtimes):
         "oracle/pyproject.toml",
     } == names
     assert _mode(z, "oracle/uv") & 0o111 and _mode(z, "oracle/run.sh") & 0o111
-    assert "python" not in fake_runtimes.calls and "wheels" not in fake_runtimes.calls
+    assert "python" not in fake_downloads.calls and "wheels" not in fake_downloads.calls
 
 
-def test_box_windows_uses_exe_and_cmd(oracle_kit, tmp_path, fake_runtimes):
-    r = build(oracle_kit, mode="box", target="windows", out_dir=tmp_path, runtimes=fake_runtimes)
+def test_box_windows_uses_exe_and_cmd(oracle_kit, tmp_path, fake_downloads):
+    r = build(oracle_kit, mode="box", target="windows", out_dir=tmp_path, downloads=fake_downloads)
     names = set(zipfile.ZipFile(r.path).namelist())
     assert {"oracle/uv.exe", "oracle/run.cmd"} <= names and r.run_command == "run.cmd"
     assert "oracle/run.sh" not in names
 
 
-def test_package_contains_python_and_wheels_and_offline_toml(oracle_kit, tmp_path, fake_runtimes):
-    r = build(oracle_kit, mode="package", target="linux", out_dir=tmp_path, runtimes=fake_runtimes)
+def test_package_contains_python_and_wheels_and_offline_toml(oracle_kit, tmp_path, fake_downloads):
+    r = build(
+        oracle_kit, mode="package", target="linux", out_dir=tmp_path, downloads=fake_downloads
+    )
     z = zipfile.ZipFile(r.path)
     names = z.namelist()
     assert "oracle/python/cpython-3.12.13-fake/bin/python3.12" in names
@@ -118,10 +120,12 @@ def test_package_contains_python_and_wheels_and_offline_toml(oracle_kit, tmp_pat
     assert z.read("oracle/.env") == (oracle_kit.path / ".env").read_bytes()
 
 
-def test_package_stores_wheels_without_compressing_them_again(oracle_kit, tmp_path, fake_runtimes):
+def test_package_stores_wheels_without_compressing_them_again(oracle_kit, tmp_path, fake_downloads):
     """A wheel is a zip already: deflating it again cost a third of each bundle's build time and
     saved about 1% of its size. Everything else is still deflated."""
-    r = build(oracle_kit, mode="package", target="linux", out_dir=tmp_path, runtimes=fake_runtimes)
+    r = build(
+        oracle_kit, mode="package", target="linux", out_dir=tmp_path, downloads=fake_downloads
+    )
     z = zipfile.ZipFile(r.path)
     kinds = {i.filename: i.compress_type for i in z.infolist() if not i.is_dir()}
     wheel = "oracle/wheels/oracledb-3.4.0-cp312-cp312-fake.whl"
@@ -129,9 +133,9 @@ def test_package_stores_wheels_without_compressing_them_again(oracle_kit, tmp_pa
     assert set(kinds.values()) == {zipfile.ZIP_DEFLATED}
 
 
-def test_source_pyproject_untouched(oracle_kit, tmp_path, fake_runtimes):
+def test_source_pyproject_untouched(oracle_kit, tmp_path, fake_downloads):
     before = (oracle_kit.path / "pyproject.toml").read_bytes()
-    build(oracle_kit, mode="package", target="linux", out_dir=tmp_path, runtimes=fake_runtimes)
+    build(oracle_kit, mode="package", target="linux", out_dir=tmp_path, downloads=fake_downloads)
     assert (oracle_kit.path / "pyproject.toml").read_bytes() == before
 
 
@@ -140,13 +144,13 @@ def test_package_pyproject_adds_section_when_missing():
     assert out["tool"]["uv"]["offline"] is True and out["project"]["name"] == "x"
 
 
-def test_with_client_adds_instantclient_and_env_hint(oracle_kit, tmp_path, fake_runtimes):
+def test_with_client_adds_instantclient_and_env_hint(oracle_kit, tmp_path, fake_downloads):
     r = build(
         oracle_kit,
         mode="package",
         target="windows",
         out_dir=tmp_path,
-        runtimes=fake_runtimes,
+        downloads=fake_downloads,
         with_client=True,
     )
     z = zipfile.ZipFile(r.path)
@@ -155,16 +159,16 @@ def test_with_client_adds_instantclient_and_env_hint(oracle_kit, tmp_path, fake_
     assert "# ORACLE_CLIENT_LIB_DIR=./instantclient" in env and "# ORACLE_MODE=thick" in env
 
 
-def test_box_and_package_need_target(oracle_kit, tmp_path, fake_runtimes, monkeypatch):
+def test_box_and_package_need_target(oracle_kit, tmp_path, fake_downloads, monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")
     with pytest.raises(InvalidInput) as e:
-        build(oracle_kit, mode="box", out_dir=tmp_path, runtimes=fake_runtimes)
+        build(oracle_kit, mode="box", out_dir=tmp_path, downloads=fake_downloads)
     assert e.value.code == "TARGET_REQUIRED"
 
 
-def test_default_target_is_current_os(oracle_kit, tmp_path, fake_runtimes, monkeypatch):
+def test_default_target_is_current_os(oracle_kit, tmp_path, fake_downloads, monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
-    r = build(oracle_kit, mode="box", out_dir=tmp_path, runtimes=fake_runtimes)
+    r = build(oracle_kit, mode="box", out_dir=tmp_path, downloads=fake_downloads)
     assert r.target == "linux" and r.path.name == "oracle-box-linux.zip"
 
 
@@ -191,13 +195,13 @@ def test_wrappers_quote_paths():
 
 
 @NEEDS_SYMLINKS
-def test_linux_package_keeps_relative_links_only(oracle_kit, tmp_path, fake_runtimes_with_symlink):
+def test_linux_package_keeps_relative_links_only(oracle_kit, tmp_path, fake_downloads_with_symlink):
     r = build(
         oracle_kit,
         mode="package",
         target="linux",
         out_dir=tmp_path,
-        runtimes=fake_runtimes_with_symlink,
+        downloads=fake_downloads_with_symlink,
     )
     z = zipfile.ZipFile(r.path)
     links = {
@@ -212,43 +216,45 @@ def test_linux_package_keeps_relative_links_only(oracle_kit, tmp_path, fake_runt
 
 
 @NEEDS_SYMLINKS
-def test_windows_package_has_no_link_entries(oracle_kit, tmp_path, fake_runtimes_with_symlink):
+def test_windows_package_has_no_link_entries(oracle_kit, tmp_path, fake_downloads_with_symlink):
     r = build(
         oracle_kit,
         mode="package",
         target="windows",
         out_dir=tmp_path,
-        runtimes=fake_runtimes_with_symlink,
+        downloads=fake_downloads_with_symlink,
     )
     z = zipfile.ZipFile(r.path)
     assert not any(((i.external_attr >> 16) & 0o170000) == S_IFLNK for i in z.infolist())
     assert z.read("oracle/python/cpython-3.12.13-fake/bin/python3") == b"py"
 
 
-def test_progress_messages(oracle_kit, tmp_path, fake_runtimes):
+def test_progress_messages(oracle_kit, tmp_path, fake_downloads):
     seen: list[str] = []
     build(
         oracle_kit,
         mode="package",
         target="linux",
         out_dir=tmp_path,
-        runtimes=fake_runtimes,
+        downloads=fake_downloads,
         progress=seen.append,
     )
     assert any("uv" in s for s in seen) and any("Python" in s for s in seen)
 
 
-def test_failed_runtime_leaves_no_zip(oracle_kit, tmp_path, fake_runtimes):
+def test_failed_download_leaves_no_zip(oracle_kit, tmp_path, fake_downloads):
     def boom(target):
         raise RuntimeError("network down")
 
-    fake_runtimes.python_dir = boom
+    fake_downloads.python_dir = boom
     with pytest.raises(RuntimeError):
-        build(oracle_kit, mode="package", target="linux", out_dir=tmp_path, runtimes=fake_runtimes)
+        build(
+            oracle_kit, mode="package", target="linux", out_dir=tmp_path, downloads=fake_downloads
+        )
     assert os.listdir(tmp_path) == [] or not any(tmp_path.glob("*.zip*"))
 
 
-def test_uncommented_client_block_turns_on_thick_mode(oracle_kit, tmp_path, fake_runtimes):
+def test_uncommented_client_block_turns_on_thick_mode(oracle_kit, tmp_path, fake_downloads):
     import importlib.util
 
     r = build(
@@ -256,7 +262,7 @@ def test_uncommented_client_block_turns_on_thick_mode(oracle_kit, tmp_path, fake
         mode="package",
         target="linux",
         out_dir=tmp_path,
-        runtimes=fake_runtimes,
+        downloads=fake_downloads,
         with_client=True,
     )
     env_text = zipfile.ZipFile(r.path).read("oracle/.env").decode()

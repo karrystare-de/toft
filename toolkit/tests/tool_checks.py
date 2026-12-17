@@ -53,7 +53,7 @@ class Auth(types.SimpleNamespace):
     def __init__(self):
         super().__init__(
             BasicAuthentication=lambda u, p: ("basic", u),
-            JWTAuthentication=lambda t: ("jwt",),
+            JWTAuthentication=lambda token: ("jwt",),
             CertificateAuthentication=lambda c, k: ("cert", c, k),
         )
 
