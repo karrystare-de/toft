@@ -16,7 +16,7 @@ from toft.artifacts.catalog import (
     LinkRow,
     Stage,
 )
-from toft.artifacts.levels import RUN, Found, Levels, as_seen
+from toft.artifacts.levels import RUN, UNREAD, Found, Levels, as_seen
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Request
@@ -156,6 +156,7 @@ class Get(Read):
     @staticmethod
     def by_name(levels: Levels, type_: str | None, name: str) -> Found:
         at = levels.where(name)
+        levels.stop_if_left_out(at)
         rows = at.catalog.named(fields.name_key(at.key), type_) if at.catalog else []
         if not rows:
             raise HandlerError(
@@ -302,6 +303,8 @@ class Related(Read):
             if not result.ok:
                 return "run", "", "missing"
             return "run", str(result.report["operation"]), str(result.report["status"])
+        if levels.unread(target):
+            return "-", "", UNREAD
         found = levels.find(target)
         if found is None:
             return "-", "", "missing"

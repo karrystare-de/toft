@@ -11,11 +11,12 @@ from pathlib import Path
 import pytest
 
 from toft.artifacts.catalog import MIGRATIONS, ArtifactCatalog
+from toft.cli import main
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import TenantContext, toft_home
 from toft.session import Session
 
-from .conftest import ok, reg
+from .conftest import err, ok, reg
 
 
 def catalog_path(home: Path, tenant: str = "acme") -> Path:
@@ -127,23 +128,93 @@ def test_doctor_finds_an_index_out_of_step_and_repair_writes_it_again(s, home):
     assert s.dispatch("artifacts.doctor").warnings == ()
 
 
-def test_personal_s_old_catalog_is_brought_up_to_date_by_a_personal_session(home):
-    """A tenant reads personal's catalog read-only, so it never migrates it: until personal's
-    own session opens it, a search or graph from a tenant leaves personal out, with a warning
-    that says how to bring it in."""
+UPGRADE = "toft --tenant personal artifacts doctor"
+
+
+def outdate(path: Path) -> None:
+    """Mark a catalog as an older toft left it, a version behind this toft's (its tables
+    stay: a tenant only reads it)."""
+    con = sqlite3.connect(path, autocommit=True)
+    try:
+        con.execute(f"PRAGMA user_version = {len(MIGRATIONS) - 1}")
+    finally:
+        con.close()
+
+
+def left_out(result) -> None:
+    """`result` succeeded, with one warning: personal is left out, and how to bring it in."""
+    assert result.ok, result.errors
+    (w,) = result.warnings
+    assert w.code == "CATALOG_OUTDATED" and UPGRADE in (w.hint or ""), result.warnings
+
+
+def test_every_read_from_a_tenant_leaves_an_outdated_personal_out_with_one_warning(home):
+    """A tenant reads personal's catalog read-only, so it never migrates it: until a personal
+    session opens it, every read from a tenant leaves personal out, with a warning that says
+    how to bring it in; only a read that names a personal artifact stops."""
+    with Session("personal") as p:
+        theirs = reg(p, "plum notes", "note")
+    with Session("acme") as s:
+        mine = reg(s, "plum pie")
+        link = {"source": mine, "type": "references", "target": f"personal:{theirs}"}
+        ok(s.dispatch("artifacts.link", **link))
+    outdate(catalog_path(home, "personal"))
+    with Session("acme") as s:
+        result = s.dispatch("artifacts.search", text="plum")
+        left_out(result)
+        assert [r["id"] for r in result.report["artifacts"]] == [mine]
+        for args in ({}, {"id": mine, "depth": 2}):
+            result = s.dispatch("artifacts.graph", **args)
+            left_out(result)
+            assert [n["id"] for n in result.report["nodes"]] == [mine]
+        result = s.dispatch("artifacts.related", id=mine, depth=2)
+        left_out(result)
+        (line,) = result.report["links"]
+        assert (line["id"], line["status"]) == (f"personal:{theirs}", "unread")
+        left_out(s.dispatch("artifacts.find", name="personal:"))
+        assert s.dispatch("artifacts.find").warnings == ()  # the tenant's alone: personal unread
+        left_out(s.dispatch("artifacts.names"))
+        e = err(s.dispatch("artifacts.get", id=f"personal:{theirs}"), "CATALOG_OUTDATED")
+        assert UPGRADE in e.hint
+        found = s.dispatch("artifacts.doctor")
+        left_out(found)  # a finding, never a failure; the link to personal is not broken
+        assert [f["code"] for f in found.report["findings"]] == ["CATALOG_OUTDATED"]
+        repaired = s.dispatch("artifacts.doctor", repair=True)
+        assert [r["outcome"] for r in repaired.report["repaired"]] == ["failed"]
+        assert UPGRADE in repaired.errors[0].hint
+        assert ok(s.dispatch("artifacts.get", id=mine))["links_out"] == 1  # none dropped
+
+
+def old_personal(home: Path) -> None:
+    """Personal's catalog as ticket 13 made it, holding one note, plum (`01OLD`)."""
     with Ticket13(catalog_path(home, "personal")) as old:
         old.execute(
             "INSERT INTO artifacts (id, type, module, name, name_key, created_at, updated_at) "
             "VALUES ('01OLD', 'note', 'maker', 'plum', 'plum', '2026-12-01', '2026-12-01')"
         )
+
+
+def test_the_command_the_warning_names_brings_personal_back_into_a_tenant_s_reads(home, capsys):
+    old_personal(home)
+    with Session("acme") as s:
+        left_out(s.dispatch("artifacts.search", text="plum"))
+    assert main(UPGRADE.split()[1:]) == 0
+    capsys.readouterr()
+    with Session("acme") as s:
+        result = s.dispatch("artifacts.search", text="plum")
+        assert result.warnings == ()
+        assert [r["id"] for r in ok(result)["artifacts"]] == ["personal:01OLD"]
+
+
+def test_personal_s_old_catalog_is_brought_up_to_date_by_a_personal_session(home):
+    """A catalog ticket 13 made, in personal: left out from a tenant until a personal session
+    migrates it."""
+    old_personal(home)
     with Session("acme") as s:
         mine = reg(s, "plum pie")
-        for op, args in (("artifacts.search", {"text": "plum"}), ("artifacts.graph", {})):
-            result = s.dispatch(op, **args)
-            (w,) = result.warnings
-            assert w.code == "CATALOG_OUTDATED" and "personal session" in (w.hint or "")
-            rows = ok(result)["artifacts" if op == "artifacts.search" else "nodes"]
-            assert [r["id"] for r in rows] == [mine]  # the tenant's own, still
+        result = s.dispatch("artifacts.search", text="plum")
+        left_out(result)
+        assert [r["id"] for r in result.report["artifacts"]] == [mine]
     with Session("personal") as p:
         assert [r["id"] for r in ok(p.dispatch("artifacts.search", text="plum"))["artifacts"]] == [
             "01OLD"

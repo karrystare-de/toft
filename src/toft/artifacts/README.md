@@ -100,6 +100,19 @@ touches nothing, so it never moves `@last`. Each tenant has its own. `recent --o
 show them that way. From a tenant they are read-only (`PERSONAL_READ_ONLY`): change them in a
 personal session. A personal session reads no tenant's artifacts.
 
+A tenant reads personal's catalog read-only, so it never brings one an older toft made up to
+date. Until a personal session opens it, every read from a tenant (search, the graph,
+`related`, `find --name personal:`, doctor) leaves personal out, with one warning,
+`CATALOG_OUTDATED`, whose hint names the command that brings it up to date:
+
+```sh
+toft --tenant personal artifacts doctor
+```
+
+A read that names a personal artifact (`get personal:orders`) stops with that error instead,
+`related` shows a link to one as `unread`, and doctor lists it as a finding (never a broken
+link).
+
 ## Searching
 
 `search TEXT` finds artifacts by the words of their name, description and tags, the best
@@ -139,9 +152,8 @@ letter at a time (SQLite's `unicode61` tokenizer), so there `STRASSE` does not f
 
 The index lives in the catalog beside the rows, and each change to an artifact rewrites its
 entry in the same statement, so the two never disagree. A catalog made before search came
-gains the index, built from its rows, the first time its own level opens it. Until a
-personal session has opened personal's, a tenant's search and graph leave personal out, with
-the warning `CATALOG_OUTDATED`, whose hint says so. Search is a read (S0): it works in an
+gains the index, built from its rows, the first time its own level opens it (personal's
+in a personal session: see `personal:` above). Search is a read (S0): it works in an
 archived tenant and on personal from a tenant, and moves no `@last`. Run history keeps the
 search text as its length and the tags filter as how many tags it holds, and never a
 snippet.
@@ -252,6 +264,7 @@ registering fails, the scope is undone; when the undo fails too, the call warns
 | `ARTIFACT_SUPERSEDER_GONE` | An artifact superseded by one that is gone. | `--repair` clears `superseded_by`: it is active again. |
 | `ARTIFACT_LINKS_BROKEN` | A link whose target is gone. A live scope's id is alive, even while its artifact is missing. | `toft artifacts unlink LINK_ID` |
 | `SEARCH_INDEX_STALE` | The search index holds other text than the artifacts (a VACUUM by hand renumbered their rows, say). | `--repair` writes it again from them. |
+| `CATALOG_OUTDATED` | From a tenant: personal's catalog is older than this toft, so every read leaves personal out. `--repair` can't fix it (it lists it as `failed`). | `toft --tenant personal artifacts doctor` |
 
 Doctor never reactivates what a person or module archived or superseded: only an artifact
 archived because its scope went, once the scope is back.
@@ -280,4 +293,4 @@ archived tenant (`TENANT_ARCHIVED`) and on personal read from a tenant
 | `PERSONAL_READ_ONLY`, `TENANT_ARCHIVED` | A change to personal from a tenant, or in an archived tenant. |
 | `INVALID_PARAMS` | A type, stage, status, tag, column or filter it does not take; the hint has the closest. A name, tag or description with a character that shows nothing (a zero-width space). |
 | `GRAPH_CUT` | A warning: `graph` found more artifacts than `--limit` keeps. |
-| `CATALOG_OUTDATED` | A warning from search or the graph in a tenant: personal's catalog waits for a personal session to bring it up to date, so personal is left out. An error from `get personal:...` and the other reads that name personal. |
+| `CATALOG_OUTDATED` | Personal's catalog waits for a personal session to bring it up to date (`toft --tenant personal artifacts doctor`): a warning (and a doctor finding) where a tenant's read leaves personal out, an error from a read that names a personal artifact. |

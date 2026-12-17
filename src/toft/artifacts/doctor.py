@@ -11,6 +11,9 @@
   its artifact is missing: repair registers that again under the same id.
 - SEARCH_INDEX_STALE: the search index holds other text than the artifacts (a VACUUM
   renumbered their rows, say); repair writes it again from them.
+- CATALOG_OUTDATED: from a tenant, personal's catalog is older than this toft, so every read
+  leaves personal out. Only a personal session can bring it up to date (`UPGRADE`): repair
+  can't, and a link to a personal artifact is never taken for broken meanwhile.
 
 A plain run changes nothing: it lists what it found, which is what `--repair` would change.
 `--repair` fixes each finding on its own, in the order above (an orphan archived frees its
@@ -29,9 +32,9 @@ from typing import Any
 from toft.artifacts.base import ERRORS, REPAIR, WARNINGS, ArtifactsHandler, Report, move, writer
 from toft.artifacts.catalog import ArtifactCatalog
 from toft.artifacts.fields import name_key
-from toft.artifacts.levels import RUN, Levels
+from toft.artifacts.levels import RUN, UPGRADE, Levels
 from toft.contracts import Issue
-from toft.core.errors import HandlerError
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Request
 
@@ -49,6 +52,7 @@ class Action(StrEnum):
     CLEAR = "clear"  # a superseded_by that names nothing
     UNLINK = "unlink"  # a broken link
     REINDEX = "reindex"  # the search index out of step with the rows
+    UPGRADE = "upgrade"  # personal's catalog, older than this toft: a personal session's
 
 
 CODES = {
@@ -59,6 +63,7 @@ CODES = {
     Action.CLEAR: "ARTIFACT_SUPERSEDER_GONE",
     Action.UNLINK: "ARTIFACT_LINKS_BROKEN",
     Action.REINDEX: "SEARCH_INDEX_STALE",
+    Action.UPGRADE: "CATALOG_OUTDATED",
 }
 ORDER = tuple(Action)
 
@@ -132,7 +137,9 @@ class Doctor(ArtifactsHandler):
 
     def run(self, levels: Levels, p: DoctorParams, r: Request) -> Report:
         scopes = self.scopes()
+        levels.personal()  # from a tenant: one left out is a finding, not a warning
         findings = find(levels, scopes)
+        levels.warnings.clear()
         report: Report = {"found": len(findings), "findings": [f.report() for f in findings]}
         if not p.repair:
             report[WARNINGS] = summary(findings)
@@ -175,6 +182,13 @@ class Doctor(ArtifactsHandler):
         if f.action is Action.REINDEX:
             cat.rebuild_index()
             return "wrote the search index again from the artifacts"
+        if f.action is Action.UPGRADE:
+            raise HandlerError(
+                ErrorCategory.UNSUPPORTED,
+                "CATALOG_OUTDATED",
+                "a tenant reads personal's catalog read-only, so it can't bring it up to date",
+                f"Run {UPGRADE}: a personal session opens it to write.",
+            )
         if f.action in (Action.REGISTER, Action.SYNC):
             synced = self.context.dispatch("storage.sync_artifact", scope=f.name)
             return f"storage {synced.report['done']}"
@@ -195,21 +209,28 @@ class Doctor(ArtifactsHandler):
 def find(levels: Levels, scopes: dict[str, Scope]) -> list[Finding]:
     """Everything out of step, in the order `--repair` fixes it."""
     cat = levels.own
-    if cat is None:
-        return []
-    found = out_of_step(cat, scopes) + superseder_gone(cat) + broken_links(levels, scopes)
-    if not cat.index_in_step():
-        what = "the search index holds other text than the artifacts: search may miss them"
-        found.append(Finding(Action.REINDEX, "artifacts_search", "search index", what))
+    found: list[Finding] = []
+    if cat is not None:
+        found = out_of_step(cat, scopes) + superseder_gone(cat) + broken_links(levels, scopes)
+        if not cat.index_in_step():
+            what = "the search index holds other text than the artifacts: search may miss them"
+            found.append(Finding(Action.REINDEX, "artifacts_search", "search index", what))
+    if levels.left_out is not None:
+        what = "personal's catalog is older than this toft: a tenant leaves personal out"
+        found.append(Finding(Action.UPGRADE, "personal", "personal's artifacts", what, UPGRADE))
     return sorted(found, key=lambda f: ORDER.index(f.action))
 
 
 def summary(findings: list[Finding]) -> tuple[Issue, ...]:
-    """A warning for each finding: what is wrong, and its fix (and the fix for them all)."""
-    return tuple(
-        Issue(f.code, f.what, f.fix if f.fix == REPAIR else f"{f.fix}; or fix all: {REPAIR}")
-        for f in findings
-    )
+    """A warning for each finding: what is wrong, and its fix (and the fix for them all,
+    when `--repair` can fix it)."""
+    return tuple(Issue(f.code, f.what, fix(f)) for f in findings)
+
+
+def fix(f: Finding) -> str:
+    if f.fix == REPAIR or f.action is Action.UPGRADE:
+        return f.fix
+    return f"{f.fix}; or fix all: {REPAIR}"
 
 
 def out_of_step(cat: ArtifactCatalog, scopes: dict[str, Scope]) -> list[Finding]:
@@ -255,7 +276,7 @@ def broken_links(levels: Levels, scopes: dict[str, Scope]) -> list[Finding]:
     found = []
     for link in cat.every_link():
         alive = link.target.startswith(RUN) or link.target in scopes
-        if alive or levels.find(link.target) is not None:
+        if alive or levels.unread(link.target) or levels.find(link.target) is not None:
             continue
         source = cat.artifact(link.source_id)
         name = source.name if source is not None else link.source_id

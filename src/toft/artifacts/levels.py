@@ -6,7 +6,11 @@ tenant) the prefix names its own. A personal session reads no tenant: nothing he
 Resolving a reference (`resolve`) takes an id, a unique first part of one, or a unique name
 (in any case), and gives a `Found`: the row and whether it is personal's, read from a tenant.
 Such an artifact is reported with `personal:` before its id and its name, so what a report
-shows can be passed back to any field as it is."""
+shows can be passed back to any field as it is.
+
+A tenant reads personal's catalog read-only, so it never brings an older one up to date: a
+call from a tenant then leaves personal out, with one warning (CATALOG_OUTDATED) that names
+the command which does (`UPGRADE`); only a reference to a personal artifact stops with it."""
 
 from __future__ import annotations
 
@@ -23,6 +27,9 @@ from toft.dispatch import Level, Tenant
 
 PREFIX = "personal:"
 RUN = "run:"
+# opens personal's catalog where it can be written, which brings it up to date
+UPGRADE = f"toft --tenant {PERSONAL} artifacts doctor"
+UNREAD = "unread"  # the status of a link's end a call could not read (personal left out)
 
 
 def personal_part(ref: str) -> str | None:
@@ -92,7 +99,8 @@ class Levels:
         self.own = own
         self._personal: ArtifactCatalog | None = None
         self._opened = False
-        self.warnings: list[Issue] = []  # what `readable` left out, and why
+        self.left_out: HandlerError | None = None  # why personal is left out, if it is
+        self.warnings: list[Issue] = []  # the call's warnings: what it left out, and why
 
     @property
     def from_tenant(self) -> bool:
@@ -107,41 +115,62 @@ class Levels:
     def readable(self, level: Level | None = None) -> list[Where]:
         """Each catalog a call reads (of `level`, or of both) that exists yet, with whether it
         is personal's read from a tenant: the call's own level's, then, from a tenant,
-        personal's. A personal session's is its own: no tenant is ever opened.
-
-        Personal's catalog, read-only from a tenant, is never migrated there: one a personal
-        session has not brought up to date yet is left out with a warning (in `warnings`),
-        so a tenant still reads its own."""
+        personal's (unless it is left out). A personal session's is its own: no tenant is
+        ever opened."""
         own: Level = "tenant" if self.from_tenant else "personal"
         found = []
         if self.own is not None and level in (None, own):
             found.append(Where(self.own, "", False))
         if self.from_tenant and level in (None, "personal"):
-            try:
-                personal = self.personal()
-            except HandlerError as exc:
-                if exc.code != "CATALOG_OUTDATED":
-                    raise
-                self.warnings.append(
-                    Issue(exc.code, f"personal's artifacts are left out: {exc.message}", exc.hint)
-                )
-                personal = None
+            personal = self.personal()
             if personal is not None:
                 found.append(Where(personal, "", True))
         return found
 
     def personal(self) -> ArtifactCatalog | None:
-        """Personal's catalog, read-only (None when it has none yet); its own at personal."""
+        """Personal's catalog, read-only (None when it has none yet, or it is left out); its
+        own at personal."""
         if not self.from_tenant:
             return self.own
         if not self._opened:
             self._opened = True
-            context = TenantContext.at(toft_home(), PERSONAL, read_only=True)
-            catalog = ArtifactCatalog.existing(context)
-            if catalog is not None:
-                catalog.open()
-            self._personal = catalog
+            self._personal = self._open_personal()
         return self._personal
+
+    def _open_personal(self) -> ArtifactCatalog | None:
+        catalog = ArtifactCatalog.existing(TenantContext.at(toft_home(), PERSONAL, read_only=True))
+        if catalog is None:
+            return None
+        try:
+            catalog.open()
+        except HandlerError as exc:
+            if exc.code != "CATALOG_OUTDATED":
+                raise
+            self.left_out = HandlerError(
+                exc.category,
+                exc.code,
+                f"personal's artifacts catalog is older than this toft, which reads it "
+                f"read-only from a tenant: {exc.message}",
+                f"Bring it up to date: {UPGRADE} (a personal session opens it to write).",
+            )
+            self.warnings.append(
+                Issue(exc.code, f"personal's artifacts are left out: {self.left_out.message}",
+                      self.left_out.hint)
+            )  # fmt: skip
+            return None
+        return catalog
+
+    def unread(self, ref: str) -> bool:
+        """Whether `ref` names one of personal's artifacts, and this call left personal out."""
+        if personal_part(ref) is None or not self.from_tenant:
+            return False
+        return self.personal() is None and self.left_out is not None
+
+    def stop_if_left_out(self, at: Where) -> None:
+        """CATALOG_OUTDATED (with the command that fixes it) when `at` is in personal's
+        catalog and this call left personal out: a reference to one of its artifacts."""
+        if at.personal and at.catalog is None and self.left_out is not None:
+            raise self.left_out
 
     def close(self) -> None:
         if self._personal is not None:
@@ -161,6 +190,7 @@ class Levels:
     def resolve(self, ref: str) -> Found:
         """The artifact `ref` names (see the module)."""
         at = self.where(ref.strip())
+        self.stop_if_left_out(at)
         level = PREFIX if at.personal else ""
         return Found(resolve(at.catalog, at.key, level=level), personal=at.personal)
 

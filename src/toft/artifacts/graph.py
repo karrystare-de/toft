@@ -82,19 +82,18 @@ class Graph(Read):
             nodes, links = self.level(levels, narrow)
         else:
             nodes, links = self.around(levels, levels.resolve(p.id), p.depth, narrow)
-        warnings = list(levels.warnings)
+        report: Report = {}
         if len(nodes) > p.limit:
-            warnings.append(
-                Issue(
-                    "GRAPH_CUT",
-                    f"showing {p.limit} of {len(nodes)} artifacts, and the links between them",
-                    "Narrow it (--type, --tags, --level, --since) or raise --limit.",
-                )
+            cut = Issue(
+                "GRAPH_CUT",
+                f"showing {p.limit} of {len(nodes)} artifacts, and the links between them",
+                "Narrow it (--type, --tags, --level, --since) or raise --limit.",
             )
+            report[WARNINGS] = (cut,)
             nodes = nodes[: p.limit]
         drawn = {n["id"] for n in nodes}
         kept = [x for x in links if x["source"] in drawn and drawn_end(x["target"], drawn)]
-        return {"nodes": nodes, "links": kept} | ({WARNINGS: warnings} if warnings else {})
+        return {"nodes": nodes, "links": kept, **report}
 
     @staticmethod
     def level(levels: Levels, narrow: Narrow) -> tuple[list[Report], list[Report]]:

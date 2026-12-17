@@ -65,7 +65,7 @@ class ArtifactsHandler(Handler):
             levels.close()
             if own is not None:
                 own.close()
-        warnings = tuple(report.pop(WARNINGS, ()))
+        warnings = (*report.pop(WARNINGS, ()), *levels.warnings)
         errors = tuple(report.pop(ERRORS, ()))
         touched = (report["id"],) if self.touches and "id" in report else ()
         status = Status.PARTIAL if errors else Status.SUCCESS
