@@ -25,7 +25,8 @@ It also deals the selected items over the bundle job's runners (bundle_parts: on
 20 items, at most three per system).
 
 With --live-workflow it also names the live-check jobs to run: the jobs that run a selected
-item, and the jobs whose own text changed; every job when template/live.sh, the helper they
+item, the jobs whose own text changed, and the jobs whose steps name a changed file (a test
+server in tests/, template/with_deps.py); every job when template/live.sh, the helper they
 all run their kits with, changed.
 """
 
@@ -101,6 +102,7 @@ class Selection:
     kit: bool = False  # anything under toolkit/ changed (docs and README notes included)
     live_helper: bool = False  # template/live.sh changed: every live job runs
     live: list[str] | None = None  # live-check jobs to run, when asked for
+    changed: list[str] = field(default_factory=list)  # the changed paths, repository-relative
 
     def runs(self) -> bool:
         return self.everything or self.framework or bool(self.items) or self.kit
@@ -152,7 +154,7 @@ def existing_items(toolkit: Path = TOOLKIT_DIR) -> set[str]:
 
 def select(paths: list[str], existing: set[str], facts: Facts | None = None) -> Selection:
     facts = facts or Facts()
-    selection = Selection()
+    selection = Selection(changed=[path.replace("\\", "/") for path in paths])
     chosen: set[str] = set()
     for path in paths:
         path = path.replace("\\", "/")
@@ -274,7 +276,9 @@ def pick_live(selection: Selection, new: str, old: str | None) -> list[str]:
     return [
         name
         for name in names
-        if before.get(name) != jobs[name] or wanted & set(LIVE_CALL.findall(jobs[name]))
+        if before.get(name) != jobs[name]
+        or wanted & set(LIVE_CALL.findall(jobs[name]))
+        or any(path in jobs[name] for path in selection.changed)
     ]
 
 
@@ -300,11 +304,12 @@ def gather_facts(base: str, head: str, paths: list[str]) -> Facts:
 def changed_paths(base: str, head: str) -> list[str] | None:
     """Files changed between two commits; None when git cannot tell (then test everything)."""
     # --no-renames: a rename is a change to its old path too, which may select other kits.
-    command = ["git", "diff", "--no-renames", "--name-only", base, head]
+    # -z: names exactly as they are; without it git quotes unusual ones ("caf\303\251.py").
+    command = ["git", "diff", "--no-renames", "--name-only", "-z", base, head]
     result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=False)
     if result.returncode != 0:
         return None
-    return [line for line in result.stdout.splitlines() if line.strip()]
+    return [name for name in result.stdout.split("\0") if name.strip()]
 
 
 def main(argv: list[str] | None = None) -> int:

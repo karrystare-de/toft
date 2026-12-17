@@ -166,7 +166,8 @@ The kit contract (`tests/kit_contract.py`) checks each kit's metadata, that ever
 has a floor and a cap, that the script imports only the standard library at its top level and
 never toft or `toft_kit`, its shared block, its `.env`, its README, its row in the toolkit
 README, that each hint in a tool's `RULES` (or `KNOWN_ERRORS`) names one of its `.env` keys,
-and that `--help` works with plain Python and the shipped `.env` stops at exit 2.
+that `--help` works with plain Python and the shipped `.env` stops at exit 2, and that no
+`uv.lock` is committed (`uv run` in the folder writes one; `toolkit/.gitignore` keeps it out).
 
 Then try the bundle as a user would, in a copy outside the repository:
 

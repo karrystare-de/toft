@@ -55,6 +55,7 @@ def kit_problems(folder: Path, kind: Kind, *, toolkit_readme: str) -> list[str]:
     if f"| `{name}` |" not in toolkit_readme:
         table = "tools" if kind is Kind.TOOL else "utilities"
         found.append(f"not listed in the {table} table of toolkit/README.md")
+    found += lock_problems(folder)
     found += run_problems(script, kind)
     if kind is Kind.UTILITY:
         found += error_table_problems(script)
@@ -162,6 +163,22 @@ def readme_problems(path: Path, kind: Kind) -> list[str]:
     if "(none yet)" in text:
         found.append("README.md has no notes yet; add them in template/readme_notes.py")
     return found
+
+
+def lock_problems(folder: Path) -> list[str]:
+    """`uv run` in a kit folder writes uv.lock there; toolkit/.gitignore keeps it local. One
+    that git tracks anyway is refused: a kit ships none, its bundle pins its own versions."""
+    if not (folder / "uv.lock").is_file():
+        return []
+    tracked = subprocess.run(
+        ["git", "ls-files", "--error-unmatch", "uv.lock"],
+        cwd=folder,
+        capture_output=True,
+        check=False,
+    )
+    if tracked.returncode != 0:  # untracked, or not in a git checkout at all
+        return []
+    return ["uv.lock is committed; a kit ships none (run `git rm --cached uv.lock` in it)"]
 
 
 def _run(script: Path, *args: str) -> subprocess.CompletedProcess[str]:

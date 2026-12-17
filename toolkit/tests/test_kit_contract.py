@@ -211,6 +211,28 @@ def test_a_kit_missing_from_the_toolkit_readme_is_refused(kit_copy):
     )
 
 
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8", check=False
+    )
+
+
+def test_a_committed_lock_file_is_refused(kit_copy):
+    lock = kit_copy / TOOL / "uv.lock"
+    lock.write_text("version = 1\n", encoding="utf-8")
+    _git(kit_copy, "init", "-q")
+    said = "uv.lock is committed"
+    assert not [p for p in _problems(kit_copy, kit_copy / TOOL) if said in p]  # a local run's
+    assert _git(kit_copy, "add", "-f", str(lock)).returncode == 0
+    assert [p for p in _problems(kit_copy, kit_copy / TOOL) if said in p]
+
+
+@pytest.mark.parametrize("folder", ["tools/s3", "utils/sqlrun"])
+def test_git_ignores_the_lock_file_a_run_in_a_kit_folder_writes(folder):
+    assert _git(TOOLKIT_DIR, "check-ignore", "-q", f"{folder}/uv.lock").returncode == 0
+    assert _git(TOOLKIT_DIR, "check-ignore", "-q", "uv.lock").returncode == 1  # the kit's own
+
+
 def test_every_committed_kit_keeps_the_contract():
     source = find_source(cwd=TOOLKIT_DIR)
     problems: list = []

@@ -210,6 +210,18 @@ def test_live_jobs_for_selected_items_only():
     assert ci.pick_live(pick("toolkit/README.md"), WORKFLOW, WORKFLOW) == []
 
 
+@pytest.mark.parametrize(
+    "helper", ["toolkit/tests/live_grpc_server.py", "toolkit/template/with_deps.py"]
+)
+def test_live_jobs_that_name_a_changed_helper(helper):
+    """A live job runs when a file its steps name changes, as a test server does."""
+    workflow = WORKFLOW.replace(
+        "bash toolkit/template/live.sh sqlrun 0", f"python3 {helper} &\n          live.sh sqlrun 0"
+    )
+    assert ci.pick_live(pick(helper), workflow, workflow) == ["sql"]
+    assert ci.pick_live(pick("toolkit/tests/other.py"), workflow, workflow) == []
+
+
 def test_live_jobs_whose_steps_changed():
     new = WORKFLOW.replace("sqlrun 0", "sqlrun 0 --all")
     assert ci.pick_live(pick("toolkit/README.md"), new, WORKFLOW) == ["sql"]
@@ -269,24 +281,43 @@ def test_every_shared_path_exists():
     assert [path for path in ci.SHARED if not (repo / path).exists()] == []
 
 
-def test_changed_paths_lists_a_rename_as_both_its_paths(tmp_path, monkeypatch):
+def _repo(path):
+    """A new git repository at ``path`` with one commit; returns (git, that commit)."""
+
     def git(*args):
         command = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args]
         return subprocess.run(
-            command, cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", check=True
+            command, cwd=path, capture_output=True, text=True, encoding="utf-8", check=True
         ).stdout.strip()
 
     git("init", "-q", "--object-format=sha256")
-    (tmp_path / "tests").mkdir()
-    (tmp_path / "tests" / "helper.py").write_text("x = 1\n", encoding="utf-8")
+    (path / "tests").mkdir()
+    (path / "tests" / "helper.py").write_text("x = 1\n", encoding="utf-8")
     git("add", ".")
     git("commit", "-q", "-m", "one")
-    base = git("rev-parse", "HEAD")
+    return git, git("rev-parse", "HEAD")
+
+
+def test_changed_paths_lists_a_rename_as_both_its_paths(tmp_path, monkeypatch):
+    git, base = _repo(tmp_path)
     (tmp_path / "tools").mkdir()
     git("mv", "tests/helper.py", "tools/helper.py")
     git("commit", "-q", "-m", "two")
     monkeypatch.chdir(tmp_path)
     assert ci.changed_paths(base, "HEAD") == ["tests/helper.py", "tools/helper.py"]
+
+
+def test_changed_paths_lists_an_unusual_name_as_it_is(tmp_path, monkeypatch):
+    """git quotes a name with a non-ASCII letter (or a quote, or a tab) unless given -z."""
+    git, base = _repo(tmp_path)
+    names = ["tools/caf\u00e9.py", "tools/na\u00efve/x.py"]
+    for name in names:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("x\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-q", "-m", "two")
+    monkeypatch.chdir(tmp_path)
+    assert ci.changed_paths(base, "HEAD") == sorted(names)
 
 
 def test_the_kinds_and_their_blocks_come_from_kind():

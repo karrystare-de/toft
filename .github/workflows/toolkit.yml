@@ -241,7 +241,11 @@ jobs:
             $run = "$env:RUNNER_TEMP\pkg\$kit\run.cmd"
             $err = "$env:RUNNER_TEMP\log\err-$kit.txt"
             $problems = @()
-            Expand-Archive "$env:RUNNER_TEMP\kit\$kit-package-windows.zip" "$env:RUNNER_TEMP\pkg"
+            # Not Expand-Archive: loading its module in parallel runspaces sometimes fails
+            # ("Expand-Archive is not recognized"), so unzip with .NET directly.
+            $null = [System.Reflection.Assembly]::Load('System.IO.Compression.ZipFile')
+            [System.IO.Compression.ZipFile]::ExtractToDirectory(
+              "$env:RUNNER_TEMP\kit\$kit-package-windows.zip", "$env:RUNNER_TEMP\pkg")
             if (Test-Path "$env:GITHUB_WORKSPACE\toolkit\utils\$kit") {
               # Utilities have no required settings: --help and --self-test must pass offline.
               foreach ($flag in @('--help', '--self-test')) {
