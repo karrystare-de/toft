@@ -52,7 +52,7 @@ class HandlerError(Exception):
     def __repr__(self) -> str:
         return f"HandlerError({self.category.value}, {self.code!r}, {self.message!r})"
 
-    def __reduce__(self):
+    def __reduce__(self) -> tuple[type[HandlerError], tuple[ErrorCategory, str, str, str | None]]:
         return (type(self), (self.category, self.code, self.message, self.hint))
 
 

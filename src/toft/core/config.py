@@ -1,5 +1,5 @@
-"""Configs: frozen, keyword-only dataclasses whose fields are checked against their annotations
-when they are made. Also the type checks and hints `toft.core.params` shares."""
+"""Configs: frozen, keyword-only dataclasses whose fields are validated against their
+annotations when they are made. Also the type tests and hints `toft.core.params` shares."""
 
 from __future__ import annotations
 
@@ -193,7 +193,7 @@ def _check_required(cls: type, data: Mapping[str, Any]) -> None:
 
 @dataclass(frozen=True, kw_only=True)
 class Config:
-    """Frozen config base; every field is checked against its annotation when it is made.
+    """Frozen config base; every field is validated against its annotation when it is made.
 
     Use `from_dict` for a mapping (friendly errors for unknown and missing keys); direct
     construction with a misspelt keyword raises a plain TypeError.
@@ -221,7 +221,7 @@ class Config:
         return cls(**data)
 
     def replace(self, **changes: Any) -> Self:
-        """A copy with `changes`, checked again."""
+        """A copy with `changes`, validated again."""
         _check_keys(type(self), changes)
         return dataclasses.replace(self, **changes)  # re-runs __post_init__
 

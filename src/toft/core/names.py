@@ -10,7 +10,7 @@ SEGMENT_RULE = "^[a-z0-9][a-z0-9_.-]{0,99}$"
 SEGMENT = re.compile(SEGMENT_RULE)
 
 # Device names Windows refuses as file or folder names, in any case and with any extension
-# (the one list every name check uses). COM and LPT take 0-9 and the superscripts 1-3
+# (the one list every name rule uses). COM and LPT take 0-9 and the superscripts 1-3
 # (Windows reads those as digits).
 _PORTS = (*"0123456789", "¹", "²", "³")
 WINDOWS_RESERVED = frozenset(
@@ -43,8 +43,8 @@ def is_reserved(segment: str) -> bool:
 
 def check_segment(segment: str, what: str = "scope segment") -> str:
     """`segment` when it follows the rule; else INVALID_NAME, with the rule and a name to try
-    in the hint. A trailing dot passes the pattern, but Windows drops it, so the folder
-    would have another name."""
+    in the hint. A trailing dot passes the pattern, but Windows drops it, so the name on
+    disk would be another one."""
     if is_reserved(segment):
         why = "is a Windows reserved name"
     elif not SEGMENT.fullmatch(segment):
