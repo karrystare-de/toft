@@ -4,7 +4,11 @@ process dies (`toft.core.locks`). A sweep takes the lock of a session that is go
 another process holds is a session that is open, never judged by a process id.
 
 This process's locks are counted: each holder (a Dispatcher's storage handlers) releases
-once, and the last one releases the lock and removes its file."""
+once, and the last one releases the lock and removes its file.
+
+Finishing a gone session claims its lock (`claim`): taken at once or not at all, and held
+by the finishing Dispatcher until it lets go (`unclaim`), so nobody else finishes, or
+resumes, that session meanwhile."""
 
 from __future__ import annotations
 
@@ -35,6 +39,7 @@ _held: dict[Path, _Held] = {}
 # is inside the guard. Nothing waits while holding it: a slow take holds its path's gate.
 _guard = threading.RLock()
 _gates: dict[Path, threading.Lock] = {}  # one taker per lock path; the others wait for it
+_claims: dict[Path, int] = {}  # a gone session's lock held to finish it -> who (`claimer`)
 
 
 def lock_path(tenant: TenantContext, session: str) -> Path:
@@ -57,6 +62,51 @@ def hold(tenant: TenantContext, session: str) -> Path:
         with _guard:
             _held[path] = _Held(handle)
     return path
+
+
+def claimer(dispatcher: object) -> int:
+    """Who claims: the finishing Dispatcher itself, as two Dispatchers of one session (an
+    environment switch) share its id."""
+    return id(dispatcher)
+
+
+def claim(tenant: TenantContext, session: str, by: int) -> Path | None:
+    """Hold the lock of `session`, which is gone, for `by` to finish it, until `unclaim`;
+    None, nothing held, when someone holds it: it is open, or being finished, in this process
+    or another. Never waits."""
+    path = lock_path(tenant, session)
+    with _guard:
+        if path in _held:
+            return None
+        gate = _gates.setdefault(path, threading.Lock())
+    with gate:
+        with _guard:
+            if path in _held:
+                return None
+        handle = take_free(tenant, path)
+        if handle is None:
+            return None
+        with _guard:
+            _held[path] = _Held(handle)
+            _claims[path] = by
+    return path
+
+
+def unclaim(path: Path, by: int) -> bool:
+    """Let go of the lock `by` claimed at `path`; False when it claimed none there (a live
+    session's own lock is never let go of here)."""
+    with _guard:
+        if _claims.get(path) != by:
+            return False
+        del _claims[path]
+    release(path)
+    return True
+
+
+def claims_of(by: int) -> list[Path]:
+    """The locks `by` claimed and still holds."""
+    with _guard:
+        return [path for path, who in _claims.items() if who == by]
 
 
 def _count_in(path: Path) -> bool:

@@ -139,7 +139,10 @@ field names it. `toft doctor` runs every one and prints each finding with its fi
 - only reads unless a param asks it to fix: `toft doctor` never passes one. A doctor that can
   fix what it finds takes a param for it with a default (`artifacts.doctor --repair`, with
   `dry_run`), refuses it itself where it may not write (an archived tenant:
-  `tenant_archived`), and says the fix command in each finding's hint;
+  `tenant_archived`), and says the fix command in each finding's hint. One doctor writes
+  without being asked: `sessions.doctor` finishes each expired session whose process is
+  gone, as the design asks (`--dry-run` only lists them); what it finished is a note, and
+  one it could not finish is a finding;
 - never names a secret, and names no path outside `TOFT_HOME`.
 
 ```python
@@ -256,6 +259,10 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   result of a call refused before it ran, for a caller that refuses one itself (the session
   does), under a new run id or a stopped run's. A
   handler reads which session it runs in from `self.context.dispatcher.session_id`.
+  Two guards refuse the wrong caller: `refuse_unless_session(request, operation, hint)`
+  (`SESSION_ONLY`, for what a session runs for itself: its record, its temp sweep) and
+  `refuse_unless_sessions_module(request, operation)` (`SESSIONS_MODULE_ONLY`, for a step
+  of finishing a gone session, which only the `sessions` module, `SESSIONS_MODULE`, runs).
 - **Closing.** `close()` closes the executor, then shuts every started handler down, and
   returns what failed (`SHUTDOWN_FAILED`). A closed Dispatcher refuses calls with
   `DISPATCHER_CLOSED`.
