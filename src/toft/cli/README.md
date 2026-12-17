@@ -134,8 +134,8 @@ type, found at the call's own level. The artifacts module fills `@last` (ticket 
 
 ## Shell completion
 
-The script calls `toft` by name, so `toft` must be on `PATH`: activate the project's
-environment first (`source .venv/bin/activate`; `source .venv/Scripts/activate` in Git Bash;
+The script calls `toft` by name, so `toft` must be on `PATH`: activate main's `.venv` first
+(`source .venv/bin/activate`; `source .venv/Scripts/activate` in Git Bash;
 `.venv\Scripts\Activate.ps1` in PowerShell).
 
 ```sh

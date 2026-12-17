@@ -143,7 +143,7 @@ class Dispatcher:
         self._runs: ContextVar[tuple[str, ...]] = ContextVar(f"toft-runs-{id(self)}", default=())
         self._closed = False
 
-    # -- registry ---------------------------------------------------------------------
+    # -- registering ------------------------------------------------------------------
 
     def register(self, spec: ModuleSpec) -> None:
         """Register a module and its handlers, or refuse the whole spec."""
@@ -461,7 +461,7 @@ class Dispatcher:
             self._check_open()
             if self._executor is None:
                 module = self.executor_module()
-                if module is None:  # the preflight found one; only a racing registry gets here
+                if module is None:  # the preflight found one; only a racing register gets here
                     raise _no_executor(None)
                 self._executor = self._specs[module].executor(self._context(module))
             return self._executor

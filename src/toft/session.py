@@ -423,15 +423,15 @@ class Session(_Facades):
     def dispatch(
         self, operation: str, /, value: Any = None, *, from_cli: bool = False, **params: Any
     ) -> ExecutionResult:
-        return self._call(operation, value, params, from_cli, personal=False)
+        return self._call(operation, value, params, from_cli=from_cli, personal=False)
 
     def _call(
         self,
         operation: str,
         value: Any,
         params: dict[str, Any],
-        from_cli: bool = False,
         *,
+        from_cli: bool = False,
         personal: bool,
     ) -> ExecutionResult:
         """Run a call of the session at its own level, or at personal's: its shortcut words

@@ -82,7 +82,7 @@ rulings of debox Tasks 14 and 17; debox `src/debox/cli/` (`main`, `render`, `com
   - `Dispatcher.operations()` gives `OperationInfo` (`toft.dispatch`, `handler.py`) with the
     fields ticket 04's comment names; the cursor, preview and value fields wait for the
     tickets that add them. CLI words become values in `toft.core.params` (`cli_value`,
-    `check_cli`, `list_type`, `pairs_type`), next to `parse`.
+    `cli_mismatch`, `list_type`, `pairs_type`), next to `parse`.
   - A new root, `toft.api`, holds `Facade`, `Item`, `Rows` and `OperationError`; it replaces
     ticket 07's minimal facade. Facade methods and `s.run()` return `Item` or `Rows` (each
     keeps the `ExecutionResult` as `.result`) and turn the call's warnings into Python
@@ -91,12 +91,13 @@ rulings of debox Tasks 14 and 17; debox `src/debox/cli/` (`main`, `render`, `com
   - `Session(record=False)` records nothing of itself (no token): a CLI command's.
     `runs=False` also records no run: completion's. `toft.session.TenantCommands` runs the
     tenant commands on a Dispatcher with no tenant.
-  - `@last`: `toft.session.SHORTCUTS` maps a word to a `Shortcut(types, find)`; a word with
+  - `@last`: `ModuleSpec.shortcuts` maps a word to a `Shortcut(types, find)` (a word toft
+    lacks is `SHORTCUT_UNKNOWN`, a second module filling one `SHORTCUT_EXISTS`); a word with
     none, or a field type it does not name, is `NOT_AVAILABLE` (NOT_FOUND, exit 3), and Tab
     offers a word only where it is filled. Ticket 13 fills `@last`, ticket 09 `@last-run`.
   - Names for Tab and the prompts: `ModuleSpec.names` maps a `complete` type to
-    `Names(operation, key, field, where)`, the operation that lists them (a second module
-    listing one type is `NAMES_EXIST`). The tenants module lists `tenant` and
+    `NameSource(operation, key, field, where)`, the operation that lists them (a second module
+    listing one type is `NAME_SOURCE_EXISTS`). The tenants module lists `tenant` and
     `active-tenant` (`--tenant`).
   - `toft` alone prints its help and exits 0 (ticket 01's test); `--json` with no command is
     `INVALID_ARGS`. `TENANT_FLAG_IGNORED` (debox's code) covers `--environment` too. A
@@ -110,5 +111,47 @@ rulings of debox Tasks 14 and 17; debox `src/debox/cli/` (`main`, `render`, `com
 - 2026-12-17, for later tickets:
   - 09: in a tenant's command, the name list a prompt shows (a vault command asking which
     profile) is a run of the command's session; mark list operations unrecorded if that
-    is noise. Completion's lists record no run.
+    is noise. Completion's lists record no run. The runs module fills `@last-run` with its
+    own `ModuleSpec(shortcuts={"@last-run": Shortcut({"run"}, find)})`.
   - 11: completion's session (`runs=False`) must not sweep temp scopes.
+  - 13: the artifacts module fills `@last` with `ModuleSpec(shortcuts={"@last":
+    Shortcut(types, find)})`, `find(dispatch, complete)` dispatching at the call's own
+    level; nothing in `toft.session` needs to change.
+  - 19: `NameSource` runs its operation with no params; profile names will need some (a
+    note on ticket 19 says so).
+- 2026-12-17, fixes from the standards and spec reviews:
+  - Windows: a secret piped to `-` is read as UTF-8 from `stdin.buffer` (a BOM dropped; other
+    bytes are `STDIN_NOT_UTF8`, never shown) instead of the cp1252 text layer; a terminal is
+    a console (`GetConsoleMode`), so `< NUL` asks nothing and never hangs in getpass;
+    completion and `toft completion` write `\n` line ends, and the bash round trip runs on
+    Windows with Git's bash (tested through the real CLI). Prompts read only a console,
+    whose input is already Unicode, so no other stdin read needed the change.
+  - Call: with `TOFT_TENANT` set, the tenant commands reach only its tenant and personal:
+    `tenant list` shows those two, and showing, archiving or creating another is
+    `TENANT_LOCKED` (checked before the lookup, so no name leaks), hinting to unset it.
+    Naming the locked tenant itself still works (`create` included).
+  - Flags are never abbreviated (`allow_abbrev=False` on every parser); `--json` is read
+    from the parsed flags (or, on an error before parsing ends, by a parser of the global
+    flags alone), never from a raw word. A hint suggests only a flag valid where it was
+    typed; `--version` after a command says it goes right after `toft`.
+  - `--json` names flags in params errors as plain output does; Ctrl-C and SIGTERM print
+    the result contract of the stopped run with `--json` (its run id, which the Dispatcher
+    now attaches to the exception: `cancelled_run`), `INTERRUPTED`. Call: SIGTERM exits 143
+    (128 + 15), documented beside 130, as the design maps neither.
+  - Usage shows a required positional bare (`TEXT`) and `--help` marks it `(required)`; the
+    tenant commands' help and completion leave `--tenant` and `--environment` out (still
+    accepted, to warn `TENANT_FLAG_IGNORED`).
+  - Completion catches only what it expects (`HandlerError`); any other error is one line
+    on stderr naming its type, file and line (never its message), exit 1.
+  - Names and homes: `check_cli` is `cli_mismatch`, `checked` is `raise_or_warn`, `Names` is
+    `NameSource`; shortcuts are `ModuleSpec.shortcuts`; the global flags are one table
+    (`cli/flags.py`) and `"completion"` one constant; one `command_groups` serves the CLI,
+    completion and the facades; one `operation_flags` serves hints and completion;
+    `render.plain` reuses `is_table`; `with_names` moved beside `did_you_mean`;
+    `api.facades()` is gone and `operation_info` is the Dispatcher's own; `NameFinder`
+    takes explicit lazy runners; a session's groups travel as `SessionGroups`; `Call` is a
+    Protocol; `Parser.error` is `NoReturn`; the prompts moved to `cli/prompts.py`.
+  - Docs: the pandas hint no longer says "environment"; the CLI README's escape example
+    shows `\u2603`; the root README activates main's `.venv` before
+    `eval "$(toft completion bash)"` (checked in Git Bash), as the script calls `toft` by
+    name. The Dispatcher's "registry" comments say "registering".

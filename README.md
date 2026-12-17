@@ -33,7 +33,7 @@ uv run toft --json tenant show acme         # the result contract, for scripts
 uv run toft tenant show --help              # every field, with its help
 ```
 
-Tab completion calls `toft` by name, so activate the environment first:
+Tab completion calls `toft` by name, so put main's `.venv` on `PATH` first:
 
 ```sh
 source .venv/bin/activate                   # Git Bash on Windows: source .venv/Scripts/activate
