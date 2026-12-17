@@ -146,8 +146,9 @@ class _Notebook(_OnMachine):
 
 
 class Start(_Notebook):
-    """Start JupyterLab for this tenant, rooted at its notebooks folder (in the background,
-    unless --wait)."""
+    """Start JupyterLab for this tenant, rooted at its notebooks folder (--wait: foreground).
+
+    One server per tenant: a second start reports the running one."""
 
     name = "notebook.start"
     params_cls = StartParams
@@ -228,8 +229,10 @@ class List(_Notebook):
 
 
 class Open(_Notebook):
-    """Open a notebook (or the notebooks folder) in JupyterLab in the browser, starting it if
-    it is not running; or, with --vscode, open the folder in VS Code on main's Python."""
+    """Open a notebook, or the folder, in JupyterLab in the browser (--vscode: in VS Code).
+
+    JupyterLab is started as `start` does when none runs; VS Code opens the folder on main's
+    Python."""
 
     name = "notebook.open"
     params_cls = OpenParams
@@ -342,8 +345,9 @@ class Open(_Notebook):
 
 
 class Doctor(_OnMachine):
-    """Test main's packages against the repository's lock (a cell's `!pip install` can change
-    them), and find servers running for archived tenants."""
+    """Test main's packages against toft's lock, and find servers of archived tenants.
+
+    A cell's `!pip install` or `!pip uninstall` changes main's packages."""
 
     name = "notebook.doctor"
     safety_tier = "S0"

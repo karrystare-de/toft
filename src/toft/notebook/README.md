@@ -13,8 +13,9 @@ uv sync --extra main --extra notebook
 
 ```sh
 toft --tenant acme notebook start              # in the background, on a free port
-toft --tenant acme notebook start --port 8890  # on this port, or fail if it is taken
+toft --tenant acme notebook start --port 8890  # on this port (1-65535), or fail if it is taken
 toft --tenant acme notebook start --wait       # in the foreground, with a browser, until Ctrl-C
+toft --tenant acme notebook open q3/orders.ipynb  # the notebook in the browser, logged in
 toft --tenant acme notebook list               # the running server: pid, port, URL
 toft --tenant acme notebook stop
 ```
@@ -25,19 +26,35 @@ only that folder; reach other scopes through toft calls. One server runs per ten
 background its output goes to `temp/notebook/server.log` in the tenant, which `start`
 reports; Ctrl-C on `--wait` stops the server and its kernels.
 
+**`open [NOTEBOOK]`** opens a notebook (a path in the folder, `q3/orders.ipynb`), or the
+folder with none, in JupyterLab in your browser. It uses the running server, or starts one as
+`start` does. The browser gets a page in the tenant's private `temp/notebook/` that logs it
+in, so the token is on no command line. A notebook that is not in the folder is
+`NOTEBOOK_NOT_FOUND`, with the closest names.
+
 **The URL that logs in** holds JupyterLab's token. It goes only to a terminal: `start`
 prints it to stderr when stderr is one. Reports, `--json`, run history and the run's log
 carry the URL without the token (`http://127.0.0.1:8888/lab`), so from a script or a pipe,
-open the URL `start` printed in the terminal, or run `start --wait`, which opens a browser.
+run `open`, open the URL `start` printed in the terminal, or run `start --wait`, which opens
+a browser.
 
 **What keeps it yours.** toft writes JupyterLab's config for each start in the tenant's
 private `temp/notebook/` folder, and passes nothing secret on its command line:
 
 - it listens on 127.0.0.1 only, never as root, behind a new token each start (never
-  disabled);
+  disabled), with no password, and answers no other origin;
 - its terminal is off (`ServerApp.terminals_enabled=False`) and its extension manager is
   read-only: either could install packages into main and break what toft fixed. A cell's
   `!pip install` still can: `toft doctor` reports it (Drift, below);
+- it reads no Jupyter config but toft's: its own Jupyter folders are in `temp/notebook/`
+  (`JUPYTER_CONFIG_DIR`, `JUPYTER_DATA_DIR`, `JUPYTER_RUNTIME_DIR`), `JUPYTER_NO_CONFIG` is
+  set and every other `JUPYTER_` variable is dropped. Your `~/.jupyter`, `%PROGRAMDATA%` or
+  the virtual environment's config can't reach it, nor its server extensions or kernel
+  specs; and the settings above are also pinned on its command line, which wins over any
+  file;
+- a link or junction in the notebooks folder that leads out of it is refused (403) for
+  every read and write, and left out of the file browser, so one tenant's JupyterLab never
+  reaches another's files;
 - its kernels get `TOFT_HOME`, `TOFT_TENANT` and the environment `start` ran in
   (`TOFT_ENVIRONMENT`, when it has one), and the tenant's `temp/` as `TEMP`, `TMP` and
   `TMPDIR`.
@@ -74,8 +91,9 @@ s = toft.init()  # the tenant comes from the kernel, or from where the notebook 
 s.storage.list()
 ```
 
-- **In JupyterLab** the kernel has `TOFT_TENANT`, so `toft.init()` opens that tenant with no
-  argument, and asking for another is `TENANT_LOCKED`.
+- **In JupyterLab** the kernel has `TOFT_TENANT` and the notebook's path
+  (`JPY_SESSION_NAME`), in that tenant's folder, so `toft.init()` opens that tenant with no
+  argument, and asking for another is `TENANT_MISMATCH`.
 - **A notebook kept in a tenant's notebooks folder belongs to that tenant,** in JupyterLab
   and in VS Code: `toft.init()` takes the tenant from the folder, and naming another, or a
   `TOFT_TENANT` that names another, is `TENANT_MISMATCH`. Work for beta goes in beta's
@@ -93,17 +111,20 @@ Each notebook in the folder is an artifact of type `notebook`, named by its path
 notebook`). JupyterLab and VS Code make and delete the files, so the module brings its
 artifacts in step at each `start`, `stop` and `open`: a new notebook is registered, one gone
 is archived (because it went), one back is the same artifact again, and one you archived
-stays archived. A renamed notebook is one gone and one new. Hidden folders
-(`.ipynb_checkpoints`, `.vscode`) are left out, and so is a link out of the folder, with a
-`PATH_OUTSIDE_SCOPE` warning. A step that fails is a warning, and the next `start`, `stop` or
-`open` tries again.
+stays archived. A renamed notebook is one gone and one new, but a rename that changes only
+the case (`Orders.ipynb`) renames its artifact. Hidden folders (`.ipynb_checkpoints`,
+`.vscode`) are left out, and so is a name toft can't serve, with a warning: a link out of the
+folder (`PATH_OUTSIDE_SCOPE`), or a name storage refuses, such as one written in decomposed
+Unicode (`INVALID_NAME`: rename it). A step that fails is a warning, and the next `start`,
+`stop` or `open` tries again. In an archived tenant `stop` leaves the artifacts as they are.
 
 ## Drift
 
 `toft doctor` runs `notebook.doctor`, which compares main's installed packages with the
-repository's `uv.lock`. Each package whose version the lock does not hold, or that the lock
-does not hold at all (a `!pip install` from a cell), is a `PACKAGE_DRIFT` finding whose fix
-is the `uv sync` command that puts main back as it was installed:
+repository's `uv.lock`. Each package whose version the lock does not hold, that the lock does
+not hold at all (a `!pip install` from a cell), or that main needs but is missing (a `!pip
+uninstall`), is a `PACKAGE_DRIFT` finding whose fix is the `uv sync` command that puts main
+back as it was installed:
 
 ```text
 notebook.doctor: found
@@ -111,7 +132,9 @@ notebook.doctor: found
   hint: In toft's checkout, run: uv sync --all-packages --all-extras
 ```
 
-A clean install reports nothing. VS Code's missing `code` command is a note
+A JupyterLab still running for an archived tenant is a finding too
+(`NOTEBOOK_IN_ARCHIVED_TENANT`, fix: `toft --tenant acme notebook stop`). A clean install
+reports nothing. VS Code's missing `code` command is a note
 (`VSCODE_NOT_INSTALLED`), never counted; so is main installed from no checkout
 (`NOT_A_CHECKOUT`), which has no lock to compare with.
 
@@ -121,12 +144,13 @@ A clean install reports nothing. VS Code's missing `code` command is a note
 |---|---|---|
 | `notebook.start` | S1 | Start JupyterLab for the tenant (`--port`, `--wait`), or report the running one. |
 | `notebook.list` | S0 | The running servers: pid, port, URL without its token, folder. |
-| `notebook.stop` | S1 | Stop the tenant's servers; says so when none runs. |
-| `notebook.open` | S1 | `--vscode`: open the notebooks folder in VS Code on main's Python. |
-| `notebook.doctor` | S0 | Main's packages against the lock; needs no tenant. |
+| `notebook.stop` | S0 | Stop the tenant's servers; says so when none runs. |
+| `notebook.open` | S1 | Open a notebook, or the folder, in JupyterLab in the browser; `--vscode`: the folder in VS Code on main's Python. |
+| `notebook.doctor` | S0 | Main's packages against the lock, and servers of archived tenants; needs no tenant. |
 
-Every one takes `--json`. Start and stop are changes, so an archived tenant refuses them
-(`TENANT_ARCHIVED`); `list` still shows a server started before the archive.
+Every one takes `--json`. Start and open are changes, so an archived tenant refuses them
+(`TENANT_ARCHIVED`); `list` still shows a server started before the archive, and `stop`
+stops it: stopping changes no data, so it is never refused.
 
 ## Errors
 
@@ -135,7 +159,8 @@ Every one takes `--json`. Start and stop are changes, so an archived tenant refu
 | `NOT_INSTALLED` | JupyterLab, or ipykernel (VS Code's kernel), is not in main; or VS Code's `code` is not on PATH. | `uv sync --extra main --extra notebook`; or install VS Code and its `code` command. |
 | `NOTEBOOK_FAILED` | JupyterLab stopped while starting (a port taken with `--port`, say). | The hint has the end of its log, the token redacted. |
 | `NOTEBOOK_SLOW` | JupyterLab did not answer within 120 s. | It may still start: `toft notebook list`. |
-| `EDITOR_REQUIRED` | `open` without `--vscode`. | `toft notebook open --vscode`, or `toft notebook start`. |
+| `NOTEBOOK_NOT_FOUND` | `open` names a notebook that is not in the folder. | The hint has the closest names and the folder's notebooks. |
+| `INVALID_PARAMS` | `start --port` outside 1-65535; `open --vscode` with a notebook. | Leave the port out for a free one; open the notebook from VS Code's explorer. |
 | `EDITOR_FAILED` | VS Code's `code` command ended with an error. | Run `code .` in the folder to see why. |
 | `PATH_OUTSIDE_SCOPE` | The tenant's `temp/notebook/` leads elsewhere through a link (an error); a link in the notebooks folder leads out of it (a warning: it is left out). | Remove the link itself. |
 | `TENANT_MISMATCH` | A notebook in one tenant's folder asked for another (sessions README). | Leave the tenant out, or keep the notebook in the other tenant's folder. |

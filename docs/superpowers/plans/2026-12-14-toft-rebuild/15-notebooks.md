@@ -28,7 +28,8 @@ terminal switch, `TENANT_MISMATCH` and the drift finding are new in toft.
       server's settings, and a request to open a terminal is refused.
 - [x] Its kernels get `TOFT_HOME`, `TOFT_TENANT` and the session's environment, with `TEMP`,
       `TMP` and `TMPDIR` pointing at the tenant's `temp/`; `toft.init()` in such a kernel
-      opens that tenant with no argument, and asking for another is `TENANT_LOCKED`.
+      opens that tenant with no argument, and asking for another is `TENANT_MISMATCH` (the
+      kernel's notebook, `JPY_SESSION_NAME`, is in that tenant's folder).
 - [x] A notebook kept in a tenant's notebooks folder belongs to that tenant: `toft.init()`
       takes the tenant from there, and asking for another is `TENANT_MISMATCH`.
 - [x] Without JupyterLab installed, `toft notebook start` fails with `NOT_INSTALLED` and the
@@ -57,3 +58,16 @@ terminal switch, `TENANT_MISMATCH` and the drift finding are new in toft.
   `toft doctor` prints notes below the doctor and never counts them. Main's packages need
   no tenant, so the doctor can set `needs_tenant = False` and run with no tenant chosen. The
   contract is in `src/toft/dispatch/README.md`, "A module's doctor".
+- 2026-12-18, for ticket 38: drift's package-name rule is `_canonical` in
+  `src/toft/notebook/drift.py`, private, because `toft.core.packages` (ticket 38's
+  `normal()`) was not merged when this landed. Whichever of 15 and 38 merges second folds
+  `_canonical` into `toft.core.packages.normal()` and deletes it.
+- 2026-12-18, for ticket 29 (session resume), found in ticket 15's review; test 29's last
+  criterion once both tickets are merged:
+  - `_owner_choice` runs before `Choice.resolve(belongs_to=)`, so 29's
+    `self._open(choice.resolve(self._home), ...)` must pass `belongs_to`;
+  - a resumed environment wins over `TOFT_ENVIRONMENT`;
+  - `tenant_mismatch` here and 29's `token_mismatch` both raise `TENANT_MISMATCH`: fold
+    them into one builder;
+  - resuming tenant b's token from tenant a's notebooks folder must not hint "Leave the
+    tenant out".
