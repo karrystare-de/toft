@@ -648,7 +648,8 @@ toft code a module or plugin may import.
 Every module and plugin exports `MODULE = ModuleSpec(...)`, with:
 - `name`, `config_cls` and `handlers`;
 - `owns_scope` and `scope` (its scope's top-level name, by default its name; `notebooks` for
-  `notebook`);
+  `notebook`). A scope at or under `runtimes` is refused (`MODULE_SCOPE_RESERVED`): that
+  folder only groups the runtimes and the store;
 - `artifact_types`: the artifact types it registers;
 - `connector_configs`: platform → `ConnectorConfig` class. The plugin whose `connector_configs`
   contains a platform owns that platform's feature;
@@ -1521,8 +1522,8 @@ the names)*.
 - **Who creates them.** Only the `runtimes` module, through `storage.create`. A top-level
   `storage.create --kind runtime` is refused with `KIND_RESERVED` and the hint
   `toft runtimes create NAME`.
-- **Who writes in them.** Only storage's own environment operations, never the owner through
-  `storage.path(write=True)` (`ENV_MANAGED`), and never the owner directly. Users can `show`
+- **Who writes in them.** Only storage's runtime operations, never the owner through
+  `storage.path(write=True)` (`RUNTIME_MANAGED`), and never the owner directly. Users can `show`
   and `list` them. Only `runtimes.remove` (through `storage.trash` as owner) deletes one.
 - **Strict separation from projects *(owner)*.** Environment operations refuse a `project`
   (`NOT_A_RUNTIME`), and the project operations refuse a `runtime` (`NOT_A_PROJECT`).
@@ -2225,7 +2226,8 @@ Maintenance operations, list size, recent runs, completion.
     store, a `store.toml` that can't be written (an `OSError`: a reader has it open, a full
     disk) or a store folder that is a link out of the tenant (`STORE_USERS_STALE`), or a log
     that can't go (`TEST_LOG_LEFT`), is a warning, never a failed trash. The store is found as
-    the env operations find it (`scopes.gate` with `env_write`), never by its bare folder.
+    the env operations find it (`scopes.scoped` with `runtime_writer`, the runtimes module as
+    the requester), never by its bare folder.
     Runtime and plugin names may hold a `-`, so a log that may be a longer runtime's
     (`test-dev-x-echo.log` while `dev-x` exists) stays when `dev` goes. The dry run says how
     many wheels name the runtime and which logs would go.

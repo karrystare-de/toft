@@ -48,12 +48,14 @@ Every storage command takes `--json`, and the shell completes scope names (Tab a
 | `folder` | you (`toft storage create NAME`, the default) | A plain folder for your files. |
 | `project` | you (`--kind project`) | Your own code, worked on in VS Code, with its own venv. See Projects. |
 | `lake` | you (`--kind lake`) | The dataset module's tables. See Lakes. |
-| `runtime`, `store` | the runtimes module | A runtime's environment, and the package store. |
+| `runtime` | the runtimes module (`toft runtimes create NAME`) | A runtime, `runtimes/NAME`: a managed place to run jobs. See Runtimes and the package store. |
+| `store` | the runtimes module, with the first runtime | The tenant's one package store, `runtimes/store`. |
 | `temp` | storage, for each call that needs one | A call's scratch, removed afterwards. |
 
-Creating a `runtime`, `store` or `temp` scope is `KIND_RESERVED`: for a runtime the hint is
-`toft runtimes create NAME`. A temp scope is listed only when asked for
-(`toft storage list --kind temp`), and never offered by completion or a hint.
+You create `folder`, `project` and `lake` scopes. Creating a `runtime` or `store` scope is
+`KIND_RESERVED` for everyone but the runtimes module (the hint is
+`toft runtimes create NAME`), and a `temp` scope for everyone. A temp scope is listed only
+when asked for (`toft storage list --kind temp`), and never offered by completion or a hint.
 
 ## Scoped paths
 
@@ -129,6 +131,40 @@ made only in an empty folder (`LAKE_FOLDER_NOT_EMPTY`). Every storage write insi
 anyone but the dataset module is `LAKE_READ_ONLY`; you rename, move, mark and trash a whole
 lake yourself.
 
+## Runtimes and the package store
+
+A runtime is a managed place to run jobs, and the package store holds the wheels the
+runtimes install from. Both are **sealed** scopes, owned by the `runtimes` module:
+
+- **Who makes them.** Only the runtimes module, through `storage.create`: a runtime is
+  `runtimes/NAME` (kind `runtime`), and the store is `runtimes/store` (kind `store`). From
+  anyone else either kind is `KIND_RESERVED`. A runtime named `runtimes/store`, a store
+  under any other name, or a runtime at any other depth is `INVALID_NAME`, with the right
+  shape in the hint.
+- **`runtimes/` is no scope.** It is a plain folder that holds the runtimes and the store
+  side by side, so no scope sits inside another. `toft storage show runtimes` is
+  `SCOPE_NOT_FOUND`, and nothing else is made, renamed or moved to `runtimes` or into it,
+  inside a runtime or the store included (`SCOPE_RESERVED`, before any other refusal). No
+  module may keep its own scope there: one that asks is refused when it registers
+  (`MODULE_SCOPE_RESERVED`).
+- **Who writes in them.** Only storage's own runtime operations, for the runtimes module.
+  A path to write in one (`storage.path(write=True)`) is `RUNTIME_MANAGED` for every caller, the
+  runtimes module included, and so is every other write storage makes there. Every route that
+  makes, moves or removes a folder in `runtimes/` refuses anyone but the runtimes module
+  (`RUNTIME_MANAGED`), so a folder scope there from before this rule is no way in either.
+- **What you can do.** List and show them, and read the files in them:
+
+  ```sh
+  toft storage list --kind runtime
+  toft storage list --kind store
+  toft storage list --under runtimes
+  toft storage show runtimes/default --json
+  ```
+
+  You can't write in them, mark them (`RUNTIME_MANAGED`), rename or move them, or trash one or a
+  path in one (`SCOPE_OWNED`): only the runtimes module trashes them, when
+  `toft runtimes remove NAME` removes a runtime.
+
 ## Trash
 
 `toft storage trash SCOPE [PATH]` moves a scope, or a file or folder in it, to the tenant's
@@ -139,7 +175,8 @@ nothing. A link in the scope goes as the link, never what it leads to.
 The move is one rename, so it all goes or nothing does: a file another program holds open on
 Windows (Excel, an editor) is `RESOURCE_BUSY`, and everything stays where it was. A module's
 whole scope is refused (`SCOPE_OWNED`); a path in a lake is the dataset module's to drop
-(`LAKE_READ_ONLY`).
+(`LAKE_READ_ONLY`); a runtime or the store, or a path in one, is the runtimes module's
+(`SCOPE_OWNED`).
 
 ## Scopes are artifacts
 
@@ -407,11 +444,12 @@ the trash and of copies come with the operations that read them.
 | `INVALID_NAME` | A scope name, or a name in a path, breaks the rule. |
 | `SCOPE_NESTED` | A scope would sit inside another, or above one. |
 | `SCOPE_EXISTS` | The name is taken (by a scope, or a file or folder at its place). |
-| `SCOPE_NOT_FOUND` | No scope has the name; the hint has the closest one, or says a module's scope is made on its first write. |
-| `SCOPE_RESERVED` | The name is a module's own scope. |
-| `KIND_RESERVED` | `create` of a `runtime`, `store` or `temp` scope. |
+| `SCOPE_NOT_FOUND` | No scope has the name; the hint has the closest one, says a module's scope is made on its first write, or that `runtimes` is a plain folder. |
+| `SCOPE_RESERVED` | The name is a module's own scope, or `runtimes` or a name in it (only runtimes and the store sit there). The hint offers only names that would be taken. |
+| `KIND_RESERVED` | `create` of a `temp` scope, or of a `runtime` or `store` scope by anyone but the runtimes module. |
 | `KIND_FIXED` | `mark --kind`: a scope's kind never changes. |
-| `SCOPE_OWNED` | A write inside a scope, or a rename, move or trash of a module's scope, that is its owner's alone. |
+| `SCOPE_OWNED` | A write inside a scope, or a rename, move or trash of a module's scope, that is its owner's alone; a trash of a runtime or the store, or of a path in one, by anyone but the runtimes module. |
+| `RUNTIME_MANAGED` | A write in a runtime or the store (`storage.path --write`), `mark` of one, or a folder in `runtimes/` made, moved or trashed by anyone but the runtimes module: storage's own runtime operations alone change them. |
 | `LAKE_READ_ONLY` | A write inside a lake by anyone but the dataset module. |
 | `ALIAS_TAKEN`, `INVALID_ALIAS`, `NOT_A_LAKE` | A lake's alias is taken, invalid, or given to another kind. |
 | `LAKE_FOLDER_NOT_EMPTY` | A lake created where files already are. |
