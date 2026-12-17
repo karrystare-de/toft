@@ -19,11 +19,36 @@ NOTES: dict[str, list[str]] = {
         "**403 `bigquery.jobs.create`:** the identity needs BigQuery Job User on the project that "
         "runs the job, which can differ from the project that holds the data.",
     ],
+    "cassandra": [
+        "**Astra:** set `CASSANDRA_BUNDLE` to the secure connect bundle zip and use the token as "
+        "the password (user `token`).",
+        "**Amazon Keyspaces:** port 9142, TLS on, service-specific credentials; Keyspaces "
+        "reports a fixed `system.local` and no roles.",
+        "**ScyllaDB:** works as is; shard-aware drivers are not needed for a check.",
+        "**`AuthenticationFailed` vs `NoHostAvailable`:** the first is a wrong login (exit 3); "
+        "the second usually hides a network or TLS problem, and the message lists each host.",
+    ],
     "clickhouse": [
         "**HTTP interface:** port 8123 (plain) or 8443 (TLS, `CLICKHOUSE_SECURE=1`). The native "
         "port 9000/9440 is not used.",
         "**ClickHouse Cloud:** TLS on port 8443, user `default` unless you created others.",
         "**Grants:** `SHOW GRANTS` lists the user's own grants; role grants show under roles.",
+    ],
+    "cosmosdb": [
+        "**Only the NoSQL API.** For the MongoDB API use `mongodb`, for Cassandra use "
+        "`cassandra`; their endpoints differ.",
+        "**Entra ID** needs a Cosmos DB data-plane role (Built-in Data Reader or Contributor) "
+        "assigned with `az cosmosdb sql role assignment create`; Azure RBAC Reader alone is not "
+        "enough.",
+        "**Emulator:** set `COSMOS_VERIFY=0` or point `COSMOS_CA` at the emulator certificate.",
+    ],
+    "couchbase": [
+        "**Capella:** use `couchbases://cb.<id>.cloud.couchbase.com` and allow your IP in the "
+        "Capella allowed list.",
+        "**Waits for readiness:** the SDK waits up to `COUCHBASE_TIMEOUT` for the cluster; a "
+        "timeout here usually means a node address the cluster advertises is not reachable from "
+        "this machine (alternate addresses).",
+        "**`SELECT 1` fails but login works:** the query service may not run on any node.",
     ],
     "databricks": [
         "**A stopped warehouse starts** when the check connects, which can take minutes and "
@@ -46,6 +71,22 @@ NOTES: dict[str, list[str]] = {
         "**Version mismatch:** a file written by a newer DuckDB cannot be opened by an older one; "
         "the error names both storage versions.",
     ],
+    "dynamodb": [
+        "**Credentials order:** keys in `.env`, then `DYNAMODB_PROFILE`, then the AWS default "
+        "chain (environment, `~/.aws`, SSO, instance role).",
+        "**Region matters:** tables are regional; an empty table list often means the wrong "
+        "region.",
+        "**DynamoDB Local:** set `DYNAMODB_ENDPOINT=http://localhost:8000` and any keys.",
+    ],
+    "elasticsearch": [
+        "**OpenSearch** works with basic auth. Amazon OpenSearch with IAM (SigV4) is not "
+        "supported here; use `httpapi` with `API_AUTH=aws`.",
+        "**Elastic Cloud:** set `ES_CLOUD_ID` instead of `ES_URL`.",
+        "**Users in the URL are refused:** put them in `ES_USER` / `ES_PASSWORD`, so they are "
+        "never printed.",
+        "**403 on `_security/user/_has_privileges`:** shown as not visible; the login still "
+        "passed.",
+    ],
     "hana": [
         "**HANA Cloud** needs `HANA_ENCRYPT=1` and port 443.",
         "**Tenant databases:** connect to the tenant's SQL port (3<instance>15 for the first "
@@ -60,6 +101,20 @@ NOTES: dict[str, list[str]] = {
         "**Kerberos** needs `kinit` first and the `gssapi` package: "
         "`uv run --with gssapi hiveserver2.py`.",
         "**Impala** (21050) and **Spark Thrift Server** (10000) speak the same protocol.",
+    ],
+    "influxdb": [
+        "**Versions:** 1.x uses user and password, 2.x and Cloud use a token and an org, 3.x "
+        "Core/Enterprise uses a token and runs `SELECT 1`.",
+        "**Users in the URL** are scrubbed from the output; prefer `INFLUX_USER` / `INFLUX_TOKEN`.",
+        "**401 with a valid token:** the token may belong to another org; set `INFLUX_ORG`.",
+    ],
+    "mongodb": [
+        "**URI or fields:** `MONGO_URI` (with `mongodb+srv://` for Atlas) or host, user and "
+        "password. The URI is treated as a secret and scrubbed from output.",
+        "**authSource:** users usually live in `admin`; a wrong authSource gives "
+        "`Authentication failed` even with the right password.",
+        "**Atlas IP access list** blocks unknown clients with a timeout, not an auth error.",
+        "**DocumentDB** needs TLS with the Amazon RDS CA bundle and `retryWrites=false`.",
     ],
     "mssql": [
         "**Encryption:** `request` (default) encrypts when the server supports it; Azure SQL "
@@ -78,6 +133,12 @@ NOTES: dict[str, list[str]] = {
         "use `MYSQL_SSL=on` when the login fails with an auth plugin error.",
         "**Host not allowed (1130):** the account exists but not for this client's host.",
         "**MariaDB, TiDB, SingleStore, Aurora** speak the same protocol.",
+    ],
+    "neo4j": [
+        "**Schemes:** `neo4j://` routes across a cluster, `bolt://` talks to one server; add "
+        "`+s` for TLS (Aura uses `neo4j+s://`).",
+        "**Users in the URI are refused;** use `NEO4J_USER` / `NEO4J_PASSWORD`.",
+        "**Community edition** has no roles or privileges to show; they appear as not visible.",
     ],
     "oracle": [
         "**Thin by default:** no Oracle client needed for 12.1+ databases. Older databases, "
