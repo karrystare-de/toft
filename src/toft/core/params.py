@@ -10,7 +10,7 @@ import math
 import re
 import types
 import typing
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -27,31 +27,18 @@ from toft.core.config import (
     union_members,
 )
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.redact import REDACTED, SECRET_NAME, is_secret_name
 
 # CLI numbers are ASCII: int() and float() would also take `١`, `1_000` and spaces.
 _INT_TEXT = re.compile(r"[+-]?[0-9]+")
 _FLOAT_TEXT = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?")
 _TRUE = {"true", "yes", "1"}
 _FALSE = {"false", "no", "0"}
-_REDACTED = "<redacted>"
-# A key that names a secret. Run history redacts its value in a mapping param, and the vault
-# refuses it in a profile's settings: secrets go to the vault's store.
-SECRET_KEY = re.compile(
-    r"^(password|passwd|pwd|passphrase|secret.*|(.*_)?token|api_?key|private_?key|credentials?)$",
-    re.IGNORECASE,
-)
+# A key that names a secret (`toft.core.redact.is_secret_name`): run history redacts its
+# value in a mapping param, and the vault refuses it in a profile's settings.
+SECRET_KEY = SECRET_NAME
 # Fields whose values are bound into a statement: never recorded.
 _BIND_FIELDS = ("binds", "values")
-# Text shorter than this is no secret worth replacing: an id bound as 7 is in every log line.
-REDACT_MIN = 4
-# What looks like a secret in text no param named: a value after a name `SECRET_KEY` matches
-# (`password=x`, `"api_key": "x"`), the password of a URL, and a bearer or basic credential.
-# An unquoted value runs on through a `<redacted>` already in it: a longer password holding a
-# known secret goes whole, never leaving its rest behind.
-_SECRET_NAME = re.compile(r"(?<![A-Za-z0-9_])(?P<key>[A-Za-z0-9_]+)[\"']?\s*[:=]\s*")
-_VALUE = re.compile(r"\"[^\"\n]*\"|'[^'\n]*'|(?:<redacted>|[^\s,;&\"'<>])+")
-_URL_PASSWORD = re.compile(r"(?P<head>\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]*:)[^\s/@]+@")
-_CREDENTIAL = re.compile(r"(?P<head>\b(?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE)
 
 # The types a params field may have: what the CLI, the facade and run history all handle.
 _SCALARS = (str, int, float, bool, type(None))
@@ -406,106 +393,61 @@ def parse[P: Params](
     return cls(**values)
 
 
-def sanitize(params: Params) -> dict[str, Any]:
+def sanitize(params: Params, scrub: Callable[[str], str] | None = None) -> dict[str, Any]:
     """Dict of params with secret fields and `binds`/`values` replaced by '<redacted>', an
     `unrecorded` field by how many items it holds, and the value of each key that names a
     secret (`SECRET_KEY`) at any depth of its mappings, nested configs (kept as mappings),
-    lists and tuples."""
-    return {f.name: _sanitized(f, getattr(params, f.name)) for f in dataclasses.fields(params)}
-
-
-def _sanitized(f: dataclasses.Field[Any], value: Any) -> Any:
-    if f.metadata.get("secret") or f.name in _BIND_FIELDS:
-        return _REDACTED
-    if f.metadata.get("unrecorded") and value is not None:
-        return f"<{len(value)} not recorded>"
-    return _without_secret_keys(value)
-
-
-def _without_secret_keys(value: Any) -> Any:
-    if isinstance(value, Config):  # its fields are named like a mapping's keys
-        value = {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
-    if isinstance(value, Mapping):
-        return {
-            k: _REDACTED
-            if isinstance(k, str) and SECRET_KEY.fullmatch(k)
-            else _without_secret_keys(v)
-            for k, v in value.items()
-        }
-    if isinstance(value, tuple):  # a plain tuple: a NamedTuple's own class takes no iterable
-        return tuple(_without_secret_keys(v) for v in value)
-    if isinstance(value, list):
-        return [_without_secret_keys(v) for v in value]
-    return value
+    lists and tuples. `scrub` rewrites each text that is kept (a run's history passes
+    `Scrubber.scrub`, for a secret quoted in a plain field)."""
+    return _walked(params, scrub or _same)[0]
 
 
 def secret_values(params: Params) -> set[str]:
     """The text of every value `sanitize` leaves out (a secret field, each bind value, each
-    value under a key that names a secret, at any depth): what `redact` hides wherever else
-    a run writes it down."""
-    found: set[str] = set()
+    value under a key that names a secret, at any depth): what is redacted wherever else a
+    run writes it down."""
+    return _walked(params, _same)[1]
+
+
+def _same(text: str) -> str:
+    return text
+
+
+def _walked(params: Params, scrub: Callable[[str], str]) -> tuple[dict[str, Any], set[str]]:
+    """What run history keeps of `params`, and the text of every value it leaves out."""
+    hidden: set[str] = set()
+    kept = {}
     for f in dataclasses.fields(params):
         value = getattr(params, f.name)
-        if f.metadata.get("secret") or f.name in _BIND_FIELDS:
-            found.update(_leaves(value))
+        if f.metadata.get("unrecorded") and value is not None:
+            kept[f.name] = f"<{len(value)} not recorded>"
         else:
-            found.update(_under_secret_keys(value))
-    return found
+            secret = bool(f.metadata.get("secret")) or f.name in _BIND_FIELDS
+            kept[f.name] = _walk(value, secret, hidden, scrub)
+    return kept, hidden
 
 
-def _leaves(value: Any) -> list[str]:
-    """Every text or number inside `value`, as text (empty text, a yes/no or None says
-    nothing)."""
+def _walk(value: Any, hide: bool, hidden: set[str], scrub: Callable[[str], str]) -> Any:
+    """`value` as history keeps it: '<redacted>' when `hide` (each text or number in it added
+    to `hidden`), else with each value under a secret's name hidden the same way, and each
+    text kept through `scrub`. A config is walked as a mapping of its fields."""
     if isinstance(value, Config):
         value = {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
     if isinstance(value, Mapping):
-        return [x for v in value.values() for x in _leaves(v)]
-    if isinstance(value, list | tuple | set | frozenset):
-        return [x for v in value for x in _leaves(v)]
-    if isinstance(value, str | int | float) and not isinstance(value, bool) and value != "":
-        return [str(value)]
-    return []
-
-
-def _under_secret_keys(value: Any) -> list[str]:
-    if isinstance(value, Config):
-        value = {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
-    if isinstance(value, Mapping):
-        found = []
-        for k, v in value.items():
-            secret = isinstance(k, str) and SECRET_KEY.fullmatch(k)
-            found += _leaves(v) if secret else _under_secret_keys(v)
-        return found
-    if isinstance(value, list | tuple):
-        return [x for v in value for x in _under_secret_keys(v)]
-    return []
-
-
-def redact(text: str, secrets: set[str] | frozenset[str]) -> str:
-    """`text` with each of `secrets` (at least `REDACT_MIN` long; the longest first, so a
-    secret holding another goes whole), and whatever looks like a secret, replaced by
-    `<redacted>`: the value after a secret's name (`password=x`, `"token": "x"`), a URL's
-    password and a bearer or basic credential. A run's log and the errors in its history
-    keep text this way."""
-    for secret in sorted((s for s in secrets if len(s) >= REDACT_MIN), key=len, reverse=True):
-        text = text.replace(secret, _REDACTED)
-    text = _named_values(text)
-    text = _URL_PASSWORD.sub(rf"\g<head>{_REDACTED}@", text)
-    return _CREDENTIAL.sub(rf"\g<head>{_REDACTED}", text)
-
-
-def _named_values(text: str) -> str:
-    """`text` with the value after each secret's name redacted. Only a secret's name takes
-    its value: after any other name the scan goes on at the value, so `user=a/password=x`
-    still finds `password`."""
-    out, pos = [], 0
-    for m in _SECRET_NAME.finditer(text):
-        if m.start() < pos or not SECRET_KEY.fullmatch(m["key"]):
-            continue
-        value = _VALUE.match(text, m.end())
-        if value is None:
-            continue
-        quote = value[0][0] if value[0][0] in ("'", '"') else ""
-        out += [text[pos : m.end()], quote, _REDACTED, quote]
-        pos = value.end()
-    return "".join([*out, text[pos:]])
+        walked: Any = {
+            k: _walk(v, hide or (isinstance(k, str) and is_secret_name(k)), hidden, scrub)
+            for k, v in value.items()
+        }
+    elif isinstance(value, tuple):  # a plain tuple: a NamedTuple's own class takes no iterable
+        walked = tuple(_walk(v, hide, hidden, scrub) for v in value)
+    elif isinstance(value, list | set | frozenset):
+        walked = [_walk(v, hide, hidden, scrub) for v in value]
+    elif isinstance(value, bool) or value is None or (isinstance(value, str) and not value):
+        walked = value  # a yes/no, nothing or empty text says nothing
+    elif isinstance(value, str | int | float):
+        if hide:
+            hidden.add(str(value))
+        walked = scrub(value) if isinstance(value, str) else value
+    else:
+        walked = value
+    return REDACTED if hide else walked

@@ -189,7 +189,8 @@ def test_a_secret_quoted_in_a_plain_field_is_redacted_from_the_stored_params(ten
     assert inner["params"]["text"] == "child of login as <redacted>"
     store.started_runs.clear()
     d.dispatch("h.say", text="connect app/hunter22@db password=letmein")
-    assert store.started_runs[0]["params"]["text"] == "connect app/hunter22@db password=<redacted>"
+    said = store.started_runs[0]["params"]["text"]
+    assert said == "connect <connection string> password=<redacted>"
     assert marker not in repr(store.started_runs)
 
 

@@ -26,7 +26,6 @@ from toft.core.params import (
     list_type,
     pairs_type,
     parse,
-    redact,
     sanitize,
     secret_values,
 )
@@ -358,6 +357,11 @@ SECRET_NAMES = [
     "credential",
     "credentials",
     "Credentials",
+    "PGPASSWORD",
+    "DB_PASSWORD",
+    "client_secret",
+    "sig",
+    "auth",
 ]
 
 
@@ -738,6 +742,14 @@ class Sign(Params):
     count: int = 7
 
 
+def test_sanitize_passes_each_text_it_keeps_through_scrub():
+    """Run history scrubs what it keeps: a secret quoted in a plain field goes too."""
+    params = parse(Sign, {"token": "tok-1111", "anything": {"note": "uses tok-1111", "n": 3}})
+    kept = sanitize(params, scrub=lambda text: text.replace("tok-1111", "<redacted>"))
+    assert kept["token"] == "<redacted>"
+    assert kept["anything"] == {"note": "uses <redacted>", "n": 3}
+
+
 def test_secret_values_are_the_values_sanitize_drops_at_any_depth():
     """Every text and number a run's history leaves out: a secret field, each bind value,
     each value under a secret's name in a mapping or a nested config. Never another value."""
@@ -762,51 +774,3 @@ def test_secret_values_are_the_values_sanitize_drops_at_any_depth():
         "key-8888",
     }
     assert secret_values(parse(Sign, {})) == set()  # nothing secret given, nothing to redact
-
-
-def test_redact_replaces_every_value_it_is_given_longest_first():
-    text = "login hunter2-long ok; again hunter2-long and hunter2 alone"
-    out = redact(text, {"hunter2-long", "hunter2"})
-    assert out == "login <redacted> ok; again <redacted> and <redacted> alone"
-
-
-def test_redact_leaves_a_value_too_short_to_be_a_secret():
-    """A value of fewer than 4 characters (an id bound as 7) is everywhere in ordinary text:
-    replacing it would wreck the log and hide nothing."""
-    assert redact("row 7 of 777, key abc", {"7", "abc"}) == "row 7 of 777, key abc"
-
-
-def test_a_secret_named_value_holding_a_known_secret_goes_whole():
-    """The known secret is replaced first; the rest of the value after `password=` must not
-    be left behind as a piece of a longer password."""
-    assert redact("password=hunter22x next", {"hunter22"}) == "password=<redacted> next"
-    assert redact("token=ab<redacted>cd", set()) == "token=<redacted>"
-
-
-@pytest.mark.parametrize(
-    ("text", "said"),
-    [
-        ("password=hunter2 next", "password=<redacted> next"),
-        ("PASSWORD: hunter2", "PASSWORD: <redacted>"),
-        ('{"api_key": "hunter2", "host": "db"}', '{"api_key": "<redacted>", "host": "db"}'),
-        ("{'secret': 'hunter2'}", "{'secret': '<redacted>'}"),
-        ("url?access_token=hunter2&user=a", "url?access_token=<redacted>&user=a"),
-        ("--pwd=hunter2", "--pwd=<redacted>"),
-        ("user=scott/password=hunter2", "user=scott/password=<redacted>"),
-        ("opt=password=hunter2", "opt=password=<redacted>"),
-        ("oracle://scott:hunter2@db:1521/x", "oracle://scott:<redacted>@db:1521/x"),
-        ("Authorization: Bearer abcdefgh12345", "Authorization: Bearer <redacted>"),
-    ],
-)
-def test_redact_hides_what_looks_like_a_secret_in_text(text, said):
-    """What no param named: a value after a secret's name (the names `sanitize` redacts), the
-    password in a URL, and a bearer token."""
-    assert redact(text, set()) == said
-
-
-@pytest.mark.parametrize(
-    "text",
-    ["token_url=https://x/y", "keyspace: main", "host=db1 user=scott", "https://x.org/a@b"],
-)
-def test_redact_keeps_what_only_looks_like_a_secret(text):
-    assert redact(text, set()) == text

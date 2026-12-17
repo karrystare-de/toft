@@ -11,7 +11,7 @@ run").
   written to the descriptor itself (a child process's own stderr) rather than `sys.stderr`.
 - **What is kept.** Its end. Memory holds at most twice the store's `max_log_bytes` and a
   margin, whole lines dropped from the front. When the call ends, the log is redacted
-  (`toft.core.params.redact`) with the secrets of every run in the call, and only then cut to
+  (`toft.core.redact`) with the secrets of every run in the call, and only then cut to
   `max_log_bytes` at a line start: a secret is always replaced whole before anything around
   it is dropped, so no part of one is left at the cut.
 """
@@ -26,7 +26,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, TextIO
 
-from toft.core.params import redact
+from toft.core.redact import redact
 
 # Memory keeps this much beyond the cap, so the text a trim leaves at the front (it may start
 # inside a secret, before redacting) lies wholly in what the final cut drops.

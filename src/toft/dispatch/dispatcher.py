@@ -50,14 +50,8 @@ from toft.contracts.result import failed_without_error
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
-from toft.core.params import (
-    GLOBAL_FLAG_NAMES,
-    global_flag_clashes,
-    parse,
-    redact,
-    sanitize,
-    secret_values,
-)
+from toft.core.params import GLOBAL_FLAG_NAMES, global_flag_clashes, parse, sanitize, secret_values
+from toft.core.redact import redact
 from toft.core.tenant import personal_read_only, tenant_required
 from toft.dispatch.executor import Executor, RuntimeCall
 from toft.dispatch.handler import (
