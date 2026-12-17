@@ -7,8 +7,8 @@ from __future__ import annotations
 from dataclasses import replace
 
 from toft.core.config import ModuleConfig
+from toft.core.tenant import TenantCatalog, toft_home
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
-from toft.tenants import MODULE as TENANTS
 
 
 class Write(Handler):
@@ -60,9 +60,9 @@ def test_without_a_tenant_an_operation_that_needs_one_is_refused_and_not_recorde
 def test_the_refusals_hint_lists_the_tenants_there_are():
     d = Dispatcher(None, {}, NullRunStore())
     d.register(SPEC)
-    d.register(TENANTS)
-    for name in ("beta", "acme"):
-        d.dispatch("tenant.create", name=name)
+    with TenantCatalog.at(toft_home()) as catalog:
+        for name in ("beta", "acme"):
+            catalog.add(name, None)
     (e,) = d.dispatch("a.write").errors
     assert e.code == "TENANT_REQUIRED" and "acme, beta" in e.hint
 

@@ -8,18 +8,11 @@ from pathlib import Path
 import pytest
 
 from toft.core.paths import case_insensitive, locate
-from toft.core.tenant import toft_home
-from toft.dispatch import Dispatcher, NullRunStore
-from toft.tenants import MODULE as TENANTS
 
 
 @pytest.fixture
-def home() -> Path:
-    with Dispatcher(None, {}, NullRunStore()) as d:
-        d.register(TENANTS)
-        for name in ("acme", "bee"):
-            d.dispatch("tenant.create", name=name)
-    h = toft_home()
+def home(seed) -> Path:
+    h = seed("acme", "bee")
     (h / "tenants/acme/files/raw").mkdir()
     return h
 

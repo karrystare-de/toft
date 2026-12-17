@@ -9,13 +9,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+# TOFT_HOME's layout: the one place its folders' names are spelled.
+# TOFT_HOME/tenants/<tenant>/{catalogs,files,temp}/
+TENANTS = "tenants"
+CATALOGS = "catalogs"
+FILES = "files"
+TEMP = "temp"
+OWN_AREAS = (CATALOGS, FILES, TEMP)
+
 # outside: not under TOFT_HOME; above: holds TOFT_HOME; home: in TOFT_HOME but in no
 # tenant's folder; tenants: the tenants folder itself; tenant: another tenant's folder;
 # own: the tenant's own folder, outside its three; catalogs, files, temp: one of those three
 Area = Literal[
     "outside", "above", "home", "tenants", "tenant", "own", "catalogs", "files", "temp"
 ]  # fmt: skip
-OWN_AREAS = ("catalogs", "files", "temp")
 
 type Listing = dict[Path, frozenset[str]]  # each folder's names, listed once per call
 
@@ -80,7 +87,7 @@ def locate(home: Path, own: str, path: Path, cache: Listing | None = None) -> Pl
     for ancestor in (cur, *cur.parents):
         if _same(ancestor, home):
             # Probe a folder with letters in its name once a tenant exists; home otherwise.
-            probe = home / "tenants" if (home / "tenants").is_dir() else home
+            probe = home / TENANTS if (home / TENANTS).is_dir() else home
             insensitive = case_insensitive(probe)
             names, folder = [], ancestor
             for part in cur.relative_to(ancestor).parts:
@@ -91,7 +98,7 @@ def locate(home: Path, own: str, path: Path, cache: Listing | None = None) -> Pl
 
 
 def _interpret(names: list[str], own: str, insensitive: bool) -> Place:
-    if not names or not _eq(names[0], "tenants", insensitive):
+    if not names or not _eq(names[0], TENANTS, insensitive):
         return Place("home", rest="/".join(names))
     if len(names) == 1:
         return Place("tenants")

@@ -7,7 +7,7 @@ import sqlite3
 import stat
 import sys
 import threading
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
@@ -17,17 +17,10 @@ import pytest
 
 from toft import modules
 from toft.contracts import ExecutionResult, Issue, Status
-from toft.core.tenant import NAME_RULE, TenantContext, toft_home
+from toft.core.names import TENANT_NAME_RULE
+from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.tenants import MODULE
-
-
-@pytest.fixture
-def tenants() -> Iterator[Dispatcher]:
-    """A Dispatcher with no tenant, as the tenant commands run."""
-    with Dispatcher(None, {}, NullRunStore()) as d:
-        d.register(MODULE)
-        yield d
 
 
 def ok(result: ExecutionResult) -> Mapping[str, Any]:
@@ -106,7 +99,7 @@ def test_personal_is_never_archived(tenants):
 @pytest.mark.parametrize("bad", ["Acme", "a b", "-x", "", "x" * 101, "../x", "my.corp", "con"])
 def test_a_bad_name_is_invalid_name_with_the_rule_in_the_hint(tenants, bad):
     e = err(tenants.dispatch("tenant.create", name=bad))
-    assert e.code == "INVALID_NAME" and NAME_RULE in e.hint
+    assert e.code == "INVALID_NAME" and TENANT_NAME_RULE in e.hint
     assert not toft_home().exists()
 
 
@@ -117,14 +110,12 @@ def test_an_existing_name_is_tenant_exists(tenants):
     assert "another name" in e.hint
 
 
-def test_a_half_made_tenant_is_finished():
+def test_a_half_made_tenant_is_finished(create):
     """Folders left by a create that stopped before its row was written are taken over."""
     home = toft_home()
     (home / "tenants" / "half" / "files").mkdir(parents=True)
     (home / "tenants" / "half" / "files" / "kept.csv").write_text("a\n", encoding="utf-8")
-    with Dispatcher(None, {}, NullRunStore()) as d:
-        d.register(MODULE)
-        ok(d.dispatch("tenant.create", name="half"))
+    create("half")
     assert all(p.is_dir() for p in laid_out(home, "half"))
     assert (home / "tenants" / "half" / "files" / "kept.csv").exists()
 
@@ -178,11 +169,8 @@ def test_list_marks_the_tenant_toft_would_take(tenants, monkeypatch):
     assert current(tenants) == ["personal"]
 
 
-def test_list_marks_the_dispatchers_own_tenant_as_current():
-    with Dispatcher(None, {}, NullRunStore()) as d:
-        d.register(MODULE)
-        ok(d.dispatch("tenant.create", name="acme"))
-        ok(d.dispatch("tenant.create", name="beta"))
+def test_list_marks_the_dispatchers_own_tenant_as_current(create):
+    create("acme", "beta")
     with Dispatcher(TenantContext.at(toft_home(), "beta"), {}, NullRunStore()) as d:
         d.register(MODULE)
         assert current(d) == ["beta"]
@@ -246,12 +234,12 @@ def test_the_tenant_commands_are_a_managing_module():
     assert all(h.__doc__.splitlines()[0].endswith(".") for h in ops.values())  # their help
 
 
-def test_the_tenant_commands_need_no_tenant_and_an_archived_one_does_not_refuse_them():
+def test_the_tenant_commands_need_no_tenant_and_an_archived_one_does_not_refuse_them(
+    tenants, create
+):
     assert not any(h.needs_tenant for h in MODULE.handlers)
-    with Dispatcher(None, {}, NullRunStore()) as d:
-        d.register(MODULE)
-        ok(d.dispatch("tenant.create", name="acme"))
-        ok(d.dispatch("tenant.archive", name="acme"))
+    create("acme")
+    tenants.dispatch("tenant.archive", name="acme")
     archived = TenantContext.at(toft_home(), "acme", archived=True)
     with Dispatcher(archived, {}, NullRunStore()) as d:
         d.register(MODULE)

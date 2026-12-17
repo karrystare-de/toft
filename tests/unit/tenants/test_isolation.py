@@ -12,7 +12,6 @@ from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.core.tenant import refuse_other_tenant, resolve_tenant, toft_home
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
-from toft.tenants import MODULE as TENANTS
 
 MARKER = "acme-only-orders-2026"
 
@@ -86,11 +85,8 @@ def in_tenant(name: str) -> Dispatcher:
     return d
 
 
-def test_nothing_of_tenant_a_is_reachable_through_tenant_b():
-    with Dispatcher(None, {}, NullRunStore()) as d:
-        d.register(TENANTS)
-        for name in ("acme", "beta"):
-            assert d.dispatch("tenant.create", name=name).status is Status.SUCCESS
+def test_nothing_of_tenant_a_is_reachable_through_tenant_b(create):
+    create("acme", "beta")
     with in_tenant("acme") as a, in_tenant("beta") as b:
         assert a.dispatch("notes.add", title=MARKER).status is Status.SUCCESS
         assert b.dispatch("notes.add", title="beta-own").status is Status.SUCCESS

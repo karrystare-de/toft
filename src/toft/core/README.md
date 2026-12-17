@@ -11,12 +11,12 @@ tenant a call runs in:
 | `params.py` | `Params`, `parse`, `describe`, `sanitize` and `global_flag_clashes`. |
 | `config.py` | `Config`, `ModuleConfig` and `ConnectorConfig`. |
 | `ids.py` | `new_id()`: a 26-character ULID that sorts in the order it was made. |
-| `names.py` | The scope segment rule: `validate_segment`, `is_reserved`, `slug`. |
+| `names.py` | The name rules: `validate_segment` (scopes), `validate_tenant_name` (tenants, environments), `is_reserved`, `slug`. |
 | `sizes.py` | `human_size` (`3.4 GiB`) and `Progress`, a long copy's progress lines. |
 | `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`. |
 | `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps. |
-| `tenant.py` | `toft_home`, the tenant name rule (`check_name`), `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant` and `refuse_other_tenant`. |
-| `paths.py` | `locate`: where a path lies under `TOFT_HOME`, by file identity. |
+| `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant` and `refuse_other_tenant`. |
+| `paths.py` | `TOFT_HOME`'s layout names, and `locate`: where a path lies under `TOFT_HOME`, by file identity. |
 
 ## Errors
 
@@ -384,12 +384,13 @@ files temp
 
 - **`toft_home()`** is `TOFT_HOME`, or `.toft` in the user's folder.
 - **Names.** A tenant's name, and an environment's, match `^[a-z0-9][a-z0-9_-]{0,99}$` and
-  are not a Windows reserved name. `check_name(name, what)` refuses any other with
-  `INVALID_NAME`; the hint states the rule, and neither message nor hint repeats the name.
-  `TenantContext` checks its name and environment when it is made.
+  are not a Windows reserved name. `toft.core.names.validate_tenant_name(name, what)` refuses
+  any other with `INVALID_NAME`; the hint states the rule, and neither message nor hint
+  repeats the name. `TenantContext` validates its name and environment when it is made.
 - **The tenant list** is `TenantCatalog`, one file for the whole home,
   `TOFT_HOME/tenants.sqlite`: name, display name, status (`active` or `archived`), created
-  and archived times. Only the tenants module writes it; `read_tenants(home)` reads it, and
+  and archived times. Its statements are its methods (`records`, `record`, `add`,
+  `set_archived`); only the tenants module writes it. `read_tenants(home)` reads it, and
   makes nothing when there is none yet.
 - **`resolve_tenant(home, requested=None)`** gives the context a session runs in: the
   tenant named, then `TOFT_TENANT`, then the only employer tenant (personal is not counted).
@@ -440,7 +441,8 @@ print(parse_age("2d", "since"))  # 2 days, 0:00:00
   `clock$`, in any case and with any extension (`CON.txt`). `validate_segment` refuses any other
   with `INVALID_NAME`. Its message says what was wrong and its hint states the rule; neither
   holds the name given. `slug(name)` gives the closest name that follows the rule, for a
-  caller that offers one.
+  caller that offers one. A tenant's name (and an environment's) follows the same rule
+  without the dot: `validate_tenant_name`, `TENANT_NAME_RULE`.
 - **Progress.** `Progress(total)` writes `copying 1.2 GiB of 3.4 GiB (35%)` at most once a
   second as `add(count)` is called, then `copied 3.4 GiB` at `finish()`. It writes only to
   stderr, and only when stderr is a terminal: a pipe, a log or a notebook gets nothing.

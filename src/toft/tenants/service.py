@@ -4,21 +4,18 @@ The handlers pass `TOFT_HOME` in. A lookup never makes the list, nor `TOFT_HOME`
 from __future__ import annotations
 
 import dataclasses
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.names import validate_tenant_name
+from toft.core.paths import TENANTS
 from toft.core.tenant import (
-    LIST_FILE,
     PERSONAL,
     TenantCatalog,
     TenantContext,
     TenantRecord,
-    TenantStatus,
-    check_name,
     default_tenant,
-    employers,
     read_tenants,
     tenant_not_found,
 )
@@ -29,7 +26,7 @@ type Report = dict[str, Any]
 def create(home: Path, name: str, display_name: str | None = None) -> Report:
     """Make tenant `name`: its folders and its row. On a home without personal, personal is
     made first, the same way. A name that is taken, reserved or breaks the rule is refused."""
-    check_name(name)
+    validate_tenant_name(name)
     if name == PERSONAL:
         raise _reserved()
     if not home.exists():  # an existing home may be a folder the owner chose: keep its mode
@@ -49,14 +46,12 @@ def list_tenants(home: Path, own: str | None) -> list[Report]:
     """Every tenant, personal first. `current` marks `own`, the Dispatcher's tenant, or
     without one the tenant toft takes when none is named."""
     records = read_tenants(home)
-    current = own or default_tenant(employers(records))
+    current = own or default_tenant(records)
     return [{**_report(home, r), "current": r.name == current} for r in records]
 
 
 def show(home: Path, name: str) -> Report:
-    if not (home / LIST_FILE).exists():
-        raise tenant_not_found(name, [])
-    with TenantCatalog.at(home) as catalog:
+    with _existing(home, name) as catalog:
         return _report(home, _find(catalog, name))
 
 
@@ -65,18 +60,20 @@ def set_archived(home: Path, name: str, archived: bool) -> Report:
     says `already`. Personal is never archived."""
     if archived and name == PERSONAL:
         raise _personal_not_archivable()
-    if not (home / LIST_FILE).exists():
-        raise tenant_not_found(name, [])
-    with TenantCatalog.at(home) as catalog, catalog.transaction():
+    with _existing(home, name) as catalog, catalog.transaction():
         record = _find(catalog, name)
         if record.archived == archived:
             return {**_report(home, record), "already": True}
-        status = TenantStatus.ARCHIVED if archived else TenantStatus.ACTIVE
-        catalog.execute(
-            "UPDATE tenants SET status = ?, archived_at = ? WHERE name = ?",
-            (status.value, _now() if archived else None, name),
-        )
+        catalog.set_archived(name, archived)
         return {**_report(home, _find(catalog, name)), "already": False}
+
+
+def _existing(home: Path, name: str) -> TenantCatalog:
+    """The tenant list, to look `name` up in; TENANT_NOT_FOUND when there is none yet."""
+    catalog = TenantCatalog.existing(home)
+    if catalog is None:
+        raise tenant_not_found(name, [])
+    return catalog
 
 
 def _find(catalog: TenantCatalog, name: str) -> TenantRecord:
@@ -89,13 +86,10 @@ def _find(catalog: TenantCatalog, name: str) -> TenantRecord:
 def _add(catalog: TenantCatalog, home: Path, name: str, display_name: str | None) -> TenantRecord:
     """Lay out tenant `name`'s folders, then write its row. Folders left by a create that
     stopped before its row are taken over, with what they hold."""
-    _make_folder(home / "tenants")
-    for folder in TenantContext.at(home, name).folders:
+    _make_folder(home / TENANTS)
+    for folder in TenantContext.at(home, name).folders.values():
         _make_folder(folder)
-    catalog.execute(
-        "INSERT INTO tenants (name, display_name, status, created_at) VALUES (?, ?, ?, ?)",
-        (name, display_name, TenantStatus.ACTIVE.value, _now()),
-    )
+    catalog.add(name, display_name)
     return _find(catalog, name)
 
 
@@ -103,10 +97,6 @@ def _make_folder(path: Path) -> None:
     """`path` at mode 0700, made if missing: only the owner may read a tenant's folders."""
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     path.chmod(0o700)  # mkdir's mode is masked by the umask, and a half-made folder kept its own
-
-
-def _now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _report(home: Path, record: TenantRecord) -> Report:

@@ -42,7 +42,7 @@ _CHILD_RUN = re.compile(
 
 class Tenant(Protocol):
     """What the Dispatcher reads of the tenant it runs for: its name, its environment and
-    whether it is archived. The tenants module's `TenantContext` gives it."""
+    whether it is archived. `toft.core.tenant.TenantContext` gives it."""
 
     @property
     def name(self) -> str: ...
