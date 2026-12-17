@@ -206,6 +206,22 @@ def test_the_context_of_an_archived_tenant_says_archived_and_refuses_changes(see
     assert codes(live) == {"s0": "ok", "s1": "ok", "s2": "ok"}
 
 
+def test_personal_read_from_a_tenant_session_runs_s0_and_refuses_changes(seed):
+    """A tenant session reads personal through a read-only context of it: S0 runs, S1 and S2
+    are PERSONAL_READ_ONLY, with how to change personal instead."""
+    home = seed("personal", "acme")
+    reader = TenantContext.at(home, "personal", read_only=True)
+    assert reader.read_only is True and TenantContext.at(home, "personal").read_only is False
+    assert codes(reader) == {"s0": "ok", "s1": "PERSONAL_READ_ONLY", "s2": "PERSONAL_READ_ONLY"}
+    with Dispatcher(reader, {}, NullRunStore()) as d:
+        d.register(TIERS)
+        (e,) = d.dispatch("t.s1").errors
+    assert e.category is ErrorCategory.PERMISSION
+    assert e.message == "personal is read-only from a tenant session; t.s1 could change it"
+    assert 'toft.init(tenant="personal")' in e.hint and "promote" in e.hint
+    assert codes(TenantContext.at(home, "personal")) == {"s0": "ok", "s1": "ok", "s2": "ok"}
+
+
 def test_a_path_in_another_tenants_folder_is_refused(seed, tmp_path):
     home = seed("acme", "beta")
     t = home / "tenants"

@@ -20,6 +20,7 @@ class Acme:
     name: str = "acme"
     environment: str | None = None
     archived: bool = False
+    read_only: bool = False
 
 
 class InProcess:

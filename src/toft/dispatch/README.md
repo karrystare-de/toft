@@ -125,9 +125,11 @@ says how to fix it:
 
 ## The Dispatcher
 
-`Dispatcher(tenant, configs, run_store)` runs calls for one tenant: a
-`toft.core.tenant.TenantContext`, or anything with its `name`, `environment` and `archived`
-(the `Tenant` protocol). It is None only before a tenant is chosen, for the tenant commands.
+`Dispatcher(tenant, configs, run_store, session_id=None)` runs calls for one tenant: a
+`toft.core.tenant.TenantContext`, or anything with its `name`, `environment`, `archived` and
+`read_only` (the `Tenant` protocol). It is None only before a tenant is chosen, for the tenant
+commands. `session_id` names the session it runs for (a notebook's or a script's token); left
+out, the Dispatcher takes an id of its own.
 `configs` maps a module's name to its config; a module without one gets its `config_cls()`
 defaults. `dispatch(operation, value=None, **params)` runs a call and returns its
 `ExecutionResult`. It never raises a `HandlerError`: every failure is in the result.
@@ -140,7 +142,9 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   hint says how to name one; the Dispatcher does not read the tenant list for it, so a
   damaged list cannot change the refusal. In an archived tenant, an `S1` or
   `S2` operation that needs it is `TENANT_ARCHIVED`, whose hint is `toft tenant unarchive
-  NAME`; an `S0` one still runs. A refused call is not recorded: nothing ran.
+  NAME`; an `S0` one still runs. Personal read from a tenant session (`read_only`) refuses
+  them the same way with `PERSONAL_READ_ONLY`, whose hint says to open a personal session or
+  promote. Both refuse a child call too. A refused call is not recorded: nothing ran.
 - **Run history.** Every call that runs is recorded through the injected `RunStore`:
   `started` (with the params sanitized: secret fields and bind values redacted), then
   `finished` with the result, or `cancelled` when Ctrl-C stops it. `NullRunStore` records
@@ -154,6 +158,10 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   recorded like any call, then goes to the executor instead of to its handler. The one
   module whose spec sets `executor` provides it, built on the first runtime call and closed
   with the Dispatcher. With none, the call is `NO_EXECUTOR`.
+- **Session calls.** `session_call(operation, **params)` runs a `child_only` operation for
+  the session itself (the `sessions` module's bookkeeping), with the caller `session`.
+  Anything else is `NOT_CHILD_ONLY`. A handler reads which session it runs in from
+  `self.context.dispatcher.session_id`.
 - **Closing.** `close()` closes the executor, then shuts every started handler down, and
   returns what failed (`SHUTDOWN_FAILED`). A closed Dispatcher refuses calls with
   `DISPATCHER_CLOSED`.

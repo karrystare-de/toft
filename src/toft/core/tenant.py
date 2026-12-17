@@ -39,12 +39,15 @@ def locked_tenant() -> str | None:
 class TenantContext:
     """One tenant as a call sees it: its name, its folder under `TOFT_HOME/tenants/`, the
     session's environment and whether it is archived (the Dispatcher then refuses S1 and S2
-    operations). It is the `toft.dispatch.Tenant` the Dispatcher runs for."""
+    operations). `read_only` marks personal as a tenant session reads it: the Dispatcher
+    refuses its S1 and S2 operations with PERSONAL_READ_ONLY. It is the `toft.dispatch.Tenant`
+    the Dispatcher runs for."""
 
     name: str
     root: Path
     environment: str | None
     archived: bool
+    read_only: bool = False
 
     def __post_init__(self) -> None:
         validate_tenant_name(self.name)
@@ -53,10 +56,15 @@ class TenantContext:
 
     @classmethod
     def at(
-        cls, home: Path, name: str, environment: str | None = None, archived: bool = False
+        cls,
+        home: Path,
+        name: str,
+        environment: str | None = None,
+        archived: bool = False,
+        read_only: bool = False,
     ) -> Self:
         """Tenant `name`'s context, its folder at `home/tenants/<name>`."""
-        return cls(name, home / TENANTS / name, environment, archived)
+        return cls(name, home / TENANTS / name, environment, archived, read_only)
 
     def catalog_path(self, module: str) -> Path:
         """Where `module` keeps its catalog: `catalogs/<module>.sqlite`. The module name
@@ -236,6 +244,18 @@ def tenant_required(employer_records: Sequence[TenantRecord] | None = None) -> H
         marked = (f"{r.name} (archived)" if r.archived else r.name for r in employer_records)
         hint = f"Name the tenant: {', '.join(sorted(marked))}, or {PERSONAL} ({_NAME_IT})."
     return HandlerError(ErrorCategory.INVALID_INPUT, "TENANT_REQUIRED", "no tenant chosen", hint)
+
+
+def personal_read_only(name: str, operation: str) -> HandlerError:
+    """PERSONAL_READ_ONLY: a tenant session reads personal (`name`) and never changes it;
+    `operation` could."""
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "PERSONAL_READ_ONLY",
+        f"{name} is read-only from a tenant session; {operation} could change it",
+        f'Change it in a personal session, toft.init(tenant="{PERSONAL}") in a new kernel or '
+        "process, or promote the item from this tenant to personal.",
+    )
 
 
 def resolve_tenant(home: Path, requested: str | None = None) -> TenantContext:
