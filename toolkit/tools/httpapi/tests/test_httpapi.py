@@ -206,9 +206,10 @@ def test_api_allowed_methods(monkeypatch, tmp_path):
         return http
 
     fake.Session = session
-    got, data = run(httpapi, API_ENV, fake, monkeypatch, tmp_path, "--perms")
+    got, data = run(httpapi, API_ENV, fake, monkeypatch, tmp_path, "--all")
     assert got == 0, data
     assert items(data, "permissions")["allowed_methods"] == "GET, HEAD, OPTIONS"
+    assert items(data, "info")["final_url"] == "https://api.example/health"
 
 
 def test_api_kerberos_without_gssapi(monkeypatch, tmp_path):
