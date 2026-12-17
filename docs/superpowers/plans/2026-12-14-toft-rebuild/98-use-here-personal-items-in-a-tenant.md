@@ -1,0 +1,36 @@
+# 98: Use here: personal items in a tenant
+
+**What to build:** Inside a tenant, the owner sees personal's queries, pipelines, presets,
+document templates and kits read-only. To run or change one, they press "Use here" (or run
+`toft use personal:NAME`): the tenant gets its own copy, linked `derived_from` the original,
+and every run in the tenant uses that copy only. Editing the personal original later never
+changes a tenant's results.
+
+**Blocked by:** 51 Documents, 68 Re-run and presets, 72 The query plugin and the Queries screen, 78
+The toolkit plugin and the Tools screen, 82 Pipeline: the catalog
+
+**Status:** ready-for-agent
+
+**Design:** "Personal, tenant and global", "Artifacts (module `artifacts`)", "Settled while
+writing the tickets"
+
+**Port from:** Nothing: new in toft.
+
+## Acceptance criteria
+
+- [ ] From a tenant session, "Use here" on a personal query, pipeline, preset, template or kit
+      creates the same kind of item in the tenant, with a new id, and links it `derived_from`
+      the personal original (`personal:<id>`).
+- [ ] The copy keeps the original's name unless that name is taken in the tenant; then the
+      owner is asked for a new one, with a close-name suggestion.
+- [ ] Running a personal item directly from a tenant is refused (`PERSONAL_READ_ONLY`) with a
+      hint that names "Use here".
+- [ ] A tenant run, job or ticket never names a personal path: the copy's own records are used.
+- [ ] Changing or deleting the personal original leaves the tenant's copy and its results
+      unchanged; the `derived_from` link shows where the copy came from.
+- [ ] A personal session has no "Use here" into a tenant: personal reads no tenant.
+- [ ] `--json`, shell completion for `personal:` names, and `dry_run=True` (what would be
+      copied, and any name clash) work.
+- [ ] The console shows "Use here" on every personal item of these types inside a tenant.
+- [ ] The README, the help text and this ticket's status are updated (`Status: done`, criteria
+      ticked).

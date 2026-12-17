@@ -1,0 +1,56 @@
+# 42: Port the other tools
+
+**What to build:** debox's 25 other connection tools work in toft's toolkit: object storage
+and file transfer, mail and directory, HTTP and gRPC APIs, messaging, caches and coordination,
+and compute. Each is a standalone script the owner runs with `uv run <name>.py`, or as a bundle
+on another machine, to reach the service, log in and report what the account can do, writing
+nothing unless asked. Each comes with its tests, its generated README and, where debox had one,
+its live run against a throwaway service. They are ported as they are: the importable
+interface comes in ticket 77.
+
+**Blocked by:** 40 The toolkit project, 41 Port the database tools
+
+**Status:** ready-for-agent
+
+**Design:** "Toolkit and kits", "What stays"
+
+**Port from:** Not marked in the index. debox `toolkit/tools/` at 1291f13: the Files, Mail and
+directory, APIs, Messaging, Caches and coordination, and Compute tables of
+`toolkit/README.md`, the tools' notes in `toolkit/template/readme_notes.py`, and their steps
+in the `files`, `apps`, `messaging` and `compute` parts of
+`.github/workflows/toolkit-live.yml`.
+
+## Acceptance criteria
+
+- [ ] These 25 tools are in `toolkit/tools/`, each with exactly `.env`, `<name>.py`,
+  `pyproject.toml`, a generated `README.md` and `tests/`: sftp, ftp, smb, s3, azureblob, gcs,
+  webhdfs; smtp, imap, exchange, ldap; httpapi, grpc; kafka, rabbitmq, activemq, mqtt, nats,
+  pulsar; redis, memcached, zookeeper; spark, sparkconnect and flink.
+- [ ] Each behaves as in debox: the common flags (`--info`, `--perms`, `--all`, `--json`,
+  `--env`, `--ask`, `--timeout`, `--deadline`, `--strict`, `--quiet`, `--self-test`,
+  `--version`), the exit codes 0, 1, 2, 3, 4 and 130, `PLACEHOLDER_SETTING` on a shipped
+  `.env`, and a hint naming the `.env` key on every `RULES` code.
+- [ ] Writing is off by default: a tool that can test a write (a file, a message, a key) does
+  it only with its `*_WRITE_TEST=1` or `*_SEND_TEST=1` key, deletes what it wrote, and reports
+  a failed delete with the name of what was left.
+- [ ] A tool that would send a password unencrypted (plain SMTP, IMAP, LDAP or FTP) refuses
+  with `PLAIN_PASSWORD` unless its `*_ALLOW_PLAIN=1` is set. HTTP-based tools honour
+  `HTTPS_PROXY` and `NO_PROXY`, and warn when a server's certificate expires within 30 days.
+- [ ] Each tool's tests pass on Linux and Windows with a fake driver or fake requests (no
+  network): a good login with `--all`, each `RULES` code, missing settings, and no password or
+  token in the output, including inside a URL.
+- [ ] Every `.env` holds only empty values or `<placeholders>`; every dependency has a lower
+  bound and a cap on the next major; kafka and sparkconnect keep `glibc = "2.28"` in
+  `[tool.kit]`.
+- [ ] `uv run python template/sync_common.py --check` and `template/gen_readmes.py --check`
+  pass, and each README keeps debox's hand-written notes, in toft's names.
+- [ ] `kit bundle NAME --mode package` builds each for `--target linux` and `--target
+  windows`, and in CI each bundle builds its venv with no network and stops at the placeholder
+  `.env` with exit 2.
+- [ ] The live run starts the tools debox ran against service containers (sftp, ftp, smb, s3,
+  azureblob, gcs, smtp, imap, ldap, httpapi, grpc, kafka, rabbitmq, activemq, mqtt, nats,
+  pulsar, redis, memcached, zookeeper, spark, sparkconnect and flink): `--all` exits 0, and a
+  wrong password exits 3 where the service takes one.
+- [ ] No `debox` name is left in these folders, and the toolkit README's tables list the 25
+  tools by kind.
+- [ ] The ticket's status is updated (`Status: done`, criteria ticked).

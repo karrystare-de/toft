@@ -131,7 +131,7 @@ _Avoid_: extra, package, tool
 
 **Kit**:
 A standalone script from the toolkit. toft runs only the kits that fit a flow (a file in and
-a file out, or a check that returns a report); the rest are run by hand.
+a file out, or a validation that returns a report); the rest are run by hand.
 _Avoid_: tool, utility (when toft's managed kits are meant)
 
 **Pipeline**:
