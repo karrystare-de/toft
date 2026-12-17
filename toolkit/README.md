@@ -359,15 +359,20 @@ when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
 | `qr` | Makes QR codes from text, a URL, Wi-Fi details or a contact card, as PNG, SVG or in the terminal. | oneshot |
 | `regextest` | Tests a regular expression against sample lines and shows each match with its numbered and named groups, positions, and an optional replacement preview. | oneshot |
 | `render` | Renders a Jinja template with values from a .env file, --set or a CSV (one output file per row), in a sandbox that fails on missing values. | oneshot |
+| `rowcountcompare` | Row counts per table between a source and a target database, with the difference. | check |
 | `samldecode` | Decode a SAML request or response (POST or Redirect binding, or a whole URL) and show issuer, audience, subject, attributes and validity window. | oneshot |
 | `sample` | Random or stratified sample of a big CSV, Parquet, JSON or Excel file, repeatable with a seed. | oneshot |
+| `schemadiff` | Compare two database schemas: missing tables and columns, type and nullability differences. | check |
 | `schemainfer` | CREATE TABLE for Oracle, PostgreSQL, SQL Server, MySQL or Spark from a sample CSV, Parquet, JSON or Excel file. | oneshot |
 | `secretscan` | Find keys, passwords and tokens in a folder or its git history, masked in the report. | oneshot |
+| `seqcheck` | Sequences, identity and auto-increment columns close to their maximum value. | check |
+| `sessiontop` | Active sessions, blockers and waiters, and the longest-running queries of a database. | check |
 | `splitfile` | Split a big CSV by rows, size or a column value, with the header in every part. | oneshot |
 | `sqlformat` | Format and lint SQL files for any dialect: SELECT *, UPDATE or DELETE without WHERE, comma joins. | oneshot |
 | `sqlrun` | Run a SQL script statement by statement with timings and results to CSV; rolls back unless told to commit. | check |
 | `sqltranslate` | Translate SQL between dialects, e.g. Oracle to PostgreSQL or Spark, and list what it could not. | oneshot |
 | `subset` | Copies a small, referentially consistent slice of a database: rows from a start table plus every parent they reference (and children if asked), into another database or a folder of CSVs in load order. | check |
+| `tablechecksum` | Hash tables on a source and a target database (Oracle, PostgreSQL, MySQL, SQL Server, SQLite) to prove a migration copied every row, and name the rows that differ. | check |
 | `textclean` | Cleans text: strips control, invisible and odd space characters, trims lines and empty lines, and can change case, slugify, sort or dedupe lines, or reveal hidden characters. | oneshot |
 | `timeline` | Merges several log files, in different formats and time zones, into one stream ordered by timestamp, each line tagged with its file. | oneshot |
 | `tzconvert` | Shows a meeting time in several time zones at once, marks who is outside working hours, and finds the hours that suit everyone. | oneshot |

@@ -894,9 +894,11 @@ DB_DEFAULT_SCHEMA = {"postgres": "public", "mssql": "dbo", "sqlite": "main"}
 
 
 def db_schema(engine: str, given: str | None, con: Any) -> str:
-    """The schema to look in: ``given`` (upper case on Oracle), else the login's own on
-    Oracle and MySQL, else the engine's default (public, dbo, main)."""
+    """The schema to look in: ``given`` (upper case on Oracle, unless quoted: "Sales"), else
+    the login's own on Oracle and MySQL, else the engine's default (public, dbo, main)."""
     if given:
+        if given.startswith('"'):
+            return given.strip('"')
         return given.upper() if engine == "oracle" else given
     if engine == "oracle":
         return str(db_fetch(con, engine, "SELECT user FROM dual")[0][0])
@@ -1047,13 +1049,6 @@ class Slice:
         new = [row for row in rows if row not in bucket]
         bucket.update(dict.fromkeys(new))
         return new
-
-
-def schema_of(con: Any, engine: str, given: str | None) -> str:
-    """As db_schema, but a quoted name ("Sales") keeps its case on Oracle."""
-    if given and given.startswith('"'):
-        return given.strip('"')
-    return db_schema(engine, given, con)
 
 
 def foreign_keys(con: Any, engine: str, schema: str) -> list[ForeignKey]:
@@ -1277,7 +1272,7 @@ def work(ctx: Ctx) -> None:
     source, engine = open_database(ctx, env.text("SUBSET_SOURCE"),
                                    env.secret("SUBSET_SOURCE_PASSWORD"), timeout,
                                    keys=SOURCE_KEYS)  # fmt: skip
-    schema = schema_of(source, engine, args.schema or env.text("SUBSET_SCHEMA") or None)
+    schema = db_schema(engine, args.schema or env.text("SUBSET_SCHEMA") or None, source)
     tables = {t.lower(): t for t in table_names(source, engine, schema)}
     start = tables.get(args.start.strip('"').lower())
     if start is None:

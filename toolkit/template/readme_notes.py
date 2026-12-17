@@ -1214,4 +1214,40 @@ UTIL_NOTES: dict[str, list[str]] = {
         "The target's tables must already exist. Rows go in parent-first order in one"
         " transaction; a foreign key cycle needs the target to defer its checks.",
     ],
+    "rowcountcompare": [
+        "**`--schema` mode** finds each source table on the target without regard to case, so "
+        "Oracle `ORDERS` matches PostgreSQL `orders`. A table missing on the target is listed.",
+        "**Counts only.** Equal counts do not prove equal data: run `tablechecksum` for that.",
+    ],
+    "schemadiff": [
+        "**Same engine:** type names are compared exactly. **Different engines:** types are "
+        "compared by family (text, integer, decimal, float, date, datetime, boolean, binary) "
+        "plus length, precision and scale. An Oracle `DATE` counts as a date and time.",
+        "**Names** of tables and columns are matched without regard to case.",
+    ],
+    "seqcheck": [
+        "**Percent used** is how far the current value is through the range, for ascending "
+        "and descending sequences. Identity columns count from 0 to the type's maximum.",
+        "**Cycling sequences** are listed but do not fail the check: they wrap and reuse values "
+        "instead of failing. MySQL counters are read fresh (stats cache turned off for the "
+        "session).",
+    ],
+    "sessiontop": [
+        "**Rights:** Oracle needs `SELECT_CATALOG_ROLE` (exit 3 without it); SQL Server shows "
+        "only your own sessions without `VIEW SERVER STATE`; MySQL blockers need the `sys` "
+        "schema (MariaDB has none).",
+        "**SQL text** is cut to 300 characters and passwords in it are masked.",
+    ],
+    "tablechecksum": [
+        "**Only SELECT runs.** Every row is read once (twice for tables that differ), so run "
+        "it off-peak on very large tables.",
+        "**Across engines** values are compared by meaning: `1.50` = `1.5`, a date = a "
+        "timestamp at midnight, `true` = `1`, time zones converted to UTC.",
+        "**Oracle quirks:** `TABLECHECKSUM_EMPTY_IS_NULL=1` because Oracle stores `''` as NULL; "
+        "`TABLECHECKSUM_TRIM=1` when CHAR columns became VARCHAR.",
+        "**Floating point:** FLOAT and BINARY_DOUBLE values that were rounded by the migration "
+        "show as changed; leave such columns out with TABLECHECKSUM_IGNORE when that is expected.",
+        "**Passwords** go in TABLECHECKSUM_SOURCE_PASSWORD and _TARGET_PASSWORD, not in the "
+        "URLs, and are never printed.",
+    ],
 }

@@ -892,9 +892,11 @@ DB_DEFAULT_SCHEMA = {"postgres": "public", "mssql": "dbo", "sqlite": "main"}
 
 
 def db_schema(engine: str, given: str | None, con: Any) -> str:
-    """The schema to look in: ``given`` (upper case on Oracle), else the login's own on
-    Oracle and MySQL, else the engine's default (public, dbo, main)."""
+    """The schema to look in: ``given`` (upper case on Oracle, unless quoted: "Sales"), else
+    the login's own on Oracle and MySQL, else the engine's default (public, dbo, main)."""
     if given:
+        if given.startswith('"'):
+            return given.strip('"')
         return given.upper() if engine == "oracle" else given
     if engine == "oracle":
         return str(db_fetch(con, engine, "SELECT user FROM dual")[0][0])

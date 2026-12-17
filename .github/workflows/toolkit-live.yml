@@ -257,6 +257,129 @@ jobs:
           # Only Oracle keeps invalid objects: PostgreSQL is refused before any query.
           INVALIDOBJECTS_URL=$PG_URL INVALIDOBJECTS_PASSWORD=$PG_PW \
             bash toolkit/template/live.sh invalidobjects 2
+      - name: Database utilities (rowcountcompare, schemadiff, seqcheck, sessiontop, sqlrun, tablechecksum)
+        env:
+          PG_URL: postgresql://postgres@127.0.0.1:5432/demo
+          MY_URL: mysql://root@127.0.0.1:3306/kit
+          MS_URL: mssql://sa@127.0.0.1:1433/kit
+          PG_PW: "kit#Pg pw1"
+          MY_PW: "kit#My pw1"
+          MS_PW: "Kit#Mssql pw1"
+        run: |
+          live=toolkit/template/live.sh
+          # run_sql PG|MY|MS SQL...: statements on demo (PostgreSQL) or kit, committed, with the
+          # drivers tablechecksum asks for; prints the first row the last one returns.
+          run_sql() {
+            python3 toolkit/template/with_deps.py tablechecksum python - "$@" <<'PY'
+          import os, sys
+          import psycopg, pymssql, pymysql
+          engine, statements = sys.argv[1], sys.argv[2:]
+          if engine == "PG":
+              con = psycopg.connect(host="127.0.0.1", dbname="demo", user="postgres",
+                                    password=os.environ["PG_PW"], autocommit=True)
+          elif engine == "MY":
+              con = pymysql.connect(host="127.0.0.1", user="root", password=os.environ["MY_PW"],
+                                    database="kit", autocommit=True)
+          else:
+              con = pymssql.connect(server="127.0.0.1", user="sa", password=os.environ["MS_PW"],
+                                    database="kit", autocommit=True)
+          cur = con.cursor()
+          for sql in statements:
+              cur.execute(sql)
+          if cur.description:
+              print(*cur.fetchone())
+          con.close()
+          PY
+          }
+          # The same two rows on PostgreSQL and MySQL, in types that differ.
+          run_sql PG "create table pays (id int primary key, name text, amount numeric(10,2), due date, paid boolean)" \
+            "insert into pays values (1, 'An', 10.50, '2026-01-02', true), (2, 'Bình', 20, null, false)"
+          run_sql MY "create table pays (id int primary key, name varchar(20), amount decimal(10,2), due datetime, paid tinyint)" \
+            "insert into pays values (1, 'An', 10.5, '2026-01-02 00:00:00', 1), (2, 'Bình', 20.00, null, 0)"
+          export TABLECHECKSUM_SOURCE="$PG_URL" TABLECHECKSUM_SOURCE_PASSWORD="$PG_PW" \
+            TABLECHECKSUM_TARGET="$MY_URL" TABLECHECKSUM_TARGET_PASSWORD="$MY_PW" TABLECHECKSUM_TABLES=pays:id
+          bash "$live" tablechecksum 0
+          run_sql MY "update pays set amount = 20.01 where id = 2"
+          # Exit 1 is also what an unexpected error gives: check the code too.
+          out=$(bash "$live" tablechecksum 1 --json)
+          grep -q '"MISMATCH"' <<< "$out"
+          TABLECHECKSUM_TARGET_PASSWORD=wrong bash "$live" tablechecksum 3
+          # Row counts: orders (empty) and pays match; then MySQL's pays gets a third row.
+          export ROWCOUNTCOMPARE_SOURCE="$PG_URL" ROWCOUNTCOMPARE_SOURCE_PASSWORD="$PG_PW" \
+            ROWCOUNTCOMPARE_TARGET="$MY_URL" ROWCOUNTCOMPARE_TARGET_PASSWORD="$MY_PW"
+          bash "$live" rowcountcompare 0 --schema public --target-schema kit
+          run_sql MY "insert into pays values (3, 'Chi', 1, null, 0)"
+          out=$(bash "$live" rowcountcompare 1 --tables pays --json)
+          grep -q '"MISMATCH"' <<< "$out"
+          ROWCOUNTCOMPARE_TARGET_PASSWORD=wrong bash "$live" rowcountcompare 3 --tables pays
+          # Schemas: PostgreSQL's matches itself; against MySQL, due and paid differ.
+          export SCHEMADIFF_SOURCE="$PG_URL" SCHEMADIFF_SOURCE_PASSWORD="$PG_PW"
+          SCHEMADIFF_TARGET="$PG_URL" SCHEMADIFF_TARGET_PASSWORD="$PG_PW" bash "$live" schemadiff 0
+          out=$(SCHEMADIFF_TARGET="$MY_URL" SCHEMADIFF_TARGET_PASSWORD="$MY_PW" \
+            bash "$live" schemadiff 1 --target-schema kit --json)
+          grep -q '"DIFFERENT"' <<< "$out"
+          # Near their limit: a sequence on PostgreSQL, an auto-increment on MySQL (made after
+          # the row counts, which it would change) and an identity on SQL Server.
+          run_sql PG "create sequence kit_seq maxvalue 100 start 90" "select nextval('kit_seq')"
+          run_sql MY "create table small (id tinyint auto_increment primary key, v int) auto_increment = 120" \
+            "insert into small (v) values (1)"
+          run_sql MS "create table dbo.t (id tinyint identity(250, 1) primary key, v int)" \
+            "insert into dbo.t (v) values (1)"
+          out=$(SEQCHECK_URL="$PG_URL" SEQCHECK_PASSWORD="$PG_PW" bash "$live" seqcheck 1 --json)
+          grep -q '"NEAR_LIMIT"' <<< "$out"
+          SEQCHECK_URL="$PG_URL" SEQCHECK_PASSWORD="$PG_PW" bash "$live" seqcheck 0 --warn 95
+          SEQCHECK_URL="$MY_URL" SEQCHECK_PASSWORD="$MY_PW" bash "$live" seqcheck 1
+          SEQCHECK_URL="$MS_URL" SEQCHECK_PASSWORD="$MS_PW" bash "$live" seqcheck 1
+          SEQCHECK_URL="$MS_URL" SEQCHECK_PASSWORD="$MS_PW" bash "$live" seqcheck 0 --warn 100
+          for engine in PG MY MS; do
+            url_var="${engine}_URL"; pw_var="${engine}_PW"
+            SESSIONTOP_URL="${!url_var}" SESSIONTOP_PASSWORD="${!pw_var}" bash "$live" sessiontop 0 --long 0
+          done
+          # A session holding a lock and one waiting on it: sessiontop names the blocker. The
+          # waiter may not wait yet, so sessiontop is tried until it says so.
+          run_sql PG "begin" "lock table pays in access exclusive mode" "select pg_sleep(120)" &
+          holder=$!
+          sleep 3
+          run_sql PG "select count(*) from pays" &
+          waiter=$!
+          out=$(LIVE_WAIT=30 SESSIONTOP_URL="$PG_URL" SESSIONTOP_PASSWORD="$PG_PW" \
+            bash "$live" sessiontop 1 --long 0 --json)
+          grep -q '"BLOCKING"' <<< "$out"
+          run_sql PG "select pg_terminate_backend(pid) from pg_stat_activity where query like 'select pg_sleep%'"
+          wait "$holder" "$waiter" || true
+          # sqlrun rehearses by default: the failing statement stops it, the delete is rolled back.
+          for engine in PG MY MS; do
+            url_var="${engine}_URL"; pw_var="${engine}_PW"
+            export SQLRUN_URL="${!url_var}" SQLRUN_PASSWORD="${!pw_var}"
+            table=pays; [ "$engine" = MS ] && table=dbo.t
+            out=$(bash "$live" sqlrun 1 --sql "select * from no_such_table" --json)
+            grep -q '"STATEMENT_FAILED"' <<< "$out"
+            before=$(run_sql "$engine" "select count(*) from $table")
+            bash "$live" sqlrun 0 --sql "delete from $table" --out "$RUNNER_TEMP/rows-$engine"
+            test "$(run_sql "$engine" "select count(*) from $table")" -eq "$before"
+          done
+          # Engine-specific scripts, committed: $$ bodies, DELIMITER and GO batches.
+          cat > "$RUNNER_TEMP/pg.sql" <<'SQL'
+          create function kit_add(a int, b int) returns int as $$ begin return a + b; end; $$ language plpgsql;
+          select kit_add(2, 3) as total;
+          SQL
+          SQLRUN_URL="$PG_URL" SQLRUN_PASSWORD="$PG_PW" bash "$live" sqlrun 0 "$RUNNER_TEMP/pg.sql" \
+            --commit --out "$RUNNER_TEMP/pg-out"
+          grep -qx 5 "$RUNNER_TEMP/pg-out/002.csv"
+          cat > "$RUNNER_TEMP/my.sql" <<'SQL'
+          DELIMITER //
+          create procedure kit_two() begin select 1 as a; select 2 as b; end//
+          DELIMITER ;
+          call kit_two();
+          SQL
+          SQLRUN_URL="$MY_URL" SQLRUN_PASSWORD="$MY_PW" bash "$live" sqlrun 0 "$RUNNER_TEMP/my.sql" \
+            --commit --out "$RUNNER_TEMP/my-out"
+          grep -qx 2 "$RUNNER_TEMP/my-out/002_2.csv"
+          printf 'create procedure dbo.kit_two as\nbegin\n  select 1 as a;\n  select 2 as b;\nend\nGO\nexec dbo.kit_two\nGO\n' \
+            > "$RUNNER_TEMP/ms.sql"
+          SQLRUN_URL="$MS_URL" SQLRUN_PASSWORD="$MS_PW" bash "$live" sqlrun 0 "$RUNNER_TEMP/ms.sql" \
+            --commit --out "$RUNNER_TEMP/ms-out"
+          grep -qx 2 "$RUNNER_TEMP/ms-out/002_2.csv"
 
   nosql:
     name: Toolkit live runs (NoSQL)
