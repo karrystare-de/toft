@@ -191,7 +191,7 @@ jobs:
           # The server takes a while to start; it runs with no authentication, so there is no
           # wrong password to try.
           LIVE_WAIT=180 bash toolkit/template/live.sh trino 0 --all
-      - name: Database utilities (charsetcheck, dbspace, ddldump)
+      - name: Database utilities (charsetcheck, dbspace, ddldump, explain)
         env:
           PG_URL: postgresql://postgres@127.0.0.1:5432/demo
           MY_URL: mysql://root@127.0.0.1:3306/kit
@@ -225,7 +225,7 @@ jobs:
           # The same utilities on each engine: the URL and password come from PG_, MY_ and MS_.
           for engine in PG MY MS; do
             url_var="${engine}_URL"; pw_var="${engine}_PW"
-            for kit in CHARSETCHECK DBSPACE DDLDUMP; do
+            for kit in CHARSETCHECK DBSPACE DDLDUMP EXPLAIN; do
               # Quoted: a password with a space must stay one word.
               export "${kit}_URL=${!url_var}" "${kit}_PASSWORD=${!pw_var}"
             done
@@ -233,6 +233,9 @@ jobs:
             bash toolkit/template/live.sh dbspace 0
             bash toolkit/template/live.sh ddldump 0 --out "$RUNNER_TEMP/ddl-$engine"
             bash toolkit/template/live.sh ddldump 2 --out "$RUNNER_TEMP/ddl-$engine"
+            table=orders; [ "$engine" = MS ] && table=dbo.orders
+            bash toolkit/template/live.sh explain 0 --sql "select * from $table where id = 1"
+            bash toolkit/template/live.sh explain 2 --sql "drop table $table"
             CHARSETCHECK_PASSWORD=wrong bash toolkit/template/live.sh charsetcheck 3
             DBSPACE_PASSWORD=wrong bash toolkit/template/live.sh dbspace 3
           done

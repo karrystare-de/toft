@@ -84,7 +84,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `BAD_SETTING` | 2 | --warn is 1 to 100 and --top 1 to 10000. | See --help. |
 | `SPACE_LOW` | 1 | A tablespace or file is fuller than --warn. | Add space or clean up. |
 | `BAD_URL` | 2 | DBSPACE_URL cannot be read. | Set DBSPACE_URL like postgresql://user@host:5432/db. |
-| `FILE_NOT_FOUND` | 2 | The SQLite file does not exist. | Check the path in DBSPACE_URL: sqlite:///app.db is next to the script. |
+| `FILE_NOT_FOUND` | 2 | A file does not exist: one given, or the SQLite file in DBSPACE_URL. | Check the path; sqlite:///app.db is next to the script. |
 | `LOGIN_FAILED` | 3 | The database refused the login. | Check the user in DBSPACE_URL and DBSPACE_PASSWORD. |
 | `NO_TABLE` | 2 | A table does not exist, or this login cannot see it. | Check the name (schema.table) and the grants. |
 | `UNREACHABLE` | 1 | The database did not answer. | Check the host and port in DBSPACE_URL, and whether a firewall, proxy or VPN blocks the connection. |

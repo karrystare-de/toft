@@ -307,6 +307,14 @@ when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
 | `envaudit` | Environment variables with secrets hidden, plus PATH problems: missing folders, duplicates and commands shadowed by an earlier folder. | oneshot |
 | `envdiff` | Compares two .env, properties, YAML, JSON or TOML files key by key (nested keys flattened) with values hidden: missing, extra and changed keys. | oneshot |
 | `epoch` | Converts timestamps between epoch seconds, millis, micros or nanos, ISO 8601 and local or any time zone, guessing the unit from the size. | oneshot |
+| `errorgroup` | Groups similar error lines into patterns, with counts, first and last seen and one full example each, so a thousand stack traces become a short list. | oneshot |
+| `excelcompare` | Finds cell-by-cell differences between two workbooks and writes a copy of the new one with changed, added and removed cells highlighted and the old values in comments. | oneshot |
+| `excelmerge` | Merges workbooks into one, as separate sheets or stacked rows matched by header, and splits a workbook by sheet or by a column value into sheets or files. | oneshot |
+| `explain` | Execution plan of a query from any supported database in one readable form, with full scans flagged. | check |
+| `fakedata` | Realistic test rows for a schema, Vietnamese or English: names, addresses, phones, emails, CCCD and tax codes that pass their checks, numbers, dates and choices, to CSV, JSON lines, JSON or SQL inserts. | oneshot |
+| `filecrypt` | Encrypt or decrypt a file with a passphrase (AES-256-GCM, scrypt) to send it over chat or email. | oneshot |
+| `fileql` | Run a SQL query over the CSV, Parquet, JSON and Excel files in a folder (each file is a view) and print or save the result. | oneshot |
+| `fileshare` | Serves a folder over HTTP on the LAN behind a password made fresh each run, read-only unless --upload, hiding dotfiles and refusing paths outside the folder. | server |
 
 ## Adding a kit
 

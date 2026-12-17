@@ -632,8 +632,9 @@ RULES = (
 DB_ERRORS = (
     ("BAD_URL", EXIT_INPUT, f"{DB_URL} cannot be read.",
      f"Set {DB_URL} like postgresql://user@host:5432/db."),
-    ("FILE_NOT_FOUND", EXIT_INPUT, "The SQLite file does not exist.",
-     f"Check the path in {DB_URL}: sqlite:///app.db is next to the script."),
+    ("FILE_NOT_FOUND", EXIT_INPUT,
+     f"A file does not exist: one given, or the SQLite file in {DB_URL}.",
+     "Check the path; sqlite:///app.db is next to the script."),
     *((code, exit_code, f"{meaning}.", hint) for _, code, exit_code, meaning, hint in RULES),
 )  # fmt: skip
 

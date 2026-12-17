@@ -86,7 +86,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `NO_OBJECTS` | 2 | Nothing found in the schema. | Check the schema name and grants. |
 | `SOME_FAILED` | 1 | Some objects could not be read. | See the list; the rest were written. |
 | `BAD_URL` | 2 | DDLDUMP_URL cannot be read. | Set DDLDUMP_URL like postgresql://user@host:5432/db. |
-| `FILE_NOT_FOUND` | 2 | The SQLite file does not exist. | Check the path in DDLDUMP_URL: sqlite:///app.db is next to the script. |
+| `FILE_NOT_FOUND` | 2 | A file does not exist: one given, or the SQLite file in DDLDUMP_URL. | Check the path; sqlite:///app.db is next to the script. |
 | `LOGIN_FAILED` | 3 | The database refused the login. | Check the user in DDLDUMP_URL and DDLDUMP_PASSWORD. |
 | `NO_TABLE` | 2 | A table does not exist, or this login cannot see it. | Check the name (schema.table) and the grants. |
 | `UNREACHABLE` | 1 | The database did not answer. | Check the host and port in DDLDUMP_URL, and whether a firewall, proxy or VPN blocks the connection. |

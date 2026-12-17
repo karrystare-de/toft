@@ -639,4 +639,66 @@ UTIL_NOTES: dict[str, list[str]] = {
         "ISO text without an offset is read in the chosen zone (`--tz`, `EPOCH_TZ`, or this"
         " computer's), which is what a person usually means.",
     ],
+    "errorgroup": [
+        "**Masking:** timestamps, UUIDs, e-mail addresses, IP addresses, hex ids, quoted values "
+        "and numbers become `<time>`, `<uuid>`, `<email>`, `<ip>`, `<hex>`, `<str>` and `<n>`; "
+        "the level word is dropped. For JSON lines the `msg` or `message` field is used.",
+        "**Stack traces:** the example keeps up to 40 lines of the first record; `cause` is "
+        "the last `...Exception`/`...Error` line. `--by-cause` groups on that line instead of "
+        "the first, which separates one log statement with different causes.",
+        "**Levels:** errors and worse by default, `--level warn` adds warnings, `--all` takes "
+        "every record (use `-e` to pick).",
+    ],
+    "excelcompare": [
+        "Cells are compared by position; inserting a row shifts everything below it, so it"
+        " shows as many changes. Trailing spaces and empty text are ignored unless you add"
+        " `--keep-spaces`.",
+        "By default formulas are compared as written. `--values` compares the results Excel"
+        " last saved; files saved by scripts may hold no results.",
+        "It exits 1 when the workbooks differ and 0 when they match, so it can gate a script.",
+    ],
+    "excelmerge": [
+        "Values are copied, not formatting, formulas or charts; a formula cell keeps the result"
+        " Excel last saved.",
+        "`--stack` matches columns by header name and warns when the inputs' headers differ;"
+        " a column missing from one input is left empty for its rows.",
+        "Sheet names are cut to Excel's 31 characters and made unique; characters Excel does"
+        " not allow in sheet or file names become `_`.",
+    ],
+    "explain": [
+        "**Never runs the statement:** only SELECT, WITH, INSERT, UPDATE, DELETE and MERGE are "
+        "accepted, one at a time, and only the plan is asked for. Oracle writes the plan to "
+        "`PLAN_TABLE` and the tool rolls that back.",
+        "**Full scans** are listed as warnings; on a small table they are fine, on a big one "
+        "they are the first thing to check. The exit code is 0 either way.",
+    ],
+    "fakedata": [
+        "People are consistent within a row: name, gender, birth date, email and CCCD belong to"
+        " one person, and the CCCD carries that person's gender, century and birth year. Tax"
+        " codes carry a valid check digit.",
+        "Emails use example domains and English phones use 555 numbers, so nothing can reach a"
+        " real person. CSV files get a BOM so Excel shows Vietnamese correctly (`--no-bom` to"
+        " drop it).",
+    ],
+    "filecrypt": [
+        "**Send the passphrase another way** than the file: a call, an SMS, a different chat. "
+        "Make one with `passgen.py --kind passphrase`.",
+        "**The other side needs this script** (or the zip from `kit bundle`) to decrypt; the "
+        "format is AES-256-GCM in 1 MiB segments with an scrypt key.",
+        "**Wrong passphrase or damaged file** are told apart: exit 3 for the passphrase, exit 1 "
+        "when the file was changed or cut short.",
+    ],
+    "fileql": [
+        "**Every file becomes a view** named after the file (odd names cleaned up), so a "
+        "folder of extracts can be joined with SQL without loading anything.",
+        "**Results go to the screen or to `--out`** as CSV, Parquet or Excel.",
+    ],
+    "fileshare": [
+        "Every request needs the password. Without `FILESHARE_PASSWORD`, a new one is made at"
+        " each start and shown once; pass it on to whoever downloads.",
+        "Dotfiles, links that point outside the folder and `..` paths are refused. Uploads are"
+        " off unless `--upload`, never overwrite (a copy gets ` (1)`), and stop at"
+        " `FILESHARE_MAX_MB`.",
+        "It is plain HTTP: use it on a network you trust, and stop it when done (`--duration`).",
+    ],
 }
