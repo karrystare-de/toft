@@ -185,6 +185,13 @@ BREAKS = [
     (
         UTILITY,
         "gizmo.py",
+        '"No word was given.", "Give at least one word."),)',
+        '"No word was given.", ""),)',
+        "ERRORS code NO_WORDS has no hint",
+    ),
+    (
+        UTILITY,
+        "gizmo.py",
         'raise bad_input("NO_WORDS", "No word was given.", "Give at least one word.")',
         'raise bad_input("NO_WORD", "No word was given.", "Give at least one word.")',
         "raises NO_WORD, which ERRORS does not list",

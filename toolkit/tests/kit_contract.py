@@ -353,6 +353,14 @@ def error_table_problems(script: Path) -> list[str]:
         code, exit_code, meaning, _hint = row
         if not (_CODE.fullmatch(code) and exit_code in (1, 2, 3, 4) and meaning):
             found.append(f"ERRORS row {row!r} needs an upper-case code, exit 1-4 and a meaning")
+    # A failure raised with no hint takes its code's hint from this table (kit_util's
+    # table_hint), so each code needs one; every code a utility raises is listed here.
+    hinted = {row[0] for row in getattr(module, "ERRORS", ()) if row[3]}
+    found += [
+        f"ERRORS code {code} has no hint"
+        for code in dict.fromkeys(row[0] for row in getattr(module, "ERRORS", ()))
+        if code not in hinted
+    ]
     if not callable(getattr(module, "main", None)):
         found.append("the script has no main()")
     return found

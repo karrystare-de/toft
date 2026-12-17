@@ -605,3 +605,26 @@ def test_read_url_returns_any_http_answer_and_lets_a_network_failure_through(mon
     assert ku.read_url("http://busy/", 2.0) == (503, b"later")
     with pytest.raises(ConnectionRefusedError):
         ku.read_url("http://down/", 2.0)
+
+
+def test_a_failure_without_a_hint_takes_the_hint_of_its_code_in_errors(
+    capsys, monkeypatch, tmp_path
+):
+    """The hint comes from the script's own ERRORS table, the first row of the code that has
+    one; a raise site that gives its own hint keeps it."""
+    monkeypatch.setattr(ku, "DEFAULT_ENV", tmp_path / "none")
+    rows = (("NO_WORDS", 2, "No word.", ""), ("NO_WORDS", 2, "Empty.", "Give a word."))
+    monkeypatch.setattr(ku, "ERRORS", rows, raising=False)
+
+    def bare(ctx):
+        raise ku.bad_input("NO_WORDS", "No word was given.")
+
+    def own(ctx):
+        raise ku.bad_input("NO_WORDS", "No word was given.", "Pass --word.")
+
+    assert _run(bare, ["--json"]) == 2
+    assert json.loads(capsys.readouterr().out)["error"]["hint"] == "Give a word."
+    assert _run(own) == 2
+    assert "hint: Pass --word." in capsys.readouterr().err
+    assert _run(bare) == 2
+    assert "hint: Give a word." in capsys.readouterr().err

@@ -593,6 +593,14 @@ def classify_error(exc: BaseException, rules: Sequence[Rule], secrets: Sequence[
     return UtilError("UNEXPECTED", EXIT_FAILED, type(exc).__name__)
 
 
+def table_hint(code: str) -> str:
+    """The hint this script's ERRORS table gives ``code``: the first of its rows that has one.
+    A failure raised with no hint gets it, so every code says how to fix it; a raise site that
+    knows the cause better gives its own."""
+    rows = globals().get("ERRORS", ())
+    return next((row[3] for row in rows if row[0] == code and row[3]), "")
+
+
 def print_json(report: Report, exit_code: int, duration_ms: int) -> None:
     error = report.error
     data = {
@@ -696,6 +704,7 @@ def run(
             stack.close()
     report.warnings = [scrub(w, report.secrets) for w in report.warnings]
     if report.error:
+        report.error.hint = report.error.hint or table_hint(report.error.code)
         report.error.message = scrub(report.error.message, report.secrets)
         report.error.hint = scrub(report.error.hint, report.secrets)
     exit_code = report.error.exit_code if report.error else EXIT_OK
@@ -742,7 +751,13 @@ ERRORS = (
     ("MISSING_INPUT", 2, "No file given.", "uv run csvdoctor.py <file> (or CSVDOCTOR_FILE)"),
     ("FILE_NOT_FOUND", 2, "The file does not exist.", "Check the path."),
     ("EMPTY_FILE", 2, "The file is empty.", "Check the export finished."),
-    ("BAD_SETTING", 2, "Unknown encoding, or a delimiter that is not one character.", ""),
+    (
+        "BAD_SETTING",
+        2,
+        "Unknown encoding, or a delimiter that is not one character.",
+        "Set CSVDOCTOR_ENCODING or CSVDOCTOR_FALLBACK to a Python codec such as cp1252, and "
+        "CSVDOCTOR_DELIMITER to one character or tab.",
+    ),
     ("EXISTS", 2, "The repaired copy already exists.", "Add --force to replace it."),
     (
         "PROBLEMS_FOUND",

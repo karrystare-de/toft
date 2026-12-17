@@ -64,7 +64,9 @@ Names are unique across `tools/` and `utils/`: `kit` refuses a name used in both
    `module.main(["--json", ...], environ)` (or `run_util` from `tool_harness.py`) and read the
    JSON. Cover the happy path, each error code, no input, and that no secret is printed.
    `tests/test_kit_contract.py` checks the contract for every kit: among other things, each
-   `ERRORS` code must be named in the tests, and a hint may name only keys in `.env`. The
+   `ERRORS` code must be named in the tests and have a hint, and a hint may name only keys
+   in `.env`. A failure raised with no hint takes the first hint `ERRORS` gives its code
+   (`table_hint`), so give one at the raise site only when it knows the cause better. The
    utilities with a database block share their refusal cases in `tests/db_checks.py`. The tests run in parallel
    processes, so never bind a port, read it and close it to use later: another test can take
    it meanwhile. Use `toolkit/tests/ports.py` instead: `closed_port()` for a port that must
