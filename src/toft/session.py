@@ -22,6 +22,11 @@ reaches its facades, as the returned `Session` does (`s.<group>`).
   (`sessions.touch`, its last call and expiry) and when it closes (`sessions.close`), through
   `Dispatcher.session_call`. A call whose record fails still runs, with a
   SESSION_NOT_RECORDED warning.
+- **Its temp scopes.** The session sweeps (`storage.temp_sweep`, through
+  `Dispatcher.session_call`) when it opens and when it closes: it discards the temp scopes
+  of the sessions that are gone, and its own when it closes. A sweep that fails, or leaves
+  a folder the OS will not delete yet, never stops the session: what stays is the doctor's
+  to report (`toft doctor`), so it goes to the debug log only.
 - **Calls running** keep their Dispatcher: one the session leaves (a new environment, a
   close) is shut down when its last call ends.
 - **Locks.** The process's lock (`_PROCESS.lock`) is always taken before a session's own,
@@ -72,6 +77,7 @@ from toft.dispatch import (
 )
 
 log = logging.getLogger("toft.session")
+SWEEP = "storage.temp_sweep"  # what a session runs when it opens and when it closes
 
 # what `toft.session()` was: removed, there is one way in
 REMOVED = "session"
@@ -345,7 +351,7 @@ class Session(_Facades):
 
     `record=False` opens a session that never records itself in the `sessions` catalog, so it
     has no token and is never resumed: a CLI command's. `runs=False` records none of its
-    runs either and sweeps nothing: shell completion's, as a Tab press is no run."""
+    runs either and sweeps no temp scopes: shell completion's, as a Tab press is no run."""
 
     def __init__(
         self,
@@ -532,6 +538,7 @@ class Session(_Facades):
         own, reader = self._own, self._reader
         self._reader = None
         self._open(context)
+        self._sweep(own, closing=True)
         self._close_record(own)
         self._retire(reader)
         self._retire(own)
@@ -541,6 +548,7 @@ class Session(_Facades):
         context = dataclasses.replace(self.context, environment=environment)
         own = self._build(context, self.token, self._store)
         self._expires_at = self._record_open(own)
+        self._sweep(own, closing=False)  # the new handlers hold the session's lock first
         old, reader = self._own, self._reader
         self._context, self._own, self._reader = context, own, None
         self._retire(reader)
@@ -556,6 +564,7 @@ class Session(_Facades):
         store = self._run_store(context)
         own = self._build(context, token, store)
         expires_at = self._record_open(own)
+        self._sweep(own, closing=False)
         self._token, self._store, self._expires_at = token, store, expires_at
         self._context, self._own = context, own
 
@@ -602,6 +611,7 @@ class Session(_Facades):
             self._closed = True
             own, reader, self._reader = self._own, self._reader, None
             try:
+                self._sweep(own, closing=True)
                 self._close_record(own)
             finally:
                 self._retire(reader)
@@ -621,6 +631,16 @@ class Session(_Facades):
             _close_quietly(dispatcher)
             result.raise_for_error()
         return str(result.report["expires_at"])
+
+    def _sweep(self, dispatcher: Dispatcher, *, closing: bool) -> None:
+        """Discard the temp scopes of the sessions that are gone, and this session's own when
+        it is `closing` (`storage.temp_sweep`). What fails or stays goes to the debug log: it
+        never stops the session, and the doctor reports what stays."""
+        if not self._keeps_runs or SWEEP not in self._ops:
+            return
+        swept = dispatcher.session_call(SWEEP, session=dispatcher.session_id, closing=closing)
+        for issue in (*swept.errors, *swept.warnings):
+            log.debug("sweeping temp scopes: %s: %s", issue.code, issue.message)
 
     def _close_record(self, dispatcher: Dispatcher) -> None:
         if not self._records:
