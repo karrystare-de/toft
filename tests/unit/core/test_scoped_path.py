@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import sys
 from pathlib import Path
 
@@ -305,6 +306,27 @@ def test_mkdir_iterdir_unlink_and_rmdir_stay_in_the_scope(work):
     assert not (work / "made/deeper").exists()
     refused("PATH_OUTSIDE_SCOPE", deeper.__truediv__, "../../..")
     refused("SCOPE_FOLDER", scoped(work).rmdir)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' read-only attribute")
+def test_unlink_read_only_too_deletes_a_read_only_file_as_it_is(work, outside):
+    """Windows refuses to delete a read-only file, and its read-only mark is one for every
+    name of a hard-linked file: `read_only_too` deletes it as it is, so the file's other
+    name, elsewhere, stays read-only. Without it the refusal stands."""
+    other = outside / "kept.txt"
+    other.write_text("kept", encoding="utf-8")
+    other.chmod(stat.S_IREAD)
+    os.link(other, work / "linked.txt")
+    path = scoped(work, "linked.txt")
+    with pytest.raises(PermissionError):
+        path.unlink()
+    path.unlink(read_only_too=True)
+    assert not os.path.lexists(work / "linked.txt")
+    assert other.read_text(encoding="utf-8") == "kept"
+    assert not os.stat(other).st_mode & stat.S_IWRITE
+    path.unlink(read_only_too=True, missing_ok=True)  # gone already: fine
+    with pytest.raises(FileNotFoundError):
+        path.unlink(read_only_too=True)
 
 
 def test_a_path_given_to_read_refuses_every_write(work):

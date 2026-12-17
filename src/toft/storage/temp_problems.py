@@ -17,7 +17,7 @@ from toft.core.errors import HandlerError
 from toft.core.paths import TEMP, held_open
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
-from toft.storage import temp_folders
+from toft.storage import temp_folders, tree
 from toft.storage.catalog import StorageCatalog, TempRow
 from toft.storage.temp_folders import (
     INLINE,
@@ -35,6 +35,7 @@ BUSY = "TEMP_BUSY"
 ACCESS_DENIED = "TEMP_ACCESS_DENIED"
 BAD_NAME = "TEMP_BAD_NAME"
 DISCARD_FAILED = "TEMP_DISCARD_FAILED"
+READ_ONLY_LINK = "TEMP_READ_ONLY_LINK"
 OUTSIDE = "PATH_OUTSIDE_SCOPE"  # a link on its way leads elsewhere: nothing went through it
 LINKED = "TEMP_LINKED"  # the doctor's finding: a folder of temp/ is a link
 LEFTOVER = "TEMP_LEFTOVER"  # the doctor's finding: what no row owns, which the sweep left
@@ -71,6 +72,15 @@ def _bad_name(tenant: TenantContext, row: TempRow, folder: Path | None) -> str:
     )
 
 
+def _read_only_link(tenant: TenantContext, row: TempRow, folder: Path | None) -> str:
+    return (
+        f"A read-only file in {folder} is a hard link: its read-only mark is the other "
+        "file's too, so toft won't clear it. Windows 10 1809 or later, on NTFS, deletes it "
+        "as it is: there the next toft command removes it. Otherwise delete it by hand "
+        "(`del /f` on the file), knowing that clears the other file's read-only mark too."
+    )
+
+
 def _outside(tenant: TenantContext, row: TempRow, folder: Path | None) -> str:
     return (
         "A link (or junction) inside it led elsewhere, and toft deleted nothing through it. "
@@ -96,6 +106,10 @@ PROBLEMS = {
         "a link on its way leads elsewhere, so nothing was deleted through it", _outside
     ),
     DISCARD_FAILED: Problem("deleting it failed", _failed),
+    READ_ONLY_LINK: Problem(
+        "a read-only file in it is a hard link, which this Windows can't delete as it is",
+        _read_only_link,
+    ),
 }
 
 
@@ -106,6 +120,8 @@ def problem_of(exc: OSError | HandlerError) -> str:
         return OUTSIDE if exc.code == OUTSIDE else DISCARD_FAILED
     if held_open(exc):
         return BUSY
+    if isinstance(exc, tree.ReadOnlyLink):
+        return READ_ONLY_LINK
     if isinstance(exc, PermissionError):
         return ACCESS_DENIED
     return DISCARD_FAILED

@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import threading
@@ -177,6 +178,83 @@ def test_a_read_only_file_in_it_goes_too(d, home):
     kept.chmod(0o400)
     ok(by(d, "runtimes", "storage.temp_discard", scope=report["scope"]))
     assert not folder.exists()
+
+
+def read_only_outside(tmp_path: Path) -> Path:
+    """A read-only file outside TOFT_HOME that a temp scope gets a hard link to (a cache can
+    link files instead of copying them)."""
+    other = tmp_path / "outside-ro" / "kept.txt"
+    other.parent.mkdir()
+    other.write_text("kept", encoding="utf-8")
+    other.chmod(stat.S_IREAD)
+    return other
+
+
+def still_read_only(other: Path) -> bool:
+    return (
+        other.read_text(encoding="utf-8") == "kept" and not os.stat(other).st_mode & stat.S_IWRITE
+    )
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' read-only attribute")
+def test_a_read_only_hard_link_goes_and_the_file_elsewhere_stays_read_only(d, home, tmp_path):
+    """Windows keeps one read-only mark for every name of a hard-linked file: making the
+    link writable to delete it would make the file elsewhere writable too. So it is deleted
+    as it is (FileDispositionInfoEx, ignoring the mark), never made writable."""
+    other = read_only_outside(tmp_path)
+    made = make(d)
+    os.link(other, Path(made["path"]) / "linked.txt")
+    ok(by(d, "runtimes", "storage.temp_discard", scope=made["scope"]))
+    assert not os.path.lexists(made["path"]) and still_read_only(other)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' read-only attribute")
+def test_a_read_only_hard_link_this_windows_cannot_delete_as_it_is_stays(
+    d, home, tmp_path, monkeypatch
+):
+    """Before Windows 10 1809, or on a file system without POSIX deletion, a read-only file
+    can't be deleted without making it writable: one with another name stays
+    (TEMP_READ_ONLY_LINK), with a fix that says what deleting it by hand does."""
+    from toft.core import scoped_paths
+
+    def unsupported(path: Path) -> None:
+        raise OSError(22, "The parameter is incorrect", str(path), 87)
+
+    monkeypatch.setattr(scoped_paths, "_delete_as_it_is", unsupported)
+    own = make(d)
+    (Path(own["path"]) / "own.txt").write_text("x", encoding="utf-8")
+    Path(own["path"], "own.txt").chmod(stat.S_IREAD)
+    ok(by(d, "runtimes", "storage.temp_discard", scope=own["scope"]))  # its only name: goes
+    assert not os.path.lexists(own["path"])
+    other = read_only_outside(tmp_path)
+    made = make(d)
+    os.link(other, Path(made["path"]) / "linked.txt")
+    gone = by(d, "runtimes", "storage.temp_discard", scope=made["scope"])
+    assert gone.report["problem"] == "TEMP_READ_ONLY_LINK" and still_read_only(other)
+    assert os.listdir(made["path"]) == ["linked.txt"]
+    (warning,) = gone.warnings
+    assert "hard link" in warning.message and str(other) not in warning.hint
+    assert "1809" in warning.hint and "del" in warning.hint
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="a POSIX folder's write bit; not root"
+)
+def test_a_read_only_hard_link_toft_may_not_delete_is_never_made_writable(d, tmp_path):
+    """A file's mode on POSIX never stops its deletion: toft changes no mode to delete it, so
+    a hard link to a read-only file elsewhere leaves that file as it was."""
+    other = read_only_outside(tmp_path)
+    made = make(d)
+    sub = Path(made["path"]) / "sub"
+    sub.mkdir()
+    os.link(other, sub / "linked.txt")
+    sub.chmod(0o500)  # its files can't be deleted
+    try:
+        gone = by(d, "runtimes", "storage.temp_discard", scope=made["scope"])
+        assert gone.report["problem"] == "TEMP_ACCESS_DENIED" and still_read_only(other)
+    finally:
+        sub.chmod(0o700)
+    assert ok(sweep(d, closing=True))["discarded"] == [made["scope"]] and still_read_only(other)
 
 
 def test_only_the_module_it_was_made_for_discards_it(d, home, files):

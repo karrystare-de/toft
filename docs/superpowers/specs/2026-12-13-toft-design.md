@@ -1205,8 +1205,10 @@ after it.
   its report says the problem (`report["problem"]`): `TEMP_BUSY` (a file in it is open),
   `TEMP_ACCESS_DENIED` (toft may not delete a file in it), `PATH_OUTSIDE_SCOPE` (a link on
   its way leads elsewhere: nothing is deleted through it), `TEMP_BAD_NAME` (a row named the
-  way toft never names one: nothing is deleted for it) or `TEMP_DISCARD_FAILED` (anything
-  else). A fix never says to delete a folder that leads elsewhere through a link: it names
+  way toft never names one: nothing is deleted for it), `TEMP_READ_ONLY_LINK` (a read-only
+  hard link that Windows before 10 1809 can't delete as it is; toft never clears the mark,
+  which the file's other names share) or `TEMP_DISCARD_FAILED` (anything else). A read-only
+  file is deleted as it is, on Windows through `FileDispositionInfoEx` *(call)*. A fix never says to delete a folder that leads elsewhere through a link: it names
   the link to remove, inside `TOFT_HOME`. A session's own sweeps say nothing about what
   stays (a debug log on `toft.session` has it, and a sweep that fails leaves the session
   working): `toft doctor` (`storage.doctor`, which exits 5 when it finds anything) lists each

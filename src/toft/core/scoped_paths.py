@@ -235,6 +235,55 @@ def _final_path_of_file(fd: int) -> str:
     return _final_path(msvcrt.get_osfhandle(fd))
 
 
+_DELETE = 0x00010000
+_FILE_READ_ATTRIBUTES = 0x80
+_SHARE_ALL = 0x1 | 0x2 | 0x4
+_FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000  # a link is opened as itself
+_FILE_DISPOSITION_INFO_EX = 21  # FILE_INFO_BY_HANDLE_CLASS.FileDispositionInfoEx
+# FILE_DISPOSITION_FLAG_DELETE | _POSIX_SEMANTICS | _IGNORE_READONLY_ATTRIBUTE
+_DELETE_AS_IT_IS = 0x1 | 0x2 | 0x10
+# what Windows before 10 1809, or a file system without POSIX deletion, answers
+_UNSUPPORTED = (1, 50, 87)  # ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED, _INVALID_PARAMETER
+
+
+def _delete_as_it_is(path: Path) -> None:
+    """Delete the file (or link) at `path`, read-only or not, its read-only mark unchanged:
+    every name of a hard-linked file shares that mark, so the file's other names keep it.
+    It is opened as itself (a link too) and checked to be at `path` before it is deleted.
+    Windows 10 1809 and later, on NTFS; elsewhere an OSError whose winerror is one of
+    `_UNSUPPORTED`."""
+    import _winapi
+    import ctypes
+    from ctypes import wintypes
+
+    handle = _winapi.CreateFile(
+        str(path), _DELETE | _FILE_READ_ATTRIBUTES, _SHARE_ALL, 0, _winapi.OPEN_EXISTING,
+        _FILE_FLAG_BACKUP_SEMANTICS | _FILE_FLAG_OPEN_REPARSE_POINT, 0,
+    )  # fmt: skip
+    try:
+        if not _same_path(_final_path(handle), path):
+            raise PermissionError(errno.EACCES, "it is no longer where it was held", str(path))
+        set_info = ctypes.WinDLL("kernel32", use_last_error=True).SetFileInformationByHandle
+        set_info.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
+        set_info.restype = wintypes.BOOL
+        flags = wintypes.DWORD(_DELETE_AS_IT_IS)
+        size = ctypes.sizeof(flags)
+        if not set_info(handle, _FILE_DISPOSITION_INFO_EX, ctypes.byref(flags), size):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        _winapi.CloseHandle(handle)
+
+
+def _delete_read_only(path: Path, refused: PermissionError) -> None:
+    """`_delete_as_it_is(path)`; `refused` again where this Windows can't."""
+    try:
+        _delete_as_it_is(path)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) in _UNSUPPORTED:
+            raise refused from None
+        raise
+
+
 # a folder passed through on the way, opened only to go on from (Linux: no read right needed);
 # POSIX only, where `_walk` runs
 _PASSING = (
@@ -583,14 +632,22 @@ class _Guarded:
                         os.rmdir(Path(os.path.realpath(held.folder), real.name))
                     raise
 
-    def unlink(self, *, missing_ok: bool = False) -> None:
-        """Delete this file, or a link at its name (never what the link leads to)."""
+    def unlink(self, *, missing_ok: bool = False, read_only_too: bool = False) -> None:
+        """Delete this file, or a link at its name (never what the link leads to). Windows
+        refuses to delete a read-only file; with `read_only_too` it is deleted as it is, its
+        read-only mark unchanged, so a hard link to it elsewhere stays read-only (Windows 10
+        1809 and later, on NTFS; elsewhere the refusal stands)."""
         self._may_write("deleting it")
         folder, name = self._parent_real()
         with _Held(self._root, folder, self._led_out()) as held:
             held.check_still()
             try:
-                os.unlink(held.at(name), dir_fd=held.fd)
+                try:
+                    os.unlink(held.at(name), dir_fd=held.fd)
+                except PermissionError as refused:
+                    if not (read_only_too and _WINDOWS and getattr(refused, "winerror", 0) == 5):
+                        raise
+                    _delete_read_only(held.folder / name, refused)  # the folder is held
             except FileNotFoundError:
                 if not missing_ok:
                     raise

@@ -518,6 +518,9 @@ makes or removes a file any other way.
   `WRITE_MODE_UNSUPPORTED`. One given to read refuses every write (`PATH_READ_ONLY`), and one
   in personal read from a tenant session refuses with `PERSONAL_READ_ONLY`. A `ScopedPath`
   has no `__fspath__`, so `open(scoped)` fails rather than skip the checks.
+  `unlink(read_only_too=True)` deletes a read-only file on Windows too, as it is
+  (`FileDispositionInfoEx`, Windows 10 1809 and later on NTFS; elsewhere the refusal stands):
+  the read-only mark is one for every name of a hard-linked file, so its other names keep it.
 
   A library that opens a path itself (pyarrow, `zipfile`, `sqlite3`) gets one of two forms of
   it, checked when asked for; hand it on at once:

@@ -173,7 +173,9 @@ until a sweep finishes. The sweep when a session closes has no limit.
 
 Everything is deleted through scoped paths, so a link or junction is removed as itself and
 what it leads to is never touched; a folder swapped for a link while it is emptied is
-refused. A folder the OS will not delete yet keeps its row, marked `discard_failed` with the
+refused. A read-only file is deleted as it is (git writes its objects read-only): on Windows
+through `FileDispositionInfoEx`, which ignores the read-only mark, so a hard link to a file
+elsewhere never makes that file writable (`ScopedPath.unlink(read_only_too=True)`). A folder the OS will not delete yet keeps its row, marked `discard_failed` with the
 problem, and the call gets a `TEMP_NOT_REMOVED` warning with the fix, never an exception:
 
 | Problem | Why | Fix |
@@ -182,6 +184,7 @@ problem, and the call gets a `TEMP_NOT_REMOVED` warning with the fix, never an e
 | `TEMP_ACCESS_DENIED` | toft may not delete a file in it. | Check the files' permissions; the next command tries again. |
 | `PATH_OUTSIDE_SCOPE` | A link (or junction) on its way leads elsewhere: nothing is deleted through it. | Remove the link itself (the fix names it, inside `TOFT_HOME`); one inside the temp scope goes at the next sweep, as a link. |
 | `TEMP_BAD_NAME` | Its row names no folder toft would make: nothing is deleted. | Remove the row (the fix names its id and the catalog). |
+| `TEMP_READ_ONLY_LINK` | A read-only file in it is a hard link, and this Windows (before 10 1809, or not NTFS) can't delete it as it is: its read-only mark is the other file's too, so toft won't clear it. | Deleting it by hand (`del /f`) clears the other file's mark too; on Windows 10 1809 or later the next command removes it. |
 | `TEMP_DISCARD_FAILED` | Anything else (a disk error, say). | The next command tries again; else delete it by hand. |
 
 A fix never says to delete a folder that leads elsewhere through a link: whatever the
@@ -388,7 +391,7 @@ the trash and of copies come with the operations that read them.
 | `SESSION_ONLY` | `temp_sweep` dispatched by a module. |
 | `SESSION_IN_USE` | The session's lock is held by another process (a session copied there). |
 | `TEMP_NOT_CREATED`, `TEMP_LOCK_FAILED` | The temp scope's folder, or the session's lock, could not be made. |
-| `TEMP_NOT_REMOVED` | A warning: a temp scope stayed (`TEMP_BUSY`, `TEMP_ACCESS_DENIED`, `PATH_OUTSIDE_SCOPE`, `TEMP_BAD_NAME`, `TEMP_DISCARD_FAILED`). |
+| `TEMP_NOT_REMOVED` | A warning: a temp scope stayed (`TEMP_BUSY`, `TEMP_ACCESS_DENIED`, `PATH_OUTSIDE_SCOPE`, `TEMP_BAD_NAME`, `TEMP_READ_ONLY_LINK`, `TEMP_DISCARD_FAILED`). |
 | `TEMP_LINKED` | A doctor finding: a folder of `temp/` is a link that leads elsewhere. |
 | `TEMP_BACKLOG` | A doctor finding: the sweep when a session opened ran out of time; the rest waits for the next sweep. |
 | `TEMP_BACKLOG_NOT_NOTED` | A sweep's warning: it could not write or remove `temp/backlog`. |
