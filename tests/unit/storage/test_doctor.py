@@ -1,0 +1,286 @@
+"""storage.doctor: the temp scopes a discard left, and the lakes whose lake.toml is missing
+or out of step with their scope, each a finding with its fix. It only reads."""
+
+from __future__ import annotations
+
+import os
+import shutil
+from pathlib import Path
+
+import pytest
+
+from toft.contracts import Status
+from toft.core.ids import new_id
+from toft.core.scoped_paths import ScopedPath
+from toft.core.tenant import TenantContext
+from toft.dispatch import Dispatcher, NullRunStore
+from toft.storage import MODULE as STORAGE
+from toft.storage import temp_problems, temp_sweep
+
+from .conftest import err, ok
+from .test_temp import (
+    RUNTIMES,
+    Clock,
+    by,
+    catalog_rows,
+    dispatcher,
+    insert_temp_row,
+    make,
+    make_project,
+    projects_folder,
+    refusing,
+    sweep,
+)
+
+
+def doctor(d: Dispatcher):
+    result = d.dispatch("storage.doctor")
+    assert result.status is Status.SUCCESS and not result.errors
+    return result
+
+
+def test_storage_names_its_doctor_and_toft_doctor_can_run_it(d):
+    (info,) = [o for o in d.operations() if o.name == "storage.doctor"]
+    assert (info.safety_tier, info.runs_in, info.hidden, info.child_only) == (
+        "S0",
+        "main",
+        False,
+        False,
+    )
+
+
+def test_a_clean_tenant_has_no_findings(d, files):
+    clean = doctor(d)
+    assert clean.report == {
+        "temp_kept": [],
+        "temp_linked": [],
+        "temp_leftovers": [],
+        "temp_backlog": None,
+        "lake_toml_drift": [],
+        "lake_toml_linked": [],
+    }
+    assert not clean.warnings
+    ok(d.dispatch("storage.create", scope="erp", kind="lake"))
+    ok(d.dispatch("storage.create", scope="work"))
+    assert not doctor(d).warnings
+
+
+def test_a_tenant_with_no_catalog_yet_is_clean_and_gets_none(home):
+    catalog = home / "tenants" / "acme" / "catalogs" / "storage.sqlite"
+    with Dispatcher(TenantContext.at(home, "acme"), {}, NullRunStore()) as d:
+        d.register(STORAGE)
+        assert not doctor(d).warnings
+    assert not catalog.exists()
+
+
+def test_each_kept_temp_scope_is_a_finding_with_its_problem_and_fix(d, home, monkeypatch):
+    d.register(RUNTIMES)
+    busy, denied, fine = make(d), make(d), make(d)
+    for made in (busy, denied):
+        (Path(made["path"]) / "value.arrow").write_bytes(b"ARROW1")
+    with monkeypatch.context() as m:
+        m.setattr(ScopedPath, "unlink", refusing(32))
+        by(d, "runtimes", "storage.temp_discard", scope=busy["scope"])
+        m.setattr(ScopedPath, "unlink", refusing(5))
+        by(d, "runtimes", "storage.temp_discard", scope=denied["scope"])
+    ok(by(d, "runtimes", "storage.temp_discard", scope=fine["scope"]))
+    found = doctor(d)
+    rows = {r["scope"]: r for r in found.report["temp_kept"]}
+    assert sorted(rows) == sorted([busy["scope"], denied["scope"]])
+    kept = rows[busy["scope"]]
+    assert (kept["path"], kept["made_for"], kept["session_id"], kept["problem"]) == (
+        busy["path"],
+        "runtimes",
+        d.session_id,
+        "TEMP_BUSY",
+    )
+    assert kept["failed_at"] and temp_problems.BUSY_FIX in kept["fix"]
+    assert rows[denied["scope"]]["problem"] == "TEMP_ACCESS_DENIED"
+    assert "permissions" in rows[denied["scope"]]["fix"]
+    by_code = {w.code: w for w in found.warnings}
+    assert sorted(by_code) == ["TEMP_ACCESS_DENIED", "TEMP_BUSY"]
+    assert busy["scope"] in by_code["TEMP_BUSY"].message
+    assert by_code["TEMP_BUSY"].hint == kept["fix"]
+    # it only reads: both are still there, rows and folders, for the next sweep
+    assert Path(busy["path"]).is_dir() and Path(denied["path"]).is_dir()
+    assert len(catalog_rows(home)) == 2
+
+
+def test_a_row_naming_no_folder_has_a_fix_with_its_id_and_no_path(d, home):
+    d.register(RUNTIMES)
+    make(d)
+    ident = insert_temp_row(home, "../outside", None)
+    d.session_call("storage.temp_sweep", session=d.session_id)  # marks it TEMP_BAD_NAME
+    (row,) = [r for r in doctor(d).report["temp_kept"] if r["scope"] == "../outside"]
+    assert (row["problem"], row["path"]) == ("TEMP_BAD_NAME", None)
+    assert ident in row["fix"] and "storage.sqlite" in row["fix"]
+
+
+def test_a_lake_whose_lake_toml_is_missing_or_out_of_step_is_drift(d, files):
+    for name in ("gone", "edited", "broken", "fine", "moved"):
+        ok(d.dispatch("storage.create", scope=name, kind="lake"))
+    (files / "gone" / "lake.toml").unlink()
+    (files / "edited" / "lake.toml").write_text('alias = "other"\n', encoding="utf-8")
+    (files / "broken" / "lake.toml").write_bytes(b"\xff\xfe not toml")
+    os.rename(files / "moved", files / "elsewhere")  # its folder is gone: nothing to fix
+    found = doctor(d)
+    assert found.report["lake_toml_drift"] == [
+        {"scope": name, "alias": name} for name in ("broken", "edited", "gone")
+    ]
+    drift = [w for w in found.warnings if w.code == "LAKE_TOML_DRIFT"]
+    assert [w.hint for w in drift] == [
+        f"Rewrite it: toft storage mark {name} --alias {name}"
+        for name in ("broken", "edited", "gone")
+    ]
+    assert not (files / "gone" / "lake.toml").exists()  # it only reads
+    for name in ("broken", "edited", "gone"):  # the fix it gives fixes it
+        ok(d.dispatch("storage.mark", scope=name, alias=name))
+    assert not doctor(d).warnings
+
+
+def test_a_lake_toml_that_says_another_classification_or_purpose_is_drift(d, files):
+    ok(d.dispatch("storage.create", scope="erp", kind="lake", classification="internal"))
+    text = (files / "erp" / "lake.toml").read_text(encoding="utf-8")
+    (files / "erp" / "lake.toml").write_text(
+        text.replace("internal", "public") + 'purpose = "x"\n', encoding="utf-8"
+    )
+    assert [w.code for w in doctor(d).warnings] == ["LAKE_TOML_DRIFT"]
+
+
+def test_a_lake_toml_that_is_a_link_out_of_the_lake_is_its_own_finding_never_read(
+    d, files, tmp_path
+):
+    """`toft storage mark` would not fix it (it never writes through a link): the fix is to
+    remove the link, named inside TOFT_HOME, then rewrite the file."""
+    ok(d.dispatch("storage.create", scope="erp", kind="lake"))
+    outside = tmp_path / "lake.toml"
+    outside.write_text('alias = "erp"\n', encoding="utf-8")  # it would match, if followed
+    (files / "erp" / "lake.toml").unlink()
+    try:
+        (files / "erp" / "lake.toml").symlink_to(outside)
+    except OSError:
+        pytest.skip("this system makes no file symlinks")
+    found = doctor(d)
+    (finding,) = found.warnings
+    assert finding.code == "LAKE_TOML_LINKED" and found.report["lake_toml_drift"] == []
+    assert found.report["lake_toml_linked"] == [{"scope": "erp", "alias": "erp"}]
+    assert str(files / "erp" / "lake.toml") in finding.hint and str(tmp_path) not in (
+        finding.hint.replace(str(files), "")
+    )
+    assert "Remove the link" in finding.hint and "toft storage mark erp" in finding.hint
+    (files / "erp" / "lake.toml").unlink()  # the fix it gives fixes it
+    ok(d.dispatch("storage.mark", scope="erp", alias="erp"))
+    assert not doctor(d).warnings and outside.read_text(encoding="utf-8") == 'alias = "erp"\n'
+
+
+@pytest.mark.parametrize("where", ["temp", "temp/scopes"])
+def test_a_temp_folder_that_leads_elsewhere_is_a_finding_that_names_the_link(
+    home, link, link_kind, tmp_path, where
+):
+    """A link at temp/ or temp/scopes/ that leads elsewhere: nothing is deleted through it,
+    and the doctor says to remove the link itself, naming it inside TOFT_HOME, never to
+    delete a folder that resolves outside."""
+    with dispatcher(home) as gone:
+        made = make(gone)
+        (Path(made["path"]) / "value.arrow").write_bytes(b"ARROW1")
+    temp = home / "tenants" / "acme" / "temp"
+    moved = temp.joinpath(*where.split("/")[1:])
+    outside = tmp_path / "outside"
+    shutil.copytree(moved, outside)  # what was there, now outside, behind the link
+    shutil.rmtree(moved)
+    link(moved, outside, link_kind)
+    kept = outside.joinpath(*where.split("/")[2:], *(["scopes"] if where == "temp" else []))
+    with dispatcher(home) as d:
+        sweep(d)  # nothing is deleted through the link
+        found = doctor(d)
+    assert (kept / made["scope"] / "value.arrow").is_file()
+    assert found.report["temp_linked"] == [str(moved)]
+    codes = [w.code for w in found.warnings]
+    assert codes == (["TEMP_LINKED"] if where == "temp" else ["PATH_OUTSIDE_SCOPE", "TEMP_LINKED"])
+    for w in found.warnings:
+        assert f"Remove the link (or junction) at {moved}" in w.hint, w.hint
+        assert "by hand" not in w.hint and str(outside) not in w.hint
+
+
+def test_what_no_row_owns_and_the_sweep_left_is_a_finding(d, home, monkeypatch):
+    d.register(RUNTIMES)
+    scopes = home / "tenants" / "acme" / "temp" / "scopes"
+    make(d)  # its own: not a leftover
+    junk = scopes / "junk"
+    junk.mkdir()
+    (junk / "held.arrow").write_bytes(b"ARROW1")
+    with monkeypatch.context() as m:
+        m.setattr(ScopedPath, "unlink", refusing(32))  # a file in it is still open
+        swept = sweep(d)
+    assert [w.code for w in swept.warnings] == ["TEMP_NOT_REMOVED"] and junk.is_dir()
+    found = doctor(d)
+    assert found.report["temp_leftovers"] == [str(junk)]
+    (finding,) = found.warnings
+    assert finding.code == "TEMP_LEFTOVER" and "temp/scopes/junk" in finding.message
+    assert str(junk) in finding.hint
+    assert junk.is_dir()  # it only reads
+    sweep(d)  # free now: the next sweep removes it
+    assert not doctor(d).warnings and not junk.exists()
+
+
+def test_the_doctor_runs_in_an_archived_tenant(home):
+    with Dispatcher(TenantContext.at(home, "acme", archived=True), {}, NullRunStore()) as d:
+        d.register(STORAGE)
+        assert not doctor(d).warnings
+        err(d.dispatch("storage.create", scope="work"), "TENANT_ARCHIVED")
+
+
+def test_a_sweep_that_ran_out_of_time_is_a_finding_until_one_finishes(d, home, monkeypatch):
+    with dispatcher(home) as gone:  # a session that ended, leaving a big temp scope
+        folder = Path(make(gone)["path"])
+        for i in range(30):
+            (folder / f"part-{i}.arrow").write_bytes(b"ARROW1")
+    monkeypatch.setattr(temp_sweep, "clock", Clock(0.1))
+    assert ok(sweep(d))["backlog"] is True  # the sweep when a session opens: about a second
+    found = doctor(d)
+    (finding,) = found.warnings
+    assert finding.code == "TEMP_BACKLOG" and found.report["temp_backlog"]
+    assert "when it closes" in finding.hint and folder.is_dir()
+    assert ok(sweep(d, closing=True))["backlog"] is False  # no limit when it closes
+    found = doctor(d)
+    assert not found.warnings and found.report["temp_backlog"] is None
+
+
+def test_a_project_s_temp_folder_the_sweep_left_is_a_finding(d, home, monkeypatch):
+    live = make_project(d, home, monkeypatch)
+    gone = projects_folder(home) / new_id()  # its project is gone
+    gone.mkdir()
+    (gone / "held.bin").write_bytes(b"x")
+    with monkeypatch.context() as m:
+        m.setattr(ScopedPath, "unlink", refusing(32))  # a file in it is still open
+        swept = sweep(d)
+    assert [w.code for w in swept.warnings] == ["TEMP_NOT_REMOVED"] and gone.is_dir()
+    found = doctor(d)
+    assert found.report["temp_leftovers"] == [str(gone)]
+    (finding,) = found.warnings
+    assert finding.code == "TEMP_LEFTOVER" and f"temp/projects/{gone.name}" in finding.message
+    assert "no project" in finding.message and str(gone) in finding.hint
+    sweep(d)  # free now: the next sweep removes it
+    assert not doctor(d).warnings and not gone.exists() and live.is_dir()
+
+
+def test_a_link_at_temp_projects_is_a_finding_and_nothing_goes_through_it(
+    d, home, link, link_kind, tmp_path
+):
+    outside = tmp_path / "outside" / new_id()  # no project's: the sweep would remove it
+    outside.mkdir(parents=True)
+    (outside / "keep.txt").write_text("x", encoding="utf-8")
+    at = projects_folder(home)
+    at.parent.mkdir(exist_ok=True)
+    link(at, outside.parent, link_kind)
+    ok(d.dispatch("storage.create", scope="work"))  # a catalog: the doctor reads it
+    swept = sweep(d)
+    assert [w.code for w in swept.warnings] == ["TEMP_NOT_REMOVED"]
+    assert (outside / "keep.txt").is_file()
+    found = doctor(d)
+    assert found.report["temp_linked"] == [str(at)] and found.report["temp_leftovers"] == []
+    (finding,) = found.warnings
+    assert (
+        finding.code == "TEMP_LINKED" and f"Remove the link (or junction) at {at}" in finding.hint
+    )
+    assert str(outside) not in finding.hint and str(outside) not in swept.warnings[0].hint

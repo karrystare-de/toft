@@ -19,6 +19,18 @@ def _no_fsync() -> Iterator[None]:
         yield
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _sweeps_finish() -> Iterator[None]:
+    """The sweep when a session opens stops after about a second; on a busy test machine
+    that would leave temp scopes for the next sweep at random. So the clock it reads stands
+    still here; the test of that limit moves it (`tests/unit/storage/test_temp.py`)."""
+    from toft.storage import temp_sweep
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(temp_sweep, "clock", lambda: 0.0)
+        yield
+
+
 @pytest.fixture(autouse=True)
 def _toft_env(tmp_path, monkeypatch):
     """Every test gets its own TOFT_HOME and no inherited tenant, so no test reads or writes

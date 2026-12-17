@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import venv
@@ -21,6 +22,7 @@ from toft import modules
 from toft.cli import main
 from toft.contracts import ExecutionResult
 from toft.core.config import ModuleConfig
+from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, ModuleSpec, NullRunStore, RunLog, RunStart, Shortcut
 from toft.storage import MODULE as STORAGE
@@ -807,9 +809,65 @@ def test_a_project_temp_that_will_not_go_is_a_warning_the_trash_still_done(
     d, home, project, monkeypatch
 ):
     (temp,) = (home / "tenants/acme/temp/projects").iterdir()
-    monkeypatch.setattr(projects, "remove_tree", lambda path: False)
+    (temp / "cache.bin").write_bytes(b"x")
+
+    def held(self, *args, **kwargs):  # a program holds the file: Windows' sharing violation
+        refused = PermissionError(13, "the file is in use")
+        refused.winerror = 32
+        raise refused
+
+    monkeypatch.setattr(ScopedPath, "unlink", held)
     result = d.dispatch("storage.trash", scope="p")
     ok(result)
     (warning,) = result.warnings
     assert warning.code == "PROJECT_TEMP_LEFT" and str(temp) in warning.message
-    assert not project.exists()
+    assert "TEMP_BUSY" in warning.message and "sweep" in warning.hint
+    assert not project.exists() and (temp / "cache.bin").is_file()
+
+
+def behind_a_link(home: Path, where: str, link, link_kind: str, outside: Path) -> Path:
+    """What is at `where` in acme's folder (`temp`, or `temp/projects`) moved to `outside`,
+    beyond TOFT_HOME, with a link to it left in its place: the link."""
+    at = home / "tenants/acme" / where
+    shutil.copytree(at, outside)
+    shutil.rmtree(at)
+    link(at, outside, link_kind)
+    return at
+
+
+@pytest.mark.parametrize("where", ["temp", "temp/projects"])
+def test_trash_never_deletes_through_a_link_on_the_way_to_the_project_temp(
+    d, home, project, where, link, link_kind, tmp_path
+):
+    """A link at temp/ or temp/projects/ that leads out of TOFT_HOME: trashing the project
+    deletes nothing through it (the folder there is someone else's), warns with the link
+    to remove, and the trash is still done."""
+    (temp,) = (home / "tenants/acme/temp/projects").iterdir()
+    (temp / "marker.txt").write_text("keep", encoding="utf-8")
+    outside = tmp_path / "outside"
+    at = behind_a_link(home, where, link, link_kind, outside)
+    marker = outside.joinpath(*(["projects"] if where == "temp" else []), temp.name, "marker.txt")
+    result = d.dispatch("storage.trash", scope="p")
+    ok(result)
+    assert marker.read_text(encoding="utf-8") == "keep" and not project.exists()
+    (warning,) = result.warnings
+    assert warning.code == "PROJECT_TEMP_LEFT" and "PATH_OUTSIDE_SCOPE" in warning.message
+    assert f"Remove the link (or junction) at {at}" in warning.hint
+    assert str(outside) not in warning.message + warning.hint
+
+
+@pytest.mark.parametrize("where", ["temp", "temp/projects"])
+def test_a_run_makes_nothing_through_a_link_on_the_way_to_the_project_temp(
+    d, home, project, spawned, where, link, link_kind, tmp_path
+):
+    """A run's temp folder (and its `bin/`, for the uv and git toft found) is made only
+    inside TOFT_HOME: through a link that leads out, the run is refused, before it starts,
+    with the link to remove."""
+    at = home / "tenants/acme" / where
+    shutil.rmtree(at)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    link(at, outside, link_kind)
+    e = err(d.dispatch("storage.test", scope="p"), "PATH_OUTSIDE_SCOPE")
+    assert f"Remove the link (or junction) at {at}" in e.hint and str(outside) not in e.hint
+    assert os.listdir(outside) == [] and spawned.calls == []

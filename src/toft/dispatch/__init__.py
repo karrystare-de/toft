@@ -5,6 +5,7 @@ from __future__ import annotations
 from toft.core.errors import HandlerError
 from toft.dispatch.connectors import platform_owners
 from toft.dispatch.dispatcher import (
+    CLI_COMMANDS,
     HISTORY_TEXT_MAX,
     SESSION_CALLER,
     Dispatcher,
@@ -16,6 +17,7 @@ from toft.dispatch.dispatcher import (
     failed_result,
     tenant_archived,
 )
+from toft.dispatch.doctor import DOCTOR, DoctorNote, is_doctor, notes_of
 from toft.dispatch.executor import Executor, RuntimeCall
 from toft.dispatch.handler import (
     Handler,
@@ -34,10 +36,13 @@ from toft.dispatch.planner import Plan, Planner, call_of, ticket_params
 from toft.dispatch.runlog import RunLog
 
 __all__ = [
+    "CLI_COMMANDS",
+    "DOCTOR",
     "HISTORY_TEXT_MAX",
     "SESSION_CALLER",
     "SHORTCUT_WORDS",
     "Dispatcher",
+    "DoctorNote",
     "Executor",
     "Handler",
     "HandlerContext",
@@ -64,6 +69,8 @@ __all__ = [
     "call_of",
     "cancelled_run",
     "failed_result",
+    "is_doctor",
+    "notes_of",
     "platform_owners",
     "tenant_archived",
     "ticket_params",

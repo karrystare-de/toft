@@ -235,24 +235,92 @@ def _final_path_of_file(fd: int) -> str:
     return _final_path(msvcrt.get_osfhandle(fd))
 
 
-def _walk(root: str, folder: Path, refuse: HandlerError) -> int:
-    """A handle on real `folder`, reached from `root` one name at a time without following a
-    link, so a link swapped in on the way is `refuse`, never followed. A folder outside the
-    root (the one holding an outside file) is opened by its path."""
-    inside = _within(str(folder), root)
-    handle = os.open(root if inside else folder, os.O_RDONLY | os.O_DIRECTORY)
-    names = Path(os.path.relpath(folder, root)).parts if inside else ()
+_DELETE = 0x00010000
+_FILE_READ_ATTRIBUTES = 0x80
+_SHARE_ALL = 0x1 | 0x2 | 0x4
+_FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000  # a link is opened as itself
+_FILE_DISPOSITION_INFO_EX = 21  # FILE_INFO_BY_HANDLE_CLASS.FileDispositionInfoEx
+# FILE_DISPOSITION_FLAG_DELETE | _POSIX_SEMANTICS | _IGNORE_READONLY_ATTRIBUTE
+_DELETE_AS_IT_IS = 0x1 | 0x2 | 0x10
+# what Windows before 10 1809, or a file system without POSIX deletion, answers
+_UNSUPPORTED = (1, 50, 87)  # ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED, _INVALID_PARAMETER
+
+
+def _delete_as_it_is(path: Path) -> None:
+    """Delete the file (or link) at `path`, read-only or not, its read-only mark unchanged:
+    every name of a hard-linked file shares that mark, so the file's other names keep it.
+    It is opened as itself (a link too) and checked to be at `path` before it is deleted; a
+    folder is never opened (no backup semantics), so none is deleted (error 5). Windows 10
+    1809 and later, on NTFS; elsewhere an OSError whose winerror is one of `_UNSUPPORTED`."""
+    import _winapi
+    import ctypes
+    from ctypes import wintypes
+
+    handle = _winapi.CreateFile(
+        str(path), _DELETE | _FILE_READ_ATTRIBUTES, _SHARE_ALL, 0, _winapi.OPEN_EXISTING,
+        _FILE_FLAG_OPEN_REPARSE_POINT, 0,
+    )  # fmt: skip
     try:
-        for name in (n for n in names if n != os.curdir):
+        if not _same_path(_final_path(handle), path):
+            raise PermissionError(errno.EACCES, "it is no longer where it was held", str(path))
+        set_info = ctypes.WinDLL("kernel32", use_last_error=True).SetFileInformationByHandle
+        set_info.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
+        set_info.restype = wintypes.BOOL
+        flags = wintypes.DWORD(_DELETE_AS_IT_IS)
+        size = ctypes.sizeof(flags)
+        if not set_info(handle, _FILE_DISPOSITION_INFO_EX, ctypes.byref(flags), size):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        _winapi.CloseHandle(handle)
+
+
+def _delete_read_only(path: Path, refused: PermissionError) -> None:
+    """`_delete_as_it_is(path)`; `refused` again where this Windows can't, or where it was
+    refused for another reason than the read-only mark (a folder, no right to delete)."""
+    try:
+        _delete_as_it_is(path)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) in (*_UNSUPPORTED, 5):  # 5: ERROR_ACCESS_DENIED
+            raise refused from None
+        raise
+
+
+# a folder passed through on the way, opened only to go on from (Linux: no read right needed);
+# POSIX only, where `_walk` runs
+_PASSING = (
+    getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_PATH", 0)
+) or os.O_RDONLY
+
+
+def _walk(root: str, folder: Path, refuse: HandlerError) -> int:
+    """A handle on real `folder`, reached one name at a time without following a link, from
+    the root of the file system: a link swapped in for any folder on the way, the scope's
+    own folder and the folders above it too, is `refuse`, never followed. A folder outside
+    the root (the one holding an outside file) is opened by its path."""
+    if not _within(str(folder), root):
+        return os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    names = [n for n in Path(folder).parts[1:] if n != os.curdir]
+    handle = os.open(Path(folder).anchor, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for depth, name in enumerate(names, 1):
+            last = depth == len(names)
+            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW if last else _PASSING
             try:
-                below = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-                                dir_fd=handle)  # fmt: skip
+                below = os.open(name, flags, dir_fd=handle)
+            except PermissionError:
+                if last or depth >= len(Path(root).parts) - 1:  # the root, or below it
+                    raise
+                # a folder above the root that toft may not read: one of the system's, which
+                # it passes by its path
+                below = os.open(Path(*Path(folder).parts[: depth + 1]), _PASSING & ~os.O_NOFOLLOW)
             except OSError as e:
                 if e.errno in (errno.ELOOP, errno.ENOTDIR):
                     raise refuse from None
                 raise
             os.close(handle)
             handle = below
+            if not stat.S_ISDIR(os.fstat(handle).st_mode):  # O_PATH opens a link as itself
+                raise refuse
     except BaseException:
         os.close(handle)
         raise
@@ -565,14 +633,22 @@ class _Guarded:
                         os.rmdir(Path(os.path.realpath(held.folder), real.name))
                     raise
 
-    def unlink(self, *, missing_ok: bool = False) -> None:
-        """Delete this file, or a link at its name (never what the link leads to)."""
+    def unlink(self, *, missing_ok: bool = False, read_only_too: bool = False) -> None:
+        """Delete this file, or a link at its name (never what the link leads to). Windows
+        refuses to delete a read-only file; with `read_only_too` it is deleted as it is, its
+        read-only mark unchanged, so a hard link to it elsewhere stays read-only (Windows 10
+        1809 and later, on NTFS; elsewhere the refusal stands)."""
         self._may_write("deleting it")
         folder, name = self._parent_real()
         with _Held(self._root, folder, self._led_out()) as held:
             held.check_still()
             try:
-                os.unlink(held.at(name), dir_fd=held.fd)
+                try:
+                    os.unlink(held.at(name), dir_fd=held.fd)
+                except PermissionError as refused:
+                    if not (read_only_too and _WINDOWS and getattr(refused, "winerror", 0) == 5):
+                        raise
+                    _delete_read_only(held.folder / name, refused)  # the folder is held
             except FileNotFoundError:
                 if not missing_ok:
                     raise
