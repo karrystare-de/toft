@@ -911,7 +911,7 @@ def env_lines(environ: Mapping[str, str], secrets: list[str], extra: tuple[str, 
     return [mask_line(line, secrets, extra) for line in lines]
 
 
-def facts() -> dict[str, Any]:
+def facts(report: Report) -> dict[str, Any]:
     info: dict[str, Any] = {
         "hostname": socket.gethostname(),
         "os": platform.platform(),
@@ -922,33 +922,37 @@ def facts() -> dict[str, Any]:
         "time": datetime.now().astimezone().isoformat(timespec="seconds"),
         "timezone": time.strftime("%Z %z"),
     }
-    with contextlib.suppress(UtilError):
+    try:
         psutil = need("psutil")
-        memory = psutil.virtual_memory()
-        info |= {
-            "cpus": psutil.cpu_count(),
-            "cpu_percent": psutil.cpu_percent(interval=0.2),
-            "memory_total_gb": round(memory.total / 2**30, 1),
-            "memory_used_percent": memory.percent,
-            "boot_time": datetime.fromtimestamp(psutil.boot_time()).isoformat(timespec="seconds"),
-            "disks": [],
-            "addresses": {},
-        }
-        for part in psutil.disk_partitions(all=False):
-            with contextlib.suppress(OSError):
-                usage = psutil.disk_usage(part.mountpoint)
-                if usage.total >= 2**30:
-                    info["disks"].append(
-                        {
-                            "mount": part.mountpoint,
-                            "total_gb": round(usage.total / 2**30, 1),
-                            "used_percent": usage.percent,
-                        }
-                    )
-        for name, addresses in psutil.net_if_addrs().items():
-            found = [a.address for a in addresses if a.family in (socket.AF_INET, socket.AF_INET6)]
-            if found:
-                info["addresses"][name] = found
+    except UtilError as exc:
+        info["left_out"] = f"CPU, memory, disks and addresses: {exc.message}"
+        report.warn(f"Facts leave out CPU, memory, disks and addresses: {exc.message} {exc.hint}")
+        return info
+    memory = psutil.virtual_memory()
+    info |= {
+        "cpus": psutil.cpu_count(),
+        "cpu_percent": psutil.cpu_percent(interval=0.2),
+        "memory_total_gb": round(memory.total / 2**30, 1),
+        "memory_used_percent": memory.percent,
+        "boot_time": datetime.fromtimestamp(psutil.boot_time()).isoformat(timespec="seconds"),
+        "disks": [],
+        "addresses": {},
+    }
+    for part in psutil.disk_partitions(all=False):
+        with contextlib.suppress(OSError):
+            usage = psutil.disk_usage(part.mountpoint)
+            if usage.total >= 2**30:
+                info["disks"].append(
+                    {
+                        "mount": part.mountpoint,
+                        "total_gb": round(usage.total / 2**30, 1),
+                        "used_percent": usage.percent,
+                    }
+                )
+    for name, addresses in psutil.net_if_addrs().items():
+        found = [a.address for a in addresses if a.family in (socket.AF_INET, socket.AF_INET6)]
+        if found:
+            info["addresses"][name] = found
     return info
 
 
@@ -1055,7 +1059,7 @@ def work(ctx: Ctx) -> None:
     for secret in secrets:
         report.add_secret(secret)
     results = [probe(t.strip(), 3.0) for t in probes if t.strip()]
-    host_facts = facts()
+    host_facts = facts(report)
     for key in ("cwd",):
         host_facts[key] = mask_line(str(host_facts[key]), secrets, extra)
 

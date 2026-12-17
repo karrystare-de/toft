@@ -944,8 +944,9 @@ def collect(environ: Mapping[str, str], report: Report, extra_paths: list[str]) 
     now = datetime.now().astimezone()
     verify = ssl.get_default_verify_paths()
     freq = None
-    with contextlib.suppress(Exception):
-        freq = round(psutil.cpu_freq().max or psutil.cpu_freq().current)
+    with contextlib.suppress(NotImplementedError, OSError):  # psutil cannot read it here
+        speed = psutil.cpu_freq()  # None where the system does not say
+        freq = round(speed.max or speed.current) if speed else None
     return {
         "os": {
             "system": platform.system(),
@@ -1008,7 +1009,8 @@ def _cpu_model() -> str:
 
 
 def _user() -> str:
-    with contextlib.suppress(Exception):
+    # no USER variable and no password entry (a container's uid) or no pwd module
+    with contextlib.suppress(KeyError, OSError, ImportError):
         import getpass  # noqa: PLC0415
 
         return getpass.getuser()
@@ -1017,7 +1019,7 @@ def _user() -> str:
 
 def _is_admin() -> bool:
     if os.name == "nt":
-        with contextlib.suppress(Exception):
+        with contextlib.suppress(AttributeError, OSError):  # shell32 missing (Server Core)
             import ctypes  # noqa: PLC0415
 
             return bool(ctypes.windll.shell32.IsUserAnAdmin())

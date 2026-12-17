@@ -1013,7 +1013,7 @@ def table(columns: list[str], rows: list[tuple]) -> list[str]:
 
 def csv_options(con: Any, source: str, encoding: str | None) -> dict[str, Any] | None:
     """What DuckDB's sniffer made of a CSV; None when it cannot tell."""
-    with contextlib.suppress(Exception):
+    with contextlib.suppress(need("duckdb").Error, IndexError):
         sniff = query(
             con, "select Delimiter, Quote, Escape, HasHeader from sniff_csv(?)", [source]
         )[0]

@@ -823,7 +823,7 @@ out = {"version": sys.version.split()[0], "executable": sys.executable,
        "default_cafile": ssl.get_default_verify_paths().cafile}
 try:
     import certifi; out["certifi"] = certifi.where()
-except Exception: pass
+except ImportError: pass
 spec = u.find_spec("pip")
 if spec and spec.origin:
     base = os.path.dirname(spec.origin)

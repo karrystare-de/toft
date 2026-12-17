@@ -118,6 +118,18 @@ def read_zip(tmp_path, data):
         return {n: z.read(n).decode("utf-8") for n in z.namelist()}
 
 
+def test_facts_say_what_they_leave_out_without_psutil(tmp_path, monkeypatch, capsys):
+    def need(module):
+        raise sn.UtilError("DRIVER_MISSING", 4, f"The {module} package is not installed.")
+
+    monkeypatch.setattr(sn, "need", need)
+    code, data, _ = run_util(sn, [], {"SNAPSHOT_OUT": str(tmp_path)}, capsys=capsys)
+    assert code == 0
+    assert any("psutil" in w and "memory" in w for w in data["warnings"])
+    facts = json.loads(read_zip(tmp_path, data)["facts.json"])
+    assert "psutil" in facts["left_out"] and "hostname" in facts
+
+
 def test_a_variable_named_or_shaped_like_a_secret_is_hidden(tmp_path, capsys):
     """Webhooks, personal access tokens, DSNs, known token shapes under any name, and URLs
     with a login or a token in their query: the whole value shows ***."""
