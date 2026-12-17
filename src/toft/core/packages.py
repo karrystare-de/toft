@@ -1,0 +1,51 @@
+"""The rule for a plain package a person names (`toft storage add SCOPE polars`): a
+requirement from the package index. An operation's params refuse anything else, before its
+run is recorded, so a URL with a token in it never reaches run history; a refusal names the
+package's position, never its value."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+
+from toft.core.errors import ErrorCategory, HandlerError
+
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def normal(name: str) -> str:
+    """A project name in its one comparable form (PEP 503)."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def plain_packages(specs: Iterable[str], *, flag: str) -> tuple[str, ...]:
+    """`specs` as plain requirements from the index, their spaces squeezed: no paths, URLs
+    or pip options, and not toft. A refused spec is named by `flag` and its position
+    (`--package #2`), never by its value: it may hold a credential
+    (`git+https://user:TOKEN@host/repo`)."""
+    out = []
+    for i, raw in enumerate(specs, 1):
+        spec = " ".join(raw.split())
+        name = NAME.match(spec)
+        option = any(token.startswith("-") for token in spec.split())
+        # `$` and `%`: a variable uv would fill in (`${NAME}`, `$NAME`, `%NAME%`)
+        if name is None or option or any(c in spec for c in "@/\\$%"):
+            raise _invalid(
+                f"{flag} #{i} is a URL, a path, an option, a variable or not a requirement at all",
+                "Name a package from the index, with an optional version: polars, "
+                "'requests>=2.31'. Paths, URLs and options are not taken.",
+            )
+        named = normal(name[0])
+        if named == "toft" or named.startswith("toft-"):
+            raise _invalid(
+                f"{flag} #{i} is part of toft, not a plain package",
+                "toft is never installed as a package: main runs it, a project reaches it "
+                "only through main, and a runtime gets a plugin as a feature (toft runtimes "
+                "install NAME FEATURE).",
+            )
+        out.append(spec)
+    return tuple(out)
+
+
+def _invalid(message: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", message, hint)

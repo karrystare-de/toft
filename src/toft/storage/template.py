@@ -42,9 +42,16 @@ EXTENSIONS = (
 )
 KEEP_DIRS = ("inputs", "outputs", "notebooks")  # kept in git by a .gitkeep
 BENCH_FILE = "benchmarks/bench_import.py"  # a benchmark project's first benchmark
-# VS Code's buttons, each `toft storage <op> SCOPE`: the operations there are (sync, lock,
-# add and a debug run come with their operations, tickets 38 and 39)
-BUTTONS = ("lint", "format", "test")
+# VS Code's buttons, each `toft storage <op> SCOPE`: the operations there are (a debug run
+# comes with its operation, ticket 39); `add` asks for the package (`ASKS`)
+BUTTONS = ("lint", "format", "test", "sync", "lock", "add")
+ASKS = {
+    "add": {
+        "id": "package",
+        "type": "promptString",
+        "description": "The package to add from the index, e.g. polars or polars>=1",
+    }
+}
 TASKS_FILE = ".vscode/tasks.json"
 # a package may shadow none of these: the dev tools, and the folder of the tests
 TAKEN_NAMES = frozenset(
@@ -198,6 +205,11 @@ def _pyproject(t: Template, package: str) -> str:
         "",
         "[tool.hatch.build.targets.wheel]",
         f'packages = ["src/{package}"]',
+        "",
+        # the project is its own workspace's root, so uv never takes a pyproject.toml above
+        # it as one, and writes its venv and uv.lock nowhere else (uv 0.13.1)
+        "[tool.uv.workspace]",
+        "members = []",
         "",
         "[tool.ruff]",
         "line-length = 100",
@@ -400,12 +412,14 @@ def _tasks(t: Template) -> dict[str, Any]:
             "args": [*tenant, "storage", op, t.scope],
             "problemMatcher": [],
         }
+        if op in ASKS:
+            task["args"].append(f"${{input:{ASKS[op]['id']}}}")
         if t.toft_home is not None:
             task["options"] = {"env": {"TOFT_HOME": str(t.toft_home)}}
         if op == "test":
             task["group"] = {"kind": "test", "isDefault": True}
         tasks.append(task)
-    return {"version": "2.0.0", "tasks": tasks}
+    return {"version": "2.0.0", "tasks": tasks, "inputs": list(ASKS.values())}
 
 
 # -- the agent files and the docs --------------------------------------------------------------
@@ -426,6 +440,8 @@ toft storage lint {scope}
 toft storage format {scope} --check
 toft storage test {scope} -- -k name
 toft storage run {scope} TASK
+toft storage add {scope} polars
+toft storage sync {scope}
 ```
 
 | Folder | What it holds |
@@ -488,6 +504,9 @@ def _agents(t: Template, package: str) -> str:
 - Ruff is the law: line length 100, rules `E F I B UP SIM`.
 - Run lint, format and tests through toft, from main: `toft storage lint {scope}`,
   `toft storage format {scope} --check` and `toft storage test {scope}`.
+- Add, remove and upgrade packages through toft too (`toft storage add {scope} polars`,
+  `toft storage remove`, `toft storage upgrade`): uv takes them from the package index, and
+  `pyproject.toml` and `uv.lock` record them.
 - Nothing in this project imports or calls toft: toft is not installed in `.venv`.
 - Data comes in through `inputs/` and results go to `outputs/`; both stay out of git.
 - Never write a secret into a file of this project (no `.env`): a run toft starts gets the

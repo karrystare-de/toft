@@ -13,21 +13,15 @@ fork has its own), so a finding is never a guess."""
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from toft.core.packages import normal
+
 ROOT = "toft"  # the workspace's root package
 
 type Edge = tuple[str, frozenset[str]]  # a dependency: a package, with the extras asked of it
-
-
-def _canonical(name: str) -> str:
-    """A package's name as indexes compare it (PEP 503): `Typing_Extensions` is
-    `typing-extensions`. Ticket 38's `toft.core.packages.normal()` does the same: whoever
-    merges second folds this one into it."""
-    return re.sub(r"[-_.]+", "-", name).lower()
 
 
 @dataclass(frozen=True)
@@ -49,7 +43,7 @@ class Lock:
         versions: dict[str, set[str]] = {}
         packages: dict[str, list[Mapping[str, Any]]] = {}
         for package in data.get("package", []):
-            name = _canonical(package["name"])
+            name = normal(package["name"])
             versions.setdefault(name, set()).add(str(package.get("version", "")))
             packages.setdefault(name, []).append(package)
         single = {name: found[0] for name, found in packages.items() if len(found) == 1}
@@ -62,7 +56,7 @@ class Lock:
                 name: {e: _edges(d) for e, d in p.get("optional-dependencies", {}).items()}
                 for name, p in single.items()
             },
-            members=frozenset(_canonical(m) for m in data.get("manifest", {}).get("members", [])),
+            members=frozenset(normal(m) for m in data.get("manifest", {}).get("members", [])),
             extras=tuple(provided or root.get("optional-dependencies", {})),
             dev=frozenset().union(*map(_edges, root.get("dev-dependencies", {}).values())),
         )
@@ -73,7 +67,7 @@ def _edges(deps: object) -> frozenset[Edge]:
     if not isinstance(deps, list):
         return frozenset()
     return frozenset(
-        (_canonical(d["name"]), frozenset(d.get("extra", ())))
+        (normal(d["name"]), frozenset(d.get("extra", ())))
         for d in deps
         if isinstance(d, dict) and "marker" not in d
     )
@@ -172,4 +166,4 @@ def sync_command(packages: Mapping[str, str], lock: Lock) -> str:
 
 def named(packages: Mapping[str, str]) -> dict[str, str]:
     """`packages` (a distribution's name to its version) by canonical name."""
-    return {_canonical(name): version for name, version in packages.items()}
+    return {normal(name): version for name, version in packages.items()}

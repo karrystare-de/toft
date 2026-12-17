@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from toft.artifacts import MODULE as ARTIFACTS
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
@@ -24,12 +25,14 @@ pytestmark = [
 
 @pytest.fixture
 def d():
-    """A Dispatcher on tenant acme (made as the owner makes it) with storage."""
+    """A Dispatcher on tenant acme (made as the owner makes it) with storage, and the
+    artifacts module storage registers each scope with."""
     with Dispatcher(None, {}, NullRunStore()) as tenants:
         tenants.register(TENANTS)
         assert tenants.dispatch("tenant.create", name="acme").ok
     with Dispatcher(TenantContext.at(toft_home(), "acme"), {}, NullRunStore()) as d:
         d.register(STORAGE)
+        d.register(ARTIFACTS)
         yield d
 
 

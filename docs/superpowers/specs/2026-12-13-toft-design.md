@@ -1646,7 +1646,7 @@ workspace lock covers every plugin extra and every kit's dependencies (see "Tool
 
 uv reads the proxy variables already in `ENV_ALLOW` (`HTTPS_PROXY`, `SSL_CERT_FILE`, ...)
 and the index variables (`UV_INDEX_URL`, `UV_EXTRA_INDEX_URL`, `UV_INDEX`,
-`UV_DEFAULT_INDEX`) from main's environment *(call)*. The index variables reach only toft's
+`UV_DEFAULT_INDEX`) from main's variables *(call)*. The index variables reach only toft's
 own uv calls, never a project's task, whose code would see any login in their URLs *(ticket
 37 review)*. They are the same for every tenant,
 because one console serves them all *(owner)*; per-tenant network settings are not in v1.
@@ -1654,6 +1654,36 @@ No new setting is stored. Their values never
 reach an error, a report or run history: uv's output is redacted first, including the URL of a
 `name=URL` index entry (`UV_INDEX`), where a token may sit in the path. `NO_PROXY` names hosts
 and is not redacted.
+
+uv writes an index's URL into `uv.lock`, which git keeps, path and all; it drops only a login
+*(ticket 38 review)*. So a credential goes in the URL's user part, or in
+`UV_INDEX_<NAME>_USERNAME` and `UV_INDEX_<NAME>_PASSWORD` for a named index (they reach
+toft's uv calls as the index does), never in the path:
+- An index URL whose path holds what looks like a credential is refused before uv starts
+  (`INDEX_TOKEN_IN_PATH`): a token core's redactor knows by its shape (GitHub, Slack, AWS, a
+  JWT, `sk-`), or a long random piece (16 or more letters and digits, mixed, between `-`,
+  `_`, `.` or `/`) *(call)*. A short segment such as `/T0KEN/` looks like a word: it is let
+  through and stays in `uv.lock`.
+- Output hides each index URL's path under its host (all but its last segment), with and
+  without its login, so a file uv fetches below it shows nothing of it.
+- A backstop: after each uv call, `pyproject.toml` and `uv.lock` are searched for every
+  login and password the index and proxy variables hold. When one is found, both files are
+  put back as they were before the call, and the call fails with `UV_WROTE_SECRET`.
+
+A project's own code never runs with the index variables *(ticket 38 review)*. toft's sync
+runs in steps. With them, `uv sync --no-install-local` locks and installs every package but
+the project's own (the project, its workspace members, its path sources), and
+`uv pip install` puts their build backends (`[build-system] requires`, and `editables`) in
+the venv. Then, with none of them and offline, `uv sync --frozen --offline
+--no-build-isolation` builds and installs the project's own packages and drops the backends.
+`storage.uv` refuses `uv sync`, `uv build` and a `uv pip install` of a folder or sdist of
+this machine, and runs `add`, `remove` and `version` with `--no-sync`, then toft's sync.
+Known limits, where code that is not toft's still runs with the variables *(call)*:
+- a dependency published only as an sdist is built in the first step: its `setup.py` or
+  build backend can read them. `--no-build` would close this, but a package with no wheel
+  could then not be installed at all;
+- uv builds the project itself to lock it when its metadata is dynamic
+  (`dynamic = ["version"]`), in `lock`, `add`, `remove`, `tree`, `export` and the first step.
 
 ### The worker: running one ticket
 
