@@ -139,8 +139,9 @@ def test_with_no_tenant_chosen_the_tenants_doctors_are_skipped(run):
     assert lines[-1] == "3 doctors, 0 with findings, 2 skipped"
     code, out, _ = run("--json", "doctor")
     docs = {d["operation"]: d for d in json.loads(out)["doctors"]}
-    assert code == 0 and docs["storage.doctor"]["status"] == "success"
-    assert docs["storage.doctor"]["warnings"][0]["code"] == "SKIPPED_NO_TENANT"
+    skipped = docs["storage.doctor"]  # a state of its own: it never ran, so it has no run
+    assert code == 0 and skipped["status"] == "skipped" and "run_id" not in skipped
+    assert skipped["message"] == "no tenant chosen" and "toft tenant create" in skipped["hint"]
 
 
 def test_the_tenant_is_chosen_with_the_global_flags(run, acme):

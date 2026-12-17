@@ -23,7 +23,7 @@ import toft
 from toft import modules
 from toft.api import command_groups
 from toft.cli.commands import TOP_COMMANDS, top_command
-from toft.cli.complete import LazyRunner, NameFinder, Runner, complete
+from toft.cli.complete import LazyRunner, NameFinder, complete
 from toft.cli.flags import (
     GLOBALS,
     HELP,
@@ -39,12 +39,13 @@ from toft.cli.flags import (
 )
 from toft.cli.prompts import ask_missing, interactive, read_secrets
 from toft.cli.render import EXIT_INTERRUPTED, EXIT_OTHER, EXIT_TERMINATED, render
+from toft.cli.runners import Runner, runner_for
 from toft.cli.scripts import unix_lines
 from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import FieldInfo, describe, list_type, pairs_type
 from toft.dispatch import OperationInfo, cancelled_run, failed_result
-from toft.session import Session, TenantCommands, operations
+from toft.session import operations
 
 PREFIX = "p_"  # argparse dest of a field, so fields never clash with the global flags
 
@@ -336,14 +337,6 @@ def _flags_ignored(args: argparse.Namespace) -> Issue | None:
     )
 
 
-def _runner(info: OperationInfo, args: argparse.Namespace) -> Runner:
-    """What runs the command: a session that records nothing of itself, or for an operation
-    that needs no tenant (the tenant commands), a Dispatcher with none."""
-    if not info.needs_tenant:
-        return TenantCommands()
-    return Session(args.tenant, args.environment, record=False)
-
-
 def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]) -> int:
     fields = describe(info.params_cls)
     raw = {k[len(PREFIX) :]: v for k, v in vars(args).items() if k.startswith(PREFIX)}
@@ -352,7 +345,7 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
     try:
         try:
             raw = read_secrets(raw, fields)
-            runner = _runner(info, args)
+            runner = runner_for(info.needs_tenant, args)
             # the command's own runner lists names too; a tenant command has no session
             own = LazyRunner(given=runner)
             if info.needs_tenant:

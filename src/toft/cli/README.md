@@ -15,6 +15,7 @@ toft [--tenant T] [--environment E] [--json] <module> <operation> [--field value
 | `render.py` | What is printed: a short table or `key: value` lines, the result contract with `--json`, each warning and error with its hint, and the exit code. |
 | `commands.py` | toft's own commands beside the command groups (`completion`, `doctor`): one table the parser, completion and the unknown-flag hint read. No module may take their names (`MODULE_NAME_RESERVED`). |
 | `complete.py` | The hidden `toft _complete WORDS...`: what Tab offers. |
+| `runners.py` | What runs an operation: a session on the chosen tenant, or the tenant commands' runner for one that needs no tenant. Running an operation and `toft doctor` both choose it here. |
 | `scripts.py` | The scripts `toft completion SHELL` prints. |
 | `doctor.py` | `toft doctor`: every module's doctor in one summary. |
 
@@ -80,7 +81,8 @@ a finding) or `skipped`. A `note` below a doctor is shown but never counted. It 
 any doctor finds something and 0 when all are clean, so a script can tell. `--json` prints
 `{"doctors": [...]}`, every doctor's result contract. The tenant's doctors run in the
 command's session (`--tenant`, `--environment`), whose sweep comes first; with no tenant
-chosen they are `skipped`, and the hint says how to choose one. Doctors only read: a doctor
+chosen they are `skipped`, and the hint says how to choose one (in `--json`,
+`{"operation", "status": "skipped", "message", "hint"}`: a doctor that never ran has no run). Doctors only read: a doctor
 that can fix what it finds takes a param for it (`toft artifacts doctor --repair`).
 
 ## Output and exit codes

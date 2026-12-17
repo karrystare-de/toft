@@ -8,24 +8,15 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Protocol
 
 from toft.api import command_groups
 from toft.cli.commands import TOP_COMMANDS, top_command
 from toft.cli.flags import GLOBALS, PASS_ON, TOP_FLAGS, flag, is_bool, operation_flags
-from toft.contracts import ExecutionResult
+from toft.cli.runners import Runner
 from toft.core.errors import HandlerError
 from toft.core.params import FieldInfo, describe, list_type
 from toft.dispatch import SHORTCUT_WORDS, ModuleSpec, NameSource, OperationInfo
 from toft.session import Session, TenantCommands, filling, shortcuts_of
-
-
-class Runner(Protocol):
-    """What dispatches a name list: a session, or the tenant commands' runner."""
-
-    def dispatch(self, operation: str, /, **params: object) -> ExecutionResult: ...
-
-    def close(self) -> None: ...
 
 
 @dataclass
