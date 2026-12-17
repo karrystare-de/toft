@@ -519,7 +519,9 @@ makes or removes a file any other way.
   beside the file, then moved into place with `os.replace`; `open("a")` or `open("r+")` is
   `WRITE_MODE_UNSUPPORTED`. One given to read refuses every write (`PATH_READ_ONLY`), and one
   in personal read from a tenant session refuses with `PERSONAL_READ_ONLY`. A `ScopedPath`
-  has no `__fspath__`, so `open(scoped)` fails rather than skip the checks.
+  has no `__fspath__`, so `open(scoped)` fails rather than skip the checks. It never changes
+  once storage made it: setting or deleting any of its attributes (`path.writable = True`)
+  is `PATH_FIXED`, so a path given to read stays one, and a copy of it is itself.
   `unlink(read_only_too=True)` deletes a read-only file on Windows too, as it is
   (`FileDispositionInfoEx`, Windows 10 1809 and later on NTFS; elsewhere the refusal stands):
   the read-only mark is one for every name of a hard-linked file, so its other names keep it.
@@ -633,6 +635,11 @@ path` or `outside path`, with the line and the fix. It finds:
   what such a folder lists;
 - a catalog opened at a path (`Catalog(path)`) instead of `XCatalog.for_tenant(tenant)`;
 - an `OutsidePath` field in a params class `OUTSIDE_FIELDS` does not list.
+
+Under its own rule, `path access`, and in storage's code too, it finds a path's access
+changed after storage made it: `.writable` or `.read_only` assigned or deleted on anything
+but `self`, `setattr(path, "writable", ...)`, and `object.__setattr__` or
+`object.__delattr__` on anything but `self`.
 
 A parameter counts as a scoped path when its annotation says only that (`ScopedPath`,
 `ScopedPath | None`, `list[ScopedPath]`, as text too; `str | ScopedPath` does not). One with
