@@ -1,0 +1,158 @@
+"""An artifact's fields, and the operations only its module may run: register, rename,
+remove and set_classification (ticket 13, criteria 1 and 2)."""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+
+import pytest
+
+from .conftest import as_, err, ok, reg
+
+ULID = re.compile(r"[0-9A-HJKMNP-TV-Z]{26}")
+
+
+def test_an_artifact_has_every_field_the_design_names(s):
+    a = reg(
+        s, "q3", "note", description="Quarter", classification="internal",
+        tags=["oracle/performance", "q3"], stage="captured", unsorted=True,
+    )  # fmt: skip
+    got = ok(s.dispatch("artifacts.get", id=a))
+    assert ULID.fullmatch(got["id"])
+    assert {k: got[k] for k in ("type", "module", "name", "made_in", "description")} == {
+        "type": "note",
+        "module": "maker",
+        "name": "q3",
+        "made_in": "main",
+        "description": "Quarter",
+    }
+    assert got["tags"] == ["oracle/performance", "q3"]  # a nested tag is one tag
+    assert (got["classification"], got["status"], got["superseded_by"]) == (
+        "internal",
+        "active",
+        None,
+    )
+    assert (got["stage"], got["unsorted"]) == ("captured", True)
+    assert got["created_at"] and got["updated_at"] >= got["created_at"]
+    plain = ok(s.dispatch("artifacts.get", id=reg(s, "q4")))
+    assert (plain["stage"], plain["unsorted"], plain["tags"]) == (None, False, [])
+
+
+def test_made_in_is_main_or_a_project_scope(s):
+    ok(s.dispatch("storage.create", scope="apps/billing", kind="project"))
+    ok(s.dispatch("storage.create", scope="notes"))
+    a = reg(s, "invoice-model", made_in="apps/billing")
+    assert ok(s.dispatch("artifacts.get", id=a))["made_in"] == "apps/billing"
+    e = err(as_(s, "maker", "artifacts.register", type="report", name="x", made_in="notes"),
+            "INVALID_PARAMS")  # fmt: skip
+    assert "project" in e.message and "toft storage list --kind project" in e.hint
+    err(as_(s, "maker", "artifacts.register", type="report", name="x", made_in="nowhere"),
+        "SCOPE_NOT_FOUND")  # fmt: skip
+
+
+def test_a_link_has_an_id_source_type_target_time_and_who_wrote_it(s):
+    a, b = reg(s, "a"), reg(s, "b")
+    mine = ok(s.dispatch("artifacts.link", source=a, type="supports", target=b))
+    theirs = ok(as_(s, "other", "artifacts.link", source=b, type="explains", target=a))
+    links = ok(s.dispatch("artifacts.related", id=a))["links"]
+    by_type = {x["type"]: x for x in links}
+    assert by_type["supports"]["link_id"] == mine["link_id"]
+    assert by_type["supports"]["written_by"] == "owner"  # the owner wrote it
+    assert by_type["explains"]["written_by"] == "other"  # a module wrote it
+    assert by_type["explains"]["link_id"] == theirs["link_id"]
+    assert all(x["created_at"] for x in links)
+
+
+def test_owner_only_operations_are_refused_for_anyone_but_its_module(s):
+    e = err(s.dispatch("artifacts.register", type="report", name="q3"), "NOT_OWNER")
+    assert "module" in e.hint
+    a = reg(s, "q3")
+    for op, args in (
+        ("artifacts.rename", {"id": a, "name": "q4"}),
+        ("artifacts.remove", {"id": a}),
+        ("artifacts.set_classification", {"id": a, "level": "public"}),
+    ):
+        err(s.dispatch(op, **args), "NOT_OWNER")  # the owner, at the top level
+        e = err(as_(s, "other", op, **args), "NOT_OWNER")  # another module
+        assert "maker" in e.message
+    ok(as_(s, "maker", "artifacts.rename", id=a, name="q4"))
+    ok(as_(s, "maker", "artifacts.set_classification", id=a, level="confidential"))
+    got = ok(s.dispatch("artifacts.get", id=a))
+    assert (got["name"], got["classification"]) == ("q4", "confidential")
+
+
+def test_a_module_registers_only_its_own_types(s):
+    e = err(as_(s, "maker", "artifacts.register", type="reprot", name="x"), "INVALID_PARAMS")
+    assert "Did you mean `report`?" in e.hint
+    e = err(as_(s, "other", "artifacts.register", type="note", name="x"), "INVALID_PARAMS")
+    assert "report" in e.hint  # its own types
+
+
+def test_registering_an_active_name_of_the_type_is_artifact_exists(s):
+    a = reg(s, "taken")
+    e = err(as_(s, "other", "artifacts.register", type="report", name="taken"), "ARTIFACT_EXISTS")
+    assert a in e.hint
+    reg(s, "taken", "note")  # another type may have it
+    ok(s.dispatch("artifacts.set_status", id=a, status="archived"))
+    b = reg(s, "taken")  # an archived one frees the name
+    assert b != a
+    e = err(as_(s, "maker", "artifacts.rename", id=reg(s, "c"), name="taken"), "ARTIFACT_EXISTS")
+    assert b in e.hint
+
+
+def test_only_storage_registers_under_an_id_it_gives(s):
+    e = err(as_(s, "maker", "artifacts.register", type="report", name="x", id="01ABC"), "NOT_OWNER")
+    assert "storage" in e.message
+    e = err(s.dispatch("artifacts.register", type="report", name="x", id="01ABC"),
+            "INVALID_PARAMS")  # fmt: skip
+    assert "internal" in e.message  # no top-level call passes it
+
+
+def test_remove_deletes_outgoing_links_and_leaves_incoming_ones_broken(s):
+    a, b, c = reg(s, "a"), reg(s, "b"), reg(s, "c")
+    ok(s.dispatch("artifacts.link", source=a, type="depends_on", target=b))
+    ok(s.dispatch("artifacts.link", source=b, type="references", target=c))
+    ok(s.dispatch("artifacts.link", source=b, type="related_to", target=a))
+    report = ok(as_(s, "maker", "artifacts.remove", id=b))
+    assert (report["removed_links"], report["broken_links"]) == (2, 1)
+    assert "toft artifacts doctor --repair" in report["note"]
+    err(s.dispatch("artifacts.get", id=b), "ARTIFACT_NOT_FOUND")
+    (row,) = ok(s.dispatch("artifacts.related", id=a))["links"]  # b's own link went with it
+    assert (row["id"], row["status"], row["direction"]) == (b, "missing", "->")
+    assert ok(s.dispatch("artifacts.related", id=c))["links"] == []
+
+
+# -- from ticket 13's review -------------------------------------------------------------------
+
+
+def test_made_in_follows_its_project_when_the_project_is_renamed(s):
+    ok(s.dispatch("storage.create", scope="apps", kind="project"))
+    rp = reg(s, "rp", made_in="apps")
+    ok(s.dispatch("storage.rename", scope="apps", new="apps2"))
+    assert ok(s.dispatch("artifacts.get", id=rp))["made_in"] == "apps2"
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("Report", "report"),  # one name in any case
+        ("REPORT", "Report "),  # and with the space it was given
+        (unicodedata.normalize("NFC", "café"), unicodedata.normalize("NFD", "café")),
+        ("Straße", "STRASSE"),  # casefolded, not lowered
+    ],
+)
+def test_a_name_is_one_name_in_any_case_or_unicode_form(s, first, second):
+    aid = reg(s, first)
+    e = err(as_(s, "maker", "artifacts.register", type="report", name=second), "ARTIFACT_EXISTS")
+    assert aid in e.hint
+    assert ok(s.dispatch("artifacts.get", id=second.strip()))["id"] == aid  # found by it too
+    assert ok(s.dispatch("artifacts.get", type="report", name=second))["id"] == aid
+    reg(s, second, "note")  # another type may have it
+
+
+def test_a_name_is_kept_in_nfc(s, home):
+    aid = reg(s, unicodedata.normalize("NFD", "café"))
+    assert ok(s.dispatch("artifacts.get", id=aid))["name"] == unicodedata.normalize("NFC", "café")
+    invisible = as_(s, "maker", "artifacts.register", type="report", name="Re\u200bport")
+    err(invisible, "INVALID_PARAMS")  # a character that shows nothing is refused
