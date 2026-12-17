@@ -9,7 +9,7 @@ from what toft installed, with the command that puts them back.
 
 **Blocked by:** 07 Sessions, 10 Scopes and scoped paths
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Notebooks", "Sessions", "Storage", "Doctor"
 
