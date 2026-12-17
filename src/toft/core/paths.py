@@ -193,11 +193,12 @@ def refuse_other_tenant(
     return place
 
 
-def make_private_folder(path: str | os.PathLike[str]) -> None:
-    """Make the folder `path` with mode 0700 (FileExistsError if it is there). `mkdir`'s mode
-    is masked by the umask, so the mode is set again once it is made."""
-    os.mkdir(path, PRIVATE)
-    os.chmod(path, PRIVATE)
+def make_private_folder(path: str | os.PathLike[str], *, dir_fd: int | None = None) -> None:
+    """Make the folder `path` (relative to folder handle `dir_fd`, if given) with mode 0700
+    (FileExistsError if it is there). `mkdir`'s mode is masked by the umask, so the mode is
+    set again once it is made."""
+    os.mkdir(path, PRIVATE, dir_fd=dir_fd)
+    os.chmod(path, PRIVATE, dir_fd=dir_fd)
 
 
 def write_atomic(path: Path, data: bytes) -> None:

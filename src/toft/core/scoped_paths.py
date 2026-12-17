@@ -16,6 +16,7 @@ import contextlib
 import errno
 import os
 import stat
+import sys
 import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -185,6 +186,146 @@ def _hard_link_refusal() -> HandlerError:
     )
 
 
+# -- a folder held while toft acts in it --------------------------------------------------------
+
+# where the system acts relative to a folder handle (POSIX: openat, renameat, unlinkat, mkdirat)
+_BY_HANDLE = all(
+    call in os.supports_dir_fd for call in (os.open, os.rename, os.unlink, os.rmdir, os.mkdir)
+)
+_WINDOWS = sys.platform == "win32"
+_FILE_TRAVERSE = 0x20  # an access that takes part in sharing, unlike FILE_READ_ATTRIBUTES alone
+_SHARE_READ_WRITE = 0x1 | 0x2  # and never FILE_SHARE_DELETE: nobody moves or removes it
+_FILE_FLAG_BACKUP_SEMANTICS = 0x02000000  # what opening a folder takes
+
+
+def _final_path(handle: int) -> str:
+    """The path Windows says an open handle is at now, links resolved: `\\\\?\\` forms made
+    plain (`C:\\x`, `\\\\host\\share\\x`)."""
+    import ctypes
+    from ctypes import wintypes
+
+    get = ctypes.WinDLL("kernel32", use_last_error=True).GetFinalPathNameByHandleW
+    get.argtypes = (wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD)
+    get.restype = wintypes.DWORD
+    size = 512
+    while True:
+        buffer = ctypes.create_unicode_buffer(size)
+        needed = get(handle, buffer, size, 0)
+        if needed == 0:
+            raise ctypes.WinError(ctypes.get_last_error())
+        if needed < size:
+            return _plain(buffer.value)
+        size = needed + 1
+
+
+def _plain(path: str) -> str:
+    """`path` without Windows' long or device prefix (`\\\\?\\C:\\x` is `C:\\x`)."""
+    if path.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + path[8:]
+    return path.removeprefix("\\\\?\\")
+
+
+def _same_path(a: str | Path, b: str | Path) -> bool:
+    return os.path.normcase(_plain(str(a))) == os.path.normcase(_plain(str(b)))
+
+
+def _final_path_of_file(fd: int) -> str:
+    import msvcrt
+
+    return _final_path(msvcrt.get_osfhandle(fd))
+
+
+def _walk(root: str, folder: Path, refuse: HandlerError) -> int:
+    """A handle on real `folder`, reached from `root` one name at a time without following a
+    link, so a link swapped in on the way is `refuse`, never followed. A folder outside the
+    root (the one holding an outside file) is opened by its path."""
+    inside = _within(str(folder), root)
+    handle = os.open(root if inside else folder, os.O_RDONLY | os.O_DIRECTORY)
+    names = Path(os.path.relpath(folder, root)).parts if inside else ()
+    try:
+        for name in (n for n in names if n != os.curdir):
+            try:
+                below = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                                dir_fd=handle)  # fmt: skip
+            except OSError as e:
+                if e.errno in (errno.ELOOP, errno.ENOTDIR):
+                    raise refuse from None
+                raise
+            os.close(handle)
+            handle = below
+    except BaseException:
+        os.close(handle)
+        raise
+    return handle
+
+
+class _Held:
+    """Real folder `folder` held while toft acts in it, so a link swapped in for it, or for a
+    folder above it, can't send what toft does somewhere else (`refuse` when one is there).
+
+    - POSIX: a handle on the folder, reached from the path's root without following a link
+      (`_walk`); toft acts relative to it (`fd`, `at`).
+    - Windows: a handle on the folder that shares no deletion, so neither it nor a folder
+      above it can be moved or removed while it is held; toft acts by path. An empty folder
+      can still be made a junction meanwhile, so what toft makes there is checked by handle
+      (`check_made`) and what it does is checked after (`check_still`).
+    - Elsewhere: by path, checked after."""
+
+    def __init__(self, root: str, folder: Path, refuse: HandlerError) -> None:
+        self.folder, self._refuse = folder, refuse
+        self.fd: int | None = None
+        self._pin: int | None = None
+        if _BY_HANDLE:
+            self.fd = _walk(root, folder, refuse)
+        elif _WINDOWS:
+            import _winapi
+
+            self._pin = _winapi.CreateFile(
+                str(folder), _FILE_TRAVERSE, _SHARE_READ_WRITE, 0, _winapi.OPEN_EXISTING,
+                _FILE_FLAG_BACKUP_SEMANTICS, 0,
+            )  # fmt: skip
+            if not _same_path(_final_path(self._pin), folder):
+                self.close()
+                raise refuse
+
+    def at(self, name: str) -> str | Path:
+        """`name` in the held folder, as the system takes it: next to the handle, or by path."""
+        return name if self.fd is not None else self.folder / name
+
+    def check_made(self, fd: int, name: str) -> None:
+        """Check a file just made as `name` (open as `fd`) is in the held folder; if it is not,
+        close it, drop it where it is, by the path its handle gives, and refuse."""
+        if not _WINDOWS or self.fd is not None:
+            return  # made next to the handle: it can be nowhere else
+        made = _final_path_of_file(fd)
+        if not _same_path(made, self.folder / name):
+            os.close(fd)
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(made)
+            raise self._refuse
+
+    def check_still(self) -> None:
+        """Refuse when the folder no longer lies where it was held: a junction made of it."""
+        if self.fd is None and not _same_path(os.path.realpath(self.folder), self.folder):
+            raise self._refuse
+
+    def close(self) -> None:
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+        if self._pin is not None:
+            import _winapi
+
+            _winapi.CloseHandle(self._pin)
+            self._pin = None
+
+    def __enter__(self) -> _Held:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
 @dataclass(frozen=True)
 class Outside:
     """What an `OutsidePath` params field gives its handler: a file (the default), or a folder
@@ -345,9 +486,8 @@ class _Guarded:
         staged file that replaces it when closed, and is dropped if the block raises. Text is
         UTF-8 unless `encoding` says otherwise, whatever the system's locale."""
         if mode in _READ_MODES:
-            real = self._real()
-            self._refuse_hard_link(real)
-            return open(real, mode, encoding=None if "b" in mode else encoding)  # noqa: SIM115
+            fd = self._open_to_read(self._real())
+            return os.fdopen(fd, mode, encoding=None if "b" in mode else encoding)
         if mode not in _WRITE_MODES:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
@@ -358,6 +498,31 @@ class _Guarded:
             )
         self._may_write("writing it")
         return _StagedWrite(self, mode, encoding)  # type: ignore[return-value]
+
+    def _open_to_read(self, real: Path) -> int:
+        """`real` opened to read, and checked to be the file meant: on POSIX opened next to a
+        held folder without following a link, on Windows checked by the path its handle
+        gives, so a link swapped in after `_real()` is refused, never read through."""
+        if _BY_HANDLE:
+            with _Held(self._root, real.parent, self._led_out()) as held:
+                try:
+                    fd = os.open(real.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=held.fd)
+                except OSError as e:
+                    if e.errno == errno.ELOOP:
+                        raise self._led_out() from None
+                    raise
+        else:
+            fd = os.open(real, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+            if _WINDOWS and not _same_path(_final_path_of_file(fd), real):
+                os.close(fd)
+                raise self._led_out()
+        try:
+            if hard_link_refused(os.fstat(fd), self._home_device()):
+                raise _hard_link_refusal()
+        except BaseException:
+            os.close(fd)
+            raise
+        return fd
 
     def read_bytes(self) -> bytes:
         with self.open("rb") as fh:
@@ -390,47 +555,57 @@ class _Guarded:
                 return
             raise FileExistsError(errno.EEXIST, "the folder exists", self.name)
         for folder in missing:
-            make_private_folder(folder._real())
+            real = folder._real()
+            with _Held(self._root, real.parent, self._led_out()) as held:
+                make_private_folder(held.at(real.name), dir_fd=held.fd)
+                try:
+                    held.check_still()
+                except HandlerError:  # made through a junction: remove it from where it went
+                    with contextlib.suppress(OSError):
+                        os.rmdir(Path(os.path.realpath(held.folder), real.name))
+                    raise
 
     def unlink(self, *, missing_ok: bool = False) -> None:
         """Delete this file, or a link at its name (never what the link leads to)."""
         self._may_write("deleting it")
         folder, name = self._parent_real()
-        try:
-            os.unlink(folder / name)
-        except FileNotFoundError:
-            if not missing_ok:
-                raise
+        with _Held(self._root, folder, self._led_out()) as held:
+            held.check_still()
+            try:
+                os.unlink(held.at(name), dir_fd=held.fd)
+            except FileNotFoundError:
+                if not missing_ok:
+                    raise
 
     def rmdir(self) -> None:
         """Delete this empty folder."""
         self._may_write("deleting it")
         folder, name = self._parent_real()
-        os.rmdir(folder / name)
+        with _Held(self._root, folder, self._led_out()) as held:
+            held.check_still()
+            os.rmdir(held.at(name), dir_fd=held.fd)
 
 
 class _StagedWrite:
     """A file being written whole: a staged file beside the target, which `close()` moves into
-    place with `os.replace` once the target is checked again, and which an error drops. Where
-    the system opens a file relative to a folder (POSIX), the folder is held open, so the
-    staged file is made, moved and dropped in the folder that was checked, even if that
-    folder is moved meanwhile; Windows refuses to move a folder holding an open file."""
+    place with `os.replace` once the target is checked again, and which an error drops. The
+    target's folder is held from first to last (`_Held`), and the staged file is checked to be
+    in it as soon as it is made, so neither a staged file nor the file lands outside the
+    folder checked, and one dropped is dropped where it is."""
 
     def __init__(self, target: _Guarded, mode: str, encoding: str) -> None:
         real = target._real()
         self._target, self._real = target, real
         # `.<id>.tmp`, never `.NAME.<id>.tmp`: a name near the 255-byte limit leaves no room
         self._staged = f".{new_id()}.tmp"
-        self._folder: int | None = None
-        # os.replace takes folder handles where os.rename does (renameat): one flag for both
-        if os.open in os.supports_dir_fd and os.rename in os.supports_dir_fd:
-            self._folder = os.open(real.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        self._held = _Held(target._root, real.parent, target._led_out())
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
         try:
-            fd = os.open(self._at(self._staged), flags | getattr(os, "O_BINARY", 0), 0o600,
-                         dir_fd=self._folder)  # fmt: skip
+            fd = os.open(self._held.at(self._staged), flags | getattr(os, "O_BINARY", 0),
+                         0o600, dir_fd=self._held.fd)  # fmt: skip
+            self._held.check_made(fd, self._staged)
         except BaseException:
-            self._release()
+            self._held.close()
             raise
         binary = "b" in mode
         self._file = os.fdopen(
@@ -438,15 +613,6 @@ class _StagedWrite:
             newline=None if binary else "",
         )  # fmt: skip
         self._done = False
-
-    def _at(self, name: str) -> str | Path:
-        """`name` in the staging folder: as is next to its handle, else by its path."""
-        return name if self._folder is not None else self._real.parent / name
-
-    def _release(self) -> None:
-        if self._folder is not None:
-            os.close(self._folder)
-            self._folder = None
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._file, name)
@@ -468,31 +634,32 @@ class _StagedWrite:
         if self._done:
             return
         self._done = True
+        held = self._held
         try:
             self._file.close()
             if not self._unmoved():
                 raise _outside_scope("the path now leads somewhere else through a link")
-            os.replace(self._at(self._staged), self._at(self._real.name),
-                       src_dir_fd=self._folder, dst_dir_fd=self._folder)  # fmt: skip
+            os.replace(held.at(self._staged), held.at(self._real.name),
+                       src_dir_fd=held.fd, dst_dir_fd=held.fd)  # fmt: skip
         except BaseException:
             self._drop()
             raise
         finally:
-            self._release()
+            held.close()
 
     def _unmoved(self) -> bool:
         """Whether the target is still where it was checked, and (held open) its folder too."""
         again = self._target._real()
         if os.path.normcase(again) != os.path.normcase(self._real):
             return False
-        if self._folder is None:
+        if self._held.fd is None:
             return True
-        held, there = os.fstat(self._folder), os.stat(again.parent)
+        held, there = os.fstat(self._held.fd), os.stat(again.parent)
         return (held.st_dev, held.st_ino) == (there.st_dev, there.st_ino)
 
     def _drop(self) -> None:
         with contextlib.suppress(FileNotFoundError):
-            os.unlink(self._at(self._staged), dir_fd=self._folder)
+            os.unlink(self._held.at(self._staged), dir_fd=self._held.fd)
 
     def discard(self) -> None:
         """Drop the staged file: the target stays as it was."""
@@ -503,7 +670,7 @@ class _StagedWrite:
             self._file.close()
             self._drop()
         finally:
-            self._release()
+            self._held.close()
 
 
 class ScopedPath(_Guarded):

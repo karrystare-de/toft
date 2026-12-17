@@ -529,10 +529,33 @@ for bad in ("../acme", "C:\\Windows", "CON"):
         print(e.code)  # PATH_OUTSIDE_SCOPE, PATH_OUTSIDE_SCOPE, INVALID_NAME
 ```
 
-Shortcut: a use checks the path, then calls the file system by the real path it checked, so
-a link swapped in during those microseconds by another program that can write in the scope
-can still redirect that one call. The upgrade, if anything but the owner can change links
-under `TOFT_HOME`, is to open each folder by handle (`dir_fd` with `O_NOFOLLOW` on POSIX).
+A link swapped in while a path is used: a use checks the path, then acts, and another
+program that can write in the scope could swap a folder for a link between the two. So what a
+use does is held to the folder it checked:
+
+- a write holds the file's folder from first to last, and checks the staged file is in it as
+  soon as it is made (on Windows by the path its handle gives); one that is not is dropped
+  where it is, by that path, and the write is refused;
+- a read checks the file it opened is the one meant (on Windows by its handle's path; on
+  POSIX it is opened next to the held folder without following a link);
+- deleting a file or folder and making a folder act in the held folder too.
+
+POSIX holds a folder by a handle reached from the scope's folder one name at a time, without
+following a link, and acts next to it. Windows holds it with a handle that shares no
+deletion, so neither it nor a folder above it can be moved or removed meanwhile, and checks
+what it made. Measured on Windows (`tests/unit/core/test_scoped_path_race.py`, run for
+15 seconds: a second process swapping a folder in the scope for a junction to a folder
+outside, 2,877 times, against 5,815 writes and reads): before, 153 staged files landed
+outside the scope, 772 were left inside it, and 3 reads returned the outside file; after
+(3,672 swaps), none.
+
+What is left: `exists`, `is_file`, `is_dir`, `stat` and `iterdir` go by path, so a swap can
+make one answer about the outside folder (its names, never its contents; each entry is
+checked again when used). A form handed to a library (`os_path_to_read()`,
+`os_path_to_write()`) is opened by the library, by path. On Windows, a delete of a name that
+is missing, in an empty folder made a junction between the check and the call, would delete
+the name outside. And a folder moved out of the scope while held is acted in where it went
+(POSIX).
 
 ## Contracts
 
