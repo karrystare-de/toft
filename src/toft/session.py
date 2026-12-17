@@ -29,6 +29,9 @@ reaches its facades, as the returned `Session` does (`s.<group>`).
   token, and a tenant named otherwise must be the same (TENANT_MISMATCH, or TENANT_LOCKED
   for `TOFT_TENANT` and the process's tenant). Every expired session whose process is gone
   is finished then too. A CLI command's session (`record=False`) resumes nothing.
+- **Its lock.** A session whose lock is free is gone, and may be finished; so a recorded
+  session takes its lock (`storage.temp_hold`) as it starts, before anything records it, and
+  every Dispatcher it builds later (another environment) takes it before the old one lets go.
 - **Its temp scopes.** The session sweeps (`storage.temp_sweep`, through
   `Dispatcher.session_call`) when it opens and when it closes: it discards the temp scopes
   of the sessions that are gone, and its own when it closes. A sweep that fails, or leaves
@@ -89,6 +92,7 @@ from toft.dispatch import (
 
 log = logging.getLogger("toft.session")
 SWEEP = "storage.temp_sweep"  # what a session runs when it opens and when it closes
+HOLD = "storage.temp_hold"  # its lock, from its start: a session whose lock is free is gone
 RESUME = "sessions.resume"  # what a session runs as it opens: finish the one it carries on from
 LAST = "@last"  # a token that names the tenant's most recent session
 
@@ -584,8 +588,9 @@ class Session(_Facades):
         """Start the handlers again for `environment`, under the same token."""
         context = dataclasses.replace(self.context, environment=environment)
         own = self._build(context, self.token, self._store)
+        self._hold(own)  # the new handlers hold the session's lock before the old let go
         self._expires_at = self._record_open(own)
-        self._sweep(own, closing=False)  # the new handlers hold the session's lock first
+        self._sweep(own, closing=False)
         old, reader = self._own, self._reader
         self._context, self._own, self._reader = context, own, None
         self._retire(reader)
@@ -602,6 +607,7 @@ class Session(_Facades):
         token = new_id() if self._records else None
         store = self._run_store(context)
         own = self._build(context, token, store)
+        self._hold(own)
         if carry is not None:
             own = self._carry_on(own, context, store, carry)
             context = own_context(own, context)
@@ -663,9 +669,14 @@ class Session(_Facades):
         environment = resumed["environment"]
         if carry.keeps_environment or environment == context.environment:
             return own
-        _close_quietly(own)  # its handlers started for another environment
-        moved = dataclasses.replace(context, environment=environment)
-        return self._build(moved, own.session_id, store)
+        moved = self._build(
+            dataclasses.replace(context, environment=environment), own.session_id, store
+        )
+        try:
+            self._hold(moved)  # before `own`, whose handlers started for another environment,
+        finally:  # lets go of it: the session's lock is never free while it lives
+            _close_quietly(own)
+        return moved
 
     def _run_store(self, context: TenantContext) -> RunStore:
         """The tenant's run history, from the module that keeps it (`ModuleSpec.run_store`)
@@ -729,6 +740,17 @@ class Session(_Facades):
             _close_quietly(dispatcher)
             result.raise_for_error()
         return str(result.report["expires_at"])
+
+    def _hold(self, dispatcher: Dispatcher) -> None:
+        """Take the session's lock in `dispatcher` (`storage.temp_hold`) before anything
+        records the session, as a session whose lock is free is gone and may be finished.
+        Every recorded session holds it; a failure closes the Dispatcher and raises."""
+        if not self._records or HOLD not in self._ops:
+            return
+        held = dispatcher.session_call(HOLD, session=dispatcher.session_id)
+        if not held.ok:
+            _close_quietly(dispatcher)
+            held.raise_for_error()
 
     def _sweep(self, dispatcher: Dispatcher, *, closing: bool) -> None:
         """Discard the temp scopes of the sessions that are gone, and this session's own when

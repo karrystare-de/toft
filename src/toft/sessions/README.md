@@ -134,8 +134,9 @@ acme dev 01JF3ZK8Q2N4V6W8Y0A2C4E6G8
   `toft.init(token, environment="prod")`.
 - **Only a gone session.** A session whose process still holds it (another notebook that is
   running) is never finished: `toft.init(token)` is `SESSION_LIVE`, and `@last` and the
-  notebook's own pass it over. Its lock (`temp/sessions/<token>.lock`) is what tells:
-  the OS lets it go when the process dies.
+  notebook's own pass it over. Its lock (`temp/sessions/<token>.lock`) is what tells: a
+  session takes it as it starts, before it is recorded (`storage.temp_hold`), keeps it
+  through every environment switch, and the OS lets it go when the process dies.
 - **Never another tenant.** The tenant comes from the token. A tenant you name that is
   another is `TENANT_MISMATCH`; one other than a set `TOFT_TENANT`, or than the tenant this
   kernel already works in, is `TENANT_LOCKED`. After the new session's first call, a switch

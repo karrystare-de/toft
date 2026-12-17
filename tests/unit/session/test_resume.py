@@ -7,6 +7,7 @@ is set by the tests: 12 hours pass without anyone waiting."""
 
 from __future__ import annotations
 
+import importlib
 import os
 import sqlite3
 import subprocess
@@ -106,6 +107,13 @@ def refused(call, code: str) -> HandlerError:
     assert e.value.code == code, e.value
     assert e.value.hint  # every refusal says how to fix it
     return e.value
+
+
+@pytest.fixture
+def no_opening_sweep(monkeypatch) -> None:
+    """A session opens without its temp sweep (as when it is slow, or fails): what it holds
+    from its start must not depend on it."""
+    monkeypatch.setattr(importlib.import_module("toft.session"), "SWEEP", "storage.no_sweep")
 
 
 @pytest.fixture
@@ -273,6 +281,28 @@ def test_a_cli_commands_session_is_never_listed_or_resumed(home, clock, capsys):
         assert cli.token is None
     assert statuses(home) == {}
     refused(lambda: toft.init("@last"), "SESSION_NOT_FOUND")
+
+
+# -- a live session is never finished -----------------------------------------------------------
+
+
+def test_a_session_holds_its_lock_from_before_it_is_recorded(home, clock, no_opening_sweep):
+    with Session("acme") as live:  # recorded, open, and no sweep took its lock
+        assert statuses(home)[live.token] == "open"
+        refused(lambda: toft.init("@last"), "SESSION_NOT_FOUND")  # passed over: it is live
+        e = refused(lambda: toft.init(str(live.token)), "SESSION_LIVE")
+        assert "this process" in e.message
+        assert statuses(home)[live.token] == "open"
+
+
+def test_a_session_that_takes_another_environment_keeps_its_lock(home, clock, no_opening_sweep):
+    dead = dead_kernel(home, environment="dev")
+    with Session("acme", resume=dead.token) as live:  # rebuilt for dev, the same token
+        assert live.context.environment == "dev" and live.resumed == dead.token
+        refused(lambda: toft.init(str(live.token)), "SESSION_LIVE")
+        live.use(environment="prod")  # a switch keeps it too
+        refused(lambda: toft.init(str(live.token)), "SESSION_LIVE")
+        assert statuses(home)[live.token] == "open"
 
 
 # -- a session open in another process -----------------------------------------------------------

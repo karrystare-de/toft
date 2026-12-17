@@ -214,6 +214,10 @@ are S0, so they run in an archived tenant too, and they are no runs of their own
 - `storage.temp_discard(scope)` deletes the folder, then the row: only the module it was
   made for, in the session that made it (`SCOPE_OWNED`, `SESSION_MISMATCH`). A scope already
   gone is no error.
+- `storage.temp_hold(session)` is the session's alone (`SESSION_ONLY` for a module): a
+  notebook's or script's session takes its lock with it as it starts, before the sessions
+  module records it, and keeps it until it shuts down (an environment switch's new handlers
+  take it before the old ones let go).
 - `storage.temp_sweep(session, closing)` is the session's alone (`SESSION_ONLY` for a module).
 - `storage.temp_finish(session)` is the sessions module's alone, as it finishes a session
   that is gone (`SESSIONS_MODULE_ONLY` for another; see the sessions README): it takes that
@@ -225,8 +229,8 @@ are S0, so they run in an archived tenant too, and they are no runs of their own
   session never finishes itself (`SESSION_CURRENT`). `temp_release` lets go only of a lock
   its own `temp_finish` took (`released: false` otherwise), never a live session's.
 
-A session's first temp operation takes its lock, `temp/sessions/<session>.lock`, and holds it
-until the session shuts down; the OS drops it when the process dies. Every session (a CLI
+A session's first temp operation (for a recorded session, `temp_hold` as it starts) takes
+its lock, `temp/sessions/<session>.lock`, and holds it until the session shuts down; the OS drops it when the process dies. Every session (a CLI
 command's too) **sweeps** when it opens and when it closes: it discards the temp scopes of
 every session whose lock nobody holds (it ended or crashed), and its own when it closes,
 once the calls it still runs on other threads have ended (never in the middle of a call). A
@@ -466,7 +470,7 @@ the trash and of copies come with the operations that read them.
 | `NOT_A_TEMP_SCOPE` | `temp_discard` of a scope that is no temp scope. |
 | `SESSION_MISMATCH` | A temp operation for another session than the Dispatcher's. |
 | `SESSION_CURRENT` | `temp_finish` of the session itself. |
-| `SESSION_ONLY` | `temp_sweep` dispatched by a module. |
+| `SESSION_ONLY` | `temp_sweep` or `temp_hold` dispatched by a module. |
 | `SESSIONS_MODULE_ONLY` | `temp_finish` or `temp_release` by any caller but the sessions module. |
 | `SESSION_LIVE` | `temp_finish` of a session whose lock is held: it is open, or being finished, here or in another process. |
 | `SESSION_IN_USE` | The session's lock is held by another process (a session copied there). |

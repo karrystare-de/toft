@@ -418,6 +418,11 @@ class TempSweepParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class TempHoldParams(Params):
+    session: str = field(metadata={"help": "The session's id (Dispatcher.session_id)."})
+
+
+@dataclass(frozen=True, kw_only=True)
 class TempFinishParams(Params):
     session: str = field(metadata={"help": "The session being finished, one that is gone."})
 
@@ -528,6 +533,24 @@ class TempSweep(_Temp):
         return Outcome(report=swept.report(), warnings=tuple(swept.issues))
 
 
+class TempHold(_Temp):
+    """Take the session's own lock as it starts, before anything records it.
+
+    A session whose lock is free is gone, and may be finished: so a session holds its lock
+    from its start until it shuts down (the session itself runs it)."""
+
+    name = "storage.temp_hold"
+    params_cls = TempHoldParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: TempHoldParams = request.params
+        refuse_unless_session(
+            request, self.name, "Nothing to do: a session holds its lock from its start."
+        )
+        self.hold(self.own(p.session))
+        return Outcome(report={"session": p.session, "held": True})
+
+
 class TempFinish(_Temp):
     """Take the lock of a session that is gone, and discard every temp scope it left.
 
@@ -621,4 +644,5 @@ class SyncArtifact(StorageHandler):
 
 
 HANDLERS = (Create, Show, ListScopes, Mark, Rename, Move, Trash, ResolvePath)
-HANDLERS += (TempCreate, TempDiscard, TempSweep, TempFinish, TempRelease, Doctor, SyncArtifact)
+HANDLERS += (TempCreate, TempDiscard, TempHold, TempSweep, TempFinish, TempRelease)
+HANDLERS += (Doctor, SyncArtifact)
