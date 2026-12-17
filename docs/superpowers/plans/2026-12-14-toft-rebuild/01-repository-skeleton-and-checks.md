@@ -8,7 +8,7 @@ every pull request, fetching the SHA-256 repository with plain git.
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "How it is built", "The repository", "Constraints", "Tests"
 

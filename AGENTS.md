@@ -142,9 +142,9 @@ QoL as a finding.**
   (`GLOSSARY.md`).
 - Raise `HandlerError(category, CODE, message)` for expected failures, with a stable
   upper-case code. Do not catch broad `Exception` except at a boundary that reports it.
-- Each dependency is an optional extra with a lower bound (toolkit: lower bound and a cap on
-  the next major). Add it with `uv add --optional <extra>`, commit `uv.lock`.
-- Code must work on Linux and Windows: `pathlib`, no shell-only tricks, explicit encodings.
+- Each dependency beyond the base ones is an optional extra, with a lower bound and a cap on
+  the next major (`tzdata`, versioned by date, takes a lower bound only). Add it with `uv add --optional <extra>`, commit `uv.lock`.
+- Code must work on Linux, macOS and Windows: `pathlib`, no shell-only tricks, explicit encodings.
 - Write atomically: stage, then `os.replace`. Check paths stay inside their scope or home.
 - Comments say why, not what. No commented-out code, no `TODO` without a ticket.
 
@@ -249,17 +249,12 @@ QoL as a finding.**
 
 ## Checks
 
-These run once the foundation tickets have built what they call.
-
 ```sh
 uv sync --all-packages --all-extras                                            # main plus every plugin
 uv run ruff check . && uv run ruff format --check .
-uv run python scripts/architecture.py && uv run python scripts/gen_plugin_readmes.py --check
-sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && uv run pytest -m "not integration and not e2e" -n logical --dist worksteal $sel   # local: affected tests only
-uv run pytest -m "not integration and not e2e" -n logical --dist worksteal     # full suite: CI, or before the final PR
-uv run pytest -m e2e                       # end to end, on its own: needs the network once and builds a runtime's venv
-# toolkit changes, from toolkit/:
-uv run pytest -m "not integration" -n logical --dist worksteal
-uv run python template/sync_common.py --check
-uv run python template/gen_readmes.py --check
+uv run pytest -m "not integration and not e2e" -n logical --dist worksteal     # the unit tests
+uv run toft --version
 ```
+
+Tickets add their checks here as they build them: the architecture checker, affected tests
+and plugin READMEs (05), the end-to-end test (28), and the toolkit's checks (40).
