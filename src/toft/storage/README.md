@@ -159,7 +159,8 @@ are S0, so they run in an archived tenant too, and they are no runs of their own
 A session's first temp operation takes its lock, `temp/sessions/<session>.lock`, and holds it
 until the session shuts down; the OS drops it when the process dies. Every session (a CLI
 command's too) **sweeps** when it opens and when it closes: it discards the temp scopes of
-every session whose lock nobody holds (it ended or crashed), and its own when it closes. A
+every session whose lock nobody holds (it ended or crashed), and its own when it closes,
+once the calls it still runs on other threads have ended (never in the middle of a call). A
 lock another process holds is a session that is open there, so its temp scopes stay. The
 sweep also removes what no row owns: a folder in `temp/scopes/` with no row, and the
 `temp/inline/` folder of earlier versions.

@@ -1173,7 +1173,9 @@ after it.
     folder that stays is one the OS refuses to delete (a file still open on Windows), and
     the next sweep removes it.
   - Every toft session (a notebook, a script, a CLI command) sweeps when it opens and when it
-    closes. It discards its own leftovers, and those of sessions that are gone.
+    closes. It discards its own leftovers, and those of sessions that are gone. A session
+    closed while a call of its own still runs (on another thread) sweeps once that call has
+    ended: the call keeps its temp scope and the session's lock until then *(call)*.
   - A session counts as gone when it no longer holds its lock file
     (`temp/sessions/<id>.lock`). So a second notebook that is still open keeps its temp scopes
     *(call)*. The first temp operation of a session takes its lock, and storage holds it until

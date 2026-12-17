@@ -28,7 +28,8 @@ reaches its facades, as the returned `Session` does (`s.<group>`).
   a folder the OS will not delete yet, never stops the session: what stays is the doctor's
   to report (`toft doctor`), so it goes to the debug log only.
 - **Calls running** keep their Dispatcher: one the session leaves (a new environment, a
-  close) is shut down when its last call ends.
+  close) is shut down when its last call ends. Closing sweeps then too, never in the middle
+  of a call: a call still running keeps its temp scope and the session's lock.
 - **Locks.** The process's lock (`_PROCESS.lock`) is always taken before a session's own,
   never after it.
 """
@@ -379,7 +380,8 @@ class Session(_Facades):
         self._closed = False
         self._reader: Dispatcher | None = None  # personal, read-only: made on first use
         self._running: dict[Dispatcher, int] = {}  # calls running, by Dispatcher
-        self._retired: set[Dispatcher] = set()  # left by the session: closed after their calls
+        # left by the session: closed after their calls, swept first when the value is True
+        self._retired: dict[Dispatcher, bool] = {}
         self._personal = Personal(
             self._groups,
             functools.partial(self._call, personal=True),
@@ -487,18 +489,26 @@ class Session(_Facades):
             del self._running[dispatcher]
             if dispatcher not in self._retired:
                 return
-            self._retired.discard(dispatcher)
-        _close_quietly(dispatcher)
+            sweep = self._retired.pop(dispatcher)
+        self._end(dispatcher, sweep=sweep)
 
-    def _retire(self, dispatcher: Dispatcher | None) -> None:
-        """Close a Dispatcher the session left, now or when its last running call ends."""
+    def _retire(self, dispatcher: Dispatcher | None, *, sweep: bool = False) -> None:
+        """Close a Dispatcher the session left, now or when its last running call ends; sweep
+        its session's temp scopes first when `sweep` (it closed in its tenant)."""
         if dispatcher is None:
             return
         with self._lock:
             if dispatcher in self._running:
-                self._retired.add(dispatcher)
+                self._retired[dispatcher] = sweep
                 return
-        _close_quietly(dispatcher)
+        self._end(dispatcher, sweep=sweep)
+
+    def _end(self, dispatcher: Dispatcher, *, sweep: bool) -> None:
+        try:
+            if sweep:
+                self._sweep(dispatcher, closing=True)
+        finally:
+            _close_quietly(dispatcher)
 
     def _touch(self) -> Issue | None:
         """Record a call (`sessions.touch`); a warning for the call when that fails. A
@@ -538,10 +548,9 @@ class Session(_Facades):
         own, reader = self._own, self._reader
         self._reader = None
         self._open(context)
-        self._sweep(own, closing=True)
         self._close_record(own)
         self._retire(reader)
-        self._retire(own)
+        self._retire(own, sweep=True)
 
     def _switch_environment(self, environment: str | None) -> None:
         """Start the handlers again for `environment`, under the same token."""
@@ -611,11 +620,10 @@ class Session(_Facades):
             self._closed = True
             own, reader, self._reader = self._own, self._reader, None
             try:
-                self._sweep(own, closing=True)
                 self._close_record(own)
             finally:
                 self._retire(reader)
-                self._retire(own)
+                self._retire(own, sweep=True)  # once its calls still running have ended
                 _PROCESS.forget(self)
                 if self._holds_stderr:
                     runlog.release()

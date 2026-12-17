@@ -8,6 +8,7 @@ import logging
 import os
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -15,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from toft import modules
+from toft.contracts import ExecutionResult
 from toft.core.config import ModuleConfig
 from toft.core.locks import try_lock
 from toft.core.params import Params
@@ -52,12 +54,42 @@ class Scratch(Handler):
         return Outcome(report=made.report)
 
 
-SCRATCH = ModuleSpec("scratch", ModuleConfig, (Scratch,))
+@dataclass(frozen=True, kw_only=True)
+class HoldParams(Params):
+    discard: bool = field(default=True, metadata={"help": "Discard its temp scope at the end."})
+
+
+class Hold(Handler):
+    """A long call: makes a temp scope, writes in it, waits for the test (`HELD`), writes in
+    it again, and discards it unless told not to."""
+
+    name = "scratch.hold"
+    module = "scratch"
+    params_cls = HoldParams
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        session = self.context.dispatcher.session_id
+        made = self.context.dispatch("storage.temp_create", purpose="hold", session=session)
+        (made.value / "before.arrow").write_bytes(b"ARROW1")
+        HELD["started"].set()
+        assert HELD["go"].wait(30), "the test never let the call go on"
+        (made.value / "after.arrow").write_bytes(b"ARROW1")  # its temp scope is still there
+        if not request.params.discard:
+            return Outcome(report=made.report)
+        gone = self.context.dispatch("storage.temp_discard", scope=made.report["scope"])
+        return Outcome(report={**made.report, "discarded": gone.report["discarded"]})
+
+
+HELD: dict[str, threading.Event] = {}
+SCRATCH = ModuleSpec("scratch", ModuleConfig, (Scratch, Hold))
 
 
 @pytest.fixture(autouse=True)
 def scratch(monkeypatch, probe) -> ModuleSpec:
     monkeypatch.setattr(modules, "MODULES", (*MANAGING, PROBE, SCRATCH), raising=False)
+    monkeypatch.setitem(HELD, "started", threading.Event())
+    monkeypatch.setitem(HELD, "go", threading.Event())
     return SCRATCH
 
 
@@ -101,6 +133,31 @@ def test_completion_sweeps_nothing(home):
     with Session("acme", record=False, runs=False):
         pass
     assert scopes_in(home) == [gone]
+
+
+@pytest.mark.parametrize("discards", [True, False])
+def test_closing_never_sweeps_a_temp_scope_in_the_middle_of_a_call(home, discards):
+    """A session closed while a call of its own runs on another thread keeps that call's temp
+    scope and its lock until the call ends; then the call's own discard, or the closing sweep
+    that waited for it, removes it."""
+    s = Session("acme")
+    lock = temp_of(home) / "sessions" / f"{s._own.session_id}.lock"
+    out: dict[str, ExecutionResult] = {}
+    call = threading.Thread(
+        target=lambda: out.update(r=s.dispatch("scratch.hold", discard=discards))
+    )
+    call.start()
+    try:
+        assert HELD["started"].wait(30)
+        s.close()
+        (scope,) = scopes_in(home)  # the running call's: never swept in its middle
+        assert try_lock(lock) is None  # the session's lock, held until the call ends
+    finally:
+        HELD["go"].set()
+        call.join(30)
+    result = out["r"].raise_for_error()
+    assert result.report["scope"] == scope and result.report.get("discarded", True)
+    assert scopes_in(home) == [] and not lock.exists()
 
 
 def test_a_new_environment_keeps_the_sessions_lock_and_its_temp_scopes(home):
@@ -179,17 +236,18 @@ def test_another_process_s_open_session_keeps_its_temp_scopes(home, tmp_path):
         assert scopes_in(home) == []
 
 
-def test_a_failing_sweep_never_stops_the_session(home, monkeypatch, caplog):
+def test_a_failing_sweep_never_stops_the_session(home, monkeypatch):
+    tried: list[str] = []
+
     def broken(self, context):
+        tried.append(self.name)
         raise RuntimeError("storage is broken")
 
     monkeypatch.setattr(handlers.TempSweep, "on_init", broken)
-    with caplog.at_level(logging.DEBUG, logger="toft.session"), Session("acme") as s:
+    with Session("acme") as s:
         assert s.dispatch("probe.look").ok  # its sweep failed: it opened all the same
-    swept = [r for r in caplog.records if r.name == "toft.session"]
-    assert len(swept) == 2  # the sweeps on open and on close, for a debug log only
-    assert all(r.levelno == logging.DEBUG for r in swept)
-    assert all("HANDLER_INIT_FAILED" in r.getMessage() for r in swept)
+        assert tried == ["storage.temp_sweep"]
+    assert tried == ["storage.temp_sweep"] * 2  # it closed all the same after the second
 
 
 def test_what_stays_is_the_doctors_to_report_not_every_commands(home, monkeypatch, caplog):
