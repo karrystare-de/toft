@@ -1,5 +1,5 @@
 """storage.trash: a scope, or a path in one, goes to the tenant's trash in one move, with a
-row and the command that restores it; a dry run moves nothing, and a file another program
+row; a dry run moves nothing, and a file another program
 holds open leaves everything where it was."""
 
 from __future__ import annotations
@@ -34,17 +34,12 @@ def slots(home) -> list[str]:
     return sorted(os.listdir(folder)) if folder.is_dir() else []
 
 
-def test_trashing_a_scope_moves_its_folder_and_row_and_says_how_to_restore(d, home, work):
+def test_trashing_a_scope_moves_its_folder_and_row(d, home, work):
     report = ok(d.dispatch("storage.trash", scope="work/q3"))
     tid = report["trash_id"]
-    assert report == {
-        "trash_id": tid,
-        "scope": "work/q3",
-        "kind": "scope",
-        "path": None,
-        "bytes": 5,
-        "restore": f"toft storage restore {tid}",
-    }
+    # no restore command yet: storage.restore comes with ticket 12, which adds it
+    assert report == {"trash_id": tid, "scope": "work/q3", "kind": "scope", "path": None,
+                      "bytes": 5}  # fmt: skip
     assert not work.exists()
     slot = home / "tenants/acme/temp/trash" / tid
     assert (slot / "data/raw/a.csv").read_bytes() == b"12345"
@@ -108,7 +103,7 @@ def test_the_scope_folder_itself_is_trashed_without_a_path(d, work):
 def test_a_whole_modules_scope_is_refused(d, files):
     ok(d.dispatch("notes.write", scope="notes", relative="a.md"))
     e = err(d.dispatch("storage.trash", scope="notes"), "SCOPE_OWNED")
-    assert "toft notes --help" in e.hint
+    assert "notes.call, notes.write" in e.hint
     assert (files / "notes/a.md").exists()
 
 

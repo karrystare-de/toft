@@ -44,7 +44,7 @@ def trash(
     would go. The move is one rename: all of it goes, or nothing does."""
     row = find_scope(cat, validate_scope_name(scope))
     if relative is None:
-        refuse_module_scope(row, "trash")
+        refuse_module_scope(row, who, "trash")
         src = checked_folder(tenant, scope)
         report: dict[str, Any] = {"scope": scope, "kind": TrashKind.SCOPE, "path": None}
         snapshot: str | None = json.dumps(row.report())
@@ -107,7 +107,7 @@ def trash(
         with contextlib.suppress(OSError):
             slot.rmdir()
         raise
-    return {"trash_id": trash_id, **report, "restore": f"toft storage restore {trash_id}"}
+    return {"trash_id": trash_id, **report}
 
 
 def _kind(path: os.PathLike[str]) -> TrashKind:

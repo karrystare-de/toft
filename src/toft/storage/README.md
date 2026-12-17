@@ -99,13 +99,16 @@ file or folder any other way.
 ## Module scopes
 
 A module that keeps files of its own (`ModuleSpec(owns_scope=True)`) gets a scope named
-after it (`ModuleSpec.scope`), made by storage on the module's first `storage.path` of it,
-with `owner=<module>`:
+after it (`ModuleSpec.scope`), made by storage on the module's first write
+(`storage.path(scope, relative, write=True)`), with `owner=<module>`. A read before then makes
+nothing: it is `SCOPE_NOT_FOUND`, with a hint that the module makes the scope on its first
+write.
 
 - only the module writes inside it: `write=True` from anyone else, a trash of a path in it,
-  and the like are `SCOPE_OWNED`, whose hint names the module's own operations
-  (`toft notes --help`);
-- you cannot rename, move, mark or trash it (`SCOPE_OWNED`), nor change its kind;
+  and the like are `SCOPE_OWNED`, whose hint names the module and its operations that change
+  things (`notes.add, notes.edit`);
+- you cannot rename, move or trash it (`SCOPE_OWNED`), nor change its kind; you can `mark`
+  it (its status, classification and purpose say what it is, not what it holds);
 - its name is the module's: creating or renaming a scope to it is `SCOPE_RESERVED`;
 - reads are open to everyone.
 
@@ -127,8 +130,7 @@ lake yourself.
 
 `toft storage trash SCOPE [PATH]` moves a scope, or a file or folder in it, to the tenant's
 `temp/trash/<id>/data`, with a row (id, scope, path, kind, deleted_at) and `origin.json`
-beside it, and prints the command that restores it (`toft storage restore <id>`). A whole
-scope takes its row with it. `--dry-run` lists what would go and its bytes, and moves
+beside it, and reports its trash id. A whole scope takes its row with it. `--dry-run` lists what would go and its bytes, and moves
 nothing. A link in the scope goes as the link, never what it leads to.
 
 The move is one rename, so it all goes or nothing does: a file another program holds open on
@@ -148,11 +150,11 @@ the trash and of copies come with the operations that read them.
 | `INVALID_NAME` | A scope name, or a name in a path, breaks the rule. |
 | `SCOPE_NESTED` | A scope would sit inside another, or above one. |
 | `SCOPE_EXISTS` | The name is taken (by a scope, or a file or folder at its place). |
-| `SCOPE_NOT_FOUND` | No scope has the name; the hint has the closest one. |
+| `SCOPE_NOT_FOUND` | No scope has the name; the hint has the closest one, or says a module's scope is made on its first write. |
 | `SCOPE_RESERVED` | The name is a module's own scope. |
 | `KIND_RESERVED` | `create` of a `runtime`, `store` or `temp` scope. |
 | `KIND_FIXED` | `mark --kind`: a scope's kind never changes. |
-| `SCOPE_OWNED` | A write, rename, move, mark or trash that is the scope's owner's alone. |
+| `SCOPE_OWNED` | A write inside a scope, or a rename, move or trash of a module's scope, that is its owner's alone. |
 | `LAKE_READ_ONLY` | A write inside a lake by anyone but the dataset module. |
 | `ALIAS_TAKEN`, `INVALID_ALIAS`, `NOT_A_LAKE` | A lake's alias is taken, invalid, or given to another kind. |
 | `LAKE_FOLDER_NOT_EMPTY` | A lake created where files already are. |

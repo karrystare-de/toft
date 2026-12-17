@@ -50,11 +50,20 @@ _SURROGATE = re.compile("[\ud800-\udfff]")
 @dataclass(frozen=True)
 class Requester:
     """Who asks storage for something: the module that made the call (`caller`, None for the
-    user), and the scope names modules keep their own files under (`reserved`: scope name ->
-    module), which decide what that caller may name and write."""
+    user); the scope names modules keep their own files under (`reserved`: scope name ->
+    module), which decide what that caller may name and write; and each module's operations
+    that change things (`operations`), which a refusal names."""
 
     caller: str | None
     reserved: Mapping[str, str]
+    operations: Mapping[str, tuple[str, ...]]
+
+    def ways_to_change(self, module: str) -> str:
+        """`module`'s operations that change things, as a hint names them."""
+        found = self.operations.get(module)
+        if found is None:
+            return f"the {module} module, which is not installed here (install it to use them)"
+        return f"the {module} module's own operations ({', '.join(found)})"
 
 
 # -- names ---------------------------------------------------------------------------------
@@ -105,12 +114,24 @@ def free_names(base: str, taken: Callable[[str], bool], n: int = 3) -> list[str]
 # -- rows ----------------------------------------------------------------------------------
 
 
-def find_scope(cat: StorageCatalog | None, name: str) -> ScopeRow:
-    """Scope `name`'s row; SCOPE_NOT_FOUND with the closest name otherwise. `cat` is None
-    when the tenant has no storage catalog yet."""
+def find_scope(
+    cat: StorageCatalog | None, name: str, reserved: Mapping[str, str] | None = None
+) -> ScopeRow:
+    """Scope `name`'s row; SCOPE_NOT_FOUND with the closest name otherwise, or, for a module's
+    own scope (`reserved`) not made yet, saying when its module makes it. `cat` is None when
+    the tenant has no storage catalog yet."""
     row = None if cat is None else cat.scope(name)
     if row is not None:
         return row
+    module = (reserved or {}).get(name)
+    if module is not None:
+        raise HandlerError(
+            ErrorCategory.NOT_FOUND,
+            "SCOPE_NOT_FOUND",
+            f"scope {name!r} has not been made yet",
+            f"It is the {module} module's own scope: the {module} module makes it on its "
+            "first write, and until then it holds nothing.",
+        )
     names = [] if cat is None else cat.names()
     near = difflib.get_close_matches(name, names, n=1)
     raise HandlerError(
@@ -191,8 +212,8 @@ def refuse_reserved_name(name: str, who: Requester) -> None:
 # -- owners ----------------------------------------------------------------------------------
 
 
-def owner_hint(row: ScopeRow) -> str:
-    """How to write into `row`'s scope instead: through the operation of its owner."""
+def owner_hint(row: ScopeRow, who: Requester) -> str:
+    """How to write into `row`'s scope instead: through the operations of its owner."""
     if row.is_lake:
         return (
             "A lake's tables are written with toft dataset write and dropped with toft dataset "
@@ -203,13 +224,10 @@ def owner_hint(row: ScopeRow) -> str:
             f"Scope {row.name!r} is yours: a module writes into it with storage.write_file, "
             "and gets a path to write only in its own scope."
         )
-    return (
-        f"The {row.name} scope is written by the {row.owner} module's own operations: "
-        f"toft {row.owner} --help"
-    )
+    return f"Scope {row.name!r} is written by {who.ways_to_change(row.owner)}."
 
 
-def not_owner(row: ScopeRow, action: str) -> HandlerError:
+def not_owner(row: ScopeRow, who: Requester, action: str) -> HandlerError:
     """SCOPE_OWNED (LAKE_READ_ONLY in a lake): `action` inside `row`'s scope is its owner's."""
     whose = "you" if row.owner is None else f"the {row.owner} module"
     if row.is_lake:
@@ -217,13 +235,13 @@ def not_owner(row: ScopeRow, action: str) -> HandlerError:
             ErrorCategory.PERMISSION,
             "LAKE_READ_ONLY",
             f"{row.name} is a lake: {action} inside it is the {row.owner} module's",
-            owner_hint(row),
+            owner_hint(row, who),
         )
     return HandlerError(
         ErrorCategory.PERMISSION,
         "SCOPE_OWNED",
         f"scope {row.name!r} belongs to {whose}: {action} inside it is its owner's alone",
-        owner_hint(row),
+        owner_hint(row, who),
     )
 
 
@@ -231,10 +249,10 @@ def refuse_non_owner(row: ScopeRow, who: Requester, action: str) -> None:
     """Refuse `action`, a write inside scope `row`, to anyone but its owner (a caller of None
     is the user, who owns the scopes no module does). Reads need no owner."""
     if who.caller != row.owner:
-        raise not_owner(row, action)
+        raise not_owner(row, who, action)
 
 
-def refuse_module_scope(row: ScopeRow, action: str) -> None:
+def refuse_module_scope(row: ScopeRow, who: Requester, action: str) -> None:
     """SCOPE_OWNED for renaming, moving or trashing a module's whole scope: its module keeps
     it at its name. A whole lake is the user's to rename, move or trash."""
     if row.owner is not None and not row.is_lake:
@@ -242,8 +260,7 @@ def refuse_module_scope(row: ScopeRow, action: str) -> None:
             ErrorCategory.PERMISSION,
             "SCOPE_OWNED",
             f"scope {row.name!r} belongs to the {row.owner} module, which keeps it where it is",
-            f"{action.capitalize()} what is inside it with the {row.owner} module's own "
-            f"operations: toft {row.owner} --help",
+            f"{action.capitalize()} what is inside it with {who.ways_to_change(row.owner)}.",
         )
 
 
@@ -531,16 +548,13 @@ def mark(
     tenant: TenantContext,
     name: str,
     changes: Mapping[str, Any],
-    *,
-    who: Requester,
 ) -> dict[str, Any]:
     """Set a scope's status, classification or purpose, or a lake's alias (and rewrite its
-    lake.toml). A module's scope is its module's to mark."""
+    lake.toml). A module's scope is marked like any other: what it says of the scope is not
+    what is inside it, which only its module changes."""
     validate_text(changes.get("purpose"), "purpose")
     with cat.transaction():
         row = find_scope(cat, validate_scope_name(name))
-        if not row.is_lake and row.owner is not None and who.caller != row.owner:
-            raise not_owner(row, "marking it")
         if "alias" in changes:
             if not row.is_lake:
                 raise HandlerError(
@@ -571,7 +585,7 @@ def relocate(
     is set for `move` (its hint), None for `rename`."""
     row = find_scope(cat, validate_scope_name(name))
     validate_scope_name(new)
-    refuse_module_scope(row, "rename or move")
+    refuse_module_scope(row, who, "rename or move")
     files = tenant.files_root
     if new == name or new.startswith(name + "/"):
         raise HandlerError(

@@ -139,11 +139,16 @@ class _Storage(Handler):
         return self.context.tenant
 
     def requester(self, request: Request) -> scopes.Requester:
-        """Who asks: the calling module, and every module's own scope name -> the module
-        (`ModuleSpec.owns_scope`)."""
+        """Who asks: the calling module; every module's own scope name -> the module
+        (`ModuleSpec.owns_scope`); and each module's operations that change things (S1 and
+        S2), which a refusal names."""
         specs = self.context.dispatcher.modules()
         reserved = {spec.scope: spec.name for spec in specs if spec.owns_scope}
-        return scopes.Requester(request.caller, reserved)
+        operations = {
+            spec.name: tuple(sorted(h.name for h in spec.handlers if h.safety_tier != "S0"))
+            for spec in specs
+        }
+        return scopes.Requester(request.caller, reserved, operations)
 
 
 class Create(_Storage):
@@ -206,7 +211,7 @@ class Mark(_Storage):
             )
         changes = _changes(p)
         with StorageCatalog.for_tenant(self.tenant) as cat:
-            report = scopes.mark(cat, self.tenant, p.scope, changes, who=self.requester(request))
+            report = scopes.mark(cat, self.tenant, p.scope, changes)
         return Outcome(report=report)
 
 
@@ -265,7 +270,7 @@ class Move(_Storage):
 
 
 class Trash(_Storage):
-    """Move a scope, or a file or folder in one, to the trash; it prints how to restore it."""
+    """Move a scope, or a file or folder in one, to the trash."""
 
     name = "storage.trash"
     params_cls = TrashParams
@@ -295,13 +300,13 @@ class ResolvePath(_Storage):
             raise tenant_archived(self.tenant.name, f"{self.name} --write")
         who = self.requester(request)
         module = who.reserved.get(scope)
-        # the module's own scope is made on its first use, but never in a level only read
-        if module is not None and module == request.caller and not self._frozen():
+        if p.write and module is not None and module == request.caller:
+            # a module's own scope is made on its first write; a read makes nothing
             with StorageCatalog.for_tenant(self.tenant) as cat:
                 row = scopes.module_scope(cat, self.tenant, module, scope)
         else:
             with read_catalog(self.tenant) as cat:
-                row = scopes.find_scope(cat, scope)
+                row = scopes.find_scope(cat, scope, who.reserved)
         if p.write:
             scopes.refuse_non_owner(row, who, "writing")
             folder = scopes.checked_folder(self.tenant, row.name)
@@ -315,11 +320,6 @@ class ResolvePath(_Storage):
             "path": str(path.os_path),
         }
         return Outcome(report=report, value=path)
-
-    def _frozen(self) -> bool:
-        """Whether the tenant may not change: personal read from a tenant session, or an
-        archived tenant."""
-        return self.tenant.read_only or self.tenant.archived
 
 
 HANDLERS = (Create, Show, ListScopes, Mark, Rename, Move, Trash, ResolvePath)

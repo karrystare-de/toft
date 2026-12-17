@@ -13,11 +13,22 @@ from .conftest import as_, err, ok
 # -- module scopes ----------------------------------------------------------------------------
 
 
-def test_a_modules_scope_is_made_on_its_first_use_and_owned_by_it(d, files):
-    result = as_(d, "notes", "storage.path", scope="notes", relative="a.md")
+def test_a_modules_scope_is_made_on_its_first_write_and_owned_by_it(d, files):
+    result = as_(d, "notes", "storage.path", scope="notes", relative="a.md", write=True)
     assert ok(result)["kind"] == "folder" and (files / "notes").is_dir()
     shown = ok(d.dispatch("storage.show", scope="notes"))
     assert (shown["owner"], shown["kind"], shown["status"]) == ("notes", "folder", "open")
+
+
+def test_reading_a_modules_scope_before_its_first_write_makes_nothing(d, home, files):
+    for result in (
+        as_(d, "notes", "storage.path", scope="notes", relative="a.md"),  # its own module
+        d.dispatch("storage.path", scope="notes"),  # the user
+    ):
+        e = err(result, "SCOPE_NOT_FOUND")
+        assert "notes module" in e.hint and "first write" in e.hint
+    assert not (files / "notes").exists()
+    assert ok(d.dispatch("storage.list"))["scopes"] == []
 
 
 def test_only_its_module_writes_inside_it(d, files):
@@ -30,7 +41,8 @@ def test_only_its_module_writes_inside_it(d, files):
         d.dispatch("storage.trash", scope="notes", path="today.md"),
     ):
         e = err(result, "SCOPE_OWNED")
-        assert "toft notes --help" in e.hint  # the owning module's operations
+        assert "notes module" in e.hint and "notes.call, notes.write" in e.hint
+        assert "--help" not in e.hint  # its operations by name, not a pointer to them
     assert sorted(p.name for p in (files / "notes").iterdir()) == ["today.md"]
 
 
@@ -49,14 +61,20 @@ def test_anyone_reads_a_modules_scope(d):
         ("storage.rename", {"new": "jottings"}),
         ("storage.move", {"under": "old"}),
         ("storage.trash", {}),
-        ("storage.mark", {"status": "done"}),
     ],
 )
-def test_the_user_cannot_rename_move_trash_or_mark_a_modules_scope(d, files, op, args):
+def test_the_user_cannot_rename_move_or_trash_a_modules_scope(d, files, op, args):
     ok(d.dispatch("notes.write", scope="notes", relative="today.md"))
-    err(d.dispatch(op, scope="notes", **args), "SCOPE_OWNED")
+    e = err(d.dispatch(op, scope="notes", **args), "SCOPE_OWNED")
+    assert "notes.call, notes.write" in e.hint and "--help" not in e.hint
     assert ok(d.dispatch("storage.show", scope="notes"))["owner"] == "notes"
     assert (files / "notes/today.md").exists()
+
+
+def test_the_user_marks_a_modules_scope(d):
+    ok(d.dispatch("notes.write", scope="notes", relative="today.md"))
+    marked = ok(d.dispatch("storage.mark", scope="notes", status="done", purpose="Jottings"))
+    assert (marked["status"], marked["purpose"], marked["owner"]) == ("done", "Jottings", "notes")
 
 
 def test_nor_change_its_kind(d):
@@ -80,7 +98,7 @@ def test_a_users_scope_left_at_a_modules_name_is_named_in_the_error(d, home):
     with Dispatcher(TenantContext.at(home, "acme"), {}, NullRunStore()) as before:
         before.register(MODULE)  # notes is not installed yet
         ok(before.dispatch("storage.create", scope="notes"))
-    e = err(as_(d, "notes", "storage.path", scope="notes"), "SCOPE_EXISTS")
+    e = err(as_(d, "notes", "storage.path", scope="notes", write=True), "SCOPE_EXISTS")
     assert "toft storage rename notes notes-2" in e.hint
 
 

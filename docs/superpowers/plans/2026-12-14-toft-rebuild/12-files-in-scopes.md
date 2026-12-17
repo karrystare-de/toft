@@ -72,3 +72,10 @@ Doctor
       or error holds a file's content (a test writes a marker and finds it only in the file).
 - [ ] The storage README covers writing, copying in, moving, the size prompt, restore and gc
       with commands that run; each operation's help is complete; ticket 12 is `Status: done`, criteria ticked.
+
+## Comments
+
+- 2026-12-17, from ticket 10's review: `storage.trash` reports its `trash_id` but no restore
+  command, since `toft storage restore` arrives here. Once restore works, add the command to
+  trash's report (`"restore": "toft storage restore <id>"`) and to its README section, with a
+  test that runs the printed command.
