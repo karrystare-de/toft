@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from ports import closed_port
 from tool_harness import load_util, run_util
 
 hb = load_util("httpbench")
@@ -80,8 +81,9 @@ def test_post_body_from_file(site, tmp_path, capsys):
 
 
 def test_connection_errors_are_counted(capsys):
-    code, data, _ = run_util(hb, ["http://127.0.0.1:1/", "-n", "2", "--max-errors", "1"], {},
-                             capsys)  # fmt: skip
+    with closed_port() as port:
+        argv = [f"http://127.0.0.1:{port}/", "-n", "2", "--max-errors", "1"]
+        code, data, _ = run_util(hb, argv, {}, capsys)
     assert code == 0 and list(data["result"]["statuses"])[0].startswith("error:")
 
 

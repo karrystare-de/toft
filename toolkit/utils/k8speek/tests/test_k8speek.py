@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from ports import closed_port
 from tool_harness import load_util, run_util
 
 kp = load_util("k8speek")
@@ -209,7 +210,7 @@ KUBECONFIG = """apiVersion: v1
 kind: Config
 clusters:
 - name: c
-  cluster: {server: "https://127.0.0.1:1", insecure-skip-tls-verify: true}
+  cluster: {server: "https://127.0.0.1:PORT", insecure-skip-tls-verify: true}
 users:
 - name: u
   user: {token: TOKEN}
@@ -223,8 +224,11 @@ current-context: kind
 def test_kubeconfig_token_is_never_shown(capsys, tmp_path):
     token = "kube-" + "t0ken-abc"
     path = tmp_path / "config"
-    path.write_text(KUBECONFIG.replace("TOKEN", token))
-    code, data, out = run_util(kp, ["-n", "x"], {"K8SPEEK_KUBECONFIG": str(path)}, capsys)
+    with closed_port() as port:
+        path.write_text(
+            KUBECONFIG.replace("TOKEN", token).replace("PORT", str(port)), encoding="utf-8"
+        )
+        code, data, out = run_util(kp, ["-n", "x"], {"K8SPEEK_KUBECONFIG": str(path)}, capsys)
     assert code == 1 and data["error"]["code"] == "UNREACHABLE"
     assert token not in json.dumps(data) + out
 

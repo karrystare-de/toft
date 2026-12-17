@@ -23,7 +23,7 @@ Some shared files select only the items they affect, when git can show both vers
   carries the effect).
 
 It also deals the selected items over the bundle job's runners (bundle_parts: one runner per
-20 items, at most three per system).
+20 items, at most six per system).
 
 With --live-workflow it also names the live-check jobs to run: the jobs that run a selected
 item, the jobs whose own text changed, and the jobs whose steps name a changed file (a test
@@ -57,9 +57,10 @@ def _kind_class() -> type:
 
 
 Kind = _kind_class()
-# The bundle job deals the selected items over up to six runners per system. A runner's own
-# start (checkout, uv, cache) costs about a minute, about what 20 items take on it; a Windows
-# runner took 266 s for 36 items, so six keep a run of every kit under five minutes.
+# The bundle job deals the selected items over up to six runners per system. A Windows runner
+# took 266 s for 36 items: about a minute to start (checkout, uv, cache), then nearly 6 s an
+# item. 20 items then take a runner about three minutes, and six runners hold 120 items, which
+# is every kit, so a run of them all stays under five minutes.
 BUNDLE_RUNNERS = 6
 ITEMS_PER_BUNDLE_RUNNER = 20
 # The folders kits live in, one per kind.

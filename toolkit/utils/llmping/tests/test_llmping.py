@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from ports import closed_port
 from tool_harness import load_util, run_util
 
 lp = load_util("llmping")
@@ -146,8 +147,9 @@ def test_bad_input(env, capsys):
 
 
 def test_network_error(capsys):
-    env = {"LLMPING_API_KEY": KEY, "LLMPING_BASE_URL": "http://127.0.0.1:1/v1"}
-    code, data, _ = run_util(lp, [], env, capsys)
+    with closed_port() as port:
+        env = {"LLMPING_API_KEY": KEY, "LLMPING_BASE_URL": f"http://127.0.0.1:{port}/v1"}
+        code, data, _ = run_util(lp, [], env, capsys)
     assert code == 1 and data["error"]["code"] == "FAILED"
 
 

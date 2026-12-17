@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from ports import closed_port
 from tool_harness import load_util, run_util
 
 hr = load_util("harreplay")
@@ -122,6 +123,7 @@ def test_not_a_har(tmp_path, capsys):
 
 
 def test_network_error(har, capsys):
-    code, data, _ = run_util(hr, [str(har), "--index", "1", "--base", "http://127.0.0.1:1"], {},
-                             capsys)  # fmt: skip
+    with closed_port() as port:
+        argv = [str(har), "--index", "1", "--base", f"http://127.0.0.1:{port}"]
+        code, data, _ = run_util(hr, argv, {}, capsys)
     assert code == 1 and data["error"]["code"] == "NETWORK"

@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from ports import closed_port
 from tool_harness import load_util, run_util
 
 gq = load_util("graphqltry")
@@ -124,5 +125,6 @@ def test_an_http_error_exits_1(api, capsys):
 
 
 def test_network_error(capsys):
-    code, data, _ = run_util(gq, ["http://127.0.0.1:1/graphql"], {}, capsys)
+    with closed_port() as port:
+        code, data, _ = run_util(gq, [f"http://127.0.0.1:{port}/graphql"], {}, capsys)
     assert code == 1 and data["error"]["code"] == "NETWORK"
