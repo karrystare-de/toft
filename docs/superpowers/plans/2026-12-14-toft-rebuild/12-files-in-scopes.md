@@ -85,3 +85,26 @@ Doctor
   and `--mode move` removes it; the handler removes it only when asked to move. Its params
   class must be the one `OUTSIDE_FIELDS` names in `scripts/architecture.py` (`CopyInParams`):
   rename the entry there if the class is named otherwise.
+
+- 2026-12-17, from ticket 24 (runtime and store scopes, PR #24). Runtimes (`runtimes/<name>`)
+  and the package store (`runtimes/store`) are sealed scopes: only the runtimes module makes
+  or removes them, and only storage's own runtime operations write in them. The refusals are
+  in `storage/scopes.py`; see ticket 24's Comments. Criteria for the routes this ticket adds:
+  - [ ] `write_file` (bytes and staged, its `dry_run` too), `write_files`, `mkdir` and
+    `copy_in` (every file of a folder copy) into a runtime or the store are
+    `RUNTIME_MANAGED` for every caller, the runtimes module included. Each calls
+    `refuse_write(row, who, action)` before anything is written, and writes through
+    `scoped(..., writable=True)`.
+  - [ ] The same operations on scope `runtimes` are `SCOPE_NOT_FOUND`, with the hint that it
+    is a plain folder, and never write under `files/runtimes`.
+  - [ ] Restoring a whole runtime or the store is `SCOPE_OWNED` for every caller but the
+    runtimes module (`refuse_whole(row, who, "restore")`). A file or folder restored into
+    one is `RUNTIME_MANAGED` for every caller.
+  - [ ] A restore under a new name runs the placement guard first,
+    `refuse_placement(cat, files, name, who, kind=...)`, so a user scope restored into
+    `runtimes/...` is `SCOPE_RESERVED`. A runtime or store snapshot also runs
+    `refuse_out_of_shape(kind, name)`, and a restore never re-creates a runtime or the
+    store for a caller other than the runtimes module.
+  - [ ] The restore's move out of the trash goes through the seal
+    (`folder_to_change(tenant, name, who, "restoring a scope")`), never a bare
+    `checked_folder`.
