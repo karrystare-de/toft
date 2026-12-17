@@ -9,7 +9,7 @@ set of variables. Nothing in the project can reach toft.
 
 **Blocked by:** 09 Runs and their logs, 10 Scopes and scoped paths
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The project template", "Running project tasks", "Storage as the Makefile",
 "Where work runs", "Project boundary strength", "Project QoL", "Tests"
