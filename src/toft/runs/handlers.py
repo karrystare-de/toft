@@ -1,4 +1,5 @@
-"""Run-history operations: `list`, `show`, `recent` and `log`. Reading the history is not
+"""Run-history operations: `list`, `show`, `recent` and `log`, and `session_finished`, which
+ends the runs a finished session left running. Reading the history is not
 itself recorded (`recorded = False`), so `@last-run` names the owner's own last run. Read
 from a tenant session, personal's history has none of the session's runs at personal: they
 are in the tenant's, and finding nothing there says so (`elsewhere`)."""
@@ -14,8 +15,9 @@ from typing import Any
 from toft.core.ages import parse_moment, stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft.core.personal import personal_read_only
 from toft.core.sizes import human_size
-from toft.dispatch import Handler, Level, Outcome, Request
+from toft.dispatch import Handler, Level, Outcome, Request, refuse_unless_sessions_module
 from toft.runs.catalog import (
     INTERRUPTED,
     LIVE,
@@ -27,8 +29,10 @@ from toft.runs.catalog import (
     RunsConfig,
     RunStatus,
     TreeRow,
+    end_session,
     log_cutoff,
     status_of,
+    utc_now,
 )
 
 HISTORY_KEY = re.compile(r"[a-z_][a-z0-9_]*")  # history keys are report keys: identifiers
@@ -419,4 +423,37 @@ def _top_level(cat: RunCatalog, run_id: str) -> str:
     return str(found["id"]) if found else run_id
 
 
-HANDLERS: tuple[type[Handler], ...] = (ListRuns, Show, Recent, Log)
+@dataclass(frozen=True, kw_only=True)
+class SessionFinishedParams(Params):
+    session: str = field(metadata={"help": "The token of the session that was finished."})
+
+
+class SessionFinished(Handler):
+    """End each run a finished session left running, so it shows as interrupted.
+
+    Its process is gone. The sessions module runs it as it finishes the session; it is never
+    a run itself."""
+
+    name = "runs.session_finished"
+    module = "runs"
+    safety_tier = "S0"  # ends a gone session's runs, in an archived tenant too
+    params_cls = SessionFinishedParams
+    hidden = True
+    child_only = True
+    recorded = False
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: SessionFinishedParams = request.params
+        refuse_unless_sessions_module(request, self.name)
+        tenant = self.context.tenant
+        if tenant.read_only:  # S0, as a gone session's end needs, yet it writes
+            raise personal_read_only(tenant.name, self.name)
+        cat = RunCatalog.existing(tenant)
+        if cat is None:  # no history yet: no run to end, and nothing is made
+            return Outcome(report={"session": p.session, "interrupted": 0})
+        with cat:
+            count = end_session(cat, p.session, utc_now())
+        return Outcome(report={"session": p.session, "interrupted": count})
+
+
+HANDLERS: tuple[type[Handler], ...] = (ListRuns, Show, Recent, Log, SessionFinished)

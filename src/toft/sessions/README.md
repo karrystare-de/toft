@@ -37,7 +37,9 @@ running jobs (none until jobs outlive their kernel, ticket 30). In a notebook it
 small table.
 
 Running `toft.init()` again closes the current session and opens a new one, in the same
-tenant once a call was made (see [The tenant](#the-tenant)).
+tenant once a call was made (see [The tenant](#the-tenant)). After a kernel restart,
+`toft.init()` carries on from the notebook's session instead (see
+[Resume and expiry](#resume-and-expiry)).
 
 ## In a script
 
@@ -107,6 +109,78 @@ except HandlerError as e:
 TENANT_LOCKED
 ```
 
+## Resume and expiry
+
+A kernel that restarts (or dies) leaves its session open: its record, its temp scopes, the
+runs it had going. The next `toft.init()` in that notebook **resumes** it: it finishes the
+old session and opens a new one, with a new token, in the old one's tenant and environment.
+
+```python
+# the kernel restarted; the old session ran in acme with the environment dev
+s = toft.init()
+print(s.context.name, s.context.environment, s.resumed)  # the token it carries on from
+print(toft.current().token, toft.current().expires_at)  # the new token and its expiry
+```
+
+```text
+acme dev 01JF3ZK8Q2N4V6W8Y0A2C4E6G8
+01JF41B7M0P2R4T6V8X0Z2B4D6 2026-12-17T21:10:00+00:00
+```
+
+- **Finishing** a session takes its lock and holds it to the end (`storage.temp_finish`,
+  then `storage.temp_release`), discards its temp scopes, ends the runs it left running,
+  which show as `interrupted` (`runs.session_finished`), and marks it `finished` in the
+  `sessions` catalog. The new session works at once. Two that finish the same session at
+  once: the second is `SESSION_LIVE` while the first holds the lock, and `SESSION_NOT_OPEN`
+  after (the notebook's own and `@last` then open a fresh session instead).
+- **Which session.** With no token, the notebook's own most recent open session whose kernel
+  is gone; with nothing to resume (a new notebook, a script), `toft.init()` opens a fresh
+  session. `toft.init(token)` carries on from any open session, one opened in another
+  notebook, say (`toft sessions list` shows the tokens); `toft.init("@last")` from the
+  tenant's most recent one (its last call, else its opening). An environment you name wins:
+  `toft.init(token, environment="prod")`; `TOFT_ENVIRONMENT` does not (it is the environment
+  of a session that carries nothing on).
+- **Only a gone session.** A session whose process still holds it (another notebook that is
+  running) is never finished: `toft.init(token)` is `SESSION_LIVE`, and `@last` and the
+  notebook's own pass it over. Its lock (`temp/sessions/<token>.lock`) is what tells: a
+  session takes it as it starts, before it is recorded (`storage.temp_hold`), keeps it
+  through every environment switch, and the OS lets it go when the process dies.
+- **The first argument is a token.** `toft.init("acme")`, a tenant where the token goes, is
+  `NOT_A_TOKEN` with the hint `toft.init(tenant="acme")`; so is anything else that is no
+  token, which the refusal never repeats.
+- **Never another tenant.** The tenant comes from the token: toft reads each tenant's open
+  sessions to find it, and names a tenant whose sessions it could not read
+  (`SESSIONS_UNREADABLE`) rather than say the session is not there. A tenant you name that is
+  another is `TENANT_MISMATCH`; one other than a set `TOFT_TENANT`, or than the tenant this
+  kernel already works in, is `TENANT_LOCKED`. In a notebook kept in a tenant's notebooks
+  folder, a token of another tenant is `TENANT_MISMATCH` (with or without a tenant named),
+  whose hint is to open a fresh session there or carry it on from that tenant's folder.
+  After the new session's first call, a switch stays `TENANT_LOCKED` as for any session.
+- **Expiry.** A session with no call for 12 hours has expired (`expires_at`). So has one
+  whose expiry can't be trusted: unreadable, or further ahead than a call could set it (a
+  clock that was ahead, a record changed by hand); its refusal says so. Resuming it, by token
+  or by `@last`, is `SESSION_EXPIRED`, whose hint is to open a fresh session with `toft.init()`.
+  That next `toft.init()` (any of the tenant's) finishes every expired session whose process
+  is gone. A session that is still running is renewed by its next call.
+- **A CLI command's session** has no token: it is never listed, resumed or finished.
+
+From a terminal:
+
+```sh
+toft sessions list                     # the open sessions, with their tokens and expiry
+toft sessions finish TOKEN --json      # finish one whose process is gone, now
+toft doctor                            # finishes every expired one, and lists each
+toft sessions doctor --dry-run         # only lists the expired ones
+```
+
+`toft sessions finish` refuses an unknown or already finished token (`SESSION_NOT_FOUND`,
+`SESSION_NOT_OPEN`) with a hint naming `toft sessions list`, and its Tab completes the open
+sessions' tokens. `@last` there is `NOT_AVAILABLE`: it is the artifacts module's word for
+artifacts, scopes and projects, and the tenant's most recent session is `toft.init("@last")`'s
+own. `toft doctor` lists each session it finished as a note (`SESSION_FINISHED`), not a
+finding; one it could not finish is a finding (`SESSION_NOT_FINISHED`) with the fix
+`toft sessions finish TOKEN`.
+
 ## The environment
 
 The environment is the one you name, else `TOFT_ENVIRONMENT` (which `notebook.start` sets for
@@ -174,21 +248,24 @@ records the session in `tenants/<tenant>/catalogs/sessions.sqlite`:
 | `notebook` | The notebook that opened it, when the kernel can tell: VS Code's `__vsc_ipynb_file__`, else JupyterLab's `JPY_SESSION_NAME`. Empty for a script. |
 | `pid` | The process it runs in. |
 | `opened_at`, `last_call_at` | When it opened, and its last call (empty until the first). |
-| `expires_at` | 12 hours after its last call (or its opening). Resume and expiry are ticket 29. |
-| `status`, `closed_at` | `open` or `closed`, and when it closed. |
+| `expires_at` | 12 hours after its last call (or its opening); see [Resume and expiry](#resume-and-expiry). |
+| `status`, `closed_at` | `open`; `closed` (it closed itself); or `finished` (another session finished it, as its process was gone). And when it ended. |
 
 The session records itself through hidden, child-only operations that only the session runs
 (`Dispatcher.session_call`, caller `session`); from anywhere else they are `CHILD_ONLY` or
-`SESSION_ONLY`. They are `S0`, as they change only the session's own record, so a session in
-an archived tenant records itself too; they never write personal from a tenant session.
+`SESSION_ONLY`. They are `S0`, as they change only the record of the session (and of the gone ones it
+finishes), so a session in an archived tenant records itself too; they never write personal from a tenant session.
 They are not runs (`recorded = False`): run history shows the calls, not their bookkeeping.
 
 | Operation | Tier | What it does |
 |---|---|---|
 | `sessions.list` | S0 | Each open session: token, notebook, tenant, environment, when it opened, its last call, expiry, `expired` and `current`, the newest first. |
+| `sessions.finish` | S0 | Finishes an open session whose process is gone (`toft sessions finish TOKEN`): its record, temp scopes and runs. |
+| `sessions.doctor` | S0 | Finishes every expired session whose process is gone and lists each (`--dry-run` only lists). `toft doctor` runs it. |
 | `sessions.open` | S0, hidden | Records the session, or brings its environment up to date. |
 | `sessions.touch` | S0, hidden | Records a call: the last call and the new expiry. |
 | `sessions.close` | S0, hidden | Marks the session closed. |
+| `sessions.resume` | S0, hidden | As the session opens: finishes the session it carries on from, and every expired gone one. |
 
 A call whose record fails (the catalog is locked, the session was closed elsewhere) still runs;
 its result carries a `SESSION_NOT_RECORDED` warning. Reading makes no catalog: listing a
@@ -199,19 +276,27 @@ tenant with no sessions yet leaves its `catalogs/` folder as it was.
 | Code | When | Hint |
 |---|---|---|
 | `NO_SESSION` | `toft.<group>`, `toft.use()` or `toft.current()` with no session open. | `toft.init()` |
-| `TENANT_LOCKED` | Another tenant after the session's, or the process's, first call; or other than a set `TOFT_TENANT`. | Restart the kernel, or leave the tenant out. |
-| `TENANT_MISMATCH` | A notebook kept in one tenant's notebooks folder asked for another, by name or through `TOFT_TENANT`. | Leave the tenant out, or keep the notebook in the other tenant's folder. |
+| `TENANT_LOCKED` | Another tenant after the session's, or the process's, first call; or other than a set `TOFT_TENANT` (a resumed token's tenant too). | Restart the kernel, or leave the tenant out. |
+| `TENANT_MISMATCH` | A notebook kept in one tenant's notebooks folder asked for another, by name or through `TOFT_TENANT`; or `toft.init(token, tenant=...)` names another tenant than the token's; or the token is of another tenant than the notebook's folder. | Leave the tenant out, or keep the notebook in the other tenant's folder; for another folder's token, open a fresh session (`toft.init()`) or carry it on from its own tenant's folder. |
 | `TENANT_REQUIRED`, `TENANT_NOT_FOUND`, `INVALID_NAME` | As in the tenants README. | The tenants, the close name, the rule. |
 | `INVALID_CONFIG` | A config of the wrong class, or for a module that is not registered. | The right class, or the close module name. |
 | `PERSONAL_READ_ONLY` | An S1 or S2 operation on personal from a tenant session. | A personal session, or promote. |
 | `CATALOG_READ_ONLY`, `CATALOG_MISSING`, `CATALOG_OUTDATED` | A read of personal tried to write, found no catalog, or found an older one. | A personal session. |
 | `SESSION_CLOSED` | A call or `use()` on a closed session. | `toft.init()` |
-| `SESSION_NOT_OPEN` | The session's record was closed or is gone. | `toft.init()` |
+| `SESSION_NOT_OPEN` | The session's record was closed or is gone; or the token named was closed or finished. | `toft.init()`; `toft sessions list` |
+| `SESSION_NOT_FOUND` | No open session of this tenant has that token, or `@last` found none whose process is gone. | `toft sessions list`, or `toft.init()` |
+| `NOT_A_TOKEN` | `toft.init("acme")`: a tenant, or anything else that is no token, where the token goes. | `toft.init(tenant="acme")`; a token from `toft sessions list`, or `"@last"`. |
+| `SESSIONS_UNREADABLE` | `toft.init(token)`: no tenant that could be read holds it, and some tenant's sessions could not be read (it is named). | That catalog's own fix, or name the tenant: `toft.init(token, tenant=...)`. |
+| `SESSION_EXPIRED` | Resuming a session with no call for 12 hours, or whose expiry can't be trusted. | Open a fresh session: `toft.init()`, which finishes it. |
+| `SESSION_LIVE` | Finishing or resuming a session whose lock is held: its process still runs, or another session is finishing it. | Close it where it runs, or restart that kernel. |
+| `SESSION_CURRENT` | A session tried to finish itself. | `s.close()` |
 | `SESSION_ONLY` | A module ran the session's bookkeeping. | Nothing: the session records itself. |
 | `FACADE_NAME_CLASH` | A module's command group is named like toft's own (`use`, `current`, `personal`, ...). | Rename the operations. |
 
 ## Tests
 
 ```sh
-uv run pytest tests/unit/session tests/unit/sessions tests/unit/dispatch/test_session_calls.py
+uv run pytest tests/unit/session tests/unit/sessions tests/unit/dispatch/test_session_calls.py \
+  tests/unit/cli/test_sessions_finish.py tests/unit/storage/test_temp_finish.py \
+  tests/unit/runs/test_session_finished.py
 ```
