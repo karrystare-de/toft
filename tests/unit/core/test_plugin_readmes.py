@@ -14,6 +14,7 @@ ROOT = Path(__file__).parents[3]
 SCRIPT = ROOT / "scripts" / "gen_plugin_readmes.py"
 _spec = importlib.util.spec_from_file_location("gen_plugin_readmes", SCRIPT)
 gen = importlib.util.module_from_spec(_spec)
+sys.modules["gen_plugin_readmes"] = gen  # its dataclasses look their module up there
 _spec.loader.exec_module(gen)
 
 
@@ -172,3 +173,36 @@ def test_a_plugin_that_is_not_installed_says_how_to_install_it(tmp_path):
         gen.sync(plugins, check=True)
     assert "toft_nosuch" in e.value.message
     assert "uv sync --all-packages --all-extras" in e.value.hint
+
+
+def test_the_plugins_pyproject_is_read_into_plugin_info():
+    info = gen.read_plugin(ROOT / "plugins" / "echo")
+    assert info == gen.PluginInfo(
+        package="toft-echo",
+        title="Echo",
+        summary="Test fixture that proves runtime routing.",
+        module="echo",
+        tags=("test",),
+        features={},
+        internal=True,
+    )
+
+
+def test_a_pyproject_with_a_byte_order_mark_is_read(tmp_path):
+    plugins = _copy_echo(tmp_path, readme=True)
+    toml = plugins / "echo" / "pyproject.toml"
+    toml.write_bytes(b"\xef\xbb\xbf" + toml.read_bytes())
+    assert gen.sync(plugins, check=True) == []
+
+
+def test_a_pyproject_that_is_not_toml_is_a_hinted_error(tmp_path, monkeypatch, capsys):
+    plugins = _copy_echo(tmp_path)
+    toml = plugins / "echo" / "pyproject.toml"
+    toml.write_text(toml.read_text(encoding="utf-8") + "\n[tool.toft\n", encoding="utf-8")
+    with pytest.raises(gen.ReadmeError) as e:
+        gen.sync(plugins, check=True)
+    assert e.value.message.startswith("plugins/echo/pyproject.toml is not valid TOML")
+    assert "line" in e.value.message and "plugins/echo/pyproject.toml" in e.value.hint
+    code, out, err = _run(plugins, "--check", monkeypatch=monkeypatch, capsys=capsys)
+    assert (code, out) == (2, "")
+    assert "error: plugins/echo/pyproject.toml is not valid TOML" in err and "fix:" in err

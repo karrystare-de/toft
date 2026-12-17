@@ -17,8 +17,8 @@ import os
 import sys
 import tomllib
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 PLUGINS = Path(__file__).resolve().parents[1] / "plugins"
 NOTES_BEGIN = "<!-- notes: begin (hand-written; kept when the README is regenerated) -->"
@@ -67,9 +67,36 @@ def operation_rows(name: str) -> list[str]:
     ]
 
 
-def plugin_info(folder: Path, meta: dict[str, Any]) -> dict[str, Any]:
-    """The plugin's `[tool.toft]` table: a hinted ReadmeError when it, or a key the README
-    needs, is missing."""
+@dataclass(frozen=True, kw_only=True)
+class PluginInfo:
+    """What the README says of a plugin: its pyproject.toml's name and `[tool.toft]`."""
+
+    package: str  # [project] name
+    title: str
+    summary: str
+    module: str
+    tags: tuple[str, ...] = ()
+    features: dict[str, str] = field(default_factory=dict)
+    internal: bool = False
+
+
+def _pyproject(folder: Path) -> dict[str, object]:
+    """The plugin's pyproject.toml, read as uv reads it (a byte order mark is allowed)."""
+    where = f"plugins/{folder.name}/pyproject.toml"
+    try:
+        return tomllib.loads((folder / "pyproject.toml").read_text(encoding="utf-8-sig"))
+    except tomllib.TOMLDecodeError as exc:
+        raise ReadmeError(
+            f"{where} is not valid TOML: {exc}",
+            f"Correct {where} at that place (`uv lock` reads it the same way), then run this "
+            "again.",
+        ) from None
+
+
+def read_plugin(folder: Path) -> PluginInfo:
+    """The plugin's pyproject.toml: a hinted ReadmeError when it is not TOML, or when
+    `[tool.toft]` or a key the README needs is missing."""
+    meta = _pyproject(folder)
     info = meta.get("tool", {}).get("toft")
     where = f"plugins/{folder.name}/pyproject.toml"
     hint = (
@@ -81,21 +108,26 @@ def plugin_info(folder: Path, meta: dict[str, Any]) -> dict[str, Any]:
     missing = [key for key in REQUIRED if key not in info]
     if missing:
         raise ReadmeError(f"{where}: [tool.toft] has no {', '.join(missing)}", hint)
-    return info
+    return PluginInfo(
+        package=meta["project"]["name"],
+        title=info["title"],
+        summary=info["summary"],
+        module=info["module"],
+        tags=tuple(info.get("tags", ())),
+        features=dict(info.get("features", {})),
+        internal=bool(info.get("internal", False)),
+    )
 
 
 def render(folder: Path, notes: str) -> str:
     name = folder.name
-    meta = tomllib.loads((folder / "pyproject.toml").read_text(encoding="utf-8"))
-    info = plugin_info(folder, meta)
-    package = meta["project"]["name"]
-    features = info.get("features", {})
-    out = [f"# {info['title']}", "", info["summary"], "", GENERATED, ""]
+    info = read_plugin(folder)
+    out = [f"# {info.title}", "", info.summary, "", GENERATED, ""]
     out += ["## What it is", ""]
-    out += [f"Plugin `{package}` (import `toft_{name}`), module `{info['module']}`."]
-    if info.get("tags"):
-        out += ["", f"**Tags:** {', '.join(info['tags'])}."]
-    if info.get("internal"):
+    out += [f"Plugin `{info.package}` (import `toft_{name}`), module `{info.module}`."]
+    if info.tags:
+        out += ["", f"**Tags:** {', '.join(info.tags)}."]
+    if info.internal:
         out += [
             "",
             "**Internal:** a fixture for tests. Main does not depend on it and `toft.modules` "
@@ -103,9 +135,9 @@ def render(folder: Path, notes: str) -> str:
         ]
     out += ["", "## Operations", ""]
     out += ["| Operation | Runs in | Tier | Help |", "|---|---|---|---|", *operation_rows(name), ""]
-    if features:
+    if info.features:
         out += ["## Features", "", "| Feature | What it adds |", "|---|---|"]
-        out += [f"| `{k}` | {_cell(v)} |" for k, v in features.items()]
+        out += [f"| `{k}` | {_cell(v)} |" for k, v in info.features.items()]
         out += [""]
     out += [
         "## Tests",
