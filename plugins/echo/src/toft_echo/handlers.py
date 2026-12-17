@@ -49,7 +49,7 @@ class Register(_Echo):
 
     @classmethod
     def plan(cls, params, planner):
-        planner.defer("artifacts.register", type="echo", name=params.name, allocate=("id",))
+        planner.defer("artifacts.register", type="echo", name=params.name)
 
     def on_handle(self, request: Request) -> Outcome:
         res = self.context.dispatch("artifacts.register", type="echo", name=request.params.name)

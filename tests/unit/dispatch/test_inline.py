@@ -1,8 +1,8 @@
 """A runtime call through the whole ticket path, in this process: plan, ticket, stand-ins,
 grants, effects and run history, as `toft.testing.inline_session` runs it.
 
-The vault and artifacts here are fakes (toft has neither yet), registered beside toft's own
-modules like any plugin's; storage is toft's own."""
+The vault here is a fake (toft has none yet), registered beside toft's own modules like any
+plugin's; storage and artifacts are toft's own."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def _reset():
     done.clear()
 
 
-# -- a fake vault and artifacts, and a platform owner ----------------------------------------
+# -- a fake vault, and a platform owner -----------------------------------------------------
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -89,30 +89,6 @@ class Lab(ConnectorConfig):
 
 
 LABDB = ModuleSpec("labdb", ModuleConfig, (), connector_configs={"lab": Lab})
-
-
-@dataclass(frozen=True, kw_only=True)
-class RegisterParams(Params):
-    type: str
-    name: str
-    id: str | None = field(default=None, metadata={"internal": True})  # main allocates it
-
-
-class Register(Handler):
-    """Register an artifact under the id it was given (a main-side write)."""
-
-    name = "artifacts.register"
-    module = "artifacts"
-    params_cls = RegisterParams
-    safety_tier = "S1"
-
-    def on_handle(self, request: Request) -> Outcome:
-        p = request.params
-        done.append(f"register {p.type} {p.name} {p.id} by {request.caller}")
-        return Outcome(report={"id": p.id, "name": p.name}, artifacts=(p.id,))
-
-
-ARTIFACTS = ModuleSpec("artifacts", ModuleConfig, (Register,))
 
 
 # -- a test plugin, `sink` -------------------------------------------------------------------
@@ -181,6 +157,41 @@ class Push(Handler):
     def on_handle(self, request: Request) -> Outcome:
         self.context.dispatch("sink.put", b"data", item="x")
         return Outcome()
+
+
+@dataclass(frozen=True, kw_only=True)
+class KeepParams(Params):
+    name: str
+    id: str | None = field(default=None, metadata={"internal": True})  # main allocates it
+
+
+class Keep(Handler):
+    """Keep a name under the id it was given (a main-side write)."""
+
+    name = "sink.keep"
+    module = "sink"
+    params_cls = KeepParams
+    safety_tier = "S1"
+
+    def on_handle(self, request: Request) -> Outcome:
+        done.append(f"keep {request.params.name} {request.params.id}")
+        return Outcome(report={"name": request.params.name, "id": request.params.id})
+
+
+class Label(Handler):
+    """Keep a name under an id main allocates while planning; pass an id of its own too."""
+
+    name = "sink.label"
+    module = "sink"
+    safety_tier = "S1"
+    runs_in = "runtime"
+
+    @classmethod
+    def plan(cls, params, planner):
+        planner.defer("sink.keep", name="a", allocate=("id",))
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report=dict(self.context.dispatch("sink.keep", name="a", id="MINE").report))
 
 
 class Twice(Handler):
@@ -401,10 +412,11 @@ class Sneaky(Handler):
 SINK = ModuleSpec(
     "sink",
     ModuleConfig,
-    (Put, Fill, Push, Twice, Who, Stamp, Where, Peek, Reach, AskOther, Borrow, Swap, Leak, Sneaky),
+    (Put, Fill, Push, Keep, Label, Twice, Who, Stamp, Where, Peek, Reach, AskOther, Borrow, Swap)
+    + (Leak, Sneaky),
 )
 BOSS = ModuleSpec("boss", ModuleConfig, (Lend,))
-ALL = (toft_echo.MODULE, VAULT, LABDB, ARTIFACTS, SINK, BOSS)
+ALL = (toft_echo.MODULE, VAULT, LABDB, SINK, BOSS)
 
 
 @pytest.fixture
@@ -537,16 +549,27 @@ def test_a_planned_read_returns_mains_stored_report_exactly(s):
     assert len(runs("storage.path")) == 2  # the planning ask, then the direct call
 
 
-def test_a_deferred_write_returns_mains_ids_at_once_and_main_applies_it_with_them(s):
+def test_a_deferred_write_returns_at_once_and_main_applies_it_after_the_call(s):
     res = s.dispatch("echo.register", name="a").raise_for_error()
-    allocated = res.report["id"]
-    assert res.report["deferred"] is True and allocated
-    assert res.report["effects"] == [{"id": allocated, "name": "a"}]
-    assert done == [f"register echo a {allocated} by echo"]
-    assert res.artifacts == (allocated,)
-    (register,) = runs("artifacts.register")  # applied in main, once; the stand-in is no run
+    (applied,) = res.report["effects"]
+    assert res.report["deferred"] is True
+    assert (applied["type"], applied["name"]) == ("echo", "a")
+    assert res.artifacts == (applied["id"],)
+    got = s.dispatch("artifacts.get", id=applied["id"]).raise_for_error().report
+    assert (got["module"], got["name"]) == ("echo", "a")
+    # applied in main, once; the stand-in is no run (storage registered `work` itself)
+    (register,) = [r for r in runs("artifacts.register") if r["caller"] == "echo"]
     (call,) = runs("echo.register")
-    assert (register["caller"], register["parent_run_id"]) == ("echo", call["id"])
+    assert register["parent_run_id"] == call["id"]
+
+
+def test_a_deferred_write_returns_mains_allocated_ids_and_main_applies_it_with_them(s):
+    """The job passes an id of its own; main's allocated one wins, there and when applied."""
+    res = s.dispatch("sink.label").raise_for_error()
+    allocated = res.report["id"]
+    assert res.report["deferred"] is True and allocated not in ("", "MINE")
+    assert res.report["effects"] == [{"name": "a", "id": allocated}]
+    assert done == [f"keep a {allocated}"]
 
 
 def test_a_used_grant_allows_no_second_write(s):
