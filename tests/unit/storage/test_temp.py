@@ -1071,8 +1071,9 @@ def test_the_sweep_removes_a_project_s_temp_folder_once_its_project_is_gone(
     live = make_project(d, home, monkeypatch)
     (live / "cache.bin").write_bytes(b"x")
     trashed = make_project(d, home, monkeypatch, "q")
+    (trashed / "cache.bin").write_bytes(b"x")
     with monkeypatch.context() as m:
-        m.setattr(projects, "remove_tree", lambda path: False)
+        m.setattr(ScopedPath, "unlink", refusing(32))  # a program held a file in it
         warned = d.dispatch("storage.trash", scope="q").warnings
     assert [w.code for w in warned] == ["PROJECT_TEMP_LEFT"] and trashed.is_dir()
     folder_id = ok(d.dispatch("storage.create", scope="work"))["id"]  # a scope, no project

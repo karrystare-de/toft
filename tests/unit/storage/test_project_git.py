@@ -16,7 +16,7 @@ from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage import projects
 
-from .conftest import err, ok
+from .conftest import err, ok, remove_git
 
 
 @pytest.fixture
@@ -153,6 +153,6 @@ def test_git_never_climbs_out_of_the_project_to_a_repo_above(monkeypatch, tmp_pa
     with Dispatcher(TenantContext.at(inner_home, "acme"), {}, NullRunStore()) as d:
         d.register(STORAGE)
         ok(d.dispatch("storage.create", scope="p", kind="project"))
-        assert projects.remove_tree(inner_home / "tenants/acme/files/p/.git")
+        remove_git(inner_home / "tenants/acme/files/p")
         e = err(d.dispatch("storage.git", scope="p", args=("log",)), "GIT_FAILED")
     assert "log" in e.message  # not a repository: the outer one is never reached

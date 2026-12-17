@@ -65,9 +65,17 @@ handlers in `src/debox/storage/handlers.py`, and `src/debox/cli/doctor.py` at 12
   the same guarded delete as temp scopes, and `storage.doctor` lists what it could not
   remove (`TEMP_LEFTOVER`) or a `temp/projects/` that is a link (`TEMP_LINKED`). It reads
   the projects under the catalog's write lock, because `storage.create` makes the folder
-  (the first commit) before the project's row is committed. `projects.discard_temp` and
-  `projects.project_temp` still act by plain path (`shutil.rmtree`, `mkdir(parents=True)`),
-  so a link at `temp/` or `temp/projects/` leads them elsewhere; a later ticket could move
-  them onto `storage.tree` and `temp_folders.made`.
+  (the first commit) before the project's row is committed.
+- 2026-12-17, fixed in ticket 11: `projects.discard_temp` and `projects.project_temp` acted
+  by plain path (`shutil.rmtree`, `mkdir(parents=True)`), so with a link at `temp/` or
+  `temp/projects/` a trash deleted a folder outside TOFT_HOME, and a run made its temp
+  there. Now `discard_temp` deletes through `storage.tree`, so a trash warns
+  `PROJECT_TEMP_LEFT` (`PATH_OUTSIDE_SCOPE`, naming the link) and deletes nothing through
+  it; the trash itself is still done. `project_temp` and the tools folder `bin/` are made
+  with `temp_folders.made`, so a run is `PATH_OUTSIDE_SCOPE` before it starts. A failed
+  first commit removes its `.git` through `storage.tree` too, and `projects.remove_tree`
+  (`shutil.rmtree`, which made a hard-linked read-only file writable) is gone. Tests: a
+  link and a junction at `temp/` and at `temp/projects/` to an outside folder with a
+  marker file, for a trash and a run.
 - Known limit (ticket 11): on POSIX, deleting a live session's lock file lets another process
   lock a new file at that path. Windows refuses the delete.
