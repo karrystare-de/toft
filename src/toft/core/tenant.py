@@ -1,6 +1,7 @@
 """Tenants as the rest of toft sees them: `TOFT_HOME`, the tenant name rule, a tenant's
-context (the folders a module finds its catalog and files in) and the tenant list
-(`TenantCatalog`, at `TOFT_HOME/tenants.sqlite`), which the tenants module writes."""
+context (the folders a module finds its catalog and files in), the tenant list
+(`TenantCatalog`, at `TOFT_HOME/tenants.sqlite`, which the tenants module writes), which
+tenant a call runs in, and the refusal of a path in another tenant's folder."""
 
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ from typing import Self
 from toft.core.catalog import Catalog
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import RESERVED_TEXT, is_reserved
+from toft.core.paths import Listing, Place, locate
 
 HOME_VARIABLE = "TOFT_HOME"
 TENANT_VARIABLE = "TOFT_TENANT"
@@ -222,3 +224,21 @@ def resolve_tenant(home: Path, requested: str | None = None) -> TenantContext:
             error.hint += f" {TENANT_VARIABLE} names it: change it or unset it."
         raise error
     return TenantContext.at(home, name, archived=record.archived)
+
+
+def refuse_other_tenant(
+    home: Path, own: str, path: Path, label: str, cache: Listing | None = None
+) -> Place:
+    """Where `path` (links followed) lies for tenant `own`; OTHER_TENANT_PATH, naming `label`
+    (the path as the caller gave it), when that is another tenant's folder. Personal's folder
+    is not refused to a tenant: every tenant may read personal. Decided by file identity, so
+    `TENANTS/Beta` on a case-insensitive volume is beta's folder."""
+    place = locate(home, own, path, cache)
+    if place.area == "tenant" and not (place.tenant == PERSONAL and own != PERSONAL):
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "OTHER_TENANT_PATH",
+            f"{label} is in another tenant's folder",
+            f"Open a session in that tenant to use it; this one works in {own!r}.",
+        )
+    return place

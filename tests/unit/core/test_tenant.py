@@ -1,5 +1,5 @@
-"""toft.core.tenant: TOFT_HOME, the tenant name rule, a tenant's context and which tenant a
-call runs in."""
+"""toft.core.tenant: TOFT_HOME, the tenant name rule, a tenant's context, which tenant a call
+runs in, and that a path in another tenant's folder is refused."""
 
 from __future__ import annotations
 
@@ -11,7 +11,15 @@ import pytest
 from toft.contracts import Status
 from toft.core.catalog import Catalog
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.tenant import NAME_RULE, TenantContext, check_name, resolve_tenant, toft_home
+from toft.core.paths import case_insensitive
+from toft.core.tenant import (
+    NAME_RULE,
+    TenantContext,
+    check_name,
+    refuse_other_tenant,
+    resolve_tenant,
+    toft_home,
+)
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.tenants import MODULE as TENANTS
 
@@ -177,3 +185,51 @@ def test_the_context_of_an_archived_tenant_says_archived():
         assert resolve_tenant(home, "acme").archived is True
         d.dispatch("tenant.unarchive", name="acme")
         assert resolve_tenant(home, "acme").archived is False
+
+
+def test_a_path_in_another_tenants_folder_is_refused(tmp_path):
+    home = create("acme", "beta")
+    t = home / "tenants"
+    with pytest.raises(HandlerError) as e:
+        refuse_other_tenant(home, "acme", t / "beta/files/x.csv", "their/x.csv")
+    assert (e.value.code, e.value.category) == ("OTHER_TENANT_PATH", ErrorCategory.PERMISSION)
+    assert e.value.message == "their/x.csv is in another tenant's folder"
+    assert "'acme'" in e.value.hint
+    assert refuse_other_tenant(home, "acme", t / "acme/files/x.csv", "x").area == "files"
+    assert refuse_other_tenant(home, "acme", tmp_path / "x.csv", "x").area == "outside"
+    for other in (t / "beta", t / "beta/catalogs/vault.sqlite", t / "gone/files/x.csv"):
+        with pytest.raises(HandlerError):
+            refuse_other_tenant(home, "acme", other, "x")
+
+
+def test_a_link_into_another_tenant_is_refused_by_where_it_leads(tmp_path, link):
+    home = create("acme", "beta")
+    link(tmp_path / "shortcut", home / "tenants/beta/files")
+    with pytest.raises(HandlerError) as e:
+        refuse_other_tenant(home, "acme", tmp_path / "shortcut" / "x.csv", "x.csv")
+    assert e.value.code == "OTHER_TENANT_PATH"
+
+
+def test_every_tenant_may_read_personal_but_personal_reads_no_tenant():
+    home = create("acme")
+    mine = home / "tenants/personal/files/notes.md"
+    assert refuse_other_tenant(home, "acme", mine, "notes.md").tenant == "personal"
+    with pytest.raises(HandlerError) as e:
+        refuse_other_tenant(home, "personal", home / "tenants/acme/files/x.csv", "x.csv")
+    assert e.value.code == "OTHER_TENANT_PATH" and "'personal'" in e.value.hint
+
+
+def test_another_tenant_is_found_by_file_identity_not_spelling():
+    """On a case-insensitive volume (Windows, macOS) TENANTS/Beta is beta's folder; on a
+    case-sensitive one it is another folder, outside every tenant."""
+    home = create("acme", "beta")
+    spelled = home / "TENANTS" / "Beta" / "files" / "x.csv"
+    personal = home / "Tenants" / "PERSONAL" / "files"
+    if case_insensitive(home / "tenants"):
+        with pytest.raises(HandlerError) as e:
+            refuse_other_tenant(home, "acme", spelled, "x.csv")
+        assert e.value.code == "OTHER_TENANT_PATH"
+        assert refuse_other_tenant(home, "acme", personal, "files").tenant == "personal"
+        assert refuse_other_tenant(home, "acme", home / "TENANTS/ACME/files", "x").area == "files"
+    else:
+        assert refuse_other_tenant(home, "acme", spelled, "x.csv").area == "home"
