@@ -198,8 +198,11 @@ class Dispatcher:
             if cls.child_only and caller is None:
                 raise _child_only(cls)
             params = parse(cls.params_cls, raw, from_cli=from_cli, caller=caller)
+            kept = sanitize(params)
         except HandlerError as exc:
             return _failed(run_id, operation, exc)
+        except Exception as exc:  # a params class's own bug: its message may hold a value
+            return _failed_with(run_id, operation, unexpected(exc, operation, run_id))
         request = Request(run_id, operation, params, value, caller, parent_run_id)
         note = self._record(
             "started",
@@ -210,11 +213,11 @@ class Dispatcher:
             caller=caller,
             parent_run_id=parent_run_id,
             environment=self.tenant.environment if self.tenant else None,
-            params=sanitize(params),
+            params=kept,
         )
         token = self._runs.set((*runs, run_id))
         try:
-            result = _result(run_id, operation, self._outcome(cls, request))
+            result = self._outcome(cls, request)
             note = self._finish(result) or note
             if note:
                 result = dataclasses.replace(result, warnings=(*result.warnings, note))
@@ -233,19 +236,18 @@ class Dispatcher:
         parent = runs[-1] if runs else None
         return self._dispatch(operation, value, module, parent, False, params)
 
-    def _outcome(self, cls: type[Handler], request: Request) -> Outcome:
-        """What running the request gave, a failure included."""
+    def _outcome(self, cls: type[Handler], request: Request) -> ExecutionResult:
+        """The result of running the request, a failure included."""
+        run_id, operation = request.run_id, request.operation
         try:
             outcome = self._run(cls, request)
             if not isinstance(outcome, Outcome):
                 raise TypeError("on_handle must return an Outcome")
-            return outcome
+            return _result(run_id, operation, outcome)  # refuses a status it does not know
         except HandlerError as exc:
-            return Outcome(Status.FAILED, errors=(Issue.from_error(exc),))
+            return _failed(run_id, operation, exc)
         except Exception as exc:  # a bug in a handler: report the type only
-            return Outcome(
-                Status.FAILED, errors=(unexpected(exc, request.operation, request.run_id),)
-            )
+            return _failed_with(run_id, operation, unexpected(exc, operation, run_id))
 
     def _run(self, cls: type[Handler], request: Request) -> Outcome:
         if cls.runs_in == "runtime":
@@ -468,8 +470,12 @@ def unexpected(exc: BaseException, operation: str, run_id: str) -> Issue:
 
 
 def _failed(run_id: str, operation: str, exc: HandlerError) -> ExecutionResult:
+    return _failed_with(run_id, operation, Issue.from_error(exc))
+
+
+def _failed_with(run_id: str, operation: str, error: Issue) -> ExecutionResult:
     return ExecutionResult(
-        run_id=run_id, operation=operation, status=Status.FAILED, errors=(Issue.from_error(exc),)
+        run_id=run_id, operation=operation, status=Status.FAILED, errors=(error,)
     )
 
 

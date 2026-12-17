@@ -346,6 +346,74 @@ def test_a_handler_that_returns_no_outcome_is_a_bug():
     assert (e.code, e.message) == ("UNEXPECTED_ERROR", "TypeError in a.wrong")
 
 
+@dataclass(frozen=True, kw_only=True)
+class UrlParams(Params):
+    url: str
+
+    def __post_init__(self) -> None:
+        if "@" in self.url:  # a params class's own check, and a careless message
+            raise ValueError(f"url holds a login: {self.url}")
+
+
+class Fetch(Handler):
+    """Fetches a URL."""
+
+    name = "u.fetch"
+    module = "u"
+    params_cls = UrlParams
+    safety_tier = "S0"
+
+    def on_handle(self, request):  # pragma: no cover - its params never build
+        return Outcome()
+
+
+def test_a_bug_while_building_params_is_unexpected_error_and_never_raised():
+    store = Store()
+    d = make(store)
+    d.register(ModuleSpec("u", ModuleConfig, (Fetch,)))
+    res = d.dispatch("u.fetch", url=f"https://u:{MARKER}@h")
+    e = err(res)
+    assert (e.code, e.message) == ("UNEXPECTED_ERROR", "ValueError in u.fetch")
+    assert MARKER not in everything_said(res)
+    assert store.events == []  # nothing ran: not recorded
+
+
+class Malformed(Handler):
+    """Returns an outcome that cannot be a result."""
+
+    name = "u.malformed"
+    module = "u"
+    safety_tier = "S0"
+
+    def on_handle(self, request):
+        if request.params == Params():
+            return Outcome(status="weird")  # type: ignore[arg-type]
+        return Outcome()
+
+
+class NotAReport(Malformed):
+    """Returns a report that is no mapping."""
+
+    name = "u.notareport"
+
+    def on_handle(self, request):
+        return Outcome(report=5)  # type: ignore[arg-type]
+
+
+def test_an_outcome_that_cannot_be_a_result_is_unexpected_error_and_recorded_as_failed():
+    store = Store()
+    d = make(store)
+    d.register(ModuleSpec("u", ModuleConfig, (Malformed, NotAReport)))
+    for operation, kind in (("u.malformed", "ValueError"), ("u.notareport", "TypeError")):
+        res = d.dispatch(operation)
+        e = err(res)
+        assert (e.code, e.message) == ("UNEXPECTED_ERROR", f"{kind} in {operation}")
+        assert store.events[-2:] == [
+            ("started", res.run_id, operation),
+            ("finished", res.run_id, Status.FAILED),
+        ]
+
+
 def test_a_failure_without_an_error_gets_one():
     e = err(make().dispatch("a.silent"))
     assert (e.code, e.category) == ("FAILED_WITHOUT_ERROR", ErrorCategory.INTERNAL)
