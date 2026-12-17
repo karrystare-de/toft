@@ -65,7 +65,7 @@ for entry in path.parent.iterdir():
     print(entry.relative, entry.stat().st_size)
 ```
 
-`storage.path(scope, relative="", write=False)` returns a `toft.core.paths.ScopedPath` as
+`storage.path(scope, relative="", write=False)` returns a `toft.core.scoped_paths.ScopedPath` as
 the call's value, and reports the scope, the relative path, whether it may write, and the
 real path. In a terminal, `toft storage path work/q3 raw/a.csv` prints the same report.
 

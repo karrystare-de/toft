@@ -565,7 +565,7 @@ def test_a_handler_using_a_path_it_did_not_get_as_a_scoped_path_is_a_violation(t
 SCOPED = (
     "import os\n"
     "from dataclasses import dataclass\n"
-    "from toft.core.paths import ScopedPath\n"
+    "from toft.core.scoped_paths import ScopedPath\n"
     "class H:\n"
     "    def on_init(self, context):\n"
     "        self.home = context.dispatch('storage.path', scope='a').value\n"
@@ -608,7 +608,7 @@ def test_the_core_packages_and_the_roots_are_not_handlers(tmp_path, place):
 
 
 MAKES_PATHS = (
-    "from toft.core.paths import OutsidePath, ScopedPath\n"
+    "from toft.core.scoped_paths import OutsidePath, ScopedPath\n"
     "def f(folder):\n"
     "    ScopedPath(scope='a', folder=folder, writable=True)\n"
     "    OutsidePath('C:/x')\n"
@@ -630,7 +630,7 @@ def _outside_params(field: str) -> str:
     return (
         "from dataclasses import dataclass\n"
         "from toft.core.params import Params\n"
-        "from toft.core.paths import OutsidePath\n"
+        "from toft.core.scoped_paths import OutsidePath\n"
         "@dataclass(frozen=True, kw_only=True)\n"
         "class P(Params):\n"
         f"    {field}: OutsidePath | None = None\n"

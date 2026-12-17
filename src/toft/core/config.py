@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, Self
 
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
-from toft.core.paths import OutsidePath
+from toft.core.scoped_paths import OutsidePath
 
 
 def is_union(annotation: Any) -> bool:

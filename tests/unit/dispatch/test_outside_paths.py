@@ -11,7 +11,7 @@ import pytest
 
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
-from toft.core.paths import OutsidePath
+from toft.core.scoped_paths import OutsidePath
 from toft.core.tenant import TenantCatalog, TenantContext, toft_home
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, Outcome, Request
 

@@ -1,6 +1,6 @@
 """Storage's operations on scopes: create, show, list, mark, rename, move, trash and path.
-Each opens the tenant's storage catalog for the call; a read opens it only if it exists, so a
-read of personal from a tenant session makes nothing there."""
+Each opens the tenant's storage catalog for the call; a read opens it only if it exists
+(`read_catalog`), so a read of personal from a tenant session makes nothing there."""
 
 from __future__ import annotations
 
@@ -12,11 +12,11 @@ from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_segment
 from toft.core.params import Params
-from toft.core.paths import personal_read_only
+from toft.core.personal import personal_read_only
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, Outcome, Request, tenant_archived
 from toft.storage import scopes
-from toft.storage.catalog import Kind, ScopeRow, Status, StorageCatalog
+from toft.storage.catalog import Kind, Status, StorageCatalog, read_catalog
 from toft.storage.trash import trash
 
 type Report = dict[str, Any]
@@ -138,28 +138,12 @@ class _Storage(Handler):
     def tenant(self) -> TenantContext:
         return self.context.tenant
 
-    def reserved(self) -> dict[str, str]:
-        """Every module's own scope name -> the module (`ModuleSpec.owns_scope`)."""
+    def requester(self, request: Request) -> scopes.Requester:
+        """Who asks: the calling module, and every module's own scope name -> the module
+        (`ModuleSpec.owns_scope`)."""
         specs = self.context.dispatcher.modules()
-        return {spec.scope: spec.name for spec in specs if spec.owns_scope}
-
-    def on_handle(self, request: Request) -> Outcome:
-        with StorageCatalog.for_tenant(self.tenant) as cat:
-            return self.run(cat, request.params, request)
-
-    def run(self, cat: StorageCatalog, p: Any, request: Request) -> Outcome:
-        raise NotImplementedError
-
-
-class _Read(_Storage):
-    safety_tier = "S0"
-
-    def on_handle(self, request: Request) -> Outcome:
-        cat = StorageCatalog.existing(self.tenant)
-        if cat is None:
-            return self.run(None, request.params, request)  # type: ignore[arg-type]
-        with cat:
-            return self.run(cat, request.params, request)
+        reserved = {spec.scope: spec.name for spec in specs if spec.owns_scope}
+        return scopes.Requester(request.caller, reserved)
 
 
 class Create(_Storage):
@@ -168,32 +152,40 @@ class Create(_Storage):
     name = "storage.create"
     params_cls = CreateParams
 
-    def run(self, cat: StorageCatalog, p: CreateParams, request: Request) -> Outcome:
-        report = scopes.create(
-            cat, self.tenant, p.scope, p.kind, alias=p.alias, classification=p.classification,
-            purpose=p.purpose, caller=request.caller, reserved=self.reserved(),
-        )  # fmt: skip
+    def on_handle(self, request: Request) -> Outcome:
+        p: CreateParams = request.params
+        with StorageCatalog.for_tenant(self.tenant) as cat:
+            report = scopes.create(
+                cat, self.tenant, p.scope, p.kind, alias=p.alias,
+                classification=p.classification, purpose=p.purpose, who=self.requester(request),
+            )  # fmt: skip
         return Outcome(report=report)
 
 
-class Show(_Read):
+class Show(_Storage):
     """Show a scope: its kind, status, classification, purpose, owner and folder."""
 
     name = "storage.show"
     params_cls = ShowParams
+    safety_tier = "S0"
 
-    def run(self, cat: StorageCatalog | None, p: ShowParams, request: Request) -> Outcome:
-        return Outcome(report=scopes.show(cat, self.tenant, p.scope, p.size))
+    def on_handle(self, request: Request) -> Outcome:
+        p: ShowParams = request.params
+        with read_catalog(self.tenant) as cat:
+            return Outcome(report=scopes.show(cat, self.tenant, p.scope, p.size))
 
 
-class ListScopes(_Read):
+class ListScopes(_Storage):
     """List the scopes, by kind, status or group, with when each last changed."""
 
     name = "storage.list"
     params_cls = ListParams
+    safety_tier = "S0"
 
-    def run(self, cat: StorageCatalog | None, p: ListParams, request: Request) -> Outcome:
-        return Outcome(report={"scopes": scopes.list_scopes(cat, p.kind, p.status, p.under)})
+    def on_handle(self, request: Request) -> Outcome:
+        p: ListParams = request.params
+        with read_catalog(self.tenant) as cat:
+            return Outcome(report={"scopes": scopes.list_scopes(cat, p.kind, p.status, p.under)})
 
 
 class Mark(_Storage):
@@ -202,7 +194,8 @@ class Mark(_Storage):
     name = "storage.mark"
     params_cls = MarkParams
 
-    def run(self, cat: StorageCatalog, p: MarkParams, request: Request) -> Outcome:
+    def on_handle(self, request: Request) -> Outcome:
+        p: MarkParams = request.params
         if p.kind is not None:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
@@ -212,7 +205,8 @@ class Mark(_Storage):
                 "what you need into it.",
             )
         changes = _changes(p)
-        report = scopes.mark(cat, self.tenant, p.scope, changes, caller=request.caller)
+        with StorageCatalog.for_tenant(self.tenant) as cat:
+            report = scopes.mark(cat, self.tenant, p.scope, changes, who=self.requester(request))
         return Outcome(report=report)
 
 
@@ -238,14 +232,16 @@ class Rename(_Storage):
     name = "storage.rename"
     params_cls = RenameParams
 
-    def run(self, cat: StorageCatalog, p: RenameParams, request: Request) -> Outcome:
+    def on_handle(self, request: Request) -> Outcome:
+        p: RenameParams = request.params
         validate_segment(p.new, "new last segment")
-        group = scopes.check_scope(p.scope).rpartition("/")[0]
+        group = scopes.validate_scope_name(p.scope).rpartition("/")[0]
         new = f"{group}/{p.new}" if group else p.new
-        report = scopes.relocate(
-            cat, self.tenant, p.scope, new, dry_run=p.dry_run, under=None,
-            caller=request.caller, reserved=self.reserved(),
-        )  # fmt: skip
+        with StorageCatalog.for_tenant(self.tenant) as cat:
+            report = scopes.relocate(
+                cat, self.tenant, p.scope, new, dry_run=p.dry_run, under=None,
+                who=self.requester(request),
+            )  # fmt: skip
         return Outcome(report=report)
 
 
@@ -255,14 +251,16 @@ class Move(_Storage):
     name = "storage.move"
     params_cls = MoveParams
 
-    def run(self, cat: StorageCatalog, p: MoveParams, request: Request) -> Outcome:
-        last = scopes.check_scope(p.scope).rpartition("/")[2]
+    def on_handle(self, request: Request) -> Outcome:
+        p: MoveParams = request.params
+        last = scopes.validate_scope_name(p.scope).rpartition("/")[2]
         under = p.under.rstrip("/")
-        new = f"{scopes.check_scope(under)}/{last}" if under else last
-        report = scopes.relocate(
-            cat, self.tenant, p.scope, new, dry_run=p.dry_run, under=under,
-            caller=request.caller, reserved=self.reserved(),
-        )  # fmt: skip
+        new = f"{scopes.validate_scope_name(under)}/{last}" if under else last
+        with StorageCatalog.for_tenant(self.tenant) as cat:
+            report = scopes.relocate(
+                cat, self.tenant, p.scope, new, dry_run=p.dry_run, under=under,
+                who=self.requester(request),
+            )  # fmt: skip
         return Outcome(report=report)
 
 
@@ -272,8 +270,12 @@ class Trash(_Storage):
     name = "storage.trash"
     params_cls = TrashParams
 
-    def run(self, cat: StorageCatalog, p: TrashParams, request: Request) -> Outcome:
-        report = trash(cat, self.tenant, p.scope, p.path, dry_run=p.dry_run, caller=request.caller)
+    def on_handle(self, request: Request) -> Outcome:
+        p: TrashParams = request.params
+        with StorageCatalog.for_tenant(self.tenant) as cat:
+            report = trash(
+                cat, self.tenant, p.scope, p.path, dry_run=p.dry_run, who=self.requester(request)
+            )
         return Outcome(report=report)
 
 
@@ -286,21 +288,23 @@ class ResolvePath(_Storage):
 
     def on_handle(self, request: Request) -> Outcome:
         p: PathParams = request.params
-        scope = scopes.check_scope(p.scope)
+        scope = scopes.validate_scope_name(p.scope)
         if p.write and self.tenant.read_only:
             raise personal_read_only(self.tenant.name, f"{self.name} --write")
         if p.write and self.tenant.archived:
             raise tenant_archived(self.tenant.name, f"{self.name} --write")
-        module = self.reserved().get(scope)
+        who = self.requester(request)
+        module = who.reserved.get(scope)
         # the module's own scope is made on its first use, but never in a level only read
         if module is not None and module == request.caller and not self._frozen():
             with StorageCatalog.for_tenant(self.tenant) as cat:
                 row = scopes.module_scope(cat, self.tenant, module, scope)
         else:
-            row = self._existing(scope)
+            with read_catalog(self.tenant) as cat:
+                row = scopes.find_scope(cat, scope)
         if p.write:
-            scopes.gate(row, request.caller, "writing")
-            folder = scopes.place(self.tenant, row.name)
+            scopes.refuse_non_owner(row, who, "writing")
+            folder = scopes.checked_folder(self.tenant, row.name)
             scopes.make_folders(self.tenant.files_root, folder)
         path = scopes.scoped(self.tenant, row, p.relative, writable=p.write)
         report = {
@@ -316,13 +320,6 @@ class ResolvePath(_Storage):
         """Whether the tenant may not change: personal read from a tenant session, or an
         archived tenant."""
         return self.tenant.read_only or self.tenant.archived
-
-    def _existing(self, scope: str) -> ScopeRow:
-        cat = StorageCatalog.existing(self.tenant)
-        if cat is None:
-            return scopes.get(None, scope)
-        with cat:
-            return scopes.get(cat, scope)
 
 
 HANDLERS = (Create, Show, ListScopes, Mark, Rename, Move, Trash, ResolvePath)

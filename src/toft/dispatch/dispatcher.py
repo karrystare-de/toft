@@ -55,7 +55,7 @@ from toft.core.params import (
     parse,
     sanitize,
 )
-from toft.core.paths import personal_read_only
+from toft.core.personal import personal_read_only
 from toft.core.tenant import tenant_required, toft_home
 from toft.dispatch.executor import Executor, RuntimeCall
 from toft.dispatch.handler import (

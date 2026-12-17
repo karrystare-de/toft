@@ -10,7 +10,7 @@ import shutil
 import pytest
 
 from toft.core.errors import HandlerError
-from toft.core.paths import ScopedPath
+from toft.core.scoped_paths import ScopedPath
 
 from .conftest import as_, err, ok
 

@@ -4,7 +4,6 @@ that need them."""
 
 from __future__ import annotations
 
-from typing import Literal, get_args
+from typing import Literal
 
 Classification = Literal["public", "internal", "confidential", "restricted"]
-LEVELS: tuple[Classification, ...] = get_args(Classification)  # laxest first

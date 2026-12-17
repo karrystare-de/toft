@@ -3,9 +3,11 @@ Every statement on its tables is a method here."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Any, Literal, Self
 
 from toft.core.catalog import Catalog, CatalogPaths
@@ -39,8 +41,21 @@ class ScopeRow:
     created_at: str
     updated_at: str
 
+    @property
+    def is_lake(self) -> bool:
+        return self.kind == "lake"
+
     def report(self) -> dict[str, Any]:
         return asdict(self)
+
+
+class TrashKind(StrEnum):
+    """What went to the trash: a whole scope, or a folder, a file or a link in one."""
+
+    SCOPE = "scope"
+    FOLDER = "folder"
+    FILE = "file"
+    LINK = "link"
 
 
 @dataclass(frozen=True)
@@ -51,11 +66,14 @@ class TrashRow:
     id: str
     scope: str
     relative_path: str | None
-    kind: str  # scope, folder, file or link
+    kind: TrashKind
     lake_table: int
     deleted_at: str
     bytes: int
     snapshot: str | None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "kind", TrashKind(self.kind))  # as its row holds it: text
 
 
 class StorageCatalog(Catalog):
@@ -163,3 +181,15 @@ class StorageCatalog(Catalog):
     def trash_item(self, trash_id: str) -> TrashRow | None:
         columns = ", ".join(TrashRow.__dataclass_fields__)
         return self.one(f"SELECT {columns} FROM trash WHERE id = ?", (trash_id,), row=TrashRow)
+
+
+@contextmanager
+def read_catalog(tenant: CatalogPaths) -> Iterator[StorageCatalog | None]:
+    """The tenant's storage catalog, open to read, or None when it has none yet: a read makes
+    nothing (`StorageCatalog.existing`)."""
+    catalog = StorageCatalog.existing(tenant)
+    if catalog is None:
+        yield None
+        return
+    with catalog:
+        yield catalog

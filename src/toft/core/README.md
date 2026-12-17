@@ -15,8 +15,10 @@ tenant a call runs in:
 | `sizes.py` | `human_size` (`3.4 GiB`) and `Progress`, a long copy's progress lines. |
 | `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`. |
 | `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps. |
-| `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant`, `locked_out` and `refuse_other_tenant`. |
-| `paths.py` | `TOFT_HOME`'s layout names, `locate` (where a path lies under `TOFT_HOME`, by file identity), the three kinds of path a handler holds (`ScopedPath`, `OutsidePath`, `ReadOnlyPath`), `personal_read_only`, and `path_too_long` / `held_open` for Windows' errors. |
+| `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant` and `locked_out`. |
+| `paths.py` | `TOFT_HOME`'s layout names, `locate` (where a path lies under `TOFT_HOME`, by file identity), `refuse_other_tenant`, `make_private_folder`, and `path_too_long` / `held_open` for Windows' errors. |
+| `scoped_paths.py` | The three kinds of path a handler holds (`ScopedPath`, `OutsidePath`, `ReadOnlyPath`) and `relative_parts`. |
+| `personal.py` | `PERSONAL`, the personal level's name, and `personal_read_only`, the error a tenant session gets for changing it. |
 
 ## Errors
 
@@ -329,7 +331,7 @@ In toft a module opens its catalog with `NotesCatalog.for_tenant(tenant)`, which
 the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
 
 - **Read-only.** Open a tenant's catalog with `for_tenant`. Every path of a read-only
-  context (personal, as a tenant session reads it) is a `toft.core.paths.ReadOnlyPath`, and
+  context (personal, as a tenant session reads it) is a `toft.core.scoped_paths.ReadOnlyPath`, and
   a catalog at one is read-only however it is made: `for_tenant`, `Catalog(path)` or a path
   built from the context's `root`. (`Catalog(path, read_only=True)` asks for it outright.)
   It opens the file with SQLite's `mode=ro` (a URI that also reaches a UNC path) and
@@ -396,7 +398,7 @@ which toft keeps like a tenant (see [the tenants module](../tenants/README.md)).
 its tenant as a `TenantContext(name, root, environment, archived, read_only=False)`: frozen,
 and the `toft.dispatch.Tenant` the Dispatcher runs for. `read_only` marks personal as a tenant
 session reads it: the Dispatcher refuses its S1 and S2 operations with `PERSONAL_READ_ONLY`
-(`toft.core.paths.personal_read_only(name, operation)` builds that error), and its `root`, and so every path
+(`toft.core.personal.personal_read_only(name, operation)` builds that error), and its `root`, and so every path
 made from it, is a `ReadOnlyPath` (see Catalogs). It says where each module finds its things:
 
 ```python
@@ -439,11 +441,12 @@ except HandlerError as e:
     print(e.code, "|", e.hint)  # TENANT_REQUIRED | Run: toft tenant create NAME
 ```
 
-- **Another tenant's folder.** `refuse_other_tenant(home, own, path, label)` says where a
-  path lies for tenant `own`, and refuses another tenant's folder with `OTHER_TENANT_PATH`.
-  Personal's folder is not refused to a tenant: every tenant may read it. It asks
-  `toft.core.paths.locate`, which decides by file identity and on-disk names, links
-  followed: on a case-insensitive volume `TENANTS/Acme` is acme's folder.
+- **Another tenant's folder.** `toft.core.paths.refuse_other_tenant(home, own, path, label)`
+  says where a path lies for tenant `own`, and refuses another tenant's folder with
+  `OTHER_TENANT_PATH`, naming `label`, never the path. Personal's folder is not refused to a
+  tenant: every tenant may read it. It asks `locate`, which decides by file identity and
+  on-disk names, links followed: on a case-insensitive volume `TENANTS/Acme` is acme's
+  folder.
 
 ## Paths
 
@@ -487,7 +490,7 @@ makes or removes a file any other way.
 
 ```python
 from toft.core.errors import HandlerError
-from toft.core.paths import relative_parts
+from toft.core.scoped_paths import relative_parts
 
 print(relative_parts("raw\\2026//./a.csv"))  # ('raw', '2026', 'a.csv')
 for bad in ("../acme", "C:\\Windows", "CON"):

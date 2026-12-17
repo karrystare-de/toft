@@ -13,7 +13,8 @@ from toft.core.catalog import Catalog
 from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
 from toft.core.params import Params
-from toft.core.tenant import refuse_other_tenant, resolve_tenant, toft_home
+from toft.core.paths import refuse_other_tenant
+from toft.core.tenant import resolve_tenant, toft_home
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
 
 MARKER = "acme-only-orders-2026"

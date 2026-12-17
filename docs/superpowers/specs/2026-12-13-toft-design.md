@@ -574,7 +574,7 @@ toft code a module or plugin may import.
   15a)" and "(Task 16b)". `toft.core.sizes` (Task 22): `human_size` and `Progress`, a long
   copy's throttled progress lines on a terminal's stderr (see "Settled when it was built (Task
   22)").
-- **`toft.core.paths.ScopedPath` *(owner)*:** a scope and a relative path inside it, which
+- **`toft.core.scoped_paths.ScopedPath` *(owner)*:** a scope and a relative path inside it, which
   can never point outside it. Only storage makes one from a name and resolves it to a real
   path (`storage.path` returns one); a handler never builds an OS path from a param. Every
   path a handler takes or gives is one, and the architecture checker enforces it (see
@@ -713,7 +713,7 @@ included), and fails the build in these cases:
   `plugins/<name>/src/toft_<name>/`, or Python outside it and its `tests/`.
 - **A path that is not a scoped path *(owner)*:** outside storage, a handler that opens,
   lists, creates or removes a file or folder from a value it did not get as a
-  `ScopedPath` resolved by storage (see `toft.core.paths`).
+  `ScopedPath` resolved by storage (see `toft.core.scoped_paths`).
 
 A plugin's light part (everything outside `types/`) imports with only `toft` installed (see
 "Rules every plugin follows").
@@ -915,7 +915,7 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   a process in a scope, except the `notebook` module, which starts JupyterLab (or opens VS
   Code) on its own `notebooks` scope.
 - **Scoped paths *(owner)*.** Storage alone turns a name into a path and checks it stays
-  inside its scope (see `toft.core.paths`). A scope belongs to one module, the only one
+  inside its scope (see `toft.core.scoped_paths`). A scope belongs to one module, the only one
   that may change what is inside it.
 
 ### Scopes and the storage catalog

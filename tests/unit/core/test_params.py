@@ -28,7 +28,7 @@ from toft.core.params import (
     parse,
     sanitize,
 )
-from toft.core.paths import OutsidePath
+from toft.core.scoped_paths import OutsidePath
 
 
 @dataclass(frozen=True, kw_only=True)

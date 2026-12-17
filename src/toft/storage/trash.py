@@ -12,18 +12,19 @@ from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
-from toft.core.paths import relative_parts
+from toft.core.scoped_paths import relative_parts
 from toft.core.tenant import TenantContext
-from toft.storage.catalog import StorageCatalog, TrashRow, now
+from toft.storage.catalog import StorageCatalog, TrashKind, TrashRow, now
 from toft.storage.scopes import (
-    check_scope,
-    gate,
-    get,
+    Requester,
+    checked_folder,
+    find_scope,
     move_error,
-    place,
     refuse_module_scope,
+    refuse_non_owner,
     scoped,
     tree_size,
+    validate_scope_name,
 )
 
 ORIGIN = "origin.json"
@@ -36,18 +37,18 @@ def trash(
     relative: str | None,
     *,
     dry_run: bool,
-    caller: str | None,
+    who: Requester,
 ) -> dict[str, Any]:
     """Move scope `scope`, or `relative` in it, to the trash; with `dry_run` only say what
     would go. The move is one rename: all of it goes, or nothing does."""
-    row = get(cat, check_scope(scope))
+    row = find_scope(cat, validate_scope_name(scope))
     if relative is None:
         refuse_module_scope(row, "trash")
-        src = place(tenant, scope)
-        report: dict[str, Any] = {"scope": scope, "kind": "scope", "path": None}
+        src = checked_folder(tenant, scope)
+        report: dict[str, Any] = {"scope": scope, "kind": TrashKind.SCOPE, "path": None}
         snapshot: str | None = json.dumps(row.report())
     else:
-        gate(row, caller, "trashing a path")
+        refuse_non_owner(row, who, "trashing a path")
         parts = relative_parts(relative)
         if not parts:
             raise HandlerError(
@@ -62,7 +63,7 @@ def trash(
         src = holder / parts[-1]
         if not os.path.lexists(src):
             raise _not_found(holder, parts[-1], scope)
-        kind = "link" if _is_link(src) else "folder" if src.is_dir() else "file"
+        kind = _kind(src)
         report = {"scope": scope, "kind": kind, "path": "/".join(parts)}
         snapshot = None
     report["bytes"] = tree_size(src)
@@ -108,8 +109,11 @@ def trash(
     return {"trash_id": trash_id, **report, "restore": f"toft storage restore {trash_id}"}
 
 
-def _is_link(path: os.PathLike[str]) -> bool:
-    return os.path.islink(path) or os.path.isjunction(path)
+def _kind(path: os.PathLike[str]) -> TrashKind:
+    """What `path` is, a link (or junction) as itself, never what it leads to."""
+    if os.path.islink(path) or os.path.isjunction(path):
+        return TrashKind.LINK
+    return TrashKind.FOLDER if os.path.isdir(path) else TrashKind.FILE
 
 
 def _move_back(data: os.PathLike[str], src: os.PathLike[str], exc: BaseException) -> None:

@@ -51,7 +51,7 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
 - **Params and configs are typed.** Every operation takes keyword-only `Params` (refused with
   `INVALID_PARAMS` on unknown, missing or mistyped keys). Every module and engine has a frozen
   `kw_only` `Config`. There is no settings file.
-- **Paths are scoped.** A handler takes and gives `toft.core.paths.ScopedPath`; only storage
+- **Paths are scoped.** A handler takes and gives `toft.core.scoped_paths.ScopedPath`; only storage
   makes one and resolves it. Only the operations the design lists take an `OutsidePath`. No
   scope sits inside another scope.
 - **Sessions are explicit.** Work runs in a session (`toft.init()`), which keeps one tenant for
@@ -67,7 +67,8 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
 ## Core packages and modules
 
 - Core packages: `toft.core` (ages, catalog, checkout, classification, config, dsl, errors,
-  ids, jupyter, locks, names, packages, params, paths, rules, shell, sizes, sql, tenant),
+  ids, jupyter, locks, names, packages, params, paths, personal, rules, scoped_paths, shell,
+  sizes, sql, tenant),
   `toft.dispatch` (Handler, Dispatcher, `ModuleSpec`) and `toft.contracts`. They are the only
   toft code a module or plugin may import.
 - The repository is a uv workspace (`[tool.uv.workspace] members = ["plugins/*"]`). The

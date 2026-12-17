@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from toft.core.errors import HandlerError
-from toft.core.paths import OutsidePath, ReadOnlyPath, ScopedPath, relative_parts
+from toft.core.scoped_paths import OutsidePath, ReadOnlyPath, ScopedPath, relative_parts
 
 
 @pytest.fixture

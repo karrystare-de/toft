@@ -23,7 +23,7 @@ from pathlib import Path, PurePath
 from typing import Any, Protocol, Self, overload
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.paths import ReadOnlyPath
+from toft.core.scoped_paths import ReadOnlyPath
 
 BUSY_TIMEOUT_MS = 5000
 # How hard each commit is flushed to disk (PRAGMA synchronous). FULL survives a power cut. The
