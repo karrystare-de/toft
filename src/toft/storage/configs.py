@@ -38,6 +38,10 @@ ENV_ALLOW = frozenset(
 UV_INDEX_VARIABLES = frozenset(
     {"UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_DEFAULT_INDEX", "UV_INDEX"}
 )
+# The proxies a run keeps from main's (ENV_ALLOW): a URL here may hold a login too, so the
+# output of every run toft starts in a project hides them, as it hides the index's. NO_PROXY
+# names hosts, and stays.
+PROXY_VARIABLES = frozenset({"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"})
 # What `.python-version` may say for toft to pass it on: `3.12`, or `3.12.4`.
 PYTHON_VERSION = re.compile(r"^3\.\d{1,2}(\.\d{1,3})?$")
 # Prefixes a project may not set: toft's own, uv's, and what changes how Python or the

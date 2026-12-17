@@ -244,10 +244,11 @@ def test_vscode_buttons_call_toft_by_name_for_the_operations_there_are(at_defaul
         assert task["type"] == "process"  # no shell between VS Code and toft
         assert task["command"] == "toft"
         assert "options" not in task  # no TOFT_HOME
-        assert task["args"][:1] == ["storage"] and task["args"][2:] == ["jobs/fx.rates"]
+        assert task["args"][:1] == ["storage"] and task["args"][2] == "jobs/fx.rates"
         ops[task["args"][1]] = task["label"]
-    assert ops == {"lint": "toft: lint", "format": "toft: format", "test": "toft: test"}
-    assert "inputs" not in tasks
+    ops_ = ("lint", "format", "test", "sync", "lock", "add")
+    assert ops == {op: f"toft: {op}" for op in ops_}
+    assert [i["id"] for i in tasks["inputs"]] == ["package"]  # add asks for its package
     assert ".vscode/tasks.json" not in (root / ".gitignore").read_text("utf-8")
     assert ".vscode/tasks.json" in git(root, "ls-files").split()
 

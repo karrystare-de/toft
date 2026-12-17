@@ -60,7 +60,7 @@ class Recorder:
     exit_code: int = 0
     sync_exit_code: int = 0
 
-    def __call__(self, argv, *, cwd, env, hide=()) -> int:
+    def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None) -> int:
         self.calls.append(Spawned(list(argv), Path(cwd), dict(env), tuple(hide)))
         return self.sync_exit_code if argv[1] == "sync" else self.exit_code
 

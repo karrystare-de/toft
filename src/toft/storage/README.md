@@ -155,6 +155,8 @@ toft storage format work/fx --check
 toft storage test work/fx -- -k rates
 toft storage run work/fx load -- --day 2026-12-01
 toft storage git work/fx status
+toft storage add work/fx polars 'httpx>=0.27'
+toft storage uv work/fx -- tree --depth 1
 ```
 
 ### The template
@@ -180,10 +182,10 @@ name Python can't import, a standard module's or a dev tool's gets `p_` in front
   also ignores `.toft/`;
 - `.vscode/`: `settings.json` (the `.venv` interpreter, Test Explorer on `tests/`, ruff
   formatting on save, notebooks on the project's venv, caches hidden), `launch.json` (debug
-  the current test file), `tasks.json` (buttons for lint, format and test, each calling
-  `toft` by name from your own PATH, outside the project's venv) and `extensions.json`
-  (Python, Pylance, Ruff, Jupyter). The buttons for sync, lock, adding a package and a debug
-  run, and the "attach" configuration, come with their operations.
+  the current test file), `tasks.json` (buttons for lint, format, test, sync, lock and add,
+  each calling `toft` by name from your own PATH, outside the project's venv; add asks for
+  the package) and `extensions.json` (Python, Pylance, Ruff, Jupyter). The button for a
+  debug run, and the "attach" configuration, come with their operations.
 
 Each kind adds its extras: a library a `py.typed` and a CHANGELOG with its first version; a
 script a `[project.scripts]` command for the package's `__main__`; a prototype or an
@@ -248,13 +250,74 @@ warns `PATH_FOLDER_DROPPED`, naming the folder. Keep toft's command in a folder 
 give runs the folder's other programs. (Git for Windows' `git.exe` finds its install from
 its own place, so a copy of it does not run: keep toft out of git's folder.) uv's index
 variables (`UV_INDEX_URL`, `UV_EXTRA_INDEX_URL`, `UV_INDEX`, `UV_DEFAULT_INDEX`) go only to
-toft's own `uv sync`, never to a task, and a login in their URLs never shows in its output. No `TOFT_*` variable, no
+toft's own uv calls, never to a task or git. The output of every run toft starts in a
+project hides their values and the proxies' (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`; not
+`NO_PROXY`), and so do its error, its log and run history. No `TOFT_*` variable, no
 session token, no `VIRTUAL_ENV`, no `PYTHON*` and no `GIT_*` gets through. `ProjectConfig`
 refuses an `env` or `secrets` name toft reserves (`TOFT_*`, `UV_*`, `PYTHON*`, `LD_*`,
 `DYLD_*`, or one of the system variables) with `INVALID_CONFIG`, and a hand-edited
 `pyproject.toml` that does the same is `BAD_PROJECT`. A project whose `[tool.toft.secrets]`
 asks for secrets is `SECRET_NOT_APPROVED` until you approve them. The project never installs
 from the package store.
+
+### Packages and uv
+
+```sh
+toft storage add work/fx polars 'httpx>=0.27'   # uv add, then sync
+toft storage remove work/fx httpx               # uv remove, then sync
+toft storage sync work/fx                       # the venv from uv.lock
+toft storage lock work/fx                       # uv.lock from pyproject.toml
+toft storage upgrade work/fx [polars]           # every package (or those named), then sync
+toft storage outdated work/fx                   # installed and newest version of each
+toft storage python_pin work/fx 3.13            # .python-version, then sync
+toft storage uv work/fx -- export -o requirements.txt
+```
+
+| Operation | Tier | What uv runs |
+|---|---|---|
+| `add SCOPE PKG...`, `remove SCOPE PKG...` | S1 | `uv add` / `uv remove --no-sync`, then toft's sync |
+| `sync SCOPE` | S1 | `uv sync --python VERSION --project ROOT`, the same call a task makes first |
+| `lock SCOPE` | S1 | `uv lock` |
+| `upgrade SCOPE [PKG...]` | S1 | `uv lock --upgrade` (or `--upgrade-package PKG` each), then toft's sync |
+| `outdated SCOPE` | S0 | `uv pip list --outdated` on the project's venv (`VENV_MISSING` before a sync) |
+| `python_pin SCOPE VERSION` | S1 | `uv python pin VERSION` (it checks `requires-python`), then toft's sync |
+| `uv SCOPE ARGS...` | S1 | any uv command that stays on the project (below) |
+
+Each runs in the project's folder with the run's clean variables, `UV_NO_CONFIG=1` (so no
+`uv.toml` of yours or the project's applies), the project's Python from `.python-version`,
+and the package index from main's environment; never the package store. A package is a plain
+requirement (`polars`, `'httpx>=0.27'`): a URL, a path, an option or toft itself is
+`INVALID_PARAMS`. The report and run history keep uv's exit code; a uv command that fails is
+`UV_FAILED` (`SYNC_FAILED` for the sync) with the code and uv's reason, redacted, and its
+full output stays above and in the run's log. With no package in a terminal, `add` and
+`remove` ask for one.
+
+**`storage.uv` runs uv on the project alone.** Its first word is a uv command (an option
+there is `INVALID_PARAMS`), and toft adds the project and its Python where the command takes
+them (`uv pip` acts on the project's venv). It may run `add`, `remove`, `sync`, `lock`,
+`tree`, `export`, `version`, `build`, `pip` (`list`, `show`, `freeze`, `tree`, `check`,
+`install`, `uninstall`), `python` (`list`, `find`, `pin`, `dir`), `workspace` and `help`.
+Anything else is `UV_COMMAND_REFUSED`, before anything starts: `uv tool`, `uv self`,
+`uv cache`, `uv python install`/`uninstall`, `uv run` (use `toft storage run`), `uv venv`
+(use `toft storage sync`), `uv pip compile`/`sync`, and a command toft does not know. So are
+the options that reach beyond the project: an index (`--index-url`, `--index`,
+`--find-links`; it comes from main's environment), `--emit-index-url` (it would copy the
+index's login into a file), `--target`, `--prefix`, `--system`, `--user`, `--active`,
+`--config-file`, `--keyring-provider`, requirement files (`-r`, `-c`), and any option toft
+does not know. A path (`--project`, `--directory`, `--cache-dir`, `--python`, `-o`, a
+package's path, `-e`) must stay inside the project, links followed; a `file:` URL is
+refused, and a network URL (`git+https://...`) is allowed.
+
+**The project's own uv settings can't point uv elsewhere either.** Before each uv call, a
+task's sync included, toft reads the project's `pyproject.toml` and `uv.toml` and refuses
+with `UV_CONFIG_REFUSED`, naming the keys (never their values), when one sets an index
+(`index-url`, `extra-index-url`, `[[tool.uv.index]]`, `find-links`), `cache-dir`,
+`python-install-dir`, `keyring-provider` or the like in `[tool.uv]`, `[tool.uv.pip]` or
+`uv.toml`; when a `[tool.uv.sources]` entry is a path outside the project or a `file:` git or
+url source; when a workspace member lies outside it; or when a dependency is a `file:` URL.
+uv would skip most of these under `UV_NO_CONFIG=1`, but sources and workspace members still
+apply, and a project that seems to use an index it does not is better refused than
+surprising. `.venv`, `uv.lock` and `dist` must be the project's own, not links out of it.
 
 These run from an argv list, never through a shell, and only in a project: any other scope,
 a runtime's included, is `NOT_A_PROJECT`. An archived tenant runs nothing in a project, lint
@@ -298,7 +361,12 @@ the trash and of copies come with the operations that read them.
 | `INVALID_CONFIG` | A `ProjectConfig` breaks a rule: a reserved `env` or `secrets` name, a bad task. |
 | `BAD_PROJECT` | The project's `pyproject.toml` breaks a rule of `[tool.toft]`, or its `.python-version` is missing or holds no single version. |
 | `TASK_REQUIRED`, `TASK_NOT_FOUND` | No task given, or one the project lacks; the hint names its tasks. |
-| `SYNC_FAILED` | toft's `uv sync` could not make or sync the project's venv; uv's output is above, and no task ran. |
+| `SYNC_FAILED` | toft's `uv sync` could not make or sync the project's venv; the message has uv's exit code and reason, its full output is above, and no task ran. |
+| `UV_FAILED` | A uv command exited with an error; the message has its exit code and reason, its full output is above. |
+| `UV_COMMAND_REFUSED` | `storage.uv` was given a command or option that reaches beyond the project; nothing started. The hint names what it may run. |
+| `UV_CONFIG_REFUSED` | The project's `pyproject.toml` or `uv.toml` points uv beyond the project; the message names the keys. |
+| `VENV_MISSING` | `outdated` or `uv pip` before the project has a venv; `toft storage sync SCOPE` makes it. |
+| `UV_OUTPUT_UNREADABLE` | `outdated` could not read uv's list (a uv older than 0.13?). |
 | `TASK_FAILED`, `GIT_FAILED` | The task or git exited with an error; its output is above. |
 | `PROJECT_TEMP_LEFT` (warning) | `trash` of a project could not remove its `temp/projects/<scope id>/`; remove it by hand. |
 | `PATH_FOLDER_DROPPED` (warning) | A folder of your `PATH` holds a `toft` command, so runs in a project don't get it; uv and git still reach them. |

@@ -1,0 +1,872 @@
+"""uv on a project from main: `storage.uv` for any uv command that stays on the project, and
+the package operations (`add`, `remove`, `sync`, `lock`, `upgrade`, `outdated`,
+`python_pin`). A fake stands in for uv (`projects.spawn`): it records what it was asked to
+run, and can print, fail or write a file as uv would. Nothing here needs the network."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from toft import modules
+from toft.cli import main
+from toft.contracts import ExecutionResult
+from toft.core.config import ModuleConfig
+from toft.core.tenant import TenantContext
+from toft.dispatch import Dispatcher, ModuleSpec, NullRunStore, RunLog, RunStart, Shortcut
+from toft.storage import MODULE as STORAGE
+from toft.storage import projects, template
+from toft.storage.catalog import ScopeRow, StorageCatalog, now
+
+from .conftest import err, ok
+
+PY = "3.12"
+
+
+@pytest.fixture
+def uv(monkeypatch, tmp_path) -> Path:
+    """The uv toft uses: a stand-in in a folder of its own; the fake below runs instead."""
+    folder = tmp_path / "uv-bin"
+    folder.mkdir()
+    exe = folder / ("uv.exe" if os.name == "nt" else "uv")
+    exe.write_bytes(b"")
+    monkeypatch.setattr(projects, "find_uv", lambda: str(exe))
+    return exe
+
+
+@dataclass
+class Call:
+    argv: list[str]
+    cwd: Path
+    env: dict[str, str]
+    hide: tuple[str, ...]
+
+
+@dataclass
+class FakeUv:
+    """`projects.spawn` for uv: records each call; `exits[command]` is what a command (`add`,
+    `pip list`) exits with (0 otherwise), `says[command]` the lines it prints, `writes[command]`
+    what it puts on stdout when toft reads it, and `does[command](call)` what it changes."""
+
+    calls: list[Call] = field(default_factory=list)
+    exits: dict[str, int] = field(default_factory=dict)
+    says: dict[str, list[str]] = field(default_factory=dict)
+    writes: dict[str, bytes] = field(default_factory=dict)
+    does: dict[str, Callable[[Call], None]] = field(default_factory=dict)
+
+    def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None) -> int:
+        call = Call(list(argv), Path(cwd), dict(env), tuple(hide))
+        self.calls.append(call)
+        command = argv[1] if argv[1] not in ("pip", "python") else " ".join(argv[1:3])
+        for line in self.says.get(command, []):
+            for text in hide:
+                line = line.replace(text, "***")
+            sys.stderr.write(line + "\n")
+            if tail is not None:
+                tail.append(line + "\n")
+        if stdout is not None and command in self.writes:
+            stdout.write(self.writes[command])
+        if command in self.does:
+            self.does[command](call)
+        return self.exits.get(command, 0)
+
+    @property
+    def argvs(self) -> list[list[str]]:
+        return [c.argv[1:] for c in self.calls]
+
+
+@pytest.fixture
+def fake(monkeypatch) -> FakeUv:
+    recorder = FakeUv()
+    monkeypatch.setattr(projects, "spawn", recorder)
+    return recorder
+
+
+@pytest.fixture
+def project(d, files, uv) -> Path:
+    """Project `p`: its folder."""
+    ok(d.dispatch("storage.create", scope="p", kind="project"))
+    return files / "p"
+
+
+def venv_python(root: Path) -> Path:
+    """The project's venv's Python, as a sync would make it."""
+    python = root / ".venv" / template.venv_python()
+    python.parent.mkdir(parents=True, exist_ok=True)
+    python.write_bytes(b"")
+    return python
+
+
+def sync(root: Path, python: str = PY) -> list[str]:
+    """toft's own sync, the one a task runs first."""
+    return ["sync", "--python", python, "--project", str(root)]
+
+
+# -- storage.uv: what it runs --------------------------------------------------------------
+
+
+def test_uv_runs_a_project_command_with_the_projects_python(d, project, fake):
+    report = ok(d.dispatch("storage.uv", scope="p", args=("lock", "--upgrade")))
+    (call,) = fake.calls
+    assert call.argv[1:] == ["lock", "--python", PY, "--project", str(project), "--upgrade"]
+    assert call.cwd == project and call.env["UV_NO_CONFIG"] == "1"
+    assert report == {"scope": "p", "command": "lock", "exit_code": 0}
+
+
+@pytest.mark.parametrize(
+    ("args", "added"),
+    [
+        (("tree", "--depth", "1"), ["tree", "--python", PY, "--project", "{root}", "--depth", "1"]),
+        (("add", "./libs/mine"), ["add", "--python", PY, "--project", "{root}", "./libs/mine"]),
+        (("add", "git+https://example.com/x/y"), None),
+        (("export", "-o", "requirements.txt"), None),
+        (("sync", "--frozen", "-vv"), None),
+        (("lock", "--cache-dir", ".cache"), None),
+        (("version", "--bump", "minor"), None),
+        (("workspace", "list"), ["workspace", "list", "--project", "{root}"]),
+        (("python", "pin", "3.13"), ["python", "pin", "3.13"]),
+        (("python", "list"), ["python", "list"]),
+        (("help", "lock"), ["help", "lock"]),
+    ],
+)
+def test_uv_runs_what_stays_on_the_project(d, project, fake, args, added):
+    ok(d.dispatch("storage.uv", scope="p", args=args))
+    if added is not None:
+        assert fake.calls[0].argv[1:] == [w.replace("{root}", str(project)) for w in added]
+
+
+def test_a_python_or_project_given_is_not_given_twice(d, project, fake):
+    ok(d.dispatch("storage.uv", scope="p", args=("lock", "-p", "3.13", "--project", ".")))
+    assert fake.calls[0].argv[1:] == ["lock", "-p", "3.13", "--project", "."]
+
+
+def test_uv_pip_acts_on_the_projects_own_venv(d, project, fake):
+    python = venv_python(project)
+    ok(d.dispatch("storage.uv", scope="p", args=("pip", "show", "-f", "six")))
+    assert fake.calls[0].argv[1:] == ["pip", "show", "--python", str(python), "-f", "six"]
+
+
+def test_uv_pip_without_a_venv_is_venv_missing(d, project, fake):
+    e = err(d.dispatch("storage.uv", scope="p", args=("pip", "list")), "VENV_MISSING")
+    assert "toft storage sync p" in e.hint and not fake.calls
+
+
+@pytest.mark.parametrize("args", [(), ("--project", ".", "lock"), ("-q", "sync")])
+def test_the_first_word_must_be_a_uv_command(d, project, fake, args):
+    e = err(d.dispatch("storage.uv", scope="p", args=args), "INVALID_PARAMS")
+    assert "toft storage uv p -- lock --upgrade" in e.hint
+    assert not fake.calls
+
+
+# -- storage.uv: what it refuses, before anything starts -------------------------------------
+
+REFUSED_COMMANDS = [
+    ("tool", "install", "ruff"),
+    ("self", "update"),
+    ("cache", "clean"),
+    ("python", "install", "3.13"),
+    ("python", "uninstall", "3.12"),
+    ("python", "upgrade"),
+    ("python", "update-shell"),
+    ("run", "python"),
+    ("init",),
+    ("venv",),
+    ("auth", "login", "example.com"),
+    ("publish",),
+    ("format",),
+    ("pip",),
+    ("pip", "compile", "requirements.in"),
+    ("pip", "sync", "requirements.txt"),
+    ("frobnicate",),
+]
+
+
+@pytest.mark.parametrize("args", REFUSED_COMMANDS)
+def test_a_command_beyond_the_project_is_refused(d, project, fake, args):
+    e = err(d.dispatch("storage.uv", scope="p", args=args), "UV_COMMAND_REFUSED")
+    assert "add, remove, sync, lock" in e.hint and "pip (list, show" in e.hint
+    assert not fake.calls
+
+
+def test_a_refused_command_says_what_does_it_instead(d, project, fake):
+    e = err(d.dispatch("storage.uv", scope="p", args=("run", "pytest")), "UV_COMMAND_REFUSED")
+    assert "toft storage run p TASK" in e.hint
+    e = err(d.dispatch("storage.uv", scope="p", args=("venv",)), "UV_COMMAND_REFUSED")
+    assert "toft storage sync p" in e.hint
+
+
+def outside_args(tmp_path: Path) -> list[tuple[str, ...]]:
+    elsewhere = str(tmp_path / "elsewhere")
+    return [
+        ("lock", "--project", "../other"),
+        ("lock", f"--project={elsewhere}"),
+        ("sync", "--directory", ".."),
+        ("lock", "--cache-dir", elsewhere),
+        ("sync", "--python", sys.executable),
+        ("sync", f"-p{sys.executable}"),
+        ("add", "../lib"),
+        ("add", elsewhere),
+        ("add", "~/lib"),
+        ("export", "-o", "../requirements.txt"),
+        ("export", "--output-file=../x.txt"),
+        ("build", "--out-dir", "../dist"),
+        ("build", "-o", elsewhere),
+        ("add", "file:///C:/store/wheels/x.whl"),
+        ("add", "x @ file:///C:/store/wheels/x.whl"),
+        ("add", "x @ ../x"),
+        ("pip", "install", "-e", "../lib"),
+        ("pip", "install", "--", "../lib"),
+    ]
+
+
+def test_a_path_outside_the_project_is_refused(d, project, fake, tmp_path):
+    venv_python(project)
+    for args in outside_args(tmp_path):
+        e = err(d.dispatch("storage.uv", scope="p", args=args), "UV_COMMAND_REFUSED")
+        assert "outside the project" in e.message or "local file URL" in e.message, args
+    assert not fake.calls
+
+
+def test_a_link_in_the_project_that_leads_out_is_refused(d, project, fake, tmp_path, link):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    link(project / "libs", outside)
+    for args in [("add", "./libs/x"), ("add", "libs"), ("lock", "--cache-dir", "libs")]:
+        e = err(d.dispatch("storage.uv", scope="p", args=args), "UV_COMMAND_REFUSED")
+        assert "outside the project" in e.message, args
+    assert not fake.calls
+
+
+REFUSED_OPTIONS = [
+    ("lock", "--index-url", "https://mirror.example/simple"),
+    ("lock", "-i", "https://mirror.example/simple"),
+    ("lock", "--extra-index-url=https://mirror.example/simple"),
+    ("add", "--index", "corp=https://corp.example/simple", "polars"),
+    ("add", "--default-index", "https://corp.example/simple", "polars"),
+    ("lock", "--find-links", "wheels"),
+    ("lock", "-f", "wheels"),
+    ("export", "--emit-index-url"),
+    ("export", "--emit-find-links"),
+    ("lock", "--keyring-provider", "subprocess"),
+    ("lock", "--config-file", "uv.toml"),
+    ("lock", "--allow-insecure-host", "mirror.example"),
+    ("pip", "install", "--target", "lib", "six"),
+    ("pip", "install", "-t", "lib", "six"),
+    ("pip", "install", "--prefix", "lib", "six"),
+    ("pip", "install", "--system", "six"),
+    ("pip", "install", "--user", "six"),
+    ("pip", "install", "--break-system-packages", "six"),
+    ("pip", "install", "--python", "3.12", "six"),
+    ("pip", "install", "-p", "3.12", "six"),
+    ("pip", "install", "-r", "requirements.txt"),
+    ("add", "-r", "requirements.txt"),
+    ("pip", "install", "-c", "constraints.txt", "six"),
+    ("add", "--script", "x.py", "six"),
+    ("sync", "--active"),
+    ("python", "pin", "--global", "3.13"),
+    ("lock", "--with", "../x"),
+    ("lock", "--frob"),
+    ("lock", "-Z"),
+    ("sync", "-qZ"),
+]
+
+
+@pytest.mark.parametrize("args", REFUSED_OPTIONS)
+def test_an_option_that_reaches_beyond_the_project_is_refused(d, project, fake, args):
+    venv_python(project)
+    e = err(d.dispatch("storage.uv", scope="p", args=args), "UV_COMMAND_REFUSED")
+    assert "option" in e.message and "storage.uv runs uv on the project alone" in e.hint
+    assert not fake.calls
+
+
+def test_a_refused_index_says_where_the_index_comes_from(d, project, fake):
+    e = err(
+        d.dispatch("storage.uv", scope="p", args=("lock", "--index-url", "https://u:pw@x/s")),
+        "UV_COMMAND_REFUSED",
+    )
+    assert "UV_INDEX_URL" in e.message and "pw" not in e.message + e.hint
+
+
+def test_a_refused_command_starts_nothing(d, home, project, fake):
+    """No process, and no tools folder made in the project's temp."""
+    for args in (("tool", "run", "ruff"), ("lock", "--index-url", "x"), ("add", "../x")):
+        err(d.dispatch("storage.uv", scope="p", args=args), "UV_COMMAND_REFUSED")
+    assert not fake.calls
+    assert not list((home / "tenants/acme/temp").glob("projects/*/bin"))
+
+
+# -- a project's own uv settings -------------------------------------------------------------
+
+
+def add_to_pyproject(root: Path, text: str) -> None:
+    path = root / "pyproject.toml"
+    path.write_text(path.read_text("utf-8") + "\n" + text, encoding="utf-8", newline="\n")
+
+
+REACHING = [
+    ('[tool.uv]\nindex-url = "https://u:S3CRET-1@mirror.example/simple"\n', "tool.uv.index-url"),
+    ('[tool.uv]\nextra-index-url = ["https://mirror.example/simple"]\n', "tool.uv.extra-index-url"),
+    ('[tool.uv]\nfind-links = ["C:/store/wheels"]\n', "tool.uv.find-links"),
+    ('[tool.uv]\ncache-dir = "../cache"\n', "tool.uv.cache-dir"),
+    ('[tool.uv]\npython-install-dir = "../pythons"\n', "tool.uv.python-install-dir"),
+    ('[tool.uv]\nkeyring-provider = "subprocess"\n', "tool.uv.keyring-provider"),
+    ('[[tool.uv.index]]\nname = "corp"\nurl = "https://corp.example/simple"\n', "tool.uv.index"),
+    ('[tool.uv.pip]\ntarget = "lib"\n', "tool.uv.pip.target"),
+    ('[tool.uv.sources]\nlib = { path = "../lib" }\n', "tool.uv.sources.lib"),
+    ('[tool.uv.sources]\nlib = [{ path = "../lib", marker = "sys_platform == \'win32\'" }]\n',
+     "tool.uv.sources.lib"),
+    ('[tool.uv.sources]\nlib = { git = "file:///C:/repos/lib" }\n', "tool.uv.sources.lib"),
+    ('[tool.uv.sources]\nlib = { url = "file:///C:/store/lib.whl" }\n', "tool.uv.sources.lib"),
+    ('[tool.uv.workspace]\nmembers = ["../*"]\n', "tool.uv.workspace.members"),
+    ('[tool.uv]\ndev-dependencies = ["x @ file:///C:/store/x.whl"]\n', "tool.uv.dev-dependencies"),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("toml", "key"), REACHING)
+def test_a_project_setting_that_reaches_beyond_it_is_refused(d, project, fake, toml, key):
+    """Each uv call refuses it, a task's sync included, before anything starts; the error
+    names the key, never its value."""
+    add_to_pyproject(project, toml)
+    for op, params in [("storage.uv", {"args": ("lock",)}), ("storage.sync", {}),
+                       ("storage.test", {})]:  # fmt: skip
+        e = err(d.dispatch(op, scope="p", **params), "UV_CONFIG_REFUSED")
+        assert key in e.message and "S3CRET" not in e.message + e.hint
+        assert "UV_INDEX_URL" in e.hint and "toft storage show p" in e.hint
+    assert not fake.calls
+
+
+def test_a_dependency_from_a_local_file_is_refused(d, project, fake):
+    path = project / "pyproject.toml"
+    text = path.read_text("utf-8").replace(
+        "dependencies = []", 'dependencies = ["x @ file:///C:/store/x.whl"]'
+    )
+    path.write_text(text, encoding="utf-8", newline="\n")
+    e = err(d.dispatch("storage.lock", scope="p"), "UV_CONFIG_REFUSED")
+    assert "project.dependencies" in e.message and not fake.calls
+
+
+def test_a_uv_toml_in_the_project_is_checked_as_tool_uv_is(d, project, fake):
+    (project / "uv.toml").write_text('index-url = "https://x.example"\n', encoding="utf-8")
+    e = err(d.dispatch("storage.sync", scope="p"), "UV_CONFIG_REFUSED")
+    assert "uv.toml index-url" in e.message
+    (project / "uv.toml").write_text('resolution = "lowest-direct"\n', encoding="utf-8")
+    ok(d.dispatch("storage.sync", scope="p"))
+    (project / "uv.toml").write_text("resolution = \n", encoding="utf-8")
+    e = err(d.dispatch("storage.sync", scope="p"), "BAD_PROJECT")
+    assert "uv.toml" in e.message
+
+
+@pytest.mark.parametrize(
+    "toml",
+    [
+        '[tool.uv.sources]\nlib = { path = "libs/lib", editable = true }\n',
+        '[tool.uv.sources]\nlib = { git = "https://example.com/lib", tag = "v1" }\n',
+        "[tool.uv.sources]\nlib = { workspace = true }\n"
+        '\n[tool.uv.workspace]\nmembers = ["libs/*"]\n',
+        '[tool.uv]\npackage = true\nresolution = "lowest-direct"\n',
+    ],
+)
+def test_a_setting_that_stays_in_the_project_is_kept(d, project, fake, toml):
+    add_to_pyproject(project, toml)
+    ok(d.dispatch("storage.sync", scope="p"))
+
+
+def test_a_venv_or_lock_that_is_a_link_out_is_refused(d, project, fake, tmp_path, link):
+    """uv would write through it: into another venv, a runtime's say."""
+    other = tmp_path / "other-venv"
+    other.mkdir()
+    link(project / ".venv", other)
+    e = err(d.dispatch("storage.sync", scope="p"), "UV_CONFIG_REFUSED")
+    assert ".venv" in e.message and not fake.calls
+
+
+# -- the package operations ------------------------------------------------------------------
+
+
+def test_add_runs_uv_add_then_toft_s_own_sync(d, project, fake):
+    report = ok(d.dispatch("storage.add", scope="p", packages=("polars>=1", "httpx")))
+    assert fake.argvs == [
+        ["add", "--python", PY, "--project", str(project), "--no-sync", "polars>=1", "httpx"],
+        sync(project),
+    ]
+    assert report == {"scope": "p", "packages": ["polars>=1", "httpx"], "exit_code": 0}
+
+
+def test_remove_runs_uv_remove_then_syncs(d, project, fake):
+    report = ok(d.dispatch("storage.remove", scope="p", packages=("httpx",)))
+    assert fake.argvs == [
+        ["remove", "--python", PY, "--project", str(project), "--no-sync", "httpx"],
+        sync(project),
+    ]
+    assert report["packages"] == ["httpx"] and report["exit_code"] == 0
+
+
+def test_sync_is_the_same_call_a_task_makes_first(d, project, fake):
+    report = ok(d.dispatch("storage.sync", scope="p"))
+    ok(d.dispatch("storage.test", scope="p"))
+    first, task_sync, _ = fake.calls
+    assert first.argv == task_sync.argv and first.argv[1:] == sync(project)
+    assert first.env == task_sync.env and first.hide == task_sync.hide
+    assert report == {"scope": "p", "python": PY, "exit_code": 0}
+
+
+def test_lock_runs_uv_lock(d, project, fake):
+    assert ok(d.dispatch("storage.lock", scope="p"))["exit_code"] == 0
+    assert fake.argvs == [["lock", "--python", PY, "--project", str(project)]]
+
+
+def test_upgrade_upgrades_every_package_or_the_named_ones_then_syncs(d, project, fake):
+    ok(d.dispatch("storage.upgrade", scope="p"))
+    assert fake.argvs == [["lock", "--python", PY, "--project", str(project), "--upgrade"],
+                          sync(project)]  # fmt: skip
+    fake.calls.clear()
+    report = ok(d.dispatch("storage.upgrade", scope="p", packages=("polars", "httpx")))
+    assert fake.argvs[0] == [
+        "lock", "--python", PY, "--project", str(project),
+        "--upgrade-package", "polars", "--upgrade-package", "httpx",
+    ]  # fmt: skip
+    assert fake.argvs[1] == sync(project) and report["packages"] == ["polars", "httpx"]
+
+
+def test_python_pin_pins_with_uv_then_syncs_on_the_new_python(d, project, fake):
+    def pin(call: Call) -> None:  # as uv does
+        (call.cwd / ".python-version").write_text(call.argv[3] + "\n", encoding="utf-8")
+
+    fake.does["python pin"] = pin
+    report = ok(d.dispatch("storage.python_pin", scope="p", python="3.13"))
+    assert fake.argvs == [["python", "pin", "3.13"], sync(project, "3.13")]
+    assert (project / ".python-version").read_text("utf-8") == "3.13\n"
+    assert report == {"scope": "p", "python": "3.13", "exit_code": 0}
+
+
+@pytest.mark.parametrize("version", ["3", "python3.13", "3.13.1.2", "--global", "3.x"])
+def test_python_pin_takes_a_version_only(d, project, fake, version):
+    e = err(d.dispatch("storage.python_pin", scope="p", python=version), "INVALID_PARAMS")
+    assert "3.12" in e.hint and not fake.calls
+
+
+def test_a_pin_uv_refuses_leaves_the_python_and_syncs_nothing(d, project, fake):
+    fake.exits["python pin"] = 2
+    fake.says["python pin"] = ["error: The requested Python version `3.11` is incompatible"]
+    e = err(d.dispatch("storage.python_pin", scope="p", python="3.11"), "UV_FAILED")
+    assert "exit code 2" in e.message and "incompatible" in e.message
+    assert fake.argvs == [["python", "pin", "3.11"]]
+    assert (project / ".python-version").read_text("utf-8") == "3.12\n"
+
+
+OUTDATED = [
+    {"name": "six", "version": "1.16.0", "latest_version": "1.17.0", "latest_filetype": "wheel"},
+    {"name": "httpx", "version": "0.27.0", "latest_version": "0.28.1", "latest_filetype": "wheel"},
+]
+
+
+def test_outdated_lists_installed_and_newest_versions(d, project, fake):
+    python = venv_python(project)
+    fake.writes["pip list"] = json.dumps(OUTDATED).encode()
+    report = ok(d.dispatch("storage.outdated", scope="p"))
+    assert fake.argvs == [
+        ["pip", "list", "--python", str(python), "--outdated", "--format", "json"]
+    ]
+    assert report == {
+        "scope": "p",
+        "packages": [
+            {"name": "httpx", "installed": "0.27.0", "newest": "0.28.1"},
+            {"name": "six", "installed": "1.16.0", "newest": "1.17.0"},
+        ],
+        "exit_code": 0,
+    }
+
+
+def test_outdated_needs_the_venv_and_reads_uv_s_answer(d, project, fake):
+    err(d.dispatch("storage.outdated", scope="p"), "VENV_MISSING")
+    venv_python(project)
+    fake.writes["pip list"] = b"not json"
+    e = err(d.dispatch("storage.outdated", scope="p"), "UV_OUTPUT_UNREADABLE")
+    assert "uv --version" in e.hint
+
+
+@pytest.mark.parametrize("op", ["storage.add", "storage.remove", "storage.upgrade"])
+@pytest.mark.parametrize(
+    "package", ["../lib", "C:/lib", "pkg @ https://x/p.whl", "--index-url=x", "toft", "toft-db"]
+)
+def test_a_package_is_a_plain_requirement_from_the_index(d, project, fake, op, package):
+    e = err(d.dispatch(op, scope="p", packages=("polars", package)), "INVALID_PARAMS")
+    assert e.message.startswith("package #2 is") and not fake.calls
+
+
+@pytest.mark.parametrize("op", ["storage.add", "storage.remove"])
+def test_add_and_remove_need_a_package(d, project, fake, op):
+    e = err(d.dispatch(op, scope="p", packages=()), "INVALID_PARAMS")
+    assert f"toft storage {op.split('.')[1]} p polars" in e.hint and not fake.calls
+
+
+@pytest.mark.parametrize(
+    ("op", "params", "command"),
+    [
+        ("storage.add", {"packages": ("nope",)}, "add"),
+        ("storage.remove", {"packages": ("nope",)}, "remove"),
+        ("storage.lock", {}, "lock"),
+        ("storage.upgrade", {}, "lock"),
+        ("storage.uv", {"args": ("tree",)}, "tree"),
+    ],
+)
+def test_a_uv_command_that_fails_fails_the_run_with_its_code_and_reason(
+    d, project, fake, op, params, command
+):
+    fake.exits[command] = 2
+    fake.says[command] = [
+        "Resolving dependencies...",
+        "error: Because nope was not found in the package registry, the requirements are "
+        "unsatisfiable.",
+    ]
+    e = err(d.dispatch(op, scope="p", **params), "UV_FAILED")
+    assert "exit code 2" in e.message and "nope was not found" in e.message
+    assert "above" in e.hint
+    assert [c.argv[1] for c in fake.calls] == [command]  # no sync after a failure
+
+
+def test_a_sync_that_fails_is_sync_failed_with_uv_s_reason(d, project, fake):
+    fake.exits["sync"] = 1
+    fake.says["sync"] = ["error: No interpreter found for Python 3.12"]
+    e = err(d.dispatch("storage.sync", scope="p"), "SYNC_FAILED")
+    assert "exit code 1" in e.message and "No interpreter found" in e.message
+    e = err(d.dispatch("storage.test", scope="p"), "SYNC_FAILED")  # a task's: the same
+    assert "No interpreter found" in e.message
+
+
+# -- secrets: the proxy and index variables never show -------------------------------------
+
+NETWORK = {
+    "HTTPS_PROXY": "http://proxy-user:Pr0xy-S3cret@proxy.example:3128",
+    "HTTP_PROXY": "proxy-user:Pr0xy-S3cret@proxy.example:3128",
+    "UV_INDEX_URL": "https://tok:1ndex-S3cret@mirror.example/simple",
+    "UV_INDEX": "corp=https://me:C0rp-S3cret@corp.example/T0ken-S3cret/simple",
+}
+SECRETS = ("Pr0xy-S3cret", "1ndex-S3cret", "C0rp-S3cret", "T0ken-S3cret")
+
+
+@dataclass
+class Store:
+    """A run store that keeps what it is told, logs too."""
+
+    max_log_bytes: int = 1 << 20
+    started_runs: list[RunStart] = field(default_factory=list)
+    results: list[ExecutionResult] = field(default_factory=list)
+    logs: list[RunLog | None] = field(default_factory=list)
+
+    def started(self, run: RunStart) -> None:
+        self.started_runs.append(run)
+
+    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None:
+        self.results.append(result)
+        self.logs.append(log)
+
+    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None:
+        raise AssertionError("nothing is cancelled here")
+
+
+@pytest.fixture
+def recorded(home, project) -> Iterator[tuple[Dispatcher, Store]]:
+    store = Store()
+    with Dispatcher(TenantContext.at(home, "acme"), {}, store) as d:
+        d.register(STORAGE)
+        yield d, store
+
+
+SAYS = """\
+import os, re
+for name in ("HTTPS_PROXY", "HTTP_PROXY", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_INDEX"):
+    print(name, os.environ.get(name, "-"))
+url = (os.environ.get("UV_INDEX") or os.environ["UV_EXTRA_INDEX_URL"]).split("=", 1)[-1]
+print("GET " + re.sub("//[^/@]+@", "//", url) + "/polars/")  # as uv shows one: no login
+print("error: Failed to fetch: " + url)
+print("  Caused by: proxy " + os.environ["HTTP_PROXY"] + " refused the password Pr0xy-S3cret")
+raise SystemExit(3)
+"""
+
+
+@pytest.mark.parametrize("op", ["storage.uv", "storage.add", "storage.sync", "storage.test"])
+def test_the_network_settings_never_show(recorded, monkeypatch, capsys, op):
+    """A real process stands in for uv: it prints the proxy and index variables it got, then
+    fails quoting them. They show nowhere: not in the terminal, the error, run history or the
+    run's log."""
+    d, store = recorded
+    for name, value in NETWORK.items():
+        monkeypatch.setenv(name, value)
+    real_spawn = projects.spawn
+
+    def uv(argv, *, cwd, env, **kwargs):
+        return real_spawn([sys.executable, "-c", SAYS], cwd=cwd, env=env, **kwargs)
+
+    monkeypatch.setattr(projects, "spawn", uv)
+    params: dict[str, Any] = {
+        "storage.uv": {"args": ("lock",)},
+        "storage.add": {"packages": ("polars",)},
+    }.get(op, {})
+    capsys.readouterr()
+    result = d.dispatch(op, scope="p", **params)
+    code = "SYNC_FAILED" if op in ("storage.sync", "storage.test") else "UV_FAILED"
+    e = err(result, code)
+    shown = capsys.readouterr().err
+    assert "exit code 3" in e.message and "Failed to fetch" in e.message
+    assert "HTTPS_PROXY ***" in shown and "GET ***/polars/" in shown
+    assert "UV_INDEX corp=***" in shown or "UV_EXTRA_INDEX_URL ***" in shown
+    everything = shown + json.dumps(result.to_dict()) + repr(store.started_runs)
+    everything += repr(store.results) + repr([log.text for log in store.logs if log])
+    assert store.logs[-1] is not None and "Caused by" in store.logs[-1].text
+    for secret in SECRETS:
+        assert secret not in everything, secret
+
+
+def test_the_network_settings_never_show_in_a_task_or_git_either(d, project, monkeypatch):
+    """Proxies reach a task (uv's index does not): spawn hides them from its output too."""
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        projects, "spawn", lambda argv, **kw: calls.append(tuple(kw.get("hide", ()))) or 0
+    )
+    monkeypatch.setenv("HTTPS_PROXY", NETWORK["HTTPS_PROXY"])
+    ok(d.dispatch("storage.test", scope="p"))
+    ok(d.dispatch("storage.git", scope="p", args=("status",)))
+    for hide in calls:
+        assert "Pr0xy-S3cret" in hide
+
+
+@pytest.mark.parametrize(
+    ("op", "params"),
+    [("storage.add", {"packages": ("polars",)}), ("storage.uv", {"args": ("add", "x")})],
+)
+def test_uv_add_gets_the_index_in_the_variables_it_never_writes_down(
+    d, project, fake, monkeypatch, op, params
+):
+    """uv add writes an index given as UV_INDEX or UV_DEFAULT_INDEX into the project's
+    pyproject.toml (as [[tool.uv.index]], which git keeps): it gets the same index as
+    UV_INDEX_URL and UV_EXTRA_INDEX_URL, which it never writes down. Every other uv call
+    gets main's variables as they are."""
+    monkeypatch.setenv("UV_DEFAULT_INDEX", "https://default.example/simple")
+    monkeypatch.setenv("UV_INDEX", "corp=https://corp.example/simple https://more.example/s")
+    monkeypatch.setenv("UV_EXTRA_INDEX_URL", "https://extra.example/simple")
+    ok(d.dispatch(op, scope="p", **params))
+    add, *others = fake.calls
+    assert add.argv[1] == "add"
+    index = {k: v for k, v in add.env.items() if k.startswith("UV_") and "INDEX" in k}
+    assert index == {
+        "UV_INDEX_URL": "https://default.example/simple",
+        "UV_EXTRA_INDEX_URL": "https://corp.example/simple https://more.example/s "
+        "https://extra.example/simple",
+    }
+    for call in others:  # the sync
+        assert call.env["UV_INDEX"].startswith("corp=") and "UV_INDEX_URL" not in call.env
+
+
+def test_history_keeps_the_command_and_exit_code_never_the_words(recorded, fake):
+    d, store = recorded
+    ok(d.dispatch("storage.uv", scope="p", args=("add", "s3cret-name")))
+    fake.exits["lock"] = 5
+    err(d.dispatch("storage.uv", scope="p", args=("lock", "--upgrade-package", "x")), "UV_FAILED")
+    ok(d.dispatch("storage.add", scope="p", packages=("polars",)))
+    first, second, third = store.started_runs
+    assert first.params["args"] == "<2 not recorded>"
+    passed, failed, added = store.results
+    assert dict(passed.report) == {"command": "add", "exit_code": 0}
+    assert "exit code 5" in failed.errors[0].message
+    assert dict(added.report) == {"exit_code": 0}
+    assert "s3cret" not in repr(store.started_runs) + repr(store.results)
+
+
+# -- refusals every operation shares ---------------------------------------------------------
+
+OPERATIONS = [
+    ("storage.uv", {"args": ("lock",)}),
+    ("storage.add", {"packages": ("polars",)}),
+    ("storage.remove", {"packages": ("polars",)}),
+    ("storage.sync", {}),
+    ("storage.lock", {}),
+    ("storage.upgrade", {}),
+    ("storage.outdated", {}),
+    ("storage.python_pin", {"python": "3.13"}),
+]
+
+
+def add_runtime_row(home: Path, name: str) -> None:
+    moment = now()
+    row = ScopeRow(
+        id="r1", name=name, kind="runtime", status="open", alias=None, classification=None,
+        purpose=None, owner="runtimes", created_at=moment, updated_at=moment,
+    )  # fmt: skip
+    with StorageCatalog.for_tenant(TenantContext.at(home, "acme")) as cat, cat.transaction():
+        cat.add(row)
+
+
+@pytest.mark.parametrize(("operation", "params"), OPERATIONS)
+def test_every_operation_refuses_a_scope_that_is_not_a_project(
+    d, home, files, uv, fake, operation, params
+):
+    ok(d.dispatch("storage.create", scope="f"))
+    add_runtime_row(home, "py312")
+    for scope in ("f", "py312"):
+        e = err(d.dispatch(operation, scope=scope, **params), "NOT_A_PROJECT")
+        assert scope in e.message and "toft storage create NAME --kind project" in e.hint
+    err(d.dispatch(operation, scope="nope", **params), "SCOPE_NOT_FOUND")
+    assert not fake.calls
+
+
+@pytest.mark.parametrize(("operation", "params"), OPERATIONS)
+def test_without_uv_each_is_not_installed(d, project, fake, monkeypatch, operation, params):
+    venv_python(project)
+    monkeypatch.setattr(projects, "find_uv", lambda: None)
+    e = err(d.dispatch(operation, scope="p", **params), "NOT_INSTALLED")
+    assert "docs.astral.sh/uv" in e.hint
+
+
+@pytest.mark.parametrize(
+    ("operation", "params"), [op for op in OPERATIONS if op[0] != "storage.outdated"]
+)
+def test_an_archived_tenant_changes_nothing_in_a_project(home, project, fake, operation, params):
+    tenant = TenantContext.at(home, "acme", archived=True)
+    with Dispatcher(tenant, {}, NullRunStore()) as archived:
+        archived.register(STORAGE)
+        err(archived.dispatch(operation, scope="p", **params), "TENANT_ARCHIVED")
+    assert not fake.calls
+
+
+def test_the_tiers_are_the_designs():
+    tiers = {h.name: h.safety_tier for h in STORAGE.handlers}
+    assert tiers["storage.outdated"] == "S0"
+    for op in ("uv", "add", "remove", "sync", "lock", "upgrade", "python_pin"):
+        assert tiers[f"storage.{op}"] == "S1", op
+
+
+# -- in a terminal ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def cli(capsys, monkeypatch, create, uv, fake):
+    """`cli(*argv)`: the CLI's exit code, stdout and stderr in tenant acme, which holds
+    project `p` and folder `f`; nothing is a terminal unless the test says so."""
+    create("acme")
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    assert main(["storage", "create", "p", "--kind", "project"]) == 0
+    assert main(["storage", "create", "f"]) == 0
+    capsys.readouterr()
+
+    def call(*argv: str) -> tuple[int, str, str]:
+        code = main(list(argv))
+        out, err = capsys.readouterr()
+        return code, out, err
+
+    return call
+
+
+COMMANDS = [
+    (("storage", "uv", "p", "lock", "--", "--upgrade"), ["lock", "--upgrade"]),
+    (("storage", "uv", "p", "--", "tree", "--depth", "1"), ["tree", "--depth", "1"]),
+    (("storage", "add", "p", "polars", "httpx>=0.27"), ["polars", "httpx>=0.27"]),
+    (("storage", "remove", "p", "httpx"), ["httpx"]),
+    (("storage", "sync", "p"), ["sync"]),
+    (("storage", "lock", "p"), ["lock"]),
+    (("storage", "upgrade", "p", "polars"), ["--upgrade-package", "polars"]),
+    (("storage", "python-pin", "p", "3.12"), ["python", "pin", "3.12"]),
+]
+
+
+@pytest.mark.parametrize(("argv", "words"), COMMANDS)
+def test_every_command_takes_json(cli, fake, argv, words):
+    code, out, err = cli("--json", *argv)
+    assert code == 0, (out, err)
+    result = json.loads(out)
+    assert result["status"] == "success" and result["operation"] == "storage." + argv[1].replace(
+        "-", "_"
+    )
+    ran = [w for c in fake.calls for w in c.argv[1:]]
+    assert all(w in ran for w in words), ran
+
+
+def test_outdated_prints_its_packages_as_json(cli, fake):
+    root = Path(json.loads(cli("--json", "storage", "path", "p")[1])["report"]["path"])
+    venv_python(root)
+    fake.writes["pip list"] = json.dumps(OUTDATED[:1]).encode()
+    code, out, err = cli("--json", "storage", "outdated", "p")
+    assert code == 0, err
+    packages = json.loads(out)["report"]["packages"]
+    assert packages == [{"name": "six", "installed": "1.16.0", "newest": "1.17.0"}]
+
+
+def test_a_terminal_asks_for_the_package_to_add(cli, fake, monkeypatch):
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    asked: list[str] = []
+    monkeypatch.setattr("builtins.input", lambda prompt="": asked.append(prompt) or "polars")
+    code, out, err = cli("storage", "add", "p")
+    assert code == 0, err
+    assert asked and asked[0].startswith("packages")
+    assert fake.calls[0].argv[-1] == "polars"
+
+
+def test_off_a_terminal_a_missing_package_is_invalid_params(cli, fake):
+    code, out, err = cli("storage", "add", "p")
+    assert code == 2 and "INVALID_PARAMS" in err and not fake.calls
+
+
+def test_the_shell_completes_projects_for_each_operation(cli):
+    for op in ("uv", "add", "remove", "sync", "lock", "upgrade", "outdated", "python-pin"):
+        code, out, err = cli("_complete", "storage", op, "")
+        assert code == 0 and out.split() == ["p"], op  # a folder is no project
+
+
+def test_at_last_names_the_newest_project(cli, fake, monkeypatch):
+    keeper = ModuleSpec(
+        "keeper", ModuleConfig, (), shortcuts={"@last": Shortcut({"project"}, lambda d, c: "p")}
+    )
+    monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, keeper), raising=False)
+    code, out, err = cli("--json", "storage", "lock", "@last")
+    assert code == 0, err
+    assert json.loads(out)["report"]["scope"] == "p"
+
+
+def test_the_help_of_each_operation_says_what_it_does(cli, capsys):
+    def help_of(op: str) -> str:
+        with pytest.raises(SystemExit) as e:
+            main(["storage", op, "--help"])
+        assert e.value.code == 0
+        return " ".join(capsys.readouterr().out.split())
+
+    assert "Run a uv command on the project" in help_of("uv")
+    assert "Add packages from the index to the project" in help_of("add")
+    assert "Remove packages from the project" in help_of("remove")
+    assert "Make or update the project's venv" in help_of("sync")
+    assert "Update the project's uv.lock" in help_of("lock")
+    assert "Upgrade the packages in the project's uv.lock" in help_of("upgrade")
+    assert "newer releases" in help_of("outdated")
+    assert "Pin the project's Python" in help_of("python-pin")
+
+
+# -- VS Code's buttons -----------------------------------------------------------------------
+
+
+def test_each_button_runs_an_operation_there_is(d, project):
+    tasks = json.loads((project / ".vscode/tasks.json").read_text("utf-8"))
+    operations = {h.name for h in STORAGE.handlers}
+    labels = []
+    for task in tasks["tasks"]:
+        args = task["args"]
+        op = args[args.index("storage") + 1]
+        assert f"storage.{op}" in operations, args
+        labels.append(task["label"])
+    assert labels == [f"toft: {op}" for op in template.BUTTONS]
+    assert {"sync", "lock", "add"} <= set(template.BUTTONS)
+
+
+def test_the_add_button_asks_for_the_package(d, project):
+    tasks = json.loads((project / ".vscode/tasks.json").read_text("utf-8"))
+    (add,) = [t for t in tasks["tasks"] if t["label"] == "toft: add"]
+    assert add["args"][-2:] == ["p", "${input:package}"]
+    (asks,) = tasks["inputs"]
+    assert asks["id"] == "package" and asks["type"] == "promptString"
+    assert "polars" in asks["description"]
