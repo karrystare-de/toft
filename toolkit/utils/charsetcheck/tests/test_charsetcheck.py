@@ -123,6 +123,7 @@ def test_missing_url(capsys):
     assert run_util(cc, [], {}, capsys)[1]["error"]["code"] == "MISSING_SETTING"
 
 
-@pytest.mark.parametrize("code", ["MISSING_SETTING", "BAD_URL", "LOGIN_FAILED", "UNREACHABLE"])
+@pytest.mark.parametrize("code", ["MISSING_SETTING", "BAD_URL", "FILE_NOT_FOUND",
+                                  "LOGIN_FAILED", "NO_TABLE", "UNREACHABLE"])  # fmt: skip
 def test_database_refusals(code, monkeypatch, capsys):
     db_refusal_case(cc, code, monkeypatch, capsys)

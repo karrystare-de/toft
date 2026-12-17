@@ -60,6 +60,7 @@ def kit_problems(folder: Path, kind: Kind, *, toolkit_readme: str) -> list[str]:
     if kind is Kind.UTILITY:
         found += error_table_problems(script)
         found += tried_code_problems(script, folder / "tests")
+        found += unlisted_code_problems(script)
         found += unknown_key_problems(script, folder / ".env")
     else:
         found += hint_problems(script, folder / ".env")
@@ -259,6 +260,64 @@ def tried_code_problems(script: Path, tests: Path) -> list[str]:
         for row in getattr(module, "ERRORS", ())
         if not re.search(rf"\b{re.escape(row[0])}\b", text)
     ]
+
+
+# The rows every utility README has after its ERRORS table (gen_readmes.py writes them).
+COMMON_UTIL_CODES = frozenset(("PLACEHOLDER_SETTING", "BAD_SETTING", "MISSING_SETTING",
+                               "DRIVER_MISSING", "DRIVER_LOAD_FAILED", "UNEXPECTED"))  # fmt: skip
+
+
+def raised_codes(source: str) -> set[str]:
+    """The codes a utility's own code can stop with: the first argument of each
+    bad_input(...) and UtilError(...) with a literal code, and the code of each *RULES row."""
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call) and node.args:
+            name = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+            first = node.args[0]
+            choices = [first.body, first.orelse] if isinstance(first, ast.IfExp) else [first]
+            if name in ("bad_input", "UtilError"):
+                found |= {
+                    c.value
+                    for c in choices
+                    if isinstance(c, ast.Constant) and isinstance(c.value, str)
+                }
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Tuple):
+            names = [t.id for t in node.targets if isinstance(t, ast.Name)]
+            if any(n.endswith("RULES") and n != "COMMON_RULES" for n in names):
+                for row in node.value.elts:
+                    if isinstance(row, ast.Tuple) and len(row.elts) > 1:
+                        code = row.elts[1]
+                        if isinstance(code, ast.Constant) and isinstance(code.value, str):
+                            found.add(code.value)
+    return found
+
+
+NAMED_BLOCK = re.compile(
+    r"^# --- ([a-z0-9 ]+) block: begin\b.*?^# --- \1 block: end ---$", re.MULTILINE | re.DOTALL
+)
+
+
+def unlisted_code_problems(script: Path) -> list[str]:
+    """Each code a utility raises is in its ERRORS table, so its README lists it. The kit util
+    block is covered by the common rows; a named block brings its rows as <NAME>_ERRORS
+    (DB_ERRORS, S3_ERRORS...), which ERRORS must hold."""
+    text = script.read_text(encoding="utf-8")
+    own = NAMED_BLOCK.sub("", text.partition("# --- kit util: end ---")[2] or text)
+    module = load_path(f"kit_contract_{script.stem}", script)
+    listed = {row[0] for row in getattr(module, "ERRORS", ())}
+    found = [
+        f"raises {code}, which ERRORS does not list"
+        for code in sorted(raised_codes(own) - listed - COMMON_UTIL_CODES)
+    ]
+    for name, rows in sorted(vars(module).items()):
+        if name.endswith("_ERRORS") and name != "ERRORS" and isinstance(rows, tuple):
+            found += [
+                f"ERRORS leaves out {row[0]} of {name} (add *{name})"
+                for row in rows
+                if row[0] not in listed
+            ]
+    return found
 
 
 def shared_check_problems(tests: Path) -> list[str]:

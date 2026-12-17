@@ -78,6 +78,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 |---|---|---|---|
 | `BAD_INPUT` | 2 | No folder, no rule, a bad pattern or template, or a bad map. | Give a folder and --to, --map, --case, --ascii or --spaces. |
 | `COLLISION` | 1 | Two files would get one name, or a new name is taken or not allowed. | Nothing was renamed; change the rule and preview again. |
+| `FAILED` | 1 | A rename failed part way; the files not yet renamed were put back. | Check permissions and files open in other programs. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |
 | `UNEXPECTED` | 1 | an error no rule knows | the message has the error type |

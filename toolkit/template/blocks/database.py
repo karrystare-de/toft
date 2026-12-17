@@ -68,6 +68,15 @@ RULES = (
         DB_NETWORK_HINT,
     ),
 )
+# The block's rows for the carrier's ERRORS table, so its README lists every code the block
+# can stop with: ERRORS = (..., *DB_ERRORS). MISSING_SETTING is a common row already.
+DB_ERRORS = (
+    ("BAD_URL", EXIT_INPUT, f"{DB_URL} cannot be read.",
+     f"Set {DB_URL} like postgresql://user@host:5432/db."),
+    ("FILE_NOT_FOUND", EXIT_INPUT, "The SQLite file does not exist.",
+     f"Check the path in {DB_URL}: sqlite:///app.db is next to the script."),
+    *((code, exit_code, f"{meaning}.", hint) for _, code, exit_code, meaning, hint in RULES),
+)  # fmt: skip
 
 
 @dataclass(frozen=True)

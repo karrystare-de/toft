@@ -52,6 +52,8 @@ _PLACEHOLDER = re.compile(r"^<[^<>]+>$")
 _TRUE = ("1", "true", "yes", "on")
 _FALSE = ("0", "false", "no", "off")
 _SECRET_NAME = re.compile(r"(password|passwd|pwd|secret|token|apikey|accountkey|accesskey|sig)$")
+# Headers whose whole value is a credential, whatever their name ends with.
+_SECRET_HEADERS = ("authorization", "proxyauthorization", "cookie", "setcookie")
 # key=value pairs in a connection string or a query string; a query may follow a path
 # with no scheme, as in md:shop?motherduck_token=...
 _PAIR = re.compile(r"""(?:^|[;\s&?])([A-Za-z][\w.\- ]*?)\s*=\s*('[^']*'|"[^"]*"|[^;\s&]+)""")
@@ -119,6 +121,13 @@ def _decoded(value: str) -> list[str]:
     return [value, unquote(value), unquote_plus(value)]
 
 
+def secret_name(name: str) -> bool:
+    """Whether a setting, header or parameter of this name carries a secret: names ending in
+    password, secret, token, key (api, account, access) or sig, and the credential headers."""
+    plain = re.sub(r"[^a-z]", "", name.lower())
+    return bool(_SECRET_NAME.search(plain)) or plain in _SECRET_HEADERS
+
+
 def embedded_secrets(value: str) -> list[str]:
     """Credentials inside a URL (user:password@, a token as user info, ?token=) or a key=value
     string (password=..., AccountKey=..., sig=...), so they are scrubbed like any other
@@ -133,11 +142,11 @@ def embedded_secrets(value: str) -> list[str]:
                 elif parts.username:  # nats://TOKEN@host: user info alone is a token
                     found += _decoded(parts.username)
                 for name, val in parse_qsl(parts.query):
-                    if _SECRET_NAME.search(re.sub(r"[^a-z]", "", name.lower())):
+                    if secret_name(name):
                         found.append(val)
     if "=" in value:
         for name, raw in _PAIR.findall(value):
-            if _SECRET_NAME.search(re.sub(r"[^a-z]", "", name.lower())):
+            if secret_name(name):
                 found += _decoded(raw.strip("'\""))
     found = [s for s in found if s and len(s) >= MIN_SCRUB_LENGTH]
     return list(dict.fromkeys(found))
@@ -209,7 +218,9 @@ class Env:
         value = (self._environ.get(key) or "").strip()
         if _PLACEHOLDER.match(value):
             raise bad_input(
-                "PLACEHOLDER_SETTING", f"{key} still has its placeholder value.", "Edit .env."
+                "PLACEHOLDER_SETTING",
+                f"{key} still has its placeholder value.",
+                f"Set {key} in .env.",
             )
         for secret in embedded_secrets(value) if value else ():
             if secret not in self.secrets:
@@ -234,8 +245,11 @@ class Env:
     def require(self, *keys: str) -> None:
         missing = [key for key in keys if not self._raw(key)]
         if missing:
+            names = " and ".join([", ".join(missing[:-1]), missing[-1]] if missing[1:] else missing)
             raise bad_input(
-                "MISSING_SETTING", f"Missing settings: {', '.join(missing)}.", "Edit .env."
+                "MISSING_SETTING",
+                f"Missing settings: {', '.join(missing)}.",
+                f"Set {names} in .env.",
             )
 
     def integer(self, key: str, default: int, low: int = 0, high: int = 2**31) -> int:
@@ -617,6 +631,15 @@ RULES = (
         DB_NETWORK_HINT,
     ),
 )
+# The block's rows for the carrier's ERRORS table, so its README lists every code the block
+# can stop with: ERRORS = (..., *DB_ERRORS). MISSING_SETTING is a common row already.
+DB_ERRORS = (
+    ("BAD_URL", EXIT_INPUT, f"{DB_URL} cannot be read.",
+     f"Set {DB_URL} like postgresql://user@host:5432/db."),
+    ("FILE_NOT_FOUND", EXIT_INPUT, "The SQLite file does not exist.",
+     f"Check the path in {DB_URL}: sqlite:///app.db is next to the script."),
+    *((code, exit_code, f"{meaning}.", hint) for _, code, exit_code, meaning, hint in RULES),
+)  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -758,15 +781,8 @@ EXAMPLES = (
 
 ERRORS = (
     ("MISSING_SETTING", 2, "CHARSETCHECK_URL is not set.", "Set CHARSETCHECK_URL in .env."),
-    (
-        "BAD_URL",
-        2,
-        "The database URL cannot be read.",
-        "Set CHARSETCHECK_URL like postgresql://user@host:5432/db.",
-    ),
-    ("LOGIN_FAILED", 3, "The database refused the login.", DB_LOGIN_HINT),
-    ("UNREACHABLE", 1, "The database did not answer.", DB_NETWORK_HINT),
     ("MOJIBAKE", 1, "The text came back changed.", "See which character broke and the advice."),
+    *DB_ERRORS,
 )
 
 SAMPLE = "Nguyễn Văn Ánh, Phường Bến Nghé, Đà Nẵng, Huế: 1.000.000 ₫ ✓"

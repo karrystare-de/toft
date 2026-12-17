@@ -81,6 +81,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 |---|---|---|---|
 | `BAD_DATE` | 2 | A date is not ISO (2024-01-31, 2024-01 or 2024-01-31T06:00). | Fix it. |
 | `BAD_RANGE` | 2 | The end is not after the start. | Swap them. |
+| `BAD_INPUT` | 2 | --every is below 1. | Use --every 1 or more. |
 | `TOO_MANY_WINDOWS` | 2 | The plan has more windows than --max-windows. | Use a bigger --by. |
 | `BAD_TEMPLATE` | 2 | The template names an unknown placeholder. | Use {start}, {end}, ... |
 | `MISSING_TEMPLATE` | 2 | A script format needs --template. | Add --template. |

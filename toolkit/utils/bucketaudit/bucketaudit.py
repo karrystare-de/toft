@@ -50,6 +50,8 @@ _PLACEHOLDER = re.compile(r"^<[^<>]+>$")
 _TRUE = ("1", "true", "yes", "on")
 _FALSE = ("0", "false", "no", "off")
 _SECRET_NAME = re.compile(r"(password|passwd|pwd|secret|token|apikey|accountkey|accesskey|sig)$")
+# Headers whose whole value is a credential, whatever their name ends with.
+_SECRET_HEADERS = ("authorization", "proxyauthorization", "cookie", "setcookie")
 # key=value pairs in a connection string or a query string; a query may follow a path
 # with no scheme, as in md:shop?motherduck_token=...
 _PAIR = re.compile(r"""(?:^|[;\s&?])([A-Za-z][\w.\- ]*?)\s*=\s*('[^']*'|"[^"]*"|[^;\s&]+)""")
@@ -117,6 +119,13 @@ def _decoded(value: str) -> list[str]:
     return [value, unquote(value), unquote_plus(value)]
 
 
+def secret_name(name: str) -> bool:
+    """Whether a setting, header or parameter of this name carries a secret: names ending in
+    password, secret, token, key (api, account, access) or sig, and the credential headers."""
+    plain = re.sub(r"[^a-z]", "", name.lower())
+    return bool(_SECRET_NAME.search(plain)) or plain in _SECRET_HEADERS
+
+
 def embedded_secrets(value: str) -> list[str]:
     """Credentials inside a URL (user:password@, a token as user info, ?token=) or a key=value
     string (password=..., AccountKey=..., sig=...), so they are scrubbed like any other
@@ -131,11 +140,11 @@ def embedded_secrets(value: str) -> list[str]:
                 elif parts.username:  # nats://TOKEN@host: user info alone is a token
                     found += _decoded(parts.username)
                 for name, val in parse_qsl(parts.query):
-                    if _SECRET_NAME.search(re.sub(r"[^a-z]", "", name.lower())):
+                    if secret_name(name):
                         found.append(val)
     if "=" in value:
         for name, raw in _PAIR.findall(value):
-            if _SECRET_NAME.search(re.sub(r"[^a-z]", "", name.lower())):
+            if secret_name(name):
                 found += _decoded(raw.strip("'\""))
     found = [s for s in found if s and len(s) >= MIN_SCRUB_LENGTH]
     return list(dict.fromkeys(found))
@@ -207,7 +216,9 @@ class Env:
         value = (self._environ.get(key) or "").strip()
         if _PLACEHOLDER.match(value):
             raise bad_input(
-                "PLACEHOLDER_SETTING", f"{key} still has its placeholder value.", "Edit .env."
+                "PLACEHOLDER_SETTING",
+                f"{key} still has its placeholder value.",
+                f"Set {key} in .env.",
             )
         for secret in embedded_secrets(value) if value else ():
             if secret not in self.secrets:
@@ -232,8 +243,11 @@ class Env:
     def require(self, *keys: str) -> None:
         missing = [key for key in keys if not self._raw(key)]
         if missing:
+            names = " and ".join([", ".join(missing[:-1]), missing[-1]] if missing[1:] else missing)
             raise bad_input(
-                "MISSING_SETTING", f"Missing settings: {', '.join(missing)}.", "Edit .env."
+                "MISSING_SETTING",
+                f"Missing settings: {', '.join(missing)}.",
+                f"Set {names} in .env.",
             )
 
     def integer(self, key: str, default: int, low: int = 0, high: int = 2**31) -> int:
@@ -593,6 +607,10 @@ S3_RULES = (
     (r"EndpointConnectionError|Could not connect to the endpoint|ConnectTimeout|ReadTimeout",
      "UNREACHABLE", EXIT_FAILED, "S3 did not answer.", network_hint("S3_ENDPOINT")),
 )  # fmt: skip
+# The block's rows for the carrier's ERRORS table: ERRORS = (..., *S3_ERRORS).
+S3_ERRORS = tuple(
+    (code, exit_code, meaning, hint) for _, code, exit_code, meaning, hint in S3_RULES
+)
 UNITS = {"": 1, "B": 1, "K": 1024, "KB": 1024, "M": 1024**2, "MB": 1024**2, "G": 1024**3,
          "GB": 1024**3, "T": 1024**4, "TB": 1024**4}  # fmt: skip
 
@@ -681,15 +699,7 @@ EXAMPLES = (
 ERRORS = (
     ("PUBLIC", 1, "A bucket is public.", "Turn on Block Public Access or fix its policy."),
     ("WARNINGS", 1, "--strict and a bucket has warnings.", "See the warn lines."),
-    ("NO_BUCKET", 2, "The bucket does not exist.", "Check the name and S3_ENDPOINT."),
-    (
-        "LOGIN_FAILED",
-        3,
-        "S3 refused the credentials.",
-        "Check S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or S3_PROFILE.",
-    ),
-    ("DENIED", 3, "The credentials may not list buckets.", "Allow s3:ListAllMyBuckets."),
-    ("UNREACHABLE", 1, "S3 did not answer.", network_hint("S3_ENDPOINT")),
+    *S3_ERRORS,
 )
 
 

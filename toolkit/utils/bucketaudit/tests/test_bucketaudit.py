@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from s3_checks import S3_ENV, SECRET_KEY, exit_for, refusing_client
 from s3_fixtures import ENV, put, s3  # noqa: F401 - s3 is a fixture
 from tool_harness import load_util, run_util
 
@@ -121,29 +122,25 @@ def test_missing_bucket_exit_2(capsys, s3):  # noqa: F811
     assert code == 2 and result["error"]["code"] == "NO_BUCKET"
 
 
-class Refused(Exception):
-    """What botocore raises, as text: the error code and the operation."""
-
-
-@pytest.mark.parametrize(("text", "error", "exit_code"), [
-    ("An error occurred (InvalidAccessKeyId) when calling the ListBuckets operation",
-     "LOGIN_FAILED", 3),
-    ("An error occurred (AccessDenied) when calling the ListBuckets operation", "DENIED", 3),
-    ('Could not connect to the endpoint URL: "https://s3.example/"', "UNREACHABLE", 1),
-])  # fmt: skip
-def test_refusals_by_s3(monkeypatch, capsys, text, error, exit_code):
-    secret = ENV["S3_SECRET_ACCESS_KEY"]
-
-    class Client:
-        def list_buckets(self):
-            raise Refused(f"{text} (key {secret})")
-
-    monkeypatch.setattr(
-        ba, "s3_client", lambda env: env.secret("S3_SECRET_ACCESS_KEY") and Client()
-    )
-    code, result, err = audit(capsys, "--all")
-    assert (code, result["error"]["code"]) == (exit_code, error)
-    assert secret not in json.dumps(result) + err
+@pytest.mark.parametrize(
+    "code",
+    [
+        "LOGIN_FAILED",
+        "NO_BUCKET",
+        "WRONG_REGION",
+        "DENIED",
+        "NO_CREDENTIALS",
+        "NO_PROFILE",
+        "TLS_FAILED",
+        "UNREACHABLE",
+    ],
+)
+def test_refusals_by_s3(code, monkeypatch, capsys):
+    """Every bucket, so the first call is ListBuckets: what S3 says decides the code."""
+    monkeypatch.setattr(ba, "s3_client", refusing_client(code))
+    got, result, err = run_util(ba, ["--all"], S3_ENV, capsys)
+    assert (got, result["error"]["code"]) == (exit_for(code), code)
+    assert SECRET_KEY not in json.dumps(result) + err
 
 
 def test_refused_credentials_stop_the_audit_of_a_named_bucket(monkeypatch, capsys):

@@ -78,10 +78,12 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
 | `MISSING_SETTING` | 2 | CHARSETCHECK_URL is not set. | Set CHARSETCHECK_URL in .env. |
-| `BAD_URL` | 2 | The database URL cannot be read. | Set CHARSETCHECK_URL like postgresql://user@host:5432/db. |
-| `LOGIN_FAILED` | 3 | The database refused the login. | Check the user in CHARSETCHECK_URL and CHARSETCHECK_PASSWORD. |
-| `UNREACHABLE` | 1 | The database did not answer. | Check the host and port in CHARSETCHECK_URL, and whether a firewall, proxy or VPN blocks the connection. |
 | `MOJIBAKE` | 1 | The text came back changed. | See which character broke and the advice. |
+| `BAD_URL` | 2 | CHARSETCHECK_URL cannot be read. | Set CHARSETCHECK_URL like postgresql://user@host:5432/db. |
+| `FILE_NOT_FOUND` | 2 | The SQLite file does not exist. | Check the path in CHARSETCHECK_URL: sqlite:///app.db is next to the script. |
+| `LOGIN_FAILED` | 3 | The database refused the login. | Check the user in CHARSETCHECK_URL and CHARSETCHECK_PASSWORD. |
+| `NO_TABLE` | 2 | A table does not exist, or this login cannot see it. | Check the name (schema.table) and the grants. |
+| `UNREACHABLE` | 1 | The database did not answer. | Check the host and port in CHARSETCHECK_URL, and whether a firewall, proxy or VPN blocks the connection. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |
 | `UNEXPECTED` | 1 | an error no rule knows | the message has the error type |

@@ -290,6 +290,14 @@ when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
 | `certexpiry` | List the certificates of TLS endpoints and certificate files or folders that expire within N days, or already have. | check |
 | `certgen` | Make a key plus a self-signed certificate, a CSR, a local CA or a certificate signed by it. | oneshot |
 | `charsetcheck` | Database and client character sets, and a Vietnamese text round trip to catch mojibake. | check |
+| `convert` | Convert between CSV, Parquet, JSON, JSONL, Excel and Arrow, with the format taken from the file names. | oneshot |
+| `costpeek` | Cloud spend for a period from AWS Cost Explorer, Azure Cost Management or the GCP billing export, split by service, account, region or tag, with a month-end estimate and a budget check. Read-only. | oneshot |
+| `cronexplain` | A cron string in words and its next run times in your time zone, with daylight-saving gaps named. | oneshot |
+| `csvdoctor` | Detect a CSV's encoding, BOM, delimiter and quoting, list broken rows, and write a repaired UTF-8 copy. | oneshot |
+| `curlconvert` | Turns a curl command into Python requests code, and a requests call back into curl, keeping secrets out of the generated code. | oneshot |
+| `dataprofile` | Per-column statistics for CSV, Parquet, JSON or Excel: nulls, distinct counts, min/max, top values and pattern shapes like 999-AAA. | oneshot |
+| `dbspace` | Largest tables and indexes, and tablespace, file or database use, with a fill limit. | check |
+| `ddldump` | Export the DDL of tables, views, routines, triggers, sequences and grants of a schema to files. | check |
 
 ## Adding a kit
 

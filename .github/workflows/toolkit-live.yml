@@ -191,23 +191,53 @@ jobs:
           # The server takes a while to start; it runs with no authentication, so there is no
           # wrong password to try.
           LIVE_WAIT=180 bash toolkit/template/live.sh trino 0 --all
-      - name: Database utilities (charsetcheck)
+      - name: Database utilities (charsetcheck, dbspace, ddldump)
         env:
           PG_URL: postgresql://postgres@127.0.0.1:5432/demo
-          MY_URL: mysql://root@127.0.0.1:3306/mysql
-          MS_URL: mssql://sa@127.0.0.1:1433/master
+          MY_URL: mysql://root@127.0.0.1:3306/kit
+          MS_URL: mssql://sa@127.0.0.1:1433/kit
           PG_PW: "kit#Pg pw1"
           MY_PW: "kit#My pw1"
           MS_PW: "Kit#Mssql pw1"
         run: |
-          # The same utility on each engine: the URL and password come from PG_, MY_ and MS_.
+          # A database "kit" and a table on each engine, made with the drivers ddldump asks for.
+          python3 toolkit/template/with_deps.py ddldump python - <<'PY'
+          import os
+          import psycopg, pymssql, pymysql
+          with psycopg.connect(host="127.0.0.1", dbname="demo", user="postgres",
+                               password=os.environ["PG_PW"], autocommit=True) as con:
+              con.execute("create table if not exists orders (id int primary key, name text)")
+          con = pymysql.connect(host="127.0.0.1", user="root", password=os.environ["MY_PW"],
+                                autocommit=True)
+          with con.cursor() as cur:
+              cur.execute("create database if not exists kit character set utf8mb4")
+              cur.execute("create table if not exists kit.orders (id int primary key, name varchar(20))")
+          con.close()
+          con = pymssql.connect(server="127.0.0.1", user="sa", password=os.environ["MS_PW"],
+                                autocommit=True)
+          cur = con.cursor()
+          cur.execute("if db_id('kit') is null create database kit")
+          cur.execute("use kit")
+          cur.execute("if object_id('dbo.orders') is null "
+                      "create table dbo.orders (id int primary key, name nvarchar(20))")
+          con.close()
+          PY
+          # The same utilities on each engine: the URL and password come from PG_, MY_ and MS_.
           for engine in PG MY MS; do
             url_var="${engine}_URL"; pw_var="${engine}_PW"
-            export CHARSETCHECK_URL=${!url_var} CHARSETCHECK_PASSWORD=${!pw_var}
+            for kit in CHARSETCHECK DBSPACE DDLDUMP; do
+              export ${kit}_URL=${!url_var} ${kit}_PASSWORD=${!pw_var}
+            done
             bash toolkit/template/live.sh charsetcheck 0
+            bash toolkit/template/live.sh dbspace 0
+            bash toolkit/template/live.sh ddldump 0 --out "$RUNNER_TEMP/ddl-$engine"
+            bash toolkit/template/live.sh ddldump 2 --out "$RUNNER_TEMP/ddl-$engine"
+            CHARSETCHECK_PASSWORD=wrong bash toolkit/template/live.sh charsetcheck 3
+            DBSPACE_PASSWORD=wrong bash toolkit/template/live.sh dbspace 3
           done
-          CHARSETCHECK_URL=$PG_URL CHARSETCHECK_PASSWORD=wrong \
-            bash toolkit/template/live.sh charsetcheck 3
+          grep -q 'CREATE TABLE "public"."orders"' "$RUNNER_TEMP/ddl-PG/public/table/orders.sql"
+          grep -qi 'CREATE TABLE `orders`' "$RUNNER_TEMP/ddl-MY/kit/table/orders.sql"
+          grep -q 'CREATE TABLE \[dbo\].\[orders\]' "$RUNNER_TEMP/ddl-MS/dbo/table/orders.sql"
 
   nosql:
     name: Toolkit live runs (NoSQL)

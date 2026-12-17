@@ -258,3 +258,10 @@ def test_since_forms():
     assert af.since_time("2026-12-01", now).tzinfo == af.dt.UTC
     with pytest.raises(af.UtilError):
         af.since_time("yesterday", now)
+
+
+def test_a_bad_since_exits_2(monkeypatch, capsys):
+    fake = FakeAirflow(v2_routes())
+    monkeypatch.setattr(af, "open_url", fake)
+    code, data, _ = run_util(af, ["--since", "yesterday-ish"], ENV, capsys)
+    assert (code, data["error"]["code"]) == (2, "BAD_INPUT")

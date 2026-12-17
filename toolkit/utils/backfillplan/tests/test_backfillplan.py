@@ -119,6 +119,7 @@ def test_settings_give_the_unit_and_the_limit(capsys):
         (["2024-01-01", "2024-01-03", "--as", "bash"], "MISSING_TEMPLATE"),
         (["2024-01-01", "2034-01-01", "--by", "hour"], "TOO_MANY_WINDOWS"),
         (["2024-01-01"], "BAD_DATE"),
+        (["2024-01-01", "2024-01-03", "--every", "0"], "BAD_INPUT"),
     ],
 )
 def test_bad_input_exits_2(capsys, argv, error):

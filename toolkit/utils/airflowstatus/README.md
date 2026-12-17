@@ -85,6 +85,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `MISSING_SETTING` | 2 | AIRFLOW_URL is not set. | Set AIRFLOW_URL in .env. |
 | `NOT_AIRFLOW` | 2 | The URL has no Airflow REST API. | Check AIRFLOW_URL and its path. |
 | `NO_DAG` | 2 | The DAG does not exist. | Check the name, or use a pattern. |
+| `BAD_INPUT` | 2 | --since is not like 24h, 7d, 90m or a date. | e.g. --since 2026-12-01. |
 | `LOGIN_FAILED` | 3 | Airflow refused the login or token. | Check AIRFLOW_USER and AIRFLOW_PASSWORD, or AIRFLOW_TOKEN. |
 | `DENIED` | 3 | The login may not read this. | Ask for the Viewer role. |
 | `UNREACHABLE` | 1 | Airflow did not answer. | Check AIRFLOW_URL, and whether a firewall, proxy or VPN blocks the connection. |

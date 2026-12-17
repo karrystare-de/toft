@@ -504,4 +504,70 @@ UTIL_NOTES: dict[str, list[str]] = {
         "that one breaks it is a warning, because `N'...'` and NVARCHAR are the fix.",
         "**Nothing is stored:** it selects the text back, so it is safe on production.",
     ],
+    "convert": [
+        "**Formats come from the file names:** CSV, TSV, Parquet, JSON, JSON Lines, Excel and "
+        "Arrow/Feather. Globs read many files as one table.",
+        "**Safe by default:** an existing output needs `--force`, outputs are written to a "
+        "staged file first, and Excel output over 1,048,575 rows is refused before writing.",
+    ],
+    "costpeek": [
+        "**Sources:** AWS Cost Explorer (`ce:GetCostAndUsage`, USD 0.01 per request, about one "
+        "request per run), Azure Cost Management query API on `COSTPEEK_AZURE_SCOPE` (Cost "
+        "Management Reader), and the GCP billing export in BigQuery (`COSTPEEK_GCP_TABLE`; the "
+        "query is billed to `COSTPEEK_GCP_PROJECT` and scans the export).",
+        "**Numbers:** AWS unblended cost, Azure actual cost, GCP cost plus credits. Cost data "
+        "lags by up to a day, so today's figure is incomplete.",
+        "**Estimate and budget:** for this month the estimate is a straight line (spend so "
+        "far / days so far x days in the month). `--budget` judges the estimate when there is "
+        "one, otherwise the period's total.",
+    ],
+    "cronexplain": [
+        "**Format:** five fields (minute, hour, day of month, month, day of week) with `*`, "
+        "lists, ranges, steps and names (`MON-FRI`, `JAN`), or `@hourly`, `@daily`, "
+        "`@weekly`, `@monthly`, `@yearly`. A leading `CRON_TZ=Zone` is understood. Quartz "
+        "strings with seconds are refused with a hint.",
+        "**Day rule:** when both day of month and day of week are restricted, either one is "
+        "enough (`0 0 13 * 5` is the 13th and every Friday), as in Vixie cron.",
+        "**Daylight saving:** a run time the clocks skip is listed as skipped. Exit 1 when the "
+        "string matches no date (`0 0 31 2 *`).",
+    ],
+    "csvdoctor": [
+        "**Never changes the original.** `--fix` writes `<name>.fixed.csv` (UTF-8, `\\n`, the "
+        "same delimiter) and `<name>.rejects.csv` with the line number of each broken row.",
+        "**Vietnamese files from old Windows tools** are often cp1258 or cp1252; when the "
+        "guessed encoding shows wrong letters, pass `--encoding cp1258`.",
+        "**For Excel,** add `--bom`: Excel needs the byte order mark to read UTF-8 accents.",
+        "**A broken row** usually has a delimiter or a line break inside a value that was not "
+        "quoted; fix the export to quote text, or repair the rows listed in the rejects file.",
+    ],
+    "curlconvert": [
+        "**Copy as cURL:** browsers copy requests with many headers (cookies, `sec-ch-*`); "
+        "the code keeps them all, so delete the ones the API does not need.",
+        "**Secrets:** `Authorization`, `Cookie`, API key headers and `-u` passwords become "
+        "`os.environ[...]` lookups and are hidden in the output; set those variables before "
+        "running the code, or pass `--keep-secrets`.",
+        "**Supported:** `-X -H -d --data-raw --data-binary --data-urlencode --json -F -u -b "
+        "-A -e -k -L -G -m -x --url`. Other options stop with `UNSUPPORTED` and name the "
+        "option. `--to-curl` reads literal values only.",
+    ],
+    "dataprofile": [
+        "**One pass per file:** counts, nulls, distinct values, min and max, mean, the most "
+        "common values and the value shapes (`999-AAA`), so odd formats stand out.",
+        "**Old encodings:** `--encoding cp1258` (or latin-1) for exports from older systems.",
+    ],
+    "dbspace": [
+        "**Limits:** Oracle tablespaces and SQL Server files with a maximum size have a known "
+        "limit and can fail the check; PostgreSQL, MySQL and SQLite show size only.",
+        "**Oracle without `SELECT_CATALOG_ROLE`** shows the login's own segments, with a warning.",
+    ],
+    "ddldump": [
+        "**Layout:** `<out>/<schema>/<kind>/<object>.sql`, plus `_all.sql` with everything in "
+        "creation order (sequences, tables, indexes, views, routines, triggers, grants). Dump two "
+        "environments and compare them with `diff -r`.",
+        "**Where the DDL comes from:** Oracle `DBMS_METADATA` (storage clauses left out), MySQL "
+        "`SHOW CREATE`; PostgreSQL and SQL Server tables are rebuilt from the catalog (columns, "
+        "defaults, identity, keys), so storage options and partitions are not included.",
+        "**Objects it cannot read** (wrapped code, missing rights) are listed and the run exits "
+        "1; every other file is still written.",
+    ],
 }

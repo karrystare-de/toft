@@ -397,3 +397,26 @@ def test_self_test_runs_the_offline_check(capsys, monkeypatch, tmp_path):
     assert _run(work, ["--json", "--self-test"], self_check=check) == 0
     data = json.loads(capsys.readouterr().out)
     assert data["result"] == {"checked": True, "self_test": "ok"}
+
+
+def test_a_missing_setting_names_the_keys_to_set():
+    with pytest.raises(ku.UtilError) as caught:
+        ku.Env({"KIT_URL": "x"}).require("KIT_URL", "KIT_USER", "KIT_OUT")
+    assert caught.value.code == "MISSING_SETTING"
+    assert caught.value.hint == "Set KIT_USER and KIT_OUT in .env."
+
+
+def test_a_placeholder_names_the_key_to_edit():
+    with pytest.raises(ku.UtilError) as caught:
+        ku.Env({"KIT_URL": "<url>"}).get("KIT_URL")
+    assert caught.value.hint == "Set KIT_URL in .env."
+
+
+@pytest.mark.parametrize(
+    ("name", "secret"),
+    [("X-Auth-Token", True), ("access_token", True), ("Authorization", True), ("Cookie", True),
+     ("X-Api-Key", True), ("db.password", True), ("sig", True), ("page", False),
+     ("Content-Type", False), ("token_type", False), ("X-Request-Id", False)],
+)  # fmt: skip
+def test_secret_name_knows_the_names_that_carry_secrets(name, secret):
+    assert ku.secret_name(name) is secret

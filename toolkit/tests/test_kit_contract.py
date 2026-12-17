@@ -182,6 +182,13 @@ BREAKS = [
         '"Set GIZMO_WORDS."),)',
         "the hint of ERRORS code NO_WORDS names GIZMO_WORDS, which .env does not have",
     ),
+    (
+        UTILITY,
+        "gizmo.py",
+        'raise bad_input("NO_WORDS", "No word was given.", "Give at least one word.")',
+        'raise bad_input("NO_WORD", "No word was given.", "Give at least one word.")',
+        "raises NO_WORD, which ERRORS does not list",
+    ),
 ]
 
 

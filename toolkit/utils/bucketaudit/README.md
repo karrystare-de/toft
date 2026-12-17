@@ -85,9 +85,13 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 |---|---|---|---|
 | `PUBLIC` | 1 | A bucket is public. | Turn on Block Public Access or fix its policy. |
 | `WARNINGS` | 1 | --strict and a bucket has warnings. | See the warn lines. |
-| `NO_BUCKET` | 2 | The bucket does not exist. | Check the name and S3_ENDPOINT. |
-| `LOGIN_FAILED` | 3 | S3 refused the credentials. | Check S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or S3_PROFILE. |
-| `DENIED` | 3 | The credentials may not list buckets. | Allow s3:ListAllMyBuckets. |
+| `LOGIN_FAILED` | 3 | S3 refused the credentials. | Check S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY. |
+| `NO_BUCKET` | 2 | The bucket does not exist. | Check the bucket name and S3_ENDPOINT. |
+| `WRONG_REGION` | 2 | The bucket lives in another region. | Set S3_REGION to its region. |
+| `DENIED` | 3 | The credentials may not do this. | Check the IAM and bucket policies. |
+| `NO_CREDENTIALS` | 2 | No AWS credentials were found. | Set S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or S3_PROFILE. |
+| `NO_PROFILE` | 2 | The AWS profile does not exist. | Check S3_PROFILE against ~/.aws/config. |
+| `TLS_FAILED` | 2 | The TLS connection failed. | Check S3_ENDPOINT (http or https) and S3_CA. |
 | `UNREACHABLE` | 1 | S3 did not answer. | Check S3_ENDPOINT, and whether a firewall, proxy or VPN blocks the connection. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |
