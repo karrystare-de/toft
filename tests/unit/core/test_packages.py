@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 
 from toft.core.errors import HandlerError
-from toft.core.packages import normalized_name, plain_packages
+from toft.core.packages import normal, plain_packages
 
 
 def test_plain_requirements_pass_with_their_spaces_squeezed():
@@ -53,4 +53,4 @@ def test_toft_itself_is_refused(spec):
 
 
 def test_normal_is_the_one_comparable_form():
-    assert normalized_name("Foo_Bar.baz") == "foo-bar-baz"
+    assert normal("Foo_Bar.baz") == "foo-bar-baz"

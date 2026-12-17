@@ -13,7 +13,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
-def normalized_name(name: str) -> str:
+def normal(name: str) -> str:
     """A project name in its one comparable form (PEP 503)."""
     return re.sub(r"[-_.]+", "-", name).lower()
 
@@ -35,7 +35,7 @@ def plain_packages(specs: Iterable[str], *, flag: str) -> tuple[str, ...]:
                 "Name a package from the index, with an optional version: polars, "
                 "'requests>=2.31'. Paths, URLs and options are not taken.",
             )
-        named = normalized_name(name[0])
+        named = normal(name[0])
         if named == "toft" or named.startswith("toft-"):
             raise _invalid(
                 f"{flag} #{i} is part of toft, not a plain package",
