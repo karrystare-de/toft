@@ -18,8 +18,8 @@ from toft.api import Item, OperationError, Rows
 from toft.contracts import Issue
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
-from toft.dispatch import Handler, ModuleSpec, Outcome, Request
-from toft.session import SHORTCUTS, Session, Shortcut
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request, Shortcut
+from toft.session import Session
 
 from .conftest import PROBE
 
@@ -65,6 +65,13 @@ PICKS = ModuleSpec("picks", ModuleConfig, (Pick, Recent))
 def picks(monkeypatch) -> ModuleSpec:
     monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, PROBE, PICKS), raising=False)
     return PICKS
+
+
+def filled(monkeypatch, **shortcuts: Shortcut) -> None:
+    """A module that fills shortcut words (`last=` fills `@last`), registered beside picks."""
+    words = {"@" + word.replace("_", "-"): found for word, found in shortcuts.items()}
+    keeper = ModuleSpec("keeper", ModuleConfig, (), shortcuts=words)
+    monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, keeper), raising=False)
 
 
 def sessions_recorded(home: Path) -> int:
@@ -158,7 +165,7 @@ def test_at_last_is_resolved_through_the_hook_at_the_calls_own_level(home, picks
         asked.append(complete)
         return dispatch("picks.recent").report["name"]
 
-    monkeypatch.setitem(SHORTCUTS, "@last", Shortcut(frozenset({"table"}), newest))
+    filled(monkeypatch, last=Shortcut({"table"}, newest))
     s = toft.init()
     with pytest.warns(UserWarning):
         assert s.picks.pick(table="@last").table == "newest-of-acme"
@@ -169,7 +176,7 @@ def test_at_last_is_resolved_through_the_hook_at_the_calls_own_level(home, picks
 
 
 def test_at_last_in_a_field_whose_type_it_does_not_name_is_not_available(home, picks, monkeypatch):
-    monkeypatch.setitem(SHORTCUTS, "@last", Shortcut(frozenset({"profile"}), lambda d, c: "p"))
+    filled(monkeypatch, last=Shortcut({"profile"}, lambda d, c: "p"))
     error = toft.init().dispatch("picks.pick", table="@last").errors[0]
     assert (error.code, error.message) == ("NOT_AVAILABLE", "@last names no table")
     assert error.hint == "Pass the table's name itself."

@@ -16,24 +16,26 @@ import signal
 import sys
 import threading
 from collections.abc import Callable, Sequence
+from typing import NoReturn
 
 import toft
 from toft import modules
+from toft.api import command_groups
 from toft.cli.complete import (
+    COMPLETION,
     SCRIPTS,
     SHELLS,
-    TOP_COMMANDS,
+    LazyRunner,
     NameFinder,
     Runner,
     complete,
-    groups,
-    is_bool,
     values,
 )
-from toft.cli.render import EXIT_INTERRUPTED, GLOBAL_FLAGS, flag, render
+from toft.cli.flags import GLOBALS, TOP_FLAGS, flag, is_bool, operation_flags
+from toft.cli.render import EXIT_INTERRUPTED, render
 from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.params import FieldInfo, check_cli, describe, list_type, pairs_type
+from toft.core.params import FieldInfo, cli_mismatch, describe, list_type, pairs_type
 from toft.dispatch import OperationInfo, failed_result
 from toft.session import Session, TenantCommands, operations
 
@@ -48,7 +50,7 @@ class ArgError(Exception):
 
 
 class Parser(argparse.ArgumentParser):
-    def error(self, message: str):  # argparse would print usage; this says the fix instead
+    def error(self, message: str) -> NoReturn:  # argparse prints usage; this says the fix
         hint = f"Run: {self.prog} --help"
         m = re.search(r"invalid choice: '([^']*)' \(choose from (.*)\)", message)
         if m and not message.startswith("argument -"):  # a sub-command: its name is no value
@@ -82,11 +84,9 @@ def _unknown_args(args: argparse.Namespace, extra: list[str]) -> None:
 
 
 def _valid_flags(info: OperationInfo | None) -> list[str]:
-    valid = list(GLOBAL_FLAGS)
-    for f in describe(info.params_cls) if info is not None else ():
-        if not f.positional:
-            valid += [flag(f), "--no-" + flag(f)[2:]] if is_bool(f) else [flag(f)]
-    return valid
+    if info is None:
+        return list(TOP_FLAGS)
+    return [*operation_flags(info, describe(info.params_cls)), *TOP_FLAGS]
 
 
 def _unrecognized(extra: list[str], info: OperationInfo | None, where: str) -> tuple[str, str]:
@@ -118,17 +118,12 @@ def _takes_words(info: OperationInfo | None) -> bool:
 
 
 def _globals(parser: argparse.ArgumentParser, *, top: bool) -> None:
-    # below the top level, SUPPRESS keeps a subcommand from resetting the top-level value
-    def d(value: object) -> object:
-        return value if top else argparse.SUPPRESS
-
-    parser.add_argument(
-        "--tenant", default=d(None), help="tenant (default: TOFT_TENANT, else the only one)"
-    )
-    parser.add_argument("--environment", default=d(None), help="environment, e.g. dev or prod")
-    parser.add_argument(
-        "--json", action="store_true", default=d(False), help="print the result contract as JSON"
-    )
+    """The global flags (`flags.GLOBALS`), which every command takes before or after it."""
+    for g in GLOBALS:
+        # below the top level, SUPPRESS keeps a subcommand from resetting the top-level value
+        default = (None if g.takes_value else False) if top else argparse.SUPPRESS
+        action = "store" if g.takes_value else "store_true"
+        parser.add_argument(g.spelled, action=action, default=default, help=g.help)
 
 
 def _field_help(f: FieldInfo) -> str:
@@ -189,7 +184,7 @@ def build_parser(ops: list[OperationInfo]) -> Parser:
     parser.add_argument("--version", action="store_true", help="print toft's version and exit")
     _globals(parser, top=True)
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
-    for group, members in sorted(groups(ops).items()):
+    for group, members in sorted(command_groups(ops).items()):
         gp = sub.add_parser(group, help=", ".join(sorted(members)))
         gp.set_defaults(group_parser=gp)
         _globals(gp, top=False)
@@ -201,7 +196,7 @@ def build_parser(ops: list[OperationInfo]) -> Parser:
             _globals(op, top=False)
             for f in describe(info.params_cls):
                 _add_field(op, f)
-    comp = sub.add_parser(TOP_COMMANDS[0], help="print a shell completion script")
+    comp = sub.add_parser(COMPLETION, help="print a shell completion script")
     comp.add_argument("shell", choices=SHELLS)
     return parser
 
@@ -237,7 +232,7 @@ def _prompt(f: FieldInfo, finder: NameFinder) -> str | None:
             if f.choices and answer not in options:
                 print(f"  pick 1-{len(options)} or one of: {', '.join(options)}")
                 continue
-            problem = None if f.secret else check_cli(answer, f.type)
+            problem = None if f.secret else cli_mismatch(answer, f.type)
             if problem is None:
                 return answer
             print(f"  {problem}, got {answer!r}; try again")  # never for a secret
@@ -314,7 +309,7 @@ def _ask_missing(raw: dict, fields: list[FieldInfo], finder: NameFinder) -> None
 # -- running a command -----------------------------------------------------------------------
 
 
-def _usage(operation: str, hint: str, as_json: bool, help_of: argparse.ArgumentParser) -> int:
+def _usage(operation: str, hint: str, *, as_json: bool, help_of: argparse.ArgumentParser) -> int:
     """No operation given: its group's help, or INVALID_ARGS with --json."""
     if not as_json:
         help_of.print_help(sys.stderr)
@@ -366,7 +361,11 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
             raw = _read_secrets(raw, fields)
             runner = _runner(info, args)
             # the command's own runner lists names too; a tenant command has no session
-            finder = NameFinder(modules.MODULES, ops, None, own={info.needs_tenant: runner})
+            own = LazyRunner(given=runner)
+            if info.needs_tenant:
+                finder = NameFinder(modules.MODULES, ops, in_tenant=own)
+            else:
+                finder = NameFinder(modules.MODULES, ops, in_tenant=LazyRunner(), tenantless=own)
             if not args.json and _interactive():
                 _ask_missing(raw, fields, finder)
         except HandlerError as exc:
@@ -418,16 +417,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if args.command is None:
             if args.json:
-                return _usage("toft", "Run: toft --help", True, parser)
+                return _usage("toft", "Run: toft --help", as_json=True, help_of=parser)
             parser.print_help()
             return 0
-        if args.command == TOP_COMMANDS[0]:
+        if args.command == COMPLETION:
             print(SCRIPTS[args.shell], end="")
             return 0
         info: OperationInfo | None = getattr(args, "info", None)
         if info is None:
             hint = f"Run: toft {args.command} --help"
-            return _usage(args.command, hint, args.json, args.group_parser)
+            return _usage(args.command, hint, as_json=args.json, help_of=args.group_parser)
         return _run(args, info, ops)
     except KeyboardInterrupt:
         print("interrupted", file=sys.stderr)

@@ -110,7 +110,7 @@ that way, never as its value: a value on the command line stays in the shell's h
 
 A field marked `complete` takes `@last` (and a run field `@last-run`): the newest name of its
 type, found at the call's own level. The artifacts module fills `@last` (ticket 13) and runs
-`@last-run` (ticket 09), through `toft.session.SHORTCUTS`. Until then they are
+`@last-run` (ticket 09), through `ModuleSpec.shortcuts`. Until then they are
 `NOT_AVAILABLE`, whose hint says to pass the name itself. The same words work in Python
 (`s.<module>.<operation>(name="@last")`).
 
@@ -125,7 +125,7 @@ toft completion powershell | Out-String | Invoke-Expression   # in $PROFILE
 Tab completes command groups, operations, flags, a `Literal`'s choices and the known names
 of each field's `complete` type (`--tenant` offers the active tenants), and offers `@last`
 where it is filled. A module lists the names of a type with `ModuleSpec.names`
-(`Names("tenant.list", key="tenants")`, see the dispatch README); completion dispatches
+(`NameSource("tenant.list", key="tenants")`, see the dispatch README); completion dispatches
 that operation in a session that records no run and nothing of itself, and opens one only
 when a name list needs a tenant. Completion never prints an error: a failure offers nothing.
 

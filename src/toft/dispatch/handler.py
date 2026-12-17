@@ -14,7 +14,6 @@ must tolerate a partial init.
 
 from __future__ import annotations
 
-import dataclasses
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
@@ -246,20 +245,3 @@ class OperationInfo:
     child_only: bool
     runs_in: RunsIn
     dry_run: bool
-
-
-def operation_info(handler: type[Handler]) -> OperationInfo:
-    """The record of one handler class."""
-    lines = (handler.__doc__ or "").strip().splitlines()
-    return OperationInfo(
-        name=handler.name,
-        module=handler.module,
-        safety_tier=handler.safety_tier,
-        help=lines[0].strip() if lines else "",
-        params_cls=handler.params_cls,
-        needs_tenant=handler.needs_tenant,
-        hidden=handler.hidden,
-        child_only=handler.child_only,
-        runs_in=handler.runs_in,
-        dry_run=any(f.name == "dry_run" for f in dataclasses.fields(handler.params_cls)),
-    )

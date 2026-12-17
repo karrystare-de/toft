@@ -25,7 +25,7 @@ from toft.contracts import Issue, Status
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.dispatch import Handler, ModuleSpec, Names, Outcome, Request
+from toft.dispatch import Handler, ModuleSpec, NameSource, Outcome, Request, Shortcut
 
 MARKER = "hunter2-marker-secret"  # a secret: it must appear nowhere the CLI writes
 
@@ -284,8 +284,15 @@ DEMO = ModuleSpec(
     ModuleConfig,
     (Say, RowsOp, Fail, Login, Count, FetchMany, Install, Set, Add, Seal, Tables, Visit)
     + (Import, Peek, Helper),
-    names={"table": Names("demo.tables", key="tables", where={"kept": True})},
+    names={"table": NameSource("demo.tables", key="tables", where={"kept": True})},
 )
+
+
+def fill_shortcut(monkeypatch, word: str, shortcut: Shortcut) -> None:
+    """A module that fills shortcut `word` (as artifacts will `@last`), beside demo."""
+    keeper = ModuleSpec("keeper", ModuleConfig, (), shortcuts={word: shortcut})
+    monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, keeper), raising=False)
+
 
 type Run = Callable[..., tuple[int, str, str]]
 

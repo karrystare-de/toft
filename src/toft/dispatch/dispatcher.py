@@ -57,9 +57,8 @@ from toft.dispatch.handler import (
     RunsIn,
     SafetyTier,
     Tenant,
-    operation_info,
 )
-from toft.dispatch.module import ModuleSpec
+from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
 from toft.dispatch.planner import Planner
 
 log = logging.getLogger("toft.dispatch")
@@ -189,10 +188,25 @@ class Dispatcher:
             holder = next((m.name for m in self._specs.values() if kind in m.names), None)
             if holder is not None:
                 raise _internal(
-                    "NAMES_EXIST",
+                    "NAME_SOURCE_EXISTS",
                     f"module {spec.name!r} lists the names of {kind!r}; {holder!r} already does",
                     f"One module lists each `complete` type's names, and `{holder}` lists "
                     f"{kind!r}. Remove it from `{spec.name}`, or give the field another type.",
+                )
+        for word in spec.shortcuts:
+            if word not in SHORTCUT_WORDS:
+                raise _internal(
+                    "SHORTCUT_UNKNOWN",
+                    f"module {spec.name!r} fills the shortcut {word!r}, which is none of toft's",
+                    f"Fill one of {', '.join(SHORTCUT_WORDS)}, or leave it out.",
+                )
+            holder = next((m.name for m in self._specs.values() if word in m.shortcuts), None)
+            if holder is not None:
+                raise _internal(
+                    "SHORTCUT_EXISTS",
+                    f"module {spec.name!r} fills {word}; {holder!r} already does",
+                    f"One module fills each shortcut, and `{holder}` fills {word}. Remove it "
+                    f"from `{spec.name}`.",
                 )
         config = self._configs.get(spec.name)
         if config is not None and not isinstance(config, spec.config_cls):
@@ -213,7 +227,7 @@ class Dispatcher:
         """One record per registered operation, in name order, hidden and child-only ones
         included: the CLI's help, shell completion and the facades read them."""
         with self._lock:
-            return [operation_info(h) for _, h in sorted(self._ops.items())]
+            return [_operation_info(h) for _, h in sorted(self._ops.items())]
 
     def executor_module(self) -> str | None:
         """The name of the module whose spec provides the executor, if any."""
@@ -616,6 +630,23 @@ class Dispatcher:
     def __exit__(self, *exc_info: object) -> None:
         for issue in self.close():
             log.warning("%s: %s", issue.code, issue.message)
+
+
+def _operation_info(handler: type[Handler]) -> OperationInfo:
+    """The record of one handler class, as `Dispatcher.operations()` gives it."""
+    lines = (handler.__doc__ or "").strip().splitlines()
+    return OperationInfo(
+        name=handler.name,
+        module=handler.module,
+        safety_tier=handler.safety_tier,
+        help=lines[0].strip() if lines else "",
+        params_cls=handler.params_cls,
+        needs_tenant=handler.needs_tenant,
+        hidden=handler.hidden,
+        child_only=handler.child_only,
+        runs_in=handler.runs_in,
+        dry_run=any(f.name == "dry_run" for f in dataclasses.fields(handler.params_cls)),
+    )
 
 
 def tenant_archived(name: str, operation: str) -> HandlerError:

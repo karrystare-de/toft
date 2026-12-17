@@ -5,19 +5,19 @@ dispatched with no run recorded."""
 
 from __future__ import annotations
 
-import typing
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from typing import Protocol
 
-from toft.cli.render import GLOBAL_FLAGS, OPERATION_FLAGS, flag
+from toft.api import command_groups
+from toft.cli.flags import GLOBALS, TOP_FLAGS, flag, is_bool, operation_flags
 from toft.contracts import ExecutionResult
 from toft.core.errors import HandlerError
 from toft.core.params import FieldInfo, describe, list_type
-from toft.dispatch import ModuleSpec, Names, OperationInfo
-from toft.session import SHORTCUT_WORDS, Session, TenantCommands, shortcut
+from toft.dispatch import SHORTCUT_WORDS, ModuleSpec, NameSource, OperationInfo
+from toft.session import Session, TenantCommands, filling, shortcuts_of
 
-GLOBAL_VALUES = {"--tenant": "active-tenant", "--environment": None}  # flag -> `complete` type
-TOP_COMMANDS = ["completion"]
+COMPLETION = "completion"  # the command that prints a shell's script
 SHELLS = ("bash", "zsh", "powershell")
 
 SCRIPTS = {
@@ -65,33 +65,56 @@ class Runner(Protocol):
     def close(self) -> None: ...
 
 
+@dataclass
+class LazyRunner:
+    """A runner for name lists: `given` (the caller's, which the caller closes), else one
+    `open` makes on first use, which `close()` closes; with neither, none."""
+
+    open: Callable[[], Runner] | None = None
+    given: Runner | None = None
+    _opened: Runner | None = None
+
+    def get(self) -> Runner | None:
+        if self.given is not None:
+            return self.given
+        if self._opened is None and self.open is not None:
+            self._opened = self.open()
+        return self._opened
+
+    def close(self) -> None:
+        opened, self._opened = self._opened, None
+        if opened is not None:
+            opened.close()
+
+
 class NameFinder:
     """The names of each `complete` type, from the operation its module lists them with
-    (`ModuleSpec.names`). A list that needs no tenant runs on the tenant commands' runner,
-    any other on `session()`'s (none without `session`: a tenant command has no tenant to
-    list them in). Each is opened on first use, unless `own` gives it: the caller's, which
-    the caller closes. A name list that fails gives no names: a prompt or Tab offers none."""
+    (`ModuleSpec.names`): a list that needs a tenant runs on `in_tenant`, one that needs none
+    on `tenantless` (the tenant commands' runner, by default). A name list that fails gives
+    no names: a prompt or Tab offers none. `shortcuts` are the shortcut words `specs` fill."""
 
     def __init__(
         self,
         specs: Iterable[ModuleSpec],
         ops: Iterable[OperationInfo],
-        session: Callable[[], Runner] | None,
         *,
-        own: Mapping[bool, Runner] | None = None,
+        in_tenant: LazyRunner,
+        tenantless: LazyRunner | None = None,
     ) -> None:
-        self._sources: dict[str, Names] = {k: n for s in specs for k, n in s.names.items()}
+        specs = tuple(specs)
+        self._sources: dict[str, NameSource] = {k: n for s in specs for k, n in s.names.items()}
         self._needs_tenant = {o.name: o.needs_tenant for o in ops}
-        self._session = session
-        self._runners: dict[bool, Runner] = dict(own or {})
-        self._mine: list[Runner] = []
+        self._in_tenant = in_tenant
+        self._tenantless = tenantless if tenantless is not None else LazyRunner(TenantCommands)
+        self.shortcuts = shortcuts_of(specs)
 
     def names(self, kind: str | None) -> list[str]:
         source = self._sources.get(kind) if kind else None
         if source is None:
             return []
+        needs_tenant = self._needs_tenant.get(source.operation, True)
         try:
-            runner = self._runner(self._needs_tenant.get(source.operation, True))
+            runner = (self._in_tenant if needs_tenant else self._tenantless).get()
             result = runner.dispatch(source.operation) if runner is not None else None
         except HandlerError:  # no tenant to list them in, say
             return []
@@ -107,38 +130,10 @@ class NameFinder:
             and all(r.get(k) == v for k, v in wanted)
         )
 
-    def _runner(self, needs_tenant: bool) -> Runner | None:
-        if needs_tenant not in self._runners:
-            if not needs_tenant:
-                runner: Runner = TenantCommands()
-            elif self._session is not None:
-                runner = self._session()
-            else:
-                return None
-            self._mine.append(runner)
-            self._runners[needs_tenant] = runner
-        return self._runners[needs_tenant]
-
     def close(self) -> None:
         """Close the runners it opened itself."""
-        for runner in self._mine:
-            runner.close()
-        self._mine.clear()
-
-
-def groups(ops: Iterable[OperationInfo]) -> dict[str, dict[str, OperationInfo]]:
-    """The operations the CLI offers (not hidden, not child-only), by command group."""
-    out: dict[str, dict[str, OperationInfo]] = {}
-    for o in ops:
-        if o.hidden or o.child_only:
-            continue
-        group, _, name = o.name.partition(".")
-        out.setdefault(group, {})[name] = o
-    return out
-
-
-def is_bool(f: FieldInfo) -> bool:
-    return f.type is bool or bool in typing.get_args(f.type)
+        self._in_tenant.close()
+        self._tenantless.close()
 
 
 def values(f: FieldInfo, finder: NameFinder | None) -> list[str]:
@@ -150,8 +145,8 @@ def values(f: FieldInfo, finder: NameFinder | None) -> list[str]:
 
 def _completions(f: FieldInfo, finder: NameFinder) -> list[str]:
     """Values to offer on Tab: choices, known names and the shortcut words filled for them."""
-    words = values(f, finder)
-    return words + [w for w in SHORTCUT_WORDS if f.complete and shortcut(w, f.complete)]
+    filled = [w for w in SHORTCUT_WORDS if filling(finder.shortcuts, w, f.complete)]
+    return values(f, finder) + filled
 
 
 def _join_equals(words: list[str]) -> list[str]:
@@ -186,20 +181,22 @@ def typed_tenant(words: list[str]) -> str | None:
 def _candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) -> list[str]:
     *done, cur = words or [""]
     prev = done[-1] if done else None
-    if prev in GLOBAL_VALUES:
-        return finder.names(GLOBAL_VALUES[prev])
+    takes_value = {g.spelled: g for g in GLOBALS if g.takes_value}
+    switches = {g.spelled for g in GLOBALS if not g.takes_value}
+    if prev in takes_value:
+        return finder.names(takes_value[prev].complete)
     rest, skip = [], False
     for w in done:
         if skip:
             skip = False
-        elif w in GLOBAL_VALUES:
+        elif w in takes_value:
             skip = True
-        elif w != "--json":
+        elif w not in switches:
             rest.append(w)
-    tree = groups(ops)
+    tree = command_groups(ops)
     if not rest:
-        return [*sorted(tree), *TOP_COMMANDS, *GLOBAL_FLAGS]
-    if rest[0] == "completion":
+        return [*sorted(tree), COMPLETION, *TOP_FLAGS]
+    if rest[0] == COMPLETION:
         return list(SHELLS) if len(rest) == 1 else []
     if rest[0] not in tree:
         return []
@@ -210,7 +207,7 @@ def _candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) 
     if info is None:
         return []
     fields = describe(info.params_cls)
-    takes_value = {flag(f): f for f in fields if not f.positional and not is_bool(f)}
+    valued = {flag(f): f for f in fields if not f.positional and not is_bool(f)}
     positional = [f for f in fields if f.positional]
     used, skip = 0, False
     listed: list[str] = []  # the words a list positional took: not offered again
@@ -218,18 +215,16 @@ def _candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) 
         if skip:
             skip = False
         elif w.startswith("-"):
-            skip = w in takes_value
+            skip = w in valued
         elif used < len(positional):
             if list_type(positional[used].type) is None:  # a list takes every word after it
                 used += 1
             else:
                 listed.append(w)
-    if prev in takes_value:
-        return _completions(takes_value[prev], finder)
+    if prev in valued:
+        return _completions(valued[prev], finder)
     if cur.startswith("-"):
-        flags = [flag(f) for f in fields if not f.positional]
-        flags += ["--no-" + flag(f)[2:] for f in fields if not f.positional and is_bool(f)]
-        return [*flags, *OPERATION_FLAGS]
+        return operation_flags(info, fields)
     if used == len(positional):
         return []
     return [c for c in _completions(positional[used], finder) if c not in listed]
@@ -239,7 +234,8 @@ def complete(words: list[str], ops: list[OperationInfo], specs: Iterable[ModuleS
     """`toft _complete WORDS...`: the candidates, read in a session that records no run and
     no record of itself, opened only when a name list needs a tenant."""
     tenant = typed_tenant(words)
-    finder = NameFinder(specs, ops, lambda: Session(tenant, record=False, runs=False))
+    session = LazyRunner(lambda: Session(tenant, record=False, runs=False))
+    finder = NameFinder(specs, ops, in_tenant=session)
     try:
         return candidates(words, ops, finder)
     finally:

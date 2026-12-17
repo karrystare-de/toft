@@ -12,12 +12,12 @@ from typing import Literal
 
 import pytest
 
-from toft.api import Facade, Item, OperationError, Rows, checked, facades, method_name
+from toft.api import Facade, Item, OperationError, Rows, command_groups, method_name, raise_or_warn
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.dispatch import Handler, ModuleSpec, Outcome, Request, operation_info
+from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -55,11 +55,20 @@ KW = ModuleSpec(
         _op("helper", child_only=True),
     ),
 )
-OPS = [operation_info(h) for h in KW.handlers]
+with Dispatcher(None, {}, NullRunStore()) as _dispatcher:
+    _dispatcher.register(KW)
+    OPS = _dispatcher.operations()
 
 
 def made(run=lambda op, **params: (op, params)) -> dict[str, Facade]:
-    return facades(OPS, run)
+    return {g: Facade(g, ops.values(), run) for g, ops in command_groups(OPS).items()}
+
+
+def test_command_groups_hold_the_operations_a_person_calls_by_group_and_name():
+    groups = command_groups(OPS)
+    assert list(groups) == ["kw"] and sorted(groups["kw"]) == ["class", "import", "list", "say"]
+    assert groups["kw"]["say"].name == "kw.say"
+    assert command_groups(OPS, needs_tenant=False) == {}  # every kw operation needs a tenant
 
 
 def test_a_method_has_a_real_keyword_only_signature_from_its_params():
@@ -125,7 +134,7 @@ def test_a_failed_call_raises_an_error_that_carries_code_message_hint_and_result
         errors=(Issue("NOPE", "it failed", "Do it right.", ErrorCategory.NOT_FOUND),),
     )
     with pytest.raises(OperationError) as e:
-        checked(failed, stacklevel=1)
+        raise_or_warn(failed, stacklevel=1)
     error = e.value
     assert isinstance(error, HandlerError)
     assert (error.code, error.message, error.hint) == ("NOPE", "it failed", "Do it right.")
@@ -143,5 +152,5 @@ def test_a_call_s_warnings_are_python_warnings_with_their_hint():
     )
     with warnings.catch_warnings(record=True) as seen:
         warnings.simplefilter("always")
-        assert checked(warned, stacklevel=1) is warned
+        assert raise_or_warn(warned, stacklevel=1) is warned
     assert [str(w.message) for w in seen] == ["CAREFUL: look out (hint: Look first.)"]

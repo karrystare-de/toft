@@ -12,9 +12,9 @@ import pytest
 
 from toft import modules
 from toft.core.config import ModuleConfig
-from toft.dispatch import ModuleSpec
+from toft.dispatch import ModuleSpec, Shortcut
 
-from .conftest import DEMO
+from .conftest import DEMO, fill_shortcut
 
 
 @pytest.fixture
@@ -77,9 +77,7 @@ def test_names_that_need_a_tenant_are_none_when_no_tenant_is_found(run, complete
 
 
 def test_a_shortcut_is_offered_where_it_is_filled(acme, complete, monkeypatch):
-    from toft.session import SHORTCUTS, Shortcut
-
-    monkeypatch.setitem(SHORTCUTS, "@last", Shortcut(frozenset({"table"}), lambda d, c: "t"))
+    fill_shortcut(monkeypatch, "@last", Shortcut({"table"}, lambda d, c: "t"))
     assert complete("demo", "say", "--table", "") == ["customers", "orders", "@last"]
     assert complete("demo", "say", "--table", "@") == ["@last"]
     assert "@last" not in complete("tenant", "show", "")  # it names no tenant

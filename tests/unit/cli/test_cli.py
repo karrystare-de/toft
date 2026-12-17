@@ -17,7 +17,9 @@ import pytest
 from toft import modules
 from toft.cli import main
 from toft.core.config import ModuleConfig
-from toft.dispatch import Dispatcher, ModuleSpec
+from toft.dispatch import Dispatcher, ModuleSpec, Shortcut
+
+from .conftest import fill_shortcut
 
 # -- commands generated from params -------------------------------------------------------------
 
@@ -277,10 +279,8 @@ def test_at_last_in_a_field_marked_complete_is_not_available_yet(acme, run):
 
 
 def test_at_last_is_resolved_through_the_hook_once_a_module_fills_it(acme, run, monkeypatch):
-    from toft.session import SHORTCUTS, Shortcut
-
-    newest = Shortcut(frozenset({"table"}), lambda dispatch, complete: f"newest-{complete}")
-    monkeypatch.setitem(SHORTCUTS, "@last", newest)
+    newest = Shortcut({"table"}, lambda dispatch, complete: f"newest-{complete}")
+    fill_shortcut(monkeypatch, "@last", newest)
     code, out, err = run("demo", "say", "@last", "--color", "red", "--table", "@last", "--json")
     report = json.loads(out)["report"]
     assert code == 0 and report["table"] == "newest-table"

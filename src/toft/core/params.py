@@ -8,6 +8,7 @@ import functools
 import json
 import math
 import re
+import types
 import typing
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -194,18 +195,23 @@ def _coerce(value: str, annotation: Any) -> Any:
     return value
 
 
-def _holds_several(annotation: Any) -> bool:
-    """Whether `annotation` is a list or a mapping type (text is no list here)."""
+def _is_container(annotation: Any, kind: type | types.UnionType) -> bool:
+    """Whether `annotation` (`tuple[int, ...]`, `Mapping[str, Any]`) is a `kind` of container
+    (`Sequence`, `Mapping`); text is no list here."""
     origin = typing.get_origin(annotation) or annotation
-    return isinstance(origin, type) and origin is not str and issubclass(origin, Sequence | Mapping)
+    return isinstance(origin, type) and origin is not str and issubclass(origin, kind)
+
+
+def _holds_several(annotation: Any) -> bool:
+    """Whether `annotation` is a list or a mapping type."""
+    return _is_container(annotation, Sequence | Mapping)
 
 
 def list_type(annotation: Any) -> Any | None:
     """The list or tuple type a field takes several values as (`tuple[int, ...]`), or None.
     The CLI takes such a field as a repeated flag, or as several positional words."""
     for a in union_members(annotation):
-        origin = typing.get_origin(a) or a
-        if isinstance(origin, type) and origin is not str and issubclass(origin, Sequence):
+        if _is_container(a, Sequence):
             return a
     return None
 
@@ -216,9 +222,8 @@ def pairs_type(annotation: Any) -> Any | None:
     if is_option_block(annotation):
         return None
     for a in union_members(annotation):
-        origin, args = typing.get_origin(a) or a, typing.get_args(a)
-        mapping = isinstance(origin, type) and issubclass(origin, Mapping)
-        if mapping and (not args or args[0] in (str, Any)):
+        args = typing.get_args(a)
+        if _is_container(a, Mapping) and (not args or args[0] in (str, Any)):
             return a
     return None
 
@@ -307,7 +312,7 @@ def cli_value(value: str | Sequence[str], annotation: Any) -> Any:
     return as_declared([w if item is None else _coerce(w, item) for w in words], annotation)
 
 
-def check_cli(text: str, annotation: Any) -> str | None:
+def cli_mismatch(text: str, annotation: Any) -> str | None:
     """None when CLI text is a value of `annotation`, else what was expected
     (`expected int`): a terminal asks again."""
     value = as_declared(cli_value(text, annotation), annotation)  # a JSON list for a tuple
@@ -328,10 +333,7 @@ def _cli_hint(key: str, annotation: Any) -> str:
             f'host=db1; or as one JSON object, e.g. {flag} \'{{"host": "db1"}}\'.'
         )
     candidates = union_members(annotation)
-    if any(
-        isinstance(o := typing.get_origin(a) or a, type) and issubclass(o, Mapping)
-        for a in candidates
-    ):
+    if any(_is_container(a, Mapping) for a in candidates):
         return f"Pass `{key}` as JSON, e.g. --{key.replace('_', '-')} '{{\"k\": 1}}'."
     if bool in candidates:
         return f"Set `{key}` to one of: true/false/yes/no/1/0."

@@ -7,15 +7,20 @@ facades here (`toft.init()`, then `toft.<group>.<operation>(...)`); see
 
 | File | What it gives |
 |---|---|
-| `__init__.py` | `Facade`, `facades`, `facade_method`, `method_name`, `command_groups`, `offered` and `wrap`. |
-| `rows.py` | `Item` and `Rows`, the results, with a plain table, an HTML table, Arrow and pandas. |
-| `errors.py` | `OperationError`, raised by a failed call, and `checked`. |
+| `__init__.py` | `Facade`, `facade_method`, `method_name`, `command_groups` and `wrap`, and the names it takes from the other two files. |
+| `rows.py` | `Item` and `Rows`, the results, with a plain table, an HTML table, Arrow and pandas; `is_table`, `text_table`, `cell` and `visible`. |
+| `errors.py` | `OperationError`, raised by a failed call, and `raise_or_warn`. |
+
+The CLI shares some of this, so a result reads the same in a terminal and in a notebook:
+`command_groups` gives it its commands, and `is_table`, `text_table` and `cell` print its
+plain output.
 
 ## Facades
 
-`facades(ops, run)` makes one `Facade` per command group from the Dispatcher's
-`operations()`. Each operation that is neither hidden nor child-only, and that runs in a
-tenant, is a method; the tenant commands run only without a tenant, so they are the CLI's
+`command_groups(ops, needs_tenant=None)` groups the Dispatcher's `operations()` by command
+group (the name before the dot), leaving out the hidden and child-only ones; a session makes
+one `Facade(group, ops, run)` per group whose operations run in a tenant
+(`needs_tenant=True`). The tenant commands run only without a tenant, so they are the CLI's
 alone (`toft tenant list`). A method:
 
 - has a real keyword-only signature: each public field of its params, with its type and
@@ -42,7 +47,7 @@ A name that is no operation gets the closest one and the full list (`AttributeEr
 
 A field marked `complete` takes `@last` (and a run field `@last-run`), as the CLI does: the
 newest name of its type at the call's own level, once the artifacts and runs modules fill
-`toft.session.SHORTCUTS` (tickets 13 and 09). Until then the call raises `NOT_AVAILABLE`,
+`ModuleSpec.shortcuts` (tickets 13 and 09). Until then the call raises `NOT_AVAILABLE`,
 whose hint says to pass the name itself.
 
 ## Results
@@ -73,5 +78,5 @@ OperationError: INVALID_PARAMS: SomeParams: unknown parameter `nmae`
 hint: Did you mean `name`? Valid parameters: name.
 ```
 
-`checked(result, stacklevel)` raises it for a failed result and warns about each warning of
-any other.
+`raise_or_warn(result, stacklevel=...)` raises it for a failed result and warns about each
+warning of any other.

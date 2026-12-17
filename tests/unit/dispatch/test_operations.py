@@ -15,7 +15,6 @@ from toft.dispatch import (
     OperationInfo,
     Outcome,
     Request,
-    operation_info,
 )
 
 
@@ -102,11 +101,6 @@ def test_hidden_child_only_runtime_and_tenantless_operations_say_so():
     assert (peek.hidden, peek.runs_in, peek.dry_run, peek.help) == (True, "runtime", False, "Peek.")
     assert (helper.child_only, helper.needs_tenant) == (True, False)
     assert helper.help == ""  # no docstring: no help
-
-
-def test_operation_info_reads_one_handler_class():
-    assert operation_info(Trim).name == "a.trim"
-    assert operation_info(Trim).dry_run is True
 
 
 def test_a_dispatcher_with_nothing_registered_has_no_operations():

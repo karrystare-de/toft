@@ -7,8 +7,8 @@ tenant a call runs in:
 
 | File | What it gives |
 |---|---|
-| `errors.py` | `HandlerError`, `ErrorCategory` and `did_you_mean`. |
-| `params.py` | `Params`, `parse`, `describe`, `sanitize`, `global_flag_clashes`, and how the CLI reads words (`cli_value`, `check_cli`, `list_type`, `pairs_type`). |
+| `errors.py` | `HandlerError`, `ErrorCategory`, `did_you_mean` and `with_names`. |
+| `params.py` | `Params`, `parse`, `describe`, `sanitize`, `global_flag_clashes`, and how the CLI reads words (`cli_value`, `cli_mismatch`, `list_type`, `pairs_type`). |
 | `config.py` | `Config`, `ModuleConfig` and `ConnectorConfig`. |
 | `ids.py` | `new_id()`: a 26-character ULID that sorts in the order it was made. |
 | `names.py` | The name rules: `validate_segment` (scopes), `validate_tenant_name` (tenants, environments), `is_reserved`, `slug`. |
@@ -28,7 +28,8 @@ An expected failure raises `HandlerError(category, CODE, message, hint=...)`:
   it never changes once it is out. A code that is not upper case is refused.
 - **message:** what went wrong. It never holds a value the caller gave: a password typed into
   the wrong field would end up in run history.
-- **hint:** how to fix it. For a name that is not known, `did_you_mean` gives the closest one.
+- **hint:** how to fix it. For a name that is not known, `did_you_mean` gives the closest one;
+  `with_names` adds every name there is (`Did you mean `demo`? Command groups: demo, sessions.`).
 
 ```python
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
@@ -119,7 +120,7 @@ several positional words), each read as the item type; one word that is a JSON l
 too. A mapping field with text keys takes `KEY=VALUE` words, or one JSON object. A VALUE is
 read as JSON only when it reads back the same: `1521`, `true` and `[1,2]` are JSON, while
 `3.10`, `01` and `True` stay text. `cli_value(words, type)` reads words as the CLI does,
-`check_cli(text, type)` says what a terminal's answer should have been (`expected int`), and
+`cli_mismatch(text, type)` says what a terminal's answer should have been (`expected int`), and
 `list_type` and `pairs_type` say whether a field takes several words or `KEY=VALUE` words:
 
 ```python

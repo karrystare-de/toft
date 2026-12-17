@@ -1,20 +1,20 @@
 """The Python facade: one `Facade` per command group, whose methods have real keyword-only
 signatures and the fields' help as their docstring, and the results they return (`Item`,
-`Rows`) or raise (`OperationError`). A session (`toft.session`) builds its facades here; see
-README.md."""
+`Rows`) or raise (`OperationError`). A session (`toft.session`) builds its facades here, and
+the CLI groups its commands and prints its tables with the same functions; see README.md."""
 
 from __future__ import annotations
 
 import inspect
 import keyword
 import sys
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable
 from typing import Any
 
-from toft.api.errors import OperationError, checked
+from toft.api.errors import OperationError, raise_or_warn
 from toft.api.rows import Item, Rows, cell, is_table, text_table, visible
 from toft.contracts import ExecutionResult
-from toft.core.errors import did_you_mean
+from toft.core.errors import with_names
 from toft.core.params import describe
 from toft.dispatch import OperationInfo
 
@@ -24,15 +24,13 @@ __all__ = [
     "OperationError",
     "Rows",
     "cell",
-    "checked",
     "command_groups",
     "facade_method",
-    "facades",
+    "is_table",
     "method_name",
-    "offered",
+    "raise_or_warn",
     "text_table",
     "visible",
-    "with_names",
     "wrap",
 ]
 
@@ -55,19 +53,21 @@ def method_name(operation: str) -> str:
     return f"{suffix}_" if keyword.iskeyword(suffix) else suffix
 
 
-def offered(ops: Iterable[OperationInfo]) -> list[OperationInfo]:
-    """The operations a person calls: neither hidden nor child-only."""
-    return [o for o in ops if not o.hidden and not o.child_only]
-
-
-def command_groups(ops: Iterable[OperationInfo]) -> dict[str, list[OperationInfo]]:
-    """Each command group a session has (an operation's name before its dot) and its
-    operations: the offered ones that run in a tenant. The tenant commands run only without
-    one (TENANT_COMMAND_IN_TENANT), so they are the CLI's alone."""
-    groups: dict[str, list[OperationInfo]] = {}
-    for o in offered(ops):
-        if o.needs_tenant:
-            groups.setdefault(o.name.partition(".")[0], []).append(o)
+def command_groups(
+    ops: Iterable[OperationInfo], *, needs_tenant: bool | None = None
+) -> dict[str, dict[str, OperationInfo]]:
+    """The operations a person calls (neither hidden nor child-only) by command group (the
+    name before the dot), each by its name after the dot: the CLI's commands. With
+    `needs_tenant`, only the operations that need a tenant (True: a session's facades) or
+    run without one (False: the tenant commands, the CLI's alone)."""
+    groups: dict[str, dict[str, OperationInfo]] = {}
+    for o in ops:
+        if o.hidden or o.child_only:
+            continue
+        if needs_tenant is not None and o.needs_tenant != needs_tenant:
+            continue
+        group, _, name = o.name.partition(".")
+        groups.setdefault(group, {})[name] = o
     return groups
 
 
@@ -108,7 +108,7 @@ class Facade:
     operation through the session: it returns `Item` or `Rows`, raises `OperationError` (code,
     message, hint) when the call failed, and warns about each of its warnings."""
 
-    def __init__(self, group: str, ops: Sequence[OperationInfo], run: Run) -> None:
+    def __init__(self, group: str, ops: Iterable[OperationInfo], run: Run) -> None:
         methods = {method_name(o.name): facade_method(o, run) for o in ops}
         self.__dict__.update(methods)
         self._group = group
@@ -127,7 +127,8 @@ class Facade:
         names = self.__dict__.get("_names", [])
         if f"{name}_" in names:
             raise AttributeError(f"`{name}` is a Python keyword: call {group}.{name}_()")
-        raise AttributeError(with_names(f"{group} has no operation {name!r}.", name, names))
+        what = f"{group} has no operation {name!r}."
+        raise AttributeError(with_names(what, name, names, "Operations"))
 
     def __repr__(self) -> str:
         lines = [f"{self._group}:"]
@@ -137,15 +138,3 @@ class Facade:
             shown = inspect.signature(method).replace(return_annotation=inspect.Signature.empty)
             lines.append(f"  {name}{shown}  {head}")
         return "\n".join(lines)
-
-
-def facades(ops: Iterable[OperationInfo], run: Run) -> dict[str, Facade]:
-    """Every command group's facade (`command_groups`), each method calling `run`."""
-    return {g: Facade(g, members, run) for g, members in command_groups(ops).items()}
-
-
-def with_names(what: str, name: str, names: Iterable[str], kind: str = "Operations") -> str:
-    """`what`, the closest of `names` to `name`, and every one of them."""
-    names = sorted(names)
-    near = did_you_mean(name, names)
-    return " ".join(part for part in (what, near, f"{kind}: {', '.join(names)}.") if part)

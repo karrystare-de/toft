@@ -38,9 +38,10 @@ class OperationError(HandlerError):
         return super().__str__() + (f"\nhint: {self.hint}" if self.hint else "")
 
 
-def checked(result: ExecutionResult, stacklevel: int) -> ExecutionResult:
+def raise_or_warn(result: ExecutionResult, *, stacklevel: int) -> ExecutionResult:
     """`result`, after raising OperationError when it failed and warning about each of its
-    warnings. `stacklevel` counts from the caller of `checked`, as for `warnings.warn`."""
+    warnings. `stacklevel` counts from the caller of `raise_or_warn`, as for
+    `warnings.warn`."""
     if not result.ok:
         raise OperationError.from_result(result)
     for w in result.warnings:

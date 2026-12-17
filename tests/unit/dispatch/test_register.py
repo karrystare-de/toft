@@ -13,10 +13,11 @@ from toft.dispatch import (
     Handler,
     HandlerError,
     ModuleSpec,
-    Names,
+    NameSource,
     NullRunStore,
     Outcome,
     Request,
+    Shortcut,
 )
 
 
@@ -113,7 +114,7 @@ def test_a_refused_module_registers_nothing():
 
 def test_a_module_names_the_complete_types_it_lists():
     d = Dispatcher(None, {}, NullRunStore())
-    listed = Names("a.echo", key="echoes", where={"status": "active"})
+    listed = NameSource("a.echo", key="echoes", where={"status": "active"})
     d.register(ModuleSpec("a", ModuleConfig, (Echo,), names={"echo": listed}))
     (spec,) = d.modules()
     assert spec.names["echo"] == listed and dict(listed.where) == {"status": "active"}
@@ -123,10 +124,42 @@ def test_a_module_names_the_complete_types_it_lists():
 
 def test_a_second_module_naming_one_complete_type_is_refused():
     d = Dispatcher(None, {}, NullRunStore())
-    d.register(ModuleSpec("a", ModuleConfig, (Echo,), names={"echo": Names("a.echo", key="x")}))
-    twice = ModuleSpec("b", ModuleConfig, (), names={"echo": Names("b.list", key="x")})
-    e = refused(twice, "NAMES_EXIST", d)
+    source = NameSource("a.echo", key="x")
+    d.register(ModuleSpec("a", ModuleConfig, (Echo,), names={"echo": source}))
+    twice = ModuleSpec("b", ModuleConfig, (), names={"echo": NameSource("b.list", key="x")})
+    e = refused(twice, "NAME_SOURCE_EXISTS", d)
     assert "'echo'" in e.message and "`a`" in e.hint
+    assert [m.name for m in d.modules()] == ["a"]
+
+
+def newest(dispatch, complete: str) -> str:
+    return "newest"
+
+
+def test_a_module_fills_the_shortcuts_it_keeps_the_names_of():
+    d = Dispatcher(None, {}, NullRunStore())
+    last = Shortcut({"table"}, newest)
+    d.register(ModuleSpec("a", ModuleConfig, (Echo,), shortcuts={"@last": last}))
+    (spec,) = d.modules()
+    assert spec.shortcuts["@last"].types == frozenset({"table"})
+    with pytest.raises(TypeError):
+        spec.shortcuts["@last-run"] = last  # read-only, like names
+
+
+def test_a_shortcut_toft_does_not_have_is_refused():
+    e = refused(
+        ModuleSpec("a", ModuleConfig, (), shortcuts={"@newest": Shortcut({"t"}, newest)}),
+        "SHORTCUT_UNKNOWN",
+    )
+    assert "'@newest'" in e.message and "@last, @last-run" in e.hint
+
+
+def test_a_second_module_filling_one_shortcut_is_refused():
+    d = Dispatcher(None, {}, NullRunStore())
+    d.register(ModuleSpec("a", ModuleConfig, (), shortcuts={"@last": Shortcut({"t"}, newest)}))
+    twice = ModuleSpec("b", ModuleConfig, (), shortcuts={"@last": Shortcut({"u"}, newest)})
+    e = refused(twice, "SHORTCUT_EXISTS", d)
+    assert "@last" in e.message and "`a`" in e.hint
     assert [m.name for m in d.modules()] == ["a"]
 
 

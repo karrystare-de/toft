@@ -18,7 +18,7 @@ from toft.core.params import (
     GLOBAL_FLAG_NAMES,
     FieldInfo,
     Params,
-    check_cli,
+    cli_mismatch,
     cli_value,
     describe,
     global_flag_clashes,
@@ -714,9 +714,9 @@ def test_list_and_pairs_types_say_how_the_cli_takes_a_field():
     assert pairs_type(Opts | None) is None  # an option block takes JSON
 
 
-def test_cli_value_and_check_cli_read_words_as_the_cli_does():
+def test_cli_value_and_cli_mismatch_read_words_as_the_cli_does():
     assert cli_value(["1", "2"], tuple[int, ...]) == (1, 2)
     assert cli_value("7", int) == 7
-    assert check_cli("7", int) is None
-    assert check_cli("seven", int) == "expected int"
-    assert check_cli("a=1", Mapping[str, int]) is None
+    assert cli_mismatch("7", int) is None
+    assert cli_mismatch("seven", int) == "expected int"
+    assert cli_mismatch("a=1", Mapping[str, int]) is None

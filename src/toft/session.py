@@ -40,14 +40,14 @@ import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import toft
 from toft import modules
-from toft.api import Facade, Item, Rows, checked, command_groups, offered, with_names, wrap
+from toft.api import Facade, Item, Rows, command_groups, raise_or_warn, wrap
 from toft.contracts import ExecutionResult, Issue
 from toft.core.config import ModuleConfig
-from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean, with_names
 from toft.core.ids import new_id
 from toft.core.names import validate_tenant_name
 from toft.core.params import describe
@@ -60,11 +60,13 @@ from toft.core.tenant import (
     toft_home,
 )
 from toft.dispatch import (
+    SHORTCUT_WORDS,
     Dispatcher,
     ModuleSpec,
     NullRunStore,
     OperationInfo,
     RunStore,
+    Shortcut,
     failed_result,
 )
 
@@ -132,53 +134,79 @@ def notebook_path() -> str | None:
     return os.environ.get(JUPYTERLAB_NOTEBOOK) or None
 
 
-type Groups = dict[str, list[OperationInfo]]
-# what a shortcut word in a field marked `complete` stands for, by word: the module that keeps
-# what it names fills its entry (artifacts `@last`, runs `@last-run`). A shortcut gets the
-# call's own dispatch (its level's) and the field's `complete` type, and gives the name.
-type Find = Callable[[Callable[..., ExecutionResult], str], str]
-
-
 @dataclass(frozen=True)
-class Shortcut:
-    """What a shortcut word (`@last`) stands for: the name `find(dispatch, complete)` gives
-    for a field of one of `types`, dispatching at the level of the call it serves. The
-    artifacts module fills `@last` (ticket 13), runs `@last-run` (ticket 09)."""
+class SessionGroups:
+    """The command groups a session reaches (`s.<group>`), each with its operations by name,
+    and `cli_only`: the groups only the CLI runs (the tenant commands, which need no tenant),
+    named so that asking a session for one says where it runs."""
 
-    types: frozenset[str]
-    find: Find
+    reached: Mapping[str, Mapping[str, OperationInfo]]
+    cli_only: frozenset[str] = frozenset()
+
+    @classmethod
+    def of(cls, ops: Sequence[OperationInfo]) -> SessionGroups:
+        """The groups of `ops`, or FACADE_NAME_CLASH for one named like toft's own
+        (`toft.RESERVED`) or a session's own, which `toft.<group>` or `s.<group>` would hide."""
+        reached = command_groups(ops, needs_tenant=True)
+        own = toft.RESERVED | SESSION_NAMES
+        taken = sorted(set(reached) & own)
+        if taken:
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "FACADE_NAME_CLASH",
+                f"command group {taken[0]!r} would hide toft.{taken[0]} or a session's own",
+                f"Rename the `{taken[0]}.*` operations: these names are toft's own: "
+                f"{', '.join(sorted(own))}.",
+            )
+        return cls(reached, frozenset(command_groups(ops, needs_tenant=False)))
+
+    def absent(self, name: str, what: str) -> str:
+        """What `s.<name>` says when it is no group reached here: where a CLI-only group
+        runs, else `what`, the closest group and every one."""
+        if name in self.cli_only:
+            return (
+                f"the {name} commands run only without a tenant, so a session has none of them: "
+                f"run them in a terminal (toft {name} --help)"
+            )
+        return with_names(what, name, self.reached, "Command groups")
 
 
-SHORTCUT_WORDS = ("@last", "@last-run")
-SHORTCUTS: dict[str, Shortcut] = {}  # word -> what fills it; a word with none is NOT_AVAILABLE
-
-
-def shortcut(word: str, complete: str | None) -> Shortcut | None:
-    """What fills shortcut `word` for a field of `complete` type; None when nothing does (the
-    shell offers it only then)."""
-    found = SHORTCUTS.get(word)
-    return found if found is not None and complete in found.types else None
+def _registered(dispatcher: Dispatcher, specs: Iterable[ModuleSpec]) -> Dispatcher:
+    """`dispatcher` with every one of `specs` registered; closed, and the refusal raised, when
+    one breaks a rule."""
+    try:
+        for spec in specs:
+            dispatcher.register(spec)
+    except BaseException:
+        _close_quietly(dispatcher)
+        raise
+    return dispatcher
 
 
 def operations(specs: Iterable[ModuleSpec] | None = None) -> list[OperationInfo]:
     """Every operation of `specs` (main's modules, `toft.modules.MODULES`, by default) as a
     Dispatcher registers them, without a session or a tenant: the CLI's parser and shell
     completion read them. A spec that breaks a rule is refused here as in a session."""
-    with Dispatcher(None, {}, NullRunStore()) as registry:
-        for spec in modules.MODULES if specs is None else specs:
-            registry.register(spec)
-        return registry.operations()
+    chosen = modules.MODULES if specs is None else specs
+    with _registered(Dispatcher(None, {}, NullRunStore()), chosen) as dispatcher:
+        return dispatcher.operations()
 
 
-def tenantless_groups(ops: Iterable[OperationInfo]) -> frozenset[str]:
-    """The command groups whose operations run only without a tenant (`tenant`): the CLI's
-    alone, as no session can run them."""
-    return frozenset(o.name.partition(".")[0] for o in offered(ops) if not o.needs_tenant)
+def shortcuts_of(specs: Iterable[ModuleSpec]) -> dict[str, Shortcut]:
+    """The shortcut words `specs` fill (`ModuleSpec.shortcuts`), each with what fills it."""
+    return {word: found for spec in specs for word, found in spec.shortcuts.items()}
 
 
-def not_available(word: str, complete: str) -> HandlerError:
-    """NOT_AVAILABLE: shortcut `word` has nothing to fill it yet, or names no `complete`."""
-    if word not in SHORTCUTS:
+def filling(shortcuts: Mapping[str, Shortcut], word: str, complete: str | None) -> Shortcut | None:
+    """What fills shortcut `word` in a field of `complete` type; None when nothing does (the
+    shell offers it only then)."""
+    found = shortcuts.get(word)
+    return found if found is not None and complete in found.types else None
+
+
+def not_available(word: str, complete: str, *, filled: bool) -> HandlerError:
+    """NOT_AVAILABLE: shortcut `word` is `filled` by no module yet, or names no `complete`."""
+    if not filled:
         message = f"{word} is not available yet"
         why = f"{word} names the newest one once toft keeps a record of what runs touched."
     else:
@@ -195,11 +223,12 @@ def resolve_shortcuts(
     info: OperationInfo | None,
     params: Mapping[str, Any],
     dispatch: Callable[..., ExecutionResult] | None,
+    shortcuts: Mapping[str, Shortcut],
 ) -> dict[str, Any]:
     """`params` with each shortcut word (`@last`, `@last-run`) in a field marked `complete`
-    replaced by the name it stands for (`SHORTCUTS`, through `dispatch`); NOT_AVAILABLE when
-    nothing fills that word, or there is no `dispatch` to ask with (a call without a tenant).
-    Other fields keep the words as they are."""
+    replaced by the name it stands for (`shortcuts`, through `dispatch`); NOT_AVAILABLE when
+    nothing fills that word for the field's type, or there is no `dispatch` to ask with (a
+    call without a tenant). Other fields keep the words as they are."""
     if info is None:
         return dict(params)
     marked = {f.name: f.complete for f in describe(info.params_cls) if f.complete}
@@ -208,27 +237,25 @@ def resolve_shortcuts(
         if key not in marked or not isinstance(value, str) or value not in SHORTCUT_WORDS:
             continue
         complete = str(marked[key])
-        fills = shortcut(value, complete)
+        fills = filling(shortcuts, value, complete)
         if fills is None or dispatch is None:
-            raise not_available(value, complete)
+            raise not_available(value, complete, filled=value in shortcuts)
         out[key] = fills.find(dispatch, complete)
     return out
 
 
 class _Facades:
     """The command groups of the operations a Dispatcher runs, each a facade made on first
-    use (`s.sessions`): what a session and its personal level have in common. `tenantless`
-    names the groups only the CLI runs (`tenant`), to say so when one is asked for."""
+    use (`s.sessions`): what a session and its personal level have in common."""
 
-    def __init__(self, groups: Groups, tenantless: frozenset[str] = frozenset()) -> None:
+    def __init__(self, groups: SessionGroups) -> None:
         self._groups = groups
-        self._tenantless = tenantless
         self._facades: dict[str, Facade] = {}
 
     @property
     def groups(self) -> frozenset[str]:
         """The command groups reached here: `s.<group>`."""
-        return frozenset(self._groups)
+        return frozenset(self._groups.reached)
 
     def dispatch(
         self, operation: str, /, value: Any = None, *, from_cli: bool = False, **params: Any
@@ -240,29 +267,32 @@ class _Facades:
     def run(self, operation: str, /, value: Any = None, **params: Any) -> Item | Rows:
         """Run `operation`: its report as `Item` or `Rows`. A failure raises `OperationError`
         (its code, message and hint); each warning is a Python warning."""
-        return wrap(checked(self.dispatch(operation, value, **params), stacklevel=2))
+        return wrap(raise_or_warn(self.dispatch(operation, value, **params), stacklevel=2))
 
     def _run_method(self, operation: str, /, **params: Any) -> Item | Rows:
         """`run` for a facade's method: its warnings point at the method's caller."""
-        return wrap(checked(self.dispatch(operation, **params), stacklevel=3))
+        return wrap(raise_or_warn(self.dispatch(operation, **params), stacklevel=3))
 
     def __getattr__(self, name: str) -> Any:
-        groups = self.__dict__.get("_groups") or {}
-        if name in groups:
+        groups: SessionGroups = self.__dict__.get("_groups") or SessionGroups({})
+        if name in groups.reached:
             facades = self.__dict__["_facades"]
             if name not in facades:
-                facades[name] = Facade(name, groups[name], self._run_method)
+                facades[name] = Facade(name, groups.reached[name].values(), self._run_method)
             return facades[name]
-        if name in self.__dict__.get("_tenantless", ()):
-            raise AttributeError(_tenantless(name))
-        what = f"{type(self).__name__} has no {name!r}."
-        raise AttributeError(with_names(what, name, groups, "Command groups"))
+        raise AttributeError(groups.absent(name, f"{type(self).__name__} has no {name!r}."))
 
     def __dir__(self) -> list[str]:
-        return [*super().__dir__(), *self.__dict__.get("_groups", {})]
+        groups = self.__dict__.get("_groups")
+        return [*super().__dir__(), *(groups.reached if groups is not None else ())]
 
 
-type Call = Callable[[str, Any, dict[str, Any], bool], ExecutionResult]
+class Call(Protocol):
+    """A call of a session at one level: `call(operation, value, params, from_cli=...)`."""
+
+    def __call__(
+        self, operation: str, value: Any, params: dict[str, Any], *, from_cli: bool = False
+    ) -> ExecutionResult: ...
 
 
 class Personal(_Facades):
@@ -270,25 +300,19 @@ class Personal(_Facades):
     personal session. `call` runs a call of the session at personal; `read_only` tells
     whether personal is only read here."""
 
-    def __init__(
-        self,
-        groups: Groups,
-        tenantless: frozenset[str],
-        call: Call,
-        read_only: Callable[[], bool],
-    ) -> None:
-        super().__init__(groups, tenantless)
+    def __init__(self, groups: SessionGroups, call: Call, read_only: Callable[[], bool]) -> None:
+        super().__init__(groups)
         self._personal_call = call
         self._read_only = read_only
 
     def dispatch(
         self, operation: str, /, value: Any = None, *, from_cli: bool = False, **params: Any
     ) -> ExecutionResult:
-        return self._personal_call(operation, value, params, from_cli)
+        return self._personal_call(operation, value, params, from_cli=from_cli)
 
     def __repr__(self) -> str:
         how = ", read-only" if self._read_only() else ""
-        return f"<toft personal level{how}: {', '.join(sorted(self._groups))}>"
+        return f"<toft personal level{how}: {', '.join(sorted(self.groups))}>"
 
 
 @dataclass(frozen=True)
@@ -340,7 +364,8 @@ class Session(_Facades):
         _refuse_unknown_modules(self._configs, self._specs)
         ops = operations(self._specs)
         self._ops = {o.name: o for o in ops}
-        super().__init__(_facade_groups(ops), tenantless_groups(ops))
+        self._shortcuts = shortcuts_of(self._specs)
+        super().__init__(SessionGroups.of(ops))
         self._notebook = notebook_path()
         self._lock = threading.RLock()
         self._called = False  # set by the first call: the tenant is fixed from then on
@@ -350,7 +375,6 @@ class Session(_Facades):
         self._retired: set[Dispatcher] = set()  # left by the session: closed after their calls
         self._personal = Personal(
             self._groups,
-            self._tenantless,
             functools.partial(self._call, personal=True),
             lambda: self.context.name != PERSONAL,
         )
@@ -391,7 +415,7 @@ class Session(_Facades):
             state = "not recorded" if self._token is None else f"expires {self._expires_at}"
         return (
             f"<toft session {self.context.name}, environment {self.context.environment}, "
-            f"token {self.token}, {state}; groups: {', '.join(sorted(self._groups))}>"
+            f"token {self.token}, {state}; groups: {', '.join(sorted(self.groups))}>"
         )
 
     # -- calls --------------------------------------------------------------------------------
@@ -415,7 +439,7 @@ class Session(_Facades):
         session's, the process's), and each call is recorded as its last."""
         level = functools.partial(self._call_plain, personal=personal)
         try:
-            params = resolve_shortcuts(self._ops.get(operation), params, level)
+            params = resolve_shortcuts(self._ops.get(operation), params, level, self._shortcuts)
         except HandlerError as exc:
             return failed_result(operation, exc)
         with _PROCESS.lock, self._lock:
@@ -618,23 +642,6 @@ def _refuse_unknown_modules(configs: Mapping[str, Any], specs: Sequence[ModuleSp
             )
 
 
-def _facade_groups(ops: Iterable[OperationInfo]) -> Groups:
-    """The command groups of `ops`, or FACADE_NAME_CLASH for one named like toft's own
-    (`toft.RESERVED`) or a session's own, which `toft.<group>` or `s.<group>` would hide."""
-    groups = command_groups(ops)
-    own = toft.RESERVED | SESSION_NAMES
-    taken = sorted(set(groups) & own)
-    if taken:
-        raise HandlerError(
-            ErrorCategory.INTERNAL,
-            "FACADE_NAME_CLASH",
-            f"command group {taken[0]!r} would hide toft.{taken[0]} or a session's own",
-            f"Rename the `{taken[0]}.*` operations: these names are toft's own: "
-            f"{', '.join(sorted(own))}.",
-        )
-    return groups
-
-
 def tenant_locked(tenant: str, wanted: str) -> HandlerError:
     """TENANT_LOCKED: a session, or a process, that made a call in `tenant` never works in
     `wanted`."""
@@ -644,14 +651,6 @@ def tenant_locked(tenant: str, wanted: str) -> HandlerError:
         f"calls were made in tenant {tenant!r} here, and a session never changes tenant",
         f"Restart the kernel (or start a new process) to work in {wanted}: what was read "
         f"from {tenant} stays in this one's memory.",
-    )
-
-
-def _tenantless(group: str) -> str:
-    """What `s.<group>` says for a group only the CLI runs."""
-    return (
-        f"the {group} commands run only without a tenant, so a session has none of them: run "
-        f"them in a terminal (toft {group} --help)"
     )
 
 
@@ -678,21 +677,16 @@ class TenantCommands:
         specs = tuple(modules.MODULES)
         configs = dict(configs or {})
         _refuse_unknown_modules(configs, specs)
-        self._dispatcher = Dispatcher(None, configs, NullRunStore())
-        try:
-            for spec in specs:
-                self._dispatcher.register(spec)
-        except BaseException:
-            _close_quietly(self._dispatcher)
-            raise
+        self._dispatcher = _registered(Dispatcher(None, configs, NullRunStore()), specs)
         self._ops = {o.name: o for o in self._dispatcher.operations()}
+        self._shortcuts = shortcuts_of(specs)
 
     def dispatch(
         self, operation: str, /, value: Any = None, *, from_cli: bool = False, **params: Any
     ) -> ExecutionResult:
         """Run `operation`; every failure is in the result, nothing is raised."""
         try:
-            params = resolve_shortcuts(self._ops.get(operation), params, None)
+            params = resolve_shortcuts(self._ops.get(operation), params, None, self._shortcuts)
         except HandlerError as exc:
             return failed_result(operation, exc)
         return self._dispatcher.dispatch(operation, value, from_cli=from_cli, **params)
@@ -794,17 +788,13 @@ def namespace_attribute(name: str, plain: Callable[[], Any]) -> Any:
     session = _PROCESS.current
     if name == "personal":
         return _the_current("toft.personal").personal
-    ops = operations()
-    groups = session.groups if session is not None else frozenset(command_groups(ops))
-    if name in groups:
+    groups = SessionGroups.of(operations())
+    if name in (session.groups if session is not None else groups.reached):
         return getattr(_the_current(f"toft.{name}"), name)
     try:
         return plain()
     except AttributeError:
-        if name in tenantless_groups(ops):
-            raise AttributeError(_tenantless(name)) from None
-        what = f"toft has no {name!r}."
-        raise AttributeError(with_names(what, name, groups, "Command groups")) from None
+        raise AttributeError(groups.absent(name, f"toft has no {name!r}.")) from None
 
 
 def namespace_names() -> list[str]:

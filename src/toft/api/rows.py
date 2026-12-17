@@ -90,8 +90,8 @@ class _Table:
                 ErrorCategory.UNSUPPORTED,
                 "NOT_INSTALLED",
                 "pandas is not installed",
-                "Use .to_arrow(), which needs nothing more; or add pandas to main's "
-                "environment: uv pip install pandas",
+                "Use .to_arrow(), which needs nothing more, or install pandas beside toft: "
+                "uv pip install pandas",
             ) from None
         return pd.DataFrame(self._records())
 

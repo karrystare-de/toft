@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from toft.contracts import ExecutionResult
 from toft.core.config import ConnectorConfig, ModuleConfig
 from toft.dispatch.handler import Handler, HandlerContext, Tenant
 
@@ -16,7 +17,7 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class Names:
+class NameSource:
     """Where the names of a `complete` type are listed, for the CLI's completion and prompts:
     `operation`, run with no params, reports a list of records under `key`; each record's
     `field` is a name. Only the records whose fields hold the values in `where` count
@@ -29,6 +30,25 @@ class Names:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "where", MappingProxyType(dict(self.where)))
+
+
+# the shortcut words a field marked `complete` takes, in the CLI and the facades
+SHORTCUT_WORDS = ("@last", "@last-run")
+
+type Dispatch = Callable[..., ExecutionResult]  # dispatch(operation, **params), at one level
+
+
+@dataclass(frozen=True)
+class Shortcut:
+    """What a shortcut word (`@last`) stands for in a field of one of `types`: the name
+    `find(dispatch, complete)` gives, dispatching at the level of the call it serves (a
+    session's own, or personal's) with the field's `complete` type."""
+
+    types: frozenset[str]
+    find: Callable[[Dispatch, str], str]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "types", frozenset(self.types))
 
 
 @dataclass(frozen=True)
@@ -47,9 +67,12 @@ class ModuleSpec:
     # the one module that runs runtime operations (runtimes): its context -> the executor. A
     # second module that sets it is refused with EXECUTOR_EXISTS.
     executor: Callable[[HandlerContext], Executor] | None = None
-    # `complete` type -> where its names are listed; one module names each type (a second is
-    # refused with NAMES_EXIST)
-    names: Mapping[str, Names] = MappingProxyType({})
+    # `complete` type -> where its names are listed; one module lists each type (a second is
+    # refused with NAME_SOURCE_EXISTS)
+    names: Mapping[str, NameSource] = MappingProxyType({})
+    # shortcut word (one of SHORTCUT_WORDS) -> what it stands for: the module that keeps what
+    # it names fills it (artifacts `@last`, runs `@last-run`); one module fills each word
+    shortcuts: Mapping[str, Shortcut] = MappingProxyType({})
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "scope", self.scope or self.name)
@@ -57,3 +80,4 @@ class ModuleSpec:
             self, "connector_configs", MappingProxyType(dict(self.connector_configs))
         )
         object.__setattr__(self, "names", MappingProxyType(dict(self.names)))
+        object.__setattr__(self, "shortcuts", MappingProxyType(dict(self.shortcuts)))

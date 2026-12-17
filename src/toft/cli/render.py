@@ -4,16 +4,18 @@ wrong."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import sys
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from toft.api import cell, text_table
+from toft.api import cell, is_table, text_table
+from toft.cli.flags import flag
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory
-from toft.core.params import GLOBAL_FLAG_NAMES, FieldInfo, is_option_block
+from toft.core.params import FieldInfo
 
 EXIT = {
     ErrorCategory.INVALID_INPUT: 2,
@@ -23,8 +25,6 @@ EXIT = {
 EXIT_PARTIAL = 5  # a partial result, or findings
 EXIT_OTHER = 1
 EXIT_INTERRUPTED = 130  # Ctrl-C, as a shell says it
-GLOBAL_FLAGS = ["--" + name for name in GLOBAL_FLAG_NAMES]
-OPERATION_FLAGS = ["--json", "--tenant", "--environment", "--help"]  # --version: the top's
 
 
 def exit_code(result: ExecutionResult) -> int:
@@ -35,17 +35,6 @@ def exit_code(result: ExecutionResult) -> int:
         return EXIT_PARTIAL
     category = result.errors[0].category if result.errors else None
     return EXIT.get(category, EXIT_OTHER) if category is not None else EXIT_OTHER
-
-
-def flag(f: FieldInfo) -> str:
-    """A field as the CLI spells it: `--display-name`, or `NAME` for a positional one."""
-    name = f.name.rstrip("_")  # `as_` (a Python keyword) is --as
-    if f.positional:
-        return name.upper()
-    # an option block named like a global flag (FileSource.json) must not take its place:
-    # --json-opts. Any other field named so is refused when its module is registered.
-    opts = name in GLOBAL_FLAG_NAMES and is_option_block(f.type)
-    return "--" + name.replace("_", "-") + ("-opts" if opts else "")
 
 
 def flagify(text: str, fields: Sequence[FieldInfo]) -> str:
@@ -68,35 +57,42 @@ def flagify(text: str, fields: Sequence[FieldInfo]) -> str:
     )
 
 
-def issue_lines(kind: str, issue: Issue, fields: Sequence[FieldInfo]) -> list[str]:
-    """`error CODE: message` (or `warning ...`), then `hint: ...` when it has one; a params
-    error names the CLI's flags."""
-    if issue.code == "INVALID_PARAMS":
+def _flagged(issue: Issue, fields: Sequence[FieldInfo]) -> Issue:
+    """A params error as the CLI says it: its fields named by their flags."""
+    if issue.code != "INVALID_PARAMS":
+        return issue
+    hint = flagify(issue.hint, fields) if issue.hint else issue.hint
+    return dataclasses.replace(issue, message=flagify(issue.message, fields), hint=hint)
 
-        def fix(text: str) -> str:
-            return flagify(text, fields)
-    else:
 
-        def fix(text: str) -> str:
-            return text
+def as_cli(result: ExecutionResult, fields: Sequence[FieldInfo]) -> ExecutionResult:
+    """`result` with every params error naming the CLI's flags (`--n`, not `n`), for the
+    plain output and `--json` alike."""
+    return dataclasses.replace(
+        result,
+        warnings=tuple(_flagged(w, fields) for w in result.warnings),
+        errors=tuple(_flagged(e, fields) for e in result.errors),
+    )
 
-    lines = [f"{kind} {issue.code}: {fix(issue.message)}"]
+
+def issue_lines(kind: str, issue: Issue) -> list[str]:
+    """`error CODE: message` (or `warning ...`), then `hint: ...` when it has one."""
+    lines = [f"{kind} {issue.code}: {issue.message}"]
     if issue.hint:
-        lines.append(f"hint: {fix(issue.hint)}")
+        lines.append(f"hint: {issue.hint}")
     return lines
 
 
 def plain(report: Mapping[str, Any]) -> str:
     """A report as a table (one list of records) or `key: value` lines, never a raw dict."""
-    if len(report) == 1:
-        ((key, only),) = report.items()
-        if isinstance(only, list | tuple) and all(isinstance(r, Mapping) for r in only):
-            return text_table(only) if only else f"(no {key})"
+    if is_table(report):
+        ((key, rows),) = report.items()
+        return text_table(rows) if rows else f"(no {key})"
     lines = []
     for k, v in report.items():
         if isinstance(v, Mapping | list | tuple) and not v:
             lines.append(f"{k}: none")  # JSON keeps the empty container; plain says so
-        elif isinstance(v, list | tuple) and all(isinstance(r, Mapping) for r in v):
+        elif is_table({k: v}):
             lines += [f"{k}:", *("  " + x for x in text_table(v).splitlines())]
         elif isinstance(v, list | tuple) and not any(isinstance(x, Mapping | list) for x in v):
             lines.append(f"{k}: {', '.join(map(cell, v))}")  # names read better bare
@@ -105,18 +101,19 @@ def plain(report: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def render(result: ExecutionResult, *, as_json: bool, fields: Sequence[FieldInfo]) -> int:
+def render(result: ExecutionResult, *, as_json: bool, fields: Sequence[FieldInfo] = ()) -> int:
     """Print a result, its warnings and its errors; its exit code. With `as_json` stdout gets
-    the result contract and nothing else."""
+    the result contract and nothing else. Params errors name the CLI's flags either way."""
+    result = as_cli(result, fields)
     if as_json:
         print(json.dumps(result.to_dict(), indent=2, default=str))
         return exit_code(result)
     if result.report:
         print(plain(result.report))
-    return issues(result, fields)
+    return issues(result)
 
 
-def issues(result: ExecutionResult, fields: Sequence[FieldInfo]) -> int:
+def issues(result: ExecutionResult) -> int:
     """Print a result's warnings and errors, with their hints, to stderr; its exit code."""
     lines = []
     if result.status is Status.PARTIAL:
@@ -125,8 +122,8 @@ def issues(result: ExecutionResult, fields: Sequence[FieldInfo]) -> int:
             f"warning PARTIAL: {result.operation} finished only partly"
             + (f" ({n} warning{'s' * (n != 1)} below)" if n else "")
         )
-    lines += [x for w in result.warnings for x in issue_lines("warning", w, fields)]
-    lines += [x for e in result.errors for x in issue_lines("error", e, fields)]
+    lines += [x for w in result.warnings for x in issue_lines("warning", w)]
+    lines += [x for e in result.errors for x in issue_lines("error", e)]
     if lines:
         print("\n".join(lines), file=sys.stderr)
     return exit_code(result)
