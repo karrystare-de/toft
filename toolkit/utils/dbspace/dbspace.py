@@ -37,6 +37,8 @@ from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, ur
 
 EXIT_OK, EXIT_FAILED, EXIT_INPUT, EXIT_REFUSED, EXIT_DRIVER = 0, 1, 2, 3, 4
 EXIT_INTERRUPTED = 130
+# One row of a utility's ERRORS table: code, exit code, what happened, the hint.
+ErrorRow = tuple[str, int, str, str]
 REPORT_SCHEMA = "kit-utility-report"
 REPORT_SCHEMA_VERSION = 1
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -840,9 +842,7 @@ def db_rules(url: str = DB_URL, password: str = DB_PASSWORD) -> tuple[Rule, ...]
     )
 
 
-def db_errors(
-    url: str = DB_URL, password: str = DB_PASSWORD
-) -> tuple[tuple[str, int, str, str], ...]:
+def db_errors(url: str = DB_URL, password: str = DB_PASSWORD) -> tuple[ErrorRow, ...]:
     """The block's rows for the carrier's ERRORS table, so its README lists every code the
     block can stop with: ERRORS = (..., *DB_ERRORS), or *db_errors(...) with the carrier's
     settings. MISSING_SETTING is a common row already."""

@@ -11,14 +11,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from kit_util import EXIT_INPUT, SCRIPT_NAME, Env, bad_input, need, read_utf8
+from kit_util import EXIT_INPUT, SCRIPT_NAME, Env, ErrorRow, bad_input, need, read_utf8
 
 # --- sql text block: begin (from template/blocks/sql_text.py; do not edit) ---
 
 
-def sql_text_errors(
-    files: str, dialects: str, read: str = ""
-) -> tuple[tuple[str, int, str, str], ...]:
+def sql_text_errors(files: str, dialects: str, read: str = "") -> tuple[ErrorRow, ...]:
     """The block's rows for the carrier's ERRORS table, naming the settings that hold the SQL
     files, the dialects and (when it differs) the dialect the SQL is read in:
     ERRORS = (..., *sql_text_errors("SQLFORMAT_FILES", "SQLFORMAT_DIALECT"))."""

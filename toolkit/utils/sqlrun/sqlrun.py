@@ -44,6 +44,8 @@ from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, ur
 
 EXIT_OK, EXIT_FAILED, EXIT_INPUT, EXIT_REFUSED, EXIT_DRIVER = 0, 1, 2, 3, 4
 EXIT_INTERRUPTED = 130
+# One row of a utility's ERRORS table: code, exit code, what happened, the hint.
+ErrorRow = tuple[str, int, str, str]
 REPORT_SCHEMA = "kit-utility-report"
 REPORT_SCHEMA_VERSION = 1
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -849,9 +851,7 @@ def db_rules(url: str = DB_URL, password: str = DB_PASSWORD) -> tuple[Rule, ...]
     )
 
 
-def db_errors(
-    url: str = DB_URL, password: str = DB_PASSWORD
-) -> tuple[tuple[str, int, str, str], ...]:
+def db_errors(url: str = DB_URL, password: str = DB_PASSWORD) -> tuple[ErrorRow, ...]:
     """The block's rows for the carrier's ERRORS table, so its README lists every code the
     block can stop with: ERRORS = (..., *DB_ERRORS), or *db_errors(...) with the carrier's
     settings. MISSING_SETTING is a common row already."""
@@ -1320,7 +1320,8 @@ def run_one(con: Any, statement: Statement, max_rows: int) -> tuple[list[ResultS
         cursor.close()
 
 
-def savepoint(con: Any, sql: str) -> None:
+def run_control(con: Any, sql: str) -> None:
+    """Run a transaction control statement (SAVEPOINT, RELEASE, ROLLBACK TO); it has no rows."""
     cursor = con.cursor()
     try:
         cursor.execute(sql)
@@ -1392,10 +1393,10 @@ def work(ctx: Ctx) -> None:
         clock = time.perf_counter()
         try:
             if keep:
-                savepoint(con, f"SAVEPOINT sqlrun_{item['n']}")
+                run_control(con, f"SAVEPOINT sqlrun_{item['n']}")
             sets, count = run_one(con, statement, max_rows)
             if keep:
-                savepoint(con, f"RELEASE SAVEPOINT sqlrun_{item['n']}")
+                run_control(con, f"RELEASE SAVEPOINT sqlrun_{item['n']}")
         except Exception as exc:  # boundary: a statement's failure is reported, not raised
             item.update({"ms": round((time.perf_counter() - clock) * 1000, 1),
                          "error": failure_reason(exc, report.secrets)})  # fmt: skip
@@ -1406,7 +1407,7 @@ def work(ctx: Ctx) -> None:
                 stopped = item
                 break
             if keep:
-                savepoint(con, f"ROLLBACK TO SAVEPOINT sqlrun_{item['n']}")
+                run_control(con, f"ROLLBACK TO SAVEPOINT sqlrun_{item['n']}")
             continue
         item["ms"] = round((time.perf_counter() - clock) * 1000, 1)
         if sets:

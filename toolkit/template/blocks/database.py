@@ -22,6 +22,7 @@ from kit_util import (
     EXIT_REFUSED,
     SCRIPT_NAME,
     Ctx,
+    ErrorRow,
     Rule,
     bad_input,
     classify_error,
@@ -78,9 +79,7 @@ def db_rules(url: str = DB_URL, password: str = DB_PASSWORD) -> tuple[Rule, ...]
     )
 
 
-def db_errors(
-    url: str = DB_URL, password: str = DB_PASSWORD
-) -> tuple[tuple[str, int, str, str], ...]:
+def db_errors(url: str = DB_URL, password: str = DB_PASSWORD) -> tuple[ErrorRow, ...]:
     """The block's rows for the carrier's ERRORS table, so its README lists every code the
     block can stop with: ERRORS = (..., *DB_ERRORS), or *db_errors(...) with the carrier's
     settings. MISSING_SETTING is a common row already."""

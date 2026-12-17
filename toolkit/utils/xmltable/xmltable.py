@@ -40,6 +40,8 @@ from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, ur
 
 EXIT_OK, EXIT_FAILED, EXIT_INPUT, EXIT_REFUSED, EXIT_DRIVER = 0, 1, 2, 3, 4
 EXIT_INTERRUPTED = 130
+# One row of a utility's ERRORS table: code, exit code, what happened, the hint.
+ErrorRow = tuple[str, int, str, str]
 REPORT_SCHEMA = "kit-utility-report"
 REPORT_SCHEMA_VERSION = 1
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -878,8 +880,28 @@ def strip_namespaces(elem: ET.Element) -> ET.Element:
     return elem
 
 
-def parse_rule(raw: str) -> tuple[str, str, str | None]:
-    """name=path into (name, element path, attribute or None)."""
+@dataclass(frozen=True)
+class ColumnRule:
+    """One --col rule: column ``name`` takes the text of ``element`` (a path from the row),
+    or its ``attribute`` when the path ends in @name."""
+
+    name: str
+    element: str
+    attribute: str | None
+
+
+@dataclass(frozen=True)
+class Job:
+    """What to read and write: rows are the ``row_tag`` elements of ``source``."""
+
+    source: Path
+    out: Path
+    row_tag: str
+    rules: list[ColumnRule]
+
+
+def parse_rule(raw: str) -> ColumnRule:
+    """name=path into a rule."""
     name, sep, path = raw.partition("=")
     name, path = name.strip(), path.strip()
     if not sep or not name or not path:
@@ -890,21 +912,23 @@ def parse_rule(raw: str) -> tuple[str, str, str | None]:
         ET.fromstring("<x><y><z/></y></x>").findall(element)  # compiles the path now
     except (SyntaxError, KeyError, TypeError):
         raise bad_input("BAD_RULE", f"--col {raw!r}: {element!r} is not a path.") from None
-    return name, element, attribute or None
+    return ColumnRule(name, element, attribute or None)
 
 
 def text_of(elem: ET.Element) -> str:
     return "".join(elem.itertext()).strip()
 
 
-def by_rules(row: ET.Element, rules: list[tuple[str, str, str | None]]) -> dict[str, str]:
+def by_rules(row: ET.Element, rules: list[ColumnRule]) -> dict[str, str]:
     values = {}
-    for name, element, attribute in rules:
-        found = row if element == "." else row.find(element)
+    for rule in rules:
+        found = row if rule.element == "." else row.find(rule.element)
         if found is None:
-            values[name] = ""
+            values[rule.name] = ""
+        elif rule.attribute:
+            values[rule.name] = found.get(rule.attribute, "")
         else:
-            values[name] = found.get(attribute, "") if attribute else text_of(found)
+            values[rule.name] = text_of(found)
     return values
 
 
@@ -934,7 +958,7 @@ def rows(path: Path, row_tag: str) -> Iterator[ET.Element]:
         raise bad_input("BAD_XML", f"Line {line}, column {column + 1}: not well-formed.") from None
 
 
-def settings(ctx: Ctx) -> tuple[Path, Path, str, list[tuple[str, str, str | None]]]:
+def settings(ctx: Ctx) -> Job:
     env, args = ctx.env, ctx.args
     source = args.file or env.text("XMLTABLE_FILE")
     target = args.out or env.text("XMLTABLE_OUT")
@@ -955,17 +979,19 @@ def settings(ctx: Ctx) -> tuple[Path, Path, str, list[tuple[str, str, str | None
         raise bad_input("OUTPUT_EXISTS", f"{out} already exists.", "Add --force to replace it.")
     raw_rules = args.col or env.items("XMLTABLE_COLS")
     rules = [parse_rule(r) for r in raw_rules]
-    names = [r[0] for r in rules]
+    names = [r.name for r in rules]
     if len(set(names)) != len(names):
         raise bad_input("BAD_RULE", "Column names in --col repeat.")
-    return path, out, local(row.split("/")[-1]), rules
+    return Job(path, out, local(row.split("/")[-1]), rules)
 
 
 def work(ctx: Ctx) -> None:
     report = ctx.report
-    path, out, row_tag, rules = settings(ctx)
+    job = settings(ctx)
+    path, out, row_tag, rules = job.source, job.out, job.row_tag, job.rules
+    names = [r.name for r in rules]
     report.result.update({"file": str(path), "row": row_tag, "rows": 0,
-                          "columns": [r[0] for r in rules], "output": str(out)})  # fmt: skip
+                          "columns": names, "output": str(out)})  # fmt: skip
 
     def table_rows() -> Iterator[dict[str, Any]]:
         found = 0
@@ -976,7 +1002,7 @@ def work(ctx: Ctx) -> None:
             raise UtilError("NO_ROWS", EXIT_FAILED, f"No <{row_tag}> element in {path}.",
                             "Check the element name; namespaces need no prefix.")  # fmt: skip
 
-    count, header = write_rows(out, table_rows(), [r[0] for r in rules])
+    count, header = write_rows(out, table_rows(), names)
     report.result.update({"rows": count, "columns": header})
     report.say(f"{path} -> {out}: {count:,} <{row_tag}> rows, {len(header)} columns")
 

@@ -21,6 +21,7 @@ from kit_util import (
     EXIT_REFUSED,
     SCRIPT_NAME,
     Ctx,
+    ErrorRow,
     UtilError,
     need,
 )
@@ -31,7 +32,7 @@ from kit_util import (
 LISTEN_KEYS = (f"{SCRIPT_NAME.upper()}_PORT", f"{SCRIPT_NAME.upper()}_HOST")
 
 
-def listen_errors(keys: tuple[str, str] = LISTEN_KEYS) -> tuple[tuple[str, int, str, str], ...]:
+def listen_errors(keys: tuple[str, str] = LISTEN_KEYS) -> tuple[ErrorRow, ...]:
     """The block's rows for the carrier's ERRORS table, naming its port and address settings:
     ERRORS = (..., *listen_errors(("LISTEN_TCP", "LISTEN_HOST")))."""
     port, host = keys

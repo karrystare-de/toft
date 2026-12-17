@@ -84,8 +84,8 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `BAD_URL` | 2 | The URL is not http:// or https://. | Give a full URL such as https://host/. |
 | `BAD_SETTING` | 2 | A setting cannot be read. | Check PROXYCHECK_PROXY (or HTTP_PROXY and HTTPS_PROXY) and PROXYCHECK_TIMEOUT. |
 | `FILE_NOT_FOUND` | 2 | PROXYCHECK_CA names a file that does not exist. | Check the path in PROXYCHECK_CA. |
-| `PROXY_REFUSED` | 3 | The proxy asked for a login or refused the request (407 or 403). | Put user:password@ in the proxy URL, or ask for the URL to be allowed. |
-| `URL_FAILED` | 1 | The URL failed on the path this machine would really use. | Compare with the other path: if only that one works, fix HTTP_PROXY or NO_PROXY. |
+| `PROXY_REFUSED` | 3 | The proxy asked for a login or refused the request (407 or 403). | Put user:password@ (percent-encoded) in PROXYCHECK_PROXY or HTTPS_PROXY, or ask for the URL to be allowed. |
+| `URL_FAILED` | 1 | The URL failed on the path this machine would really use. | Compare with the other path: if only that one works, fix PROXYCHECK_PROXY, HTTP_PROXY or NO_PROXY. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |
 | `UNEXPECTED` | 1 | an error no rule knows | the message has the error type |

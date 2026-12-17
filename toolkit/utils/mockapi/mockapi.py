@@ -39,6 +39,8 @@ from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, ur
 
 EXIT_OK, EXIT_FAILED, EXIT_INPUT, EXIT_REFUSED, EXIT_DRIVER = 0, 1, 2, 3, 4
 EXIT_INTERRUPTED = 130
+# One row of a utility's ERRORS table: code, exit code, what happened, the hint.
+ErrorRow = tuple[str, int, str, str]
 REPORT_SCHEMA = "kit-utility-report"
 REPORT_SCHEMA_VERSION = 1
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -803,7 +805,7 @@ METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 LISTEN_KEYS = (f"{SCRIPT_NAME.upper()}_PORT", f"{SCRIPT_NAME.upper()}_HOST")
 
 
-def listen_errors(keys: tuple[str, str] = LISTEN_KEYS) -> tuple[tuple[str, int, str, str], ...]:
+def listen_errors(keys: tuple[str, str] = LISTEN_KEYS) -> tuple[ErrorRow, ...]:
     """The block's rows for the carrier's ERRORS table, naming its port and address settings:
     ERRORS = (..., *listen_errors(("LISTEN_TCP", "LISTEN_HOST")))."""
     port, host = keys

@@ -38,6 +38,8 @@ from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, ur
 
 EXIT_OK, EXIT_FAILED, EXIT_INPUT, EXIT_REFUSED, EXIT_DRIVER = 0, 1, 2, 3, 4
 EXIT_INTERRUPTED = 130
+# One row of a utility's ERRORS table: code, exit code, what happened, the hint.
+ErrorRow = tuple[str, int, str, str]
 REPORT_SCHEMA = "kit-utility-report"
 REPORT_SCHEMA_VERSION = 1
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -823,7 +825,7 @@ def s3_rules(prefix: str = "S3") -> tuple[Rule, ...]:
     )  # fmt: skip
 
 
-def s3_errors(prefix: str = "S3") -> tuple[tuple[str, int, str, str], ...]:
+def s3_errors(prefix: str = "S3") -> tuple[ErrorRow, ...]:
     """The block's rows for the carrier's ERRORS table: ERRORS = (..., *S3_ERRORS), or
     *s3_errors("PRESIGN_S3") for other settings."""
     return (

@@ -39,6 +39,8 @@ from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, ur
 
 EXIT_OK, EXIT_FAILED, EXIT_INPUT, EXIT_REFUSED, EXIT_DRIVER = 0, 1, 2, 3, 4
 EXIT_INTERRUPTED = 130
+# One row of a utility's ERRORS table: code, exit code, what happened, the hint.
+ErrorRow = tuple[str, int, str, str]
 REPORT_SCHEMA = "kit-utility-report"
 REPORT_SCHEMA_VERSION = 1
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -802,10 +804,10 @@ import urllib.request  # noqa: E402
 REGISTRY_PREFIX = f"{SCRIPT_NAME.upper()}_REGISTRY"  # of the carrier's settings
 
 
-def registry_errors(prefix: str = REGISTRY_PREFIX) -> tuple[tuple[str, int, str, str], ...]:
+def schema_registry_errors(prefix: str = REGISTRY_PREFIX) -> tuple[ErrorRow, ...]:
     """The block's rows for the carrier's ERRORS table, their hints naming the settings that
-    start with ``prefix``: ERRORS = (..., *REGISTRY_ERRORS), or *registry_errors("X") for a
-    carrier whose settings are X_URL, X_USER..."""
+    start with ``prefix``: ERRORS = (..., *SCHEMA_REGISTRY_ERRORS), or
+    *schema_registry_errors("X") for a carrier whose settings are X_URL, X_USER..."""
     return (
         ("LOGIN_FAILED", EXIT_REFUSED, "The registry refused the login.",
          f"Check {prefix}_USER and {prefix}_PASSWORD."),
@@ -822,7 +824,7 @@ def registry_errors(prefix: str = REGISTRY_PREFIX) -> tuple[tuple[str, int, str,
     )  # fmt: skip
 
 
-REGISTRY_ERRORS = registry_errors()
+SCHEMA_REGISTRY_ERRORS = schema_registry_errors()
 
 
 class RegistryError(Exception):
@@ -940,7 +942,7 @@ ERRORS = (
      "Check the path after --check."),
     ("BAD_SCHEMA", 2, "The registry cannot parse the schema.", "See the message."),
     ("INCOMPATIBLE", 1, "The schema breaks the subject's compatibility rule.", "See the reasons."),
-    *registry_errors(PREFIX),
+    *schema_registry_errors(PREFIX),
 )  # fmt: skip
 
 

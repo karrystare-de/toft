@@ -13,6 +13,7 @@ from kit_util import (
     EXIT_INPUT,
     EXIT_REFUSED,
     Env,
+    ErrorRow,
     Rule,
     bad_input,
     need,
@@ -53,7 +54,7 @@ def s3_rules(prefix: str = "S3") -> tuple[Rule, ...]:
     )  # fmt: skip
 
 
-def s3_errors(prefix: str = "S3") -> tuple[tuple[str, int, str, str], ...]:
+def s3_errors(prefix: str = "S3") -> tuple[ErrorRow, ...]:
     """The block's rows for the carrier's ERRORS table: ERRORS = (..., *S3_ERRORS), or
     *s3_errors("PRESIGN_S3") for other settings."""
     return (

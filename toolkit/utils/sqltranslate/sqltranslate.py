@@ -39,6 +39,8 @@ from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, ur
 
 EXIT_OK, EXIT_FAILED, EXIT_INPUT, EXIT_REFUSED, EXIT_DRIVER = 0, 1, 2, 3, 4
 EXIT_INTERRUPTED = 130
+# One row of a utility's ERRORS table: code, exit code, what happened, the hint.
+ErrorRow = tuple[str, int, str, str]
 REPORT_SCHEMA = "kit-utility-report"
 REPORT_SCHEMA_VERSION = 1
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -795,9 +797,7 @@ def run(
 # --- sql text block: begin (from template/blocks/sql_text.py; do not edit) ---
 
 
-def sql_text_errors(
-    files: str, dialects: str, read: str = ""
-) -> tuple[tuple[str, int, str, str], ...]:
+def sql_text_errors(files: str, dialects: str, read: str = "") -> tuple[ErrorRow, ...]:
     """The block's rows for the carrier's ERRORS table, naming the settings that hold the SQL
     files, the dialects and (when it differs) the dialect the SQL is read in:
     ERRORS = (..., *sql_text_errors("SQLFORMAT_FILES", "SQLFORMAT_DIALECT"))."""

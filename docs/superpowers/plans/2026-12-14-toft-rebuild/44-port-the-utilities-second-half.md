@@ -63,3 +63,21 @@ xmltable), the Utilities table of `toolkit/README.md`, the notes in
   - `certs_helper.py`: pythoncheck and tlsinspect;
   - `s3_fixtures.py` (needs `moto[iam,s3,sts]>=5,<6` in the dev group): objectfind, presign,
     s3du and s3synccheck. presign's tests also import moto directly.
+- 2026-12-18, from ticket 44's review: the shared code this ticket grew (kit_util and the
+  blocks) changed how some first-half utilities behave, on purpose:
+  - every utility: an error raised without a hint takes its code's hint from the ERRORS
+    table; a URL setting whose user or password is not percent-encoded stops with
+    BAD_SETTING; a `.env` file that is not UTF-8 stops with NOT_UTF8;
+  - fileshare: an address the machine does not have is BAD_ADDRESS (exit 2);
+  - httpbench and loadtable: bad input is BAD_INPUT; httptrace: a header without a colon
+    names HTTPTRACE_HEADERS, and a raw proxy password is BAD_SETTING;
+  - grantdiff: its hints name its own settings;
+  - jsonflatten: writes its rows through the rows out block it now shares with xmltable;
+  - envaudit: names holding webhook, dsn or pat, and URLs with a token in their query, are
+    hidden whole;
+  - certexpiry: endpoints are read by the host port block, so a login in one is dropped and
+    a malformed one is labelled as the URL;
+  - csvdoctor: its BAD_SETTING hint names CSVDOCTOR_ENCODING, CSVDOCTOR_FALLBACK and
+    CSVDOCTOR_DELIMITER;
+  - bulkrename, csvdoctor, excelmerge, firewallmatrix and fixedwidth: a CSV field may be as
+    wide as the csv module allows (the csv fields block), not 128 KB.

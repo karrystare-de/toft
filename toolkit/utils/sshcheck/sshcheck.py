@@ -39,6 +39,8 @@ from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, ur
 
 EXIT_OK, EXIT_FAILED, EXIT_INPUT, EXIT_REFUSED, EXIT_DRIVER = 0, 1, 2, 3, 4
 EXIT_INTERRUPTED = 130
+# One row of a utility's ERRORS table: code, exit code, what happened, the hint.
+ErrorRow = tuple[str, int, str, str]
 REPORT_SCHEMA = "kit-utility-report"
 REPORT_SCHEMA_VERSION = 1
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -796,6 +798,7 @@ import base64  # noqa: E402
 import hashlib  # noqa: E402
 import socket  # noqa: E402
 import struct  # noqa: E402
+from typing import NoReturn  # noqa: E402
 
 KEXINIT = 20
 LISTS = (
@@ -1080,7 +1083,7 @@ def login(
     report.say(f"login     ok as {user} ({how})")
 
 
-def raise_refused(message: str) -> None:
+def raise_refused(message: str) -> NoReturn:
     raise UtilError(
         "LOGIN_REFUSED",
         EXIT_REFUSED,

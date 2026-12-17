@@ -39,6 +39,8 @@ from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, ur
 
 EXIT_OK, EXIT_FAILED, EXIT_INPUT, EXIT_REFUSED, EXIT_DRIVER = 0, 1, 2, 3, 4
 EXIT_INTERRUPTED = 130
+# One row of a utility's ERRORS table: code, exit code, what happened, the hint.
+ErrorRow = tuple[str, int, str, str]
 REPORT_SCHEMA = "kit-utility-report"
 REPORT_SCHEMA_VERSION = 1
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -841,13 +843,15 @@ ERRORS = (
         "PROXY_REFUSED",
         3,
         "The proxy asked for a login or refused the request (407 or 403).",
-        "Put user:password@ in the proxy URL, or ask for the URL to be allowed.",
+        "Put user:password@ (percent-encoded) in PROXYCHECK_PROXY or HTTPS_PROXY, or ask for "
+        "the URL to be allowed.",
     ),
     (
         "URL_FAILED",
         1,
         "The URL failed on the path this machine would really use.",
-        "Compare with the other path: if only that one works, fix HTTP_PROXY or NO_PROXY.",
+        "Compare with the other path: if only that one works, fix PROXYCHECK_PROXY, "
+        "HTTP_PROXY or NO_PROXY.",
     ),
 )
 
@@ -1008,8 +1012,10 @@ def work(ctx: Ctx) -> None:
         report.warn("No proxy is set for this scheme; everything goes direct.")
     else:
         report.result["proxy"] = shown(proxy)
+    route = Route(proxy=proxy, pinned=bool(setting), no_proxy=env_no_proxy(environ),
+                  timeout=timeout, context=context)  # fmt: skip
     if target:
-        check_url(target, proxy, timeout, context, args, env, environ, report)
+        probe_url(target, route, args.direct_only, report)
     if not args.no_egress:
         echo = env.text("PROXYCHECK_ECHO_URL", "https://api.ipify.org")
         found = {"direct": egress(echo, None, timeout, context, report)}
@@ -1021,30 +1027,32 @@ def work(ctx: Ctx) -> None:
             report.say(f"egress {path:<7} {ip or '(unknown)'}")
 
 
-def check_url(
-    target: str,
-    proxy: str | None,
-    timeout: float,
-    context: ssl.SSLContext,
-    args: argparse.Namespace,
-    env: Env,
-    environ: Mapping[str, str],
-    report: Report,
-) -> None:
+@dataclass(frozen=True, kw_only=True)
+class Route:
+    """How this machine reaches a URL: through ``proxy`` (None: direct), with NO_PROXY's
+    entries (``no_proxy``) applying unless PROXYCHECK_PROXY names the proxy (``pinned``)."""
+
+    proxy: str | None
+    pinned: bool
+    no_proxy: str
+    timeout: float
+    context: ssl.SSLContext
+
+
+def probe_url(target: str, way: Route, direct_only: bool, report: Report) -> None:
+    """Fetch ``target`` the way this machine would (and the other way, to compare); fail when
+    the way it would really use fails."""
+    proxy, timeout, context = way.proxy, way.timeout, way.context
     parts = urlsplit(target)
     port = parts.port or (443 if parts.scheme == "https" else 80)
-    entry = (
-        None
-        if env.text("PROXYCHECK_PROXY")
-        else bypass_entry(parts.hostname or "", port, env_no_proxy(environ))
-    )
+    entry = None if way.pinned else bypass_entry(parts.hostname or "", port, way.no_proxy)
     route = "proxy" if proxy and entry is None else "direct"
     report.result.update({"url": target, "route": route, "bypassed_by": entry})
     report.say("")
     because = f" (NO_PROXY entry {entry!r})" if entry else ""
     report.say(f"{target} goes {'through the proxy' if route == 'proxy' else 'direct'}{because}")
     paths: dict[str, dict[str, Any]] = {}
-    order = [route] if args.direct_only else ["direct", "proxy"] if proxy else ["direct"]
+    order = [route] if direct_only else ["direct", "proxy"] if proxy else ["direct"]
     for path in order:
         row = fetch(target, proxy if path == "proxy" else None, timeout, context)
         row.pop("body", None)
@@ -1058,14 +1066,12 @@ def check_url(
             "PROXY_REFUSED",
             EXIT_REFUSED,
             f"The proxy answered {used['status']} for {target[:80]}.",
-            "Put user:password@ in the proxy URL, or ask for the URL to be allowed.",
         )
     if "status" not in used or used["status"] >= 400:
         raise UtilError(
             "URL_FAILED",
             EXIT_FAILED,
             f"{target[:80]} failed {route}: {describe(used)}.",
-            "Compare with the other path: if only that one works, fix HTTP_PROXY or NO_PROXY.",
         )
 
 

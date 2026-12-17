@@ -118,6 +118,7 @@ def test_proxy_auth_refused_exits_3(site, capsys):
         refusing.shutdown()
     assert code == 3
     assert data["error"]["code"] == "PROXY_REFUSED"
+    assert "PROXYCHECK_PROXY" in data["error"]["hint"]
 
 
 def test_route_failing_exits_1(capsys):
@@ -125,6 +126,7 @@ def test_route_failing_exits_1(capsys):
         code, data, _ = run_util(pc, [f"http://127.0.0.1:{port}/", "--no-egress"], {}, capsys)
     assert code == 1
     assert data["error"]["code"] == "URL_FAILED"
+    assert "PROXYCHECK_PROXY" in data["error"]["hint"]
 
 
 def test_no_proxy_configured_goes_direct(site, capsys):

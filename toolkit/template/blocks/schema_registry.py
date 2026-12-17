@@ -22,6 +22,7 @@ from kit_util import (
     EXIT_REFUSED,
     SCRIPT_NAME,
     Env,
+    ErrorRow,
     UtilError,
     bad_input,
     json,
@@ -35,10 +36,10 @@ from kit_util import (
 REGISTRY_PREFIX = f"{SCRIPT_NAME.upper()}_REGISTRY"  # of the carrier's settings
 
 
-def registry_errors(prefix: str = REGISTRY_PREFIX) -> tuple[tuple[str, int, str, str], ...]:
+def schema_registry_errors(prefix: str = REGISTRY_PREFIX) -> tuple[ErrorRow, ...]:
     """The block's rows for the carrier's ERRORS table, their hints naming the settings that
-    start with ``prefix``: ERRORS = (..., *REGISTRY_ERRORS), or *registry_errors("X") for a
-    carrier whose settings are X_URL, X_USER..."""
+    start with ``prefix``: ERRORS = (..., *SCHEMA_REGISTRY_ERRORS), or
+    *schema_registry_errors("X") for a carrier whose settings are X_URL, X_USER..."""
     return (
         ("LOGIN_FAILED", EXIT_REFUSED, "The registry refused the login.",
          f"Check {prefix}_USER and {prefix}_PASSWORD."),
@@ -55,7 +56,7 @@ def registry_errors(prefix: str = REGISTRY_PREFIX) -> tuple[tuple[str, int, str,
     )  # fmt: skip
 
 
-REGISTRY_ERRORS = registry_errors()
+SCHEMA_REGISTRY_ERRORS = schema_registry_errors()
 
 
 class RegistryError(Exception):
