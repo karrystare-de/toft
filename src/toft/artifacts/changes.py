@@ -17,10 +17,11 @@ from toft.artifacts.catalog import (
     Stage,
     now,
 )
-from toft.artifacts.levels import RUN, Levels
+from toft.artifacts.levels import RUN, Levels, personal_part
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.params import Params
+from toft.core.personal import PERSONAL, personal_read_only
 from toft.dispatch import Request
 
 TAGS = {
@@ -278,8 +279,12 @@ class Unlink(ArtifactsHandler):
     history_keys = ("id", "link_id")
 
     def run(self, levels: Levels, p: UnlinkParams, r: Request) -> Report:
+        given = p.link_id.strip()
+        part = personal_part(given)
+        if part is not None and levels.from_tenant:  # one of personal's links
+            raise personal_read_only(PERSONAL, self.name)
         cat = self.catalog(levels)
-        link = self.find(cat, p.link_id)
+        link = self.find(cat, given if part is None else part)
         with cat.transaction():
             cat.drop_link(link.id)
             if link.type == "supersedes":  # the target is no longer superseded

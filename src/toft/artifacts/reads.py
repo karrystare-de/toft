@@ -16,7 +16,7 @@ from toft.artifacts.catalog import (
     LinkRow,
     Stage,
 )
-from toft.artifacts.levels import RUN, UNREAD, Found, Levels, as_seen
+from toft.artifacts.levels import PREFIX, RUN, UNREAD, Found, Levels, as_seen
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Request
@@ -269,27 +269,28 @@ class Related(Read):
         check_depth(p.depth)
         start = levels.resolve(p.id)
         lines: list[Report] = []
-        seen = {start.ref}
+        visited = {start.ref}
 
         def walk(ref: str, depth: int) -> None:
-            for arrow, link, other in links_of(levels, ref, p.direction):
+            for seen in links_of(levels, ref, p.direction):
+                link, other = seen.link, seen.other
                 end_type, name, status = self.end(levels, other)
                 lines.append(
                     {
-                        "link": "  " * (depth - 1) + f"{arrow} {link.type}",
-                        "direction": arrow,
+                        "link": "  " * (depth - 1) + f"{seen.arrow} {link.type}",
+                        "direction": seen.arrow,
                         "type": link.type,
                         "id": other,
                         "end_type": end_type,
                         "name": name,
                         "status": status,
-                        "link_id": link.id,
+                        "link_id": seen.ref,
                         "written_by": link.written_by,
                         "created_at": link.created_at,
                     }
                 )
-                if depth < p.depth and other not in seen and end_type not in ("run", "-"):
-                    seen.add(other)
+                if depth < p.depth and other not in visited and end_type not in ("run", "-"):
+                    visited.add(other)
                     walk(other, depth + 1)
 
         walk(start.ref, 1)
@@ -317,20 +318,42 @@ def check_depth(depth: int) -> None:
         raise fields.invalid(f"`depth` is not 1-{DEPTH_MAX}", f"Pass --depth 1 to {DEPTH_MAX}.")
 
 
-def links_of(levels: Levels, ref: str, direction: str) -> list[tuple[str, LinkRow, str]]:
-    """Each link of artifact `ref` (an id, or `personal:<id>` from a tenant): the arrow, the
-    link, and the other end as a reference from the call's level."""
+@dataclass(frozen=True)
+class Seen:
+    """A link as a call sees it from one of its ends: the arrow (`->` from that end, `<-` to
+    it), the link, its other end as the call's level names it, and whether personal's catalog
+    keeps it, read from a tenant."""
+
+    arrow: str
+    link: LinkRow
+    other: str
+    personal: bool = False
+
+    @property
+    def ref(self) -> str:
+        """The link's id as the call's level names it: `personal:<id>` for one of personal's
+        from a tenant (read-only there), so what a report shows can be passed back."""
+        return link_ref(self.link, self.personal)
+
+
+def link_ref(link: LinkRow, personal: bool) -> str:
+    return f"{PREFIX}{link.id}" if personal else link.id
+
+
+def links_of(levels: Levels, ref: str, direction: str) -> list[Seen]:
+    """Each link of artifact `ref` (an id, or `personal:<id>` from a tenant), as seen from
+    it."""
     at = levels.where(ref)
     if at.catalog is None:
         return []
     cat, mine = at.catalog, at.personal
-    found: list[tuple[str, LinkRow, str]] = []
+    found: list[Seen] = []
     if direction in ("out", "both"):
-        found += [("->", link, as_seen(link.target, mine)) for link in cat.links_from(at.key)]
+        found += [Seen("->", x, as_seen(x.target, mine), mine) for x in cat.links_from(at.key)]
     if direction in ("in", "both"):
-        found += [("<-", link, as_seen(link.source_id, mine)) for link in cat.links_to(at.key)]
+        found += [Seen("<-", x, as_seen(x.source_id, mine), mine) for x in cat.links_to(at.key)]
         if mine and levels.own is not None:  # the tenant's own links to it
-            found += [("<-", link, link.source_id) for link in levels.own.links_to(ref)]
+            found += [Seen("<-", x, x.source_id) for x in levels.own.links_to(ref)]
     return found
 
 

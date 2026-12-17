@@ -195,7 +195,9 @@ to itself (`SELF_LINK`).
 Any other type is `INVALID_PARAMS`, with the closest one. `related ID` shows an artifact's
 links both ways (`--direction out|in`, `--depth 1-5`), each with its link id, who wrote it
 (`owner`, or the module that did) and when; `unlink LINK_ID` (or its first characters) removes
-one (`LINK_NOT_FOUND`). `set_status ID superseded --superseded-by NEW` and the `supersedes`
+one (`LINK_NOT_FOUND`). From a tenant, a link personal's catalog keeps is shown as
+`personal:LINK_ID`, and is read-only there like personal's artifacts (`unlink` is
+`PERSONAL_READ_ONLY`). `set_status ID superseded --superseded-by NEW` and the `supersedes`
 link are one: each sets the other, `set_status ID active` drops the link, and unlinking it
 makes the artifact it superseded active again.
 

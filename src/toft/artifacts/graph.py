@@ -15,7 +15,7 @@ from toft.artifacts.base import ID, WARNINGS, Report
 from toft.artifacts.catalog import LinkRow
 from toft.artifacts.filters import FilterParams, Narrow, known_types
 from toft.artifacts.levels import PREFIX, RUN, Found, Levels, as_seen
-from toft.artifacts.reads import DEPTH_MAX, Read, check_depth, links_of
+from toft.artifacts.reads import DEPTH_MAX, Read, check_depth, link_ref, links_of
 from toft.contracts import Issue
 from toft.dispatch import Request
 
@@ -50,12 +50,11 @@ def node(levels: Levels, found: Found) -> Report:
     }
 
 
-def link_report(link: LinkRow, source: str, target: str) -> Report:
+def link_report(link: LinkRow, personal: bool, source: str, target: str) -> Report:
     """A link with its ends as the call's level names them; one that personal's catalog
-    keeps, read from a tenant (its source named `personal:`), has `personal:` before its id
-    too."""
+    keeps, read from a tenant (`personal`), has `personal:` before its id too."""
     return {
-        "id": f"{PREFIX}{link.id}" if source != link.source_id else link.id,
+        "id": link_ref(link, personal),
         "source": source,
         "type": link.type,
         "target": target,
@@ -109,7 +108,7 @@ class Graph(Read):
                     nodes.append(node(levels, found))
             for link in cat.every_link():
                 ends = as_seen(link.source_id, mine), as_seen(link.target, mine)
-                links.append(link_report(link, *ends))
+                links.append(link_report(link, mine, *ends))
         return nodes, links
 
     @staticmethod
@@ -125,8 +124,9 @@ class Graph(Read):
         for step in range(depth + 1):
             following: list[str] = []
             for ref in frontier:
-                for arrow, link, other in links_of(levels, ref, "both"):
-                    ends = (ref, other) if arrow == "->" else (other, ref)
+                for seen in links_of(levels, ref, "both"):
+                    other = seen.other
+                    ends = (ref, other) if seen.arrow == "->" else (other, ref)
                     if other not in reached and step == depth:
                         continue  # beyond the depth: only links between those reached
                     if not other.startswith(RUN) and other not in reached:
@@ -135,7 +135,7 @@ class Graph(Read):
                             continue  # a broken link: nothing to draw it to
                         reached[other] = found
                         following.append(other)
-                    shown = link_report(link, *ends)
+                    shown = link_report(seen.link, seen.personal, *ends)
                     links.setdefault(shown["id"], shown)
             frontier = following
         kept = Graph.kept(levels, [f for ref, f in reached.items() if ref != start.ref], narrow)
