@@ -12,8 +12,9 @@ and every unit test and every plugin's tests when there is no main to compare wi
 - `src/toft/<module>/...` or `tests/unit/<module>/...`: `tests/unit/<module>`; a module
   with no tests of its own yet selects every unit test.
 - `plugins/<name>/tests/...`: `plugins/<name>/tests`. Any other file of the plugin also selects
-  the tests that import every plugin (`PLUGIN_IMPORTERS`); its README, only the test that
-  keeps the README current.
+  the tests that import every plugin: `PLUGIN_IMPORTERS`, and each plugin's test file that
+  runs through `toft.testing` (its inline session loads every plugin). Its README selects
+  only the test that keeps the README current.
 - `src/toft/{core,dispatch,contracts}/...` (the core packages), the `toft` package's own files
   (`src/toft/modules.py`) and `tests/unit/conftest.py`: every unit test and every plugin's.
 - `src/toft/{runtimes,storage}/...`: the end-to-end tests too.
@@ -56,8 +57,15 @@ UNIT = "tests/unit"
 E2E = "tests/e2e"
 CORE_TESTS = "tests/unit/core"  # also where the scripts' and CI's tests live
 README_TEST = "tests/unit/core/test_plugin_readmes.py"
-# the tests that import every plugin, which a change to any plugin can break
-PLUGIN_IMPORTERS = ("tests/unit/test_modules.py", "tests/unit/core/test_light_main.py", README_TEST)
+# the tests that import every plugin, which a change to any plugin can break (the inline
+# executor's tests load every module toft.modules lists, as toft.testing does)
+PLUGIN_IMPORTERS = (
+    "tests/unit/test_modules.py",
+    "tests/unit/core/test_light_main.py",
+    "tests/unit/dispatch/test_inline.py",
+    README_TEST,
+)
+INLINE_SESSION = "toft.testing"  # a test that names it loads every plugin
 E2E_MODULES = frozenset({"runtimes", "storage"})  # a change can break a real runtime's run
 PROJECT_FILES = frozenset({"pyproject.toml", "uv.lock", "conftest.py"})  # select every test
 
@@ -68,6 +76,10 @@ class Checkout(Protocol):
     def exists(self, path: str) -> bool: ...
 
     def plugin_tests(self) -> list[str]: ...
+
+    def inline_tests(self) -> list[str]:
+        """The plugins' test files that run through `toft.testing`."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -83,19 +95,27 @@ class CheckoutFolder:
         folders = architecture.plugin_folders(self.root)
         return sorted(f"plugins/{f.name}/tests" for f in folders if (f / "tests").is_dir())
 
+    def inline_tests(self) -> list[str]:
+        found = []
+        for folder in self.plugin_tests():
+            for file in sorted((self.root / folder).rglob("*.py")):
+                if INLINE_SESSION in file.read_text(encoding="utf-8", errors="replace"):
+                    found.append(file.relative_to(self.root).as_posix())
+        return found
+
 
 def unit_and_plugin_tests(checkout: Checkout) -> list[str]:
     """What a change to a core package selects: every unit test and every plugin's tests."""
     return sorted(p for p in {UNIT, *checkout.plugin_tests()} if checkout.exists(p))
 
 
-def _plugin_change(parts: tuple[str, ...]) -> set[str]:
+def _plugin_change(parts: tuple[str, ...], checkout: Checkout) -> set[str]:
     """What a change to `plugins/<name>/<rest>` selects."""
     if parts[2:] == ("README.md",):
         return {README_TEST}
     if parts[2] == "tests":
         return {f"plugins/{parts[1]}/tests"}
-    return {f"plugins/{parts[1]}/tests", *PLUGIN_IMPORTERS}
+    return {f"plugins/{parts[1]}/tests", *PLUGIN_IMPORTERS, *checkout.inline_tests()}
 
 
 def affected(changed: Sequence[str], checkout: Checkout) -> list[str]:
@@ -107,7 +127,7 @@ def affected(changed: Sequence[str], checkout: Checkout) -> list[str]:
         if path in PROJECT_FILES:
             every_unit = e2e = True
         elif parts[:1] == ("plugins",) and len(parts) > 2:
-            picked |= _plugin_change(parts)
+            picked |= _plugin_change(parts, checkout)
         elif path.endswith(".md"):
             continue  # docs: no test reads them
         elif parts[:1] in {("scripts",), (".github",)}:
