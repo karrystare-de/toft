@@ -206,7 +206,8 @@ class _State:
 class Planner:
     """Collects what one call needs. Get one from `Dispatcher.planner_for`. `context` is the
     planned module's own context: every question is asked as that module, and `contexts`
-    gives a child's module its own."""
+    gives a child's module its own. Both stay private: a plan hook has the planner's verbs
+    only, so it cannot dispatch past them (fetch a secret in explain, say)."""
 
     def __init__(
         self,
@@ -218,7 +219,7 @@ class Planner:
         dry_run: bool = False,
         explain: bool = False,
     ) -> None:
-        self.context = context
+        self._context = context
         self.run_id = run_id
         self.temp_scope = temp_scope
         self.dry_run = dry_run or explain  # explaining must not change anything either
@@ -227,7 +228,12 @@ class Planner:
         self._state = _State(planned_at=_local_now())
 
     def __repr__(self) -> str:
-        return f"Planner(module={self.context.module!r}, run_id={self.run_id!r})"
+        return f"Planner(module={self.module!r}, run_id={self.run_id!r})"
+
+    @property
+    def module(self) -> str:
+        """The module this planner asks as: the planned call's, or a child's."""
+        return self._context.module
 
     @property
     def planned_at(self) -> datetime:
@@ -244,7 +250,7 @@ class Planner:
 
     def finish(self) -> Plan:
         """The plan so far."""
-        s, tenant = self._state, self.context.tenant
+        s, tenant = self._state, self._context.tenant
         return Plan(
             features=tuple(s.features),
             answers=tuple(s.answers.values()),
@@ -300,7 +306,7 @@ class Planner:
     def _for_module(self, module: str) -> Planner:
         """A planner that asks as `module` (a child's) and adds to this plan."""
         planner = copy.copy(self)  # the same state: what the child needs is the call's too
-        planner.context = self._contexts(module)
+        planner._context = self._contexts(module)
         return planner
 
     # -- what a plan() hook may do --------------------------------------------------------
@@ -319,7 +325,7 @@ class Planner:
         if known is None:
             resolved = self.ask(RESOLVE_OPERATION, name=name)
             platform = resolved.get("platform")
-            for spec in platform_owners(self.context.dispatcher.modules(), platform, name):
+            for spec in platform_owners(self._context.dispatcher.modules(), platform, name):
                 self.feature(f"{spec.name}[{platform}]")
             secret = None
             if not self.explain:  # the planner's own read: `ask` refuses it
@@ -373,22 +379,22 @@ class Planner:
 
     def _answer(self, operation: str, params: dict[str, Any], parsed: Params) -> Mapping[str, Any]:
         """Run `operation` now, as this module, and keep its report as an answer."""
-        done = self.context.dispatch(operation, **params)
+        done = self._context.dispatch(operation, **params)
         report = to_json(done.report, f"the report of {operation}")
         self._keep(operation, parsed, report)
         return report
 
     def _keep(self, operation: str, parsed: Params, report: Mapping[str, Any]) -> None:
         """Keep `report` as this module's answer to `operation` with `parsed` params."""
-        call = call_of(self.context.module, operation, parsed)
+        call = call_of(self._context.module, operation, parsed)
         self._state.answers[call.key()] = Answer(call, report)
 
     def child(self, operation: str, /, **params: Any) -> None:
         """The job may run the runtime operation `operation` itself, in the same runtime.
         It is planned too (its features, profiles, questions and writes join this plan)."""
         cls, parsed = self._parse(_Verb.CHILD, operation, params)
-        self.context.dispatcher.refuse_by_tenant(cls)
-        call = call_of(self.context.module, operation, parsed)
+        self._context.dispatcher.refuse_by_tenant(cls)
+        call = call_of(self._context.module, operation, parsed)
         self._state.children.setdefault(call.key(), call)
         self._for_module(cls.module)._plan_handler(cls, parsed)
 
@@ -410,7 +416,7 @@ class Planner:
         as they are."""
         ids = self._allocate(operation, allocate, params)
         cls, parsed = self._parse(_Verb.DEFER, operation, {**params, **ids})
-        self.context.dispatcher.refuse_by_tenant(cls)
+        self._context.dispatcher.refuse_by_tenant(cls)
         if path_under is not None and operation != FOLDER_WRITE:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
@@ -421,7 +427,7 @@ class Planner:
             )
         if path_under is not None:
             _refuse_folder(path_under)
-        grant = DeferredGrant(call_of(self.context.module, operation, parsed), path_under, ids)
+        grant = DeferredGrant(call_of(self._context.module, operation, parsed), path_under, ids)
         if not self.dry_run:
             self._state.deferred.append(grant)
         return ids
@@ -460,7 +466,7 @@ class Planner:
         return {name: new_id() for name in names}
 
     def _handler(self, operation: str) -> type[Handler]:
-        return self.context.dispatcher.handler_for(operation)
+        return self._context.dispatcher.handler_for(operation)
 
     def _parse(
         self, verb: _Verb, operation: str, raw: Mapping[str, Any]
@@ -470,7 +476,7 @@ class Planner:
         cls = self._handler(operation)
         if cls.runs_in != verb.runs_in:
             raise _runs_elsewhere(verb, operation)
-        return cls, parse(cls.params_cls, raw, caller=self.context.module)
+        return cls, parse(cls.params_cls, raw, caller=self._context.module)
 
 
 def _runs_elsewhere(verb: _Verb, operation: str) -> HandlerError:

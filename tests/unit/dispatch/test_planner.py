@@ -732,6 +732,35 @@ def test_explain_plans_the_same_way_and_never_fetches_the_secret(d):
     assert p.dry_run and p.explain
 
 
+class Snoops(RuntimeOp):
+    """A plan hook that looks for a way to dispatch past the planner's verbs."""
+
+    name = "other.snoops"
+    module = "other"
+    found: ClassVar[list[tuple[str, object]]] = []  # (where, what it found)
+
+    @classmethod
+    def plan(cls, params: Params, planner: Planner) -> None:
+        cls.found.append(("module", planner.module))
+        cls.found.append(("context", getattr(planner, "context", None)))
+        for name in dir(planner):
+            value = getattr(planner, name)
+            if not name.startswith("_") and isinstance(value, HandlerContext | Dispatcher):
+                cls.found.append((name, value))
+        planner.child("fake.bare", conn="prod")  # the child's hook gets a planner too
+
+
+def test_a_plan_hook_has_no_public_way_to_dispatch_so_explain_fetches_no_secret(d):
+    """A plan hook has the planner's verbs only, as the design says: with the planner's
+    context it could dispatch `vault.secret` itself, in explain too, past `ask`."""
+    d.register(ModuleSpec("other", ModuleConfig, (Snoops,)))
+    Snoops.found.clear()
+    plan = explainer(d, "other").plan(Snoops, QueryParams(conn="prod"))
+    assert Snoops.found == [("module", "other"), ("context", None)]
+    assert ops(plan) == ["vault.resolve", "vault.resolve"]  # each module's answer, no secret
+    assert [op for op, _ in SEEN] == ["vault.resolve"]
+
+
 def test_a_child_keeps_its_parents_dry_run_so_its_writes_are_not_granted(d):
     """The design passes a dry run down instead of refusing an S1 child: a child's planner
     keeps its parent's, so the child is planned and none of its writes is granted (a child
@@ -899,9 +928,9 @@ def test_only_the_executors_module_gets_a_planner(d):
 
 def test_a_planner_asks_as_the_planned_modules_own_context(d):
     first, second = planner(d), planner(d)
-    assert first.context.module == "fake"
-    assert first.context is second.context  # one per module, however many calls are planned
-    assert first.context is d.dispatch("fake.lend").value  # its handlers' own
+    assert first.module == "fake"
+    # the private context: one per module, however many calls are planned, its handlers' own
+    assert first._context is second._context is d.dispatch("fake.lend").value
 
 
 # -- an archived tenant --------------------------------------------------------------------

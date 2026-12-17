@@ -237,6 +237,11 @@ hook may use:
 | `planner.defer(operation, allocate=(), path_under=None, **params)` | The job may ask main to run this main-side write once it finishes. Each `defer` grants one write. `allocate` names params main fills now with a new id each; `defer` returns them, and the job leaves them out. `path_under` grants a folder instead of one path, for `storage.write_file` only: a relative folder such as `orders/2026` (`""` is the scope itself) whose names Windows takes as they are. |
 | `planner.use_runtime(name, made_for=None)` | The call must run in this runtime (a pipeline's own). |
 
+Those verbs are all a hook can do. It can read `planner.module` (the module it plans as),
+`planner.dry_run`, `planner.explain`, `planner.run_id` and `planner.planned_at`, but the
+planner keeps the context it asks with private: a hook that could dispatch past the verbs
+could fetch a secret in explain.
+
 `planner.dry_run` is true in a dry run and in explain. Then `defer` grants nothing (it still
 returns the ids) and an `ask` with `write=True` is refused, so the plan cannot write. A child
 planned for it keeps the dry run, so the child's writes are not granted either. An explain
