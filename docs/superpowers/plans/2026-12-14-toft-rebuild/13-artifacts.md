@@ -9,7 +9,7 @@ finds broken links and missing registrations and repairs them.
 
 **Blocked by:** 09 Runs and their logs, 10 Scopes and scoped paths
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Artifacts (module `artifacts`)", "Owner writes, classification and cross-catalog
 steps", "Personal, tenant and global", "Doctor"
