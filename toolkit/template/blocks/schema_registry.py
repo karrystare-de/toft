@@ -28,8 +28,20 @@ from kit_util import (
     tls_context,
 )
 
-
 # --- schema registry block: begin (from template/blocks/schema_registry.py; do not edit) ---
+# The block's rows for the carrier's ERRORS table: ERRORS = (..., *REGISTRY_ERRORS). A carrier
+# lists its own row first for a code whose hint should name its settings.
+REGISTRY_ERRORS = (
+    ("LOGIN_FAILED", 3, "The registry refused the login.", "Check the registry user and password."),
+    ("DENIED", 3, "The login may not read the schema.", "Ask for read access to its subject."),
+    ("UNREACHABLE", 1, "The registry did not answer.",
+     "Check the registry URL, and whether a firewall, proxy or VPN blocks it."),
+    ("NO_SCHEMA_ID", 2, "The registry has no schema with this id.",
+     "Is this the registry the producer used?"),
+    ("REGISTRY_ERROR", 1, "The registry answered with an error.", "Check its health."),
+)  # fmt: skip
+
+
 class RegistryError(Exception):
     """A registry answer other than 2xx, 401 and 403: its HTTP status and error_code."""
 
@@ -100,6 +112,22 @@ def call(registry: Registry, method: str, path: str, body: Any = None) -> Any:
         reason = getattr(exc, "reason", exc)
         raise UtilError("UNREACHABLE", EXIT_FAILED, f"The registry did not answer ({reason}).",
                         network_hint(f"{registry.prefix}_URL")) from None  # fmt: skip
+
+
+def schema_by_id(registry: Registry, schema_id: int) -> tuple[str, Any]:
+    """The schema with ``schema_id`` and its type (AVRO, JSON or PROTOBUF); Avro and JSON
+    schemas come parsed, Protobuf as its text."""
+    try:
+        answer = call(registry, "GET", f"/schemas/ids/{schema_id}")
+    except RegistryError as exc:
+        if exc.status == 404:
+            raise bad_input("NO_SCHEMA_ID", f"The registry has no schema id {schema_id}.",
+                            "Is this the registry the producer used?") from None  # fmt: skip
+        raise UtilError("REGISTRY_ERROR", EXIT_FAILED,
+                        f"The registry answered {exc.status}: {exc.message}") from None  # fmt: skip
+    kind = str(answer.get("schemaType") or "AVRO").upper()
+    text = str(answer.get("schema", ""))
+    return kind, (json.loads(text) if kind in ("AVRO", "JSON") else text)
 
 
 def segment(text: str) -> str:

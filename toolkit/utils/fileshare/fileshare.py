@@ -623,6 +623,7 @@ import socket  # noqa: E402
 
 MAX_FAILURES = 10
 CHUNK = 1024 * 1024
+DRAIN_LIMIT = 1024 * 1024  # bytes of a refused upload read before answering
 EXAMPLES = (
     ("uv run fileshare.py", "share this folder on port 8000 with a fresh password"),
     ("uv run fileshare.py ./outbox --port 9000", "share another folder"),
@@ -770,6 +771,17 @@ def make_handler(cfg: Settings, report: Report, tally: Tally) -> type:
             if self.command != "HEAD":
                 self.wfile.write(body)
 
+        def refuse_upload(self, status: int, body: bytes) -> None:
+            """Answer an upload that will not be saved. A small body is read first: closing
+            with it unread resets the connection on some systems (Windows), and the client
+            then never sees the answer."""
+            length = int(self.headers.get("Content-Length") or 0)
+            if 0 < length <= DRAIN_LIMIT:
+                self.rfile.read(length)
+            elif length:
+                self.close_connection = True
+            self.answer(status, body)
+
         def allowed(self) -> bool:
             client = self.client_address[0]
             with tally.lock:
@@ -838,11 +850,11 @@ def make_handler(cfg: Settings, report: Report, tally: Tally) -> type:
             if not self.allowed():
                 return
             if not cfg.upload:
-                self.answer(405, b"Uploads are off. Start with --upload.\n")
+                self.refuse_upload(405, b"Uploads are off. Start with --upload.\n")
                 return
             target = resolve(cfg, self.path)
             if target is None or not target.is_dir():
-                self.answer(404, b"Not a folder.\n")
+                self.refuse_upload(404, b"Not a folder.\n")
                 return
             length = int(self.headers.get("Content-Length") or -1)
             if length < 0:

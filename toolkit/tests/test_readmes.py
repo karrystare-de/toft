@@ -65,6 +65,20 @@ def test_a_utility_readme_comes_from_its_files(tmp_path):
     assert "| `GIZMO_TIMES` | How many times to repeat each word, default 1. |" in text
 
 
+def test_a_code_listed_twice_shows_once_with_its_first_row(tmp_path):
+    # A carrier lists its own row before a block's rows (*DB_ERRORS) for a code both have.
+    toolkit = write_sample_toolkit(tmp_path / "toolkit")
+    script = toolkit / "utils" / "gizmo" / "gizmo.py"
+    one = 'ERRORS = (("NO_WORDS", 2, "No word was given.", "Give at least one word."),)'
+    two = one.replace(",)", ', ("NO_WORDS", 2, "A block\'s row.", "Its hint."))')
+    text = script.read_text(encoding="utf-8")
+    assert one in text
+    script.write_text(text.replace(one, two), encoding="utf-8")
+    assert _gen(toolkit).returncode == 0
+    readme = (toolkit / UTILITY).read_text(encoding="utf-8")
+    assert readme.count("| `NO_WORDS` |") == 1 and "A block's row." not in readme
+
+
 def test_notes_are_kept_when_regenerated(tmp_path):
     toolkit = _generated(tmp_path)
     readme = toolkit / TOOL

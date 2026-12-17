@@ -383,7 +383,12 @@ def render_utility(name: str, notes: str) -> str:
     entries = env_entries(folder / ".env")
     module = _load(script)
     examples = getattr(module, "EXAMPLES", ())
-    errors = getattr(module, "ERRORS", ())
+    # A carrier lists its own row before a block's (*DB_ERRORS) for a code both have: the
+    # first row of each code is the one shown.
+    first: dict[str, tuple] = {}
+    for row in getattr(module, "ERRORS", ()):
+        first.setdefault(row[0], row)
+    errors = list(first.values())
     shape = table["shape"]
     out: list[str] = [f"# {table['title']}", "", table["summary"], "", GENERATED, ""]
     out += ["## What it is", "", description(script) or table["summary"], ""]

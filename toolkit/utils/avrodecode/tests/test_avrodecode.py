@@ -9,6 +9,7 @@ import urllib.error
 import fastavro
 import pytest
 
+from registry_checks import fake_registry
 from tool_harness import load_util, run_util
 
 ad = load_util("avrodecode")
@@ -60,40 +61,14 @@ def test_hex_input_and_raw_avro(encode, tmp_path, capsys):
     assert code == 0 and out["result"]["framing"] == "none" and out["result"]["value"] == SHOWN
 
 
-class Answer(io.BytesIO):
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-
-def registry(monkeypatch, answers):
-    seen = []
-
-    def fake(request, timeout, context):
-        seen.append((request.full_url, dict(request.headers)))
-        answer = answers.get(request.full_url)
-        if isinstance(answer, Exception):
-            raise answer
-        if isinstance(answer, int):
-            body = io.BytesIO(b'{"error_code": 50001, "message": "Store error"}')
-            raise urllib.error.HTTPError(request.full_url, answer, "err", {}, body)
-        if answer is None:
-            body = io.BytesIO(b'{"error_code": 40403, "message": "Schema not found"}')
-            raise urllib.error.HTTPError(request.full_url, 404, "nf", {}, body)
-        return Answer(json.dumps(answer).encode())
-
-    monkeypatch.setattr(ad, "open_url", fake)
-    return seen
-
-
 REG = {"AVRODECODE_REGISTRY_URL": "http://reg:8081", "AVRODECODE_REGISTRY_USER": "k",
        "AVRODECODE_REGISTRY_PASSWORD": "pw-" + "av1"}  # fmt: skip
 
 
 def test_registry_lookup_with_base64(monkeypatch, capsys):
-    seen = registry(monkeypatch, {"http://reg:8081/schemas/ids/11": {"schema": json.dumps(ORDER)}})
+    seen = fake_registry(
+        monkeypatch, ad, {"http://reg:8081/schemas/ids/11": {"schema": json.dumps(ORDER)}}
+    )
     value = base64.b64encode(framed(11, avro_bytes())).decode()
     code, out, _ = run_util(ad, ["--base64", value], REG, capsys)
     assert code == 0, out
@@ -103,7 +78,7 @@ def test_registry_lookup_with_base64(monkeypatch, capsys):
 
 
 def test_registry_unknown_id(monkeypatch, capsys):
-    registry(monkeypatch, {})
+    fake_registry(monkeypatch, ad, {})
     code, out, _ = run_util(ad, ["--hex", framed(99, b"\x02").hex()], REG, capsys)
     assert code == 2 and out["error"]["code"] == "NO_SCHEMA_ID"
 
@@ -115,7 +90,7 @@ def test_registry_unknown_id(monkeypatch, capsys):
     (urllib.error.URLError("connection refused"), "UNREACHABLE", 1),
 ])  # fmt: skip
 def test_registry_failures(monkeypatch, capsys, answer, error, exit_code):
-    registry(monkeypatch, {"http://reg:8081/schemas/ids/11": answer})
+    fake_registry(monkeypatch, ad, {"http://reg:8081/schemas/ids/11": answer})
     code, out, err = run_util(ad, ["--hex", framed(11, b"\x02").hex()], REG, capsys)
     assert (code, out["error"]["code"]) == (exit_code, error)
     assert "pw-av1" not in json.dumps(out) + err
@@ -123,8 +98,10 @@ def test_registry_failures(monkeypatch, capsys, answer, error, exit_code):
 
 def test_framed_protobuf_from_registry(monkeypatch, capsys):
     proto = 'syntax = "proto3"; message Payment { int64 id = 1; string note = 2; Inner in = 3; }'
-    registry(
-        monkeypatch, {"http://reg:8081/schemas/ids/7": {"schema": proto, "schemaType": "PROTOBUF"}}
+    fake_registry(
+        monkeypatch,
+        ad,
+        {"http://reg:8081/schemas/ids/7": {"schema": proto, "schemaType": "PROTOBUF"}},
     )
     body = bytes.fromhex("082a") + b"\x12\x02hi" + b"\x1a\x02\x08\x05"
     code, out, _ = run_util(ad, ["--hex", (framed(7, b"\x00") + body).hex()], REG, capsys)

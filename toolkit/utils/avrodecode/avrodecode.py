@@ -618,8 +618,20 @@ import urllib.error  # noqa: E402
 import urllib.parse  # noqa: E402
 import urllib.request  # noqa: E402
 
-
 # --- schema registry block: begin (from template/blocks/schema_registry.py; do not edit) ---
+# The block's rows for the carrier's ERRORS table: ERRORS = (..., *REGISTRY_ERRORS). A carrier
+# lists its own row first for a code whose hint should name its settings.
+REGISTRY_ERRORS = (
+    ("LOGIN_FAILED", 3, "The registry refused the login.", "Check the registry user and password."),
+    ("DENIED", 3, "The login may not read the schema.", "Ask for read access to its subject."),
+    ("UNREACHABLE", 1, "The registry did not answer.",
+     "Check the registry URL, and whether a firewall, proxy or VPN blocks it."),
+    ("NO_SCHEMA_ID", 2, "The registry has no schema with this id.",
+     "Is this the registry the producer used?"),
+    ("REGISTRY_ERROR", 1, "The registry answered with an error.", "Check its health."),
+)  # fmt: skip
+
+
 class RegistryError(Exception):
     """A registry answer other than 2xx, 401 and 403: its HTTP status and error_code."""
 
@@ -692,6 +704,22 @@ def call(registry: Registry, method: str, path: str, body: Any = None) -> Any:
                         network_hint(f"{registry.prefix}_URL")) from None  # fmt: skip
 
 
+def schema_by_id(registry: Registry, schema_id: int) -> tuple[str, Any]:
+    """The schema with ``schema_id`` and its type (AVRO, JSON or PROTOBUF); Avro and JSON
+    schemas come parsed, Protobuf as its text."""
+    try:
+        answer = call(registry, "GET", f"/schemas/ids/{schema_id}")
+    except RegistryError as exc:
+        if exc.status == 404:
+            raise bad_input("NO_SCHEMA_ID", f"The registry has no schema id {schema_id}.",
+                            "Is this the registry the producer used?") from None  # fmt: skip
+        raise UtilError("REGISTRY_ERROR", EXIT_FAILED,
+                        f"The registry answered {exc.status}: {exc.message}") from None  # fmt: skip
+    kind = str(answer.get("schemaType") or "AVRO").upper()
+    text = str(answer.get("schema", ""))
+    return kind, (json.loads(text) if kind in ("AVRO", "JSON") else text)
+
+
 def segment(text: str) -> str:
     return urllib.parse.quote(text, safe="")
 
@@ -729,6 +757,7 @@ ERRORS = (
     ("UNREACHABLE", 1, "The registry did not answer.", network_hint("AVRODECODE_REGISTRY_URL")),
     ("DENIED", 3, "The login may not read the schema.", "Ask for read access to its subject."),
     ("REGISTRY_ERROR", 1, "The registry answered with an error.", "Check its health."),
+    *REGISTRY_ERRORS,
 )
 
 
@@ -894,20 +923,6 @@ def container(data: bytes, limit: int, report: Report) -> dict[str, Any]:
             "codec": reader.codec, "records": total, "value": records}  # fmt: skip
 
 
-def from_registry(registry: Registry, schema_id: int) -> tuple[str, Any]:
-    try:
-        answer = call(registry, "GET", f"/schemas/ids/{schema_id}")
-    except RegistryError as exc:
-        if exc.status == 404:
-            raise bad_input("NO_SCHEMA_ID", f"The registry has no schema id {schema_id}.",
-                            "Is this the registry the producer used?") from None  # fmt: skip
-        raise UtilError("REGISTRY_ERROR", EXIT_FAILED,
-                        f"The registry answered {exc.status}: {exc.message}") from None  # fmt: skip
-    kind = str(answer.get("schemaType") or "AVRO").upper()
-    text = str(answer.get("schema", ""))
-    return kind, (json.loads(text) if kind in ("AVRO", "JSON") else text)
-
-
 def framed(data: bytes, ctx: Ctx, schema_path: Path | None) -> dict[str, Any]:
     schema_id = struct.unpack(">I", data[1:5])[0]
     payload = data[5:]
@@ -925,7 +940,7 @@ def framed(data: bytes, ctx: Ctx, schema_path: Path | None) -> dict[str, Any]:
         if registry is None:
             raise bad_input("NEED_SCHEMA", f"The bytes name schema id {schema_id}; give "
                             "--schema or set AVRODECODE_REGISTRY_URL.")  # fmt: skip
-        found, schema = from_registry(registry, schema_id)
+        found, schema = schema_by_id(registry, schema_id)
         kind = {"AVRO": "avro", "PROTOBUF": "protobuf"}.get(found, "json")
         out["schema"] = schema
     if kind == "protobuf":

@@ -826,4 +826,79 @@ UTIL_NOTES: dict[str, list[str]] = {
         '**Corporate CA:** `--find "Corp Root"` exits 1 when no CA\'s name or alias contains '
         "the text, so it works as a check in scripts.",
     ],
+    "jobnotify": [
+        "**What the message holds:** the job name, `failed (exit N)`, `timed out` or "
+        "`succeeded`, how long it ran, the host, the command line and the last `--tail` lines "
+        "of its output (stdout and stderr together). Settings values that are secret are "
+        "masked in the tail and in the echoed output.",
+        "**Exit code:** 1 when the command fails or times out, so the scheduler sees it; 0 "
+        "otherwise, even if no channel took the message (that is a warning).",
+    ],
+    "jsonflatten": [
+        '**Nested names:** `{"customer": {"id": 7}}` becomes a `customer.id` column. Arrays '
+        "you do not `--explode` are kept as JSON text in one cell.",
+        "**Memory:** JSON Lines is streamed. A single JSON document is read whole, so for very "
+        "large API dumps ask for JSON Lines if the source can give it.",
+    ],
+    "jsonyaml": [
+        "YAML is read with the safe loader, so tags like `!!python/object` are refused.",
+        "TOML has no null and needs a table at the top; such input fails with `CANNOT_CONVERT`"
+        " instead of being changed quietly.",
+    ],
+    "jwtdecode": [
+        "**The token stays private.** It is never printed, and neither is the secret. The claims "
+        "are, so mind what you paste them into: they can hold names and emails.",
+        "**Keep it out of shell history:** `pbpaste | ./run.sh -` (macOS), `Get-Clipboard | "
+        "run.cmd -` (Windows) or `xclip -o | ./run.sh -`. A leading `Bearer ` is ignored.",
+        "**Azure AD / Entra, Keycloak, Okta:** use the issuer's JWKS URL, e.g. "
+        "`https://login.microsoftonline.com/<tenant>/discovery/v2.0/keys` or "
+        "`https://<keycloak>/realms/<realm>/protocol/openid-connect/certs`.",
+        "**Expired is not an error:** an expired token decodes with a warning and exit 0, so "
+        "you can still read it. A wrong signature, audience or issuer exits 3.",
+        "**JWE tokens** (five parts) are encrypted; only their header can be read without the "
+        "private key.",
+    ],
+    "k8speek": [
+        "**Problems (exit 1):** pods failed, unschedulable, waiting in CrashLoopBackOff, "
+        "ImagePullBackOff and similar, OOM-killed, at or above `--restarts`, or running but "
+        "not ready; deployments with fewer ready replicas than wanted; nodes not Ready, "
+        "cordoned or under memory, disk or PID pressure.",
+        "**Warning events** of the last `--since` are listed but do not fail the run.",
+        "**Access:** the kubeconfig's current context (or `--context`), or the pod's service "
+        "account inside a cluster. Listing every namespace needs cluster-wide `list` on pods, "
+        "deployments and events; nodes are skipped with a warning when they cannot be listed.",
+    ],
+    "kafkalag": [
+        "**Rights:** Describe on the consumer groups and on their topics. Nothing joins a group "
+        "or commits, so running it cannot move a consumer.",
+        "**No commit** means the group reads the partition but never committed an offset there; "
+        "the whole partition counts as lag, as it would after a restart from the beginning.",
+        "**In a scheduler:** `--warn 1000` exits 1 when any partition is 1000 or more behind.",
+    ],
+    "kafkaproduce": [
+        "**The one Kafka tool that writes.** Topics are never created, every line is checked "
+        "before the first message is sent, and `--dry-run` sends nothing.",
+        "**File formats:** `lines` (one message per line), `jsonl` (each line a JSON value, "
+        'sent compact) or `envelope` (`{"key": ..., "value": ..., "headers": {...}, '
+        '"partition": n}` per line). `.jsonl` and `.ndjson` files default to `jsonl`.',
+        "**Delivery:** `acks=all`; the run waits for every confirmation and lists the errors of "
+        "any message that was not confirmed.",
+    ],
+    "kafkatail": [
+        "**Safe on production:** a new throwaway consumer group each run, offsets never "
+        "committed, so no real consumer moves.",
+        "**Where to start:** `end-10` (default) shows the last 10 per partition; `beginning`, an "
+        "offset, an ISO time or an age like `15m` or `2h` also work.",
+        "**Avro** in the Confluent wire format needs KAFKATAIL_REGISTRY_URL; without it the "
+        "message shows as `avro?` with its schema id.",
+        "**Logins:** plain and SCRAM over TLS. For OAuth or Kerberos, check the connection with "
+        "the `kafka` tool first.",
+    ],
+    "kafkatopics": [
+        "**Health checks:** a partition with no leader (offline) or with fewer in-sync replicas "
+        "than `min.insync.replicas` exits 1, because producers with `acks=all` fail there. "
+        "Replicas out of sync, leaders off their preferred broker and leader skew are warnings.",
+        "**Configs:** a `*` marks a value set on the topic rather than inherited. Reading configs "
+        "needs DescribeConfigs; without it the configs are skipped with a warning.",
+    ],
 }

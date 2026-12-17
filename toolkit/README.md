@@ -331,6 +331,15 @@ when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
 | `imageshrink` | Resizes and recompresses the images in a folder for email or the web, turns them upright and strips EXIF data such as GPS location, writing copies unless told otherwise. | oneshot |
 | `invalidobjects` | Oracle invalid objects with their compile errors, and a recompile script. | check |
 | `javacheck` | Installed JDKs and JREs, JAVA_HOME and the PATH java, and the truststore: certificate count, expired or expiring CAs, and whether your CA is in it. | oneshot |
+| `jobnotify` | Wraps any command and sends Slack, Teams, Telegram, email or webhook a message when it fails (or always), with its exit code, run time and the tail of its output. | oneshot |
+| `jsonflatten` | Flatten nested JSON or JSON Lines into a CSV table, with arrays exploded into rows. | oneshot |
+| `jsonyaml` | Converts between JSON, YAML and TOML, validates a file (with the line of the first error), and pretty-prints or compacts it. | oneshot |
+| `jwtdecode` | Decode a JWT: header, claims, expiry in local time, and the signature when a key is given. | oneshot |
+| `k8speek` | Pods that are not ready, crash-looping or restarting, deployments short of replicas, unhealthy nodes and recent warning events, in one namespace or all. Read-only. | check |
+| `kafkalag` | Consumer group lag per partition, who owns each partition, and a threshold to fail on. Read-only. | check |
+| `kafkaproduce` | Send test messages from a file or the command line, with keys, headers and partition, confirmed by the brokers. | check |
+| `kafkatail` | Print messages from a Kafka topic from an offset, a time or the last N, filtered, with JSON and Schema Registry Avro decoded. Read-only. | check |
+| `kafkatopics` | Topic partitions, replication, retention and key configs, with offline, under-replicated and leader-skew checks. Read-only. | check |
 
 ## Adding a kit
 
