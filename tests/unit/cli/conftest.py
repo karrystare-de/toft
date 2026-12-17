@@ -297,10 +297,11 @@ def fill_shortcut(monkeypatch, word: str, shortcut: Shortcut) -> None:
 type Run = Callable[..., tuple[int, str, str]]
 
 
-# toft's managing modules but runs and artifacts: these tests keep no run history (a test
-# that needs one registers a fake store) and fill the shortcut words with modules of their
-# own, so a change to either module never changes them
-MANAGING = tuple(m for m in modules.MANAGING if m.name not in ("runs", "artifacts"))
+# toft's managing modules but runs, artifacts and notebook: these tests keep no run history
+# (a test that needs one registers a fake store) and fill the shortcut words with modules of
+# their own, and notebook's doctor reads main's real packages and PATH (its own tests fake
+# them, tests/unit/notebook), so a change to any of these modules never changes them
+MANAGING = tuple(m for m in modules.MANAGING if m.name not in ("runs", "artifacts", "notebook"))
 
 
 @pytest.fixture(autouse=True)

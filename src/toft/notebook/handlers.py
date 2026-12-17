@@ -15,11 +15,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from toft.contracts import Issue
-from toft.core import jupyter
+from toft.core import drift, jupyter
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.scoped_paths import ScopedPath
-from toft.dispatch import Handler, Outcome, Request
+from toft.dispatch import DoctorNote, Handler, Outcome, Request
 from toft.notebook import registry
 
 SCOPE = "notebooks"  # the module's scope (MODULE.scope), made on first use
@@ -248,4 +248,54 @@ class Open(_Notebook):
         return ()
 
 
-HANDLERS = (Start, Stop, List, Open)
+class Doctor(Handler):
+    """Test main's packages against the repository's lock: a `!pip install` from a cell can
+    change them."""
+
+    name = "notebook.doctor"
+    module = "notebook"
+    safety_tier = "S0"
+    needs_tenant = False  # main's packages: it runs with no tenant chosen too
+
+    def on_handle(self, request: Request) -> Outcome:
+        notes: list[DoctorNote] = []
+        if jupyter.find_code() is None:
+            notes.append(
+                DoctorNote(
+                    code="VSCODE_NOT_INSTALLED",
+                    message="VS Code's `code` command is not on PATH: notebook open --vscode "
+                    "needs it (JupyterLab does not)",
+                    hint=CODE_HINT,
+                )
+            )
+        checkout = drift.checkout()
+        if checkout is None:
+            notes.append(
+                DoctorNote(
+                    code="NOT_A_CHECKOUT",
+                    message="main is not installed from toft's checkout, so there is no lock "
+                    "to hold its packages to",
+                    hint="Install toft from its repository: clone it and run uv sync in it.",
+                )
+            )
+            return Outcome(report={"drifted": [], "notes": notes})
+        lock = drift.read_lock(checkout / drift.LOCK)
+        packages = drift.installed()
+        drifted = drift.drifted(packages, lock)
+        fix = f"In toft's checkout, run: {drift.sync_command(packages, lock)}"
+        findings = tuple(Issue("PACKAGE_DRIFT", _drift_text(d), fix) for d in drifted)
+        shown = [
+            {"name": d.name, "installed": d.installed, "locked": list(d.locked)} for d in drifted
+        ]
+        return Outcome(report={"drifted": shown, "notes": notes}, warnings=findings)
+
+
+def _drift_text(found: drift.Drift) -> str:
+    """What a finding says of one drifted package."""
+    have = f"{found.name} {found.installed} is installed in main"
+    if not found.locked:
+        return f"{have}, and the lock does not hold it (a !pip install from a cell?)"
+    return f"{have}, and the lock holds {', '.join(found.locked)}"
+
+
+HANDLERS = (Start, Stop, List, Open, Doctor)
