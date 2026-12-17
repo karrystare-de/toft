@@ -175,13 +175,20 @@ def test_a_link_into_runtimes_is_outside_the_scope(d, files, link, link_kind):
     assert sorted(p.name for p in (files / "runtimes").iterdir()) == ["dev", "store"]
 
 
-def test_runtimes_linked_elsewhere_makes_no_runtime_there(d, files, tmp_path, link, link_kind):
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    link(files / "runtimes", outside, link_kind)
-    err(as_(d, "runtimes", "storage.create", scope="runtimes/dev", kind="runtime"),
-        "PATH_OUTSIDE_SCOPE")  # fmt: skip
-    assert list(outside.iterdir()) == [] and names(d) == []
+@pytest.mark.parametrize("elsewhere", ["outside", "a scope"])
+def test_runtimes_linked_elsewhere_makes_no_runtime_there(
+    d, files, tmp_path, link, link_kind, elsewhere
+):
+    if elsewhere == "a scope":  # a runtime made there would sit inside the owner's scope
+        ok(d.dispatch("storage.create", scope="work"))
+        target = files / "work"
+    else:
+        target = tmp_path / "outside"
+        target.mkdir()
+    link(files / "runtimes", target, link_kind)
+    for scope, kind in (("runtimes/dev", "runtime"), ("runtimes/store", "store")):
+        err(as_(d, "runtimes", "storage.create", scope=scope, kind=kind), "PATH_OUTSIDE_SCOPE")
+    assert list(target.iterdir()) == [] and names(d, under="runtimes") == []
 
 
 # -- nobody writes in them through storage --------------------------------------------------
@@ -290,18 +297,17 @@ def test_the_cli_lists_and_shows_them_as_json(d, files, capsys, monkeypatch):
     monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
     capsys.readouterr()
 
-    def run(*argv: str) -> dict:
+    def run(*argv: str) -> tuple[int, dict]:
         code = main(["--json", "--tenant", "acme", *argv])
-        out = capsys.readouterr().out
-        assert code == 0, out
-        return json.loads(out)["report"]
+        return code, json.loads(capsys.readouterr().out)
 
     for kind, want in (("runtime", ["runtimes/dev"]), ("store", ["runtimes/store"]), ("temp", [])):
-        got = run("storage", "list", "--kind", kind)["scopes"]
-        assert [s["name"] for s in got] == want
-    shown = run("storage", "show", "runtimes/store")
-    assert (shown["kind"], shown["owner"], shown["scoped_path"]) == (
-        "store",
-        "runtimes",
-        "runtimes/store:",
-    )
+        code, got = run("storage", "list", "--kind", kind)
+        assert code == 0 and [s["name"] for s in got["report"]["scopes"]] == want
+    code, shown = run("storage", "show", "runtimes/store")
+    assert code == 0
+    assert (shown["report"]["kind"], shown["report"]["owner"]) == ("store", "runtimes")
+    code, refused = run("storage", "show", "runtimes")
+    (error,) = refused["errors"]
+    assert code != 0 and error["code"] == "SCOPE_NOT_FOUND"
+    assert "toft storage list --under runtimes" in error["hint"]

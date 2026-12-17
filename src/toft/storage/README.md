@@ -48,7 +48,7 @@ Every storage command takes `--json`, and the shell completes scope names (Tab a
 | `folder` | you (`toft storage create NAME`, the default) | A plain folder for your files. |
 | `project` | you (`--kind project`) | Your own code, worked on in VS Code, with its own venv. See Projects. |
 | `lake` | you (`--kind lake`) | The dataset module's tables. See Lakes. |
-| `runtime` | the runtimes module (`toft runtimes create NAME`) | A runtime's environment, `runtimes/NAME`. See Runtimes and the package store. |
+| `runtime` | the runtimes module (`toft runtimes create NAME`) | A runtime, `runtimes/NAME`: a managed place to run jobs. See Runtimes and the package store. |
 | `store` | the runtimes module, with the first runtime | The tenant's one package store, `runtimes/store`. |
 | `temp` | storage, for each call that needs one | A call's scratch, removed afterwards. |
 

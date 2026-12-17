@@ -38,7 +38,7 @@ from toft.storage.catalog import Kind, ScopeRow, StorageCatalog, now
 MAX_DEPTH = 8
 RESERVED_KINDS = ("runtime", "store", "temp")  # made by toft itself, never by storage.create
 # sealed: made by the runtimes module only, written by storage's own runtime operations only
-ENV_KINDS = ("runtime", "store")
+SEALED_KINDS = ("runtime", "store")
 RUNTIMES = "runtimes"  # the module that makes them, and owns them
 RUNTIMES_GROUP = "runtimes"  # the plain folder they sit in side by side: no scope
 STORE = f"{RUNTIMES_GROUP}/store"  # the tenant's one package store
@@ -226,10 +226,10 @@ def refuse_reserved_kind(kind: str, name: str, who: Requester) -> None:
             "Run: toft runtimes create NAME"
             + (" (the package store comes with the first runtime)" if kind == "store" else ""),
         )
-    refuse_env_shape(kind, name)
+    refuse_out_of_shape(kind, name)
 
 
-def refuse_env_shape(kind: str, name: str) -> None:
+def refuse_out_of_shape(kind: str, name: str) -> None:
     """INVALID_NAME unless `name` has the one shape of its kind: `runtimes/<name>` for a
     runtime (never `runtimes/store`), `runtimes/store` for the store."""
     parts = name.split("/")
@@ -258,7 +258,7 @@ def refuse_in_runtimes(name: str, kind: str) -> None:
     """SCOPE_RESERVED for a scope at `runtimes` or in it but a runtime or the store:
     `runtimes/` only groups them, a plain folder that is no scope and holds no other one."""
     top, _, rest = name.partition("/")
-    if top != RUNTIMES_GROUP or kind in ENV_KINDS:
+    if top != RUNTIMES_GROUP or kind in SEALED_KINDS:
         return
     free = [f"{n}/{rest}" if rest else n for n in free_names(top, lambda n: n == top)]
     raise HandlerError(
@@ -317,14 +317,14 @@ def env_managed(row: ScopeRow, action: str) -> HandlerError:
     )
 
 
-def refuse_env(row: ScopeRow, action: str) -> None:
-    if row.kind in ENV_KINDS:
+def refuse_sealed(row: ScopeRow, action: str) -> None:
+    if row.kind in SEALED_KINDS:
         raise env_managed(row, action)
 
 
 def owner_hint(row: ScopeRow, who: Requester) -> str:
     """How to write into `row`'s scope instead: through the operations of its owner."""
-    if row.kind in ENV_KINDS:
+    if row.kind in SEALED_KINDS:
         return sealed_hint(row)
     if row.is_lake:
         return (
@@ -368,7 +368,7 @@ def refuse_write(row: ScopeRow, who: Requester, action: str) -> None:
     """The check before a write inside scope `row` through a storage operation (a path to
     write, a file written, a folder made, a copy or a restore into it): ENV_MANAGED in a
     runtime or the store, whoever asks, its owner included; otherwise its owner's alone."""
-    refuse_env(row, f"{action} inside it")
+    refuse_sealed(row, f"{action} inside it")
     refuse_non_owner(row, who, action)
 
 
@@ -393,7 +393,7 @@ def refuse_module_scope(row: ScopeRow, who: Requester, action: str) -> None:
     it at its name, a runtime and the store included. A whole lake is the user's to rename,
     move or trash."""
     if row.owner is not None and not row.is_lake:
-        sealed = row.kind in ENV_KINDS
+        sealed = row.kind in SEALED_KINDS
         raise HandlerError(
             ErrorCategory.PERMISSION,
             "SCOPE_OWNED",
@@ -408,7 +408,7 @@ def refuse_whole(row: ScopeRow, who: Requester, action: str) -> None:
     """SCOPE_OWNED for `action` (`trash`, or `restore`) of scope `row` whole: a runtime or
     the store by anyone but the runtimes module (`toft runtimes remove`), and a module's own
     scope by anyone (`refuse_module_scope`)."""
-    if row.kind not in ENV_KINDS:
+    if row.kind not in SEALED_KINDS:
         refuse_module_scope(row, who, action)
     elif who.caller != RUNTIMES:
         raise HandlerError(
@@ -553,7 +553,7 @@ def scoped(
     sets: only storage's own runtime operations pass it, once they know the caller is the
     runtimes module. So a write route that forgets the check still writes nothing there."""
     if writable and not env_write:
-        refuse_env(row, "writing inside it")
+        refuse_sealed(row, "writing inside it")
     folder = checked_folder(tenant, row.name)
     return ScopedPath(scope=row.name, folder=folder, relative=relative, writable=writable)
 
@@ -734,7 +734,7 @@ def mark(
     with cat.transaction():
         row = find_scope(cat, validate_scope_name(name))
         refuse_temp(row, "marking")
-        refuse_env(row, "marking it")
+        refuse_sealed(row, "marking it")
         if "alias" in changes:
             if not row.is_lake:
                 raise HandlerError(
