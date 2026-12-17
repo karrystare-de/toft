@@ -116,7 +116,7 @@ to itself (`SELF_LINK`).
 | `used_by` | is used by it. |
 | `alternative_to` | does the same another way. |
 | `solves` | answers it (a task, a question). |
-| `validates` | checks it. |
+| `validates` | confirms it works. |
 | `mentions` | names it in passing. |
 
 Any other type is `INVALID_PARAMS`, with the closest one. `related ID` shows an artifact's
@@ -182,7 +182,7 @@ fixed and the run `partial`. Storage registers and updates a scope's artifact fo
 storage changes those. Two scopes whose artifacts hold each other's names fail with a hint
 that says which scope to rename out of the way and back. `--repair` is refused in an
 archived tenant (`TENANT_ARCHIVED`) and on personal read from a tenant
-(`PERSONAL_READ_ONLY`); the plain run works everywhere. Links to runs are not checked.
+(`PERSONAL_READ_ONLY`); the plain run works everywhere. Links to runs are left alone.
 
 ## Errors
 

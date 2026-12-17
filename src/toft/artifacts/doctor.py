@@ -15,7 +15,7 @@ A plain run changes nothing: it lists what it found, which is what `--repair` wo
 name for the scope that needs it), and reports how each went; one that fails leaves the rest
 fixed, and the run partial. A scope's artifact is registered and brought in step by storage
 (`storage.sync_artifact`), as only storage changes it. `--repair` is refused where any change
-is: in an archived tenant and on personal read from a tenant. Links to runs are not checked:
+is: in an archived tenant and on personal read from a tenant. Links to runs are left alone:
 a run's history is the runs module's to keep."""
 
 from __future__ import annotations
@@ -241,7 +241,7 @@ def superseder_gone(cat: ArtifactCatalog) -> list[Finding]:
 
 def broken_links(levels: Levels, scopes: dict[str, Scope]) -> list[Finding]:
     cat = levels.own
-    assert cat is not None  # `find` checked
+    assert cat is not None  # `find` returns early without one
     found = []
     for link in cat.every_link():
         alive = link.target.startswith(RUN) or link.target in scopes
