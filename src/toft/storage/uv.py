@@ -298,12 +298,12 @@ def _options_given(
     """The options in the words after the command, by long name, once each word passed the
     rules: every option one uv has and toft takes, every path in the project."""
     given: set[str] = set()
-    at = 0
-    while at < len(words):
-        word = words[at]
-        at += 1
+    next_word = 0
+    while next_word < len(words):
+        word = words[next_word]
+        next_word += 1
         if word == "--":  # what follows is the command's own words
-            for rest in words[at:]:
+            for rest in words[next_word:]:
                 _refuse_reaching_value(rest, None, folder, scope, command)
             break
         if not word.startswith("-") or word == "-":
@@ -314,9 +314,9 @@ def _options_given(
             given.add(option)
             # a value is never taken from a word that is an option: that word is looked at
             # as one, so nothing is let through as a value uv would read as an option
-            following = words[at] if at < len(words) else "-"
+            following = words[next_word] if next_word < len(words) else "-"
             if value is None and _takes_value(option) and not following.startswith("-"):
-                value, at = following, at + 1
+                value, next_word = following, next_word + 1
             if value is not None:
                 _refuse_reaching_value(value, option, folder, scope, command)
     return frozenset(given)
@@ -512,8 +512,8 @@ def _reaching(
 ) -> list[str]:
     """The keys of `settings` (`[tool.uv]`, a `uv.toml`) that set where uv goes: an `index`
     table only when it names an index main's variables do not give (`indexes`)."""
-    found = sorted(REACHING_SETTINGS & settings.keys())
-    return [k for k in found if k != "index" or _names_other_index(settings[k], indexes)]
+    keys = sorted(REACHING_SETTINGS & settings.keys())
+    return [k for k in keys if k != "index" or _names_other_index(settings[k], indexes)]
 
 
 def _names_other_index(tables: Any, indexes: Mapping[str, frozenset[str | None]]) -> bool:
@@ -576,10 +576,10 @@ def build_requirements(
     requires = _build_requires(pyproject)
     for place in dict.fromkeys(posixpath.normpath(p.replace("\\", "/")) for p in places):
         meta = read(place)
-        own = _build_requires(meta) if meta is not None else []
-        if any(_requirement_reaches(r) for r in own):
+        package_requires = _build_requires(meta) if meta is not None else []
+        if any(_requirement_reaches(r) for r in package_requires):
             raise config_refused(scope, [f"{place}/pyproject.toml build-system.requires"])
-        requires += own
+        requires += package_requires
     return tuple(dict.fromkeys([*requires, EDITABLES])) if requires else ()
 
 
@@ -757,12 +757,12 @@ def network_secrets(env: Mapping[str, str]) -> tuple[str, ...]:
     for _, url in _index_urls(env, NETWORK_VARIABLES):
         hidden.add(url)
         parts = _split(url)
-        login, at, host = parts.netloc.rpartition("@")
+        login, has_login, host = parts.netloc.rpartition("@")
         segments = [s for s in parts.path.split("/") if s]
         under = "".join("/" + s for s in segments[:-1])
         for netloc in (parts.netloc, host):
             hidden.add(parts._replace(netloc=netloc, path=under).geturl().lstrip("/"))
-        if at:
+        if has_login:
             hidden.update({login + "@", parts._replace(netloc=host).geturl().lstrip("/")})
             if parts.password:
                 hidden.add(parts.password)
@@ -775,15 +775,15 @@ def index_credentials(env: Mapping[str, str]) -> tuple[str, ...]:
     each form a file could: a named index's password; of each URL, its login and its
     password, and each path segment that looks like a credential. Not the URL itself:
     uv.lock names the index, as it should. Values too short to tell from text are left out."""
-    found = {v for k, v in env.items() if INDEX_LOGIN.match(k.upper()) and k.upper().endswith(
-        "_PASSWORD")}  # fmt: skip
+    credentials = {v for k, v in env.items() if INDEX_LOGIN.match(k.upper())
+                   and k.upper().endswith("_PASSWORD")}  # fmt: skip
     for _, url in _index_urls(env, NETWORK_VARIABLES):
         parts = _split(url)
-        login, at, _ = parts.netloc.rpartition("@")
-        if at:
-            found.update({login + "@", parts.password or parts.username or ""})
-        found.update(s for s in parts.path.split("/") if s and looks_like_credential(s))
-    return tuple(sorted({f for v in found if v for f in forms(v) if len(f) >= REDACT_MIN}))
+        login, has_login, _ = parts.netloc.rpartition("@")
+        if has_login:
+            credentials.update({login + "@", parts.password or parts.username or ""})
+        credentials.update(s for s in parts.path.split("/") if s and looks_like_credential(s))
+    return tuple(sorted({f for v in credentials if v for f in forms(v) if len(f) >= REDACT_MIN}))
 
 
 def refuse_index_tokens(index: Mapping[str, str]) -> None:
@@ -1013,8 +1013,8 @@ def sync(runner: Runner, project: Project) -> int:
         python = str(project.root / VENV / template.venv_python())
         backend = ["pip", "install", "--python", python, *project.build_requires]
         run_uv(runner, project, backend, failed)
-    own = [*base, "--frozen", "--offline", "--no-build-isolation"]
-    return run_uv(runner, project, own, failed, index=False)
+    offline = [*base, "--frozen", "--offline", "--no-build-isolation"]
+    return run_uv(runner, project, offline, failed, index=False)
 
 
 # -- uv's reason -----------------------------------------------------------------------------
