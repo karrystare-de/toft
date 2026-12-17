@@ -13,6 +13,11 @@ import pytest
 from toft.contracts import (
     RUNTIME_RESULT_SCHEMA_VERSION,
     TICKET_SCHEMA_VERSION,
+    Answer,
+    BatchMessage,
+    BatchRequest,
+    Call,
+    DeferredGrant,
     Effect,
     ErrorCategory,
     ExecutionResult,
@@ -277,3 +282,30 @@ def test_bytes_that_are_not_a_json_object_are_an_invalid_contract(cls, where, ra
     error = refusal(lambda: cls.from_bytes(raw))
 
     assert (error.code, error.message) == ("INVALID_CONTRACT", f"{where}: {said}")
+
+
+def test_a_runtime_result_made_with_lists_holds_tuples():
+    effect = Effect("echo", "artifacts.register", {})
+    result = dataclasses.replace(
+        a_result(),
+        child_runs=[{"run_id": CHILD_RUN_ID}],  # type: ignore[arg-type]
+        effects=[effect],  # type: ignore[arg-type]
+    )
+
+    assert (type(result.child_runs), result.effects) == (tuple, (effect,))
+    assert RuntimeResult.from_bytes(result.to_bytes()) == result
+
+
+@pytest.mark.parametrize(
+    "cls",
+    [Ticket, Call, Answer, DeferredGrant, RuntimeResult, Effect, BatchRequest, BatchMessage],
+)
+def test_every_runtime_contract_says_to_rebuild_the_runtime_when_it_is_damaged(cls):
+    """None is ever stored, so no backup holds a good copy: the runtime must match main."""
+    error = refusal(lambda: cls.from_bytes(b"[1]"))
+
+    assert error.message == f"{cls.WHERE}: expected an object"
+    assert error.hint == (
+        f"This {cls.WHERE} is not as toft wrote it: main and the runtime may run different "
+        "tofts, so rebuild the runtime with `toft runtimes reset NAME`, then run the call again."
+    )

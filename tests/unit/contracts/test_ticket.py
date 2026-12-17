@@ -467,3 +467,18 @@ def test_the_contracts_are_frozen():
     ]:
         with pytest.raises(dataclasses.FrozenInstanceError):
             setattr(contract, name, None)
+
+
+def test_a_ticket_made_with_lists_holds_tuples():
+    call = Call("echo", "echo.say", {})
+    ticket = dataclasses.replace(
+        a_ticket(),
+        features=["echo"],  # type: ignore[arg-type]
+        answers=[Answer(call, {})],  # type: ignore[arg-type]
+        children=[call],  # type: ignore[arg-type]
+        deferred=[DeferredGrant(call)],  # type: ignore[arg-type]
+    )
+
+    assert (ticket.features, ticket.children) == (("echo",), (call,))
+    assert (type(ticket.answers), type(ticket.deferred)) == (tuple, tuple)
+    assert Ticket.from_bytes(ticket.to_bytes()) == ticket

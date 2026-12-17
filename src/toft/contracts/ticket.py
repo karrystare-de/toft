@@ -146,6 +146,8 @@ class Ticket(WireContract):
         object.__setattr__(self, "params", read_only(self.params))
         configs = {module: read_only(config) for module, config in self.configs.items()}
         object.__setattr__(self, "configs", read_only(configs))
+        for name in ("features", "answers", "children", "deferred"):
+            object.__setattr__(self, name, tuple(getattr(self, name)))
 
     def __repr__(self) -> str:  # its params and answers can hold secrets
         return f"Ticket(ticket_id={self.ticket_id!r}, operation={self.operation!r})"

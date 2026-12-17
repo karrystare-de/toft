@@ -62,10 +62,7 @@ class WireContract:
         try:
             data = json.loads(raw.decode("utf-8"))
         except ValueError:  # a UnicodeDecodeError too
-            data = _NOT_JSON  # refused below, outside the handler: the error quotes the bytes
-        if data is _NOT_JSON:
-            raise invalid_contract(cls.WHERE, "not UTF-8 JSON")
-        return cls.from_dict(data)
-
-
-_NOT_JSON: Any = object()
+            pass  # refused below, outside the handler: the error quotes the bytes
+        else:
+            return cls.from_dict(data)
+        raise invalid_contract(cls.WHERE, "not UTF-8 JSON")

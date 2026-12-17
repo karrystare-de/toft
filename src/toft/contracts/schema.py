@@ -38,20 +38,15 @@ def _contract(where: str) -> str:
 def invalid_contract(where: str, what: str, hint: str | None = None) -> HandlerError:
     """`INVALID_CONTRACT` for `where` (`result.errors[0]`). `what` names a field, never its
     value: a contract can hold anything, a secret too."""
-    contract = _contract(where)
-    if hint is None and contract in _RUNTIME_CONTRACTS:
-        hint = (
-            f"This {contract} is not as toft wrote it: main and the runtime may run different "
-            f"tofts, so {_REBUILD}"
-        )
-    return HandlerError(
-        ErrorCategory.INVALID_INPUT,
-        "INVALID_CONTRACT",
-        f"{where}: {what}",
-        hint
-        or f"This {contract} is not as toft wrote it: run the call again for a new one, "
-        "or restore the catalog it came from (toft backup restore NAME).",
-    )
+    if not hint:
+        contract = _contract(where)
+        if contract in _RUNTIME_CONTRACTS:
+            fix = f"main and the runtime may run different tofts, so {_REBUILD}"
+        else:
+            fix = "run the call again for a new one, or restore the catalog it came from "
+            fix += "(toft backup restore NAME)."
+        hint = f"This {contract} is not as toft wrote it: {fix}"
+    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_CONTRACT", f"{where}: {what}", hint)
 
 
 def field_of(data: Any, key: str, kind: Any, where: str, default: Any = _REQUIRED) -> Any:

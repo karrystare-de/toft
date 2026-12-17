@@ -54,10 +54,10 @@ class Effect(WireContract):
 
 @dataclass(frozen=True, kw_only=True)
 class RuntimeResult(WireContract):
-    """The one result a runtime sends back for a ticket: the call's outcome, the Arrow file in
-    the job's temp scope that holds its output value (if any), the records of the child runs
-    it ran, and the effects it asks main to apply, in order. The outcome's run is the ticket's
-    run."""
+    """The one result a runtime sends back for a ticket: the outcome (the `ExecutionResult` of
+    the ticket's run), the Arrow file in the job's temp scope that holds its output value (if
+    any), the records of the child runs it ran, and the effects it asks main to apply, in
+    order."""
 
     WHERE: ClassVar[str] = "runtime result"
 
@@ -70,6 +70,7 @@ class RuntimeResult(WireContract):
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "child_runs", tuple(read_only(r) for r in self.child_runs))
+        object.__setattr__(self, "effects", tuple(self.effects))
 
     def to_dict(self) -> dict[str, Any]:
         return {
