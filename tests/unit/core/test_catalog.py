@@ -362,6 +362,22 @@ def test_a_resource_error_while_opening_is_catalog_unavailable(path):
     path.unlink()
 
 
+@pytest.mark.parametrize("blocker", ["a file where its folder goes", "a folder where it goes"])
+def test_a_catalog_that_cannot_be_made_is_catalog_unavailable(tmp_path, blocker):
+    if blocker == "a file where its folder goes":
+        (tmp_path / "catalogs").write_text("", encoding="utf-8")
+    else:
+        (tmp_path / "catalogs" / "probe.sqlite").mkdir(parents=True)
+
+    with pytest.raises(HandlerError) as caught:
+        Catalog(tmp_path / "catalogs" / "probe.sqlite", MIGRATIONS).open()
+
+    error = caught.value
+    assert error.code == "CATALOG_UNAVAILABLE"
+    assert error.category is ErrorCategory.RESOURCE
+    assert "probe.sqlite" in error.message and error.hint
+
+
 # -- transactions, queries and writes ---------------------------------------------------------
 
 

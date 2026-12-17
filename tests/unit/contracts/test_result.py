@@ -94,6 +94,23 @@ def test_a_result_starts_empty_and_at_this_schema_version():
     )
 
 
+def test_a_status_or_category_given_as_text_is_taken_as_its_enum():
+    result = ExecutionResult(
+        run_id=RUN_ID,
+        operation="echo.say",
+        status="failed",  # type: ignore[arg-type]
+        errors=(Issue("BROKEN", "it broke", category="INTERNAL"),),  # type: ignore[arg-type]
+    )
+
+    assert result.status is Status.FAILED
+    assert result.errors[0].category is ErrorCategory.INTERNAL
+    assert result.to_dict()["status"] == "failed"
+    with pytest.raises(ValueError):
+        ExecutionResult(run_id=RUN_ID, operation="echo.say", status="odd")  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        Issue("X", "m", category="ODD")  # type: ignore[arg-type]
+
+
 def test_a_result_never_changes_after_the_fact():
     report = {"rows": 3}
     result = ExecutionResult(

@@ -42,6 +42,7 @@ class ExecutionResult:
     schema_version: int = RESULT_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "status", Status(self.status))
         object.__setattr__(self, "report", MappingProxyType(dict(self.report)))
         object.__setattr__(self, "metrics", MappingProxyType(dict(self.metrics)))
 

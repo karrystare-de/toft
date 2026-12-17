@@ -19,6 +19,10 @@ class Issue:
     hint: str | None = None
     category: ErrorCategory | None = None
 
+    def __post_init__(self) -> None:
+        if self.category is not None:
+            object.__setattr__(self, "category", ErrorCategory(self.category))
+
     @classmethod
     def from_error(cls, error: HandlerError) -> Issue:
         return cls(error.code, error.message, error.hint, error.category)

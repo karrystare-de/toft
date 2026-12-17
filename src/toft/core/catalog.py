@@ -24,7 +24,6 @@ SYNCHRONOUS = "FULL"
 
 type Row = dict[str, Any]
 
-_BUSY = {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}
 _DAMAGED = {sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB}
 
 
@@ -42,7 +41,7 @@ def _mapped(exc: sqlite3.Error, path: Path) -> HandlerError | None:
     """`CATALOG_BUSY` or `CATALOG_CORRUPT` for a lock or a damaged file, else None. The
     message names the file and never quotes SQLite's text, which a statement's values could
     reach."""
-    if _primary(exc) in _BUSY:
+    if _primary(exc) == sqlite3.SQLITE_BUSY:
         return HandlerError(
             ErrorCategory.RESOURCE,
             "CATALOG_BUSY",
@@ -104,10 +103,13 @@ class Catalog:
     def _connection(self) -> sqlite3.Connection:
         if self._con is not None:
             return self._con
-        os.makedirs(self.path.parent, mode=0o700, exist_ok=True)
-        if not self.path.exists():  # private before SQLite writes anything into it
-            os.close(os.open(self.path, os.O_CREAT | os.O_WRONLY, 0o600))
-        con = sqlite3.connect(self.path, autocommit=True)
+        try:
+            os.makedirs(self.path.parent, mode=0o700, exist_ok=True)
+            if not self.path.exists():  # private before SQLite writes anything into it
+                os.close(os.open(self.path, os.O_CREAT | os.O_WRONLY, 0o600))
+            con = sqlite3.connect(self.path, autocommit=True)
+        except (OSError, sqlite3.Error) as exc:
+            raise self._open_error(exc) from exc
         try:
             con.row_factory = sqlite3.Row
             con.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
@@ -125,12 +127,14 @@ class Catalog:
         self._con = con
         return con
 
-    def _open_error(self, exc: sqlite3.Error) -> HandlerError:
+    def _open_error(self, exc: OSError | sqlite3.Error) -> HandlerError:
         # Nothing is bound while a catalog opens, so SQLite's text is safe to quote here.
-        return _mapped(exc, self.path) or HandlerError(
+        mapped = _mapped(exc, self.path) if isinstance(exc, sqlite3.Error) else None
+        reason = exc.strerror if isinstance(exc, OSError) else exc
+        return mapped or HandlerError(
             ErrorCategory.RESOURCE,
             "CATALOG_UNAVAILABLE",
-            f"cannot open {self.path.name}: {exc}",
+            f"cannot open {self.path.name}: {reason}",
             f"Check the disk has space and {self.path.parent} can be written to.",
         )
 
@@ -159,6 +163,7 @@ class Catalog:
             except sqlite3.Error as exc:
                 if _is_resource(exc):  # not the migration's fault: open() maps it
                     raise
+                # A migration is code: it binds nothing, so SQLite's text is safe to quote.
                 raise HandlerError(
                     ErrorCategory.INTERNAL,
                     "CATALOG_MIGRATION_FAILED",
@@ -233,7 +238,11 @@ class Catalog:
     ) -> Any:
         """The first row the statement gives, typed as `query` types it, or None."""
         with self._errors():
-            found = self._connection().execute(sql, tuple(args)).fetchone()
+            cursor = self._connection().execute(sql, tuple(args))
+            try:
+                found = cursor.fetchone()
+            finally:
+                cursor.close()  # an unfinished read would hold its snapshot open
         return None if found is None else _typed(found, row)
 
     @overload
@@ -259,7 +268,7 @@ def _typed(found: sqlite3.Row, row: Callable[..., Any] | None) -> Any:
 def _is_resource(exc: sqlite3.Error) -> bool:
     """A lock, a damaged file, a full disk or a read-only file: SQLite reports these as other
     codes than a plain `SQLITE_ERROR` (bad SQL) or a broken constraint."""
-    if _primary(exc) in _BUSY | _DAMAGED:
+    if _primary(exc) == sqlite3.SQLITE_BUSY or _primary(exc) in _DAMAGED:
         return True
     return isinstance(exc, sqlite3.OperationalError) and _primary(exc) != sqlite3.SQLITE_ERROR
 
