@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from toft.core.errors import HandlerError
+from toft.dispatch.apply import apply_result
 from toft.dispatch.connectors import platform_owners
 from toft.dispatch.dispatcher import (
     CLI_COMMANDS,
@@ -20,6 +21,7 @@ from toft.dispatch.dispatcher import (
 )
 from toft.dispatch.doctor import DOCTOR, DoctorNote, is_doctor, notes_of
 from toft.dispatch.executor import Executor, RuntimeCall
+from toft.dispatch.grants import Grants
 from toft.dispatch.handler import (
     Handler,
     HandlerContext,
@@ -46,6 +48,7 @@ __all__ = [
     "Dispatcher",
     "DoctorNote",
     "Executor",
+    "Grants",
     "Handler",
     "HandlerContext",
     "HandlerError",
@@ -68,6 +71,7 @@ __all__ = [
     "SafetyTier",
     "Shortcut",
     "Tenant",
+    "apply_result",
     "call_of",
     "cancelled_run",
     "failed_result",
