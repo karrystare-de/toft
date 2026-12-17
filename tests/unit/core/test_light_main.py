@@ -31,9 +31,16 @@ class _Refuse:
         return None
 
 
-def _plugin_packages(plugins: Path) -> list[str]:
-    """`toft_<name>` of every plugin under `plugins/`, internal ones included."""
-    return sorted(p.name for p in plugins.glob("*/src/toft_*") if p.is_dir())
+def _plugin_packages(repo: Path) -> list[Path]:
+    """The package folder of every plugin in `repo`, internal ones included. A plugin laid
+    out another way fails here instead of going unimported."""
+    packages = [arch.plugin_package(folder) for folder in arch.plugin_folders(repo)]
+    elsewhere = [p.relative_to(repo).as_posix() for p in packages if not p.is_dir()]
+    assert not elsewhere, (
+        f"no package at {', '.join(elsewhere)}: a plugin's package is "
+        "plugins/<name>/src/toft_<name>/ (plugins/README.md, Layout)"
+    )
+    return packages
 
 
 def _light_submodules(folder: Path) -> list[str]:
@@ -53,12 +60,12 @@ def no_drivers() -> Iterator[None]:
     saved = dict(sys.modules)
     for name in list(sys.modules):
         top = name.split(".")[0]
-        if top in DRIVERS or top.startswith("toft_"):
+        if top in DRIVERS or top.startswith(arch.PLUGIN_PREFIX):
             del sys.modules[name]
     # toft.modules stays imported and keeps MODULES once read: one built here would hold
     # the fresh plugins' specs after the real ones are back
-    registry = saved.get("toft.modules")
-    built = vars(registry).get("MODULES") if registry is not None else None
+    modules = saved.get(f"{arch.TOP}.modules")
+    built = vars(modules).get("MODULES") if modules is not None else None
     finder = _Refuse()
     sys.meta_path.insert(0, finder)
     try:
@@ -68,19 +75,18 @@ def no_drivers() -> Iterator[None]:
         for name in set(sys.modules) - set(saved):
             del sys.modules[name]
         sys.modules.update(saved)
-        if registry is not None and built is None:
-            vars(registry).pop("MODULES", None)
-        elif registry is not None:
-            registry.MODULES = built
+        if modules is not None and built is None:
+            vars(modules).pop("MODULES", None)
+        elif modules is not None:
+            modules.MODULES = built
 
 
 def test_plugins_import_without_drivers(no_drivers):
-    packages = _plugin_packages(ROOT / "plugins")
-    assert "toft_echo" in packages  # internal plugins count too
-    for package in packages:
-        module = importlib.import_module(package).MODULE
+    packages = _plugin_packages(ROOT)
+    assert "toft_echo" in [p.name for p in packages]  # internal plugins count too
+    for folder in packages:
+        module = importlib.import_module(folder.name).MODULE
         assert isinstance(module, ModuleSpec) and module.name
-        folder = ROOT / "plugins" / package.removeprefix("toft_") / "src" / package
         for submodule in _light_submodules(folder):
             importlib.import_module(submodule)
 
@@ -107,10 +113,18 @@ def test_a_plugin_that_imports_a_driver_in_its_light_part_fails(no_drivers, tmp_
     (folder / "types" / "oracle" / "engine.py").write_text("import oracledb\n", encoding="utf-8")
     sys.path.insert(0, str(folder.parent))
     try:
-        assert _plugin_packages(tmp_path / "plugins") == ["toft_heavy"]
+        assert _plugin_packages(tmp_path) == [folder]
         assert _light_submodules(folder) == ["toft_heavy.handlers"]
         importlib.import_module("toft_heavy")
         with pytest.raises(ModuleNotFoundError, match="oracledb"):
             importlib.import_module("toft_heavy.handlers")
     finally:
         sys.path.remove(str(folder.parent))
+
+
+def test_a_plugin_with_another_layout_fails_loudly(tmp_path):
+    """plugins/flat/toft_flat/ would go unimported, its drivers unseen: it fails instead."""
+    (tmp_path / "plugins" / "ok" / "src" / "toft_ok").mkdir(parents=True)
+    (tmp_path / "plugins" / "flat" / "toft_flat").mkdir(parents=True)
+    with pytest.raises(AssertionError, match="no package at plugins/flat/src/toft_flat"):
+        _plugin_packages(tmp_path)
