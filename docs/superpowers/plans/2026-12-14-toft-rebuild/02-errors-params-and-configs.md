@@ -59,3 +59,11 @@ when they are made. The small shared helpers (ids, names, sizes and ages) come w
       `2d` or `90d` and refuses anything else with `INVALID_PARAMS` and an example.
 - [x] Each refusal above has a unit test; `uv run pytest tests/unit/core` passes; the core
       README explains errors, params and configs with examples; ticket 02 is `Status: done`, criteria ticked.
+
+## Comments
+
+- 2026-12-17, after review: sanitize also redacts inside nested configs; the `INVALID_NAME`
+  refusal no longer holds the name; a required `internal` field is `INVALID_PARAMS` at the
+  top level; `from_dict` reads JSON at any depth; CLI numbers are ASCII; a class that is not
+  a frozen `kw_only` dataclass of its own is `CLASS_NOT_FROZEN_KW_ONLY`; `describe` gives
+  `params_of`; the `check_*` names became `matches_type` and `validate_segment`.
