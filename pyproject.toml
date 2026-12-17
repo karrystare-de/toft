@@ -17,6 +17,7 @@ toft = "toft.cli:main"
 main = []
 # JupyterLab for the main notebooks (`toft notebook start`), with ipykernel for VS Code.
 notebook = [
+    "ipykernel>=6.29,<8",
     "jupyterlab>=4.4,<5",
 ]
 

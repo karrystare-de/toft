@@ -1236,6 +1236,7 @@ dependencies = [
 
 [package.optional-dependencies]
 notebook = [
+    { name = "ipykernel" },
     { name = "jupyterlab" },
 ]
 
@@ -1249,6 +1250,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "ipykernel", marker = "extra == 'notebook'", specifier = ">=6.29,<8" },
     { name = "jupyterlab", marker = "extra == 'notebook'", specifier = ">=4.4,<5" },
     { name = "pyarrow", specifier = ">=17,<27" },
     { name = "tzdata", marker = "sys_platform == 'win32'", specifier = ">=2024.1" },
