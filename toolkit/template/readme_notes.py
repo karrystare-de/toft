@@ -8,6 +8,18 @@ from __future__ import annotations
 
 # Notes for tools in toolkit/tools, by tool name.
 NOTES: dict[str, list[str]] = {
+    "activemq": [
+        "**Which protocol?** The probe speaks STOMP (port 61613, or 61614 with TLS). The broker "
+        "must have a STOMP acceptor/transport connector enabled; OpenWire (61616) and AMQP are "
+        "not used.",
+        "**Artemis vs Classic:** both answer STOMP. Artemis reports `server: ActiveMQ-Artemis/x`; "
+        "Classic reports `ActiveMQ/x`.",
+        "**Amazon MQ:** use the STOMP+SSL endpoint (`stomp+ssl://...:61614`) with "
+        "`ACTIVEMQ_TLS=1`.",
+        "**Write test:** with `ACTIVEMQ_WRITE_TEST=1` one message goes to a temporary queue and is "
+        "read back. Naming `ACTIVEMQ_DESTINATION` sends to that queue instead, and the message "
+        "stays there if the read times out.",
+    ],
     "azureblob": [
         "**Which login wins?** A connection string first, then account key, then SAS, then Entra "
         "ID (client secret, or the default credential chain: Azure CLI, managed identity...).",
@@ -169,6 +181,20 @@ NOTES: dict[str, list[str]] = {
         "**Users in the URL** are scrubbed from the output; prefer `INFLUX_USER` / `INFLUX_TOKEN`.",
         "**401 with a valid token:** the token may belong to another org; set `INFLUX_ORG`.",
     ],
+    "kafka": [
+        "**Every advertised broker must be reachable.** Bootstrap often works while the brokers' "
+        "advertised listeners point at internal names; the probe lists each broker and whether "
+        "it answers.",
+        "**Confluent Cloud:** `KAFKA_SECURITY=sasl_ssl`, `KAFKA_MECHANISM=plain`, the API key "
+        "as user and its secret as password.",
+        "**Azure Event Hubs:** port 9093, `sasl_ssl`, `plain`, user `$ConnectionString`, the "
+        "connection string as password.",
+        "**Write test** produces one message (key `toft-kit`) to `KAFKA_TOPIC`. Kafka cannot "
+        "delete single messages, so it stays until retention removes it. The topic is never "
+        "created.",
+        "**Linux packages need glibc 2.28+** (RHEL 8, Ubuntu 20.04) because librdkafka wheels "
+        "need it.",
+    ],
     "ldap": [
         "**Use LDAPS or StartTLS.** A simple bind over plain `ldap://` is refused unless "
         "`LDAP_ALLOW_PLAIN=1`, because it sends the password in clear.",
@@ -177,6 +203,13 @@ NOTES: dict[str, list[str]] = {
         "**User format:** AD accepts `user@domain` or a DN; NTLM needs `DOMAIN\\\\user`.",
         "**Several servers:** `LDAP_URL=ldaps://dc1,ldaps://dc2` tries them in order.",
     ],
+    "memcached": [
+        "**No login by default:** most memcached servers have no auth. SASL needs the binary "
+        "protocol, which this probe does not use; TLS works when the server has it on.",
+        "**ElastiCache:** enable in-transit encryption for TLS and use the configuration "
+        "endpoint or each node.",
+        "**Write test** sets a key with a 60 second expiry and deletes it.",
+    ],
     "mongodb": [
         "**URI or fields:** `MONGO_URI` (with `mongodb+srv://` for Atlas) or host, user and "
         "password. The URI is treated as a secret and scrubbed from output.",
@@ -184,6 +217,14 @@ NOTES: dict[str, list[str]] = {
         "`Authentication failed` even with the right password.",
         "**Atlas IP access list** blocks unknown clients with a timeout, not an auth error.",
         "**DocumentDB** needs TLS with the Amazon RDS CA bundle and `retryWrites=false`.",
+    ],
+    "mqtt": [
+        "**Ports:** 1883 plain, 8883 TLS, 443/8084 for WebSockets.",
+        "**CONNACK reason codes** (bad user or password, not authorised, client id rejected) "
+        "are shown in words.",
+        "**AWS IoT Core** needs mutual TLS (device certificate and key) and a policy that allows "
+        "`iot:Connect` for the client id.",
+        "**Write test** publishes one message to `MQTT_TOPIC`; retained messages are never used.",
     ],
     "mssql": [
         "**Encryption:** `request` (default) encrypts when the server supports it; Azure SQL "
@@ -202,6 +243,14 @@ NOTES: dict[str, list[str]] = {
         "use `MYSQL_SSL=on` when the login fails with an auth plugin error.",
         "**Host not allowed (1130):** the account exists but not for this client's host.",
         "**MariaDB, TiDB, SingleStore, Aurora** speak the same protocol.",
+    ],
+    "nats": [
+        "**Logins:** user and password, token, NKey seed or a `.creds` file (JWT).",
+        "**Users in `NATS_URL`** are scrubbed from the output; prefer `NATS_USER` / "
+        "`NATS_PASSWORD`.",
+        "**Subject rights:** the probe subscribes to `NATS_SUBJECT` when it is set, and publishes "
+        "only when `NATS_WRITE_TEST=1`.",
+        "**JetStream** info shows when the account has JetStream enabled.",
     ],
     "neo4j": [
         "**Schemes:** `neo4j://` routes across a cluster, `bolt://` talks to one server; add "
@@ -237,6 +286,29 @@ NOTES: dict[str, list[str]] = {
         "**Not Athena.** Amazon Athena has its own API; this tool is for Presto servers.",
         "**HTTPS:** password login needs `PRESTO_HTTPS=1`; Presto refuses passwords over HTTP.",
         "**User** is required even without a password; it is the identity Presto runs as.",
+    ],
+    "pulsar": [
+        "**URLs:** `pulsar://` (6650) or `pulsar+ssl://` (6651) for the broker, and "
+        "`PULSAR_ADMIN_URL` (8080/8443) for admin facts and permissions.",
+        "**StreamNative Cloud:** OAuth 2 with the key file's issuer URL and audience.",
+        "**Write test** produces one message and reads it back with a non-durable reader, so "
+        "no subscription is left behind.",
+    ],
+    "rabbitmq": [
+        "**AMQP and the management API** are separate: login and permissions use AMQP (5672 / "
+        "5671), tags and permission lists need `RABBITMQ_MANAGEMENT_URL` (15672 / 15671).",
+        "**Virtual host:** `/` by default; a user without rights on the vhost gets "
+        "`ACCESS_REFUSED` (exit 3).",
+        "**Write test** uses a temporary server-named queue that disappears with the connection.",
+    ],
+    "redis": [
+        "**Modes:** single server, cluster (`REDIS_MODE=cluster`) or Sentinel "
+        "(`REDIS_MODE=sentinel` with the master name).",
+        "**ACL users:** set `REDIS_USER`; without it the password authenticates the `default` "
+        "user.",
+        "**Azure Cache** uses TLS on 6380; **ElastiCache** with in-transit encryption needs "
+        "`REDIS_TLS=1`.",
+        "**Write test** sets a key that expires in 60 seconds even if the delete fails.",
     ],
     "redshift": [
         "**IAM login:** `REDSHIFT_AUTH=iam` gets temporary credentials for the cluster or "
@@ -322,6 +394,13 @@ NOTES: dict[str, list[str]] = {
         "needed.",
         "**Security:** `simple` sends the user name; Kerberos (`SPNEGO`) needs `kinit`. "
         "Delegation tokens in URLs are scrubbed from output.",
+    ],
+    "zookeeper": [
+        "**Ensemble string:** `zk1:2181,zk2:2181,zk3:2181`; the session moves between servers.",
+        "**TLS** uses the secure client port (often 2281) and needs `ZK_TLS=1`.",
+        "**`four letter words`** (srvr, mntr) may be disabled by `4lw.commands.whitelist`; the "
+        "server facts then show as not visible.",
+        "**Write test** creates an ephemeral sequential znode that disappears with the session.",
     ],
 }
 

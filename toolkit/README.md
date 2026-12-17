@@ -243,6 +243,25 @@ Also covers columns):
 | `httpapi` | any HTTP(S) URL with none, basic, digest, bearer, API key, OAuth 2 (client credentials, password), NTLM, Kerberos, AWS SigV4 or mutual TLS; status, certificate, allowed methods | REST, GraphQL and SOAP endpoints, API gateways |
 | `grpc` | TLS, mutual TLS or plaintext channel, bearer token or metadata, standard health service (`grpc.health.v1`), services through reflection | |
 
+### Messaging
+
+| Tool | Probes | Also covers |
+|---|---|---|
+| `kafka` | plain, TLS or SASL (PLAIN, SCRAM, OAuth, Kerberos) login, metadata, every advertised broker reachable, topic offsets, allowed operations, ACLs, optional write test | Confluent Cloud, Azure Event Hubs, Redpanda, Amazon MSK (SCRAM, mutual TLS) |
+| `rabbitmq` | AMQP login (password or certificate, TLS), virtual host, queue counts, tags and permissions from the management API, optional write test | Amazon MQ for RabbitMQ, CloudAMQP |
+| `activemq` | STOMP login (TLS), broker facts, optional send and receive test | ActiveMQ Classic, Artemis, Amazon MQ for ActiveMQ |
+| `mqtt` | TCP or WebSockets, TLS or mutual TLS, CONNACK reason, subscribe rights, broker facts, optional publish test | Mosquitto, EMQX, HiveMQ, AWS IoT Core, Azure IoT Hub and Event Grid |
+| `nats` | TLS; user, token, NKey or .creds login; round trip, server facts, JetStream account, subject rights, optional publish test | Synadia Cloud |
+| `pulsar` | TLS; token, OAuth 2, basic or certificate login; topic lookup, admin API facts and permissions, optional write test | StreamNative Cloud |
+
+### Caches and coordination
+
+| Tool | Probes | Also covers |
+|---|---|---|
+| `redis` | single server, cluster or Sentinel, TLS, password or ACL login, `PING`, server facts, ACL rules, optional write test | Valkey, KeyDB, Dragonfly, Azure Cache, ElastiCache, MemoryDB |
+| `memcached` | one or more servers, TLS and login optional, stats, memory, hit rate, optional write test | ElastiCache for Memcached |
+| `zookeeper` | ensemble session (TLS, digest or SASL), znode read, children and ACL, server version and mode, optional ephemeral write test | |
+
 ## Utilities
 
 Utilities ship the same way (`kit bundle <name>`). Each has a shape: **oneshot** (input in,
