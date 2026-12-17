@@ -111,13 +111,20 @@ learn one tool and know them all.
    on `toolkit/tests/tool_harness.py` (`load_script`, `run_json`, `Recorder`, `FakeCursor`,
    `FakeConnection`, `FakeRequests`, `isolate`) and the helpers in
    `toolkit/tests/tool_checks.py`. A DB-API tool imports the shared checks from
-   `toolkit/tests/sql_checks.py` and only defines its `SPEC`:
+   `toolkit/tests/sql_checks.py` and only defines its `SPEC`. It imports every shared check,
+   since pytest runs only the ones a test file imports; the kit contract names any it leaves
+   out:
 
    ```python
    from sql_checks import (  # noqa: F401 (pytest collects the shared checks here)
+       test_denied_probe_is_not_visible,
+       test_every_rule_code_is_tried,
+       test_missing_and_placeholder_settings_exit_2,
        test_missing_driver_exit_4,
        test_ok_with_all_probes,
        test_rules,
+       test_secret_in_a_url_or_connection_string_is_scrubbed,
+       test_secret_scrubbed_from_driver_errors,
        tool_fixtures,
    )
    from tool_checks import SECRET
@@ -131,8 +138,10 @@ learn one tool and know them all.
    tool, rule = tool_fixtures("hiveserver2", SPEC)
    ```
 
-   Cover a good login with `--all`, each `RULES` code, missing settings, and that no secret
-   appears in the output. Tests run in parallel processes: never bind a port, close it and
+   Cover a good login with `--all`, each `RULES` code (`test_every_rule_code_is_tried` fails
+   on a code no case tries; `tool_checks.untried_codes` does the same for a tool's own rules
+   test), missing settings, and that no secret appears in the output, also inside a URL or a
+   connection string (`tool_checks.leaky_errors`). Tests run in parallel processes: never bind a port, close it and
    use it later; use `toolkit/tests/ports.py` (`closed_port()`, `reported_port()`,
    `serve_on_unused_port()`) and `toolkit/tests/loopback.py` instead.
 

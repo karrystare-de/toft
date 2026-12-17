@@ -12,7 +12,7 @@ Logs in, runs `select 1` and, on request, prints account info and grants. Works 
 
 **Also works with:** MariaDB, Percona, TiDB, SingleStore, Aurora MySQL.
 
-**Driver:** `pymysql>=1.1,<2`, `cryptography>=42,<52`. **Tags:** database, connection, mysql, mariadb, percona, tidb, singlestore, aurora.
+**Driver:** `pymysql>=1.1,<2`, `cryptography>=51,<52`. **Tags:** database, connection, mysql, mariadb, percona, tidb, singlestore, aurora.
 
 It is one of toft's instant toolkit's tools: a folder with this README, `.env`, `mysql.py` and `pyproject.toml`, and nothing else. It does not need toft.
 

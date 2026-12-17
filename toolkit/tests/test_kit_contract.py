@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from kit_contract import forbidden_imports, kit_problems
+from kit_contract import forbidden_imports, kit_problems, shared_check_problems
 from kit_samples import write_sample_toolkit
 from toft_kit.bundle import build
 from toft_kit.catalog import KitSource, find_source, get_kit, list_kits
@@ -239,3 +239,21 @@ def test_nothing_in_the_toolkit_imports_toft():
         if (problems := forbidden_imports(path.read_text(encoding="utf-8"), TOFT))
     }
     assert own and found == {}
+
+
+def test_a_db_api_tool_must_import_every_shared_sql_check(tmp_path):
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_demo.py").write_text(
+        "from sql_checks import test_rules, tool_fixtures  # noqa: F401\n", encoding="utf-8"
+    )
+    problems = shared_check_problems(tests)
+    assert "test_demo.py imports sql_checks but not test_every_rule_code_is_tried" in problems
+    assert not any("test_rules" in problem for problem in problems)
+
+
+def test_a_tool_without_the_shared_sql_checks_needs_none(tmp_path):
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_demo.py").write_text("from tool_checks import SECRET\n", encoding="utf-8")
+    assert shared_check_problems(tests) == []

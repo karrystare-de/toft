@@ -60,6 +60,7 @@ def kit_problems(folder: Path, kind: Kind, *, toolkit_readme: str) -> list[str]:
         found += error_table_problems(script)
     else:
         found += hint_problems(script, folder / ".env")
+        found += shared_check_problems(folder / "tests")
     return found
 
 
@@ -210,6 +211,30 @@ def hint_problems(script: Path, env_file: Path) -> list[str]:
                 found.append(
                     f"the hint of RULES code {row.code} names {word}, which .env does not have"
                 )
+    return found
+
+
+def shared_check_problems(tests: Path) -> list[str]:
+    """A tool whose tests use the shared DB-API checks (tests/sql_checks.py) imports every one
+    of them, since pytest runs only the ones a test file imports: a new shared check then
+    reaches every DB-API tool, or the contract says which tool skips it."""
+    shared_tree = ast.parse((TOOLKIT_DIR / "tests" / "sql_checks.py").read_text(encoding="utf-8"))
+    shared = {
+        node.name
+        for node in shared_tree.body
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+    }
+    found = []
+    for path in sorted(tests.glob("test_*.py")):
+        imported = set()
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom) and node.module == "sql_checks":
+                imported |= {alias.name for alias in node.names}
+        if imported:
+            found += [
+                f"{path.name} imports sql_checks but not {name}"
+                for name in sorted(shared - imported)
+            ]
     return found
 
 
