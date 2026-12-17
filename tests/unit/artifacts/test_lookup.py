@@ -84,7 +84,7 @@ def test_find_exact_matches_the_whole_name_before_the_limit(s):
     ]
     hit = ok(s.dispatch("artifacts.find", type="report", name="sales.orders", exact=True, limit=1))
     assert [(r["id"], r["name"]) for r in hit["artifacts"]] == [(orders, "sales.orders")]
-    assert names(name="sales.orders", exact=True) == ["sales.orders"]  # the case is kept
+    assert names(type="report", name="SALES.ORDERS", exact=True) == ["sales.orders"]  # any case
     assert names(name="sales.order", exact=True) == []  # a part is not the name
     e = err(s.dispatch("artifacts.find", exact=True), "INVALID_PARAMS")
     assert "--name" in e.hint
@@ -101,7 +101,7 @@ def test_find_by_stage_and_unsorted(s):
 
 def test_tag_untag_and_describe_are_open_to_everyone(s):
     a = reg(s, "q3")
-    ok(s.dispatch("artifacts.tag", id=a, tags="Finance, q4"))  # text: comma-separated
+    ok(s.dispatch("artifacts.tag", id=a, tags=["Finance, q4"]))  # a tag holding commas: several
     ok(as_(s, "other", "artifacts.tag", id=a, tags=["finance", "q5"]))  # any case once
     ok(s.dispatch("artifacts.describe", id=a, text="Quarterly numbers"))
     got = ok(s.dispatch("artifacts.get", id=a))
@@ -132,7 +132,8 @@ def test_recent_lists_what_the_latest_runs_touched(s):
     assert [r["id"] for r in ok(s.dispatch("artifacts.recent", type="note"))["artifacts"]] == [b]
     assert len(ok(s.dispatch("artifacts.recent", limit=1))["artifacts"]) == 1
     ok(s.dispatch("artifacts.set_status", id=a, status="archived"))
-    assert [r["id"] for r in ok(s.dispatch("artifacts.recent"))["artifacts"]] == [b]  # active
+    recent = ok(s.dispatch("artifacts.recent"))["artifacts"]
+    assert [(r["id"], r["status"]) for r in recent] == [(a, "archived"), (b, "active")]
     got = s.dispatch("artifacts.get", id=b)  # a read touches nothing
     assert got.ok and got.artifacts == ()
 

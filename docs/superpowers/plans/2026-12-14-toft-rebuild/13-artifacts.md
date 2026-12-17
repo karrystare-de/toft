@@ -73,11 +73,25 @@ and `personal:` targets are new in toft.
   second module filling one word (`SHORTCUT_EXISTS`). Until it is filled the word is
   `NOT_AVAILABLE`, and Tab offers it only once it is.
 - 2026-12-17, from ticket 13: everything is built but `toft doctor` itself, which ticket 11
-  brings (open as PR #19, not merged when 13 finished). `artifacts.doctor` already meets 11's
-  rule for a doctor (`_check_doctor` on its branch: S0, in main, shown, every param with a
-  default; `--repair` refuses itself in an archived tenant and on personal read from a
-  tenant). Whoever merges the second of 11 and 13 wires it with one line in
-  `src/toft/artifacts/__init__.py`: `ModuleSpec(..., doctor="artifacts.doctor")`, plus a test
-  that `toft doctor` lists an `ARTIFACT_LINKS_BROKEN` finding; then tick the doctor criterion
-  and the last one, and set this ticket to `done`. Both tickets change the `MODULE` line in
-  `src/toft/storage/__init__.py` (13: `artifact_types`, 11: `doctor`): keep both arguments.
+  brings (open as PR #19, not merged when 13 finished). Ticket 11 drops `ModuleSpec.doctor`:
+  the Dispatcher finds a `<module>.doctor` operation by its name and holds it to 11's rules
+  (S0, in main, not hidden, not child-only, every param with a default). `artifacts.doctor`
+  meets them (`--repair` is refused in an archived tenant and on personal read from a
+  tenant), so it shows in `toft doctor` with no wiring line. Whoever merges the second of 11
+  and 13 adds a test that `toft doctor` lists an artifacts finding (an
+  `ARTIFACT_LINKS_BROKEN`), ticks the doctor criterion and the last one, and sets this ticket
+  to `done`.
+- 2026-12-17, from ticket 13's review, kept as built:
+  - `storage.create` takes over a name an orphaned artifact holds (its scope gone while it
+    stayed active: a crash between the two steps). It archives the orphan only when
+    `artifacts.doctor` lists it as `ARTIFACT_ORPHANED`, so the rule lives in one place; a
+    person would otherwise be stuck with a name no scope has.
+  - `views visit` is a change an S0 operation makes: it keeps the recently opened list, as a
+    console's "open" would, and is refused where any change is.
+  - `unlink` of a `supersedes` link makes the artifact it superseded active again: the link
+    and `superseded_by` are one fact, so dropping one drops the other.
+  - `@last` fills two field types, `artifact` (by id) and `scope` (by name); `artifacts.recent
+    --of TYPE` reads which artifact types a field type takes from the module that lists its
+    names.
+  - `register` takes an `id` from storage alone, as the design says, so a scope's artifact has
+    the scope's id.

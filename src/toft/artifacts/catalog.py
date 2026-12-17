@@ -1,12 +1,15 @@
 """The artifacts catalog (`catalogs/artifacts.sqlite`): one row per artifact, the typed links
 between artifacts (and from an artifact to a run or a personal artifact), and the saved views,
 pins and recent artifacts of the level it belongs to. Every statement on its tables is a
-method here."""
+method here.
+
+A name is kept in NFC, and compared by `name_key` (its NFC form, casefolded): `Report` and
+`report` are one name, unique per type among active artifacts."""
 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import UTC, datetime
 from typing import Any, Literal, get_args
 
@@ -17,6 +20,9 @@ Stage = Literal[
     "captured", "researching", "designed", "building", "validated", "reusable", "in_use",
     "archived",
 ]  # fmt: skip
+# why an artifact is archived: a person or module chose to, or its module's thing went
+# (a scope trashed); doctor makes only the second active again, when the thing is back
+ArchivedBecause = Literal["chosen", "gone"]
 # the one fixed list of link types (the design, "Artifacts"): a new one needs a design change
 LinkType = Literal[
     "explains", "supports", "references", "derived_from", "produced_by", "depends_on",
@@ -29,9 +35,8 @@ STATUSES: tuple[str, ...] = get_args(ArtifactStatus)
 STAGES: tuple[str, ...] = get_args(Stage)
 LINK_TYPES: tuple[str, ...] = get_args(LinkType)
 OWNER = "owner"  # a link's `written_by` when the owner wrote it, not a module
+MAIN = "main"  # `made_in` for what was made in main, not in a project
 
-# Names are unique per type among *active* artifacts only: a trashed (archived) scope keeps
-# its name while a new scope of that name is made.
 MIGRATIONS = (
     f"""
     CREATE TABLE artifacts (
@@ -39,6 +44,7 @@ MIGRATIONS = (
         type TEXT NOT NULL,
         module TEXT NOT NULL,
         name TEXT NOT NULL,
+        name_key TEXT NOT NULL,
         made_in TEXT NOT NULL DEFAULT 'main',
         description TEXT,
         tags TEXT NOT NULL DEFAULT '[]',
@@ -46,12 +52,18 @@ MIGRATIONS = (
             CHECK (classification IN ('public', 'internal', 'confidential', 'restricted')),
         status TEXT NOT NULL DEFAULT 'active' CHECK (status IN {STATUSES}),
         superseded_by TEXT,
+        archived_because TEXT CHECK (archived_because IN ('chosen', 'gone')),
         stage TEXT CHECK (stage IN {STAGES}),
+        prior_stage TEXT CHECK (prior_stage IN {STAGES} AND prior_stage != 'archived'),
         unsorted INTEGER NOT NULL DEFAULT 0 CHECK (unsorted IN (0, 1)),
         created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
+        updated_at TEXT NOT NULL,
+        CHECK ((status = 'superseded') = (superseded_by IS NOT NULL)),
+        CHECK ((status = 'archived') = (archived_because IS NOT NULL)),
+        CHECK (stage IS NULL OR (stage = 'archived') = (status = 'archived'))
     );
-    CREATE UNIQUE INDEX artifacts_active_name ON artifacts (type, name) WHERE status = 'active';
+    CREATE UNIQUE INDEX artifacts_active_name ON artifacts (type, name_key)
+        WHERE status = 'active';
     CREATE TABLE links (
         id TEXT PRIMARY KEY,
         source_id TEXT NOT NULL,
@@ -88,19 +100,24 @@ def now() -> str:
 
 @dataclass(frozen=True)
 class ArtifactRow:
-    """An artifact, as its row holds it: `tags` read from their JSON, `unsorted` as yes/no."""
+    """An artifact, as its row holds it: `tags` read from their JSON, `unsorted` as yes/no.
+    `made_in` is `main` or the id of the project it was made in; `prior_stage` is the stage
+    it had before it was archived, where leaving `archived` returns it."""
 
     id: str
     type: str
     module: str
     name: str
+    name_key: str
     made_in: str
     description: str | None
     tags: tuple[str, ...]
     classification: str | None
     status: ArtifactStatus
     superseded_by: str | None
+    archived_because: ArchivedBecause | None
     stage: Stage | None
+    prior_stage: Stage | None
     unsorted: bool
     created_at: str
     updated_at: str
@@ -111,25 +128,21 @@ class ArtifactRow:
         object.__setattr__(self, "unsorted", bool(self.unsorted))
 
     def report(self) -> dict[str, Any]:
-        return {
-            "id": self.id,
-            "type": self.type,
-            "module": self.module,
-            "name": self.name,
-            "made_in": self.made_in,
-            "description": self.description,
-            "tags": list(self.tags),
-            "classification": self.classification,
-            "status": self.status,
-            "superseded_by": self.superseded_by,
-            "stage": self.stage,
-            "unsorted": self.unsorted,
-            "created_at": self.created_at,
-            "updated_at": self.updated_at,
-        }
+        """What a person sees of it: every field but the two kept for toft's own use."""
+        return {k: list(v) if k == "tags" else v for k, v in self._values().items() if k in SHOWN}
+
+    def _values(self) -> dict[str, Any]:
+        return {f.name: getattr(self, f.name) for f in fields(self)}
+
+    def stored(self) -> dict[str, Any]:
+        """Its columns as the row stores them."""
+        values = self._values()
+        return values | {"tags": json.dumps(list(self.tags)), "unsorted": int(self.unsorted)}
 
 
-ARTIFACT_COLUMNS = tuple(ArtifactRow.__dataclass_fields__)
+COLUMNS = tuple(f.name for f in fields(ArtifactRow))
+# the columns a person sees, and a saved view shows and sorts on
+SHOWN = tuple(c for c in COLUMNS if c not in ("name_key", "prior_stage"))
 
 
 @dataclass(frozen=True)
@@ -161,6 +174,22 @@ class ViewRow:
     updated_at: str
 
 
+@dataclass(frozen=True)
+class Filter:
+    """What `find` narrows on in the catalog: a type, a whole name (its `name_key`), a status
+    (None: every one), a stage, and whether it waits in the inbox."""
+
+    type: str | None = None
+    name_key: str | None = None
+    status: str | None = "active"
+    stage: str | None = None
+    unsorted: bool | None = None
+
+
+_SELECT = f"SELECT {', '.join(COLUMNS)} FROM artifacts"
+_NEWEST = "ORDER BY updated_at DESC, id DESC"
+
+
 class ArtifactCatalog(Catalog):
     NAME = "artifacts"
     MIGRATIONS = MIGRATIONS
@@ -174,28 +203,49 @@ class ArtifactCatalog(Catalog):
 
     # -- artifacts ----------------------------------------------------------------------------
 
+    def _rows(self, where: str, args: tuple[Any, ...] = ()) -> list[ArtifactRow]:
+        return self.query(f"{_SELECT} WHERE {where} {_NEWEST}", args, row=ArtifactRow)
+
     def artifact(self, artifact_id: str) -> ArtifactRow | None:
-        return self.one(
-            f"SELECT {', '.join(ARTIFACT_COLUMNS)} FROM artifacts WHERE id = ?",
-            (artifact_id,),
-            row=ArtifactRow,
-        )
+        return self.one(f"{_SELECT} WHERE id = ?", (artifact_id,), row=ArtifactRow)
 
-    def artifacts(self, where: str = "1 = 1", args: tuple[Any, ...] = ()) -> list[ArtifactRow]:
-        """The artifacts `where` picks, the newest change first."""
-        return self.query(
-            f"SELECT {', '.join(ARTIFACT_COLUMNS)} FROM artifacts WHERE {where} "
-            "ORDER BY updated_at DESC, id DESC",
-            args,
-            row=ArtifactRow,
-        )
+    def named(self, name_key: str, type_: str | None = None) -> list[ArtifactRow]:
+        """The artifacts with this name (any type, or `type_`), an active one first."""
+        rows = self._rows("name_key = ? AND (? IS NULL OR type = ?)", (name_key, type_, type_))
+        return sorted(rows, key=lambda r: r.status != "active")
 
-    def active_named(self, type_: str, name: str) -> ArtifactRow | None:
-        found = self.artifacts("type = ? AND name = ? AND status = 'active'", (type_, name))
+    def active_named(self, type_: str, name_key: str) -> ArtifactRow | None:
+        found = self._rows("type = ? AND name_key = ? AND status = 'active'", (type_, name_key))
         return found[0] if found else None
 
+    def starting(self, prefix: str) -> list[ArtifactRow]:
+        """The artifacts whose id starts with `prefix` (upper case)."""
+        return self._rows("substr(id, 1, ?) = ?", (len(prefix), prefix))
+
+    def found(self, f: Filter) -> list[ArtifactRow]:
+        """The artifacts `f` narrows to, the newest change first."""
+        unsorted = None if f.unsorted is None else int(f.unsorted)
+        return self._rows(
+            "(? IS NULL OR type = ?) AND (? IS NULL OR name_key = ?) AND (? IS NULL OR status = ?)"
+            " AND (? IS NULL OR stage = ?) AND (? IS NULL OR unsorted = ?)",
+            (f.type, f.type, f.name_key, f.name_key, f.status, f.status, f.stage, f.stage,
+             unsorted, unsorted),
+        )  # fmt: skip
+
+    def of_module(self, module: str) -> list[ArtifactRow]:
+        return self._rows("module = ?", (module,))
+
+    def active(self) -> list[ArtifactRow]:
+        return self._rows("status = 'active'")
+
+    def superseded_by_nothing(self) -> list[ArtifactRow]:
+        """The superseded artifacts whose `superseded_by` names no artifact here."""
+        return self._rows(
+            "status = 'superseded' AND superseded_by NOT IN (SELECT id FROM artifacts)"
+        )
+
     def add(self, row: ArtifactRow) -> None:
-        values = {**row.report(), "tags": json.dumps(list(row.tags)), "unsorted": int(row.unsorted)}
+        values = row.stored()
         marks = ", ".join("?" * len(values))
         self.execute(
             f"INSERT INTO artifacts ({', '.join(values)}) VALUES ({marks})", tuple(values.values())
@@ -214,22 +264,36 @@ class ArtifactCatalog(Catalog):
         )
 
     def delete(self, artifact_id: str) -> None:
+        """Remove the artifact, the links it makes, and its pin and recent rows."""
+        self.execute("DELETE FROM links WHERE source_id = ?", (artifact_id,))
+        self.execute("DELETE FROM views WHERE artifact = ?", (artifact_id,))
         self.execute("DELETE FROM artifacts WHERE id = ?", (artifact_id,))
 
     def names(self) -> list[str]:
         """Every artifact's name: what a hint suggests from."""
         return [r["name"] for r in self.query("SELECT DISTINCT name FROM artifacts")]
 
-    def count(self) -> int:
-        return int(self.query("SELECT count(*) AS n FROM artifacts")[0]["n"])
-
     # -- links --------------------------------------------------------------------------------
 
-    def link(self, link_id: str) -> LinkRow | None:
-        return self.one("SELECT * FROM links WHERE id = ?", (link_id,), row=LinkRow)
-
-    def links(self, where: str, args: tuple[Any, ...] = ()) -> list[LinkRow]:
+    def _links(self, where: str, args: tuple[Any, ...] = ()) -> list[LinkRow]:
         return self.query(f"SELECT * FROM links WHERE {where} ORDER BY id", args, row=LinkRow)
+
+    def links_from(self, source_id: str) -> list[LinkRow]:
+        return self._links("source_id = ?", (source_id,))
+
+    def links_to(self, target: str) -> list[LinkRow]:
+        return self._links("target = ?", (target,))
+
+    def every_link(self) -> list[LinkRow]:
+        return self._links("1 = 1")
+
+    def link_between(self, source_id: str, type_: str, target: str) -> LinkRow | None:
+        found = self._links("source_id = ? AND type = ? AND target = ?", (source_id, type_, target))
+        return found[0] if found else None
+
+    def links_starting(self, prefix: str) -> list[LinkRow]:
+        """The links whose id starts with `prefix` (upper case)."""
+        return self._links("substr(id, 1, ?) = ?", (len(prefix), prefix))
 
     def add_link(self, row: LinkRow) -> None:
         self.execute(
@@ -240,6 +304,10 @@ class ArtifactCatalog(Catalog):
 
     def drop_link(self, link_id: str) -> None:
         self.execute("DELETE FROM links WHERE id = ?", (link_id,))
+
+    def drop_supersedes_to(self, target: str) -> None:
+        """Drop the `supersedes` links to `target`: it is superseded by none of them now."""
+        self.execute("DELETE FROM links WHERE type = 'supersedes' AND target = ?", (target,))
 
     # -- views, pins and recent artifacts -----------------------------------------------------
 
@@ -256,10 +324,10 @@ class ArtifactCatalog(Catalog):
         )
 
     def add_view(self, row: ViewRow) -> None:
-        columns = ", ".join(ViewRow.__dataclass_fields__)
-        marks = ", ".join("?" * len(ViewRow.__dataclass_fields__))
-        values = tuple(getattr(row, f) for f in ViewRow.__dataclass_fields__)
-        self.execute(f"INSERT INTO views ({columns}) VALUES ({marks})", values)
+        names = [f.name for f in fields(ViewRow)]
+        values = tuple(getattr(row, n) for n in names)
+        marks = ", ".join("?" * len(names))
+        self.execute(f"INSERT INTO views ({', '.join(names)}) VALUES ({marks})", values)
 
     def change_view(self, view_id: str, **changes: Any) -> None:
         sets = ", ".join(f"{column} = ?" for column in changes)

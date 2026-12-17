@@ -139,7 +139,7 @@ class _Storage(Handler):
     def synced(self, report: dict[str, Any], row: ScopeRow, changes: Mapping[str, Any]) -> Outcome:
         """The outcome of a change to scope `row` that committed, its artifact brought in
         step (`changes`, when there is an artifacts module)."""
-        if not registration.present(self.context) or not registration.is_artifact(row):
+        if row.artifact_type is None:
             return Outcome(report=report)
         warnings = registration.changed(self.context, row, dict(changes))
         return Outcome(report=report, warnings=warnings, artifacts=(row.id,))
@@ -176,8 +176,6 @@ class Create(_Storage):
                 classification=p.classification, purpose=p.purpose, who=self.requester(request),
                 made=made,
             )  # fmt: skip
-            if not registration.present(self.context):
-                return Outcome(report=report)
             row = scopes.find_scope(cat, report["name"])
             warnings = registration.created(self.context, cat, self.tenant, row, made)
         return Outcome(report=report, warnings=warnings, artifacts=() if warnings else (row.id,))
@@ -306,7 +304,7 @@ class Trash(_Storage):
                 cat, self.tenant, p.scope, p.path, dry_run=p.dry_run, who=self.requester(request)
             )
         whole = p.path is None and not p.dry_run
-        if not whole or not registration.present(self.context) or not registration.is_artifact(row):
+        if not whole or row.artifact_type is None:
             return Outcome(report=report)
         warnings = registration.trashed(self.context, row)
         return Outcome(report=report, warnings=warnings, artifacts=(row.id,))
@@ -334,8 +332,8 @@ class ResolvePath(_Storage):
             with StorageCatalog.for_tenant(self.tenant) as cat:
                 first = cat.scope(scope) is None
                 row = scopes.module_scope(cat, self.tenant, module, scope)
-                if first and registration.present(self.context):
-                    warnings = registration.module_scope_made(self.context, cat, row)
+                if first:
+                    warnings = registration.module_scope_made(self.context, row)
         else:
             with read_catalog(self.tenant) as cat:
                 row = scopes.find_scope(cat, scope, who.reserved)
@@ -356,4 +354,33 @@ class ResolvePath(_Storage):
         return Outcome(report=report, value=path, warnings=warnings)
 
 
-HANDLERS = (Create, Show, ListScopes, Mark, Rename, Move, Trash, ResolvePath)
+@dataclass(frozen=True, kw_only=True)
+class SyncParams(Params):
+    scope: str = field(metadata=_SCOPE)
+
+
+class SyncArtifact(_Storage):
+    """Register a scope's artifact, or bring its name and classification in step with the
+    scope: what `artifacts.doctor --repair` asks storage for, as only storage changes them."""
+
+    name = "storage.sync_artifact"
+    params_cls = SyncParams
+    hidden = True
+    child_only = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: SyncParams = request.params
+        with read_catalog(self.tenant) as cat:
+            row = scopes.find_scope(cat, scopes.validate_scope_name(p.scope))
+        if row.artifact_type is None:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                f"{row.name} is a {row.kind} scope, which is no artifact",
+                "Pass a folder, project or lake scope.",
+            )
+        done = registration.sync(self.context, row)
+        return Outcome(report={"id": row.id, "scope": row.name, "done": done}, artifacts=(row.id,))
+
+
+HANDLERS = (Create, Show, ListScopes, Mark, Rename, Move, Trash, ResolvePath, SyncArtifact)

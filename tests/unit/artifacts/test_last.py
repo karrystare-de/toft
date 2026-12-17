@@ -121,3 +121,25 @@ def test_current_session_facade_resolves_at_last(home):
     with toft.init(tenant="acme") as s:
         a = reg(s, "a")
         assert toft.artifacts.get(id="@last").id == a
+
+
+# -- from ticket 13's review -------------------------------------------------------------------
+
+
+def test_at_last_names_the_last_artifact_touched_archived_too(s):
+    """`storage trash @last` twice: the second names the scope the first trashed, which is
+    gone, so it is refused; it never reaches past it to an older scope."""
+    ok(s.dispatch("storage.create", scope="s1"))
+    ok(s.dispatch("storage.create", scope="s2"))
+    ok(s.dispatch("storage.trash", scope="@last"))
+    err(s.dispatch("storage.trash", scope="@last"), "SCOPE_NOT_FOUND")
+    assert ok(s.dispatch("storage.show", scope="s1"))["name"] == "s1"  # still there
+    (last,) = ok(s.dispatch("artifacts.recent", limit=1))["artifacts"]
+    assert (last["name"], last["status"]) == ("s2", "archived")
+    a = reg(s, "a")
+    ok(s.dispatch("artifacts.set_status", id=a, status="archived"))
+    assert ok(s.dispatch("artifacts.get", id="@last"))["id"] == a
+
+
+def test_recent_refuses_a_field_type_no_module_lists(s):
+    err(s.dispatch("artifacts.recent", of="nothing"), "INVALID_PARAMS")

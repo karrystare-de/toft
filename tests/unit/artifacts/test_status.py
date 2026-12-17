@@ -68,3 +68,34 @@ def test_sort_clears_unsorted(s):
     report = ok(s.dispatch("artifacts.sort", id=a))
     assert report["unsorted"] is False and get(s, a)["unsorted"] is False
     assert "already" in ok(s.dispatch("artifacts.sort", id=a))["note"]
+
+
+def agree(s, aid: str) -> tuple[str, str | None]:
+    """An artifact's status and stage, which never disagree: stage archived is status
+    archived, and an archived artifact with a stage is at stage archived."""
+    got = get(s, aid)
+    if got["stage"] is not None:
+        assert (got["stage"] == "archived") == (got["status"] == "archived"), got
+    return got["status"], got["stage"]
+
+
+def test_status_and_stage_move_together(s):
+    a = reg(s, "design", stage="building")
+    ok(s.dispatch("artifacts.set_stage", id=a, stage="archived"))
+    ok(s.dispatch("artifacts.set_status", id=a, status="active"))
+    assert agree(s, a) == ("active", "building")  # back at the stage it had
+    ok(s.dispatch("artifacts.set_status", id=a, status="archived"))
+    assert agree(s, a) == ("archived", "archived")
+    ok(s.dispatch("artifacts.set_stage", id=a, stage="validated"))
+    assert agree(s, a) == ("active", "validated")
+    newer = reg(s, "newer")
+    ok(s.dispatch("artifacts.set_status", id=a, status="superseded", superseded_by=newer))
+    assert agree(s, a) == ("superseded", "validated")
+    ok(s.dispatch("artifacts.set_stage", id=a, stage="archived"))
+    assert agree(s, a) == ("archived", "archived")
+    assert get(s, a)["superseded_by"] is None
+    b = reg(s, "born archived", stage="archived")
+    assert agree(s, b) == ("archived", "archived")
+    c = reg(s, "no stage")
+    ok(s.dispatch("artifacts.set_status", id=c, status="archived"))
+    assert agree(s, c) == ("archived", None)  # a type with no stage keeps none

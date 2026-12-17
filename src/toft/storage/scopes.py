@@ -556,7 +556,11 @@ def list_scopes(
         under = validate_scope_name(under.rstrip("/"))
     rows = [] if cat is None else cat.scopes(kind, status, under)
     keep = ("id", "name", "kind", "status", "classification", "alias", "owner", "purpose")
-    return [{**{k: getattr(r, k) for k in keep}, "updated_at": r.updated_at} for r in rows]
+    return [
+        {**{k: getattr(r, k) for k in keep}, "artifact_type": r.artifact_type,
+         "updated_at": r.updated_at}
+        for r in rows
+    ]  # fmt: skip
 
 
 def mark(

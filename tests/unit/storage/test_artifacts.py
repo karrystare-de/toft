@@ -107,7 +107,7 @@ def test_a_failed_registration_undoes_the_scope(d, home):
         cat.changed("a", {"name": "b"})  # the scope moved on, its artifact did not
     (home / "tenants/acme/files/a").rename(home / "tenants/acme/files/b")
     e = err(d.dispatch("storage.create", scope="a", kind="lake", alias="a2"), "ARTIFACT_EXISTS")
-    assert "doctor" in e.hint
+    assert "set_status" in e.hint  # what holds the name, and how to free it
     err(d.dispatch("storage.show", scope="a"), "SCOPE_NOT_FOUND")
     assert not (home / "tenants/acme/files/a").exists()  # the folder and lake.toml went too
 
@@ -161,8 +161,9 @@ def test_an_artifact_update_that_fails_is_a_warning_doctor_fixes(d, home):
     assert artifact(d, other)["name"] == "work"
 
 
-def test_without_the_artifacts_module_storage_registers_nothing(home):
-    with Dispatcher(TenantContext.at(home, "acme"), {}, NullRunStore()) as d:
-        d.register(STORAGE)
-        created = d.dispatch("storage.create", scope="work")
-        assert created.ok and created.artifacts == () and not created.warnings
+def test_list_says_each_scope_s_artifact_type(d, home):
+    for scope, kind in (("f", "folder"), ("p", "project"), ("l", "lake")):
+        ok(d.dispatch("storage.create", scope=scope, kind=kind))
+    rows = ok(d.dispatch("storage.list"))["scopes"]
+    assert {r["name"]: r["artifact_type"] for r in rows} == {"f": "scope", "p": "project",
+                                                             "l": "lake"}  # fmt: skip

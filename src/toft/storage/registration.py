@@ -1,13 +1,15 @@
-"""Each scope storage makes for a person (a folder, a project or a lake) and each module's own
-scope is an artifact, under the scope's own id: storage registers it, renames it, keeps its
-classification and purpose (as its description) and archives it when the scope goes to the
-trash, all through child dispatch to the artifacts module, when one is there.
+"""Each scope a person makes (a folder, a project or a lake) and each module's own scope is an
+artifact, of the type its kind gives (`ScopeRow.artifact_type`), under the scope's own id.
+Storage keeps it in step through child dispatch to the artifacts module: it registers it,
+renames it, keeps its classification and purpose (as its description), and archives it when
+the scope goes to the trash.
 
 The scope is written first and its artifact second (the design, "Steps that touch several
 catalogs"). When registering a new scope fails, the scope is undone (its row, its lake.toml,
 the folders it made) and the failure is the call's; when the undo fails too, the scope stays
 and the run warns ARTIFACT_MISSING. Any other artifact update that fails is a warning
-(ARTIFACT_STALE, ARTIFACT_ORPHANED); `toft artifacts doctor --repair` fixes each."""
+(ARTIFACT_STALE, ARTIFACT_ORPHANED); `toft artifacts doctor --repair` fixes each, asking
+storage to bring a scope's artifact in step again (`storage.sync_artifact`)."""
 
 from __future__ import annotations
 
@@ -21,22 +23,8 @@ from toft.dispatch import HandlerContext
 from toft.storage import scopes
 from toft.storage.catalog import ScopeRow, StorageCatalog
 
-# a scope's kind -> its artifact's type; toft's own kinds (runtime, store, temp) are none
-ARTIFACT_TYPES = {"folder": "scope", "project": "project", "lake": "lake"}
 REPAIR = "Fix it: toft artifacts doctor --repair"
-
-
-def present(context: HandlerContext) -> bool:
-    """Whether an artifacts module is there to register with."""
-    return any(
-        h.name == "artifacts.register"
-        for spec in context.dispatcher.modules()
-        for h in spec.handlers
-    )
-
-
-def is_artifact(row: ScopeRow) -> bool:
-    return row.kind in ARTIFACT_TYPES
+GONE = "gone"  # why storage archives a scope's artifact: its scope went
 
 
 def created(
@@ -49,7 +37,7 @@ def created(
     """Register new scope `row`. When that fails, undo the scope and raise the failure; when
     the undo fails too, the scope stays, with an ARTIFACT_MISSING warning."""
     try:
-        register(context, cat, row)
+        register(context, row)
     except HandlerError as exc:
         try:
             scopes.undo_create(cat, tenant, row, made)
@@ -67,13 +55,11 @@ def created(
     return ()
 
 
-def module_scope_made(
-    context: HandlerContext, cat: StorageCatalog, row: ScopeRow
-) -> tuple[Issue, ...]:
+def module_scope_made(context: HandlerContext, row: ScopeRow) -> tuple[Issue, ...]:
     """Register a module's own scope, just made by its first write; a failure is a warning,
     as the write it serves goes on."""
     try:
-        register(context, cat, row)
+        register(context, row)
     except HandlerError as exc:
         return (
             _warning("ARTIFACT_MISSING", f"scope {row.name}'s artifact was not registered", exc),
@@ -81,11 +67,12 @@ def module_scope_made(
     return ()
 
 
-def register(context: HandlerContext, cat: StorageCatalog, row: ScopeRow) -> None:
-    """Register `row`'s artifact; a name an orphaned artifact holds is taken over."""
+def register(context: HandlerContext, row: ScopeRow) -> None:
+    """Register `row`'s artifact. A name an orphaned artifact holds (its scope gone, while it
+    stayed active: a crash between the two steps) is taken over: that one is archived."""
     params: dict[str, Any] = {
         "id": row.id,
-        "type": ARTIFACT_TYPES[row.kind],
+        "type": row.artifact_type,
         "name": row.name,
         "classification": row.classification,
         "description": row.purpose,
@@ -93,59 +80,82 @@ def register(context: HandlerContext, cat: StorageCatalog, row: ScopeRow) -> Non
     try:
         context.dispatch("artifacts.register", **params)
     except HandlerError as exc:
-        if exc.code != "ARTIFACT_EXISTS" or not take_over(context, cat, params):
+        if exc.code != "ARTIFACT_EXISTS" or not take_over(context, row):
             raise
         context.dispatch("artifacts.register", **params)
 
 
-def take_over(context: HandlerContext, cat: StorageCatalog, params: dict[str, Any]) -> bool:
-    """Archive the artifact holding the name when it is an orphan (doctor's rule: an active
-    storage artifact whose scope is gone), left by a crash between a scope's change and its
-    artifact's. Whether it did."""
-    got = context.dispatch("artifacts.get", type=params["type"], name=params["name"], check=False)
-    other = got.report if got.ok else {}
-    if other.get("module") != "storage" or other.get("status") != "active":
+def take_over(context: HandlerContext, row: ScopeRow) -> bool:
+    """Archive the artifact holding `row`'s name when doctor finds it orphaned (the rule has
+    one home: `artifacts.doctor`). Whether it did."""
+    holder = context.dispatch("artifacts.get", type=row.artifact_type, name=row.name, check=False)
+    if not holder.ok:
         return False
-    if cat.scope_with_id(str(other["id"])) is not None:
+    found = context.dispatch("artifacts.doctor").report["findings"]
+    orphans = {f["id"] for f in found if f["code"] == "ARTIFACT_ORPHANED"}
+    if holder.report["id"] not in orphans:
         return False
-    context.dispatch("artifacts.set_status", id=other["id"], status="archived")
+    archive(context, holder.report["id"])
     return True
 
 
 def changed(context: HandlerContext, row: ScopeRow, changes: dict[str, Any]) -> tuple[Issue, ...]:
-    """After a scope's change committed, bring its artifact in step: `rename` (name),
-    `set_classification` (level) and `describe` (text). A failure can't be undone here: it
-    is a warning that doctor fixes."""
-    if not is_artifact(row):
-        return ()
-    steps = []
-    if "name" in changes:
-        steps.append(("artifacts.rename", {"name": changes["name"]}))
-    if "classification" in changes:
-        steps.append(("artifacts.set_classification", {"level": changes["classification"]}))
-    if "purpose" in changes:
-        steps.append(("artifacts.describe", {"text": changes["purpose"] or ""}))
-    for operation, params in steps:
-        try:
-            context.dispatch(operation, id=row.id, **params)
-        except HandlerError as exc:
-            code = "ARTIFACT_MISSING" if exc.code == "ARTIFACT_NOT_FOUND" else "ARTIFACT_STALE"
-            return (_warning(code, f"scope {row.name} changed, its artifact did not", exc),)
+    """After a scope's change committed, bring its artifact in step. A failure can't be
+    undone here: it is a warning that doctor fixes."""
+    try:
+        follow(context, row, changes)
+    except HandlerError as exc:
+        code = "ARTIFACT_MISSING" if exc.code == "ARTIFACT_NOT_FOUND" else "ARTIFACT_STALE"
+        return (_warning(code, f"scope {row.name} changed, its artifact did not", exc),)
     return ()
+
+
+def follow(context: HandlerContext, row: ScopeRow, changes: dict[str, Any]) -> None:
+    """Apply a scope's `changes` (name, classification, purpose) to its artifact: `rename`,
+    `set_classification` and `describe`."""
+    if "name" in changes:
+        context.dispatch("artifacts.rename", id=row.id, name=changes["name"])
+    if "classification" in changes:
+        context.dispatch("artifacts.set_classification", id=row.id, level=changes["classification"])
+    if "purpose" in changes:
+        context.dispatch("artifacts.describe", id=row.id, text=changes["purpose"] or "")
 
 
 def trashed(context: HandlerContext, row: ScopeRow) -> tuple[Issue, ...]:
     """Archive the artifact of scope `row`, which went to the trash; it frees the name. A
     scope with no artifact has nothing to archive."""
-    if not is_artifact(row):
-        return ()
     try:
-        context.dispatch("artifacts.set_status", id=row.id, status="archived")
+        archive(context, row.id)
     except HandlerError as exc:
         if exc.code == "ARTIFACT_NOT_FOUND":
             return ()
         return (_warning("ARTIFACT_ORPHANED", f"scope {row.name} went, its artifact did not", exc),)
     return ()
+
+
+def archive(context: HandlerContext, artifact_id: str) -> None:
+    """Archive a scope's artifact because its scope went: doctor makes it active again if
+    the scope comes back, never one a person archived."""
+    context.dispatch("artifacts.set_status", id=artifact_id, status="archived", because=GONE)
+
+
+def sync(context: HandlerContext, row: ScopeRow) -> str:
+    """Bring scope `row`'s artifact in step with it: register it when it has none, else set
+    its name and classification. Says what it did."""
+    found = context.dispatch("artifacts.get", id=row.id, check=False)
+    if not found.ok:
+        if found.errors[0].code != "ARTIFACT_NOT_FOUND":
+            found.raise_for_error()
+        register(context, row)
+        return "registered it"
+    have = found.report
+    changes = {
+        key: value
+        for key, value in (("name", row.name), ("classification", row.classification))
+        if value != have[key]
+    }
+    follow(context, row, changes)
+    return f"set its {' and '.join(changes)}" if changes else "nothing: it is in step"
 
 
 def _warning(code: str, message: str, exc: HandlerError) -> Issue:

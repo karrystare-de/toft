@@ -33,7 +33,10 @@ MARKER = "hunter2-marker-secret"  # a secret: it must reach no byte of a catalog
 @dataclass(frozen=True, kw_only=True)
 class CallParams(Params):
     op: str = field(metadata={"help": "Operation."})
-    args: dict[str, Any] = field(default_factory=dict, metadata={"help": "Its params."})
+    # the operation's run keeps what the operation's params keep: this one keeps none
+    args: dict[str, Any] = field(
+        default_factory=dict, metadata={"help": "Its params.", "unrecorded": True}
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

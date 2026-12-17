@@ -4,6 +4,9 @@ remove and set_classification (ticket 13, criteria 1 and 2)."""
 from __future__ import annotations
 
 import re
+import unicodedata
+
+import pytest
 
 from .conftest import as_, err, ok, reg
 
@@ -118,3 +121,38 @@ def test_remove_deletes_outgoing_links_and_leaves_incoming_ones_broken(s):
     (row,) = ok(s.dispatch("artifacts.related", id=a))["links"]  # b's own link went with it
     assert (row["id"], row["status"], row["direction"]) == (b, "missing", "->")
     assert ok(s.dispatch("artifacts.related", id=c))["links"] == []
+
+
+# -- from ticket 13's review -------------------------------------------------------------------
+
+
+def test_made_in_follows_its_project_when_the_project_is_renamed(s):
+    ok(s.dispatch("storage.create", scope="apps", kind="project"))
+    rp = reg(s, "rp", made_in="apps")
+    ok(s.dispatch("storage.rename", scope="apps", new="apps2"))
+    assert ok(s.dispatch("artifacts.get", id=rp))["made_in"] == "apps2"
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("Report", "report"),  # one name in any case
+        ("REPORT", "Report "),  # and with the space it was given
+        (unicodedata.normalize("NFC", "café"), unicodedata.normalize("NFD", "café")),
+        ("Straße", "STRASSE"),  # casefolded, not lowered
+    ],
+)
+def test_a_name_is_one_name_in_any_case_or_unicode_form(s, first, second):
+    aid = reg(s, first)
+    e = err(as_(s, "maker", "artifacts.register", type="report", name=second), "ARTIFACT_EXISTS")
+    assert aid in e.hint
+    assert ok(s.dispatch("artifacts.get", id=second.strip()))["id"] == aid  # found by it too
+    assert ok(s.dispatch("artifacts.get", type="report", name=second))["id"] == aid
+    reg(s, second, "note")  # another type may have it
+
+
+def test_a_name_is_kept_in_nfc(s, home):
+    aid = reg(s, unicodedata.normalize("NFD", "café"))
+    assert ok(s.dispatch("artifacts.get", id=aid))["name"] == unicodedata.normalize("NFC", "café")
+    invisible = as_(s, "maker", "artifacts.register", type="report", name="Re\u200bport")
+    err(invisible, "INVALID_PARAMS")  # a character that shows nothing is refused

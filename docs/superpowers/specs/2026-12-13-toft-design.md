@@ -1234,11 +1234,17 @@ after it.
 ## Artifacts (module `artifacts`)
 
 - **`ArtifactCatalog`:**
-  - **`artifacts`:** id (ULID), type, module (owner), name (unique per type), made_in (`main`
-    or a project scope name; renamed `made_in` *(call)*, since nothing is migrated), description, tags (JSON array; a tag may be nested,
+  - **`artifacts`:** id (ULID), type, module (owner), name (unique per type among active
+    artifacts, below), made_in (`main` or the id of the project scope it was made in, shown
+    by the project's name now, so a rename never leaves it stale; renamed `made_in` *(call)*,
+    since nothing is migrated), description, tags (JSON array; a tag may be nested,
     `oracle/performance`), classification, status (`active|archived|superseded`),
-    superseded_by, stage (below; empty for types without one), unsorted (set while the item
-    waits in the inbox), created_at, updated_at;
+    superseded_by, archived_because (`chosen`, or `gone` when its module's thing went: doctor
+    makes only those active again), stage (below; empty for types without one), unsorted (set
+    while the item waits in the inbox), created_at, updated_at;
+  - **Names** are kept in NFC, as scope names are, and are unique per type among active
+    artifacts by their `casefold()`: `Report` and `report` are one name, and so are NFC and
+    NFD `café` *(call)*;
   - **`links`:** id, source_id, type, target, created_at, written_by (`owner` or the module
     that wrote it);
   - **`views`:** saved views (a name, a filter, columns and a sort), pins and recent items,
@@ -1263,8 +1269,9 @@ after it.
   `researching`, `designed`, `building`, `validated`, `reusable`, `in_use` and `archived`.
   Any stage can be skipped or revisited, and a move never blocks: moving a design ahead with
   open questions or an unfinished checklist only warns, with a "Move anyway" button
-  *(owner)*. Moving to `archived` archives the artifact *(call)*. There are no separate
-  maturity scores in v1.
+  *(owner)*. Stage and status move together, so they never disagree: moving to `archived`
+  archives the artifact, archiving it moves its stage to `archived`, and leaving `archived`
+  returns the stage it had *(call)*. There are no separate maturity scores in v1.
 - **The inbox.** A captured item is created as what it is, with `unsorted` set: a note or
   an idea is a document of that kind, a link is a document of kind reference holding the
   URL, a task is a task, and a file is a library file.

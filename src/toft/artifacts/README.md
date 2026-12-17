@@ -39,12 +39,12 @@ Every command takes `--json`, and the shell completes artifact names (Tab after
 | `id` | A ULID. A scope's artifact has its scope's id. |
 | `type` | One of the types its module declares (`ModuleSpec.artifact_types`); `toft artifacts types` lists them. Storage's are `scope`, `project` and `lake`. |
 | `module` | The module that registered it: its owner. |
-| `name` | Unique per type among active artifacts: an archived one frees its name. |
-| `made_in` | `main`, or the name of the project scope it was made in. |
+| `name` | Unique per type among active artifacts, in any case and Unicode form: kept in NFC and compared casefolded, so `Report` and `report` are one name, and so are `Straße` and `STRASSE`. An archived one frees its name. |
+| `made_in` | `main`, or the project scope it was made in: kept by the project's id and shown by its name now, so renaming the project never leaves it stale. |
 | `description`, `tags` | Text anyone at the level sets: `describe`, `tag`, `untag`. A tag may nest (`oracle/performance`); `find --tags oracle` finds it too. |
 | `classification` | How sensitive its data is; only its module sets it. |
-| `status` | `active`, `archived` or `superseded` (then `superseded_by` names the newer one). |
-| `stage` | Where the work is: `captured`, `researching`, `designed`, `building`, `validated`, `reusable`, `in_use` or `archived`, in any order (`set_stage`). Optional. |
+| `status` | `active`, `archived` or `superseded` (then `superseded_by` names the newer one). An archived one keeps why (`archived_because`): `chosen` (a person or a module archived it) or `gone` (its scope went to the trash). |
+| `stage` | Where the work is: `captured`, `researching`, `designed`, `building`, `validated`, `reusable`, `in_use` or `archived`, in any order (`set_stage`). Optional; it moves with the status (see Stages). |
 | `unsorted` | It waits in the inbox, until `sort` takes it out. |
 | `created_at`, `updated_at` | In UTC. `find` lists the newest change first. |
 
@@ -54,8 +54,17 @@ Everything else is open to anyone at the level. `remove` deletes the links an ar
 links to it stay, broken, until `toft artifacts doctor --repair` drops them.
 
 Nothing an artifact keeps may hold a secret: a name, description, tag or saved view that
-looks like one (a password, a token, a key, a connection string) is `SECRET_IN_TEXT`, which
-names the field and never the text. Keep credentials in the vault.
+looks like one is `SECRET_IN_TEXT`, which names the field and never the text. Keep
+credentials in the vault. The text is read as given and URL-decoded, for what run logs
+redact (`toft.core.redact`): a connection string, a bearer credential, a token known by its
+shape (`ghp_...`, `github_pat_...`, `xoxb-...`, `AKIA...`, a JWT, `sk-...`), and a value after
+a secret's name. That last is refused only when the value looks like a secret (8 characters
+of two kinds, or 20 in one word), so `token=bucket rate limiter` and `password: see vault`
+are kept: refusing what a person wrote costs more than a log line redacted. Prose such as
+"my password is X" can't be told from plain text, and is not caught.
+
+Run history keeps ids and counts: an artifact's description, its tags and a saved view's
+filter are kept there as their length only (`<12 not recorded>`).
 
 ## Finding one
 
@@ -74,8 +83,11 @@ toft --tenant acme artifacts recent --limit 5              # what the latest run
 ```
 
 **`@last`** in a field that takes an artifact names the last artifact the tenant's runs
-touched (its id); in a scope field, the last scope, project or lake (its name). A read
-(`get`, `find`) touches nothing, so it never moves `@last`. Each tenant has its own.
+touched (its id); in a scope field, the last scope, project or lake (its name). An archived
+one counts too, and the operation refuses what it can't take: `storage trash @last` twice
+trashes the scope once, and the second call is `SCOPE_NOT_FOUND`. A read (`get`, `find`)
+touches nothing, so it never moves `@last`. Each tenant has its own. `recent --of scope`
+lists what `@last` reads in a scope field.
 
 **`personal:`** names one of personal's artifacts from a tenant: `personal:orders`, or
 `personal:<id>`. `find --name personal:orders`, `get personal:orders`, completion and `@last`
@@ -111,19 +123,22 @@ Any other type is `INVALID_PARAMS`, with the closest one. `related ID` shows an 
 links both ways (`--direction out|in`, `--depth 1-5`), each with its link id, who wrote it
 (`owner`, or the module that did) and when; `unlink LINK_ID` (or its first characters) removes
 one (`LINK_NOT_FOUND`). `set_status ID superseded --superseded-by NEW` and the `supersedes`
-link are one: each sets the other, and `set_status ID active` drops the link.
+link are one: each sets the other, `set_status ID active` drops the link, and unlinking it
+makes the artifact it superseded active again.
 
 ## Stages
 
 `set_stage ID STAGE` moves an artifact to any stage, in any order: work is revisited.
-`archived` archives the artifact too, and moving it from `archived` to another stage makes it
-active again. `set_status` leaves the stage as it is.
+Status and stage move together, so they never disagree: stage `archived` is status
+`archived`, and moving it from `archived` to another stage makes it active again.
+`set_status ID archived` moves a stage to `archived` too, and `set_status ID active` returns
+the stage it had before (an artifact with no stage keeps none).
 
 ## Views, pins and recent artifacts
 
 `artifacts.views` keeps, per level, saved views (a `find` filter, the columns and the sort a
-list shows), pinned artifacts, and the 20 artifacts opened last. A view is checked as `find`
-checks its params, so a saved one always runs; saving a name again replaces it.
+list shows), pinned artifacts, and the 20 artifacts opened last. A view whose filter `find`
+would refuse is refused, so a saved one always runs; saving a name again replaces it.
 
 ```sh
 toft --tenant acme artifacts views save weekly --filter type=scope --filter tags=finance \
@@ -137,10 +152,11 @@ toft --tenant acme artifacts views delete weekly
 ## Scopes are artifacts
 
 Storage registers each scope a person makes (`storage create`: a `scope`, `project` or
-`lake`) and each module's own scope (on its first write), under the scope's own id. `rename`
-and `move` rename the artifact, `mark` keeps its classification and purpose (its description),
-and `trash` archives it, which frees the name. The scope is written first, its artifact
-second: when registering fails, the scope is undone; when the undo fails too, the call warns
+`lake`) and each module's own scope (on its first write), under the scope's own id; `storage
+list` shows each scope's `artifact_type`. `rename` and `move` rename the artifact, `mark`
+keeps its classification and purpose (its description), and `trash` archives it (because it
+is `gone`), which frees the name. The scope is written first, its artifact second: when
+registering fails, the scope is undone; when the undo fails too, the call warns
 `ARTIFACT_MISSING`. Any other update that fails is a warning too. `doctor` finds them all.
 
 ## Doctor
@@ -149,17 +165,24 @@ second: when registering fails, the scope is undone; when the undo fails too, th
 
 | Code | What | Fix |
 |---|---|---|
-| `ARTIFACT_LINKS_BROKEN` | A link whose target artifact is gone. | `toft artifacts unlink LINK_ID` |
-| `ARTIFACT_MISSING` | A scope with no artifact. | `--repair` registers it. |
-| `ARTIFACT_STALE` | A scope whose artifact has another name or classification. | `--repair` brings it in step. |
-| `ARTIFACT_INACTIVE` | A scope whose artifact is archived. | `toft artifacts set_status ID active` |
 | `ARTIFACT_ORPHANED` | An active scope artifact whose scope is gone. | `toft artifacts set_status ID archived` |
+| `ARTIFACT_MISSING` | A scope with no artifact. | `--repair` registers it, under the scope's id. |
+| `ARTIFACT_STALE` | A scope whose artifact has another name or classification. | `--repair` brings it in step. |
+| `ARTIFACT_INACTIVE` | A scope back from the trash whose artifact is still archived because the scope went. | `--repair` makes it active, at the stage it had. |
+| `ARTIFACT_SUPERSEDER_GONE` | An artifact superseded by one that is gone. | `--repair` clears `superseded_by`: it is active again. |
+| `ARTIFACT_LINKS_BROKEN` | A link whose target is gone. A live scope's id is alive, even while its artifact is missing. | `toft artifacts unlink LINK_ID` |
 
-`toft artifacts doctor --repair` fixes them all: it drops the broken links, archives the
-orphans, updates the stale ones, reactivates the inactive ones and registers the missing ones,
-and reports how many of each. `--repair` is refused in an archived tenant (`TENANT_ARCHIVED`)
-and on personal read from a tenant (`PERSONAL_READ_ONLY`); the plain run works everywhere.
-Links to runs are not checked.
+Doctor never reactivates what a person or module archived or superseded: only an artifact
+archived because its scope went, once the scope is back.
+
+`toft artifacts doctor --repair` fixes each finding on its own, in the order above (an orphan
+archived frees its name for the scope that needs it), and lists how each went in `repaired`:
+`fixed` with what was done, or `failed` with the error and a hint. A failure leaves the rest
+fixed and the run `partial`. Storage registers and updates a scope's artifact for it, as only
+storage changes those. Two scopes whose artifacts hold each other's names fail with a hint
+that says which scope to rename out of the way and back. `--repair` is refused in an
+archived tenant (`TENANT_ARCHIVED`) and on personal read from a tenant
+(`PERSONAL_READ_ONLY`); the plain run works everywhere. Links to runs are not checked.
 
 ## Errors
 
@@ -174,4 +197,4 @@ Links to runs are not checked.
 | `LINK_NOT_FOUND`, `LINK_ID_AMBIGUOUS` | `unlink` of no link, or of a first part several share. |
 | `VIEW_NOT_FOUND` | `views delete` or `unpin` of what is not there. |
 | `PERSONAL_READ_ONLY`, `TENANT_ARCHIVED` | A change to personal from a tenant, or in an archived tenant. |
-| `INVALID_PARAMS` | A type, stage, status, tag, column or filter it does not take; the hint has the closest. |
+| `INVALID_PARAMS` | A type, stage, status, tag, column or filter it does not take; the hint has the closest. A name, tag or description with a character that shows nothing (a zero-width space). |

@@ -15,6 +15,9 @@ from toft.core.classification import Classification
 
 Kind = Literal["folder", "project", "lake", "runtime", "store", "temp"]
 Status = Literal["open", "done", "archived"]
+# a scope's kind -> the type of the artifact it is (registration.py); toft's own kinds
+# (runtime, store, temp) are none
+ARTIFACT_TYPES: dict[str, str] = {"folder": "scope", "project": "project", "lake": "lake"}
 SCOPE_COLUMNS = (
     "id, name, kind, status, alias, classification, purpose, owner, created_at, updated_at"
 )
@@ -44,6 +47,11 @@ class ScopeRow:
     @property
     def is_lake(self) -> bool:
         return self.kind == "lake"
+
+    @property
+    def artifact_type(self) -> str | None:
+        """The type of the artifact the scope is, or None for toft's own kinds."""
+        return ARTIFACT_TYPES.get(self.kind)
 
     def report(self) -> dict[str, Any]:
         return asdict(self)

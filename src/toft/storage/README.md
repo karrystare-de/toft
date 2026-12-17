@@ -147,15 +147,20 @@ the scope's own id, so `toft artifacts find`, tags, links and `@last` reach it
 (`src/toft/artifacts/README.md`). Storage keeps it in step through the artifacts module
 (`registration.py`): `create` registers it, a module's own scope is registered on its first
 write, `rename` and `move` rename it, `mark` sets its classification and its description
-(the purpose), and trashing the whole scope archives it. `storage list` shows each scope's
-`id`.
+(the purpose), and trashing the whole scope archives it (because it is `gone`: doctor makes
+it active again if the scope comes back). `storage list` shows each scope's `id` and its
+`artifact_type` (none for toft's own scopes: a runtime, a store, temp); the kind-to-type map
+is `ARTIFACT_TYPES` in `catalog.py`, the one place it is kept.
 
 The scope is written first, its artifact second. When registering a new scope fails, the
 scope is undone (its row, its `lake.toml`, the folders it made) and the call fails with the
 reason; when the undo fails too, the scope stays and the call warns `ARTIFACT_MISSING`. A
 rename, mark or trash whose artifact update fails is done all the same, with an
 `ARTIFACT_STALE`, `ARTIFACT_MISSING` or `ARTIFACT_ORPHANED` warning; `toft artifacts doctor
---repair` fixes each.
+--repair` fixes each, asking storage to register or update the artifact through the hidden,
+child-only `storage.sync_artifact SCOPE`. A name an orphaned artifact still holds (its scope
+gone while it stayed active) is taken over: storage archives it when `artifacts.doctor` lists
+it as `ARTIFACT_ORPHANED`, the one place that rule is kept.
 
 ## Config
 
