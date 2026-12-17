@@ -352,10 +352,18 @@ when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
 | `passgen` | Passwords, passphrases, API keys or hex secrets with chosen rules, from the system's secure random source. | oneshot |
 | `qr` | Makes QR codes from text, a URL, Wi-Fi details or a contact card, as PNG, SVG or in the terminal. | oneshot |
 | `regextest` | Tests a regular expression against sample lines and shows each match with its numbered and named groups, positions, and an optional replacement preview. | oneshot |
+| `render` | Renders a Jinja template with values from a .env file, --set or a CSV (one output file per row), in a sandbox that fails on missing values. | oneshot |
+| `samldecode` | Decode a SAML request or response (POST or Redirect binding, or a whole URL) and show issuer, audience, subject, attributes and validity window. | oneshot |
+| `secretscan` | Find keys, passwords and tokens in a folder or its git history, masked in the report. | oneshot |
+| `textclean` | Cleans text: strips control, invisible and odd space characters, trims lines and empty lines, and can change case, slugify, sort or dedupe lines, or reveal hidden characters. | oneshot |
+| `timeline` | Merges several log files, in different formats and time zones, into one stream ordered by timestamp, each line tagged with its file. | oneshot |
+| `tzconvert` | Shows a meeting time in several time zones at once, marks who is outside working hours, and finds the hours that suit everyone. | oneshot |
 | `uuidulid` | Generate UUIDs of every version (1-8, nil, max) and ULIDs, and decode their version and time. | oneshot |
 | `vietqr` | Makes a VietQR (NAPAS 247) payment code for a bank account, amount and message, as the payload text, a PNG or an SVG, and decodes and checks an existing VietQR payload. | oneshot |
 | `vnid` | Validates and decodes Vietnamese identifiers in values or a CSV column: CCCD (province, gender, birth year), old CMND, tax codes (MST check digit), phone numbers (carrier), and bank account or card numbers. | oneshot |
+| `vnlunar` | Converts between solar and Vietnamese lunar dates (leap months included), with can chi names, and lists a year's Tết, festivals and public holidays. | oneshot |
 | `vntext` | Convert TCVN3 (ABC) and VNI legacy Vietnamese text to Unicode, normalise to NFC or NFD, and strip diacritics for search keys. | oneshot |
+| `workdays` | Counts working days between dates, adds N working days to a date, or checks one day, using Vietnam's public holidays (Tết and Giỗ Tổ from the lunar calendar, compensatory days) plus your own days off and make-up days. | oneshot |
 
 ## Adding a kit
 

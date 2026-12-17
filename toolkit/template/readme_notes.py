@@ -1044,4 +1044,67 @@ UTIL_NOTES: dict[str, list[str]] = {
         "Text already in Unicode is left alone, so mixed files are safe.",
         "**Search keys:** `--strip` turns `Đường Hồ Chí Minh` into `Duong Ho Chi Minh`.",
     ],
+    "render": [
+        "Templates run in Jinja's sandbox, and a missing value is an error, not an empty string.",
+        "With `--csv`, every row is rendered before any file is written, so one bad row leaves"
+        " nothing half done. File names stay inside the output folder.",
+    ],
+    "samldecode": [
+        "**Where to get the value:** the browser's developer tools, Network tab, the POST to "
+        "the app's ACS URL (form field SAMLResponse), or the IdP URL with SAMLRequest=.",
+        "**Common causes it shows:** the audience is not the app's entity ID, the Recipient "
+        "is another URL, the assertion expired because a clock is off, or the status is not "
+        "Success.",
+        "**Signatures are not verified;** it shows whether one is present. Real assertions "
+        "contain personal data: do not paste them into public tools.",
+    ],
+    "secretscan": [
+        "**Found one?** Removing it from the file is not enough: it stays in git history and in "
+        "every clone. Rotate the secret first, then clean the history if you must.",
+        "**False alarms** (test fixtures, documented examples): add the `#fingerprint` from the "
+        "report to `.secretscan-ignore` in the scanned folder, with a comment saying why.",
+        "**The report is safe to share:** only the first four characters and the length of "
+        "each finding are shown.",
+    ],
+    "textclean": [
+        "The default clean: control characters (not tabs or line breaks), invisible characters"
+        " (zero-width space, BOM, soft hyphen, direction marks) and odd spaces go; line endings"
+        " become `\\n`; Unicode becomes NFC; lines are trimmed; empty lines at the start and"
+        " end go. The zero-width joiner stays, because emoji need it.",
+        "Every step has a switch (`--keep-controls`, `--keep-invisible`, `--keep-spaces`,"
+        " `--trim`, `--empty-lines`, `--normalize`) and the last three have settings in `.env`.",
+        "It warns with a count of each hidden character it removed; `--reveal` shows them in"
+        " place as `<U+200B>` without changing anything.",
+    ],
+    "timeline": [
+        "**Order:** each log is read in its own order and the records are merged by time, so "
+        "a log that is not in time order merges only roughly. Records before a log's first "
+        "timestamp are left out (and counted in a warning).",
+        "**Zones:** `TIMELINE_TZ` applies to stamps without a zone; `file@+02:00` overrides it "
+        "for one file. Output times are in the local zone, or UTC with `--utc`.",
+        "**Same reader as loggrep:** formats, compression and multi-line records work the same.",
+    ],
+    "tzconvert": [
+        "A time without an offset is read in the `--from` zone (default this computer's);"
+        " daylight saving is applied for the date given, so the same meeting can shift by an"
+        " hour between March and November.",
+        '"Outside working hours" means before or after `--hours` (default 9-18) or on a'
+        " weekend. `--find` lists the whole hours of a day, in the first zone, that suit"
+        " everyone.",
+        "City aliases cover common business cities; any IANA name works, and `--zones` searches"
+        " both.",
+    ],
+    "vnlunar": [
+        "Uses Hồ Ngọc Đức's astronomical algorithm for UTC+7, so leap months and Tết match the"
+        " Vietnamese calendar, which differs from the Chinese one in some years (Tết 1985).",
+        "`--lunar 15/8/2026` converts back to a solar date; add `--leap` for a leap month. A"
+        " lunar date that does not exist is refused, not guessed.",
+    ],
+    "workdays": [
+        "Public holidays follow the Labour Code: New Year, Tết (eve plus four days), Giỗ Tổ,"
+        " 30/4, 1/5, 2 September plus the day next to it, and 24/11 from 2026. A holiday on a"
+        " weekend gives a compensatory day off.",
+        "The government moves days each year (bridge days and make-up Saturdays). Put them in"
+        " `WORKDAYS_EXTRA_OFF` and `WORKDAYS_EXTRA_WORK`; it warns while both are empty.",
+    ],
 }
