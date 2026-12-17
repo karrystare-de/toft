@@ -19,7 +19,11 @@ TOOLKIT_DIR = Path(__file__).resolve().parents[1]
 
 
 def dependencies(kit: str, toolkit: Path = TOOLKIT_DIR) -> list[str]:
-    found = sorted(toolkit.glob(f"*/{kit}/pyproject.toml"))
+    found = [
+        path
+        for path in (toolkit / folder / kit / "pyproject.toml" for folder in ("tools", "utils"))
+        if path.is_file()
+    ]
     if len(found) != 1:
         raise SystemExit(f"with_deps.py: no kit named {kit!r} in {toolkit}")
     project = tomllib.loads(found[0].read_text(encoding="utf-8")).get("project", {})

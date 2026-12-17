@@ -222,6 +222,18 @@ def test_with_deps_runs_a_command_with_the_kits_own_dependencies():
     assert grpc.count("--with") == 3 and "grpcio-reflection>=1.66,<2" in grpc
 
 
+def test_with_deps_reads_only_tools_and_utilities(tmp_path):
+    for folder, dep in (("utils", "boto3>=1.34,<2"), ("tests", "other>=1,<2")):
+        (tmp_path / folder / "s3du").mkdir(parents=True)
+        (tmp_path / folder / "s3du" / "pyproject.toml").write_text(
+            f'[project]\ndependencies = ["{dep}"]\n', encoding="utf-8"
+        )
+    assert with_deps.dependencies("s3du", tmp_path) == ["boto3>=1.34,<2"]
+    (tmp_path / "utils" / "s3du" / "pyproject.toml").unlink()
+    with pytest.raises(SystemExit):
+        with_deps.dependencies("s3du", tmp_path)
+
+
 def test_with_deps_refuses_an_unknown_kit_and_a_missing_command(capsys):
     with pytest.raises(SystemExit) as err:
         with_deps.command("nosuchkit", ["python"])
