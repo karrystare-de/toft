@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from toft.contracts.schema import enum_of, field_of, invalid_contract, refuse_other_version
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory
 
 MARKER = "SECRET-MARKER"
 
@@ -16,14 +16,6 @@ MARKER = "SECRET-MARKER"
 class Colour(StrEnum):
     RED = "red"
     BLUE = "blue"
-
-
-def refusal(call) -> HandlerError:
-    with pytest.raises(HandlerError) as caught:
-        call()
-    error = caught.value
-    assert MARKER not in f"{error.message} {error.hint} {error.__context__!r}"
-    return error
 
 
 def test_field_of_gives_a_field_that_matches_its_type():
@@ -54,7 +46,7 @@ def test_field_of_gives_a_field_that_matches_its_type():
     ],
 )
 def test_field_of_refuses_a_missing_or_mistyped_field_naming_it_not_its_value(
-    data, key, kind, said
+    data, key, kind, said, refusal
 ):
     error = refusal(lambda: field_of(data, key, kind, "probe"))
 
@@ -62,7 +54,7 @@ def test_field_of_refuses_a_missing_or_mistyped_field_naming_it_not_its_value(
     assert error.message == said
 
 
-def test_enum_of_reads_a_known_value_and_refuses_an_unknown_one_with_advice():
+def test_enum_of_reads_a_known_value_and_refuses_an_unknown_one_with_advice(refusal):
     assert enum_of({"colour": "red"}, "colour", Colour, "probe") is Colour.RED
     assert enum_of({}, "colour", Colour, "probe", optional=True) is None
     assert enum_of({"colour": None}, "colour", Colour, "probe", optional=True) is None
@@ -79,7 +71,7 @@ def test_enum_of_reads_a_known_value_and_refuses_an_unknown_one_with_advice():
     )
 
 
-def test_an_unknown_value_in_a_runtime_contract_is_fixed_by_rebuilding_the_runtime():
+def test_an_unknown_value_in_a_runtime_contract_is_fixed_by_rebuilding_the_runtime(refusal):
     """Upgrading toft would not help: main and the runtime must run the same toft."""
     where = "runtime result.outcome"
     error = refusal(lambda: enum_of({"colour": MARKER}, "colour", Colour, where))
@@ -100,7 +92,7 @@ def test_refuse_other_version_lets_its_own_version_through():
         (2, "An older toft wrote this probe: read it with that toft."),
     ],
 )
-def test_refuse_other_version_says_which_version_this_toft_reads(version, advice):
+def test_refuse_other_version_says_which_version_this_toft_reads(version, advice, refusal):
     error = refusal(lambda: refuse_other_version({"schema_version": version}, 3, "probe"))
 
     assert (error.code, error.category) == ("UNSUPPORTED_SCHEMA_VERSION", ErrorCategory.UNSUPPORTED)
@@ -113,7 +105,7 @@ def test_refuse_other_version_says_which_version_this_toft_reads(version, advice
     ("contract", "code"), [("ticket", "TICKET_VERSION"), ("runtime result", "RESULT_VERSION")]
 )
 def test_a_runtime_contract_of_another_version_names_its_code_and_the_runtime_fix(
-    contract, code, version
+    contract, code, version, refusal
 ):
     error = refusal(
         lambda: refuse_other_version({"schema_version": version}, 1, contract, code=code)
@@ -129,7 +121,7 @@ def test_a_runtime_contract_of_another_version_names_its_code_and_the_runtime_fi
     )
 
 
-def test_refuse_other_version_refuses_a_missing_or_mistyped_version():
+def test_refuse_other_version_refuses_a_missing_or_mistyped_version(refusal):
     assert refusal(lambda: refuse_other_version({}, 1, "probe")).code == "INVALID_CONTRACT"
     error = refusal(lambda: refuse_other_version({"schema_version": "1"}, 1, "probe"))
     assert error.message == "probe: `schema_version` has the wrong type"

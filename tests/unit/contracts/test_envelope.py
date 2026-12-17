@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import traceback
 from datetime import UTC, datetime
 from typing import Any
 
@@ -26,30 +25,11 @@ from toft.contracts import (
     Status,
     Ticket,
 )
-from toft.core.errors import HandlerError
 
 SECRET = "SECRET-MARKER"
 TICKET_ID = "01JFZ8Q4V6W7X8Y9Z0TICKET00"
 RUN_ID = "01JFZ8Q4V6W7X8Y9Z0ABCDEFGH"
 CHILD_RUN_ID = "01JFZ8Q4V6W7X8Y9Z0CHILD000"
-
-
-def chain_text(error: BaseException) -> str:
-    """Everything the error and the errors chained to it say."""
-    text = ""
-    seen: BaseException | None = error
-    while seen is not None:
-        text += "".join(traceback.format_exception_only(seen)) + repr(seen.args)
-        seen = seen.__cause__ or seen.__context__
-    return text
-
-
-def refusal(call) -> HandlerError:
-    with pytest.raises(HandlerError) as caught:
-        call()
-    error = caught.value
-    assert SECRET not in f"{error.message} {error.hint} {chain_text(error)}"
-    return error
 
 
 def an_outcome() -> ExecutionResult:
@@ -190,7 +170,9 @@ def test_the_reader_ignores_fields_it_does_not_know():
 
 
 @pytest.mark.parametrize("version", [0, 2, 99])
-def test_another_schema_version_is_result_version_with_a_hint_naming_a_real_command(version):
+def test_another_schema_version_is_result_version_with_a_hint_naming_a_real_command(
+    version, refusal
+):
     error = refusal(lambda: read({**result_data(), "schema_version": version}))
 
     assert (error.code, error.category) == ("RESULT_VERSION", ErrorCategory.UNSUPPORTED)
@@ -200,7 +182,7 @@ def test_another_schema_version_is_result_version_with_a_hint_naming_a_real_comm
     assert error.hint is not None and "`toft runtimes reset NAME`" in error.hint
 
 
-def test_an_outcome_of_another_result_version_is_result_version_too():
+def test_an_outcome_of_another_result_version_is_result_version_too(refusal):
     data = result_data()
     data["outcome"]["schema_version"] = 2
 
@@ -210,7 +192,7 @@ def test_an_outcome_of_another_result_version_is_result_version_too():
     assert error.message.startswith("runtime result.outcome schema version 2 is not supported")
 
 
-def test_the_ticket_and_the_runtime_result_share_one_version_rule():
+def test_the_ticket_and_the_runtime_result_share_one_version_rule(refusal):
     ticket = {
         "schema_version": TICKET_SCHEMA_VERSION + 1,
         "ticket_id": TICKET_ID,
@@ -260,7 +242,9 @@ def test_the_ticket_and_the_runtime_result_share_one_version_rule():
         ),
     ],
 )
-def test_malformed_data_is_an_invalid_contract_that_names_where_and_echoes_no_value(change, said):
+def test_malformed_data_is_an_invalid_contract_that_names_where_and_echoes_no_value(
+    change, said, refusal
+):
     error = refusal(lambda: read({**result_data(), **change}))
 
     assert (error.code, error.category) == ("INVALID_CONTRACT", ErrorCategory.INVALID_INPUT)
@@ -278,7 +262,7 @@ def test_malformed_data_is_an_invalid_contract_that_names_where_and_echoes_no_va
         (b"\xff", "not UTF-8 JSON"),
     ],
 )
-def test_bytes_that_are_not_a_json_object_are_an_invalid_contract(cls, where, raw, said):
+def test_bytes_that_are_not_a_json_object_are_an_invalid_contract(cls, where, raw, said, refusal):
     error = refusal(lambda: cls.from_bytes(raw))
 
     assert (error.code, error.message) == ("INVALID_CONTRACT", f"{where}: {said}")
@@ -300,7 +284,7 @@ def test_a_runtime_result_made_with_lists_holds_tuples():
     "cls",
     [Ticket, Call, Answer, DeferredGrant, RuntimeResult, Effect, BatchRequest, BatchMessage],
 )
-def test_every_runtime_contract_says_to_rebuild_the_runtime_when_it_is_damaged(cls):
+def test_every_runtime_contract_says_to_rebuild_the_runtime_when_it_is_damaged(cls, refusal):
     """None is ever stored, so no backup holds a good copy: the runtime must match main."""
     error = refusal(lambda: cls.from_bytes(b"[1]"))
 

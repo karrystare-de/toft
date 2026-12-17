@@ -9,17 +9,9 @@ import json
 import pytest
 
 from toft.contracts import BatchMessage, BatchRequest
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory
 
 SECRET = "SECRET-MARKER"
-
-
-def refusal(call) -> HandlerError:
-    with pytest.raises(HandlerError) as caught:
-        call()
-    error = caught.value
-    assert SECRET not in f"{error.message} {error.hint} {error.__context__!r}"
-    return error
 
 
 def test_a_batch_request_carries_a_size_or_close_and_nothing_else():
@@ -65,7 +57,7 @@ def test_a_batch_request_drops_anything_else_its_bytes_hold_so_it_grants_nothing
         ([SECRET], "batch request: expected an object"),
     ],
 )
-def test_a_malformed_batch_request_is_an_invalid_contract(data, said):
+def test_a_malformed_batch_request_is_an_invalid_contract(data, said, refusal):
     error = refusal(lambda: BatchRequest.from_bytes(json.dumps(data).encode("utf-8")))
 
     assert (error.code, error.category) == ("INVALID_CONTRACT", ErrorCategory.INVALID_INPUT)
@@ -108,7 +100,7 @@ def test_a_batch_message_comes_back_unchanged_from_its_bytes(message):
         ({"rows": 1, "value_file": None, "done": "no"}, "batch message: `done` has the wrong type"),
     ],
 )
-def test_a_malformed_batch_message_is_an_invalid_contract(data, said):
+def test_a_malformed_batch_message_is_an_invalid_contract(data, said, refusal):
     error = refusal(lambda: BatchMessage.from_bytes(json.dumps(data).encode("utf-8")))
 
     assert (error.code, error.message) == ("INVALID_CONTRACT", said)
@@ -117,7 +109,7 @@ def test_a_malformed_batch_message_is_an_invalid_contract(data, said):
 @pytest.mark.parametrize(
     ("cls", "where"), [(BatchRequest, "batch request"), (BatchMessage, "batch message")]
 )
-def test_bytes_that_are_not_json_are_an_invalid_contract(cls, where):
+def test_bytes_that_are_not_json_are_an_invalid_contract(cls, where, refusal):
     error = refusal(lambda: cls.from_bytes(b"\x00" + SECRET.encode()))
 
     assert (error.code, error.message) == ("INVALID_CONTRACT", f"{where}: not UTF-8 JSON")

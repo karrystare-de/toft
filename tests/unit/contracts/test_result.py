@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import traceback
 
 import pytest
 
@@ -11,16 +10,6 @@ from toft.contracts import RESULT_SCHEMA_VERSION, ErrorCategory, ExecutionResult
 from toft.core.errors import HandlerError
 
 RUN_ID = "01JFZ8Q4V6W7X8Y9Z0ABCDEFGH"
-
-
-def chain_text(error: BaseException) -> str:
-    """Everything the error and the errors chained to it say."""
-    text = ""
-    seen: BaseException | None = error
-    while seen is not None:
-        text += "".join(traceback.format_exception_only(seen)) + repr(seen.args)
-        seen = seen.__cause__ or seen.__context__
-    return text
 
 
 def a_partial_result() -> ExecutionResult:
@@ -188,7 +177,7 @@ def test_another_schema_version_is_refused_with_a_hint_naming_the_one_this_toft_
         ({"artifacts": [7]}, "`artifacts` has the wrong type"),
     ],
 )
-def test_a_malformed_result_is_an_invalid_contract_that_echoes_no_value(change, said):
+def test_a_malformed_result_is_an_invalid_contract_that_echoes_no_value(change, said, chain_text):
     data = {**a_partial_result().to_dict(), **change}
 
     with pytest.raises(HandlerError) as caught:

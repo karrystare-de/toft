@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import traceback
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
 
 from toft.contracts import TICKET_SCHEMA_VERSION, Answer, Call, DeferredGrant, Ticket
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory
 
 SECRET = "SECRET-MARKER"
 TICKET_ID = "01JFZ8Q4V6W7X8Y9Z0TICKET00"
@@ -20,24 +19,6 @@ ARTIFACT_ID = "01JFZ8Q4V6W7X8Y9Z0ARTIFACT"
 NEW_YORK_WINTER = timezone(timedelta(hours=-5))
 # 23:59:59 on main's clock, already 04:59:59 the next day in UTC
 PLANNED = datetime(2020, 1, 1, 23, 59, 59, tzinfo=NEW_YORK_WINTER)
-
-
-def chain_text(error: BaseException) -> str:
-    """Everything the error and the errors chained to it say."""
-    text = ""
-    seen: BaseException | None = error
-    while seen is not None:
-        text += "".join(traceback.format_exception_only(seen)) + repr(seen.args)
-        seen = seen.__cause__ or seen.__context__
-    return text
-
-
-def refusal(call) -> HandlerError:
-    with pytest.raises(HandlerError) as caught:
-        call()
-    error = caught.value
-    assert SECRET not in f"{error.message} {error.hint} {chain_text(error)}"
-    return error
 
 
 def a_ticket() -> Ticket:
@@ -247,7 +228,7 @@ def test_planned_at_keeps_its_microseconds_and_reads_a_z_as_utc():
         SECRET,
     ],
 )
-def test_a_planned_time_without_a_utc_offset_is_refused_when_read(bad):
+def test_a_planned_time_without_a_utc_offset_is_refused_when_read(bad, refusal):
     error = refusal(lambda: read({**ticket_data(), "planned_at": bad}))
 
     assert (error.code, error.category) == ("INVALID_CONTRACT", ErrorCategory.INVALID_INPUT)
@@ -261,7 +242,7 @@ def test_a_planned_time_without_a_utc_offset_is_refused_when_read(bad):
         (1577923199, "ticket: `planned_at` has the wrong type"),
     ],
 )
-def test_a_planned_time_that_is_not_text_is_refused(bad, said):
+def test_a_planned_time_that_is_not_text_is_refused(bad, said, refusal):
     assert refusal(lambda: read({**ticket_data(), "planned_at": bad})).message == said
     data = ticket_data()
     del data["planned_at"]
@@ -288,7 +269,9 @@ def test_the_reader_ignores_fields_it_does_not_know():
 
 
 @pytest.mark.parametrize("version", [0, 2, 99])
-def test_another_schema_version_is_ticket_version_with_a_hint_naming_a_real_command(version):
+def test_another_schema_version_is_ticket_version_with_a_hint_naming_a_real_command(
+    version, refusal
+):
     error = refusal(lambda: read({**ticket_data(), "schema_version": version}))
 
     assert (error.code, error.category) == ("TICKET_VERSION", ErrorCategory.UNSUPPORTED)
@@ -359,7 +342,9 @@ def test_another_schema_version_is_ticket_version_with_a_hint_naming_a_real_comm
         ),
     ],
 )
-def test_malformed_data_is_an_invalid_contract_that_names_where_and_echoes_no_value(change, said):
+def test_malformed_data_is_an_invalid_contract_that_names_where_and_echoes_no_value(
+    change, said, refusal
+):
     error = refusal(lambda: read({**ticket_data(), **change}))
 
     assert (error.code, error.category) == ("INVALID_CONTRACT", ErrorCategory.INVALID_INPUT)
@@ -370,7 +355,7 @@ def test_malformed_data_is_an_invalid_contract_that_names_where_and_echoes_no_va
 @pytest.mark.parametrize(
     "key", ["ticket_id", "toft_version", "tenant", "run_id", "operation", "params", "temp"]
 )
-def test_a_ticket_missing_a_field_it_must_have_is_refused(key):
+def test_a_ticket_missing_a_field_it_must_have_is_refused(key, refusal):
     data = ticket_data()
     del data[key]
 
@@ -388,7 +373,7 @@ def test_a_ticket_missing_a_field_it_must_have_is_refused(key):
         (b"", "ticket: not UTF-8 JSON"),
     ],
 )
-def test_bytes_that_are_not_a_json_object_are_an_invalid_contract(raw, said):
+def test_bytes_that_are_not_a_json_object_are_an_invalid_contract(raw, said, refusal):
     error = refusal(lambda: Ticket.from_bytes(raw))
 
     assert error.code == "INVALID_CONTRACT"
@@ -451,7 +436,7 @@ def test_each_part_of_a_ticket_comes_back_unchanged_from_its_bytes(contract):
 @pytest.mark.parametrize(
     ("cls", "where"), [(Call, "call"), (Answer, "answer"), (DeferredGrant, "deferred grant")]
 )
-def test_a_part_of_a_ticket_that_is_not_an_object_is_an_invalid_contract(cls, where):
+def test_a_part_of_a_ticket_that_is_not_an_object_is_an_invalid_contract(cls, where, refusal):
     error = refusal(lambda: cls.from_bytes(b"[1]"))
 
     assert (error.code, error.message) == ("INVALID_CONTRACT", f"{where}: expected an object")
