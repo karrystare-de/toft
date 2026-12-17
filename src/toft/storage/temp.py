@@ -272,18 +272,19 @@ def scoped(tenant: TenantContext, row: TempRow, relative: str, *, writable: bool
     return ScopedPath(scope=row.name, folder=checked, relative=relative, writable=writable)
 
 
-def discard(cat: StorageCatalog, tenant: TenantContext, row: TempRow) -> Issue | None:
-    """Delete a temp scope's folder, then its row. A folder that stays keeps the row, marked
-    `discard_failed` with the problem, and gives a TEMP_NOT_REMOVED warning with the fix."""
+def discard(cat: StorageCatalog, tenant: TenantContext, row: TempRow) -> str | None:
+    """Delete a temp scope's folder, then its row; None once both are gone. A folder that
+    stays keeps the row, marked `discard_failed` with the problem, which comes back (its
+    warning is `not_removed`)."""
     if not NAME.fullmatch(row.name):  # never a path: only toft names temp scopes
         cat.discard_failed(row.name, BAD_NAME)
-        return not_removed(tenant, row, BAD_NAME)
+        return BAD_NAME
     try:
         _remove(tenant, SCOPES, row.name)
     except (OSError, HandlerError) as exc:
         problem = _problem(exc)
         cat.discard_failed(row.name, problem)
-        return not_removed(tenant, row, problem)
+        return problem
     cat.removed(row.name)
     return None
 
@@ -309,50 +310,60 @@ def _remove(tenant: TenantContext, *names: str) -> None:
 
 def _remove_entry(holder: ScopedPath, name: str) -> None:
     """Remove `name` in the folder `holder`: a link (or junction) or a file as itself, never
-    what a link leads to; a folder with everything in it."""
+    what a link leads to; a folder with everything in it. What is gone already (another
+    session's sweep removed it meanwhile) is fine."""
     place = Path(holder.os_path_to_read()) / name
     if not os.path.lexists(place):
         return
     entry = holder / name
     if os.path.islink(place) or os.path.isjunction(place) or not os.path.isdir(place):
-        _writable_retry(entry, lambda: entry.unlink(missing_ok=True))
+        _delete(entry, lambda: entry.unlink(missing_ok=True))
         return
     # emptied through a path whose own folder is this one: a link swapped in for any folder
     # in it that leads out of it is refused at its use, never followed
     inside = ScopedPath(scope=holder.scope, folder=place, writable=True)
     if os.path.normcase(inside.os_path_to_read()) != os.path.normcase(place):
-        _writable_retry(entry, lambda: entry.unlink(missing_ok=True))  # a link meanwhile
+        _delete(entry, lambda: entry.unlink(missing_ok=True))  # a link swapped in meanwhile
         return
     _empty(inside)
-    _writable_retry(entry, entry.rmdir)
+    _delete(entry, entry.rmdir)
 
 
 def _empty(folder: ScopedPath) -> None:
     """Delete everything in `folder`: each link and file as itself, each folder emptied."""
-    with os.scandir(folder.os_path_to_read()) as listing:
-        found = [(e.name, e.is_dir(follow_symlinks=False) and not e.is_junction()) for e in listing]
+    try:
+        with os.scandir(folder.os_path_to_read()) as listing:
+            found = [
+                (e.name, e.is_dir(follow_symlinks=False) and not e.is_junction()) for e in listing
+            ]
+    except FileNotFoundError:
+        return  # removed meanwhile
     for name, is_folder in found:
         entry = folder / name
         if is_folder:
             _empty(entry)
-            _writable_retry(entry, entry.rmdir)
+            _delete(entry, entry.rmdir)
         else:
-            _writable_retry(entry, lambda e=entry: e.unlink(missing_ok=True))
+            _delete(entry, lambda e=entry: e.unlink(missing_ok=True))
 
 
-def _writable_retry(entry: ScopedPath, act: Callable[[], None]) -> None:
+def _delete(entry: ScopedPath, act: Callable[[], None]) -> None:
     """`act()`, the deletion of `entry`; once more after making `entry` writable when it was
     refused for being read-only (Windows refuses to delete a read-only file; git writes its
-    objects read-only). A link is never changed: that would change what it leads to."""
+    objects read-only). A link is never changed: that would change what it leads to. An
+    entry that is gone already is fine."""
     try:
-        act()
-    except PermissionError:
-        found = os.lstat(Path(entry.parent.os_path_to_read()) / entry.name)  # never followed
-        link = stat.S_ISLNK(found.st_mode) or bool(getattr(found, "st_reparse_tag", 0))
-        if link or found.st_mode & stat.S_IWRITE:
-            raise
-        os.chmod(entry.os_path_to_write(), stat.S_IMODE(found.st_mode) | stat.S_IWRITE)
-        act()
+        try:
+            act()
+        except PermissionError:
+            found = os.lstat(Path(entry.parent.os_path_to_read()) / entry.name)  # not followed
+            link = stat.S_ISLNK(found.st_mode) or bool(getattr(found, "st_reparse_tag", 0))
+            if link or found.st_mode & stat.S_IWRITE:
+                raise
+            os.chmod(entry.os_path_to_write(), stat.S_IMODE(found.st_mode) | stat.S_IWRITE)
+            act()
+    except FileNotFoundError:
+        pass  # removed meanwhile, or the folder holding it was
 
 
 # -- the sweep --------------------------------------------------------------------------------
@@ -377,10 +388,10 @@ def sweep(tenant: TenantContext, session: str, closing: bool) -> tuple[dict[str,
 
             def drop_all(rows: list[TempRow]) -> None:
                 for row in rows:
-                    issue = discard(cat, tenant, row)
-                    (discarded if issue is None else left).append(row.name)
-                    if issue is not None:
-                        issues.append(issue)
+                    problem = discard(cat, tenant, row)
+                    (discarded if problem is None else left).append(row.name)
+                    if problem is not None:
+                        issues.append(not_removed(tenant, row, problem))
 
             for owner, rows in groups.items():
                 if owner == session:
@@ -425,7 +436,12 @@ def _remove_leftovers(tenant: TenantContext) -> list[Issue]:
     rows are read after the folders are listed: a row is written before its folder and
     deleted after it, so a folder listed first and then found without a row is nobody's."""
     issues: list[Issue] = []
-    root = _folder(tenant, SCOPES)
+    try:
+        root = _folder(tenant, SCOPES)
+    except HandlerError as exc:  # it leads elsewhere: nothing is removed through it
+        root = None
+        message = f"nothing in temp/{SCOPES} was removed ({exc.code}): {exc.message}"
+        issues.append(Issue(NOT_REMOVED, message, exc.hint))
     listed = [] if root is None else sorted(os.listdir(root.os_path_to_read()))
     listed = [name for name in listed if NAME.fullmatch(name)]
     if root is not None and listed:

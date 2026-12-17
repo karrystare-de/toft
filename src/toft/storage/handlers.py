@@ -447,11 +447,12 @@ class TempDiscard(_Temp):
                     f"trash {p.scope}",
                 )
             temp.check_use(row, request.caller, session)
-            issue = temp.discard(cat, self.tenant, row)
-        report: dict[str, Any] = {"scope": p.scope, "discarded": issue is None}
-        if issue is None:
+            problem = temp.discard(cat, self.tenant, row)
+        report: dict[str, Any] = {"scope": p.scope, "discarded": problem is None}
+        if problem is None:
             return Outcome(report=report)
-        return Outcome(report={**report, "problem": issue.message}, warnings=(issue,))
+        warning = temp.not_removed(self.tenant, row, problem)
+        return Outcome(report={**report, "problem": problem}, warnings=(warning,))
 
 
 class TempSweep(_Temp):

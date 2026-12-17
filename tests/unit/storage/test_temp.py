@@ -5,10 +5,14 @@ session that made it."""
 from __future__ import annotations
 
 import os
+import shutil
 import sqlite3
+import subprocess
 import sys
+import threading
+import time
 from collections.abc import Iterator
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +20,7 @@ import pytest
 
 from toft.contracts import ExecutionResult, Status
 from toft.core.config import ModuleConfig
+from toft.core.ids import new_id
 from toft.core.locks import try_lock, unlock
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
@@ -339,3 +344,511 @@ def test_os_safety_of_names_on_disk(d, home):
     report = make(d)
     assert temp.NAME.fullmatch(report["scope"]) and report["scope"] == report["scope"].lower()
     assert os.sep not in report["scope"]
+
+
+# -- a discard the OS refuses -----------------------------------------------------------------
+
+
+def sweep(d: Dispatcher, closing: bool = False) -> ExecutionResult:
+    return d.session_call("storage.temp_sweep", session=d.session_id, closing=closing)
+
+
+def refusing(winerror: int | None, error: type[OSError] = PermissionError, code: int = 13):
+    """A ScopedPath.unlink the OS refuses: Windows' sharing violation (32) is a file still
+    open, its access denied is 5; `winerror` None is a POSIX refusal."""
+
+    def unlink(self, *args, **kwargs):
+        exc = error(code, "the OS's own words, which may name any path")
+        if winerror is not None:
+            exc.winerror = winerror
+        raise exc
+
+    return unlink
+
+
+def test_a_busy_file_keeps_the_scope_and_its_row_for_the_next_sweep(home, monkeypatch):
+    d = dispatcher(home)
+    made = make(d)
+    folder = Path(made["path"])
+    (folder / "value.arrow").write_bytes(b"ARROW1")
+    with monkeypatch.context() as m:  # until the block ends, the file is still open
+        m.setattr(ScopedPath, "unlink", refusing(32))
+        gone = by(d, "runtimes", "storage.temp_discard", scope=made["scope"])
+        assert gone.status is Status.SUCCESS and not gone.errors  # no exception, no error
+        assert gone.report == {"scope": made["scope"], "discarded": False, "problem": "TEMP_BUSY"}
+        (w,) = gone.warnings
+        assert w.code == "TEMP_NOT_REMOVED" and "TEMP_BUSY" in w.message
+        assert str(folder) in w.hint and temp.BUSY_FIX in w.hint
+        assert "the OS's own words" not in w.message + w.hint
+        shown = ok(d.dispatch("storage.show", scope=made["scope"]))
+        assert shown["discard_failed"] and shown["discard_problem"] == "TEMP_BUSY"
+        assert folder.is_dir()  # both kept, the row marked
+        # the session's closing sweep tries again: still busy, still kept, still no error
+        closing = sweep(d, closing=True)
+        assert closing.status is Status.SUCCESS and closing.report["left"] == [made["scope"]]
+        assert [w.code for w in closing.warnings] == ["TEMP_NOT_REMOVED"]
+        d.close()  # the session ends; its lock is released
+    with dispatcher(home) as later:  # the file is free now: the next sweep removes it
+        swept = ok(sweep(later))
+        assert swept["discarded"] == [made["scope"]] and swept["sessions_gone"] == 1
+        assert not folder.exists() and temp_rows(later) == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses an open file")
+def test_a_file_really_held_open_is_temp_busy(d, home):
+    made = make(d)
+    held = Path(made["path"]) / "value.arrow"
+    with open(held, "wb") as fh:
+        fh.write(b"ARROW1")
+        gone = by(d, "runtimes", "storage.temp_discard", scope=made["scope"])
+        assert gone.report["problem"] == "TEMP_BUSY" and held.is_file()
+    assert ok(sweep(d, closing=True))["discarded"] == [made["scope"]]
+    assert not Path(made["path"]).exists()
+
+
+@pytest.mark.parametrize(
+    ("winerror", "error", "code", "problem", "fix"),
+    [
+        (5, PermissionError, 13, "TEMP_ACCESS_DENIED", "permissions"),
+        (None, PermissionError, 13, "TEMP_ACCESS_DENIED", "permissions"),
+        (None, OSError, 5, "TEMP_DISCARD_FAILED", "delete it by hand"),
+    ],
+)
+def test_each_refusal_has_its_problem_and_fix(
+    d, home, monkeypatch, winerror, error, code, problem, fix
+):
+    made = make(d)
+    (Path(made["path"]) / "value.arrow").write_bytes(b"ARROW1")
+    with monkeypatch.context() as m:
+        m.setattr(ScopedPath, "unlink", refusing(winerror, error, code))
+        gone = by(d, "runtimes", "storage.temp_discard", scope=made["scope"])
+    assert gone.report["problem"] == problem
+    (w,) = gone.warnings
+    assert problem in w.message and fix in w.hint and "close the session" not in w.hint.lower()
+    (row,) = catalog_rows(home)
+    assert (row["discard_problem"], bool(row["discard_failed"])) == (problem, True)
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="a POSIX folder's write bit; not root"
+)
+def test_a_folder_toft_may_not_change_is_temp_access_denied(d):
+    made = make(d)
+    sub = Path(made["path"]) / "sub"
+    sub.mkdir()
+    (sub / "value.arrow").write_bytes(b"ARROW1")
+    sub.chmod(0o500)  # its files can't be deleted
+    try:
+        gone = by(d, "runtimes", "storage.temp_discard", scope=made["scope"])
+        assert gone.report["problem"] == "TEMP_ACCESS_DENIED"
+        assert (sub / "value.arrow").is_file()
+    finally:
+        sub.chmod(0o700)
+    assert ok(sweep(d, closing=True))["discarded"] == [made["scope"]]
+
+
+def insert_temp_row(home: Path, name: str, session: str | None) -> str:
+    """A temp row as a crash, an old version or a hand edit could leave it."""
+    moment, ident = "2026-12-07T00:00:00+00:00", new_id()
+    path = home / "tenants" / "acme" / "catalogs" / "storage.sqlite"
+    with closing(sqlite3.connect(path)) as con, con:
+        con.execute(
+            "INSERT INTO scopes (id, name, kind, status, owner, made_for, session_id, "
+            "created_at, updated_at) VALUES (?, ?, 'temp', 'open', 'storage', 'runtimes', ?, "
+            "?, ?)",
+            (ident, name, session, moment, moment),
+        )
+    return ident
+
+
+def test_a_row_naming_no_temp_folder_deletes_nothing_and_is_marked(d, home):
+    make(d)  # the catalog and the temp folder are there
+    ident = insert_temp_row(home, "../outside", None)
+    outside = home / "tenants" / "acme" / "temp" / "outside"  # where the name points
+    outside.mkdir()
+    (outside / "keep.txt").write_text("x", encoding="utf-8")
+    swept = sweep(d)
+    assert swept.status is Status.SUCCESS and swept.report["left"] == ["../outside"]
+    (w,) = swept.warnings
+    assert w.code == "TEMP_NOT_REMOVED" and "TEMP_BAD_NAME" in w.message
+    assert "'../outside'" in w.message and ident in w.hint and "storage.sqlite" in w.hint
+    assert (outside / "keep.txt").is_file()
+    (row,) = [r for r in catalog_rows(home) if r["name"] == "../outside"]
+    assert row["discard_problem"] == "TEMP_BAD_NAME"
+
+
+def test_sweep_takes_rows_no_session_can_hold(d, home):
+    """A row whose session no session can have (none, or not a session id): nobody comes
+    back for it, so the sweep removes it, folder and row."""
+    make(d)
+    names = []
+    for session in (None, "", "not a session", "../x"):
+        name = new_id().lower()
+        insert_temp_row(home, name, session)
+        (scopes_folder(home) / name).mkdir()
+        names.append(name)
+    swept = ok(sweep(d))
+    assert sorted(swept["discarded"]) == sorted(names) and swept["left"] == []
+    assert not any((scopes_folder(home) / n).exists() for n in names)
+    assert len(catalog_rows(home)) == 1  # the session's own, open
+
+
+# -- the sweep and other processes ------------------------------------------------------------
+
+HOLDER = """
+import sys
+from pathlib import Path
+from toft.core.locks import try_lock, unlock
+fh = try_lock(Path(sys.argv[1]))
+Path(sys.argv[2]).write_text("locked" if fh else "busy", encoding="utf-8")
+sys.stdin.read()
+if fh:
+    unlock(fh)
+"""
+
+
+@contextmanager
+def held_by_another_process(lock: Path, ready: Path) -> Iterator[None]:
+    """Another process holds `lock`, as a session open there does, until the block ends."""
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.Popen(
+        [sys.executable, "-c", HOLDER, str(lock), str(ready)], stdin=subprocess.PIPE
+    )
+    try:
+        deadline = time.monotonic() + 60
+        while not ready.exists():
+            assert proc.poll() is None, "the lock holder died"
+            assert time.monotonic() < deadline, "the lock holder did not start"
+            time.sleep(0.05)
+        assert ready.read_text(encoding="utf-8") == "locked"
+        yield
+    finally:
+        assert proc.stdin is not None
+        proc.stdin.close()
+        proc.wait(timeout=60)
+    assert proc.returncode == 0
+
+
+def test_sweep_discards_a_gone_sessions_scopes_and_keeps_an_open_ones(home, tmp_path):
+    gone_d, open_d, me = dispatcher(home), dispatcher(home), dispatcher(home)
+    gone, kept, mine = make(gone_d), make(open_d), make(me)
+    gone_d.close()
+    open_d.close()  # its lock is free here; another process takes it below
+    with held_by_another_process(lock_of(home, open_d.session_id), tmp_path / "ready"):
+        swept = ok(sweep(me))
+        assert swept["discarded"] == [gone["scope"]] and swept["sessions_gone"] == 1
+        assert not Path(gone["path"]).exists() and not lock_of(home, gone_d.session_id).exists()
+        assert Path(kept["path"]).is_dir()  # its session is open in the other process
+        assert Path(mine["path"]).is_dir()  # the sweeping session's own stay while it is open
+        assert sorted(temp_rows(me)) == sorted([kept["scope"], mine["scope"]])
+    # the other process ended: that session is gone too
+    swept = ok(sweep(me, closing=True))
+    assert sorted(swept["discarded"]) == sorted([kept["scope"], mine["scope"]])
+    assert not Path(kept["path"]).exists() and not Path(mine["path"]).exists()
+    assert temp_rows(me) == [] and not lock_of(home, open_d.session_id).exists()
+    me.close()
+
+
+def test_a_session_id_another_process_holds_is_session_in_use(d, home, tmp_path, monkeypatch):
+    monkeypatch.setattr(temp, "LOCK_WAIT", 0.3)  # how long it retries before giving up
+    with held_by_another_process(lock_of(home, d.session_id), tmp_path / "ready"):
+        e = err(sweep(d), "SESSION_IN_USE")
+    assert d.session_id in e.message and "session_id" in e.hint
+
+
+def test_sweep_removes_the_free_locks_of_ended_sessions(d, home, tmp_path):
+    sessions = lock_of(home, "x").parent
+    sessions.mkdir(parents=True)
+    ended = sessions / "01ENDED.lock"  # a session that ended with nothing left
+    ended.write_text("", encoding="utf-8")
+    odd = sessions / "not-a-session.lock"  # no session has this name: left alone
+    odd.write_text("", encoding="utf-8")
+    held = sessions / "01HELDELSEWHERE.lock"  # open in another process
+    with held_by_another_process(held, tmp_path / "ready"):
+        ok(sweep(d))
+        assert not ended.exists() and held.is_file() and odd.is_file()
+        assert lock_of(home, d.session_id).is_file()  # its own, held while it is open
+
+
+SWEEPER = """
+import sys, time
+from pathlib import Path
+from toft.core.tenant import TenantContext, toft_home
+from toft.dispatch import Dispatcher, NullRunStore
+from toft.storage import MODULE
+go = Path(sys.argv[1])
+while not go.exists():
+    time.sleep(0.01)
+with Dispatcher(TenantContext.at(toft_home(), "acme"), {}, NullRunStore()) as d:
+    d.register(MODULE)
+    res = d.session_call("storage.temp_sweep", session=d.session_id, closing=True)
+    print(res.status.value, len(res.warnings), len(res.errors))
+"""
+
+
+def test_two_sessions_sweeping_at_once_remove_everything_once(home, tmp_path):
+    made = []
+    for _ in range(3):  # sessions that ended, each with temp scopes full of files
+        with dispatcher(home) as gone:
+            for _ in range(2):
+                scope = make(gone)
+                folder = Path(scope["path"])
+                for i in range(20):
+                    (folder / f"part-{i}").mkdir()
+                    (folder / f"part-{i}" / "value.arrow").write_bytes(b"ARROW1")
+                made.append(scope["scope"])
+        # it ended without a sweep: a crash, as far as the sweep can tell
+    for _ in range(3):
+        (scopes_folder(home) / new_id().lower() / "sub").mkdir(parents=True)  # no rows
+    go = tmp_path / "go"
+    env = {**os.environ, "TOFT_HOME": str(home)}
+    procs = [
+        subprocess.Popen(
+            [sys.executable, "-c", SWEEPER, str(go)],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for _ in range(2)
+    ]
+    go.write_text("", encoding="utf-8")
+    outs = [p.communicate(timeout=120) for p in procs]
+    for proc, (out, errs) in zip(procs, outs, strict=True):
+        assert proc.returncode == 0, errs
+        assert out.split() == ["success", "0", "0"], (out, errs)
+    assert os.listdir(scopes_folder(home)) == [] and catalog_rows(home) == []
+    assert os.listdir(lock_of(home, "x").parent) == []
+
+
+def test_an_interrupted_sweep_is_finished_by_the_next(home, monkeypatch):
+    with dispatcher(home) as gone:
+        made = make(gone)
+        folder = Path(made["path"])
+        for i in range(5):
+            (folder / f"file-{i}").write_bytes(b"x")
+    real, calls = ScopedPath.unlink, []
+
+    def interrupted(self, *args, **kwargs):
+        calls.append(self.name)
+        if len(calls) == 3:
+            raise KeyboardInterrupt  # Ctrl-C midway
+        return real(self, *args, **kwargs)
+
+    with dispatcher(home) as me:
+        with monkeypatch.context() as m:
+            m.setattr(ScopedPath, "unlink", interrupted)
+            with pytest.raises(KeyboardInterrupt):
+                sweep(me)
+        assert folder.is_dir() and len(os.listdir(folder)) == 3  # half done
+        assert temp_rows(me) == [made["scope"]]  # the row stays until the folder is gone
+        swept = ok(sweep(me))
+        assert swept["discarded"] == [made["scope"]] and not folder.exists()
+        assert temp_rows(me) == []
+
+
+# -- links ------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def outside(tmp_path) -> Path:
+    """A folder outside TOFT_HOME with a file that must survive every sweep."""
+    folder = tmp_path / "outside"
+    (folder / "deep").mkdir(parents=True)
+    (folder / "keep.txt").write_text("x", encoding="utf-8")
+    (folder / "deep" / "keep.txt").write_text("x", encoding="utf-8")
+    return folder
+
+
+def survived(outside: Path) -> bool:
+    return (outside / "keep.txt").is_file() and (outside / "deep" / "keep.txt").is_file()
+
+
+def test_a_link_in_a_temp_scope_goes_as_a_link(d, link, link_kind, outside):
+    made = make(d)
+    folder = Path(made["path"])
+    (folder / "sub").mkdir()
+    link(folder / "sub" / "elsewhere", outside, link_kind)
+    link(folder / "top", outside, link_kind)
+    ok(by(d, "runtimes", "storage.temp_discard", scope=made["scope"]))
+    assert not os.path.lexists(folder) and survived(outside)
+
+
+def test_a_folder_swapped_for_a_link_while_emptied_is_never_followed(
+    d, home, link, link_kind, outside, monkeypatch
+):
+    made = make(d)
+    folder = Path(made["path"])
+    (folder / "sub").mkdir()
+    (folder / "sub" / "a.txt").write_text("x", encoding="utf-8")
+    real = temp._empty
+
+    def swapping(path: ScopedPath) -> None:
+        if path.name == "sub":  # listed as a folder; now a link to outside
+            shutil.rmtree(folder / "sub")
+            link(folder / "sub", outside, link_kind)
+        real(path)
+
+    with monkeypatch.context() as m:
+        m.setattr(temp, "_empty", swapping)
+        gone = by(d, "runtimes", "storage.temp_discard", scope=made["scope"])
+    assert gone.report["problem"] == "TEMP_DISCARD_FAILED" and survived(outside)
+    assert folder.is_dir()  # kept, with its row, for the next sweep
+    ok(sweep(d, closing=True))  # the link goes as a link now
+    assert not os.path.lexists(folder) and survived(outside)
+
+
+def test_sweep_removes_what_no_row_owns_and_never_follows_a_link(d, home, link, link_kind, outside):
+    """A folder in temp/scopes without a row, and the temp/inline folder of earlier
+    versions, go; a link there goes as a link."""
+    root = home / "tenants" / "acme" / "temp"
+    kept = make(d)  # a row: kept while its session is open
+    orphan = scopes_folder(home) / new_id().lower()
+    (orphan / "sub").mkdir(parents=True)
+    (orphan / "sub" / "value.arrow").write_bytes(b"ARROW1")
+    stray = scopes_folder(home) / "notes"  # not a name toft gives: left alone
+    stray.mkdir()
+    legacy = root / "inline" / "01OLDCALL"  # where earlier versions kept a call's files
+    legacy.mkdir(parents=True)
+    (legacy / "value.arrow").write_bytes(b"ARROW1")
+    linked = scopes_folder(home) / new_id().lower()
+    link(linked, outside, link_kind)
+    swept = sweep(d)
+    assert swept.status is Status.SUCCESS and not swept.warnings, swept.warnings
+    assert not orphan.exists() and not (root / "inline").exists()
+    assert not os.path.lexists(linked) and survived(outside)
+    assert stray.is_dir() and Path(kept["path"]).is_dir() and temp_rows(d) == [kept["scope"]]
+
+
+def test_an_inline_folder_that_is_a_link_goes_as_a_link(d, home, link, link_kind, outside):
+    link(home / "tenants" / "acme" / "temp" / "inline", outside, link_kind)
+    assert ok(sweep(d))["discarded"] == []
+    assert not os.path.lexists(home / "tenants" / "acme" / "temp" / "inline")
+    assert survived(outside)
+
+
+def test_a_scopes_folder_that_leads_elsewhere_is_never_used(d, home, link, link_kind, outside):
+    made = make(d)
+    shutil.rmtree(scopes_folder(home))
+    link(scopes_folder(home), outside, link_kind)
+    e = err(
+        by(d, "runtimes", "storage.temp_create", purpose="p", session=d.session_id),
+        "TEMP_NOT_CREATED",
+    )
+    assert "PATH_OUTSIDE_SCOPE" in e.message and len(catalog_rows(home)) == 1
+    swept = sweep(d, closing=True)  # nothing is deleted through it, and the sweep goes on
+    assert swept.status is Status.SUCCESS and swept.report["left"] == [made["scope"]]
+    assert [w.code for w in swept.warnings] == ["TEMP_NOT_REMOVED"] * 2
+    assert "PATH_OUTSIDE_SCOPE" in swept.warnings[1].message
+    assert sorted(os.listdir(outside)) == ["deep", "keep.txt"] and survived(outside)
+
+
+# -- the temp folder, and the locks -----------------------------------------------------------
+
+
+def test_a_deleted_temp_folder_is_made_again(d, home):
+    shutil.rmtree(home / "tenants" / "acme" / "temp")
+    made = make(d)
+    assert Path(made["path"]).is_dir()
+    assert lock_of(home, d.session_id).is_file()
+
+
+def test_a_lock_that_cannot_be_opened_is_temp_lock_failed(d, home, monkeypatch):
+    def denied(path):
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(temp, "try_lock", denied)
+    e = err(
+        by(d, "runtimes", "storage.temp_create", purpose="p", session=d.session_id),
+        "TEMP_LOCK_FAILED",
+    )
+    assert "PermissionError" in e.message and str(home) not in e.message
+
+
+def test_release_is_not_blocked_by_a_slow_lock(d, monkeypatch):
+    """Taking a session's lock may wait up to LOCK_WAIT; another thread's release (a
+    session closing, or a finalizer) goes on meanwhile."""
+    entered, go = threading.Event(), threading.Event()
+    real = temp._lock
+
+    def slow(tenant, path):
+        if path.stem == "SLOW":
+            entered.set()
+            go.wait(20)
+        return real(tenant, path)
+
+    monkeypatch.setattr(temp, "_lock", slow)
+    fast = temp.hold(d.tenant, "FAST")
+    taker = threading.Thread(target=temp.hold, args=(d.tenant, "SLOW"), daemon=True)
+    taker.start()
+    try:
+        assert entered.wait(20)
+        releaser = threading.Thread(target=temp.release, args=(fast,), daemon=True)
+        releaser.start()
+        releaser.join(5)
+        assert not releaser.is_alive()  # it did not wait for the slow take
+        assert not fast.exists()
+    finally:
+        go.set()
+        taker.join(20)
+    slow_lock = temp.lock_path(d.tenant, "SLOW")
+    assert slow_lock.is_file()
+    temp.release(slow_lock)
+    assert not slow_lock.exists()
+
+
+def test_two_threads_hold_one_session_at_once(d, monkeypatch):
+    """The second holder waits for the first's lock instead of taking it again (which
+    would find it held and give up after LOCK_WAIT)."""
+    monkeypatch.setattr(temp, "LOCK_WAIT", 0.3)
+    entered, go = threading.Event(), threading.Event()
+    real = temp._lock
+    calls: list[str] = []
+
+    def slow(tenant, path):
+        calls.append(path.stem)
+        if len(calls) == 1:
+            entered.set()
+            go.wait(20)
+        return real(tenant, path)
+
+    monkeypatch.setattr(temp, "_lock", slow)
+    errors: list[BaseException] = []
+
+    def hold() -> None:
+        try:
+            temp.hold(d.tenant, "SAME")
+        except Exception as exc:  # the test's own boundary: what the thread raised
+            errors.append(exc)
+
+    first = threading.Thread(target=hold, daemon=True)
+    first.start()
+    assert entered.wait(20)
+    second = threading.Thread(target=hold, daemon=True)
+    second.start()
+    time.sleep(0.6)  # longer than LOCK_WAIT: a second take would have given up by now
+    go.set()
+    first.join(20)
+    second.join(20)
+    assert errors == [] and calls == ["SAME"]
+    path = temp.lock_path(d.tenant, "SAME")
+    temp.release(path)
+    assert path.is_file()  # one holder left
+    temp.release(path)
+    assert not path.exists()
+
+
+def test_release_from_a_finalizer_inside_the_guard(d):
+    """gc can run a finalizer (a dropped session closing) while this thread is inside the
+    registry's guard: its release must not wait for itself."""
+    path = temp.hold(d.tenant, "INNER")
+
+    def nested() -> None:
+        with temp._guard:
+            temp.release(path)
+
+    t = threading.Thread(target=nested, daemon=True)
+    t.start()
+    t.join(5)
+    assert not t.is_alive()
+    assert not path.exists()
