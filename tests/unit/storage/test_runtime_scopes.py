@@ -130,6 +130,22 @@ def test_a_runtime_or_store_out_of_shape_is_invalid_name(d, files, kind, scope, 
 # -- runtimes/ only groups them ---------------------------------------------------------------
 
 
+def test_a_sealed_scope_made_twice_offers_only_names_of_its_shape(d, files):
+    """The review: the store's SCOPE_EXISTS offered runtimes/store-2, which is INVALID_NAME."""
+    make_sealed(d, files)
+    e = err(as_(d, "runtimes", "storage.create", scope="runtimes/store", kind="store"),
+            "SCOPE_EXISTS")  # fmt: skip
+    assert "store-2" not in e.hint and "toft storage show runtimes/store" in e.hint
+    e = err(as_(d, "runtimes", "storage.create", scope="runtimes/dev", kind="runtime"),
+            "SCOPE_EXISTS")  # fmt: skip
+    found = re.search(r"pick a free name: (.+?)\.(?: \(child run|$)", e.hint)
+    assert found, e.hint
+    free = found.group(1).split(", ")
+    assert free == ["runtimes/dev-2", "runtimes/dev-3", "runtimes/dev-4"]
+    for name in free:
+        ok(as_(d, "runtimes", "storage.create", scope=name, kind="runtime"))
+
+
 def test_runtimes_is_a_plain_folder_holding_them_side_by_side(d, files):
     make_sealed(d, files)
     e = err(d.dispatch("storage.show", scope="runtimes"), "SCOPE_NOT_FOUND")

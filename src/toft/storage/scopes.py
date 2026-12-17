@@ -267,20 +267,24 @@ def refuse_reserved_kind(kind: Kind, name: str, who: Requester) -> None:
     refuse_out_of_shape(kind, name)
 
 
-def refuse_out_of_shape(kind: Kind, name: str) -> None:
-    """INVALID_NAME unless `name` has the one shape of its kind: `runtimes/<name>` for a
-    runtime (never `runtimes/store`), `runtimes/store` for the store."""
+def _out_of_shape(kind: Kind, name: str) -> str | None:
+    """Why `name` is not of the one shape of `kind`, a runtime or the store, or None:
+    `runtimes/<name>` for a runtime (never `runtimes/store`), `runtimes/store` for the
+    store."""
     top, _, rest = name.partition("/")
     if kind == "store":
-        fits, why = name == STORE, "a tenant has one package store, and it sits there"
-    else:
-        fits = top == RUNTIMES_FOLDER and bool(rest) and "/" not in rest and name != STORE
-        why = (
-            "'store' is the package store's"
-            if name == STORE
-            else f"a runtime sits right in {RUNTIMES_FOLDER}/, one segment below it"
-        )
-    if fits:
+        return None if name == STORE else "a tenant has one package store, and it sits there"
+    if name == STORE:
+        return "'store' is the package store's"
+    if top == RUNTIMES_FOLDER and rest and "/" not in rest:
+        return None
+    return f"a runtime sits right in {RUNTIMES_FOLDER}/, one segment below it"
+
+
+def refuse_out_of_shape(kind: Kind, name: str) -> None:
+    """INVALID_NAME unless `name` has the one shape of its kind (`_out_of_shape`)."""
+    why = _out_of_shape(kind, name)
+    if why is None:
         return
     shape = _SEALED[kind].shape
     raise HandlerError(
@@ -352,9 +356,11 @@ def placeable(
     kind: Kind = "folder",
     moving: str | None = None,
 ) -> bool:
-    """Whether the placement guard takes `name`, with no scope, folder or file at it yet."""
+    """Whether the placement guard takes `name`, with no scope, folder or file at it yet, and
+    a runtime or the store would have its shape there."""
     return (
         not _kept_for_runtimes(name, kind)
+        and (kind not in SEALED_KINDS or _out_of_shape(kind, name) is None)
         and cat.nested(name, other_than=moving) is None
         and _kept_by_other(name, who) is None
         and not taken(cat, files, name)
