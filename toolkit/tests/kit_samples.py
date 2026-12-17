@@ -256,7 +256,7 @@ def write_sample_utility(utils_dir: Path, name: str = "gizmo") -> Path:
     _write(folder / "pyproject.toml", UTILITY_PYPROJECT.format(name=name))
     script = UTILITY_HEAD.format(name=name) + block + "\n" + UTILITY_BODY.format(name=name)
     _write(folder / f"{name}.py", script)
-    _write(folder / "tests" / f"test_{name}.py", "def test_nothing():\n    pass\n")
+    _write(folder / "tests" / f"test_{name}.py", 'def test_no_words():\n    assert "NO_WORDS"\n')
     return folder
 
 

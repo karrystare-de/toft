@@ -168,6 +168,46 @@ BREAKS = [
         '("NO_WORDS", 7,',
         "needs an upper-case code, exit 1-4",
     ),
+    (
+        UTILITY,
+        "tests/test_gizmo.py",
+        '"NO_WORDS"',
+        '"NO_WORD"',
+        "no test tries ERRORS code NO_WORDS",
+    ),
+    (
+        UTILITY,
+        "gizmo.py",
+        '"Give at least one word."),)',
+        '"Set GIZMO_WORDS."),)',
+        "the hint of ERRORS code NO_WORDS names GIZMO_WORDS, which .env does not have",
+    ),
+    (
+        UTILITY,
+        "gizmo.py",
+        'raise bad_input("NO_WORDS", "No word was given.", "Give at least one word.")',
+        'raise bad_input("NO_WORD", "No word was given.", "Give at least one word.")',
+        "raises NO_WORD, which ERRORS does not list",
+    ),
+    (
+        UTILITY,
+        "gizmo.py",
+        "def work(ctx: Ctx) -> None:\n",
+        "# --- gadget block: begin (from template/blocks/gadget.py; do not edit) ---\n"
+        "def gadget() -> None:\n"
+        '    raise bad_input("NO_GADGET", "No gadget.")\n'
+        "# --- gadget block: end ---\n\n\n"
+        "def work(ctx: Ctx) -> None:\n",
+        "raises NO_GADGET, which ERRORS does not list",
+    ),
+    (
+        UTILITY,
+        "gizmo.py",
+        'times = ctx.env.integer("GIZMO_TIMES", 1, 1, 10)',
+        'times = ctx.env.integer("GIZMO_TIMES", 1, 1, 10)\n'
+        '    ctx.env.path("GIZMO_TIMES", must_exist=True)',
+        "reads a path setting that must exist, so ERRORS lists FILE_NOT_FOUND",
+    ),
 ]
 
 
