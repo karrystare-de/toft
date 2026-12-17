@@ -1,0 +1,115 @@
+"""`toft doctor`: every module's doctor (its operation `<module>.doctor`) in one summary,
+each finding with its fix. A doctor runs with no params, in main and offline; the tenant's
+doctors run in one session (which sweeps the tenant's temp scopes as every session does), the
+doctors that need no tenant on a Dispatcher with none. It exits 5 when any doctor finds
+something and 0 when all are clean; with no tenant chosen it skips the tenant's doctors and
+says how to choose one."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from toft.cli.render import EXIT_PARTIAL, issue_lines, render
+from toft.cli.runners import runner_for
+from toft.contracts import ExecutionResult, Issue, Status
+from toft.core.errors import HandlerError
+from toft.dispatch import OperationInfo, failed_result, is_doctor, notes_of
+
+DOCTOR = "doctor"  # the command
+
+
+@dataclass(frozen=True)
+class Skipped:
+    """A tenant's doctor that did not run, as no tenant was chosen: no run, so no result."""
+
+    operation: str
+    hint: str | None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"operation": self.operation, "status": "skipped", "message": _NO_TENANT,
+                "hint": self.hint}  # fmt: skip
+
+
+_NO_TENANT = "no tenant chosen"
+type Checked = ExecutionResult | Skipped  # what became of one doctor
+
+
+def doctors(ops: Sequence[OperationInfo]) -> list[OperationInfo]:
+    """Every module's doctor, by name."""
+    return sorted((o for o in ops if is_doctor(o)), key=lambda o: o.name)
+
+
+def doctor(args: argparse.Namespace, ops: Sequence[OperationInfo]) -> int:
+    """Run every module's doctor; print one line per doctor, its findings with their fixes,
+    and a summary (or every doctor's result with --json). Exit 5 when any found something."""
+    found = doctors(ops)
+    results: list[Checked] = []
+    for needs_tenant in (False, True):
+        names = [o.name for o in found if o.needs_tenant is needs_tenant]
+        if not names:
+            continue
+        try:
+            runner = runner_for(needs_tenant, args)
+        except HandlerError as exc:
+            if exc.code != "TENANT_REQUIRED":
+                return render(failed_result(DOCTOR, exc), as_json=args.json)
+            results += [Skipped(name, exc.hint) for name in names]
+            continue
+        try:
+            results += [runner.dispatch(name, from_cli=True) for name in names]
+        finally:
+            runner.close()
+    results.sort(key=lambda r: r.operation)
+    if args.json:
+        print(json.dumps({"doctors": [r.to_dict() for r in results]}, indent=2, default=str))
+    else:
+        print("\n".join(_lines(results)))
+    return EXIT_PARTIAL if any(map(_found, results)) else 0
+
+
+def _lines(results: Sequence[Checked]) -> list[str]:
+    if not results:
+        return ["no doctors yet"]
+    lines = []
+    for result in results:
+        lines.append(f"{result.operation}: {_state(result)}")
+        for kind, issue in _issues(result):
+            lines += ["  " + x for x in issue_lines(kind, issue)]
+    found = sum(map(_found, results))
+    skipped = sum(isinstance(r, Skipped) for r in results)
+    lines.append(
+        f"{len(results)} doctor{'s' * (len(results) != 1)}, {found} with findings"
+        + (f", {skipped} skipped" if skipped else "")
+    )
+    return lines
+
+
+def _state(result: Checked) -> str:
+    """ok, found (it ran and found something: "success" beside its findings would read as a
+    contradiction), skipped, or the status of a doctor that failed."""
+    if isinstance(result, Skipped):
+        return "skipped"
+    if not _found(result):
+        return "ok"
+    return "found" if result.status is Status.SUCCESS else result.status.value
+
+
+def _found(result: Checked) -> bool:
+    """The doctor found something: a warning, or it failed. A skipped one did not run."""
+    if isinstance(result, Skipped):
+        return False
+    return result.status is not Status.SUCCESS or bool(result.warnings)
+
+
+def _issues(result: Checked) -> list[tuple[str, Issue]]:
+    """What to show under a doctor's line: its errors and warnings, then what it notes
+    without counting it as a finding (`DoctorNote`s in `report["notes"]`); for a skipped
+    one, how to choose a tenant."""
+    if isinstance(result, Skipped):
+        return [("note", Issue("SKIPPED_NO_TENANT", f"skipped: {_NO_TENANT}", result.hint))]
+    shown = [("error", i) for i in result.errors] + [("warning", i) for i in result.warnings]
+    return shown + [("note", n) for n in (notes_of(result.report) if result.ok else ())]

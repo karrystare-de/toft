@@ -23,6 +23,7 @@ from toft.storage.scopes import (
     move_error,
     refuse_module_scope,
     refuse_non_owner,
+    refuse_temp,
     scoped,
     tree_size,
     validate_scope_name,
@@ -43,6 +44,7 @@ def trash(
     """Move scope `scope`, or `relative` in it, to the trash; with `dry_run` only say what
     would go. The move is one rename: all of it goes, or nothing does."""
     row = find_scope(cat, validate_scope_name(scope))
+    refuse_temp(row, "trashing")
     if relative is None:
         refuse_module_scope(row, who, "trash")
         src = checked_folder(tenant, scope)

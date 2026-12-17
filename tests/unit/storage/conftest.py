@@ -12,6 +12,9 @@ must have a hint."""
 
 from __future__ import annotations
 
+import os
+import shutil
+import stat
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -114,3 +117,26 @@ def as_(d: Dispatcher, module: str, op: str, **args: Any) -> ExecutionResult:
     """Run storage operation `op` as module `module` (a child call), and give its result:
     the stand-in's own result carries the child's report and value, or its error."""
     return d.dispatch(f"{module}.call", op=op, args=args)
+
+
+@pytest.fixture
+def default_home(monkeypatch, tmp_path) -> Path:
+    """TOFT_HOME left unset: toft's home is `.toft` in the user's folder, here a new one."""
+    user = tmp_path / "user"
+    user.mkdir()
+    monkeypatch.delenv("TOFT_HOME")
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(user))
+    assert Path.home() == user
+    return user / ".toft"
+
+
+def remove_git(folder: Path) -> None:
+    """Delete `folder`'s `.git` as a person would by hand: git writes its objects read-only,
+    which Windows deletes only once they are made writable."""
+
+    def writable(func: Any, path: str, exc: BaseException) -> None:
+        os.chmod(path, stat.S_IREAD | stat.S_IWRITE | stat.S_IEXEC)
+        func(path)
+
+    shutil.rmtree(folder / ".git", onexc=writable)

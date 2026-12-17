@@ -9,6 +9,7 @@ import pytest
 from toft.core.config import Config, ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import (
+    CLI_COMMANDS,
     Dispatcher,
     Handler,
     HandlerError,
@@ -18,6 +19,7 @@ from toft.dispatch import (
     Outcome,
     Request,
     Shortcut,
+    is_doctor,
 )
 
 
@@ -122,6 +124,17 @@ def test_a_module_names_the_complete_types_it_lists():
         spec.names["other"] = listed  # read-only, like connector_configs
 
 
+def test_a_name_source_runs_with_no_params_unless_it_names_the_fields_it_needs():
+    assert NameSource("a.echo", key="x").given == ()
+    tasks = NameSource("a.tasks", key="tasks", given=("scope",))
+    d = Dispatcher(None, {}, NullRunStore())
+    d.register(ModuleSpec("a", ModuleConfig, (Echo,), names={"task": tasks}))
+    (spec,) = d.modules()
+    assert spec.names["task"].given == ("scope",)
+    with pytest.raises(AttributeError):
+        tasks.given = ()  # type: ignore[misc]  # frozen
+
+
 def test_a_second_module_naming_one_complete_type_is_refused():
     d = Dispatcher(None, {}, NullRunStore())
     source = NameSource("a.echo", key="x")
@@ -166,6 +179,15 @@ def test_a_second_module_filling_one_shortcut_is_refused():
 def test_no_module_may_be_named_session():
     e = refused(ModuleSpec("session", ModuleConfig, ()), "MODULE_NAME_RESERVED")
     assert "session" in e.message
+
+
+@pytest.mark.parametrize("name", CLI_COMMANDS)
+def test_no_module_may_take_the_name_of_a_command_of_toft_s_own(name):
+    """`toft completion` and `toft doctor` sit beside the modules' command groups: a module of
+    that name would make every command fail to parse."""
+    e = refused(ModuleSpec(name, ModuleConfig, ()), "MODULE_NAME_RESERVED")
+    assert f"toft {name}" in e.message and "another name" in e.hint
+    assert set(CLI_COMMANDS) == {"completion", "doctor"}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -286,3 +308,47 @@ def test_a_handler_without_a_name_is_refused():
 def test_a_good_name_takes_digits_and_underscores():
     d = Dispatcher(None, {}, NullRunStore())
     d.register(ModuleSpec("y", ModuleConfig, (handler(name="y.fetch_all2"),)))
+
+
+# -- the module's doctor: what `toft doctor` runs ----------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class DoctorParams(Params):
+    repair: bool = field(default=False, metadata={"help": "Fix what it finds."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class NeedsParams(Params):
+    name: str = field(metadata={"help": "A name."})
+
+
+def test_a_modules_doctor_is_its_operation_named_doctor():
+    """Nothing names it: `toft doctor` runs every `<module>.doctor`."""
+    doc = handler("a.doctor", "a", params_cls=DoctorParams)
+    d = Dispatcher(None, {}, NullRunStore())
+    d.register(ModuleSpec("a", ModuleConfig, (Echo, doc)))
+    assert [o.name for o in d.operations() if is_doctor(o)] == ["a.doctor"]
+    assert not hasattr(ModuleSpec("b", ModuleConfig, ()), "doctor")
+
+
+@pytest.mark.parametrize(
+    ("attrs", "why"),
+    [
+        ({"safety_tier": "S1"}, "S0"),
+        ({"runs_in": "runtime"}, "main"),
+        ({"child_only": True}, "child-only"),
+        ({"hidden": True}, "hidden"),
+        ({"params_cls": NeedsParams}, "`name`"),
+    ],
+)
+def test_a_doctor_toft_doctor_could_not_run_as_is_is_refused(attrs, why):
+    """`toft doctor` runs each doctor with no params, in main and offline, in an archived
+    tenant too: a doctor is S0, runs in main, is on the CLI, and every param has a default."""
+    doc = handler("a.doctor", "a", **attrs)
+    d = Dispatcher(None, {}, NullRunStore())
+    e = refused(ModuleSpec("a", ModuleConfig, (doc,)), "DOCTOR_INVALID", d)
+    assert "a.doctor" in e.message and why in e.message and "--repair" in e.hint
+    assert d.modules() == []
+    # an operation named doctor of another module's name is no doctor of this one
+    d.register(ModuleSpec("b", ModuleConfig, (handler("b.doctors", "b", **attrs),)))

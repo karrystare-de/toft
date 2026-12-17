@@ -46,13 +46,14 @@ Every storage command takes `--json`, and the shell completes scope names (Tab a
 | Kind | Who makes it | What it is |
 |---|---|---|
 | `folder` | you (`toft storage create NAME`, the default) | A plain folder for your files. |
-| `project` | you (`--kind project`) | A folder for a project; its scaffold and commands come with the projects. |
+| `project` | you (`--kind project`) | Your own code, worked on in VS Code, with its own venv. See Projects. |
 | `lake` | you (`--kind lake`) | The dataset module's tables. See Lakes. |
 | `runtime`, `store` | the runtimes module | A runtime's environment, and the package store. |
 | `temp` | storage, for each call that needs one | A call's scratch, removed afterwards. |
 
 Creating a `runtime`, `store` or `temp` scope is `KIND_RESERVED`: for a runtime the hint is
-`toft runtimes create NAME`.
+`toft runtimes create NAME`. A temp scope is listed only when asked for
+(`toft storage list --kind temp`), and never offered by completion or a hint.
 
 ## Scoped paths
 
@@ -162,6 +163,231 @@ child-only `storage.sync_artifact SCOPE`. A name an orphaned artifact still hold
 gone while it stayed active) is taken over: storage archives it when `artifacts.doctor` lists
 it as `ARTIFACT_ORPHANED`, the one place that rule is kept.
 
+## Temp scopes and the sweep
+
+A call that needs scratch space (a runtime call's files, an export staged before it moves)
+gets a **temp scope**: a folder of its own, `temp/scopes/<id>/` in the tenant's folder (mode
+0700), never in `files/`. Storage's hidden, child-only operations make and remove them; they
+are S0, so they run in an archived tenant too, and they are no runs of their own.
+
+- `storage.temp_create(purpose, session)` writes the row first (kind `temp`, the module it
+  was made for, the session), then makes the folder, and gives the module a path to write
+  in it. A crash leaves a row to sweep, never a folder nobody knows about.
+- `storage.temp_discard(scope)` deletes the folder, then the row: only the module it was
+  made for, in the session that made it (`SCOPE_OWNED`, `SESSION_MISMATCH`). A scope already
+  gone is no error.
+- `storage.temp_sweep(session, closing)` is the session's alone (`SESSION_ONLY` for a module).
+
+A session's first temp operation takes its lock, `temp/sessions/<session>.lock`, and holds it
+until the session shuts down; the OS drops it when the process dies. Every session (a CLI
+command's too) **sweeps** when it opens and when it closes: it discards the temp scopes of
+every session whose lock nobody holds (it ended or crashed), and its own when it closes,
+once the calls it still runs on other threads have ended (never in the middle of a call). A
+lock another process holds is a session that is open there, so its temp scopes stay. The
+sweep also removes what no row owns: anything in `temp/scopes/` with no row, whatever its
+name (a link as a link); anything in `temp/projects/` that names no project (one a trash
+could not remove, or a crash left); and the `temp/inline/` folder of earlier versions.
+
+The sweep when a session opens stops after about a second (`OPEN_BUDGET_S`), between two
+deletions, so a big temp scope never holds up a session's start: the rest waits, its rows
+as they were, for the next sweep (its report says `backlog`), and `temp/backlog` notes when
+until a sweep finishes. The sweep when a session closes has no limit.
+
+Everything is deleted through scoped paths, so a link or junction is removed as itself and
+what it leads to is never touched; a folder swapped for a link while it is emptied is
+refused. A read-only file is deleted as it is (git writes its objects read-only): on Windows
+through `FileDispositionInfoEx`, which ignores the read-only mark, so a hard link to a file
+elsewhere never makes that file writable (`ScopedPath.unlink(read_only_too=True)`). A folder the OS will not delete yet keeps its row, marked `discard_failed` with the
+problem, and the call gets a `TEMP_NOT_REMOVED` warning with the fix, never an exception:
+
+| Problem | Why | Fix |
+|---|---|---|
+| `TEMP_BUSY` | A file in it is still open (Windows error 32). | Close the session that holds it; the next toft command sweeps it. |
+| `TEMP_ACCESS_DENIED` | toft may not delete a file in it. | Check the files' permissions; the next command tries again. |
+| `PATH_OUTSIDE_SCOPE` | A link (or junction) on its way leads elsewhere: nothing is deleted through it. | Remove the link itself (the fix names it, inside `TOFT_HOME`); one inside the temp scope goes at the next sweep, as a link. |
+| `TEMP_BAD_NAME` | Its row names no folder toft would make: nothing is deleted. | Remove the row (the fix names its id and the catalog). |
+| `TEMP_READ_ONLY_LINK` | A read-only file in it is a hard link, and this Windows (before 10 1809, or not NTFS) can't delete it as it is: its read-only mark is the other file's too, so toft won't clear it. | Deleting it by hand (`del /f`) clears the other file's mark too; on Windows 10 1809 or later the next command removes it. |
+| `TEMP_DISCARD_FAILED` | Anything else (a disk error, say). | The next command tries again; else delete it by hand. |
+
+A fix never says to delete a folder that leads elsewhere through a link: whatever the
+problem was, a link on the way at `temp/` or `temp/scopes/` makes the fix "remove the link
+at ..." instead. `temp_discard`'s report has the problem (`report["problem"]`) and its
+`TEMP_NOT_REMOVED` warning the fix.
+
+The next sweep removes the folder once it is free. A sweep that fails never stops a session:
+what stays is the doctor's to report, so a session logs it at debug level only.
+
+The owner looks at a temp scope and does nothing else with it: `toft storage list --kind
+temp` and `toft storage show ID` (its module, session and discard) work, and `mark`,
+`rename`, `move`, `trash` and `path` are `TEMP_MANAGED`.
+
+The code, by concern: `temp.py` makes, hands out and discards a temp scope; `temp_folders.py`
+names what is in `temp/` and checks each path; `temp_locks.py` holds the session locks;
+`temp_sweep.py` sweeps; `temp_problems.py` is the table of problems above, with their fixes;
+`tree.py` deletes a tree through scoped paths (emptying the trash will use it too).
+
+## Doctor
+
+`storage.doctor` (S0, it only reads) is what `toft doctor` runs for storage. Each finding is
+a warning whose hint is its fix:
+
+- each temp scope that stayed, with its problem (above) and its fix;
+- what no row owns in `temp/scopes/` or `temp/projects/`, and `temp/inline/`, that the
+  sweep could not remove (`TEMP_LEFTOVER`), with the fix for it (a link: remove the link
+  itself);
+- a sweep that ran out of time when a session opened (`TEMP_BACKLOG`), until one finishes:
+  nothing to do, since a session's sweep when it closes has no limit;
+- `temp/`, `temp/scopes/`, `temp/sessions/` or `temp/projects/` when it is a link that
+  leads elsewhere
+  (`TEMP_LINKED`): toft makes and sweeps nothing through it, and the fix names the link to
+  remove;
+- each lake whose `lake.toml` is missing, unreadable, or says another alias, classification
+  or purpose than its scope (`LAKE_TOML_DRIFT`), fixed by
+  `toft storage mark SCOPE --alias ALIAS`. A lake whose folder is gone is not listed;
+- each lake whose `lake.toml` leads out of the lake through a link (`LAKE_TOML_LINKED`):
+  toft never reads or writes it, so the fix is to remove the link, which it names, then run
+  `toft storage mark`.
+
+```sh
+toft doctor              # every module's doctor; exit 5 when any finds something
+toft storage doctor --json
+```
+
+## Projects
+
+A project is a scope of kind `project` that holds your own code, with its own venv, worked
+on in VS Code. toft runs what the project needs from main (its tasks, lint, format, test
+and git) and records each run. **Nothing in the project can reach toft**: toft is not
+installed in its venv, and every run toft starts there gets a clean set of variables.
+
+```sh
+toft storage create work/fx --kind project
+toft storage create tools/fx --kind project --project '{"kind": "script", "dependencies": ["httpx>=0.27"]}'
+toft storage lint work/fx
+toft storage format work/fx --check
+toft storage test work/fx -- -k rates
+toft storage run work/fx load -- --day 2026-12-01
+toft storage git work/fx status
+```
+
+### The template
+
+`--project` takes a `ProjectConfig` as JSON: `python` (`3.12`), `dependencies`, `tasks`,
+`env`, `secrets`, `purpose`, `classification` and `kind` (`library`, the default,
+`component`, `prototype`, `experiment`, `benchmark` or `script`); `purpose` and
+`classification` also fill the scope's own when the flags leave them out. The project's code
+lives in a package named after the scope's last segment (`work/fx.rates` is `fx_rates`; a
+name Python can't import, a standard module's or a dev tool's gets `p_` in front). It gets:
+
+- `pyproject.toml`: a build setting (hatchling), so `uv sync` installs `src/<package>/` in
+  editable mode; a `dev` group (ruff, pytest, pytest-cov, ipykernel, debugpy, each with a
+  lower bound and a cap on the next major); `[tool.ruff]` (line length 100, `E F I B UP
+  SIM`); `[tool.pytest.ini_options]` (`tests/`, coverage of the package); and
+  `[tool.toft.tasks]` with `lint = "ruff check ."`, `format = "ruff format ."` and
+  `test = "pytest"`. The config's tasks are added next to them and win on a clash;
+- `src/<package>/`, `tests/` (a `conftest.py` and one passing test that imports the package),
+  `notebooks/`, and `inputs/` and `outputs/`, kept as folders but their files git-ignored;
+- `AGENTS.md`, which points coding agents at the context package (`.toft/docs/`) and the
+  project's rules, and `CLAUDE.md`, which imports it;
+- `README.md`, `CHANGELOG.md`, `.editorconfig`, `.python-version` and a `.gitignore` that
+  also ignores `.toft/`;
+- `.vscode/`: `settings.json` (the `.venv` interpreter, Test Explorer on `tests/`, ruff
+  formatting on save, notebooks on the project's venv, caches hidden), `launch.json` (debug
+  the current test file), `tasks.json` (buttons for lint, format and test, each calling
+  `toft` by name from your own PATH, outside the project's venv) and `extensions.json`
+  (Python, Pylance, Ruff, Jupyter). The buttons for sync, lock, adding a package and a debug
+  run, and the "attach" configuration, come with their operations.
+
+Each kind adds its extras: a library a `py.typed` and a CHANGELOG with its first version; a
+script a `[project.scripts]` command for the package's `__main__`; a prototype or an
+experiment a first notebook; a benchmark a `benchmarks/` folder with one benchmark, run by a
+`bench` task. Every file is UTF-8 with `\n` line ends, and none holds a secret: no `.env`,
+no value in `launch.json`.
+
+**The project is given no pointer to toft.** No file git keeps holds a path of the machine:
+no toft command's path, no `TOFT_HOME`, no tenant. The buttons name the tenant (`--tenant`)
+only when toft would not take it by default, and `TOFT_HOME` only when it is set; then
+`.vscode/tasks.json` is this machine's own, git-ignored and left out of the first commit. A
+process running as you could still find toft on disk (its default home is `~/.toft`): real
+isolation is the runtimes' job.
+
+Creation ends with `git init` (without git's template, so the project has no hooks) and one
+first commit of the files toft wrote, made with hooks and fsmonitor off. A folder already at
+the scope's place keeps its files (the report lists them under `kept`); one that already
+holds a git repository keeps it, and gets no commit. git and uv must be installed
+(`NOT_INSTALLED`, with where to get them). A create that fails part-way leaves no scope row,
+no folder and no `.git`.
+
+### Running things in a project
+
+`toft storage run SCOPE TASK [ARGS...]` runs a `[tool.toft.tasks]` entry in the project's
+folder and venv; the words after the task are passed on. toft first runs its own
+`uv sync --python VERSION --project ROOT`, with the version from the project's
+`.python-version` (`3.12` or `3.12.4`; anything else, or no file, is `BAD_PROJECT`), then
+`uv run --no-sync --project ROOT -- COMMAND`. A sync that fails is `SYNC_FAILED`, and no task
+runs.
+`lint` (S0), `format` (S1; `--check` is passed to the task) and `test` (S0) run their tasks
+the same way: `toft storage test SCOPE -- -k name`. Every word after `--` goes to the task,
+options too, and toft's own flags work anywhere before it:
+`toft storage test SCOPE --json -- -k name`. With no task in a
+terminal, `run` lists the tasks and asks which to run; elsewhere it is `TASK_REQUIRED`, whose
+hint names them. An unknown task is `TASK_NOT_FOUND`, with the closest name and the
+`[tool.toft.tasks]` line to add. A task that fails is `TASK_FAILED`; its output goes to
+stderr as it comes, so `--json` keeps stdout for the result. Run history keeps the task and
+its exit code, never the words passed on.
+
+`toft storage git SCOPE ARGS...` (S1) runs the machine's git in the project's folder with
+hooks and fsmonitor off. The first word must be git's command: an option there (`-c`, `-C`)
+is `INVALID_PARAMS`, so nothing can switch the hooks back on. `push` and `pull` use your own
+git setup (its credential helper, your SSH agent): toft stores no git credentials.
+
+A project's own git config is not trusted: one copied in can name commands git runs
+(`diff.external`, a filter's `clean`, `core.sshCommand`, a remote's `uploadpack` and the
+like). Before each call toft lists that config, includes followed (listing runs nothing), and
+refuses with `GIT_CONFIG_RUNS_COMMAND` when it sets a key that runs a command, or includes a
+file from outside the project; the hint names the keys and how to remove them. Your global
+git config stays yours. `diff`, `log` and `show` also get `--no-ext-diff --no-textconv`, and
+git never climbs above the project's folder to a repository it sits in. A `.git` *file*
+that points to a repository elsewhere is not checked beyond its config.
+
+Every run toft starts in a project gets only main's system variables (`PATH`, `HOME`, the
+locale, proxies and the like), with toft's venv and any folder holding a `toft` command taken
+off `PATH`, `UV_NO_CONFIG=1`, and `TEMP`, `TMP` and `TMPDIR` in the tenant's
+`temp/projects/<scope id>/`; then the project's `[tool.toft.env]`. A folder left off `PATH`
+takes its other programs with it: when it held the uv or git toft found (with toft installed
+as a uv tool, `~/.local/bin` holds both toft and uv), the run gets them through
+`temp/projects/<scope id>/bin/` (a link where the system allows one, a copy otherwise), and
+warns `PATH_FOLDER_DROPPED`, naming the folder. Keep toft's command in a folder of its own to
+give runs the folder's other programs. (Git for Windows' `git.exe` finds its install from
+its own place, so a copy of it does not run: keep toft out of git's folder.) uv's index
+variables (`UV_INDEX_URL`, `UV_EXTRA_INDEX_URL`, `UV_INDEX`, `UV_DEFAULT_INDEX`) go only to
+toft's own `uv sync`, never to a task, and a login in their URLs never shows in its output. No `TOFT_*` variable, no
+session token, no `VIRTUAL_ENV`, no `PYTHON*` and no `GIT_*` gets through. `ProjectConfig`
+refuses an `env` or `secrets` name toft reserves (`TOFT_*`, `UV_*`, `PYTHON*`, `LD_*`,
+`DYLD_*`, or one of the system variables) with `INVALID_CONFIG`, and a hand-edited
+`pyproject.toml` that does the same is `BAD_PROJECT`. A project whose `[tool.toft.secrets]`
+asks for secrets is `SECRET_NOT_APPROVED` until you approve them. The project never installs
+from the package store.
+
+These run from an argv list, never through a shell, and only in a project: any other scope,
+a runtime's included, is `NOT_A_PROJECT`. An archived tenant runs nothing in a project, lint
+and test included, as they change its venv and caches. The shell completes project names and
+each project's tasks, and `@last` names the newest project once a module fills it.
+
+Trashing a whole project also discards `temp/projects/<scope id>/`: it holds only caches
+and the tools folder, and a restore makes a new one. One that will not go (a program holds a
+file in it) is a `PROJECT_TEMP_LEFT` warning, with the problem; the trash is still done, and
+the sweep removes the folder once it is free (see "Temp scopes and the sweep").
+
+The project's temp folder is made, and deleted, as temp scopes are: each folder through the
+checked one above it, and nothing through a link. A link at `temp/` or `temp/projects/` that
+leads elsewhere refuses a run with `PATH_OUTSIDE_SCOPE` before it starts, and a trash warns
+`PROJECT_TEMP_LEFT` (`PATH_OUTSIDE_SCOPE`) without deleting through it; both fixes name the
+link to remove.
+
+The boundary prevents mistakes, not hostile code: a project's code runs as you, without a
+sandbox.
+
 ## Config
 
 `StorageConfig` holds what every module's config holds (`scope`, `catalog`); the limits of
@@ -187,3 +413,27 @@ the trash and of copies come with the operations that read them.
 | `FILE_NOT_FOUND` | `trash` of a path that is not there; the hint has the closest name. |
 | `FILE_IN_THE_WAY` | A file sits where a scope's folder, or a group above it, would be. |
 | `RESOURCE_BUSY` | A file to move is open in another program; nothing moved. |
+| `TEMP_MANAGED` | `mark`, `rename`, `move`, `trash` or `path` of a temp scope by its owner. |
+| `NOT_A_TEMP_SCOPE` | `temp_discard` of a scope that is no temp scope. |
+| `SESSION_MISMATCH` | A temp operation for another session than the Dispatcher's. |
+| `SESSION_ONLY` | `temp_sweep` dispatched by a module. |
+| `SESSION_IN_USE` | The session's lock is held by another process (a session copied there). |
+| `TEMP_NOT_CREATED`, `TEMP_LOCK_FAILED` | The temp scope's folder, or the session's lock, could not be made. |
+| `TEMP_NOT_REMOVED` | A warning: a temp scope stayed (`TEMP_BUSY`, `TEMP_ACCESS_DENIED`, `PATH_OUTSIDE_SCOPE`, `TEMP_BAD_NAME`, `TEMP_READ_ONLY_LINK`, `TEMP_DISCARD_FAILED`). |
+| `TEMP_LINKED` | A doctor finding: a folder of `temp/` is a link that leads elsewhere. |
+| `TEMP_BACKLOG` | A doctor finding: the sweep when a session opened ran out of time; the rest waits for the next sweep. |
+| `TEMP_BACKLOG_NOT_NOTED` | A sweep's warning: it could not write or remove `temp/backlog`. |
+| `TEMP_LEFTOVER` | A doctor finding: something no row owns is still in `temp/scopes/` or `temp/projects/` (or `temp/inline/` is). |
+| `LAKE_TOML_DRIFT` | A doctor finding: a lake's `lake.toml` is missing or out of step. |
+| `LAKE_TOML_LINKED` | A doctor finding: a lake's `lake.toml` leads out of the lake through a link. |
+| `NOT_A_PROJECT` | A project operation on a scope of another kind, a runtime's included. |
+| `NOT_INSTALLED` | git or uv is not on PATH; the hint says where to get it. |
+| `INVALID_CONFIG` | A `ProjectConfig` breaks a rule: a reserved `env` or `secrets` name, a bad task. |
+| `BAD_PROJECT` | The project's `pyproject.toml` breaks a rule of `[tool.toft]`, or its `.python-version` is missing or holds no single version. |
+| `TASK_REQUIRED`, `TASK_NOT_FOUND` | No task given, or one the project lacks; the hint names its tasks. |
+| `SYNC_FAILED` | toft's `uv sync` could not make or sync the project's venv; uv's output is above, and no task ran. |
+| `TASK_FAILED`, `GIT_FAILED` | The task or git exited with an error; its output is above. |
+| `PROJECT_TEMP_LEFT` (warning) | `trash` of a project could not remove its `temp/projects/<scope id>/` (the message says why); the sweep removes it once it is free, or the fix names the link to remove. |
+| `PATH_FOLDER_DROPPED` (warning) | A folder of your `PATH` holds a `toft` command, so runs in a project don't get it; uv and git still reach them. |
+| `GIT_CONFIG_RUNS_COMMAND` | The project's own git config sets a key that runs a command, or includes a file from outside the project; the hint names the keys. |
+| `SECRET_NOT_APPROVED` | The project asks for secrets that are not approved yet. |

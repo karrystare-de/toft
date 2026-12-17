@@ -13,7 +13,11 @@ toft [--tenant T] [--environment E] [--json] <module> <operation> [--field value
 | `flags.py` | How the CLI spells things: the global flags (one table the parser, the hints and completion read), a field as `--flag` or `NAME`, and the flags each operation takes. |
 | `prompts.py` | What a terminal asks for, a secret given as `-`, and whether stdin is a terminal at all. |
 | `render.py` | What is printed: a short table or `key: value` lines, the result contract with `--json`, each warning and error with its hint, and the exit code. |
-| `complete.py` | `toft completion SHELL` and the hidden `toft _complete WORDS...`. |
+| `commands.py` | toft's own commands beside the command groups (`completion`, `doctor`): one table the parser, completion and the unknown-flag hint read. No module may take their names (`MODULE_NAME_RESERVED`). |
+| `complete.py` | The hidden `toft _complete WORDS...`: what Tab offers. |
+| `runners.py` | What runs an operation: a session on the chosen tenant, or the tenant commands' runner for one that needs no tenant. Running an operation and `toft doctor` both choose it here. |
+| `scripts.py` | The scripts `toft completion SHELL` prints. |
+| `doctor.py` | `toft doctor`: every module's doctor in one summary. |
 
 ## Commands
 
@@ -40,16 +44,46 @@ toft --help                    # every command group and its operations
   field with text keys takes `--settings KEY=VALUE` once per key, each VALUE read as JSON
   only when it reads back the same (`1521`, `true` and `[1,2]` do; `3.10`, `01` and `True`
   stay text), or one JSON object (`--settings '{"host": "db1"}'`).
-- **Global flags** go anywhere: `--tenant` (default: `TOFT_TENANT`, else the only employer
-  tenant), `--environment` and `--json`. The tenant commands need no tenant: their help and
+- **Global flags** go anywhere before `--`: `--tenant` (default: `TOFT_TENANT`, else the only
+  employer tenant), `--environment` and `--json`. The tenant commands need no tenant: their help and
   completion leave `--tenant` and `--environment` out, and given anyway they have no effect
   there, which a `TENANT_FLAG_IGNORED` warning says. `--version` goes right after `toft`.
+- **`--` passes words on.** An operation that passes words on to a tool (a `rest` field:
+  `storage test`, `run`, `lint`, `git`) gives it every word after the first `--`, options
+  too, and toft reads none of them: `toft storage test SCOPE --json -- -k name`. Plain words
+  before `--` go to the tool too (`toft storage git SCOPE status`); an option there is
+  toft's, and one toft lacks is `INVALID_ARGS`, whose hint says to put it after `--`. For
+  any other command, `--` means what it means to argparse.
 - **`TOFT_TENANT`** holds the tenant commands to its tenant and personal: `toft tenant list`
   shows those two, and naming another is `TENANT_LOCKED` (unset `TOFT_TENANT` for the rest).
 - **One short session per command.** Each command runs in a session of its own that records
   nothing of itself (no token, never resumed, not in `toft sessions list`), and closes it
   when it ends, on Ctrl-C (exit 130) and SIGTERM (exit 143) too. The tenant commands run on
-  a Dispatcher with no tenant.
+  a Dispatcher with no tenant. Like every session, it sweeps the tenant's temp scopes when it
+  opens and when it closes (`src/toft/storage/README.md`, "Temp scopes and the sweep").
+
+## `toft doctor`
+
+`toft doctor` runs every module's doctor (its operation `<module>.doctor`) with no params,
+in main and offline, and prints one line per doctor, each finding with its fix, and a
+summary:
+
+```text
+$ toft doctor
+storage.doctor: found
+  warning LAKE_TOML_DRIFT: erp/lake.toml is missing or does not match the lake's scope
+  hint: Rewrite it: toft storage mark erp --alias erp
+1 doctor, 1 with findings
+```
+
+A doctor is `ok`, `found` (it found something), `failed` (it could not run, which counts as
+a finding) or `skipped`. A `note` below a doctor is shown but never counted. It exits 5 when
+any doctor finds something and 0 when all are clean, so a script can tell. `--json` prints
+`{"doctors": [...]}`, every doctor's result contract. The tenant's doctors run in the
+command's session (`--tenant`, `--environment`), whose sweep comes first; with no tenant
+chosen they are `skipped`, and the hint says how to choose one (in `--json`,
+`{"operation", "status": "skipped", "message", "hint"}`: a doctor that never ran has no run). Doctors only read: a doctor
+that can fix what it finds takes a param for it (`toft artifacts doctor --repair`).
 
 ## Output and exit codes
 
@@ -81,7 +115,7 @@ hint: Tenants: acme, personal.
 | 2 | Invalid input: a bad flag or value, a missing param, `CONFIRM_MISMATCH`. |
 | 3 | Not found (`TENANT_NOT_FOUND`, `NOT_AVAILABLE`). |
 | 4 | Refused permission. |
-| 5 | A partial result (its report and warnings are printed), or findings. |
+| 5 | A partial result (its report and warnings are printed), or findings (`toft doctor`). |
 | 1 | Anything else. |
 | 130 | Interrupted (Ctrl-C). |
 | 143 | Terminated (SIGTERM). |

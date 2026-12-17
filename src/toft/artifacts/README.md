@@ -161,7 +161,8 @@ registering fails, the scope is undone; when the undo fails too, the call warns
 
 ## Doctor
 
-`toft artifacts doctor` lists what is out of step, each with its fix, and changes nothing:
+`toft artifacts doctor` lists what is out of step, each with its fix, and changes nothing;
+`toft doctor` runs it with every other module's doctor (exit 5 when any finds something):
 
 | Code | What | Fix |
 |---|---|---|

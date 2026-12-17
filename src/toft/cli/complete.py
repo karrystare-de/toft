@@ -8,62 +8,15 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Protocol
 
 from toft.api import command_groups
-from toft.cli.flags import GLOBALS, TOP_FLAGS, flag, is_bool, operation_flags
-from toft.contracts import ExecutionResult
+from toft.cli.commands import TOP_COMMANDS, top_command
+from toft.cli.flags import GLOBALS, PASS_ON, TOP_FLAGS, flag, is_bool, operation_flags
+from toft.cli.runners import Runner
 from toft.core.errors import HandlerError
 from toft.core.params import FieldInfo, describe, list_type
 from toft.dispatch import SHORTCUT_WORDS, ModuleSpec, NameSource, OperationInfo
 from toft.session import Session, TenantCommands, filling, shortcuts_of
-
-COMPLETION = "completion"  # the command that prints a shell's script
-SHELLS = ("bash", "zsh", "powershell")
-
-SCRIPTS = {
-    "bash": """\
-# toft completion for bash: add `eval "$(toft completion bash)"` to ~/.bashrc
-_toft() {
-    # copy the words before changing IFS: bash 3.2 joins a quoted array slice with IFS
-    local words=("${COMP_WORDS[@]:1:COMP_CWORD}")
-    local IFS=$'\\n'
-    COMPREPLY=($(toft _complete "${words[@]}" 2>/dev/null))
-}
-complete -o default -F _toft toft
-""",
-    "zsh": """\
-# toft completion for zsh: add `eval "$(toft completion zsh)"` to ~/.zshrc (after compinit)
-(( $+functions[compdef] )) || { autoload -U compinit && compinit; }
-_toft() {
-    local -a c
-    c=("${(@f)$(toft _complete "${(@)words[2,CURRENT]}" 2>/dev/null)}")
-    compadd -a c
-}
-compdef _toft toft
-""",
-    "powershell": """\
-# toft completion for PowerShell: add this line to your $PROFILE:
-#   toft completion powershell | Out-String | Invoke-Expression
-Register-ArgumentCompleter -Native -CommandName toft -ScriptBlock {
-    param($wordToComplete, $commandAst, $cursorPosition)
-    $words = @($commandAst.CommandElements | Select-Object -Skip 1 |
-        ForEach-Object { $_.ToString() })
-    if ($wordToComplete -eq '') { $words += '""' }
-    toft _complete @words 2>$null | ForEach-Object {
-        [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
-    }
-}
-""",
-}
-
-
-class Runner(Protocol):
-    """What dispatches a name list: a session, or the tenant commands' runner."""
-
-    def dispatch(self, operation: str, /, **params: object) -> ExecutionResult: ...
-
-    def close(self) -> None: ...
 
 
 @dataclass
@@ -109,14 +62,20 @@ class NameFinder:
         self._tenantless = tenantless if tenantless is not None else LazyRunner(TenantCommands)
         self.shortcuts = shortcuts_of(specs)
 
-    def names(self, kind: str | None) -> list[str]:
+    def names(self, kind: str | None, known: Mapping[str, object] | None = None) -> list[str]:
+        """The names of type `kind`; `known` holds the values already given for the command
+        being completed, which a name list may need (`NameSource.given`)."""
         source = self._sources.get(kind) if kind else None
         if source is None:
             return []
+        known = known or {}
+        if any(not isinstance(known.get(name), str) for name in source.given):
+            return []
+        params = {name: known[name] for name in source.given}
         needs_tenant = self._needs_tenant.get(source.operation, True)
         try:
             runner = (self._in_tenant if needs_tenant else self._tenantless).get()
-            result = runner.dispatch(source.operation) if runner is not None else None
+            result = runner.dispatch(source.operation, **params) if runner is not None else None
         except HandlerError:  # no tenant to list them in, say
             return []
         if result is None or not result.ok:
@@ -137,17 +96,20 @@ class NameFinder:
         self._tenantless.close()
 
 
-def values(f: FieldInfo, finder: NameFinder | None) -> list[str]:
-    """What a field takes, to list: a Literal's choices, else the known names of its type."""
+def values(
+    f: FieldInfo, finder: NameFinder | None, known: Mapping[str, object] | None = None
+) -> list[str]:
+    """What a field takes, to list: a Literal's choices, else the known names of its type
+    (`known`: the values given so far, which some name lists need)."""
     if f.choices:
         return [str(c) for c in f.choices]
-    return finder.names(f.complete) if finder is not None else []
+    return finder.names(f.complete, known) if finder is not None else []
 
 
-def _completions(f: FieldInfo, finder: NameFinder) -> list[str]:
+def _completions(f: FieldInfo, finder: NameFinder, known: Mapping[str, str]) -> list[str]:
     """Values to offer on Tab: choices, known names and the shortcut words filled for them."""
     filled = [w for w in SHORTCUT_WORDS if filling(finder.shortcuts, w, f.complete)]
-    return values(f, finder) + filled
+    return values(f, finder, known) + filled
 
 
 def _join_equals(words: list[str]) -> list[str]:
@@ -194,9 +156,9 @@ def _candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) 
             rest.append(w)
     tree = command_groups(ops)
     if not rest:
-        return [*sorted(tree), COMPLETION, *TOP_FLAGS]
-    if rest[0] == COMPLETION:
-        return list(SHELLS) if len(rest) == 1 else []
+        return [*sorted(tree), *(c.name for c in TOP_COMMANDS), *TOP_FLAGS]
+    if (command := top_command(rest[0])) is not None:
+        return command.offered(rest[1:])
     if rest[0] not in tree:
         return []
     if len(rest) == 1:  # `fetch-many` is an alias of `fetch_many`: offered once a dash is typed
@@ -208,25 +170,29 @@ def _candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) 
     fields = describe(info.params_cls)
     valued = {flag(f): f for f in fields if not f.positional and not is_bool(f)}
     positional = [f for f in fields if f.positional]
-    used, skip = 0, False
+    used, flag_of = 0, None
     listed: list[str] = []  # the words a list positional took: not offered again
+    known: dict[str, str] = {}  # the values typed so far, by field
     for w in rest[2:]:
-        if skip:
-            skip = False
+        if w == PASS_ON:
+            return []  # every word from here on is the tool's, as typed
+        if flag_of is not None:
+            known[flag_of.name], flag_of = w, None
         elif w.startswith("-"):
-            skip = w in valued
+            flag_of = valued.get(w)
         elif used < len(positional):
             if list_type(positional[used].type) is None:  # a list takes every word after it
+                known[positional[used].name] = w
                 used += 1
             else:
                 listed.append(w)
     if prev in valued:
-        return _completions(valued[prev], finder)
-    if cur.startswith("-"):
+        return _completions(valued[prev], finder, known)
+    if cur.startswith("-"):  # before `--`, an option is toft's
         return operation_flags(info, fields)
-    if used == len(positional):
-        return []
-    return [c for c in _completions(positional[used], finder) if c not in listed]
+    if used == len(positional) or positional[used].rest:
+        return []  # a word passed on is the tool's
+    return [c for c in _completions(positional[used], finder, known) if c not in listed]
 
 
 def complete(words: list[str], ops: list[OperationInfo], specs: Iterable[ModuleSpec]) -> list[str]:

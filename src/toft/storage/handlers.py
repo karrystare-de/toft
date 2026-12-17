@@ -1,11 +1,14 @@
-"""Storage's operations on scopes: create, show, list, mark, rename, move, trash and path.
-Each opens the tenant's storage catalog for the call; a read opens it only if it exists
-(`read_catalog`), so a read of personal from a tenant session makes nothing there."""
+"""Storage's operations on scopes: create, show, list, mark, rename, move, trash and path;
+the temp scope operations (temp_create, temp_discard, temp_sweep); and doctor. Each opens the
+tenant's storage catalog for the call; a read opens it only if it exists (`read_catalog`), so
+a read of personal from a tenant session makes nothing there."""
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -15,10 +18,14 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_segment
 from toft.core.params import Params
 from toft.core.personal import personal_read_only
-from toft.core.tenant import TenantContext
-from toft.dispatch import Handler, Outcome, Request, tenant_archived
-from toft.storage import registration, scopes
-from toft.storage.catalog import Kind, ScopeRow, Status, StorageCatalog, read_catalog
+from toft.core.scoped_paths import ScopedPath
+from toft.dispatch import SESSION_CALLER, HandlerContext, Outcome, Request
+from toft.storage import doctor, projects, registration, scopes, temp, temp_locks, temp_sweep
+from toft.storage.base import StorageHandler
+from toft.storage.catalog import Kind, Status, StorageCatalog, TempRow, read_catalog
+from toft.storage.configs import ProjectConfig
+from toft.storage.temp_folders import check_session
+from toft.storage.temp_problems import not_removed
 from toft.storage.trash import trash
 
 type Report = dict[str, Any]
@@ -47,6 +54,14 @@ class CreateParams(Params):
         default=None, metadata={"help": "How sensitive its data is."}
     )
     purpose: str | None = field(default=None, metadata={"help": "What the scope is for."})
+    project: ProjectConfig | dict[str, Any] | None = field(
+        default=None,
+        metadata={
+            "help": "A project's settings, as JSON: python, dependencies, tasks, env, secrets, "
+            "purpose, classification and kind (library, component, prototype, experiment, "
+            'benchmark or script), e.g. {"kind": "script", "dependencies": ["httpx>=0.27"]}.'
+        },
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -132,56 +147,43 @@ class PathParams(Params):
     )
 
 
-class _Storage(Handler):
-    module = "storage"
-    safety_tier = "S1"
-
-    def synced(self, report: dict[str, Any], row: ScopeRow, changes: Mapping[str, Any]) -> Outcome:
-        """The outcome of a change to scope `row` that committed, its artifact brought in
-        step (`changes`, when there is an artifacts module)."""
-        if row.artifact_type is None:
-            return Outcome(report=report)
-        warnings = registration.changed(self.context, row, dict(changes))
-        return Outcome(report=report, warnings=warnings, artifacts=(row.id,))
-
-    @property
-    def tenant(self) -> TenantContext:
-        return self.context.tenant
-
-    def requester(self, request: Request) -> scopes.Requester:
-        """Who asks: the calling module; every module's own scope name -> the module
-        (`ModuleSpec.owns_scope`); and each module's operations that change things (S1 and
-        S2), which a refusal names."""
-        specs = self.context.dispatcher.modules()
-        reserved = {spec.scope: spec.name for spec in specs if spec.owns_scope}
-        operations = {
-            spec.name: tuple(sorted(h.name for h in spec.handlers if h.safety_tier != "S0"))
-            for spec in specs
-        }
-        return scopes.Requester(request.caller, reserved, operations)
-
-
-class Create(_Storage):
-    """Create a scope: a folder (the default), a project or a lake, under the tenant's files."""
+class Create(StorageHandler):
+    """Create a scope: a folder (the default), a project or a lake, under the tenant's files.
+    A project gets the connected project template and a first git commit."""
 
     name = "storage.create"
     params_cls = CreateParams
 
     def on_handle(self, request: Request) -> Outcome:
         p: CreateParams = request.params
-        made: list[Path] = []
+        purpose, classification, setup = p.purpose, p.classification, None
+        if p.kind == "project":
+            config = projects.project_config(p.project)
+            purpose = purpose if purpose is not None else config.purpose
+            classification = classification or config.classification
+            setup = partial(
+                projects.scaffold, tenant=self.tenant, config=config, found=projects.tools()
+            )
+        elif p.project is not None:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                f"`project` is only for a project, not a {p.kind}",
+                "Add --kind project, or drop --project.",
+            )
+        made = scopes.Made()
         with StorageCatalog.for_tenant(self.tenant) as cat:
             report = scopes.create(
                 cat, self.tenant, p.scope, p.kind, alias=p.alias,
-                classification=p.classification, purpose=p.purpose, who=self.requester(request),
-                made=made,
+                classification=classification, purpose=purpose, who=self.requester(request),
+                setup=setup, made=made,
             )  # fmt: skip
             row = scopes.find_scope(cat, report["name"])
             warnings = registration.created(self.context, cat, self.tenant, row, made)
         return Outcome(report=report, warnings=warnings, artifacts=() if warnings else (row.id,))
 
 
-class Show(_Storage):
+class Show(StorageHandler):
     """Show a scope: its kind, status, classification, purpose, owner and folder."""
 
     name = "storage.show"
@@ -191,10 +193,14 @@ class Show(_Storage):
     def on_handle(self, request: Request) -> Outcome:
         p: ShowParams = request.params
         with read_catalog(self.tenant) as cat:
+            held = None if cat is None else cat.temp(p.scope)
+            if held is not None:
+                row = scopes.find_scope(cat, p.scope)
+                return Outcome(report=temp.show(self.tenant, row, held, p.size))
             return Outcome(report=scopes.show(cat, self.tenant, p.scope, p.size))
 
 
-class ListScopes(_Storage):
+class ListScopes(StorageHandler):
     """List the scopes, by kind, status or group, with when each last changed."""
 
     name = "storage.list"
@@ -207,7 +213,7 @@ class ListScopes(_Storage):
             return Outcome(report={"scopes": scopes.list_scopes(cat, p.kind, p.status, p.under)})
 
 
-class Mark(_Storage):
+class Mark(StorageHandler):
     """Set a scope's status, classification or purpose, or a lake's alias."""
 
     name = "storage.mark"
@@ -246,7 +252,7 @@ def _changes(p: MarkParams) -> Mapping[str, Any]:
     return changes
 
 
-class Rename(_Storage):
+class Rename(StorageHandler):
     """Rename a scope's last segment: its folder moves with it."""
 
     name = "storage.rename"
@@ -268,7 +274,7 @@ class Rename(_Storage):
         return self.synced(report, row, {"name": new})
 
 
-class Move(_Storage):
+class Move(StorageHandler):
     """Move a scope into another group (or the top level), keeping its last segment."""
 
     name = "storage.move"
@@ -290,7 +296,7 @@ class Move(_Storage):
         return self.synced(report, row, {"name": new})
 
 
-class Trash(_Storage):
+class Trash(StorageHandler):
     """Move a scope, or a file or folder in one, to the trash."""
 
     name = "storage.trash"
@@ -299,18 +305,24 @@ class Trash(_Storage):
     def on_handle(self, request: Request) -> Outcome:
         p: TrashParams = request.params
         with StorageCatalog.for_tenant(self.tenant) as cat:
-            row = scopes.find_scope(cat, scopes.validate_scope_name(p.scope))
+            name = scopes.validate_scope_name(p.scope)
+            whole = scopes.find_scope(cat, name) if p.path is None else None
             report = trash(
                 cat, self.tenant, p.scope, p.path, dry_run=p.dry_run, who=self.requester(request)
             )
-        whole = p.path is None and not p.dry_run
-        if not whole or row.artifact_type is None:
+        if whole is None or p.dry_run:
             return Outcome(report=report)
-        warnings = registration.trashed(self.context, row)
-        return Outcome(report=report, warnings=warnings, artifacts=(row.id,))
+        warnings: list[Issue] = []
+        if whole.kind == "project":
+            left = projects.discard_temp(self.tenant, whole)  # caches: a restore makes new ones
+            warnings += [left] if left else []
+        if whole.artifact_type is None:
+            return Outcome(report=report, warnings=tuple(warnings))
+        warnings += registration.trashed(self.context, whole)
+        return Outcome(report=report, warnings=tuple(warnings), artifacts=(whole.id,))
 
 
-class ResolvePath(_Storage):
+class ResolvePath(StorageHandler):
     """Give a scoped path inside a scope: to read, or (`--write`) to write for its owner."""
 
     name = "storage.path"
@@ -320,10 +332,8 @@ class ResolvePath(_Storage):
     def on_handle(self, request: Request) -> Outcome:
         p: PathParams = request.params
         scope = scopes.validate_scope_name(p.scope)
-        if p.write and self.tenant.read_only:
-            raise personal_read_only(self.tenant.name, f"{self.name} --write")
-        if p.write and self.tenant.archived:
-            raise tenant_archived(self.tenant.name, f"{self.name} --write")
+        if p.write:
+            self.refuse_changes(f"{self.name} --write")
         who = self.requester(request)
         module = who.reserved.get(scope)
         warnings: tuple[Issue, ...] = ()
@@ -337,21 +347,177 @@ class ResolvePath(_Storage):
         else:
             with read_catalog(self.tenant) as cat:
                 row = scopes.find_scope(cat, scope, who.reserved)
+                held = cat.temp(row.name) if cat is not None and row.kind == "temp" else None
+            if held is not None:
+                path, folder = self.in_temp(held, p, request)
+                return Outcome(report=_where(held.name, "temp", path, folder), value=path)
         if p.write:
             scopes.refuse_non_owner(row, who, "writing")
             folder = scopes.checked_folder(self.tenant, row.name)
             scopes.make_folders(self.tenant.files_root, folder)
         path = scopes.scoped(self.tenant, row, p.relative, writable=p.write)
         folder = scopes.named_folder(self.tenant.files_root, row.name)
-        report = {
-            "scope": row.name,
-            "relative": path.relative,
-            "kind": row.kind,
-            "writable": path.writable,
-            # where it is, for people: a library gets one of the path's two forms instead
-            "path": str(folder.joinpath(*path.relative.split("/")) if path.relative else folder),
-        }
+        report = _where(row.name, row.kind, path, folder)
         return Outcome(report=report, value=path, warnings=warnings)
+
+    def in_temp(self, held: TempRow, p: PathParams, request: Request) -> tuple[ScopedPath, Path]:
+        """A path in a temp scope, and its folder: only for the module it was made for, in its
+        session."""
+        if request.caller is None:
+            raise scopes.temp_managed(held.name, "a path in")
+        temp.check_use(held, request.caller, self.context.dispatcher.session_id)
+        return temp.scoped(self.tenant, held, p.relative, writable=p.write)
+
+
+def _where(scope: str, kind: str, path: ScopedPath, folder: Path) -> dict[str, Any]:
+    """What `storage.path` says of `path` in `scope`, whose folder is `folder`."""
+    return {
+        "scope": scope,
+        "relative": path.relative,
+        "kind": kind,
+        "writable": path.writable,
+        # where it is, for people: a library gets one of the path's two forms instead
+        "path": str(folder.joinpath(*path.relative.split("/")) if path.relative else folder),
+    }
+
+
+# -- temp scopes ------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class TempCreateParams(Params):
+    purpose: str = field(metadata={"help": "What the call is, e.g. `echo.say run <run id>`."})
+    session: str = field(metadata={"help": "The calling session's id (Dispatcher.session_id)."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class TempDiscardParams(Params):
+    scope: str = field(metadata={"help": "The temp scope, as temp_create named it."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class TempSweepParams(Params):
+    session: str = field(metadata={"help": "The sweeping session's id (Dispatcher.session_id)."})
+    closing: bool = field(
+        default=False, metadata={"help": "The session is closing: its own temp scopes go too."}
+    )
+
+
+class _Temp(StorageHandler):
+    """Temp scopes, for the modules that need scratch space and the session only (the design,
+    "Temp scopes"). A session makes, discards and sweeps its own temp scopes only. The handler
+    holds the lock of the session it served until it shuts down with it, so a sweep in
+    another process sees the session is open."""
+
+    hidden = True
+    child_only = True
+    safety_tier = "S0"  # a call's scratch: a fetch still runs on an archived tenant
+    recorded = False  # part of the call that needs it, not a run of its own
+
+    def on_init(self, context: HandlerContext) -> None:
+        self._sessions: dict[str, Path] = {}
+        self._holding = threading.Lock()
+
+    def own(self, session: str) -> str:
+        """`session`, when it is this Dispatcher's: a session holds no other session's lock.
+        Its temp folder is a write, so personal read from a tenant session has none."""
+        if self.tenant.read_only:
+            raise personal_read_only(self.tenant.name, self.name)
+        mine = self.context.dispatcher.session_id
+        if check_session(session) != mine:
+            raise temp.not_this_session(f"session {session} is not this session ({mine})")
+        return session
+
+    def hold(self, session: str) -> None:
+        with self._holding:
+            if session not in self._sessions:
+                self._sessions[session] = temp_locks.hold(self.tenant, session)
+
+    def on_shutdown(self) -> None:
+        for path in getattr(self, "_sessions", {}).values():  # a partial init holds none
+            temp_locks.release(path)
+        self._sessions = {}
+
+
+class TempCreate(_Temp):
+    """Make a temp scope for a call that needs scratch space; its value is a path to write in
+    it."""
+
+    name = "storage.temp_create"
+    params_cls = TempCreateParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: TempCreateParams = request.params
+        self.hold(self.own(p.session))
+        with StorageCatalog.for_tenant(self.tenant) as cat:
+            report, path = temp.create(cat, self.tenant, p.purpose, p.session, request.caller)
+        return Outcome(report=report, value=path)
+
+
+class TempDiscard(_Temp):
+    """Delete a temp scope, its folder then its row (the module it was made for only)."""
+
+    name = "storage.temp_discard"
+    params_cls = TempDiscardParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: TempDiscardParams = request.params
+        session = self.own(self.context.dispatcher.session_id)
+        with read_catalog(self.tenant) as cat:
+            if cat is None or cat.scope(p.scope) is None:
+                note = "it was gone already"
+                return Outcome(report={"scope": p.scope, "discarded": False, "note": note})
+        with StorageCatalog.for_tenant(self.tenant) as cat:
+            row = cat.temp(p.scope)
+            if row is None:
+                raise HandlerError(
+                    ErrorCategory.INVALID_INPUT,
+                    "NOT_A_TEMP_SCOPE",
+                    f"{p.scope} is not a temp scope",
+                    f"temp_discard deletes temp scopes only; trash a scope with: toft storage "
+                    f"trash {p.scope}",
+                )
+            temp.check_use(row, request.caller, session)
+            problem = temp.discard(cat, self.tenant, row)
+        report: dict[str, Any] = {"scope": p.scope, "discarded": problem is None}
+        if problem is None:
+            return Outcome(report=report)
+        warning = not_removed(self.tenant, row, problem)
+        return Outcome(report={**report, "problem": problem}, warnings=(warning,))
+
+
+class TempSweep(_Temp):
+    """Discard the temp scopes of sessions that are gone, and the session's own when it
+    closes (the session, when it opens and when it closes)."""
+
+    name = "storage.temp_sweep"
+    params_cls = TempSweepParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: TempSweepParams = request.params
+        if request.caller != SESSION_CALLER:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "SESSION_ONLY",
+                f"the temp sweep runs for the session itself, not for the {request.caller} module",
+                "Nothing to do: a session sweeps when it opens and when it closes. To see what "
+                "stayed, run: toft doctor",
+            )
+        self.hold(self.own(p.session))
+        swept = temp_sweep.sweep(self.tenant, p.session, p.closing)
+        return Outcome(report=swept.report(), warnings=tuple(swept.issues))
+
+
+class Doctor(StorageHandler):
+    """Test storage: temp scopes that stayed, and lakes whose lake.toml is out of step."""
+
+    name = "storage.doctor"
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        with read_catalog(self.tenant) as cat:
+            report, findings = doctor.examine(cat, self.tenant)
+        return Outcome(report=report, warnings=tuple(findings))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -359,7 +525,7 @@ class SyncParams(Params):
     scope: str = field(metadata=_SCOPE)
 
 
-class SyncArtifact(_Storage):
+class SyncArtifact(StorageHandler):
     """Register a scope's artifact, or bring its name and classification in step with the
     scope: what `artifacts.doctor --repair` asks storage for, as only storage changes them."""
 
@@ -383,4 +549,5 @@ class SyncArtifact(_Storage):
         return Outcome(report={"id": row.id, "scope": row.name, "done": done}, artifacts=(row.id,))
 
 
-HANDLERS = (Create, Show, ListScopes, Mark, Rename, Move, Trash, ResolvePath, SyncArtifact)
+HANDLERS = (Create, Show, ListScopes, Mark, Rename, Move, Trash, ResolvePath)
+HANDLERS += (TempCreate, TempDiscard, TempSweep, Doctor, SyncArtifact)

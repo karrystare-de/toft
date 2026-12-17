@@ -656,7 +656,9 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`, with:
 - `executor`: set by the one module that runs runtime operations (`runtimes`). A second module
   that sets it is refused with `EXECUTOR_EXISTS`.
 
-No module may be named `session` (`MODULE_NAME_RESERVED`).
+A module's doctor is its operation named `<module>.doctor`; no field names it (see
+"Doctor"). No module may be named `session`, nor like a command of toft's own beside the
+command groups, `completion` or `doctor` (`MODULE_NAME_RESERVED`).
 
 ### The Dispatcher
 
@@ -1171,7 +1173,14 @@ after it.
     folder that stays is one the OS refuses to delete (a file still open on Windows), and
     the next sweep removes it.
   - Every toft session (a notebook, a script, a CLI command) sweeps when it opens and when it
-    closes. It discards its own leftovers, and those of sessions that are gone.
+    closes. It discards its own leftovers, and those of sessions that are gone. A session
+    closed while a call of its own still runs (on another thread) sweeps once that call has
+    ended: the call keeps its temp scope and the session's lock until then *(call)*. The
+    sweep when a session opens stops after about a second, between two deletions, so a big
+    temp scope never holds up a session's start (sweeping 10,000 files took 11.5 s); the
+    rest waits for the next sweep, and `storage.doctor` reports the backlog
+    (`TEMP_BACKLOG`) until a sweep finishes. The sweep when a session closes has no limit
+    *(call)*.
   - A session counts as gone when it no longer holds its lock file
     (`temp/sessions/<id>.lock`). So a second notebook that is still open keeps its temp scopes
     *(call)*. The first temp operation of a session takes its lock, and storage holds it until
@@ -1179,16 +1188,28 @@ after it.
   - A value released while a call runs (the GC can free it anywhere) is discarded at the
     executor's next step, never in the middle of a call. A session dropped without `close()`
     leaves its temp scopes to the next session's sweep.
-  - The sweep also removes what no row owns: a folder in `temp/scopes/` without a row (a row
-    is written before its folder and deleted after it). A link there is removed as a link, never followed.
+  - The sweep also removes what no row owns: anything in `temp/scopes/` without a row,
+    whatever its name (a row is written before its folder and deleted after it, and toft
+    puts nothing else there), and anything in `temp/projects/` that names no project (a
+    project's runs keep their temporary files in `temp/projects/<scope id>/`; one a trash
+    could not remove, or a crash left, goes here). A project's folder is made before its
+    row is committed (its first commit runs in `storage.create`), so the sweep reads the
+    projects under the catalog's write lock, waiting for a project being made *(call)*. A
+    link there is removed as a link, never followed. What it can't remove, `storage.doctor`
+    lists (`TEMP_LEFTOVER`).
   - The executor asks storage for a call's temp scope, as it asks storage for everything else.
     A crashed session's leftovers go at the next session's sweep.
 - **Windows.** A value file that is still memory-mapped can't be deleted. A failed discard
   keeps the folder and the row (marked `discard_failed`, with the problem) for the next
-  sweep. `temp_discard` warns `TEMP_BUSY` (a file in it is open), `TEMP_ACCESS_DENIED` (toft
-  may not delete a file in it), `TEMP_BAD_NAME` (a row named the way toft never names one:
-  nothing is deleted for it) or `TEMP_DISCARD_FAILED` (anything else); the call gets a
-  `TEMP_NOT_REMOVED` warning with storage's fix. A session's own sweeps say nothing about what
+  sweep. `temp_discard` then warns `TEMP_NOT_REMOVED`, with storage's fix as its hint, and
+  its report says the problem (`report["problem"]`): `TEMP_BUSY` (a file in it is open),
+  `TEMP_ACCESS_DENIED` (toft may not delete a file in it), `PATH_OUTSIDE_SCOPE` (a link on
+  its way leads elsewhere: nothing is deleted through it), `TEMP_BAD_NAME` (a row named the
+  way toft never names one: nothing is deleted for it), `TEMP_READ_ONLY_LINK` (a read-only
+  hard link that Windows before 10 1809 can't delete as it is; toft never clears the mark,
+  which the file's other names share) or `TEMP_DISCARD_FAILED` (anything else). A read-only
+  file is deleted as it is, on Windows through `FileDispositionInfoEx` *(call)*. A fix never says to delete a folder that leads elsewhere through a link: it names
+  the link to remove, inside `TOFT_HOME`. A session's own sweeps say nothing about what
   stays (a debug log on `toft.session` has it, and a sweep that fails leaves the session
   working): `toft doctor` (`storage.doctor`, which exits 5 when it finds anything) lists each
   one with the fix for its problem (for a busy file: close the session that holds it; the
@@ -1219,6 +1240,12 @@ after it.
 - **The boundary prevents mistakes, not hostile code.** Project code runs as the same OS user,
   with a clean environment: no `TOFT_*`, toft not on its path, and only its approved secrets
   in a run toft started. It is not sandboxed.
+- **The project is given no pointer to toft.** No file git keeps names a path of the
+  machine: VS Code's buttons call `toft` by name from the owner's own PATH, and name the
+  tenant or `TOFT_HOME` only when toft would not take them by default, in a git-ignored
+  `.vscode/tasks.json`. That stops a mistake, not a search: a process running as the owner
+  could still find toft on disk (its default home is `~/.toft`). Real isolation is the
+  runtimes' job *(call, ticket 37 review)*.
 - **VS Code's terminal is the owner's own tool.** It can run anything in the project, and
   toft does not try to stop it (ADR 0005). Only runs toft starts are recorded, and only they
   get secrets.
@@ -1598,8 +1625,11 @@ workspace lock covers every plugin extra and every kit's dependencies (see "Tool
 
 #### Network settings
 
-uv reads the proxy and index variables already in `ENV_ALLOW` (`HTTPS_PROXY`, `UV_INDEX_URL`,
-`SSL_CERT_FILE`, ...) from main's environment *(call)*. They are the same for every tenant,
+uv reads the proxy variables already in `ENV_ALLOW` (`HTTPS_PROXY`, `SSL_CERT_FILE`, ...)
+and the index variables (`UV_INDEX_URL`, `UV_EXTRA_INDEX_URL`, `UV_INDEX`,
+`UV_DEFAULT_INDEX`) from main's environment *(call)*. The index variables reach only toft's
+own uv calls, never a project's task, whose code would see any login in their URLs *(ticket
+37 review)*. They are the same for every tenant,
 because one console serves them all *(owner)*; per-tenant network settings are not in v1.
 No new setting is stored. Their values never
 reach an error, a report or run history: uv's output is redacted first, including the URL of a
@@ -4661,12 +4691,14 @@ then runs `git init` with one first commit. Without git installed it fails with
 - **`.vscode/`:**
   - `settings.json`: the project's `.venv` as the interpreter, Test Explorer on `tests/`, ruff
     as the formatter on save, notebooks on the project's venv, caches hidden from the file
-    tree, and the same `uv` toft uses on the terminal's path;
+    tree; no path of the machine (uv is on the owner's own PATH, where toft found it);
   - `launch.json`: attach to a debug run toft starts (see "Secrets, debugging and VS Code"),
     and debug the current test file;
-  - `tasks.json`: buttons that call main's own `toft` command (outside the project's venv
-    and environment), so their results are recorded: lint, format, test, sync, lock, add a
-    package, and a debug run;
+  - `tasks.json`: buttons that call `toft` by name, from the owner's PATH (outside the
+    project's venv and variables), so their results are recorded: lint, format, test, sync,
+    lock, add a package, and a debug run. They name the tenant or `TOFT_HOME` only when toft
+    would not take them by default, and the file is then git-ignored. The template makes
+    each button, and "attach", once its operation exists *(ticket 37 review)*;
   - `extensions.json`: the recommended extensions (Python, Pylance, Ruff, Jupyter).
 - **Folders and files:** `src/<package>/`, `notebooks/`, `inputs/` and `outputs/` (data
   exchanged with main, git-ignored but kept as folders), `AGENTS.md` pointing coding agents
@@ -4699,8 +4731,8 @@ does. Secrets the project asks for must be approved first (`SECRET_NOT_APPROVED`
 ### Storage as the Makefile *(owner)*
 
 Main runs everything a project needs through storage, so code in the project never needs
-to reach toft. VS Code's buttons call main's own `toft` command, from outside the
-project's venv and environment.
+to reach toft. VS Code's buttons call `toft` by name from the owner's PATH, outside the
+project's venv and variables.
 
 | Operation | Tier | What it does |
 |---|---|---|
@@ -5350,8 +5382,13 @@ terminal, `--json` everywhere, shell completion, `@last` / `@last-run`, notebook
 `toft doctor` runs the doctors and lists each finding with the command that fixes it. It
 exits 5 when it finds anything. The console's Doctor screen shows the same findings.
 - **`storage.doctor`:** temp scopes that could not be removed, each with the fix for its
-  problem (see "Temp scopes"), and lakes whose `lake.toml` is missing or out of step with the
-  scope (`LAKE_TOML_DRIFT`; `storage mark SCOPE --alias ALIAS` rewrites it).
+  problem (see "Temp scopes"); what no row owns that the sweep could not remove
+  (`TEMP_LEFTOVER`); a sweep that ran out of time (`TEMP_BACKLOG`); a folder of `temp/`
+  that is a link leading elsewhere
+  (`TEMP_LINKED`: remove the link, which it names); lakes whose `lake.toml` is missing or out
+  of step with the scope (`LAKE_TOML_DRIFT`; `storage mark SCOPE --alias ALIAS` rewrites it),
+  or leads out of the lake through a link (`LAKE_TOML_LINKED`: remove the link, then
+  rewrite it).
 - **`runtimes.doctor`:** each runtime's first problem (half-removed, expired, unused, broken,
   stale, unpinned packages) and the store's size (see "Settled when it was built (Task 16b)").
 - **Projects** whose template is missing parts, with the `project_update` command.
@@ -5363,8 +5400,12 @@ Modules that keep records also have their own doctor operation: `artifacts.docto
 links, and missing registrations, which it re-registers), `dataset.doctor` (a lake folder's
 entries, catalog and artifact drift, `CONTRACT_ORPHAN`), `docs.doctor` (`mentions` links out
 of step with the text, library files without their file) and `toolkit.doctor`.
-`toft doctor` runs each with no params, so every doctor it runs stays in main and offline:
-`dataset.doctor` opens a Delta table only with `deep=True`, in a runtime (see "Settled when it
+`toft doctor` finds a module's doctor by its name, `<module>.doctor`, and runs each with no
+params, so every doctor it runs stays in main and offline. Registering refuses a doctor it
+could not run so: not S0, not in main, hidden or child-only, or a param with no default
+(`DOCTOR_INVALID`). A doctor only reads unless a param asks it to fix (`--repair`, with
+`dry_run`), and `toft doctor` passes none. So `dataset.doctor` opens a Delta table only with
+`deep=True`, in a runtime (see "Settled when it
 was built (Task 21b)").
 
 ## Tests

@@ -59,6 +59,9 @@ def kit_problems(folder: Path, kind: Kind, *, toolkit_readme: str) -> list[str]:
     found += run_problems(script, kind)
     if kind is Kind.UTILITY:
         found += error_table_problems(script)
+        found += tried_code_problems(script, folder / "tests")
+        found += unlisted_code_problems(script)
+        found += unknown_key_problems(script, folder / ".env")
     else:
         found += hint_problems(script, folder / ".env")
         found += shared_check_problems(folder / "tests")
@@ -217,17 +220,105 @@ def hint_problems(script: Path, env_file: Path) -> list[str]:
     """Each error-table hint names a setting of the tool's .env, so the person reading it
     knows which key to change, and every setting it names with the tool's prefix is one."""
     keys = [entry.key for entry in read_env(env_file).entries]
-    prefixes = {key.split("_", 1)[0] for key in keys if key not in TOOL_SWITCHES}
     module = load_path(f"kit_contract_{script.stem}", script)
     found = []
     for row in error_rows(module):
         if not any(re.search(rf"\b{re.escape(key)}\b", row.hint) for key in keys):
             found.append(f"the hint of RULES code {row.code} names no .env key")
-        for word in re.findall(r"\b([A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9])\b", row.hint):
+    rows = [(row.code, row.hint) for row in error_rows(module)]
+    return found + _unknown_keys("RULES", rows, keys)
+
+
+def _unknown_keys(table: str, rows: list[tuple[str, str]], keys: list[str]) -> list[str]:
+    """Each setting a hint names with the kit's prefix must be one of its .env ``keys``."""
+    prefixes = {key.split("_", 1)[0] for key in keys if key not in TOOL_SWITCHES}
+    found = []
+    for code, hint in rows:
+        for word in re.findall(r"\b([A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9])\b", hint):
             if word.split("_", 1)[0] in prefixes and word not in keys:
                 found.append(
-                    f"the hint of RULES code {row.code} names {word}, which .env does not have"
+                    f"the hint of {table} code {code} names {word}, which .env does not have"
                 )
+    return found
+
+
+def unknown_key_problems(script: Path, env_file: Path) -> list[str]:
+    """A utility's hints may name its settings; each one they name must be in its .env."""
+    keys = [entry.key for entry in read_env(env_file).entries]
+    module = load_path(f"kit_contract_{script.stem}", script)
+    rows = [(row[0], row[3]) for row in getattr(module, "ERRORS", ())]
+    return _unknown_keys("ERRORS", rows, keys)
+
+
+def tried_code_problems(script: Path, tests: Path) -> list[str]:
+    """Each code of a utility's ERRORS table is tried by its tests: the code is named in
+    one of tests/test_*.py."""
+    module = load_path(f"kit_contract_{script.stem}", script)
+    text = "\n".join(p.read_text(encoding="utf-8") for p in sorted(tests.glob("test_*.py")))
+    return [
+        f"no test tries ERRORS code {row[0]} (name it in tests/)"
+        for row in getattr(module, "ERRORS", ())
+        if not re.search(rf"\b{re.escape(row[0])}\b", text)
+    ]
+
+
+# The rows every utility README has after its ERRORS table (gen_readmes.py writes them).
+COMMON_UTIL_CODES = frozenset(("PLACEHOLDER_SETTING", "BAD_SETTING", "MISSING_SETTING",
+                               "DRIVER_MISSING", "DRIVER_LOAD_FAILED", "UNEXPECTED"))  # fmt: skip
+
+
+def raised_codes(source: str) -> set[str]:
+    """The codes a utility's own code can stop with: the first argument of each
+    bad_input(...) and UtilError(...) with a literal code, and the code of each *RULES row."""
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call) and node.args:
+            name = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+            first = node.args[0]
+            choices = [first.body, first.orelse] if isinstance(first, ast.IfExp) else [first]
+            if name in ("bad_input", "UtilError"):
+                found |= {
+                    c.value
+                    for c in choices
+                    if isinstance(c, ast.Constant) and isinstance(c.value, str)
+                }
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Tuple):
+            names = [t.id for t in node.targets if isinstance(t, ast.Name)]
+            if any(n.endswith("RULES") and n != "COMMON_RULES" for n in names):
+                for row in node.value.elts:
+                    if isinstance(row, ast.Tuple) and len(row.elts) > 1:
+                        code = row.elts[1]
+                        if isinstance(code, ast.Constant) and isinstance(code.value, str):
+                            found.add(code.value)
+    return found
+
+
+PATH_SETTING = re.compile(r"\.path\([^()]*must_exist=True")
+
+
+def unlisted_code_problems(script: Path) -> list[str]:
+    """Each code a utility raises, in its own code or a named block it carries, is in its
+    ERRORS table, so its README lists it. The kit util block is covered by the common rows; a
+    named block brings its rows as <NAME>_ERRORS (DB_ERRORS, S3_ERRORS...), which ERRORS must
+    hold."""
+    text = script.read_text(encoding="utf-8")
+    carried = text.partition("# --- kit util: end ---")[2] or text
+    module = load_path(f"kit_contract_{script.stem}", script)
+    listed = {row[0] for row in getattr(module, "ERRORS", ())}
+    found = [
+        f"raises {code}, which ERRORS does not list"
+        for code in sorted(raised_codes(carried) - listed - COMMON_UTIL_CODES)
+    ]
+    # Env.path(..., must_exist=True) stops with FILE_NOT_FOUND, in the utility or a block.
+    if PATH_SETTING.search(carried) and "FILE_NOT_FOUND" not in listed:
+        found.append("reads a path setting that must exist, so ERRORS lists FILE_NOT_FOUND")
+    for name, rows in sorted(vars(module).items()):
+        if name.endswith("_ERRORS") and name != "ERRORS" and isinstance(rows, tuple):
+            found += [
+                f"ERRORS leaves out {row[0]} of {name} (add *{name})"
+                for row in rows
+                if row[0] not in listed
+            ]
     return found
 
 

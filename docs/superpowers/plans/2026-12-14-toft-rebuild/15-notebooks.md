@@ -46,3 +46,14 @@ terminal switch, `TENANT_MISMATCH` and the drift finding are new in toft.
       the `uv sync` command that puts main back; a clean install reports nothing.
 - [ ] Every notebook command takes `--json`; the notebook README explains JupyterLab, VS Code
       and `toft.init()` in a notebook; ticket 15 is `Status: done`, criteria ticked.
+
+## Comments
+
+- 2026-12-17, from ticket 11: `toft doctor` runs every module's operation named
+  `<module>.doctor` (no `ModuleSpec` field names it): S0, in main, on the CLI, every param
+  with a default (`DOCTOR_INVALID` otherwise). Each drifted package is a warning
+  whose hint is the `uv sync` command. The missing `code` command is a note, not a finding:
+  put it in the report as `report["notes"] = [{"code": ..., "message": ..., "hint": ...}]`;
+  `toft doctor` prints notes below the doctor and never counts them. Main's packages need
+  no tenant, so the doctor can set `needs_tenant = False` and run with no tenant chosen. The
+  contract is in `src/toft/dispatch/README.md`, "A module's doctor".

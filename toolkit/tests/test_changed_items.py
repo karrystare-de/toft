@@ -62,6 +62,35 @@ def test_shared_blocks_select_their_side():
     assert pick("toolkit/template/kit_common.py").test_paths()[0] == "tests"
 
 
+def test_a_named_block_selects_the_utilities_that_carry_it():
+    facts = ci.Facts(
+        block_users={"toolkit/template/blocks/kafka.py": {"utils/kafkalag", "utils/gone"}}
+    )
+    got = ci.select(["toolkit/template/blocks/kafka.py"], EXISTING, facts)
+    assert not got.everything and got.framework and got.items == ["utils/kafkalag"]
+    # A new block no utility carries yet selects none.
+    assert ci.select(["toolkit/template/blocks/new.py"], EXISTING, facts).items == []
+
+
+def test_a_named_block_selects_every_utility_when_its_users_are_unknown():
+    got = ci.select(["toolkit/template/blocks/kafka.py"], EXISTING, ci.Facts(block_users=None))
+    assert got.items == ["utils/kafkalag", "utils/sqlrun"]
+
+
+def test_block_users_reads_the_markers_in_each_utility(tmp_path):
+    for name, text in (("kafkalag", "# --- kafka block: begin ---\n# --- kafka block: end ---\n"),
+                       ("epoch", "print(1)\n")):  # fmt: skip
+        item = tmp_path / "utils" / name
+        item.mkdir(parents=True)
+        (item / "pyproject.toml").write_text(
+            f'[tool.kit]\nscript = "{name}.py"\n', encoding="utf-8"
+        )
+        (item / f"{name}.py").write_text(text, encoding="utf-8")
+    (tmp_path / "template" / "blocks").mkdir(parents=True)
+    (tmp_path / "template" / "blocks" / "kafka.py").write_text("", encoding="utf-8")
+    assert ci.block_users(tmp_path) == {"toolkit/template/blocks/kafka.py": {"utils/kafkalag"}}
+
+
 @pytest.mark.parametrize(
     "path",
     ["toolkit/template/gen_readmes.py", "toolkit/template/readme_notes.py",
@@ -90,9 +119,10 @@ def test_github_output_lines():
 
 
 @pytest.mark.parametrize(
-    ("count", "runners"), [(0, 1), (1, 1), (20, 1), (21, 2), (40, 2), (41, 3), (183, 3)]
+    ("count", "runners"),
+    [(0, 1), (1, 1), (20, 1), (21, 2), (40, 2), (41, 3), (100, 5), (101, 6), (183, 6)],
 )
-def test_bundles_are_dealt_over_up_to_three_runners(count, runners):
+def test_bundles_are_dealt_over_up_to_six_runners(count, runners):
     names = [f"u{i:03}" for i in range(count)]
     parts = ci.Selection(items=[f"utils/{name}" for name in names]).bundle_parts()
     assert [part["part"] for part in parts] == list(range(1, runners + 1))

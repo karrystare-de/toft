@@ -1,0 +1,965 @@
+"""Projects: a scope of kind `project` holds the owner's own code and venv, worked on in VS
+Code. Storage writes its template and first commit (`scaffold`) and runs what it needs (its
+tasks, lint, format, test and git), each with a clean set of variables
+(`clean_variables`): no `TOFT_*`, toft not on the path, none of main's variables but the
+system variables uv and git need. Nothing in the project can reach toft.
+
+The boundary prevents mistakes, not hostile code: project code runs as the same OS user,
+unsandboxed. Every process toft starts in a project starts in `spawn`, from an argv list,
+never through a shell."""
+
+from __future__ import annotations
+
+import contextlib
+import difflib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from toft.contracts import Issue
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import Params
+from toft.core.scoped_paths import ScopedPath
+from toft.core.tenant import (
+    HOME_VARIABLE,
+    TenantContext,
+    default_tenant,
+    read_tenants,
+    toft_home,
+)
+from toft.dispatch import Outcome, Request
+from toft.storage import scopes, temp_folders, temp_problems, template, tree
+from toft.storage.base import StorageHandler
+from toft.storage.catalog import ScopeRow, read_catalog
+from toft.storage.configs import (
+    ENV_ALLOW,
+    ENV_NAME,
+    PYTHON_VERSION,
+    TASK_NAME,
+    UV_INDEX_VARIABLES,
+    ProjectConfig,
+    check_env_names,
+    check_task,
+    split_command,
+)
+from toft.storage.template import Template
+
+TEMP_VARIABLES = ("TEMP", "TMP", "TMPDIR")
+TOFT_COMMANDS = ("toft", "toft.exe", "toft.cmd", "toft.bat")
+# The repository's own config could name commands git runs (fsmonitor, hooks): never them.
+GIT_SAFE = ("-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}")
+# The first commit is toft's, made the same on every machine: toft's name, no signing, and
+# the files stored as written (LF), whatever the owner's line-end settings.
+FIRST_COMMIT_SETTINGS = (
+    "-c", "user.name=toft", "-c", "user.email=toft@localhost", "-c", "commit.gpgsign=false",
+    "-c", "core.autocrlf=false", "-c", "core.safecrlf=false",
+)  # fmt: skip
+FIRST_COMMIT = "New project from toft's template"
+GIT_TIMEOUT = 60
+# what `storage.git` adds to the clean variables, so push and pull use the owner's own SSH
+# agent: a socket's path, no secret
+GIT_PASS = ("SSH_AUTH_SOCK",)
+# Keys of a repository's own config that make git run a command: (section, subsection: True
+# required, False none, None either, variables: None any). Git never reads them from a
+# project's config here (GIT_CONFIG_RUNS_COMMAND); the owner's own global config stays trusted.
+COMMAND_KEYS: tuple[tuple[str, bool | None, frozenset[str] | None], ...] = (
+    ("core", False, frozenset({
+        "sshcommand", "pager", "editor", "askpass", "fsmonitor", "hookspath", "gitproxy",
+        "alternaterefscommand",
+    })),
+    ("diff", False, frozenset({"external"})),
+    ("diff", True, frozenset({"textconv", "command"})),
+    ("filter", True, frozenset({"clean", "smudge", "process"})),
+    ("merge", True, frozenset({"driver"})),
+    ("remote", True, frozenset({"uploadpack", "receivepack"})),
+    ("credential", None, frozenset({"helper"})),
+    ("gpg", None, frozenset({"program"})),
+    ("sequence", False, frozenset({"editor"})),
+    ("alias", False, None),  # `!cmd`, or options such as `-c core.pager=...`
+    ("pager", False, None),
+    ("difftool", True, frozenset({"cmd"})),
+    ("mergetool", True, frozenset({"cmd"})),
+    ("interactive", False, frozenset({"difffilter"})),
+    ("protocol", None, frozenset({"allow"})),  # `ext::` runs a command
+)  # fmt: skip
+INCLUDES = ("include", "includeif")  # a file of config: refused when it is outside the repo
+BOOLEANS = frozenset({"", "true", "false", "yes", "no", "on", "off", "1", "0"})
+# commands that would run a diff driver or textconv the repository's attributes name
+DIFFING = frozenset({"diff", "log", "show"})
+NO_DIFF_COMMANDS = ("--no-ext-diff", "--no-textconv")
+GIT_HINT = "Install git (https://git-scm.com/downloads) so `git` is on PATH, then retry."
+UV_HINT = "Install uv (https://docs.astral.sh/uv/getting-started/installation/), then retry."
+NEW_PROJECT = "Create one: toft storage create NAME --kind project"
+PYPROJECT = "pyproject.toml"
+PYTHON_FILE = ".python-version"
+TOOLS_FOLDER = "bin"  # in a project's temp: the uv and git toft found, when PATH lost them
+# A URL in an index variable (`URL`, or `name=URL` in UV_INDEX), and the login in one
+INDEX_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s,]+")
+URL_LOGIN = re.compile(r"(?<=://)([^/@\s]+)@")
+
+
+# -- the tools -------------------------------------------------------------------------------
+
+
+def find_uv() -> str | None:
+    """The uv toft uses: the one on main's PATH."""
+    return shutil.which("uv")
+
+
+def find_git() -> str | None:
+    """The git on main's PATH."""
+    return shutil.which("git")
+
+
+def not_installed(tool: str, hint: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.UNSUPPORTED, "NOT_INSTALLED", f"{tool} is not installed", hint
+    )
+
+
+def uv_command() -> str:
+    uv = find_uv()
+    if uv is None:
+        raise not_installed("uv", UV_HINT)
+    return uv
+
+
+def git_command() -> str:
+    git = find_git()
+    if git is None:
+        raise not_installed("git", GIT_HINT)
+    return git
+
+
+def buttons_template(tenant: TenantContext, row: ScopeRow, config: ProjectConfig) -> Template:
+    """What a project's files are made from. VS Code's buttons name the tenant only when toft
+    would not take it by default, and `TOFT_HOME` only when it is set."""
+    home = toft_home()
+    default = default_tenant(read_tenants(home))
+    return Template(
+        scope=row.name,
+        config=config,
+        tenant=None if default == tenant.name else tenant.name,
+        toft_home=home if os.environ.get(HOME_VARIABLE) else None,
+    )
+
+
+# -- the clean set of variables ----------------------------------------------------------------
+
+
+def clean_variables(temp: Path) -> dict[str, str]:
+    """The variables every run toft starts in a project gets: main's system variables in
+    `ENV_ALLOW` and nothing else (no `TOFT_*`, no `VIRTUAL_ENV`, no `PYTHONPATH`, no
+    session token), toft's venv and every folder holding a `toft` command taken off
+    `PATH`, `TEMP`, `TMP` and `TMPDIR` set to `temp`, and `UV_NO_CONFIG=1`, so no user's
+    `uv.toml` moves the project's installs."""
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if name.upper() in ENV_ALLOW and name.upper() not in TEMP_VARIABLES
+    }
+    key = path_key(env)
+    env[key] = without_toft(env.get(key, ""))
+    for name in TEMP_VARIABLES:
+        env[name] = str(temp)
+    env["UV_NO_CONFIG"] = "1"
+    return env
+
+
+def path_key(env: Mapping[str, str]) -> str:
+    """The name PATH has in `env` (Windows keeps its case as given)."""
+    return next((name for name in env if name.upper() == "PATH"), "PATH")
+
+
+def without_toft(path: str) -> str:
+    """`path` (a PATH value) without toft's own venv, nor any folder holding a `toft` command
+    (a uv tool or pipx install of it)."""
+    return os.pathsep.join(split_path(path)[0])
+
+
+def split_path(path: str) -> tuple[list[str], list[str]]:
+    """The folders of `path` (a PATH value) a project's runs keep, and those left off because
+    they hold a `toft` command, toft's own venv aside (nothing of the owner's is there). A
+    toft run from a Python that is no venv has no venv of its own to drop: its prefix may be
+    `/usr`, which every program needs."""
+    own = _normal(sys.prefix) if sys.prefix != sys.base_prefix else None
+    kept: list[str] = []
+    dropped: list[str] = []
+    for entry in path.split(os.pathsep):
+        if not entry:
+            continue
+        full = _normal(entry)
+        if own is not None and (full == own or full.startswith(own.rstrip(os.sep) + os.sep)):
+            continue
+        if any(os.path.isfile(os.path.join(entry, name)) for name in TOFT_COMMANDS):
+            dropped.append(entry)
+            continue
+        kept.append(entry)
+    return kept, dropped
+
+
+def _normal(path: str) -> str:
+    return os.path.normcase(os.path.abspath(path))
+
+
+@dataclass(frozen=True)
+class Variables:
+    """A run's variables, and the warnings about what PATH lost."""
+
+    env: dict[str, str]
+    warnings: tuple[Issue, ...] = ()
+
+
+def run_variables(tenant: TenantContext, row: ScopeRow, tools: Sequence[str]) -> Variables:
+    """The clean variables of a run in project `row`. When PATH lost the folder of a tool
+    toft found (`tools`: its uv and git) because that folder holds a `toft` command, the run
+    gets the tool through `bin/` in the project's temp, and a PATH_FOLDER_DROPPED warning
+    names the folder: its other programs are gone from the run too."""
+    env = clean_variables(project_temp(tenant, row))
+    key = path_key(env)
+    kept, dropped = split_path(os.environ.get(key, ""))
+    on_path = {_normal(folder) for folder in kept}
+    lost = [tool for tool in tools if _normal(os.path.dirname(tool)) not in on_path]
+    if lost:
+        # made and checked as the temp folder is; the links go in it by its real path
+        folder = _temp_folder(tenant, row.id, TOOLS_FOLDER)
+        for tool in lost:
+            link_tool(Path(tool), folder)
+        env[key] = os.pathsep.join([str(folder), *kept])
+    return Variables(env, tuple(_path_dropped(folder, row.name) for folder in dropped))
+
+
+def _path_dropped(folder: str, scope: str) -> Issue:
+    return Issue(
+        "PATH_FOLDER_DROPPED",
+        f"{folder} is left off the PATH of runs in {scope}: it holds a toft command, so no "
+        "program in it reaches the project",
+        "uv and git still reach the project, through toft's own folder in its temp. To give "
+        "the project the folder's other programs, keep toft's command in a folder of its "
+        "own, and put that folder on PATH.",
+    )
+
+
+def link_tool(tool: Path, folder: Path) -> None:
+    """`tool` in `folder` under its own name: a link where the system allows one, a copy
+    otherwise. One already there that is the same file, or a copy of it, stays."""
+    target = folder / tool.name
+    if target.exists() and _same_tool(target, tool):
+        return
+    stage = folder / f".{tool.name}.{os.getpid()}.part"
+    with contextlib.suppress(FileNotFoundError):
+        stage.unlink()
+    for make in (os.symlink, os.link):
+        try:
+            make(tool, stage)
+            break
+        except OSError:  # no right to make a link here, or another drive
+            continue
+    else:
+        shutil.copy2(tool, stage)
+    os.replace(stage, target)
+
+
+def _same_tool(target: Path, tool: Path) -> bool:
+    if os.path.samefile(target, tool):
+        return True
+    a, b = target.stat(), tool.stat()
+    return (a.st_size, a.st_mtime_ns) == (b.st_size, b.st_mtime_ns)
+
+
+def index_variables() -> dict[str, str]:
+    """Main's uv index variables, for toft's own uv calls only."""
+    return {k: v for k, v in os.environ.items() if k.upper() in UV_INDEX_VARIABLES}
+
+
+def index_secrets(values: Mapping[str, str]) -> tuple[str, ...]:
+    """What spawn hides of the index variables `values`: each URL whole (a token may sit in
+    its path), and each URL's login, with its password alone, wherever uv shows it."""
+    found: set[str] = set()
+    for value in values.values():
+        for url in INDEX_URL.findall(value):
+            found.add(url.rstrip("/"))
+            for login in URL_LOGIN.findall(url):
+                found.add(login + "@")
+                secret = login.partition(":")[2] or login
+                if len(secret) >= 4:  # a shorter one would hide every match of it
+                    found.add(secret)
+    return tuple(sorted(found, key=len, reverse=True))
+
+
+def project_temp(tenant: TenantContext, row: ScopeRow) -> Path:
+    """Where a project's runs keep their temporary files: `temp/projects/<scope id>` in the
+    tenant's folder, made on first use."""
+    return _temp_folder(tenant, row.id)
+
+
+def _temp_folder(tenant: TenantContext, *names: str) -> Path:
+    """`temp/projects/<names>`, made (0700) each folder through the checked one above it
+    (`temp_folders.made`), as its real path, for the processes a run starts. A link on the
+    way that leads elsewhere (at `temp/` too) is PATH_OUTSIDE_SCOPE, whose fix names it:
+    nothing is made through it."""
+    try:
+        made = temp_folders.made(tenant, temp_folders.PROJECTS, *names)
+    except HandlerError as exc:
+        link = temp_folders.link_on_the_way(tenant, temp_folders.PROJECTS, *names)
+        if link is None:
+            raise
+        hint = temp_folders.remove_link(link)
+        raise HandlerError(exc.category, exc.code, exc.message, hint) from None
+    return made.os_path_to_write()
+
+
+# -- processes ---------------------------------------------------------------------------------
+
+
+def spawn(
+    argv: Sequence[str], *, cwd: Path, env: Mapping[str, str], hide: Sequence[str] = ()
+) -> int:
+    """Run `argv` (a list, never a shell string) in `cwd` with exactly `env`, and give its
+    exit code. Its output, stdout and stderr together, is copied to toft's stderr line by
+    line, each text in `hide` shown as `***`, so it reaches the terminal and the run's log,
+    and `--json` keeps stdout for the result. Nothing is read from stdin."""
+    try:
+        process = subprocess.Popen(
+            list(argv),
+            cwd=cwd,
+            env=dict(env),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except FileNotFoundError:
+        hint = "Check that it is still installed, then retry."
+        raise not_installed(Path(argv[0]).stem, hint) from None
+    with process:
+        assert process.stdout is not None
+        try:
+            for line in process.stdout:
+                for text in hide:
+                    line = line.replace(text, "***")
+                sys.stderr.write(line)
+        except BaseException:
+            process.kill()
+            raise
+        return process.wait()
+
+
+def git_variables(tenant: TenantContext, row: ScopeRow, root: Path) -> dict[str, str]:
+    """The clean variables, and a ceiling at the project's folder: git never climbs above it
+    to a repository the folder happens to sit in."""
+    env = clean_variables(project_temp(tenant, row))
+    env["GIT_CEILING_DIRECTORIES"] = str(root.parent)
+    return env
+
+
+def refuse_config_commands(git: str, root: Path, env: Mapping[str, str], scope: str) -> None:
+    """GIT_CONFIG_RUNS_COMMAND when the project's own git config (includes followed) sets a
+    key that makes git run a command, or includes a file from outside the project. Listing
+    it runs nothing. A folder with no repository has no config of its own."""
+    listed = git_output(git, root, env, "config", "--local", "--list", "--null", "--includes")
+    if listed is None:
+        if os.path.lexists(root / ".git"):
+            raise HandlerError(
+                ErrorCategory.EXTERNAL,
+                "GIT_FAILED",
+                f"git could not read the git config of {scope}",
+                f"Check .git/config in the project's folder (toft storage show {scope} gives "
+                "it): git reads it before anything else.",
+            )
+        return
+    found = []
+    for item in listed.split("\0"):
+        key, newline, value = item.partition("\n")
+        if key and runs_command(key, value if newline else None, root):
+            found.append(re.sub(r"//[^/@\s]*@", "//", key))  # a URL's login stays out
+    if found:
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "GIT_CONFIG_RUNS_COMMAND",
+            f"the git config of {scope} sets keys that run a command: {', '.join(found)}",
+            f"Check each one, then remove it in the project's folder (toft storage show "
+            f"{scope} gives it): git config --local --unset KEY, or delete its line in "
+            ".git/config (or in the file an include names). toft runs no command a project's "
+            "own config names; your global git config stays yours.",
+        )
+
+
+def runs_command(key: str, value: str | None, root: Path) -> bool:
+    """Whether config `key` (`section[.subsection].variable`) makes git run a command, or
+    includes a file from outside `root`."""
+    section, _, rest = key.partition(".")
+    subsection, _, variable = rest.rpartition(".")
+    section, variable = section.lower(), variable.lower()
+    if section in INCLUDES and variable == "path":
+        return value is None or _outside(value, root)
+    if section == "core" and variable == "fsmonitor" and (value or "").lower() in BOOLEANS:
+        return False  # off, or git's own daemon: no command
+    for name, sub, variables in COMMAND_KEYS:
+        if name != section or (sub is not None and sub != bool(subsection)):
+            continue
+        if variables is None or variable in variables:
+            return True
+    return False
+
+
+def _outside(path: str, root: Path) -> bool:
+    """Whether config file `path` (relative to `.git`, `~` for the user's folder) is outside
+    `root`."""
+    full = os.path.join(root, ".git", os.path.expanduser(path))
+    real, top = (os.path.normcase(os.path.realpath(p)) for p in (full, root))
+    try:
+        return os.path.commonpath([real, top]) != top
+    except ValueError:  # another drive
+        return True
+
+
+def git_output(git: str, root: Path, env: Mapping[str, str], *args: str) -> str | None:
+    """`git -C root args` with hooks and fsmonitor off: its stdout, or None when it fails."""
+    try:
+        done = subprocess.run(
+            [git, "-C", str(root), *GIT_SAFE, *args],
+            env=dict(env),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=GIT_TIMEOUT,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+# -- the template --------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Tools:
+    """The git and uv a new project is made with."""
+
+    git: str
+    uv: str
+
+
+def tools() -> Tools:
+    """git and uv, or NOT_INSTALLED for the first one missing: a project needs both."""
+    return Tools(git=git_command(), uv=uv_command())
+
+
+def project_config(value: ProjectConfig | Mapping[str, Any] | None) -> ProjectConfig:
+    """A project's config from what `storage.create` was given: a config, a mapping (JSON on
+    the CLI) or nothing."""
+    if isinstance(value, ProjectConfig):
+        return value
+    return ProjectConfig.from_dict(value or {})
+
+
+def scaffold(
+    row: ScopeRow, *, tenant: TenantContext, config: ProjectConfig, found: Tools
+) -> scopes.Filled:
+    """Write the template's files that are not there yet, then `git init` and one first
+    commit of them: `scopes.create`'s setup for a project. Returns what it did and an undo
+    that removes what it made; when it fails, it undoes itself before it raises. A folder
+    that already holds a git repository keeps it, and gets no commit."""
+    root = scopes.checked_folder(tenant, row.name)
+    made = buttons_template(tenant, row, config)
+    written: list[ScopedPath] = []
+    folders: list[ScopedPath] = []
+    repo = root / ".git"
+    made_repo = False
+
+    def undo() -> None:
+        for path in reversed(written):
+            path.unlink(missing_ok=True)
+        for path in reversed(folders):
+            with contextlib.suppress(OSError):  # one that gained a file of someone else's
+                path.rmdir()
+        if made_repo and not _git_removed(tenant, row):
+            raise HandlerError(
+                ErrorCategory.RESOURCE,
+                "PROJECT_UNDO_INCOMPLETE",
+                f"making project {row.name!r} failed, and its new .git could not be removed",
+                f"Close the programs using {root}, delete its .git folder, then retry.",
+            )
+
+    try:
+        kept = []
+        for rel, text in template.project_files(made).items():
+            path = scopes.scoped(tenant, row, rel, writable=True)
+            if path.exists():
+                kept.append(rel)
+                continue
+            for folder in _missing_folders(path):
+                folder.mkdir()
+                folders.append(folder)
+            path.write_text(text)
+            written.append(path)
+        report: dict[str, Any] = {
+            "project_kind": config.kind.value,
+            "package": template.package_name(row.name),
+            "files": [p.relative for p in written],
+            "kept": kept,
+            "first_commit": None,
+        }
+        if os.path.lexists(repo):
+            report["note"] = (
+                "the folder already holds a git repository, so toft made no commit: add "
+                f"and commit the new files with toft storage git {row.name} add ."
+            )
+        elif not written:
+            report["note"] = "the folder already held every file of the template: no git init"
+        else:
+            made_repo = True
+            env = git_variables(tenant, row, root)
+            kept_by_git = [p for p in report["files"] if p not in template.local_files(made)]
+            report["first_commit"] = first_commit(found.git, root, env, kept_by_git)
+    except BaseException:
+        undo()
+        raise
+    return scopes.Filled(report, undo)
+
+
+def _missing_folders(path: ScopedPath) -> list[ScopedPath]:
+    """The folders on the way to `path` that are not there yet, outermost first."""
+    missing: list[ScopedPath] = []
+    here = path.parent
+    while here.relative and not here.exists():
+        missing.insert(0, here)
+        here = here.parent
+    return missing
+
+
+def first_commit(git: str, root: Path, env: Mapping[str, str], files: Sequence[str]) -> str:
+    """`git init` in `root`, without git's template (so no hook sample, nor the owner's
+    template's hooks), then one commit of `files` (added even when the owner's own
+    gitignore would leave one out); its id. GIT_FAILED when a step fails."""
+    steps: list[tuple[str, ...]] = [
+        ("init", "-q", "--template="),
+        (*FIRST_COMMIT_SETTINGS, "add", "--force", "--", *files),
+        (*FIRST_COMMIT_SETTINGS, "commit", "-q", "--no-verify", "-m", FIRST_COMMIT),
+    ]
+    for step in steps:
+        if git_output(git, root, env, *step) is None:
+            raise HandlerError(
+                ErrorCategory.EXTERNAL,
+                "GIT_FAILED",
+                "git could not make the project's first commit",
+                "Check that `git init` and `git commit` work in the tenant's files folder, "
+                "then retry: nothing was kept.",
+            )
+    return (git_output(git, root, env, "rev-parse", "HEAD") or "").strip()
+
+
+def discard_temp(tenant: TenantContext, row: ScopeRow) -> Issue | None:
+    """Remove project `row`'s temp folder (caches, the tools folder), as its scope goes to
+    the trash: a restore makes a new one. It is deleted as the sweep deletes (`storage.tree`):
+    nothing through a link that leads elsewhere, at `temp/` or `temp/projects/` too. A
+    PROJECT_TEMP_LEFT warning, with the problem, when it would not go; the sweep removes it
+    once it is free."""
+    folder = tenant.temp / temp_folders.PROJECTS / row.id
+    try:
+        holder = temp_folders.folder(tenant, temp_folders.PROJECTS)
+        if holder is not None:
+            tree.remove_tree(holder, row.id)
+    except (OSError, HandlerError) as exc:
+        problem = temp_problems.problem_of(exc)
+        link = temp_folders.link_on_the_way(tenant, temp_folders.PROJECTS, row.id)
+        return Issue(
+            "PROJECT_TEMP_LEFT",
+            f"{folder} could not be removed ({problem}): {temp_problems.PROBLEMS[problem].why}",
+            temp_folders.remove_link(link)
+            if link is not None
+            else "Nothing to do now: it holds only caches. The next toft command's sweep "
+            "tries again, and toft doctor lists it, with its fix, if it stays.",
+        )
+    return None
+
+
+def _git_removed(tenant: TenantContext, row: ScopeRow) -> bool:
+    """Project `row`'s `.git` removed as the sweep removes (`storage.tree`): links as links,
+    git's read-only objects too; False when something stayed (an undo reports it, never
+    raises past the failure it undoes)."""
+    try:
+        tree.remove_tree(scopes.scoped(tenant, row, writable=True), ".git")
+    except (OSError, HandlerError):
+        return False
+    return True
+
+
+# -- a project's settings ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Settings:
+    """What a project's `pyproject.toml` says under `[tool.toft]`: its tasks, its variables
+    and the secrets it asks for."""
+
+    tasks: dict[str, str] = field(default_factory=dict)
+    env: dict[str, str] = field(default_factory=dict)
+    secrets: dict[str, str] = field(default_factory=dict)
+
+
+def read_settings(pyproject: ScopedPath) -> Settings:
+    """`[tool.toft]` of a project's `pyproject.toml`, checked again at each run: the file is
+    the project's own code, so it may have changed since the template wrote it. A missing
+    file has no tasks."""
+    try:
+        text = pyproject.read_text()
+    except FileNotFoundError:
+        return Settings()
+    try:
+        meta = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        raise _bad_project("is not valid TOML") from None
+    tool = meta.get("tool", {})
+    toft = tool.get("toft", {}) if isinstance(tool, dict) else None
+    if not isinstance(toft, dict):
+        raise _bad_project("[tool.toft] must be a table")
+    tables: dict[str, dict[str, str]] = {}
+    for key in ("tasks", "env", "secrets"):
+        table = toft.get(key, {})
+        if not isinstance(table, dict) or not all(isinstance(v, str) for v in table.values()):
+            raise _bad_project(f"[tool.toft.{key}] must be a table of text values")
+        pattern = TASK_NAME if key == "tasks" else ENV_NAME
+        if not all(pattern.fullmatch(k) for k in table):
+            raise _bad_project(f"a name in [tool.toft.{key}] does not match {pattern.pattern}")
+        tables[key] = dict(table)
+    try:
+        for name, command in tables["tasks"].items():
+            check_task(name, command)
+        check_env_names(tables["env"], tables["secrets"])
+    except HandlerError as exc:
+        raise _bad_project(exc.message) from None
+    return Settings(**tables)
+
+
+def _bad_project(why: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "BAD_PROJECT",
+        f"the project's {PYPROJECT}: {why}",
+        f"Fix [tool.toft] in the project's {PYPROJECT}, then retry.",
+    )
+
+
+def read_python(version: ScopedPath) -> str:
+    """The Python of a project, from its `.python-version`: `3.12`, or `3.12.4`. It is the
+    project's own file, so it is checked again at each run."""
+    try:
+        text = version.read_text().strip()
+    except FileNotFoundError:
+        text = None
+    if text is None or not PYTHON_VERSION.fullmatch(text):
+        why = "is missing" if text is None else "must hold one Python version, like 3.12"
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "BAD_PROJECT",
+            f"the project's {PYTHON_FILE} {why}",
+            f"Write the project's Python version in its {PYTHON_FILE}, on one line: 3.12 "
+            "(or 3.12.4), then retry.",
+        )
+    return text
+
+
+# -- the operations ------------------------------------------------------------------------------
+
+_PROJECT = {
+    "help": "The project's scope, e.g. work/fx.",
+    "positional": True,
+    "complete": "project",
+}
+
+
+def _rest(what: str) -> dict[str, Any]:
+    """A field of the words passed on to a tool: every word after `--`, options too
+    (`-- -k name`). Run history keeps how many there were, never the words."""
+    return {"help": what, "positional": True, "rest": True, "unrecorded": True}
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunParams(Params):
+    scope: str = field(metadata=_PROJECT)
+    task: str | None = field(
+        default=None,
+        metadata={
+            "help": "A task under [tool.toft.tasks] in the project's pyproject.toml (asked "
+            "for in a terminal when left out).",
+            "positional": True,
+            "complete": "task",
+            "ask": True,
+        },
+    )
+    args: tuple[str, ...] = field(
+        default=(), metadata=_rest("Words passed on to the task, after its own.")
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class ArgsParams(Params):
+    scope: str = field(metadata=_PROJECT)
+    args: tuple[str, ...] = field(
+        default=(), metadata=_rest("Words passed on to the task, e.g. -- -k name.")
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class FormatParams(Params):
+    scope: str = field(metadata=_PROJECT)
+    # `check` is dispatch's own keyword: `check_` is --check on the CLI (`as_` is --as)
+    check_: bool = field(
+        default=False,
+        metadata={"help": "Only report what would change (passes --check to the task)."},
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class GitParams(Params):
+    scope: str = field(metadata=_PROJECT)
+    args: tuple[str, ...] = field(
+        default=(), metadata=_rest("A git command and its words, e.g. status, or -- log -3.")
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class ScopeParams(Params):
+    scope: str = field(metadata=_PROJECT)
+
+
+class _Project(StorageHandler):
+    """What every project operation shares: the project's row, the refusals, and running a
+    process in it. A run in a project changes it (its venv, its caches), lint and test
+    included, so each refuses changes where the tenant takes none."""
+
+    def project(self, scope: str) -> ScopeRow:
+        """Scope `scope`'s row, when it is a project: NOT_A_PROJECT otherwise (a runtime
+        included)."""
+        name = scopes.validate_scope_name(scope)
+        with read_catalog(self.tenant) as cat:
+            row = scopes.find_scope(cat, name)
+        if row.kind != "project":
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "NOT_A_PROJECT",
+                f"{name} is a {row.kind}, not a project",
+                NEW_PROJECT,
+            )
+        return row
+
+    def settings(self, row: ScopeRow) -> Settings:
+        return read_settings(scopes.scoped(self.tenant, row, PYPROJECT, writable=False))
+
+    def run_task(
+        self,
+        row: ScopeRow,
+        task: str | None,
+        args: Sequence[str],
+        extra: Mapping[str, Any] | None = None,
+    ) -> Outcome:
+        """Run project task `task` with `args` after its own words, in the project's folder
+        and venv, with the clean variables and the project's own: first toft's own `uv
+        sync` on the project's Python (`.python-version`; UV_NO_CONFIG=1 makes uv skip it),
+        the only call that gets main's index variables, then `uv run --no-sync`. Its report
+        (with `extra`), or SYNC_FAILED, or TASK_FAILED."""
+        self.refuse_changes()
+        found = self.settings(row)
+        command = _task_command(row.name, task, found.tasks)
+        python = read_python(scopes.scoped(self.tenant, row, PYTHON_FILE, writable=False))
+        if found.secrets:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "SECRET_NOT_APPROVED",
+                f"{row.name} asks for secrets ({', '.join(sorted(found.secrets))}), and none "
+                "is approved",
+                f"Approve them: toft storage approve_secrets {row.name} (coming with the "
+                "project lifecycle operations). To run it without them, remove "
+                f"[tool.toft.secrets] from its {PYPROJECT}.",
+            )
+        uv = uv_command()
+        root = scopes.checked_folder(self.tenant, row.name)
+        variables = run_variables(self.tenant, row, [uv, *filter(None, [find_git()])])
+        index = index_variables()
+        sync = [uv, "sync", "--python", python, "--project", str(root)]
+        code = spawn(sync, cwd=root, env={**variables.env, **index}, hide=index_secrets(index))
+        if code != 0:
+            raise HandlerError(
+                ErrorCategory.EXTERNAL,
+                "SYNC_FAILED",
+                f"uv could not make or sync the venv of {row.name} (exit code {code})",
+                "uv's message is above: fix what it says (the project's dependencies, its "
+                f"{PYTHON_FILE}, the network), then run it again.",
+            )
+        env = {**variables.env, **found.env}
+        argv = [uv, "run", "--no-sync", "--project", str(root), "--"]
+        code = spawn([*argv, *split_command(command), *args], cwd=root, env=env)
+        if code != 0:
+            raise HandlerError(
+                ErrorCategory.EXTERNAL,
+                "TASK_FAILED",
+                f"task {task} of {row.name} exited with code {code}",
+                f"Its output is above; fix it, then run it again: toft storage run {row.name} "
+                f"{task}",
+            )
+        report = {"scope": row.name, "task": task, "command": command, "exit_code": code}
+        return Outcome(report={**report, **(extra or {})}, warnings=variables.warnings)
+
+
+def _task_command(scope: str, task: str | None, tasks: Mapping[str, str]) -> str:
+    """The command of project task `task`: TASK_REQUIRED without one (the hint names them),
+    TASK_NOT_FOUND for a name the project lacks (with the closest one and the line to add)."""
+    names = ", ".join(sorted(tasks)) or "none yet"
+    if task is None:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "TASK_REQUIRED",
+            f"which task of {scope}?",
+            f"Pass one: toft storage run {scope} TASK. Its tasks: {names}.",
+        )
+    if not TASK_NAME.fullmatch(task):
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            "the task's name is not a task name",
+            f"Task names match {TASK_NAME.pattern}. Its tasks: {names}.",
+        )
+    if task in tasks:
+        return tasks[task]
+    near = difflib.get_close_matches(task, list(tasks), n=1)
+    line = f"{task} = {scopes.toml_str(template.DEFAULT_TASKS.get(task, 'COMMAND'))}"
+    raise HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "TASK_NOT_FOUND",
+        f"{scope} has no task {task!r}",
+        (f"Did you mean `{near[0]}`? " if near else "")
+        + f"Its tasks: {names}. To add it, put this line under [tool.toft.tasks] in its "
+        f"{PYPROJECT}: {line}",
+    )
+
+
+class Run(_Project):
+    """Run a project task in the project's folder and venv, with a clean set of variables."""
+
+    name = "storage.run"
+    params_cls = RunParams
+    history_keys = ("task", "exit_code")
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: RunParams = request.params
+        return self.run_task(self.project(p.scope), p.task, p.args)
+
+
+class Lint(_Project):
+    """Run the project's `lint` task (ruff check), with any words passed on."""
+
+    name = "storage.lint"
+    params_cls = ArgsParams
+    safety_tier = "S0"
+    history_keys = ("task", "exit_code")
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: ArgsParams = request.params
+        return self.run_task(self.project(p.scope), "lint", p.args)
+
+
+class Format(_Project):
+    """Run the project's `format` task (ruff format); --check only reports."""
+
+    name = "storage.format"
+    params_cls = FormatParams
+    history_keys = ("task", "check", "exit_code")
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: FormatParams = request.params
+        args = ("--check",) if p.check_ else ()
+        return self.run_task(self.project(p.scope), "format", args, {"check": p.check_})
+
+
+class Test(_Project):
+    """Run the project's `test` task (pytest), with any words passed on (-- -k name)."""
+
+    name = "storage.test"
+    params_cls = ArgsParams
+    safety_tier = "S0"
+    history_keys = ("task", "exit_code")
+    __test__ = False  # a handler, not a pytest test class
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: ArgsParams = request.params
+        return self.run_task(self.project(p.scope), "test", p.args)
+
+
+class Git(_Project):
+    """Run the machine's git in the project's folder, with its hooks and fsmonitor off."""
+
+    name = "storage.git"
+    params_cls = GitParams
+    history_keys = ("command", "exit_code")
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: GitParams = request.params
+        row = self.project(p.scope)
+        if not p.args or p.args[0].startswith("-"):
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "the first word must be a git command, not an option"
+                if p.args
+                else "no git command given",
+                f"Name the command first, its options after it: toft storage git {row.name} -- "
+                "status --short. An option before the command (-c, -C) is refused, so "
+                "nothing can switch the hooks back on.",
+            )
+        self.refuse_changes()
+        git = git_command()
+        root = scopes.checked_folder(self.tenant, row.name)
+        env = git_variables(self.tenant, row, root)
+        refuse_config_commands(git, root, env, row.name)
+        variables = run_variables(self.tenant, row, [git, *filter(None, [find_uv()])])
+        env.update(variables.env)
+        env.update({k: v for k, v in os.environ.items() if k.upper() in GIT_PASS})
+        args = list(p.args)
+        if args[0] in DIFFING:  # a diff driver or textconv the attributes name runs nothing
+            args[1:1] = NO_DIFF_COMMANDS
+        code = spawn([git, "-C", str(root), *GIT_SAFE, *args], cwd=root, env=env)
+        if code != 0:
+            raise HandlerError(
+                ErrorCategory.EXTERNAL,
+                "GIT_FAILED",
+                f"git {p.args[0]} exited with code {code} in {row.name}",
+                "git's own message is above; fix what it says, then run it again.",
+            )
+        report = {"scope": row.name, "command": p.args[0], "exit_code": code}
+        return Outcome(report=report, warnings=variables.warnings)
+
+
+class Tasks(_Project):
+    """List a project's tasks: what a task name completes from in the shell."""
+
+    name = "storage.tasks"
+    params_cls = ScopeParams
+    safety_tier = "S0"
+    hidden = True
+    recorded = False
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: ScopeParams = request.params
+        row = self.project(p.scope)
+        tasks = [
+            {"name": name, "command": command, "default": name in template.DEFAULT_TASKS}
+            for name, command in sorted(self.settings(row).tasks.items())
+        ]
+        return Outcome(report={"scope": row.name, "tasks": tasks})
+
+
+HANDLERS = (Run, Lint, Format, Test, Git, Tasks)

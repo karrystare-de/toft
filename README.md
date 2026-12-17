@@ -30,6 +30,7 @@ uv run toft tenant create acme --display-name "Acme Corp"   # your first tenant,
 uv run toft tenant list
 uv run toft sessions list                   # the open notebook and script sessions
 uv run toft runs list --failed              # what ran, newest first: src/toft/runs/README.md
+uv run toft doctor                          # every module's doctor: each finding with its fix
 uv run toft --json tenant show acme         # the result contract, for scripts
 uv run toft tenant show --help              # every field, with its help
 ```
@@ -94,8 +95,10 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   the plugin's files; `--check` names each README that is out of date and changes nothing.
 - `ruff format` also formats the Python blocks in Markdown files such as this one.
 - pytest refuses a marker the project hasn't declared. The markers are `integration` (needs a
-  disposable database or an installed driver), `e2e` (builds a real runtime), and the engine
-  markers `oracle`, `postgres` and `sftp`.
+  disposable database or an installed driver), `e2e` (builds a real runtime), the engine
+  markers `oracle`, `postgres` and `sftp`, and `uv` (runs the real uv, which needs the
+  package index: a new project's lint, format and tests,
+  `tests/integration/test_project_template.py`).
 - Every test gets its own temporary `TOFT_HOME`, and `TOFT_TENANT` is unset, so a test never
   touches your own `TOFT_HOME` and no test sees another's state.
 - CI runs the same lint, checks and tests on Linux, macOS and Windows for every pull request,

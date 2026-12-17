@@ -3,10 +3,15 @@ its fix; `--repair` fixes them, never in an archived tenant (ticket 13, criterio
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
+from toft.artifacts import MODULE as ARTIFACTS
+from toft.artifacts.doctor import Doctor
 from toft.cli import main
 from toft.core.tenant import TenantContext
+from toft.dispatch import is_doctor
+from toft.dispatch.doctor import refuse_unrunnable_doctor
 from toft.session import Session
 from toft.storage.catalog import StorageCatalog
 
@@ -247,3 +252,24 @@ def test_a_scope_archived_on_purpose_stays_archived_when_it_comes_back(s, home):
         cat.add(row)
     (home / "tenants/acme/files/kept").mkdir()
     assert doctor(s).warnings == ()
+
+
+def test_toft_doctor_runs_it_and_lists_its_findings(s, capsys):
+    """Ticket 11's `toft doctor` finds `artifacts.doctor` by its name: S0, in main, shown,
+    not child-only, every param with a default."""
+    assert is_doctor(Doctor)
+    refuse_unrunnable_doctor(ARTIFACTS)  # DOCTOR_INVALID when it breaks a rule
+    assert (Doctor.safety_tier, Doctor.runs_in, Doctor.hidden, Doctor.child_only) == (
+        "S0", "main", False, False,
+    )  # fmt: skip
+    a, b = reg(s, "a"), reg(s, "b")
+    link = ok(s.dispatch("artifacts.link", source=a, type="depends_on", target=b))["link_id"]
+    ok(as_(s, "maker", "artifacts.remove", id=b))
+    capsys.readouterr()
+    assert main(["--tenant", "acme", "--json", "doctor"]) == 5  # 5: a doctor found something
+    doctors = {d["operation"]: d for d in json.loads(capsys.readouterr().out)["doctors"]}
+    (warning,) = doctors["artifacts.doctor"]["warnings"]
+    assert warning["code"] == "ARTIFACT_LINKS_BROKEN"
+    assert f"toft artifacts unlink {link}" in warning["hint"]
+    assert main(["--tenant", "acme", "doctor"]) == 5
+    assert "artifacts.doctor: found" in capsys.readouterr().out.splitlines()
