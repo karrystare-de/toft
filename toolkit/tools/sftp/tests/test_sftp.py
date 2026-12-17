@@ -11,11 +11,13 @@ import pytest
 from tool_checks import (
     SECRET,
     error_rule_case,
+    failed_delete_case,
     items,
     leak_case,
     leaky_errors,
     steps,
     untried_codes,
+    writes_nothing_case,
 )
 from tool_harness import isolate, load_script, run_json
 
@@ -212,22 +214,18 @@ def test_sftp_needs_a_secret(monkeypatch, tmp_path):
 
 
 def test_sftp_writes_nothing_by_default(monkeypatch, tmp_path):
-    isolate(monkeypatch, sftp, tmp_path)
     driver = sftp_driver()
-    code, data = run_json(sftp, SFTP_ENV, driver, "--all")
-    assert code == 0, data
-    assert [c for c in driver.calls if c[0] in ("open", "remove")] == []
-    assert items(data, "permissions")["write_test"] == "skipped (set SFTP_WRITE_TEST=1)"
+    writes_nothing_case(
+        sftp, SFTP_ENV, driver, monkeypatch, tmp_path, ("open", "remove"), "SFTP_WRITE_TEST"
+    )
 
 
 def test_sftp_a_failed_delete_names_the_file_left(monkeypatch, tmp_path):
-    isolate(monkeypatch, sftp, tmp_path)
     driver = sftp_driver(remove_error=PermissionError("Permission denied"))
-    code, data = run_json(sftp, SFTP_ENV | {"SFTP_WRITE_TEST": "1"}, driver)
-    assert code == 0, data
-    left = next(c[1] for c in driver.calls if c[0] == "remove")
-    assert steps(data)["write test"] == f"wrote {left}, could not delete it"
-    assert any(left in w and "remove the file by hand" in w for w in data["warnings"])
+    env = SFTP_ENV | {"SFTP_WRITE_TEST": "1"}
+    failed_delete_case(
+        sftp, env, driver, monkeypatch, tmp_path, "Permission denied", delete_call="remove"
+    )
 
 
 RULE_CASES = [

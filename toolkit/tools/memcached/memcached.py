@@ -669,22 +669,42 @@ def probe(
             items.append(Item(name, classify_error(exc, rules, secrets).message, "error"))
 
 
-def write_then_delete(
-    report: Report, name: str, write: Callable[[], Any], delete: Callable[[], Any]
-) -> str:
-    """An optional write test: write ``name``, then delete it. A failed delete is not fatal
-    (the account can write), but the leftover is named in a warning so it can be removed."""
-    write()
+def clean_up(report: Report, what: str, delete: Callable[[], Any], stays: str) -> bool:
+    """Delete something a check made. A failure is not fatal: a warning names ``what``, the
+    reason and ``stays``, a sentence that says what becomes of it. True when deleted."""
     try:
         delete()
     except Exception as exc:  # noqa: BLE001 - reported as a warning
         reason = failure_reason(exc, report.secrets)
         report.warnings.append(
-            f"The write test left {name} behind and could not delete it ({reason}). "
-            "The account can write but not delete; remove the file by hand."
+            f"The check left {what} behind: deleting it failed ({reason}). {stays}"
         )
-        return f"wrote {name}, could not delete it"
-    return f"wrote and deleted {name}"
+        return False
+    return True
+
+
+def write_then_delete(
+    report: Report,
+    name: str,
+    write: Callable[[], Any],
+    delete: Callable[[], Any],
+    *,
+    stays: str = "Remove it by hand.",
+) -> str:
+    """An optional write test: write ``name``, then delete it. What may be left is named in a
+    warning with ``stays``: after a failed delete (not fatal: the account can write), and
+    after a write that failed part-way (the error then ends the check)."""
+    try:
+        write()
+    except BaseException:  # Ctrl-C and --deadline too: the write may be half done
+        report.warnings.append(
+            f"The write test stopped while writing {name}, so part of it may be left behind. "
+            + stays
+        )
+        raise
+    if clean_up(report, name, delete, stays):
+        return f"wrote and deleted {name}"
+    return f"wrote {name}, could not delete it"
 
 
 def rows_value(rows: Sequence[Sequence[Any]]) -> Any:
@@ -1064,7 +1084,7 @@ def tls_context(settings: dict[str, Any]) -> ssl.SSLContext | None:
     return context
 
 
-def open_client(driver: Any, settings: dict[str, Any], host: str, port: int) -> Any:
+def open_client(driver: Any, settings: dict[str, Any], host: str, port: int, report: Report) -> Any:
     kwargs: dict[str, Any] = {
         "connect_timeout": settings["timeout"],
         "timeout": settings["timeout"],
@@ -1072,11 +1092,27 @@ def open_client(driver: Any, settings: dict[str, Any], host: str, port: int) -> 
     }
     client = driver.Client((host, port), **kwargs)
     if settings["user"]:
-        # Memcached's ASCII protocol takes a login as a "set" of "user password" (any key);
-        # it answers STORED, or CLIENT_ERROR authentication failure.
-        login = f"{settings['user']} {settings['password']}".encode()
-        client.set("toft-kit-auth", login, noreply=False)
+        log_in(client, settings, report, f"{host}:{port}")
     return client
+
+
+def log_in(client: Any, settings: dict[str, Any], report: Report, name: str) -> None:
+    """Memcached's ASCII protocol takes a login as a "set" of "user password" (any key). A
+    server without -Y would store that as a real key, password and all, so the login goes
+    only to a server that refused a read-only command with "unauthenticated"."""
+    try:
+        client.version()
+    except Exception as exc:
+        if "unauthenticated" not in str(exc):
+            raise
+    else:
+        report.warnings.append(
+            f"{name} answers without a login (no -Y), so MEMCACHED_USER and MEMCACHED_PASSWORD "
+            "were not sent."
+        )
+        return
+    login = f"{settings['user']} {settings['password']}".encode()
+    client.set("toft-kit-auth", login, noreply=False)  # STORED, or authentication failure
 
 
 def _text(value: Any) -> str:
@@ -1087,9 +1123,9 @@ def stats(client: Any) -> dict[str, str]:
     return {_text(k): _text(v) for k, v in client.stats().items()}
 
 
-def write_test(client: Any) -> str:
+def write_test(client: Any, report: Report) -> str:
     """Set, read and delete one key that expires in 60 seconds, so a failed delete leaves it
-    only that long; the step then names it."""
+    only that long; a warning then names it and the reason."""
     key = f"toft-kit:{uuid.uuid4().hex}"
     try:
         if not client.set(key, b"ok", expire=60, noreply=False):
@@ -1097,18 +1133,13 @@ def write_test(client: Any) -> str:
         if client.get(key) != b"ok":
             raise CheckError("WRITE_MISMATCH", EXIT_FAILED, "The test key read back differently.")
     finally:
-        deleted = _delete(client, key)
-    if deleted:
-        return f"wrote and deleted {key}"
-    return f"wrote {key}, could not delete it (it expires within 60s)"
-
-
-def _delete(client: Any, key: str) -> bool:
-    try:
-        client.delete(key, noreply=False)
-    except Exception:  # noqa: BLE001 - reported in the step; the key expires anyway
-        return False
-    return True
+        deleted = clean_up(
+            report,
+            f"test key {key}",
+            lambda: client.delete(key, noreply=False),
+            "It expires within 60 s.",
+        )
+    return f"wrote and deleted {key}" if deleted else f"wrote {key}, could not delete it"
 
 
 def check(ctx: Ctx) -> None:
@@ -1127,12 +1158,12 @@ def check(ctx: Ctx) -> None:
     driver = ctx.driver or require_driver("pymemcache", "memcached.py")
     for host, port in settings["endpoints"]:
         name = f"{host}:{port}"
-        client = open_client(driver, settings, host, port)
+        client = open_client(driver, settings, host, port, ctx.report)
         ctx.stack.callback(client.close)
         facts = stats(client)
         detail = f"memcached {facts.get('version', '?')}, {facts.get('curr_items', '?')} items"
         if settings["write_test"]:
-            detail += f", {write_test(client)}"
+            detail += f", {write_test(client, ctx.report)}"
         ctx.report.step(name, detail)
         if ctx.show_info:
             for stat in STAT_FIELDS:

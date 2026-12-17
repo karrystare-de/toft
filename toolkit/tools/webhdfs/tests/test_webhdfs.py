@@ -8,12 +8,14 @@ from tool_checks import (
     SECRET,
     assert_no_part,
     error_rule_case,
+    failed_delete_case,
     items,
     leak_case,
     leaky_errors,
     steps,
     straddling,
     untried_codes,
+    writes_nothing_case,
 )
 from tool_harness import FakeRequests, FakeResponse, isolate, load_script, run_json
 
@@ -167,29 +169,26 @@ def _write_routes(monkeypatch, delete):
 
 
 @pytest.mark.parametrize(
-    "delete",
+    ("delete", "reason"),
     [
-        remote(403, "AccessControlException", "Permission denied: user=kit, access=WRITE"),
-        FakeResponse(200, {"boolean": False}),
+        (
+            remote(403, "AccessControlException", "Permission denied: user=kit, access=WRITE"),
+            "Permission denied",
+        ),
+        (FakeResponse(200, {"boolean": False}), "DELETE removed nothing"),
     ],
 )
-def test_webhdfs_a_failed_delete_names_the_file_left(delete, monkeypatch, tmp_path):
-    isolate(monkeypatch, hdfs, tmp_path)
-    routes = _write_routes(monkeypatch, delete)
-    code, data = run_json(hdfs, HDFS_ENV | {"WEBHDFS_WRITE_TEST": "1"}, FakeRequests(routes))
-    assert code == 0, data
+def test_webhdfs_a_failed_delete_names_the_file_left(delete, reason, monkeypatch, tmp_path):
+    driver = FakeRequests(_write_routes(monkeypatch, delete))
+    env = HDFS_ENV | {"WEBHDFS_WRITE_TEST": "1"}
     left = "/user/kit/.toft-kit-0.tmp"
-    assert steps(data)["write test"] == f"wrote {left}, could not delete it"
-    assert any(left in w and "remove the file by hand" in w for w in data["warnings"])
+    failed_delete_case(hdfs, env, driver, monkeypatch, tmp_path, reason, left=left)
 
 
 def test_webhdfs_writes_nothing_by_default(monkeypatch, tmp_path):
-    isolate(monkeypatch, hdfs, tmp_path)
     driver = FakeRequests(hdfs_routes())
-    code, data = run_json(hdfs, HDFS_ENV, driver, "--all")
-    assert code == 0, data
-    assert [c for c in driver.calls if c[0] != "GET"] == []
-    assert items(data, "permissions")["write_test"] == "skipped (set WEBHDFS_WRITE_TEST=1)"
+    writes = ("PUT", "POST", "DELETE")
+    writes_nothing_case(hdfs, HDFS_ENV, driver, monkeypatch, tmp_path, writes, "WEBHDFS_WRITE_TEST")
 
 
 BASIC_ENV = HDFS_ENV | {"WEBHDFS_AUTH": "basic", "WEBHDFS_PASSWORD": SECRET}

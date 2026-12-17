@@ -10,11 +10,12 @@ import pytest
 from tool_checks import (
     SECRET,
     error_rule_case,
+    failed_delete_case,
     items,
     leak_case,
     leaky_errors,
-    steps,
     untried_codes,
+    writes_nothing_case,
 )
 from tool_harness import isolate, load_script, run_json
 
@@ -127,22 +128,16 @@ def test_ftp_implicit_and_plain(monkeypatch, tmp_path):
 
 
 def test_ftp_writes_nothing_by_default(monkeypatch, tmp_path):
-    isolate(monkeypatch, ftp, tmp_path)
     driver = ftp_driver()
-    code, data = run_json(ftp, FTP_ENV, driver, "--all")
-    assert code == 0, data
-    assert [c for c in driver.calls if c[0] in ("stor", "delete")] == []
-    assert items(data, "permissions")["write_test"] == "skipped (set FTP_WRITE_TEST=1)"
+    writes_nothing_case(
+        ftp, FTP_ENV, driver, monkeypatch, tmp_path, ("stor", "delete"), "FTP_WRITE_TEST"
+    )
 
 
 def test_ftp_a_failed_delete_names_the_file_left(monkeypatch, tmp_path):
-    isolate(monkeypatch, ftp, tmp_path)
     driver = ftp_driver(delete_error=ftplib.error_perm("550 Permission denied."))
-    code, data = run_json(ftp, FTP_ENV | {"FTP_WRITE_TEST": "1"}, driver)
-    assert code == 0, data
-    left = next(c[1] for c in driver.calls if c[0] == "delete")
-    assert steps(data)["write test"] == f"wrote {left}, could not delete it"
-    assert any(left in w for w in data["warnings"])
+    env = FTP_ENV | {"FTP_WRITE_TEST": "1"}
+    failed_delete_case(ftp, env, driver, monkeypatch, tmp_path, "550 Permission denied")
 
 
 def test_ftp_refuses_to_send_a_password_in_plain_text(monkeypatch, tmp_path):

@@ -7,6 +7,7 @@ import pytest
 from tool_checks import (
     NS,
     SECRET,
+    assert_warned,
     error_rule_case,
     expect,
     items,
@@ -134,10 +135,9 @@ def test_zookeeper_a_failed_delete_names_the_znode_left(monkeypatch, tmp_path):
     driver = zk_driver(delete_error=RuntimeError("NoAuthError"))
     got, data = run(zookeeper, ZK_ENV | {"ZK_WRITE_TEST": "1"}, driver, monkeypatch, tmp_path)
     assert got == 0, data
-    assert steps(data)["write test"] == (
-        "created ephemeral znode /app/toft-kit-0000000001; could not delete it, it goes when "
-        "the session ends"
-    )
+    znode = "/app/toft-kit-0000000001"
+    assert steps(data)["write test"] == f"created ephemeral znode {znode}; could not delete it"
+    assert_warned(data, znode, "NoAuthError", "It goes when the session ends.")
 
 
 def failing(error):

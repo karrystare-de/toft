@@ -10,11 +10,13 @@ import pytest
 from tool_checks import (
     SECRET,
     error_rule_case,
+    failed_delete_case,
     items,
     leak_case,
     leaky_errors,
     steps,
     untried_codes,
+    writes_nothing_case,
 )
 from tool_harness import isolate, load_script, run_json
 
@@ -136,24 +138,16 @@ def test_gcs_bad_settings(env, code, monkeypatch, tmp_path):
 
 
 def test_gcs_writes_nothing_by_default(monkeypatch, tmp_path):
-    isolate(monkeypatch, gcs, tmp_path)
     driver = gcs_driver()
     env = {"GCS_BUCKET": "data", "GCS_KEY_FILE": key_file(tmp_path)}
-    code, data = run_json(gcs, env, driver, "--all")
-    assert code == 0, data
-    assert [c for c in driver.calls if c[0] in ("upload", "delete")] == []
-    assert items(data, "permissions")["write_test"] == "skipped (set GCS_WRITE_TEST=1)"
+    writes = ("upload", "delete")
+    writes_nothing_case(gcs, env, driver, monkeypatch, tmp_path, writes, "GCS_WRITE_TEST")
 
 
 def test_gcs_a_failed_delete_names_the_object_left(monkeypatch, tmp_path):
-    isolate(monkeypatch, gcs, tmp_path)
     driver = gcs_driver(delete_error=RuntimeError("403 DELETE: does not have storage.objects"))
     env = {"GCS_BUCKET": "data", "GCS_KEY_FILE": key_file(tmp_path), "GCS_WRITE_TEST": "1"}
-    code, data = run_json(gcs, env, driver)
-    assert code == 0, data
-    left = next(c[1] for c in driver.calls if c[0] == "delete")
-    assert steps(data)["write test"] == f"wrote {left}, could not delete it"
-    assert any(left in w for w in data["warnings"])
+    failed_delete_case(gcs, env, driver, monkeypatch, tmp_path, "403 DELETE")
 
 
 RULE_CASES = [

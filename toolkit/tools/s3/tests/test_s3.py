@@ -9,11 +9,13 @@ import pytest
 from tool_checks import (
     SECRET,
     error_rule_case,
+    failed_delete_case,
     items,
     leak_case,
     leaky_errors,
     steps,
     untried_codes,
+    writes_nothing_case,
 )
 from tool_harness import isolate, load_script, run_json
 
@@ -132,22 +134,16 @@ def test_s3_bad_settings(env, code, monkeypatch, tmp_path):
 
 
 def test_s3_writes_nothing_by_default(monkeypatch, tmp_path):
-    isolate(monkeypatch, s3, tmp_path)
     driver = s3_driver()
-    code, data = run_json(s3, S3_ENV, driver, "--all")
-    assert code == 0, data
-    assert [c for c in driver.calls if c[0] in ("put", "delete")] == []
-    assert items(data, "permissions")["write_test"] == "skipped (set S3_WRITE_TEST=1)"
+    writes_nothing_case(
+        s3, S3_ENV, driver, monkeypatch, tmp_path, ("put", "delete"), "S3_WRITE_TEST"
+    )
 
 
 def test_s3_a_failed_delete_names_the_object_left(monkeypatch, tmp_path):
-    isolate(monkeypatch, s3, tmp_path)
     driver = s3_driver(delete_error=RuntimeError("An error occurred (AccessDenied)"))
-    code, data = run_json(s3, S3_ENV | {"S3_WRITE_TEST": "1"}, driver)
-    assert code == 0, data
-    left = next(c[1] for c in driver.calls if c[0] == "delete")
-    assert steps(data)["write test"] == f"wrote {left}, could not delete it"
-    assert any(left in w for w in data["warnings"])
+    env = S3_ENV | {"S3_WRITE_TEST": "1"}
+    failed_delete_case(s3, env, driver, monkeypatch, tmp_path, "AccessDenied")
 
 
 RULE_CASES = [

@@ -56,7 +56,7 @@ Linux bundles need glibc 2.17 or newer (RHEL 7 and later). Alpine is not support
 | `NATS_CLIENT_CERT` | Client certificate and key (PEM) for mutual TLS. |
 | `NATS_CLIENT_KEY` | see `NATS_CLIENT_CERT` above |
 | `NATS_SUBJECT` | A subject to subscribe to, to learn whether the account may. |
-| `NATS_WRITE_TEST` | Set to 1 to publish one message to NATS_SUBJECT (no wildcards) and receive it back. |
+| `NATS_WRITE_TEST` | Set to 1 to publish one message to NATS_SUBJECT (no wildcards) and receive it back. Other subscribers get it too, and a JetStream stream that captures the subject keeps it. |
 | `NATS_TIMEOUT` | Timeout in seconds, default 10. |
 | `SHOW_INFO` | Set to 1 to always print info / permissions (same as --info / --perms). |
 | `SHOW_PERMISSIONS` | see `SHOW_INFO` above |

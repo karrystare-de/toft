@@ -671,22 +671,42 @@ def probe(
             items.append(Item(name, classify_error(exc, rules, secrets).message, "error"))
 
 
-def write_then_delete(
-    report: Report, name: str, write: Callable[[], Any], delete: Callable[[], Any]
-) -> str:
-    """An optional write test: write ``name``, then delete it. A failed delete is not fatal
-    (the account can write), but the leftover is named in a warning so it can be removed."""
-    write()
+def clean_up(report: Report, what: str, delete: Callable[[], Any], stays: str) -> bool:
+    """Delete something a check made. A failure is not fatal: a warning names ``what``, the
+    reason and ``stays``, a sentence that says what becomes of it. True when deleted."""
     try:
         delete()
     except Exception as exc:  # noqa: BLE001 - reported as a warning
         reason = failure_reason(exc, report.secrets)
         report.warnings.append(
-            f"The write test left {name} behind and could not delete it ({reason}). "
-            "The account can write but not delete; remove the file by hand."
+            f"The check left {what} behind: deleting it failed ({reason}). {stays}"
         )
-        return f"wrote {name}, could not delete it"
-    return f"wrote and deleted {name}"
+        return False
+    return True
+
+
+def write_then_delete(
+    report: Report,
+    name: str,
+    write: Callable[[], Any],
+    delete: Callable[[], Any],
+    *,
+    stays: str = "Remove it by hand.",
+) -> str:
+    """An optional write test: write ``name``, then delete it. What may be left is named in a
+    warning with ``stays``: after a failed delete (not fatal: the account can write), and
+    after a write that failed part-way (the error then ends the check)."""
+    try:
+        write()
+    except BaseException:  # Ctrl-C and --deadline too: the write may be half done
+        report.warnings.append(
+            f"The write test stopped while writing {name}, so part of it may be left behind. "
+            + stays
+        )
+        raise
+    if clean_up(report, name, delete, stays):
+        return f"wrote and deleted {name}"
+    return f"wrote {name}, could not delete it"
 
 
 def rows_value(rows: Sequence[Sequence[Any]]) -> Any:
@@ -1156,7 +1176,7 @@ def check(ctx: Ctx) -> None:
             f"{answer.method.consumer_count} consumers (read-only)",
         )
     if settings["write_test"]:
-        ctx.report.step("write test", write_test(channel))
+        ctx.report.step("write test", write_test(channel, ctx.report))
     if ctx.show_info:
         ctx.report.info.append(Item("product", f"{product} {version}"))
         if server.get("cluster_name"):
@@ -1168,11 +1188,11 @@ def check(ctx: Ctx) -> None:
         management_checks(ctx, settings, pika)
 
 
-def write_test(channel: Any) -> str:
+def write_test(channel: Any, report: Report) -> str:
     """A server-named, exclusive, auto-delete queue: publish, get and delete one message.
 
     The broker drops an exclusive queue when the connection closes, so a failed delete leaves
-    nothing behind; the step still says so, with the queue's name."""
+    nothing behind for long; a warning still names the queue and the reason."""
     answer = channel.queue_declare(queue="", exclusive=True, auto_delete=True)
     name = answer.method.queue
     try:
@@ -1185,19 +1205,14 @@ def write_test(channel: Any) -> str:
         else:
             raise CheckError("WRITE_LOST", EXIT_FAILED, "The test message did not come back.")
     finally:
-        deleted = _delete_queue(channel, name)
+        deleted = clean_up(
+            report,
+            f"temporary queue {name}",
+            lambda: channel.queue_delete(queue=name),
+            "The broker drops it when the connection closes.",
+        )
     done = f"sent and received one message through temporary queue {name}"
-    if deleted:
-        return done
-    return f"{done}; could not delete it, the broker drops it when the connection closes"
-
-
-def _delete_queue(channel: Any, name: str) -> bool:
-    try:
-        channel.queue_delete(queue=name)
-    except Exception:  # noqa: BLE001 - reported in the step; the broker drops the queue anyway
-        return False
-    return True
+    return done if deleted else f"{done}; could not delete it"
 
 
 def management_checks(ctx: Ctx, settings: dict[str, Any], pika: Any) -> None:

@@ -670,22 +670,42 @@ def probe(
             items.append(Item(name, classify_error(exc, rules, secrets).message, "error"))
 
 
-def write_then_delete(
-    report: Report, name: str, write: Callable[[], Any], delete: Callable[[], Any]
-) -> str:
-    """An optional write test: write ``name``, then delete it. A failed delete is not fatal
-    (the account can write), but the leftover is named in a warning so it can be removed."""
-    write()
+def clean_up(report: Report, what: str, delete: Callable[[], Any], stays: str) -> bool:
+    """Delete something a check made. A failure is not fatal: a warning names ``what``, the
+    reason and ``stays``, a sentence that says what becomes of it. True when deleted."""
     try:
         delete()
     except Exception as exc:  # noqa: BLE001 - reported as a warning
         reason = failure_reason(exc, report.secrets)
         report.warnings.append(
-            f"The write test left {name} behind and could not delete it ({reason}). "
-            "The account can write but not delete; remove the file by hand."
+            f"The check left {what} behind: deleting it failed ({reason}). {stays}"
         )
-        return f"wrote {name}, could not delete it"
-    return f"wrote and deleted {name}"
+        return False
+    return True
+
+
+def write_then_delete(
+    report: Report,
+    name: str,
+    write: Callable[[], Any],
+    delete: Callable[[], Any],
+    *,
+    stays: str = "Remove it by hand.",
+) -> str:
+    """An optional write test: write ``name``, then delete it. What may be left is named in a
+    warning with ``stays``: after a failed delete (not fatal: the account can write), and
+    after a write that failed part-way (the error then ends the check)."""
+    try:
+        write()
+    except BaseException:  # Ctrl-C and --deadline too: the write may be half done
+        report.warnings.append(
+            f"The write test stopped while writing {name}, so part of it may be left behind. "
+            + stays
+        )
+        raise
+    if clean_up(report, name, delete, stays):
+        return f"wrote and deleted {name}"
+    return f"wrote {name}, could not delete it"
 
 
 def rows_value(rows: Sequence[Sequence[Any]]) -> Any:
@@ -1219,7 +1239,7 @@ def check(ctx: Ctx) -> None:
             "answer MOVED."
         )
     if settings["write_test"]:
-        ctx.report.step("write test", write_test(client, settings["key_prefix"]))
+        ctx.report.step("write test", write_test(client, settings["key_prefix"], ctx.report))
     if ctx.show_info:
         for name in INFO_FIELDS:
             if server.get(name):
@@ -1254,27 +1274,21 @@ def check(ctx: Ctx) -> None:
         )
 
 
-def write_test(client: Any, prefix: str) -> str:
+def write_test(client: Any, prefix: str, report: Report) -> str:
     """Write, read and delete one key that expires in 60 seconds, so a failed delete leaves
-    it only that long; the step then names it."""
+    it only that long; a warning then names it and the reason."""
     key = f"{prefix}{uuid.uuid4().hex}"
     try:
         client.set(key, "ok", px=60_000)
         if client.get(key) != "ok":
             raise CheckError("WRITE_MISMATCH", EXIT_FAILED, "The test key read back differently.")
     finally:
-        deleted = _delete(client, key)
+        deleted = clean_up(
+            report, f"test key {key}", lambda: client.delete(key), "It expires within 60 s."
+        )
     if deleted:
         return f"wrote, read and deleted {key} (expires in 60s regardless)"
-    return f"wrote and read {key}; could not delete it, it expires within 60s"
-
-
-def _delete(client: Any, key: str) -> bool:
-    try:
-        client.delete(key)
-    except Exception:  # noqa: BLE001 - reported in the step; the key expires anyway
-        return False
-    return True
+    return f"wrote and read {key}; could not delete it"
 
 
 def _role(client: Any) -> str:

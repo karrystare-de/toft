@@ -9,11 +9,13 @@ import pytest
 from tool_checks import (
     SECRET,
     error_rule_case,
+    failed_delete_case,
     items,
     leak_case,
     leaky_errors,
     steps,
     untried_codes,
+    writes_nothing_case,
 )
 from tool_harness import isolate, load_script, run_json
 
@@ -148,22 +150,16 @@ def test_azureblob_bad_settings(env, code, monkeypatch, tmp_path):
 
 
 def test_azureblob_writes_nothing_by_default(monkeypatch, tmp_path):
-    isolate(monkeypatch, azb, tmp_path)
     driver = azb_driver()
-    code, data = run_json(azb, KEY_ENV, driver, "--all")
-    assert code == 0, data
-    assert [c for c in driver.calls if c[0] in ("upload", "delete")] == []
-    assert items(data, "permissions")["write_test"] == "skipped (set AZBLOB_WRITE_TEST=1)"
+    writes_nothing_case(
+        azb, KEY_ENV, driver, monkeypatch, tmp_path, ("upload", "delete"), "AZBLOB_WRITE_TEST"
+    )
 
 
 def test_azureblob_a_failed_delete_names_the_blob_left(monkeypatch, tmp_path):
-    isolate(monkeypatch, azb, tmp_path)
     driver = azb_driver(delete_error=RuntimeError("ErrorCode:AuthorizationPermissionMismatch"))
-    code, data = run_json(azb, KEY_ENV | {"AZBLOB_WRITE_TEST": "1"}, driver)
-    assert code == 0, data
-    left = next(c[1] for c in driver.calls if c[0] == "delete")
-    assert steps(data)["write test"] == f"wrote {left}, could not delete it"
-    assert any(left in w for w in data["warnings"])
+    env = KEY_ENV | {"AZBLOB_WRITE_TEST": "1"}
+    failed_delete_case(azb, env, driver, monkeypatch, tmp_path, "AuthorizationPermissionMismatch")
 
 
 RULE_CASES = [

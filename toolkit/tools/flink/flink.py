@@ -671,22 +671,42 @@ def probe(
             items.append(Item(name, classify_error(exc, rules, secrets).message, "error"))
 
 
-def write_then_delete(
-    report: Report, name: str, write: Callable[[], Any], delete: Callable[[], Any]
-) -> str:
-    """An optional write test: write ``name``, then delete it. A failed delete is not fatal
-    (the account can write), but the leftover is named in a warning so it can be removed."""
-    write()
+def clean_up(report: Report, what: str, delete: Callable[[], Any], stays: str) -> bool:
+    """Delete something a check made. A failure is not fatal: a warning names ``what``, the
+    reason and ``stays``, a sentence that says what becomes of it. True when deleted."""
     try:
         delete()
     except Exception as exc:  # noqa: BLE001 - reported as a warning
         reason = failure_reason(exc, report.secrets)
         report.warnings.append(
-            f"The write test left {name} behind and could not delete it ({reason}). "
-            "The account can write but not delete; remove the file by hand."
+            f"The check left {what} behind: deleting it failed ({reason}). {stays}"
         )
-        return f"wrote {name}, could not delete it"
-    return f"wrote and deleted {name}"
+        return False
+    return True
+
+
+def write_then_delete(
+    report: Report,
+    name: str,
+    write: Callable[[], Any],
+    delete: Callable[[], Any],
+    *,
+    stays: str = "Remove it by hand.",
+) -> str:
+    """An optional write test: write ``name``, then delete it. What may be left is named in a
+    warning with ``stays``: after a failed delete (not fatal: the account can write), and
+    after a write that failed part-way (the error then ends the check)."""
+    try:
+        write()
+    except BaseException:  # Ctrl-C and --deadline too: the write may be half done
+        report.warnings.append(
+            f"The write test stopped while writing {name}, so part of it may be left behind. "
+            + stays
+        )
+        raise
+    if clean_up(report, name, delete, stays):
+        return f"wrote and deleted {name}"
+    return f"wrote {name}, could not delete it"
 
 
 def rows_value(rows: Sequence[Sequence[Any]]) -> Any:
@@ -1192,22 +1212,14 @@ def sql_test(http: Http, base: str, settings: dict[str, Any], report: Report) ->
             raise CheckError("SQL_NO_ROWS", EXIT_FAILED, "SELECT 1 returned no rows.")
         value = rows[0].get("fields", [None])[0] if isinstance(rows[0], dict) else rows[0]
     finally:
-        closed = _close_session(http, base, handle, report)
+        closed = clean_up(
+            report,
+            f"SQL Gateway session {handle}",
+            lambda: http.call("DELETE", f"{base}/v1/sessions/{handle}"),
+            "The gateway closes it after its idle timeout (sql-gateway.session.idle-timeout).",
+        )
     done = f"SELECT 1 returned {value} in {time.monotonic() - started:.1f}s"
     return f"{done}, session closed" if closed else f"{done}; could not close session {handle}"
-
-
-def _close_session(http: Http, base: str, handle: str, report: Report) -> bool:
-    try:
-        http.call("DELETE", f"{base}/v1/sessions/{handle}")
-    except Exception as exc:  # noqa: BLE001 - reported as a warning
-        reason = failure_reason(exc, report.secrets)
-        report.warnings.append(
-            f"The SQL test could not close SQL Gateway session {handle} ({reason}). The gateway "
-            "closes it after its idle timeout (sql-gateway.session.idle-timeout)."
-        )
-        return False
-    return True
 
 
 def _jobs(data: dict) -> Any:

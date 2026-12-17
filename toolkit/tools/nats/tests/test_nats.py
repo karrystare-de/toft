@@ -82,7 +82,10 @@ def test_nats_connect_subject_write_and_jetstream(monkeypatch, tmp_path):
     assert got == 0, data
     s = steps(data)
     assert "nats-server 2.10.1" in s["connect"]
-    assert s["write test"] == "published to orders.new and received it back"
+    assert s["write test"] == (
+        "published to orders.new and received it back; other subscribers got it too, and a "
+        "JetStream stream on the subject keeps it"
+    )
     assert items(data, "info")["jetstream_account"].startswith("2 streams, 3 consumers, 1.0 MB")
     kwargs = driver.calls[0][1]
     assert kwargs["user"] == "app" and kwargs["allow_reconnect"] is False

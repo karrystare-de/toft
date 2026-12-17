@@ -213,6 +213,9 @@ NOTES: dict[str, list[str]] = {
     "memcached": [
         "**No login by default:** most memcached servers have no auth. SASL needs the binary "
         "protocol, which this probe does not use; TLS works when the server has it on.",
+        "**A -Y login is sent only when asked:** it is a `set` of `user password`, which a "
+        "server without -Y would store as a key. The probe sends it only after the server "
+        "refuses a read with `unauthenticated`.",
         "**ElastiCache:** enable in-transit encryption for TLS and use the configuration "
         "endpoint or each node.",
         "**Write test** sets a key with a 60 second expiry and deletes it.",

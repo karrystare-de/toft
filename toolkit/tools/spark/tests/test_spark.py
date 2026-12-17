@@ -7,6 +7,7 @@ import pytest
 from tool_checks import (
     SECRET,
     assert_no_part,
+    assert_warned,
     error_rule_case,
     items,
     leak_case,
@@ -178,7 +179,7 @@ def test_spark_livy_a_failed_delete_names_the_session_left(monkeypatch, tmp_path
     got, data = run_no_sleep(spark, env, FakeRequests(routes), monkeypatch, tmp_path)
     assert got == 0, data
     assert steps(data)["session test"].endswith("; could not delete it")
-    assert [w for w in data["warnings"] if "Livy session #7" in w and "DELETE /sessions/7" in w]
+    assert_warned(data, "Livy session #7", "HTTP 403", "DELETE /sessions/7")
 
 
 BASIC_ENV = {"SPARK_URL": "http://m:8080", "SPARK_AUTH": "basic", "SPARK_USER": "kit"} | {

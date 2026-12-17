@@ -54,7 +54,7 @@ Linux bundles need glibc 2.17 or newer (RHEL 7 and later). Alpine is not support
 | `ACTIVEMQ_VERIFY` | see `ACTIVEMQ_TLS` above |
 | `ACTIVEMQ_CLIENT_CERT` | Client certificate and key (PEM) for mutual TLS. |
 | `ACTIVEMQ_CLIENT_KEY` | see `ACTIVEMQ_CLIENT_CERT` above |
-| `ACTIVEMQ_WRITE_TEST` | Set to 1 to send one message and receive it back. It goes through a temporary queue, or through ACTIVEMQ_DESTINATION (/queue/name or /topic/name) when set. |
+| `ACTIVEMQ_WRITE_TEST` | Set to 1 to send one message and receive it back. It goes through a temporary queue, or through ACTIVEMQ_DESTINATION (/queue/name or /topic/name) when set. On a topic every subscriber gets it and durable subscriptions keep it; on a queue another consumer may take it first. Only the test message is acknowledged: others waiting on the queue stay there. |
 | `ACTIVEMQ_DESTINATION` | see `ACTIVEMQ_WRITE_TEST` above |
 | `ACTIVEMQ_TIMEOUT` | Timeout in seconds, default 10. |
 | `SHOW_INFO` | Set to 1 to always print info / permissions (same as --info / --perms). |

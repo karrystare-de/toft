@@ -58,7 +58,7 @@ Linux bundles need glibc 2.17 or newer (RHEL 7 and later). Alpine is not support
 | `MQTT_CLIENT_CERT` | Client certificate and key (PEM) for mutual TLS (AWS IoT Core, many IoT platforms). |
 | `MQTT_CLIENT_KEY` | see `MQTT_CLIENT_CERT` above |
 | `MQTT_TOPIC` | A topic filter to subscribe to, to learn whether the broker grants it. (Some brokers, such as Mosquitto, grant every subscription and then deliver only what the ACL allows.) |
-| `MQTT_WRITE_TEST` | Set to 1 to publish one QoS 1 message to MQTT_TOPIC (no wildcards). |
+| `MQTT_WRITE_TEST` | Set to 1 to publish one QoS 1 message to MQTT_TOPIC (no wildcards). Every subscriber of the topic gets it, and persistent sessions keep it until they connect; it is not retained. |
 | `MQTT_TIMEOUT` | Timeout in seconds, default 10. |
 | `SHOW_INFO` | Set to 1 to always print info / permissions (same as --info / --perms). |
 | `SHOW_PERMISSIONS` | see `SHOW_INFO` above |

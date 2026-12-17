@@ -6,6 +6,7 @@ import pytest
 
 from tool_checks import (
     SECRET,
+    assert_warned,
     error_rule_case,
     items,
     leak_case,
@@ -187,7 +188,7 @@ def test_flink_a_failed_close_names_the_session_left(monkeypatch, tmp_path):
     got, data = run_no_sleep(flink, env, FakeRequests(routes), monkeypatch, tmp_path)
     assert got == 0, data
     assert steps(data)["sql test"].endswith("; could not close session S")
-    assert [w for w in data["warnings"] if "SQL Gateway session S" in w]
+    assert_warned(data, "SQL Gateway session S", "HTTP 500", "idle-timeout")
 
 
 BASIC_ENV = FLINK_ENV | {"FLINK_AUTH": "basic", "FLINK_USER": "kit", "FLINK_PASSWORD": SECRET}

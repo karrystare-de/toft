@@ -110,7 +110,10 @@ def test_mqtt_connect_subscribe_publish_and_info(monkeypatch, tmp_path):
     assert got == 0, data
     s = steps(data)
     assert s["subscribe"] == "sensors/t1 granted at QoS 1"
-    assert s["write test"].startswith("published one QoS 1 message")
+    assert s["write test"] == (
+        "published one QoS 1 message to sensors/t1, acknowledged; every subscriber of the topic "
+        "gets it (not retained)"
+    )
     info = items(data, "info")
     assert info["MaximumQoS"] == 1 and info["broker_version"] == "mosquitto version 2.0"
     assert driver.calls[0][2] == 5

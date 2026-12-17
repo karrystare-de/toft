@@ -117,6 +117,7 @@ def test_smtp_send_test(monkeypatch, tmp_path):
     got, data = run(smtp, env, lib, monkeypatch, tmp_path)
     assert got == 0, data
     assert ("send", "you@example.com") in lib.calls
+    assert steps(data)["envelope"].endswith("(a sent message cannot be taken back)")
 
 
 @pytest.mark.parametrize(

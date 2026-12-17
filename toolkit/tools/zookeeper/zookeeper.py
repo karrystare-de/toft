@@ -670,22 +670,42 @@ def probe(
             items.append(Item(name, classify_error(exc, rules, secrets).message, "error"))
 
 
-def write_then_delete(
-    report: Report, name: str, write: Callable[[], Any], delete: Callable[[], Any]
-) -> str:
-    """An optional write test: write ``name``, then delete it. A failed delete is not fatal
-    (the account can write), but the leftover is named in a warning so it can be removed."""
-    write()
+def clean_up(report: Report, what: str, delete: Callable[[], Any], stays: str) -> bool:
+    """Delete something a check made. A failure is not fatal: a warning names ``what``, the
+    reason and ``stays``, a sentence that says what becomes of it. True when deleted."""
     try:
         delete()
     except Exception as exc:  # noqa: BLE001 - reported as a warning
         reason = failure_reason(exc, report.secrets)
         report.warnings.append(
-            f"The write test left {name} behind and could not delete it ({reason}). "
-            "The account can write but not delete; remove the file by hand."
+            f"The check left {what} behind: deleting it failed ({reason}). {stays}"
         )
-        return f"wrote {name}, could not delete it"
-    return f"wrote and deleted {name}"
+        return False
+    return True
+
+
+def write_then_delete(
+    report: Report,
+    name: str,
+    write: Callable[[], Any],
+    delete: Callable[[], Any],
+    *,
+    stays: str = "Remove it by hand.",
+) -> str:
+    """An optional write test: write ``name``, then delete it. What may be left is named in a
+    warning with ``stays``: after a failed delete (not fatal: the account can write), and
+    after a write that failed part-way (the error then ends the check)."""
+    try:
+        write()
+    except BaseException:  # Ctrl-C and --deadline too: the write may be half done
+        report.warnings.append(
+            f"The write test stopped while writing {name}, so part of it may be left behind. "
+            + stays
+        )
+        raise
+    if clean_up(report, name, delete, stays):
+        return f"wrote and deleted {name}"
+    return f"wrote {name}, could not delete it"
 
 
 def rows_value(rows: Sequence[Sequence[Any]]) -> Any:
@@ -1139,7 +1159,7 @@ def check(ctx: Ctx) -> None:
         f"{path}: {len(data or b'')} bytes, {len(children)} children, version {stat.version}",
     )
     if settings["write_test"]:
-        ctx.report.step("write test", write_test(client, path))
+        ctx.report.step("write test", write_test(client, path, ctx.report))
     if ctx.show_info:
         ctx.probe(
             ctx.report.info,
@@ -1162,17 +1182,14 @@ def check(ctx: Ctx) -> None:
         )
 
 
-def write_test(client: Any, path: str) -> str:
+def write_test(client: Any, path: str, report: Report) -> str:
     """An ephemeral sequential znode disappears with the session even if delete fails."""
     base = path.rstrip("/") + "/toft-kit-"
     created = client.create(base, b"toft kit connection test", ephemeral=True, sequence=True)
-    try:
-        client.delete(created)
-    except Exception:  # noqa: BLE001 - reported in the step; the znode goes with the session
-        return (
-            f"created ephemeral znode {created}; could not delete it, it goes when the session ends"
-        )
-    return f"created and deleted ephemeral znode {created}"
+    stays = "It goes when the session ends."
+    if clean_up(report, f"ephemeral znode {created}", lambda: client.delete(created), stays):
+        return f"created and deleted ephemeral znode {created}"
+    return f"created ephemeral znode {created}; could not delete it"
 
 
 def _mode(client: Any) -> str:

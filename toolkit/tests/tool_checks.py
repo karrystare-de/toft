@@ -38,6 +38,36 @@ def expect(got, data, code, exit_code):
     assert (data["error"]["code"], got) == (code, exit_code), data
 
 
+def writes_nothing_case(module, env, driver, monkeypatch, tmp_path, writes, flag) -> None:
+    """A default run (--all, write test off) makes none of the ``writes`` calls (names of the
+    fake driver's recorded calls) and says which setting turns the write test on."""
+    isolate(monkeypatch, module, tmp_path)
+    code, data = run_json(module, env, driver, "--all")
+    assert code == 0, data
+    assert [c for c in driver.calls if c[0] in writes] == []
+    assert items(data, "permissions")["write_test"] == f"skipped (set {flag}=1)"
+
+
+def failed_delete_case(
+    module, env, driver, monkeypatch, tmp_path, reason, *, left=None, delete_call="delete"
+) -> str:
+    """With the write test on and the delete refused, the check still passes; the step says
+    the file stayed, and a warning names it, the ``reason`` and what to do. The file is
+    ``left``, or the name the fake driver's first ``delete_call`` call got. Returns it."""
+    isolate(monkeypatch, module, tmp_path)
+    code, data = run_json(module, env, driver)
+    assert code == 0, data
+    left = left or next(c[1] for c in driver.calls if c[0] == delete_call)
+    assert steps(data)["write test"] == f"wrote {left}, could not delete it"
+    assert [w for w in data["warnings"] if left in w and reason in w and "by hand" in w], data
+    return left
+
+
+def assert_warned(data, *parts: str) -> None:
+    """One warning holds every one of ``parts`` (what was left, why, what becomes of it)."""
+    assert [w for w in data["warnings"] if all(p in w for p in parts)], data["warnings"]
+
+
 def leaky_errors(secret: str = SECRET) -> list[str]:
     """Driver errors that echo ``secret`` inside a URL (percent-encoded, as in a URL's
     user:password@), inside a query string (form-encoded: a space is +) and inside a key=value

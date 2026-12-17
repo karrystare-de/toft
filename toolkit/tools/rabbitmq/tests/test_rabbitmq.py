@@ -7,6 +7,7 @@ import pytest
 from tool_checks import (
     NS,
     SECRET,
+    assert_warned,
     error_rule_case,
     expect,
     items,
@@ -190,9 +191,8 @@ def test_rabbitmq_a_failed_delete_names_the_queue_left(monkeypatch, tmp_path):
     env = RABBIT_ENV | {"RABBITMQ_WRITE_TEST": "1"}
     got, data = run(rabbitmq, env, driver, monkeypatch, tmp_path)
     assert got == 0, data
-    assert steps(data)["write test"].endswith(
-        "queue amq.gen-1; could not delete it, the broker drops it when the connection closes"
-    )
+    assert steps(data)["write test"].endswith("queue amq.gen-1; could not delete it")
+    assert_warned(data, "queue amq.gen-1", "ACCESS_REFUSED", "drops it when the connection closes")
 
 
 RULE_CASES = [

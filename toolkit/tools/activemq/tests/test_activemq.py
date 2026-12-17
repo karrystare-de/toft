@@ -22,7 +22,9 @@ activemq = load_script("activemq")
 AMQ_ENV = {"ACTIVEMQ_HOST": "amq.example", "ACTIVEMQ_USER": "app", "ACTIVEMQ_PASSWORD": SECRET}
 
 
-def amq_driver(error=None, send_error=None):
+def amq_driver(error=None, send_error=None, waiting=None):
+    """A fake stomp.py. ``waiting`` is someone else's message already on the destination: the
+    broker delivers it to the new subscriber before the test message."""
     calls = []
 
     class Connection:
@@ -49,6 +51,7 @@ def amq_driver(error=None, send_error=None):
 
         def subscribe(self, destination, id, ack, headers):
             calls.append(("subscribe", destination))
+            calls.append(("ack-mode", ack))
             self.listener.on_receipt(NS(headers={"receipt-id": headers["receipt"]}))
 
         def send(self, destination, body, headers):
@@ -57,7 +60,12 @@ def amq_driver(error=None, send_error=None):
                 self.listener.on_error(NS(headers={"message": send_error}, body=""))
                 return
             self.listener.on_receipt(NS(headers={"receipt-id": headers["receipt"]}))
-            self.listener.on_message(NS(body=body, headers={}))
+            if waiting:
+                self.listener.on_message(NS(body=waiting, headers={"ack": "m-1"}))
+            self.listener.on_message(NS(body=body, headers={"ack": "m-2"}))
+
+        def ack(self, id, transaction=None, receipt=None):
+            calls.append(("ack", id))
 
         def unsubscribe(self, id):
             pass
@@ -93,6 +101,26 @@ def test_activemq_tls_port_and_destination(monkeypatch, tmp_path):
     assert got == 0, data
     assert "ssl" in driver.calls and ("subscribe", "/queue/kit") in driver.calls
     assert ("connection", [("amq.example", 61614)]) in driver.calls
+
+
+def test_activemq_acknowledges_only_its_own_message(monkeypatch, tmp_path):
+    driver = amq_driver(waiting="an order for someone else")
+    env = AMQ_ENV | {"ACTIVEMQ_WRITE_TEST": "1", "ACTIVEMQ_DESTINATION": "/queue/orders"}
+    got, data = run(activemq, env, driver, monkeypatch, tmp_path)
+    assert got == 0, data
+    assert ("ack-mode", "client-individual") in driver.calls
+    assert [c for c in driver.calls if c[0] == "ack"] == [("ack", "m-2")]
+    assert steps(data)["write test"] == "sent and received one message on /queue/orders"
+
+
+def test_activemq_a_topic_test_reaches_every_subscriber(monkeypatch, tmp_path):
+    env = AMQ_ENV | {"ACTIVEMQ_WRITE_TEST": "1", "ACTIVEMQ_DESTINATION": "/topic/news"}
+    got, data = run(activemq, env, amq_driver(), monkeypatch, tmp_path)
+    assert got == 0, data
+    assert steps(data)["write test"] == (
+        "sent and received one message on /topic/news; every subscriber of the topic got it "
+        "too, and durable subscriptions keep it"
+    )
 
 
 @pytest.mark.parametrize(

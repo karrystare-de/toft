@@ -46,7 +46,7 @@ Linux bundles need glibc 2.17 or newer (RHEL 7 and later). Alpine is not support
 |---|---|
 | `MEMCACHED_HOST` | Server host name; list several, comma-separated, to probe each (host1:11211,host2). |
 | `MEMCACHED_PORT` | Port, default 11211. |
-| `MEMCACHED_USER` | Login for servers started with -Y (ASCII authentication file). Usually empty. |
+| `MEMCACHED_USER` | Login for servers started with -Y (ASCII authentication file); sent only when the server asks for it. Usually empty. |
 | `MEMCACHED_PASSWORD` | see `MEMCACHED_USER` above |
 | `MEMCACHED_TLS` | 1 for TLS (memcached 1.6 built with TLS, ElastiCache in-transit encryption). |
 | `MEMCACHED_CA` | CA bundle that signed the server certificate; MEMCACHED_VERIFY=0 skips the check. |
@@ -172,6 +172,7 @@ Network, TLS and setup errors every tool shares:
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
 - **No login by default:** most memcached servers have no auth. SASL needs the binary protocol, which this probe does not use; TLS works when the server has it on.
+- **A -Y login is sent only when asked:** it is a `set` of `user password`, which a server without -Y would store as a key. The probe sends it only after the server refuses a read with `unauthenticated`.
 - **ElastiCache:** enable in-transit encryption for TLS and use the configuration endpoint or each node.
 - **Write test** sets a key with a 60 second expiry and deletes it.
 <!-- notes: end -->

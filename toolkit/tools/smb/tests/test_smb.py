@@ -10,11 +10,12 @@ import pytest
 from tool_checks import (
     SECRET,
     error_rule_case,
+    failed_delete_case,
     items,
     leak_case,
     leaky_errors,
-    steps,
     untried_codes,
+    writes_nothing_case,
 )
 from tool_harness import isolate, load_script, run_json
 
@@ -101,23 +102,19 @@ def test_smb_bad_settings(env, code, monkeypatch, tmp_path):
 
 
 def test_smb_writes_nothing_by_default(monkeypatch, tmp_path):
-    isolate(monkeypatch, smb, tmp_path)
     driver = smb_driver()
-    code, data = run_json(smb, SMB_ENV, driver, "--all")
-    assert code == 0, data
-    assert [c for c in driver.calls if c[0] in ("open", "remove")] == []
-    assert items(data, "permissions")["write_test"] == "skipped (set SMB_WRITE_TEST=1)"
+    writes_nothing_case(
+        smb, SMB_ENV, driver, monkeypatch, tmp_path, ("open", "remove"), "SMB_WRITE_TEST"
+    )
 
 
 def test_smb_a_failed_delete_names_the_file_left(monkeypatch, tmp_path):
-    isolate(monkeypatch, smb, tmp_path)
     driver = smb_driver(remove_error=RuntimeError("STATUS_ACCESS_DENIED"))
-    code, data = run_json(smb, SMB_ENV | {"SMB_WRITE_TEST": "1"}, driver)
-    assert code == 0, data
-    left = next(c[1] for c in driver.calls if c[0] == "remove")
+    env = SMB_ENV | {"SMB_WRITE_TEST": "1"}
+    left = failed_delete_case(
+        smb, env, driver, monkeypatch, tmp_path, "STATUS_ACCESS_DENIED", delete_call="remove"
+    )
     assert left.startswith("\\\\fs01\\Public\\.toft-kit-")
-    assert steps(data)["write test"] == f"wrote {left}, could not delete it"
-    assert any(left in w for w in data["warnings"])
 
 
 RULE_CASES = [

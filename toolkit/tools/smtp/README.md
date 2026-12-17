@@ -53,7 +53,7 @@ Linux bundles need glibc 2.17 or newer (RHEL 7 and later). Alpine is not support
 | `SMTP_TOKEN` | xoauth2: an OAuth access token for SMTP_USER. |
 | `SMTP_FROM` | Optional sender and recipient test: MAIL FROM / RCPT TO, then cancel (nothing is sent). SMTP_FROM defaults to SMTP_USER. |
 | `SMTP_TEST_TO` | see `SMTP_FROM` above |
-| `SMTP_SEND_TEST` | Set to 1 to really send a short test message from SMTP_FROM to SMTP_TEST_TO. |
+| `SMTP_SEND_TEST` | Set to 1 to really send a short test message from SMTP_FROM to SMTP_TEST_TO. A sent message cannot be taken back. |
 | `SMTP_HELO` | Name to announce in EHLO, default this machine's name. |
 | `SMTP_CA` | CA bundle that signed the server certificate; SMTP_VERIFY=0 skips the check. |
 | `SMTP_VERIFY` | see `SMTP_CA` above |

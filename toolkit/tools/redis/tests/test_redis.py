@@ -9,6 +9,7 @@ import pytest
 from tool_checks import (
     NS,
     SECRET,
+    assert_warned,
     error_rule_case,
     expect,
     items,
@@ -200,9 +201,8 @@ def test_redis_a_failed_delete_names_the_key_left(monkeypatch, tmp_path):
     got, data = run(redis, env, driver, monkeypatch, tmp_path)
     assert got == 0, data
     key = next(c[1] for c in driver.calls if c[0] == "set")
-    assert steps(data)["write test"] == (
-        f"wrote and read {key}; could not delete it, it expires within 60s"
-    )
+    assert steps(data)["write test"] == f"wrote and read {key}; could not delete it"
+    assert_warned(data, key, "NOPERM this user", "It expires within 60 s.")
 
 
 RULE_CASES = [

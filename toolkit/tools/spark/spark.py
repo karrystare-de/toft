@@ -671,22 +671,42 @@ def probe(
             items.append(Item(name, classify_error(exc, rules, secrets).message, "error"))
 
 
-def write_then_delete(
-    report: Report, name: str, write: Callable[[], Any], delete: Callable[[], Any]
-) -> str:
-    """An optional write test: write ``name``, then delete it. A failed delete is not fatal
-    (the account can write), but the leftover is named in a warning so it can be removed."""
-    write()
+def clean_up(report: Report, what: str, delete: Callable[[], Any], stays: str) -> bool:
+    """Delete something a check made. A failure is not fatal: a warning names ``what``, the
+    reason and ``stays``, a sentence that says what becomes of it. True when deleted."""
     try:
         delete()
     except Exception as exc:  # noqa: BLE001 - reported as a warning
         reason = failure_reason(exc, report.secrets)
         report.warnings.append(
-            f"The write test left {name} behind and could not delete it ({reason}). "
-            "The account can write but not delete; remove the file by hand."
+            f"The check left {what} behind: deleting it failed ({reason}). {stays}"
         )
-        return f"wrote {name}, could not delete it"
-    return f"wrote and deleted {name}"
+        return False
+    return True
+
+
+def write_then_delete(
+    report: Report,
+    name: str,
+    write: Callable[[], Any],
+    delete: Callable[[], Any],
+    *,
+    stays: str = "Remove it by hand.",
+) -> str:
+    """An optional write test: write ``name``, then delete it. What may be left is named in a
+    warning with ``stays``: after a failed delete (not fatal: the account can write), and
+    after a write that failed part-way (the error then ends the check)."""
+    try:
+        write()
+    except BaseException:  # Ctrl-C and --deadline too: the write may be half done
+        report.warnings.append(
+            f"The write test stopped while writing {name}, so part of it may be left behind. "
+            + stays
+        )
+        raise
+    if clean_up(report, name, delete, stays):
+        return f"wrote and deleted {name}"
+    return f"wrote {name}, could not delete it"
 
 
 def rows_value(rows: Sequence[Sequence[Any]]) -> Any:
@@ -1199,24 +1219,16 @@ def livy_session(http: Http, settings: dict[str, Any], report: Report) -> str:
         if output.get("status") != "ok":
             raise RuntimeError(f"statement failed: {output.get('ename')}: {output.get('evalue')}")
     finally:
-        deleted = _delete_session(http, sid, report)
+        deleted = clean_up(
+            report,
+            f"Livy session #{sid}",
+            lambda: http.call("DELETE", f"/sessions/{sid}"),
+            f"Delete it by hand (DELETE /sessions/{sid}), or livy.server.session.timeout ends it.",
+        )
     seconds = time.monotonic() - started
     kind = state.get("kind", settings["session_kind"])
     done = f"session #{sid} ({kind}) ran 1 + 1 in {seconds:.0f}s"
     return f"{done}, deleted" if deleted else f"{done}; could not delete it"
-
-
-def _delete_session(http: Http, sid: Any, report: Report) -> bool:
-    try:
-        http.call("DELETE", f"/sessions/{sid}")
-    except Exception as exc:  # noqa: BLE001 - reported as a warning
-        report.warnings.append(
-            f"The session test could not delete Livy session #{sid} "
-            f"({failure_reason(exc, report.secrets)}). Delete "
-            f"it by hand (DELETE /sessions/{sid}), or livy.server.session.timeout ends it."
-        )
-        return False
-    return True
 
 
 def _wait(

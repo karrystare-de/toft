@@ -162,8 +162,10 @@ account may not run print "not visible" and do not fail the run. Passwords and t
 printed, and are scrubbed from driver errors, URLs and connection strings. Relative paths in
 `.env` are relative to the script's folder. Probes are read-only by default: a tool that can
 test writing (a file, a message, a key) does it only when you set its `*_WRITE_TEST=1` or
-`*_SEND_TEST=1` key, and deletes what it wrote; a failed delete is reported with the name of
-what was left. Tools that would send a password unencrypted (plain SMTP, IMAP, LDAP or FTP)
+`*_SEND_TEST=1` key, and deletes what it wrote. A failed delete, or a write that stops part-way,
+gives a warning that names what may be left, why, and what becomes of it. A message sent to a
+broker reaches its other subscribers, and a sent mail cannot be taken back; each tool's `.env`
+says so next to its write setting. Tools that would send a password unencrypted (plain SMTP, IMAP, LDAP or FTP)
 refuse with `PLAIN_PASSWORD` unless you set their `*_ALLOW_PLAIN=1`.
 
 The network pre-check honours `HTTPS_PROXY` and `NO_PROXY` for HTTP-based tools, and for HTTPS

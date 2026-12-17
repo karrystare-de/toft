@@ -599,18 +599,58 @@ def test_require_driver_native_library_failure(monkeypatch):
     assert err.value.code == "DRIVER_LOAD_FAILED" and "Visual C++" in err.value.hint
 
 
+def _refuse():
+    raise PermissionError("AccessDenied\nsecond line")
+
+
 def test_write_then_delete_reports_a_leftover():
     report = kc.Report()
-
-    def refuse():
-        raise PermissionError("AccessDenied")
-
-    result = kc.write_then_delete(report, "x.tmp", lambda: None, refuse)
+    result = kc.write_then_delete(report, "x.tmp", lambda: None, _refuse)
     assert result == "wrote x.tmp, could not delete it"
-    assert "x.tmp" in report.warnings[0] and "AccessDenied" in report.warnings[0]
+    assert report.warnings == [
+        "The check left x.tmp behind: deleting it failed (PermissionError: AccessDenied). "
+        "Remove it by hand."
+    ]
     assert kc.write_then_delete(kc.Report(), "y", lambda: None, lambda: None).startswith(
         "wrote and"
     )
+
+
+def test_write_then_delete_says_what_stays():
+    report = kc.Report()
+    kc.write_then_delete(report, "key k1", list, _refuse, stays="It expires within 60 s.")
+    assert report.warnings[0].endswith("(PermissionError: AccessDenied). It expires within 60 s.")
+
+
+def test_write_then_delete_names_what_a_failed_write_may_leave():
+    report = kc.Report()
+    deleted = []
+
+    def fail():
+        raise OSError("connection lost after 3 of 7 bytes")
+
+    with pytest.raises(OSError):
+        kc.write_then_delete(report, "x.tmp", fail, lambda: deleted.append(1))
+    assert report.warnings == [
+        "The write test stopped while writing x.tmp, so part of it may be left behind. "
+        "Remove it by hand."
+    ]
+    assert deleted == []
+
+
+def test_clean_up_names_the_reason_and_what_stays_without_a_secret():
+    report = kc.Report(secrets=[LONG_SECRET])
+
+    def refuse():
+        raise RuntimeError(f"NOPERM for {LONG_SECRET}")
+
+    assert kc.clean_up(report, "queue q1", refuse, "The broker drops it.") is False
+    assert report.warnings == [
+        "The check left queue q1 behind: deleting it failed (RuntimeError: NOPERM for ***). "
+        "The broker drops it."
+    ]
+    assert kc.clean_up(report, "queue q2", lambda: None, "-") is True
+    assert len(report.warnings) == 1
 
 
 # -- added in toft: flags, exit codes, the TLS pre-check and the standard library -------
