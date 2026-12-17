@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from kit_contract import forbidden_imports, kit_problems
+from kit_contract import forbidden_imports, kit_problems, shared_check_problems
 from kit_samples import write_sample_toolkit
 from toft_kit.bundle import build
 from toft_kit.catalog import KitSource, find_source, get_kit, list_kits
@@ -43,7 +43,9 @@ def toolkit(tmp_path_factory) -> Path:
 def kit_copy(toolkit, tmp_path):
     """A fresh copy of the sample toolkit, for a test that breaks one of its kits."""
     root = tmp_path / "toolkit"
-    shutil.copytree(toolkit, root)
+    # Without the bytecode an earlier check left: a break of the same length, written in the
+    # same second as the original, would otherwise load the original's cached bytecode.
+    shutil.copytree(toolkit, root, ignore=shutil.ignore_patterns("__pycache__"))
     return root
 
 
@@ -119,6 +121,20 @@ BREAKS = [
         "\ndef main(",
         "\n# --- kit common: begin ---\ndef main(",
         "does not carry the kit common block",
+    ),
+    (
+        TOOL,
+        "demo.py",
+        '"Check DEMO_HOST."',
+        '"Check the host."',
+        "the hint of RULES code UNKNOWN_DATABASE names no .env key",
+    ),
+    (
+        TOOL,
+        "demo.py",
+        '"Check DEMO_HOST."',
+        '"Check DEMO_HOST and DEMO_SERVICE."',
+        "the hint of RULES code UNKNOWN_DATABASE names DEMO_SERVICE, which .env does not have",
     ),
     (TOOL, ".env", "DEMO_USER=<user>", "DEMO_USER=scott", ".env sets DEMO_USER"),
     (TOOL, ".env", "DEMO_PORT=", "OTHER_PORT=", ".env keys must share one prefix"),
@@ -223,3 +239,21 @@ def test_nothing_in_the_toolkit_imports_toft():
         if (problems := forbidden_imports(path.read_text(encoding="utf-8"), TOFT))
     }
     assert own and found == {}
+
+
+def test_a_db_api_tool_must_import_every_shared_sql_check(tmp_path):
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_demo.py").write_text(
+        "from sql_checks import test_rules, tool_fixtures  # noqa: F401\n", encoding="utf-8"
+    )
+    problems = shared_check_problems(tests)
+    assert "test_demo.py imports sql_checks but not test_every_rule_code_is_tried" in problems
+    assert not any("test_rules" in problem for problem in problems)
+
+
+def test_a_tool_without_the_shared_sql_checks_needs_none(tmp_path):
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_demo.py").write_text("from tool_checks import SECRET\n", encoding="utf-8")
+    assert shared_check_problems(tests) == []

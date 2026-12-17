@@ -70,7 +70,7 @@ learn one tool and know them all.
    package = false
 
    [tool.kit]
-   title = "HiveServer2 connection check"
+   title = "HiveServer2 connection probe"
    summary = "Log in to HiveServer2, select 1, print databases."
    engine = "hiveserver2"
    script = "hiveserver2.py"
@@ -101,7 +101,7 @@ learn one tool and know them all.
      Messages never contain passwords, tokens, connection strings or bind values.
 5. **Write `.env`** with a comment above every key, empty values or `<placeholders>`.
 6. **Add the tool to the Tools table** in [`../README.md`](../README.md). The README generator
-   reads its "Checks" and "Also covers" columns.
+   reads its "Probes" and "Also covers" columns.
 7. **Generate the README:** `uv run python template/gen_readmes.py`. Then add 3 to 5
    hand-written notes, in `template/readme_notes.py` before the first run or between the
    notes markers in its `README.md` after: the questions people really ask, such as which
@@ -111,13 +111,20 @@ learn one tool and know them all.
    on `toolkit/tests/tool_harness.py` (`load_script`, `run_json`, `Recorder`, `FakeCursor`,
    `FakeConnection`, `FakeRequests`, `isolate`) and the helpers in
    `toolkit/tests/tool_checks.py`. A DB-API tool imports the shared checks from
-   `toolkit/tests/sql_checks.py` and only defines its `SPEC`:
+   `toolkit/tests/sql_checks.py` and only defines its `SPEC`. It imports every shared check,
+   since pytest runs only the ones a test file imports; the kit contract names any it leaves
+   out:
 
    ```python
    from sql_checks import (  # noqa: F401 (pytest collects the shared checks here)
+       test_denied_probe_is_not_visible,
+       test_every_rule_code_is_tried,
+       test_missing_and_placeholder_settings_exit_2,
        test_missing_driver_exit_4,
        test_ok_with_all_probes,
        test_rules,
+       test_secret_in_a_url_or_connection_string_is_scrubbed,
+       test_secret_scrubbed_from_driver_errors,
        tool_fixtures,
    )
    from tool_checks import SECRET
@@ -131,10 +138,12 @@ learn one tool and know them all.
    tool, rule = tool_fixtures("hiveserver2", SPEC)
    ```
 
-   Cover a good login with `--all`, each `RULES` code, missing settings, and that no secret
-   appears in the output. Tests run in parallel processes: never bind a port, close it and
-   use it later; use `toolkit/tests/ports.py` (`closed_port()`, `reported_port()`,
-   `serve_on_unused_port()`) and `toolkit/tests/loopback.py` instead.
+   Cover a good login with `--all`, each `RULES` code (`test_every_rule_code_is_tried` fails
+   on a code no case tries; `tool_checks.untried_codes` does the same for a tool's own rules
+   test), missing settings, and that no secret appears in the output, also inside a URL or a
+   connection string (`tool_checks.leaky_errors`). Tests run in parallel processes: never
+   bind a port, close it and use it later; use `toolkit/tests/ports.py` (`closed_port()`,
+   `reported_port()`, `serve_on_unused_port()`) and `toolkit/tests/loopback.py` instead.
 
 ## Checking a tool
 
@@ -156,7 +165,8 @@ uv run kit verify dist/<tool>-package-linux.zip     # checksum, placeholders, st
 The kit contract (`tests/kit_contract.py`) checks each kit's metadata, that every dependency
 has a floor and a cap, that the script imports only the standard library at its top level and
 never toft or `toft_kit`, its shared block, its `.env`, its README, its row in the toolkit
-README, and that `--help` works with plain Python and the shipped `.env` stops at exit 2.
+README, that each hint in a tool's `RULES` (or `KNOWN_ERRORS`) names one of its `.env` keys,
+and that `--help` works with plain Python and the shipped `.env` stops at exit 2.
 
 Then try the bundle as a user would, in a copy outside the repository:
 
@@ -186,12 +196,14 @@ values could be committed.
   (`ci.yml`) skips its steps for a change that touches only the toolkit and its workflows;
   `.github/scripts/ci_changes.py` decides, counting a moved file at both its old and new
   path, and a test keeps that list and the workflows' path filters in step.
-- **Live checks** (`.github/workflows/toolkit-live.yml`): real servers in containers. Only the
+- **Live runs** (`.github/workflows/toolkit-live.yml`): real servers in containers. Only the
   jobs that run a changed kit, or whose own steps changed, start. Add a job (or a step in the
   job for its family) if your tool's server runs in a container: one good run with `--all`,
   one wrong password (exit 3), and one bad setting (exit 2). Run the tool with
   `bash toolkit/template/live.sh <tool> <exit> [args...]`, which runs a fresh copy of it with
-  the step's `env` settings; the picker finds the kits a job runs by that call.
+  the step's `env` settings; the picker finds the kits a job runs by that call. Put
+  `LIVE_WAIT=<seconds>` before it for a service that is still starting: the run is retried
+  until it exits as expected or the time is up.
 
 ## How tools reach users
 

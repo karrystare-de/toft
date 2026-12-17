@@ -13,7 +13,9 @@
   Only the executor's module may dispatch as another module (`HandlerContext.dispatch_for`),
   to apply a job's writes as the plugin that asked for them, or get a planner that asks as
   one (`planner_for`); any other is NOT_EXECUTOR.
-- An archived tenant refuses every S1 and S2 operation (TENANT_ARCHIVED), a child's too.
+- An operation needs a tenant unless it says otherwise (`needs_tenant`): without one it is
+  TENANT_REQUIRED, and an archived tenant refuses it at S1 and S2 (TENANT_ARCHIVED), a
+  child's too (`refuse_by_tenant`, which the planner applies to what it plans).
 - A `runs_in="runtime"` operation has its params built and its run recorded as any call,
   then goes to the executor that one module provides (`ModuleSpec.executor`) instead of to
   its handler; without one it is refused with NO_EXECUTOR.
@@ -40,6 +42,7 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.params import GLOBAL_FLAG_NAMES, global_flag_clashes, parse, sanitize
+from toft.core.tenant import tenant_required
 from toft.dispatch.executor import Executor, RuntimeCall
 from toft.dispatch.handler import (
     Handler,
@@ -204,10 +207,15 @@ class Dispatcher:
             return cls
 
     def refuse_by_tenant(self, cls: type[Handler]) -> None:
-        """Raise if this tenant refuses a call of `cls` before it runs: TENANT_ARCHIVED for
-        one that could change an archived tenant (any tier but S0). The planner applies it to
-        the children and writes it plans, as a call of them would be refused."""
-        if self.tenant is not None and self.tenant.archived and cls.safety_tier != "S0":
+        """Raise if this Dispatcher's tenant refuses a call of `cls` before it runs, unless
+        `cls` needs no tenant: TENANT_REQUIRED when there is none, TENANT_ARCHIVED for one
+        that could change an archived tenant (any tier but S0). The planner applies it to the
+        children and writes it plans, as a call of them would be refused."""
+        if not cls.needs_tenant:
+            return
+        if self.tenant is None:
+            raise tenant_required()  # the tenant list is not read: a damaged one is not this call's
+        if self.tenant.archived and cls.safety_tier != "S0":
             raise tenant_archived(self.tenant.name, cls.name)
 
     def planner_for(

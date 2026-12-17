@@ -45,6 +45,7 @@ from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.names import WINDOWS_NAME_RULE, name_problem
 from toft.core.params import Params, parse
+from toft.core.tenant import tenant_required
 from toft.dispatch.connectors import platform_owners
 from toft.dispatch.handler import Handler, HandlerContext
 from toft.dispatch.wire import fields_to_json, to_json
@@ -143,13 +144,7 @@ class Plan:
         tenant and works in its call's temp scope: TENANT_REQUIRED or TEMP_REQUIRED when the
         plan has none."""
         if self.tenant is None:
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "TENANT_REQUIRED",
-                f"{operation} runs in a runtime, which works for a tenant, and none is chosen",
-                "Run the call in a tenant: toft --tenant NAME, or toft.init(tenant=NAME). "
-                "Make the first with: toft tenant create NAME",
-            )
+            raise tenant_required()
         if self.temp is None:
             raise HandlerError(
                 ErrorCategory.INTERNAL,

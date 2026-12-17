@@ -292,6 +292,7 @@ class Acts(Handler):
 class ExecLend(Lend):
     name = "exec.lend"
     module = "exec"
+    needs_tenant = False  # so a test can plan on a Dispatcher with no tenant too
 
 
 EXEC = ModuleSpec("exec", ModuleConfig, (Acts, ExecLend), executor=lambda context: None)
@@ -803,7 +804,7 @@ def test_a_plan_with_no_temp_scope_or_no_tenant_builds_no_ticket(d, marker):
     assert no_tenant.tenant is None and no_tenant.environment is None
     e = error_of(lambda: no_tenant.ticket(operation="fake.bare", params={}, configs={}))
     assert (e.code, e.category) == ("TENANT_REQUIRED", ErrorCategory.INVALID_INPUT)
-    assert "toft tenant create NAME" in e.hint
+    assert "toft --tenant NAME" in e.hint
 
 
 def test_the_plan_time_is_mains_local_time_when_planning_started(d, monkeypatch):

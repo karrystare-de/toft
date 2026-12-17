@@ -24,7 +24,7 @@ from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, quote, unquote, urlsplit
+from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, urlsplit
 
 EXIT_OK, EXIT_FAILED, EXIT_INPUT, EXIT_REFUSED, EXIT_DRIVER = 0, 1, 2, 3, 4
 EXIT_INTERRUPTED = 130
@@ -40,7 +40,9 @@ _PLACEHOLDER = re.compile(r"^<[^<>]+>$")
 _TRUE = ("1", "true", "yes", "on")
 _FALSE = ("0", "false", "no", "off")
 _SECRET_NAME = re.compile(r"(password|passwd|pwd|secret|token|apikey|accountkey|accesskey|sig)$")
-_PAIR = re.compile(r"""(?:^|[;\s&])([A-Za-z][\w.\- ]*?)\s*=\s*('[^']*'|"[^"]*"|[^;\s&]+)""")
+# key=value pairs in a connection string or a query string; a query may follow a path
+# with no scheme, as in md:shop?motherduck_token=...
+_PAIR = re.compile(r"""(?:^|[;\s&?])([A-Za-z][\w.\- ]*?)\s*=\s*('[^']*'|"[^"]*"|[^;\s&]+)""")
 
 # (regex searched in "<ExceptionType>: <message>", code, exit code, message, hint)
 Rule = tuple[str, str, int, str, str]
@@ -108,7 +110,12 @@ def embedded_secrets(value: str) -> list[str]:
             with contextlib.suppress(ValueError):
                 parts = urlsplit(part.strip())
                 if parts.password:
-                    found += [parts.password, unquote(parts.password)]
+                    # Drivers decode user info with unquote or unquote_plus (+ is a space).
+                    found += [
+                        parts.password,
+                        unquote(parts.password),
+                        unquote_plus(parts.password),
+                    ]
                 for name, val in parse_qsl(parts.query):
                     if _SECRET_NAME.search(re.sub(r"[^a-z]", "", name.lower())):
                         found.append(val)
@@ -122,9 +129,9 @@ def embedded_secrets(value: str) -> list[str]:
 def scrub(text: str, secrets: Sequence[str]) -> str:
     for secret in sorted(secrets, key=len, reverse=True):
         if secret and len(secret) >= MIN_SCRUB_LENGTH:
-            text = text.replace(secret, "***")
-            if quote(secret, safe="") != secret:
-                text = text.replace(quote(secret, safe=""), "***")
+            # The secret as typed, and as a URL path (%20) or a query string (+) carries it.
+            for form in dict.fromkeys((secret, quote(secret, safe=""), quote_plus(secret))):
+                text = text.replace(form, "***")
     return text
 
 
