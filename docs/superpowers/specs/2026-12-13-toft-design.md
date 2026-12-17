@@ -1652,6 +1652,21 @@ toft's uv calls as the index does), never in the path:
   login and password the index and proxy variables hold. When one is found, both files are
   put back as they were before the call, and the call fails with `UV_WROTE_SECRET`.
 
+A project's own code never runs with the index variables *(ticket 38 review)*. toft's sync
+runs in steps. With them, `uv sync --no-install-local` locks and installs every package but
+the project's own (the project, its workspace members, its path sources), and
+`uv pip install` puts their build backends (`[build-system] requires`, and `editables`) in
+the venv. Then, with none of them and offline, `uv sync --frozen --offline
+--no-build-isolation` builds and installs the project's own packages and drops the backends.
+`storage.uv` refuses `uv sync`, `uv build` and a `uv pip install` of a folder or sdist of
+this machine, and runs `add`, `remove` and `version` with `--no-sync`, then toft's sync.
+Known limits, where code that is not toft's still runs with the variables *(call)*:
+- a dependency published only as an sdist is built in the first step: its `setup.py` or
+  build backend can read them. `--no-build` would close this, but a package with no wheel
+  could then not be installed at all;
+- uv builds the project itself to lock it when its metadata is dynamic
+  (`dynamic = ["version"]`), in `lock`, `add`, `remove`, `tree`, `export` and the first step.
+
 ### The worker: running one ticket
 
 `python -m toft.worker` is part of the main package, so every runtime has it.

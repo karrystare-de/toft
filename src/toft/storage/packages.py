@@ -15,6 +15,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from toft.contracts import Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import plain_packages
 from toft.core.params import Params
@@ -24,6 +25,7 @@ from toft.storage.catalog import ScopeRow
 from toft.storage.configs import PYTHON_VERSION
 from toft.storage.projects import (
     PROJECT_FIELD,
+    PYTHON_FILE,
     VENV,
     ProjectFolder,
     ProjectHandler,
@@ -86,7 +88,7 @@ class PinParams(Params):
 class PackageHandler(ProjectHandler):
     """What the package operations share: the project, what is refused before anything
     starts (`before`), then uv on the project's own Python (`act`), each failure UV_FAILED
-    with uv's reason."""
+    (or SYNC_FAILED) with uv's reason, and its exit code in the report."""
 
     def on_handle(self, request: Request) -> Outcome:
         p = request.params
@@ -94,8 +96,18 @@ class PackageHandler(ProjectHandler):
         root = scopes.checked_folder(self.tenant, row.name)
         first = self.before(p, row, self.folder(row, root))
         project = self.prepare(row, root)
-        report = self.act(p, project, first)
+        try:
+            report = self.act(p, project, first)
+        except uv.UvFailed as e:
+            failed = {"scope": row.name, **self.call_report(p, first), "exit_code": e.exit_code}
+            return Outcome(
+                status=Status.FAILED, report=failed, errors=(e.issue(),), warnings=project.warnings
+            )
         return Outcome(report={"scope": row.name, **report}, warnings=project.warnings)
+
+    def call_report(self, p: Any, first: Any) -> dict[str, Any]:
+        """What a failed call's report says of the call, before uv's exit code."""
+        return {}
 
     def before(self, p: Any, row: ScopeRow, folder: ProjectFolder) -> Any:
         """What the call asks, refused when it would reach beyond the project: before
@@ -117,6 +129,17 @@ class PackageHandler(ProjectHandler):
         self.uv_on_project(project, command, "--no-sync", *p.packages)
         code = uv.sync(self, project)
         return {"packages": list(p.packages), "exit_code": code}
+
+    def uv_json(self, project: uv.Project, words: list[str], failed: uv.Failed) -> Any:
+        """uv `words`, whose answer on stdout is JSON: the answer, None when it is not."""
+        with tempfile.TemporaryFile(dir=project_temp(self.tenant, project.row)) as out:
+            uv.run_uv(self, project, words, failed, stdout=out)
+            out.seek(0)
+            answer = out.read()
+        try:
+            return json.loads(answer.decode("utf-8"))
+        except ValueError:  # not UTF-8, not JSON
+            return None
 
     def venv_python(self, project: uv.Project) -> Path:
         """The Python of the project's own venv, which `uv pip` acts on: VENV_MISSING before
@@ -155,6 +178,9 @@ class Uv(PackageHandler):
     def before(self, p: UvParams, row: ScopeRow, folder: ProjectFolder) -> uv.UvCommand:
         return uv.allowed_command(p.args, folder, row.name)
 
+    def call_report(self, p: UvParams, first: uv.UvCommand) -> dict[str, Any]:
+        return {"command": first.name}
+
     def act(self, p: UvParams, project: uv.Project, first: uv.UvCommand) -> dict[str, Any]:
         command = first
         given: list[str] = []
@@ -164,9 +190,13 @@ class Uv(PackageHandler):
             given += ["--project", str(project.root)]
         if command.on_venv:
             given += ["--python", str(self.venv_python(project))]
+        if command.name in uv.SYNCING and "--no-sync" not in command.options:
+            given.append("--no-sync")  # toft syncs: the project's code never sees the index
         words = [*command.words, *given, *command.rest]
         failed = partial(uv.uv_failed, project.scope, command.name)
         code = uv.run_uv(self, project, words, failed)
+        if command.name in ("add", "remove") and not {"--no-sync", "--frozen"} & command.options:
+            uv.sync(self, project)
         return {"command": command.name, "exit_code": code}
 
 
@@ -249,22 +279,17 @@ class Outdated(PackageHandler):
         python = self.venv_python(project)
         words = ["pip", "list", "--python", str(python), "--outdated", "--format", "json"]
         failed = partial(uv.uv_failed, project.scope, "pip list --outdated")
-        with tempfile.TemporaryFile(dir=project_temp(self.tenant, project.row)) as out:
-            code = uv.run_uv(self, project, words, failed, stdout=out)
-            out.seek(0)
-            answer = out.read()
-        return {"packages": _outdated(answer), "exit_code": code}
+        return {"packages": _outdated(self.uv_json(project, words, failed)), "exit_code": 0}
 
 
-def _outdated(answer: bytes) -> list[dict[str, Any]]:
+def _outdated(listed: Any) -> list[dict[str, Any]]:
     """`uv pip list --outdated --format json` as name, installed and newest, by name."""
     try:
-        listed = json.loads(answer.decode("utf-8"))
         packages = [
             {"name": p["name"], "installed": p["version"], "newest": p["latest_version"]}
             for p in listed
         ]
-    except (ValueError, TypeError, KeyError):
+    except (TypeError, KeyError):
         raise HandlerError(
             ErrorCategory.EXTERNAL,
             "UV_OUTPUT_UNREADABLE",
@@ -284,10 +309,37 @@ class PythonPin(PackageHandler):
     history_keys = ("python", "exit_code")
 
     def act(self, p: PinParams, project: uv.Project, first: None) -> dict[str, Any]:
+        self.refuse_unknown_python(project, p.python)
+        version = project.files / PYTHON_FILE
+        kept = version.read_bytes() if version.is_file() else None
         failed = partial(uv.uv_failed, project.scope, "python pin")
         uv.run_uv(self, project, ["python", "pin", p.python], failed)
         pinned = dataclasses.replace(project, python=self.python(project.row))  # uv's own
-        return {"python": pinned.python, "exit_code": uv.sync(self, pinned)}
+        try:
+            code = uv.sync(self, pinned)
+        except uv.UvFailed as e:  # the pin goes back: the project is left as it was
+            if kept is None:
+                version.unlink(missing_ok=True)
+            else:
+                version.write_bytes(kept)
+            hint = f"toft put {PYTHON_FILE} back to {project.python}. {e.hint}"
+            raise uv.UvFailed(e.code, e.message, hint, e.exit_code) from None
+        return {"python": pinned.python, "exit_code": code}
+
+    def refuse_unknown_python(self, project: uv.Project, python: str) -> None:
+        """PYTHON_NOT_FOUND when no Python answers `python`, installed or to download: uv
+        would pin it, then fail to sync on it."""
+        words = ["python", "list", python, "--output-format", "json"]
+        failed = partial(uv.uv_failed, project.scope, "python list")
+        if self.uv_json(project, words, failed):
+            return
+        raise HandlerError(
+            ErrorCategory.NOT_FOUND,
+            "PYTHON_NOT_FOUND",
+            f"no Python {python} is installed or can be downloaded",
+            f"See which there are: toft storage uv {project.scope} -- python list. Then pin "
+            f"one: toft storage python_pin {project.scope} 3.13.",
+        )
 
 
 HANDLERS = (Uv, Add, Remove, Sync, Lock, Upgrade, Outdated, PythonPin)

@@ -362,7 +362,7 @@ no folder and no `.git`.
 ### Running things in a project
 
 `toft storage run SCOPE TASK [ARGS...]` runs a `[tool.toft.tasks]` entry in the project's
-folder and venv; the words after the task are passed on. toft first runs its own
+folder and venv; the words after the task are passed on. toft first runs its own sync,
 `uv sync --python VERSION --project ROOT`, with the version from the project's
 `.python-version` (`3.12` or `3.12.4`; anything else, or no file, is `BAD_PROJECT`), then
 `uv run --no-sync --project ROOT -- COMMAND`. A sync that fails is `SYNC_FAILED`, and no task
@@ -412,7 +412,19 @@ its shape, or a long random piece of letters and digits) is refused before uv st
 (`INDEX_TOKEN_IN_PATH`): give the login in the URL's user part
 (`https://user:token@host/simple`) or as `UV_INDEX_<NAME>_PASSWORD`. As a backstop, after
 each uv call toft searches `pyproject.toml` and `uv.lock` for the index's logins; it puts
-both back as they were and fails with `UV_WROTE_SECRET` when it finds one. No `TOFT_*` variable, no
+both back as they were and fails with `UV_WROTE_SECRET` when it finds one.
+
+**The project's code never sees the index.** toft's sync runs in steps: with main's index
+variables, `uv sync --no-install-local` locks and installs every package but the project's
+own (the project, its workspace members, its path sources), and `uv pip install` puts their
+build backends (`[build-system] requires`, and `editables`) in the venv; then, with none of
+them and offline, `uv sync --frozen --offline --no-build-isolation` builds and installs the
+project's own packages, and drops the backends. So a build hook in the project never reads
+the index's login. Two things still run with the variables: a dependency published only as
+an sdist is built in the first step, and uv builds the project itself to lock it when its
+metadata is dynamic (`dynamic = ["version"]`).
+
+No `TOFT_*` variable, no
 session token, no `VIRTUAL_ENV`, no `PYTHON*` and no `GIT_*` gets through. `ProjectConfig`
 refuses an `env` or `secrets` name toft reserves (`TOFT_*`, `UV_*`, `PYTHON*`, `LD_*`,
 `DYLD_*`, or one of the system variables) with `INVALID_CONFIG`, and a hand-edited
@@ -436,30 +448,34 @@ toft storage uv work/fx -- export -o requirements.txt
 | Operation | Tier | What uv runs |
 |---|---|---|
 | `add SCOPE PKG...`, `remove SCOPE PKG...` | S1 | `uv add` / `uv remove --no-sync`, then toft's sync |
-| `sync SCOPE` | S1 | `uv sync --python VERSION --project ROOT`, the same call a task makes first |
+| `sync SCOPE` | S1 | toft's own sync, the same one a task runs first (see "The project's code never sees the index") |
 | `lock SCOPE` | S1 | `uv lock` |
 | `upgrade SCOPE [PKG...]` | S1 | `uv lock --upgrade` (or `--upgrade-package PKG` each), then toft's sync |
 | `outdated SCOPE` | S0 | `uv pip list --outdated` on the project's venv (`VENV_MISSING` before a sync) |
-| `python_pin SCOPE PYTHON` | S1 | `uv python pin PYTHON` (`3.13` or `3.13.1`; uv refuses one outside `requires-python`), then toft's sync |
+| `python_pin SCOPE PYTHON` | S1 | `uv python pin PYTHON` (`3.13` or `3.13.1`; uv refuses one outside `requires-python`), then toft's sync. A version no Python answers, installed or to download, is `PYTHON_NOT_FOUND` before anything changes; a sync that fails puts the old pin back |
 | `uv SCOPE ARGS...` | S1 | any uv command that stays on the project (below) |
 
 Each runs in the project's folder with the run's clean variables, `UV_NO_CONFIG=1` (so no
 `uv.toml` of yours or the project's applies), the project's Python from `.python-version`,
 and the package index from main's variables; never the package store. A package is a plain
 requirement (`polars`, `'httpx>=0.27'`): a URL, a path, an option or toft itself is
-`INVALID_PARAMS`. The report and run history keep uv's exit code; a uv command that fails is
-`UV_FAILED` (`SYNC_FAILED` for the sync) with the code and uv's reason, redacted, and its
+`INVALID_PARAMS`. The report and run history keep uv's exit code, when it fails too; a uv
+command that fails is `UV_FAILED` (`SYNC_FAILED` for the sync) with the code and uv's reason, redacted, and its
 full output stays above and in the run's log. With no package in a terminal, `add` and
 `remove` ask for one.
 
 **`storage.uv` runs uv on the project alone.** Its first word is a uv command (an option
 there is `INVALID_PARAMS`), and toft adds the project and its Python where the command takes
-them (`uv pip` acts on the project's venv). It may run `add`, `remove`, `sync`, `lock`,
-`tree`, `export`, `version`, `build`, `pip` (`list`, `show`, `freeze`, `tree`, `check`,
-`install`, `uninstall`), `python` (`list`, `find`, `pin`, `dir`), `workspace` and `help`.
+them (`uv pip` acts on the project's venv). It may run `add`, `remove`, `lock`, `tree`,
+`export`, `version`, `pip` (`list`, `show`, `freeze`, `tree`, `check`, `install`,
+`uninstall`), `python` (`list`, `find`, `pin`, `dir`), `workspace` and `help`. `add`,
+`remove` and `version` run with `--no-sync`, and `add` and `remove` then run toft's own sync
+(unless you gave `--no-sync` or `--frozen`).
 Anything else is `UV_COMMAND_REFUSED`, before anything starts: `uv tool`, `uv self`,
 `uv cache`, `uv python install`/`uninstall`, `uv run` (use `toft storage run`), `uv venv`
-(use `toft storage sync`), `uv pip compile`/`sync`, and a command toft does not know. So are
+and `uv sync` (use `toft storage sync`), `uv build` and a `uv pip install` of a folder or an
+sdist of this machine (each would build the project's own code with main's index variables;
+a wheel's path is fine), `uv pip compile`/`sync`, and a command toft does not know. So are
 the options that reach beyond the project: an index (`--index-url`, `--index`,
 `--find-links`; it comes from main's variables), `--emit-index-url` (it would copy the
 index's login into a file), `--target`, `--prefix`, `--system`, `--user`, `--active`,
@@ -556,6 +572,7 @@ the trash and of copies come with the operations that read them.
 | `BAD_PROJECT` | The project's `pyproject.toml` breaks a rule of `[tool.toft]`, or its `.python-version` is missing or holds no single version. |
 | `TASK_REQUIRED`, `TASK_NOT_FOUND` | No task given, or one the project lacks; the hint names its tasks. |
 | `SYNC_FAILED` | toft's `uv sync` could not make or sync the project's venv; the message has uv's exit code and reason, its full output is above, and no task ran. |
+| `PYTHON_NOT_FOUND` | `python_pin` was given a version no Python answers, installed or to download; nothing changed. `toft storage uv SCOPE -- python list` lists them. |
 | `UV_FAILED` | A uv command exited with an error; the message has its exit code and reason, its full output is above. |
 | `UV_COMMAND_REFUSED` | `storage.uv` was given a command or option that reaches beyond the project; nothing started. The hint names what it may run. |
 | `UV_CONFIG_REFUSED` | The project's `pyproject.toml` or `uv.toml` points uv beyond the project; the message names the keys. |

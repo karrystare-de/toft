@@ -13,6 +13,7 @@ refused, whatever a later uv adds. The option lists are uv 0.13's, for the comma
 from __future__ import annotations
 
 import os
+import posixpath
 import re
 import tomllib
 from collections import deque
@@ -26,13 +27,16 @@ from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.redact import REDACT_MIN, Scrubber, forms, redact
 from toft.core.scoped_paths import ScopedPath
+from toft.storage import template
 from toft.storage.catalog import ScopeRow
 from toft.storage.configs import PROXY_VARIABLES, UV_INDEX_VARIABLES
 
 # -- commands --------------------------------------------------------------------------------
 
 # uv's commands that act on the project in the folder they run in
-PROJECT_COMMANDS = ("add", "remove", "sync", "lock", "tree", "export", "version", "build")
+PROJECT_COMMANDS = ("add", "remove", "lock", "tree", "export", "version")
+# what syncs the venv itself unless told not to: storage.uv tells it, and syncs as toft does
+SYNCING = ("add", "remove", "version")
 # a group's commands, each on the project's own venv (pip), its pin (python) or its
 # workspace's members
 GROUPS: dict[str, tuple[str, ...]] = {
@@ -44,6 +48,11 @@ ALLOWED = f"{', '.join(PROJECT_COMMANDS)}, help, " + ", ".join(
     f"{group} ({', '.join(subs)})" for group, subs in GROUPS.items()
 )
 SHARED_PYTHONS = "it changes the Pythons every project shares"
+# why uv's own sync, build or install of the project's code is refused
+RUNS_PROJECT_CODE = (
+    "uv would build the project's own code with main's index variables, which that code must "
+    "never see"
+)
 REQUIREMENT_FILE = (
     "uv reads more from a requirement file (options, an index, paths) than toft looks into"
 )
@@ -53,6 +62,8 @@ REFUSED_COMMANDS = {
     "self": "it changes uv itself",
     "cache": "it acts on uv's cache, which every project shares",
     "run": "a command runs in the project as one of its tasks",
+    "sync": RUNS_PROJECT_CODE,
+    "build": RUNS_PROJECT_CODE,
     "init": "toft makes a project",
     "venv": "toft makes the project's venv when it syncs it",
     "auth": "the index's login comes from main's variables",
@@ -71,6 +82,8 @@ INSTEAD = {
     "run": "To run a command in the project, make it a project task and run it: toft "
     "storage run {scope} TASK.",
     "venv": "toft storage sync {scope} makes the project's venv.",
+    "sync": "toft storage sync {scope} syncs the venv: it installs the project's own code "
+    "offline, without main's index variables.",
     "init": "toft storage create NAME --kind project makes a project.",
     "format": "toft storage format {scope} formats it.",
     "python install": "A sync installs the Python the project pins: toft storage python_pin "
@@ -291,10 +304,10 @@ def _options_given(
         at += 1
         if word == "--":  # what follows is the command's own words
             for rest in words[at:]:
-                _refuse_reaching_value(rest, None, folder, scope)
+                _refuse_reaching_value(rest, None, folder, scope, command)
             break
         if not word.startswith("-") or word == "-":
-            _refuse_reaching_value(word, None, folder, scope)
+            _refuse_reaching_value(word, None, folder, scope, command)
             continue
         for option, value in _options(word, command, scope):
             _refuse_option(option, command, scope)
@@ -305,7 +318,7 @@ def _options_given(
             if value is None and _takes_value(option) and not following.startswith("-"):
                 value, at = following, at + 1
             if value is not None:
-                _refuse_reaching_value(value, option, folder, scope)
+                _refuse_reaching_value(value, option, folder, scope, command)
     return frozenset(given)
 
 
@@ -343,12 +356,15 @@ def _refuse_option(option: str, command: str, scope: str) -> None:
         raise _refused(f"pass the option {option} to uv", why, scope)
 
 
-def _refuse_reaching_value(value: str, option: str | None, folder: Folder, scope: str) -> None:
-    """A word given to uv: a local file URL is refused, a network URL passes (a package's
-    `name @ URL` too), and a path must stay in the project: a path option's value, a
-    `--python` that names a file, and a plain word that looks like a path or names an entry
-    of the project's folder. Other options' values (`--config-settings-package x:y=z`) are
-    no paths."""
+def _refuse_reaching_value(
+    value: str, option: str | None, folder: Folder, scope: str, command: str
+) -> None:
+    """A word given to uv `command`: a local file URL is refused, a network URL passes (a
+    package's `name @ URL` too), and a path must stay in the project: a path option's value,
+    a `--python` that names a file, and a plain word that looks like a path or names an
+    entry of the project's folder. `uv pip install` takes no path but a wheel's: it would
+    build the rest. Other options' values (`--config-settings-package x:y=z`) are no
+    paths."""
     if EXPANSION.search(value):
         raise _refusal(
             f"a word holds a variable ({EXPANSION_SAID}) that uv would fill in from outside "
@@ -370,6 +386,10 @@ def _refuse_reaching_value(value: str, option: str | None, folder: Folder, scope
     if path and not folder.inside(target):
         named = f"the path given to {option}" if option else "a path given to uv"
         raise _refusal(f"{named} leads outside the project's folder", scope)
+    builds = option in (None, "--editable") and not target.lower().endswith(".whl")
+    if path and command == "pip install" and builds:
+        what = "install the project's own code with uv pip install"
+        raise _refused(what, RUNS_PROJECT_CODE, scope, INSTEAD["sync"])
 
 
 def network_url(text: str) -> bool:
@@ -410,7 +430,8 @@ PIP_SETTINGS = REACHING_SETTINGS | {"target", "prefix", "python", "system", "bre
 REQUIREMENT_LISTS = ("dev-dependencies", "constraint-dependencies", "override-dependencies",
                      "build-constraint-dependencies")  # fmt: skip
 # what uv writes in a project: each must be the project's own, never a link out of it
-UV_WRITES = (".venv", "uv.lock", "dist")
+VENV = ".venv"
+UV_WRITES = (VENV, "uv.lock", "dist")
 # what a [[tool.uv.index]] table that names main's index may say: uv add writes these
 INDEX_KEYS = frozenset({"name", "url", "default", "explicit"})
 
@@ -429,26 +450,32 @@ def refuse_reaching_settings(
     keys = reaching_settings(pyproject, uv_toml, folder, main_indexes(index))
     keys += [name for name in UV_WRITES if not folder.inside(name)]
     if keys:
-        raise HandlerError(
-            ErrorCategory.PERMISSION,
-            "UV_CONFIG_REFUSED",
-            f"what uv reads in {scope} points beyond the project: {', '.join(keys)}",
-            f"Change or remove each in the project's folder (toft storage show {scope} gives "
-            "it). toft takes the index from main's variables (UV_INDEX_URL, UV_INDEX): a "
-            "[[tool.uv.index]] table stays only when it names an index main's variables give, "
-            "by its URL without a login, as uv add writes it. toft keeps "
-            "uv's cache and Pythons where main's uv keeps them, and installs a package of the "
-            "project's own from a folder inside it ([tool.uv.sources] name = { path = "
-            '"libs/name" }). .venv, uv.lock and dist must be the project\'s own folders and '
-            "files, not links.",
-        )
+        raise config_refused(scope, keys)
+
+
+def config_refused(scope: str, keys: Sequence[str]) -> HandlerError:
+    """UV_CONFIG_REFUSED, naming the `keys` of what uv reads in the project, never their
+    values."""
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "UV_CONFIG_REFUSED",
+        f"what uv reads in {scope} points beyond the project: {', '.join(keys)}",
+        f"Change or remove each in the project's folder (toft storage show {scope} gives "
+        "it). toft takes the index from main's variables (UV_INDEX_URL, UV_INDEX): a "
+        "[[tool.uv.index]] table stays only when it names an index main's variables give, "
+        "by its URL without a login, as uv add writes it. toft keeps "
+        "uv's cache and Pythons where main's uv keeps them, and installs a package of the "
+        "project's own from a folder inside it ([tool.uv.sources] name = { path = "
+        '"libs/name" }). .venv, uv.lock and dist must be the project\'s own folders and '
+        "files, not links.",
+    )
 
 
 def reaching_settings(
     pyproject: Mapping[str, Any],
     uv_toml: Mapping[str, Any] | None,
     folder: Folder,
-    indexes: Mapping[str, str | None],
+    indexes: Mapping[str, frozenset[str | None]],
 ) -> list[str]:
     """The keys of a project's `pyproject.toml` (and its `uv.toml`) that would take uv beyond
     the project in `folder`, by name: the settings above; any value holding a variable uv
@@ -480,16 +507,18 @@ def reaching_settings(
     return list(dict.fromkeys(keys))
 
 
-def _reaching(settings: Mapping[str, Any], indexes: Mapping[str, str | None]) -> list[str]:
+def _reaching(
+    settings: Mapping[str, Any], indexes: Mapping[str, frozenset[str | None]]
+) -> list[str]:
     """The keys of `settings` (`[tool.uv]`, a `uv.toml`) that set where uv goes: an `index`
     table only when it names an index main's variables do not give (`indexes`)."""
     found = sorted(REACHING_SETTINGS & settings.keys())
     return [k for k in found if k != "index" or _names_other_index(settings[k], indexes)]
 
 
-def _names_other_index(tables: Any, indexes: Mapping[str, str | None]) -> bool:
+def _names_other_index(tables: Any, indexes: Mapping[str, frozenset[str | None]]) -> bool:
     """Whether `[[tool.uv.index]]` reaches beyond main's indexes (`indexes`: URL without a
-    login or a trailing `/`, to its name): each table must hold `name`, `url`, `default` and
+    login or a trailing `/`, to its names): each table must hold `name`, `url`, `default` and
     `explicit` alone, its URL one of main's with no login, and its name, if any, main's."""
     if not isinstance(tables, list):
         return True
@@ -501,15 +530,15 @@ def _names_other_index(tables: Any, indexes: Mapping[str, str | None]) -> bool:
             return True
         name = table.get("name")
         given = url.rstrip("/")
-        if given not in indexes or name not in (None, indexes[given]):
+        if given not in indexes or (name is not None and name not in indexes[given]):
             return True
     return False
 
 
-def main_indexes(index: Mapping[str, str]) -> dict[str, str | None]:
+def main_indexes(index: Mapping[str, str]) -> dict[str, frozenset[str | None]]:
     """The indexes main's index variables `index` give, by URL without its login or a
-    trailing `/`, each with its name (`name=URL` in UV_INDEX), or None."""
-    found: dict[str, str | None] = {}
+    trailing `/`, each with the names it is given (`name=URL` in UV_INDEX; None for none)."""
+    found: dict[str, frozenset[str | None]] = {}
     for name, value in index.items():
         if name.upper() not in UV_INDEX_VARIABLES:
             continue
@@ -519,8 +548,44 @@ def main_indexes(index: Mapping[str, str]) -> dict[str, str | None]:
             if url:
                 parts = _split(url)
                 bare = parts._replace(netloc=parts.netloc.rpartition("@")[2]).geturl()
-                found[bare] = label[0][:-1] if label else None
+                found[bare] = found.get(bare, frozenset()) | {label[0][:-1] if label else None}
     return found
+
+
+EDITABLES = "editables"  # what hatchling's editable builds ask for
+
+
+def build_requirements(
+    scope: str,
+    pyproject: Mapping[str, Any],
+    folder: Folder,
+    read: Callable[[str], Mapping[str, Any] | None],
+) -> tuple[str, ...]:
+    """What builds the project's own packages, which a sync puts in the venv before it
+    builds them offline: the `[build-system] requires` of the project, of its workspace
+    members and of its path sources (each read with `read`, by its folder), then
+    `editables`; none when nothing names one. UV_CONFIG_REFUSED names a member's or a
+    source's list that holds a requirement from this machine (the project's own is
+    `refuse_reaching_settings`')."""
+    tool_uv = _table(_table(pyproject.get("tool")).get("uv"))
+    places = [found for member in _listed(_table(tool_uv.get("workspace")).get("members"))
+              if isinstance(member, str) for found in folder.matches(member)]  # fmt: skip
+    for source in _table(tool_uv.get("sources")).values():
+        places += [s["path"] for s in _listed(source)
+                   if isinstance(s, Mapping) and isinstance(s.get("path"), str)]  # fmt: skip
+    requires = _build_requires(pyproject)
+    for place in dict.fromkeys(posixpath.normpath(p.replace("\\", "/")) for p in places):
+        meta = read(place)
+        own = _build_requires(meta) if meta is not None else []
+        if any(_requirement_reaches(r) for r in own):
+            raise config_refused(scope, [f"{place}/pyproject.toml build-system.requires"])
+        requires += own
+    return tuple(dict.fromkeys([*requires, EDITABLES])) if requires else ()
+
+
+def _build_requires(meta: Mapping[str, Any]) -> list[str]:
+    listed = _listed(_table(meta.get("build-system")).get("requires"))
+    return [r for r in listed if isinstance(r, str)]
 
 
 def _expands(value: Any) -> bool:
@@ -751,8 +816,9 @@ TAIL_LINES = 40  # lines of uv's output kept for its reason, which is at the end
 @dataclass(frozen=True)
 class Project:
     """A project ready for a run: its row, its folder (`root`, and `files`, the same to write
-    through), its Python (`.python-version`), the uv toft found, and the run's clean
-    variables, with the warnings about what PATH lost."""
+    through), its Python (`.python-version`), the uv toft found, the run's clean variables,
+    what builds its own packages (`build_requirements`), and the warnings about what PATH
+    lost."""
 
     row: ScopeRow
     root: Path
@@ -760,6 +826,7 @@ class Project:
     python: str
     uv: str
     env: Mapping[str, str]
+    build_requires: tuple[str, ...] = ()
     warnings: tuple[Issue, ...] = ()
 
     @property
@@ -826,13 +893,14 @@ def run_uv(
     failed: Failed,
     *,
     stdout: IO[bytes] | None = None,
+    index: bool = True,
 ) -> int:
     """uv with `words` in the project: toft's own uv call, so it alone gets main's index
-    variables. Its exit code, or `failed(code, reason)` raised, with uv's reason (`reason`,
-    redacted)."""
-    index = index_variables()
-    refuse_index_tokens(index)
-    env = {**project.env, **index}
+    variables (none with `index=False`). Its exit code, or `failed(code, reason)` raised,
+    with uv's reason (`reason`, redacted)."""
+    given = index_variables() if index else {}
+    refuse_index_tokens(given)
+    env = {**project.env, **given}
     tail: deque[str] = deque(maxlen=TAIL_LINES)
     kept = {name: _read(project.files / name) for name in WATCHED}
     code = runner.spawn_in(project.root, [project.uv, *words], env, tail=tail, stdout=stdout)
@@ -882,10 +950,27 @@ def _take_back_credentials(
 
 def sync(runner: Runner, project: Project) -> int:
     """toft's own `uv sync` on the project's Python (`.python-version`, which UV_NO_CONFIG=1
-    makes uv skip): the one call that makes and syncs a project's venv, `storage.sync`'s and
-    the one before each task. SYNC_FAILED when it fails."""
-    words = ["sync", "--python", project.python, "--project", str(project.root)]
-    return run_uv(runner, project, words, lambda code, why: sync_failed(project.scope, code, why))
+    makes uv skip): what makes and syncs a project's venv, `storage.sync`'s and the one
+    before each task. In steps, so the project's own code (a build hook) never runs with
+    main's index variables: with them, uv locks and installs every package but the
+    project's own ones (`--no-install-local`), then puts their build backends in the venv;
+    without them and offline, from the lock as it is, it builds and installs the project's
+    own packages with those backends, which it then drops (an exact sync). SYNC_FAILED when
+    a step fails. Two things still run with the variables (see the design's "Network
+    settings"): a dependency's build from an sdist, and a project's own build to lock it
+    when its metadata is dynamic."""
+    base = ["sync", "--python", project.python, "--project", str(project.root)]
+
+    def failed(code: int, why: str) -> UvFailed:
+        return sync_failed(project.scope, code, why)
+
+    run_uv(runner, project, [*base, "--no-install-local"], failed)
+    if project.build_requires:
+        python = str(project.root / VENV / template.venv_python())
+        backend = ["pip", "install", "--python", python, *project.build_requires]
+        run_uv(runner, project, backend, failed)
+    own = [*base, "--frozen", "--offline", "--no-build-isolation"]
+    return run_uv(runner, project, own, failed, index=False)
 
 
 # -- uv's reason -----------------------------------------------------------------------------

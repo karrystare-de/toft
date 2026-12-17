@@ -147,14 +147,15 @@ def test_an_index_s_password_never_shows(d, root, monkeypatch, capsys):
     assert "six" not in dependencies(root)  # uv add changes nothing it can't lock
 
 
-def test_add_never_writes_main_s_index_into_the_project(d, root, monkeypatch):
-    """uv add writes an index from UV_INDEX or UV_DEFAULT_INDEX into pyproject.toml; toft's
-    gives it the same one in variables it never writes down, so the project stays clean."""
+def test_add_writes_main_s_index_down_and_toft_keeps_it(d, root, monkeypatch):
+    """uv add writes an index from UV_INDEX or UV_DEFAULT_INDEX into pyproject.toml
+    (`[[tool.uv.index]]`); those tables name main's indexes, so toft keeps them."""
     monkeypatch.setenv("UV_INDEX", "corp=https://pypi.org/simple")
     monkeypatch.setenv("UV_DEFAULT_INDEX", "https://pypi.org/simple")
     passes(d.dispatch("storage.add", scope="p", packages=("six",)))
-    text = (root / "pyproject.toml").read_text("utf-8")
-    assert "pypi.org" not in text and "tool.uv.index" not in text
+    meta = tomllib.loads((root / "pyproject.toml").read_text("utf-8"))
+    tables = meta["tool"]["uv"]["index"]
+    assert {table["url"].rstrip("/") for table in tables} == {"https://pypi.org/simple"}
     passes(d.dispatch("storage.sync", scope="p"))
 
 
@@ -268,3 +269,36 @@ def test_a_named_index_is_written_down_without_its_login_and_kept(d, root, index
     for name in ("pyproject.toml", "uv.lock"):
         text = (root / name).read_text("utf-8")
         assert "Ind3x-Pa55" not in text and "reader" not in text, name
+
+
+HOOK = """\
+import json
+import os
+from pathlib import Path
+
+from hatchling.builders.hooks.plugin.interface import BuildHookInterface
+
+
+class Seen(BuildHookInterface):
+    def initialize(self, version, build_data):
+        seen = sorted(name for name in os.environ if "INDEX" in name.upper())
+        Path(self.root, "seen.json").write_text(json.dumps(seen), encoding="utf-8")
+"""
+
+
+def test_the_project_s_build_code_never_sees_mains_index_variables(d, root, index, monkeypatch):
+    """A hatch build hook, the project's own code, writes down the index variables it
+    sees: none, though the index gives the packages it installs."""
+    monkeypatch.setenv("UV_INDEX", f"corp={index}/{TOKEN}/simple")
+    monkeypatch.setenv("UV_INDEX_CORP_PASSWORD", "Ind3x-Pa55")
+    (root / "hatch_build.py").write_text(HOOK, encoding="utf-8")
+    pyproject = root / "pyproject.toml"
+    text = pyproject.read_text("utf-8") + "\n[tool.hatch.build.hooks.custom]\n"
+    pyproject.write_text(text, encoding="utf-8", newline="\n")
+    seen = root / "seen.json"
+    passes(d.dispatch("storage.add", scope="p", packages=("tinypkg==0.1",)))
+    assert json.loads(seen.read_text("utf-8")) == []  # the hook ran, and saw nothing
+    assert in_venv(root, "import tinypkg; print(tinypkg.V)") == "0.1"
+    seen.unlink()
+    passes(d.dispatch("storage.test", scope="p"))  # a task's sync: the same
+    assert not seen.exists() or json.loads(seen.read_text("utf-8")) == []

@@ -101,7 +101,7 @@ NEW_PROJECT = "Create one: toft storage create NAME --kind project"
 PYPROJECT = "pyproject.toml"
 PYTHON_FILE = ".python-version"
 UV_TOML = "uv.toml"
-VENV = ".venv"
+VENV = uv.VENV
 TOOLS_FOLDER = "bin"  # in a project's temp: the uv and git toft found, when PATH lost them
 
 
@@ -820,9 +820,25 @@ class ProjectHandler(StorageHandler):
             row.name, pyproject or {}, uv_toml, folder, uv.index_variables()
         )
         uv.refuse_outer_workspace(row.name, pyproject or {}, root)
+        backends = uv.build_requirements(
+            row.name, pyproject or {}, folder, lambda place: self.package_meta(row, place)
+        )
         variables = run_variables(self.tenant, row, [uv_found, *filter(None, [find_git()])])
         files = scopes.scoped(self.tenant, row, writable=True)
-        return uv.Project(row, root, files, python, uv_found, variables.env, variables.warnings)
+        return uv.Project(
+            row, root, files, python, uv_found, variables.env, backends, variables.warnings
+        )
+
+    def package_meta(self, row: ScopeRow, place: str) -> dict[str, Any] | None:
+        """The `pyproject.toml` of a package of the project's own (a workspace member, a
+        path source) in its folder `place`, or None when it has none (a wheel's path)."""
+        path = f"{place}/{PYPROJECT}"
+        try:
+            return read_toml(
+                scopes.scoped(self.tenant, row, path, writable=False), f"Fix {path}, then retry."
+            )
+        except NotADirectoryError:
+            return None
 
     def spawn_in(
         self,

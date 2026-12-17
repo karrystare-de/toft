@@ -52,10 +52,13 @@ class Spawned:
     hide: tuple[str, ...] = ()
 
 
+SYNC_STEPS = ("sync", "pip")  # the commands of toft's own sync
+
+
 @dataclass
 class Recorder:
-    """What `projects.spawn` was asked to run; toft's `uv sync` exits with `sync_exit_code`,
-    every other call with `exit_code`."""
+    """What `projects.spawn` was asked to run; toft's sync (its `uv sync` and `uv pip install`
+    steps) exits with `sync_exit_code`, every other call with `exit_code`."""
 
     calls: list[Spawned] = field(default_factory=list)
     exit_code: int = 0
@@ -63,7 +66,7 @@ class Recorder:
 
     def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None) -> int:
         self.calls.append(Spawned(list(argv), Path(cwd), dict(env), tuple(hide)))
-        return self.sync_exit_code if argv[1] == "sync" else self.exit_code
+        return self.sync_exit_code if argv[1] in SYNC_STEPS else self.exit_code
 
     @property
     def last(self) -> Spawned:
@@ -203,13 +206,14 @@ def test_without_uv_a_run_is_not_installed(d, project, spawned, monkeypatch):
 def test_a_task_first_syncs_the_venv_on_the_projects_python(d, project, uv, spawned):
     """UV_NO_CONFIG=1 makes uv skip `.python-version`: toft passes it on itself."""
     ok(d.dispatch("storage.test", scope="p"))
-    sync, run = spawned.calls[-2:]
-    assert sync.argv == [str(uv), "sync", "--python", "3.12", "--project", str(project)]
-    assert sync.cwd == project
+    first, _, own, run = spawned.calls[-4:]  # the sync's steps, then the task
+    for sync in (first, own):
+        assert sync.argv[:6] == [str(uv), "sync", "--python", "3.12", "--project", str(project)]
+        assert sync.cwd == project
     assert task_words(run, project, uv) == ["pytest"]
     (project / ".python-version").write_text("3.13.1\n", encoding="utf-8")
     ok(d.dispatch("storage.lint", scope="p"))
-    assert spawned.calls[-2].argv[1:4] == ["sync", "--python", "3.13.1"]
+    assert spawned.calls[-4].argv[1:4] == ["sync", "--python", "3.13.1"]
 
 
 @pytest.mark.parametrize("text", [None, "", "-p\n", "python3\n", "3.12\n3.13\n", "3.12 x\n"])
@@ -243,9 +247,11 @@ def test_index_variables_reach_toft_s_own_sync_and_never_a_task(d, project, spaw
     for name, value in INDEX.items():
         monkeypatch.setenv(name, value)
     ok(d.dispatch("storage.run", scope="p", task="load"))
-    sync, run = spawned.calls[-2:]
-    assert {name: sync.env[name] for name in INDEX} == INDEX
-    assert not [name for name in run.env if name.upper().startswith("UV_INDEX")]
+    first, backend, own, run = spawned.calls[-4:]
+    for sync in (first, backend):  # the steps that never run the project's code
+        assert {name: sync.env[name] for name in INDEX} == INDEX
+    for later in (own, run):
+        assert not [name for name in later.env if name.upper().startswith("UV_INDEX")]
     assert "UV_DEFAULT_INDEX" not in run.env and "s3cret" not in json.dumps(run.env)
     assert "s3cret" not in json.dumps(ok(d.dispatch("storage.run", scope="p", task="load")))
 
@@ -307,7 +313,7 @@ def test_a_folder_holding_toft_is_left_off_path_with_a_warning(
     result = d.dispatch("storage.test", scope="p")
     ok(result)
     tools = project_bin(home)
-    for call in spawned.calls[-2:]:
+    for call in spawned.calls[-4:]:
         assert call.argv[0] == str(userbin / exe("uv"))  # toft runs the uv it found
         assert call.env["PATH"].split(os.pathsep) == [str(tools), str(other)]
     assert sorted(p.name for p in tools.iterdir()) == sorted([exe("uv"), exe("git")])
@@ -404,7 +410,7 @@ def venv_uv(monkeypatch, tmp_path):
     real_spawn = projects.spawn
 
     def uv(argv, *, cwd, env, **kwargs):
-        if argv[1] == "sync":
+        if argv[1] in SYNC_STEPS:
             return 0
         words = argv[argv.index("--") + 1 :]
         assert argv[1] == "run" and words[0] == "python", argv
