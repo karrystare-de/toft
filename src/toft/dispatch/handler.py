@@ -135,6 +135,12 @@ class HandlerContext:
         result = self.dispatcher.dispatch_for(self, module, operation, value, **params)
         return _checked(result, check)
 
+    def mark_secret(self, value: str) -> None:
+        """Redact `value` from the log and run history of the call this handler runs in, as a
+        secret param is: for a secret it resolved that no param held (the vault's, one the
+        planner fetched). A caller that prints or raises it then leaves no trace of it."""
+        self.dispatcher.mark_secret(self, value)
+
 
 def _checked(result: ExecutionResult, check: bool) -> ExecutionResult:
     """`result`, or with `check` its error raised, the hint naming the child run."""

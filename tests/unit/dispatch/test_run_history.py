@@ -4,7 +4,9 @@ and each call's log, what it wrote to stderr (the design, "Runs")."""
 from __future__ import annotations
 
 import sys
+import threading
 from dataclasses import dataclass, field, replace
+from typing import ClassVar
 
 import pytest
 
@@ -103,7 +105,67 @@ class Stop(_H):
         raise KeyboardInterrupt
 
 
-H = ModuleSpec("h", ModuleConfig, (Say, Quiet, Secret, Refuse, Stop))
+class Metrics(_H):
+    """Return the metrics `text` names: numbers, or what is not one."""
+
+    name = "h.metrics"
+    METRICS: ClassVar[dict[str, dict]] = {
+        "numbers": {"rows": 3, "seconds": 1.5},
+        "text": {"rows": "hunter2-marker-secret"},
+        "yes": {"ok": True},
+        "nan": {"ratio": float("nan")},
+        "key": {7: 1},
+    }
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(metrics=self.METRICS[request.params.text])
+
+
+class Threaded(_H):
+    """Run `h.say` as a child from a thread of its own, as a handler fanning out does."""
+
+    name = "h.threaded"
+
+    def on_handle(self, request: Request) -> Outcome:
+        print("before the thread", file=sys.stderr)
+        worker = threading.Thread(
+            target=self.context.dispatch, args=("h.say",), kwargs={"text": "from a thread"}
+        )
+        worker.start()
+        worker.join()
+        return Outcome()
+
+
+RESOLVED = "resolved-s3cret-from-the-vault"  # no param holds it: only the vault knows it
+
+
+class VaultSecret(_H):
+    """A fake `vault.secret`: resolves a secret no param named, and marks it secret."""
+
+    name = "h.vault_secret"
+    child_only = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        self.context.mark_secret(RESOLVED)
+        return Outcome(report={"value": RESOLVED})
+
+
+class UsesVault(_H):
+    """Get a secret from the fake vault, then print it and fail quoting it (careless)."""
+
+    name = "h.uses_vault"
+
+    def on_handle(self, request: Request) -> Outcome:
+        value = self.context.dispatch("h.vault_secret").report["value"]
+        print(f"connecting with {value}", file=sys.stderr)
+        raise HandlerError(ErrorCategory.EXTERNAL, "PROBE_DOWN", f"login {value} refused")
+
+
+H = ModuleSpec(
+    "h",
+    ModuleConfig,
+    (Say, Quiet, Secret, Refuse, Stop, Metrics, Threaded, VaultSecret, UsesVault),
+)
 
 
 @pytest.fixture(autouse=True)
@@ -150,6 +212,28 @@ def test_an_unrecorded_operation_is_never_recorded_and_its_child_hangs_under_a_r
     assert inner["parent_run_id"] == outer["run_id"]
 
 
+def test_each_run_names_its_level_personal_for_a_read_of_personal(tenant, store):
+    make(tenant, store).dispatch("h.say")
+    make(replace(tenant, name="personal", read_only=True), store).dispatch("h.say")
+    assert [(r["tenant"], r["level"]) for r in store.started_runs] == [
+        ("acme", "tenant"),
+        ("personal", "personal"),
+    ]
+
+
+def test_a_child_dispatched_from_a_handlers_own_thread_hangs_under_its_run(tenant, store):
+    """A thread a handler starts has none of the call's context: its child still names the
+    handler's run as its parent, so it never lists as a top-level run, and what it writes
+    goes to the call's log."""
+    store.max_log_bytes = 1000
+    top = make(tenant, store).dispatch("h.threaded")
+    assert top.ok
+    outer, child = store.started_runs
+    assert outer["run_id"] == top.run_id and child["parent_run_id"] == top.run_id
+    assert store.logs[top.run_id].text == "before the thread\nfrom a thread 0\n"
+    assert store.logs[child["run_id"]] is None
+
+
 # -- what of a result is kept ---------------------------------------------------------------
 
 
@@ -192,6 +276,32 @@ def test_a_secret_quoted_in_a_plain_field_is_redacted_from_the_stored_params(ten
     said = store.started_runs[0]["params"]["text"]
     assert said == "connect <connection string> password=<redacted>"
     assert marker not in repr(store.started_runs)
+
+
+def test_a_secret_a_child_marked_is_redacted_from_what_its_caller_prints_and_raises(tenant, store):
+    """`vault.secret` marks what it resolves (`context.mark_secret`): its caller printing it
+    or quoting it in an error leaves it in no log, message or stored run."""
+    store.max_log_bytes = 1000
+    res = make(tenant, store).dispatch("h.uses_vault")
+    assert not res.ok and RESOLVED in res.errors[0].message  # the caller's own result
+    assert store.results[res.run_id].errors[0].message == "login <redacted> refused"
+    assert store.logs[res.run_id].text == "connecting with <redacted>\n"
+    stored = repr(store.results) + repr(store.logs) + repr(store.started_runs)
+    assert RESOLVED not in stored
+
+
+@pytest.mark.parametrize("kind", ["text", "yes", "nan", "key"])
+def test_metrics_that_are_not_numbers_are_refused_and_never_stored(tenant, store, kind):
+    res = make(tenant, store).dispatch("h.metrics", text=kind)
+    assert res.status is Status.FAILED and dict(res.metrics) == {}
+    (error,) = res.errors
+    assert (error.code, error.category) == ("INVALID_RESULT", ErrorCategory.INTERNAL)
+    assert error.hint and "hunter2" not in repr(res) + repr(store.results)
+
+
+def test_metrics_that_are_numbers_are_kept(tenant, store):
+    res = make(tenant, store).dispatch("h.metrics", text="numbers")
+    assert res.ok and dict(store.results[res.run_id].metrics) == {"rows": 3, "seconds": 1.5}
 
 
 # -- a run's log ----------------------------------------------------------------------------

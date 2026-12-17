@@ -14,7 +14,7 @@ import pytest
 import toft
 from toft.cli import main
 from toft.contracts import ExecutionResult, Status
-from toft.dispatch import RunLog
+from toft.dispatch import RunLog, RunStart
 from toft.runs import RunHistory, RunsConfig
 from toft.runs.catalog import RunCatalog
 
@@ -111,9 +111,9 @@ def test_a_call_that_wrote_nothing_or_kept_no_log_says_so(home):
 
 def test_a_run_that_is_still_running_or_was_interrupted_has_no_log_yet(s, home):
     history = RunHistory(s.context, RunsConfig())
-    history.started(**_run("01JRUNNING0000000000000000"))
+    history.started(_run("01JRUNNING0000000000000000"))
     assert "still running" in log(s, "01JRUNNING")["note"]
-    history.started(**_run("01JDEAD0000000000000000000"))
+    history.started(_run("01JDEAD0000000000000000000"))
     with RunCatalog.for_tenant(s.context) as cat:  # as a crashed process leaves it
         cat.execute("UPDATE runs SET pid = -1 WHERE id = '01JDEAD0000000000000000000'")
     assert "process ended" in log(s, "01JDEAD")["note"]
@@ -122,23 +122,24 @@ def test_a_run_that_is_still_running_or_was_interrupted_has_no_log_yet(s, home):
 # -- pruning, with the clock injected ------------------------------------------------------------
 
 
-def _run(run_id: str) -> dict:
-    return {
-        "run_id": run_id,
-        "operation": "probe.ok",
-        "module": "probe",
-        "safety_tier": "S0",
-        "caller": None,
-        "parent_run_id": None,
-        "tenant": "acme",
-        "environment": None,
-        "session_id": "01JSESSION0000000000000000",
-        "params": {},
-    }
+def _run(run_id: str) -> RunStart:
+    return RunStart(
+        run_id=run_id,
+        operation="probe.ok",
+        module="probe",
+        safety_tier="S0",
+        caller=None,
+        parent_run_id=None,
+        tenant="acme",
+        level="tenant",
+        environment=None,
+        session_id="01JSESSION0000000000000000",
+        params={},
+    )
 
 
 def _logged(history: RunHistory, run_id: str, text: str) -> None:
-    history.started(**_run(run_id))
+    history.started(_run(run_id))
     result = ExecutionResult(run_id=run_id, operation="probe.ok", status=Status.SUCCESS)
     history.finished(result, log=RunLog(text, len(text.encode())))
 

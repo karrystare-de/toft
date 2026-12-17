@@ -5,12 +5,13 @@ The echo plugin's tests keep their own tenant: a plugin's tests stand alone."""
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 
 import pytest
 
 from toft.contracts import ExecutionResult
-from toft.dispatch import RunLog
+from toft.dispatch import RunLog, RunStart
 
 
 @dataclass(frozen=True)
@@ -35,11 +36,11 @@ class RecordingStore:
         self.fail = False
         self.max_log_bytes = 0
 
-    def started(self, **run) -> None:
+    def started(self, run: RunStart) -> None:
         if self.fail:
             raise OSError("disk full")
-        self.started_runs.append(run)
-        self.events.append(("started", run["run_id"], run["operation"]))
+        self.started_runs.append(dataclasses.asdict(run))
+        self.events.append(("started", run.run_id, run.operation))
 
     def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None:
         self.results[result.run_id] = result

@@ -22,7 +22,7 @@ from toft.contracts import ExecutionResult
 from toft.core.catalog import Catalog, CatalogPaths
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.dispatch import RunLog
+from toft.dispatch import RunLog, RunStart
 
 STATUSES = ("running", "success", "partial", "failed", "cancelled")
 MAX_JSON_BYTES = 64 * 1024  # stored params larger than this keep a marker only
@@ -36,6 +36,7 @@ MIGRATIONS = (
         module TEXT NOT NULL,
         safety_tier TEXT NOT NULL,
         tenant TEXT,
+        level TEXT NOT NULL DEFAULT 'tenant' CHECK (level IN ('tenant', 'personal')),
         environment TEXT,
         parent_run_id TEXT,
         caller TEXT,
@@ -151,38 +152,26 @@ class RunHistory:
     def _now(self) -> str:
         return iso(self._clock())
 
-    def started(
-        self,
-        *,
-        run_id: str,
-        operation: str,
-        module: str,
-        safety_tier: str,
-        caller: str | None,
-        parent_run_id: str | None,
-        tenant: str | None,
-        environment: str | None,
-        session_id: str,
-        params: dict[str, Any],
-    ) -> None:
+    def started(self, run: RunStart) -> None:
         with RunCatalog.for_tenant(self.tenant) as cat:
             cat.execute(
-                "INSERT INTO runs (id, operation, module, safety_tier, tenant, environment, "
-                "parent_run_id, caller, session_id, status, pid, started_at, params_json) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?)",
+                "INSERT INTO runs (id, operation, module, safety_tier, tenant, level, "
+                "environment, parent_run_id, caller, session_id, status, pid, started_at, "
+                "params_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?)",
                 (
-                    run_id,
-                    operation,
-                    module,
-                    safety_tier,
-                    tenant,
-                    environment,
-                    parent_run_id,
-                    caller,
-                    session_id,
+                    run.run_id,
+                    run.operation,
+                    run.module,
+                    run.safety_tier,
+                    run.tenant,
+                    run.level,
+                    run.environment,
+                    run.parent_run_id,
+                    run.caller,
+                    run.session_id,
                     os.getpid(),
                     self._now(),
-                    json.dumps(_fit(params), default=str),
+                    json.dumps(_fit(run.params), default=str),
                 ),
             )
 

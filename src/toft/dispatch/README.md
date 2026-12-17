@@ -9,7 +9,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 |---|---|
 | `handler.py` | `Handler` and its lifecycle, `Request`, `Outcome`, `HandlerContext` (child dispatch). |
 | `module.py` | `ModuleSpec`: what every module and plugin exports as `MODULE`. |
-| `dispatcher.py` | The `Dispatcher`, `RunStore` and `NullRunStore`. |
+| `dispatcher.py` | The `Dispatcher`, `RunStore`, `RunStart` and `NullRunStore`. |
 | `runlog.py` | `RunLog` and how a call's log is caught: what it writes to `sys.stderr`, redacted, its end kept. |
 | `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations. |
 | `planner.py` | The `Planner` and its `Plan`: what main works out before a runtime call runs, and the `Ticket` it builds. |
@@ -37,8 +37,10 @@ An operation is a class that subclasses `Handler`. It declares:
 
 The docstring's first line is its one-line help. `on_handle(request)` does the work and
 returns an `Outcome`: a status, a report, warnings, errors, metrics, a value, the data's
-classification and the artifacts it touched. An expected failure raises `HandlerError` with
-a hint that says how to fix it.
+classification and the artifacts it touched. Metrics are numbers (an int or a finite float,
+never yes/no): any other is a bug, and the call fails with `INVALID_RESULT`, naming the key
+and never the value. An expected failure raises `HandlerError` with a hint that says how to
+fix it.
 
 ```python
 from dataclasses import dataclass, field
@@ -164,10 +166,11 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   promote, also for an operation that needs no tenant. Both refuse a child call too. A
   refused call is not recorded: nothing ran.
 - **Run history.** Every call that runs is recorded through the injected `RunStore`, unless
-  its handler sets `recorded = False`: `started` (its tenant, which is the level it ran at,
-  `personal` for a read of personal; its environment; its parent, the nearest recorded run
-  above it; the session's id; and its params sanitized: secret fields and bind values
-  redacted, and every text in them redacted as a log is), then `finished` with the result,
+  its handler sets `recorded = False`: `started(RunStart(...))` (its tenant; its `level`,
+  `personal` for a run at personal, a read of personal from a tenant session included, else
+  `tenant`; its environment; its parent, the nearest recorded run above it; the session's
+  id; and its params sanitized: secret fields and bind values redacted, and every text in
+  them scrubbed as a log is), then `finished` with the result,
   or `cancelled` when Ctrl-C (or SIGTERM) stops it; the exception then carries the outermost
   stopped run's id, which `cancelled_run(exc)` reads (the CLI reports that run with
   `--json`). History keeps of a result only the report's `history_keys` with short values,
@@ -224,6 +227,17 @@ calls deeper than 8 is `DISPATCH_TOO_DEEP`: an operation that calls itself.
 **params)`, the Dispatcher's entry point for child calls. It takes only a context the
 Dispatcher gave a handler or its executor, so no caller can be forged; any other is
 `NOT_A_HANDLER_CONTEXT`. Call `context.dispatch`, not `dispatch_child`.
+
+A thread a handler starts has none of its call's context, so the Dispatcher keeps each
+module's calls in progress: a child dispatched from such a thread hangs under its module's
+latest call, and what the thread writes while the child runs goes to that call's log. Two
+calls of one module running at once on two threads can't be told apart this way; the child
+then hangs under the later one.
+
+`context.mark_secret(value)` adds a secret the handler resolved, one no param held, to its
+call's redaction set: the call's log, its runs' errors and the text in their params are
+redacted of it, as of a secret param. The vault marks each secret it resolves, so a caller
+that prints or raises it leaves no trace of it.
 
 `context.dispatch_for(module, operation, value=None, check=True, **params)` dispatches a
 child as another module: `request.caller` is `module`. It is for the module that provides

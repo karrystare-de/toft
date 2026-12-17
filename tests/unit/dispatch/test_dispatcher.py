@@ -490,7 +490,7 @@ def test_a_failing_run_store_never_fails_the_run_and_says_so(tenant, store):
 
 
 def test_a_busy_run_history_says_another_process_holds_it(tenant, store):
-    def busy(**run):
+    def busy(run):
         raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "busy", "wait")
 
     store.started = busy
