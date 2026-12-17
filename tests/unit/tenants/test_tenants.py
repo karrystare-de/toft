@@ -142,11 +142,10 @@ def test_tenants_created_at_once_get_one_row_each_and_one_personal():
     assert sum(bool(r.report.get("personal_created")) for r in results) == 1
 
 
-def test_list_shows_every_tenant_personal_first_and_marked(tenants):
+def test_list_shows_every_tenant_personal_first_and_marked(tenants, create):
     assert ok(tenants.dispatch("tenant.list"))["tenants"] == []
     assert not toft_home().exists()  # reading makes nothing
-    ok(tenants.dispatch("tenant.create", name="beta"))
-    ok(tenants.dispatch("tenant.create", name="acme"))
+    create("beta", "acme")
     ok(tenants.dispatch("tenant.archive", name="beta"))
     listed = ok(tenants.dispatch("tenant.list"))["tenants"]
     assert [t["name"] for t in listed] == ["personal", "acme", "beta"]
@@ -159,11 +158,13 @@ def current(d: Dispatcher) -> list[str]:
     return [t["name"] for t in ok(d.dispatch("tenant.list"))["tenants"] if t["current"]]
 
 
-def test_list_marks_the_tenant_toft_would_take(tenants, monkeypatch):
-    ok(tenants.dispatch("tenant.create", name="acme"))
+def test_list_marks_the_tenant_toft_would_take(tenants, create, monkeypatch):
+    create("acme")
     assert current(tenants) == ["acme"]  # the only employer tenant; personal is not counted
-    ok(tenants.dispatch("tenant.create", name="beta"))
+    create("beta")
     assert current(tenants) == []  # two: none is taken without a name
+    ok(tenants.dispatch("tenant.archive", name="beta"))
+    assert current(tenants) == ["acme"]  # an archived one is not counted
     monkeypatch.setenv("TOFT_TENANT", "beta")
     assert current(tenants) == ["beta"]
     monkeypatch.setenv("TOFT_TENANT", "personal")
@@ -181,9 +182,8 @@ def test_show_gives_one_tenant(tenants):
     assert personal["personal"] is True and personal["root"] == str(home / "tenants" / "personal")
 
 
-def test_an_unknown_name_is_tenant_not_found_with_the_close_name(tenants):
-    ok(tenants.dispatch("tenant.create", name="acme"))
-    ok(tenants.dispatch("tenant.create", name="beta"))
+def test_an_unknown_name_is_tenant_not_found_with_the_close_name(tenants, create):
+    create("acme", "beta")
     for operation in ("tenant.show", "tenant.archive", "tenant.unarchive"):
         e = err(tenants.dispatch(operation, name="acmee"))
         assert e.code == "TENANT_NOT_FOUND" and "'acmee'" in e.message
@@ -200,8 +200,8 @@ def test_with_no_tenant_list_a_lookup_says_how_to_create_one_and_makes_nothing(t
     assert not toft_home().exists()
 
 
-def test_archive_and_unarchive_set_the_status_and_say_when_nothing_changed(tenants):
-    ok(tenants.dispatch("tenant.create", name="acme"))
+def test_archive_and_unarchive_set_the_status_and_say_when_nothing_changed(tenants, create):
+    create("acme")
     first = ok(tenants.dispatch("tenant.archive", name="acme"))
     assert (first["status"], first["already"]) == ("archived", False)
     assert datetime.fromisoformat(first["archived_at"]).utcoffset() is not None

@@ -78,3 +78,42 @@ personal level is new in toft.
     stays in `toft.dispatch`.
   - `tenant.create` makes `TOFT_HOME` 0700 only when it makes it: an existing one may be a
     folder the owner chose (`run.sh`).
+- 2026-12-17, the fixes and calls after two reviews:
+  - `tenant.create` refuses a symlink, a junction or a file at `tenants/`, at the tenant's
+    folder or at its `catalogs/`, `files/` or `temp/`, with `TENANT_FOLDER_BLOCKED`
+    (CONFLICT; the hint says to move it aside and create the tenant again), and records
+    nothing. It used to take them over, so a link to beta's folder gave the new tenant
+    beta's rows. Call: the test is the link itself (`is_symlink`, `is_junction`), not
+    `locate`. `locate` follows the same links, so it would catch nothing more; a bind mount
+    (root only) gets past both.
+  - `TENANT_LOCKED` repeats `TOFT_TENANT` only when it follows the name rule.
+    `catalog_path(module)` validates the module name with the segment rule.
+  - The tenant commands refuse a tenant's Dispatcher in their `on_init`, with
+    `TENANT_COMMAND_IN_TENANT` (PERMISSION); `toft.dispatch` is unchanged. Call: the design
+    makes them the only operations without a tenant context. Unlike a preflight refusal, this
+    one is recorded as a failed run. `tenant.list`'s `current` is now only the tenant toft
+    takes when none is named.
+  - Only unarchived employer tenants count as "the only employer tenant". When every
+    employer tenant is archived, the `TENANT_REQUIRED` hint names `toft tenant unarchive
+    NAME`; naming one still opens it, to read. A list of tenants marks the archived ones.
+    Call: an archived tenant is never taken unless it is named, because a session in it can
+    only read.
+  - The Dispatcher's `TENANT_REQUIRED` no longer reads `tenants.sqlite` (a damaged list
+    turned it into `CATALOG_CORRUPT`). Its hint says how to name a tenant and points at
+    `toft tenant list`. This replaces "the hint lists the names" above for the Dispatcher;
+    `resolve_tenant` still lists them.
+  - The tenant name rule is `toft.core.names.validate_tenant_name`. `check_name` is gone,
+    because "check" means testing data against rules. TOFT_HOME's folder names are constants
+    in `toft.core.paths`. `TenantCatalog` holds every statement on the tenant table.
+    `TenantCatalog.existing` and `locked_tenant` replace the repeated lookups, and
+    `employers()` returns records.
+  - Core and dispatch tests use only core code and fakes (the `seed` fixture), and the
+    tenants tests share a `create` fixture. `link` and `link_kind` live in
+    `tests/unit/conftest.py`; on Windows every link case also runs with a junction.
+  - For ticket 10 (storage): `refuse_other_tenant` refuses only area `tenant`, so storage
+    must itself refuse areas `tenants`, `home` and `above` (debox called them `state`). A
+    hard link outside TOFT_HOME to a tenant's file passes the check, because identity covers
+    folders, not files. Storage decides how to treat such a file; `st_nlink > 1` is one way
+    to tell.
+  - For tickets 95 and 96: the module is named `tenant` (package `toft.tenants`), so
+    `GATEWAY_OWNED` and every mention of the "tenants module" mean `tenant`.
