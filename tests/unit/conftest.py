@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -93,7 +94,9 @@ class Process:
 class FakeJupyter:
     """JupyterLab's processes and HTTP API (`jupyter.Processes`): every start (its command
     line, folder, variables and config file), every stop, and what the next start does:
-    answer (the default), exit at once writing `log` first, or never answer (`hang`)."""
+    answer (the default), exit at once writing `log` first, or never answer (`hang`). A
+    start reading no config (`JUPYTER_NO_CONFIG`) makes the blank config folder jupyter_core
+    makes, in its process's temporary folder."""
 
     starts: list[dict[str, Any]] = field(default_factory=list)
     stopped: list[int] = field(default_factory=list)
@@ -109,6 +112,9 @@ class FakeJupyter:
         server = config["ServerApp"]
         start = {"argv": argv, "cwd": Path(cwd), "env": env, "log": log, "config": config}
         self.starts.append(start)
+        if env.get("JUPYTER_NO_CONFIG"):
+            temp = env.get("TMPDIR") or env.get("TEMP") or env.get("TMP")
+            tempfile.mkdtemp(prefix="jupyter-clean-cfg-", dir=temp)
         if log is not None and self.log:
             log.write_text(self.log, encoding="utf-8")
         pid, self.next_pid = self.next_pid, self.next_pid + 1

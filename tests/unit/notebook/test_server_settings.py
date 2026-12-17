@@ -16,6 +16,10 @@ from pathlib import Path
 
 import pytest
 
+from toft.core import jupyter
+from toft.core.tenant import TenantContext
+from toft.notebook import handlers
+
 from .conftest import ok
 
 PROBE = Path(__file__).with_name("settings_probe.py")
@@ -32,6 +36,7 @@ HOSTILE = {
         "open_browser": True,
         "root_dir": str(Path.home().anchor or "/"),
         "max_body_size": 12345,  # guards nothing: shows the file was read
+        "jpserver_extensions": {"jupyter_server_terminals": True},
         "identity_provider_class": "jupyter_server.auth.identity.IdentityProvider",
         "authorizer_class": "jupyter_server.auth.authorizer.Authorizer",
         "contents_manager_class": "jupyter_server.services.contents.manager.ContentsManager",
@@ -108,6 +113,9 @@ GUARDED = {
     "hashed_password": "",
     "allow_password_change": False,
     "extension_manager": "readonly",
+    # JupyterLab, its code intelligence and the classic notebook's routes: no terminal, and
+    # nothing else found in any config
+    "extensions": ["jupyter_lsp", "jupyterlab", "notebook_shim"],
 }
 
 
@@ -129,7 +137,7 @@ def test_jupyter_s_own_config_can_t_weaken_the_server(d, lab, scope, hostile, tm
     assert runtime == (Path(os.environ["TOFT_HOME"]) / "tenants/acme/temp/notebook").resolve()
     assert env["JUPYTER_CONFIG_DIR"] == str(runtime / "config")
     assert env["JUPYTER_CONFIG_PATH"] == "" and env["JUPYTER_NO_CONFIG"] == "1"
-    assert all(name not in env for name in ("JUPYTER_USE_PROGRAMDATA", "JUPYTER_PREFER_ENV_PATH"))
+    assert "JUPYTER_USE_PROGRAMDATA" not in env and env["JUPYTER_PREFER_ENV_PATH"] == "0"
     reading = {k: v for k, v in env.items() if k != "JUPYTER_NO_CONFIG"}
     reading |= {name: os.environ[name] for name in (*POINTERS, "JUPYTER_PREFER_ENV_PATH")}
     clean, read = probes(start, hostile, env, reading)
@@ -144,3 +152,23 @@ def test_jupyter_s_own_config_can_t_weaken_the_server(d, lab, scope, hostile, tm
     assert read["max_body_size"] == 12345  # the hostile files were read
     assert len(read["loaded"]) > 2
     assert_guarded(read, start, scope)
+
+
+def test_the_terminal_switch_on_adds_the_terminal_and_nothing_else(home, lab, scope, hostile):
+    """No notebook command turns it on; a module that runs its servers through
+    `toft.core.jupyter` can."""
+    scope.mkdir(parents=True)
+    tenant = TenantContext.at(home, "acme", "dev")
+    jupyter.Servers(tenant, handlers.names("acme"), lab).start(
+        scope, port=None, foreground=False, terminal=True
+    )
+    (start,) = lab.starts
+    (server,) = probes(start, hostile, start["env"])
+    assert server["terminals_enabled"] is True
+    assert server["extensions"] == [
+        "jupyter_lsp",
+        "jupyter_server_terminals",
+        "jupyterlab",
+        "notebook_shim",
+    ]
+    assert server["ip"] == "127.0.0.1" and server["allow_origin"] == ""

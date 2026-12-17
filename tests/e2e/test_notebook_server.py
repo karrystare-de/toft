@@ -1,7 +1,8 @@
 """A real JupyterLab, started and stopped by toft: it answers only with its token, its
-terminal is refused, a link out of the notebooks folder is refused and not listed, and its
-token is in no report and not in its log. It listens on 127.0.0.1 for the test's length;
-run it with `uv run pytest -m e2e`."""
+terminal is refused, a link out of the notebooks folder is refused and not listed, it runs
+the server extensions toft names and toft's kernel spec, its temporary folders stay in its
+runtime folder, and its token is in no report and not in its log. It listens on 127.0.0.1
+for the test's length; run it with `uv run pytest -m e2e`."""
 
 from __future__ import annotations
 
@@ -69,6 +70,9 @@ def test_a_real_jupyterlab_keeps_to_its_token_and_its_folder(tmp_path):
             assert call(f"{base}/api/status")[0] == 403  # no token, no answer
             assert call(f"{base}/api/status", token)[0] == 200
             assert call(f"{base}/api/terminals", token, "POST")[0] == 404
+            spec = call(f"{base}/api/kernelspecs", token)[1]["kernelspecs"]["python3"]["spec"]
+            temp = str(Path(s.context.temp).resolve())
+            assert spec["env"] == {"TEMP": temp, "TMP": temp, "TMPDIR": temp}
 
             root = Path(report["folder"])
             (root / "mine.ipynb").write_text(json.dumps(NOTEBOOK), encoding="utf-8")
@@ -91,5 +95,12 @@ def test_a_real_jupyterlab_keeps_to_its_token_and_its_folder(tmp_path):
         while servers.running() and time.monotonic() < deadline:
             time.sleep(0.5)
         assert servers.running() == []
+        temp = Path(s.context.temp)
+        left = [p.parent for p in temp.rglob("jupyter-clean-cfg-*")]
+        assert left == [temp / "notebook" / "tmp"]  # emptied as the next server starts
     with open(log, encoding="utf-8", errors="replace") as fh:
-        assert token not in fh.read()
+        text = fh.read()
+    assert token not in text
+    for name in ("jupyterlab", "jupyter_lsp", "notebook_shim"):
+        assert f"{name} | extension was successfully loaded" in text
+    assert "jupyter_server_terminals" not in text

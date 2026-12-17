@@ -4,22 +4,28 @@ commands (`Names`), so another module can run its servers the same way.
 
 - **Runtime files.** A module's servers keep theirs (`jpserver-<pid>.json`, the kernels'
   connection files, the config toft writes, the server's log, and the server's own Jupyter
-  config and data folders) in a private folder in the tenant's `temp/` (`Names.runtime`). A
-  server is found through those files, and its liveness and shutdown go over its HTTP API,
-  so they work the same on every platform (no signals), never through a proxy (the token is
-  in the request).
+  config, data and temporary folders) in a private folder in the tenant's `temp/`
+  (`Names.runtime`). The temporary folder is emptied as a server starts (none runs then;
+  Windows refuses to remove a folder a running server holds), so what a server leaves there
+  (a blank config folder each start) never piles up. A server is
+  found through those files, and its liveness and shutdown go over its HTTP API, so they
+  work the same on every platform (no signals), never through a proxy (the token is in the
+  request).
 - **What keeps a server to its owner.** Its token is in the config file toft writes for each
   start, never on its command line (anyone on the machine can read a command line). The
   settings that guard it are pinned on its command line (`PINNED`), which no config file
   overrides: 127.0.0.1 only, never as root, no other origin, XSRF checked, the terminal off,
-  the extension manager read-only, toft's identity provider and authorizer, and the caller's
-  contents manager. And no other Jupyter config is read at all: the server gets Jupyter
-  folders of its own and `JUPYTER_NO_CONFIG`, and none of the caller's `JUPYTER_*`
+  the extension manager read-only, toft's identity provider and authorizer, the caller's
+  contents manager, and the server extensions by name (`EXTENSIONS`; the terminal's only
+  when the caller turns it on). And no other Jupyter config is read at all: the server gets
+  Jupyter folders of its own and `JUPYTER_NO_CONFIG`, and none of the caller's `JUPYTER_*`
   variables, so a `jupyter_config.json` in the user's, the system's or a variable's folder
   changes nothing, and nothing the server writes reaches the user's own Jupyter folders.
 - **What its kernels get** (`kernel_variables`): `TOFT_HOME`, `TOFT_TENANT` and the
   session's environment (`TOFT_ENVIRONMENT`), so `toft.init()` there opens the tenant with no
-  argument, and the tenant's `temp/` as `TEMP`, `TMP` and `TMPDIR`.
+  argument, and the tenant's `temp/` as `TEMP`, `TMP` and `TMPDIR`. The server runs with
+  the first three, and the last through the kernel spec toft writes in its data folder
+  (`KERNEL`), which it finds before the virtual environment's.
 - **The seams.** `Processes` starts a server and calls it (`LOCAL` is the real one), and
   `launch`, `find_code` and `open_browser` run VS Code and the browser: tests replace them, so
   no unit test starts a process or listens anywhere.
@@ -47,7 +53,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.paths import TEMP, locate, make_private_folder, write_atomic
+from toft.core.paths import TEMP, held_open, locate, make_private_folder, write_atomic
 from toft.core.tenant import (
     ENVIRONMENT_VARIABLE,
     HOME_VARIABLE,
@@ -66,6 +72,12 @@ STOP_TIMEOUT = 30.0  # seconds a foreground server has to end once its shutdown 
 POLL = 0.25
 TOKEN = re.compile(r"(token=)[^\s&]+")
 TEMP_VARIABLES = ("TEMP", "TMP", "TMPDIR")
+SERVER_TEMP = "tmp"  # a server's temporary folder, in its runtime folder
+KERNEL = "python3"  # the kernel spec toft writes, in place of main's own (ipykernel's)
+# the server extensions a server runs, by name: JupyterLab, its code intelligence and the
+# classic notebook's routes; the terminal's only when the caller turns the terminal on
+EXTENSIONS = ("jupyterlab", "jupyter_lsp", "notebook_shim")
+TERMINAL = "jupyter_server_terminals"
 # the caller's variables a server never inherits: Jupyter's own, which would point it at other
 # config, data or kernels, and a running server's or kernel's
 FOREIGN = ("JUPYTER_", "JPY_")
@@ -78,7 +90,6 @@ PINNED: dict[str, str] = {
     "ServerApp.allow_origin_pat": "",
     "ServerApp.disable_check_xsrf": "False",
     "ServerApp.allow_root": "False",
-    "ServerApp.terminals_enabled": "False",
     "ServerApp.identity_provider_class": "jupyter_server.auth.identity.PasswordIdentityProvider",
     "ServerApp.authorizer_class": "jupyter_server.auth.authorizer.AllowAllAuthorizer",
     "PasswordIdentityProvider.hashed_password": "",
@@ -311,35 +322,58 @@ def _process_variables(variables: Mapping[str, str]) -> dict[str, str]:
 
 
 def jupyter_variables(runtime: Path) -> dict[str, str]:
-    """The Jupyter folders a server keeps to itself, all in its runtime folder, and no other
-    Jupyter config read (`JUPYTER_NO_CONFIG`)."""
+    """The Jupyter folders a server keeps to itself, all in its runtime folder, its own data
+    folder first (so toft's kernel spec is the one found), no other Jupyter config read
+    (`JUPYTER_NO_CONFIG`), and its temporary files in its runtime folder too."""
     return {
         "JUPYTER_RUNTIME_DIR": str(runtime),
         "JUPYTER_CONFIG_DIR": str(runtime / "config"),
         "JUPYTER_DATA_DIR": str(runtime / "data"),
         "JUPYTER_CONFIG_PATH": "",
         "JUPYTER_PATH": "",
+        "JUPYTER_PREFER_ENV_PATH": "0",
         "JUPYTER_NO_CONFIG": "1",
+        **dict.fromkeys(TEMP_VARIABLES, str(runtime / SERVER_TEMP)),
     }
 
 
-def pinned(names: Names, *, browser: bool) -> list[str]:
-    """The command-line words that pin a server's guarding settings (`PINNED`), its contents
-    manager and whether it opens a browser."""
-    words = {**PINNED, "ServerApp.open_browser": str(browser)}
+def kernel_spec(tenant: TenantContext) -> dict[str, Any]:
+    """The kernel spec a server's kernels start from: main's Python with ipykernel, as
+    ipykernel's own spec has it, and the tenant's `temp/` for their temporary files."""
+    temp = kernel_variables(tenant)
+    return {
+        "argv": [sys.executable, "-m", "ipykernel_launcher", "-f", "{connection_file}"],
+        "display_name": "Python 3 (ipykernel)",
+        "language": "python",
+        "metadata": {"debugger": True},
+        "env": {name: temp[name] for name in TEMP_VARIABLES},
+    }
+
+
+def pinned(names: Names, *, browser: bool, terminal: bool = False) -> list[str]:
+    """The command-line words that pin a server's guarding settings (`PINNED`), its server
+    extensions (`EXTENSIONS`, and the terminal's when `terminal` is on, refused otherwise),
+    its contents manager and whether it opens a browser."""
+    extensions = {**dict.fromkeys(EXTENSIONS, True), TERMINAL: terminal}
+    words = {
+        **PINNED,
+        "ServerApp.terminals_enabled": str(terminal),
+        "ServerApp.jpserver_extensions": repr(extensions),
+        "ServerApp.open_browser": str(browser),
+    }
     if names.contents_manager:
         words["ServerApp.contents_manager_class"] = names.contents_manager
     return [f"--{key}={value}" for key, value in words.items()]
 
 
-def settings(root: str, port: int | None, token: str) -> dict[str, Any]:
+def settings(root: str, port: int | None, token: str, *, terminal: bool = False) -> dict[str, Any]:
     """The config file a server starts with: rooted at `root`, on `port` (else a free one),
     behind `token`. The guarding settings are in it too, and pinned on its command line."""
     server: dict[str, Any] = {
         "ip": LOOPBACK,
         "allow_remote_access": False,
         "allow_root": False,
-        "terminals_enabled": False,
+        "terminals_enabled": terminal,
         "root_dir": root,
     }
     if port is not None:
@@ -375,21 +409,28 @@ class Servers:
                 file.unlink(missing_ok=True)
         return found
 
-    def start(self, root: Path, *, port: int | None, foreground: bool) -> Launched:
+    def start(
+        self, root: Path, *, port: int | None, foreground: bool, terminal: bool = False
+    ) -> Launched:
         """Start a server rooted at `root` (the folder its file browser shows), wait until it
         answers and give it. In the foreground its output goes to the terminal and it opens
-        a browser; in the background its output goes to its log."""
+        a browser; in the background its output goes to its log. Its terminal is off unless
+        `terminal`."""
         folder = self._made()
         token = secrets.token_urlsafe(32)
         config = folder / CONFIG
-        write_atomic(config, json.dumps(settings(str(root), port, token), indent=2).encode())
+        found = settings(str(root), port, token, terminal=terminal)
+        write_atomic(config, json.dumps(found, indent=2).encode())
+        self._emptied(folder / SERVER_TEMP)
+        make_private_folder(folder / SERVER_TEMP)
+        self._write_kernel_spec(folder)
         variables = {**kernel_variables(self._tenant), **jupyter_variables(folder)}
         argv = [
             sys.executable,
             "-m",
             "jupyterlab",
             f"--config={config}",
-            *pinned(self._names, browser=foreground),
+            *pinned(self._names, browser=foreground, terminal=terminal),
         ]
         log = None if foreground else folder / LOG
         before = set(folder.glob(INFO))
@@ -432,6 +473,33 @@ class Servers:
         )
         write_atomic(page, text.encode("utf-8"))
         return page
+
+    def _write_kernel_spec(self, folder: Path) -> None:
+        """Toft's kernel spec, in the server's data folder (`kernel_spec`)."""
+        spec = folder / "data" / "kernels" / KERNEL
+        spec.mkdir(parents=True, exist_ok=True)
+        text = json.dumps(kernel_spec(self._tenant), indent=2)
+        write_atomic(spec / "kernel.json", text.encode("utf-8"))
+
+    def _emptied(self, folder: Path) -> None:
+        """Remove `folder`, a server's temporary folder, with what is in it, before a start:
+        links in it are removed, never followed, and a link in its place is refused
+        (shutil.rmtree's rules, junctions included). A server still stopping can hold it on
+        Windows."""
+        try:
+            shutil.rmtree(folder)
+        except FileNotFoundError:
+            return  # none yet
+        except PermissionError as exc:
+            if not held_open(exc):
+                raise
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                self._names.failed,
+                f"a JupyterLab still holds its temporary folder, {folder}",
+                f"One may still be stopping: wait a moment, then start again; "
+                f"{self._names.list_command} shows the running ones.",
+            ) from exc
 
     def _made(self) -> Path:
         """The runtime folder, made private when missing, and refused when a link on its

@@ -46,10 +46,33 @@ def test_its_kernels_get_the_tenant_its_environment_and_its_temp(d, lab, home, m
     env = lab.starts[0]["env"]
     assert env["TOFT_HOME"] == str(home.resolve()) and env["TOFT_TENANT"] == "acme"
     assert env["TOFT_ENVIRONMENT"] == "dev" and env["SOME_USER_VARIABLE"] == "kept"
+    runtime = (home / "tenants/acme/temp/notebook").resolve()
+    assert env["JUPYTER_RUNTIME_DIR"] == str(runtime)
+    # the server's own temporary files stay in its runtime folder; its kernels get the
+    # tenant's temp/ through the kernel spec it finds first, which toft writes there
+    assert env["TEMP"] == env["TMP"] == env["TMPDIR"] == str(runtime / "tmp")
+    assert env["JUPYTER_DATA_DIR"] == str(runtime / "data")
+    assert env["JUPYTER_PREFER_ENV_PATH"] == "0"  # its own data folder first, not the venv's
+    spec_file = runtime / "data/kernels/python3/kernel.json"
+    spec = json.loads(spec_file.read_text(encoding="utf-8"))
     temp = str((home / "tenants/acme/temp").resolve())
-    assert env["TEMP"] == env["TMP"] == env["TMPDIR"] == temp
-    runtime = home / "tenants/acme/temp/notebook"
-    assert env["JUPYTER_RUNTIME_DIR"] == str(runtime.resolve())
+    assert spec["env"] == {"TEMP": temp, "TMP": temp, "TMPDIR": temp}
+    assert spec["argv"] == [sys.executable, "-m", "ipykernel_launcher", "-f", "{connection_file}"]
+    assert spec["language"] == "python"
+
+
+def test_ten_starts_and_stops_leave_nothing_behind(d, lab, home):
+    """Each start reads no Jupyter config, so jupyter_core makes a blank config folder in
+    the server's temporary folder: that folder is the server's own, in its runtime folder,
+    emptied as the next server starts, so nothing reaches the tenant's temp/ or piles up."""
+    temp = home / "tenants/acme/temp"
+    for _ in range(10):
+        ok(d.dispatch("notebook.start"))
+        ok(d.dispatch("notebook.stop"))
+    assert len(lab.starts) == 10
+    assert sorted(p.name for p in temp.iterdir()) == ["notebook"]
+    (last,) = temp.rglob("jupyter-clean-cfg-*")  # the last start's, until the next one
+    assert last.parent == temp / "notebook/tmp"
 
 
 def test_a_session_with_no_environment_leaves_toft_environment_out(home, lab, monkeypatch):
@@ -208,3 +231,18 @@ def test_a_port_outside_1_to_65535_is_refused(d, lab, port):
     e = err(d.dispatch("notebook.start", port=port), "INVALID_PARAMS")
     assert str(port) in e.message and "65535" in e.hint and "-5" not in e.hint
     assert lab.starts == []
+
+
+def test_a_temporary_folder_a_stopping_server_still_holds_is_refused(d, lab, monkeypatch):
+    """On Windows a server still stopping holds its temporary folder: the next start says so
+    instead of failing as a bug."""
+
+    def held(path, *args, **kwargs):
+        exc = PermissionError(13, "The process cannot access the file", str(path))
+        exc.winerror = 32  # a sharing violation
+        raise exc
+
+    monkeypatch.setattr(jupyter.shutil, "rmtree", held)
+    e = err(d.dispatch("notebook.start"), "NOTEBOOK_FAILED")
+    assert "still holds its temporary folder" in e.message
+    assert "toft --tenant acme notebook list" in e.hint and lab.starts == []

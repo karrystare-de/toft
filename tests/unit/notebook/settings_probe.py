@@ -1,6 +1,7 @@
 """Offline: what JupyterLab's server makes of a start's command line, as `python -m
-jupyterlab` reads it, listening nowhere: the command line (argv[2:]) on a ServerApp, then
-JupyterLab's own config files pushed into it, as a server extension's are. argv[1] is a
+jupyterlab` reads it, listening nowhere: the command line (argv[2:]) on a ServerApp started
+with JupyterLab's extension, the server extensions it then finds in config, then JupyterLab's
+own config files pushed into it, as a server extension's are. argv[1] is a
 folder put first on the virtual environment's config path, where an installed package's
 config lives. Prints, as JSON, the settings that guard the server and the config files read;
 the token only as its SHA-256."""
@@ -34,8 +35,9 @@ GUARDS = (
 )
 CLASSES = ("identity_provider_class", "authorizer_class", "contents_manager_class")
 
-server = ServerApp()
+server = ServerApp(jpserver_extensions={"jupyterlab": True})  # as LabApp starts it
 JupyterApp.initialize(server, sys.argv[2:])
+server.find_server_extensions()
 lab = LabApp()
 lab.serverapp = server
 lab.load_config_file()
@@ -54,6 +56,7 @@ settings |= {
     "allow_password_change": getattr(identity, "allow_password_change", None),
     "extension_manager": lab.extension_manager,
     "token_sha256": hashlib.sha256(token.encode()).hexdigest(),
+    "extensions": sorted(name for name, on in server.jpserver_extensions.items() if on),
     "config_paths": server.config_file_paths,
     "loaded": [*server.loaded_config_files, *lab.loaded_config_files],
 }

@@ -47,17 +47,21 @@ private `temp/notebook/` folder, and passes nothing secret on its command line:
   read-only: either could install packages into main and break what toft fixed. A cell's
   `!pip install` still can: `toft doctor` reports it (Drift, below);
 - it reads no Jupyter config but toft's: its own Jupyter folders are in `temp/notebook/`
-  (`JUPYTER_CONFIG_DIR`, `JUPYTER_DATA_DIR`, `JUPYTER_RUNTIME_DIR`), `JUPYTER_NO_CONFIG` is
-  set and every other `JUPYTER_` variable is dropped. Your `~/.jupyter`, `%PROGRAMDATA%` or
-  the virtual environment's config can't reach it, nor its server extensions or kernel
-  specs; and the settings above are also pinned on its command line, which wins over any
-  file;
+  (`JUPYTER_CONFIG_DIR`, `JUPYTER_DATA_DIR`, `JUPYTER_RUNTIME_DIR`, and `tmp/` for its
+  temporary files, emptied as the next server starts), `JUPYTER_NO_CONFIG` is set and every
+  other `JUPYTER_` variable is dropped. Your `~/.jupyter`, `%PROGRAMDATA%` or the virtual
+  environment's config can't reach it, nor your own kernel specs; and the settings above
+  are also pinned on its command line, which wins over any file;
+- it runs the server extensions toft names, on its command line: JupyterLab, its code
+  intelligence (`jupyter_lsp`) and the classic notebook's routes (`notebook_shim`). The
+  terminal's (`jupyter_server_terminals`) is refused, and no other is loaded from any config;
 - a link or junction in the notebooks folder that leads out of it is refused (403) for
   every read and write, and left out of the file browser, so one tenant's JupyterLab never
   reaches another's files;
 - its kernels get `TOFT_HOME`, `TOFT_TENANT` and the environment `start` ran in
   (`TOFT_ENVIRONMENT`, when it has one), and the tenant's `temp/` as `TEMP`, `TMP` and
-  `TMPDIR`.
+  `TMPDIR`, through the kernel spec toft writes in its data folder: main's Python with
+  ipykernel, found before any other `python3` spec.
 
 ## VS Code
 
