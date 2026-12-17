@@ -99,8 +99,8 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   markers `oracle`, `postgres` and `sftp`, and `uv` (runs the real uv, which needs the
   package index: a new project's lint, format and tests,
   `tests/integration/test_project_template.py`).
-- Every test gets its own temporary `TOFT_HOME`, and `TOFT_TENANT` is unset, so a test never
-  touches your own `TOFT_HOME` and no test sees another's state.
+- Every test gets its own temporary `TOFT_HOME`, and `TOFT_TENANT` and `TOFT_ENVIRONMENT` are
+  unset, so a test never touches your own `TOFT_HOME` and no test sees another's state.
 - CI runs the same lint, checks and tests on Linux, macOS and Windows for every pull request,
   and a `light main` job that installs main with no extras at all and imports every plugin
   with the drivers refused. For a change that touches only the toolkit, those steps skip
