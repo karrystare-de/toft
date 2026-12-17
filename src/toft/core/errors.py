@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from enum import StrEnum
 
 # A code is stable and upper case (`NOT_FOUND`, `INVALID_PARAMS`): callers and tests match on it.
-CODE = re.compile(r"^[A-Z][A-Z0-9_]*$")
+CODE_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
 
 class ErrorCategory(StrEnum):
@@ -28,18 +28,15 @@ class HandlerError(Exception):
 
     def __init__(
         self,
-        category: ErrorCategory | str,
+        category: ErrorCategory,
         code: str,
         message: str,
         hint: str | None = None,
     ) -> None:
-        try:
-            category = ErrorCategory(category)
-        except ValueError:
-            known = ", ".join(ErrorCategory)
-            raise ValueError(f"unknown error category; use one of {known}") from None
-        if not CODE.fullmatch(code):
-            raise ValueError(f"an error code is upper case and matches {CODE.pattern}")
+        if not isinstance(category, ErrorCategory):
+            raise TypeError(f"category is an ErrorCategory: one of {', '.join(ErrorCategory)}")
+        if not CODE_PATTERN.fullmatch(code):
+            raise ValueError(f"an error code is upper case and matches {CODE_PATTERN.pattern}")
         super().__init__(message)
         self.category = category
         self.code = code

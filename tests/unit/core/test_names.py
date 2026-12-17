@@ -1,5 +1,5 @@
 """toft.core.names: the rule a scope segment (and so a runtime's name) follows. Storage and
-the runtimes module both check names with it, so there is one rule."""
+the runtimes module both validate names with it, so there is one rule."""
 
 from __future__ import annotations
 
@@ -13,12 +13,12 @@ from toft.core.errors import ErrorCategory, HandlerError
 def test_a_segment_that_follows_the_rule_is_taken(ok):
     assert names.SEGMENT.fullmatch(ok)
     assert not names.is_reserved(ok)
-    assert names.check_segment(ok) == ok
+    assert names.validate_segment(ok) == ok
 
 
 def refused(segment: str) -> HandlerError:
     with pytest.raises(HandlerError) as e:
-        names.check_segment(segment)
+        names.validate_segment(segment)
     assert e.value.code == "INVALID_NAME"
     assert e.value.category is ErrorCategory.INVALID_INPUT
     assert names.SEGMENT_RULE in e.value.hint  # the hint states the whole rule
@@ -72,7 +72,7 @@ def test_the_refusal_names_the_segment_and_a_name_to_try():
 
 def test_the_refusal_says_what_was_named():
     with pytest.raises(HandlerError) as e:
-        names.check_segment("CON", "runtime name")
+        names.validate_segment("CON", "runtime name")
     assert e.value.message.startswith("runtime name 'CON'")
 
 
@@ -92,7 +92,7 @@ def test_the_refusal_says_what_was_named():
 )
 def test_slug_suggests_a_segment_that_follows_the_rule(text, fixed):
     assert names.slug(text) == fixed
-    assert names.check_segment(fixed) == fixed
+    assert names.validate_segment(fixed) == fixed
 
 
 def test_slug_of_nothing_usable_is_empty():

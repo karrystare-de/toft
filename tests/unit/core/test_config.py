@@ -1,4 +1,4 @@
-"""toft.core.config: frozen, keyword-only configs, checked when they are made."""
+"""toft.core.config: frozen, keyword-only configs, validated when they are made."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import Literal
 
 import pytest
 
-from toft.core.config import Config, ConnectorConfig, ModuleConfig, check_type
+from toft.core.config import Config, ConnectorConfig, ModuleConfig, matches_type
 from toft.core.errors import ErrorCategory, HandlerError
 
 
@@ -51,18 +51,18 @@ def test_a_wrongly_typed_field_names_the_class_field_and_expected_type():
 
 def test_a_bool_is_not_an_int():
     refused(lambda: Inner(port=True))
-    assert not check_type(True, int)
-    assert not check_type(True, float)
-    assert check_type(True, bool)
+    assert not matches_type(True, int)
+    assert not matches_type(True, float)
+    assert matches_type(True, bool)
 
 
-def test_a_nested_config_is_checked():
+def test_a_nested_config_is_validated():
     refused(lambda: Outer(inner={"port": 1}))
     refused(lambda: Outer(mode="c"))
     assert Outer(tags=("a",), opt=None).to_dict()["inner"] == {"port": 1}
 
 
-def test_replace_checks_again():
+def test_replace_validates_again():
     config = Outer()
     assert config.replace(name="y").name == "y"
     refused(lambda: config.replace(name=1))
@@ -104,8 +104,8 @@ def test_from_dict_and_replace_refuse_an_unknown_key_with_the_close_name():
 
 
 def test_bare_mapping_and_sequence_take_any_items():
-    assert check_type({"a": 1}, Mapping) and check_type([1], Sequence)
-    assert not check_type("s", Sequence)
+    assert matches_type({"a": 1}, Mapping) and matches_type([1], Sequence)
+    assert not matches_type("s", Sequence)
 
 
 def test_unresolved_annotations_are_an_internal_error():
@@ -123,7 +123,7 @@ def test_from_dict_takes_a_json_list_for_a_tuple_field():
     assert Outer.from_dict({"tags": ["a", "b"]}).tags == ("a", "b")
     e = refused(lambda: Outer.from_dict({"name": ["a"]}))  # only where the field is a tuple
     assert "Outer.name" in e.message
-    refused(lambda: Outer.from_dict({"tags": ["a", 1]}))  # the items are still checked
+    refused(lambda: Outer.from_dict({"tags": ["a", 1]}))  # the items are still validated
 
 
 def test_a_list_is_taken_for_a_tuple_field_however_the_config_is_built():

@@ -10,7 +10,7 @@ uses to take its input and to fail well:
 | `params.py` | `Params`, `parse`, `describe` and `sanitize`. |
 | `config.py` | `Config`, `ModuleConfig` and `ConnectorConfig`. |
 | `ids.py` | `new_id()`: a 26-character ULID that sorts in the order it was made. |
-| `names.py` | The scope segment rule: `check_segment`, `is_reserved`, `slug`. |
+| `names.py` | The scope segment rule: `validate_segment`, `is_reserved`, `slug`. |
 | `sizes.py` | `human_size` (`3.4 GiB`) and `Progress`, a long copy's progress lines. |
 | `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`. |
 
@@ -223,11 +223,11 @@ print(OracleConfig.from_dict({"service": "ERP"}).port)  # 1521
 ```python
 from toft.core.ages import parse_age
 from toft.core.ids import new_id
-from toft.core.names import check_segment, slug
+from toft.core.names import validate_segment, slug
 from toft.core.sizes import human_size
 
 print(len(new_id()))  # 26
-print(check_segment("erp-2"))  # erp-2
+print(validate_segment("erp-2"))  # erp-2
 print(slug("My ERP"))  # my-erp
 print(human_size(3650722202))  # 3.4 GiB
 print(parse_age("2d", "since"))  # 2 days, 0:00:00
@@ -236,7 +236,7 @@ print(parse_age("2d", "since"))  # 2 days, 0:00:00
 - **Names.** A scope segment matches `^[a-z0-9][a-z0-9_.-]{0,99}$`, does not end in a dot
   (Windows drops it), and is not a Windows reserved name: `con`, `prn`, `aux`, `nul`,
   `com0`-`com9`, `com¹`-`com³`, `lpt0`-`lpt9`, `lpt¹`-`lpt³`, `conin$`, `conout$` and
-  `clock$`, in any case and with any extension (`CON.txt`). `check_segment` refuses any other
+  `clock$`, in any case and with any extension (`CON.txt`). `validate_segment` refuses any other
   with `INVALID_NAME`; its hint states the rule and a name to try.
 - **Progress.** `Progress(total)` writes `copying 1.2 GiB of 3.4 GiB (35%)` at most once a
   second as `add(count)` is called, then `copied 3.4 GiB` at `finish()`. It writes only to

@@ -14,7 +14,17 @@ from typing import Any, Literal, Self
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 
 
-def check_type(value: Any, annotation: Any) -> bool:
+def is_union(annotation: Any) -> bool:
+    """Whether `annotation` is a union, in either spelling (`str | None`, `Optional[str]`)."""
+    return typing.get_origin(annotation) in (typing.Union, types.UnionType)
+
+
+def union_members(annotation: Any) -> tuple[Any, ...]:
+    """The types a union is made of, or the type itself when it is no union."""
+    return typing.get_args(annotation) if is_union(annotation) else (annotation,)
+
+
+def matches_type(value: Any, annotation: Any) -> bool:
     """True if value matches annotation. A bool is not an int."""
     if annotation is Any:
         return True
@@ -24,22 +34,24 @@ def check_type(value: Any, annotation: Any) -> bool:
     args = typing.get_args(annotation)
     if origin is Literal:
         return any(value == a and type(value) is type(a) for a in args)
-    if origin in (typing.Union, types.UnionType):
-        return any(check_type(value, a) for a in args)
+    if is_union(annotation):
+        return any(matches_type(value, a) for a in args)
     if origin is not None and isinstance(origin, type):
         if issubclass(origin, Mapping):
             return isinstance(value, Mapping) and (
                 not args
-                or all(check_type(k, args[0]) and check_type(v, args[1]) for k, v in value.items())
+                or all(
+                    matches_type(k, args[0]) and matches_type(v, args[1]) for k, v in value.items()
+                )
             )
         if issubclass(origin, Sequence) or origin in (set, frozenset):
             if isinstance(value, str | bytes) or not isinstance(value, origin):
                 return False
             if origin is tuple and len(args) == 2 and args[1] is Ellipsis:
-                return all(check_type(v, args[0]) for v in value)
+                return all(matches_type(v, args[0]) for v in value)
             if origin is tuple and args:
-                return len(value) == len(args) and all(map(check_type, value, args))
-            return all(check_type(v, args[0]) for v in value) if args else True
+                return len(value) == len(args) and all(map(matches_type, value, args))
+            return all(matches_type(v, args[0]) for v in value) if args else True
         return isinstance(value, origin)
     if annotation is int or annotation is float:
         if isinstance(value, bool):
@@ -72,7 +84,7 @@ def type_text(annotation: Any) -> str:
     origin, args = typing.get_origin(annotation), typing.get_args(annotation)
     if origin is Literal:
         return "one of " + "|".join(str(a) for a in args)
-    if origin in (typing.Union, types.UnionType):
+    if is_union(annotation):
         return " | ".join(type_text(a) for a in args)
     if annotation is Ellipsis:
         return "..."
@@ -111,11 +123,10 @@ def _list_form(annotation: Any, field: str) -> str | None:
     """The hint for a field that takes several values (`Sequence[str]`, `tuple[int, ...]`):
     what holds them, what each one is, and an example, as a bare value or a wrong item is
     the usual mistake."""
-    union = typing.get_origin(annotation) in (typing.Union, types.UnionType)
-    for candidate in typing.get_args(annotation) if union else (annotation,):
+    for candidate in union_members(annotation):
         origin = typing.get_origin(candidate) or candidate
         if origin in _HOLDERS:
-            return _several(field, origin, typing.get_args(candidate))
+            return _list_field_hint(field, origin, typing.get_args(candidate))
     return None
 
 
@@ -124,7 +135,7 @@ def _list_form(annotation: Any, field: str) -> str | None:
 _HOLDERS: dict[Any, str] = {list: "a list", tuple: "a list or tuple", Sequence: "a list or tuple"}
 
 
-def _several(field: str, origin: Any, args: tuple[Any, ...]) -> str:
+def _list_field_hint(field: str, origin: Any, args: tuple[Any, ...]) -> str:
     if origin is tuple and args and args[-1] is not Ellipsis:  # tuple[str, int]: one of each
         count = f"{len(args)} value" + ("s" if len(args) > 1 else "")
         items = f"{count} ({', '.join(type_text(a) for a in args)})"
@@ -154,11 +165,11 @@ def _example(element: Any) -> str | None:
 def list_as_tuple(value: Any, annotation: Any) -> Any:
     """A list as a tuple where the field takes that tuple and not the list (`ids=[1, 2]` for
     `tuple[int, ...]`): Python callers and JSON pass lists, and a frozen dataclass stays
-    hashable only with the tuple. Anything else as it is, for the type check to report."""
-    if not isinstance(value, list) or check_type(value, annotation):
+    hashable only with the tuple. Anything else as it is, for `matches_type` to refuse."""
+    if not isinstance(value, list) or matches_type(value, annotation):
         return value
     as_tuple = tuple(value)
-    return as_tuple if check_type(as_tuple, annotation) else value
+    return as_tuple if matches_type(as_tuple, annotation) else value
 
 
 def required(f: dataclasses.Field[Any]) -> bool:
@@ -166,7 +177,7 @@ def required(f: dataclasses.Field[Any]) -> bool:
     return f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING
 
 
-def _check_keys(cls: type, keys: Any) -> None:
+def _refuse_unknown_keys(cls: type, keys: Any) -> None:
     valid = [f.name for f in dataclasses.fields(cls)]
     for key in keys:
         if key not in valid:
@@ -179,7 +190,7 @@ def _check_keys(cls: type, keys: Any) -> None:
             )
 
 
-def _check_required(cls: type, data: Mapping[str, Any]) -> None:
+def _refuse_missing(cls: type, data: Mapping[str, Any]) -> None:
     missing = [f.name for f in dataclasses.fields(cls) if required(f) and f.name not in data]
     if missing:
         hints = field_types(cls)
@@ -204,7 +215,7 @@ class Config:
         for f in dataclasses.fields(self):
             value = list_as_tuple(getattr(self, f.name), hints[f.name])
             object.__setattr__(self, f.name, value)  # frozen: the tuple a list stood for
-            if not check_type(value, hints[f.name]):
+            if not matches_type(value, hints[f.name]):
                 raise HandlerError(
                     ErrorCategory.INVALID_INPUT,
                     "INVALID_CONFIG",
@@ -216,13 +227,13 @@ class Config:
     def from_dict(cls, data: Mapping[str, Any]) -> Self:
         """Build from a mapping, such as parsed JSON: a list is taken for a tuple field,
         since JSON has no tuples (`{"null_values": ["", "NA"]}`)."""
-        _check_keys(cls, data)
-        _check_required(cls, data)
+        _refuse_unknown_keys(cls, data)
+        _refuse_missing(cls, data)
         return cls(**data)
 
     def replace(self, **changes: Any) -> Self:
         """A copy with `changes`, validated again."""
-        _check_keys(type(self), changes)
+        _refuse_unknown_keys(type(self), changes)
         return dataclasses.replace(self, **changes)  # re-runs __post_init__
 
     def to_dict(self) -> dict[str, Any]:

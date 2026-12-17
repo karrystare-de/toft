@@ -25,23 +25,19 @@ def test_the_categories_are_the_eight_the_design_names():
     assert [c.value for c in ErrorCategory] == CATEGORIES
 
 
-@pytest.mark.parametrize("category", CATEGORIES)
-def test_an_error_takes_each_category_by_member_or_name(category):
-    by_member = HandlerError(ErrorCategory(category), "SOME_CODE", "it failed", hint="fix it")
-    by_name = HandlerError(category, "SOME_CODE", "it failed")
+@pytest.mark.parametrize("category", list(ErrorCategory))
+def test_an_error_takes_each_category(category):
+    error = HandlerError(category, "SOME_CODE", "it failed", hint="fix it")
 
-    assert by_member.category is by_name.category is ErrorCategory(category)
-    assert (by_member.code, by_member.message, by_member.hint) == (
-        "SOME_CODE",
-        "it failed",
-        "fix it",
-    )
-    assert by_name.hint is None
+    assert error.category is category
+    assert (error.code, error.message, error.hint) == ("SOME_CODE", "it failed", "fix it")
+    assert HandlerError(category, "SOME_CODE", "it failed").hint is None
 
 
-def test_an_unknown_category_is_refused():
-    with pytest.raises(ValueError, match="category"):
-        HandlerError("BROKEN", "SOME_CODE", "it failed")
+@pytest.mark.parametrize("category", ["NOT_FOUND", "BROKEN", None])
+def test_a_category_that_is_not_an_error_category_is_refused(category):
+    with pytest.raises(TypeError, match="ErrorCategory"):
+        HandlerError(category, "SOME_CODE", "it failed")
 
 
 @pytest.mark.parametrize("code", ["", "not_found", "Not_Found", "_X", "X-Y", "1X", "X Y"])

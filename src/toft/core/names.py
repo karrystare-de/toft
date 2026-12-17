@@ -41,7 +41,7 @@ def is_reserved(segment: str) -> bool:
     return segment.split(".", 1)[0].rstrip().lower() in WINDOWS_RESERVED
 
 
-def check_segment(segment: str, what: str = "scope segment") -> str:
+def validate_segment(segment: str, what: str = "scope segment") -> str:
     """`segment` when it follows the rule; else INVALID_NAME, with the rule and a name to try
     in the hint. A trailing dot passes the pattern, but Windows drops it, so the name on
     disk would be another one."""

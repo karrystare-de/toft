@@ -7,7 +7,6 @@ import dataclasses
 import functools
 import math
 import re
-import types
 import typing
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -15,13 +14,15 @@ from typing import Any, Literal
 
 from toft.core.config import (
     Config,
-    check_type,
     field_types,
     fix_hint,
+    is_union,
     list_as_tuple,
+    matches_type,
     mismatch,
     required,
     type_text,
+    union_members,
 )
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 
@@ -126,7 +127,7 @@ def _allowed(annotation: Any, *, item: bool = False) -> bool:
     origin, args = typing.get_origin(annotation), typing.get_args(annotation)
     if origin is Literal:
         return True
-    if origin in (typing.Union, types.UnionType):
+    if is_union(annotation):
         return all(_allowed(a, item=item) for a in args)
     if (origin or annotation) in _CONTAINERS:
         return all(a is Ellipsis or _allowed(a, item=True) for a in args)
@@ -136,24 +137,18 @@ def _allowed(annotation: Any, *, item: bool = False) -> bool:
 def _choices(annotation: Any) -> tuple[Any, ...] | None:
     """A Literal's values, also when it is optional (`Literal[...] | None`), so the CLI lists
     and completes them; None for any other type."""
-    kept = [a for a in _candidates(annotation) if a is not type(None)]
+    kept = [a for a in union_members(annotation) if a is not type(None)]
     if len(kept) == 1 and typing.get_origin(kept[0]) is Literal:
         return typing.get_args(kept[0])
     return None
 
 
-def _candidates(annotation: Any) -> list[Any]:
-    if typing.get_origin(annotation) in (typing.Union, types.UnionType):
-        return list(typing.get_args(annotation))
-    return [annotation]
-
-
 def _coerce(value: str, annotation: Any) -> Any:
     """CLI text as the annotated type where one fits (`5` for an int, `yes` for a bool, `none`
-    for None, a Literal's value); else the text, for the type check to report."""
-    if check_type(value, annotation):  # so `str | None` keeps the word "none" as a string
+    for None, a Literal's value); else the text, for `matches_type` to refuse."""
+    if matches_type(value, annotation):  # so `str | None` keeps the word "none" as a string
         return value
-    for a in _candidates(annotation):
+    for a in union_members(annotation):
         if a is type(None) and value.lower() in ("none", "null"):
             return None
         if typing.get_origin(a) is Literal:
@@ -166,7 +161,7 @@ def _coerce(value: str, annotation: Any) -> Any:
             if a is int:
                 return int(value)
             if a is float and math.isfinite(number := float(value)):
-                return number  # nan and inf stay text and fail the type check
+                return number  # nan and inf stay text, and are refused
         except ValueError:
             continue
     return value
@@ -175,7 +170,7 @@ def _coerce(value: str, annotation: Any) -> Any:
 def _cli_hint(key: str, annotation: Any) -> str:
     """The hint for CLI text that is not the field's type, when the CLI spells it its own
     way; "" otherwise."""
-    candidates = _candidates(annotation)
+    candidates = union_members(annotation)
     if bool in candidates:
         return f"Set `{key}` to one of: true/false/yes/no/1/0."
     if float in candidates:
@@ -211,7 +206,7 @@ def parse[P: Params](
             if from_cli and isinstance(value, str):
                 value = _coerce(value, hints[key])
             value = list_as_tuple(value, hints[key])
-            if check_type(value, hints[key]):
+            if matches_type(value, hints[key]):
                 values[key] = value
             else:
                 problems.append(f"`{key}`: {mismatch(value, hints[key])}")
