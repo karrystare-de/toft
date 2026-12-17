@@ -119,8 +119,9 @@ toft-kit version), which `<kit>.py --version` prints.
 - ARM Linux and macOS targets are not built.
 - `--with-client` (package mode only) adds Oracle Instant Client to a kit that declares
   `client = "oracle-instantclient"` in `[tool.kit]`, for setups that need the driver's thick
-  mode. Any other kit, or another mode, refuses it. `kit cache clean --what instantclient`
-  removes the cached download.
+  mode. Only the `oracle` tool declares it; [`tools/oracle/README.md`](tools/oracle/README.md)
+  says when you need it, how to turn it on and what Linux needs. Any other kit, or another
+  mode, refuses it. `kit cache clean --what instantclient` removes the cached download.
 
 ### Proxies and mirrors
 
@@ -188,8 +189,14 @@ Also covers columns):
 | `postgres` | login, `select 1`, session info, role attributes, database, schema and table privileges | CockroachDB, YugabyteDB, Greenplum, TimescaleDB, AlloyDB, Aurora |
 | `mysql` | login, `select 1`, account info, `SHOW GRANTS`, visible databases | MariaDB, Percona, TiDB, SingleStore, Aurora MySQL |
 | `mssql` | login, `select 1`, login info, server and database roles, `fn_my_permissions` | Azure SQL, Managed Instance, Synapse, Fabric warehouse |
+| `oracle` | login, `select 1 from dual`, account info, roles and privileges | Autonomous DB (wallet), RAC (multi-host DSN) |
 | `sqlite` | opens the file read-only, `select 1`, pragmas, file access rights | |
 | `duckdb` | opens the file read-only, `select 1`, databases, extensions | MotherDuck (`md:` paths) |
+| `db2` | login, `select 1 from sysibm.sysdummy1`, server and session info, authorities | Db2 LUW, Db2 on Cloud, Db2 Warehouse |
+| `snowflake` | login (password, key pair, OAuth, PAT), `select 1`, session context, role grants | |
+| `clickhouse` | HTTP(S) login, `select 1`, server info, current grants | ClickHouse Cloud |
+| `trino` | login (none, password, JWT), `select 1`, catalog, schema, roles, visible catalogs | Starburst |
+| `presto` | login (none, password), `select 1`, visible catalogs | PrestoDB servers (Ahana, Amazon EMR) |
 
 ## Utilities
 
