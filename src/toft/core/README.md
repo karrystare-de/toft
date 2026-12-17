@@ -15,8 +15,8 @@ tenant a call runs in:
 | `sizes.py` | `human_size` (`3.4 GiB`) and `Progress`, a long copy's progress lines. |
 | `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`. |
 | `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps. |
-| `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant` and `refuse_other_tenant`. |
-| `paths.py` | `TOFT_HOME`'s layout names, and `locate`: where a path lies under `TOFT_HOME`, by file identity. |
+| `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant`, `refuse_other_tenant` and `personal_read_only`. |
+| `paths.py` | `TOFT_HOME`'s layout names, `ReadOnlyPath`, and `locate`: where a path lies under `TOFT_HOME`, by file identity. |
 
 ## Errors
 
@@ -314,6 +314,16 @@ Note(id=2, title='port the catalog', done=0)
 In toft a module opens its catalog with `NotesCatalog.for_tenant(tenant)`, which places it at
 the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
 
+- **Read-only.** Open a tenant's catalog with `for_tenant`. Every path of a read-only
+  context (personal, as a tenant session reads it) is a `toft.core.paths.ReadOnlyPath`, and
+  a catalog at one is read-only however it is made: `for_tenant`, `Catalog(path)` or a path
+  built from the context's `root`. (`Catalog(path, read_only=True)` asks for it outright.)
+  It opens the file with SQLite's `mode=ro` (a URI that also reaches a UNC path) and
+  `query_only`, so every write is refused (`CATALOG_READ_ONLY`). It never makes the file
+  (`CATALOG_MISSING`), never migrates it (`CATALOG_OUTDATED`) and never switches it to WAL
+  mode. The file's bytes stay as they were; reading a WAL file may leave its `-wal` and
+  `-shm` files beside it, which the next writer tidies.
+
 - **Opening.** The first use opens the file (`open()` does it early; a `with` block opens and
   closes it). A new catalog's folder is made at mode 0700 and its file at 0600, on Linux and
   macOS. It opens in WAL mode, with a 5-second busy timeout and foreign keys on.
@@ -351,6 +361,9 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
 | `CATALOG_STATEMENT_FAILED` | `INTERNAL` | Any other failure: bad SQL, a value SQLite cannot take. | Run the statement in the sqlite3 shell to see why. |
 | `NESTED_TRANSACTION` | `INTERNAL` | A transaction started inside another. | Use the open one. |
 | `CATALOG_NAME_MISSING` | `INTERNAL` | `for_tenant` on a subclass with no `NAME`. | Set `NAME`. |
+| `CATALOG_READ_ONLY` | `PERMISSION` | A write to a read-only catalog. | Make the change where it can be written. |
+| `CATALOG_MISSING` | `NOT_FOUND` | A read-only catalog whose file does not exist. | The first change makes it, where it can be written. |
+| `CATALOG_OUTDATED` | `UNSUPPORTED` | A read-only catalog behind this toft's migrations. | Open it once where it can be written. |
 
 A caller turns the code into its own error: `CATALOG_DUPLICATE` from an insert becomes
 `TENANT_EXISTS`, say.
@@ -366,8 +379,11 @@ no value bound with `?` reaches an error, a result or run history.
 
 Every operation but the tenant commands runs in a tenant, or in personal, your own level,
 which toft keeps like a tenant (see [the tenants module](../tenants/README.md)). A call sees
-its tenant as a `TenantContext(name, root, environment, archived)`: frozen, and the
-`toft.dispatch.Tenant` the Dispatcher runs for. It says where each module finds its things:
+its tenant as a `TenantContext(name, root, environment, archived, read_only=False)`: frozen,
+and the `toft.dispatch.Tenant` the Dispatcher runs for. `read_only` marks personal as a tenant
+session reads it: the Dispatcher refuses its S1 and S2 operations with `PERSONAL_READ_ONLY`
+(`personal_read_only(name, operation)` builds that error), and its `root`, and so every path
+made from it, is a `ReadOnlyPath` (see Catalogs). It says where each module finds its things:
 
 ```python
 from toft.core.tenant import TenantContext, resolve_tenant, toft_home

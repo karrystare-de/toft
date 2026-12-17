@@ -21,7 +21,14 @@ sys.modules["architecture"] = arch  # its dataclasses look their module up there
 _spec.loader.exec_module(arch)
 Rule = arch.Rule
 
-ROOTS = ("cli", "api", "session", "console", "modules", "worker", "testing")
+ROOTS = sorted(arch.ROOTS)
+
+
+def test_the_checker_reads_toft_s_own_list_of_roots_and_core_packages():
+    import toft
+
+    assert frozenset(toft.ROOTS) == arch.ROOTS and "session" in arch.ROOTS
+    assert frozenset(toft.CORE_PACKAGES) == arch.CORE == {"core", "dispatch", "contracts"}
 
 
 def _write(repo: Path, rel: str, text: str) -> None:

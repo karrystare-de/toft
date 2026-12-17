@@ -18,7 +18,9 @@ exits 1 when there is one, 2 when PATH is not a checkout.
   driver only in its `types/<engine>/`; deltalake and duckdb only in dataset and pipeline.
 - A plugin's package is `plugins/<name>/src/toft_<name>/`.
 
-Plain Python only: it imports nothing of toft, so it runs before anything is installed.
+Plain Python only: it imports nothing of toft, so it runs before anything is installed. It
+reads toft's core packages and roots (`CORE_PACKAGES`, `ROOTS`) from `src/toft/__init__.py`
+with `ast`: toft keeps the one list of them there.
 """
 
 from __future__ import annotations
@@ -34,8 +36,22 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 TOP = "toft"
 PLUGIN_PREFIX = "toft_"
-CORE = frozenset({"core", "dispatch", "contracts"})
-ROOTS = frozenset({"cli", "api", "session", "console", "modules", "worker", "testing"})
+
+
+def _toft_names(name: str) -> frozenset[str]:
+    """The tuple of names `src/toft/__init__.py` assigns to `name`. toft keeps its core
+    packages and roots there, the one list of them; read with `ast`, as nothing is imported."""
+    tree = ast.parse((REPO / "src" / TOP / "__init__.py").read_bytes())
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == name for target in node.targets
+        ):
+            return frozenset(ast.literal_eval(node.value))
+    raise SystemExit(f"error: src/{TOP}/__init__.py assigns no {name}")
+
+
+CORE = _toft_names("CORE_PACKAGES")
+ROOTS = _toft_names("ROOTS")  # the roots: they may import any module, through its cli or facade
 # what a root may import of a module or plugin
 REACHABLE = frozenset({"cli", "facade", "MODULE"})
 DRIVERS = frozenset(

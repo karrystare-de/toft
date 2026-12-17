@@ -1,15 +1,12 @@
 """What the tenants module's tests share: a Dispatcher without a tenant, as the tenant
-commands run, and tenants made through it."""
+commands run. Tenants are made with the unit tests' `create`."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-from pathlib import Path
+from collections.abc import Iterator
 
 import pytest
 
-from toft.contracts import Status
-from toft.core.tenant import toft_home
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.tenants import MODULE
 
@@ -20,16 +17,3 @@ def tenants() -> Iterator[Dispatcher]:
     with Dispatcher(None, {}, NullRunStore()) as d:
         d.register(MODULE)
         yield d
-
-
-@pytest.fixture
-def create(tenants: Dispatcher) -> Callable[..., Path]:
-    """`create("acme", "beta")`: the tenants, made with `tenant.create`. Gives TOFT_HOME."""
-
-    def make(*names: str) -> Path:
-        for name in names:
-            result = tenants.dispatch("tenant.create", name=name)
-            assert result.status is Status.SUCCESS, result.errors
-        return toft_home()
-
-    return make

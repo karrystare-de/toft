@@ -13,10 +13,11 @@ from typing import TYPE_CHECKING, Any
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import ModuleSpec
+from toft.sessions import MODULE as SESSIONS
 from toft.tenants import MODULE as TENANTS
 
 # Each managing module's MODULE, as its ticket builds it.
-MANAGING: tuple[ModuleSpec, ...] = (TENANTS,)
+MANAGING: tuple[ModuleSpec, ...] = (TENANTS, SESSIONS)
 # The plugins main installs with its `main` extra, by module name (package `toft_<name>`).
 FIRST_PARTY: tuple[str, ...] = ()
 

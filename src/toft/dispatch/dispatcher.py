@@ -15,7 +15,11 @@
   one (`planner_for`); any other is NOT_EXECUTOR.
 - An operation needs a tenant unless it says otherwise (`needs_tenant`): without one it is
   TENANT_REQUIRED, and an archived tenant refuses it at S1 and S2 (TENANT_ARCHIVED), a
-  child's too (`refuse_by_tenant`, which the planner applies to what it plans).
+  child's too (`refuse_by_tenant`, which the planner applies to what it plans); so does
+  personal read from a tenant session (PERSONAL_READ_ONLY).
+- `session_id` names the session the Dispatcher runs for (the token, for a notebook's or a
+  script's), and `session_call` runs a child-only operation for the session itself, with the
+  caller `session`.
 - A `runs_in="runtime"` operation has its params built and its run recorded as any call,
   then goes to the executor that one module provides (`ModuleSpec.executor`) instead of to
   its handler; without one it is refused with NO_EXECUTOR.
@@ -42,7 +46,7 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.params import GLOBAL_FLAG_NAMES, global_flag_clashes, parse, sanitize
-from toft.core.tenant import tenant_required
+from toft.core.tenant import personal_read_only, tenant_required
 from toft.dispatch.executor import Executor, RuntimeCall
 from toft.dispatch.handler import (
     Handler,
@@ -116,8 +120,11 @@ class Dispatcher:
         tenant: Tenant | None,
         configs: Mapping[str, ModuleConfig],
         run_store: RunStore,
+        *,
+        session_id: str | None = None,
     ) -> None:
         self.tenant = tenant
+        self.session_id = session_id or new_id()  # the session's token, or an id of its own
         self._configs = dict(configs)
         self._store = run_store
         self._executor: Executor | None = None
@@ -209,8 +216,12 @@ class Dispatcher:
     def refuse_by_tenant(self, cls: type[Handler]) -> None:
         """Raise if this Dispatcher's tenant refuses a call of `cls` before it runs, unless
         `cls` needs no tenant: TENANT_REQUIRED when there is none, TENANT_ARCHIVED for one
-        that could change an archived tenant (any tier but S0). The planner applies it to the
-        children and writes it plans, as a call of them would be refused."""
+        that could change an archived tenant (any tier but S0), and PERSONAL_READ_ONLY for
+        one that could change personal read from a tenant session, needed tenant or not. The
+        planner applies it to the children and writes it plans, as a call of them would be
+        refused."""
+        if self.tenant is not None and self.tenant.read_only and cls.safety_tier != "S0":
+            raise personal_read_only(self.tenant.name, cls.name)
         if not cls.needs_tenant:
             return
         if self.tenant is None:
@@ -254,8 +265,10 @@ class Dispatcher:
     ) -> ExecutionResult:
         """Run `operation` with keyword params. `value` is in-process input (an Arrow table)
         that is never recorded; `from_cli` takes text for numbers and yes/no. A top-level
-        call has no caller: only child dispatch (`HandlerContext.dispatch`) sets one, so no
-        caller can be forged from outside a handler."""
+        call has no caller: only child dispatch (`HandlerContext.dispatch`) sets a module's,
+        and `session_call` the session's (`session`), which runs child-only operations only.
+        A module calls `context.dispatch` only: the architecture checker refuses its
+        `dispatcher.session_call`."""
         return self._dispatch(
             operation, value, caller=None, parent_run_id=None, from_cli=from_cli, raw=raw
         )
@@ -310,6 +323,32 @@ class Dispatcher:
         finally:
             self._runs.reset(token)
 
+    def session_call(self, operation: str, /, **raw: Any) -> ExecutionResult:
+        """Run a child-only operation for the session itself (recording it, sweeping its
+        temp scopes), with the caller `session`. Anything else is NOT_CHILD_ONLY: call
+        `dispatch` for it. Never raises a HandlerError."""
+        cls = self._ops.get(operation)
+        if cls is not None and not cls.child_only:
+            refused = _internal(
+                "NOT_CHILD_ONLY",
+                f"{operation} is not a child-only operation",
+                "session_call runs only what a session runs for itself; call it with dispatch().",
+            )
+            return failed_result(operation, refused)
+        return self._dispatch(
+            operation,
+            None,
+            caller=SESSION_CALLER,
+            parent_run_id=self._parent_run(),
+            from_cli=False,
+            raw=raw,
+        )
+
+    def _parent_run(self) -> str | None:
+        """The run in progress on this thread: the parent of a call made now."""
+        runs = self._runs.get()
+        return runs[-1] if runs else None
+
     def dispatch_child(
         self, context: HandlerContext, operation: str, /, value: Any = None, **params: Any
     ) -> ExecutionResult:
@@ -348,8 +387,7 @@ class Dispatcher:
         """Run a child call as `caller`, if `context` is one this Dispatcher gave out."""
         if not self._gave(context):
             return _failed(new_id(), operation, _not_a_handler_context(context.module))
-        runs = self._runs.get()
-        parent = runs[-1] if runs else None
+        parent = self._parent_run()
         return self._dispatch(
             operation,
             value,
@@ -601,6 +639,12 @@ def _unexpected(run_id: str, operation: str, exc: BaseException) -> Issue:
         f"This is a bug in toft or its plugin; report it with run id {run_id}.",
         ErrorCategory.INTERNAL,
     )
+
+
+def failed_result(operation: str, error: HandlerError) -> ExecutionResult:
+    """The result of a call refused before it ran: failed with `error`, under a new run id
+    (nothing was recorded under it)."""
+    return _failed(new_id(), operation, error)
 
 
 def _failed(run_id: str, operation: str, exc: HandlerError) -> ExecutionResult:

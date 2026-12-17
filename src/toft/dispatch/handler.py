@@ -42,8 +42,9 @@ _CHILD_RUN = re.compile(
 
 
 class Tenant(Protocol):
-    """What the Dispatcher reads of the tenant it runs for: its name, its environment and
-    whether it is archived. `toft.core.tenant.TenantContext` gives it."""
+    """What the Dispatcher reads of the tenant it runs for: its name, its environment, whether
+    it is archived, and whether it is personal read from a tenant session (`read_only`).
+    `toft.core.tenant.TenantContext` gives it."""
 
     @property
     def name(self) -> str: ...
@@ -53,6 +54,9 @@ class Tenant(Protocol):
 
     @property
     def archived(self) -> bool: ...
+
+    @property
+    def read_only(self) -> bool: ...
 
 
 class HandlerState(StrEnum):
