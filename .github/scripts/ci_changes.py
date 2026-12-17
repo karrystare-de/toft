@@ -14,6 +14,8 @@ toolkit's (``TOOLKIT_ONLY``), else ``skip=false``; the main CI then skips its st
 toolkit.yml covers the change. A rename counts as both its old and its new path. When git
 cannot compare the two, or nothing changed, it says ``skip=false``.
 
+``changed_paths`` is also how ``scripts/affected_tests.py`` reads a change.
+
 Plain Python and git only: it runs before anything is installed.
 """
 
@@ -79,13 +81,20 @@ def fetch_base(environ: Mapping[str, str], cwd: Path | None = None) -> str | Non
     return base
 
 
-def changed_paths(base: str, head: str, cwd: Path | None = None) -> list[str] | None:
-    """Every path changed between two commits, a rename as both its paths; None when git
-    cannot tell."""
-    result = _git(["diff", "--no-renames", "--name-only", base, head], cwd)
-    if result.returncode != 0:
+def changed_paths(base: str, head: str | None = None, cwd: Path | None = None) -> list[str] | None:
+    """Every path changed between `base` and `head`, a rename as both its paths; with no
+    `head`, between `base` and the working tree, untracked files included. Paths are from the
+    checkout's root, as git keeps them (-z: never quoted). None when git cannot tell."""
+    diff = _git(["diff", "--no-renames", "--name-only", "-z", base, *([head] if head else [])], cwd)
+    if diff.returncode != 0:
         return None
-    return sorted(line for line in result.stdout.splitlines() if line.strip())
+    paths = diff.stdout.split("\0")
+    if head is None:
+        untracked = _git(["ls-files", "--others", "--exclude-standard", "--full-name", "-z"], cwd)
+        if untracked.returncode != 0:
+            return None
+        paths += untracked.stdout.split("\0")
+    return sorted({path for path in paths if path})
 
 
 def toolkit_only(base: str, head: str, cwd: Path | None = None) -> bool:
