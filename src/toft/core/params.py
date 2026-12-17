@@ -66,8 +66,10 @@ class Params:
     (child dispatch only), positional, ask (the CLI asks for the optional field in a terminal
     when it is not given, hidden when it is secret; Enter leaves it out), confirm (a terminal
     asks for the value twice and compares, as for a passphrase whose typo can't be undone),
-    params_of (the field holds the params of the operation another field names) and outside
-    (an `OutsidePath` field's `Outside`: a folder or a file, written or only read)."""
+    params_of (the field holds the params of the operation another field names), outside
+    (an `OutsidePath` field's `Outside`: a folder or a file, written or only read) and rest
+    (a positional list of the words an operation passes on to a tool, kept as given: the CLI
+    gives it every word after `--`, options too)."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -86,6 +88,9 @@ class FieldInfo:
     confirm: bool
     positional: bool
     params_of: str | None = None
+    # a positional list of the words an operation passes on to a tool, kept as given: the
+    # CLI gives it every word after `--`, options too (`toft storage test SCOPE -- -k name`)
+    rest: bool = False
 
 
 def describe(cls: type[Params]) -> list[FieldInfo]:
@@ -113,6 +118,7 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
                 confirm=bool(f.metadata.get("confirm")),
                 positional=bool(f.metadata.get("positional")),
                 params_of=f.metadata.get("params_of"),
+                rest=bool(f.metadata.get("rest")),
             )
         )
     return out
@@ -374,8 +380,8 @@ def parse[P: Params](
             problems.append(f"`{key}` is internal and cannot be set directly")
             fixes.append(f"Remove `{key}`.")
         else:
-            if from_cli and isinstance(value, str | list):
-                value = cli_value(value, hints[key])
+            if from_cli and isinstance(value, str | list) and not fields[key].metadata.get("rest"):
+                value = cli_value(value, hints[key])  # a `rest` field's words stay as given
             value = as_declared(value, hints[key])
             if matches_type(value, hints[key]):
                 values[key] = value

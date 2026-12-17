@@ -1233,6 +1233,12 @@ after it.
 - **The boundary prevents mistakes, not hostile code.** Project code runs as the same OS user,
   with a clean environment: no `TOFT_*`, toft not on its path, and only its approved secrets
   in a run toft started. It is not sandboxed.
+- **The project is given no pointer to toft.** No file git keeps names a path of the
+  machine: VS Code's buttons call `toft` by name from the owner's own PATH, and name the
+  tenant or `TOFT_HOME` only when toft would not take them by default, in a git-ignored
+  `.vscode/tasks.json`. That stops a mistake, not a search: a process running as the owner
+  could still find toft on disk (its default home is `~/.toft`). Real isolation is the
+  runtimes' job *(call, ticket 37 review)*.
 - **VS Code's terminal is the owner's own tool.** It can run anything in the project, and
   toft does not try to stop it (ADR 0005). Only runs toft starts are recorded, and only they
   get secrets.
@@ -1605,8 +1611,11 @@ workspace lock covers every plugin extra and every kit's dependencies (see "Tool
 
 #### Network settings
 
-uv reads the proxy and index variables already in `ENV_ALLOW` (`HTTPS_PROXY`, `UV_INDEX_URL`,
-`SSL_CERT_FILE`, ...) from main's environment *(call)*. They are the same for every tenant,
+uv reads the proxy variables already in `ENV_ALLOW` (`HTTPS_PROXY`, `SSL_CERT_FILE`, ...)
+and the index variables (`UV_INDEX_URL`, `UV_EXTRA_INDEX_URL`, `UV_INDEX`,
+`UV_DEFAULT_INDEX`) from main's environment *(call)*. The index variables reach only toft's
+own uv calls, never a project's task, whose code would see any login in their URLs *(ticket
+37 review)*. They are the same for every tenant,
 because one console serves them all *(owner)*; per-tenant network settings are not in v1.
 No new setting is stored. Their values never
 reach an error, a report or run history: uv's output is redacted first, including the URL of a
@@ -4668,12 +4677,14 @@ then runs `git init` with one first commit. Without git installed it fails with
 - **`.vscode/`:**
   - `settings.json`: the project's `.venv` as the interpreter, Test Explorer on `tests/`, ruff
     as the formatter on save, notebooks on the project's venv, caches hidden from the file
-    tree, and the same `uv` toft uses on the terminal's path;
+    tree; no path of the machine (uv is on the owner's own PATH, where toft found it);
   - `launch.json`: attach to a debug run toft starts (see "Secrets, debugging and VS Code"),
     and debug the current test file;
-  - `tasks.json`: buttons that call main's own `toft` command (outside the project's venv
-    and environment), so their results are recorded: lint, format, test, sync, lock, add a
-    package, and a debug run;
+  - `tasks.json`: buttons that call `toft` by name, from the owner's PATH (outside the
+    project's venv and variables), so their results are recorded: lint, format, test, sync,
+    lock, add a package, and a debug run. They name the tenant or `TOFT_HOME` only when toft
+    would not take them by default, and the file is then git-ignored. The template makes
+    each button, and "attach", once its operation exists *(ticket 37 review)*;
   - `extensions.json`: the recommended extensions (Python, Pylance, Ruff, Jupyter).
 - **Folders and files:** `src/<package>/`, `notebooks/`, `inputs/` and `outputs/` (data
   exchanged with main, git-ignored but kept as folders), `AGENTS.md` pointing coding agents
@@ -4706,8 +4717,8 @@ does. Secrets the project asks for must be approved first (`SECRET_NOT_APPROVED`
 ### Storage as the Makefile *(owner)*
 
 Main runs everything a project needs through storage, so code in the project never needs
-to reach toft. VS Code's buttons call main's own `toft` command, from outside the
-project's venv and environment.
+to reach toft. VS Code's buttons call `toft` by name from the owner's PATH, outside the
+project's venv and variables.
 
 | Operation | Tier | What it does |
 |---|---|---|

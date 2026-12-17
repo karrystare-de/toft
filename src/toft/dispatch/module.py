@@ -20,14 +20,17 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class NameSource:
     """Where the names of a `complete` type are listed, for the CLI's completion and prompts:
-    `operation`, run with no params, reports a list of records under `key`; each record's
-    `field` is a name. Only the records whose fields hold the values in `where` count
-    (`{"status": "active"}`)."""
+    `operation` reports a list of records under `key`; each record's `field` is a name. Only
+    the records whose fields hold the values in `where` count (`{"status": "active"}`). It
+    runs with no params, or with the values of the `given` fields already typed for the
+    command being completed (a project's tasks need its `scope`); with one of them not
+    typed yet, there are no names."""
 
     operation: str
     key: str
     field: str = "name"
     where: Mapping[str, Any] = MappingProxyType({})
+    given: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "where", MappingProxyType(dict(self.where)))

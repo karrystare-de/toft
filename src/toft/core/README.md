@@ -158,6 +158,7 @@ Field metadata says more about a field; the CLI, the facade and run history read
 | `ask` | The CLI asks for it in a terminal even though it is optional; Enter leaves it out. |
 | `confirm` | A terminal asks for it twice and compares, as for a passphrase. |
 | `params_of` | It holds the params of the operation another field names (`"operation"`). |
+| `rest` | A positional list of the words an operation passes on to a tool, kept as given (never read as JSON): the CLI gives it every word after `--`, options too (`toft storage test SCOPE -- -k name`). |
 
 A child call passes its caller, so it may set an `internal` field. An operation with a
 required internal field is refused at the top level: only a child call can run it.
@@ -175,8 +176,8 @@ print(parse(WriteParams, raw, caller="storage").classification)  # internal
 
 `describe(cls)` gives each public field (internal ones are hidden) as a `FieldInfo`: its
 `name`, `type`, `required`, `default`, `help`, `choices` (a `Literal`'s values), `secret`,
-`complete`, `ask`, `confirm`, `positional` and `params_of`, for the CLI, the facade and
-completion to build on:
+`complete`, `ask`, `confirm`, `positional`, `params_of` and `rest`, for the CLI, the facade
+and completion to build on:
 
 ```python
 for info in describe(FetchParams):

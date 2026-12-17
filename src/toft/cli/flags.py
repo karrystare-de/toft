@@ -14,6 +14,7 @@ from toft.dispatch import OperationInfo
 
 HELP = "--help"
 VERSION = "--version"  # the top level's only
+PASS_ON = "--"  # every word after it goes to the tool an operation passes words on to
 
 
 @dataclass(frozen=True)

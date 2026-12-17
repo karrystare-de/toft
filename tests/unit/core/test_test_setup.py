@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parents[3]
-MARKERS = ("integration", "e2e", "oracle", "postgres", "sftp")
+MARKERS = ("integration", "e2e", "oracle", "postgres", "sftp", "uv")
 
 
 @pytest.fixture
