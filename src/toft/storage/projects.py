@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import contextlib
 import difflib
+import functools
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -746,28 +748,52 @@ class ScopeParams(Params):
 @dataclass(frozen=True)
 class ProjectFolder:
     """A project's folder as uv's rules ask about it (`uv.Folder`): through scoped paths, so
-    a path stays in it only by name (no root, drive or `..`) and by where its links lead."""
+    a path stays in it only by name (no root, drive or `..`) and by where its links lead.
+    From a package of the project's own (`place`, `at`), a path may climb out of the
+    package (`../b`), but never out of the project, by its name or where its links lead."""
 
     top: ScopedPath
     root: Path
+    place: str = "."
+
+    def at(self, place: str) -> ProjectFolder:
+        return ProjectFolder(self.top, self.root, place)
 
     def inside(self, path: str) -> bool:
         if path.startswith("~"):  # the user's folder, wherever it is
             return False
+        if self.place != ".":
+            if path.startswith(("/", "\\")) or uv.DRIVE.match(path):
+                return False
+            joined = posixpath.join(self.place, path.replace("\\", "/"))
+            if not self._really_inside(joined):
+                return False
+            path = posixpath.normpath(joined)
         try:
             self.top.joinpath(path).exists()
         except HandlerError:
             return False
         return True
 
+    def _really_inside(self, path: str) -> bool:
+        """Whether `path` stays in the project as the system follows it: a link the
+        package's folder is reached through, then `..`, can lead elsewhere than the name."""
+        try:
+            real = os.path.realpath(self.root / path)
+            rest = os.path.relpath(real, os.path.realpath(self.root))
+        except (ValueError, OSError):  # another drive; a name the system refuses
+            return False
+        return rest != os.pardir and not rest.startswith(os.pardir + os.sep)
+
     def holds(self, name: str) -> bool:
         try:
-            return os.path.lexists(os.path.join(self.root, name))
+            return os.path.lexists(os.path.join(self.root, self.place, name))
         except (ValueError, OSError):  # a NUL, a name the system refuses
             return False
 
     def matches(self, pattern: str) -> list[str]:
-        return [found.relative_to(self.root).as_posix() for found in self.root.glob(pattern)]
+        here = self.root / self.place
+        return [found.relative_to(here).as_posix() for found in here.glob(pattern)]
 
 
 class ProjectHandler(StorageHandler):
@@ -816,23 +842,22 @@ class ProjectHandler(StorageHandler):
             f"Fix the project's {UV_TOML}, or delete it: toft's uv reads no config file.",
         )
         folder = self.folder(row, root)
-        uv.refuse_reaching_settings(
-            row.name, pyproject or {}, uv_toml, folder, uv.index_variables()
-        )
+        index = uv.index_variables()
+        uv.refuse_reaching_settings(row.name, pyproject or {}, uv_toml, folder, index)
         uv.refuse_outer_workspace(row.name, pyproject or {}, root)
-        backends = uv.build_requirements(
-            row.name, pyproject or {}, folder, lambda place: self.package_meta(row, place)
-        )
+        read = functools.partial(self.project_toml, row)
+        packages = uv.own_packages(row.name, pyproject or {}, folder, read, index)
+        backends = uv.build_requirements(packages)
         variables = run_variables(self.tenant, row, [uv_found, *filter(None, [find_git()])])
         files = scopes.scoped(self.tenant, row, writable=True)
         return uv.Project(
             row, root, files, python, uv_found, variables.env, backends, variables.warnings
         )
 
-    def package_meta(self, row: ScopeRow, place: str) -> dict[str, Any] | None:
-        """The `pyproject.toml` of a package of the project's own (a workspace member, a
-        path source) in its folder `place`, or None when it has none (a wheel's path)."""
-        path = f"{place}/{PYPROJECT}"
+    def project_toml(self, row: ScopeRow, path: str) -> dict[str, Any] | None:
+        """A TOML file of a package of the project's own (a workspace member's, a path
+        source's `pyproject.toml` or `uv.toml`) by its `path` in the project, or None when
+        there is none (a path source that is a wheel)."""
         try:
             return read_toml(
                 scopes.scoped(self.tenant, row, path, writable=False), f"Fix {path}, then retry."

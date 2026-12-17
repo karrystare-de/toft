@@ -504,6 +504,13 @@ value holds a variable uv would fill in (`${HOME}`). uv would skip most of these
 use an index it does not is better refused than surprising. `.venv`, `uv.lock` and `dist`
 must be the project's own, not links out of it.
 
+The same holds for every package of the project's own that uv reaches: each workspace member
+and each `[tool.uv.sources]` path, then theirs, however deep. Each one's `pyproject.toml`, and
+the `uv.toml` beside it, is held to the rules above before toft follows it further, and the
+error names its file: `UV_CONFIG_REFUSED ... libs/a/pyproject.toml tool.uv.sources.lib`. Such
+a package's paths start from its own folder, so `{ path = "../b" }` from `libs/a` is
+`libs/b`: allowed, as it stays in the project, also once its links are followed.
+
 **Each project is its own uv workspace.** The template writes `[tool.uv.workspace]` with
 `members = []`, so uv never takes a `pyproject.toml` above the project as its workspace (and
 writes the venv and `uv.lock` there). A project without that table, under a folder whose
@@ -578,7 +585,7 @@ the trash and of copies come with the operations that read them.
 | `PYTHON_NOT_FOUND` | `python_pin` was given a version no Python answers, installed or to download; nothing changed. `toft storage uv SCOPE -- python list` lists them. |
 | `UV_FAILED` | A uv command exited with an error; the message has its exit code and reason, its full output is above. |
 | `UV_COMMAND_REFUSED` | `storage.uv` was given a command or option that reaches beyond the project; nothing started. The hint names what it may run. |
-| `UV_CONFIG_REFUSED` | The project's `pyproject.toml` or `uv.toml` points uv beyond the project; the message names the keys. |
+| `UV_CONFIG_REFUSED` | The project's `pyproject.toml` or `uv.toml`, or a member's or path source's, points uv beyond the project; the message names each file and key. |
 | `INDEX_TOKEN_IN_PATH` | An index URL in main's variables holds what looks like a credential in its path, which uv would write into `uv.lock`; nothing started. Give the login in the URL's user part or as `UV_INDEX_<NAME>_USERNAME` and `_PASSWORD`. |
 | `UV_WROTE_SECRET` | uv wrote an index's login into `pyproject.toml` or `uv.lock`; toft put both back as they were. |
 | `UV_WORKSPACE_OUTSIDE` | uv would take a `pyproject.toml` above the project as its workspace; the hint names it. Add `[tool.uv.workspace]` with `members = []` to the project. |

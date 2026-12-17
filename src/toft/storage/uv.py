@@ -214,6 +214,11 @@ class Folder(Protocol):
         """The entries a glob `pattern` (relative to the folder) matches, as relative paths."""
         ...
 
+    def at(self, place: str) -> Folder:
+        """The same project's folder as a package of its own in folder `place` sees it: its
+        paths are relative to `place`, and stay in the project (not `place`) when they do."""
+        ...
+
 
 @dataclass(frozen=True)
 class UvCommand:
@@ -555,31 +560,72 @@ def main_indexes(index: Mapping[str, str]) -> dict[str, frozenset[str | None]]:
 EDITABLES = "editables"  # what hatchling's editable builds ask for
 
 
-def build_requirements(
-    scope: str,
-    pyproject: Mapping[str, Any],
-    folder: Folder,
-    read: Callable[[str], Mapping[str, Any] | None],
-) -> tuple[str, ...]:
-    """What builds the project's own packages, which a sync puts in the venv before it
-    builds them offline: the `[build-system] requires` of the project, of its workspace
-    members and of its path sources (each read with `read`, by its folder), then
-    `editables`; none when nothing names one. UV_CONFIG_REFUSED names a member's or a
-    source's list that holds a requirement from this machine (the project's own is
-    `refuse_reaching_settings`')."""
+@dataclass(frozen=True)
+class Package:
+    """A package of the project's own: its folder in the project (`.` for the project
+    itself) and its `pyproject.toml`."""
+
+    place: str
+    pyproject: Mapping[str, Any]
+
+
+Read = Callable[[str], Mapping[str, Any] | None]  # a TOML file of the project, by its path
+
+
+def own_packages(
+    scope: str, pyproject: Mapping[str, Any], folder: Folder, read: Read, index: Mapping[str, str]
+) -> list[Package]:
+    """The project and every package of its own uv reaches from it, however deep: its
+    workspace members and its path sources, then theirs. Each package's `pyproject.toml` and
+    the `uv.toml` beside it (each read with `read`) is held to the project as the project's
+    are, against main's index variables `index` (`reaching_settings`), before what it
+    reaches is followed: UV_CONFIG_REFUSED names its file and keys. The project's own files
+    are `refuse_reaching_settings`'; a path with no `pyproject.toml` (a wheel) is no package
+    of its own."""
+    indexes = main_indexes(index)
+    found = {".": pyproject}
+    waiting = ["."]
+    while waiting:
+        place = waiting.pop(0)
+        for reached in _reached(found[place], folder.at(place)):
+            there = posixpath.normpath(posixpath.join(place, reached))
+            meta = None if there in found else read(f"{there}/pyproject.toml")
+            if meta is None:
+                continue
+            uv_toml = read(f"{there}/uv.toml")
+            keys = reaching_settings(meta, uv_toml, folder.at(there), indexes)
+            if keys:
+                raise config_refused(scope, [_in_file(there, key) for key in keys])
+            found[there] = meta
+            waiting.append(there)
+    return [Package(place, meta) for place, meta in found.items()]
+
+
+def _reached(pyproject: Mapping[str, Any], folder: Folder) -> list[str]:
+    """The folders a package's `pyproject.toml` takes uv to (its workspace members, its path
+    sources), relative to the package, once its settings are known to stay in the project."""
     tool_uv = _table(_table(pyproject.get("tool")).get("uv"))
     places = [found for member in _listed(_table(tool_uv.get("workspace")).get("members"))
               if isinstance(member, str) for found in folder.matches(member)]  # fmt: skip
     for source in _table(tool_uv.get("sources")).values():
         places += [s["path"] for s in _listed(source)
                    if isinstance(s, Mapping) and isinstance(s.get("path"), str)]  # fmt: skip
-    requires = _build_requires(pyproject)
-    for place in dict.fromkeys(posixpath.normpath(p.replace("\\", "/")) for p in places):
-        meta = read(place)
-        package_requires = _build_requires(meta) if meta is not None else []
-        if any(_requirement_reaches(r) for r in package_requires):
-            raise config_refused(scope, [f"{place}/pyproject.toml build-system.requires"])
-        requires += package_requires
+    return [place.replace("\\", "/") for place in places]
+
+
+def _in_file(place: str, key: str) -> str:
+    """A refused key of package `place`, named with its file: `libs/a/uv.toml index-url`,
+    `libs/a/pyproject.toml tool.uv.sources.x`."""
+    if key.startswith("uv.toml "):
+        return f"{place}/{key}"
+    return f"{place}/pyproject.toml {key}"
+
+
+def build_requirements(packages: Sequence[Package]) -> tuple[str, ...]:
+    """What builds the project's own packages (`own_packages`), which a sync puts in the
+    venv before it builds them offline: the `[build-system] requires` of each, then
+    `editables`; none when nothing names one. Each list is already held to the project."""
+    requires = [r for package in packages for r in _build_requires(package.pyproject)]
     return tuple(dict.fromkeys([*requires, EDITABLES])) if requires else ()
 
 

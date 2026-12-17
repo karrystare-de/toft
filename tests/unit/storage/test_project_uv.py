@@ -632,6 +632,120 @@ def test_a_build_backend_from_this_machine_is_refused(d, project, fake, requirem
     assert e.message.endswith(": build-system.requires") and not fake.calls
 
 
+# -- the project's own packages: each is held to the project as the project is ----------------
+
+
+def own_package(root: Path, place: str, toml: str = "", project: str = "") -> None:
+    """A package of the project's own in folder `place`: its pyproject.toml, with `project`
+    in its [project] table and `toml` after it."""
+    folder = root / place
+    folder.mkdir(parents=True, exist_ok=True)
+    meta = f'[project]\nname = "{folder.name}"\nversion = "0.1.0"\n{project}\n{toml}'
+    (folder / "pyproject.toml").write_text(meta, encoding="utf-8", newline="\n")
+
+
+# (its [project] lines, what follows them, the key refused): a member in libs/a reaches out
+OWN_REACHING = [
+    ("", '[tool.uv.sources]\nlib = { path = "../../../lib" }\n', "tool.uv.sources.lib"),
+    ("", '[tool.uv.sources]\nlib = { git = "file:///C:/repos/lib" }\n', "tool.uv.sources.lib"),
+    ("", '[tool.uv.sources]\nlib = { url = "file:///C:/store/lib.whl" }\n',
+     "tool.uv.sources.lib"),
+    ("", '[tool.uv.sources]\nlib = { index = "corp" }\n\n[[tool.uv.index]]\nname = "corp"\n'
+     'url = "https://corp.example/simple"\nexplicit = true\n', "tool.uv.index"),
+    ("", '[[tool.uv.index]]\nurl = "https://corp.example/simple"\ndefault = true\n',
+     "tool.uv.index"),
+    ("", '[tool.uv]\nindex-url = "https://mirror.example/simple"\n', "tool.uv.index-url"),
+    ("", '[tool.uv.workspace]\nmembers = ["../../../*"]\n', "tool.uv.workspace.members"),
+    ('dependencies = ["outpkg @ file:///C:/store/outpkg.whl"]', "", "project.dependencies"),
+    ('dependencies = ["outpkg @ ../../../outpkg"]', "", "project.dependencies"),
+    ("", '[project.optional-dependencies]\nextra = ["outpkg @ C:/elsewhere/outpkg"]\n',
+     "project.optional-dependencies.extra"),
+    ("", '[dependency-groups]\ndev = ["outpkg @ file:///C:/outpkg"]\n', "dependency-groups.dev"),
+    ("", '[tool.uv.sources]\nlib = { path = "${HOME}/lib" }\n', "tool.uv.sources.lib"),
+    ('dependencies = ["x @ https://${HOST}/x-1.0-py3-none-any.whl"]', "",
+     "project.dependencies"),
+    ("", '[tool.uv]\nconstraint-dependencies = ["x==%V%"]\n', "tool.uv.constraint-dependencies"),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("lines", "toml", "key"), OWN_REACHING)
+@pytest.mark.parametrize(
+    "reached",
+    ['[tool.uv.workspace]\nmembers = ["libs/*"]\n', '[tool.uv.sources]\na = { path = "libs/a" }\n'],
+)
+def test_a_package_of_the_project_s_own_that_reaches_beyond_it_is_refused(
+    d, project, fake, reached, lines, toml, key
+):
+    """A workspace member's pyproject.toml, or a path source's, is held to the project as
+    the project's is: the error names its file and key, never the value."""
+    own_package(project, "libs/a", toml, lines)
+    add_to_pyproject(project, reached)
+    for op, params in [("storage.uv", {"args": ("lock",)}), ("storage.sync", {})]:
+        e = err(d.dispatch(op, scope="p", **params), "UV_CONFIG_REFUSED")
+        assert e.message.endswith(f": libs/a/pyproject.toml {key}"), e.message
+        assert "corp.example" not in e.message and "outpkg" not in e.message
+    assert not fake.calls
+
+
+def test_a_uv_toml_beside_a_package_of_the_project_s_own_is_refused(d, project, fake):
+    own_package(project, "libs/a")
+    (project / "libs/a/uv.toml").write_text('index-url = "https://mirror.example/simple"\n')
+    add_to_pyproject(project, '[tool.uv.workspace]\nmembers = ["libs/*"]\n')
+    e = err(d.dispatch("storage.lock", scope="p"), "UV_CONFIG_REFUSED")
+    assert e.message.endswith(": libs/a/uv.toml index-url") and not fake.calls
+
+
+@pytest.mark.parametrize(
+    ("outer", "inner"),
+    [
+        ('[tool.uv.workspace]\nmembers = ["inner"]\n', "libs/a/inner"),  # a member's member
+        ('[tool.uv.sources]\nb = { path = "../b" }\n', "libs/b"),  # a member's sibling
+        ('[tool.uv.sources]\nb = { path = "inner" }\n', "libs/a/inner"),  # its path source
+    ],
+)
+def test_a_package_a_package_of_the_project_s_own_reaches_is_held_too(
+    d, project, fake, outer, inner
+):
+    """However deep: a member's member, a member's path source (beside it, inside the
+    project), and what those reach in turn."""
+    own_package(project, "libs/a", outer)
+    own_package(project, inner, project='dependencies = ["outpkg @ file:///C:/outpkg.whl"]')
+    add_to_pyproject(project, '[tool.uv.workspace]\nmembers = ["libs/a"]\n')
+    e = err(d.dispatch("storage.sync", scope="p"), "UV_CONFIG_REFUSED")
+    assert e.message.endswith(f": {inner}/pyproject.toml project.dependencies"), e.message
+    assert not fake.calls
+
+
+def test_a_path_climbing_out_through_a_link_is_held_where_the_system_takes_it(
+    d, project, fake, link
+):
+    """`libs/a` is a link to `deep`, so `../..` from it is the project by its name, but the
+    folder above the project where POSIX follows the link first. Windows takes `..` off by
+    name before it follows a link: the project, there too."""
+    own_package(project, "deep", '[tool.uv.sources]\nup = { path = "../.." }\n')
+    (project / "libs").mkdir()
+    link(project / "libs" / "a", project / "deep")
+    add_to_pyproject(project, '[tool.uv.workspace]\nmembers = ["libs/a"]\n')
+    result = d.dispatch("storage.lock", scope="p")
+    if os.name == "nt":
+        ok(result)
+    else:
+        e = err(result, "UV_CONFIG_REFUSED")
+        assert e.message.endswith(": libs/a/pyproject.toml tool.uv.sources.up")
+
+
+def test_packages_of_the_project_s_own_that_stay_in_it_are_synced(d, project, fake):
+    """Members and path sources that reach each other, and the project itself, in a circle:
+    each read once, its build backend put in first."""
+    backend = '[build-system]\nrequires = ["uv_build>=0.9,<0.10"]\nbuild-backend = "uv_build"\n'
+    sources = '[tool.uv.sources]\nb = { path = "../b" }\np = { path = "../.." }\n'
+    own_package(project, "libs/a", sources + "\n" + backend)
+    own_package(project, "libs/b", '[tool.uv.sources]\na = { path = "../a" }\n')
+    add_to_pyproject(project, '[tool.uv.workspace]\nmembers = ["libs/a"]\n')
+    ok(d.dispatch("storage.sync", scope="p"))
+    assert fake.argvs == sync(project, PY, template.BUILD_BACKEND, "uv_build>=0.9,<0.10")
+
+
 @pytest.mark.parametrize(
     ("args", "instead"),
     [(("sync",), "toft storage sync p"), (("sync", "--frozen", "-vv"), "toft storage sync p"),

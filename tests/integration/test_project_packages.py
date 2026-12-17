@@ -12,6 +12,7 @@ import functools
 import hashlib
 import http.server
 import json
+import os
 import shutil
 import subprocess
 import threading
@@ -312,3 +313,92 @@ def test_a_dry_run_lists_the_lock_s_change_and_changes_nothing(d, root):
     assert six["before"] is None and six["after"].startswith("1.16")
     assert {name: (root / name).read_bytes() for name in files} == files
     assert in_venv(root, "import importlib.util as u; print(u.find_spec('six'))") == "None"
+
+
+# -- the project's own packages: each held to the project as the project is ----------------
+
+OUTPKG = '[project]\nname = "outpkg"\nversion = "0.1.0"\n'
+
+
+@pytest.fixture
+def outside(tmp_path) -> Path:
+    """A package outside the project, which uv locks when a route there is left open."""
+    folder = tmp_path / "outside" / "outpkg"
+    folder.mkdir(parents=True)
+    (folder / "pyproject.toml").write_text(OUTPKG, encoding="utf-8")
+    return folder
+
+
+def own_package(root: Path, place: str, toml: str) -> None:
+    folder = root / place
+    folder.mkdir(parents=True, exist_ok=True)
+    meta = f'[project]\nname = "{folder.name}"\nversion = "0.1.0"\n{toml}'
+    (folder / "pyproject.toml").write_text(meta, encoding="utf-8", newline="\n")
+
+
+def reach(root: Path, toml: str) -> None:
+    """The project reaches its own packages as `toml` (a [tool.uv.workspace] or sources)."""
+    path = root / "pyproject.toml"
+    text = path.read_text("utf-8").replace("[tool.uv.workspace]\nmembers = []\n", "")
+    path.write_text(text + "\n" + toml, encoding="utf-8", newline="\n")
+
+
+# what a member in libs/a says, given the outside package (its file URL, its path from the
+# member), and the key refused: each route uv takes out of the project from a member
+SOURCE = 'dependencies = ["outpkg"]\n[tool.uv.sources]\noutpkg = {{{{ {} }}}}\n'
+MEMBER_ROUTES = {
+    "a path source": (SOURCE.format('path = "{rel}"'), "tool.uv.sources.outpkg"),
+    "a git source": (SOURCE.format('git = "{uri}"'), "tool.uv.sources.outpkg"),
+    "a url source": (SOURCE.format('url = "{uri}"'), "tool.uv.sources.outpkg"),
+    "an index source": (SOURCE.format('index = "o"') + '\n[[tool.uv.index]]\nname = "o"\n'
+                        'url = "http://127.0.0.1:9/simple"\nexplicit = true\n', "tool.uv.index"),
+    "an index": ('[[tool.uv.index]]\nurl = "http://127.0.0.1:9/simple"\ndefault = true\n',
+                 "tool.uv.index"),
+    "a workspace": ('[tool.uv.workspace]\nmembers = ["{rel}"]\n', "tool.uv.workspace.members"),
+    "a dependency": ('dependencies = ["outpkg @ {uri}"]\n', "project.dependencies"),
+    "an extra": ('[project.optional-dependencies]\nx = ["outpkg @ {uri}"]\n',
+                 "project.optional-dependencies.x"),
+    "a dependency group": ('[dependency-groups]\ndev = ["outpkg @ {uri}"]\n',
+                           "dependency-groups.dev"),
+    "a variable": ('dependencies = ["outpkg @ file:///${{PROJECT_ROOT}}/{rel}"]\n',
+                   "project.dependencies"),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("route", MEMBER_ROUTES)
+def test_a_member_s_route_out_of_the_project_is_refused_before_uv_starts(d, root, outside, route):
+    toml, key = MEMBER_ROUTES[route]
+    rel = Path(os.path.relpath(outside, root / "libs" / "a")).as_posix()
+    own_package(root, "libs/a", toml.format(rel=rel, uri=outside.as_uri()))
+    reach(root, '[tool.uv.workspace]\nmembers = ["libs/*"]\n')
+    result = d.dispatch("storage.lock", scope="p")
+    assert result.errors and result.errors[0].code == "UV_CONFIG_REFUSED", result.report
+    assert result.errors[0].message.endswith(f": libs/a/pyproject.toml {key}")
+    assert not (root / "uv.lock").exists()  # uv never ran
+
+
+def test_a_uv_toml_beside_a_member_is_refused(d, root):
+    own_package(root, "libs/a", "")
+    (root / "libs/a/uv.toml").write_text('index-url = "http://127.0.0.1:9/simple"\n')
+    reach(root, '[tool.uv.workspace]\nmembers = ["libs/*"]\n')
+    result = d.dispatch("storage.lock", scope="p")
+    assert result.errors and result.errors[0].code == "UV_CONFIG_REFUSED", result.report
+    assert result.errors[0].message.endswith(": libs/a/uv.toml index-url")
+
+
+@pytest.mark.parametrize(
+    ("reached", "inner"),
+    [
+        ('[tool.uv.sources]\na = { path = "libs/a" }\n', "libs/a"),  # a path source's own
+        ('[tool.uv.workspace]\nmembers = ["libs/a"]\n', "libs/a/inner"),  # a member's member
+    ],
+)
+def test_a_route_out_from_deeper_in_is_refused(d, root, outside, reached, inner):
+    if inner != "libs/a":
+        own_package(root, "libs/a", '[tool.uv.workspace]\nmembers = ["inner"]\n')
+    own_package(root, inner, f'dependencies = ["outpkg @ {outside.as_uri()}"]\n')
+    reach(root, reached)
+    result = d.dispatch("storage.lock", scope="p")
+    assert result.errors and result.errors[0].code == "UV_CONFIG_REFUSED", result.report
+    assert result.errors[0].message.endswith(f": {inner}/pyproject.toml project.dependencies")
+    assert not (root / "uv.lock").exists()
