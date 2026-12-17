@@ -43,7 +43,7 @@ testpaths = ["tests", "plugins"]
 addopts = "-ra --strict-markers --import-mode=importlib"
 markers = [
     "integration: needs a disposable database or an installed driver (not run in default CI)",
-    "e2e: runs a real runtime (builds a virtual environment)",
+    "e2e: runs something real end to end: a runtime (builds a virtual environment), JupyterLab",
     "oracle: needs the disposable Oracle database",
     "postgres: needs the disposable PostgreSQL database",
     "sftp: needs the disposable SFTP server",
