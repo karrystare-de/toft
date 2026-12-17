@@ -56,3 +56,28 @@ and run history", "Cursors (`fetch_many`)", "Single use, spelled out"
   (another version, damaged, an unknown value) says to rebuild the runtime with
   `toft runtimes reset NAME`, since none is ever stored. A cursor's messages carry no schema
   version: they pass only after the ticket's version matched.
+- 2026-12-17, after review (standards and spec):
+  - **Safety.** The bytes are ASCII JSON. A lone surrogate made `to_bytes` raise a
+    `UnicodeEncodeError` that quoted the whole ticket, secrets included; now any text crosses.
+  - **JSON only.** Writing a NaN, an infinity, a type JSON has no form for, a key that is not
+    text, or nesting too deep is `NOT_JSON`, naming the type only. Reading `NaN` or `Infinity`
+    is `INVALID_CONTRACT`, and so are bytes nested too deeply (before, a bare
+    `RecursionError`).
+  - **Frozen deeply.** `schema.frozen` copies every value: mappings read-only, lists as
+    tuples. Tuple params now come back equal, and nothing the caller holds can change a
+    contract.
+  - **Size or close.** `BatchRequest(size=..., close=True)` is refused, when made and when
+    read.
+  - **Design.** The design's versioning line now exempts a cursor's messages.
+  - **Never stored.** `WireContract` is an ABC that marks its `WHERE` never stored
+    (`never_stored`) when a subclass is defined, instead of a hand-written list in
+    `schema.py`. `located_items` and `frozen` live in `schema.py`; `plain` is `json_value`.
+  - **One version check.** `ExecutionResult.from_dict` takes the version `code`, so the
+    envelope checks its outcome's version once.
+  - **One shape.** Every `from_dict` takes `(data, where)`. `Effect` wraps a `Call`
+    (`effect.call.module`), and its bytes keep the four flat fields.
+  - **Shared test checks.** The tests share `chain_text` and `refusal` as fixtures in
+    `tests/unit/contracts/conftest.py`.
+  - **Not changed.** `ExecutionResult` still copies its report one level deep. Freezing it
+    deeply would turn a report's lists into tuples, which changes equality for ticket 04's
+    results.

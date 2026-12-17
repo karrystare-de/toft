@@ -12,8 +12,8 @@ console, and the runtime contracts, the messages main and a runtime exchange for
 | `ticket.py` | `Ticket` and `TICKET_SCHEMA_VERSION`, with the calls in it: `Call`, `Answer` and `DeferredGrant`. |
 | `envelope.py` | `RuntimeResult` and `RUNTIME_RESULT_SCHEMA_VERSION`, with the `Effect`s in it. |
 | `cursor.py` | A cursor's messages: `BatchRequest` and `BatchMessage`. |
-| `schema.py` | How every contract is read: `field_of`, `enum_of`, `refuse_other_version` and `invalid_contract`. |
-| `_wire.py` | How a runtime contract turns into bytes and back (private). |
+| `schema.py` | How every contract is read and kept: `field_of`, `enum_of`, `located_items`, `refuse_other_version`, `invalid_contract`, `frozen` and `never_stored`. |
+| `_wire.py` | `WireContract`, the base of every runtime contract, and how one turns into bytes and back (private). |
 
 `ErrorCategory` (from `toft.core.errors`) is exported here too, so a reader of results needs
 only `toft.contracts`.
@@ -100,14 +100,15 @@ that toft." instead.
   upgrade toft: a newer toft may know more values.
 - A new contract reads its fields with the helpers in `schema.py` (`field_of` takes a type or
   an annotation such as `dict[str, int | float]`; `enum_of` reads a `StrEnum`;
-  `refuse_other_version` checks the schema version; a runtime contract passes its own
-  `code`), so every contract follows one rule.
+  `located_items` gives a list's items with where each is; `refuse_other_version` checks the
+  schema version, and a runtime contract passes its own `code`), so every contract follows
+  one rule.
 
 ## Runtime contracts
 
 Main runs a runtime operation in a runtime, one job at a time. It hands the job a `Ticket`
 and gets one `RuntimeResult` back. Each runtime contract turns into bytes (`to_bytes()`,
-compact UTF-8 JSON) and back (`from_bytes()`), so main and a runtime can send it over a pipe,
+compact JSON in ASCII) and back (`from_bytes()`), so main and a runtime can send it over a pipe,
 and a test can check it with no process.
 
 ```python
@@ -151,7 +152,7 @@ result = RuntimeResult(
         run_id=ticket.run_id, operation=ticket.operation, status=Status.SUCCESS
     ),
     value_file="tenants/acme/temp/01JFZ8Q4V6W7X8Y9Z0TEMP0000/value.arrow",
-    effects=(Effect("db", "storage.write_file", {"to_name": "rows.csv"}),),
+    effects=(Effect(Call("db", "storage.write_file", {"to_name": "rows.csv"})),),
 )
 print(RuntimeResult.from_bytes(result.to_bytes()) == result)
 print(BatchRequest.from_bytes(b'{"size": 500, "children": ["anything"]}'))
@@ -197,18 +198,39 @@ start:
 back: the `ticket_id`, the `outcome` (an `ExecutionResult` for the ticket's run), the
 `value_file` that holds the output value (an Arrow file in the temp scope, or None), the
 `child_runs` it ran (records the runtime already sanitized), and its `effects`, in order.
-An `Effect` is a main-side write the job asks main to apply: `module`, `operation`,
-`params` and `value_file`. Main applies only the effects the ticket granted.
+An `Effect` is a main-side write the job asks main to apply: its `call` (`module`,
+`operation`, `params`) and the `value_file` that holds the write's value, if any; its bytes
+hold the four side by side. Main applies only the effects the ticket granted.
 
 **A cursor's messages** carry no schema version: they pass only between main and the worker
 that already read the ticket, so both run the same toft. `BatchRequest` asks for the next
-batch (`size`, None for the cursor's own) or to `close`, and nothing else. A request read
+batch (`size`, None for the cursor's own) or to `close`, never both, and nothing else. A request read
 from bytes drops any other field, so it can never grant anything: children, answers and
 deferred writes are only ever the ticket's. `BatchMessage` answers each request with the
 batch's `rows`, the Arrow `value_file` that holds them, and `done` when the source ran out.
 
-Every runtime contract is frozen, and its mappings are read-only copies, so it never
-changes after it is made.
+Every runtime contract is frozen all the way down: what it is given is copied when it is
+made, every mapping read-only and every list a tuple. So nothing the caller still holds can
+change it, and one made with tuples equals the one read back from its bytes.
+
+### Their bytes
+
+The bytes are ASCII JSON, so any text crosses, a lone surrogate too (a Linux file name whose
+bytes are not UTF-8). Writing anything JSON cannot carry is `NOT_JSON`, naming its type and
+never its value: a NaN or infinity, a type such as a datetime, a key that is not text, or
+nesting too deep. Reading `NaN` or `Infinity`, bytes that are not UTF-8 JSON or not a JSON
+object, or nesting too deep, is `INVALID_CONTRACT`. No refusal quotes the bytes.
+
+```python
+try:
+    Call("db", "db.fetch_all", {"since": datetime.now()}).to_bytes()
+except HandlerError as e:
+    print(e.code, e.message)
+```
+
+```text
+NOT_JSON call: holds a datetime, which JSON cannot carry
+```
 
 ### Their versions
 
@@ -232,7 +254,10 @@ This toft reads ticket schema version 1. Main and the runtime run different toft
 ```
 
 A malformed runtime contract gets the same advice, since none is ever stored: no backup holds
-a good copy.
+a good copy. Every runtime contract subclasses `WireContract`, which marks its name never
+stored (`never_stored`) when the class is defined, so a new one gets this advice too. The
+advice follows the outermost contract: an `ExecutionResult` inside an envelope gets it, one
+in run history does not.
 
 ## Tests
 
