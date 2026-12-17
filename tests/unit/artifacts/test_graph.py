@@ -118,6 +118,34 @@ def test_an_artifact_and_a_depth_give_its_neighbours_both_ways(s):
     assert "artifact" in e.message
 
 
+def test_a_neighbourhood_draws_the_links_between_its_outermost_artifacts(s):
+    a, b, c, d = (reg(s, n) for n in ("a", "b", "c", "d"))
+    link(s, a, "derived_from", b)
+    link(s, c, "explains", a)
+    link(s, b, "supports", c)  # both one step from a
+    link(s, c, "references", d)  # d is two steps away
+    found = graph(s, id=a)
+    assert node_ids(found) == {a, b, c}
+    assert link_ends(found) == {
+        (a, "derived_from", b),
+        (c, "explains", a),
+        (b, "supports", c),
+    }
+
+
+def test_a_neighbourhood_leaves_a_broken_link_out_and_cuts_at_the_limit(s):
+    a, gone = reg(s, "a"), reg(s, "gone")
+    link(s, a, "references", gone)
+    ok(as_(s, "maker", "artifacts.remove", id=gone))
+    for n in range(3):
+        link(s, reg(s, f"n{n}"), "supports", a)
+    assert link_ends(graph(s, id=a)) == {(x, "supports", a) for x in node_ids(graph(s, id=a)) - {a}}
+    result = s.dispatch("artifacts.graph", id=a, limit=2)
+    nodes = ok(result)["nodes"]
+    assert len(nodes) == 2 and nodes[0]["id"] == a
+    assert [w.code for w in result.warnings] == ["GRAPH_CUT"]
+
+
 def test_a_neighbourhood_keeps_a_run_as_a_link_s_target_and_never_a_node(s):
     a = reg(s, "a")
     run_id = as_(s, "maker", "artifacts.register", type="note", name="by a run").run_id
@@ -171,6 +199,7 @@ def test_from_a_tenant_the_graph_includes_personal_read_only(personal_pair, s):
     assert f"personal:{theirs}" in {x["id"] for x in found["links"]}
     near = graph(s, id="personal:orders")
     assert node_ids(near) == {f"personal:{orders}", f"personal:{source}", mine}
+    assert {x["id"] for x in near["links"]} >= {f"personal:{theirs}"}
     assert node_ids(graph(s, level="tenant")) == {mine}
     err(s.dispatch("artifacts.tag", id=f"personal:{orders}", tags=["x"]), "PERSONAL_READ_ONLY")
 
@@ -210,6 +239,8 @@ def test_graph_is_s0_and_the_facade_gives_html_and_arrow(s):
     assert op.safety_tier == "S0"
     got = s.artifacts.graph()
     assert {n["id"] for n in got.nodes} == {a, b} and len(got.links) == 1
-    assert "<i>x" not in got._repr_html_() and "&lt;i&gt;" in got._repr_html_()
+    html = got._repr_html_()
+    assert "<i>x" not in html and "&lt;i&gt;" in html
+    assert html.count("<table>") == 2 and "<p>nodes</p>" in html  # each list a table
     table = got.to_arrow()
     assert table.num_rows == 1 and {"nodes", "links"} <= set(table.column_names)

@@ -326,6 +326,22 @@ class ArtifactCatalog(Catalog):
             for r in rows
         ]
 
+    def index_in_step(self) -> bool:
+        """Whether the search index holds each artifact's text as its row holds it, and
+        nothing else."""
+        held = self.query(f"SELECT rowid, {_INDEXED} FROM artifacts_search ORDER BY rowid")
+        rows = self.query(f"SELECT rowid, {_indexed('artifacts')} FROM artifacts ORDER BY rowid")
+        return [tuple(r.values()) for r in held] == [tuple(r.values()) for r in rows]
+
+    def rebuild_index(self) -> None:
+        """Write the search index again from the rows."""
+        with self.transaction():
+            self.execute("DELETE FROM artifacts_search")
+            self.execute(
+                f"INSERT INTO artifacts_search (rowid, {_INDEXED}) "
+                f"SELECT rowid, {_indexed('artifacts')} FROM artifacts"
+            )
+
     def of_module(self, module: str) -> list[ArtifactRow]:
         return self._rows("module = ?", (module,))
 

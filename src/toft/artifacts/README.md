@@ -127,7 +127,9 @@ toft --tenant acme artifacts search numbers --level personal --limit 5
 | `--since`, `--before` | Those changed since or before an age (`2d`, `12h`) or a time (`2026-12-01`, `2026-12-01T09:30`, local unless it names a zone); with `--date created`, made since or before. |
 
 Filters combine, and every status is searched (the result says which). `--limit` keeps the
-first 20 unless you say otherwise. Empty text is `INVALID_PARAMS`, with an example.
+first 20 unless you say otherwise. Empty text is `INVALID_PARAMS`, with an example. From a
+tenant, its matches and personal's are merged by rank, each ranked against its own level's
+artifacts, so the order across the two is close, not exact.
 
 The text is only ever words. Each one is searched as it is, so FTS5's own syntax (`"`, `*`,
 `-`, `NEAR`, `AND`, `name:`) is plain text and never a syntax error: `-draft` finds `draft`,
@@ -137,11 +139,11 @@ letter at a time (SQLite's `unicode61` tokenizer), so there `STRASSE` does not f
 
 The index lives in the catalog beside the rows, and each change to an artifact rewrites its
 entry in the same statement, so the two never disagree. A catalog made before search came
-gains the index, built from its rows, the first time its own level opens it; until a personal
-session has opened personal's, a tenant's search stops with `CATALOG_OUTDATED`, whose hint
-says so. Search is a read
-(S0): it works in an archived tenant and on personal from a tenant, and moves no `@last`.
-Run history keeps the search text and the tags filter as their length only, and never a
+gains the index, built from its rows, the first time its own level opens it. Until a
+personal session has opened personal's, a tenant's search and graph leave personal out, with
+the warning `CATALOG_OUTDATED`, whose hint says so. Search is a read (S0): it works in an
+archived tenant and on personal from a tenant, and moves no `@last`. Run history keeps the
+search text as its length and the tags filter as how many tags it holds, and never a
 snippet.
 
 ## Links
@@ -182,8 +184,9 @@ makes the artifact it superseded active again.
 source, type, target, written_by) that a picture of the work draws: the console's graph
 reads it. With no artifact, it is every artifact of the level the filters keep (the same
 filters as search, every status), and the links between them. With an artifact, it is that
-artifact (first) and its neighbours in both directions, `--depth` steps out (1 to 5); the
-filters narrow the neighbours shown, never the one asked for.
+artifact (first) and its neighbours in both directions, `--depth` steps out (1 to 5), with
+the links walked and those between the neighbours; the filters narrow the neighbours shown,
+never the one asked for.
 
 ```sh
 toft --tenant acme artifacts graph                          # the whole level
@@ -248,6 +251,7 @@ registering fails, the scope is undone; when the undo fails too, the call warns
 | `ARTIFACT_INACTIVE` | A scope back from the trash whose artifact is still archived because the scope went. | `--repair` makes it active, at the stage it had. |
 | `ARTIFACT_SUPERSEDER_GONE` | An artifact superseded by one that is gone. | `--repair` clears `superseded_by`: it is active again. |
 | `ARTIFACT_LINKS_BROKEN` | A link whose target is gone. A live scope's id is alive, even while its artifact is missing. | `toft artifacts unlink LINK_ID` |
+| `SEARCH_INDEX_STALE` | The search index holds other text than the artifacts (a VACUUM by hand renumbered their rows, say). | `--repair` writes it again from them. |
 
 Doctor never reactivates what a person or module archived or superseded: only an artifact
 archived because its scope went, once the scope is back.
@@ -276,4 +280,4 @@ archived tenant (`TENANT_ARCHIVED`) and on personal read from a tenant
 | `PERSONAL_READ_ONLY`, `TENANT_ARCHIVED` | A change to personal from a tenant, or in an archived tenant. |
 | `INVALID_PARAMS` | A type, stage, status, tag, column or filter it does not take; the hint has the closest. A name, tag or description with a character that shows nothing (a zero-width space). |
 | `GRAPH_CUT` | A warning: `graph` found more artifacts than `--limit` keeps. |
-| `CATALOG_OUTDATED` | Search or the graph from a tenant, while personal's catalog still waits for a personal session to bring it up to date. |
+| `CATALOG_OUTDATED` | A warning from search or the graph in a tenant: personal's catalog waits for a personal session to bring it up to date, so personal is left out. An error from `get personal:...` and the other reads that name personal. |

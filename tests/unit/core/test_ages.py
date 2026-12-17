@@ -56,10 +56,16 @@ def test_a_moment_is_an_age_back_from_now_or_an_iso_time():
     )
     local = parse_moment("2026-12-01", "since")  # no zone: local time
     assert local == datetime(2026, 12, 1).astimezone()
-    assert moment.tzinfo is not None and local.tzinfo is not None
+    assert moment.tzinfo is UTC and local.tzinfo is UTC
 
 
-@pytest.mark.parametrize("text", ["", "  ", "yesterday", "2026-13-45", "s3cret", "1 d"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        *("", "  ", "yesterday", "2026-13-45", "s3cret", "1 d"),
+        *("0001-01-01T00:00+01:00", "9999-12-31T23:00-05:00"),  # no UTC time: off the calendar
+    ],
+)
 def test_anything_else_is_no_moment(text):
     with pytest.raises(HandlerError) as e:
         parse_moment(text, "before")

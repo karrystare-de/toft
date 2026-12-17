@@ -63,7 +63,8 @@ says to pass the name itself.
 - **`Rows`** is a sequence of records: `rows[0]` is a dict, `rows[1:]` is `Rows`.
 
 Both show as a plain table in a terminal (`repr`) and as an HTML table in a notebook
-(`_repr_html_`, at most 50 rows, then how many more). Every key and value in the HTML is
+(`_repr_html_`, at most 50 rows, then how many more); an `Item`'s value that is a list of
+records (a graph's `nodes` and `links`) shows below it as a table of its own. Every key and value in the HTML is
 escaped, so a value can never be markup; control characters in a value show as escapes
 (`\n`, `\x1b`), so a value cannot break a table or recolor a terminal. `to_arrow()` gives a
 `pyarrow.Table` (an `Item` is one row), and `to_pandas()` a `pandas.DataFrame`; without

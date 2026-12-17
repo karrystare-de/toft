@@ -44,6 +44,18 @@ def test_an_item_shows_as_an_html_table_that_escapes_keys_and_values():
     assert "&lt;b&gt;key&lt;/b&gt;" in html and "<b>" not in html
 
 
+def test_an_item_s_lists_of_records_show_as_tables_of_their_own():
+    nodes = [{"id": f"<n{i}>", "type": "report"} for i in range(60)]
+    item = Item({"note": "x", "nodes": nodes, "links": [{"id": "l1"}], "empty": []})
+    html = item._repr_html_()
+    assert html.count("<table>") == 3  # the key and value table, then nodes and links
+    assert "<p>nodes</p>" in html and "<p>links</p>" in html and "10 more rows" in html
+    assert "&lt;n0&gt;" in html and "<n0>" not in html
+    assert "<td>empty</td>" in html  # an empty list stays a value
+    only = Item({"nodes": nodes[:1]})._repr_html_()
+    assert only.count("<table>") == 1 and "<p>nodes</p>" in only
+
+
 def test_an_item_is_a_read_only_mapping_whose_keys_are_attributes():
     item = Item({"name": "acme", "items": 3})
     assert (

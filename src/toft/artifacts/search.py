@@ -10,7 +10,7 @@ import unicodedata
 from dataclasses import dataclass, field
 
 from toft.artifacts import fields
-from toft.artifacts.base import Report
+from toft.artifacts.base import WARNINGS, Report
 from toft.artifacts.catalog import MATCH_END, MATCH_START, SearchHit
 from toft.artifacts.filters import FilterParams, Narrow, known_types
 from toft.artifacts.levels import Found, Levels
@@ -82,8 +82,11 @@ class Search(Read):
                     kept += 1
                     if kept == p.limit:
                         break
-        found.sort(key=lambda pair: pair[0].rank)  # stable: the newer first on a tie
-        return {"artifacts": [self.line(levels, hit, at) for hit, at in found[: p.limit]]}
+        # each level's index ranks its own artifacts; merged, a tie goes to the newer change
+        found.sort(key=lambda pair: (pair[0].row.updated_at, pair[0].row.id), reverse=True)
+        found.sort(key=lambda pair: pair[0].rank)
+        report: Report = {"artifacts": [self.line(levels, hit, at) for hit, at in found[: p.limit]]}
+        return report | ({WARNINGS: levels.warnings} if levels.warnings else {})
 
     @staticmethod
     def line(levels: Levels, hit: SearchHit, at: Found) -> Report:

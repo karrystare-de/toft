@@ -28,15 +28,15 @@ def parse_age(text: str, field: str) -> timedelta:
 
 
 def parse_moment(text: str, field: str) -> datetime:
-    """A moment, aware of its zone: an age back from now (`2d`), or an ISO time
-    (`2026-12-01`, `2026-12-01T09:30`, in local time when it names no zone); INVALID_PARAMS
-    for anything else. The message names the field, never what was given."""
+    """A moment, in UTC: an age back from now (`2d`), or an ISO time (`2026-12-01`,
+    `2026-12-01T09:30`, in local time when it names no zone); INVALID_PARAMS for anything
+    else, a time with no UTC time too (year 1 east of UTC). The message names the field,
+    never what was given."""
     m = AGE.fullmatch(text or "")
     if m:
         return datetime.now(UTC) - timedelta(**{AGE_UNITS[m[2]]: int(m[1])})
     try:
-        moment = datetime.fromisoformat(text)
-        return moment if moment.tzinfo is not None else moment.astimezone()  # local time
+        return datetime.fromisoformat(text).astimezone(UTC)  # no zone: local time
     except (ValueError, OverflowError, OSError):  # past the calendar in UTC, or the OS's
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,

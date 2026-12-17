@@ -130,7 +130,14 @@ class Item(_Table, Mapping[str, Any]):
         return "\n".join(f"{visible(k)}: {cell(v)}" for k, v in self._data.items()) or "(empty)"
 
     def _repr_html_(self) -> str:
-        return _html_table(["key", "value"], [[k, v] for k, v in self._data.items()])
+        """A key and value table; a value that is a list of records (a graph's nodes) shows
+        below it as a table of its own, under its key."""
+        nested = [k for k, v in self._data.items() if v and is_table({k: v})]
+        flat = [[k, v] for k, v in self._data.items() if k not in nested]
+        out = [_html_table(["key", "value"], flat)] if flat or not nested else []
+        for key in nested:
+            out.append(f"<p>{html.escape(key)}</p>\n{Rows(self._data[key])._repr_html_()}")
+        return "\n".join(out)
 
     def _records(self) -> list[dict[str, Any]]:
         return [dict(self._data)]

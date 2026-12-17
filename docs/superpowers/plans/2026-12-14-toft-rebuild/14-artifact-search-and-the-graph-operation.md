@@ -56,22 +56,31 @@ ported in ticket 13).
     content, so the table keeps its own copy. Migration 2 builds it from the rows of a
     catalog ticket 13 made. `name_key` is indexed too, so `STRASSE` finds an artifact named
     `Straße`; in a description or a tag, unicode61 folds case letter by letter, so there it
-    does not (the README says so). A personal catalog still at version 1 is read-only from a
-    tenant, so a tenant's search or graph stops with `CATALOG_OUTDATED` (its hint says to open
-    a personal session) until a personal session migrates it.
+    does not (the README says so). The index is keyed by the row's rowid, which only a VACUUM
+    could renumber: `artifacts.doctor` lists `SEARCH_INDEX_STALE` when the index holds other
+    text than the rows, and `--repair` writes it again. A personal catalog still at version 1
+    is read-only from a tenant, so it can't be migrated there: a tenant's search and graph
+    leave personal out with the warning `CATALOG_OUTDATED` (its hint says to open a personal
+    session); `get personal:...` and the other reads that name personal still stop with it.
   - **Search** shows every status (the result says which) and has no status filter; the
     ticket's filters are type, kind, tags, level (`tenant` or `personal`), stage, and
     `--since`/`--before` (an age or an ISO time, as `runs list --since` takes; that parsing
     moved to `toft.core.ages.parse_moment`) on `--date updated|created`. A snippet is the
     part of the description, else the tags, else the name holding the match, on one line,
-    each matched word between `**`, cut with `…`. `--limit` defaults to 20.
+    each matched word between `**`, cut with `…`. `--limit` defaults to 20. From a tenant the
+    two levels' matches are merged by bm25 rank, each ranked within its own index, so the
+    order across them is close, not exact.
   - **The graph** draws every status too. With an artifact, the filters narrow the
     neighbours shown, never the one asked for, and the walk goes through artifacts the
-    filters leave out. A link whose target artifact is gone is left out (doctor lists it);
+    filters leave out; the links between the outermost neighbours are drawn too. A link whose target artifact is gone is left out (doctor lists it);
     a link to a run is kept with `run:<id>` as its target. A personal link read from a tenant
     has `personal:` before its id, as its ends do. `--limit` (500 nodes) cuts with the warning
     `GRAPH_CUT`. There is no link-type filter: the console (ticket 54) can filter the links
     it is given.
   - **Core.** An optional `Literal` (`Stage | None`) now names the closest choice when a
     value is off the list (it listed nothing before), so `find --stage desgined` gains the
-    hint too.
+    hint too. `parse_moment` gives UTC and refuses a time with no UTC time (year 1 east of
+    UTC), which `runs list --since` crashed on with an explicit offset.
+  - **The facade.** An `Item`'s value that is a list of records (the graph's `nodes` and
+    `links`) shows in a notebook as a table of its own; `to_arrow()` stays one row holding
+    both lists.

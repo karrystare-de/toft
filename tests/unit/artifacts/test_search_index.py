@@ -104,21 +104,50 @@ def test_every_change_keeps_the_index_in_step(s, home):
     assert in_step(catalog_path(home))
 
 
+def test_doctor_finds_an_index_out_of_step_and_repair_writes_it_again(s, home):
+    a = reg(s, "plum ledger", description="orchard figures")
+    con = sqlite3.connect(catalog_path(home), autocommit=True)
+    try:  # as a VACUUM that renumbered the rows would leave it
+        con.execute(
+            "UPDATE artifacts_search SET description = 'vineyard' WHERE name = 'plum ledger'"
+        )
+    finally:
+        con.close()
+    assert [r["id"] for r in ok(s.dispatch("artifacts.search", text="vineyard"))["artifacts"]] == [
+        a
+    ]
+    found = s.dispatch("artifacts.doctor")
+    assert [w.code for w in found.warnings] == ["SEARCH_INDEX_STALE"]
+    assert "--repair" in (found.warnings[0].hint or "")
+    repaired = ok(s.dispatch("artifacts.doctor", repair=True))["repaired"]
+    assert [(r["code"], r["outcome"]) for r in repaired] == [("SEARCH_INDEX_STALE", "fixed")]
+    assert ok(s.dispatch("artifacts.search", text="vineyard"))["artifacts"] == []
+    assert [r["id"] for r in ok(s.dispatch("artifacts.search", text="orchard"))["artifacts"]] == [a]
+    assert in_step(catalog_path(home))
+    assert s.dispatch("artifacts.doctor").warnings == ()
+
+
 def test_personal_s_old_catalog_is_brought_up_to_date_by_a_personal_session(home):
     """A tenant reads personal's catalog read-only, so it never migrates it: until personal's
-    own session opens it, a search from a tenant stops and says how to go on."""
+    own session opens it, a search or graph from a tenant leaves personal out, with a warning
+    that says how to bring it in."""
     with Ticket13(catalog_path(home, "personal")) as old:
         old.execute(
             "INSERT INTO artifacts (id, type, module, name, name_key, created_at, updated_at) "
             "VALUES ('01OLD', 'note', 'maker', 'plum', 'plum', '2026-12-01', '2026-12-01')"
         )
     with Session("acme") as s:
-        e = s.dispatch("artifacts.search", text="plum").errors[0]
-        assert e.code == "CATALOG_OUTDATED" and "personal session" in (e.hint or "")
+        mine = reg(s, "plum pie")
+        for op, args in (("artifacts.search", {"text": "plum"}), ("artifacts.graph", {})):
+            result = s.dispatch(op, **args)
+            (w,) = result.warnings
+            assert w.code == "CATALOG_OUTDATED" and "personal session" in (w.hint or "")
+            rows = ok(result)["artifacts" if op == "artifacts.search" else "nodes"]
+            assert [r["id"] for r in rows] == [mine]  # the tenant's own, still
     with Session("personal") as p:
         assert [r["id"] for r in ok(p.dispatch("artifacts.search", text="plum"))["artifacts"]] == [
             "01OLD"
         ]
     with Session("acme") as s:
-        found = ok(s.dispatch("artifacts.search", text="plum"))["artifacts"]
+        found = ok(s.dispatch("artifacts.search", text="plum", level="personal"))["artifacts"]
         assert [r["id"] for r in found] == ["personal:01OLD"]

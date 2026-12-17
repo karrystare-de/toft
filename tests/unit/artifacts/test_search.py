@@ -168,9 +168,12 @@ def test_an_unknown_type_or_stage_is_invalid_params_with_the_close_name(s, args,
     assert near in e.hint
 
 
-def test_a_date_that_is_neither_an_age_nor_a_time_is_invalid_params(s):
-    e = err(s.dispatch("artifacts.search", text="plum", since="yesterday"), "INVALID_PARAMS")
-    assert "2d" in e.hint and "2026-12-01" in e.hint
+@pytest.mark.parametrize("date", ["yesterday", "0001-01-01T00:00+01:00", "9999-12-31T23:00-05:00"])
+def test_a_date_that_is_neither_an_age_nor_a_time_is_invalid_params(s, date):
+    """A time with no UTC time (off the calendar once in UTC) is refused, never a bug."""
+    for key in ("since", "before"):
+        e = err(s.dispatch("artifacts.search", text="plum", **{key: date}), "INVALID_PARAMS")
+        assert "2d" in e.hint and "2026-12-01" in e.hint
 
 
 # -- criterion 4: FTS5 syntax is searched as plain words ---------------------------------------

@@ -674,7 +674,7 @@ print(validate_segment("erp-2"))  # erp-2
 print(slug("My ERP"))  # my-erp
 print(human_size(3650722202))  # 3.4 GiB
 print(parse_age("2d", "since"))  # 2 days, 0:00:00
-print(parse_moment("2026-12-01T09:30+00:00", "since"))  # 2026-12-01 09:30:00+00:00
+print(parse_moment("2026-12-01T10:30+01:00", "since"))  # 2026-12-01 09:30:00+00:00
 ```
 
 - **Names.** A scope segment matches `^[a-z0-9][a-z0-9_.-]{0,99}$`, does not end in a dot
@@ -691,7 +691,8 @@ print(parse_moment("2026-12-01T09:30+00:00", "since"))  # 2026-12-01 09:30:00+00
 - **Ages** are a whole number of up to 5 digits and a unit: `s`, `m`, `h` or `d`. Anything
   else is `INVALID_PARAMS`, with examples in the hint. A **moment** (`--since`, `--before`) is
   an age back from now or an ISO time (`2026-12-01`, `2026-12-01T09:30`), in local time
-  unless it names a zone; anything else is `INVALID_PARAMS`, naming the field only.
+  unless it names a zone, given back in UTC; anything else is `INVALID_PARAMS`, naming the
+  field only, and so is a time with no UTC time (the first hour of year 1 east of UTC).
 
 ## Tests
 

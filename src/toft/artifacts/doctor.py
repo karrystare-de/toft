@@ -9,6 +9,8 @@
 - ARTIFACT_SUPERSEDER_GONE: an artifact superseded by one that is gone (removed).
 - ARTIFACT_LINKS_BROKEN: a link whose target is gone. A live scope's id is alive, even when
   its artifact is missing: repair registers that again under the same id.
+- SEARCH_INDEX_STALE: the search index holds other text than the artifacts (a VACUUM
+  renumbered their rows, say); repair writes it again from them.
 
 A plain run changes nothing: it lists what it found, which is what `--repair` would change.
 `--repair` fixes each finding on its own, in the order above (an orphan archived frees its
@@ -46,6 +48,7 @@ class Action(StrEnum):
     ACTIVATE = "activate"  # a scope's, archived because its scope went, the scope back
     CLEAR = "clear"  # a superseded_by that names nothing
     UNLINK = "unlink"  # a broken link
+    REINDEX = "reindex"  # the search index out of step with the rows
 
 
 CODES = {
@@ -55,6 +58,7 @@ CODES = {
     Action.ACTIVATE: "ARTIFACT_INACTIVE",
     Action.CLEAR: "ARTIFACT_SUPERSEDER_GONE",
     Action.UNLINK: "ARTIFACT_LINKS_BROKEN",
+    Action.REINDEX: "SEARCH_INDEX_STALE",
 }
 ORDER = tuple(Action)
 
@@ -168,6 +172,9 @@ class Doctor(ArtifactsHandler):
         if f.action is Action.UNLINK:
             cat.drop_link(f.id)
             return "dropped the link"
+        if f.action is Action.REINDEX:
+            cat.rebuild_index()
+            return "wrote the search index again from the artifacts"
         if f.action in (Action.REGISTER, Action.SYNC):
             synced = self.context.dispatch("storage.sync_artifact", scope=f.name)
             return f"storage {synced.report['done']}"
@@ -191,6 +198,9 @@ def find(levels: Levels, scopes: dict[str, Scope]) -> list[Finding]:
     if cat is None:
         return []
     found = out_of_step(cat, scopes) + superseder_gone(cat) + broken_links(levels, scopes)
+    if not cat.index_in_step():
+        what = "the search index holds other text than the artifacts: search may miss them"
+        found.append(Finding(Action.REINDEX, "artifacts_search", "search index", what))
     return sorted(found, key=lambda f: ORDER.index(f.action))
 
 

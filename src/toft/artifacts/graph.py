@@ -87,19 +87,19 @@ class Graph(Read):
             nodes, links = self.level(levels, narrow)
         else:
             nodes, links = self.around(levels, levels.resolve(p.id), p.depth, narrow)
-        report: Report = {}
+        warnings = list(levels.warnings)
         if len(nodes) > p.limit:
-            report[WARNINGS] = [
+            warnings.append(
                 Issue(
                     "GRAPH_CUT",
                     f"showing {p.limit} of {len(nodes)} artifacts, and the links between them",
                     "Narrow it (--type, --tags, --level, --since) or raise --limit.",
                 )
-            ]
+            )
             nodes = nodes[: p.limit]
         drawn = {n["id"] for n in nodes}
         kept = [x for x in links if x["source"] in drawn and drawn_end(x["target"], drawn)]
-        return {"nodes": nodes, "links": kept, **report}
+        return {"nodes": nodes, "links": kept} | ({WARNINGS: warnings} if warnings else {})
 
     @staticmethod
     def level(levels: Levels, narrow: Narrow) -> tuple[list[Report], list[Report]]:
@@ -121,15 +121,18 @@ class Graph(Read):
         levels: Levels, start: Found, depth: int, narrow: Narrow
     ) -> tuple[list[Report], list[Report]]:
         """`start` and the artifacts its links reach both ways within `depth` steps that
-        `narrow` keeps (`start` always), and the links walked."""
+        `narrow` keeps (`start` always), the links walked, and the links between the
+        artifacts reached last (a step further would reach no one new)."""
         reached: dict[str, Found] = {start.ref: start}
         links: dict[str, Report] = {}
         frontier = [start.ref]
-        for _ in range(depth):
+        for step in range(depth + 1):
             following: list[str] = []
             for ref in frontier:
                 for arrow, x, other in edges(levels, ref, "both"):
                     ends = (ref, other) if arrow == "->" else (other, ref)
+                    if other not in reached and step == depth:
+                        continue  # beyond the depth: only links between those reached
                     if not other.startswith(RUN) and other not in reached:
                         found = levels.find(other)
                         if found is None:

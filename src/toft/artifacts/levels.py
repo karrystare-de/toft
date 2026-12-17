@@ -15,6 +15,7 @@ from typing import Any
 
 from toft.artifacts.catalog import MAIN, ArtifactCatalog, ArtifactRow
 from toft.artifacts.fields import invalid, name_key, shown
+from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.personal import PERSONAL, personal_read_only
 from toft.core.tenant import TenantContext, toft_home
@@ -90,6 +91,7 @@ class Levels:
         self.own = own
         self._personal: ArtifactCatalog | None = None
         self._opened = False
+        self.warnings: list[Issue] = []  # what `readable` left out, and why
 
     @property
     def from_tenant(self) -> bool:
@@ -104,11 +106,23 @@ class Levels:
     def readable(self, level: Level | None = None) -> list[tuple[ArtifactCatalog, bool]]:
         """Each catalog a call reads (of `level`, or of both), that exists yet, with whether
         it is personal's read from a tenant: the call's own level's, then, from a tenant,
-        personal's. A personal session's is its own: no tenant is ever opened."""
+        personal's. A personal session's is its own: no tenant is ever opened.
+
+        Personal's catalog, read-only from a tenant, is never migrated there: one a personal
+        session has not brought up to date yet is left out with a warning (in `warnings`),
+        so a tenant still reads its own."""
         own: Level = "tenant" if self.from_tenant else "personal"
         found = [(self.own, False)] if self.own is not None and level in (None, own) else []
         if self.from_tenant and level in (None, "personal"):
-            personal = self.personal()
+            try:
+                personal = self.personal()
+            except HandlerError as exc:
+                if exc.code != "CATALOG_OUTDATED":
+                    raise
+                self.warnings.append(
+                    Issue(exc.code, f"personal's artifacts are left out: {exc.message}", exc.hint)
+                )
+                personal = None
             if personal is not None:
                 found.append((personal, True))
         return found
