@@ -217,16 +217,17 @@ class Dispatcher:
         """Raise if this Dispatcher's tenant refuses a call of `cls` before it runs, unless
         `cls` needs no tenant: TENANT_REQUIRED when there is none, TENANT_ARCHIVED for one
         that could change an archived tenant (any tier but S0), and PERSONAL_READ_ONLY for
-        one that could change personal read from a tenant session. The planner applies it to
-        the children and writes it plans, as a call of them would be refused."""
+        one that could change personal read from a tenant session, needed tenant or not. The
+        planner applies it to the children and writes it plans, as a call of them would be
+        refused."""
+        if self.tenant is not None and self.tenant.read_only and cls.safety_tier != "S0":
+            raise personal_read_only(self.tenant.name, cls.name)
         if not cls.needs_tenant:
             return
         if self.tenant is None:
             raise tenant_required()  # the tenant list is not read: a damaged one is not this call's
         if self.tenant.archived and cls.safety_tier != "S0":
             raise tenant_archived(self.tenant.name, cls.name)
-        if self.tenant.read_only and cls.safety_tier != "S0":
-            raise personal_read_only(self.tenant.name, cls.name)
 
     def planner_for(
         self,
@@ -264,8 +265,10 @@ class Dispatcher:
     ) -> ExecutionResult:
         """Run `operation` with keyword params. `value` is in-process input (an Arrow table)
         that is never recorded; `from_cli` takes text for numbers and yes/no. A top-level
-        call has no caller: only child dispatch (`HandlerContext.dispatch`) sets one, so no
-        caller can be forged from outside a handler."""
+        call has no caller: only child dispatch (`HandlerContext.dispatch`) sets a module's,
+        and `session_call` the session's (`session`), which runs child-only operations only.
+        A module calls `context.dispatch` only: the architecture checker refuses its
+        `dispatcher.session_call`."""
         return self._dispatch(
             operation, value, caller=None, parent_run_id=None, from_cli=from_cli, raw=raw
         )

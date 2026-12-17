@@ -3,10 +3,12 @@ module registered beside toft's own, whose operations say what they can see.
 
 `probe.look` (S0) reports its tenant, environment and config, and every file and catalog in
 its tenant's folder; `probe.change` (S1) and `probe.drop` (S2) write a file there;
-`probe.reach` (S0) tries every child call a handler can make."""
+`probe.reach` (S0) tries every child call a handler can make; `probe.wait` (S0) runs until
+the test sets `RELEASE`."""
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,6 +25,8 @@ from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome
 from toft.tenants import MODULE as TENANTS
 
 SHUT_DOWN: list[str] = []  # each probe handler's name, as it shuts down
+STARTED = threading.Event()  # set when probe.wait has started
+RELEASE = threading.Event()  # probe.wait runs until it is set
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -102,11 +106,22 @@ class Reach(_Probe):
         return Outcome(report={name: _said(result) for name, result in calls.items()})
 
 
+class Wait(_Probe):
+    """Run until the test lets it go."""
+
+    name = "probe.wait"
+
+    def on_handle(self, request: Request) -> Outcome:
+        STARTED.set()
+        assert RELEASE.wait(timeout=10)
+        return Outcome(report={"shut_down_meanwhile": list(SHUT_DOWN)})
+
+
 def _said(result: ExecutionResult) -> Any:
     return dict(result.report) if result.ok else result.errors[0].code
 
 
-PROBE = ModuleSpec("probe", ProbeConfig, (Look, Change, Drop, Reach))
+PROBE = ModuleSpec("probe", ProbeConfig, (Look, Change, Drop, Reach, Wait))
 
 
 @pytest.fixture(autouse=True)
@@ -114,6 +129,8 @@ def probe(monkeypatch) -> ModuleSpec:
     """toft's modules and the probe: what every session in these tests registers."""
     monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, PROBE), raising=False)
     SHUT_DOWN.clear()
+    STARTED.clear()
+    RELEASE.clear()
     return PROBE
 
 

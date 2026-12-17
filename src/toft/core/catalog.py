@@ -52,7 +52,11 @@ _FAILURES = (sqlite3.Error, OSError, UnicodeError, OverflowError)
 
 
 class CatalogPaths(Protocol):
-    """Where a tenant keeps each module's catalog (`TenantContext` gives it)."""
+    """Where a tenant keeps each module's catalog, and whether it is only read (personal as a
+    tenant session reads it). `TenantContext` gives it."""
+
+    @property
+    def read_only(self) -> bool: ...
 
     def catalog_path(self, module: str) -> Path: ...
 
@@ -73,19 +77,23 @@ def _name(exc: BaseException, code: int) -> str:
 
 class Catalog:
     """One SQLite catalog file. A subclass names its module in `NAME` and adds its tables as
-    `MIGRATIONS`; the base has none. The connection belongs to the thread that opened it."""
+    `MIGRATIONS`; the base has none. The connection belongs to the thread that opened it.
+    A `read_only` catalog only reads an existing, up-to-date file: it never makes, migrates
+    or writes it (CATALOG_MISSING, CATALOG_OUTDATED, CATALOG_READ_ONLY)."""
 
     NAME: str = ""
     MIGRATIONS: tuple[str, ...] = ()
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, read_only: bool = False) -> None:
         self.path = path
+        self.read_only = read_only
         self._con: sqlite3.Connection | None = None
         self._in_transaction = False
 
     @classmethod
     def for_tenant(cls, tenant: CatalogPaths) -> Self:
-        """The subclass's catalog at the tenant's `catalogs/<NAME>.sqlite`."""
+        """The subclass's catalog at the tenant's `catalogs/<NAME>.sqlite`, read-only when
+        the tenant is."""
         if not cls.NAME:
             raise HandlerError(
                 ErrorCategory.INTERNAL,
@@ -93,7 +101,7 @@ class Catalog:
                 f"{cls.__name__} has no NAME, so it has no file in a tenant",
                 f'Set NAME on {cls.__name__} to its module\'s name, e.g. NAME = "runs".',
             )
-        return cls(tenant.catalog_path(cls.NAME))
+        return cls(tenant.catalog_path(cls.NAME), read_only=tenant.read_only)
 
     def __enter__(self) -> Self:
         self.open()
@@ -104,7 +112,8 @@ class Catalog:
 
     def open(self) -> None:
         """Create the file if needed (folder 0700, file 0600) and apply the migrations it
-        lacks. Opening an open catalog does nothing."""
+        lacks; a read-only catalog only opens an up-to-date file. Opening an open catalog
+        does nothing."""
         self._connection()
 
     def close(self) -> None:
@@ -125,6 +134,8 @@ class Catalog:
             name = _name(exc, code)
             if code & 0xFF == sqlite3.SQLITE_BUSY:
                 error = self._busy()
+            elif code & 0xFF == sqlite3.SQLITE_READONLY and self.read_only:
+                error = self._refused_write()
             elif code & 0xFF in _DAMAGED:
                 error = self._damaged(name)
             elif code & 0xFF in _UNAVAILABLE:
@@ -139,6 +150,14 @@ class Catalog:
             "CATALOG_BUSY",
             f"{self.path.name} is still locked by another process after {BUSY_TIMEOUT_MS} ms",
             "Another toft process is writing to it: try again in a moment.",
+        )
+
+    def _refused_write(self) -> HandlerError:
+        return HandlerError(
+            ErrorCategory.PERMISSION,
+            "CATALOG_READ_ONLY",
+            f"{self.path.name} is open read-only: nothing in it can change",
+            "Make the change where it can be written: personal's in a personal session.",
         )
 
     def _damaged(self, name: str) -> HandlerError:
@@ -209,15 +228,36 @@ class Catalog:
         return con
 
     def _connect(self) -> sqlite3.Connection:
+        if self.read_only:
+            return self._connect_read_only()
         os.makedirs(self.path.parent, mode=0o700, exist_ok=True)
         if not self.path.exists():  # private before SQLite writes anything into it
             os.close(os.open(self.path, os.O_CREAT | os.O_WRONLY, 0o600))
         return sqlite3.connect(self.path, autocommit=True)
 
+    def _connect_read_only(self) -> sqlite3.Connection:
+        if not self.path.is_file():  # a read never makes the file
+            raise HandlerError(
+                ErrorCategory.NOT_FOUND,
+                "CATALOG_MISSING",
+                f"{self.path.name} does not exist yet, and it is open read-only",
+                "Nothing was recorded there yet: the first change makes it, where it can be "
+                "written (personal's in a personal session).",
+            )
+        # mode=ro: SQLite refuses every write, and the file is never migrated or switched to
+        # WAL; reading a WAL file may still leave its -wal and -shm files beside it
+        return sqlite3.connect(
+            f"{self.path.absolute().as_uri()}?mode=ro", uri=True, autocommit=True
+        )
+
     def _prepare(self, con: sqlite3.Connection) -> None:
         con.row_factory = sqlite3.Row
         con.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
         con.execute("PRAGMA foreign_keys = ON")
+        if self.read_only:
+            con.execute("PRAGMA query_only = ON")
+            self._refuse_outdated(con)
+            return
         self._use_wal(con)
         con.execute(f"PRAGMA synchronous = {SYNCHRONOUS}")
         self._migrate(con)
@@ -256,6 +296,18 @@ class Catalog:
                 "A newer toft migrated it: upgrade toft to open it.",
             )
         return version
+
+    def _refuse_outdated(self, con: sqlite3.Connection) -> None:
+        version = self._version(con)
+        if version < len(self.MIGRATIONS):
+            raise HandlerError(
+                ErrorCategory.UNSUPPORTED,
+                "CATALOG_OUTDATED",
+                f"{self.path.name} is at schema version {version}; this toft reads "
+                f"{len(self.MIGRATIONS)}, and it is open read-only",
+                "Open it once where it can be written, and toft brings it up to date "
+                "(personal's in a personal session).",
+            )
 
     def _migrate(self, con: sqlite3.Connection) -> None:
         if self._version(con) == len(self.MIGRATIONS):

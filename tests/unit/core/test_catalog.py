@@ -13,7 +13,7 @@ import time
 import traceback
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
@@ -265,6 +265,7 @@ def test_a_subclass_adds_its_tables_as_migrations_at_the_tenants_catalogs_folder
     @dataclass(frozen=True)
     class Tenant:
         root: Path
+        read_only: bool = False
 
         def catalog_path(self, module: str) -> Path:
             return self.root / "catalogs" / f"{module}.sqlite"
@@ -634,3 +635,58 @@ def test_a_busy_or_damaged_catalog_quotes_no_bound_value(path, quick_busy):
         cat.query("SELECT * FROM a WHERE v = ?", (MARKER,))
     assert caught.value.code == "CATALOG_CORRUPT"
     assert_no_marker(caught.value)
+
+
+# -- read-only: personal as a tenant session reads it ------------------------------------------
+
+
+@dataclass(frozen=True)
+class ReadOnlyTenant:
+    root: Path
+    read_only: bool = True
+
+    def catalog_path(self, module: str) -> Path:
+        return self.root / "catalogs" / f"{module}.sqlite"
+
+
+def test_a_read_only_catalog_reads_and_never_changes_the_file():
+    tenant = ReadOnlyTenant(home() / "tenants" / "personal")
+    with Probe.for_tenant(replace(tenant, read_only=False)) as cat:
+        cat.execute("INSERT INTO a (v) VALUES ('kept')")
+    path = tenant.catalog_path("probe")
+    before = path.read_bytes()
+
+    with Probe.for_tenant(tenant) as cat:
+        assert cat.query("SELECT v FROM a") == [{"v": "kept"}]
+        with pytest.raises(HandlerError) as caught:
+            cat.execute("INSERT INTO a (v) VALUES ('changed')")
+
+    assert caught.value.code == "CATALOG_READ_ONLY"
+    assert caught.value.category is ErrorCategory.PERMISSION and caught.value.hint
+    assert path.read_bytes() == before
+
+
+def test_a_read_only_catalog_is_never_made_nor_migrated():
+    tenant = ReadOnlyTenant(home() / "tenants" / "personal")
+    with pytest.raises(HandlerError) as missing:
+        Probe.for_tenant(tenant).open()
+    assert missing.value.code == "CATALOG_MISSING" and missing.value.hint
+    assert not (tenant.root / "catalogs").exists()
+
+    class Older(Catalog):
+        NAME = "probe"
+        MIGRATIONS = Probe.MIGRATIONS[:1]
+
+    with Older.for_tenant(replace(tenant, read_only=False)):
+        pass
+    path = tenant.catalog_path("probe")
+    before = path.read_bytes()
+    with pytest.raises(HandlerError) as outdated:
+        Probe.for_tenant(tenant).open()
+    assert outdated.value.code == "CATALOG_OUTDATED"
+    assert outdated.value.category is ErrorCategory.UNSUPPORTED
+    assert "personal session" in outdated.value.hint
+    assert path.read_bytes() == before
+    with sqlite3.connect(path) as con:
+        assert con.execute("PRAGMA user_version").fetchone() == (1,)
+    con.close()

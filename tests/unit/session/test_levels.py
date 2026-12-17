@@ -75,6 +75,28 @@ def test_a_tenant_session_records_nothing_in_personals_catalogs(home):
     assert not (catalogs / "sessions.sqlite").exists()  # the session is acme's, not personal's
 
 
+def test_reading_personal_s_catalog_leaves_it_as_it_was(home):
+    """Personal's own sessions are in its catalog; a tenant session reads them and the file
+    stays byte for byte the same, an older schema included."""
+    from toft.session import Session
+    from toft.sessions.catalog import SessionsCatalog
+
+    mine = Session("personal")  # kept apart: it does not fix the process's tenant
+    path = home / "tenants" / "personal" / "catalogs" / "sessions.sqlite"
+    before = path.read_bytes()
+    s = toft.init()
+    (row,) = s.personal.sessions.list().report["sessions"]
+    assert (row["token"], row["tenant"], row["current"]) == (mine.token, "personal", False)
+    assert path.read_bytes() == before
+
+    newer = (*SessionsCatalog.MIGRATIONS, "ALTER TABLE sessions ADD COLUMN later TEXT")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(SessionsCatalog, "MIGRATIONS", newer)
+        fails(s.personal.dispatch("sessions.list"), "CATALOG_OUTDATED")
+    assert path.read_bytes() == before
+    mine.close()
+
+
 def test_without_personal_a_read_of_it_is_not_found(home):
     from toft.core.tenant import TenantCatalog
 
@@ -131,13 +153,14 @@ def test_a_read_of_personal_is_recorded_in_the_tenants_history_never_personals(h
 def test_a_personal_session_reaches_no_tenant(create):
     """Every way a personal session can dispatch finds personal's rows and files, never
     acme's: acme has a session recorded and a file, and neither shows up."""
+    from toft.session import Session
+
     home = create("acme")
-    acme = toft.init(tenant="acme")
-    acme.probe.change(text="acme's own")
-    acme_token = acme.token
+    with Session("acme") as acme:  # kept apart, so this process may still open personal
+        acme.probe.change(text="acme's own")
+        acme_token = acme.token
     secret = home / "tenants" / "acme" / "files" / "acme-only.csv"
     secret.write_text("acme's data", encoding="utf-8")
-    acme.close()
 
     s = toft.init(tenant="personal")
     said = [

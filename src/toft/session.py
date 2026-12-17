@@ -9,8 +9,9 @@ reaches its facades, as the returned `Session` does (`s.<group>`).
   before the session's first call: the switch closes the session in the old tenant and opens
   one, with a new token, in the new one. After the first call it is TENANT_LOCKED: data
   already read sits in the kernel's memory and must not reach another tenant. For the same
-  reason `toft.init()` in another tenant than the current session's, once that one made a
-  call, is TENANT_LOCKED.
+  reason, once a current session made a call, the process keeps its tenant: `toft.init()` in
+  another is TENANT_LOCKED, also after that session closed. Sessions opened as `Session(...)`
+  (the console's) are never current and do not lock the process.
 - **The environment** changes at any time. The session's handlers are started again for it,
   so nothing opened for the old environment is used for the new one.
 - **Personal.** A tenant session reads personal through `s.personal`: a second Dispatcher on a
@@ -21,6 +22,8 @@ reaches its facades, as the returned `Session` does (`s.<group>`).
   (`sessions.touch`, its last call and expiry) and when it closes (`sessions.close`), through
   `Dispatcher.session_call`. A call whose record fails still runs, with a
   SESSION_NOT_RECORDED warning.
+- **Calls running** keep their Dispatcher: one the session leaves (a new environment, a
+  close) is shut down when its last call ends.
 """
 
 from __future__ import annotations
@@ -33,9 +36,11 @@ import os
 import sys
 import threading
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any
 
+import toft
 from toft import modules
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.config import ModuleConfig
@@ -54,30 +59,13 @@ from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, RunStor
 
 log = logging.getLogger("toft.session")
 
-# What `toft` itself holds: no module's command group may take one of these names, as
-# `toft.<group>` would hide it (the managing modules' own packages, such as `toft.sessions`,
-# are the exception: their group is what `toft.<name>` means)
-TOFT_NAMES = frozenset(
-    {
-        "init",
-        "use",
-        "current",
-        "personal",
-        "session",
-        "core",
-        "dispatch",
-        "contracts",
-        "cli",
-        "api",
-        "console",
-        "modules",
-        "worker",
-        "testing",
-    }
-)
 # what `toft.session()` was: removed, there is one way in
 REMOVED = "session"
 REMOVED_HINT = "toft.session() is removed: open a session with toft.init()"
+# What `toft` itself holds: no module's command group may take one of these names, as
+# `toft.<group>` would hide it (the managing modules' own packages, such as `toft.sessions`,
+# are the exception: their group is what `toft.<name>` means)
+TOFT_NAMES = frozenset({*toft._OWN, "personal", REMOVED})
 # environment variables and names a kernel tells its notebook by
 JUPYTERLAB_NOTEBOOK = "JPY_SESSION_NAME"
 VS_CODE_NOTEBOOK = "__vsc_ipynb_file__"
@@ -174,8 +162,14 @@ class Facade:
         return self._names
 
     def __getattr__(self, name: str) -> Any:
+        group = self.__dict__.get("_group")
+        # `import toft.sessions.catalog as m` reaches the module through `toft.sessions`,
+        # which is this facade while a session is open
+        module = sys.modules.get(f"toft.{group}.{name}")
+        if module is not None:
+            return module
         names = self.__dict__.get("_names", [])
-        what = f"{self.__dict__.get('_group')} has no operation {name!r}."
+        what = f"{group} has no operation {name!r}."
         raise AttributeError(_with_names(what, name, names, "Operations"))
 
     def __repr__(self) -> str:
@@ -272,8 +266,11 @@ class Session(_Level):
         self._notebook = notebook_path()
         self._lock = threading.RLock()
         self._locked = False  # set by the first call: the tenant is fixed from then on
+        self._current = False  # opened by toft.init(): its first call fixes the process's tenant
         self._closed = False
         self._reader: Dispatcher | None = None  # personal, read-only: made on first use
+        self._running: dict[Dispatcher, int] = {}  # calls running, by Dispatcher
+        self._retired: set[Dispatcher] = set()  # left by the session: closed after their calls
         self._personal = Personal(self)
         self._open(context)
 
@@ -311,24 +308,52 @@ class Session(_Level):
         """Run a call of the session at its own level or at personal's: the first call fixes
         the tenant, and each call is recorded as its last."""
         with self._lock:
-            if self._closed:
-                dispatcher, note = self._own, None  # it refuses: DISPATCHER_CLOSED
-            else:
-                try:
-                    dispatcher = self._personal_dispatcher() if personal else self._own
-                except HandlerError as exc:
-                    return ExecutionResult(
-                        run_id=new_id(),
-                        operation=operation,
-                        status=Status.FAILED,
-                        errors=(Issue.from_error(exc),),
-                    )
-                self._locked = True
-                note = self._touch()
-        result = dispatcher.dispatch(operation, value, **params)
+            try:
+                if self._closed:
+                    raise _closed()
+                dispatcher = self._personal_dispatcher() if personal else self._own
+            except HandlerError as exc:
+                return ExecutionResult(
+                    run_id=new_id(),
+                    operation=operation,
+                    status=Status.FAILED,
+                    errors=(Issue.from_error(exc),),
+                )
+            self._locked = True
+            if self._current:
+                _lock_process(self.context.name)
+            note = self._touch()
+            self._running[dispatcher] = self._running.get(dispatcher, 0) + 1
+        try:
+            result = dispatcher.dispatch(operation, value, **params)
+        finally:
+            self._ended(dispatcher)
         if note is not None:
             result = dataclasses.replace(result, warnings=(*result.warnings, note))
         return result
+
+    def _ended(self, dispatcher: Dispatcher) -> None:
+        """A call through `dispatcher` ended: close it if the session left it meanwhile."""
+        with self._lock:
+            left = self._running[dispatcher] - 1
+            if left:
+                self._running[dispatcher] = left
+                return
+            del self._running[dispatcher]
+            if dispatcher not in self._retired:
+                return
+            self._retired.discard(dispatcher)
+        _close_quietly(dispatcher)
+
+    def _retire(self, dispatcher: Dispatcher | None) -> None:
+        """Close a Dispatcher the session left, now or when its last running call ends."""
+        if dispatcher is None:
+            return
+        with self._lock:
+            if dispatcher in self._running:
+                self._retired.add(dispatcher)
+                return
+        _close_quietly(dispatcher)
 
     def _touch(self) -> Issue | None:
         """Record a call; what went wrong, as a warning for the call, when it fails."""
@@ -368,8 +393,8 @@ class Session(_Level):
         self._reader = None
         self._open(context)
         _close_record(own)
-        _close_quietly(reader)
-        _close_quietly(own)
+        self._retire(reader)
+        self._retire(own)
 
     def _switch_environment(self, environment: str) -> None:
         """Start the handlers again for `environment`, under the same token."""
@@ -378,8 +403,8 @@ class Session(_Level):
         self._record = _recorded(own, notebook=self._notebook)
         old, reader = self._own, self._reader
         self.context, self._own, self._reader = context, own, None
-        _close_quietly(reader)
-        _close_quietly(old)
+        self._retire(reader)
+        self._retire(old)
 
     # -- building, recording and closing ------------------------------------------------------
 
@@ -429,8 +454,8 @@ class Session(_Level):
         try:
             _close_record(own)
         finally:
-            _close_quietly(reader)
-            _close_quietly(own)
+            self._retire(reader)
+            self._retire(own)
             _forget(self)
 
     def __enter__(self) -> Session:
@@ -503,11 +528,12 @@ def _checked_groups(specs: Sequence[ModuleSpec]) -> Groups:
 
 
 def tenant_locked(tenant: str, wanted: str) -> HandlerError:
-    """TENANT_LOCKED: a session that made a call in `tenant` never works in `wanted`."""
+    """TENANT_LOCKED: a session, or a process, that made a call in `tenant` never works in
+    `wanted`."""
     return HandlerError(
         ErrorCategory.PERMISSION,
         "TENANT_LOCKED",
-        f"this session has made calls in tenant {tenant!r}, and a session never changes tenant",
+        f"calls were made in tenant {tenant!r} here, and a session never changes tenant",
         f"Restart the kernel (or start a new process) to work in {wanted}: what was read "
         f"from {tenant} stays in this one's memory.",
     )
@@ -531,6 +557,15 @@ SESSION_NAMES = frozenset(
 
 _current: Session | None = None
 _current_lock = threading.RLock()
+# the tenant a current session made a call in: the process's for good, as what was read
+# from it stays in memory (TENANT_LOCKED for any other)
+_process_tenant: str | None = None
+
+
+def _lock_process(tenant: str) -> None:
+    global _process_tenant
+    if _process_tenant is None:
+        _process_tenant = tenant
 
 
 def current_session() -> Session | None:
@@ -556,19 +591,24 @@ def init(
     tenant: str | None = None, environment: str | None = None, **module_configs: ModuleConfig
 ) -> Session:
     """Open a session and make it the process's current one: `toft.<group>` reaches it. The
-    current session before it is closed, unless it made calls in another tenant
-    (TENANT_LOCKED: restart the kernel)."""
+    current session before it is closed. Once a current session made a call, any other tenant
+    is TENANT_LOCKED (restart the kernel)."""
     global _current
     with _current_lock:
         previous = _current
-        if previous is not None and previous._locked:
-            wanted = _resolve(toft_home(), tenant, environment).name
-            if wanted != previous.context.name:
-                raise tenant_locked(previous.context.name, wanted)
-        session = Session(tenant, environment, configs=module_configs)
-        if previous is not None:
-            previous.close()
-        _current = session
+        # no call of the previous session slips in between the check and its close
+        with previous._lock if previous is not None else nullcontext():
+            locked = _process_tenant
+            if locked is not None:
+                wanted = _resolve(toft_home(), tenant, environment).name
+                if wanted != locked:
+                    raise tenant_locked(locked, wanted)
+            session = Session(tenant, environment, configs=module_configs)
+            session._current = True
+            session._locked = locked is not None  # its tenant is the process's already
+            _current = session
+            if previous is not None:
+                previous.close()
         return session
 
 

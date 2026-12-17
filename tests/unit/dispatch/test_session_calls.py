@@ -62,7 +62,7 @@ class Drop(Look):
 
 
 class Setup(Look):
-    """Needs no tenant: runs on a read-only tenant too."""
+    """Needs no tenant, and could change something: refused on a read-only tenant too."""
 
     name = "s.setup"
     safety_tier = "S1"
@@ -134,6 +134,9 @@ def test_a_child_that_would_change_a_read_only_tenant_is_refused_too(tenant):
     assert dict(dispatcher(tenant).dispatch("s.reads").report) == {"child": "ran"}
 
 
-def test_read_only_applies_only_to_what_needs_a_tenant(tenant):
+def test_read_only_refuses_what_needs_no_tenant_too(tenant):
+    """A handler that needs no tenant still gets the read-only context: it may not change it."""
     d = dispatcher(replace(tenant, name="personal", read_only=True))
-    assert d.dispatch("s.setup").ok
+    assert d.dispatch("s.setup").errors[0].code == "PERSONAL_READ_ONLY"
+    assert dispatcher(tenant).dispatch("s.setup").ok
+    assert dispatcher(None).dispatch("s.setup").ok

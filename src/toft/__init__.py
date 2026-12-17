@@ -21,8 +21,14 @@ __version__ = version("toft")
 
 __all__ = ["__version__", "current", "init", "use"]
 
-# what `toft` holds as such: never a session's command group
-_OWN = frozenset({*__all__, "core", "dispatch", "contracts", "cli", "api", "modules"})
+# what `toft` holds as such, its functions and its packages: never a session's command group
+_OWN = frozenset(
+    {
+        *__all__,
+        *("core", "dispatch", "contracts", "cli", "api", "console", "modules", "worker"),
+        "testing",
+    }
+)
 
 
 def _session() -> types.ModuleType:

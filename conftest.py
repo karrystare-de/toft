@@ -29,10 +29,14 @@ def _toft_env(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_current_session() -> Iterator[None]:
-    """Every test starts without a current session (`toft.init()`), and the one it opened is
-    closed after it, so no test inherits another's tenant or token."""
+    """Every test starts without a current session (`toft.init()`) and with no tenant fixed
+    for the process: the session it opened is closed after it, so no test inherits another's
+    tenant or token."""
     yield
     session = sys.modules.get("toft.session")  # never imported: no session was opened
-    current = session.current_session() if session is not None else None
+    if session is None:
+        return
+    current = session.current_session()
     if current is not None:
         current.close()
+    session._process_tenant = None  # a test is a process of its own

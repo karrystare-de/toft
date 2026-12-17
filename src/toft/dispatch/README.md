@@ -147,7 +147,7 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   `S2` operation that needs it is `TENANT_ARCHIVED`, whose hint is `toft tenant unarchive
   NAME`; an `S0` one still runs. Personal read from a tenant session (`read_only`) refuses
   them the same way with `PERSONAL_READ_ONLY`, whose hint says to open a personal session or
-  promote. Both refuse a child call too. A refused call is not recorded: nothing ran.
+  promote, also for an operation that needs no tenant. Both refuse a child call too. A refused call is not recorded: nothing ran.
 - **Run history.** Every call that runs is recorded through the injected `RunStore`:
   `started` (with the params sanitized: secret fields and bind values redacted), then
   `finished` with the result, or `cancelled` when Ctrl-C stops it. `NullRunStore` records

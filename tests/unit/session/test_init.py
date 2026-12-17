@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import sys
+import threading
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -20,7 +21,7 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
 from toft.sessions import catalog
 
-from .conftest import SHUT_DOWN, ProbeConfig
+from .conftest import RELEASE, SHUT_DOWN, STARTED, ProbeConfig
 
 
 def records(home: Path, tenant: str = "acme") -> list[dict[str, Any]]:
@@ -84,7 +85,7 @@ def test_an_unknown_attribute_is_an_attribute_error_with_the_groups(home):
 
 def test_a_facade_lists_its_operations_and_raises_a_failure_with_its_code_and_hint(home):
     s = toft.init()
-    assert dir(s.probe) == ["change", "drop", "look", "reach"]
+    assert dir(s.probe) == ["change", "drop", "look", "reach", "wait"]
     assert "look" in repr(s.probe) and "Report what this handler sees" in repr(s.probe)
     assert "probe" in dir(s) and "sessions" in dir(toft) and "session" not in dir(toft)
     assert "acme" in repr(s) and s.token in repr(s) and "sessions" in repr(s)
@@ -127,6 +128,50 @@ def test_a_session_opened_on_its_own_is_not_the_current_one(home):
         assert toft.current().token == s.token != other.token
 
 
+def test_toft_s_own_modules_import_with_a_session_open_or_not(home):
+    """`toft.sessions` is the sessions facade while a session is open: importing a module
+    under it still gives the module."""
+    import importlib
+
+    for _ in ("no session", "a session"):
+        import toft.sessions.catalog as by_import
+
+        assert by_import is sys.modules["toft.sessions.catalog"]
+        assert importlib.import_module("toft.sessions") is sys.modules["toft.sessions"]
+        toft.init()
+    assert toft.sessions is not sys.modules["toft.sessions"]  # the facade
+    assert "catalog" not in dir(toft.sessions)
+
+
+# -- calls running while the session changes ----------------------------------------------------
+
+
+def run_in_thread(call) -> tuple[threading.Thread, list]:
+    said: list = []
+    thread = threading.Thread(target=lambda: said.append(call()))
+    thread.start()
+    assert STARTED.wait(timeout=10)
+    return thread, said
+
+
+@pytest.mark.parametrize("change", ["environment", "close"])
+def test_a_call_running_keeps_its_handlers_until_it_ends(home, change):
+    s = toft.init()
+    thread, said = run_in_thread(lambda: s.dispatch("probe.wait"))
+    if change == "close":
+        s.close()
+    else:
+        s.use(environment="prod")
+    assert "probe.wait" not in SHUT_DOWN  # not shut down under the running call
+    RELEASE.set()
+    thread.join(timeout=10)
+    (result,) = said
+    assert result.ok and "probe.wait" not in result.report["shut_down_meanwhile"]
+    assert SHUT_DOWN.count("probe.wait") == 1  # shut down once the call ended
+    if change == "close":
+        assert s.dispatch("probe.look").errors[0].code == "SESSION_CLOSED"
+
+
 # -- the with block ---------------------------------------------------------------------------
 
 
@@ -138,7 +183,8 @@ def test_with_init_closes_the_session_at_the_end_of_the_block(home):
     (row,) = records(home)
     assert (row["token"], row["status"]) == (token, "closed") and row["closed_at"]
     refused(lambda: toft.probe, "NO_SESSION")  # it is no longer current
-    assert s.dispatch("probe.look").errors[0].code == "DISPATCHER_CLOSED"
+    (e,) = s.dispatch("probe.look").errors
+    assert (e.code, e.hint) == ("SESSION_CLOSED", "Open a new session: toft.init()")
 
 
 def test_with_init_closes_the_session_when_the_block_raises(home):

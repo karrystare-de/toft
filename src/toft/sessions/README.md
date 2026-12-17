@@ -36,7 +36,8 @@ one way in.
 running jobs (none until jobs outlive their kernel, ticket 30). In a notebook it shows as a
 small table.
 
-Running `toft.init()` again closes the current session and opens a new one.
+Running `toft.init()` again closes the current session and opens a new one, in the same
+tenant once a call was made (see [The tenant](#the-tenant)).
 
 ## In a script
 
@@ -68,8 +69,11 @@ result without raising. (Ticket 08 gives the facades real signatures and tables.
   session's first call. It closes the session in the old tenant and opens one, with a new
   token, in the new one. After the first call it is `TENANT_LOCKED`, with the hint to restart
   the kernel: data already read sits in the kernel's memory and must not reach another tenant.
-  For the same reason, `toft.init(tenant="beta")` is `TENANT_LOCKED` while the current
-  session has made calls in acme.
+- **Nor does the kernel.** For the same reason, once a session `toft.init()` opened has made a
+  call in acme, the process stays in acme: `toft.init(tenant="beta")` is `TENANT_LOCKED`,
+  also after that session closed. Restart the kernel (or start a new script) to work in beta.
+  A session opened as `toft.session.Session(...)` (the console's) is never current and does
+  not fix the process's tenant.
 - **`TOFT_TENANT`.** When it is set (by `notebook.start` for JupyterLab's kernels, say), any
   other tenant is `TENANT_LOCKED`, even before the first call.
 
@@ -104,7 +108,10 @@ session you read it through `s.personal` or `toft.personal`, never change it:
 toft.personal.sessions.list()  # reads personal's sessions catalog
 ```
 
-- Its `S0` operations run against personal's catalogs and files.
+- Its `S0` operations run against personal's catalogs and files. They open personal's
+  catalogs read-only: SQLite refuses every write (`CATALOG_READ_ONLY`), a catalog personal
+  does not have yet is `CATALOG_MISSING`, and one an older toft wrote is `CATALOG_OUTDATED`
+  until a personal session opens it. Only `-wal` and `-shm` files may appear beside it.
 - Its `S1` and `S2` operations are refused with `PERSONAL_READ_ONLY`, a child call's too. The
   hint: change it in a personal session, `toft.init(tenant="personal")` in a new kernel, or
   promote the item from the tenant.
@@ -112,6 +119,19 @@ toft.personal.sessions.list()  # reads personal's sessions catalog
   session's expiry and goes into the tenant's run history, never personal's.
 - A personal session, `toft.init(tenant="personal")`, reaches no tenant: every call runs in
   personal, its `s.personal` is the session itself, and the tenant commands are refused.
+
+## Calls that are running
+
+A call keeps the handlers it started with. When the session changes environment or closes
+while a call runs (from another thread), the old handlers shut down once that call ends. A
+call after `close()` is `SESSION_CLOSED`.
+
+## Importing toft's own modules
+
+While a session is open, `toft.sessions` is the sessions facade, not the package. Import
+toft's modules with `from` (`from toft.sessions.catalog import SessionsCatalog`), or
+`import toft.sessions.catalog as catalog`, which both give the module. Give pytest's
+`monkeypatch.setattr` the module object, not a dotted string through `toft.sessions`.
 
 ## Module configs
 
@@ -157,11 +177,12 @@ tenant with no sessions yet leaves its `catalogs/` folder as it was.
 | Code | When | Hint |
 |---|---|---|
 | `NO_SESSION` | `toft.<group>`, `toft.use()` or `toft.current()` with no session open. | `toft.init()` |
-| `TENANT_LOCKED` | Another tenant after the first call, or other than a set `TOFT_TENANT`. | Restart the kernel, or leave the tenant out. |
+| `TENANT_LOCKED` | Another tenant after the session's, or the process's, first call; or other than a set `TOFT_TENANT`. | Restart the kernel, or leave the tenant out. |
 | `TENANT_REQUIRED`, `TENANT_NOT_FOUND`, `INVALID_NAME` | As in the tenants README. | The tenants, the close name, the rule. |
 | `INVALID_CONFIG` | A config of the wrong class, or for a module that is not registered. | The right class, or the close module name. |
 | `PERSONAL_READ_ONLY` | An S1 or S2 operation on personal from a tenant session. | A personal session, or promote. |
-| `SESSION_CLOSED` | `use()` on a closed session. | `toft.init()` |
+| `CATALOG_READ_ONLY`, `CATALOG_MISSING`, `CATALOG_OUTDATED` | A read of personal tried to write, found no catalog, or found an older one. | A personal session. |
+| `SESSION_CLOSED` | A call or `use()` on a closed session. | `toft.init()` |
 | `SESSION_NOT_OPEN` | The session's record was closed or is gone. | `toft.init()` |
 | `SESSION_ONLY` | A module ran the session's bookkeeping. | Nothing: the session records itself. |
 | `FACADE_NAME_CLASH` | A module's command group is named like toft's own (`use`, `current`, `personal`, ...). | Rename the operations. |

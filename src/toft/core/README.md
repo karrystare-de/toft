@@ -314,6 +314,13 @@ Note(id=2, title='port the catalog', done=0)
 In toft a module opens its catalog with `NotesCatalog.for_tenant(tenant)`, which places it at
 the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
 
+- **Read-only.** When the tenant is read-only (personal, as a tenant session reads it),
+  `for_tenant` gives a read-only catalog (`Catalog(path, read_only=True)`). It opens the file
+  with SQLite's `mode=ro` and `query_only`, so every write is refused (`CATALOG_READ_ONLY`).
+  It never makes the file (`CATALOG_MISSING`), never migrates it (`CATALOG_OUTDATED`) and
+  never switches it to WAL mode. The file's bytes stay as they were; reading a WAL file may
+  leave its `-wal` and `-shm` files beside it, which the next writer tidies.
+
 - **Opening.** The first use opens the file (`open()` does it early; a `with` block opens and
   closes it). A new catalog's folder is made at mode 0700 and its file at 0600, on Linux and
   macOS. It opens in WAL mode, with a 5-second busy timeout and foreign keys on.
@@ -351,6 +358,9 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
 | `CATALOG_STATEMENT_FAILED` | `INTERNAL` | Any other failure: bad SQL, a value SQLite cannot take. | Run the statement in the sqlite3 shell to see why. |
 | `NESTED_TRANSACTION` | `INTERNAL` | A transaction started inside another. | Use the open one. |
 | `CATALOG_NAME_MISSING` | `INTERNAL` | `for_tenant` on a subclass with no `NAME`. | Set `NAME`. |
+| `CATALOG_READ_ONLY` | `PERMISSION` | A write to a read-only catalog. | Make the change where it can be written. |
+| `CATALOG_MISSING` | `NOT_FOUND` | A read-only catalog whose file does not exist. | The first change makes it, where it can be written. |
+| `CATALOG_OUTDATED` | `UNSUPPORTED` | A read-only catalog behind this toft's migrations. | Open it once where it can be written. |
 
 A caller turns the code into its own error: `CATALOG_DUPLICATE` from an insert becomes
 `TENANT_EXISTS`, say.

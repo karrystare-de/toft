@@ -98,26 +98,44 @@ module and the personal rules are new in toft.
   - "The first call" is any call through the session, a read of personal included; the
     session's own bookkeeping does not count. `toft.use(tenant=...)` before it closes the
     session in the old tenant and opens one in the new, with a new token, so no token links
-    two tenants' catalogs. `toft.init()` again closes the current session; in another tenant
-    than the current session's, once that one made a call, it is `TENANT_LOCKED` (the same
-    reason as `use`). Sessions opened as `Session(...)` (the console's) are never current and
-    take no part in that rule.
+    two tenants' catalogs. `toft.init()` again closes the current session. Once a current
+    session made a call, the process keeps that tenant for good: `toft.init()` or `use()` in
+    another is `TENANT_LOCKED`, also after the session closed (the same reason as `use`: the
+    data stays in memory). Sessions opened as `Session(...)` (the console's) are never
+    current and do not fix the process's tenant.
   - Changing the environment starts the session's handlers again (a new Dispatcher, the same
     token), so a handler never keeps what it opened for the old environment.
   - A config of the wrong class is refused by the Dispatcher's existing `INVALID_CONFIG`;
     the session adds the one for a module that is not registered, with the close name.
     `toft.init(tenant=...)` names the tenant, so the `tenant` module's config can't be passed.
-  - `sessions.list` reads an existing catalog only, so reading makes no file (personal's
-    `catalogs/` stays as it was when a tenant session lists it).
+  - Read-only is enforced in storage too, not only by tier: `Catalog.for_tenant` on a
+    read-only context opens the file with SQLite's `mode=ro` and `query_only`, never makes,
+    migrates or switches it to WAL (`CATALOG_READ_ONLY`, `CATALOG_MISSING`,
+    `CATALOG_OUTDATED`), so an S0 read leaves personal's catalog byte for byte the same
+    (SQLite may leave `-wal`/`-shm` files beside a WAL file). `PERSONAL_READ_ONLY` also
+    applies to operations that need no tenant. `sessions.list` reads an existing catalog
+    only, so reading makes no file.
+  - A call keeps its Dispatcher: one the session leaves (an environment change, a close) is
+    closed when its last running call ends, so no handler shuts down under a call. A call
+    after `close()` is `SESSION_CLOSED`.
+  - While a session is open `toft.sessions` is the facade, so a facade gives an imported
+    submodule of its package (`import toft.sessions.catalog as m` works). pytest's
+    `monkeypatch.setattr("toft.sessions....")` string form does not; the README says to pass
+    the module.
+  - No `atexit` close: a session left open stays `open` until it expires (`expired` in
+    `sessions.list`), so ticket 29 can resume it after the kernel restarts.
   - Expiry is 12 hours after the last call (or the opening), a constant in
     `toft.sessions.catalog` (`IDLE`): the design fixes it, and no one asked for a setting.
   - The notebook: VS Code's `__vsc_ipynb_file__` in the kernel's namespace, else
     JupyterLab's `JPY_SESSION_NAME`; `None` for a script.
-  - The root `conftest.py` closes the current session after every test.
+  - The root `conftest.py` closes the current session and clears the process's tenant
+    after every test.
 - 2026-12-17, for later tickets:
   - 08: a CLI command's session has no token and must not be recorded: give `Session` a way
     to open without `sessions.open`/`touch`/`close` (debox's `record=False`). Replace the
-    minimal facade; keep `toft.<group>` resolving groups ahead of packages.
+    minimal facade; keep `toft.<group>` resolving groups ahead of packages. Leave out of
+    the facades the groups a session can never run (`tenant`: TENANT_COMMAND_IN_TENANT).
+    `toft.use()` has no way back to no environment; decide whether it needs one.
   - 09: `sessions.open`, `touch` and `close` run on every call: mark them unrecorded
     (`recorded = False`), as ticket 11's temp operations. A run from `s.personal` lands in the
     tenant's history; a `level` field may be worth adding.

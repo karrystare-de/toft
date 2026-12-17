@@ -12,6 +12,7 @@ import pytest
 import toft
 from toft.core.errors import HandlerError
 from toft.core.names import TENANT_NAME_RULE
+from toft.session import current_session
 
 from .conftest import SHUT_DOWN
 
@@ -75,6 +76,36 @@ def test_init_in_another_tenant_after_a_call_is_locked_too(create):
     refused(lambda: toft.init(tenant="beta"), "TENANT_LOCKED")
     assert toft.current().token == s.token  # still the current session
     assert toft.init(tenant="acme").context.name == "acme"  # the same tenant reopens
+
+
+@pytest.mark.parametrize(
+    "leave",
+    [
+        lambda: toft.init(tenant="acme"),  # a new session, before its first call
+        lambda: current_session().close(),  # closed: no session is current
+    ],
+    ids=["reopened", "closed"],
+)
+def test_the_tenant_stays_locked_for_the_process_after_a_call(create, leave):
+    """What was read from acme stays in the kernel's memory: no new session, closed or not,
+    moves the process to another tenant."""
+    create("acme", "beta")
+    toft.init(tenant="acme").probe.look()
+    leave()
+    e = refused(lambda: toft.init(tenant="beta"), "TENANT_LOCKED")
+    assert "acme" in e.message and "restart the kernel" in e.hint.lower()
+    s = toft.init(tenant="acme")
+    refused(lambda: toft.use(tenant="beta"), "TENANT_LOCKED")  # before its own first call
+    assert s.probe.look().report["tenant"] == "acme"
+
+
+def test_a_session_kept_apart_does_not_lock_the_process(create):
+    from toft.session import Session
+
+    create("acme", "beta")
+    with Session("acme") as console:  # the console's sessions are never current
+        console.probe.look()
+    assert toft.init(tenant="beta").probe.look().report["tenant"] == "beta"
 
 
 def test_a_read_of_personal_is_a_first_call_too(create):
