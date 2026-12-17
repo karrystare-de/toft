@@ -733,7 +733,11 @@ included), and fails the build in these cases:
 - **A call around the Dispatcher:** a module or plugin that calls its context's Dispatcher
   (`self.context.dispatcher.dispatch(...)`, anything but `modules()` and `session_id`) or
   builds a `Dispatcher`. A call made that way has no caller, so it would run as a top-level
-  call; run another operation with `context.dispatch(...)`.
+  call; run another operation with `context.dispatch(...)`. The same goes for running a
+  ticket itself (`TicketRun`, `InlineExecutor`), which would run runtime handlers with
+  nothing recorded: they live in `toft.dispatch`'s private parts, for the worker and
+  `toft.testing`, and no module or plugin reaches a core package's `_name` parts *(ticket 18
+  review)*.
 - **A plugin laid out another way:** a plugin whose package is not
   `plugins/<name>/src/toft_<name>/`, or Python outside it and its `tests/`.
 - **A path that is not a scoped path *(owner)*:** outside storage, a handler that opens,
@@ -757,7 +761,10 @@ A plugin's light part (everything outside `types/`) imports with only `toft` ins
     and mention personal's documents, designs, library files, queries, saved pipelines and
     presets, and fetch a personal lake table into main (a notebook, say). Writes to personal
     from a tenant session are refused (`PERSONAL_READ_ONLY`, hint: open a personal session,
-    or promote). The console shows personal items read-only inside a tenant, and a tenant's
+    or promote). A read there that runs in a runtime (an S0 runtime call through
+    `s.personal`) runs: its temp scope is made where the session makes its own, in the
+    session's tenant, since toft's scratch for a call is no write to personal; what it plans
+    to write is still refused *(ticket 18 review)*. The console shows personal items read-only inside a tenant, and a tenant's
     graph includes them.
   - **Copy to use *(owner)*.** To run or change a personal item in a tenant (a query, a
     pipeline, a preset, a template, a kit), the tenant first takes a copy ("Use here"),
@@ -1404,8 +1411,10 @@ plugin's light part, and goes through the normal gates.
     `dataset.write`;
   - `planner.defer(operation, allocate=(), path_under=None, **params)`: the call may ask main
     to run this main-side write after it finishes. `allocate` names params of the deferred
-    operation that main fills now, each with a new id, for ids the runtime needs back (an
-    artifact id, for example). `defer` returns them, in a dry run too (where nothing is
+    operation that main fills now, each with a new id, for ids the runtime needs back. An
+    artifact id is not one: only storage gives one (see "Artifacts"), so
+    `artifacts.register` is deferred without `allocate`, and the id artifacts gave comes back
+    in the call's `effects`. `defer` returns them, in a dry run too (where nothing is
     recorded). The runtime leaves those params out: its stand-in answers with main's ids, and
     main applies the write with them, replacing any value the runtime passed. Each `defer`
     grants one write (see "Child calls inside a runtime");
@@ -1447,7 +1456,8 @@ plugin's light part, and goes through the normal gates.
   - `NEEDS_DATASET`: `planner.fetch_targets` was given `to=` and no `dataset.write` is
     registered;
   - `INVALID_PARAMS`: `defer` was given a `path_under`, or `planner.download_targets` a
-    `to_dir`, that no folder grant can match (`..`, a backslash, a drive or a leading `/`), or
+    `to_dir`, that no folder grant can match (`..`, a drive or a leading `/`, read as storage
+    reads a path in a scope: `relative_parts`, where `\` separates names too), or
     `download_targets` an unknown `{placeholder}`;
   - `INVALID_NAME`: a folder name in `path_under` or `to_dir` that `safe_name` would change
     (characters Windows forbids, a dot or a space at the end). Folder names are never
@@ -1470,7 +1480,11 @@ plugin's light part, and goes through the normal gates.
     `request.caller`;
   - `features`;
   - the session's configs for the plugin modules its operations use;
-  - `answers`: (module, operation, params) → the report main got, with secrets included;
+  - `answers`: (module, operation, params) → the report main got, with secrets included,
+    and whether the report is a secret (`secret`: a profile's, from `vault.secret`). The
+    runtime marks each text of a secret answer when the job reads it, so the child runs, the
+    errors, the warnings and the outcome are scrubbed before the envelope is built: no part of
+    the envelope holds it, and main scrubs again *(ticket 18 review)*;
   - `children`: the runtime operations allowed, with their params;
   - `deferred`: the main-side writes allowed, with their params and allocated ids;
   - `temp`: the path of the call's temp scope, which storage created for this ticket;
@@ -1697,8 +1711,10 @@ runtime, the worker's Dispatcher handles each child call one of three ways:
    `vault.resolve`, `vault.secret`, `storage.path` and `dataset.contract_rules`. The runtime
    machinery treats every answer as the answered operation's report and never looks inside it.
 3. **A main-side write listed in `deferred`:** it is recorded as an effect and returns at once
-   with `{"deferred": true}` plus the allocated id. Examples: `artifacts.register`, and
-   `storage.write_file` for a file a `download` staged in the temp scope.
+   with `{"deferred": true}`, plus the ids its `defer` allocated, if any. Main applies it after
+   the call, and its report, with the id main gave it, comes back in the call's `effects`
+   (ticket 18 tests this with a test sink's `sink.label`). Examples: `artifacts.register`,
+   and `storage.write_file` for a file a `download` staged in the temp scope.
 
 Anything else is refused with `NOT_GRANTED`. The hint names the operation, and says which
 plugin's `plan()` must declare it. Matching is exact on (module, operation, params), with one
@@ -1710,11 +1726,14 @@ How matching works:
 - Calls are compared as `call_of(caller, operation, parsed params)`, so a param left out at
   run time matches its default in the plan.
 - A folder grant matches only `storage.write_file`. Its `path` must name a file inside the
-  folder: relative, no `..`, no drive. A path with a backslash never matches: Windows reads it
-  as a separator, but POSIX storage writes it into one file name beside the folder. A
-  `staged` or `from_file` must be a file staged inside the ticket's own temp scope. Every
-  other param must match the plan. A folder grant's one write per file counts names that
-  differ only in case once on Windows and macOS (`same_name_key`).
+  folder, read by storage's own rule for a path in a scope (`relative_parts`: `/` or `\`
+  between names, no root, drive or `..`, and every name one Windows keeps as it is, so
+  `a.csv.`, `a.csv ` (Windows drops the dot or space), `CON` or a NUL byte is no file and is
+  refused). A `staged` or `from_file` must be a file staged inside the ticket's own temp
+  scope. Every other param must match the plan. A folder grant's one write per file keys
+  each name as storage spells it: composed (NFC), then casefolded on Windows and macOS
+  (`same_name_key`), so `out\a.csv`, `out/./a.csv` and `out/a.csv` are one file, and so are
+  `é` written as one character and as `e` and a combining mark *(ticket 18 review)*.
 - **Each deferred grant allows one write.** A second write that matches only a used grant is
   `NOT_GRANTED`, and the hint says the grant was already used: plan one `defer` per write. A
   folder grant allows one write per file path, so a download that writes `a.csv` twice is
@@ -1737,7 +1756,8 @@ The result envelope (`toft.contracts.RuntimeResult`, schema version 1) holds:
 - `ticket_id`;
 - the outcome (status, report, warnings, errors, metrics, classification, artifacts);
 - the output value's file, if any;
-- the child runs' records, already sanitized in the runtime with `core.params.sanitize`;
+- the child runs' records, already sanitized in the runtime with `core.params.sanitize`, each
+  with its start and end time by the runtime's clock (`started_at`, `finished_at`);
 - `effects`, in order.
 
 The report and every other value in the envelope are JSON values. A report that holds a value
@@ -1749,20 +1769,32 @@ applies and records them as for any failed call.
 When the worker exits, main:
 1. **Checks the envelope.** It accepts exactly one envelope per ticket, only from the process
    it started for it. Anything else is refused with `TICKET_MISMATCH`: a result for another
-   ticket, or anything the worker sends after its result.
-2. **Applies the effects in order,** each as a child dispatch from the effect's module, through
-   the normal gates, and only those the ticket allowed. A failed effect makes the call
-   PARTIAL, with the effect's error. The effects after it are not applied, since they may
-   depend on it; an `EFFECTS_SKIPPED` warning says how many. A call that failed still gets
+   ticket, or anything the worker sends after its result. A result is applied once, in its
+   own call, and the run records that it was: applying the same envelope again is
+   `RESULT_APPLIED`, and in another call `TICKET_MISMATCH`, so no effect runs twice *(ticket
+   18 review)*.
+2. **Records the child runs** under the parent run, with `caller` and `parent_run_id`, as if
+   they had run in main, before any effect is applied, so history shows them in the order
+   they ran. Each keeps the runtime's start and end time, held within the parent's window
+   (from its start to now): a time outside it is clamped to its edge, since a runtime's clock
+   is not main's. A record that is not one the worker writes (a field missing or of another
+   type, the result of another run) is not recorded: `RUN_RECORD_INVALID` warns, its hint
+   naming `toft runtimes doctor NAME, then toft runtimes reset NAME` *(ticket 18 review)*.
+3. **Applies the effects in order,** each as a child dispatch from the effect's module, through
+   the normal gates, and only those the ticket allowed. The first effect that does not fully
+   succeed stops the effects after it, since they may depend on it: a FAILED effect and a
+   PARTIAL one (applied in part) alike, read from the effect's status, not its errors. The
+   call is then PARTIAL and gets every error and warning of that effect; an
+   `EFFECTS_SKIPPED` warning says how many were not applied *(ticket 18 review: the owner's
+   call)*. A call that failed still gets
    the effects it asked for before it failed: the runtime recorded them, so main applies them,
-   and the call stays FAILED with its own error first. The applied effects' reports go
+   and the call stays FAILED with its own error first. The applied effects' reports (a
+   PARTIAL one's included) go
    in the call's report as `effects`, in order. When any of them is a `storage.write_file`,
    the report also gets `files` (`download_report`): one row per file written, with
    `source`, `to_scope`, `to_dir`, `to_name`, `size`, `sha256` and `action`. So every call
    that writes files lists them, whichever module made it. The existing `ARTIFACT_MISSING` /
    `artifacts.doctor` path covers a registration that failed after a Delta commit.
-3. **Records the child runs** under the parent run, with `caller` and `parent_run_id`, as if
-   they had run in main.
 4. **Returns the outcome.** The value is read from its Arrow IPC file (memory-mapped). Storage
    discards the call's temp scope when the value is released, or at the latest when the
    session ends.

@@ -1,67 +1,54 @@
-"""The echo test plugin: an internal plugin whose `echo.say` runs in a runtime."""
+"""The echo test plugin: an internal plugin whose operations run in a runtime, each a fixture
+for one part of a runtime call. Its calls run through `toft.testing.inline_session`."""
 
 from __future__ import annotations
 
 import tomllib
-from dataclasses import dataclass
 from pathlib import Path
 
 import toft_echo
 from toft.contracts import Status
-from toft.core.config import ModuleConfig
 from toft.core.params import describe
-from toft.dispatch import Dispatcher, HandlerContext, ModuleSpec, NullRunStore, Outcome, RuntimeCall
+from toft.dispatch import Dispatcher, NullRunStore
+from toft.testing import inline_session
 
 PLUGIN = Path(__file__).parents[1]  # plugins/echo/
 
 
-@dataclass(frozen=True)
-class Acme:
-    name: str = "acme"
-    environment: str | None = None
-    archived: bool = False
-    read_only: bool = False
-
-
-class InProcess:
-    """Runs a runtime call's handler here, as a runtime would (a test stand-in)."""
-
-    def __init__(self, context: HandlerContext) -> None:
-        self.context = context
-
-    def execute(self, call: RuntimeCall) -> Outcome:
-        handler = call.handler()
-        handler.init(self.context)
-        try:
-            return handler.handle(call.request)
-        finally:
-            handler.shutdown()
-
-    def close(self) -> None:
-        pass
-
-
-def test_echo_registers_and_say_runs_in_a_runtime():
+def test_echo_registers_and_every_operation_runs_in_a_runtime():
     d = Dispatcher(None, {}, NullRunStore())
     d.register(toft_echo.MODULE)
     (spec,) = d.modules()
     assert spec.name == "echo" and spec is toft_echo.MODULE
-    say = {h.name: h for h in spec.handlers}["echo.say"]
-    assert (say.module, say.runs_in, say.safety_tier) == ("echo", "runtime", "S0")
-    (text,) = describe(say.params_cls)
+    handlers = {h.name: h for h in spec.handlers}
+    assert sorted(handlers) == [
+        "echo.ask_path",
+        "echo.nested",
+        "echo.register",
+        "echo.say",
+        "echo.secret",
+        "echo.sneak",
+    ]
+    for h in handlers.values():
+        assert (h.module, h.runs_in) == ("echo", "runtime")
+        assert h.__doc__.splitlines()[0].endswith(".")  # a whole sentence of help
+    (text,) = describe(handlers["echo.say"].params_cls)
     assert (text.name, text.type, text.required, text.positional) == ("text", str, True, True)
-    assert say.__doc__.splitlines()[0].endswith(".")  # a whole sentence of help
 
 
-def test_echo_say_says_the_text_back():
-    d = Dispatcher(Acme(), {}, NullRunStore())
-    d.register(toft_echo.MODULE)
-    d.register(ModuleSpec("runner", ModuleConfig, (), executor=InProcess))
-    res = d.dispatch("echo.say", text="hi")
-    assert res.status is Status.SUCCESS, res.errors
-    assert dict(res.report) == {"text": "hi"}
-    assert d.dispatch("echo.say").errors[0].code == "INVALID_PARAMS"
-    d.close()
+def test_echo_say_says_the_text_back_inline():
+    with inline_session(modules=(toft_echo.MODULE,)) as s:
+        res = s.dispatch("echo.say", text="hi")
+        assert res.status is Status.SUCCESS, res.errors
+        assert dict(res.report) == {"text": "hi"}
+        assert s.dispatch("echo.say").errors[0].code == "INVALID_PARAMS"
+
+
+def test_echo_nested_runs_a_granted_child_and_sneak_is_not_granted():
+    with inline_session(modules=(toft_echo.MODULE,)) as s:
+        assert dict(s.dispatch("echo.nested", text="hi").report) == {"said": "hi"}
+        (e,) = s.dispatch("echo.sneak", operation="echo.say").errors
+        assert e.code == "NOT_GRANTED" and "`echo`'s plan()" in e.hint
 
 
 def test_echo_is_the_internal_package_toft_echo_with_an_empty_run_extra():

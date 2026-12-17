@@ -25,8 +25,10 @@ ALL_TESTS = [*PLUGINS, "tests/e2e", "tests/unit"]
 PLUGIN_IMPORTERS = [
     "tests/unit/core/test_light_main.py",
     "tests/unit/core/test_plugin_readmes.py",
+    "tests/unit/dispatch/test_inline.py",
     "tests/unit/test_modules.py",
 ]
+INLINE = ["plugins/echo/tests/test_echo.py"]  # a plugin's tests run through toft.testing
 
 
 def ANY(_path: str) -> bool:
@@ -41,6 +43,9 @@ class FakeCheckout:
 
     def plugin_tests(self) -> list[str]:
         return PLUGINS
+
+    def inline_tests(self) -> list[str]:
+        return INLINE
 
 
 def _affected(*changed: str, exists=ANY) -> list[str]:
@@ -64,7 +69,12 @@ def test_a_modules_source_or_unit_tests_select_its_test_folder(changed):
 
 @pytest.mark.parametrize("changed", ["plugins/db/src/toft_db/x.py", "plugins/db/pyproject.toml"])
 def test_a_plugins_files_select_its_tests_and_the_tests_that_import_every_plugin(changed):
-    assert _affected(changed) == ["plugins/db/tests", *PLUGIN_IMPORTERS]
+    assert _affected(changed) == ["plugins/db/tests", *INLINE, *PLUGIN_IMPORTERS]
+
+
+def test_a_plugins_own_inline_tests_run_with_its_folder():
+    changed = "plugins/echo/src/toft_echo/x.py"
+    assert _affected(changed) == ["plugins/echo/tests", *PLUGIN_IMPORTERS]
 
 
 def test_a_plugins_tests_select_themselves():
@@ -79,7 +89,9 @@ def test_a_path_inside_another_selected_folder_is_left_out():
     assert _affected("plugins/db/README.md", "scripts/x.py") == ["tests/unit/core"]
     assert _affected("plugins/db/x.py", "tests/unit/core/test_a.py") == [
         "plugins/db/tests",
+        *INLINE,
         "tests/unit/core",
+        "tests/unit/dispatch/test_inline.py",
         "tests/unit/test_modules.py",
     ]
 
@@ -163,6 +175,7 @@ def test_the_unit_and_plugin_tests_are_read_from_this_checkout():
     assert "plugins/echo/tests" in checkout.plugin_tests()
     assert mod.unit_and_plugin_tests(checkout) == sorted(["tests/unit", *checkout.plugin_tests()])
     assert all(checkout.exists(p) for p in PLUGIN_IMPORTERS)  # the names are right
+    assert "plugins/echo/tests/test_echo.py" in checkout.inline_tests()
 
 
 # -- the script, against git -----------------------------------------------------------------

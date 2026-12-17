@@ -202,7 +202,7 @@ start:
 | `caller` | The module that called the operation in main, or None for a top-level call. |
 | `features` | The features the call needs, such as `db[oracle]`. |
 | `configs` | The session's configs of the plugin modules its operations use, by module. |
-| `answers` | `Answer`s: what main already got for a read while planning (a `Call` and its report, secrets included). |
+| `answers` | `Answer`s: what main already got for a read while planning (a `Call` and its report, secrets included), and whether the report is a secret (`secret`: a profile's, which the runtime redacts from every result it sends back; read as false when missing). |
 | `children` | `Call`s: the runtime operations the job may run inside the runtime. |
 | `deferred` | `DeferredGrant`s: the main-side writes the job may ask for, each a `Call`, a `path_under` folder for a `storage.write_file`, and the `ids` main allocated for it. |
 | `temp` | The path of the job's temp scope. |

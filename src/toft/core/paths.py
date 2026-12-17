@@ -12,6 +12,7 @@ import contextlib
 import errno
 import os
 import sys
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -108,6 +109,18 @@ def case_insensitive(folder: Path) -> bool:
     existing folder whose name has letters: it looks the name up in the other case."""
     swapped = folder.parent / folder.name.swapcase()
     return swapped.exists() and _same(swapped, folder)
+
+
+def same_name_key(name: str) -> str:
+    """The one key for "is this the same name" when no volume is at hand to ask (a folder
+    grant's one write per file): composed (NFC, the form `relative_parts` keeps every name
+    in, so `é` as one character and as `e` and a combining mark are one name), then
+    casefolded where case does not matter (Windows, macOS), and composed again, since a
+    folded name may not be. Storage itself asks the volume (`case_insensitive`)."""
+    composed = unicodedata.normalize("NFC", name)
+    if sys.platform not in ("win32", "darwin"):
+        return composed
+    return unicodedata.normalize("NFC", composed.casefold())
 
 
 def _disk_name(parent: Path, name: str, cache: Listing) -> str:

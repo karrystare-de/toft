@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 import pytest
 
-from toft.core.paths import case_insensitive, locate, write_atomic
+from toft.core.paths import case_insensitive, locate, same_name_key, write_atomic
 
 
 @pytest.fixture
@@ -82,6 +83,14 @@ def test_the_case_probe_says_when_it_works():
 
 
 # -- write_atomic --------------------------------------------------------------------------
+
+
+def test_one_name_spelled_two_ways_has_one_key():
+    composed, decomposed = "caf\u00e9.csv", "cafe\u0301.csv"
+    assert same_name_key(composed) == same_name_key(decomposed) == composed  # NFC, as storage
+    folds = sys.platform in ("win32", "darwin")  # where case does not matter
+    assert (same_name_key("Report.CSV") == same_name_key("report.csv")) is folds
+    assert same_name_key("STRASSE") == same_name_key("stra\u00dfe") or not folds
 
 
 def test_write_atomic_writes_the_file_whole_and_leaves_nothing_else(tmp_path):

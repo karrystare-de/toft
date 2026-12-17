@@ -370,7 +370,8 @@ class Session(_Facades):
     `record=False` opens a session that never records itself in the `sessions` catalog, so it
     has no token and is never resumed, nor resumes one: a CLI command's. `runs=False` records
     none of its runs either and sweeps no temp scopes: shell completion's, as a Tab press is
-    no run.
+    no run. `specs` are the modules it registers, `toft.modules.MODULES` by default (a
+    test's session, `toft.testing.inline_session`, adds its own).
 
     `resume` names the session this one carries on from: a token, or `@last` for the
     tenant's most recent one; None takes the notebook's own open session, if its kernel is
@@ -384,11 +385,12 @@ class Session(_Facades):
         configs: Mapping[str, ModuleConfig] | None = None,
         record: bool = True,
         runs: bool = True,
+        specs: Sequence[ModuleSpec] | None = None,
         resume: str | None = None,
     ) -> None:
         choice = Choice(tenant, environment)
         self._home = toft_home()
-        self._specs: tuple[ModuleSpec, ...] = tuple(modules.MODULES)
+        self._specs: tuple[ModuleSpec, ...] = tuple(modules.MODULES if specs is None else specs)
         self._configs = dict(configs or {})
         self._records = record
         self._keeps_runs = runs
@@ -719,8 +721,13 @@ class Session(_Facades):
             records = read_tenants(self._home)
             if not any(r.name == PERSONAL for r in records):
                 raise tenant_not_found(PERSONAL, [r.name for r in records])
+            # a read's temp scopes are the session's own, in its tenant: none in personal
             reader = TenantContext.at(
-                self._home, PERSONAL, self.context.environment, read_only=True
+                self._home,
+                PERSONAL,
+                self.context.environment,
+                read_only=True,
+                temp_home=self.context,
             )
             self._reader = self._build(reader, self.token, self._store)
         return self._reader

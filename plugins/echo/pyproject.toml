@@ -1,7 +1,7 @@
 [project]
 name = "toft-echo"
 version = "0.1.0"
-description = "Test fixture plugin: says text back from a runtime."
+description = "Test fixture plugin: one runtime operation for each part of a runtime call."
 requires-python = ">=3.12,<3.13"
 dependencies = ["toft"]
 
@@ -14,7 +14,7 @@ toft = { workspace = true }
 [tool.toft]
 internal = true  # a test fixture: main never installs it, and toft.modules does not list it
 title = "Echo"
-summary = "Test fixture that proves runtime routing."
+summary = "Test fixture for runtime calls: routing, answers, deferred writes, refusals, child runs and secrets."
 module = "echo"
 tags = ["test"]
 

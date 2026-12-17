@@ -14,7 +14,12 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations. |
 | `planner.py` | The `Planner` and its `Plan`: what main works out before a runtime call runs, and the `Ticket` it builds. |
 | `connectors.py` | `platform_owners`: which plugin owns a profile's platform. |
-| `wire.py` | `to_json` and `fields_to_json`: params and reports as the JSON values that cross to a runtime (sets sorted, paths as text, configs as their fields); the rest is refused with the contracts' own `refuse_not_json`. |
+| `wire.py` | `to_json` and `fields_to_json`: params and reports as the JSON values that cross to a runtime (sets sorted, paths as text, an outside path as the text it was given, configs as their fields); the rest is refused with the contracts' own `refuse_not_json`. `fields_from_json` gives them back in the shapes a params or config class declares. |
+| `grants.py` | `CallRules`, what a Dispatcher asks of the place it runs in: `IN_MAIN` in main, or `Grants`, what one ticket allows inside a runtime (a child, an answer, a deferred write), each deferred grant once. |
+| `_ticketrun.py` | `TicketRun` (private: the worker's and `toft.testing`'s only): one ticket run as a runtime runs it, its main-side operations replaced by stand-ins (`StandIn`); `BufferedRunStore` keeps the runtime's child runs for main. |
+| `apply.py` | `apply_result`: what main does with a runtime's result, once (child runs recorded, then effects in order). |
+| `calls.py` | Main's side of a runtime call, for every executor: its temp scope, its plan and its ticket. |
+| `_inline.py` | `InlineExecutor` (private): the whole ticket path in this process, for tests (`toft.testing.inline_session`). |
 
 `HandlerError` (from `toft.core.errors`) is exported here too.
 
@@ -524,10 +529,107 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 | `PLAN_WRITE_IN_DRY_RUN` | `ask` was given `write=True` in a dry run or explain. |
 | `INVALID_ALLOCATE` | `allocate` names a param the deferred operation does not have (with a close name and its params), or one the call also gives. |
 | `PATH_UNDER_NOT_SUPPORTED` | `path_under` was given for an operation other than `storage.write_file`. |
-| `INVALID_PARAMS` | `path_under` is a folder no file could match: `..`, a backslash, a drive or a leading `/` (or not text). |
+| `INVALID_PARAMS` | `path_under` is a folder no file could match: `..`, a drive or a leading `/`, read as storage reads a path in a scope (`relative_parts`; or not text). |
 | `INVALID_NAME` | A folder name in `path_under` breaks Windows' name rule (`core.names.WINDOWS_NAME_RULE`: a forbidden character, a dot or a space at the end, a device name, more than 255 bytes). The message names the folder by its place, never by its text. |
 | `UNEXPECTED_ERROR` | A `plan()` hook raised something other than a `HandlerError`. The message names the exception's type and the operation only, never the exception's text, which could hold a secret. |
 | `TENANT_ARCHIVED` | In an archived tenant, a planned child or deferred write is not S0. |
+
+## Inside a runtime: grants, stand-ins and effects
+
+A job gets everything it needs in its ticket and can never ask for more. In the runtime a
+Dispatcher in worker mode (`Dispatcher(..., grants=Grants.from_ticket(ticket))`) runs it:
+
+- **The ticket's own call** is the only top-level call, and it runs once (a second is
+  `NOT_GRANTED`). It takes the ticket's run id and caller, its params are parsed as main
+  parsed them, and each outside path in them is bound again here (a path in another
+  tenant's folder is `OTHER_TENANT_PATH` in the runtime too). Main records its run.
+- **A child call** runs in one of three ways, by what the ticket grants the calling module:
+  a runtime operation planned with `child` runs here; a main-side read planned with `ask`
+  gets the stored report; a main-side write planned with `defer` is recorded as an effect
+  and returns `{"deferred": true}` at once, with the ids main allocated. Calls match exactly
+  on `call_of(caller, operation, params)`, so a param left out matches its default, and a
+  grant belongs to the module whose plan declared it: a child in another module cannot use
+  it. A folder grant (`path_under=`) takes `storage.write_file` of a file strictly inside
+  its folder, read by storage's own rule (`relative_parts`, so `a.csv.`, `CON` or a NUL byte
+  is no file), once per file: names are keyed as storage spells them (`same_name_key`: NFC,
+  then casefolded on Windows and macOS).
+- **Anything else is `NOT_GRANTED`**, an operation with no handler too (never
+  `UNKNOWN_OPERATION`). The hint names the operation and the plugin whose `plan()` must
+  declare it. A deferred write whose grant was used already is `NOT_GRANTED`, and its hint
+  says to plan one `defer` per write. A deferred write cannot carry an in-process value
+  (`VALUE_NOT_DEFERRABLE`): stage the data in the call's temp folder and pass its path.
+- **The tenant** is its name, its environment and the call's temp folder
+  (`TenantContext.for_runtime`): opening a catalog or reaching `files/` is `NOT_GRANTED`.
+  `dispatch_for` and `planner_for` are `NOT_EXECUTOR`: a runtime has no executor.
+
+`TicketRun(ticket, modules, value)` (in `_ticketrun.py`) builds that Dispatcher from the
+modules the runtime loads. It runs runtime handlers with nothing recorded in main, so it is
+not exported: only the worker and `toft.testing` import it, and the architecture checker
+refuses it in a module or plugin, however it is reached. The modules' runtime handlers are
+registered as themselves and every main-side handler as a **stand-in**, with the same name
+and params, that never runs the real one. Stand-ins are not recorded: main records the
+questions when it plans and the writes when it applies them. The runtime's own child runs
+are kept in a `BufferedRunStore`, sanitized, with their start and end times by the
+runtime's clock. `result()` runs the call once (`TICKET_USED` after) and gives the
+`RuntimeResult` envelope. A report JSON cannot carry fails the call with `NOT_JSON` (`the
+report of sink.stamp: holds a datetime, which JSON cannot carry`), and the envelope still
+carries the effects and child runs.
+
+**Secrets stay in the runtime.** The planner marks the answer of a profile's secret
+(`vault.secret`) as one (`Answer.secret`). When a job reads it, its stand-in marks each of
+its texts (`mark_secret`), as the vault does in main, so the child runs, the errors, the
+warnings and the outcome's report are scrubbed before the envelope is built: no part of the
+envelope holds the secret. Main scrubs what it records again with the call's own secrets.
+
+Back in main, `apply_result(context, ticket, result)` takes the envelope against the ticket
+main planned, and trusts nothing else:
+
+1. A result for another ticket, or whose outcome is another run's, is `TICKET_MISMATCH`, and
+   nothing of it is applied.
+2. The result is taken once, for the call in progress (`Dispatcher.record_imported`, the
+   executor's module only: `NOT_EXECUTOR` for another). The same envelope again is
+   `RESULT_APPLIED`, and in another call `TICKET_MISMATCH`, so no effect is applied twice.
+   The child runs are recorded first, under the call's run, with their `caller`,
+   `parent_run_id` and the runtime's times, held within the call's window (from its start
+   to now: a time outside is clamped), and scrubbed again with the call's secrets. A record
+   toft's worker would not write (a field missing or of another type, another run's result)
+   is not recorded: a `RUN_RECORD_INVALID` warning says why, naming the field, never its
+   value.
+3. Each effect is applied in order, as a child dispatch from its module through the normal
+   gates (`dispatch_for`), and only if the ticket deferred it and the grant is still free;
+   allocated params take the grant's ids. The first effect that does not fully succeed,
+   `FAILED` or `PARTIAL` (read from its status, not its errors), stops the rest, which may
+   depend on it: the call is `PARTIAL` (`FAILED` stays `FAILED`) with every error and
+   warning of that effect, and an `EFFECTS_SKIPPED` warning counts the rest. A call that
+   failed still gets the effects it asked for before it failed. The reports of the effects
+   applied (a `PARTIAL` one's too) go in the report's `effects`, in order.
+
+### The inline executor
+
+`InlineExecutor` runs that whole path in this process, with no runtime to build: each call
+gets its own temp scope from storage (`storage.temp_create`) and gives it back when it ends
+(`storage.temp_discard`; one that stays is a `TEMP_NOT_REMOVED` warning). The ticket and the
+result go through their bytes on the way, as with a real runtime. In-process values pass
+straight through, and no report names a runtime.
+
+`toft.testing.inline_session(tenant="t", *, modules=(), environment=None, **configs)` is how
+a test uses it: a session for `tenant` (made in `TOFT_HOME` if missing) with every module
+`toft.modules` lists, the given `modules`, and a stand-in `runtimes` module whose executor is
+the inline one. A module of a listed name that is not the listed one is `MODULE_EXISTS`.
+
+```python
+import toft_echo
+from toft.testing import inline_session
+
+with inline_session(modules=(toft_echo.MODULE,)) as s:
+    assert s.dispatch("echo.say", text="hi").report["text"] == "hi"
+```
+
+**What inline mode can't prove.** The job runs in the test's process, so a handler that keeps
+a context in a global, or finds main's Dispatcher through `gc`, can reach main's Dispatcher
+here and call past its ticket. A real runtime runs the job in a worker process where main's
+Dispatcher does not exist, so only there is that path closed. A green inline test shows the
+operation keeps to its ticket when it asks through its own context.
 
 ## Tests
 

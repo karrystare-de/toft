@@ -248,12 +248,14 @@ class RunHistory:
                     run.session_id,
                     RUNNING,
                     os.getpid(),
-                    self._now(),
+                    iso(run.started_at) if run.started_at else self._now(),
                     json.dumps(_fit(run.params), default=str),
                 ),
             )
 
-    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None:
+    def finished(
+        self, result: ExecutionResult, *, log: RunLog | None = None, at: datetime | None = None
+    ) -> None:
         body = result.to_dict()
         self._ended(
             result.run_id,
@@ -261,11 +263,14 @@ class RunHistory:
             json.dumps(_fit(body), default=str),
             json.dumps(list(result.artifacts)),
             log,
+            at,
         )
 
-    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None:
+    def cancelled(
+        self, run_id: str, reason: str, *, log: RunLog | None = None, at: datetime | None = None
+    ) -> None:
         body = json.dumps({"status": "cancelled", "reason": reason})
-        self._ended(run_id, "cancelled", body, None, log)
+        self._ended(run_id, "cancelled", body, None, log, at)
 
     def _ended(
         self,
@@ -274,11 +279,13 @@ class RunHistory:
         result_json: str,
         artifacts_json: str | None,
         log: RunLog | None,
+        at: datetime | None,
     ) -> None:
-        moment = self._clock()
+        moment = self._clock()  # the run's end, unless it came with its own; prunes logs
+        ended = (run_id, status, result_json, artifacts_json, at or moment)
         with RunCatalog.for_tenant(self.tenant) as cat:
             with cat.transaction():
-                pruned = self._update(cat, run_id, status, result_json, artifacts_json, log, moment)
+                pruned = self._update(cat, *ended, log, moment)
             if pruned:  # the WAL still holds the pruned text: fold it in, empty it
                 cat.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
@@ -289,6 +296,7 @@ class RunHistory:
         status: str,
         result_json: str,
         artifacts_json: str | None,
+        finished_at: datetime,
         log: RunLog | None,
         moment: datetime,
     ) -> int:
@@ -298,7 +306,7 @@ class RunHistory:
             "artifacts_json = coalesce(?, artifacts_json), log_written = ? WHERE id = ?",
             (
                 status,
-                iso(moment),
+                iso(finished_at),
                 result_json,
                 artifacts_json,
                 log.written if log is not None else None,
