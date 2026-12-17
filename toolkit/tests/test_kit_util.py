@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import ssl
 import sys
 import threading
 import time
@@ -569,3 +570,38 @@ def test_short_duration(seconds, text):
 )
 def test_human_size(size, text):
     assert ku.human_size(size) == text
+
+
+def test_open_url_passes_the_timeout_and_the_tls_context(monkeypatch):
+    import urllib.request
+
+    seen = []
+    monkeypatch.setattr(urllib.request, "urlopen", lambda r, **kw: seen.append((r, kw)) or "ok")
+    context = ssl.create_default_context()
+    assert ku.open_url("http://h/", 3.0) == "ok"
+    assert ku.open_url("https://h/", 4.0, context) == "ok"
+    assert seen == [
+        ("http://h/", {"timeout": 3.0, "context": None}),
+        ("https://h/", {"timeout": 4.0, "context": context}),
+    ]
+
+
+def test_read_url_returns_any_http_answer_and_lets_a_network_failure_through(monkeypatch):
+    import io
+    import urllib.error
+
+    class Answer(io.BytesIO):
+        status = 200
+
+    answers = {
+        "http://ok/": lambda: Answer(b"fine"),
+        "http://busy/": lambda: (_ for _ in ()).throw(
+            urllib.error.HTTPError("http://busy/", 503, "busy", {}, io.BytesIO(b"later"))  # type: ignore[arg-type]
+        ),
+        "http://down/": lambda: (_ for _ in ()).throw(ConnectionRefusedError("refused")),
+    }
+    monkeypatch.setattr(ku, "open_url", lambda request, timeout: answers[request]())
+    assert ku.read_url("http://ok/", 2.0) == (200, b"fine")
+    assert ku.read_url("http://busy/", 2.0) == (503, b"later")
+    with pytest.raises(ConnectionRefusedError):
+        ku.read_url("http://down/", 2.0)

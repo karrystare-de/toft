@@ -26,8 +26,8 @@ from kit_util import (
     bad_input,
     json,
     network_hint,
+    open_url,
     re,
-    ssl,
     tls_context,
 )
 
@@ -87,10 +87,6 @@ def registry_from(
         ca = env.path(ca_fallback, must_exist=True)
     verify = env.boolean(f"{prefix}_VERIFY", True)
     return Registry(url.rstrip("/"), auth, ca, verify, timeout, prefix)
-
-
-def open_url(request: urllib.request.Request, timeout: float, context: ssl.SSLContext) -> Any:
-    return urllib.request.urlopen(request, timeout=timeout, context=context)  # noqa: S310
 
 
 def call(registry: Registry, method: str, path: str, body: Any = None) -> Any:

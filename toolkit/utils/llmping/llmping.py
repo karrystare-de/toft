@@ -390,6 +390,25 @@ def human_size(size: float) -> str:
     return f"{size:.1f} TB"
 
 
+def open_url(request: Any, timeout: float, context: ssl.SSLContext | None = None) -> Any:
+    """urllib's urlopen under one name, so a test can stand in for the network."""
+    import urllib.request  # most utilities never open a URL: keep it off the start-up path
+
+    return urllib.request.urlopen(request, timeout=timeout, context=context)  # noqa: S310
+
+
+def read_url(request: Any, timeout: float) -> tuple[int, bytes]:
+    """The status and body of any HTTP answer, error statuses included; a network failure
+    (no answer at all) raises OSError or ValueError."""
+    import urllib.error
+
+    try:
+        with open_url(request, timeout) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read()
+
+
 @contextlib.contextmanager
 def write_atomic(target: Path, *, private: bool = False) -> Iterator[Path]:
     """A path to write ``target`` at, beside it: it replaces ``target`` in one move when the
@@ -696,7 +715,6 @@ def run(
 
 
 # --- kit util: end ---
-import urllib.error  # noqa: E402
 import urllib.request  # noqa: E402
 
 DEFAULT_BASE = {"openai": "https://api.openai.com/v1", "anthropic": "https://api.anthropic.com"}
@@ -750,10 +768,6 @@ class Target:
     anthropic_version: str
 
 
-def open_url(request: urllib.request.Request, timeout: float) -> Any:
-    return urllib.request.urlopen(request, timeout=timeout)  # noqa: S310
-
-
 def request(url: str, headers: dict[str, str], body: dict[str, Any] | None,
             timeout: float) -> tuple[int, Any, float]:  # fmt: skip
     data = json.dumps(body).encode("utf-8") if body is not None else None
@@ -761,10 +775,7 @@ def request(url: str, headers: dict[str, str], body: dict[str, Any] | None,
         headers = {**headers, "Content-Type": "application/json"}
     start = time.perf_counter()
     try:
-        with open_url(urllib.request.Request(url, data=data, headers=headers), timeout) as response:
-            status, raw = response.status, response.read()
-    except urllib.error.HTTPError as exc:
-        status, raw = exc.code, exc.read()
+        status, raw = read_url(urllib.request.Request(url, data=data, headers=headers), timeout)
     except (OSError, ValueError) as exc:
         reason = getattr(exc, "reason", exc)
         raise UtilError(

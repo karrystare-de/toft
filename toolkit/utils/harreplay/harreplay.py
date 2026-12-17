@@ -389,6 +389,25 @@ def human_size(size: float) -> str:
     return f"{size:.1f} TB"
 
 
+def open_url(request: Any, timeout: float, context: ssl.SSLContext | None = None) -> Any:
+    """urllib's urlopen under one name, so a test can stand in for the network."""
+    import urllib.request  # most utilities never open a URL: keep it off the start-up path
+
+    return urllib.request.urlopen(request, timeout=timeout, context=context)  # noqa: S310
+
+
+def read_url(request: Any, timeout: float) -> tuple[int, bytes]:
+    """The status and body of any HTTP answer, error statuses included; a network failure
+    (no answer at all) raises OSError or ValueError."""
+    import urllib.error
+
+    try:
+        with open_url(request, timeout) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read()
+
+
 @contextlib.contextmanager
 def write_atomic(target: Path, *, private: bool = False) -> Iterator[Path]:
     """A path to write ``target`` at, beside it: it replaces ``target`` in one move when the
@@ -695,7 +714,6 @@ def run(
 
 
 # --- kit util: end ---
-import urllib.error  # noqa: E402
 import urllib.request  # noqa: E402
 from urllib.parse import urlunsplit  # noqa: E402
 
@@ -839,17 +857,10 @@ def build_headers(entry: Entry, drop_cookies: bool, overrides: list[str] | None,
     return headers
 
 
-def open_url(request: urllib.request.Request, timeout: float) -> Any:
-    return urllib.request.urlopen(request, timeout=timeout)  # noqa: S310
-
-
 def send(url: str, entry: Entry, headers: dict[str, str], timeout: float) -> tuple[int, bytes]:
     request = urllib.request.Request(url, data=entry.body, method=entry.method, headers=headers)
     try:
-        with open_url(request, timeout) as response:
-            return response.status, response.read()
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.read()
+        return read_url(request, timeout)
     except (OSError, ValueError) as exc:
         reason = getattr(exc, "reason", exc)
         raise UtilError("NETWORK", EXIT_FAILED, f"Could not send it: {type(reason).__name__}.",

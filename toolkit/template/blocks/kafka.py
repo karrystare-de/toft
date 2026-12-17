@@ -20,6 +20,7 @@ from kit_util import (
     EXIT_REFUSED,
     SCRIPT_NAME,
     Env,
+    Report,
     bad_input,
     need,
     network_hint,
@@ -132,6 +133,17 @@ def kafka_admin() -> Any:
     """confluent_kafka.admin (a submodule the package does not import on its own)."""
     need("confluent_kafka")
     return importlib.import_module("confluent_kafka.admin")
+
+
+def make_admin(config: dict[str, Any]) -> Any:
+    """The admin client, under a name of its own so a test can stand in for the cluster."""
+    return kafka_admin().AdminClient(config)
+
+
+def kafka_self_check(report: Report) -> None:
+    """--self-test: the client library loads; no broker needed."""
+    kafka = need("confluent_kafka")
+    report.say(f"confluent-kafka {kafka.version()[0]}: ok")
 
 
 def wait(future: Any, timeout: float) -> Any:

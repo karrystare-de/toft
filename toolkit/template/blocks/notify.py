@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from email.message import EmailMessage
 from typing import Any
 
-from kit_util import EXIT_INPUT, SCRIPT_NAME, Env, Report, bad_input, tls_context
+from kit_util import EXIT_INPUT, SCRIPT_NAME, Env, Report, bad_input, open_url, tls_context
 
 # --- notify block: begin (from template/blocks/notify.py; do not edit) ---
 # Every channel reads <PREFIX>_... settings, so each utility keeps its own prefix.
@@ -75,10 +75,6 @@ def pick_channels(env: Env, prefix: str, wanted: str) -> list[str]:
             f"{prefix}_TELEGRAM_TOKEN, {prefix}_SMTP_HOST or {prefix}_WEBHOOK_URL.",
         )
     return names
-
-
-def open_url(request: Any, timeout: float) -> Any:
-    return urllib.request.urlopen(request, timeout=timeout)  # noqa: S310
 
 
 def post_json(url: str, body: Any, timeout: float) -> None:

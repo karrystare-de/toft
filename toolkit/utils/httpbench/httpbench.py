@@ -389,6 +389,25 @@ def human_size(size: float) -> str:
     return f"{size:.1f} TB"
 
 
+def open_url(request: Any, timeout: float, context: ssl.SSLContext | None = None) -> Any:
+    """urllib's urlopen under one name, so a test can stand in for the network."""
+    import urllib.request  # most utilities never open a URL: keep it off the start-up path
+
+    return urllib.request.urlopen(request, timeout=timeout, context=context)  # noqa: S310
+
+
+def read_url(request: Any, timeout: float) -> tuple[int, bytes]:
+    """The status and body of any HTTP answer, error statuses included; a network failure
+    (no answer at all) raises OSError or ValueError."""
+    import urllib.error
+
+    try:
+        with open_url(request, timeout) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read()
+
+
 @contextlib.contextmanager
 def write_atomic(target: Path, *, private: bool = False) -> Iterator[Path]:
     """A path to write ``target`` at, beside it: it replaces ``target`` in one move when the
@@ -697,7 +716,6 @@ def run(
 # --- kit util: end ---
 import concurrent.futures  # noqa: E402
 import statistics  # noqa: E402
-import urllib.error  # noqa: E402
 import urllib.request  # noqa: E402
 
 MAX_REQUESTS = 100_000
@@ -732,21 +750,12 @@ def percentile(values: list[float], share: float) -> float:
     return ordered[index]
 
 
-def open_url(request: urllib.request.Request, timeout: float) -> Any:
-    return urllib.request.urlopen(request, timeout=timeout)  # noqa: S310
-
-
 def shoot(url: str, method: str, body: bytes | None, headers: dict[str, str],
           timeout: float) -> Shot:  # fmt: skip
     request = urllib.request.Request(url, data=body, method=method, headers=headers)
     start = time.perf_counter()
     try:
-        with open_url(request, timeout) as response:
-            response.read()
-            status = response.status
-    except urllib.error.HTTPError as exc:
-        exc.read()
-        status = exc.code
+        status, _ = read_url(request, timeout)
     except (OSError, ValueError) as exc:
         reason = getattr(exc, "reason", exc)
         return Shot((time.perf_counter() - start) * 1000, None, type(reason).__name__)

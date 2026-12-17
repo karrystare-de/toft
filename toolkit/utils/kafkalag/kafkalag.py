@@ -388,6 +388,25 @@ def human_size(size: float) -> str:
     return f"{size:.1f} TB"
 
 
+def open_url(request: Any, timeout: float, context: ssl.SSLContext | None = None) -> Any:
+    """urllib's urlopen under one name, so a test can stand in for the network."""
+    import urllib.request  # most utilities never open a URL: keep it off the start-up path
+
+    return urllib.request.urlopen(request, timeout=timeout, context=context)  # noqa: S310
+
+
+def read_url(request: Any, timeout: float) -> tuple[int, bytes]:
+    """The status and body of any HTTP answer, error statuses included; a network failure
+    (no answer at all) raises OSError or ValueError."""
+    import urllib.error
+
+    try:
+        with open_url(request, timeout) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read()
+
+
 @contextlib.contextmanager
 def write_atomic(target: Path, *, private: bool = False) -> Iterator[Path]:
     """A path to write ``target`` at, beside it: it replaces ``target`` in one move when the
@@ -806,6 +825,17 @@ def kafka_admin() -> Any:
     return importlib.import_module("confluent_kafka.admin")
 
 
+def make_admin(config: dict[str, Any]) -> Any:
+    """The admin client, under a name of its own so a test can stand in for the cluster."""
+    return kafka_admin().AdminClient(config)
+
+
+def kafka_self_check(report: Report) -> None:
+    """--self-test: the client library loads; no broker needed."""
+    kafka = need("confluent_kafka")
+    report.say(f"confluent-kafka {kafka.version()[0]}: ok")
+
+
 def wait(future: Any, timeout: float) -> Any:
     """A confluent_kafka future's result; its KafkaException carries the broker's error name.
     A future still pending after ``timeout`` means no broker answered: CANNOT_CONNECT."""
@@ -848,10 +878,6 @@ class Row:
     end: int
     lag: int
     owner: str | None
-
-
-def make_admin(config: dict[str, Any]) -> Any:
-    return kafka_admin().AdminClient(config)
 
 
 def group_names(admin: Any, wanted: list[str], timeout: float) -> list[str]:
@@ -949,11 +975,6 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--warn", type=int, help="exit 1 when a partition lags this much")
 
 
-def check_offline(report: Report) -> None:
-    kafka = need("confluent_kafka")
-    report.say(f"confluent-kafka {kafka.version()[0]}: ok")
-
-
 def main(argv: list[str] | None = None, environ: MutableMapping[str, str] | None = None) -> int:
     return run(
         "Kafka lag: consumer group lag per partition and who owns it.",
@@ -962,7 +983,7 @@ def main(argv: list[str] | None = None, environ: MutableMapping[str, str] | None
         environ=environ,
         shape="check",
         add_arguments=add_arguments,
-        self_check=check_offline,
+        self_check=kafka_self_check,
         rules=KAFKA_RULES,
     )
 

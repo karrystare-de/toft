@@ -387,6 +387,25 @@ def human_size(size: float) -> str:
     return f"{size:.1f} TB"
 
 
+def open_url(request: Any, timeout: float, context: ssl.SSLContext | None = None) -> Any:
+    """urllib's urlopen under one name, so a test can stand in for the network."""
+    import urllib.request  # most utilities never open a URL: keep it off the start-up path
+
+    return urllib.request.urlopen(request, timeout=timeout, context=context)  # noqa: S310
+
+
+def read_url(request: Any, timeout: float) -> tuple[int, bytes]:
+    """The status and body of any HTTP answer, error statuses included; a network failure
+    (no answer at all) raises OSError or ValueError."""
+    import urllib.error
+
+    try:
+        with open_url(request, timeout) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read()
+
+
 @contextlib.contextmanager
 def write_atomic(target: Path, *, private: bool = False) -> Iterator[Path]:
     """A path to write ``target`` at, beside it: it replaces ``target`` in one move when the
@@ -710,18 +729,34 @@ ERRORS = (
 )  # fmt: skip
 
 
-def load(path: Path, values: bool) -> Any:
+# --- excel block: begin (from template/blocks/excel.py; do not edit) ---
+# Opens and saves .xlsx workbooks the same way in every Excel utility.
+
+
+def open_workbook(path: Path, *, read_only: bool = False, data_only: bool = False) -> Any:
+    """``path`` opened with openpyxl; ``data_only`` reads cached results, not formulas."""
     openpyxl = need("openpyxl")
     if not path.is_file():
         raise bad_input("BAD_INPUT", f"{path} not found.")
     try:
-        return openpyxl.load_workbook(path, data_only=values)
+        return openpyxl.load_workbook(path, read_only=read_only, data_only=data_only)
     except Exception as exc:  # openpyxl raises many types for a bad file; report and stop
         raise bad_input(
             "BAD_INPUT",
             f"{path.name} is not a readable workbook ({type(exc).__name__}).",
             "Save it as .xlsx and try again.",
         ) from None
+
+
+def save_workbook(book: Any, path: Path, force: bool) -> None:
+    """Save ``book`` to ``path`` in one move; replacing a file needs ``force``."""
+    if path.exists() and not force:
+        raise bad_input("BAD_INPUT", f"{path} exists.", "Add --force to overwrite.")
+    with write_atomic(path) as staged:
+        book.save(staged)
+
+
+# --- excel block: end ---
 
 
 def normal(value: Any, ignore_case: bool, trim: bool) -> Any:
@@ -780,13 +815,6 @@ def mark_copy(book: Any, diffs: dict[str, list[dict]], removed_sheets: list[str]
         ).value = f"Sheet {name!r} is in the old workbook only."
 
 
-def save(book: Any, path: Path, force: bool) -> None:
-    if path.exists() and not force:
-        raise bad_input("BAD_INPUT", f"{path} exists.", "Add --force to overwrite.")
-    with write_atomic(path) as staged:
-        book.save(staged)
-
-
 def work(ctx: Ctx) -> None:
     args, env, report = ctx.args, ctx.env, ctx.report
     if not args.old or not args.new:
@@ -799,7 +827,8 @@ def work(ctx: Ctx) -> None:
             tolerance = float(raw) if raw else 0.0
         except ValueError:
             raise bad_input("BAD_INPUT", "EXCELCOMPARE_TOLERANCE must be a number.") from None
-    old_book, new_book = load(old_path, args.values), load(new_path, args.values)
+    old_book = open_workbook(old_path, data_only=args.values)
+    new_book = open_workbook(new_path, data_only=args.values)
     if args.sheet:
         for book, path in ((old_book, old_path), (new_book, new_path)):
             if args.sheet not in book.sheetnames:
@@ -840,9 +869,9 @@ def work(ctx: Ctx) -> None:
                           "differences": total, "cells": diffs})  # fmt: skip
     if args.output:
         # The copy keeps the new workbook's formulas even when --values compared results.
-        marked = load(new_path, False) if args.values else new_book
+        marked = open_workbook(new_path) if args.values else new_book
         mark_copy(marked, diffs, only_old)
-        save(marked, Path(args.output).expanduser(), args.force)
+        save_workbook(marked, Path(args.output).expanduser(), args.force)
         report.say(f"wrote {args.output}")
         report.result["output"] = args.output
     if total or only_old or only_new:

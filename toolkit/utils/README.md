@@ -45,7 +45,8 @@ Names are unique across `tools/` and `utils/`: `kit` refuses a name used in both
      `argument_secrets=False` to `run`;
    - a file the utility writes goes through `with write_atomic(path) as staging:`, so a
      reader never sees half of it; `parse_duration`, `short_duration` and `human_size` read
-     and print durations and sizes the same way everywhere;
+     and print durations and sizes the same way everywhere; `open_url` and `read_url` are the
+     only way to the network over HTTP, so a test can stand in for it;
    - servers call `serve(report, ctx.args.duration)` and log with `report.event(...)`;
    - `check_offline(report)` for `--self-test`: prove the dependencies work, no network;
    - a helper another utility already has lives in `template/kit_util.py` (every utility) or

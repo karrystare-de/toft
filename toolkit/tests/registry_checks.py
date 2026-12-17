@@ -1,5 +1,5 @@
 """A fake Schema Registry for the utilities that carry the schema registry block
-(template/blocks/schema_registry.py): it stands in for the block's ``open_url``.
+(template/blocks/schema_registry.py): it stands in for the kit util's ``open_url``.
 
 ``answers`` maps a full URL to what the registry gives back: a dict (the JSON answer), an int
 (that HTTP status, with a registry error body), an exception (raised as the network would), or
