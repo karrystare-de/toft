@@ -28,10 +28,11 @@ import os
 import re
 import ssl
 import sys
+import tempfile
 import threading
 import time
 import tomllib
-from collections.abc import Callable, Mapping, MutableMapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -355,6 +356,60 @@ class Env:
         return value
 
 
+_DURATION = re.compile(r"\s*([0-9]+(?:\.[0-9]+)?)\s*([smhd]?)\s*", re.IGNORECASE)
+_DURATION_SCALE = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+def parse_duration(text: str) -> float | None:
+    """Seconds in a duration like 90, 90s, 30m, 2h or 1d; None when it is not one."""
+    match = _DURATION.fullmatch(text)
+    if not match:
+        return None
+    return float(match.group(1)) * _DURATION_SCALE[match.group(2).lower()]
+
+
+def short_duration(seconds: float) -> str:
+    """45s, 3m05s, 2h10m or 1d04h: the two largest units, for messages."""
+    minutes, rest = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    days, hours = divmod(hours, 24)
+    if days:
+        return f"{days}d{hours:02d}h"
+    if hours:
+        return f"{hours}h{minutes:02d}m"
+    return f"{minutes}m{rest:02d}s" if minutes else f"{rest}s"
+
+
+def human_size(size: float) -> str:
+    """A byte count in B, KB, MB, GB or TB (powers of 1024)."""
+    for unit in ("B", "KB", "MB", "GB"):
+        if abs(size) < 1024:
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} TB"
+
+
+@contextlib.contextmanager
+def write_atomic(target: Path, *, private: bool = False) -> Iterator[Path]:
+    """A path to write ``target`` at, beside it: it replaces ``target`` in one move when the
+    block ends and is removed when the block fails, so a reader never sees half a file. The
+    path does not exist yet (DuckDB's COPY makes its own file); with ``private`` it is an
+    empty file only its owner may read, for keys and decrypted files."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{SCRIPT_NAME}-", suffix=target.suffix)
+    os.close(fd)
+    staging = Path(name)
+    if not private:
+        staging.unlink()
+    try:
+        yield staging
+        os.replace(staging, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            staging.unlink()
+        raise
+
+
 def parse_ports(raw: str, name: str = "ports") -> list[int]:
     ports: list[int] = []
     for part in (p.strip() for p in raw.split(",")):
@@ -661,7 +716,7 @@ DB_URL, DB_PASSWORD = f"{SCRIPT_NAME.upper()}_URL", f"{SCRIPT_NAME.upper()}_PASS
 DB_LOGIN_HINT = f"Check the user in {DB_URL} and {DB_PASSWORD}."
 DB_NETWORK_HINT = network_hint(f"the host and port in {DB_URL}")
 
-RULES = (
+DB_RULES = (
     (
         r"ORA-01017|ORA-28000|password authentication failed|Access denied for user|"
         r"Login failed|Authentication failed",
@@ -696,12 +751,12 @@ DB_ERRORS = (
     ("FILE_NOT_FOUND", EXIT_INPUT,
      f"A file does not exist: one given, or the SQLite file in {DB_URL}.",
      "Check the path; sqlite:///app.db is next to the script."),
-    *((code, exit_code, f"{meaning}.", hint) for _, code, exit_code, meaning, hint in RULES),
+    *((code, exit_code, f"{meaning}.", hint) for _, code, exit_code, meaning, hint in DB_RULES),
 )  # fmt: skip
 
 
 @dataclass(frozen=True)
-class Target:
+class DbTarget:
     engine: str
     host: str
     port: int
@@ -711,7 +766,7 @@ class Target:
     path: Path | None = None
 
 
-def parse_url(url: str, password: str | None) -> Target:
+def db_target(url: str, password: str | None) -> DbTarget:
     parts = urlsplit(url)
     engine = ENGINES.get(parts.scheme.lower().split("+")[0])
     if engine is None:
@@ -727,14 +782,14 @@ def parse_url(url: str, password: str | None) -> Target:
         path = Path(raw) if Path(raw).is_absolute() else local_path(raw)
         if not raw or path is None or not path.is_file():
             raise bad_input("FILE_NOT_FOUND", f"SQLite file {raw or '(none)'} does not exist.")
-        return Target("sqlite", "", 0, "", "", None, path)
+        return DbTarget("sqlite", "", 0, "", "", None, path)
     if not parts.hostname:
         raise bad_input("BAD_URL", f"The {engine} URL has no host.")
     try:
         port = parts.port or DEFAULT_PORTS[engine]
     except ValueError:
         raise bad_input("BAD_URL", f"The {engine} URL has an invalid port.") from None
-    return Target(
+    return DbTarget(
         engine=engine,
         host=parts.hostname,
         port=port,
@@ -744,7 +799,7 @@ def parse_url(url: str, password: str | None) -> Target:
     )
 
 
-def connect(target: Target, timeout: float, write: bool = False) -> Any:
+def db_connect(target: DbTarget, timeout: float, write: bool = False) -> Any:
     """A connection to ``target``; SQLite opens read-only unless ``write``."""
     if target.engine == "sqlite":
         assert target.path is not None
@@ -791,6 +846,21 @@ def connect(target: Target, timeout: float, write: bool = False) -> Any:
     )
 
 
+DB_DEFAULT_SCHEMA = {"postgres": "public", "mssql": "dbo", "sqlite": "main"}
+
+
+def db_schema(engine: str, given: str | None, con: Any) -> str:
+    """The schema to look in: ``given`` (upper case on Oracle), else the login's own on
+    Oracle and MySQL, else the engine's default (public, dbo, main)."""
+    if given:
+        return given.upper() if engine == "oracle" else given
+    if engine == "oracle":
+        return str(db_fetch(con, engine, "SELECT user FROM dual")[0][0])
+    if engine == "mysql":
+        return str(db_fetch(con, engine, "SELECT database()")[0][0] or "")
+    return DB_DEFAULT_SCHEMA[engine]
+
+
 def quote_ident(engine: str, name: str) -> str:
     if engine == "mysql":
         return "`" + name.replace("`", "``") + "`"
@@ -809,7 +879,7 @@ def bind(engine: str, sql: str) -> str:
     return sql.replace("%", "%%").replace("?", "%s")
 
 
-def fetch(con: Any, engine: str, sql: str, params: Sequence[Any] = ()) -> list[tuple]:
+def db_fetch(con: Any, engine: str, sql: str, params: Sequence[Any] = ()) -> list[tuple]:
     cursor = con.cursor()
     try:
         if params:
@@ -825,9 +895,9 @@ def open_database(
     ctx: Ctx, url: str, password: str | None, timeout: float, write: bool = False
 ) -> tuple[Any, str]:
     """Connect to ``url`` (closed when the run ends); returns the connection and the engine."""
-    target = parse_url(url, password)
+    target = db_target(url, password)
     ctx.report.add_secret(target.password)
-    con = connect(target, timeout, write)
+    con = db_connect(target, timeout, write)
     ctx.stack.callback(con.close)
     return con, target.engine
 
@@ -935,7 +1005,7 @@ def advice(engine: str, settings: dict[str, str]) -> list[str]:
 def read_settings(con: Any, engine: str) -> dict[str, str]:
     settings: dict[str, str] = {}
     for sql in SETTINGS_SQL[engine]:
-        for row in fetch(con, engine, sql):
+        for row in db_fetch(con, engine, sql):
             settings[str(row[0])] = "" if row[1] is None else str(row[1])
     return settings
 
@@ -944,9 +1014,9 @@ def check_trips(con: Any, engine: str, text: str) -> list[dict[str, Any]]:
     results = []
     for name, sql, counts in round_trips(engine):
         if "?" in sql:
-            got = fetch(con, engine, sql, [text])[0][0]
+            got = db_fetch(con, engine, sql, [text])[0][0]
         else:
-            got = fetch(con, engine, sql.format(value=literal(text)))[0][0]
+            got = db_fetch(con, engine, sql.format(value=literal(text)))[0][0]
         got = "" if got is None else str(got)
         same = unicodedata.normalize("NFC", got) == unicodedata.normalize("NFC", text)
         results.append({"path": name, "ok": same, "counts": counts,
@@ -1008,7 +1078,7 @@ def main(argv: list[str] | None = None, environ: MutableMapping[str, str] | None
         shape="check",
         add_arguments=add_arguments,
         self_check=check_offline,
-        rules=RULES,
+        rules=DB_RULES,
     )
 
 

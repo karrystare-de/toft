@@ -3,7 +3,7 @@
 _CLIENT_KEY and _CLIENT_KEY_PASSWORD; the rules that turn a broker's error into a code; and the
 admin client. The Kafka utilities carry it.
 
-A carrier imports logging and collections.abc.Iterator for it (importlib comes with the kit util).
+A carrier imports logging for it (contextlib, importlib and Iterator come with the kit util).
 """
 
 from __future__ import annotations

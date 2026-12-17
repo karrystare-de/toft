@@ -53,7 +53,7 @@ def test_statement_from_file_is_not_executed(tmp_path, capsys):
     "sql", ["drop table orders", "select 1; delete from orders", "  ", "grant select on t to x"]
 )
 def test_refused_before_connecting(sql, capsys, monkeypatch):
-    monkeypatch.setattr(ex, "connect", lambda *a: pytest.fail("must not connect"))
+    monkeypatch.setattr(ex, "db_connect", lambda *a: pytest.fail("must not connect"))
     code, data, _ = run_util(ex, ["--sql", sql], {"EXPLAIN_URL": "postgresql://u@h/db"}, capsys)
     assert code == 2 and data["error"]["code"] in ("BAD_SQL", "MISSING_INPUT")
 
@@ -124,7 +124,7 @@ PG_PLAN = [
 
 def run_fake(monkeypatch, capsys, url, answer, sql="select 1 from t"):
     con = FakeCon(answer)
-    monkeypatch.setattr(ex, "connect", lambda target, timeout, *_: con)
+    monkeypatch.setattr(ex, "db_connect", lambda target, timeout, *_: con)
     code, data, _ = run_util(ex, ["--sql", sql], {"EXPLAIN_URL": url}, capsys)
     return con, code, data
 

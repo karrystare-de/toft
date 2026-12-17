@@ -27,10 +27,11 @@ import os
 import re
 import ssl
 import sys
+import tempfile
 import threading
 import time
 import tomllib
-from collections.abc import Callable, Mapping, MutableMapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -352,6 +353,60 @@ class Env:
         if value is not None and must_exist and not value.exists():
             raise bad_input("FILE_NOT_FOUND", f"{key} points to a path that does not exist.")
         return value
+
+
+_DURATION = re.compile(r"\s*([0-9]+(?:\.[0-9]+)?)\s*([smhd]?)\s*", re.IGNORECASE)
+_DURATION_SCALE = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+def parse_duration(text: str) -> float | None:
+    """Seconds in a duration like 90, 90s, 30m, 2h or 1d; None when it is not one."""
+    match = _DURATION.fullmatch(text)
+    if not match:
+        return None
+    return float(match.group(1)) * _DURATION_SCALE[match.group(2).lower()]
+
+
+def short_duration(seconds: float) -> str:
+    """45s, 3m05s, 2h10m or 1d04h: the two largest units, for messages."""
+    minutes, rest = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    days, hours = divmod(hours, 24)
+    if days:
+        return f"{days}d{hours:02d}h"
+    if hours:
+        return f"{hours}h{minutes:02d}m"
+    return f"{minutes}m{rest:02d}s" if minutes else f"{rest}s"
+
+
+def human_size(size: float) -> str:
+    """A byte count in B, KB, MB, GB or TB (powers of 1024)."""
+    for unit in ("B", "KB", "MB", "GB"):
+        if abs(size) < 1024:
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} TB"
+
+
+@contextlib.contextmanager
+def write_atomic(target: Path, *, private: bool = False) -> Iterator[Path]:
+    """A path to write ``target`` at, beside it: it replaces ``target`` in one move when the
+    block ends and is removed when the block fails, so a reader never sees half a file. The
+    path does not exist yet (DuckDB's COPY makes its own file); with ``private`` it is an
+    empty file only its owner may read, for keys and decrypted files."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{SCRIPT_NAME}-", suffix=target.suffix)
+    os.close(fd)
+    staging = Path(name)
+    if not private:
+        staging.unlink()
+    try:
+        yield staging
+        os.replace(staging, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            staging.unlink()
+        raise
 
 
 def parse_ports(raw: str, name: str = "ports") -> list[int]:
@@ -708,10 +763,8 @@ def shrink(image: Path, target: Path, kind: str, opts: dict[str, Any]) -> dict[s
         if exif is not None:
             exif.pop(0x0112, None)  # orientation is applied already; keeping it rotates twice
             save_args["exif"] = exif.tobytes()
-        target.parent.mkdir(parents=True, exist_ok=True)
-        staged = target.with_name(target.name + ".tmp")
-        upright.save(staged, format=kind, **save_args)
-        os.replace(staged, target)
+        with write_atomic(target) as staged:
+            upright.save(staged, format=kind, **save_args)
         return {"from_size": [width, height], "to_size": list(upright.size)}
 
 
@@ -721,15 +774,6 @@ def flatten(img: Any, pil: Any) -> Any:
     background = pil.new("RGB", rgba.size, (255, 255, 255))
     background.paste(rgba, mask=rgba.getchannel("A"))
     return background
-
-
-def human(size: int) -> str:
-    value = float(size)
-    for unit in ("B", "KB", "MB"):
-        if value < 1024:
-            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
-        value /= 1024
-    return f"{value:.1f} GB"
 
 
 def work(ctx: Ctx) -> None:
@@ -775,10 +819,10 @@ def work(ctx: Ctx) -> None:
         rows.append({"file": str(image), "output": str(target), "bytes_before": size_in,
                      "bytes_after": size_out, **info})  # fmt: skip
         dims = "x".join(map(str, info["to_size"]))
-        report.say(f"  {image.name}: {human(size_in)} -> {human(size_out)}  {dims}")
+        report.say(f"  {image.name}: {human_size(size_in)} -> {human_size(size_out)}  {dims}")
     saved = (1 - after / before) * 100 if before else 0
     report.say(
-        f"{len(rows) - failed} image(s): {human(before)} -> {human(after)} "
+        f"{len(rows) - failed} image(s): {human_size(before)} -> {human_size(after)} "
         f"({saved:.0f}% smaller)." + ("" if args.keep_exif else " EXIF removed.")
     )
     report.result.update(

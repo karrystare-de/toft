@@ -74,7 +74,7 @@ def test_oracle_full_tablespace_fails(monkeypatch, capsys):
             "dba_tablespace_usage_metrics": [("USERS", 95, 100), ("SYSTEM", 10, 100)],
         }
     )
-    monkeypatch.setattr(ds, "connect", lambda target, timeout, *_: con)
+    monkeypatch.setattr(ds, "db_connect", lambda target, timeout, *_: con)
     code, data, out = run_util(ds, ["--schema", "app"], {"DBSPACE_URL": "oracle://u@h/s"}, capsys)
     assert code == 1 and data["error"]["code"] == "SPACE_LOW"
     assert "USERS 95.0%" in data["error"]["message"] and "SYSTEM" not in data["error"]["message"]
@@ -86,7 +86,7 @@ def test_oracle_without_dba_views_falls_back(monkeypatch, capsys):
     denied = RuntimeError("ORA-00942: table or view does not exist")
     con = FakeCon({"dba_segments": denied, "user_segments": [("APP", "T", "table", 100)],
                    "dba_tablespace_usage_metrics": denied})  # fmt: skip
-    monkeypatch.setattr(ds, "connect", lambda target, timeout, *_: con)
+    monkeypatch.setattr(ds, "db_connect", lambda target, timeout, *_: con)
     code, data, _ = run_util(ds, [], {"DBSPACE_URL": "oracle://u@h/s"}, capsys)
     assert code == 0, data
     assert data["result"]["objects"][0]["name"] == "T" and data["result"]["storage"] == []
@@ -96,7 +96,7 @@ def test_oracle_without_dba_views_falls_back(monkeypatch, capsys):
 def test_mssql_capped_file(monkeypatch, capsys):
     con = FakeCon({"dm_db_partition_stats": [("dbo", "t", "table", 8192)],
                    "database_files": [("kit", 900, 1000), ("kit_log", 10, None)]})  # fmt: skip
-    monkeypatch.setattr(ds, "connect", lambda target, timeout, *_: con)
+    monkeypatch.setattr(ds, "db_connect", lambda target, timeout, *_: con)
     code, data, _ = run_util(ds, ["--warn", "95"], {"DBSPACE_URL": "mssql://u@h/db"}, capsys)
     assert code == 0, data
     assert [s["percent"] for s in data["result"]["storage"]] == [90.0, None]
@@ -107,7 +107,7 @@ def test_mssql_capped_file(monkeypatch, capsys):
 def test_mysql_binds_schema_twice(monkeypatch, capsys):
     con = FakeCon({"index_length FROM": [("kit", "t", "table", 10)],
                    "GROUP BY table_schema": [("kit", 10, None)]})  # fmt: skip
-    monkeypatch.setattr(ds, "connect", lambda target, timeout, *_: con)
+    monkeypatch.setattr(ds, "db_connect", lambda target, timeout, *_: con)
     code, data, _ = run_util(ds, [], {"DBSPACE_URL": "mysql://u@h/kit"}, capsys)
     assert code == 0, data
     first = next(params for sql, params in con.log if "index_length FROM" in sql)

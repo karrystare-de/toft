@@ -26,10 +26,11 @@ import os
 import re
 import ssl
 import sys
+import tempfile
 import threading
 import time
 import tomllib
-from collections.abc import Callable, Mapping, MutableMapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -353,6 +354,60 @@ class Env:
         return value
 
 
+_DURATION = re.compile(r"\s*([0-9]+(?:\.[0-9]+)?)\s*([smhd]?)\s*", re.IGNORECASE)
+_DURATION_SCALE = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+def parse_duration(text: str) -> float | None:
+    """Seconds in a duration like 90, 90s, 30m, 2h or 1d; None when it is not one."""
+    match = _DURATION.fullmatch(text)
+    if not match:
+        return None
+    return float(match.group(1)) * _DURATION_SCALE[match.group(2).lower()]
+
+
+def short_duration(seconds: float) -> str:
+    """45s, 3m05s, 2h10m or 1d04h: the two largest units, for messages."""
+    minutes, rest = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    days, hours = divmod(hours, 24)
+    if days:
+        return f"{days}d{hours:02d}h"
+    if hours:
+        return f"{hours}h{minutes:02d}m"
+    return f"{minutes}m{rest:02d}s" if minutes else f"{rest}s"
+
+
+def human_size(size: float) -> str:
+    """A byte count in B, KB, MB, GB or TB (powers of 1024)."""
+    for unit in ("B", "KB", "MB", "GB"):
+        if abs(size) < 1024:
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} TB"
+
+
+@contextlib.contextmanager
+def write_atomic(target: Path, *, private: bool = False) -> Iterator[Path]:
+    """A path to write ``target`` at, beside it: it replaces ``target`` in one move when the
+    block ends and is removed when the block fails, so a reader never sees half a file. The
+    path does not exist yet (DuckDB's COPY makes its own file); with ``private`` it is an
+    empty file only its owner may read, for keys and decrypted files."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{SCRIPT_NAME}-", suffix=target.suffix)
+    os.close(fd)
+    staging = Path(name)
+    if not private:
+        staging.unlink()
+    try:
+        yield staging
+        os.replace(staging, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            staging.unlink()
+        raise
+
+
 def parse_ports(raw: str, name: str = "ports") -> list[int]:
     ports: list[int] = []
     for part in (p.strip() for p in raw.split(",")):
@@ -663,15 +718,12 @@ ERRORS = (
     ),
     ("BEATS_FAILED", 1, "No beat reached any target.", "Read the events: each says why."),
 )
-DURATION = re.compile(r"\s*([0-9]+(?:\.[0-9]+)?)\s*(s|m|h)?\s*", re.IGNORECASE)
-SCALE = {"s": 1, "m": 60, "h": 3600}
 TABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,62}")
 
 
 def every(text: str) -> float:
-    match = DURATION.fullmatch(text)
-    value = float(match.group(1)) * SCALE[(match.group(2) or "s").lower()] if match else 0
-    if value < 1:
+    value = parse_duration(text)
+    if value is None or value < 1:
         raise bad_input("BAD_INPUT", f"--every {text!r} is not an interval of 1s or more.")
     return value
 
@@ -691,10 +743,8 @@ class Beat:
 
 def beat_file(path: Path, beat: Beat) -> None:
     """Stage next to the target, then replace it, so a reader never sees half a file."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    staged = path.with_name(f".{path.name}.{beat.pid}.tmp")
-    staged.write_text(json.dumps(beat.record()) + "\n", encoding="utf-8")
-    os.replace(staged, path)
+    with write_atomic(path) as staged:
+        staged.write_text(json.dumps(beat.record()) + "\n", encoding="utf-8")
 
 
 def open_url(request: urllib.request.Request, timeout: float) -> Any:

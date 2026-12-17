@@ -11,7 +11,7 @@ generated `README.md` and its `tests/`, and nothing else. To *use* a utility, re
 
 | | Tool (`tools/`) | Utility (`utils/`) |
 |---|---|---|
-| Shared block | `template/kit_common.py`: settings, network pre-check, login, probe, info, permissions | `template/kit_util.py`: settings, flags, report, scrubbing, `serve()` |
+| Shared block | `template/kit_common.py`: settings, network pre-check, login, probe, info, permissions | `template/kit_util.py`: settings, flags, report, scrubbing, atomic writes, `serve()` |
 | `[tool.kit]` | no `kind` | `kind = "utility"` and `shape = "check" \| "oneshot" \| "server"` |
 | Shipped `.env` | placeholders; a run stops with `PLACEHOLDER_SETTING` | empty values; defaults live in the script, so it runs as shipped |
 | Flags | `--info --perms --all --ask --timeout --deadline --strict ...` | `--json --quiet --env --self-test --version`, plus `--duration` for servers and the utility's own arguments |
@@ -43,6 +43,9 @@ Names are unique across `tools/` and `utils/`: `kit` refuses a name used in both
      info runs to the last `@` a host follows; `url_login(url)` splits it off). A utility
      whose job is to print what it is given (encode, curlconvert) passes
      `argument_secrets=False` to `run`;
+   - a file the utility writes goes through `with write_atomic(path) as staging:`, so a
+     reader never sees half of it; `parse_duration`, `short_duration` and `human_size` read
+     and print durations and sizes the same way everywhere;
    - servers call `serve(report, ctx.args.duration)` and log with `report.event(...)`;
    - `check_offline(report)` for `--self-test`: prove the dependencies work, no network;
    - a helper another utility already has lives in `template/kit_util.py` (every utility) or

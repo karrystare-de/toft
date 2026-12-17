@@ -26,10 +26,11 @@ import os
 import re
 import ssl
 import sys
+import tempfile
 import threading
 import time
 import tomllib
-from collections.abc import Callable, Mapping, MutableMapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -353,6 +354,60 @@ class Env:
         return value
 
 
+_DURATION = re.compile(r"\s*([0-9]+(?:\.[0-9]+)?)\s*([smhd]?)\s*", re.IGNORECASE)
+_DURATION_SCALE = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+def parse_duration(text: str) -> float | None:
+    """Seconds in a duration like 90, 90s, 30m, 2h or 1d; None when it is not one."""
+    match = _DURATION.fullmatch(text)
+    if not match:
+        return None
+    return float(match.group(1)) * _DURATION_SCALE[match.group(2).lower()]
+
+
+def short_duration(seconds: float) -> str:
+    """45s, 3m05s, 2h10m or 1d04h: the two largest units, for messages."""
+    minutes, rest = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    days, hours = divmod(hours, 24)
+    if days:
+        return f"{days}d{hours:02d}h"
+    if hours:
+        return f"{hours}h{minutes:02d}m"
+    return f"{minutes}m{rest:02d}s" if minutes else f"{rest}s"
+
+
+def human_size(size: float) -> str:
+    """A byte count in B, KB, MB, GB or TB (powers of 1024)."""
+    for unit in ("B", "KB", "MB", "GB"):
+        if abs(size) < 1024:
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} TB"
+
+
+@contextlib.contextmanager
+def write_atomic(target: Path, *, private: bool = False) -> Iterator[Path]:
+    """A path to write ``target`` at, beside it: it replaces ``target`` in one move when the
+    block ends and is removed when the block fails, so a reader never sees half a file. The
+    path does not exist yet (DuckDB's COPY makes its own file); with ``private`` it is an
+    empty file only its owner may read, for keys and decrypted files."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{SCRIPT_NAME}-", suffix=target.suffix)
+    os.close(fd)
+    staging = Path(name)
+    if not private:
+        staging.unlink()
+    try:
+        yield staging
+        os.replace(staging, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            staging.unlink()
+        raise
+
+
 def parse_ports(raw: str, name: str = "ports") -> list[int]:
     ports: list[int] = []
     for part in (p.strip() for p in raw.split(",")):
@@ -643,7 +698,6 @@ import codecs  # noqa: E402
 import csv  # noqa: E402
 import gzip  # noqa: E402
 import shutil  # noqa: E402
-import tempfile  # noqa: E402
 import unicodedata  # noqa: E402
 
 # --- data reader block: begin (from template/blocks/data_reader.py; do not edit) ---
@@ -776,6 +830,23 @@ def quote_name(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+def write_excel(con: Any, table: str, staging: Path, sheet: str) -> None:
+    """Stream ``table`` into one sheet of a new workbook (write-only, so rows never pile up)."""
+    openpyxl = need("openpyxl")
+    book = openpyxl.Workbook(write_only=True)
+    page = book.create_sheet(sheet)
+    cursor = con.cursor()
+    try:
+        cursor.execute(f"SELECT * FROM {quote_name(table)}")
+        page.append([d[0] for d in cursor.description])
+        while rows := cursor.fetchmany(10_000):
+            for row in rows:
+                page.append(list(row))
+    finally:
+        cursor.close()
+    book.save(str(staging))
+
+
 def add_reader_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--format", choices=FORMATS, help="override the file extension")
     parser.add_argument("--sheet", help="Excel sheet (default the first)")
@@ -872,23 +943,7 @@ def write(con: Any, kind: str, staging: Path, args: argparse.Namespace, out: Pat
         table = fetch()
         feather.write_feather(table, str(staging), compression="zstd")
     else:
-        write_excel(con, staging, args.sheet_name or out.stem[:31] or "data")
-
-
-def write_excel(con: Any, staging: Path, sheet: str) -> None:
-    openpyxl = need("openpyxl")
-    book = openpyxl.Workbook(write_only=True)
-    page = book.create_sheet(sheet)
-    cursor = con.cursor()
-    try:
-        cursor.execute("SELECT * FROM src")
-        page.append([d[0] for d in cursor.description])
-        while rows := cursor.fetchmany(10_000):
-            for row in rows:
-                page.append(list(row))
-    finally:
-        cursor.close()
-    book.save(str(staging))
+        write_excel(con, "src", staging, args.sheet_name or out.stem[:31] or "data")
 
 
 def work(ctx: Ctx) -> None:
@@ -921,16 +976,8 @@ def work(ctx: Ctx) -> None:
             f"{rows:,} rows do not fit in Excel ({EXCEL_ROWS - 1:,} at most).",
             "Write CSV or Parquet instead, or filter first with fileql.py.",
         )
-    out.parent.mkdir(parents=True, exist_ok=True)
-    fd, name = tempfile.mkstemp(dir=out.parent, prefix=".convert-", suffix=out.suffix)
-    os.close(fd)
-    staging = Path(name)
-    try:
-        staging.unlink()  # DuckDB's COPY wants to create the file itself
+    with write_atomic(out) as staging:
         write(con, kind, staging, args, out)
-        os.replace(staging, out)
-    finally:
-        staging.unlink(missing_ok=True)
     took = int((time.monotonic() - started) * 1000)
     size = out.stat().st_size
     report.result.update({"input": source, "output": str(out), "format": kind, "rows": rows,

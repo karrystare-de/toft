@@ -149,6 +149,23 @@ def quote_name(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+def write_excel(con: Any, table: str, staging: Path, sheet: str) -> None:
+    """Stream ``table`` into one sheet of a new workbook (write-only, so rows never pile up)."""
+    openpyxl = need("openpyxl")
+    book = openpyxl.Workbook(write_only=True)
+    page = book.create_sheet(sheet)
+    cursor = con.cursor()
+    try:
+        cursor.execute(f"SELECT * FROM {quote_name(table)}")
+        page.append([d[0] for d in cursor.description])
+        while rows := cursor.fetchmany(10_000):
+            for row in rows:
+                page.append(list(row))
+    finally:
+        cursor.close()
+    book.save(str(staging))
+
+
 def add_reader_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--format", choices=FORMATS, help="override the file extension")
     parser.add_argument("--sheet", help="Excel sheet (default the first)")

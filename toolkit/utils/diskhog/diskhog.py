@@ -26,10 +26,11 @@ import os
 import re
 import ssl
 import sys
+import tempfile
 import threading
 import time
 import tomllib
-from collections.abc import Callable, Mapping, MutableMapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -353,6 +354,60 @@ class Env:
         return value
 
 
+_DURATION = re.compile(r"\s*([0-9]+(?:\.[0-9]+)?)\s*([smhd]?)\s*", re.IGNORECASE)
+_DURATION_SCALE = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+def parse_duration(text: str) -> float | None:
+    """Seconds in a duration like 90, 90s, 30m, 2h or 1d; None when it is not one."""
+    match = _DURATION.fullmatch(text)
+    if not match:
+        return None
+    return float(match.group(1)) * _DURATION_SCALE[match.group(2).lower()]
+
+
+def short_duration(seconds: float) -> str:
+    """45s, 3m05s, 2h10m or 1d04h: the two largest units, for messages."""
+    minutes, rest = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    days, hours = divmod(hours, 24)
+    if days:
+        return f"{days}d{hours:02d}h"
+    if hours:
+        return f"{hours}h{minutes:02d}m"
+    return f"{minutes}m{rest:02d}s" if minutes else f"{rest}s"
+
+
+def human_size(size: float) -> str:
+    """A byte count in B, KB, MB, GB or TB (powers of 1024)."""
+    for unit in ("B", "KB", "MB", "GB"):
+        if abs(size) < 1024:
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} TB"
+
+
+@contextlib.contextmanager
+def write_atomic(target: Path, *, private: bool = False) -> Iterator[Path]:
+    """A path to write ``target`` at, beside it: it replaces ``target`` in one move when the
+    block ends and is removed when the block fails, so a reader never sees half a file. The
+    path does not exist yet (DuckDB's COPY makes its own file); with ``private`` it is an
+    empty file only its owner may read, for keys and decrypted files."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{SCRIPT_NAME}-", suffix=target.suffix)
+    os.close(fd)
+    staging = Path(name)
+    if not private:
+        staging.unlink()
+    try:
+        yield staging
+        os.replace(staging, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            staging.unlink()
+        raise
+
+
 def parse_ports(raw: str, name: str = "ports") -> list[int]:
     ports: list[int] = []
     for part in (p.strip() for p in raw.split(",")):
@@ -668,14 +723,6 @@ class Scan:
     file_count: int = 0
 
 
-def human(size: float) -> str:
-    for unit in ("B", "KB", "MB", "GB", "TB"):
-        if abs(size) < 1024 or unit == "TB":
-            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
-        size /= 1024
-    return f"{size:.1f} TB"
-
-
 def folder_device(entry: os.DirEntry[str]) -> int:
     """The device a folder is on. Windows scandir leaves st_dev at 0, so ask lstat there."""
     device = entry.stat(follow_symlinks=False).st_dev
@@ -732,10 +779,9 @@ def load_snapshot(path: Path) -> dict[str, int]:
 
 
 def save_snapshot(path: Path, folders: dict[str, int]) -> None:
-    staged = path.with_name(path.name + ".tmp")
     payload = {"schema": SNAPSHOT_SCHEMA, "version": 1, "taken": time.time(), "folders": folders}
-    staged.write_text(json.dumps(payload), encoding="utf-8")
-    os.replace(staged, path)
+    with write_atomic(path) as staged:
+        staged.write_text(json.dumps(payload), encoding="utf-8")
 
 
 def growth(before: dict[str, int], now: dict[str, int], top: int) -> list[dict[str, Any]]:
@@ -776,16 +822,16 @@ def work(ctx: Ctx) -> None:
         folders.update(found.folders)
         files += found.files
         unreadable += found.unreadable
-        report.say(f"{root}: {human(found.folders[str(root.resolve())])} in "
+        report.say(f"{root}: {human_size(found.folders[str(root.resolve())])} in "
                    f"{found.file_count} files")  # fmt: skip
     biggest = sorted(folders.items(), key=lambda kv: -kv[1])[:top]
     files = sorted(files, reverse=True)[:top]
     report.say("Largest folders (sizes include sub-folders):")
     for path, size in biggest:
-        report.say(f"  {human(size):>10}  {path}")
+        report.say(f"  {human_size(size):>10}  {path}")
     report.say("Largest files:")
     for size, path in files:
-        report.say(f"  {human(size):>10}  {path}")
+        report.say(f"  {human_size(size):>10}  {path}")
     grew = growth(before, folders, top) if before is not None else []
     if before is not None:
         report.say(
@@ -793,7 +839,7 @@ def work(ctx: Ctx) -> None:
         )
         for change in grew:
             report.say(
-                f"  {'+' if change['grew'] >= 0 else '-'}{human(abs(change['grew'])):>10}"
+                f"  {'+' if change['grew'] >= 0 else '-'}{human_size(abs(change['grew'])):>10}"
                 f"  {change['path']}"
             )
     if unreadable:

@@ -45,7 +45,7 @@ def install(monkeypatch, cons):
     def fake_connect(target, timeout, *_):
         return cons[target.host]
 
-    monkeypatch.setattr(gd, "connect", fake_connect)
+    monkeypatch.setattr(gd, "db_connect", fake_connect)
 
 
 def test_one_database_differences(monkeypatch, capsys):

@@ -143,7 +143,7 @@ class FakeCon:
 
 def run_fake(monkeypatch, capsys, tmp_path, url, answer, argv=()):
     con = FakeCon(answer)
-    monkeypatch.setattr(dd, "connect", lambda target, timeout, *_: con)
+    monkeypatch.setattr(dd, "db_connect", lambda target, timeout, *_: con)
     out = tmp_path / "ddl"
     code, data, _ = run_util(
         dd,

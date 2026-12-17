@@ -145,7 +145,7 @@ def test_password_never_printed(tmp_path, capsys, monkeypatch):
     def refuse(target, timeout, *_):
         raise RuntimeError(f"ORA-01017: invalid username/password for {target.password}")
 
-    monkeypatch.setattr(lt, "connect", refuse)
+    monkeypatch.setattr(lt, "db_connect", refuse)
     data = write(tmp_path, "c.csv", CSV)
     code, out, err = run_util(lt, [data, "--table", "t"], {
         "LOADTABLE_URL": "oracle://svc@db.example.invalid:1521/ORCL",

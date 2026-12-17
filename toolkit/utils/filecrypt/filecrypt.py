@@ -26,10 +26,11 @@ import os
 import re
 import ssl
 import sys
+import tempfile
 import threading
 import time
 import tomllib
-from collections.abc import Callable, Mapping, MutableMapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -353,6 +354,60 @@ class Env:
         return value
 
 
+_DURATION = re.compile(r"\s*([0-9]+(?:\.[0-9]+)?)\s*([smhd]?)\s*", re.IGNORECASE)
+_DURATION_SCALE = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+def parse_duration(text: str) -> float | None:
+    """Seconds in a duration like 90, 90s, 30m, 2h or 1d; None when it is not one."""
+    match = _DURATION.fullmatch(text)
+    if not match:
+        return None
+    return float(match.group(1)) * _DURATION_SCALE[match.group(2).lower()]
+
+
+def short_duration(seconds: float) -> str:
+    """45s, 3m05s, 2h10m or 1d04h: the two largest units, for messages."""
+    minutes, rest = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    days, hours = divmod(hours, 24)
+    if days:
+        return f"{days}d{hours:02d}h"
+    if hours:
+        return f"{hours}h{minutes:02d}m"
+    return f"{minutes}m{rest:02d}s" if minutes else f"{rest}s"
+
+
+def human_size(size: float) -> str:
+    """A byte count in B, KB, MB, GB or TB (powers of 1024)."""
+    for unit in ("B", "KB", "MB", "GB"):
+        if abs(size) < 1024:
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} TB"
+
+
+@contextlib.contextmanager
+def write_atomic(target: Path, *, private: bool = False) -> Iterator[Path]:
+    """A path to write ``target`` at, beside it: it replaces ``target`` in one move when the
+    block ends and is removed when the block fails, so a reader never sees half a file. The
+    path does not exist yet (DuckDB's COPY makes its own file); with ``private`` it is an
+    empty file only its owner may read, for keys and decrypted files."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{SCRIPT_NAME}-", suffix=target.suffix)
+    os.close(fd)
+    staging = Path(name)
+    if not private:
+        staging.unlink()
+    try:
+        yield staging
+        os.replace(staging, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            staging.unlink()
+        raise
+
+
 def parse_ports(raw: str, name: str = "ports") -> list[int]:
     ports: list[int] = []
     for part in (p.strip() for p in raw.split(",")):
@@ -644,7 +699,6 @@ import hashlib  # noqa: E402
 import hmac  # noqa: E402
 import secrets  # noqa: E402
 import struct  # noqa: E402
-import tempfile  # noqa: E402
 
 MAGIC = b"KITFC\x01"
 SUFFIX = ".kfc"
@@ -683,33 +737,27 @@ def nonce(prefix: bytes, counter: int, last: bool) -> bytes:
     return prefix + struct.pack("!IB", counter, 1 if last else 0)
 
 
-def staged(out: Path) -> tuple[Any, Path]:
-    fd, name = tempfile.mkstemp(dir=out.parent, prefix=".filecrypt-")
-    return os.fdopen(fd, "wb"), Path(name)
-
-
 def encrypt(source: Path, out: Path, passphrase: str) -> int:
     aead = need("cryptography.hazmat.primitives.ciphers.aead")
     salt, prefix = secrets.token_bytes(16), secrets.token_bytes(7)
     key, verifier = derive(passphrase, salt, SCRYPT_LOG_N, SCRYPT_R, SCRYPT_P)
     header = HEADER.pack(MAGIC, SCRYPT_LOG_N, SCRYPT_R, SCRYPT_P, salt, prefix, verifier)
     cipher = aead.AESGCM(key)
-    handle, temp = staged(out)
-    try:
-        with handle, source.open("rb") as reader:
-            handle.write(header)
-            counter = 0
-            chunk = reader.read(SEGMENT)
-            while True:
-                following = reader.read(SEGMENT)
-                last = not following
-                handle.write(cipher.encrypt(nonce(prefix, counter, last), chunk, header))
-                if last:
-                    break
-                chunk, counter = following, counter + 1
-        os.replace(temp, out)
-    finally:
-        temp.unlink(missing_ok=True)
+    with (
+        write_atomic(out, private=True) as temp,
+        temp.open("wb") as handle,
+        source.open("rb") as reader,
+    ):
+        handle.write(header)
+        counter = 0
+        chunk = reader.read(SEGMENT)
+        while True:
+            following = reader.read(SEGMENT)
+            last = not following
+            handle.write(cipher.encrypt(nonce(prefix, counter, last), chunk, header))
+            if last:
+                break
+            chunk, counter = following, counter + 1
     return counter + 1
 
 
@@ -728,30 +776,25 @@ def decrypt(source: Path, out: Path, passphrase: str) -> int:
             raise UtilError("BAD_PASSPHRASE", EXIT_REFUSED, "The passphrase is wrong.",
                             "Ask the sender to check it (it is case sensitive).")  # fmt: skip
         cipher = aead.AESGCM(key)
-        handle, temp = staged(out)
-        try:
-            with handle:
-                counter = 0
-                chunk = reader.read(SEGMENT + TAG)
-                while True:
-                    following = reader.read(SEGMENT + TAG)
-                    last = not following
-                    try:
-                        plain = cipher.decrypt(nonce(prefix, counter, last), chunk, header)
-                    except exceptions.InvalidTag:
-                        raise UtilError(
-                            "DAMAGED",
-                            EXIT_FAILED,
-                            f"{source.name} was changed or cut short (segment {counter + 1}).",
-                            "Ask for it again.",
-                        ) from None
-                    handle.write(plain)
-                    if last:
-                        break
-                    chunk, counter = following, counter + 1
-            os.replace(temp, out)
-        finally:
-            temp.unlink(missing_ok=True)
+        with write_atomic(out, private=True) as temp, temp.open("wb") as handle:
+            counter = 0
+            chunk = reader.read(SEGMENT + TAG)
+            while True:
+                following = reader.read(SEGMENT + TAG)
+                last = not following
+                try:
+                    plain = cipher.decrypt(nonce(prefix, counter, last), chunk, header)
+                except exceptions.InvalidTag:
+                    raise UtilError(
+                        "DAMAGED",
+                        EXIT_FAILED,
+                        f"{source.name} was changed or cut short (segment {counter + 1}).",
+                        "Ask for it again.",
+                    ) from None
+                handle.write(plain)
+                if last:
+                    break
+                chunk, counter = following, counter + 1
     return counter + 1
 
 

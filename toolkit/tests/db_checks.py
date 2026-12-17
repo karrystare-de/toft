@@ -60,7 +60,7 @@ def db_refusal_case(
         def refuse(target: Any, timeout: float, *_: Any) -> Any:
             raise RuntimeError(said.pop(0))
 
-        monkeypatch.setattr(module, "connect", refuse)
+        monkeypatch.setattr(module, "db_connect", refuse)
     for settings in runs:
         got, data, err = run_util(module, list(argv), dict(settings), capsys)
         assert (data["error"]["code"], got) == (code, EXITS[code]), data

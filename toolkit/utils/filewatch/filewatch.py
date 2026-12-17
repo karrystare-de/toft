@@ -28,10 +28,11 @@ import os
 import re
 import ssl
 import sys
+import tempfile
 import threading
 import time
 import tomllib
-from collections.abc import Callable, Mapping, MutableMapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -353,6 +354,60 @@ class Env:
         if value is not None and must_exist and not value.exists():
             raise bad_input("FILE_NOT_FOUND", f"{key} points to a path that does not exist.")
         return value
+
+
+_DURATION = re.compile(r"\s*([0-9]+(?:\.[0-9]+)?)\s*([smhd]?)\s*", re.IGNORECASE)
+_DURATION_SCALE = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+def parse_duration(text: str) -> float | None:
+    """Seconds in a duration like 90, 90s, 30m, 2h or 1d; None when it is not one."""
+    match = _DURATION.fullmatch(text)
+    if not match:
+        return None
+    return float(match.group(1)) * _DURATION_SCALE[match.group(2).lower()]
+
+
+def short_duration(seconds: float) -> str:
+    """45s, 3m05s, 2h10m or 1d04h: the two largest units, for messages."""
+    minutes, rest = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    days, hours = divmod(hours, 24)
+    if days:
+        return f"{days}d{hours:02d}h"
+    if hours:
+        return f"{hours}h{minutes:02d}m"
+    return f"{minutes}m{rest:02d}s" if minutes else f"{rest}s"
+
+
+def human_size(size: float) -> str:
+    """A byte count in B, KB, MB, GB or TB (powers of 1024)."""
+    for unit in ("B", "KB", "MB", "GB"):
+        if abs(size) < 1024:
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} TB"
+
+
+@contextlib.contextmanager
+def write_atomic(target: Path, *, private: bool = False) -> Iterator[Path]:
+    """A path to write ``target`` at, beside it: it replaces ``target`` in one move when the
+    block ends and is removed when the block fails, so a reader never sees half a file. The
+    path does not exist yet (DuckDB's COPY makes its own file); with ``private`` it is an
+    empty file only its owner may read, for keys and decrypted files."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{SCRIPT_NAME}-", suffix=target.suffix)
+    os.close(fd)
+    staging = Path(name)
+    if not private:
+        staging.unlink()
+    try:
+        yield staging
+        os.replace(staging, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            staging.unlink()
+        raise
 
 
 def parse_ports(raw: str, name: str = "ports") -> list[int]:
@@ -832,14 +887,11 @@ ERRORS = (
     ("LATE", 1, "With --once: the file is late or the folder is stale.", "Read the lines above."),
     *NOTIFY_ERRORS,
 )
-DURATION = re.compile(r"\s*([0-9]+(?:\.[0-9]+)?)\s*(s|m|h|d)?\s*", re.IGNORECASE)
-SCALE = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 
 
 def seconds(text: str, flag: str, low: float = 1) -> float:
-    match = DURATION.fullmatch(text)
-    value = float(match.group(1)) * SCALE[(match.group(2) or "s").lower()] if match else -1
-    if value < low:
+    value = parse_duration(text)
+    if value is None or value < low:
         raise bad_input("BAD_INPUT", f"{flag} {text!r} is not a duration like 90s, 30m or 2h.")
     return value
 
@@ -925,26 +977,19 @@ class Watch:
         age = None if newest is None else stamp - newest
         if (age is None or age > self.stale) and not self.stale_alerted:
             self.stale_alerted = True
-            what = "no files at all" if age is None else f"the newest file is {took(age)} old"
+            what = (
+                "no files at all"
+                if age is None
+                else f"the newest file is {short_duration(age)} old"
+            )
             report.event("stale", f"{self.pattern}: {what}", age=age)
             return [Message(f"Nothing new in {self.pattern}", f"{what.capitalize()} "
-                            f"(alert after {took(self.stale)}).", "fail")]  # fmt: skip
+                            f"(alert after {short_duration(self.stale)}).", "fail")]  # fmt: skip
         if age is not None and age <= self.stale and self.stale_alerted:
             self.stale_alerted = False
             report.event("moving", f"{self.pattern}: changing again")
             return [Message(f"{self.pattern} is changing again", "A new file arrived.", "ok")]
         return []
-
-
-def took(value: float) -> str:
-    minutes, rest = divmod(int(value), 60)
-    hours, minutes = divmod(minutes, 60)
-    days, hours = divmod(hours, 24)
-    if days:
-        return f"{days}d{hours:02d}h"
-    return (
-        f"{hours}h{minutes:02d}m" if hours else f"{minutes}m{rest:02d}s" if minutes else f"{rest}s"
-    )
 
 
 def work(ctx: Ctx) -> None:

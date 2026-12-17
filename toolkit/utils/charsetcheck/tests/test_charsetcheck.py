@@ -59,7 +59,7 @@ class LossyCon:
 
 def test_oracle_mojibake_and_advice(monkeypatch, capsys):
     con = LossyCon({"NLS_CHARACTERSET": "WE8ISO8859P1"})
-    monkeypatch.setattr(cc, "connect", lambda target, timeout, *_: con)
+    monkeypatch.setattr(cc, "db_connect", lambda target, timeout, *_: con)
     code, data, _ = run_util(cc, [], {"CHARSETCHECK_URL": "oracle://u@h/svc"}, capsys)
     assert code == 1 and data["error"]["code"] == "MOJIBAKE"
     trips = {t["path"]: t for t in data["result"]["round_trips"]}
@@ -89,7 +89,7 @@ def test_mssql_varchar_literal_only_warns(monkeypatch, capsys):
         return cur
 
     con.cursor = cursor
-    monkeypatch.setattr(cc, "connect", lambda target, timeout, *_: con)
+    monkeypatch.setattr(cc, "db_connect", lambda target, timeout, *_: con)
     code, data, _ = run_util(cc, [], {"CHARSETCHECK_URL": "mssql://sa@h/db"}, capsys)
     assert code == 0, data
     trips = {t["path"]: t["ok"] for t in data["result"]["round_trips"]}

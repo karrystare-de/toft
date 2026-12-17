@@ -511,3 +511,61 @@ def test_header_pairs_refuses_what_it_cannot_read(item):
     with pytest.raises(ku.UtilError) as caught:
         ku.header_pairs([item], ku.Report(), "BAD_SETTING")
     assert caught.value.code == "BAD_SETTING" and "Name: value" in caught.value.hint
+
+
+def test_write_atomic_replaces_the_target_only_when_the_block_ends(tmp_path):
+    target = tmp_path / "out" / "data.csv"
+    with ku.write_atomic(target) as staging:
+        assert staging.parent == target.parent and not staging.exists()
+        staging.write_text("new\n", encoding="utf-8")
+        assert not target.exists()
+    assert target.read_text(encoding="utf-8") == "new\n"
+    assert [p.name for p in target.parent.iterdir()] == ["data.csv"]
+
+
+def test_write_atomic_keeps_the_target_and_cleans_up_when_the_block_fails(tmp_path):
+    target = tmp_path / "data.csv"
+    target.write_text("old\n", encoding="utf-8")
+    with pytest.raises(ValueError), ku.write_atomic(target) as staging:
+        staging.write_text("half", encoding="utf-8")
+        raise ValueError("stop")
+    assert target.read_text(encoding="utf-8") == "old\n"
+    assert [p.name for p in tmp_path.iterdir()] == ["data.csv"]
+
+
+def test_write_atomic_private_is_an_owner_only_file(tmp_path):
+    with ku.write_atomic(tmp_path / "key.pem", private=True) as staging:
+        assert staging.exists() and staging.stat().st_size == 0
+        if sys.platform != "win32":
+            assert staging.stat().st_mode & 0o077 == 0
+        staging.write_bytes(b"key")
+    assert (tmp_path / "key.pem").read_bytes() == b"key"
+
+
+@pytest.mark.parametrize(
+    ("text", "seconds"),
+    [("90", 90), ("90s", 90), (" 1.5 m ", 90), ("2H", 7200), ("1d", 86400), ("0s", 0)],
+)
+def test_parse_duration_reads_seconds_minutes_hours_and_days(text, seconds):
+    assert ku.parse_duration(text) == seconds
+
+
+@pytest.mark.parametrize("text", ["", "m", "-5s", "5w", "1h30m", "1e3s"])
+def test_parse_duration_is_none_for_anything_else(text):
+    assert ku.parse_duration(text) is None
+
+
+@pytest.mark.parametrize(
+    ("seconds", "text"),
+    [(0, "0s"), (59.9, "59s"), (61, "1m01s"), (3600, "1h00m"), (90061, "1d01h")],
+)
+def test_short_duration(seconds, text):
+    assert ku.short_duration(seconds) == text
+
+
+@pytest.mark.parametrize(
+    ("size", "text"),
+    [(0, "0 B"), (1023, "1023 B"), (1536, "1.5 KB"), (5 * 1024**3, "5.0 GB"), (2048**4, "16.0 TB")],
+)
+def test_human_size(size, text):
+    assert ku.human_size(size) == text

@@ -46,7 +46,7 @@ class FakeCon:
 
 def install(monkeypatch, objects):
     con = FakeCon(objects)
-    monkeypatch.setattr(io, "connect", lambda target, timeout, *_: con)
+    monkeypatch.setattr(io, "db_connect", lambda target, timeout, *_: con)
     return con
 
 

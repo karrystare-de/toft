@@ -28,10 +28,11 @@ import os
 import re
 import ssl
 import sys
+import tempfile
 import threading
 import time
 import tomllib
-from collections.abc import Callable, Mapping, MutableMapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -355,6 +356,60 @@ class Env:
         return value
 
 
+_DURATION = re.compile(r"\s*([0-9]+(?:\.[0-9]+)?)\s*([smhd]?)\s*", re.IGNORECASE)
+_DURATION_SCALE = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+def parse_duration(text: str) -> float | None:
+    """Seconds in a duration like 90, 90s, 30m, 2h or 1d; None when it is not one."""
+    match = _DURATION.fullmatch(text)
+    if not match:
+        return None
+    return float(match.group(1)) * _DURATION_SCALE[match.group(2).lower()]
+
+
+def short_duration(seconds: float) -> str:
+    """45s, 3m05s, 2h10m or 1d04h: the two largest units, for messages."""
+    minutes, rest = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    days, hours = divmod(hours, 24)
+    if days:
+        return f"{days}d{hours:02d}h"
+    if hours:
+        return f"{hours}h{minutes:02d}m"
+    return f"{minutes}m{rest:02d}s" if minutes else f"{rest}s"
+
+
+def human_size(size: float) -> str:
+    """A byte count in B, KB, MB, GB or TB (powers of 1024)."""
+    for unit in ("B", "KB", "MB", "GB"):
+        if abs(size) < 1024:
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} TB"
+
+
+@contextlib.contextmanager
+def write_atomic(target: Path, *, private: bool = False) -> Iterator[Path]:
+    """A path to write ``target`` at, beside it: it replaces ``target`` in one move when the
+    block ends and is removed when the block fails, so a reader never sees half a file. The
+    path does not exist yet (DuckDB's COPY makes its own file); with ``private`` it is an
+    empty file only its owner may read, for keys and decrypted files."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{SCRIPT_NAME}-", suffix=target.suffix)
+    os.close(fd)
+    staging = Path(name)
+    if not private:
+        staging.unlink()
+    try:
+        yield staging
+        os.replace(staging, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            staging.unlink()
+        raise
+
+
 def parse_ports(raw: str, name: str = "ports") -> list[int]:
     ports: list[int] = []
     for part in (p.strip() for p in raw.split(",")):
@@ -643,7 +698,6 @@ def run(
 
 import shutil  # noqa: E402
 import sqlite3  # noqa: E402
-import tempfile  # noqa: E402
 
 # --- database block: begin (from template/blocks/database.py; do not edit) ---
 ENGINES = {
@@ -662,7 +716,7 @@ DB_URL, DB_PASSWORD = f"{SCRIPT_NAME.upper()}_URL", f"{SCRIPT_NAME.upper()}_PASS
 DB_LOGIN_HINT = f"Check the user in {DB_URL} and {DB_PASSWORD}."
 DB_NETWORK_HINT = network_hint(f"the host and port in {DB_URL}")
 
-RULES = (
+DB_RULES = (
     (
         r"ORA-01017|ORA-28000|password authentication failed|Access denied for user|"
         r"Login failed|Authentication failed",
@@ -697,12 +751,12 @@ DB_ERRORS = (
     ("FILE_NOT_FOUND", EXIT_INPUT,
      f"A file does not exist: one given, or the SQLite file in {DB_URL}.",
      "Check the path; sqlite:///app.db is next to the script."),
-    *((code, exit_code, f"{meaning}.", hint) for _, code, exit_code, meaning, hint in RULES),
+    *((code, exit_code, f"{meaning}.", hint) for _, code, exit_code, meaning, hint in DB_RULES),
 )  # fmt: skip
 
 
 @dataclass(frozen=True)
-class Target:
+class DbTarget:
     engine: str
     host: str
     port: int
@@ -712,7 +766,7 @@ class Target:
     path: Path | None = None
 
 
-def parse_url(url: str, password: str | None) -> Target:
+def db_target(url: str, password: str | None) -> DbTarget:
     parts = urlsplit(url)
     engine = ENGINES.get(parts.scheme.lower().split("+")[0])
     if engine is None:
@@ -728,14 +782,14 @@ def parse_url(url: str, password: str | None) -> Target:
         path = Path(raw) if Path(raw).is_absolute() else local_path(raw)
         if not raw or path is None or not path.is_file():
             raise bad_input("FILE_NOT_FOUND", f"SQLite file {raw or '(none)'} does not exist.")
-        return Target("sqlite", "", 0, "", "", None, path)
+        return DbTarget("sqlite", "", 0, "", "", None, path)
     if not parts.hostname:
         raise bad_input("BAD_URL", f"The {engine} URL has no host.")
     try:
         port = parts.port or DEFAULT_PORTS[engine]
     except ValueError:
         raise bad_input("BAD_URL", f"The {engine} URL has an invalid port.") from None
-    return Target(
+    return DbTarget(
         engine=engine,
         host=parts.hostname,
         port=port,
@@ -745,7 +799,7 @@ def parse_url(url: str, password: str | None) -> Target:
     )
 
 
-def connect(target: Target, timeout: float, write: bool = False) -> Any:
+def db_connect(target: DbTarget, timeout: float, write: bool = False) -> Any:
     """A connection to ``target``; SQLite opens read-only unless ``write``."""
     if target.engine == "sqlite":
         assert target.path is not None
@@ -792,6 +846,21 @@ def connect(target: Target, timeout: float, write: bool = False) -> Any:
     )
 
 
+DB_DEFAULT_SCHEMA = {"postgres": "public", "mssql": "dbo", "sqlite": "main"}
+
+
+def db_schema(engine: str, given: str | None, con: Any) -> str:
+    """The schema to look in: ``given`` (upper case on Oracle), else the login's own on
+    Oracle and MySQL, else the engine's default (public, dbo, main)."""
+    if given:
+        return given.upper() if engine == "oracle" else given
+    if engine == "oracle":
+        return str(db_fetch(con, engine, "SELECT user FROM dual")[0][0])
+    if engine == "mysql":
+        return str(db_fetch(con, engine, "SELECT database()")[0][0] or "")
+    return DB_DEFAULT_SCHEMA[engine]
+
+
 def quote_ident(engine: str, name: str) -> str:
     if engine == "mysql":
         return "`" + name.replace("`", "``") + "`"
@@ -810,7 +879,7 @@ def bind(engine: str, sql: str) -> str:
     return sql.replace("%", "%%").replace("?", "%s")
 
 
-def fetch(con: Any, engine: str, sql: str, params: Sequence[Any] = ()) -> list[tuple]:
+def db_fetch(con: Any, engine: str, sql: str, params: Sequence[Any] = ()) -> list[tuple]:
     cursor = con.cursor()
     try:
         if params:
@@ -826,9 +895,9 @@ def open_database(
     ctx: Ctx, url: str, password: str | None, timeout: float, write: bool = False
 ) -> tuple[Any, str]:
     """Connect to ``url`` (closed when the run ends); returns the connection and the engine."""
-    target = parse_url(url, password)
+    target = db_target(url, password)
     ctx.report.add_secret(target.password)
-    con = connect(target, timeout, write)
+    con = db_connect(target, timeout, write)
     ctx.stack.callback(con.close)
     return con, target.engine
 
@@ -862,7 +931,6 @@ ERRORS = (
 )
 
 KINDS = ("sequence", "table", "index", "view", "routine", "trigger", "grant")
-DEFAULT_SCHEMA = {"postgres": "public", "mssql": "dbo", "sqlite": "main"}
 SAFE = re.compile(r"[^\w.$#-]+")
 
 
@@ -902,7 +970,7 @@ def text_of(value: Any) -> str:
 
 
 def one(con: Any, engine: str, sql: str, params: Sequence[Any] = (), column: int = 0) -> str:
-    rows = fetch(con, engine, sql, params)
+    rows = db_fetch(con, engine, sql, params)
     return text_of(rows[0][column]) if rows else ""
 
 
@@ -927,7 +995,7 @@ def dump_oracle(con: Any, schema: str, dump: Dump) -> None:
     finally:
         cursor.close()
     types = ", ".join(f"'{t}'" for t in ORACLE_KINDS)
-    rows = fetch(con, "oracle", "SELECT object_type, object_name FROM all_objects "
+    rows = db_fetch(con, "oracle", "SELECT object_type, object_name FROM all_objects "
                  f"WHERE owner = ? AND object_type IN ({types}) AND generated = 'N' "
                  "AND object_name NOT LIKE 'BIN$%' AND NOT (object_type = 'INDEX' AND "
                  "object_name IN (SELECT index_name FROM all_constraints WHERE owner = ? "
@@ -958,18 +1026,18 @@ def dump_oracle(con: Any, schema: str, dump: Dump) -> None:
 # --- MySQL ----------------------------------------------------------------------------------
 def dump_mysql(con: Any, schema: str, dump: Dump) -> None:
     q = lambda name: f"{quote_ident('mysql', schema)}.{quote_ident('mysql', name)}"  # noqa: E731
-    for name, kind in fetch(con, "mysql", "SELECT table_name, table_type FROM "
+    for name, kind in db_fetch(con, "mysql", "SELECT table_name, table_type FROM "
                             "information_schema.tables WHERE table_schema = ? ORDER BY 1",
                             [schema]):  # fmt: skip
         word = "VIEW" if kind == "VIEW" else "TABLE"
         dump.grab(con, word.lower(), str(name), lambda w=word, n=name: one(
             con, "mysql", f"SHOW CREATE {w} {q(n)}", column=1))  # fmt: skip
-    for name, kind in fetch(con, "mysql", "SELECT routine_name, routine_type FROM "
+    for name, kind in db_fetch(con, "mysql", "SELECT routine_name, routine_type FROM "
                             "information_schema.routines WHERE routine_schema = ? ORDER BY 1",
                             [schema]):  # fmt: skip
         dump.grab(con, "routine", str(name), lambda k=kind, n=name: one(
             con, "mysql", f"SHOW CREATE {k} {q(n)}", column=2))  # fmt: skip
-    for (name,) in fetch(con, "mysql", "SELECT trigger_name FROM information_schema.triggers "
+    for (name,) in db_fetch(con, "mysql", "SELECT trigger_name FROM information_schema.triggers "
                          "WHERE trigger_schema = ? ORDER BY 1", [schema]):  # fmt: skip
         dump.grab(con, "trigger", str(name), lambda n=name: one(
             con, "mysql", f"SHOW CREATE TRIGGER {q(n)}", column=2))  # fmt: skip
@@ -1012,7 +1080,7 @@ def pg_table(schema: str, table: str, columns: list[tuple], constraints: list[tu
 def dump_postgres(con: Any, schema: str, dump: Dump) -> None:
     e, s = "postgres", [schema]
     qn = lambda name: f"{quote_ident(e, schema)}.{quote_ident(e, name)}"  # noqa: E731
-    for name, start, step, low, high, cycle in fetch(
+    for name, start, step, low, high, cycle in db_fetch(
         con,
         e,
         (
@@ -1027,38 +1095,38 @@ def dump_postgres(con: Any, schema: str, dump: Dump) -> None:
                  f"INCREMENT BY {step} MINVALUE {low} MAXVALUE {high}"
                  + (" CYCLE" if cycle else ""))  # fmt: skip
     columns: dict[str, list[tuple]] = {}
-    for row in fetch(con, e, PG_COLUMNS, s):
+    for row in db_fetch(con, e, PG_COLUMNS, s):
         columns.setdefault(str(row[0]), []).append(row)
     constraints: dict[str, list[tuple]] = {}
-    for row in fetch(con, e, PG_CONSTRAINTS, s):
+    for row in db_fetch(con, e, PG_CONSTRAINTS, s):
         constraints.setdefault(str(row[0]), []).append(row)
     for table, cols in columns.items():
         dump.add("table", table, pg_table(schema, table, cols, constraints.get(table, [])))
-    for name, definition in fetch(con, e, (
+    for name, definition in db_fetch(con, e, (
             "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = ? AND indexname NOT "
             "IN (SELECT conname FROM pg_constraint con JOIN pg_namespace n ON n.oid = "
             "con.connamespace WHERE n.nspname = ?) ORDER BY 1"), [schema, schema]):  # fmt: skip
         dump.add("index", str(name), str(definition))
-    for name, kind, definition in fetch(con, e, (
+    for name, kind, definition in db_fetch(con, e, (
             "SELECT c.relname, c.relkind, pg_get_viewdef(c.oid, true) FROM pg_class c "
             "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ? "
             "AND c.relkind IN ('v', 'm') ORDER BY 1"), s):  # fmt: skip
         head = "CREATE MATERIALIZED VIEW" if kind == "m" else "CREATE OR REPLACE VIEW"
         dump.add("view", str(name), f"{head} {qn(name)} AS\n{str(definition).rstrip().rstrip(';')}")
-    for name, definition in fetch(con, e, (
+    for name, definition in db_fetch(con, e, (
             "SELECT p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')', "
             "pg_get_functiondef(p.oid) FROM pg_proc p JOIN pg_namespace n ON n.oid = "
             "p.pronamespace WHERE n.nspname = ? AND p.prokind IN ('f', 'p') AND NOT EXISTS "
             "(SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e') ORDER BY 1"),
             s):  # fmt: skip
         dump.add("routine", str(name), str(definition))
-    for name, definition in fetch(con, e, (
+    for name, definition in db_fetch(con, e, (
             "SELECT t.tgname, pg_get_triggerdef(t.oid, true) FROM pg_trigger t JOIN pg_class c "
             "ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace "
             "WHERE n.nspname = ? AND NOT t.tgisinternal ORDER BY 1"), s):  # fmt: skip
         dump.add("trigger", str(name), str(definition))
     grants: dict[str, list[str]] = {}
-    for table, grantee, privilege in fetch(con, e, (
+    for table, grantee, privilege in db_fetch(con, e, (
             "SELECT table_name, grantee, privilege_type FROM information_schema.table_privileges "
             "WHERE table_schema = ? AND grantee <> grantor ORDER BY 1, 2, 3"), s):  # fmt: skip
         grants.setdefault(str(table), []).append(
@@ -1101,7 +1169,7 @@ def mssql_type(kind: str, length: Any, precision: Any, scale: Any) -> str:
 def dump_mssql(con: Any, schema: str, dump: Dump) -> None:
     e, s = "mssql", [schema]
     qn = lambda name: f"{quote_ident(e, schema)}.{quote_ident(e, name)}"  # noqa: E731
-    for name, kind, start, step in fetch(con, e, (
+    for name, kind, start, step in db_fetch(con, e, (
             "SELECT name, TYPE_NAME(system_type_id), CAST(start_value AS VARCHAR(40)), "
             "CAST(increment AS VARCHAR(40)) FROM sys.sequences "
             "WHERE SCHEMA_NAME(schema_id) = ? ORDER BY name"), s):  # fmt: skip
@@ -1111,7 +1179,7 @@ def dump_mssql(con: Any, schema: str, dump: Dump) -> None:
             f"CREATE SEQUENCE {qn(name)} AS {kind} START WITH {start} INCREMENT BY {step}",
         )
     tables: dict[str, list[str]] = {}
-    for table, col, kind, length, precision, scale, nullable, default, identity in fetch(
+    for table, col, kind, length, precision, scale, nullable, default, identity in db_fetch(
             con, e, MSSQL_COLUMNS, s):  # fmt: skip
         line = f"    {quote_ident(e, str(col))} {mssql_type(kind, length, precision, scale)}"
         if identity == 1:
@@ -1120,7 +1188,7 @@ def dump_mssql(con: Any, schema: str, dump: Dump) -> None:
             line += f" DEFAULT {default}"
         tables.setdefault(str(table), []).append(line + ("" if nullable == "YES" else " NOT NULL"))
     keys: dict[tuple[str, str, str], list[str]] = {}
-    for table, name, kind, col in fetch(con, e, MSSQL_KEYS, s):
+    for table, name, kind, col in db_fetch(con, e, MSSQL_KEYS, s):
         keys.setdefault((str(table), str(name), str(kind)), []).append(quote_ident(e, str(col)))
     for table, lines in tables.items():
         ddl = f"CREATE TABLE {qn(table)} (\n" + ",\n".join(lines) + "\n);"
@@ -1129,7 +1197,7 @@ def dump_mssql(con: Any, schema: str, dump: Dump) -> None:
                 ddl += (f"\nALTER TABLE {qn(table)} ADD CONSTRAINT {quote_ident(e, name)} "
                         f"{kind} ({', '.join(cols)});")  # fmt: skip
         dump.add("table", table, ddl)
-    for name, kind, definition in fetch(
+    for name, kind, definition in db_fetch(
         con,
         e,
         (
@@ -1150,7 +1218,7 @@ def dump_mssql(con: Any, schema: str, dump: Dump) -> None:
         else:
             dump.add(target, str(name), str(definition).strip() + "\nGO")
     grants: dict[str, list[str]] = {}
-    for obj, state, permission, grantee in fetch(con, e, (
+    for obj, state, permission, grantee in db_fetch(con, e, (
             "SELECT o.name, p.state_desc, p.permission_name, u.name "
             "FROM sys.database_permissions p "
             "JOIN sys.objects o ON o.object_id = p.major_id JOIN sys.database_principals u "
@@ -1166,7 +1234,7 @@ def dump_mssql(con: Any, schema: str, dump: Dump) -> None:
 
 # --- SQLite ---------------------------------------------------------------------------------
 def dump_sqlite(con: Any, schema: str, dump: Dump) -> None:
-    for kind, name, sql in fetch(con, "sqlite", "SELECT type, name, sql FROM sqlite_master "
+    for kind, name, sql in db_fetch(con, "sqlite", "SELECT type, name, sql FROM sqlite_master "
                                  "WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' "
                                  "ORDER BY name"):  # fmt: skip
         dump.add(str(kind), str(name), str(sql))
@@ -1210,16 +1278,6 @@ def write_dump(out: Path, schema: str, items: list[dict[str, str]]) -> list[str]
     return written
 
 
-def schema_name(engine: str, given: str | None, con: Any) -> str:
-    if given:
-        return given.upper() if engine == "oracle" else given
-    if engine == "oracle":
-        return str(fetch(con, engine, "SELECT user FROM dual")[0][0])
-    if engine == "mysql":
-        return str(fetch(con, engine, "SELECT database()")[0][0] or "")
-    return DEFAULT_SCHEMA[engine]
-
-
 def work(ctx: Ctx) -> None:
     env, args, report = ctx.env, ctx.args, ctx.report
     env.require("DDLDUMP_URL")
@@ -1238,7 +1296,7 @@ def work(ctx: Ctx) -> None:
         raise bad_input("OUTPUT_EXISTS", f"{out} already has files.", "Add --force to replace it.")
     con, engine = open_database(ctx, env.text("DDLDUMP_URL"), env.secret("DDLDUMP_PASSWORD"),
                                 env.seconds("DDLDUMP_TIMEOUT", 30.0))  # fmt: skip
-    schema = schema_name(engine, args.schema or env.text("DDLDUMP_SCHEMA") or None, con)
+    schema = db_schema(engine, args.schema or env.text("DDLDUMP_SCHEMA") or None, con)
     dump = Dump()
     DUMPERS[engine](con, schema, dump)
     items = [i for i in dump.items if i["kind"] in wanted]
@@ -1281,7 +1339,7 @@ def main(argv: list[str] | None = None, environ: MutableMapping[str, str] | None
         shape="check",
         add_arguments=add_arguments,
         self_check=check_offline,
-        rules=RULES,
+        rules=DB_RULES,
     )
 
 

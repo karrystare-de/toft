@@ -43,7 +43,7 @@ DB_URL, DB_PASSWORD = f"{SCRIPT_NAME.upper()}_URL", f"{SCRIPT_NAME.upper()}_PASS
 DB_LOGIN_HINT = f"Check the user in {DB_URL} and {DB_PASSWORD}."
 DB_NETWORK_HINT = network_hint(f"the host and port in {DB_URL}")
 
-RULES = (
+DB_RULES = (
     (
         r"ORA-01017|ORA-28000|password authentication failed|Access denied for user|"
         r"Login failed|Authentication failed",
@@ -78,12 +78,12 @@ DB_ERRORS = (
     ("FILE_NOT_FOUND", EXIT_INPUT,
      f"A file does not exist: one given, or the SQLite file in {DB_URL}.",
      "Check the path; sqlite:///app.db is next to the script."),
-    *((code, exit_code, f"{meaning}.", hint) for _, code, exit_code, meaning, hint in RULES),
+    *((code, exit_code, f"{meaning}.", hint) for _, code, exit_code, meaning, hint in DB_RULES),
 )  # fmt: skip
 
 
 @dataclass(frozen=True)
-class Target:
+class DbTarget:
     engine: str
     host: str
     port: int
@@ -93,7 +93,7 @@ class Target:
     path: Path | None = None
 
 
-def parse_url(url: str, password: str | None) -> Target:
+def db_target(url: str, password: str | None) -> DbTarget:
     parts = urlsplit(url)
     engine = ENGINES.get(parts.scheme.lower().split("+")[0])
     if engine is None:
@@ -109,14 +109,14 @@ def parse_url(url: str, password: str | None) -> Target:
         path = Path(raw) if Path(raw).is_absolute() else local_path(raw)
         if not raw or path is None or not path.is_file():
             raise bad_input("FILE_NOT_FOUND", f"SQLite file {raw or '(none)'} does not exist.")
-        return Target("sqlite", "", 0, "", "", None, path)
+        return DbTarget("sqlite", "", 0, "", "", None, path)
     if not parts.hostname:
         raise bad_input("BAD_URL", f"The {engine} URL has no host.")
     try:
         port = parts.port or DEFAULT_PORTS[engine]
     except ValueError:
         raise bad_input("BAD_URL", f"The {engine} URL has an invalid port.") from None
-    return Target(
+    return DbTarget(
         engine=engine,
         host=parts.hostname,
         port=port,
@@ -126,7 +126,7 @@ def parse_url(url: str, password: str | None) -> Target:
     )
 
 
-def connect(target: Target, timeout: float, write: bool = False) -> Any:
+def db_connect(target: DbTarget, timeout: float, write: bool = False) -> Any:
     """A connection to ``target``; SQLite opens read-only unless ``write``."""
     if target.engine == "sqlite":
         assert target.path is not None
@@ -173,6 +173,21 @@ def connect(target: Target, timeout: float, write: bool = False) -> Any:
     )
 
 
+DB_DEFAULT_SCHEMA = {"postgres": "public", "mssql": "dbo", "sqlite": "main"}
+
+
+def db_schema(engine: str, given: str | None, con: Any) -> str:
+    """The schema to look in: ``given`` (upper case on Oracle), else the login's own on
+    Oracle and MySQL, else the engine's default (public, dbo, main)."""
+    if given:
+        return given.upper() if engine == "oracle" else given
+    if engine == "oracle":
+        return str(db_fetch(con, engine, "SELECT user FROM dual")[0][0])
+    if engine == "mysql":
+        return str(db_fetch(con, engine, "SELECT database()")[0][0] or "")
+    return DB_DEFAULT_SCHEMA[engine]
+
+
 def quote_ident(engine: str, name: str) -> str:
     if engine == "mysql":
         return "`" + name.replace("`", "``") + "`"
@@ -191,7 +206,7 @@ def bind(engine: str, sql: str) -> str:
     return sql.replace("%", "%%").replace("?", "%s")
 
 
-def fetch(con: Any, engine: str, sql: str, params: Sequence[Any] = ()) -> list[tuple]:
+def db_fetch(con: Any, engine: str, sql: str, params: Sequence[Any] = ()) -> list[tuple]:
     cursor = con.cursor()
     try:
         if params:
@@ -207,9 +222,9 @@ def open_database(
     ctx: Ctx, url: str, password: str | None, timeout: float, write: bool = False
 ) -> tuple[Any, str]:
     """Connect to ``url`` (closed when the run ends); returns the connection and the engine."""
-    target = parse_url(url, password)
+    target = db_target(url, password)
     ctx.report.add_secret(target.password)
-    con = connect(target, timeout, write)
+    con = db_connect(target, timeout, write)
     ctx.stack.callback(con.close)
     return con, target.engine
 
