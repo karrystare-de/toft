@@ -457,8 +457,10 @@ def create(
     classification: Classification | None,
     purpose: str | None,
     who: Requester,
+    made: list[Path] | None = None,
 ) -> dict[str, Any]:
-    """Make scope `name` of `kind`: its row, then its folder (and lake.toml), or neither."""
+    """Make scope `name` of `kind`: its row, then its folder (and lake.toml), or neither.
+    `made` gets the folders it made, for a caller that may undo it (`undo_create`)."""
     validate_scope_name(name)
     refuse_reserved_kind(kind)
     if alias is not None and kind != "lake":
@@ -497,17 +499,31 @@ def create(
         )  # fmt: skip
         cat.add(row)
         adopted = folder.is_dir()
-        made = make_folders(files, folder)
+        new = make_folders(files, folder)
         try:
             if kind == "lake":
                 write_lake_toml(tenant, row)
         except BaseException:
-            undo_folders(made)
+            undo_folders(new)
             raise
+    if made is not None:
+        made.extend(new)
     report = describe(tenant, row)
     if adopted:
         report["note"] = "the folder already existed; what it holds now belongs to this scope"
     return report
+
+
+def undo_create(
+    cat: StorageCatalog, tenant: TenantContext, row: ScopeRow, made: list[Path]
+) -> None:
+    """Undo `create` of scope `row`: its row first (what makes it a scope), then its
+    lake.toml and the folders it `made`. A folder that gained content meanwhile stays."""
+    cat.removed(row.name)
+    if row.kind == "lake":
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(named_folder(tenant.files_root, row.name) / LAKE_TOML)
+    undo_folders(made)
 
 
 def _holds_anything(folder: Path) -> bool:
@@ -539,7 +555,7 @@ def list_scopes(
     if under is not None:
         under = validate_scope_name(under.rstrip("/"))
     rows = [] if cat is None else cat.scopes(kind, status, under)
-    keep = ("name", "kind", "status", "classification", "alias", "owner", "purpose")
+    keep = ("id", "name", "kind", "status", "classification", "alias", "owner", "purpose")
     return [{**{k: getattr(r, k) for k in keep}, "updated_at": r.updated_at} for r in rows]
 
 

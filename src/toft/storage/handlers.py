@@ -6,8 +6,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Literal
 
+from toft.contracts import Issue
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_segment
@@ -15,8 +17,8 @@ from toft.core.params import Params
 from toft.core.personal import personal_read_only
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, Outcome, Request, tenant_archived
-from toft.storage import scopes
-from toft.storage.catalog import Kind, Status, StorageCatalog, read_catalog
+from toft.storage import registration, scopes
+from toft.storage.catalog import Kind, ScopeRow, Status, StorageCatalog, read_catalog
 from toft.storage.trash import trash
 
 type Report = dict[str, Any]
@@ -134,6 +136,14 @@ class _Storage(Handler):
     module = "storage"
     safety_tier = "S1"
 
+    def synced(self, report: dict[str, Any], row: ScopeRow, changes: Mapping[str, Any]) -> Outcome:
+        """The outcome of a change to scope `row` that committed, its artifact brought in
+        step (`changes`, when there is an artifacts module)."""
+        if not registration.present(self.context) or not registration.is_artifact(row):
+            return Outcome(report=report)
+        warnings = registration.changed(self.context, row, dict(changes))
+        return Outcome(report=report, warnings=warnings, artifacts=(row.id,))
+
     @property
     def tenant(self) -> TenantContext:
         return self.context.tenant
@@ -159,12 +169,18 @@ class Create(_Storage):
 
     def on_handle(self, request: Request) -> Outcome:
         p: CreateParams = request.params
+        made: list[Path] = []
         with StorageCatalog.for_tenant(self.tenant) as cat:
             report = scopes.create(
                 cat, self.tenant, p.scope, p.kind, alias=p.alias,
                 classification=p.classification, purpose=p.purpose, who=self.requester(request),
+                made=made,
             )  # fmt: skip
-        return Outcome(report=report)
+            if not registration.present(self.context):
+                return Outcome(report=report)
+            row = scopes.find_scope(cat, report["name"])
+            warnings = registration.created(self.context, cat, self.tenant, row, made)
+        return Outcome(report=report, warnings=warnings, artifacts=() if warnings else (row.id,))
 
 
 class Show(_Storage):
@@ -212,7 +228,8 @@ class Mark(_Storage):
         changes = _changes(p)
         with StorageCatalog.for_tenant(self.tenant) as cat:
             report = scopes.mark(cat, self.tenant, p.scope, changes)
-        return Outcome(report=report)
+            row = scopes.find_scope(cat, report["name"])
+        return self.synced(report, row, changes)
 
 
 def _changes(p: MarkParams) -> Mapping[str, Any]:
@@ -247,7 +264,10 @@ class Rename(_Storage):
                 cat, self.tenant, p.scope, new, dry_run=p.dry_run, under=None,
                 who=self.requester(request),
             )  # fmt: skip
-        return Outcome(report=report)
+            if p.dry_run:
+                return Outcome(report=report)
+            row = scopes.find_scope(cat, new)
+        return self.synced(report, row, {"name": new})
 
 
 class Move(_Storage):
@@ -266,7 +286,10 @@ class Move(_Storage):
                 cat, self.tenant, p.scope, new, dry_run=p.dry_run, under=under,
                 who=self.requester(request),
             )  # fmt: skip
-        return Outcome(report=report)
+            if p.dry_run:
+                return Outcome(report=report)
+            row = scopes.find_scope(cat, new)
+        return self.synced(report, row, {"name": new})
 
 
 class Trash(_Storage):
@@ -278,10 +301,15 @@ class Trash(_Storage):
     def on_handle(self, request: Request) -> Outcome:
         p: TrashParams = request.params
         with StorageCatalog.for_tenant(self.tenant) as cat:
+            row = scopes.find_scope(cat, scopes.validate_scope_name(p.scope))
             report = trash(
                 cat, self.tenant, p.scope, p.path, dry_run=p.dry_run, who=self.requester(request)
             )
-        return Outcome(report=report)
+        whole = p.path is None and not p.dry_run
+        if not whole or not registration.present(self.context) or not registration.is_artifact(row):
+            return Outcome(report=report)
+        warnings = registration.trashed(self.context, row)
+        return Outcome(report=report, warnings=warnings, artifacts=(row.id,))
 
 
 class ResolvePath(_Storage):
@@ -300,10 +328,14 @@ class ResolvePath(_Storage):
             raise tenant_archived(self.tenant.name, f"{self.name} --write")
         who = self.requester(request)
         module = who.reserved.get(scope)
+        warnings: tuple[Issue, ...] = ()
         if p.write and module is not None and module == request.caller:
             # a module's own scope is made on its first write; a read makes nothing
             with StorageCatalog.for_tenant(self.tenant) as cat:
+                first = cat.scope(scope) is None
                 row = scopes.module_scope(cat, self.tenant, module, scope)
+                if first and registration.present(self.context):
+                    warnings = registration.module_scope_made(self.context, cat, row)
         else:
             with read_catalog(self.tenant) as cat:
                 row = scopes.find_scope(cat, scope, who.reserved)
@@ -321,7 +353,7 @@ class ResolvePath(_Storage):
             # where it is, for people: a library gets one of the path's two forms instead
             "path": str(folder.joinpath(*path.relative.split("/")) if path.relative else folder),
         }
-        return Outcome(report=report, value=path)
+        return Outcome(report=report, value=path, warnings=warnings)
 
 
 HANDLERS = (Create, Show, ListScopes, Mark, Rename, Move, Trash, ResolvePath)

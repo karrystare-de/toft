@@ -10,4 +10,7 @@ from toft.storage.handlers import HANDLERS
 # what the shell completes and a terminal lists for a scope field
 NAMES = {"scope": NameSource("storage.list", key="scopes")}
 
-MODULE = ModuleSpec("storage", StorageConfig, HANDLERS, names=NAMES)
+# each scope a person makes is an artifact of one of these types (see registration.py)
+ARTIFACT_TYPES = ("scope", "project", "lake")
+
+MODULE = ModuleSpec("storage", StorageConfig, HANDLERS, artifact_types=ARTIFACT_TYPES, names=NAMES)

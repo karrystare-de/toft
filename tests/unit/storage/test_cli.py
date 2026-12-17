@@ -64,11 +64,12 @@ def test_the_shell_completes_scope_names(run):
         assert code == 0 and err == ""
         return out.split()
 
-    assert offered("storage", "show", "") == ["erp", "work/q3", "work/q4"]
+    # a scope field takes @last too: artifacts fills it with the last scope a run touched
+    assert offered("storage", "show", "") == ["erp", "work/q3", "work/q4", "@last"]
     assert offered("storage", "trash", "w") == ["work/q3", "work/q4"]
     for op in ("mark", "rename", "move", "path"):
         assert offered("storage", op, "e") == ["erp"]
-    assert offered("storage", "list", "--under", "") == ["erp", "work/q3", "work/q4"]
+    assert offered("storage", "list", "--under", "") == ["erp", "work/q3", "work/q4", "@last"]
     assert "create" in offered("storage", "")
 
 

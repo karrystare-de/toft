@@ -117,6 +117,11 @@ class StorageCatalog(Catalog):
     def scope(self, name: str) -> ScopeRow | None:
         return self.one(f"SELECT {SCOPE_COLUMNS} FROM scopes WHERE name = ?", (name,), row=ScopeRow)
 
+    def scope_with_id(self, scope_id: str) -> ScopeRow | None:
+        return self.one(
+            f"SELECT {SCOPE_COLUMNS} FROM scopes WHERE id = ?", (scope_id,), row=ScopeRow
+        )
+
     def scopes(
         self, kind: str | None = None, status: str | None = None, under: str | None = None
     ) -> list[ScopeRow]:
