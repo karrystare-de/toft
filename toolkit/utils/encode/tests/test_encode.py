@@ -109,3 +109,12 @@ def test_numbers_between_bases(raw, capsys):
 def test_bad_values(argv, capsys):
     code, data, _ = run_util(en, argv, {}, capsys)
     assert code == 2 and data["error"]["code"] == "BAD_INPUT"
+
+
+def test_a_url_with_a_login_is_encoded_as_given(capsys):
+    """encode prints what it is given: a login in a URL argument is no secret to hide."""
+    url = "https://admin:pw1234@x.test/u"
+    code, data, _ = run_util(en, ["url", url], {}, capsys)
+    assert code == 0 and data["result"]["output"] == "https%3A%2F%2Fadmin%3Apw1234%40x.test%2Fu"
+    code, data, _ = run_util(en, ["base64", url], {}, capsys)
+    assert code == 0 and base64.b64decode(data["result"]["output"]).decode() == url

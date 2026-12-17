@@ -68,6 +68,31 @@ def test_unreachable_endpoint_is_an_error_row(capsys):
     assert code == 1 and data["result"]["certificates"][0]["status"] == "error"
 
 
+def test_a_url_is_an_endpoint(tmp_path, capsys):
+    leaf, key = make_cert("localhost", days=90, sans=["localhost"])
+    server = TlsServer(tmp_path, [leaf], key)
+    try:
+        code, data, _ = run_util(ce, [f"https://127.0.0.1:{server.port}/x"], capsys=capsys)
+    finally:
+        server.close()
+    assert code == 0, data
+    assert data["result"]["certificates"][0]["source"] == f"127.0.0.1:{server.port}"
+
+
+@pytest.mark.parametrize(
+    "login", ["hu:s3cretpw", "hu:p@s3cret/ x!%", "hu:p%40s3cret%2F", "s3cretpwtoken"]
+)
+def test_a_url_login_never_prints(capsys, login):
+    with closed_port() as port:
+        url = f"https://{login}@127.0.0.1:{port}/p?token=s3cretq"
+        code, data, err = run_util(ce, [url], capsys=capsys)
+        assert code == 1 and data["result"]["certificates"][0]["source"] == f"127.0.0.1:{port}"
+        assert "s3cret" not in str(data) + err
+        if "/" in login:  # the text report too (each refused connection takes 2 s on Windows)
+            assert ce.main([url], {}) == 1
+    assert "s3cret" not in "".join(capsys.readouterr())
+
+
 def test_missing_input(capsys):
     code, data, _ = run_util(ce, [], capsys=capsys)
     assert code == 2 and data["error"]["code"] == "MISSING_INPUT"

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import socket
 import ssl
@@ -143,6 +144,38 @@ def test_proxy_refusing_connect(capsys):
     proxy.close()
     assert code == 3 and data["error"]["code"] == "PROXY_REFUSED"
     assert "Proxy-S3cret" not in json.dumps(data) + err
+
+
+def test_a_proxy_password_holding_at_and_slash_is_the_password(capsys):
+    """The proxy's host comes after the last @, so a password holding @ or / is never taken
+    for a host (it was looked up, and named in DNS_FAILED)."""
+    proxy = socket.socket()
+    proxy.bind(("127.0.0.1", 0))
+    proxy.listen()
+    port = proxy.getsockname()[1]
+    seen = []
+
+    def answer():
+        conn, _ = proxy.accept()
+        seen.append(conn.recv(4096))
+        conn.sendall(b"HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\n\r\n")
+        conn.close()
+
+    threading.Thread(target=answer, daemon=True).start()
+    env = {"HTTPTRACE_PROXY": f"http://kit:p@S3cret/ x!%@127.0.0.1:{port}"}
+    code, data, err = run_util(ht, ["https://example.invalid/"], env, capsys=capsys)
+    proxy.close()
+    assert (code, data["error"]["code"]) == (3, "PROXY_REFUSED")
+    assert b"Proxy-Authorization: Basic " + base64.b64encode(b"kit:p@S3cret/ x!%") in seen[0]
+    assert "S3cret" not in json.dumps(data) + err
+
+
+def test_a_url_login_is_not_the_host(server, capsys):
+    url = server.replace("http://", "http://hu:p@S3cret/ x@") + "/ok"
+    code, data, err = run_util(ht, [url], capsys=capsys)
+    assert code == 0, data["error"]
+    assert data["result"]["hops"][0]["status"] == 200
+    assert "S3cret" not in json.dumps(data) + err
 
 
 def test_network_errors(capsys):

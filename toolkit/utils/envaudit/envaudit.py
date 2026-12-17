@@ -1,7 +1,8 @@
 """Environment audit.
 
 Lists the environment variables of this shell with secret values hidden (by name, such as
-``*_PASSWORD`` or ``*_TOKEN``, and passwords inside URLs or connection strings), then checks
+``*_PASSWORD`` or ``*_TOKEN``, by shape, such as a ``ghp_`` token or a webhook URL, and
+passwords inside connection strings), then checks
 PATH: folders that do not exist, folders listed twice, and commands that exist in more than
 one PATH folder so the later copy never runs.
 
@@ -59,6 +60,10 @@ _AUTH_SCHEMES = frozenset(
 # key=value pairs in a connection string or a query string; a query may follow a path
 # with no scheme, as in md:shop?motherduck_token=...
 _PAIR = re.compile(r"""(?:^|[;\s&?])([A-Za-z][\w.\- ]*?)\s*=\s*('[^']*'|"[^"]*"|[^;\s&]+)""")
+# A URL's host[:port], or a list of them (mongodb://h1,h2:27017).
+_ONE_HOST = r"(?:\[[0-9A-Fa-f:.]+\]|[\w.-]+)(?::\d+)?"
+_HOST = re.compile(rf"{_ONE_HOST}(?:,{_ONE_HOST})*")
+_NEXT_URL = re.compile(r",(?=\s*[A-Za-z][\w+.-]*://)")  # the comma before a URL in a list
 
 # (regex searched in "<ExceptionType>: <message>", code, exit code, message, hint)
 Rule = tuple[str, str, int, str, str]
@@ -130,20 +135,38 @@ def secret_name(name: str) -> bool:
     return bool(_SECRET_NAME.search(plain)) or plain in _SECRET_HEADERS
 
 
+def url_login(url: str) -> tuple[str, str]:
+    """A URL's user info and the URL without it; ("", url) when it has none. A password may
+    hold @, /, ? or #, so the user info runs to the last @ a host follows, unless the URL
+    starts with an ordinary host (an @ in its path or query is no login)."""
+    scheme, sep, rest = url.partition("://")
+    if not sep:
+        return "", url
+    authority = re.split(r"[/?#]", rest, maxsplit=1)[0]
+    if "@" not in authority and _HOST.fullmatch(authority):
+        return "", url
+    for at in reversed([m.start() for m in re.finditer("@", rest)]):
+        if _HOST.fullmatch(re.split(r"[/?#]", rest[at + 1 :], maxsplit=1)[0]):
+            return rest[:at], f"{scheme}://{rest[at + 1 :]}"
+    return "", url
+
+
 def embedded_secrets(value: str) -> list[str]:
     """Credentials inside a URL (user:password@, a token as user info, ?token=) or a key=value
     string (password=..., AccountKey=..., sig=...), so they are scrubbed like any other
-    secret."""
+    secret. User info with no password (nats://TOKEN@host, or postgresql://postgres@host)
+    comes as //TOKEN@, which scrub hides only inside its URL."""
     found: list[str] = []
     if "://" in value:
-        for part in value.split(","):
+        for part in _NEXT_URL.split(value):
+            login, bare = url_login(part.strip())
+            user, colon, password = login.partition(":")
+            if password:
+                found += _decoded(password)
+            elif user and not colon:
+                found.append(f"//{user}@")
             with contextlib.suppress(ValueError):
-                parts = urlsplit(part.strip())
-                if parts.password:
-                    found += _decoded(parts.password)
-                elif parts.username:  # nats://TOKEN@host: user info alone is a token
-                    found += _decoded(parts.username)
-                for name, val in parse_qsl(parts.query):
+                for name, val in parse_qsl(urlsplit(bare).query):
                     if secret_name(name):
                         found.append(val)
     if "=" in value:
@@ -157,9 +180,11 @@ def embedded_secrets(value: str) -> list[str]:
 def scrub(text: str, secrets: Sequence[str]) -> str:
     for secret in sorted(secrets, key=len, reverse=True):
         if secret and len(secret) >= MIN_SCRUB_LENGTH:
+            # A user alone (//user@, see embedded_secrets) goes only where its URL shows it.
+            in_url = secret.startswith("//") and secret.endswith("@")
             # The secret as typed, and as a URL path (%20) or a query string (+) carries it.
             for form in dict.fromkeys((secret, quote(secret, safe=""), quote_plus(secret))):
-                text = text.replace(form, "***")
+                text = text.replace(form, "//***@" if in_url and form == secret else "***")
     return text
 
 
@@ -542,8 +567,11 @@ def run(
     add_arguments: Callable[[argparse.ArgumentParser], None] | None = None,
     self_check: Callable[[Report], None] | None = None,
     rules: Sequence[Rule] = (),
+    argument_secrets: bool = True,
 ) -> int:
-    """Parse flags, load .env, run ``work`` and print the report. Returns the exit code."""
+    """Parse flags, load .env, run ``work`` and print the report. Returns the exit code.
+    Credentials in a URL given as an argument are secrets, like those in .env, unless
+    ``argument_secrets`` is off (a utility whose job is to print what it is given)."""
     utf8_streams()
     parser = argparse.ArgumentParser(prog=f"{SCRIPT_NAME}.py", description=description)
     parser.add_argument("--json", action="store_true", help="print JSON on stdout")
@@ -570,6 +598,10 @@ def run(
         return EXIT_OK
     merged: MutableMapping[str, str] = dict(os.environ if environ is None else environ)
     report = Report(json_mode=args.json, quiet=args.quiet, shape=shape)
+    if argument_secrets:
+        for item in sys.argv[1:] if argv is None else argv:
+            for secret in embedded_secrets(item) if "://" in item else ():
+                report.add_secret(secret)
     env = Env(merged, report.secrets)
     stack = contextlib.ExitStack()
     started = time.monotonic()
@@ -619,6 +651,15 @@ HIDE_NAME = re.compile(
     re.IGNORECASE,
 )
 NOT_SECRET = {"PWD", "OLDPWD", "XAUTHORITY", "SSH_AUTH_SOCK", "KEYTIMEOUT"}
+# A value is hidden by its shape too, whatever its name: tokens with a known prefix (GitHub,
+# GitLab, Slack, OpenAI, AWS keys, JWTs) and webhook URLs, which work without a login.
+SECRET_SHAPE = re.compile(
+    r"^(?:gh[pousr]_|github_pat_|glpat-|xox[abposr]-|sk-|sk_live_|rk_live_|AIza|ya29\.|npm_"
+    r"|pypi-|hf_|SG\.)[\w.-]{6,}$|^(?:AKIA|ASIA)[A-Z0-9]{16}$"
+    r"|^eyJ[\w-]{4,}\.eyJ[\w-]{2,}\.[\w-]{8,}$"
+    r"|^https://(?:hooks\.slack\.com/|[\w.-]*webhook\.office\.com/|outlook\.office\.com/webhook/"
+    r"|(?:discord|discordapp)\.com/api/webhooks/|chat\.googleapis\.com/)"
+)
 
 
 @dataclass
@@ -634,8 +675,13 @@ def is_secret_name(name: str, extra: list[str]) -> bool:
     return bool(HIDE_NAME.search(name)) or any(e.lower() in name.lower() for e in extra)
 
 
+def secret_shaped(value: str) -> bool:
+    """A token with a known prefix, a webhook URL, or a URL with a login."""
+    return bool(SECRET_SHAPE.search(value.strip())) or bool(url_login(value.strip())[0])
+
+
 def shown(name: str, value: str, extra: list[str], report: Report) -> str:
-    if is_secret_name(name, extra) and value:
+    if value and (is_secret_name(name, extra) or secret_shaped(value)):
         report.add_secret(value)
         return f"<hidden, {len(value)} chars>"
     for secret in embedded_secrets(value):

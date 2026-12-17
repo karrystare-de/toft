@@ -96,3 +96,11 @@ def test_secrets_in_any_header_or_the_url_never_print(to_curl, capsys):
     for secret in (header, password, query):
         assert secret not in str(data) + err
     assert any("***" in w for w in data["warnings"])
+
+
+def test_keep_secrets_keeps_a_url_login_given_as_an_argument(capsys):
+    command = f"curl https://admin:{TOKEN}@x.test/u"
+    code, data, _ = run_util(cc, [command, "--keep-secrets"], {}, capsys)
+    assert code == 0 and TOKEN in data["result"]["python"]
+    code, data, err = run_util(cc, [command], {}, capsys)
+    assert code == 0 and TOKEN not in str(data) + err

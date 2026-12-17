@@ -6,7 +6,7 @@ Environment variables with secrets hidden, plus PATH problems: missing folders, 
 
 ## What it is
 
-Lists the environment variables of this shell with secret values hidden (by name, such as `*_PASSWORD` or `*_TOKEN`, and passwords inside URLs or connection strings), then checks PATH: folders that do not exist, folders listed twice, and commands that exist in more than one PATH folder so the later copy never runs.
+Lists the environment variables of this shell with secret values hidden (by name, such as `*_PASSWORD` or `*_TOKEN`, by shape, such as a `ghp_` token or a webhook URL, and passwords inside connection strings), then checks PATH: folders that do not exist, folders listed twice, and commands that exist in more than one PATH folder so the later copy never runs.
 
 **Shape:** oneshot. It reads its input, prints the result and exits.
 
@@ -83,7 +83,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 ## Notes and FAQ
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
-- **What is hidden:** values of names containing password, secret, token, key, auth, credential, cookie, session, private or sig, names matching `ENVAUDIT_HIDE`, and passwords inside URLs and connection strings. Hidden values show their length only.
+- **What is hidden:** values of names containing password, secret, token, key, auth, credential, cookie, session, private or sig, names matching `ENVAUDIT_HIDE`, values shaped like a secret whatever their name (a token with a known prefix such as `ghp_`, `glpat-`, `xoxb-` or `sk-`, an AWS key id, a JWT, a webhook URL, a URL with a login), and passwords inside connection strings. Hidden values show their length only.
 - **Shadowed commands:** a command found in two PATH folders runs from the first one; use `whichall` to see each copy's version.
 - **Windows:** PATH folders compare case-insensitively and commands are found by `PATHEXT` (`.exe`, `.cmd` and so on).
 <!-- notes: end -->

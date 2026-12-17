@@ -38,7 +38,11 @@ Names are unique across `tools/` and `utils/`: `kit` refuses a name used in both
      `ERRORS = ((code, exit, meaning, what to do), ...)` for the README;
    - `work(ctx)` reads settings with `ctx.env`, arguments with `ctx.args`, prints with
      `ctx.report.say(...)`, puts findings in `ctx.report.result`, and raises `UtilError` or
-     `bad_input(...)`. Secrets go through `ctx.env.secret(...)` or `report.add_secret(...)`;
+     `bad_input(...)`. Secrets go through `ctx.env.secret(...)` or `report.add_secret(...)`.
+     A login or token in a setting's URL or in a URL argument is a secret already (its user
+     info runs to the last `@` a host follows; `url_login(url)` splits it off). A utility
+     whose job is to print what it is given (encode, curlconvert) passes
+     `argument_secrets=False` to `run`;
    - servers call `serve(report, ctx.args.duration)` and log with `report.event(...)`;
    - `check_offline(report)` for `--self-test`: prove the dependencies work, no network;
    - a helper another utility already has lives in `template/kit_util.py` (every utility) or

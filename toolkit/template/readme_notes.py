@@ -619,8 +619,10 @@ UTIL_NOTES: dict[str, list[str]] = {
     ],
     "envaudit": [
         "**What is hidden:** values of names containing password, secret, token, key, auth, "
-        "credential, cookie, session, private or sig, names matching `ENVAUDIT_HIDE`, and "
-        "passwords inside URLs and connection strings. Hidden values show their length only.",
+        "credential, cookie, session, private or sig, names matching `ENVAUDIT_HIDE`, values "
+        "shaped like a secret whatever their name (a token with a known prefix such as `ghp_`, "
+        "`glpat-`, `xoxb-` or `sk-`, an AWS key id, a JWT, a webhook URL, a URL with a login), "
+        "and passwords inside connection strings. Hidden values show their length only.",
         "**Shadowed commands:** a command found in two PATH folders runs from the first one; "
         "use `whichall` to see each copy's version.",
         "**Windows:** PATH folders compare case-insensitively and commands are found by "

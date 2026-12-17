@@ -96,9 +96,14 @@ def test_secrets_are_scrubbed_everywhere(capsys, monkeypatch, tmp_path):
         ("postgresql://u:SUPER%25SECRET@h/db", "SUPER%SECRET"),
         ("https://h/x?api_key=abc123&page=2", "abc123"),
         ("host=h port=1 password=pw1234 dbname=x", "pw1234"),
-        # User info with no password is a token (NATS, Redis).
-        ("nats://Zqtoken99@h:4222", "Zqtoken99"),
-        ("nats://h1:4222,nats://tok%2Fen99@h2:4222", "tok/en99"),
+        # User info with no password may be a token (NATS): hidden where the URL shows it.
+        ("nats://Zqtoken99@h:4222", "//Zqtoken99@"),
+        ("nats://h1:4222,nats://tok%2Fen99@h2:4222", "//tok%2Fen99@"),
+        # A password may hold @, /, ? or #: user info runs to the last @ a host follows.
+        ("http://hu:p@LK7+s/ x!%@127.0.0.1:5960/p", "p@LK7+s/ x!%"),
+        ("http://hu:a#b?c@h/p?q=1", "a#b?c"),
+        ("https://hu:pw/x@h:8443/p?email=a@b.example", "pw/x@h:8443/p?email=a"),
+        ("mongodb://u:p,w0rd@h1,h2/db", "p,w0rd"),
         # A %-encoded key=value pair (an Azure SAS) is registered decoded too.
         ("sv=2022-11-02&sig=s1gn%2Fx%2By", "s1gn/x+y"),
         ("sv=2022-11-02&sig=s1gn%2Fx%2By", "s1gn%2Fx%2By"),
@@ -111,6 +116,8 @@ def test_secrets_inside_a_query_or_user_info_are_found(value, secret):
 def test_embedded_secrets_leave_ordinary_values():
     assert ku.embedded_secrets("mongodb://h/db?authSource=admin&replicaSet=rs0") == []
     assert ku.embedded_secrets("https://example.com/path") == []
+    assert ku.embedded_secrets("https://example.com:8443/u/@me?email=a@b.example") == []
+    assert ku.embedded_secrets("http://[::1]:8080/x@y") == []
     assert "alice" not in ku.embedded_secrets("postgresql://alice:pw1234@h/db")
     assert len(ku.embedded_secrets("redis://:samepw1@h,redis://:samepw1@h2")) == 1
 
@@ -124,6 +131,71 @@ def test_a_url_token_setting_never_prints(capsys, monkeypatch, tmp_path):
     assert _run(work, environ={"DEMO_URL": "nats://Zqtoken99@h:4222"}) == 0
     out = capsys.readouterr().out
     assert "Zqtoken99" not in out and "nats://***@h:4222" in out
+
+
+def test_a_user_alone_is_hidden_only_inside_its_url(capsys, monkeypatch, tmp_path):
+    """A user name with no password may be a token (NATS): it is hidden inside the URL, never
+    as a word everywhere (postgres is the user and the engine)."""
+    monkeypatch.setattr(ku, "DEFAULT_ENV", tmp_path / "none")
+
+    def work(ctx):
+        ctx.report.result["engine"] = "postgres"
+        ctx.report.say(f"engine postgres at {ctx.env.get('DEMO_URL')}")
+
+    url = "postgresql://postgres@db:5432/sales"
+    assert _run(work, ["--json"], environ={"DEMO_URL": url}) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["result"]["engine"] == "postgres"
+    assert _run(work, environ={"DEMO_URL": url}) == 0
+    assert capsys.readouterr().out.strip() == "engine postgres at postgresql://***@db:5432/sales"
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["http://hu:s3cretpw@h/p", "http://hu:p@s3cret/x!@h:1/p", "https://h/x?token=s3cretpw",
+     "nats://s3cretpw@h:4222"],
+)  # fmt: skip
+def test_credentials_in_a_url_argument_are_secrets(capsys, monkeypatch, tmp_path, url):
+    monkeypatch.setattr(ku, "DEFAULT_ENV", tmp_path / "none")
+
+    def add(parser):
+        parser.add_argument("target")
+
+    def work(ctx):
+        ctx.report.say(f"target {ctx.args.target}")
+        raise ku.UtilError("BAD", 1, f"no answer from {ctx.args.target}")
+
+    assert _run(work, [url], add_arguments=add) == 1
+    out, err = capsys.readouterr()
+    assert "s3cret" not in out + err and "***" in out
+
+
+def test_a_utility_can_keep_its_arguments_as_given(capsys, monkeypatch, tmp_path):
+    """encode and curlconvert print what they are given: that is their job."""
+    monkeypatch.setattr(ku, "DEFAULT_ENV", tmp_path / "none")
+
+    def add(parser):
+        parser.add_argument("target")
+
+    def work(ctx):
+        ctx.report.say(ctx.args.target)
+
+    url = "http://hu:s3cretpw@h/p"
+    assert _run(work, [url], add_arguments=add, argument_secrets=False) == 0
+    assert capsys.readouterr().out.strip() == url
+
+
+@pytest.mark.parametrize(
+    ("url", "login", "bare"),
+    [
+        ("http://hu:p@x/y@h:1/p?q", "hu:p@x/y", "http://h:1/p?q"),
+        ("nats://tok@h:4222", "tok", "nats://h:4222"),
+        ("https://h:8443/u/@me", "", "https://h:8443/u/@me"),
+        ("h:8080", "", "h:8080"),
+    ],
+)
+def test_url_login_splits_at_the_last_at_a_host_follows(url, login, bare):
+    assert ku.url_login(url) == (login, bare)
 
 
 @pytest.mark.parametrize(

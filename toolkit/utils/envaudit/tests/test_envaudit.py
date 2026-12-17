@@ -42,6 +42,38 @@ def test_secrets_are_hidden(capsys):
     assert secret not in text and "plain-but-private" not in text
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8",
+        "ghp_" + "LK7pat",
+        "github_pat_" + "11ABCDEFG0123456789_abcdefghijklmnop",
+        "glpat-" + "x1y2z3a4b5c6d7e8f9g0",
+        "xoxb-" + "123456789012-1234567890123-AbCdEfGhIjKlMnOpQrStUvWx",
+        "sk-" + "proj-AbCdEfGhIjKlMnOpQrStUvWxYz012345",
+        "AKIA" + "ABCDEFGHIJKLMNOP",
+        "https://hooks.slack.com/services/" + "T000/B000/XXXXXXXXXXXXXXXXXXXXXXXX",
+        "https://contoso.webhook.office.com/webhookb2/" + "abc@def/IncomingWebhook/123/456",
+        "https://discord.com/api/webhooks/" + "123456/abcdefABCDEF",
+        "https://" + "user:pw1234@proxy.corp:8080",
+        "eyJhbGciOiJIUzI1NiJ9." + "eyJzdWIiOiJ4In0.c2lnbmF0dXJlc2lnbmF0dXJl",
+    ],
+)
+def test_a_value_shaped_like_a_secret_is_hidden_whatever_its_name(capsys, value):
+    code, data, err = run_util(ea, [], {"SOME_SETTING": value, "PATH": ""}, capsys)
+    assert code == 0, data["error"]
+    assert data["result"]["variables"]["SOME_SETTING"].startswith("<hidden")
+    assert value not in json.dumps(data) + err
+
+
+def test_ordinary_values_still_show(capsys):
+    env = {"HOME_DIR": "/home/me", "SITE": "https://example.com/a@b", "SKIP": "sk-1",
+           "REGION": "ASIA_PACIFIC_SOUTHEAST", "PATH": ""}  # fmt: skip
+    code, data, _ = run_util(ea, [], env, capsys)
+    shown = {k: data["result"]["variables"][k] for k in env if k != "PATH"}
+    assert code == 0 and shown == {k: v for k, v in env.items() if k != "PATH"}
+
+
 def test_human_output_hides_secrets(capsys):
     secret = "tok-" + "env2"
     assert ea.main([], {"API_TOKEN": secret, "PATH": ""}) == 0
