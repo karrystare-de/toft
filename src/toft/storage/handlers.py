@@ -338,7 +338,7 @@ class ResolvePath(StorageHandler):
                 path, folder = self.in_temp(held, p, request)
                 return Outcome(report=_where(held.name, "temp", path, folder), value=path)
         if p.write:
-            scopes.refuse_write(row, who, "a path to write in it")
+            scopes.refuse_write(row, who, "writing")
             folder = scopes.checked_folder(self.tenant, row.name)
             scopes.make_folders(self.tenant.files_root, folder)
         path = scopes.scoped(self.tenant, row, p.relative, writable=p.write)

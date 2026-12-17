@@ -307,8 +307,8 @@ def sealed_what(row: ScopeRow) -> str:
 
 
 def env_managed(row: ScopeRow, action: str) -> HandlerError:
-    """ENV_MANAGED: `action` in a runtime or the store is storage's own runtime operations'
-    alone, whoever asks."""
+    """ENV_MANAGED: `action` (`writing inside it`, `marking it`) on a runtime or the store is
+    storage's own runtime operations' alone, whoever asks."""
     return HandlerError(
         ErrorCategory.PERMISSION,
         "ENV_MANAGED",
@@ -368,7 +368,7 @@ def refuse_write(row: ScopeRow, who: Requester, action: str) -> None:
     """The check before a write inside scope `row` through a storage operation (a path to
     write, a file written, a folder made, a copy or a restore into it): ENV_MANAGED in a
     runtime or the store, whoever asks, its owner included; otherwise its owner's alone."""
-    refuse_env(row, action)
+    refuse_env(row, f"{action} inside it")
     refuse_non_owner(row, who, action)
 
 
@@ -553,7 +553,7 @@ def scoped(
     sets: only storage's own runtime operations pass it, once they know the caller is the
     runtimes module. So a write route that forgets the check still writes nothing there."""
     if writable and not env_write:
-        refuse_env(row, "writing in it")
+        refuse_env(row, "writing inside it")
     folder = checked_folder(tenant, row.name)
     return ScopedPath(scope=row.name, folder=folder, relative=relative, writable=writable)
 
