@@ -59,7 +59,7 @@ class RuntimeResult(WireContract):
     schema_version: int = RUNTIME_RESULT_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "child_runs", frozen(self.child_runs))
+        object.__setattr__(self, "child_runs", frozen(self.child_runs, self.WHERE))
         object.__setattr__(self, "effects", tuple(self.effects))
 
     def to_dict(self) -> dict[str, Any]:

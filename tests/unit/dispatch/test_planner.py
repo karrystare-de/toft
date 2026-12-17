@@ -732,31 +732,43 @@ def test_explain_plans_the_same_way_and_never_fetches_the_secret(d):
     assert p.dry_run and p.explain
 
 
-class Snoops(RuntimeOp):
-    """A plan hook that looks for a way to dispatch past the planner's verbs."""
+class Snooper(RuntimeOp):
+    """A plan hook that looks for a way to dispatch past the planner's verbs, then plans the
+    children it names."""
 
-    name = "other.snoops"
     module = "other"
-    found: ClassVar[list[tuple[str, object]]] = []  # (where, what it found)
+    then: ClassVar[tuple[str, ...]] = ()  # the children it plans
+    found: ClassVar[list[tuple[str, object]]] = []  # (where, what it found), shared
 
     @classmethod
     def plan(cls, params: Params, planner: Planner) -> None:
-        cls.found.append(("module", planner.module))
-        cls.found.append(("context", getattr(planner, "context", None)))
+        Snooper.found.append(("module", planner.module))
+        Snooper.found.append(("context", getattr(planner, "context", None)))
         for name in dir(planner):
             value = getattr(planner, name)
             if not name.startswith("_") and isinstance(value, HandlerContext | Dispatcher):
-                cls.found.append((name, value))
-        planner.child("fake.bare", conn="prod")  # the child's hook gets a planner too
+                Snooper.found.append((name, value))
+        for operation in cls.then:
+            planner.child(operation, conn=params.conn)
+
+
+class Snoops(Snooper):
+    name = "other.snoops"
+    then = ("other.peeks", "fake.bare")
+
+
+class Peeks(Snooper):
+    name = "other.peeks"
 
 
 def test_a_plan_hook_has_no_public_way_to_dispatch_so_explain_fetches_no_secret(d):
     """A plan hook has the planner's verbs only, as the design says: with the planner's
-    context it could dispatch `vault.secret` itself, in explain too, past `ask`."""
-    d.register(ModuleSpec("other", ModuleConfig, (Snoops,)))
-    Snoops.found.clear()
+    context it could dispatch `vault.secret` itself, in explain too, past `ask`. A child's
+    hook gets a planner of the same kind."""
+    d.register(ModuleSpec("other", ModuleConfig, (Snoops, Peeks)))
+    Snooper.found.clear()
     plan = explainer(d, "other").plan(Snoops, QueryParams(conn="prod"))
-    assert Snoops.found == [("module", "other"), ("context", None)]
+    assert Snooper.found == [("module", "other"), ("context", None)] * 2  # the call, its child
     assert ops(plan) == ["vault.resolve", "vault.resolve"]  # each module's answer, no secret
     assert [op for op, _ in SEEN] == ["vault.resolve"]
 

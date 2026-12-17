@@ -16,8 +16,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from typing import Any, ClassVar, NoReturn, Self
 
-from toft.contracts.schema import invalid_contract, never_stored
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.contracts.schema import NestedTooDeeply, invalid_contract, never_stored, not_json
 
 
 def json_value(value: Any) -> Any:
@@ -27,19 +26,6 @@ def json_value(value: Any) -> Any:
     if isinstance(value, list | tuple):
         return [json_value(item) for item in value]
     return value
-
-
-def not_json(where: str, found: str | None) -> HandlerError:
-    """NOT_JSON for `where` (a contract's name, or what a value is): `found` names what JSON
-    cannot carry by its type, never its value; None means it is nested too deeply."""
-    problem = "nested too deeply" if found is None else f"holds {found}, which JSON cannot carry"
-    return HandlerError(
-        ErrorCategory.INVALID_INPUT,
-        "NOT_JSON",
-        f"{where}: {problem}",
-        "Give it only JSON values: text, finite numbers, true, false, null, lists and objects "
-        "with text keys. Turn dates, decimals and bytes into text first.",
-    )
 
 
 def refuse_not_json(value: Any, where: str) -> None:
@@ -105,7 +91,7 @@ class WireContract(ABC):
         else:
             try:
                 return cls.from_dict(data, cls.WHERE)
-            except RecursionError:
+            except (RecursionError, NestedTooDeeply):  # too deep to read, or to keep
                 problem = "nested too deeply"
         raise invalid_contract(cls.WHERE, problem)
 

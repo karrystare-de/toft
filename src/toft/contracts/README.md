@@ -12,8 +12,8 @@ console, and the runtime contracts, the messages main and a runtime exchange for
 | `ticket.py` | `Ticket` and `TICKET_SCHEMA_VERSION`, with the calls in it: `Call`, `Answer` and `DeferredGrant`. |
 | `envelope.py` | `RuntimeResult` and `RUNTIME_RESULT_SCHEMA_VERSION`, with the `Effect`s in it. |
 | `cursor.py` | A cursor's messages: `BatchRequest` and `BatchMessage`. |
-| `schema.py` | How every contract is read and kept: `field_of`, `enum_of`, `located_items`, `refuse_other_version`, `invalid_contract`, `frozen` and `never_stored`. |
-| `_wire.py` | `WireContract`, the base of every runtime contract, and how one turns into bytes and back (private), and the one `NOT_JSON` refusal: `refuse_not_json(value, where)` and `not_json(where, found)`, exported here. |
+| `schema.py` | How every contract is read and kept: `field_of`, `enum_of`, `located_items`, `refuse_other_version`, `invalid_contract`, `not_json`, `frozen` and `never_stored`. |
+| `_wire.py` | `WireContract`, the base of every runtime contract, and how one turns into bytes and back (private), and the one `NOT_JSON` refusal: `refuse_not_json(value, where)`, exported here with `not_json(where, found)`. |
 
 `ErrorCategory` (from `toft.core.errors`) is exported here too, so a reader of results needs
 only `toft.contracts`.
@@ -244,6 +244,9 @@ bytes are not UTF-8). Writing anything JSON cannot carry is `NOT_JSON`, naming i
 never its value: a NaN or infinity, a type such as a datetime, a key that is not text, or
 nesting too deep. Reading `NaN` or `Infinity`, bytes that are not UTF-8 JSON or not a JSON
 object, or nesting too deep, is `INVALID_CONTRACT`. No refusal quotes the bytes.
+
+A contract made with a value nested too deeply to keep is refused the same way when it is
+made (`call: nested too deeply`); reading such bytes is still `INVALID_CONTRACT`.
 
 `refuse_not_json(value, where)` is that writing refusal on its own, for what will cross
 later: the planner refuses an answer with it (`the report of storage.raw: holds a bytes,

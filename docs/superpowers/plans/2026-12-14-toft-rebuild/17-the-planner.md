@@ -113,3 +113,11 @@ follows" (Features), "Calls between processors"
     inheriting from siblings.
   - Ticket 09 has a note: `vault.secret`'s report reaches `RunStore.finished`, so
     `history_keys` must drop it.
+  - The planner's context is private (`_context`, `_contexts`): a plan hook has the verbs
+    and `planner.module` only, so it cannot dispatch `vault.secret` past `ask`, in explain
+    or not. A test walks a hook's planner and a child's for anything that dispatches.
+  - `schema.frozen(value, where)` refuses a value nested too deeply to keep with the wire's
+    `NOT_JSON` (`call: nested too deeply`) instead of a bare `RecursionError`, so making
+    such a `Call` fails as writing it would; reading such bytes stays `INVALID_CONTRACT`.
+  - Tickets 06 (tenants) and 05 (the architecture checker) are merged in; the checker
+    finds no violation.

@@ -38,7 +38,7 @@ class Call(WireContract):
     params: Mapping[str, Any] = field(repr=False)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "params", frozen(self.params))
+        object.__setattr__(self, "params", frozen(self.params, self.WHERE))
 
     def key(self) -> str:
         """The same text for the same module, operation and params, whatever their order: what
@@ -72,7 +72,7 @@ class Answer(WireContract):
     report: Mapping[str, Any] = field(repr=False)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "report", frozen(self.report))
+        object.__setattr__(self, "report", frozen(self.report, self.WHERE))
 
     def to_dict(self) -> dict[str, Any]:
         return {"call": self.call.to_dict(), "report": json_value(self.report)}
@@ -98,7 +98,7 @@ class DeferredGrant(WireContract):
     ids: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "ids", frozen(self.ids))
+        object.__setattr__(self, "ids", frozen(self.ids, self.WHERE))
 
     def to_dict(self) -> dict[str, Any]:
         return {"call": self.call.to_dict(), "path_under": self.path_under, "ids": dict(self.ids)}
@@ -150,7 +150,7 @@ class Ticket(WireContract):
         if self.planned_at.utcoffset() is None:
             raise ValueError("planned_at is main's local time with its UTC offset")
         for name in ("plugin_versions", "params", "configs"):
-            object.__setattr__(self, name, frozen(getattr(self, name)))
+            object.__setattr__(self, name, frozen(getattr(self, name), self.WHERE))
         for name in ("features", "answers", "children", "deferred"):
             object.__setattr__(self, name, tuple(getattr(self, name)))
 
