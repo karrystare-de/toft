@@ -1,17 +1,25 @@
-"""Tenants as the rest of toft sees them: `TOFT_HOME`, the tenant name rule and a tenant's
-context, the folders a module finds its catalog and files in."""
+"""Tenants as the rest of toft sees them: `TOFT_HOME`, the tenant name rule, a tenant's
+context (the folders a module finds its catalog and files in) and the tenant list
+(`TenantCatalog`, at `TOFT_HOME/tenants.sqlite`), which the tenants module writes."""
 
 from __future__ import annotations
 
 import os
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
+from typing import Self
 
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.catalog import Catalog
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import RESERVED_TEXT, is_reserved
 
 HOME_VARIABLE = "TOFT_HOME"
+TENANT_VARIABLE = "TOFT_TENANT"
+PERSONAL = "personal"  # the owner's own level, kept like a tenant under this reserved name
+LIST_FILE = "tenants.sqlite"
 NAME_RULE = "^[a-z0-9][a-z0-9_-]{0,99}$"
 NAME = re.compile(NAME_RULE)
 NAME_HINT = (
@@ -56,6 +64,13 @@ class TenantContext:
         if self.environment is not None:
             check_name(self.environment, "environment name")
 
+    @classmethod
+    def at(
+        cls, home: Path, name: str, environment: str | None = None, archived: bool = False
+    ) -> Self:
+        """Tenant `name`'s context, its folder at `home/tenants/<name>`."""
+        return cls(name, home / "tenants" / name, environment, archived)
+
     def catalog_path(self, module: str) -> Path:
         """Where `module` keeps its catalog: `catalogs/<module>.sqlite`."""
         return self.root / "catalogs" / f"{module}.sqlite"
@@ -69,3 +84,101 @@ class TenantContext:
     def temp(self) -> Path:
         """The tenant's scratch: temp scopes, session locks."""
         return self.root / "temp"
+
+    @property
+    def folders(self) -> tuple[Path, ...]:
+        """The tenant's folder and the three it holds, as `tenant.create` makes them."""
+        return (self.root, self.root / "catalogs", self.files_root, self.temp)
+
+
+class TenantStatus(StrEnum):
+    ACTIVE = "active"
+    ARCHIVED = "archived"
+
+
+@dataclass(frozen=True)
+class TenantRecord:
+    """One row of the tenant list. Times are ISO 8601 in UTC, to the second."""
+
+    name: str
+    display_name: str | None
+    status: TenantStatus
+    created_at: str
+    archived_at: str | None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "status", TenantStatus(self.status))
+
+    @property
+    def archived(self) -> bool:
+        return self.status is TenantStatus.ARCHIVED
+
+
+class TenantCatalog(Catalog):
+    """The tenant list: one file for the whole home, `TOFT_HOME/tenants.sqlite`. It has no
+    NAME, so `for_tenant` refuses it: no tenant holds a copy."""
+
+    MIGRATIONS = (
+        """CREATE TABLE tenants (
+            name TEXT PRIMARY KEY,
+            display_name TEXT,
+            status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+            created_at TEXT NOT NULL,
+            archived_at TEXT
+        )""",
+    )
+    COLUMNS = "name, display_name, status, created_at, archived_at"
+
+    @classmethod
+    def at(cls, home: Path) -> Self:
+        return cls(home / LIST_FILE)
+
+    def records(self) -> list[TenantRecord]:
+        """Every tenant, personal first, then by name."""
+        return self.query(
+            f"SELECT {self.COLUMNS} FROM tenants ORDER BY name != ?, name",
+            (PERSONAL,),
+            row=TenantRecord,
+        )
+
+    def record(self, name: str) -> TenantRecord | None:
+        return self.one(
+            f"SELECT {self.COLUMNS} FROM tenants WHERE name = ?", (name,), row=TenantRecord
+        )
+
+
+def read_tenants(home: Path) -> list[TenantRecord]:
+    """Every tenant in `home`'s tenant list, personal first; none when there is no list yet.
+    Reading never makes the list, nor `home`."""
+    if not (home / LIST_FILE).exists():
+        return []
+    with TenantCatalog.at(home) as catalog:
+        return catalog.records()
+
+
+def employers(records: Sequence[TenantRecord]) -> list[str]:
+    """The employer tenants' names: every tenant but personal."""
+    return [r.name for r in records if r.name != PERSONAL]
+
+
+def default_tenant(employer_names: Sequence[str]) -> str | None:
+    """The tenant toft takes when none is named: `TOFT_TENANT`, else the only employer
+    tenant (personal is not counted); None when neither picks one."""
+    named = os.environ.get(TENANT_VARIABLE) or None
+    if named is not None:
+        return named
+    return employer_names[0] if len(employer_names) == 1 else None
+
+
+def tenant_not_found(name: str, names: Sequence[str]) -> HandlerError:
+    """TENANT_NOT_FOUND, with the closest name and every tenant, or how to make the first.
+    A name that breaks the rule is not repeated: what was typed may be anything."""
+    shown = f"tenant {name!r}" if NAME.fullmatch(name) else "a tenant of that name"
+    if names:
+        listing = f"Tenants: {', '.join(sorted(names))}."
+        hint = f"{did_you_mean(name.lower(), names)} {listing}".lstrip()
+    else:
+        hint = "Run: toft tenant create NAME"
+    return HandlerError(
+        ErrorCategory.NOT_FOUND, "TENANT_NOT_FOUND", f"{shown} does not exist", hint
+    )
