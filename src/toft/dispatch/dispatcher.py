@@ -11,7 +11,8 @@
   child runs on this Dispatcher and tenant, with `caller` set to the handler's module and
   `parent_run_id` to its run. A `child_only` operation called at the top level is CHILD_ONLY.
   Only the executor's module may dispatch as another module (`HandlerContext.dispatch_for`),
-  to apply a job's writes as the plugin that asked for them; any other is NOT_EXECUTOR.
+  to apply a job's writes as the plugin that asked for them, or get a planner that asks as
+  one (`planner_for`); any other is NOT_EXECUTOR.
 - An archived tenant refuses every S1 and S2 operation (TENANT_ARCHIVED), a child's too.
 - A `runs_in="runtime"` operation has its params built and its run recorded as any call,
   then goes to the executor that one module provides (`ModuleSpec.executor`) instead of to

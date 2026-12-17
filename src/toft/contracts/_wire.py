@@ -43,8 +43,8 @@ def not_json(where: str, found: str | None) -> HandlerError:
 
 
 def refuse_not_json(value: Any, where: str) -> None:
-    """Refuse `value` with NOT_JSON when JSON cannot carry it as it is: a value of another type
-    (a NaN or infinity, a tuple's bytes, a datetime), a key that is not text, or nesting too
+    """Refuse `value` with NOT_JSON when JSON cannot carry it as it is: a NaN or infinity, a
+    value of another type (bytes, a datetime, a set), a key that is not text, or nesting too
     deep. The refusal names a type, never a value."""
     try:
         found = _unwritable(value)
