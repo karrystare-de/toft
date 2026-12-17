@@ -252,6 +252,22 @@ def refuse_non_owner(row: ScopeRow, who: Requester, action: str) -> None:
         raise not_owner(row, who, action)
 
 
+def temp_managed(name: str, action: str) -> HandlerError:
+    """TEMP_MANAGED: a temp scope is storage's; its owner lists and shows it, nothing more."""
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "TEMP_MANAGED",
+        f"{name} is a temp scope: {action} it is storage's alone",
+        "Storage makes a temp scope for a call that needs one and removes it afterwards. "
+        "Look at them with: toft storage list --kind temp, and toft storage show NAME",
+    )
+
+
+def refuse_temp(row: ScopeRow, action: str) -> None:
+    if row.kind == "temp":
+        raise temp_managed(row.name, action)
+
+
 def refuse_module_scope(row: ScopeRow, who: Requester, action: str) -> None:
     """SCOPE_OWNED for renaming, moving or trashing a module's whole scope: its module keeps
     it at its name. A whole lake is the user's to rename, move or trash."""
@@ -555,6 +571,7 @@ def mark(
     validate_text(changes.get("purpose"), "purpose")
     with cat.transaction():
         row = find_scope(cat, validate_scope_name(name))
+        refuse_temp(row, "marking")
         if "alias" in changes:
             if not row.is_lake:
                 raise HandlerError(
@@ -584,6 +601,7 @@ def relocate(
     """Rename or move scope `name` to `new`: its row and folder together, or neither. `under`
     is set for `move` (its hint), None for `rename`."""
     row = find_scope(cat, validate_scope_name(name))
+    refuse_temp(row, "renaming or moving")
     validate_scope_name(new)
     refuse_module_scope(row, who, "rename or move")
     files = tenant.files_root

@@ -10,4 +10,4 @@ from toft.storage.handlers import HANDLERS
 # what the shell completes and a terminal lists for a scope field
 NAMES = {"scope": NameSource("storage.list", key="scopes")}
 
-MODULE = ModuleSpec("storage", StorageConfig, HANDLERS, names=NAMES)
+MODULE = ModuleSpec("storage", StorageConfig, HANDLERS, names=NAMES, doctor="storage.doctor")
