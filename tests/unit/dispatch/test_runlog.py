@@ -10,6 +10,7 @@ import threading
 
 import pytest
 
+from toft.core.sizes import Progress
 from toft.dispatch import runlog
 from toft.dispatch.runlog import MARGIN, Capture, capturing
 
@@ -86,6 +87,41 @@ def test_a_log_that_keeps_nothing_gives_none_and_catches_nothing(monkeypatch):
         assert sys.stderr is stderr
         print("not kept", file=sys.stderr)
     assert capture.log() is None and stderr.getvalue() == "not kept\n"
+
+
+def test_progress_lines_on_a_terminal_land_in_the_log(monkeypatch):
+    """`Progress` writes only to a terminal; there, its lines are in the call's log too."""
+
+    class Terminal(io.StringIO):
+        def isatty(self) -> bool:
+            return True
+
+    monkeypatch.setattr(sys, "stderr", Terminal())
+    capture = Capture(1000)
+    with capturing(capture):
+        progress = Progress(100, every=0)
+        progress.add(50)
+        progress.finish()
+    assert capture.log().text == "copying 50 B of 100 B (50%)\ncopied 50 B\n"
+
+
+def test_calls_on_threads_of_their_own_keep_their_own_lines(monkeypatch):
+    terminal(monkeypatch)
+    logs: dict[str, str] = {}
+
+    def call(name: str) -> None:
+        capture = Capture(1 << 20)
+        with capturing(capture):
+            for i in range(500):
+                sys.stderr.write(f"{name}:{i}\n")
+        logs[name] = capture.log().text
+
+    workers = [threading.Thread(target=call, args=(f"T{n}",)) for n in range(8)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join()
+    assert logs == {f"T{n}": "".join(f"T{n}:{i}\n" for i in range(500)) for n in range(8)}
 
 
 # -- the tee ---------------------------------------------------------------------------------

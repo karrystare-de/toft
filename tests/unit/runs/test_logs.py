@@ -53,6 +53,22 @@ def test_a_logging_handler_made_before_the_first_call_writes_to_the_log(home, mo
     assert terminal.getvalue() == f"logged {MARKER}\n"  # once, as it was written
 
 
+def test_a_logging_handler_made_before_the_session_opened_writes_to_the_log(home, monkeypatch):
+    """An app's handler, made at start-up before `toft.init()`, holds the stream stderr was
+    then: the session points it at its tee while it is open, and back when it closes."""
+    terminal = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", terminal)
+    logger = logging.getLogger("probe")
+    monkeypatch.setattr(logger, "propagate", False)
+    handler = logging.StreamHandler()  # binds the terminal: no session yet
+    monkeypatch.setattr(logger, "handlers", [handler])
+    with toft.init(tenant="acme") as s:
+        s.dispatch("probe.ok", logs=f"logged {MARKER}", token=MARKER)
+        assert log(s)["log"] == "logged <redacted>\n"
+    assert handler.stream is terminal  # put back when the session closed
+    assert terminal.getvalue() == f"logged {MARKER}\n"  # once, as it was written
+
+
 def test_the_session_puts_stderr_back_when_it_closes(home, monkeypatch):
     terminal = io.StringIO()
     monkeypatch.setattr(sys, "stderr", terminal)

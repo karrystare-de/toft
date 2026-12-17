@@ -5,10 +5,12 @@ the owner reaches it; the logs are in test_logs.py."""
 from __future__ import annotations
 
 import json
+import logging
 import os
 import os.path
 import subprocess
 import sys
+import warnings
 from datetime import datetime, timedelta
 
 import pytest
@@ -18,7 +20,12 @@ from toft.cli import main
 from toft.runs import RunsConfig
 from toft.runs.catalog import RunCatalog, pid_alive
 
-from .conftest import MARKER, Login, catalog_bytes, err, ok, rows, runs, show
+from .conftest import LEAK, MARKER, VAULT_SECRET, Login, catalog_bytes, err, ok, rows, runs, show
+
+
+def log(s, run_id: str) -> dict:
+    return ok(s.dispatch("runs.log", run_id=run_id))
+
 
 # -- every dispatch is a run ------------------------------------------------------------------
 
@@ -162,6 +169,48 @@ def test_a_secret_reaches_no_byte_of_the_runs_catalog(s, home):
     data = catalog_bytes(home)
     assert data and MARKER.encode() not in data
     assert MARKER.encode("utf-16-le") not in data
+
+
+def test_no_secret_any_other_way_reaches_the_catalog_or_what_runs_prints(
+    s, home, capsys, monkeypatch
+):
+    """The review's leak probe as a test: logging, a warning, a printed traceback, connection
+    strings in an error and in stderr, a child's secret printed by its parent, and a secret
+    the vault resolved, printed and raised. No byte of the catalog holds any of them, and
+    neither does `toft --json runs show` or `runs log` of any run."""
+    logger = logging.getLogger("probe.leak")
+    monkeypatch.setattr(logger, "propagate", False)  # pytest's own handler keeps no stderr
+    monkeypatch.setattr(logger, "handlers", [logging.StreamHandler()])  # an app's
+
+    def shown(message, category, filename, lineno, file=None, line=None):  # Python's own
+        sys.stderr.write(warnings.formatwarning(message, category, filename, lineno, line))
+
+    monkeypatch.setattr(warnings, "showwarning", shown)  # pytest's records warnings instead
+    with warnings.catch_warnings():
+        warnings.simplefilter("always")
+        res = s.dispatch("probe.leak", token=f"{LEAK}-token")
+    assert res.errors[0].code == "PROBE_DOWN" and VAULT_SECRET in res.errors[0].message
+    capsys.readouterr()
+    printed = ""
+    for run in runs(s, all=True):
+        for command in ("show", "log"):
+            assert main(["--tenant", "acme", "--json", "runs", command, run["run_id"]]) == 0
+            printed += capsys.readouterr().out
+    text = log(s, res.run_id)["log"]
+    assert "logged <redacted>" in text and "warned <redacted>" in text
+    assert "inner <redacted>" in text and "the child's is <redacted>" in text
+    assert "connecting with <redacted>" in text and "<connection string>" in text
+    s.close()
+    assert LEAK not in printed and LEAK.encode() not in catalog_bytes(home)
+
+
+def test_a_child_dispatched_from_an_operations_thread_is_its_child(s):
+    top = s.dispatch("probe.threaded")
+    (child,) = show(s, top.run_id)["children"]
+    assert child["operation"] == "probe.ok"
+    assert show(s, child["run_id"])["parent_run_id"] == top.run_id
+    assert [r["operation"] for r in runs(s)] == ["probe.threaded"]  # never top level
+    assert log(s, top.run_id)["log"] == "from a thread\n"
 
 
 def test_only_short_history_keys_of_a_report_are_kept(s, home):

@@ -181,8 +181,9 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
 - **A call's log.** While a recorded call runs, what it writes to `sys.stderr` still reaches
   the terminal and is copied to its log; its children's lines go to the same log. A session
   puts the tee on `sys.stderr` when it opens and takes it off when it closes (`runlog.hold`,
-  `runlog.release`), so a logging handler made before the first call writes to the tee. The
-  tee is found by identity: never put on twice, and a wrapper a library leaves over it never
+  `runlog.release`), so a logging handler made before the first call writes to the tee; one
+  made before the session opened, writing to stderr, is pointed at a tee while it is on and
+  back after. The tee is found by identity: never put on twice, and a wrapper a library leaves over it never
   doubles a line. The outermost recorded run hands the log to `finished` or `cancelled` as
   a `RunLog(text, written, cut)`: redacted first (`toft.core.redact`, with the secrets of
   every run in the call and what handlers marked secret), then cut to the store's

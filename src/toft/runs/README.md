@@ -73,7 +73,8 @@ reads as the call happened; `toft runs log CHILD` names the run that holds it.
   when a log was pruned, and when a call wrote nothing.
 
 What is written to `sys.stderr` while the call runs is caught, from the session's start: a
-logging handler made before the first call (`logging.basicConfig()`) writes to the log too.
+logging handler writing to stderr (`logging.basicConfig()`) writes to the log too, made
+before the session opened or after.
 A child call made from a thread an operation starts belongs to that operation's run, and
 what the thread writes while the child runs is caught; anything else such a thread writes,
 and a child process writing to the file descriptor itself, reaches the terminal only.

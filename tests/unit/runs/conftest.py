@@ -12,6 +12,9 @@ from __future__ import annotations
 import logging
 import sqlite3
 import sys
+import threading
+import traceback
+import warnings
 from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -30,6 +33,18 @@ from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.session import Session
 
 MARKER = "hunter2-marker-secret"  # a secret: it must reach no byte of the runs catalog
+# secrets no param names, found only by their shape or marked by what resolved them: each
+# holds LEAK, so a test greps for that
+LEAK = "LEAKMARK"
+VAULT_SECRET = f"{LEAK}-vault-resolved"
+CONNECTIONS = (
+    f"host=db.internal port=5432 user=scott password={LEAK}-pg dbname=prod",
+    f"oracle scott/{LEAK}-ora@db:1521/svc",
+    f"postgres://app:{LEAK}@x/y@db.internal/prod",
+    f"DB_PASSWORD={LEAK}-db client_secret={LEAK}-cs PGPASSWORD={LEAK}-pgpw",
+    f"https://acct.blob.core.windows.net/c?sv=1&sig={LEAK}-sas",
+    f"Authorization: Bearer {LEAK}-bearer-0123456789",
+)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -149,7 +164,65 @@ class Stop(_Probe):
         raise KeyboardInterrupt
 
 
-PROBE = ModuleSpec("probe", ModuleConfig, (Ok, Partial, Fail, Boom, Parent, Nest, Secret, Stop))
+class Vault(_Probe):
+    """A fake `vault.secret`: resolves a secret no param holds and marks it secret."""
+
+    name = "probe.vault"
+    child_only = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        self.context.mark_secret(VAULT_SECRET)
+        return Outcome(report={"value": VAULT_SECRET})
+
+
+class Leak(_Probe):
+    """Every other way a careless operation could write a secret down: by logging, a
+    warning, a printed traceback, connection strings in an error, a child's secret printed
+    by its parent, and the vault's secret printed and raised."""
+
+    name = "probe.leak"
+
+    def on_handle(self, request: Request) -> Outcome:
+        token = request.params.token
+        logging.getLogger("probe.leak").error("logged %s", token)  # logging's last resort
+        warnings.warn(f"warned {token}", stacklevel=1)
+        try:
+            raise RuntimeError(f"inner {token}")
+        except RuntimeError:
+            traceback.print_exc()
+        self.context.dispatch("probe.ok", token=f"{token}-child")
+        print(f"the child's is {token}-child", file=sys.stderr)
+        for text in CONNECTIONS:
+            print(f"cannot reach {text}", file=sys.stderr)
+        resolved = self.context.dispatch("probe.vault").report["value"]
+        print(f"connecting with {resolved}", file=sys.stderr)
+        raise HandlerError(
+            ErrorCategory.EXTERNAL,
+            "PROBE_DOWN",
+            f"login {resolved} refused; " + "; ".join(CONNECTIONS),
+            f"check {resolved}",
+        )
+
+
+class Threaded(_Probe):
+    """Run `probe.ok` as a child from a thread of its own."""
+
+    name = "probe.threaded"
+
+    def on_handle(self, request: Request) -> Outcome:
+        worker = threading.Thread(
+            target=self.context.dispatch, args=("probe.ok",), kwargs={"say": "from a thread"}
+        )
+        worker.start()
+        worker.join()
+        return Outcome()
+
+
+PROBE = ModuleSpec(
+    "probe",
+    ModuleConfig,
+    (Ok, Partial, Fail, Boom, Parent, Nest, Secret, Stop, Vault, Leak, Threaded),
+)
 
 
 @pytest.fixture(autouse=True)

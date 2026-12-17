@@ -6,11 +6,13 @@ run").
 - **How it is caught.** `sys.stderr` is a tee while a session is open (`hold`, `release`)
   and while a call keeps a log: what is written still goes where it went (the terminal, the
   notebook's cell), and a copy goes to the log of each call running in the writer's context.
-  A logging handler made after the session opened binds the tee, so its lines are caught
-  too. The tee is found by identity: it is never put on twice, and a wrapper a library puts
-  over it never doubles a line. A thread a handler starts has a context of its own, so what
-  it writes reaches the terminal only; so does what is written to the descriptor itself (a
-  child process's own stderr) rather than `sys.stderr`.
+  A logging handler made after the session opened binds the tee, and one made before it,
+  writing to stderr, is pointed at a tee while it is on: their lines are caught too. The tee
+  is found by identity: it is never put on twice, and a wrapper a library puts over it never
+  doubles a line. A thread a handler starts has a context of its own: what it writes while
+  a child call it made runs is caught (the Dispatcher joins it to the call), anything else
+  reaches the terminal only, as does what is written to the descriptor itself (a child
+  process's own stderr) rather than `sys.stderr`.
 - **What is kept.** Its end, redacted before it is cut. Memory holds the raw end of what was
   written, at most twice the store's `max_log_bytes` and a margin. When the call ends, the
   log is redacted (`toft.core.redact`) with the secrets of every run in the call and what
@@ -22,6 +24,7 @@ run").
 
 from __future__ import annotations
 
+import logging
 import sys
 import threading
 from collections.abc import Iterable, Iterator
@@ -177,12 +180,17 @@ class _Tee:
 class _Stderr:
     """Puts a tee on `sys.stderr` for its first holder and the wrapped stream back after its
     last one, unless something else replaced `sys.stderr` meanwhile. A holder finding
-    `sys.stderr` replaced (a test's capture, a library's wrapper) puts a tee over that."""
+    `sys.stderr` replaced (a test's capture, a library's wrapper) puts a tee over that.
+
+    A logging handler made before the tee went on holds the stream stderr was then: each
+    one writing to that stream, or to the process's own stderr, is pointed at a tee over
+    it while the tee is on, and back after the last holder."""
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._holders = 0
         self._tee: _Tee | None = None
+        self._pointed: list[tuple[logging.StreamHandler[Any], Any, _Tee]] = []
 
     def enter(self) -> None:
         with self._lock:
@@ -195,6 +203,17 @@ class _Stderr:
                 return
             self._tee = _Tee(current)
             sys.stderr = self._tee  # type: ignore[assignment]
+            self._point_handlers(current, self._tee)
+
+    def _point_handlers(self, stream: Any, tee: _Tee) -> None:
+        tees = {id(stream): tee}
+        for handler in _stream_handlers():
+            held = handler.stream
+            if held is not stream and held is not sys.__stderr__:
+                continue
+            to = tees.setdefault(id(held), _Tee(held))
+            _set_stream(handler, to)
+            self._pointed.append((handler, held, to))
 
     def leave(self) -> None:
         with self._lock:
@@ -204,6 +223,34 @@ class _Stderr:
             if sys.stderr is self._tee:
                 sys.stderr = self._tee.stream
             self._tee = None
+            pointed, self._pointed = self._pointed, []
+            for handler, held, to in pointed:
+                if handler.stream is to:  # unless its owner pointed it elsewhere meanwhile
+                    _set_stream(handler, held)
+
+
+def _set_stream(handler: logging.StreamHandler[Any], stream: Any) -> None:
+    """Point `handler` at `stream`. Not `setStream`, which flushes the old stream first:
+    that stream may be closed by now (a test's capture), and closing a session must not
+    fail on it."""
+    handler.acquire()
+    try:
+        handler.stream = stream
+    finally:
+        handler.release()
+
+
+def _stream_handlers() -> list[logging.StreamHandler[Any]]:
+    """Every logging handler, on any logger, that writes to a stream (not a file)."""
+    loggers = [logging.getLogger(), *logging.Logger.manager.loggerDict.values()]
+    found: dict[int, logging.StreamHandler[Any]] = {}
+    for logger in loggers:
+        for handler in getattr(logger, "handlers", ()):  # a PlaceHolder has none
+            if isinstance(handler, logging.StreamHandler) and not isinstance(
+                handler, logging.FileHandler
+            ):
+                found[id(handler)] = handler
+    return list(found.values())
 
 
 _STDERR = _Stderr()
