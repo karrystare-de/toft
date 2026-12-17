@@ -49,7 +49,9 @@ def test_a_tool_readme_comes_from_its_files(tmp_path):
     assert "| `DEMO_USER` | User to log in as. |" in text  # .env and its comments
     assert "| `AUTH_FAILED` | 3 | The user or password is wrong. |" in text  # RULES
     assert "kit bundle demo --mode package --target windows" in text
-    assert "It does not need toft." in text and "toft toolkit bundle demo" in text
+    assert "It does not need toft." in text
+    # toft's toolkit plugin comes later (ticket 78); a README must not promise it today.
+    assert "toft toolkit" not in text
     for heading in ("## How to use it", "## Settings", "## Troubleshooting", "## Common questions"):
         assert heading in text
 

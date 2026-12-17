@@ -173,8 +173,8 @@ values could be committed.
 
 ## What CI runs
 
-- **Toolkit CI** (`.github/workflows/toolkit.yml`), only when something under `toolkit/`
-  changes, on Linux and Windows: lint, the shared block and README checks, and the tests of
+- **Toolkit CI** (`.github/workflows/toolkit.yml`), only when something under `toolkit/`,
+  `toolkit-live.yml` or `.github/scripts/ci_changes.py` changes, on Linux and Windows: lint, the shared block and README checks, and the tests of
   the kits the change touches (`template/changed_items.py` picks them), with the kit contract.
   A change to the kit package or the test harness runs everything; a change in `template/`
   runs the kit's own tests. A `uv.lock` change runs the kits whose packages changed (directly
@@ -183,7 +183,9 @@ values could be committed.
   and Windows and runs it with no network: a tool must stop at `PLACEHOLDER_SETTING` (exit 2)
   and pass `--self-test` (exit 0). Each runner builds and runs four kits at a time, and a
   large change is dealt over up to three runners per system (one per 20 kits). The main CI
-  (`ci.yml`) skips its steps for a change that touches only the toolkit.
+  (`ci.yml`) skips its steps for a change that touches only the toolkit and its workflows;
+  `.github/scripts/ci_changes.py` decides, counting a moved file at both its old and new
+  path, and a test keeps that list and the workflows' path filters in step.
 - **Live checks** (`.github/workflows/toolkit-live.yml`): real servers in containers. Only the
   jobs that run a changed kit, or whose own steps changed, start. Add a job (or a step in the
   job for its family) if your tool's server runs in a container: one good run with `--all`,
@@ -195,5 +197,5 @@ values could be committed.
 
 - **`kit`** (`toolkit/src/toft_kit/`): `kit list`, `show`, `bundle`, `verify`, `cache` and
   `doctor`. It finds kits here when run inside a checkout, or in the copy installed with it.
-- **toft**: its toolkit plugin offers the same commands (`toft toolkit list|show|bundle|...`)
-  through the dispatcher. A new tool needs no change there.
+- **toft** (later): a toolkit plugin will offer the same commands through toft's dispatcher.
+  It is not built yet; when it is, a new tool will need no change there.

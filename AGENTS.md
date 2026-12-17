@@ -15,8 +15,8 @@ request in the conversation conflicts with it, ask, then do what the person says
   the new design. Where the design keeps a behaviour debox built, port debox's code and tests
   to toft's names and shape instead of writing them again, and name the debox commit you
   ported from in your commit message. The design names the two commits that matter.
-- Setup and layout: `README.md`. Once they exist: `toolkit/README.md`,
-  `toolkit/tools/README.md`, `toolkit/template/README.md`, `plugins/README.md`.
+- Setup and layout: `README.md`. The toolkit: `toolkit/README.md`, `toolkit/tools/README.md`,
+  `toolkit/utils/README.md`, `toolkit/template/README.md`. Once it exists: `plugins/README.md`.
 - Read the code you will touch and its tests before you change it. Copy the closest existing
   example (a handler, an adapter, a tool) instead of inventing a new shape.
 

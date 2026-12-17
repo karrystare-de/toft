@@ -10,7 +10,9 @@ The name: a toft is the plot a house and its yard stand on. This one is the owne
 ## Status
 
 Early build. The plan builds toft ticket by ticket; so far there is the repository skeleton
-with its lint, tests and CI, and `toft --version`. toft rebuilds
+with its lint, tests and CI, `toft --version`, and the instant toolkit
+([`toolkit/`](toolkit/README.md)): standalone kits and the `kit` command that bundles them, a
+uv project of its own. toft rebuilds
 [debox](https://github.com/karrystare-de/debox) to a new design, porting debox's code where the
 design keeps it.
 
@@ -31,7 +33,10 @@ uv run pytest -m "not integration and not e2e" -n logical --dist worksteal
   markers `oracle`, `postgres` and `sftp`.
 - Every test gets its own temporary `TOFT_HOME`, and `TOFT_TENANT` is unset, so a test never
   touches your own `TOFT_HOME` and no test sees another's state.
-- CI runs the same lint and tests on Linux, macOS and Windows for every pull request.
+- CI runs the same lint and tests on Linux, macOS and Windows for every pull request. For a
+  change that touches only the toolkit, those steps skip (`.github/scripts/ci_changes.py`
+  decides); the toolkit's own workflow (`.github/workflows/toolkit.yml`) lints, tests and
+  bundles it on Linux and Windows. The toolkit's checks: `toolkit/README.md`.
 
 ## Read
 
@@ -40,3 +45,4 @@ uv run pytest -m "not integration and not e2e" -n logical --dist worksteal
 - [Decision records](docs/adr/): the hard-to-reverse choices and why.
 - [The plan](docs/superpowers/plans/2026-12-14-toft-rebuild.md): the tickets in build order.
 - [AGENTS.md](AGENTS.md): how to work on toft, for people and coding agents.
+- [The instant toolkit](toolkit/README.md): standalone kits and the `kit` command.

@@ -162,8 +162,8 @@ def render(tool: str, notes: str) -> str:
         f"   kit bundle {tool} --mode package --target windows  # carries everything; offline",
         "   ```",
         "",
-        f"   `toft toolkit bundle {tool} ...` does the same through toft. Each zip comes with a "
-        "`.sha256` file; `kit verify <zip>` checks it and says whether the tool changed since.",
+        "   Each zip comes with a `.sha256` file; `kit verify <zip>` checks it and says whether "
+        "the tool changed since.",
         "2. Copy the zip to the machine that must reach the server, and unzip it (on Linux with "
         "`unzip` or `tar`, which keep file modes).",
         "3. Fill in `.env` (see Settings). Leave passwords empty and add `--ask` to type them "

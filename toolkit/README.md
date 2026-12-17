@@ -20,8 +20,8 @@ postgres/
 ```
 
 `kit` lists, shows, bundles and verifies kits as ready-to-copy zips. It needs nothing from
-toft, and no kit imports toft or `toft_kit`. toft offers the same commands through its toolkit
-plugin (`toft toolkit list|show|bundle|verify|cache|doctor`).
+toft, and no kit imports toft or `toft_kit`. A toolkit plugin will later offer the same commands
+inside toft; it is not built yet, so use `kit`.
 
 Where to read next:
 
@@ -64,9 +64,11 @@ existing zip unless you pass `--force`. Zips are named by mode and target:
 With several names (or `--all`) it prints one line per kit and exits 1 if any failed. Each
 zip gets a `<zip>.sha256` file next to it. `kit verify` checks a zip against that checksum,
 refuses one with filled-in settings, and says when the kit has changed in the checkout since
-the zip was built. `kit --json <command>` prints the result as JSON, and `kit doctor
---offline` skips the network checks. Exit codes: 0 ok, 1 a failure while working (a download,
-a kit that did not build), 2 invalid input.
+the zip was built. `--json` (before or after the command) prints the result as JSON, and
+`kit doctor --offline` skips the network checks. Every error comes with a `hint:` that says
+how to fix it, and a misspelt kit name gets the close ones (``Did you mean `postgres`?``). Exit
+codes: 0 ok, 1 a failure while working (a download, a kit that did not build), 2 invalid
+input.
 
 Or install `kit` once and use it from any folder:
 
