@@ -7,6 +7,7 @@ import typing
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
 
@@ -194,6 +195,39 @@ def test_describe_gives_every_public_field_in_order():
         confirm=True,
         positional=False,
     )
+
+
+class Level(StrEnum):
+    LOW = "low"
+    HIGH = "high"
+
+
+@dataclass(frozen=True, kw_only=True)
+class Leveled(Params):
+    level: Level = Level.LOW
+    maybe: Level | None = None
+
+
+def test_a_str_enum_field_takes_its_values_from_any_caller():
+    """A StrEnum is a field's choices as a Literal is (ticket 10's review: Classification),
+    and the field holds the member, whichever way it came."""
+    p = parse(Leveled, {"level": "high", "maybe": Level.LOW})
+    assert p.level is Level.HIGH and p.maybe is Level.LOW
+    assert parse(Leveled, {"level": "high"}, from_cli=True).level is Level.HIGH
+    assert parse(Leveled, {"maybe": "none"}, from_cli=True).maybe is None
+    info = {f.name: f for f in describe(Leveled)}
+    assert info["level"].choices == info["maybe"].choices == (Level.LOW, Level.HIGH)
+    assert sanitize(p) == {"level": "high", "maybe": "low"}
+
+
+def test_a_str_enum_field_refuses_another_value_with_its_choices():
+    with pytest.raises(HandlerError) as e:
+        parse(Leveled, {"level": "hihg"})
+    assert e.value.code == "INVALID_PARAMS"
+    assert "one of low|high" in e.value.message and "hihg" not in e.value.message
+    assert "Set `level` to one of: low, high. Did you mean `high`?" in e.value.hint
+    with pytest.raises(HandlerError):
+        parse(Leveled, {"level": 1})
 
 
 def test_an_optional_literal_has_its_choices_in_describe():

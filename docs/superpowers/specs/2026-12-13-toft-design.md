@@ -149,7 +149,8 @@ and triggers.
 - **Profile:** a vault entry for one connection: platform, settings, secret references,
   connector config values, environment and classification.
 - **Classification:** `public`, `internal`, `confidential` or `restricted`, on scopes, profiles
-  and the data that comes from them.
+  and the data that comes from them. In code it is `toft.core.classification.Classification`,
+  a `StrEnum` in that order; a params field of that type takes the member or its text.
 - **Artifact:** a named thing in the artifacts catalog, with a stable id, a type, common metadata and
   typed links. A **run** is one recorded call; runs are link targets, not artifacts.
 - **Plan and planner:** before a runtime operation runs, main plans it: the features it needs,

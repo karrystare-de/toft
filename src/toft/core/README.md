@@ -109,6 +109,11 @@ FetchParams: unknown parameter `tabel`; `columns`: expected tuple[str, ...], got
 Did you mean `table`? Set `columns` to a list or tuple of str, e.g. `columns=["id"]`. Pass `table` (str). Valid parameters: table, limit, order, columns, password.
 ```
 
+A field's choices are a `Literal` or a `StrEnum` (`Classification`, from
+`toft.core.classification`): the CLI lists and completes either, and a `StrEnum` field takes
+a member or its text from any caller and holds the member
+(`parse(P, {"level": "internal"}).level is Classification.INTERNAL`).
+
 Text becomes an `int`, `float` or `bool` (`true`, `yes`, `1`; `false`, `no`, `0`) only from
 the CLI, with `from_cli=True`. Numbers are ASCII digits with an optional sign (`-5`, `2.5`,
 `1e3`); `١`, `1_000` and spaces stay text and are refused. A `bool` is never taken for an

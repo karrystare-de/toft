@@ -18,8 +18,10 @@ from typing import Any, Literal
 from toft.core.config import (
     Config,
     as_declared,
+    choices_of,
     field_types,
     fix_hint,
+    is_choice,
     is_union,
     matches_type,
     mismatch,
@@ -46,7 +48,8 @@ _BIND_FIELDS = ("binds", "values")
 _SCALARS = (str, int, float, bool, type(None))
 _CONTAINERS = (list, tuple, Sequence, dict, Mapping)
 TYPES_TEXT = (
-    "str, int, float, bool, None, a Literal, a Sequence or Mapping of those (their items may "
+    "str, int, float, bool, None, a Literal or a StrEnum, a Sequence or Mapping of those "
+    "(their items may "
     "be Any), a Config, or an OutsidePath (only the operations the architecture checker "
     "lists take one)"
 )
@@ -136,7 +139,7 @@ def _allowed(annotation: Any, *, item: bool = False) -> bool:
     if isinstance(annotation, type) and issubclass(annotation, Config):
         return True
     origin, args = typing.get_origin(annotation), typing.get_args(annotation)
-    if origin is Literal:
+    if origin is Literal or is_choice(annotation):
         return True
     if is_union(annotation):
         return all(_allowed(a, item=item) for a in args)
@@ -161,12 +164,10 @@ def global_flag_clashes(cls: type[Params]) -> list[str]:
 
 
 def _choices(annotation: Any) -> tuple[Any, ...] | None:
-    """A Literal's values, also when it is optional (`Literal[...] | None`), so the CLI lists
-    and completes them; None for any other type."""
+    """A Literal's values or a StrEnum's members, also when it is optional (`Literal[...] |
+    None`), so the CLI lists and completes them; None for any other type."""
     kept = [a for a in union_members(annotation) if a is not type(None)]
-    if len(kept) == 1 and typing.get_origin(kept[0]) is Literal:
-        return typing.get_args(kept[0])
-    return None
+    return choices_of(kept[0]) if len(kept) == 1 else None
 
 
 def _coerce(value: str, annotation: Any) -> Any:

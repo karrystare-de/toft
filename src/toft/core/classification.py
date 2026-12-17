@@ -4,6 +4,14 @@ that need them."""
 
 from __future__ import annotations
 
-from typing import Literal
+from enum import StrEnum
 
-Classification = Literal["public", "internal", "confidential", "restricted"]
+
+class Classification(StrEnum):
+    """From the least sensitive to the most: the order is the order of strictness. A params
+    field typed `Classification` takes the member or its text (`"internal"`)."""
+
+    PUBLIC = "public"
+    INTERNAL = "internal"
+    CONFIDENTIAL = "confidential"
+    RESTRICTED = "restricted"
