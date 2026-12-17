@@ -178,10 +178,18 @@ worked) next to the steps, info, permissions, warnings and error.
 | 130 | interrupted (Ctrl-C); a `--deadline` that runs out exits 1 with `DEADLINE` |
 
 Each tool's README lists the driver errors it recognises, with the exit code and what to do.
-The tools, one row each (the README generator reads the Checks and Also covers columns):
+The tools, one table per family and one row each (the README generator reads the Checks and
+Also covers columns):
+
+### Databases
 
 | Tool | Checks | Also covers |
 |---|---|---|
+| `postgres` | login, `select 1`, session info, role attributes, database, schema and table privileges | CockroachDB, YugabyteDB, Greenplum, TimescaleDB, AlloyDB, Aurora |
+| `mysql` | login, `select 1`, account info, `SHOW GRANTS`, visible databases | MariaDB, Percona, TiDB, SingleStore, Aurora MySQL |
+| `mssql` | login, `select 1`, login info, server and database roles, `fn_my_permissions` | Azure SQL, Managed Instance, Synapse, Fabric warehouse |
+| `sqlite` | opens the file read-only, `select 1`, pragmas, file access rights | |
+| `duckdb` | opens the file read-only, `select 1`, databases, extensions | MotherDuck (`md:` paths) |
 
 ## Utilities
 
