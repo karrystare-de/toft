@@ -51,3 +51,12 @@ handlers in `src/debox/storage/handlers.py`, and `src/debox/cli/doctor.py` at 12
       choose one.
 - [ ] The storage README explains temp scopes and the sweep, the README explains
       `toft doctor`, and ticket 11 is `Status: done`, criteria ticked.
+
+## Comments
+
+- 2026-12-17, from ticket 37: a project's runs keep their temporary files, and the tools
+  folder `bin/` (the uv and git toft found, when PATH lost their folder), in
+  `tenants/<t>/temp/projects/<scope id>/`. `storage trash` of a whole project discards it,
+  and a `PROJECT_TEMP_LEFT` warning says when it would not go. Add to the sweep a folder in
+  `temp/projects/` whose id names no live project scope (no row, or a row of another kind),
+  so one a trash could not remove, or a crash left, goes too.

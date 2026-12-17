@@ -48,3 +48,13 @@ variables from ticket 37.
   `@last` works, and `--json` prints each result.
 - [ ] The storage README, the help text of each new operation and the ticket's status are
   updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-17, from ticket 37: the project template makes VS Code buttons only for the
+  operations there are (`template.BUTTONS`: lint, format, test). Add `sync`, `lock` and
+  `add` (with a `promptString` input for the package) with their operations, and a test
+  that each button's operation exists. A task already runs toft's own
+  `uv sync --python <.python-version> --project ROOT` first (`projects._Project.run_task`):
+  that sync is the only uv call that gets main's index variables (`UV_INDEX_VARIABLES`), and
+  its output hides them (`projects.index_secrets`). `storage.sync` should be the same call.

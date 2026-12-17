@@ -112,3 +112,15 @@ def as_(d: Dispatcher, module: str, op: str, **args: Any) -> ExecutionResult:
     """Run storage operation `op` as module `module` (a child call), and give its result:
     the stand-in's own result carries the child's report and value, or its error."""
     return d.dispatch(f"{module}.call", op=op, args=args)
+
+
+@pytest.fixture
+def default_home(monkeypatch, tmp_path) -> Path:
+    """TOFT_HOME left unset: toft's home is `.toft` in the user's folder, here a new one."""
+    user = tmp_path / "user"
+    user.mkdir()
+    monkeypatch.delenv("TOFT_HOME")
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(user))
+    assert Path.home() == user
+    return user / ".toft"

@@ -48,6 +48,19 @@ _SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 @dataclass(frozen=True)
+class Filled:
+    """What a setup put in a new scope's folder: what it adds to the report, and how to undo
+    it."""
+
+    report: dict[str, Any]
+    undo: Callable[[], None]
+
+
+# What fills a new scope's folder before its row is committed (a project's template).
+type Setup = Callable[[ScopeRow], Filled]
+
+
+@dataclass(frozen=True)
 class Requester:
     """Who asks storage for something: the module that made the call (`caller`, None for the
     user); the scope names modules keep their own files under (`reserved`: scope name ->
@@ -89,9 +102,14 @@ def validate_scope_name(name: object) -> str:
     return name
 
 
+def lone_surrogate(text: str) -> bool:
+    """Whether `text` holds a lone surrogate: text no catalog or file can keep."""
+    return _SURROGATE.search(text) is not None
+
+
 def validate_text(value: str | None, field: str) -> None:
     """INVALID_PARAMS for text no catalog can keep (a lone surrogate)."""
-    if value and _SURROGATE.search(value):
+    if value and lone_surrogate(value):
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "INVALID_PARAMS",
@@ -457,8 +475,11 @@ def create(
     classification: Classification | None,
     purpose: str | None,
     who: Requester,
+    setup: Setup | None = None,
 ) -> dict[str, Any]:
-    """Make scope `name` of `kind`: its row, then its folder (and lake.toml), or neither."""
+    """Make scope `name` of `kind`: its row, then its folder (and lake.toml), or neither.
+    `setup` fills the new folder (a project's template) while the row is not committed yet;
+    it gives what it adds to the report and how to undo it, which runs if the commit fails."""
     validate_scope_name(name)
     refuse_reserved_kind(kind)
     if alias is not None and kind != "lake":
@@ -470,43 +491,52 @@ def create(
         )
     validate_text(purpose, "purpose")
     files = tenant.files_root
-    with cat.transaction():
-        if cat.scope(name) is not None:
-            free = free_names(name, lambda n: taken(cat, files, n))
-            raise exists_error(
-                name, f"See it: toft storage show {name}, or pick a free name: {', '.join(free)}."
-            )
-        refuse_nested(cat, name)
-        refuse_reserved_name(name, who)
-        folder = checked_folder(tenant, name)
-        if kind == "lake":
-            alias = validate_alias(cat, alias or default_alias(name), name)
-            if _holds_anything(folder):
-                raise HandlerError(
-                    ErrorCategory.CONFLICT,
-                    "LAKE_FOLDER_NOT_EMPTY",
-                    f"{name}'s folder already holds files; a lake holds only its tables",
-                    "Create the lake under another name and write its tables with toft "
-                    "dataset write.",
+    made: list[Path] = []
+    filled: Filled | None = None
+    try:
+        with cat.transaction():
+            if cat.scope(name) is not None:
+                free = free_names(name, lambda n: taken(cat, files, n))
+                raise exists_error(
+                    name,
+                    f"See it: toft storage show {name}, or pick a free name: {', '.join(free)}.",
                 )
-        moment = now()
-        row = ScopeRow(
-            id=new_id(), name=name, kind=kind, status="open", alias=alias,
-            classification=classification, purpose=purpose,
-            owner=LAKE_OWNER if kind == "lake" else None, created_at=moment, updated_at=moment,
-        )  # fmt: skip
-        cat.add(row)
-        adopted = folder.is_dir()
-        made = make_folders(files, folder)
-        try:
+            refuse_nested(cat, name)
+            refuse_reserved_name(name, who)
+            folder = checked_folder(tenant, name)
+            if kind == "lake":
+                alias = validate_alias(cat, alias or default_alias(name), name)
+                if _holds_anything(folder):
+                    raise HandlerError(
+                        ErrorCategory.CONFLICT,
+                        "LAKE_FOLDER_NOT_EMPTY",
+                        f"{name}'s folder already holds files; a lake holds only its tables",
+                        "Create the lake under another name and write its tables with toft "
+                        "dataset write.",
+                    )
+            moment = now()
+            row = ScopeRow(
+                id=new_id(), name=name, kind=kind, status="open", alias=alias,
+                classification=classification, purpose=purpose,
+                owner=LAKE_OWNER if kind == "lake" else None, created_at=moment, updated_at=moment,
+            )  # fmt: skip
+            cat.add(row)
+            adopted = folder.is_dir()
+            made = make_folders(files, folder)
             if kind == "lake":
                 write_lake_toml(tenant, row)
-        except BaseException:
-            undo_folders(made)
-            raise
-    report = describe(tenant, row)
+            if setup is not None:
+                filled = setup(row)
+    except BaseException:  # the row was rolled back: what was made for it goes too
+        if filled is not None:
+            filled.undo()
+        undo_folders(made)
+        raise
+    added = filled.report if filled is not None else {}
+    report = {**describe(tenant, row), **added}
     if adopted:
-        report["note"] = "the folder already existed; what it holds now belongs to this scope"
+        note = "the folder already existed; what it holds now belongs to this scope"
+        report["note"] = f"{note}; {added['note']}" if "note" in added else note
     return report
 
 

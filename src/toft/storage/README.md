@@ -46,7 +46,7 @@ Every storage command takes `--json`, and the shell completes scope names (Tab a
 | Kind | Who makes it | What it is |
 |---|---|---|
 | `folder` | you (`toft storage create NAME`, the default) | A plain folder for your files. |
-| `project` | you (`--kind project`) | A folder for a project; its scaffold and commands come with the projects. |
+| `project` | you (`--kind project`) | Your own code, worked on in VS Code, with its own venv. See Projects. |
 | `lake` | you (`--kind lake`) | The dataset module's tables. See Lakes. |
 | `runtime`, `store` | the runtimes module | A runtime's environment, and the package store. |
 | `temp` | storage, for each call that needs one | A call's scratch, removed afterwards. |
@@ -140,6 +140,134 @@ Windows (Excel, an editor) is `RESOURCE_BUSY`, and everything stays where it was
 whole scope is refused (`SCOPE_OWNED`); a path in a lake is the dataset module's to drop
 (`LAKE_READ_ONLY`).
 
+## Projects
+
+A project is a scope of kind `project` that holds your own code, with its own venv, worked
+on in VS Code. toft runs what the project needs from main (its tasks, lint, format, test
+and git) and records each run. **Nothing in the project can reach toft**: toft is not
+installed in its venv, and every run toft starts there gets a clean set of variables.
+
+```sh
+toft storage create work/fx --kind project
+toft storage create tools/fx --kind project --project '{"kind": "script", "dependencies": ["httpx>=0.27"]}'
+toft storage lint work/fx
+toft storage format work/fx --check
+toft storage test work/fx -- -k rates
+toft storage run work/fx load -- --day 2026-12-01
+toft storage git work/fx status
+```
+
+### The template
+
+`--project` takes a `ProjectConfig` as JSON: `python` (`3.12`), `dependencies`, `tasks`,
+`env`, `secrets`, `purpose`, `classification` and `kind` (`library`, the default,
+`component`, `prototype`, `experiment`, `benchmark` or `script`); `purpose` and
+`classification` also fill the scope's own when the flags leave them out. The project's code
+lives in a package named after the scope's last segment (`work/fx.rates` is `fx_rates`; a
+name Python can't import, a standard module's or a dev tool's gets `p_` in front). It gets:
+
+- `pyproject.toml`: a build setting (hatchling), so `uv sync` installs `src/<package>/` in
+  editable mode; a `dev` group (ruff, pytest, pytest-cov, ipykernel, debugpy, each with a
+  lower bound and a cap on the next major); `[tool.ruff]` (line length 100, `E F I B UP
+  SIM`); `[tool.pytest.ini_options]` (`tests/`, coverage of the package); and
+  `[tool.toft.tasks]` with `lint = "ruff check ."`, `format = "ruff format ."` and
+  `test = "pytest"`. The config's tasks are added next to them and win on a clash;
+- `src/<package>/`, `tests/` (a `conftest.py` and one passing test that imports the package),
+  `notebooks/`, and `inputs/` and `outputs/`, kept as folders but their files git-ignored;
+- `AGENTS.md`, which points coding agents at the context package (`.toft/docs/`) and the
+  project's rules, and `CLAUDE.md`, which imports it;
+- `README.md`, `CHANGELOG.md`, `.editorconfig`, `.python-version` and a `.gitignore` that
+  also ignores `.toft/`;
+- `.vscode/`: `settings.json` (the `.venv` interpreter, Test Explorer on `tests/`, ruff
+  formatting on save, notebooks on the project's venv, caches hidden), `launch.json` (debug
+  the current test file), `tasks.json` (buttons for lint, format and test, each calling
+  `toft` by name from your own PATH, outside the project's venv) and `extensions.json`
+  (Python, Pylance, Ruff, Jupyter). The buttons for sync, lock, adding a package and a debug
+  run, and the "attach" configuration, come with their operations.
+
+Each kind adds its extras: a library a `py.typed` and a CHANGELOG with its first version; a
+script a `[project.scripts]` command for the package's `__main__`; a prototype or an
+experiment a first notebook; a benchmark a `benchmarks/` folder with one benchmark, run by a
+`bench` task. Every file is UTF-8 with `\n` line ends, and none holds a secret: no `.env`,
+no value in `launch.json`.
+
+**The project is given no pointer to toft.** No file git keeps holds a path of the machine:
+no toft command's path, no `TOFT_HOME`, no tenant. The buttons name the tenant (`--tenant`)
+only when toft would not take it by default, and `TOFT_HOME` only when it is set; then
+`.vscode/tasks.json` is this machine's own, git-ignored and left out of the first commit. A
+process running as you could still find toft on disk (its default home is `~/.toft`): real
+isolation is the runtimes' job.
+
+Creation ends with `git init` (without git's template, so the project has no hooks) and one
+first commit of the files toft wrote, made with hooks and fsmonitor off. A folder already at
+the scope's place keeps its files (the report lists them under `kept`); one that already
+holds a git repository keeps it, and gets no commit. git and uv must be installed
+(`NOT_INSTALLED`, with where to get them). A create that fails part-way leaves no scope row,
+no folder and no `.git`.
+
+### Running things in a project
+
+`toft storage run SCOPE TASK [ARGS...]` runs a `[tool.toft.tasks]` entry in the project's
+folder and venv; the words after the task are passed on. toft first runs its own
+`uv sync --python VERSION --project ROOT`, with the version from the project's
+`.python-version` (`3.12` or `3.12.4`; anything else, or no file, is `BAD_PROJECT`), then
+`uv run --no-sync --project ROOT -- COMMAND`. A sync that fails is `SYNC_FAILED`, and no task
+runs.
+`lint` (S0), `format` (S1; `--check` is passed to the task) and `test` (S0) run their tasks
+the same way: `toft storage test SCOPE -- -k name`. Every word after `--` goes to the task,
+options too, and toft's own flags work anywhere before it:
+`toft storage test SCOPE --json -- -k name`. With no task in a
+terminal, `run` lists the tasks and asks which to run; elsewhere it is `TASK_REQUIRED`, whose
+hint names them. An unknown task is `TASK_NOT_FOUND`, with the closest name and the
+`[tool.toft.tasks]` line to add. A task that fails is `TASK_FAILED`; its output goes to
+stderr as it comes, so `--json` keeps stdout for the result. Run history keeps the task and
+its exit code, never the words passed on.
+
+`toft storage git SCOPE ARGS...` (S1) runs the machine's git in the project's folder with
+hooks and fsmonitor off. The first word must be git's command: an option there (`-c`, `-C`)
+is `INVALID_PARAMS`, so nothing can switch the hooks back on. `push` and `pull` use your own
+git setup (its credential helper, your SSH agent): toft stores no git credentials.
+
+A project's own git config is not trusted: one copied in can name commands git runs
+(`diff.external`, a filter's `clean`, `core.sshCommand`, a remote's `uploadpack` and the
+like). Before each call toft lists that config, includes followed (listing runs nothing), and
+refuses with `GIT_CONFIG_RUNS_COMMAND` when it sets a key that runs a command, or includes a
+file from outside the project; the hint names the keys and how to remove them. Your global
+git config stays yours. `diff`, `log` and `show` also get `--no-ext-diff --no-textconv`, and
+git never climbs above the project's folder to a repository it sits in. A `.git` *file*
+that points to a repository elsewhere is not checked beyond its config.
+
+Every run toft starts in a project gets only main's system variables (`PATH`, `HOME`, the
+locale, proxies and the like), with toft's venv and any folder holding a `toft` command taken
+off `PATH`, `UV_NO_CONFIG=1`, and `TEMP`, `TMP` and `TMPDIR` in the tenant's
+`temp/projects/<scope id>/`; then the project's `[tool.toft.env]`. A folder left off `PATH`
+takes its other programs with it: when it held the uv or git toft found (with toft installed
+as a uv tool, `~/.local/bin` holds both toft and uv), the run gets them through
+`temp/projects/<scope id>/bin/` (a link where the system allows one, a copy otherwise), and
+warns `PATH_FOLDER_DROPPED`, naming the folder. Keep toft's command in a folder of its own to
+give runs the folder's other programs. (Git for Windows' `git.exe` finds its install from
+its own place, so a copy of it does not run: keep toft out of git's folder.) uv's index
+variables (`UV_INDEX_URL`, `UV_EXTRA_INDEX_URL`, `UV_INDEX`, `UV_DEFAULT_INDEX`) go only to
+toft's own `uv sync`, never to a task, and a login in their URLs never shows in its output. No `TOFT_*` variable, no
+session token, no `VIRTUAL_ENV`, no `PYTHON*` and no `GIT_*` gets through. `ProjectConfig`
+refuses an `env` or `secrets` name toft reserves (`TOFT_*`, `UV_*`, `PYTHON*`, `LD_*`,
+`DYLD_*`, or one of the system variables) with `INVALID_CONFIG`, and a hand-edited
+`pyproject.toml` that does the same is `BAD_PROJECT`. A project whose `[tool.toft.secrets]`
+asks for secrets is `SECRET_NOT_APPROVED` until you approve them. The project never installs
+from the package store.
+
+These run from an argv list, never through a shell, and only in a project: any other scope,
+a runtime's included, is `NOT_A_PROJECT`. An archived tenant runs nothing in a project, lint
+and test included, as they change its venv and caches. The shell completes project names and
+each project's tasks, and `@last` names the newest project once a module fills it.
+
+Trashing a whole project also discards `temp/projects/<scope id>/`: it holds only caches
+and the tools folder, and a restore makes a new one. One that will not go (a program holds a
+file in it) is a `PROJECT_TEMP_LEFT` warning; the trash is still done.
+
+The boundary prevents mistakes, not hostile code: a project's code runs as you, without a
+sandbox.
+
 ## Config
 
 `StorageConfig` holds what every module's config holds (`scope`, `catalog`); the limits of
@@ -165,3 +293,14 @@ the trash and of copies come with the operations that read them.
 | `FILE_NOT_FOUND` | `trash` of a path that is not there; the hint has the closest name. |
 | `FILE_IN_THE_WAY` | A file sits where a scope's folder, or a group above it, would be. |
 | `RESOURCE_BUSY` | A file to move is open in another program; nothing moved. |
+| `NOT_A_PROJECT` | A project operation on a scope of another kind, a runtime's included. |
+| `NOT_INSTALLED` | git or uv is not on PATH; the hint says where to get it. |
+| `INVALID_CONFIG` | A `ProjectConfig` breaks a rule: a reserved `env` or `secrets` name, a bad task. |
+| `BAD_PROJECT` | The project's `pyproject.toml` breaks a rule of `[tool.toft]`, or its `.python-version` is missing or holds no single version. |
+| `TASK_REQUIRED`, `TASK_NOT_FOUND` | No task given, or one the project lacks; the hint names its tasks. |
+| `SYNC_FAILED` | toft's `uv sync` could not make or sync the project's venv; uv's output is above, and no task ran. |
+| `TASK_FAILED`, `GIT_FAILED` | The task or git exited with an error; its output is above. |
+| `PROJECT_TEMP_LEFT` (warning) | `trash` of a project could not remove its `temp/projects/<scope id>/`; remove it by hand. |
+| `PATH_FOLDER_DROPPED` (warning) | A folder of your `PATH` holds a `toft` command, so runs in a project don't get it; uv and git still reach them. |
+| `GIT_CONFIG_RUNS_COMMAND` | The project's own git config sets a key that runs a command, or includes a file from outside the project; the hint names the keys. |
+| `SECRET_NOT_APPROVED` | The project asks for secrets that are not approved yet. |
