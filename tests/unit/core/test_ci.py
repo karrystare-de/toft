@@ -1,7 +1,7 @@
 """The main CI (.github/workflows/ci.yml): its `test (<os>)` jobs are required checks, so they
 run on every pull request; for a change that touches only the toolkit, which has its own
-workflow (toolkit.yml), they skip their steps. .github/scripts/ci_changes.py decides, with
-real git here."""
+workflow (toolkit.yml), they and the `light main` job skip their steps.
+.github/scripts/ci_changes.py decides, with real git here."""
 
 from __future__ import annotations
 
@@ -26,11 +26,42 @@ ci_changes = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ci_changes)
 
 
-def _steps(text: str) -> list[str]:
-    """The steps of the one job, each as its text."""
-    body = text.split("\n    steps:\n", 1)[1]
-    # Each step starts at its "- "; comment lines before it end the previous chunk.
-    return [s for s in re.split(r"\n(?=      - )", body.strip("\n")) if s.startswith("      - ")]
+def _written_jobs(text: str) -> dict[str, list[str]]:
+    """Each job's steps as written (an alias is its `- *name` line), by the job's id."""
+    body = text.split("\njobs:\n", 1)[1]
+    heads = list(re.finditer(r"^  ([\w-]+):$", body, re.M))
+    jobs = {}
+    for head, after in zip(heads, [*heads[1:], None], strict=True):
+        job = body[head.end() : after.start() if after else len(body)]
+        steps = job.split("\n    steps:\n", 1)[1]
+        # Each step starts at its "- "; comment lines before it end the previous chunk.
+        chunks = re.split(r"\n(?=      - )", steps.strip("\n"))
+        jobs[head[1]] = [s for s in chunks if s.startswith("      - ")]
+    return jobs
+
+
+def _jobs(text: str) -> dict[str, list[str]]:
+    """Each job's steps, each as its text, by the job's id; a `- *name` alias is the text of
+    the step anchored `- &name`, as YAML (and GitHub Actions) reads it."""
+    jobs = _written_jobs(text)
+    anchors = {}
+    for steps in jobs.values():
+        for step in steps:
+            if anchor := re.match(r"      - &([\w-]+)\n", step):
+                anchors[anchor[1]] = step
+    alias = re.compile(r"      - \*([\w-]+)")
+    return {
+        job: [anchors[a[1]] if (a := alias.fullmatch(s)) else s for s in steps]
+        for job, steps in jobs.items()
+    }
+
+
+def _run_lines(step: str) -> list[str]:
+    """The commands a step runs, one per line, without the `run:` key or the comments that
+    end its chunk."""
+    script = step.split("run:", 1)[1]
+    lines = [line.strip() for line in script.splitlines()]
+    return [line for line in lines if line and line not in {"|", ">-"} and line[0] != "#"]
 
 
 def test_the_required_jobs_keep_their_names_and_always_run():
@@ -41,8 +72,9 @@ def test_the_required_jobs_keep_their_names_and_always_run():
     assert not re.search(r"^    if:", CI, re.M)
 
 
-def test_every_step_after_the_scope_check_skips_for_toolkit_only_changes():
-    steps = _steps(CI)
+@pytest.mark.parametrize("job", ["test", "light-main"])
+def test_every_step_after_the_scope_check_skips_for_toolkit_only_changes(job):
+    steps = _jobs(CI)[job]
     scope = next(i for i, step in enumerate(steps) if "id: scope" in step)
     assert "name: Skip toolkit-only changes" in steps[scope]
     assert "ci_changes.py base" in steps[scope] and "ci_changes.py toolkit-only" in steps[scope]
@@ -51,6 +83,38 @@ def test_every_step_after_the_scope_check_skips_for_toolkit_only_changes():
     assert scope == 2
     for step in steps[scope + 1 :]:
         assert SKIP in step, step.splitlines()[0]
+
+
+def test_the_jobs_are_the_tests_and_light_main():
+    assert list(_jobs(CI)) == ["test", "light-main"]
+    assert re.search(r"^    name: light main$", CI, re.M)
+
+
+def test_every_pull_request_checks_the_import_boundary_and_the_plugin_readmes():
+    (step,) = [s for s in _jobs(CI)["test"] if "name: Import boundary and plugin READMEs" in s]
+    assert _run_lines(step) == [
+        "uv run python scripts/architecture.py",
+        "uv run python scripts/gen_plugin_readmes.py --check",
+    ]
+
+
+def test_light_main_starts_with_the_test_jobs_steps_not_a_copy():
+    """The checkout, uv and the scope step are anchored in the test job and aliased here; a
+    local action could not share them, since it cannot run before the checkout."""
+    assert _written_jobs(CI)["light-main"][:3] == [
+        "      - *checkout",
+        "      - *uv",
+        "      - *scope",
+    ]
+    assert _jobs(CI)["light-main"][:3] == _jobs(CI)["test"][:3]
+
+
+def test_light_main_installs_no_extras_at_all_and_imports_every_plugin():
+    install, run = _jobs(CI)["light-main"][3:]
+    assert _run_lines(install) == ["uv sync --locked --all-packages"]  # no --all-extras
+    # --no-sync: uv run would otherwise sync the project before running
+    assert _run_lines(run) == ["uv run --no-sync pytest tests/unit/core/test_light_main.py"]
+    assert (ROOT / "tests" / "unit" / "core" / "test_light_main.py").is_file()
 
 
 # -- .github/scripts/ci_changes.py, with real git -------------------------------------------
@@ -149,6 +213,29 @@ def test_a_rename_counts_both_its_paths(repo, tmp_path, old, new):
     _commit(repo, {}, moves={old: new})
     assert _skip(repo, base, tmp_path) == "skip=false"
     assert ci_changes.changed_paths(base, "HEAD", cwd=repo) == sorted([old, new])
+
+
+def test_a_non_ascii_file_name_counts_as_it_is(repo, tmp_path):
+    """Without -z, git quotes such a name ("toolkit/caf\\303\\251.py")."""
+    base = _git(repo, "rev-parse", "HEAD")
+    _commit(repo, {"toolkit/café.py": "x = 1\n"})
+    assert _skip(repo, base, tmp_path) == "skip=true"
+    assert ci_changes.changed_paths(base, "HEAD", cwd=repo) == ["toolkit/café.py"]
+
+
+def test_with_no_head_the_working_tree_and_untracked_files_count(repo):
+    base = _git(repo, "rev-parse", "HEAD")
+    _commit(repo, {"toolkit/README.md": "# toolkit 2\n"})
+    (repo / "src" / "toft" / "cli.py").write_text("print(2)\n", encoding="utf-8")
+    (repo / "src" / "toft" / "née.py").write_text("", encoding="utf-8")  # untracked
+    (repo / "toolkit" / "tools").joinpath("demo", "demo.py").unlink()
+    got = ci_changes.changed_paths(base, cwd=repo / "src")  # from anywhere in the checkout
+    assert got == [
+        "src/toft/cli.py",
+        "src/toft/née.py",
+        "toolkit/README.md",
+        "toolkit/tools/demo/demo.py",
+    ]
 
 
 def test_a_deleted_file_counts(repo, tmp_path):

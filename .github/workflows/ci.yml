@@ -25,8 +25,10 @@ jobs:
         shell: bash
     steps:
       # The repository uses the SHA-256 object format, which actions/checkout cannot fetch (it
-      # initializes a SHA-1 repository). Check out with git directly.
-      - name: Checkout (SHA-256 repository)
+      # initializes a SHA-1 repository). Check out with git directly. The first three steps are
+      # anchored (&checkout, &uv, &scope) for the light main job to reuse.
+      - &checkout
+        name: Checkout (SHA-256 repository)
         env:
           TOKEN: ${{ github.token }}
         run: |
@@ -38,14 +40,16 @@ jobs:
           git checkout -q --detach FETCH_HEAD
           git log -1 --format='Checked out %H'
       # uv sets up Python 3.12, which the scope step needs on every system.
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - &uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           python-version: "3.12"
           enable-cache: true
       # A change to the toolkit alone is the toolkit workflow's (toolkit.yml). The job still runs,
       # so its required check reports, but every later step is skipped. Without a commit to
       # compare with, nothing is skipped.
-      - name: Skip toolkit-only changes
+      - &scope
+        name: Skip toolkit-only changes
         id: scope
         env:
           TOKEN: ${{ github.token }}
@@ -65,6 +69,11 @@ jobs:
         run: |
           uv run ruff check .
           uv run ruff format --check .
+      - name: Import boundary and plugin READMEs
+        if: steps.scope.outputs.skip != 'true'
+        run: |
+          uv run python scripts/architecture.py
+          uv run python scripts/gen_plugin_readmes.py --check
       # One worker per CPU thread (-n logical; not auto, which counts only physical cores).
       - name: Unit tests
         if: steps.scope.outputs.skip != 'true'
@@ -84,3 +93,25 @@ jobs:
             echo "$changes"
             exit 1
           fi
+
+  # Main with no extras at all, so no driver: every plugin's light part (its MODULE and the
+  # modules beside it) must still import, and the CLI build, as main imports them.
+  light-main:
+    name: light main
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The test job's first three steps, by their anchors: git checks out the SHA-256
+      # repository, and a toolkit-only change skips every step after the scope step. (A local
+      # action could not share them: it cannot run before the checkout.)
+      - *checkout
+      - *uv
+      - *scope
+      - name: Install main with no extras
+        if: steps.scope.outputs.skip != 'true'
+        run: uv sync --locked --all-packages
+      - name: Plugins import without drivers
+        if: steps.scope.outputs.skip != 'true'
+        run: uv run --no-sync pytest tests/unit/core/test_light_main.py

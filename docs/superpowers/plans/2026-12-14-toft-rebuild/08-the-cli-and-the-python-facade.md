@@ -69,3 +69,8 @@ rulings of debox Tasks 14 and 17; debox `src/debox/cli/` (`main`, `render`, `com
   `child_only`, `runs_in`, and whether the params take `dry_run`), as debox's
   `operation_info` did (`runtime/dispatcher.py`). `--help`, completion and the facade's
   signatures read it; hidden and child-only operations stay out of help and completion.
+- 2026-12-17, from ticket 05's review: `tests/unit/core/test_light_main.py` imports every
+  plugin's light part with the drivers refused and runs `toft --help`; the design also has
+  main build completion from the plugins with no driver ("Rules every plugin follows",
+  `test_plugins_import_without_drivers`). When this ticket adds completion, extend that test
+  to build it too, so CI's `light main` job covers it.
