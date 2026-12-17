@@ -54,3 +54,10 @@ at 1291f13. Run logs and the session token on each run are new in toft.
 - 2026-12-17, from ticket 17 (the planner): `planner.profile` child-dispatches
   `vault.secret`, so its result, the secret in its report, reaches `RunStore.finished` like
   any run's. `history_keys` must drop it: `vault.secret` keeps no report key.
+- 2026-12-17, from ticket 08: `@last-run` is filled through `ModuleSpec.shortcuts`, not in
+  `toft.session`. The runs module declares
+  `ModuleSpec(..., shortcuts={"@last-run": Shortcut({"run"}, find)})` (`Shortcut` and
+  `SHORTCUT_WORDS` are in `toft.dispatch`); `find(dispatch, complete)` returns the name the
+  word stands for, dispatching at the level of the call it serves. Registering refuses a word
+  toft lacks (`SHORTCUT_UNKNOWN`) and a second module filling one word (`SHORTCUT_EXISTS`).
+  Until it is filled the word is `NOT_AVAILABLE`, and Tab offers it only once it is.

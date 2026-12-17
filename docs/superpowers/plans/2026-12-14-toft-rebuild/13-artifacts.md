@@ -61,3 +61,14 @@ and `personal:` targets are new in toft.
 - [ ] Every artifacts command takes `--json`; artifact names and types complete in the shell;
       the artifacts README explains types, links, stages and the doctor; ticket
       13 is `Status: done`, criteria ticked.
+
+## Comments
+
+- 2026-12-17, from ticket 08: `@last` is filled through `ModuleSpec.shortcuts`, not in
+  `toft.session`. The artifacts module declares
+  `ModuleSpec(..., shortcuts={"@last": Shortcut(types, find)})` (`Shortcut` and
+  `SHORTCUT_WORDS` are in `toft.dispatch`), `types` being the `complete` types it names;
+  `find(dispatch, complete)` returns the name the word stands for, dispatching at the level
+  of the call it serves. Registering refuses a word toft lacks (`SHORTCUT_UNKNOWN`) and a
+  second module filling one word (`SHORTCUT_EXISTS`). Until it is filled the word is
+  `NOT_AVAILABLE`, and Tab offers it only once it is.

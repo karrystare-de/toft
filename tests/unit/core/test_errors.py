@@ -7,7 +7,7 @@ import pickle
 
 import pytest
 
-from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean, with_names
 
 CATEGORIES = [
     "INVALID_INPUT",
@@ -68,3 +68,9 @@ def test_did_you_mean_names_the_closest_name():
 def test_did_you_mean_is_empty_when_nothing_is_close():
     assert did_you_mean("zzz", ["table", "tables"]) == ""
     assert did_you_mean("table", []) == ""
+
+
+def test_with_names_gives_the_closest_name_and_every_one():
+    said = with_names("s has no 'dmeo'.", "dmeo", ["sessions", "demo"], "Command groups")
+    assert said == "s has no 'dmeo'. Did you mean `demo`? Command groups: demo, sessions."
+    assert with_names("No 'zz'.", "zz", ["b", "a"]) == "No 'zz'. Names: a, b."

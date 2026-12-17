@@ -1,0 +1,241 @@
+"""Shell completion: `toft completion SHELL` prints a script that calls the hidden
+`toft _complete WORDS...` (the words after `toft`, the last one being completed). Names come
+from the operation each `complete` type's module lists them with (`ModuleSpec.names`),
+dispatched with no run recorded. A name list that cannot run (no tenant, say) offers no
+names."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import Protocol
+
+from toft.api import command_groups
+from toft.cli.flags import GLOBALS, TOP_FLAGS, flag, is_bool, operation_flags
+from toft.contracts import ExecutionResult
+from toft.core.errors import HandlerError
+from toft.core.params import FieldInfo, describe, list_type
+from toft.dispatch import SHORTCUT_WORDS, ModuleSpec, NameSource, OperationInfo
+from toft.session import Session, TenantCommands, filling, shortcuts_of
+
+COMPLETION = "completion"  # the command that prints a shell's script
+SHELLS = ("bash", "zsh", "powershell")
+
+SCRIPTS = {
+    "bash": """\
+# toft completion for bash: add `eval "$(toft completion bash)"` to ~/.bashrc
+_toft() {
+    # copy the words before changing IFS: bash 3.2 joins a quoted array slice with IFS
+    local words=("${COMP_WORDS[@]:1:COMP_CWORD}")
+    local IFS=$'\\n'
+    COMPREPLY=($(toft _complete "${words[@]}" 2>/dev/null))
+}
+complete -o default -F _toft toft
+""",
+    "zsh": """\
+# toft completion for zsh: add `eval "$(toft completion zsh)"` to ~/.zshrc (after compinit)
+(( $+functions[compdef] )) || { autoload -U compinit && compinit; }
+_toft() {
+    local -a c
+    c=("${(@f)$(toft _complete "${(@)words[2,CURRENT]}" 2>/dev/null)}")
+    compadd -a c
+}
+compdef _toft toft
+""",
+    "powershell": """\
+# toft completion for PowerShell: add this line to your $PROFILE:
+#   toft completion powershell | Out-String | Invoke-Expression
+Register-ArgumentCompleter -Native -CommandName toft -ScriptBlock {
+    param($wordToComplete, $commandAst, $cursorPosition)
+    $words = @($commandAst.CommandElements | Select-Object -Skip 1 |
+        ForEach-Object { $_.ToString() })
+    if ($wordToComplete -eq '') { $words += '""' }
+    toft _complete @words 2>$null | ForEach-Object {
+        [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
+    }
+}
+""",
+}
+
+
+class Runner(Protocol):
+    """What dispatches a name list: a session, or the tenant commands' runner."""
+
+    def dispatch(self, operation: str, /, **params: object) -> ExecutionResult: ...
+
+    def close(self) -> None: ...
+
+
+@dataclass
+class LazyRunner:
+    """A runner for name lists: `given` (the caller's, which the caller closes), else one
+    `open` makes on first use, which `close()` closes; with neither, none."""
+
+    open: Callable[[], Runner] | None = None
+    given: Runner | None = None
+    _opened: Runner | None = field(default=None, init=False, repr=False)
+
+    def get(self) -> Runner | None:
+        if self.given is not None:
+            return self.given
+        if self._opened is None and self.open is not None:
+            self._opened = self.open()
+        return self._opened
+
+    def close(self) -> None:
+        opened, self._opened = self._opened, None
+        if opened is not None:
+            opened.close()
+
+
+class NameFinder:
+    """The names of each `complete` type, from the operation its module lists them with
+    (`ModuleSpec.names`): a list that needs a tenant runs on `in_tenant`, one that needs none
+    on `tenantless` (the tenant commands' runner, by default). A name list that fails gives
+    no names: a prompt or Tab offers none. `shortcuts` are the shortcut words `specs` fill."""
+
+    def __init__(
+        self,
+        specs: Iterable[ModuleSpec],
+        ops: Iterable[OperationInfo],
+        *,
+        in_tenant: LazyRunner,
+        tenantless: LazyRunner | None = None,
+    ) -> None:
+        specs = tuple(specs)
+        self._sources: dict[str, NameSource] = {k: n for s in specs for k, n in s.names.items()}
+        self._needs_tenant = {o.name: o.needs_tenant for o in ops}
+        self._in_tenant = in_tenant
+        self._tenantless = tenantless if tenantless is not None else LazyRunner(TenantCommands)
+        self.shortcuts = shortcuts_of(specs)
+
+    def names(self, kind: str | None) -> list[str]:
+        source = self._sources.get(kind) if kind else None
+        if source is None:
+            return []
+        needs_tenant = self._needs_tenant.get(source.operation, True)
+        try:
+            runner = (self._in_tenant if needs_tenant else self._tenantless).get()
+            result = runner.dispatch(source.operation) if runner is not None else None
+        except HandlerError:  # no tenant to list them in, say
+            return []
+        if result is None or not result.ok:
+            return []
+        records = result.report.get(source.key) or []
+        wanted = source.where.items()
+        return sorted(
+            str(r[source.field])
+            for r in records
+            if isinstance(r, Mapping)
+            and source.field in r
+            and all(r.get(k) == v for k, v in wanted)
+        )
+
+    def close(self) -> None:
+        """Close the runners it opened itself."""
+        self._in_tenant.close()
+        self._tenantless.close()
+
+
+def values(f: FieldInfo, finder: NameFinder | None) -> list[str]:
+    """What a field takes, to list: a Literal's choices, else the known names of its type."""
+    if f.choices:
+        return [str(c) for c in f.choices]
+    return finder.names(f.complete) if finder is not None else []
+
+
+def _completions(f: FieldInfo, finder: NameFinder) -> list[str]:
+    """Values to offer on Tab: choices, known names and the shortcut words filled for them."""
+    filled = [w for w in SHORTCUT_WORDS if filling(finder.shortcuts, w, f.complete)]
+    return values(f, finder) + filled
+
+
+def _join_equals(words: list[str]) -> list[str]:
+    """bash splits `--mode=lo` into `--mode`, `=`, `lo`: read that as `--mode lo`."""
+    if len(words) >= 2 and words[-1] == "=":
+        words = [*words[:-1], ""]
+    return [w for i, w in enumerate(words) if w != "=" or i == len(words) - 1]
+
+
+def candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) -> list[str]:
+    """What Tab offers for the last of `words`. A name list that cannot run offers no names;
+    anything else is a bug, which `toft _complete` reports in one quiet line."""
+    words = _join_equals(words)
+    cur = words[-1] if words else ""
+    if cur.startswith("--") and "=" in cur:  # zsh / PowerShell keep `--mode=lo` whole
+        name, _, part = cur.partition("=")
+        return [f"{name}={c}" for c in candidates([*words[:-1], name, part], ops, finder)]
+    return [c for c in _candidates(words, ops, finder) if c.startswith(cur)]
+
+
+def typed_tenant(words: list[str]) -> str | None:
+    """The `--tenant` typed among `words` (its last), for the session names are read in."""
+    found = None
+    for before, word in zip(words, words[1:], strict=False):
+        if before == "--tenant":
+            found = word
+    return found
+
+
+def _candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) -> list[str]:
+    *done, cur = words or [""]
+    prev = done[-1] if done else None
+    takes_value = {g.spelled: g for g in GLOBALS if g.takes_value}
+    switches = {g.spelled for g in GLOBALS if not g.takes_value}
+    if prev in takes_value:
+        return finder.names(takes_value[prev].complete)
+    rest, skip = [], False
+    for w in done:
+        if skip:
+            skip = False
+        elif w in takes_value:
+            skip = True
+        elif w not in switches:
+            rest.append(w)
+    tree = command_groups(ops)
+    if not rest:
+        return [*sorted(tree), COMPLETION, *TOP_FLAGS]
+    if rest[0] == COMPLETION:
+        return list(SHELLS) if len(rest) == 1 else []
+    if rest[0] not in tree:
+        return []
+    if len(rest) == 1:  # `fetch-many` is an alias of `fetch_many`: offered once a dash is typed
+        names = tree[rest[0]]
+        return sorted(n.replace("_", "-") for n in names) if "-" in cur else sorted(names)
+    info = tree[rest[0]].get(rest[1].replace("-", "_"))
+    if info is None:
+        return []
+    fields = describe(info.params_cls)
+    valued = {flag(f): f for f in fields if not f.positional and not is_bool(f)}
+    positional = [f for f in fields if f.positional]
+    used, skip = 0, False
+    listed: list[str] = []  # the words a list positional took: not offered again
+    for w in rest[2:]:
+        if skip:
+            skip = False
+        elif w.startswith("-"):
+            skip = w in valued
+        elif used < len(positional):
+            if list_type(positional[used].type) is None:  # a list takes every word after it
+                used += 1
+            else:
+                listed.append(w)
+    if prev in valued:
+        return _completions(valued[prev], finder)
+    if cur.startswith("-"):
+        return operation_flags(info, fields)
+    if used == len(positional):
+        return []
+    return [c for c in _completions(positional[used], finder) if c not in listed]
+
+
+def complete(words: list[str], ops: list[OperationInfo], specs: Iterable[ModuleSpec]) -> list[str]:
+    """`toft _complete WORDS...`: the candidates, read in a session that records no run and
+    no record of itself, opened only when a name list needs a tenant."""
+    tenant = typed_tenant(words)
+    session = LazyRunner(lambda: Session(tenant, record=False, runs=False))
+    finder = NameFinder(specs, ops, in_tenant=session)
+    try:
+        return candidates(words, ops, finder)
+    finally:
+        finder.close()

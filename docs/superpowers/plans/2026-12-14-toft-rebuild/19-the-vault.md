@@ -83,3 +83,12 @@ inline executor
 - [ ] Profile names complete from the artifacts and take `@last`; `--platform` completes from
       the registered platforms; every command takes `--json`; the vault README explains
       profiles, environments, export and import; ticket 19 is `Status: done`, criteria ticked.
+
+## Comments
+
+- 2026-12-17, from ticket 08's review: the CLI completes and prompts names through
+  `ModuleSpec.names`, a `NameSource(operation, key, field, where)` whose operation runs with
+  no params. Profile names will need params (`artifacts.find` with `type="profile"`, say),
+  which `NameSource` cannot pass yet: give it a `params` mapping, passed to that operation,
+  when this ticket makes profile names complete (or give the vault a list operation that
+  needs none).

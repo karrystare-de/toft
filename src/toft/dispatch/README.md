@@ -107,9 +107,17 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`:
 | `connector_configs` | Platform to `ConnectorConfig` class; the plugin that holds a platform owns its feature. |
 | `run_store` | Set by the module that keeps run history (`runs`): its tenant to its `RunStore`. |
 | `executor` | Set by the one module that runs runtime operations (`runtimes`): its context to the `Executor`. |
+| `names` | `complete` type to `NameSource(operation, key, field="name", where={})`: the operation, run with no params, whose report lists that type's names under `key` (each record's `field`, only those matching `where`). The CLI's completion and prompts dispatch it. |
+| `shortcuts` | Shortcut word (`@last`, `@last-run`: `SHORTCUT_WORDS`) to `Shortcut(types, find)`: in a field whose `complete` type is in `types`, the word stands for `find(dispatch, complete)`, which dispatches at the level of the call it serves. The module that keeps what the word names fills it (artifacts `@last`, runs `@last-run`). |
 
 `dispatcher.modules()` gives the registered specs, in the order they were registered. That is
 how storage reads `owns_scope` and the vault finds `connector_configs`.
+
+`dispatcher.operations()` gives one `OperationInfo` per registered operation, in name order:
+its name, module, safety tier, one-line help (the docstring's first line), `params_cls`,
+`needs_tenant`, `hidden`, `child_only`, `runs_in`, and `dry_run` (whether its params take
+one). The CLI's help, shell completion and the facades' signatures read it, and leave out
+the hidden and child-only operations.
 
 `Dispatcher.register(spec)` refuses a spec that breaks a rule, registers nothing of it, and
 says how to fix it:
@@ -124,6 +132,9 @@ says how to fix it:
 | `MODULE_NAME_RESERVED` | The module is named `session`: that is the caller of what a session runs for itself. |
 | `PARAM_NAME_RESERVED` | A param is named `value`, `check` or `from_cli`, which `dispatch` and `context.dispatch` take themselves; or like a global CLI flag (`json`, `tenant`, `environment`, `help`, `version`) without being an option block (a `Config` field). |
 | `EXECUTOR_EXISTS` | A second module sets `executor`. |
+| `NAME_SOURCE_EXISTS` | A second module lists the names of one `complete` type. |
+| `SHORTCUT_UNKNOWN` | A module fills a shortcut word toft does not have. |
+| `SHORTCUT_EXISTS` | A second module fills one shortcut word. |
 | `INVALID_CONFIG` | The config given for the module is not its `config_cls`. |
 
 ## The Dispatcher
@@ -151,7 +162,9 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   refused call is not recorded: nothing ran.
 - **Run history.** Every call that runs is recorded through the injected `RunStore`:
   `started` (with the params sanitized: secret fields and bind values redacted), then
-  `finished` with the result, or `cancelled` when Ctrl-C stops it. `NullRunStore` records
+  `finished` with the result, or `cancelled` when Ctrl-C (or SIGTERM) stops it; the
+  exception then carries the outermost stopped run's id, which `cancelled_run(exc)` reads
+  (the CLI reports that run with `--json`). `NullRunStore` records
   nothing; it serves until the runs module keeps run history. A store that fails never fails
   the call: the result gets a `RUN_NOT_RECORDED` warning.
 - **Bugs.** An unexpected exception in a handler, or in a params class while the params are
@@ -164,8 +177,9 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   with the Dispatcher. With none, the call is `NO_EXECUTOR`.
 - **Session calls.** `session_call(operation, **params)` runs a `child_only` operation for
   the session itself (the `sessions` module's bookkeeping), with the caller `session`.
-  Anything else is `NOT_CHILD_ONLY`. `failed_result(operation, error)` is the result of a
-  call refused before it ran, for a caller that refuses one itself (the session does). A
+  Anything else is `NOT_CHILD_ONLY`. `failed_result(operation, error, run_id=None)` is the
+  result of a call refused before it ran, for a caller that refuses one itself (the session
+  does), under a new run id or a stopped run's. A
   handler reads which session it runs in from `self.context.dispatcher.session_id`.
 - **Closing.** `close()` closes the executor, then shuts every started handler down, and
   returns what failed (`SHUTDOWN_FAILED`). A closed Dispatcher refuses calls with

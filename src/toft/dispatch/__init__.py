@@ -9,6 +9,7 @@ from toft.dispatch.dispatcher import (
     Dispatcher,
     NullRunStore,
     RunStore,
+    cancelled_run,
     failed_result,
     tenant_archived,
 )
@@ -18,17 +19,19 @@ from toft.dispatch.handler import (
     HandlerContext,
     HandlerState,
     HandlerStateError,
+    OperationInfo,
     Outcome,
     Request,
     RunsIn,
     SafetyTier,
     Tenant,
 )
-from toft.dispatch.module import ModuleSpec
+from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec, NameSource, Shortcut
 from toft.dispatch.planner import Plan, Planner, call_of, ticket_params
 
 __all__ = [
     "SESSION_CALLER",
+    "SHORTCUT_WORDS",
     "Dispatcher",
     "Executor",
     "Handler",
@@ -37,7 +40,9 @@ __all__ = [
     "HandlerState",
     "HandlerStateError",
     "ModuleSpec",
+    "NameSource",
     "NullRunStore",
+    "OperationInfo",
     "Outcome",
     "Plan",
     "Planner",
@@ -46,8 +51,10 @@ __all__ = [
     "RunsIn",
     "RuntimeCall",
     "SafetyTier",
+    "Shortcut",
     "Tenant",
     "call_of",
+    "cancelled_run",
     "failed_result",
     "platform_owners",
     "tenant_archived",

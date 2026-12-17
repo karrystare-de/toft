@@ -32,6 +32,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import logging
 import re
@@ -51,13 +52,14 @@ from toft.dispatch.executor import Executor, RuntimeCall
 from toft.dispatch.handler import (
     Handler,
     HandlerContext,
+    OperationInfo,
     Outcome,
     Request,
     RunsIn,
     SafetyTier,
     Tenant,
 )
-from toft.dispatch.module import ModuleSpec
+from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
 from toft.dispatch.planner import Planner
 
 log = logging.getLogger("toft.dispatch")
@@ -141,7 +143,7 @@ class Dispatcher:
         self._runs: ContextVar[tuple[str, ...]] = ContextVar(f"toft-runs-{id(self)}", default=())
         self._closed = False
 
-    # -- registry ---------------------------------------------------------------------
+    # -- registering ------------------------------------------------------------------
 
     def register(self, spec: ModuleSpec) -> None:
         """Register a module and its handlers, or refuse the whole spec."""
@@ -183,6 +185,30 @@ class Dispatcher:
                     f"Only one module may provide the executor, and `{holder}` has it. "
                     f"Remove it from `{spec.name}`.",
                 )
+        for kind in spec.names:
+            holder = next((m.name for m in self._specs.values() if kind in m.names), None)
+            if holder is not None:
+                raise _internal(
+                    "NAME_SOURCE_EXISTS",
+                    f"module {spec.name!r} lists the names of {kind!r}; {holder!r} already does",
+                    f"One module lists each `complete` type's names, and `{holder}` lists "
+                    f"{kind!r}. Remove it from `{spec.name}`, or give the field another type.",
+                )
+        for word in spec.shortcuts:
+            if word not in SHORTCUT_WORDS:
+                raise _internal(
+                    "SHORTCUT_UNKNOWN",
+                    f"module {spec.name!r} fills the shortcut {word!r}, which is none of toft's",
+                    f"Fill one of {', '.join(SHORTCUT_WORDS)}, or leave it out.",
+                )
+            holder = next((m.name for m in self._specs.values() if word in m.shortcuts), None)
+            if holder is not None:
+                raise _internal(
+                    "SHORTCUT_EXISTS",
+                    f"module {spec.name!r} fills {word}; {holder!r} already does",
+                    f"One module fills each shortcut, and `{holder}` fills {word}. Remove it "
+                    f"from `{spec.name}`.",
+                )
         config = self._configs.get(spec.name)
         if config is not None and not isinstance(config, spec.config_cls):
             raise HandlerError(
@@ -197,6 +223,12 @@ class Dispatcher:
         `owns_scope` from them, the vault `connector_configs`)."""
         with self._lock:
             return list(self._specs.values())
+
+    def operations(self) -> list[OperationInfo]:
+        """One record per registered operation, in name order, hidden and child-only ones
+        included: the CLI's help, shell completion and the facades read them."""
+        with self._lock:
+            return [_operation_info(h) for _, h in sorted(self._ops.items())]
 
     def executor_module(self) -> str | None:
         """The name of the module whose spec provides the executor, if any."""
@@ -319,6 +351,9 @@ class Dispatcher:
         except BaseException as exc:  # Ctrl-C, SIGTERM: the run did not finish
             reason = type(exc).__name__
             self._record("cancelled", lambda: self._store.cancelled(run_id, reason))
+            # each level names its run on the way out, so the outermost run's id is left
+            with contextlib.suppress(AttributeError):
+                exc.toft_run_id = run_id  # type: ignore[attr-defined]
             raise
         finally:
             self._runs.reset(token)
@@ -426,7 +461,7 @@ class Dispatcher:
             self._check_open()
             if self._executor is None:
                 module = self.executor_module()
-                if module is None:  # the preflight found one; only a racing registry gets here
+                if module is None:  # the preflight found one; only a racing register gets here
                     raise _no_executor(None)
                 self._executor = self._specs[module].executor(self._context(module))
             return self._executor
@@ -601,6 +636,23 @@ class Dispatcher:
             log.warning("%s: %s", issue.code, issue.message)
 
 
+def _operation_info(handler: type[Handler]) -> OperationInfo:
+    """The record of one handler class, as `Dispatcher.operations()` gives it."""
+    lines = (handler.__doc__ or "").strip().splitlines()
+    return OperationInfo(
+        name=handler.name,
+        module=handler.module,
+        safety_tier=handler.safety_tier,
+        help=lines[0].strip() if lines else "",
+        params_cls=handler.params_cls,
+        needs_tenant=handler.needs_tenant,
+        hidden=handler.hidden,
+        child_only=handler.child_only,
+        runs_in=handler.runs_in,
+        dry_run=any(f.name == "dry_run" for f in dataclasses.fields(handler.params_cls)),
+    )
+
+
 def tenant_archived(name: str, operation: str) -> HandlerError:
     """An archived tenant refuses `operation`, which could change it (any tier but S0)."""
     return HandlerError(
@@ -641,10 +693,18 @@ def _unexpected(run_id: str, operation: str, exc: BaseException) -> Issue:
     )
 
 
-def failed_result(operation: str, error: HandlerError) -> ExecutionResult:
+def failed_result(
+    operation: str, error: HandlerError, *, run_id: str | None = None
+) -> ExecutionResult:
     """The result of a call refused before it ran: failed with `error`, under a new run id
-    (nothing was recorded under it)."""
-    return _failed(new_id(), operation, error)
+    (nothing was recorded under it), or the `run_id` of a run that was stopped."""
+    return _failed(run_id or new_id(), operation, error)
+
+
+def cancelled_run(exc: BaseException) -> str | None:
+    """The id of the outermost run `exc` (Ctrl-C, SIGTERM) stopped, as recorded `cancelled`;
+    None when it stopped no run (it came before one started)."""
+    return getattr(exc, "toft_run_id", None)
 
 
 def _failed(run_id: str, operation: str, exc: HandlerError) -> ExecutionResult:

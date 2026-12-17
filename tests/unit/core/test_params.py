@@ -18,9 +18,13 @@ from toft.core.params import (
     GLOBAL_FLAG_NAMES,
     FieldInfo,
     Params,
+    cli_mismatch,
+    cli_value,
     describe,
     global_flag_clashes,
     is_option_block,
+    list_type,
+    pairs_type,
     parse,
     sanitize,
 )
@@ -612,3 +616,107 @@ def test_a_field_named_like_a_global_cli_flag_clashes_unless_it_is_an_option_blo
     assert global_flag_clashes(P) == []
     assert is_option_block(Opts | dict) and is_option_block(Opts)
     assert not is_option_block(dict) and not is_option_block(str | None)
+
+
+# -- several values and KEY=VALUE words from the CLI ------------------------------------------
+
+
+def test_cli_list_fields_take_several_values():
+    """A repeated flag or several positional words reach a list field as a list of words."""
+    p = parse(P, {"table": "t", "tags": ["x", "y"], "ids": ["1", "2"]}, from_cli=True)
+    assert p.tags == ["x", "y"] and p.ids == (1, 2)  # each word as the item type, in its type
+    assert parse(P, {"table": "t", "binds": ["a"]}, from_cli=True).binds == ("a",)
+    # one value: a plain word is one item; a JSON list or `none` still works
+    assert parse(P, {"table": "t", "tags": ["x"]}, from_cli=True).tags == ["x"]
+    assert parse(P, {"table": "t", "tags": "x"}, from_cli=True).tags == ["x"]  # a prompt
+    assert parse(P, {"table": "t", "tags": ['["x", "y"]']}, from_cli=True).tags == ["x", "y"]
+    assert parse(P, {"table": "t", "ids": "[3, 4]"}, from_cli=True).ids == (3, 4)
+    assert parse(P, {"table": "t", "tags": ["none"]}, from_cli=True).tags is None
+    e = err({"table": "t", "ids": ["1", "x"]}, from_cli=True)
+    assert "`ids`" in e.message and "once per value" in e.hint and "JSON" not in e.hint
+    err({"table": "t", "ids": ["1", "2"]})  # words become numbers only from the CLI
+
+
+def test_cli_mapping_with_int_values_is_still_one_json_object():
+    e = err({"table": "t", "opts": "x"}, from_cli=True)
+    assert "--opts KEY=VALUE" in e.hint and "--opts '{" in e.hint
+    assert parse(P, {"table": "t", "opts": ['{"a": 1}']}, from_cli=True).opts == {"a": 1}
+    assert parse(P, {"table": "t", "opts": ["a=1", "b=2"]}, from_cli=True).opts == {"a": 1, "b": 2}
+
+
+def test_cli_mapping_takes_key_value_words():
+    """A mapping with text keys takes KEY=VALUE words (a repeated flag), as cmd.exe and
+    PowerShell 5.1 can't pass JSON: each VALUE is read as JSON when it is JSON, else as
+    text. One JSON object still works."""
+    words = ["host=db1", "port=1521", "ssl=true", 'code="01"', "path=a=b", "empty="]
+    got = parse(Pairs, {"settings": words}, from_cli=True).settings
+    assert got == {
+        "host": "db1", "port": 1521, "ssl": True, "code": "01", "path": "a=b", "empty": ""
+    }  # fmt: skip
+    assert parse(Pairs, {"settings": ['{"host": "db2"}']}, from_cli=True).settings == {
+        "host": "db2"
+    }
+    assert parse(Pairs, {"settings": "port=1"}, from_cli=True).settings == {"port": 1}  # a prompt
+    assert parse(Pairs, {"anything": ["keys=[1,2]"]}, from_cli=True).anything == {"keys": [1, 2]}
+    assert parse(Pairs, {"anything": ["none"]}, from_cli=True).anything is None
+    assert parse(Pairs, {"settings": ["x=NaN"]}, from_cli=True).settings == {"x": "NaN"}
+    assert parse(Pairs, {"settings": [" host =db3"]}, from_cli=True).settings == {"host": "db3"}
+
+
+def test_cli_mapping_keeps_the_text_of_a_value_json_would_change():
+    """A VALUE is read as JSON only when it reads back the same: `3.10` (a version), `1e3`,
+    `01`, `-0` and `True` stay text, so nothing is changed without a word."""
+    words = ["python=3.10", "v=1e3", "zero=01", "neg=-0", "flag=True", "big=1e400", "f=2.5"]
+    words += ["ok=true", "n=1521", "neg1=-1"]
+    got = parse(Pairs, {"settings": words}, from_cli=True).settings
+    assert got == {
+        "python": "3.10", "v": "1e3", "zero": "01", "neg": "-0", "flag": "True",
+        "big": "1e400", "f": 2.5, "ok": True, "n": 1521, "neg1": -1,
+    }  # fmt: skip
+    anything = ["xs=[3.10, 1]", "ys=[1,2]", 'obj={"v": 1.50}', 'o2={"v":1.5}', "nil=null"]
+    assert parse(Pairs, {"anything": anything}, from_cli=True).anything == {
+        "xs": "[3.10, 1]",
+        "ys": [1, 2],
+        "obj": '{"v": 1.50}',
+        "o2": {"v": 1.5},
+        "nil": None,
+    }
+
+
+def test_cli_mapping_keeps_json_nested_too_deep_to_read_as_text():
+    """JSON nested past Python's recursion limit raises RecursionError, no ValueError: it is
+    kept as the text, as any value JSON can't read, never a crash."""
+    deep = "[" * 100_000 + "]" * 100_000
+    got = parse(Pairs, {"anything": [f"deep={deep}", "n=1"]}, from_cli=True).anything
+    assert got == {"deep": deep, "n": 1}
+    with pytest.raises(HandlerError) as e:  # one word: read as the whole mapping, then refused
+        parse(Pairs, {"anything": deep}, from_cli=True)
+    assert e.value.code == "INVALID_PARAMS"
+
+
+@pytest.mark.parametrize("words", [["host"], ["=s3cret"], ["host=s3cret", "port"], ["ok=[1]"]])
+def test_cli_mapping_refuses_other_words_with_both_forms_in_the_hint(words):
+    with pytest.raises(HandlerError) as e:
+        parse(Pairs, {"settings": words}, from_cli=True)
+    assert e.value.code == "INVALID_PARAMS" and "`settings`" in e.value.message
+    assert "--settings KEY=VALUE" in e.value.hint and "--settings '{" in e.value.hint
+    assert "s3cret" not in e.value.message + e.value.hint  # values are never echoed
+
+
+def test_list_and_pairs_types_say_how_the_cli_takes_a_field():
+    assert list_type(tuple[int, ...]) == tuple[int, ...]
+    assert list_type(list[str] | None) == list[str]
+    assert list_type(Sequence[str]) == Sequence[str]
+    assert list_type(str) is None and list_type(Mapping[str, int]) is None
+    assert pairs_type(Mapping[str, int]) == Mapping[str, int]
+    assert pairs_type(dict[str, Any] | None) == dict[str, Any]
+    assert pairs_type(Mapping[int, str]) is None  # keys that are no text: JSON only
+    assert pairs_type(Opts | None) is None  # an option block takes JSON
+
+
+def test_cli_value_and_cli_mismatch_read_words_as_the_cli_does():
+    assert cli_value(["1", "2"], tuple[int, ...]) == (1, 2)
+    assert cli_value("7", int) == 7
+    assert cli_mismatch("7", int) is None
+    assert cli_mismatch("seven", int) == "expected int"
+    assert cli_mismatch("a=1", Mapping[str, int]) is None

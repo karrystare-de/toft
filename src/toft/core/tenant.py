@@ -220,6 +220,17 @@ def _named(name: str, otherwise: str) -> str:
     return f"tenant {name!r}" if TENANT_NAME.fullmatch(name) else otherwise
 
 
+def locked_out(locked: str, fix: str) -> HandlerError:
+    """TENANT_LOCKED: `TOFT_TENANT` holds this process to `locked` (repeated only when it
+    follows the name rule), and `fix` says how to reach another tenant."""
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "TENANT_LOCKED",
+        f"this process works only in {_named(locked, 'the tenant TOFT_TENANT names')}",
+        fix,
+    )
+
+
 def tenant_not_found(name: str, names: Sequence[str]) -> HandlerError:
     """TENANT_NOT_FOUND, with the closest name and every tenant, or how to make the first."""
     if names:
@@ -278,10 +289,8 @@ def resolve_tenant(home: Path, requested: str | None = None) -> TenantContext:
     other tenant (TENANT_LOCKED). Resolving makes nothing."""
     locked = locked_tenant()
     if requested and locked and requested != locked:
-        raise HandlerError(
-            ErrorCategory.PERMISSION,
-            "TENANT_LOCKED",
-            f"this process works only in {_named(locked, 'the tenant TOFT_TENANT names')}",
+        raise locked_out(
+            locked,
             f"{TENANT_VARIABLE} is set: leave the tenant out, or start a new process without "
             f"{TENANT_VARIABLE} to work in another tenant.",
         )
