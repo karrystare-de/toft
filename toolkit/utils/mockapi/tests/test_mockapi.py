@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 import json
-import socket
 import threading
 import urllib.error
 import urllib.request
 
 import pytest
 
-from listen_checks import refuse_bind
+from listen_checks import refuse_bind, run_on_a_taken_port
 from ports import reported_port
 from tool_harness import load_util
 
@@ -113,12 +112,8 @@ def test_delay_range():
 
 
 def test_port_in_use(fixtures, capsys):
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        sock.listen()
-        port = sock.getsockname()[1]
-        code = ma.main(["--json", str(fixtures), "--port", str(port), "--duration", "0.2"], {})
-    data = json.loads(capsys.readouterr().out.splitlines()[-1])
+    argv = ["--json", str(fixtures), "--port", "{port}", "--duration", "0.2"]
+    code, data = run_on_a_taken_port(ma.main, argv, capsys)
     assert code == 1 and data["error"]["code"] == "PORT_IN_USE"
 
 

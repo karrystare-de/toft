@@ -43,7 +43,7 @@ def test_people_are_consistent_within_a_row(capsys):
 
 def test_mst_check_digit_is_valid(capsys):
     for row in rows_of(["--col", "m=mst", "--rows", "300"], capsys):
-        assert len(row["m"]) == 10 and fd.mst_check(row["m"][:9]) == int(row["m"][9])
+        assert len(row["m"]) == 10 and fd.mst_check_digit(row["m"][:9]) == int(row["m"][9])
 
 
 def test_seed_repeats_and_ranges_hold(capsys):

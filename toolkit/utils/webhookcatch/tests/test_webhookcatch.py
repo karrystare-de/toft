@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 import json
-import socket
 import threading
 import urllib.request
 
 import pytest
 
-from listen_checks import refuse_bind
+from listen_checks import refuse_bind, run_on_a_taken_port
 from ports import reported_port
 from tool_harness import load_util
 
@@ -77,12 +76,8 @@ def test_duration_stops_without_requests(capsys):
 
 
 def test_port_in_use(capsys):
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        sock.listen()
-        port = sock.getsockname()[1]
-        code = wc.main(["--json", "--port", str(port), "--duration", "0.2"], {})
-    data = json.loads(capsys.readouterr().out.splitlines()[-1])
+    argv = ["--json", "--port", "{port}", "--duration", "0.2"]
+    code, data = run_on_a_taken_port(wc.main, argv, capsys)
     assert code == 1 and data["error"]["code"] == "PORT_IN_USE"
 
 

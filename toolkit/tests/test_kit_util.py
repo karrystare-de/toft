@@ -586,6 +586,34 @@ def test_open_url_passes_the_timeout_and_the_tls_context(monkeypatch):
     ]
 
 
+def test_open_url_takes_handlers_for_one_request(monkeypatch):
+    import urllib.request
+
+    seen = []
+
+    class Opener:
+        def open(self, request, timeout):
+            seen.append((request, timeout))
+            return "ok"
+
+    def build_opener(*handlers):
+        seen.append(handlers)
+        return Opener()
+
+    monkeypatch.setattr(urllib.request, "build_opener", build_opener)
+    route = urllib.request.ProxyHandler({})
+    context = ssl.create_default_context()
+    assert ku.open_url("https://h/", 5.0, context, (route,)) == "ok"
+    (handlers, call) = seen
+    assert handlers[0] is route and handlers[1]._context is context
+    assert call == ("https://h/", 5.0)
+
+
+def test_failure_reason_reads_a_driver_message_given_in_bytes():
+    exc = RuntimeError(208, b"Invalid object name 'x'.\nGeneral error\n")
+    assert ku.failure_reason(exc) == "RuntimeError: 208 Invalid object name 'x'."
+
+
 def test_read_url_returns_any_http_answer_and_lets_a_network_failure_through(monkeypatch):
     import io
     import urllib.error
@@ -600,7 +628,7 @@ def test_read_url_returns_any_http_answer_and_lets_a_network_failure_through(mon
         ),
         "http://down/": lambda: (_ for _ in ()).throw(ConnectionRefusedError("refused")),
     }
-    monkeypatch.setattr(ku, "open_url", lambda request, timeout: answers[request]())
+    monkeypatch.setattr(ku, "open_url", lambda request, timeout, *rest: answers[request]())
     assert ku.read_url("http://ok/", 2.0) == (200, b"fine")
     assert ku.read_url("http://busy/", 2.0) == (503, b"later")
     with pytest.raises(ConnectionRefusedError):

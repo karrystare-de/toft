@@ -198,20 +198,32 @@ def clip(text: str, secrets: Sequence[str], limit: int = 200) -> str:
 
 
 def failure_reason(exc: BaseException, secrets: Sequence[str] = ()) -> str:
-    """'<Type>: <first line>' of a non-fatal failure, for a warning; scrubbed, then cut."""
-    return clip(f"{type(exc).__name__}: {exc}", secrets)
+    """'<Type>: <first line>' of a failure, for a warning or a message; scrubbed, then cut. A
+    driver that gives its message as bytes (pymssql) shows the text, not its repr."""
+    if any(isinstance(arg, bytes) for arg in exc.args):
+        text = " ".join(
+            arg.decode("utf-8", "replace") if isinstance(arg, bytes) else str(arg)
+            for arg in exc.args
+        )
+    else:
+        text = str(exc)
+    return clip(f"{type(exc).__name__}: {text}", secrets)
 
 
-def header_pairs(items: Sequence[str], report: Report, code: str = "BAD_INPUT") -> dict[str, str]:
-    """HTTP headers given as 'Name: value', one per item (each --header). The value of a
-    header whose name carries a secret (see secret_name) is scrubbed, and so is the credential
-    after an auth scheme: an error may echo either."""
+def header_pairs(
+    items: Sequence[str], report: Report, code: str = "BAD_INPUT", setting: str = ""
+) -> dict[str, str]:
+    """HTTP headers given as 'Name: value', one per item (each --header, or each of
+    ``setting``'s values, which the hint names). The value of a header whose name carries a
+    secret (see secret_name) is scrubbed, and so is the credential after an auth scheme: an
+    error may echo either."""
     headers: dict[str, str] = {}
     for item in items:
         name, sep, value = item.partition(":")
         if not sep or not name.strip():
+            where = f" in --header or {setting}" if setting else ""
             raise bad_input(code, f"Cannot read the header {name.strip()[:40]!r}.",
-                            "Write each header as 'Name: value'.")  # fmt: skip
+                            f"Write each header as 'Name: value'{where}.")  # fmt: skip
         name, value = name.strip(), value.strip()
         headers[name] = value
         if secret_name(name):
@@ -406,23 +418,41 @@ def human_size(size: float) -> str:
     return f"{size:.1f} TB"
 
 
-def open_url(request: Any, timeout: float, context: ssl.SSLContext | None = None) -> Any:
-    """urllib's urlopen under one name, so a test can stand in for the network."""
+def open_url(
+    request: Any,
+    timeout: float,
+    context: ssl.SSLContext | None = None,
+    handlers: Sequence[Any] = (),
+) -> Any:
+    """urllib's urlopen under one name, so a test can stand in for the network. ``handlers``
+    (a ProxyHandler for one proxy, a redirect handler that follows none) join urllib's own
+    for this request."""
     import urllib.request  # most utilities never open a URL: keep it off the start-up path
 
-    return urllib.request.urlopen(request, timeout=timeout, context=context)  # noqa: S310
+    if not handlers:
+        return urllib.request.urlopen(request, timeout=timeout, context=context)  # noqa: S310
+    https = urllib.request.HTTPSHandler(context=context)
+    return urllib.request.build_opener(*handlers, https).open(request, timeout=timeout)
 
 
-def read_url(request: Any, timeout: float) -> tuple[int, bytes]:
+def read_url(
+    request: Any,
+    timeout: float,
+    context: ssl.SSLContext | None = None,
+    handlers: Sequence[Any] = (),
+) -> tuple[int, bytes]:
     """The status and body of any HTTP answer, error statuses included; a network failure
     (no answer at all) raises OSError or ValueError."""
     import urllib.error
 
     try:
-        with open_url(request, timeout) as response:
+        with open_url(request, timeout, context, handlers) as response:
             return response.status, response.read()
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read()
+        try:
+            return exc.code, exc.read()
+        finally:
+            exc.close()
 
 
 def read_utf8(path: Path, setting: str = "") -> str:

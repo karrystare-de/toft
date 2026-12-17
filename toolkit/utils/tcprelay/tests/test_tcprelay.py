@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+from listen_checks import run_on_a_taken_port
 from ports import closed_port, serve_on_unused_port
 from tool_harness import load_util
 
@@ -154,14 +155,7 @@ def test_refused_binds_name_tcprelay_listen(error, port, code, exit_code):
 
 def test_port_in_use_exits_1(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(tr, "DEFAULT_ENV", tmp_path / "none")
-    holder = socket.socket()
-    holder.bind(("127.0.0.1", 0))
-    holder.listen(1)
-    try:
-        code = tr.main(["--json", f"127.0.0.1:{holder.getsockname()[1]}", "x:1"], {})
-    finally:
-        holder.close()
-    data = json.loads(capsys.readouterr().out.splitlines()[-1])
+    code, data = run_on_a_taken_port(tr.main, ["--json", "127.0.0.1:{port}", "x:1"], capsys)
     assert code == 1 and data["error"]["code"] == "PORT_IN_USE"
 
 

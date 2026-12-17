@@ -47,7 +47,8 @@ Names are unique across `tools/` and `utils/`: `kit` refuses a name used in both
    - a file the utility writes goes through `with write_atomic(path) as staging:`, so a
      reader never sees half of it; `parse_duration`, `short_duration` and `human_size` read
      and print durations and sizes the same way everywhere; `open_url` and `read_url` are the
-     only way to the network over HTTP, so a test can stand in for it;
+     only way to the network over HTTP, so a test can stand in for it (pass `handlers` for
+     one proxy or no redirects, `context` for TLS settings);
    - read a text file with `read_utf8(path)`: a file in another encoding stops with
      `NOT_UTF8` (list it in `ERRORS`) instead of a `UnicodeDecodeError`; read CSV with the
      `csv` module only after `wide_csv_fields()` (the csv fields block), or a field over

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import socket
+import subprocess
+import sys
+import time
 
 import pytest
 
@@ -173,3 +176,37 @@ def test_no_ping_and_no_port_exits_2(monkeypatch, capsys):
     fake_commands(monkeypatch, {})
     code, data, _ = run_util(np, ["127.0.0.1", "--no-trace"], {}, capsys)
     assert (code, data["error"]["code"]) == (2, "MISSING_PORTS")
+
+
+INTERRUPTED_RUN = """
+import _thread, importlib.util, sys, threading, time
+spec = importlib.util.spec_from_file_location("netpath_under_test", sys.argv[1])
+netpath = sys.modules[spec.name] = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(netpath)
+threading.Timer(0.5, _thread.interrupt_main).start()
+started = time.monotonic()
+try:
+    netpath.run_command([sys.executable, "-c", "import time; time.sleep(20)"], 60)
+except KeyboardInterrupt:
+    print(f"stopped after {time.monotonic() - started:.1f}")
+"""
+
+
+def test_ctrl_c_stops_a_long_command_at_once():
+    """Ctrl-C reaches Python only between steps: one long wait on the child held it for the
+    whole ping or trace (16 s seen on Windows)."""
+    done = subprocess.run(
+        [sys.executable, "-c", INTERRUPTED_RUN, np.__file__],
+        capture_output=True, text=True, timeout=60, check=False,
+    )  # fmt: skip
+    assert done.stdout.startswith("stopped after"), done.stdout + done.stderr
+    assert float(done.stdout.split()[-1]) < 5
+
+
+def test_run_command_returns_output_and_stops_at_its_timeout():
+    script = "import sys, time; print('out', flush=True); print('err', file=sys.stderr, flush=True)"
+    out = np.run_command([sys.executable, "-c", script], 30)
+    assert "out" in out and "err" in out
+    started = time.monotonic()
+    out = np.run_command([sys.executable, "-c", script + "; time.sleep(30)"], 1)
+    assert "out" in out and time.monotonic() - started < 10

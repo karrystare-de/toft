@@ -148,7 +148,7 @@ def graph_env():
 def fake_graph(monkeypatch, send_status=202, token_status=200):
     calls = []
 
-    def urlopen(request, timeout, context=None):
+    def urlopen(request, timeout, context=None, handlers=()):
         calls.append(request)
         if "oauth2" in request.full_url:
             if token_status != 200:

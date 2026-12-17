@@ -293,10 +293,12 @@ def test_csv_lines_end_with_lf(tmp_path, capsys):
     assert code == 0 and (out / "001.csv").read_bytes() == b"total\n5\n"
 
 
-def test_first_line_decodes_driver_bytes():
+def test_a_driver_message_in_bytes_reads_as_text():
     exc = RuntimeError(208, b"Invalid object name 'x'.DB-Lib error message 20018\nGeneral error\n")
-    assert sr.first_line(exc) == "208 Invalid object name 'x'.DB-Lib error message 20018"
-    assert sr.first_line(RuntimeError("line one\nline two")) == "line one"
+    assert sr.failure_reason(exc) == (
+        "RuntimeError: 208 Invalid object name 'x'.DB-Lib error message 20018"
+    )
+    assert sr.failure_reason(RuntimeError("line one\nline two")) == "RuntimeError: line one"
 
 
 @pytest.mark.parametrize("code", ["MISSING_SETTING", "BAD_URL", "FILE_NOT_FOUND", "LOGIN_FAILED",

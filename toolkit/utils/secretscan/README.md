@@ -86,6 +86,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `FILE_NOT_FOUND` | 2 | SECRETSCAN_IGNORE names a file that does not exist. | Check the path in SECRETSCAN_IGNORE. |
 | `NOT_A_REPO` | 2 | --history needs a git repository. | Run it on the repository root. |
 | `GIT_MISSING` | 4 | --history needs the git command. | Install git, or leave out --history. |
+| `GIT_FAILED` | 1 | git log could not read the history. | Run git log --all in the repository to see why (a broken ref or object, or a repository another user owns: git config --global --add safe.directory <path>). |
 | `FOUND` | 1 | Secrets were found. | Remove and rotate them; ignore checked ones by fingerprint. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |

@@ -146,3 +146,41 @@ def test_a_missing_ignore_file_exits_2(tmp_path, capsys):
     env = {"SECRETSCAN_IGNORE": str(tmp_path / "nope.txt")}
     code, data, _ = run_util(ss, [str(tmp_path)], env, capsys)
     assert code == 2 and data["error"]["code"] == "FILE_NOT_FOUND"
+
+
+def git_repo(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+    git("init", "-q")
+    git("config", "user.email", "kit@example.invalid")
+    git("config", "user.name", "kit")
+    return repo, git
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_history_names_a_non_ascii_path_as_it_is(tmp_path, capsys):
+    """git quotes such a path ("ti\341\273\201n.ini") unless core.quotePath is off."""
+    repo, git = git_repo(tmp_path)
+    (repo / "tiền ổ.ini").write_text(f"aws_key = {AWS}\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-q", "-m", "add")
+    code, data, _ = run_util(ss, [str(repo), "--history"], {}, capsys)
+    assert code == 1
+    assert {f["path"] for f in data["result"]["findings"]} == {"tiền ổ.ini"}
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_history_stops_when_git_log_fails(tmp_path, capsys):
+    """A broken repository is not a clean history: git's failure stops the scan."""
+    repo, git = git_repo(tmp_path)
+    (repo / "a.txt").write_text("hello\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-q", "-m", "add")
+    (repo / ".git" / "HEAD").write_text("not a ref\n", encoding="utf-8")
+    code, data, _ = run_util(ss, [str(repo), "--history"], {}, capsys)
+    assert (code, data["error"]["code"]) == (1, "GIT_FAILED")
+    assert data["error"]["hint"]

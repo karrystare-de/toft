@@ -11,7 +11,11 @@ Each utility's tests name the codes they try, so the kit contract sees them:
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
 from typing import Any
+
+from ports import closed_port
 
 # What the system says when it will not bind, and the port each case asks for.
 BIND_FAILURES = {
@@ -31,3 +35,13 @@ def refuse_bind(module: Any, code: str, monkeypatch: Any, seam: str = "http_serv
 
     monkeypatch.setattr(module, seam, refuse)
     return port, exit_code
+
+
+def run_on_a_taken_port(
+    main: Callable[..., int], argv: list[str], capsys: Any
+) -> tuple[int, dict[str, Any]]:
+    """Run a server's ``main`` with ``{port}`` in ``argv`` standing for a port another socket
+    holds (PORT_IN_USE). Returns the exit code and the JSON report, its last line."""
+    with closed_port() as port:
+        code = main([item.replace("{port}", str(port)) for item in argv], {})
+    return code, json.loads(capsys.readouterr().out.splitlines()[-1])

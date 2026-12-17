@@ -149,6 +149,13 @@ def test_proxy_refusing_connect(capsys):
     assert "Proxy-S3cret" not in json.dumps(data) + err
 
 
+def test_a_header_without_a_colon_names_the_setting(capsys):
+    env = {"HTTPTRACE_HEADERS": "no colon here"}
+    code, data, _ = run_util(ht, ["https://example.invalid/"], env, capsys=capsys)
+    assert (code, data["error"]["code"]) == (2, "BAD_SETTING")
+    assert "HTTPTRACE_HEADERS" in data["error"]["hint"]
+
+
 def test_a_proxy_password_typed_raw_is_a_bad_setting(capsys):
     """Typed raw, a password holding @ or / would end the proxy's host early (it was looked
     up, and named in DNS_FAILED): the run stops before anything connects."""

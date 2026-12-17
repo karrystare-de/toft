@@ -129,6 +129,13 @@ def test_bad_settings_exit_2(env, code, capsys):
     assert (got, data["error"]["code"]) == (2, code)
 
 
+def test_a_header_without_a_colon_names_the_setting(capsys):
+    env = {**DIRECT, "WSPROBE_HEADERS": "no colon here"}
+    code, data, _ = run_util(wp, ["wss://example.invalid/"], env, capsys)
+    assert (code, data["error"]["code"]) == (2, "BAD_SETTING")
+    assert "WSPROBE_HEADERS" in data["error"]["hint"]
+
+
 def test_a_closed_port_exits_1(capsys):
     with closed_port() as port:
         code, data, _ = run_util(wp, [f"ws://127.0.0.1:{port}/"], DIRECT, capsys)
