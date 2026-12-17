@@ -231,8 +231,9 @@ def refuse_other_tenant(
 ) -> Place:
     """Where `path` (links followed) lies for tenant `own`; OTHER_TENANT_PATH, naming `label`
     (the path as the caller gave it), when that is another tenant's folder. Personal's folder
-    is not refused to a tenant: every tenant may read personal. Decided by file identity, so
-    `TENANTS/Beta` on a case-insensitive volume is beta's folder."""
+    is not refused to a tenant: every tenant may read personal, and its place comes back as
+    area `tenant`, tenant `personal`, for the caller to keep to reading. Decided by file
+    identity, so `TENANTS/Beta` on a case-insensitive volume is beta's folder."""
     place = locate(home, own, path, cache)
     if place.area == "tenant" and not (place.tenant == PERSONAL and own != PERSONAL):
         raise HandlerError(

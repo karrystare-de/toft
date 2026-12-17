@@ -32,7 +32,8 @@ def create(home: Path, name: str, display_name: str | None = None) -> Report:
     check_name(name)
     if name == PERSONAL:
         raise _reserved()
-    _make_folder(home)
+    if not home.exists():  # an existing home may be a folder the owner chose: keep its mode
+        _make_folder(home)
     with TenantCatalog.at(home) as catalog, catalog.transaction():
         # inside the write lock: a create running at the same moment waits for this one
         if catalog.record(name) is not None:

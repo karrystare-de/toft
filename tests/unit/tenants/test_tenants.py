@@ -257,3 +257,15 @@ def test_the_tenant_commands_need_no_tenant_and_an_archived_one_does_not_refuse_
         d.register(MODULE)
         assert ok(d.dispatch("tenant.unarchive", name="acme"))["status"] == "active"
         assert ok(d.dispatch("tenant.create", name="beta"))["name"] == "beta"
+
+
+def test_an_existing_toft_home_keeps_its_mode(tenants):
+    """TOFT_HOME may be a folder the owner chose (run.sh sets it to the current folder):
+    toft makes its own folders private, never the owner's. (Windows shows a folder's
+    read-only flag as 0o555, and no flag as 0o777.)"""
+    home = toft_home()
+    home.mkdir()
+    chosen = 0o555 if sys.platform == "win32" else 0o755
+    home.chmod(chosen)
+    ok(tenants.dispatch("tenant.create", name="acme"))
+    assert mode(home) == chosen
