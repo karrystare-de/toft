@@ -128,6 +128,64 @@ def test_doctor_finds_an_index_out_of_step_and_repair_writes_it_again(s, home):
     assert s.dispatch("artifacts.doctor").warnings == ()
 
 
+REPAIR = "toft artifacts doctor --repair"
+
+
+def damage(path: Path, statement: str) -> None:
+    con = sqlite3.connect(path, autocommit=True)
+    try:
+        con.execute(statement)
+    finally:
+        con.close()
+
+
+# Each way the search index can break while the artifacts stay whole, and what then fails
+# (else a search silently misses artifacts): a search, and a change (its trigger writes the
+# index).
+DAMAGE = {
+    "a block zeroed": ("UPDATE artifacts_search_data SET block = zeroblob(length(block)) "
+                       "WHERE id > 10", ()),
+    "blocks deleted": ("DELETE FROM artifacts_search_data WHERE id > 10", ("search",)),
+    "a trigger dropped": ("DROP TRIGGER artifacts_search_change", ()),
+    "the index dropped": ("DROP TABLE artifacts_search", ("search", "describe")),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("how", DAMAGE)
+def test_doctor_finds_a_damaged_search_index_and_repair_rebuilds_it(s, home, how):
+    statement, failing = DAMAGE[how]
+    a = reg(s, "walnut ledger", description="orchard figures", tags=["harvest"])
+    reg(s, "almond sheet", description="old crop")
+    damage(catalog_path(home), statement)
+    calls = {"search": {"text": "orchard"}, "describe": {"id": a, "text": "orchard notes"}}
+    for op in failing:  # the artifacts are whole: rebuild the index, never restore a backup
+        e = err(s.dispatch(f"artifacts.{op}", **calls[op]), "SEARCH_INDEX_STALE")
+        assert REPAIR in e.hint and "backup" not in e.hint
+    found = s.dispatch("artifacts.doctor")
+    assert [w.code for w in found.warnings] == ["SEARCH_INDEX_STALE"], found.errors
+    assert "--repair" in (found.warnings[0].hint or "")
+    repaired = ok(s.dispatch("artifacts.doctor", repair=True))["repaired"]
+    assert [(r["code"], r["outcome"]) for r in repaired] == [("SEARCH_INDEX_STALE", "fixed")]
+    assert [r["id"] for r in ok(s.dispatch("artifacts.search", text="orchard"))["artifacts"]] == [a]
+    ok(s.dispatch("artifacts.describe", id=a, text="pecan figures"))  # kept in step again
+    assert [r["id"] for r in ok(s.dispatch("artifacts.search", text="pecan"))["artifacts"]] == [a]
+    assert in_step(catalog_path(home))
+    assert s.dispatch("artifacts.doctor").warnings == ()
+
+
+def test_personal_s_damaged_index_is_left_out_of_a_tenant_s_search(home):
+    with Session("personal") as p:
+        reg(p, "plum notes", "note")
+    damage(catalog_path(home, "personal"), "DELETE FROM artifacts_search_data WHERE id > 10")
+    with Session("acme") as s:
+        mine = reg(s, "plum pie")
+        result = s.dispatch("artifacts.search", text="plum")
+        assert [r["id"] for r in ok(result)["artifacts"]] == [mine]
+        (w,) = result.warnings
+        assert w.code == "SEARCH_INDEX_STALE"
+        assert "toft --tenant personal artifacts doctor --repair" in (w.hint or "")
+
+
 UPGRADE = "toft --tenant personal artifacts doctor"
 
 

@@ -9,8 +9,9 @@
 - ARTIFACT_SUPERSEDER_GONE: an artifact superseded by one that is gone (removed).
 - ARTIFACT_LINKS_BROKEN: a link whose target is gone. A live scope's id is alive, even when
   its artifact is missing: repair registers that again under the same id.
-- SEARCH_INDEX_STALE: the search index holds other text than the artifacts (a VACUUM
-  renumbered their rows, say); repair writes it again from them.
+- SEARCH_INDEX_STALE: the search index is missing, a trigger that keeps it in step is gone,
+  it is damaged (FTS5's integrity check fails), or it holds other text than the artifacts (a
+  VACUUM renumbered their rows, say); repair makes it again from them.
 - CATALOG_OUTDATED: from a tenant, personal's catalog is older than this toft, so every read
   leaves personal out. Only a personal session can bring it up to date (`UPGRADE`): repair
   can't, and a link to a personal artifact is never taken for broken meanwhile.
@@ -30,7 +31,7 @@ from enum import StrEnum
 from typing import Any
 
 from toft.artifacts.base import ERRORS, REPAIR, WARNINGS, ArtifactsHandler, Report, move, writer
-from toft.artifacts.catalog import ArtifactCatalog
+from toft.artifacts.catalog import SEARCH, ArtifactCatalog
 from toft.artifacts.fields import name_key
 from toft.artifacts.levels import RUN, UPGRADE, Levels
 from toft.contracts import Issue
@@ -181,7 +182,7 @@ class Doctor(ArtifactsHandler):
             return "dropped the link"
         if f.action is Action.REINDEX:
             cat.rebuild_index()
-            return "wrote the search index again from the artifacts"
+            return "made the search index again from the artifacts"
         if f.action is Action.UPGRADE:
             raise HandlerError(
                 ErrorCategory.UNSUPPORTED,
@@ -212,9 +213,10 @@ def find(levels: Levels, scopes: dict[str, Scope]) -> list[Finding]:
     found: list[Finding] = []
     if cat is not None:
         found = out_of_step(cat, scopes) + superseder_gone(cat) + broken_links(levels, scopes)
-        if not cat.index_in_step():
-            what = "the search index holds other text than the artifacts: search may miss them"
-            found.append(Finding(Action.REINDEX, "artifacts_search", "search index", what))
+        problem = cat.index_problem()
+        if problem is not None:
+            what = f"{problem}: search may miss artifacts, or fail; the artifacts are whole"
+            found.append(Finding(Action.REINDEX, SEARCH, "search index", what))
     if levels.left_out is not None:
         what = "personal's catalog is older than this toft: a tenant leaves personal out"
         found.append(Finding(Action.UPGRADE, "personal", "personal's artifacts", what, UPGRADE))

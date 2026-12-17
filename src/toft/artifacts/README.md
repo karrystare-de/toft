@@ -151,7 +151,9 @@ The text is only ever words. Each one is searched as it is, so FTS5's own syntax
 letter at a time (SQLite's `unicode61` tokenizer), so there `STRASSE` does not find `Straße`.
 
 The index lives in the catalog beside the rows, and each change to an artifact rewrites its
-entry in the same statement, so the two never disagree. A catalog made before search came
+entry in the same statement, so the two never disagree. If the index is damaged anyway (a
+disk fault, a hand edit), the artifacts are not: `toft artifacts doctor` finds it
+(`SEARCH_INDEX_STALE`) and `--repair` makes it again from them. A catalog made before search came
 gains the index, built from its rows, the first time its own level opens it (personal's
 in a personal session: see `personal:` above). Search is a read (S0): it works in an
 archived tenant and on personal from a tenant, and moves no `@last`. Run history keeps the
@@ -263,7 +265,7 @@ registering fails, the scope is undone; when the undo fails too, the call warns
 | `ARTIFACT_INACTIVE` | A scope back from the trash whose artifact is still archived because the scope went. | `--repair` makes it active, at the stage it had. |
 | `ARTIFACT_SUPERSEDER_GONE` | An artifact superseded by one that is gone. | `--repair` clears `superseded_by`: it is active again. |
 | `ARTIFACT_LINKS_BROKEN` | A link whose target is gone. A live scope's id is alive, even while its artifact is missing. | `toft artifacts unlink LINK_ID` |
-| `SEARCH_INDEX_STALE` | The search index holds other text than the artifacts (a VACUUM by hand renumbered their rows, say). | `--repair` writes it again from them. |
+| `SEARCH_INDEX_STALE` | The search index is missing, a trigger that keeps it in step is gone, it is damaged (FTS5's integrity check fails), or it holds other text than the artifacts (a VACUUM by hand renumbered their rows, say). | `--repair` makes it again from the artifacts. |
 | `CATALOG_OUTDATED` | From a tenant: personal's catalog is older than this toft, so every read leaves personal out. `--repair` can't fix it (it lists it as `failed`). | `toft --tenant personal artifacts doctor` |
 
 Doctor never reactivates what a person or module archived or superseded: only an artifact
@@ -293,4 +295,5 @@ archived tenant (`TENANT_ARCHIVED`) and on personal read from a tenant
 | `PERSONAL_READ_ONLY`, `TENANT_ARCHIVED` | A change to personal from a tenant, or in an archived tenant. |
 | `INVALID_PARAMS` | A type, stage, status, tag, column or filter it does not take; the hint has the closest. A name, tag or description with a character that shows nothing (a zero-width space). |
 | `GRAPH_CUT` | A warning: `graph` found more artifacts than `--limit` keeps. |
+| `SEARCH_INDEX_STALE` | The search index is damaged or gone, and the artifacts are whole: a search (or a change, when the index is gone) fails, its hint `toft artifacts doctor --repair`, which makes it again. From a tenant, personal's broken index is a warning, and personal is left out of the search. |
 | `CATALOG_OUTDATED` | Personal's catalog waits for a personal session to bring it up to date (`toft --tenant personal artifacts doctor`): a warning (and a doctor finding) where a tenant's read leaves personal out, an error from a read that names a personal artifact. |

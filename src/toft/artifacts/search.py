@@ -11,10 +11,12 @@ from dataclasses import dataclass, field
 
 from toft.artifacts import fields
 from toft.artifacts.base import Report
-from toft.artifacts.catalog import MATCH_END, MATCH_START, SearchHit
+from toft.artifacts.catalog import INDEX_BROKEN, MATCH_END, MATCH_START, SearchHit
 from toft.artifacts.filters import FilterParams, Narrow, known_types
-from toft.artifacts.levels import Found, Levels
+from toft.artifacts.levels import Found, Levels, Where
 from toft.artifacts.reads import Read
+from toft.contracts import Issue
+from toft.core.errors import HandlerError
 from toft.dispatch import Request
 
 HIGHLIGHT = "**"  # around each matched word of a snippet: **revenue**
@@ -73,7 +75,7 @@ class Search(Read):
         found: list[tuple[SearchHit, Found]] = []
         for at in levels.readable(narrow.level):
             kept = 0
-            for hit in at.catalog.matching(query, narrow.filter):
+            for hit in self.hits(levels, at, query, narrow):
                 artifact = Found(hit.row, personal=at.personal)
                 if narrow.keeps(levels, artifact):
                     found.append((hit, artifact))
@@ -84,6 +86,19 @@ class Search(Read):
         found.sort(key=lambda pair: (pair[0].row.updated_at, pair[0].row.id), reverse=True)
         found.sort(key=lambda pair: pair[0].rank)
         return {"artifacts": [self.line(levels, hit, at) for hit, at in found[: p.limit]]}
+
+    @staticmethod
+    def hits(levels: Levels, at: Where, query: str, narrow: Narrow) -> list[SearchHit]:
+        """The catalog's matches; none from personal's, read from a tenant, when its index is
+        broken: it is left out with a warning, as an outdated one is."""
+        try:
+            return at.catalog.matching(query, narrow.filter)
+        except HandlerError as exc:
+            if not at.personal or exc.code != INDEX_BROKEN:
+                raise
+            what = f"personal's artifacts are left out: {exc.message}"
+            levels.warnings.append(Issue(exc.code, what, exc.hint))
+            return []
 
     @staticmethod
     def line(levels: Levels, hit: SearchHit, at: Found) -> Report:
