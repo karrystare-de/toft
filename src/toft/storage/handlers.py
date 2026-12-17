@@ -12,6 +12,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
+from toft.contracts import Issue
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_segment
@@ -19,7 +20,7 @@ from toft.core.params import Params
 from toft.core.personal import personal_read_only
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import SESSION_CALLER, HandlerContext, Outcome, Request
-from toft.storage import doctor, projects, scopes, temp, temp_locks, temp_sweep
+from toft.storage import doctor, projects, registration, scopes, temp, temp_locks, temp_sweep
 from toft.storage.base import StorageHandler
 from toft.storage.catalog import Kind, Status, StorageCatalog, TempRow, read_catalog
 from toft.storage.configs import ProjectConfig
@@ -170,13 +171,17 @@ class Create(StorageHandler):
                 f"`project` is only for a project, not a {p.kind}",
                 "Add --kind project, or drop --project.",
             )
+        made = scopes.Made()
         with StorageCatalog.for_tenant(self.tenant) as cat:
             report = scopes.create(
                 cat, self.tenant, p.scope, p.kind, alias=p.alias,
                 classification=classification, purpose=purpose, who=self.requester(request),
-                setup=setup,
+                setup=setup, made=made,
             )  # fmt: skip
-        return Outcome(report=report)
+            row = scopes.find_scope(cat, report["name"])
+            warnings = registration.created(self.context, cat, self.tenant, row, made)
+        made_one = row.artifact_type is not None and not warnings
+        return Outcome(report=report, warnings=warnings, artifacts=(row.id,) if made_one else ())
 
 
 class Show(StorageHandler):
@@ -228,7 +233,8 @@ class Mark(StorageHandler):
         changes = _changes(p)
         with StorageCatalog.for_tenant(self.tenant) as cat:
             report = scopes.mark(cat, self.tenant, p.scope, changes)
-        return Outcome(report=report)
+            row = scopes.find_scope(cat, report["name"])
+        return self.synced(report, row, changes)
 
 
 def _changes(p: MarkParams) -> Mapping[str, Any]:
@@ -263,7 +269,10 @@ class Rename(StorageHandler):
                 cat, self.tenant, p.scope, new, dry_run=p.dry_run, under=None,
                 who=self.requester(request),
             )  # fmt: skip
-        return Outcome(report=report)
+            if p.dry_run:
+                return Outcome(report=report)
+            row = scopes.find_scope(cat, new)
+        return self.synced(report, row, {"name": new})
 
 
 class Move(StorageHandler):
@@ -282,7 +291,10 @@ class Move(StorageHandler):
                 cat, self.tenant, p.scope, new, dry_run=p.dry_run, under=under,
                 who=self.requester(request),
             )  # fmt: skip
-        return Outcome(report=report)
+            if p.dry_run:
+                return Outcome(report=report)
+            row = scopes.find_scope(cat, new)
+        return self.synced(report, row, {"name": new})
 
 
 class Trash(StorageHandler):
@@ -299,10 +311,16 @@ class Trash(StorageHandler):
             report = trash(
                 cat, self.tenant, p.scope, p.path, dry_run=p.dry_run, who=self.requester(request)
             )
-        left = None
-        if whole is not None and whole.kind == "project" and not p.dry_run:
+        if whole is None or p.dry_run:
+            return Outcome(report=report)
+        warnings: list[Issue] = []
+        if whole.kind == "project":
             left = projects.discard_temp(self.tenant, whole)  # caches: a restore makes new ones
-        return Outcome(report=report, warnings=(left,) if left else ())
+            warnings += [left] if left else []
+        if whole.artifact_type is None:
+            return Outcome(report=report, warnings=tuple(warnings))
+        warnings += registration.trashed(self.context, whole)
+        return Outcome(report=report, warnings=tuple(warnings), artifacts=(whole.id,))
 
 
 class ResolvePath(StorageHandler):
@@ -319,10 +337,14 @@ class ResolvePath(StorageHandler):
             self.refuse_changes(f"{self.name} --write")
         who = self.requester(request)
         module = who.reserved.get(scope)
+        warnings: tuple[Issue, ...] = ()
         if p.write and module is not None and module == request.caller:
             # a module's own scope is made on its first write; a read makes nothing
             with StorageCatalog.for_tenant(self.tenant) as cat:
+                first = cat.scope(scope) is None
                 row = scopes.module_scope(cat, self.tenant, module, scope)
+                if first:
+                    warnings = registration.module_scope_made(self.context, row)
         else:
             with read_catalog(self.tenant) as cat:
                 row = scopes.find_scope(cat, scope, who.reserved)
@@ -336,7 +358,8 @@ class ResolvePath(StorageHandler):
             scopes.make_folders(self.tenant.files_root, folder)
         path = scopes.scoped(self.tenant, row, p.relative, writable=p.write)
         folder = scopes.named_folder(self.tenant.files_root, row.name)
-        return Outcome(report=_where(row.name, row.kind, path, folder), value=path)
+        report = _where(row.name, row.kind, path, folder)
+        return Outcome(report=report, value=path, warnings=warnings)
 
     def in_temp(self, held: TempRow, p: PathParams, request: Request) -> tuple[ScopedPath, Path]:
         """A path in a temp scope, and its folder: only for the module it was made for, in its
@@ -498,5 +521,34 @@ class Doctor(StorageHandler):
         return Outcome(report=report, warnings=tuple(findings))
 
 
+@dataclass(frozen=True, kw_only=True)
+class SyncParams(Params):
+    scope: str = field(metadata=_SCOPE)
+
+
+class SyncArtifact(StorageHandler):
+    """Register a scope's artifact, or bring its name and classification in step with the
+    scope: what `artifacts.doctor --repair` asks storage for, as only storage changes them."""
+
+    name = "storage.sync_artifact"
+    params_cls = SyncParams
+    hidden = True
+    child_only = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: SyncParams = request.params
+        with read_catalog(self.tenant) as cat:
+            row = scopes.find_scope(cat, scopes.validate_scope_name(p.scope))
+        if row.artifact_type is None:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                f"{row.name} is a {row.kind} scope, which is no artifact",
+                "Pass a folder, project or lake scope.",
+            )
+        done = registration.sync(self.context, row)
+        return Outcome(report={"id": row.id, "scope": row.name, "done": done}, artifacts=(row.id,))
+
+
 HANDLERS = (Create, Show, ListScopes, Mark, Rename, Move, Trash, ResolvePath)
-HANDLERS += (TempCreate, TempDiscard, TempSweep, Doctor)
+HANDLERS += (TempCreate, TempDiscard, TempSweep, Doctor, SyncArtifact)

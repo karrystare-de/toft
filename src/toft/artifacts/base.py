@@ -1,0 +1,208 @@
+"""What every artifacts operation shares: the handler base, which opens the level's catalog
+for a call, and the rules more than one operation applies (who owns an artifact, a name
+taken, and how status and stage move together)."""
+
+from __future__ import annotations
+
+from typing import Any, ClassVar
+
+from toft.artifacts.catalog import OWNER, ArtifactCatalog, ArtifactRow, LinkRow, now
+from toft.artifacts.fields import name_key
+from toft.artifacts.levels import Found, Levels
+from toft.contracts import Status
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
+from toft.core.params import Params
+from toft.core.personal import personal_read_only
+from toft.dispatch import Dispatcher, Handler, ModuleSpec, Outcome, Request, tenant_archived
+
+REPAIR = "toft artifacts doctor --repair"
+WARNINGS = "_warnings"  # a report key the base takes out: the call's warnings
+ERRORS = "_errors"  # and the errors of a call that did part of its work
+
+ID: dict[str, Any] = {
+    "help": "An artifact: its id, its first characters, its unique name, personal:NAME (from a "
+    "tenant) or @last.",
+    "positional": True,
+    "complete": "artifact",
+}
+
+type Report = dict[str, Any]
+
+
+class ArtifactsHandler(Handler):
+    """Opens the level's catalog for a call (to write when it `changes` something), runs
+    `run`, and gives the report's `id` as the artifact the call touched (`touches`).
+
+    An S0 operation that changes something only when asked (`views save`, `doctor
+    --repair`) says so in `changes`: it is refused here where the Dispatcher refuses any
+    change, on personal read from a tenant and in an archived tenant."""
+
+    module = "artifacts"
+    params_cls: ClassVar[type[Params]] = Params
+    safety_tier = "S1"
+    history_keys: ClassVar[tuple[str, ...]] = ("id",)
+    touches: ClassVar[bool] = True
+
+    def changes(self, params: Any) -> bool:
+        return self.safety_tier != "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        tenant = self.context.tenant
+        assert tenant is not None  # artifacts operations need a tenant
+        writes = self.changes(request.params)
+        if writes and tenant.read_only:
+            raise personal_read_only(tenant.name, self.name)
+        if writes and tenant.archived:
+            raise tenant_archived(tenant.name, self.name)
+        own = ArtifactCatalog.for_tenant(tenant) if writes else ArtifactCatalog.existing(tenant)
+        if own is not None:
+            own.open()
+        levels = Levels(tenant, own)
+        try:
+            report = self.run(levels, request.params, request)
+        finally:
+            levels.close()
+            if own is not None:
+                own.close()
+        warnings = tuple(report.pop(WARNINGS, ()))
+        errors = tuple(report.pop(ERRORS, ()))
+        touched = (report["id"],) if self.touches and "id" in report else ()
+        status = Status.PARTIAL if errors else Status.SUCCESS
+        return Outcome(status, report, warnings, errors, artifacts=touched)
+
+    def run(self, levels: Levels, p: Any, r: Request) -> Report:
+        raise NotImplementedError
+
+    @staticmethod
+    def catalog(levels: Levels) -> ArtifactCatalog:
+        """The level's catalog, open to write."""
+        assert levels.own is not None  # a change opens it with `for_tenant`
+        return levels.own
+
+    def changeable(self, levels: Levels, ref: str) -> Found:
+        """The artifact `ref` names, refused when it is personal's read from a tenant."""
+        found = levels.resolve(ref)
+        found.refuse_change(self.name)
+        return found
+
+
+def owned(row: ArtifactRow, caller: str | None) -> None:
+    """NOT_OWNER for anyone but the module that registered `row`."""
+    if caller != row.module:
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "NOT_OWNER",
+            f"{row.type} {row.name!r} belongs to the {row.module} module",
+            f"Change it through the {row.module} module's operations (toft {row.module} "
+            "--help); tags, descriptions, status, stage and links are open to everyone "
+            "(toft artifacts tag|describe|set_status|set_stage|link).",
+        )
+
+
+def exists_error(cat: ArtifactCatalog, type_: str, name: str) -> HandlerError:
+    """ARTIFACT_EXISTS: an active `type_` already has `name` (in any case); the hint names it."""
+    other = cat.active_named(type_, name_key(name))
+    held = f"{other.id} ({other.name}) has that name" if other else "Another one has that name"
+    archive = f"toft artifacts set_status {other.id if other else 'ID'} archived"
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "ARTIFACT_EXISTS",
+        f"an active {type_} {name!r} already exists",
+        f"{held}. Pick another name, or archive it: {archive}",
+    )
+
+
+def change(cat: ArtifactCatalog, row: ArtifactRow, **changes: Any) -> None:
+    """Change `row`, refused with ARTIFACT_EXISTS when that makes an active name twice."""
+    if "name" in changes:
+        changes["name_key"] = name_key(changes["name"])
+    try:
+        cat.change(row.id, **changes)
+    except HandlerError as exc:
+        if exc.code != "CATALOG_DUPLICATE":
+            raise
+        raise exists_error(cat, row.type, changes.get("name", row.name)) from None
+
+
+def settled(
+    row: ArtifactRow, *, status: str | None = None, stage: str | None = None
+) -> dict[str, Any]:
+    """The status, stage and prior stage after setting `status` or `stage`, which move
+    together: stage `archived` is status `archived` (and an archived artifact with a stage is
+    at stage `archived`); leaving `archived` returns it to the stage it had before."""
+    new_status, new_stage, prior = row.status, row.stage, row.prior_stage
+    if stage is not None:
+        if stage == "archived":
+            new_status = "archived"
+            prior = row.stage if row.stage != "archived" else row.prior_stage
+        else:
+            new_status = "active" if row.status == "archived" else row.status
+            prior = None
+        new_stage = stage
+    elif status is not None:
+        new_status = status
+        if status == "archived" and row.stage not in (None, "archived"):
+            new_stage, prior = "archived", row.stage
+        elif status != "archived" and row.stage == "archived":
+            new_stage, prior = row.prior_stage, None
+    return {"status": new_status, "stage": new_stage, "prior_stage": prior}
+
+
+def move(
+    cat: ArtifactCatalog,
+    row: ArtifactRow,
+    writer: str,
+    *,
+    status: str | None = None,
+    stage: str | None = None,
+    by: str | None = None,
+    because: str = "chosen",
+) -> str | None:
+    """Move `row` to `status` or `stage` (see `settled`), keeping `superseded_by`, the
+    `supersedes` link to it and why it is archived in step: archived on purpose (`chosen`)
+    stays so when its module archives it again. Run it in a transaction. Gives the new
+    supersedes link's id."""
+    fields = settled(row, status=status, stage=stage)
+    now_status = fields["status"]
+    by = (by or row.superseded_by) if now_status == "superseded" else None
+    if row.status == "archived" and row.archived_because == "chosen":
+        because = "chosen"
+    fields["archived_because"] = because if now_status == "archived" else None
+    if by is not None:
+        refuse_cycle(cat, row.id, by)
+    same_link = row.status == "superseded" and by == row.superseded_by
+    change(cat, row, superseded_by=by, **fields)
+    if same_link:
+        return None
+    cat.drop_supersedes_to(row.id)
+    if by is None:
+        return None
+    link = new_id()
+    cat.add_link(LinkRow(link, by, "supersedes", row.id, now(), writer))
+    return link
+
+
+def refuse_cycle(cat: ArtifactCatalog, old: str, new: str) -> None:
+    """SUPERSEDES_CYCLE when `new` is itself superseded by `old`, directly or in a chain."""
+    seen, at = {new}, new
+    while (row := cat.artifact(at)) is not None and row.superseded_by:
+        at = row.superseded_by
+        if at == old or at in seen:
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "SUPERSEDES_CYCLE",
+                f"{new} is itself superseded by {old}, directly or through a chain",
+                f"Make one active again first: toft artifacts set_status {new} active",
+            )
+        seen.add(at)
+
+
+def writer(r: Request) -> str:
+    """Who writes a link: the module that called, or the owner."""
+    return r.caller or OWNER
+
+
+def lister(dispatcher: Dispatcher, complete: str) -> ModuleSpec | None:
+    """The module that lists the names of a `complete` field type (`ModuleSpec.names`)."""
+    return next((m for m in dispatcher.modules() if complete in m.names), None)

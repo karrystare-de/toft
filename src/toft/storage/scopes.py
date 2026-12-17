@@ -13,7 +13,7 @@ import os
 import re
 import stat
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -58,6 +58,15 @@ class Filled:
 
 # What fills a new scope's folder before its row is committed (a project's template).
 type Setup = Callable[[ScopeRow], Filled]
+
+
+@dataclass
+class Made:
+    """What `create` made for a new scope, for a caller that may undo it (`undo_create`): the
+    folders it made, and what its setup filled them with."""
+
+    folders: list[Path] = field(default_factory=list)
+    filled: Filled | None = None
 
 
 @dataclass(frozen=True)
@@ -492,10 +501,12 @@ def create(
     purpose: str | None,
     who: Requester,
     setup: Setup | None = None,
+    made: Made | None = None,
 ) -> dict[str, Any]:
     """Make scope `name` of `kind`: its row, then its folder (and lake.toml), or neither.
     `setup` fills the new folder (a project's template) while the row is not committed yet;
-    it gives what it adds to the report and how to undo it, which runs if the commit fails."""
+    it gives what it adds to the report and how to undo it, which runs if the commit fails.
+    `made` gets what it made, for a caller that may undo it (`undo_create`)."""
     validate_scope_name(name)
     refuse_reserved_kind(kind)
     if alias is not None and kind != "lake":
@@ -507,7 +518,7 @@ def create(
         )
     validate_text(purpose, "purpose")
     files = tenant.files_root
-    made: list[Path] = []
+    new: list[Path] = []
     filled: Filled | None = None
     try:
         with cat.transaction():
@@ -538,7 +549,7 @@ def create(
             )  # fmt: skip
             cat.add(row)
             adopted = folder.is_dir()
-            made = make_folders(files, folder)
+            new = make_folders(files, folder)
             if kind == "lake":
                 write_lake_toml(tenant, row)
             if setup is not None:
@@ -546,14 +557,30 @@ def create(
     except BaseException:  # the row was rolled back: what was made for it goes too
         if filled is not None:
             filled.undo()
-        undo_folders(made)
+        undo_folders(new)
         raise
+    if made is not None:
+        made.folders.extend(new)
+        made.filled = filled
     added = filled.report if filled is not None else {}
     report = {**describe(tenant, row), **added}
     if adopted:
         note = "the folder already existed; what it holds now belongs to this scope"
         report["note"] = f"{note}; {added['note']}" if "note" in added else note
     return report
+
+
+def undo_create(cat: StorageCatalog, tenant: TenantContext, row: ScopeRow, made: Made) -> None:
+    """Undo `create` of scope `row`: its row first (what makes it a scope), then what its
+    setup filled the folder with, its lake.toml and the folders it made. A folder that gained
+    content meanwhile stays."""
+    cat.removed(row.name)
+    if made.filled is not None:
+        made.filled.undo()
+    if row.kind == "lake":
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(named_folder(tenant.files_root, row.name) / LAKE_TOML)
+    undo_folders(made.folders)
 
 
 def _holds_anything(folder: Path) -> bool:
@@ -585,8 +612,12 @@ def list_scopes(
     if under is not None:
         under = validate_scope_name(under.rstrip("/"))
     rows = [] if cat is None else cat.scopes(kind, status, under)
-    keep = ("name", "kind", "status", "classification", "alias", "owner", "purpose")
-    return [{**{k: getattr(r, k) for k in keep}, "updated_at": r.updated_at} for r in rows]
+    keep = ("id", "name", "kind", "status", "classification", "alias", "owner", "purpose")
+    return [
+        {**{k: getattr(r, k) for k in keep}, "artifact_type": r.artifact_type,
+         "updated_at": r.updated_at}
+        for r in rows
+    ]  # fmt: skip
 
 
 def mark(

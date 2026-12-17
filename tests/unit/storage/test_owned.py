@@ -109,12 +109,14 @@ def test_a_modules_scope_name_is_reserved_for_it(d):
 
 
 def test_a_users_scope_left_at_a_modules_name_is_named_in_the_error(d, home):
+    from toft.artifacts import MODULE as ARTIFACTS
     from toft.core.tenant import TenantContext
     from toft.dispatch import Dispatcher, NullRunStore
     from toft.storage import MODULE
 
     with Dispatcher(TenantContext.at(home, "acme"), {}, NullRunStore()) as before:
         before.register(MODULE)  # notes is not installed yet
+        before.register(ARTIFACTS)
         ok(before.dispatch("storage.create", scope="notes"))
     e = err(as_(d, "notes", "storage.path", scope="notes", write=True), "SCOPE_EXISTS")
     assert "toft storage rename notes notes-2" in e.hint
