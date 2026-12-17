@@ -204,3 +204,10 @@ def test_an_arg_the_operation_does_not_have(wsdl, capsys):
     argv = [str(wsdl), "--call", "GetBalance", "--arg", "iban=1"]
     code, data, _ = run_util(sc, argv, {}, capsys)
     assert (code, data["error"]["code"]) == (2, "BAD_INPUT") and not SEEN
+
+
+def test_an_endpoint_with_a_password_typed_raw_is_a_bad_setting(wsdl, capsys):
+    env = {"SOAPCALL_ENDPOINT": "http://hu:p@ss/w0rd x@soap.test/bank"}
+    code, data, err = run_util(sc, [str(wsdl), "--call", "GetBalance"], env, capsys)
+    assert (code, data["error"]["code"]) == (2, "BAD_SETTING")
+    assert "SOAPCALL_ENDPOINT" in data["error"]["hint"] and "w0rd" not in str(data) + err

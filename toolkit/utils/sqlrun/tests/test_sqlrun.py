@@ -309,3 +309,10 @@ def test_missing_script_names_the_setting(tmp_path, capsys):
     _, environ = db(tmp_path)
     data = run_util(sr, [], environ, capsys)[1]
     assert data["error"]["code"] == "MISSING_INPUT" and "SQLRUN_FILE" in data["error"]["hint"]
+
+
+def test_a_url_with_a_password_typed_raw_is_a_bad_setting(capsys):
+    env = {"SQLRUN_URL": "postgresql://hu:p@ss/w0rd@db.test:5432/db"}
+    code, data, err = run_util(sr, ["--sql", "select 1"], env, capsys)
+    assert (code, data["error"]["code"]) == (2, "BAD_SETTING")
+    assert "SQLRUN_URL" in data["error"]["hint"] and "w0rd" not in str(data) + err

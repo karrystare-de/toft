@@ -648,3 +648,41 @@ def test_a_settings_file_that_is_not_utf8_is_refused(capsys, tmp_path):
     assert _run(lambda ctx: None, ["--json", "--env", str(settings)]) == 2
     error = json.loads(capsys.readouterr().out)["error"]
     assert error["code"] == "NOT_UTF8" and error["message"].startswith("demo.env is not UTF-8")
+
+
+RAW_LOGINS = [
+    "postgresql://hu:p@ss/w0rd@db/x",
+    "http://hu:p#w0rd?q/@z@h:8080/p",
+    "https://hu:w0rd x@h/",
+    "amqp://hu:50%w0rd@h/",
+    "http://a.test/ok,http://hu:p@ss/w0rd@b.test/",
+]
+
+
+@pytest.mark.parametrize("value", RAW_LOGINS)
+@pytest.mark.parametrize("read", ["text", "get", "secret"])
+def test_a_url_setting_with_a_login_typed_raw_is_refused(value, read):
+    """Typed raw, a password holding @, /, #, ? or a space ends the host early: the driver
+    dials part of the password, and its error shows it. The value never shows."""
+    env = ku.Env({"DEMO_URL": value})
+    with pytest.raises(ku.UtilError) as refused:
+        getattr(env, read)("DEMO_URL")
+    error = refused.value
+    assert (error.code, error.exit_code) == ("BAD_SETTING", 2)
+    assert "DEMO_URL" in error.message and "DEMO_URL" in error.hint and "%40" in error.hint
+    assert "w0rd" not in error.message + error.hint
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "postgresql://hu:p%40ss%2Fw0rd@db/x",
+        "nats://tok-en.1~@h:4222",
+        "smtp://user%40corp.test:pw!$&'()*+,;=@h:587",
+        "https://h.test/a@b?q=c@d",
+        "postgresql://hu@/db?host=/var/run/postgresql",
+        "C:\\data\\file.csv",
+    ],
+)
+def test_a_url_setting_with_an_encoded_login_is_read(value):
+    assert ku.Env({"DEMO_URL": value}).text("DEMO_URL") == value

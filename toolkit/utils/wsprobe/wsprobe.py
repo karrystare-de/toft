@@ -65,6 +65,9 @@ _PAIR = re.compile(r"""(?:^|[;\s&?])([A-Za-z][\w.\- ]*?)\s*=\s*('[^']*'|"[^"]*"|
 _ONE_HOST = r"(?:\[[0-9A-Fa-f:.]+\]|[\w.-]+)(?::\d+)?"
 _HOST = re.compile(rf"{_ONE_HOST}(?:,{_ONE_HOST})*")
 _NEXT_URL = re.compile(r",(?=\s*[A-Za-z][\w+.-]*://)")  # the comma before a URL in a list
+# What RFC 3986 lets a URL's user and password hold unencoded; @, /, ?, #, a space or a lone %
+# must be percent-encoded, or the URL's host ends early.
+_USERINFO = re.compile(r"(?:[\w\-.~!$&'()*+,;=:]|%[0-9A-Fa-f]{2})*", re.ASCII)
 
 # (regex searched in "<ExceptionType>: <message>", code, exit code, message, hint)
 Rule = tuple[str, str, int, str, str]
@@ -255,6 +258,21 @@ def scrub_value(value: Any, secrets: Sequence[str]) -> Any:
     return value
 
 
+def _encoded_login(key: str, value: str) -> None:
+    """Refuse a URL in setting ``key`` whose user or password is typed raw: a driver would
+    take part of the password for the host, and its error would show it. Never shows it."""
+    for part in _NEXT_URL.split(value) if "://" in value else ():
+        login = url_login(part.strip())[0]
+        if login and not _USERINFO.fullmatch(login):
+            raise bad_input(
+                "BAD_SETTING",
+                f"{key} holds a URL whose user or password is not percent-encoded.",
+                f"In {key}, write @ as %40, / as %2F, ? as %3F, # as %23, % as %25 and a space "
+                "as %20 in the user and password, or give them in the utility's own user and "
+                "password settings where it has them.",
+            )
+
+
 class Env:
     """Typed access to settings. Every error exits 2 and names the key, never its value."""
 
@@ -273,6 +291,7 @@ class Env:
         for secret in embedded_secrets(value) if value else ():
             if secret not in self.secrets:
                 self.secrets.append(secret)
+        _encoded_login(key, value)
         return value
 
     def get(self, key: str, default: str | None = None) -> str | None:
@@ -288,6 +307,7 @@ class Env:
             raise bad_input("PLACEHOLDER_SETTING", f"{key} still has its placeholder value.")
         if value and value not in self.secrets:
             self.secrets.append(value)
+        _encoded_login(key, value)
         return value or None
 
     def require(self, *keys: str) -> None:
@@ -864,6 +884,14 @@ def work(ctx: Ctx) -> None:
         raise bad_input("MISSING_INPUT", "Name a URL.", "uv run wsprobe.py wss://host/path")
     for secret in embedded_secrets(url):
         report.add_secret(secret)
+    login = url_login(url)[0]
+    if login and ":" not in login:
+        raise bad_input(
+            "BAD_URL",
+            "The URL names a user but no password; WebSockets need both, or neither.",
+            "Write ws://user:password@host (percent-encoded), or send a token in a header: "
+            "--header 'Authorization: Bearer ...' or WSPROBE_HEADERS.",
+        )
     url = quoted_login(url)  # a raw password holding @ or / would end the host early
     parts = urlsplit(url)
     if parts.scheme not in ("ws", "wss") or not parts.hostname:

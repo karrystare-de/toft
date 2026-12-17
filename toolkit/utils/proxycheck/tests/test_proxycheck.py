@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import quote
 
 import pytest
 
@@ -149,10 +150,10 @@ def test_bad_settings_exit_2(env, code, capsys):
     assert (got, data["error"]["code"]) == (2, code)
 
 
-def test_a_raw_password_with_at_and_slash_stays_hidden(capsys):
+def test_a_raw_password_in_the_target_stays_hidden(capsys):
     secret = "p@ss/w0rd x!"
     with closed_port() as port:
-        env = {"PROXYCHECK_PROXY": f"http://kit:{secret}@127.0.0.1:{port}",
+        env = {"PROXYCHECK_PROXY": f"http://kit:{quote(secret, safe='')}@127.0.0.1:{port}",
                "PROXYCHECK_TIMEOUT": "2"}  # fmt: skip
         target = f"http://kit:{secret}@127.0.0.1:{port}/p"
         code, data, err = run_util(pc, [target, "--no-egress"], env, capsys)
@@ -160,3 +161,11 @@ def test_a_raw_password_with_at_and_slash_stays_hidden(capsys):
     assert data["result"]["url"] == f"http://127.0.0.1:{port}/p"
     shown = json.dumps(data) + err
     assert "ss/w0rd" not in shown and "w0rd" not in shown.lower()
+
+
+def test_a_raw_password_in_the_proxy_setting_is_a_bad_setting(capsys):
+    """Typed raw in a setting, the password would end the proxy's host early."""
+    env = {"PROXYCHECK_PROXY": "http://kit:p@ss/w0rd x!@proxy.test:3128"}
+    code, data, err = run_util(pc, ["http://example.test/", "--no-egress"], env, capsys)
+    assert (code, data["error"]["code"]) == (2, "BAD_SETTING")
+    assert "PROXYCHECK_PROXY" in data["error"]["hint"] and "w0rd" not in json.dumps(data) + err

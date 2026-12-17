@@ -142,3 +142,12 @@ def test_a_raw_password_with_at_and_slash_stays_hidden(capsys):
     assert (code, data["error"]["code"]) == (1, "CONNECT_FAILED")
     assert data["error"]["message"].startswith("127.0.0.1:")
     assert "w0rd" not in json.dumps(data) + err
+
+
+@pytest.mark.parametrize("login", ["kit", "tokWs9"])
+def test_a_url_with_a_user_but_no_password_is_a_bad_url(login, capsys):
+    """websockets needs a password with a user; a token as the user belongs in a header."""
+    with closed_port() as port:
+        code, data, err = run_util(wp, [f"ws://{login}@127.0.0.1:{port}/p"], DIRECT, capsys)
+    assert (code, data["error"]["code"]) == (2, "BAD_URL")
+    assert "Authorization" in data["error"]["hint"] and "tokWs9" not in json.dumps(data) + err

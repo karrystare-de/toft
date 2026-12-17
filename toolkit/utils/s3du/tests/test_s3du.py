@@ -133,3 +133,24 @@ def test_a_ca_file_and_a_target_without_bucket(capsys, tmp_path):
     assert (got, result["error"]["code"]) == (2, "FILE_NOT_FOUND")
     got, result, _ = run_util(du, ["s3://"], S3_ENV, capsys)
     assert (got, result["error"]["code"]) == (2, "BAD_INPUT")
+
+
+def test_an_endpoint_with_a_login_is_a_bad_setting(capsys):
+    """S3 signs each request with the keys; a login in the endpoint is never sent."""
+    env = {**S3_ENV, "S3_ENDPOINT": "http://hu:EndpointPw9@s3.test:9000"}
+    got, result, err = run_util(du, [], env, capsys)
+    assert (got, result["error"]["code"]) == (2, "BAD_SETTING")
+    assert "S3_ACCESS_KEY_ID" in result["error"]["hint"]
+    assert "EndpointPw9" not in json.dumps(result) + err
+
+
+def test_a_proxy_that_does_not_answer_is_unreachable(monkeypatch, capsys):
+    class ProxyConnectionError(Exception):
+        pass
+
+    def client(env, prefix="S3"):
+        raise ProxyConnectionError('Failed to connect to proxy URL: "http://proxy.test:3128"')
+
+    monkeypatch.setattr(du, "s3_client", client)
+    got, result, _ = run_util(du, [], S3_ENV, capsys)
+    assert (got, result["error"]["code"]) == (1, "UNREACHABLE")

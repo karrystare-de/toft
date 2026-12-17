@@ -6,6 +6,7 @@ import socket
 import ssl
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import quote
 
 import pytest
 
@@ -148,9 +149,17 @@ def test_proxy_refusing_connect(capsys):
     assert "Proxy-S3cret" not in json.dumps(data) + err
 
 
+def test_a_proxy_password_typed_raw_is_a_bad_setting(capsys):
+    """Typed raw, a password holding @ or / would end the proxy's host early (it was looked
+    up, and named in DNS_FAILED): the run stops before anything connects."""
+    env = {"HTTPTRACE_PROXY": "http://kit:p@S3cret/ x!%@proxy.test:3128"}
+    code, data, err = run_util(ht, ["https://example.invalid/"], env, capsys=capsys)
+    assert (code, data["error"]["code"]) == (2, "BAD_SETTING")
+    assert "HTTPTRACE_PROXY" in data["error"]["hint"] and "S3cret" not in json.dumps(data) + err
+
+
 def test_a_proxy_password_holding_at_and_slash_is_the_password(capsys):
-    """The proxy's host comes after the last @, so a password holding @ or / is never taken
-    for a host (it was looked up, and named in DNS_FAILED)."""
+    """Percent-encoded, a password holding @ or / reaches the proxy as typed."""
     proxy = socket.socket()
     proxy.bind(("127.0.0.1", 0))
     proxy.listen()
@@ -164,7 +173,7 @@ def test_a_proxy_password_holding_at_and_slash_is_the_password(capsys):
         conn.close()
 
     threading.Thread(target=answer, daemon=True).start()
-    env = {"HTTPTRACE_PROXY": f"http://kit:p@S3cret/ x!%@127.0.0.1:{port}"}
+    env = {"HTTPTRACE_PROXY": f"http://kit:{quote('p@S3cret/ x!%', safe='')}@127.0.0.1:{port}"}
     code, data, err = run_util(ht, ["https://example.invalid/"], env, capsys=capsys)
     proxy.close()
     assert (code, data["error"]["code"]) == (3, "PROXY_REFUSED")

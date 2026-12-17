@@ -18,6 +18,7 @@ from kit_util import (
     need,
     network_hint,
     re,
+    url_login,
 )
 
 # --- s3 block: begin (from template/blocks/s3.py; do not edit) ---
@@ -46,7 +47,8 @@ def s3_rules(prefix: str = "S3") -> tuple[Rule, ...]:
          "The AWS profile does not exist.", f"Check {prefix}_PROFILE against ~/.aws/config."),
         (r"SSLError|CERTIFICATE_VERIFY_FAILED", "TLS_FAILED", EXIT_INPUT,
          "The TLS connection failed.", f"Check {prefix}_ENDPOINT (http or https) and {prefix}_CA."),
-        (r"EndpointConnectionError|Could not connect to the endpoint|ConnectTimeout|ReadTimeout",
+        (r"EndpointConnectionError|Could not connect to the endpoint|ConnectTimeout|ReadTimeout"
+         r"|ProxyConnectionError|Failed to connect to proxy",
          "UNREACHABLE", EXIT_FAILED, "S3 did not answer.", network_hint(f"{prefix}_ENDPOINT")),
     )  # fmt: skip
 
@@ -77,6 +79,13 @@ def s3_client(env: Env, prefix: str = "S3") -> Any:
     endpoint = env.get(f"{prefix}_ENDPOINT")
     if endpoint and not re.match(r"https?://[^/]+", endpoint, re.IGNORECASE):
         raise bad_input("BAD_SETTING", f"{prefix}_ENDPOINT must look like https://host:9000.")
+    if endpoint and url_login(endpoint)[0]:
+        raise bad_input(
+            "BAD_SETTING",
+            f"{prefix}_ENDPOINT holds a user or password; S3 signs each request with keys.",
+            f"Leave the login out of {prefix}_ENDPOINT and set {prefix}_ACCESS_KEY_ID and "
+            f"{prefix}_SECRET_ACCESS_KEY.",
+        )
     session_args: dict[str, Any] = {"region_name": env.get(f"{prefix}_REGION")}
     if key:
         session_args.update(aws_access_key_id=key, aws_secret_access_key=secret,
