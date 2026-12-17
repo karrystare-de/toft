@@ -51,11 +51,13 @@ from toft.dispatch.executor import Executor, RuntimeCall
 from toft.dispatch.handler import (
     Handler,
     HandlerContext,
+    OperationInfo,
     Outcome,
     Request,
     RunsIn,
     SafetyTier,
     Tenant,
+    operation_info,
 )
 from toft.dispatch.module import ModuleSpec
 from toft.dispatch.planner import Planner
@@ -197,6 +199,12 @@ class Dispatcher:
         `owns_scope` from them, the vault `connector_configs`)."""
         with self._lock:
             return list(self._specs.values())
+
+    def operations(self) -> list[OperationInfo]:
+        """One record per registered operation, in name order, hidden and child-only ones
+        included: the CLI's help, shell completion and the facades read them."""
+        with self._lock:
+            return [operation_info(h) for _, h in sorted(self._ops.items())]
 
     def executor_module(self) -> str | None:
         """The name of the module whose spec provides the executor, if any."""

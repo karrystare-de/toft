@@ -18,11 +18,13 @@ from toft.dispatch.handler import (
     HandlerContext,
     HandlerState,
     HandlerStateError,
+    OperationInfo,
     Outcome,
     Request,
     RunsIn,
     SafetyTier,
     Tenant,
+    operation_info,
 )
 from toft.dispatch.module import ModuleSpec
 from toft.dispatch.planner import Plan, Planner, call_of, ticket_params
@@ -38,6 +40,7 @@ __all__ = [
     "HandlerStateError",
     "ModuleSpec",
     "NullRunStore",
+    "OperationInfo",
     "Outcome",
     "Plan",
     "Planner",
@@ -49,6 +52,7 @@ __all__ = [
     "Tenant",
     "call_of",
     "failed_result",
+    "operation_info",
     "platform_owners",
     "tenant_archived",
     "ticket_params",

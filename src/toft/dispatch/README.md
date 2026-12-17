@@ -111,6 +111,13 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`:
 `dispatcher.modules()` gives the registered specs, in the order they were registered. That is
 how storage reads `owns_scope` and the vault finds `connector_configs`.
 
+`dispatcher.operations()` gives one `OperationInfo` per registered operation, in name order:
+its name, module, safety tier, one-line help (the docstring's first line), `params_cls`,
+`needs_tenant`, `hidden`, `child_only`, `runs_in`, and `dry_run` (whether its params take
+one). The CLI's help, shell completion and the facades' signatures read it, and leave out
+the hidden and child-only operations. `operation_info(handler)` gives the record of one
+handler class.
+
 `Dispatcher.register(spec)` refuses a spec that breaks a rule, registers nothing of it, and
 says how to fix it:
 
