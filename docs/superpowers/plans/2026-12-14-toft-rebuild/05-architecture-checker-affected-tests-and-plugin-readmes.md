@@ -51,3 +51,29 @@ CI fails when one is out of date.
       every pull request.
 - [x] `AGENTS.md` and `README.md` show how to run the affected tests and both scripts; the echo
       plugin's README is generated; ticket 05 is `Status: done`, criteria ticked.
+
+## Comments
+
+- 2026-12-17, the standards and spec reviews' fixes:
+  - The checker misses nothing it was asked to find: main imports no driver but keyring, and
+    only in the vault's `types/<engine>/`; `import toft` outside the roots is a violation;
+    `importlib.import_module("...")` and `__import__("...")` with a constant name count as
+    imports; a plugin laid out another way fails (the checker and `test_light_main.py`)
+    instead of being skipped; a module or plugin that uses its context's Dispatcher (but
+    `modules()` and `session_id`) or builds a `Dispatcher` bypasses `context.dispatch`
+    (ported from debox); `toft.worker` and `toft.testing` are roots, for tickets 22 and 18.
+  - One reading of a change, `ci_changes.changed_paths(base, head=None)` with `-z`, for CI
+    and `affected_tests.py` (a non-ASCII name counted wrong in CI). Docs only selects nothing;
+    a plugin change also selects the tests that import every plugin.
+  - Standards: `find_violations` and a `Violation` dataclass (file, line, rule, what, fix);
+    a frozen `PluginInfo`; `CORE`, `TOP`, the plugin layout and the drivers each in one
+    place (`scripts/architecture.py`); a BOM or bad TOML in a plugin's `pyproject.toml` is
+    read or reported with its file and a fix; the light main job reuses the test job's first
+    steps through YAML anchors, which CI accepted.
+  - The design's "Import boundary" and "Tests" and AGENTS.md name the core packages
+    (`core`, `dispatch`, `contracts`), every root and the dispatcher rule.
+- Calls: the only `dispatcher` attributes a module may use are `modules()` and `session_id`
+  (the design's storage reads `owns_scope` through the first); the core packages and the roots
+  may use the Dispatcher. Whether `light main` becomes a required check is the owner's call.
+- Not done here: `toolkit/template/changed_items.py` (ticket 41's) still reads `git diff`
+  without `-z`, so it quotes a non-ASCII name; it could use the shared reading.

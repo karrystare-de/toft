@@ -32,13 +32,15 @@ plugins/<name>/
 Everything outside `types/` is the light part. It imports with only `toft` installed, because
 main imports every plugin's `MODULE`, `cli` and `facade` to build the CLI, completion and help.
 Never import a driver there. `tests/unit/core/test_light_main.py` imports every plugin's light
-part with the drivers refused; CI runs it in its `light main` job, where main is installed
-with no plugin extras.
+part with the drivers refused, and fails on a plugin laid out another way; CI runs it in its
+`light main` job, where main is installed with no extras at all.
 
 - A plugin imports only itself, `toft.core.*`, `toft.dispatch` and `toft.contracts`. It
   reaches another module through child dispatch, `self.context.dispatch(...)` (see
-  [the dispatch README](../src/toft/dispatch/README.md)). The import rules here are checked
-  by `uv run python scripts/architecture.py`, which CI runs on every pull request.
+  [the dispatch README](../src/toft/dispatch/README.md)), never through the Dispatcher
+  itself (`self.context.dispatcher.dispatch(...)`), which would run the call with no caller.
+  `uv run python scripts/architecture.py` finds every import that breaks these rules; CI runs
+  it on every pull request (a change to the toolkit alone skips it).
 - Drivers (`oracledb`, `psycopg`, `paramiko`, `exchangelib`, `deltalake`, `duckdb`) are
   imported only in `types/<engine>/`, lazily: inside `on_init` or `on_handle`, never at the
   top of a module. `deltalake` and `duckdb` belong to the `dataset` and `pipeline` plugins

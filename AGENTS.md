@@ -96,21 +96,25 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
 
 ## Import boundary (enforced by the architecture checker)
 
-- A module or plugin imports only itself, `toft.core.*`, `toft.dispatch` and
-  `toft.contracts`. Another module is reached through child dispatch (`context.dispatch`),
-  never by import. A plugin's light part (everything outside `types/`) imports with only
-  `toft` installed (`tests/unit/core/test_light_main.py`, which CI runs with no plugin extras).
+- The core packages are `toft.core`, `toft.dispatch` and `toft.contracts`. A module or plugin
+  imports only itself and the core packages (not `import toft`). Another module is reached
+  through child dispatch (`context.dispatch`), never by import, and never through the
+  Dispatcher itself (`context.dispatcher.dispatch(...)` or a new `Dispatcher`).
+- A plugin's package is `plugins/<name>/src/toft_<name>/`. Its light part (everything outside
+  `types/`) imports with only `toft` installed (`tests/unit/core/test_light_main.py`, which CI
+  runs with no extras installed at all).
 - Drivers (`oracledb psycopg paramiko exchangelib keyring deltalake duckdb`) are imported only
-  in `<module>/types/<engine>/` (in a plugin: `plugins/<name>/src/toft_<name>/types/<engine>/`).
-  `keyring` only in `vault`; `deltalake` and `duckdb` only in `dataset` and `pipeline`. Import
-  drivers lazily.
+  in a plugin's `plugins/<name>/src/toft_<name>/types/<engine>/`, lazily. Main imports no
+  driver but `keyring`, only in `src/toft/vault/types/<engine>/`; `deltalake` and `duckdb`
+  only in the `dataset` and `pipeline` plugins.
 - `toft.core` imports only `toft.core.*`; `toft.dispatch` and `toft.contracts` import only
   the core packages.
-- The roots, `toft.cli`, `toft.api`, `toft.session`, `toft.console`, `toft.modules` and the
-  `toft` package itself, import only each module's `cli` and `facade` submodules and `MODULE`
-  (a plugin's too).
+- The roots, the `toft` package itself, `toft.cli`, `toft.api`, `toft.session`,
+  `toft.console`, `toft.modules`, `toft.worker` and `toft.testing`, import only each module's
+  `cli` and `facade` submodules and `MODULE` (a plugin's too).
 - The checker is `scripts/architecture.py`; run it with `uv run python scripts/architecture.py`.
-  It prints each violation with its fix, and CI runs it on every pull request.
+  It prints each violation with its fix, and CI runs it on every pull request (a change to the
+  toolkit alone skips the main CI's steps).
 
 ## Quality of life is a requirement
 
@@ -172,11 +176,13 @@ QoL as a finding.**
 - A bug fix starts with a test that reproduces it.
 - Never skip, delete, loosen or `xfail` a test to get green. Fix the cause.
 - **Run only the tests your change can affect.** A change inside one module runs that
-  module's tests; inside a plugin, that plugin's tests; to a core package, every unit test and
-  every plugin's tests; to `runtimes` or `storage`, the end-to-end tests too; to
-  `pyproject.toml`, `uv.lock` or the root `conftest.py`, everything; to tests only, the tests
-  you changed. `uv run python scripts/affected_tests.py` prints this selection (see Checks).
-  CI runs the full suite on every pull request.
+  module's tests; inside a plugin, that plugin's tests and the tests that import every plugin;
+  to a core package, every unit test and every plugin's tests; to `runtimes` or `storage`, the
+  end-to-end tests too; to `pyproject.toml`, `uv.lock` or the root `conftest.py`, everything;
+  to tests only, the tests you changed; to docs only, nothing.
+  `uv run python scripts/affected_tests.py` prints this selection (see Checks). CI runs the
+  full suite on every pull request, except one that changes only the toolkit, which the
+  toolkit's workflow tests.
 - Larger runs go in parallel with pytest-xdist: `-n logical --dist worksteal`. Each test has
   its own `tmp_path` and `TOFT_HOME`, so a test must not rely on another test's files or on a
   fixed port.
