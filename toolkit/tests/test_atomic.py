@@ -26,7 +26,13 @@ def _replace_fails(monkeypatch, suffix: str = "") -> None:
 
 
 def _files(folder: Path) -> dict[str, bytes]:
-    return {str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+    """The folder's files, without Python's bytecode caches: importing a script during the test
+    may write those, and they are not what a write is judged by."""
+    return {
+        str(p.relative_to(folder)): p.read_bytes()
+        for p in folder.rglob("*")
+        if p.is_file() and "__pycache__" not in p.parts
+    }
 
 
 def test_a_write_replaces_the_file_with_lf_line_ends(tmp_path):
