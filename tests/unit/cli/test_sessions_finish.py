@@ -4,6 +4,7 @@ set by the tests: 12 hours pass without anyone waiting."""
 
 from __future__ import annotations
 
+import importlib
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -37,6 +38,13 @@ def clock(monkeypatch) -> Clock:
     return found
 
 
+@pytest.fixture
+def no_opening_sweep(monkeypatch) -> None:
+    """The command's own session sweeps no temp scopes as it opens, so what a finish
+    discards is the finish's own work."""
+    monkeypatch.setattr(importlib.import_module("toft.session"), "SWEEP", "storage.no_sweep")
+
+
 class Scratch(Handler):
     """Makes a temp scope for its session, as a call that needs one does."""
 
@@ -53,6 +61,7 @@ class Scratch(Handler):
 @dataclass(frozen=True)
 class Dead:
     token: str
+    scope: str
     temp: Path
 
 
@@ -63,9 +72,9 @@ def dead_kernel(notebook: str | None = None) -> Dead:
     for spec in (SESSIONS, STORAGE, ModuleSpec("scratch", ModuleConfig, (Scratch,))):
         d.register(spec)
     d.session_call("sessions.open", notebook=notebook).raise_for_error()
-    path = Path(d.dispatch("scratch.make").raise_for_error().report["path"])
+    made = d.dispatch("scratch.make").raise_for_error().report
     d.close()
-    return Dead(str(d.session_id), path)
+    return Dead(str(d.session_id), str(made["scope"]), Path(made["path"]))
 
 
 def listed(run) -> list[str]:
@@ -74,14 +83,16 @@ def listed(run) -> list[str]:
     return [s["token"] for s in json.loads(out)["report"]["sessions"]]
 
 
-def test_finish_ends_an_open_session_now_and_list_no_longer_shows_it(run, acme, clock):
+def test_finish_ends_an_open_session_now_and_list_no_longer_shows_it(
+    run, acme, clock, no_opening_sweep
+):
     dead = dead_kernel(notebook="work/orders.ipynb")
-    assert listed(run) == [dead.token]
+    assert listed(run) == [dead.token] and dead.temp.exists()
     code, out, err = run("sessions", "finish", dead.token, "--json")
     assert code == 0, err
     report = json.loads(out)["report"]
     assert (report["token"], report["status"]) == (dead.token, "finished")
-    assert not dead.temp.exists()  # the command's own sweep may have got there first
+    assert report["temp_discarded"] == [dead.scope] and not dead.temp.exists()
     assert listed(run) == []
 
 
@@ -110,7 +121,9 @@ def test_last_names_no_session_here(run, acme, clock):
     assert listed(run) == [dead.token]
 
 
-def test_toft_doctor_finishes_every_expired_session_and_lists_each(run, acme, clock):
+def test_toft_doctor_finishes_every_expired_session_and_lists_each(
+    run, acme, clock, no_opening_sweep
+):
     dead = dead_kernel(notebook="work/orders.ipynb")
     clock.at += timedelta(hours=12)
     code, out, err = run("doctor")

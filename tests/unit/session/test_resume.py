@@ -126,7 +126,9 @@ def notebook(monkeypatch) -> str:
 # -- after a kernel restart --------------------------------------------------------------------
 
 
-def test_init_after_a_restart_carries_the_tenant_and_environment_over(home, clock, notebook):
+def test_init_after_a_restart_carries_the_tenant_and_environment_over(
+    home, clock, notebook, no_opening_sweep
+):
     dead = dead_kernel(home, notebook=notebook, environment="dev")
     assert scopes_in(home) == [dead.scope]
     clock.passes(minutes=10)
@@ -136,7 +138,7 @@ def test_init_after_a_restart_carries_the_tenant_and_environment_over(home, cloc
     assert now.token == s.token != dead.token
     assert now.expires_at == "2026-12-17T21:10:00+00:00"
     assert statuses(home) == {dead.token: "finished", s.token: "open"}
-    assert scopes_in(home) == []  # the old session's temp scopes are cleared
+    assert scopes_in(home) == []  # the resume cleared the old session's temp scopes itself
     assert s.resumed == dead.token and f"resumed {dead.token}" in repr(s)
     mine = record(home, s.token)
     assert (mine["environment"], mine["notebook"]) == ("dev", notebook)
@@ -274,7 +276,9 @@ def test_a_tenant_switch_after_the_resumed_sessions_first_call_is_tenant_locked(
 # -- expiry --------------------------------------------------------------------------------------
 
 
-def test_an_expired_session_is_refused_and_the_next_init_finishes_it(home, clock, notebook):
+def test_an_expired_session_is_refused_and_the_next_init_finishes_it(
+    home, clock, notebook, no_opening_sweep
+):
     dead = dead_kernel(home, notebook=notebook, environment="dev")
     clock.passes(hours=12, seconds=1)
     for token in (dead.token, "@last"):

@@ -830,9 +830,11 @@ For each tenant and for personal, side by side *(owner)*:
 A session is one notebook's, script's or CLI command's time with toft: one Dispatcher bound
 to one tenant, an environment, and the jobs it started.
 
-- **Opening one.** `toft.init(tenant=None, environment=None, token=None, **module_configs) ->
-  Session` opens a session (or resumes one, below), makes it the process's current session
-  and returns it. After that, calls need no `with` block and no object:
+- **Opening one.** `toft.init(token=None, *, tenant=None, environment=None,
+  **module_configs) -> Session` opens a session (or resumes the one `token` names, below),
+  makes it the process's current session and returns it. Tenant and environment are
+  keywords: `toft.init("acme")` is refused (`NOT_A_TOKEN`, hint `toft.init(tenant="acme")`).
+  After that, calls need no `with` block and no object:
   ```python
   import toft
   toft.init()                       # the tenant comes from the notebook's folder
@@ -5438,7 +5440,8 @@ of step with the text, library files without their file) and `toolkit.doctor`.
 params, so every doctor it runs stays in main and offline. Registering refuses a doctor it
 could not run so: not S0, not in main, hidden or child-only, or a param with no default
 (`DOCTOR_INVALID`). A doctor only reads unless a param asks it to fix (`--repair`, with
-`dry_run`), and `toft doctor` passes none. So `dataset.doctor` opens a Delta table only with
+`dry_run`), and `toft doctor` passes none; `sessions.doctor` alone writes without being
+asked: it finishes each expired session whose process is gone (`--dry-run` only lists them). So `dataset.doctor` opens a Delta table only with
 `deep=True`, in a runtime (see "Settled when it
 was built (Task 21b)").
 
