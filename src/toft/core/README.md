@@ -580,8 +580,11 @@ use does is held to the folder it checked:
   POSIX it is opened next to the held folder without following a link);
 - deleting a file or folder and making a folder act in the held folder too.
 
-POSIX holds a folder by a handle reached from the scope's folder one name at a time, without
-following a link, and acts next to it. Windows holds it with a handle that shares no
+POSIX holds a folder by a handle reached from the root of the file system one name at a
+time, without following a link, and acts next to it: a link swapped in for the scope's own
+folder, or for a folder above it, is refused too (a folder above the scope that toft may
+not read, one of the system's, is passed by its path; Linux needs no read right to pass
+one). Windows holds it with a handle that shares no
 deletion, so neither it nor a folder above it can be moved or removed meanwhile, and checks
 what it made. Measured on Windows (`tests/unit/core/test_scoped_path_race.py`, run for
 15 seconds: a second process swapping a folder in the scope for a junction to a folder

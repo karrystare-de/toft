@@ -38,9 +38,13 @@ def check_session(session: str) -> str:
 
 def checked(tenant: TenantContext, folder: Path, rest: str) -> Path:
     """`folder`, which must lie in the tenant's temp folder at `rest`, by that name: a link
-    on the way (at `temp/` itself too) that leads elsewhere is PATH_OUTSIDE_SCOPE."""
-    where = locate(toft_home(), tenant.name, folder)
-    if where.area != TEMP or where.rest.casefold() != rest.casefold():
+    on the way (at `temp/` itself too) that leads elsewhere is PATH_OUTSIDE_SCOPE, and so is
+    a way that can't be followed to its end now (a link being swapped in: EINVAL)."""
+    try:
+        where = locate(toft_home(), tenant.name, folder)
+    except OSError:
+        where = None
+    if where is None or where.area != TEMP or where.rest.casefold() != rest.casefold():
         raise HandlerError(
             ErrorCategory.PERMISSION,
             "PATH_OUTSIDE_SCOPE",

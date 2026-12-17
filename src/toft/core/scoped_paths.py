@@ -235,24 +235,42 @@ def _final_path_of_file(fd: int) -> str:
     return _final_path(msvcrt.get_osfhandle(fd))
 
 
+# a folder passed through on the way, opened only to go on from (Linux: no read right needed);
+# POSIX only, where `_walk` runs
+_PASSING = (
+    getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_PATH", 0)
+) or os.O_RDONLY
+
+
 def _walk(root: str, folder: Path, refuse: HandlerError) -> int:
-    """A handle on real `folder`, reached from `root` one name at a time without following a
-    link, so a link swapped in on the way is `refuse`, never followed. A folder outside the
-    root (the one holding an outside file) is opened by its path."""
-    inside = _within(str(folder), root)
-    handle = os.open(root if inside else folder, os.O_RDONLY | os.O_DIRECTORY)
-    names = Path(os.path.relpath(folder, root)).parts if inside else ()
+    """A handle on real `folder`, reached one name at a time without following a link, from
+    the root of the file system: a link swapped in for any folder on the way, the scope's
+    own folder and the folders above it too, is `refuse`, never followed. A folder outside
+    the root (the one holding an outside file) is opened by its path."""
+    if not _within(str(folder), root):
+        return os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    names = [n for n in Path(folder).parts[1:] if n != os.curdir]
+    handle = os.open(Path(folder).anchor, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        for name in (n for n in names if n != os.curdir):
+        for depth, name in enumerate(names, 1):
+            last = depth == len(names)
+            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW if last else _PASSING
             try:
-                below = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-                                dir_fd=handle)  # fmt: skip
+                below = os.open(name, flags, dir_fd=handle)
+            except PermissionError:
+                if last or depth >= len(Path(root).parts) - 1:  # the root, or below it
+                    raise
+                # a folder above the root that toft may not read: one of the system's, which
+                # it passes by its path
+                below = os.open(Path(*Path(folder).parts[: depth + 1]), _PASSING & ~os.O_NOFOLLOW)
             except OSError as e:
                 if e.errno in (errno.ELOOP, errno.ENOTDIR):
                     raise refuse from None
                 raise
             os.close(handle)
             handle = below
+            if not stat.S_ISDIR(os.fstat(handle).st_mode):  # O_PATH opens a link as itself
+                raise refuse
     except BaseException:
         os.close(handle)
         raise

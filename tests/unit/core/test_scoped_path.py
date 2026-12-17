@@ -223,6 +223,35 @@ def test_a_scope_folder_replaced_by_a_link_after_resolving_is_refused(work, outs
     assert "work" in e.message
 
 
+@pytest.mark.parametrize("act", ["unlink", "write_bytes", "mkdir"])
+@pytest.mark.parametrize("swapped", ["the scope's folder", "the folder above it"])
+def test_a_link_swapped_in_between_the_check_and_the_act_is_refused(
+    work, outside, link, monkeypatch, swapped, act
+):
+    """The reviewer's race.py on POSIX: the scope's own folder, or a folder above it, made a
+    link to a copy outside after a use checked the path and before it acted. Every folder
+    from the root of the file system down is reached without following a link, so the act
+    is refused and nothing outside changes."""
+    gone = work if swapped == "the scope's folder" else work.parent
+    copy = outside / "copy"
+    shutil.copytree(gone, copy)  # what the act would reach through the link
+    before = listing(outside)
+    path = scoped(work, "raw/a.csv" if act != "mkdir" else "raw/new")
+    check = ScopedPath._real
+
+    def swapping(self: ScopedPath) -> Path:
+        real = check(self)
+        if not os.path.lexists(gone.with_name("moved")):
+            gone.rename(gone.with_name("moved"))
+            link(gone, copy)
+        return real
+
+    monkeypatch.setattr(ScopedPath, "_real", swapping)
+    call = {"unlink": path.unlink, "mkdir": path.mkdir}.get(act, lambda: path.write_bytes(b"x"))
+    refused("PATH_OUTSIDE_SCOPE", call)
+    assert listing(outside) == before
+
+
 def test_a_folder_moved_while_a_write_is_staged_never_takes_the_write_out(work, outside, link):
     staged = scoped(work, "raw/b.csv").open("wb")
     staged.write(b"half")

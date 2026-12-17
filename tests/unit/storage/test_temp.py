@@ -880,3 +880,19 @@ def test_release_from_a_finalizer_inside_the_guard(d):
     t.join(5)
     assert not t.is_alive()
     assert not path.exists()
+
+
+def test_a_folder_in_flux_while_it_is_checked_is_refused_never_a_crash(d, monkeypatch):
+    """Resolving a path can fail while a link is swapped in for a folder on its way (EINVAL
+    from readlink, the reviewer's race on Linux): that path leads nowhere toft can place, so
+    nothing is deleted through it and the call gets a warning, never UNEXPECTED_ERROR."""
+    made = make(d)
+
+    def in_flux(*args: Any) -> None:
+        raise OSError(22, "Invalid argument")
+
+    monkeypatch.setattr(temp_folders, "locate", in_flux)
+    gone = by(d, "runtimes", "storage.temp_discard", scope=made["scope"])
+    assert gone.status is Status.SUCCESS, gone.errors
+    assert gone.report["problem"] == "PATH_OUTSIDE_SCOPE" and Path(made["path"]).is_dir()
+    assert [w.code for w in gone.warnings] == ["TEMP_NOT_REMOVED"]
