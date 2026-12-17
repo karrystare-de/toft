@@ -832,6 +832,59 @@ CAUGHT = {
             f"7: {OPENS} (.open)",
         ],
     ),
+    "functools.partial(open)": (
+        "def f(root):\n    functools.partial(open, root + '/x', 'w')().write('y')\n",
+        [
+            "5: gives functools.partial a path written as text",
+            "5: passes open on as a value, which opens what it is later given",
+        ],
+    ),
+    "map(os.remove) and shutil.copyfileobj(open)": (
+        "def f(paths, d):\n    list(map(os.remove, paths))\n    shutil.copyfileobj(open, d)\n",
+        [
+            "5: passes os.remove on as a value, which opens what it is later given",
+            "6: passes open on as a value, which opens what it is later given",
+        ],
+    ),
+    "getattr(os, 'remove')": (
+        "def f(root):\n    getattr(os, 'remove')(root + '/x')\n",
+        ["5: reaches os.remove through getattr"],
+    ),
+    "exec": (
+        "def f(root):\n    exec(\"open(root + '/x', 'w').write('y')\")\n",
+        ["5: runs code from text (exec), which the checker can't read"],
+    ),
+    "a library given a path as text": (
+        "import pyarrow.parquet as pq\n"
+        "from pandas import read_csv\n"
+        "def f(root, table):\n"
+        "    pq.read_table('/etc/x')\n"
+        "    pq.write_table(table, f'{root}/x.parquet')\n"
+        "    pq.write_table(table, where=root + '\\\\x.parquet')\n"
+        "    read_csv('C:/Users/x.csv')\n"
+        "    os.path.exists(root + '/' + 'x')\n",
+        [
+            "7: gives pyarrow.parquet.read_table a path written as text",
+            "8: gives pyarrow.parquet.write_table a path written as text",
+            "9: gives pyarrow.parquet.write_table a path written as text",
+            "10: gives pandas.read_csv a path written as text",
+            "11: gives os.path.exists a path written as text",
+        ],
+    ),
+    "a catalog at a path": (
+        "from toft.core.catalog import Catalog\n"
+        "def f(self, src: ScopedPath):\n"
+        "    Catalog(self.context.tenant.catalog_path('other')).open()\n"
+        "    NotesCatalog(path=P('x.sqlite'))\n"
+        "    NotesCatalog(src)\n",
+        [
+            "6: opens a catalog at a path it did not get as a ScopedPath (Catalog)",
+            f"6: {TENANT_FOLDERS} (catalog_path)",
+            "7: builds a path with Path(...)",
+            "7: opens a catalog at a path it did not get as a ScopedPath (NotesCatalog)",
+            "8: opens a catalog at a path it did not get as a ScopedPath (NotesCatalog)",
+        ],
+    ),
     "a raw path given by keyword": (
         "def f(root):\n    open(file=root)\n    tarfile.open(name=root, mode='w')\n",
         [
@@ -892,6 +945,20 @@ PASSES = {
         "    t = self.context.tenant\n"
         "    t.name, t.read_only, self.context.tenant.environment\n"
         "    NotesCatalog.for_tenant(t)\n"
+    ),
+    "a catalog of its own, a catalog in a scope, and text that is no path": (
+        "import re, logging, requests\n"
+        "from toft.core.catalog import Catalog\n"
+        "def f(self, w: ScopedPath, host, n, name):\n"
+        "    NotesCatalog.for_tenant(self.context.tenant)\n"
+        "    Catalog(w.os_path_to_write())\n"
+        "    Catalog(path=w.os_path_to_read())\n"
+        "    requests.get(f'https://{host}/api/x')\n"
+        "    requests.get('/api/x')\n"
+        "    re.compile('/api/(\\\\d+)')\n"
+        "    logging.info(f'{n}/{n} rows')\n"
+        "    'a/b'.replace('/', '_'), name.split('/')\n"
+        "    str(PurePath(name))\n"
     ),
     # the review's probe2.py: each was a finding
     "a read form given by keyword": (

@@ -197,6 +197,13 @@ PROCESS_CALLS = frozenset(
     }
 )
 PROCESS_KEYWORDS = frozenset({"args", "executable", "cwd", "path", "file", "cmd", "command"})
+# calls that run code from text, which the checker can't read
+CODE_CALLS = frozenset({"exec", "eval", "builtins.exec", "builtins.eval"})
+# modules whose functions take text that is no file's path (a pattern, a message, a URL)
+TEXT_MODULES = frozenset(
+    {"re", "fnmatch", "logging", "warnings", "string", "textwrap", "json", "requests", "httpx",
+     "urllib", "http", "datetime", "typing", "dataclasses", "toft"}
+)  # fmt: skip
 # what a mode with one of these letters does: writes (`w`, `a`, `x`, `r+`)
 WRITING_LETTERS = frozenset("wax+")
 # os.open's flags that only read; any other flag may write
@@ -609,6 +616,14 @@ class _Paths:
 
     def __init__(self, tree: ast.Module, fields: frozenset[str]) -> None:
         self.aliases = self._aliases(tree)
+        # each name an import binds: what a library's function is reached through
+        self.imported = set(self.aliases) | {
+            alias.name.partition(".")[0]
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Import)
+            for alias in node.names
+            if not alias.asname
+        }
         self.attrs: set[str] = set(fields)  # `x.<attr>` holds a scoped path
         self.units = [_Unit(self, node) for node in _units(tree)]
         changed = True
@@ -876,6 +891,13 @@ class _Unit:
             else:
                 yield _opens(call)
 
+    def _reached(self, node: ast.Call) -> str | None:
+        """The file, process or path call `getattr(module, "name")` reaches, or None."""
+        if len(node.args) < 2 or not isinstance(node.args[1], ast.Constant):
+            return None
+        name = f"{self.paths.dotted(node.args[0])}.{node.args[1].value}"
+        return name if name in FILE_CALLS.keys() | PROCESS_CALLS | BUILDERS else None
+
     @staticmethod
     def _run_with(node: ast.Call) -> Iterator[ast.expr]:
         """What a PROCESS_CALLS call gives the program: its arguments, a list's items one by
@@ -891,7 +913,41 @@ class _Unit:
         """Whether a program may be given `value`: a constant, or a write form."""
         return isinstance(value, ast.Constant) or self.form(value) is Role.WRITE
 
+    def _passed_as_values(self) -> Iterator[tuple[int, str]]:
+        """A file or process call named without being called (`partial(open, ...)`,
+        `map(os.remove, ...)`): the checker can't see what it is later given."""
+        called = {id(n.func) for n in ast.walk(self.node) if isinstance(n, ast.Call)}
+        for node in ast.walk(self.node):
+            if (
+                isinstance(node, ast.Name | ast.Attribute)
+                and isinstance(node.ctx, ast.Load)
+                and id(node) not in called
+                and (name := self.paths.dotted(node)) in FILE_CALLS.keys() | PROCESS_CALLS
+            ):
+                what = f"passes {name} on as a value, which opens what it is later given"
+                yield node.lineno, what
+
+    def _library(self, name: str, node: ast.Call) -> Iterator[tuple[int, str]]:
+        """A library function, reached through an import, given a path written as text."""
+        head = ast.unparse(node.func).partition(".")[0]
+        if head not in self.paths.imported or name.partition(".")[0] in TEXT_MODULES:
+            return
+        given = [*node.args, *(k.value for k in node.keywords)]
+        if any(map(_text_path, given)):
+            yield node.lineno, f"gives {name} a path written as text"
+
+    def _catalog(self, node: ast.Call) -> str | None:
+        """A catalog opened at a path (`Catalog(path)`), not through `for_tenant`."""
+        kind = _last(node.func)
+        if not kind.endswith("Catalog"):
+            return None
+        path = _argument(node, 0, "path")
+        if path is None or self.form(path) is not None:
+            return None  # a form: a read form opens it read-only
+        return f"opens a catalog at a path it did not get as a ScopedPath ({kind})"
+
     def uses(self) -> Iterator[tuple[int, str]]:
+        yield from self._passed_as_values()
         for node in ast.walk(self.node):
             if (
                 isinstance(node, ast.Attribute)
@@ -910,6 +966,12 @@ class _Unit:
                 yield from ((node.lineno, what) for what in found if what)
             elif name in PROCESS_CALLS and not all(map(self._passed_on, self._run_with(node))):
                 yield node.lineno, f"runs a process with a value that is not a write form ({name})"
+            elif name in CODE_CALLS:
+                yield node.lineno, f"runs code from text ({name}), which the checker can't read"
+            elif name == "getattr" and (reached := self._reached(node)):
+                yield node.lineno, f"reaches {reached} through getattr"
+            elif what := self._catalog(node):
+                yield node.lineno, what
             elif (
                 isinstance(func, ast.Attribute)
                 and not self.is_scoped(func.value)
@@ -918,6 +980,8 @@ class _Unit:
                 raw = func.attr in RAW_ONLY_METHODS and self.is_raw(func.value)
                 if func.attr in PATH_METHODS or raw:
                     yield node.lineno, _opens(f".{func.attr}")
+            if name not in FILE_CALLS.keys() | PROCESS_CALLS and not self.builds(node):
+                yield from self._library(name, node)
             kind = name.rpartition(".")[2]
             if kind in PATH_TYPES:
                 yield node.lineno, f"makes {'an' if kind[0] == 'O' else 'a'} {kind}"
@@ -946,6 +1010,37 @@ def _writes(call: str, node: ast.Call) -> bool:
     if isinstance(mode, ast.Constant) and isinstance(mode.value, str):
         return bool(WRITING_LETTERS.intersection(mode.value))
     return True
+
+
+def _text_path(node: ast.expr) -> bool:
+    """Whether `node` writes a path as text: an absolute one (`/etc/x`, `C:/x`, `~/x`), or
+    a value joined to a separator (`f"{root}/x"`, `root + "/x"`). A URL is not one."""
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, str) and _absolute_text(node.value)
+    if isinstance(node, ast.JoinedStr):
+        parts = node.values
+        if any(isinstance(p, ast.Constant) and "://" in str(p.value) for p in parts):
+            return False
+        if parts and isinstance(parts[0], ast.Constant):
+            return _absolute_text(str(parts[0].value))
+        return len(parts) > 1 and _separated(parts[1])
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        joined = not isinstance(node.left, ast.Constant) and _separated(node.right)
+        return joined or _text_path(node.left)
+    return False
+
+
+def _separated(node: ast.expr) -> bool:
+    """Text that starts with a separator, and is no URL: what joins a value to a path."""
+    text = node.value if isinstance(node, ast.Constant) else None
+    return isinstance(text, str) and text[:1] in ("/", "\\") and "://" not in text
+
+
+def _absolute_text(text: str) -> bool:
+    if "://" in text or len(text) < 2 or any(c.isspace() for c in text):
+        return False
+    drive = len(text) > 2 and text[0].isalpha() and text[1] == ":" and text[2] in "/\\"
+    return text[0] in "/\\~" or drive
 
 
 def _opens(call: str) -> str:
