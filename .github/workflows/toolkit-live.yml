@@ -21,12 +21,14 @@ on:
       - "toolkit/utils/**"
       - "toolkit/template/**"
       - ".github/workflows/toolkit-live.yml"
+      - ".github/scripts/ci_changes.py"
   pull_request:
     paths:
       - "toolkit/tools/**"
       - "toolkit/utils/**"
       - "toolkit/template/**"
       - ".github/workflows/toolkit-live.yml"
+      - ".github/scripts/ci_changes.py"
 
 permissions:
   contents: read
@@ -61,14 +63,8 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          # Fetch the commit to compare with; when it cannot be fetched, run every job.
-          args="--everything"
-          if [ "$EVENT" != workflow_dispatch ] && [ -n "$BASE" ] && [ "${BASE//0/}" != "" ]; then
-            auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
-            if git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
-                fetch -q --depth=1 --no-tags origin "$BASE"; then
-              args="--base $BASE --head HEAD"
-            fi
-          fi
+          # With no commit to compare with, run every job.
+          base=$(python3 .github/scripts/ci_changes.py base)
+          if [ -n "$base" ]; then args="--base $base --head HEAD"; else args="--everything"; fi
           python3 toolkit/template/changed_items.py $args \
             --live-workflow .github/workflows/toolkit-live.yml --github-output "$GITHUB_OUTPUT"

@@ -3,6 +3,8 @@ those."""
 
 from __future__ import annotations
 
+import subprocess
+
 import pytest
 
 from tool_harness import TOOLKIT_DIR, load_path
@@ -244,3 +246,38 @@ def test_github_output_names_live_jobs_between_spaces():
     selection = pick("toolkit/utils/sqlrun/sqlrun.py")
     selection.live = ["files", "sql"]
     assert selection.github_output()[-1] == "live= files sql "
+
+
+@pytest.mark.parametrize(
+    "path", [".github/workflows/toolkit-live.yml", ".github/scripts/ci_changes.py"]
+)
+def test_the_live_workflow_and_the_scope_script_run_the_kits_own_tests(path):
+    got = pick(path)
+    assert got.runs() and got.framework and not got.everything
+    assert got.items == [] and got.test_paths() == ["tests"]
+
+
+def test_every_shared_path_exists():
+    """A shared path that names nothing selects nothing; it hides a rename."""
+    repo = TOOLKIT_DIR.parent
+    assert [path for path in ci.SHARED if not (repo / path).exists()] == []
+
+
+def test_changed_paths_lists_a_rename_as_both_its_paths(tmp_path, monkeypatch):
+    def git(*args):
+        command = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args]
+        return subprocess.run(
+            command, cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", check=True
+        ).stdout.strip()
+
+    git("init", "-q", "--object-format=sha256")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "helper.py").write_text("x = 1\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-q", "-m", "one")
+    base = git("rev-parse", "HEAD")
+    (tmp_path / "tools").mkdir()
+    git("mv", "tests/helper.py", "tools/helper.py")
+    git("commit", "-q", "-m", "two")
+    monkeypatch.chdir(tmp_path)
+    assert ci.changed_paths(base, "HEAD") == ["tests/helper.py", "tools/helper.py"]

@@ -6,7 +6,9 @@ name: Toolkit
 # the kits. A change to code they all share (the kit package, the test harness, this workflow)
 # selects everything; a uv.lock change selects the kits whose packages changed, and a test
 # helper the kits whose tests import it. Tests and bundles run on Linux and Windows, the two
-# systems the toolkit supports. The main CI (ci.yml) skips its steps for toolkit-only changes.
+# systems the toolkit supports. The main CI (ci.yml) skips its steps for toolkit-only changes
+# (.github/scripts/ci_changes.py decides), so this workflow runs for every one of them,
+# toolkit-live.yml included, and for that script.
 on:
   workflow_dispatch:
   push:
@@ -14,10 +16,14 @@ on:
     paths:
       - "toolkit/**"
       - ".github/workflows/toolkit.yml"
+      - ".github/workflows/toolkit-live.yml"
+      - ".github/scripts/ci_changes.py"
   pull_request:
     paths:
       - "toolkit/**"
       - ".github/workflows/toolkit.yml"
+      - ".github/workflows/toolkit-live.yml"
+      - ".github/scripts/ci_changes.py"
 
 permissions:
   contents: read
@@ -56,15 +62,9 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          # Fetch the commit to compare with; when it cannot be fetched, test everything.
-          args="--everything"
-          if [ "$EVENT" != workflow_dispatch ] && [ -n "$BASE" ] && [ "${BASE//0/}" != "" ]; then
-            auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
-            if git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
-                fetch -q --depth=1 --no-tags origin "$BASE"; then
-              args="--base $BASE --head HEAD"
-            fi
-          fi
+          # With no commit to compare with, test everything.
+          base=$(python3 .github/scripts/ci_changes.py base)
+          if [ -n "$base" ]; then args="--base $base --head HEAD"; else args="--everything"; fi
           python3 toolkit/template/changed_items.py $args --github-output "$GITHUB_OUTPUT"
 
   test:
@@ -97,7 +97,7 @@ jobs:
         with:
           python-version: "3.12"
           enable-cache: true
-      - name: Install the locked environment
+      - name: Install the locked dependencies
         run: uv sync --locked
       - name: Lint
         run: |
@@ -110,7 +110,9 @@ jobs:
       # One worker per CPU thread (-n logical; not auto, which counts only physical cores).
       - name: Tests (${{ needs.changes.outputs.names || 'the kit only' }})
         if: needs.changes.outputs.tests != ''
-        run: uv run pytest -m "not integration" -n logical --dist worksteal ${{ needs.changes.outputs.tests }}
+        env:
+          TESTS: ${{ needs.changes.outputs.tests }}
+        run: uv run pytest -m "not integration" -n logical --dist worksteal $TESTS
 
   # Builds real package bundles (uv, Python and wheels downloaded) for every selected kit and
   # runs them as a user would. Each package must create its venv without network; a tool's run

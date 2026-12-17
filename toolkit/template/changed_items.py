@@ -50,13 +50,15 @@ KINDS = ("tools", "utils")
 SHARED = (
     "toolkit/src/",
     "toolkit/tests/tool_harness.py",
-    "toolkit/tests/conftest.py",
     "toolkit/conftest.py",
     "toolkit/template/changed_items.py",
     ".github/workflows/toolkit.yml",
 )
 PYPROJECT, LOCK, TESTS = "toolkit/pyproject.toml", "toolkit/uv.lock", "toolkit/tests/"
 TEMPLATE, LIVE_HELPER = "toolkit/template/", "toolkit/template/live.sh"
+# Outside toolkit/ but tested by the kit's own tests: the live workflow, and the script that
+# picks every toolkit workflow's base and tells the main CI what is toolkit-only.
+OWN_TESTS = (".github/workflows/toolkit-live.yml", ".github/scripts/ci_changes.py")
 # Template files that are docs, not code: they need no test run.
 TEMPLATE_DOCS = (".md",)
 # The kit's own tests that check every committed kit's folder, files and script.
@@ -146,7 +148,7 @@ def select(paths: list[str], existing: set[str], facts: Facts | None = None) -> 
         elif path.startswith(TESTS):
             selection.framework = True
             chosen |= facts.helper_users.get(path, set()) & existing
-        elif path.startswith(TEMPLATE) and not path.endswith(TEMPLATE_DOCS):
+        elif path.startswith(TEMPLATE) and not path.endswith(TEMPLATE_DOCS) or path in OWN_TESTS:
             selection.framework = True
         if path == LIVE_HELPER:
             selection.live_helper = True
@@ -278,8 +280,9 @@ def gather_facts(base: str, head: str, paths: list[str]) -> Facts:
 
 def changed_paths(base: str, head: str) -> list[str] | None:
     """Files changed between two commits; None when git cannot tell (then test everything)."""
-    result = subprocess.run(["git", "diff", "--name-only", base, head], capture_output=True,
-                            text=True, encoding="utf-8", check=False)  # fmt: skip
+    # --no-renames: a rename is a change to its old path too, which may select other kits.
+    command = ["git", "diff", "--no-renames", "--name-only", base, head]
+    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=False)
     if result.returncode != 0:
         return None
     return [line for line in result.stdout.splitlines() if line.strip()]

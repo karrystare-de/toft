@@ -4,6 +4,7 @@ the helper the live jobs run kits through, template/live.sh."""
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 import shutil
@@ -19,7 +20,12 @@ from tool_harness import TOOLKIT_DIR, load_path
 WORKFLOWS = TOOLKIT_DIR.parent / ".github" / "workflows"
 TOOLKIT_YML = WORKFLOWS / "toolkit.yml"
 LIVE_YML = WORKFLOWS / "toolkit-live.yml"
+CI_YML = WORKFLOWS / "ci.yml"
+# The script all three workflows start from: the base to compare with, and what is
+# toolkit-only.
+SCOPE_SCRIPT = ".github/scripts/ci_changes.py"
 ci = load_path("kit_workflows_changed_items", TOOLKIT_DIR / "template" / "changed_items.py")
+scope = load_path("kit_workflows_ci_changes", TOOLKIT_DIR.parent / SCOPE_SCRIPT)
 
 
 def _text(path: Path) -> str:
@@ -30,6 +36,31 @@ def _trigger_paths(text: str, event: str) -> list[str]:
     block = re.search(rf"^  {event}:\n(?:    .*\n)*?    paths:\n((?:      - .*\n)+)", text, re.M)
     assert block, f"no {event} paths"
     return re.findall(r'- "([^"]+)"', block.group(1))
+
+
+def _run_blocks(text: str) -> list[str]:
+    """The shell of every step's `run:`, inline or as a block."""
+    blocks, lines, in_steps = [], text.splitlines(), False
+    for number, line in enumerate(lines):
+        if line.strip():
+            indent = len(line) - len(line.lstrip())
+            in_steps = line == "    steps:" or (in_steps and indent > 4)
+        key = re.match(r"^(\s*)(?:- )?run: ?(.*)$", line)
+        if not (in_steps and key):
+            continue
+        indent, inline = len(key.group(1)), key.group(2)
+        body = [] if inline in ("|", ">") else [inline]
+        for following in lines[number + 1 :]:
+            if following.strip() and len(following) - len(following.lstrip()) <= indent:
+                break
+            body.append(following)
+        blocks.append("\n".join(body))
+    return blocks
+
+
+def _matches(patterns: list[str], path: str) -> bool:
+    """GitHub's path filter, for the patterns these workflows use (`dir/**` and exact)."""
+    return any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)
 
 
 def _setup_uv(path: Path) -> set[str]:
@@ -58,9 +89,62 @@ def test_setup_uv_is_pinned_like_the_main_ci(path):
 
 
 def test_toolkit_ci_runs_only_for_toolkit_changes():
+    """Every change the main CI leaves to it (toolkit-only), and the script that decides."""
     text = _text(TOOLKIT_YML)
+    expected = [
+        "toolkit/**",
+        ".github/workflows/toolkit.yml",
+        ".github/workflows/toolkit-live.yml",
+        SCOPE_SCRIPT,
+    ]
     for event in ("push", "pull_request"):
-        assert _trigger_paths(text, event) == ["toolkit/**", ".github/workflows/toolkit.yml"]
+        assert _trigger_paths(text, event) == expected
+    assert [*scope.TOOLKIT_ONLY, SCOPE_SCRIPT] == expected
+
+
+PROBES = [
+    "toolkit/README.md",
+    "toolkit/src/toft_kit/cli.py",
+    "toolkit/tools/demo/demo.py",
+    "toolkit/utils/gizmo/gizmo.py",
+    "toolkit/template/live.sh",
+    "toolkit/uv.lock",
+    ".github/workflows/toolkit.yml",
+    ".github/workflows/toolkit-live.yml",
+    ".github/workflows/ci.yml",
+    SCOPE_SCRIPT,
+    "src/toft/cli.py",
+    "toolkitx/a.py",
+    "AGENTS.md",
+]
+
+
+@pytest.mark.parametrize("path", PROBES)
+def test_the_three_definitions_of_toolkit_only_agree(path):
+    """The main CI skips a toolkit-only change (scope script), toolkit.yml and toolkit-live.yml
+    filter by path: no change may fall between them."""
+    toolkit_ci = _matches(_trigger_paths(_text(TOOLKIT_YML), "pull_request"), path)
+    live_ci = _matches(_trigger_paths(_text(LIVE_YML), "pull_request"), path)
+    if scope.is_toolkit_only(path):
+        assert toolkit_ci, "the main CI skips it, so the toolkit's CI must run"
+    if live_ci:
+        assert toolkit_ci, "what the live checks run for, the toolkit's tests check too"
+    if toolkit_ci and not scope.is_toolkit_only(path):
+        assert path == SCOPE_SCRIPT
+
+
+@pytest.mark.parametrize("path", [TOOLKIT_YML, LIVE_YML, CI_YML])
+def test_every_workflow_takes_its_base_from_the_scope_script(path):
+    text = _text(path)
+    assert f"{SCOPE_SCRIPT} base" in text
+    assert '"$BASE"' not in text  # no copy of the fetch in the workflow itself
+
+
+@pytest.mark.parametrize("path", [TOOLKIT_YML, LIVE_YML])
+def test_no_expression_is_pasted_into_a_shell_script(path):
+    """`${{ }}` in `run:` becomes shell code; values go through `env` instead."""
+    blocks = _run_blocks(_text(path))
+    assert blocks and [b for b in blocks if "${{" in b] == []
 
 
 def test_toolkit_ci_runs_the_checks_on_linux_and_windows():
@@ -95,6 +179,7 @@ def test_live_ci_runs_for_kits_their_template_and_itself():
         "toolkit/utils/**",
         "toolkit/template/**",
         ".github/workflows/toolkit-live.yml",
+        SCOPE_SCRIPT,
     ]
     for event in ("push", "pull_request"):
         assert _trigger_paths(text, event) == expected
