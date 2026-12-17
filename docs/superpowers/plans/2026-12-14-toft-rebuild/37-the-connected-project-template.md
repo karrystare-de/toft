@@ -36,11 +36,12 @@ tests to start from.
   project's rules, a `CLAUDE.md` that imports it, `README.md`, `CHANGELOG.md`, `.editorconfig`,
   `.python-version`, and a `.gitignore` that also ignores `.toft/`.
 - [x] `.vscode/` has `settings.json` (the project's `.venv` as the interpreter, Test Explorer on
-  `tests/`, ruff as the formatter on save, notebooks on the project's venv, caches hidden, the
-  uv toft uses on the terminal's path), `launch.json` (attach to a debug run toft starts, and
-  debug the current test file), `tasks.json` (lint, format, test, sync, lock, add a package and
-  a debug run, each calling main's own `toft` from outside the project's venv and variables)
-  and `extensions.json` (Python, Pylance, Ruff, Jupyter). Unit tests read the generated files.
+  `tests/`, ruff as the formatter on save, notebooks on the project's venv, caches hidden),
+  `launch.json` (debug the current test file), `tasks.json` (lint, format and test, each
+  calling `toft` by name from the owner's PATH, outside the project's venv and variables) and
+  `extensions.json` (Python, Pylance, Ruff, Jupyter). Unit tests read the generated files.
+  *(Changed in review: sync, lock, add, a debug run and "attach" come with tickets 38 and 39;
+  see Comments.)*
 - [x] Each kind gets its extras: `library` is ready to build and version, with the CHANGELOG
   in use; `script` has a `[project.scripts]` entry for the package's `__main__`; `prototype`
   and `experiment` have a first notebook in `notebooks/`; `benchmark` has a `benchmarks/`
@@ -55,7 +56,7 @@ tests to start from.
   `TASK_NOT_FOUND`, with a close-name suggestion and the `[tool.toft.tasks]` line to add.
 - [x] `storage.lint SCOPE [ARGS...]` (S0), `storage.format SCOPE [--check]` (S1, `--check`
   passed to the task) and `storage.test SCOPE [ARGS...]` (S0) run the `lint`, `format` and
-  `test` tasks, with extra arguments passed on (`toft storage test SCOPE -k name`). An
+  `test` tasks, with extra arguments passed on (`toft storage test SCOPE -- -k name`). An
   integration test, marked as needing uv and the package index, shows a new project's `lint`,
   `format --check` and `test` passing straight away.
 - [x] `storage.git SCOPE ARGS...` (S1) runs the machine's git in the project's folder with
@@ -75,3 +76,25 @@ tests to start from.
   result.
 - [x] The storage README, the help text of each new operation and the ticket's status are
   updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-17, review fixes (standards and spec reviews):
+  - `create` needs uv as well as git, beyond the spec's git: the project's venv is uv's to
+    make, at the first run's sync, so without uv `create` is `NOT_INSTALLED`. It stays.
+  - The project is given no pointer to toft. No file git keeps holds a machine path; the
+    buttons call `toft` by name and name `--tenant` or `TOFT_HOME` only when toft would not
+    take them by default, in a git-ignored `.vscode/tasks.json`. A process running as the
+    owner could still find toft on disk: the design says so ("Project boundary strength").
+  - Calls: the git config refusal covers the review's keys plus `alias.*`, `pager.*`,
+    `difftool`/`mergetool` `cmd`, `interactive.diffFilter`, `protocol` `allow` and
+    `core.alternateRefsCommand`; `core.fsmonitor` set to a boolean is allowed, and
+    `GIT_CEILING_DIRECTORIES` stops git at the project (limit: a `.git` file pointing to a
+    repository elsewhere is checked only through its config). Each run syncs first
+    (`uv sync --python`), then `uv run --no-sync`, which costs what `uv run`'s own sync did.
+    The tools folder links where it can and copies otherwise; Git for Windows' launcher does
+    not run from a copy (README). The sync's output hides each index URL whole, as the design
+    asks. The CLI splits argv at the first `--` itself, as argparse's handling of `--` varies
+    across 3.12 patches.
+  - Notes left in tickets 11 (sweep `temp/projects/<id>` with no live project), 38 and 39
+    (their buttons).

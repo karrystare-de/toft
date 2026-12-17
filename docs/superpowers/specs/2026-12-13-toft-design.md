@@ -4663,12 +4663,14 @@ then runs `git init` with one first commit. Without git installed it fails with
 - **`.vscode/`:**
   - `settings.json`: the project's `.venv` as the interpreter, Test Explorer on `tests/`, ruff
     as the formatter on save, notebooks on the project's venv, caches hidden from the file
-    tree, and the same `uv` toft uses on the terminal's path;
+    tree; no path of the machine (uv is on the owner's own PATH, where toft found it);
   - `launch.json`: attach to a debug run toft starts (see "Secrets, debugging and VS Code"),
     and debug the current test file;
-  - `tasks.json`: buttons that call main's own `toft` command (outside the project's venv
-    and environment), so their results are recorded: lint, format, test, sync, lock, add a
-    package, and a debug run;
+  - `tasks.json`: buttons that call `toft` by name, from the owner's PATH (outside the
+    project's venv and variables), so their results are recorded: lint, format, test, sync,
+    lock, add a package, and a debug run. They name the tenant or `TOFT_HOME` only when toft
+    would not take them by default, and the file is then git-ignored. The template makes
+    each button, and "attach", once its operation exists *(ticket 37 review)*;
   - `extensions.json`: the recommended extensions (Python, Pylance, Ruff, Jupyter).
 - **Folders and files:** `src/<package>/`, `notebooks/`, `inputs/` and `outputs/` (data
   exchanged with main, git-ignored but kept as folders), `AGENTS.md` pointing coding agents
@@ -4701,8 +4703,8 @@ does. Secrets the project asks for must be approved first (`SECRET_NOT_APPROVED`
 ### Storage as the Makefile *(owner)*
 
 Main runs everything a project needs through storage, so code in the project never needs
-to reach toft. VS Code's buttons call main's own `toft` command, from outside the
-project's venv and environment.
+to reach toft. VS Code's buttons call `toft` by name from the owner's PATH, outside the
+project's venv and variables.
 
 | Operation | Tier | What it does |
 |---|---|---|
