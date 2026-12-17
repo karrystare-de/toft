@@ -147,7 +147,10 @@ def test_a_tenant_name_refusal_says_what_was_named_and_why():
 # -- a file or folder name -----------------------------------------------------------------
 
 
-@pytest.mark.parametrize("ok", ["orders", "Orders 2026", "b.csv", "x" * 255, "é" * 127, "com10"])
+@pytest.mark.parametrize(
+    "ok",
+    ["orders", "Orders 2026", "b.csv", "x" * 255, "é" * 127, "com10", "café", "\uff21bc", "日本"],
+)
 def test_a_file_or_folder_name_windows_takes_has_no_problem(ok):
     assert names.name_problem(ok) is None
 
@@ -170,6 +173,16 @@ def test_a_file_or_folder_name_windows_takes_has_no_problem(ok):
         ("com¹", "is a Windows reserved name"),
         ("x" * 256, "is longer than 255 bytes"),
         ("é" * 128, "is longer than 255 bytes"),  # bytes, not characters
+        # look-alikes: what a conversion to a Windows code page (best fit) or NFKC reads as
+        # a separator, a dot or a device name
+        ("\uff0e\uff0e", "holds a look-alike of a separator, a dot or a reserved name"),
+        ("a\u2215b", "holds a look-alike of a separator, a dot or a reserved name"),
+        ("a\uff0fb", "holds a look-alike of a separator, a dot or a reserved name"),
+        ("a\uff3cb", "holds a look-alike of a separator, a dot or a reserved name"),
+        ("a\u2044b", "holds a look-alike of a separator, a dot or a reserved name"),
+        ("\uff23\uff2f\uff2e", "holds a look-alike of a separator, a dot or a reserved name"),
+        ("b.csv\uff1astream", "holds a look-alike of a separator, a dot or a reserved name"),
+        ("b.csv\u3000", "holds a look-alike of a separator, a dot or a reserved name"),
     ],
 )
 def test_a_name_windows_would_refuse_or_change_says_why_never_echoing_it(bad, why):
@@ -180,3 +193,4 @@ def test_the_windows_name_rule_states_the_whole_rule():
     rule = names.WINDOWS_NAME_RULE
     assert names.RESERVED_TEXT in rule and "255 bytes" in rule
     assert "dot or space at the end" in rule and '\\ < > : " | ? *' in rule
+    assert "look-alike" in rule

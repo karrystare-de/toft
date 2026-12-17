@@ -15,8 +15,8 @@ tenant a call runs in:
 | `sizes.py` | `human_size` (`3.4 GiB`) and `Progress`, a long copy's progress lines. |
 | `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`. |
 | `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps. |
-| `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant`, `locked_out`, `refuse_other_tenant` and `personal_read_only`. |
-| `paths.py` | `TOFT_HOME`'s layout names, `ReadOnlyPath`, and `locate`: where a path lies under `TOFT_HOME`, by file identity. |
+| `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant`, `locked_out` and `refuse_other_tenant`. |
+| `paths.py` | `TOFT_HOME`'s layout names, `locate` (where a path lies under `TOFT_HOME`, by file identity), the three kinds of path a handler holds (`ScopedPath`, `OutsidePath`, `ReadOnlyPath`), `personal_read_only`, and `path_too_long` / `held_open` for Windows' errors. |
 
 ## Errors
 
@@ -396,7 +396,7 @@ which toft keeps like a tenant (see [the tenants module](../tenants/README.md)).
 its tenant as a `TenantContext(name, root, environment, archived, read_only=False)`: frozen,
 and the `toft.dispatch.Tenant` the Dispatcher runs for. `read_only` marks personal as a tenant
 session reads it: the Dispatcher refuses its S1 and S2 operations with `PERSONAL_READ_ONLY`
-(`personal_read_only(name, operation)` builds that error), and its `root`, and so every path
+(`toft.core.paths.personal_read_only(name, operation)` builds that error), and its `root`, and so every path
 made from it, is a `ReadOnlyPath` (see Catalogs). It says where each module finds its things:
 
 ```python
@@ -444,6 +444,62 @@ except HandlerError as e:
   Personal's folder is not refused to a tenant: every tenant may read it. It asks
   `toft.core.paths.locate`, which decides by file identity and on-disk names, links
   followed: on a case-insensitive volume `TENANTS/Acme` is acme's folder.
+
+## Paths
+
+A handler holds a file or folder in one of three kinds of path, never as a bare `Path` or
+text: the architecture checker (`scripts/architecture.py`) fails a module that opens, lists,
+makes or removes a file any other way.
+
+- **`ScopedPath`**: a path inside one scope (a named folder in the tenant's `files/`, see
+  [storage](../storage/README.md)). Only storage makes one: `storage.path(scope, relative)`
+  returns it as the call's `value`. It can never point outside its scope:
+  - `..`, a root (`/x`, `\\host\share`, `\\?\C:\x`, `\\.\CON`) and a drive (`C:\x`,
+    `C:x`) are `PATH_OUTSIDE_SCOPE` when it is made; `/` or `\` separate names on every
+    platform;
+  - a name Windows refuses or changes (`CON`, `nul.txt`, a trailing dot or space, a stream
+    `a.csv:s`, a look-alike such as `．．` or `ＣＯＮ`) is `INVALID_NAME`;
+  - a link or junction that leads out of the scope's folder, whenever it was made, is
+    `PATH_OUTSIDE_SCOPE` at the use it would redirect: every use resolves the path again;
+  - a hard-linked file is not read (`HARD_LINKED_FILE`): its other name may be in another
+    tenant's folder.
+
+  It reads and writes itself (`open`, `read_bytes`, `read_text`, `write_bytes`,
+  `write_text`, `iterdir`, `mkdir`, `unlink`, `rmdir`, `/`). A write is atomic: staged
+  beside the file, then moved into place with `os.replace`; `open("a")` or `open("r+")` is
+  `WRITE_MODE_UNSUPPORTED`. One given to read refuses every write (`PATH_READ_ONLY`), and one
+  in personal read from a tenant session refuses with `PERSONAL_READ_ONLY`. `os_path` hands
+  the real path, checked now, to a library that opens a path itself; for a path given to
+  read it is a `ReadOnlyPath`. A `ScopedPath` has no `__fspath__`, so `open(scoped)` fails
+  rather than skip the checks.
+- **`OutsidePath`**: a path outside `TOFT_HOME`, taken only by the operations that bring
+  files in or send them out (`storage.copy_in`'s `source`, `files.fetch_*`'s `outside`,
+  `vault.export`, `vault.import`, a backup's `dir`): a params field typed `OutsidePath`, which
+  the architecture checker allows only there. The Dispatcher binds it to the call's tenant
+  before the handler runs, and each use checks it again, links followed: one in another
+  tenant's folder (personal's too) is `OTHER_TENANT_PATH`, one anywhere else in `TOFT_HOME`
+  (or a folder holding it) `INSIDE_TOFT_HOME`. Errors name the param, never the path; run
+  history keeps the path as it was given.
+- **`ReadOnlyPath`**: a `Path` that refuses its own writes (`write_text`, `mkdir`,
+  `unlink`, `rename`, `open("w")`, ...) with `PATH_READ_ONLY`. Every path of a read-only
+  tenant context is one (see Tenants).
+
+```python
+from toft.core.errors import HandlerError
+from toft.core.paths import relative_parts
+
+print(relative_parts("raw\\2026//./a.csv"))  # ('raw', '2026', 'a.csv')
+for bad in ("../acme", "C:\\Windows", "CON"):
+    try:
+        relative_parts(bad)
+    except HandlerError as e:
+        print(e.code)  # PATH_OUTSIDE_SCOPE, PATH_OUTSIDE_SCOPE, INVALID_NAME
+```
+
+Shortcut: a use checks the path, then calls the file system by the real path it checked, so
+a link swapped in during those microseconds by another program that can write in the scope
+can still redirect that one call. The upgrade, if anything but the owner can change links
+under `TOFT_HOME`, is to open each folder by handle (`dir_fd` with `O_NOFOLLOW` on POSIX).
 
 ## Contracts
 

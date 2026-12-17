@@ -12,6 +12,7 @@ import types
 import typing
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal
 
 from toft.core.config import (
@@ -27,6 +28,7 @@ from toft.core.config import (
     union_members,
 )
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.paths import OutsidePath
 
 # CLI numbers are ASCII: int() and float() would also take `١`, `1_000` and spaces.
 _INT_TEXT = re.compile(r"[+-]?[0-9]+")
@@ -48,7 +50,8 @@ _SCALARS = (str, int, float, bool, type(None))
 _CONTAINERS = (list, tuple, Sequence, dict, Mapping)
 TYPES_TEXT = (
     "str, int, float, bool, None, a Literal, a Sequence or Mapping of those (their items may "
-    "be Any), or a Config"
+    "be Any), a Config, or an OutsidePath (only the operations the architecture checker "
+    "lists take one)"
 )
 # The CLI's global flags (`--json`, `--tenant`, ...). A public field may share one of these
 # names only if it is an option block: the CLI spells it --<name>-opts (FileSource.json).
@@ -130,7 +133,7 @@ def _types(cls: type[Params]) -> dict[str, Any]:
 
 
 def _allowed(annotation: Any, *, item: bool = False) -> bool:
-    if annotation in _SCALARS or (item and annotation is Any):
+    if annotation in _SCALARS or annotation is OutsidePath or (item and annotation is Any):
         return True
     if isinstance(annotation, type) and issubclass(annotation, Config):
         return True
@@ -413,6 +416,8 @@ def _sanitized(f: dataclasses.Field[Any], value: Any) -> Any:
 
 
 def _without_secret_keys(value: Any) -> Any:
+    if isinstance(value, OutsidePath):
+        return value.given  # as the caller gave it: run history keeps text
     if isinstance(value, Config):  # its fields are named like a mapping's keys
         value = {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
     if isinstance(value, Mapping):
@@ -427,3 +432,18 @@ def _without_secret_keys(value: Any) -> Any:
     if isinstance(value, list):
         return [_without_secret_keys(v) for v in value]
     return value
+
+
+def bind_outside_paths[P: Params](params: P, home: Path, own: str) -> P:
+    """`params` with each `OutsidePath` field (alone, in a union or in a list) bound to tenant
+    `own` in `home` and checked: OTHER_TENANT_PATH, INSIDE_TOFT_HOME or HARD_LINKED_FILE,
+    naming the field, never the path. The Dispatcher calls it before a handler runs."""
+    changes: dict[str, Any] = {}
+    for f in dataclasses.fields(params):
+        value = getattr(params, f.name)
+        if isinstance(value, OutsidePath):
+            changes[f.name] = value.bound(home, own, f.name)
+        elif isinstance(value, list | tuple) and any(isinstance(v, OutsidePath) for v in value):
+            bound = [v.bound(home, own, f.name) if isinstance(v, OutsidePath) else v for v in value]
+            changes[f.name] = type(value)(bound)
+    return dataclasses.replace(params, **changes) if changes else params

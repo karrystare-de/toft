@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import os
 import types
 import typing
 from collections.abc import Iterable, Mapping, Sequence
@@ -12,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, Self
 
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.paths import OutsidePath
 
 
 def is_union(annotation: Any) -> bool:
@@ -204,6 +206,8 @@ def as_declared(value: Any, annotation: Any, *, configs: bool = False) -> Any:
 def _reshaped(value: Any, annotation: Any, configs: bool) -> Any:
     if configs and isinstance(value, Mapping) and _is_config(annotation):
         return annotation.from_dict(value)
+    if annotation is OutsidePath and isinstance(value, str | os.PathLike):
+        return OutsidePath(value)  # a path as text: the Dispatcher checks it before it is used
     origin, args = typing.get_origin(annotation) or annotation, typing.get_args(annotation)
     if isinstance(value, list | tuple) and origin in _HOLDERS:
         if origin is tuple and args and args[-1] is not Ellipsis:  # tuple[str, int]

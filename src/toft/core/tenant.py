@@ -20,6 +20,7 @@ from toft.core.names import TENANT_NAME, validate_segment, validate_tenant_name
 from toft.core.paths import (
     CATALOGS,
     FILES,
+    PERSONAL,
     TEMP,
     TENANTS,
     Area,
@@ -31,7 +32,6 @@ from toft.core.paths import (
 
 HOME_VARIABLE = "TOFT_HOME"
 TENANT_VARIABLE = "TOFT_TENANT"
-PERSONAL = "personal"  # the owner's own level, kept like a tenant under this reserved name
 LIST_FILE = "tenants.sqlite"
 
 
@@ -268,18 +268,6 @@ def tenant_required(employer_records: Sequence[TenantRecord] | None = None) -> H
         marked = (f"{r.name} (archived)" if r.archived else r.name for r in employer_records)
         hint = f"Name the tenant: {', '.join(sorted(marked))}, or {PERSONAL} ({_NAME_IT})."
     return HandlerError(ErrorCategory.INVALID_INPUT, "TENANT_REQUIRED", "no tenant chosen", hint)
-
-
-def personal_read_only(name: str, operation: str) -> HandlerError:
-    """PERSONAL_READ_ONLY: a tenant session reads personal (`name`) and never changes it;
-    `operation` could."""
-    return HandlerError(
-        ErrorCategory.PERMISSION,
-        "PERSONAL_READ_ONLY",
-        f"{name} is read-only from a tenant session; {operation} could change it",
-        f'Change it in a personal session, toft.init(tenant="{PERSONAL}") in a new kernel or '
-        "process, or promote what you wrote (code, a query, a document) from this tenant.",
-    )
 
 
 def resolve_tenant(home: Path, requested: str | None = None) -> TenantContext:

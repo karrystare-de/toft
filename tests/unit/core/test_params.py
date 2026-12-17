@@ -28,6 +28,7 @@ from toft.core.params import (
     parse,
     sanitize,
 )
+from toft.core.paths import OutsidePath
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -720,3 +721,32 @@ def test_cli_value_and_cli_mismatch_read_words_as_the_cli_does():
     assert cli_mismatch("7", int) is None
     assert cli_mismatch("seven", int) == "expected int"
     assert cli_mismatch("a=1", Mapping[str, int]) is None
+
+
+# -- outside paths ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class CopyInParams(Params):
+    source: OutsidePath = field(metadata={"help": "A file or folder outside toft."})
+    also: OutsidePath | None = None
+
+
+def test_an_outside_path_field_takes_text_or_a_path_from_any_caller(tmp_path):
+    for given in (str(tmp_path / "a.csv"), tmp_path / "a.csv"):
+        p = parse(CopyInParams, {"source": given})
+        assert isinstance(p.source, OutsidePath) and p.source.given == str(tmp_path / "a.csv")
+        assert p.also is None
+    p = parse(CopyInParams, {"source": "a.csv", "also": "b.csv"}, from_cli=True)
+    assert (p.source.given, p.also.given) == ("a.csv", "b.csv")
+
+
+def test_an_outside_path_field_refuses_anything_but_text_or_a_path():
+    with pytest.raises(HandlerError) as e:
+        parse(CopyInParams, {"source": 7})
+    assert e.value.code == "INVALID_PARAMS" and "OutsidePath" in e.value.message
+
+
+def test_run_history_keeps_an_outside_path_as_it_was_given(tmp_path):
+    kept = sanitize(parse(CopyInParams, {"source": str(tmp_path / "a.csv")}))
+    assert kept == {"source": str(tmp_path / "a.csv"), "also": None}
