@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import os
 import re
+from collections.abc import Iterable
 from pathlib import Path
 
 from toft.core.errors import ErrorCategory, HandlerError
@@ -83,7 +84,7 @@ def link_on_the_way(tenant: TenantContext, *names: str) -> Path | None:
     makes none there, so one leads elsewhere. None when there is none."""
     for depth in range(len(names) + 1):
         path = tenant.temp.joinpath(*names[:depth])
-        if os.path.islink(path) or os.path.isjunction(path):
+        if is_link(path):
             return path
     return None
 
@@ -101,6 +102,18 @@ def folder_of(tenant: TenantContext, name: str) -> Path | None:
     """Where temp scope `name`'s folder is; None for a name toft never gives one, which is
     never joined to a path."""
     return tenant.temp / SCOPES / name if NAME.fullmatch(name) else None
+
+
+def unowned(listed: Iterable[str], rows: Iterable[str]) -> list[str]:
+    """The names `listed` in `temp/scopes/` that no temp scope's row names: any name, a
+    link's or a file's too. A row owns its folder by its name in any case (one folder on a
+    file system that ignores case)."""
+    owned = {name.casefold() for name in rows}
+    return [name for name in listed if name.casefold() not in owned]
+
+
+def is_link(path: Path) -> bool:
+    return os.path.islink(path) or os.path.isjunction(path)
 
 
 def shown(name: str) -> str:

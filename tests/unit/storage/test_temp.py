@@ -711,25 +711,39 @@ def test_a_folder_swapped_for_a_link_while_emptied_is_never_followed(
 
 
 def test_sweep_removes_what_no_row_owns_and_never_follows_a_link(d, home, link, link_kind, outside):
-    """A folder in temp/scopes without a row, and the temp/inline folder of earlier
-    versions, go; a link there goes as a link."""
+    """Whatever is in temp/scopes without a row, by any name (the reviewer's junk.py), and the
+    temp/inline folder of earlier versions, go; a link there goes as a link."""
     root = home / "tenants" / "acme" / "temp"
     kept = make(d)  # a row: kept while its session is open
     orphan = scopes_folder(home) / new_id().lower()
     (orphan / "sub").mkdir(parents=True)
     (orphan / "sub" / "value.arrow").write_bytes(b"ARROW1")
-    stray = scopes_folder(home) / "notes"  # not a name toft gives: left alone
-    stray.mkdir()
+    strays = [scopes_folder(home) / n for n in ("junk", "x.parked", new_id())]  # upper case
+    for stray in strays:
+        stray.mkdir()
+        (stray / "f").write_text("x", encoding="utf-8")
+    (scopes_folder(home) / "loose.txt").write_text("x", encoding="utf-8")
     legacy = root / "inline" / "01OLDCALL"  # where earlier versions kept a call's files
     legacy.mkdir(parents=True)
     (legacy / "value.arrow").write_bytes(b"ARROW1")
-    linked = scopes_folder(home) / new_id().lower()
+    linked = scopes_folder(home) / "elsewhere"
     link(linked, outside, link_kind)
     swept = sweep(d)
     assert swept.status is Status.SUCCESS and not swept.warnings, swept.warnings
     assert not orphan.exists() and not (root / "inline").exists()
     assert not os.path.lexists(linked) and survived(outside)
-    assert stray.is_dir() and Path(kept["path"]).is_dir() and temp_rows(d) == [kept["scope"]]
+    assert os.listdir(scopes_folder(home)) == [kept["scope"]] and temp_rows(d) == [kept["scope"]]
+
+
+def test_a_temp_scope_s_folder_in_other_case_is_its_own_not_a_leftover(d, home):
+    """On a file system that ignores case one folder has both names: the row owns it."""
+    kept = make(d)
+    upper = scopes_folder(home) / kept["scope"].upper()
+    if not upper.is_dir():
+        pytest.skip("this file system tells the two names apart")
+    os.rename(Path(kept["path"]), upper)
+    ok(sweep(d))
+    assert upper.is_dir() and temp_rows(d) == [kept["scope"]]
 
 
 def test_an_inline_folder_that_is_a_link_goes_as_a_link(d, home, link, link_kind, outside):

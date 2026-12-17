@@ -3,8 +3,9 @@ crashed), and its own when it closes. A session is gone when nobody holds its lo
 (`temp_locks`): this process skips its own open sessions, and a lock another process holds
 fails to take. It never decides by a process id.
 
-It also removes what no row owns: a folder in `temp/scopes/` without a row (a row is written
-before its folder and deleted after it, so nothing will claim it), the lock files of
+It also removes what no row owns: anything in `temp/scopes/` without a row, by any name (a
+row is written before its folder and deleted after it, so nothing will claim it; toft puts
+nothing else there), each through the guarded delete, a link as a link; the lock files of
 sessions that ended with nothing left, and `temp/inline/`, where earlier versions kept a
 call's files."""
 
@@ -24,7 +25,7 @@ from toft.core.tenant import TenantContext
 from toft.storage import temp_folders, temp_locks, tree
 from toft.storage.catalog import StorageCatalog, TempRow
 from toft.storage.temp import discard
-from toft.storage.temp_folders import INLINE, NAME, SCOPES, SESSION, SESSIONS
+from toft.storage.temp_folders import INLINE, SCOPES, SESSION, SESSIONS
 from toft.storage.temp_problems import NOT_REMOVED, leftover_not_removed, not_removed, problem_of
 
 
@@ -114,9 +115,9 @@ def _remove_free_locks(tenant: TenantContext, known: set[str]) -> None:
 
 
 def _remove_leftovers(tenant: TenantContext) -> list[Issue]:
-    """What no row owns: a folder in `temp/scopes/` without a row, and `temp/inline/`. The
-    rows are read after the folders are listed: a row is written before its folder and
-    deleted after it, so a folder listed first and then found without a row is nobody's."""
+    """What no row owns: anything in `temp/scopes/` without a row, and `temp/inline/`. The
+    rows are read after the folder is listed: a row is written before its folder and deleted
+    after it, so what is listed first and then found without a row is nobody's."""
     issues: list[Issue] = []
     try:
         root = temp_folders.folder(tenant, SCOPES)
@@ -136,15 +137,16 @@ def _remove_leftovers(tenant: TenantContext) -> list[Issue]:
 
 
 def _unowned(tenant: TenantContext, root: ScopedPath) -> list[str]:
-    """The folders in `temp/scopes/` that no row owns, listed before the rows are read."""
-    listed = [name for name in sorted(os.listdir(root.os_path_to_read())) if NAME.fullmatch(name)]
+    """What is in `temp/scopes/` that no row owns, by any name, listed before the rows are
+    read."""
+    listed = sorted(os.listdir(root.os_path_to_read()))
     if not listed:
         return []
     catalog = StorageCatalog.existing(tenant)
     if catalog is None:
         return listed
     with catalog as cat:
-        return [name for name in listed if cat.temp(name) is None]
+        return temp_folders.unowned(listed, (row.name for row in cat.temps()))
 
 
 def _removed_or_issue(holder: ScopedPath, name: str, where: str) -> list[Issue]:

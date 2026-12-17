@@ -50,6 +50,7 @@ def test_a_clean_tenant_has_no_findings(d, files):
     assert clean.report == {
         "temp_kept": [],
         "temp_linked": [],
+        "temp_leftovers": [],
         "lake_toml_drift": [],
         "lake_toml_linked": [],
     }
@@ -194,6 +195,27 @@ def test_a_temp_folder_that_leads_elsewhere_is_a_finding_that_names_the_link(
     for w in found.warnings:
         assert f"Remove the link (or junction) at {moved}" in w.hint, w.hint
         assert "by hand" not in w.hint and str(outside) not in w.hint
+
+
+def test_what_no_row_owns_and_the_sweep_left_is_a_finding(d, home, monkeypatch):
+    d.register(RUNTIMES)
+    scopes = home / "tenants" / "acme" / "temp" / "scopes"
+    make(d)  # its own: not a leftover
+    junk = scopes / "junk"
+    junk.mkdir()
+    (junk / "held.arrow").write_bytes(b"ARROW1")
+    with monkeypatch.context() as m:
+        m.setattr(ScopedPath, "unlink", refusing(32))  # a file in it is still open
+        swept = sweep(d)
+    assert [w.code for w in swept.warnings] == ["TEMP_NOT_REMOVED"] and junk.is_dir()
+    found = doctor(d)
+    assert found.report["temp_leftovers"] == [str(junk)]
+    (finding,) = found.warnings
+    assert finding.code == "TEMP_LEFTOVER" and "temp/scopes/junk" in finding.message
+    assert str(junk) in finding.hint
+    assert junk.is_dir()  # it only reads
+    sweep(d)  # free now: the next sweep removes it
+    assert not doctor(d).warnings and not junk.exists()
 
 
 def test_the_doctor_runs_in_an_archived_tenant(home):

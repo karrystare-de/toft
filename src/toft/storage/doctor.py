@@ -29,15 +29,17 @@ def examine(
     None when the tenant has no storage catalog yet: nothing can be wrong."""
     linked, findings = temp_problems.linked(tenant)
     if cat is None:
-        return {"temp_kept": [], "temp_linked": linked, "lake_toml_drift": [],
-                "lake_toml_linked": []}, findings  # fmt: skip
+        return {"temp_kept": [], "temp_linked": linked, "temp_leftovers": [],
+                "lake_toml_drift": [], "lake_toml_linked": []}, findings  # fmt: skip
     kept, found = temp_problems.kept(cat, tenant)
+    left, leftover = temp_problems.leftovers(cat, tenant)
     lakes = [(row, _lake_toml(tenant, row)) for row in cat.scopes(kind="lake")]
     drifted = [row for row, state in lakes if state == DRIFT]
     led_out = [row for row, state in lakes if state == LINKED]
     findings = [
         *found,
         *findings,
+        *leftover,
         *(
             Issue(
                 DRIFT,
@@ -51,6 +53,7 @@ def examine(
     report = {
         "temp_kept": kept,
         "temp_linked": linked,
+        "temp_leftovers": left,
         "lake_toml_drift": [{"scope": row.name, "alias": row.alias} for row in drifted],
         "lake_toml_linked": [{"scope": row.name, "alias": row.alias} for row in led_out],
     }

@@ -1183,8 +1183,10 @@ after it.
   - A value released while a call runs (the GC can free it anywhere) is discarded at the
     executor's next step, never in the middle of a call. A session dropped without `close()`
     leaves its temp scopes to the next session's sweep.
-  - The sweep also removes what no row owns: a folder in `temp/scopes/` without a row (a row
-    is written before its folder and deleted after it). A link there is removed as a link, never followed.
+  - The sweep also removes what no row owns: anything in `temp/scopes/` without a row,
+    whatever its name (a row is written before its folder and deleted after it, and toft
+    puts nothing else there). A link there is removed as a link, never followed. What it
+    can't remove, `storage.doctor` lists (`TEMP_LEFTOVER`).
   - The executor asks storage for a call's temp scope, as it asks storage for everything else.
     A crashed session's leftovers go at the next session's sweep.
 - **Windows.** A value file that is still memory-mapped can't be deleted. A failed discard

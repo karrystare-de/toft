@@ -6,6 +6,7 @@ link to remove instead."""
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,8 +16,10 @@ from toft.contracts import Issue
 from toft.core.errors import HandlerError
 from toft.core.paths import TEMP, held_open
 from toft.core.tenant import TenantContext
+from toft.storage import temp_folders
 from toft.storage.catalog import StorageCatalog, TempRow
 from toft.storage.temp_folders import (
+    INLINE,
     SCOPES,
     SESSIONS,
     checked,
@@ -32,6 +35,7 @@ BAD_NAME = "TEMP_BAD_NAME"
 DISCARD_FAILED = "TEMP_DISCARD_FAILED"
 OUTSIDE = "PATH_OUTSIDE_SCOPE"  # a link on its way leads elsewhere: nothing went through it
 LINKED = "TEMP_LINKED"  # the doctor's finding: a folder of temp/ is a link
+LEFTOVER = "TEMP_LEFTOVER"  # the doctor's finding: what no row owns, which the sweep left
 NOT_REMOVED = "TEMP_NOT_REMOVED"  # the warning's code; its message names the problem
 BUSY_FIX = "Close the session that holds it; the next toft command sweeps it."
 
@@ -162,6 +166,38 @@ def linked(tenant: TenantContext) -> tuple[list[str], list[Issue]]:
         for path in found
     ]
     return [str(path) for path in found], findings
+
+
+def leftovers(cat: StorageCatalog, tenant: TenantContext) -> tuple[list[str], list[Issue]]:
+    """What no row owns in `temp/scopes/`, and `temp/inline/`, that the sweep left (it could
+    not remove it), and a finding for each. Through a `temp/` or `temp/scopes/` that leads
+    elsewhere nothing is listed: `linked` reports that."""
+    found: list[Path] = []
+    try:
+        root = temp_folders.folder(tenant, SCOPES)
+        if root is not None:
+            listed = sorted(os.listdir(root.os_path_to_read()))
+            names = temp_folders.unowned(listed, (row.name for row in cat.temps()))
+            found += [tenant.temp / SCOPES / name for name in names]
+        if temp_folders.folder(tenant) is not None and os.path.lexists(tenant.temp / INLINE):
+            found.append(tenant.temp / INLINE)
+    except HandlerError:
+        return [], []
+    findings = [
+        Issue(LEFTOVER, f"{_in_temp(tenant, path)} belongs to no temp scope and is still there",
+              _leftover_fix(path))
+        for path in found
+    ]  # fmt: skip
+    return [str(path) for path in found], findings
+
+
+def _leftover_fix(path: Path) -> str:
+    if temp_folders.is_link(path):
+        return remove_link(path)
+    return (
+        f"The next toft command tries again; if {path} stays, close what uses it and delete "
+        "it by hand."
+    )
 
 
 def _in_temp(tenant: TenantContext, path: Path) -> str:

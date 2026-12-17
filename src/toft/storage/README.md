@@ -162,8 +162,8 @@ command's too) **sweeps** when it opens and when it closes: it discards the temp
 every session whose lock nobody holds (it ended or crashed), and its own when it closes,
 once the calls it still runs on other threads have ended (never in the middle of a call). A
 lock another process holds is a session that is open there, so its temp scopes stay. The
-sweep also removes what no row owns: a folder in `temp/scopes/` with no row, and the
-`temp/inline/` folder of earlier versions.
+sweep also removes what no row owns: anything in `temp/scopes/` with no row, whatever its
+name (a link as a link), and the `temp/inline/` folder of earlier versions.
 
 Everything is deleted through scoped paths, so a link or junction is removed as itself and
 what it leads to is never touched; a folder swapped for a link while it is emptied is
@@ -201,6 +201,8 @@ names what is in `temp/` and checks each path; `temp_locks.py` holds the session
 a warning whose hint is its fix:
 
 - each temp scope that stayed, with its problem (above) and its fix;
+- what no row owns in `temp/scopes/`, and `temp/inline/`, that the sweep could not remove
+  (`TEMP_LEFTOVER`), with the fix for it (a link: remove the link itself);
 - `temp/`, `temp/scopes/` or `temp/sessions/` when it is a link that leads elsewhere
   (`TEMP_LINKED`): toft makes and sweeps nothing through it, and the fix names the link to
   remove;
@@ -249,5 +251,6 @@ the trash and of copies come with the operations that read them.
 | `TEMP_NOT_CREATED`, `TEMP_LOCK_FAILED` | The temp scope's folder, or the session's lock, could not be made. |
 | `TEMP_NOT_REMOVED` | A warning: a temp scope stayed (`TEMP_BUSY`, `TEMP_ACCESS_DENIED`, `PATH_OUTSIDE_SCOPE`, `TEMP_BAD_NAME`, `TEMP_DISCARD_FAILED`). |
 | `TEMP_LINKED` | A doctor finding: a folder of `temp/` is a link that leads elsewhere. |
+| `TEMP_LEFTOVER` | A doctor finding: something no temp scope's row owns is still in `temp/scopes/` (or `temp/inline/` is). |
 | `LAKE_TOML_DRIFT` | A doctor finding: a lake's `lake.toml` is missing or out of step. |
 | `LAKE_TOML_LINKED` | A doctor finding: a lake's `lake.toml` leads out of the lake through a link. |
