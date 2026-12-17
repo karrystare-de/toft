@@ -133,6 +133,16 @@ def local_path(value: str | None) -> Path | None:
     return path if path.is_absolute() else SCRIPT_DIR / path
 
 
+# Tokens known by their shape, whatever holds them: GitHub's, GitLab's, Slack's, OpenAI's and
+# Stripe's keys, Google's, npm's, PyPI's, Hugging Face's and SendGrid's tokens, AWS key ids and
+# JWTs. A pattern to build on (anchor it, or put \b before it).
+TOKEN_SHAPE = (
+    r"(?:gh[pousr]_|github_pat_|glpat-|xox[abposr]-|sk-|sk_live_|rk_live_|AIza|ya29\.|npm_"
+    r"|pypi-|hf_|SG\.)[\w.-]{6,}|(?:AKIA|ASIA)[A-Z0-9]{16}"
+    r"|eyJ[\w-]{4,}\.eyJ[\w-]{2,}\.[\w-]{8,}"
+)
+
+
 def _decoded(value: str) -> list[str]:
     """A value as typed and as drivers decode it: unquote, or unquote_plus (+ is a space)."""
     return [value, unquote(value), unquote_plus(value)]

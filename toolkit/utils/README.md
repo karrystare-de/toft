@@ -15,6 +15,7 @@ generated `README.md` and its `tests/`, and nothing else. To *use* a utility, re
 | `[tool.kit]` | no `kind` | `kind = "utility"` and `shape = "check" \| "oneshot" \| "server"` |
 | Shipped `.env` | placeholders; a run stops with `PLACEHOLDER_SETTING` | empty values; defaults live in the script, so it runs as shipped |
 | URL settings | as the driver reads them | a user or password in a URL is percent-encoded (`@` is `%40`, `/` is `%2F`); typed raw, the run stops with `BAD_SETTING` before anything connects |
+| Targets shown | — | a target shown whole (netpath, proxycheck) shows its login, its fragment and each path segment that looks like a credential (a token known by its shape, or 16 or more letters and digits, mixed) as `***`: the host port block's `shown_target`; `/health` stays |
 | Flags | `--info --perms --all --ask --timeout --deadline --strict ...` | `--json --quiet --env --self-test --version`, plus `--duration` for servers and the utility's own arguments |
 | `--json` | tool report, `schema_version` 1 | `schema: "kit-utility-report"`, `schema_version` 1, `result` holds the findings |
 | Exit codes | 0 ok, 1 failure, 2 settings, 3 login, 4 driver, 130 interrupted | 0 ok, 1 failure, 2 settings or input, 3 refused, 4 dependency, 130 interrupted |

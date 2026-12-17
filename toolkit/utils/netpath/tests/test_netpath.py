@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import socket
 import subprocess
 import sys
@@ -165,6 +166,37 @@ def test_windows_run_uses_tracert(monkeypatch, listening, capsys):
     assert code == 0
     assert calls[0][:3] == ["ping", "-n", "2"]
     assert data["result"]["trace"]["command"] == "tracert"
+
+
+# A token known by its shape, and 16 letters and digits mixed: both read as credentials.
+TOKEN_SEGMENT = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+RANDOM_SEGMENT = "x7Kp2Qm9Lr4Tz8Wn"
+
+
+def test_a_target_shows_no_credential_segment_and_no_fragment(monkeypatch, capsys):
+    """A plain segment (/health) stays; a token-shaped or long random one, and the fragment,
+    show as ***."""
+    fake_commands(monkeypatch, {"ping": ""})
+    target = f"https://kit@127.0.0.1/hooks/{TOKEN_SEGMENT}/health/{RANDOM_SEGMENT}#Fr4gment"
+    _, data, err = run_util(np, [target, "--no-trace"], {}, capsys)
+    assert data["result"]["target"] == "https://***@127.0.0.1/hooks/***/health/***#***"
+    text = json.dumps(data) + err
+    assert TOKEN_SEGMENT not in text and RANDOM_SEGMENT not in text and "Fr4gment" not in text
+
+
+@pytest.mark.parametrize(("segment", "credential"), [
+    ("health", False),
+    ("123e4567-e89b-12d3-a456-426614174000", False),  # a UUID's pieces are shorter than 16
+    ("abcdefghijklmnopqrstu", False),  # letters alone: a word
+    ("20261218093000123456", False),  # digits alone: an id or a time
+    ("task-runner1", False),
+    (RANDOM_SEGMENT, True),
+    ("report-x7Kp2Qm9Lr4Tz8Wn.csv", True),
+    (TOKEN_SEGMENT, True),
+    ("%67hp_A1b2C3d4E5f6G7h8", True),  # percent-encoded, read decoded
+])  # fmt: skip
+def test_which_path_segments_look_like_credentials(segment, credential):
+    assert np.credential_segment(segment) is credential
 
 
 def test_a_port_out_of_range_exits_2(capsys):

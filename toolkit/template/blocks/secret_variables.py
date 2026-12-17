@@ -8,14 +8,14 @@ says secret when it is a token with a known prefix (GitHub, GitLab, Slack, OpenA
 Google, npm, PyPI, Hugging Face, SendGrid, AWS key ids, JWTs), a webhook URL (it works without
 a login, so the URL is the secret) or a URL with a login or a secret in its query.
 
-A carrier imports re and kit_util's embedded_secrets and url_login for it.
+A carrier imports re and kit_util's TOKEN_SHAPE, embedded_secrets and url_login for it.
 """
 
 from __future__ import annotations
 
 import re
 
-from kit_util import embedded_secrets, url_login
+from kit_util import TOKEN_SHAPE, embedded_secrets, url_login
 
 # --- secret variables block: begin (from template/blocks/secret_variables.py; do not edit) ---
 
@@ -26,19 +26,14 @@ SECRET_VARIABLE = re.compile(
 )
 # Names that hold one of the words above but no secret: the current folder and X/SSH sockets.
 NOT_SECRET_VARIABLES = frozenset({"PWD", "OLDPWD", "XAUTHORITY", "SSH_AUTH_SOCK", "KEYTIMEOUT"})
-_TOKEN = (
-    r"(?:gh[pousr]_|github_pat_|glpat-|xox[abposr]-|sk-|sk_live_|rk_live_|AIza|ya29\.|npm_"
-    r"|pypi-|hf_|SG\.)[\w.-]{6,}|(?:AKIA|ASIA)[A-Z0-9]{16}"
-    r"|eyJ[\w-]{4,}\.eyJ[\w-]{2,}\.[\w-]{8,}"
-)
 _WEBHOOK = (
     r"https://(?:hooks\.slack\.com/|[\w.-]*webhook\.office\.com/|outlook\.office\.com/webhook/"
     r"|(?:discord|discordapp)\.com/api/webhooks/|chat\.googleapis\.com/|api\.telegram\.org/bot)"
     r"\S*"
 )
-SECRET_SHAPE = re.compile(rf"^(?:{_TOKEN})$|^{_WEBHOOK}")
+SECRET_SHAPE = re.compile(rf"^(?:{TOKEN_SHAPE})$|^{_WEBHOOK}")
 # The same shapes inside a line of text, such as a log line.
-SECRET_IN_TEXT = re.compile(rf"\b(?:{_TOKEN})|{_WEBHOOK}")
+SECRET_IN_TEXT = re.compile(rf"\b(?:{TOKEN_SHAPE})|{_WEBHOOK}")
 
 
 def secret_variable(name: str, extra: tuple[str, ...] = ()) -> bool:

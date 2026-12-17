@@ -5,14 +5,21 @@ message or a report; a password may hold @ and /, so the login runs to the last 
 follows (kit_util's url_login). certexpiry, ntpcheck, portscan, snapshot, sshcheck, tcprelay
 and tlsinspect carry it.
 
-A carrier imports re and kit_util's bad_input and url_login for it.
+A target shown whole (netpath and proxycheck show what they were given) goes through
+shown_target: its login, each path segment that looks like a credential and its fragment show
+as ***. A segment looks like a credential by toft's rule for an index URL's path: a token known
+by its shape, or a piece of 16 or more letters and digits, mixed. /health stays.
+
+A carrier imports re, unquote (urllib.parse) and kit_util's TOKEN_SHAPE, bad_input and
+url_login for it.
 """
 
 from __future__ import annotations
 
 import re
+from urllib.parse import unquote
 
-from kit_util import bad_input, url_login
+from kit_util import TOKEN_SHAPE, bad_input, url_login
 
 # --- host port block: begin (from template/blocks/host_port.py; do not edit) ---
 
@@ -56,6 +63,56 @@ def host_port(item: str, default_port: int | None, code: str = "BAD_TARGET") -> 
     if port is None:
         raise bad_input(code, f"{bare_target(item)[:60]!r} names no port; write host:port.")
     return host, port
+
+
+# A piece of a path segment (between - _ . ~) that no word or id of a path is: 16 or more
+# letters and digits, mixed (a hex or base62 token; a UUID's pieces are shorter).
+_RANDOM_PIECE = re.compile(r"(?=[A-Za-z0-9]*[A-Za-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{16,}")
+_TOKEN_IN_SEGMENT = re.compile(rf"\b(?:{TOKEN_SHAPE})")
+
+
+def credential_segment(segment: str) -> bool:
+    """Whether a URL's path segment looks like a credential: a token known by its shape (a
+    Slack or GitHub token, a JWT), or a piece of 16 or more letters and digits, mixed."""
+    text = unquote(segment)
+    if _TOKEN_IN_SEGMENT.search(text):
+        return True
+    return any(_RANDOM_PIECE.fullmatch(piece) for piece in re.split(r"[-_.~]", text))
+
+
+def target_secrets(item: str) -> list[str]:
+    """The path segments of ``item`` that look like credentials, as typed and decoded, for the
+    report to scrub wherever a library's message repeats them."""
+    path = re.split(r"[?#]", bare_path(item), maxsplit=1)[0]
+    found = [s for s in path.split("/") if s and credential_segment(s)]
+    return list(dict.fromkeys(found + [unquote(s) for s in found]))
+
+
+def bare_path(item: str) -> str:
+    """What follows ``item``'s host: its path, query and fragment ('' when it has none)."""
+    rest = item.strip().partition("://")[2] if "://" in item else item.strip()
+    return re.match(r"[^/?#]*(.*)", rest, re.DOTALL).group(1)  # type: ignore[union-attr]
+
+
+def shown_target(item: str) -> str:
+    """``item`` as a report or a message may show it: its login, each path segment that looks
+    like a credential, and its fragment as ***. https://kit:pw@h/x/T0kEnT0kEnT0kEn99/health#a
+    shows as https://***@h/x/***/health#***."""
+    item = item.strip()
+    scheme, sep, rest = item.partition("://")
+    if not sep:
+        scheme, rest = "", item
+    login, bare = url_login(f"x://{rest}")
+    rest = bare.partition("://")[2]
+    authority = re.match(r"[^/?#]*", rest).group(0)  # type: ignore[union-attr]
+    after = rest[len(authority) :]
+    if login or "@" in authority:
+        authority = "***@" + authority.rpartition("@")[2]
+    path, hashmark, fragment = after.partition("#")
+    path, qmark, query = path.partition("?")
+    path = "/".join("***" if s and credential_segment(s) else s for s in path.split("/"))
+    shown = f"{scheme}{sep}{authority}{path}{qmark}{query}"
+    return shown + ("#***" if fragment else hashmark)
 
 
 # --- host port block: end ---

@@ -129,6 +129,16 @@ def local_path(value: str | None) -> Path | None:
     return path if path.is_absolute() else SCRIPT_DIR / path
 
 
+# Tokens known by their shape, whatever holds them: GitHub's, GitLab's, Slack's, OpenAI's and
+# Stripe's keys, Google's, npm's, PyPI's, Hugging Face's and SendGrid's tokens, AWS key ids and
+# JWTs. A pattern to build on (anchor it, or put \b before it).
+TOKEN_SHAPE = (
+    r"(?:gh[pousr]_|github_pat_|glpat-|xox[abposr]-|sk-|sk_live_|rk_live_|AIza|ya29\.|npm_"
+    r"|pypi-|hf_|SG\.)[\w.-]{6,}|(?:AKIA|ASIA)[A-Z0-9]{16}"
+    r"|eyJ[\w-]{4,}\.eyJ[\w-]{2,}\.[\w-]{8,}"
+)
+
+
 def _decoded(value: str) -> list[str]:
     """A value as typed and as drivers decode it: unquote, or unquote_plus (+ is a space)."""
     return [value, unquote(value), unquote_plus(value)]
@@ -809,19 +819,14 @@ SECRET_VARIABLE = re.compile(
 )
 # Names that hold one of the words above but no secret: the current folder and X/SSH sockets.
 NOT_SECRET_VARIABLES = frozenset({"PWD", "OLDPWD", "XAUTHORITY", "SSH_AUTH_SOCK", "KEYTIMEOUT"})
-_TOKEN = (
-    r"(?:gh[pousr]_|github_pat_|glpat-|xox[abposr]-|sk-|sk_live_|rk_live_|AIza|ya29\.|npm_"
-    r"|pypi-|hf_|SG\.)[\w.-]{6,}|(?:AKIA|ASIA)[A-Z0-9]{16}"
-    r"|eyJ[\w-]{4,}\.eyJ[\w-]{2,}\.[\w-]{8,}"
-)
 _WEBHOOK = (
     r"https://(?:hooks\.slack\.com/|[\w.-]*webhook\.office\.com/|outlook\.office\.com/webhook/"
     r"|(?:discord|discordapp)\.com/api/webhooks/|chat\.googleapis\.com/|api\.telegram\.org/bot)"
     r"\S*"
 )
-SECRET_SHAPE = re.compile(rf"^(?:{_TOKEN})$|^{_WEBHOOK}")
+SECRET_SHAPE = re.compile(rf"^(?:{TOKEN_SHAPE})$|^{_WEBHOOK}")
 # The same shapes inside a line of text, such as a log line.
-SECRET_IN_TEXT = re.compile(rf"\b(?:{_TOKEN})|{_WEBHOOK}")
+SECRET_IN_TEXT = re.compile(rf"\b(?:{TOKEN_SHAPE})|{_WEBHOOK}")
 
 
 def secret_variable(name: str, extra: tuple[str, ...] = ()) -> bool:

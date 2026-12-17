@@ -129,6 +129,26 @@ def test_route_failing_exits_1(capsys):
     assert "PROXYCHECK_PROXY" in data["error"]["hint"]
 
 
+# A token known by its shape, and 16 letters and digits mixed: both read as credentials.
+TOKEN_SEGMENT = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+RANDOM_SEGMENT = "x7Kp2Qm9Lr4Tz8Wn"
+
+
+def test_the_url_and_proxy_show_no_credential_segment_and_no_fragment(capsys):
+    """A plain segment (/health) stays; a token-shaped or long random one, and the fragment,
+    show as *** in the report and the error."""
+    with closed_port() as port, closed_port() as proxy_port:
+        target = f"http://127.0.0.1:{port}/{RANDOM_SEGMENT}/health#Fr4gment"
+        environ = {"PROXYCHECK_PROXY": f"http://127.0.0.1:{proxy_port}/{TOKEN_SEGMENT}"}
+        code, data, err = run_util(pc, [target, "--no-egress"], environ, capsys)
+    assert (code, data["error"]["code"]) == (1, "URL_FAILED")
+    assert data["result"]["url"] == f"http://127.0.0.1:{port}/***/health#***"
+    assert data["result"]["proxy"] == f"http://127.0.0.1:{proxy_port}/***"
+    assert data["error"]["message"].startswith(f"http://127.0.0.1:{port}/***/health#*** failed")
+    text = json.dumps(data) + err
+    assert TOKEN_SEGMENT not in text and RANDOM_SEGMENT not in text and "Fr4gment" not in text
+
+
 def test_no_proxy_configured_goes_direct(site, capsys):
     code, data, _ = run_util(pc, [url(site), "--no-egress"], {}, capsys)
     assert code == 0
