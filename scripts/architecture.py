@@ -17,6 +17,11 @@ exits 1 when there is one, 2 when PATH is not a checkout.
 - Main imports no driver but keyring, in its vault's `types/<engine>/`. A plugin imports a
   driver only in its `types/<engine>/`; deltalake and duckdb only in dataset and pipeline.
 - A plugin's package is `plugins/<name>/src/toft_<name>/`.
+- A module or plugin opens, lists, makes or removes a file or folder only through a
+  `ScopedPath` storage gave it (`storage.path`), or an `OutsidePath` it took as one of the
+  params fields `OUTSIDE_FIELDS` lists; it builds no path itself (`Path(...)`,
+  `os.path.join`, the tenant's own folders) and makes neither kind. Storage and the tenant
+  module place folders themselves.
 
 Plain Python only: it imports nothing of toft, so it runs before anything is installed. It
 reads toft's core packages and roots (`CORE_PACKAGES`, `ROOTS`) from `src/toft/__init__.py`
@@ -71,6 +76,61 @@ IMPORTERS = frozenset({"import_module", "__import__"})
 ENGINE = "types/<engine>/"
 
 
+# the modules that place folders themselves: storage makes every scoped path, and the tenant
+# module a tenant's own folders
+PATH_OWNERS = frozenset({"storage", "tenants"})
+# the params fields that take an OutsidePath, by module: storage.copy_in's source,
+# files.fetch_*'s outside, vault.export's and vault.import's path, and backup's dir
+OUTSIDE_FIELDS = {
+    "storage": frozenset({"source"}),
+    "files": frozenset({"outside"}),
+    "vault": frozenset({"path"}),
+    "backup": frozenset({"dir"}),
+}
+PATH_TYPES = ("ScopedPath", "OutsidePath")
+# calls that build a path from a value: a concrete pathlib path, or os.path's joins
+BUILDERS = frozenset(
+    {
+        "Path", "PosixPath", "WindowsPath", "pathlib.Path", "pathlib.PosixPath",
+        "pathlib.WindowsPath", "Path.home", "Path.cwd", "os.path.join", "os.path.abspath",
+        "os.path.realpath", "os.path.expanduser", "os.path.expandvars", "os.path.normpath",
+        "os.getcwd", "tempfile.gettempdir", "tempfile.mkdtemp", "tempfile.mkstemp",
+        "tempfile.NamedTemporaryFile", "tempfile.TemporaryDirectory", "tempfile.TemporaryFile",
+    }
+)  # fmt: skip
+# calls that open, list, make or remove what their first `n` arguments name
+FILE_CALLS = {
+    **dict.fromkeys(
+        ("open", "io.open", "os.open", "codecs.open", "gzip.open", "bz2.open", "lzma.open",
+         "tarfile.open", "zipfile.ZipFile", "os.listdir", "os.scandir", "os.walk", "os.mkdir",
+         "os.makedirs", "os.remove", "os.unlink", "os.rmdir", "os.removedirs", "os.truncate",
+         "os.chmod", "shutil.rmtree", "glob.glob", "glob.iglob"),
+        1,
+    ),
+    **dict.fromkeys(
+        ("os.rename", "os.renames", "os.replace", "os.link", "os.symlink", "shutil.copy",
+         "shutil.copy2", "shutil.copyfile", "shutil.copytree", "shutil.move"),
+        2,
+    ),
+}  # fmt: skip
+# what a path does to the file system by its own name, whatever the path came from
+PATH_METHODS = frozenset(
+    {"read_text", "read_bytes", "write_text", "write_bytes", "mkdir", "rmdir", "unlink",
+     "touch", "iterdir", "rglob", "symlink_to", "hardlink_to"}
+)  # fmt: skip
+# what a path does too, but other things have methods so named (str.replace): a call on a
+# path built in the file
+RAW_ONLY_METHODS = frozenset({"open", "glob", "rename", "replace", "chmod", "walk"})
+# a tenant's own folders, which only storage and the tenant module use
+TENANT_FOLDERS = frozenset({"root", "files_root", "temp", "folders"})
+# how a path stays in its kind: `/`, `joinpath`, `parent`, and `os_path` for a library
+DERIVED_ATTRS = frozenset({"parent", "os_path"})
+RAW_PATH_FIX = (
+    "ask storage for the path: context.dispatch('storage.path', scope=..., relative=...).value "
+    "is a ScopedPath, which reads, writes and lists itself"
+)
+
+
 class Rule(StrEnum):
     LAYOUT = "plugin layout"
     PARSE = "parse"
@@ -80,6 +140,8 @@ class Rule(StrEnum):
     ROOT = "root import"
     DRIVER = "driver"
     DISPATCH = "dispatch bypass"
+    RAW_PATH = "raw path"
+    OUTSIDE_PATH = "outside path"
 
 
 @dataclass(frozen=True)
@@ -358,8 +420,255 @@ def _dispatch_bypasses(tree: ast.AST) -> Iterator[tuple[int, str]]:
                 yield node.lineno, "builds a Dispatcher"
 
 
-def violations(source: Source, tree: ast.AST, top_level: frozenset[str]) -> list[Violation]:
-    """Each place in `source` that breaks a rule, in line order."""
+def _annotated(annotation: ast.expr | None) -> bool:
+    """Whether an annotation names a ScopedPath or an OutsidePath (alone, optional or in a
+    container)."""
+    return annotation is not None and any(t in ast.unparse(annotation) for t in PATH_TYPES)
+
+
+def path_fields(trees: Sequence[ast.AST]) -> frozenset[str]:
+    """The names of the class fields annotated ScopedPath or OutsidePath in an owner's files
+    (`p.source` of a params class is one wherever it is read)."""
+    return frozenset(
+        node.target.id
+        for tree in trees
+        for cls in ast.walk(tree)
+        if isinstance(cls, ast.ClassDef)
+        for node in cls.body
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and _annotated(node.annotation)
+    )
+
+
+class _Paths:
+    """What one file does with paths: which names hold a scoped (or outside) path, which a
+    path the file built itself, and where it opens, lists, makes or removes a file or folder
+    from anything else. Each function is read on its own (a name means one thing in it); an
+    attribute (`self.folder`, a params field `p.source`) is read across the file."""
+
+    def __init__(self, tree: ast.Module, fields: frozenset[str]) -> None:
+        self.aliases = self._aliases(tree)
+        self.attrs: set[str] = set(fields)  # `x.<attr>` holds a scoped path
+        self.units = [_Unit(self, node) for node in _units(tree)]
+        changed = True
+        while changed:  # to a fixed point: self.<attr> set in one function, read in another
+            changed = any([unit.collect() for unit in self.units])
+
+    @staticmethod
+    def _aliases(tree: ast.AST) -> dict[str, str]:
+        """Each imported name, as the dotted name it stands for (`ls` for `os.listdir`)."""
+        found: dict[str, str] = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                for alias in node.names:
+                    found[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.asname:
+                        found[alias.asname] = alias.name
+        return found
+
+    def dotted(self, node: ast.expr) -> str:
+        """`node` as a dotted name, imported names spelled out (`os.listdir` for `ls`); a name
+        from pathlib keeps its own (`Path`), as BUILDERS names both."""
+        text = ast.unparse(node)
+        head, _, rest = text.partition(".")
+        full = self.aliases.get(head)
+        if full is None or full.startswith("pathlib."):
+            return text
+        return f"{full}.{rest}" if rest else full
+
+    def uses(self) -> list[tuple[int, str]]:
+        """(line, what) for each path built, and each file or folder opened, listed, made or
+        removed from a value that is not a scoped path, by line and then what."""
+        return sorted(use for unit in self.units for use in unit.uses())
+
+
+def _units(tree: ast.Module) -> list[ast.AST]:
+    """The parts of a file read on their own: each function not inside another, and the rest
+    of the file (class bodies included) as one."""
+    functions: list[ast.AST] = []
+    rest: list[ast.stmt] = []
+
+    def split(body: list[ast.stmt]) -> None:
+        for node in body:
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                functions.append(node)
+            elif isinstance(node, ast.ClassDef):
+                split(node.body)
+            else:
+                rest.append(node)
+
+    split(tree.body)
+    return [*functions, ast.Module(body=rest, type_ignores=[])]
+
+
+class _Unit:
+    """One function's names: those holding a scoped path, a raw one, or a storage.path
+    call's result."""
+
+    def __init__(self, paths: _Paths, node: ast.AST) -> None:
+        self.paths, self.node = paths, node
+        self.scoped: set[str] = set()
+        self.raw: set[str] = set()
+        self.results: set[str] = set()
+        for found in ast.walk(node):
+            if isinstance(found, ast.arg) and _annotated(found.annotation):
+                self.scoped.add(found.arg)
+            elif (
+                isinstance(found, ast.AnnAssign)
+                and isinstance(found.target, ast.Name)
+                and _annotated(found.annotation)
+            ):
+                self.scoped.add(found.target.id)
+
+    def _storage_path(self, node: ast.expr) -> bool:
+        """A `<x>.dispatch("storage.path", ...)` call, or a name holding its result."""
+        if isinstance(node, ast.Name):
+            return node.id in self.results
+        return (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "dispatch"
+            and bool(node.args)
+            and isinstance(node.args[0], ast.Constant)
+            and node.args[0].value == "storage.path"
+        )
+
+    def is_scoped(self, node: ast.expr) -> bool:
+        if isinstance(node, ast.Name):
+            return node.id in self.scoped
+        if isinstance(node, ast.Attribute):
+            if node.attr == "value" and self._storage_path(node.value):
+                return True
+            if node.attr in DERIVED_ATTRS:
+                return self.is_scoped(node.value)
+            return node.attr in self.paths.attrs
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            return self.is_scoped(node.left)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            return node.func.attr == "joinpath" and self.is_scoped(node.func.value)
+        if isinstance(node, ast.Subscript):
+            return self.is_scoped(node.value)
+        if isinstance(node, ast.ListComp | ast.SetComp | ast.GeneratorExp):
+            return self.is_scoped(node.elt)
+        if isinstance(node, ast.List | ast.Tuple | ast.Set):
+            return bool(node.elts) and all(map(self.is_scoped, node.elts))
+        return False
+
+    def builds(self, node: ast.Call) -> bool:
+        return self.paths.dotted(node.func) in BUILDERS
+
+    def is_raw(self, node: ast.expr) -> bool:
+        """A path this file built itself, or one of the tenant's own folders."""
+        if isinstance(node, ast.Name):
+            return node.id in self.raw
+        if isinstance(node, ast.Call):
+            func = node.func
+            if self.builds(node) or (
+                isinstance(func, ast.Attribute) and func.attr == "catalog_path"
+            ):
+                return True
+            derived = {"joinpath", "resolve", "absolute", "with_name", "with_suffix"}
+            return (
+                isinstance(func, ast.Attribute) and func.attr in derived and self.is_raw(func.value)
+            )
+        if isinstance(node, ast.Attribute):
+            if node.attr in TENANT_FOLDERS and ast.unparse(node.value).endswith("tenant"):
+                return True
+            return node.attr == "parent" and self.is_raw(node.value)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            return self.is_raw(node.left)
+        return False
+
+    def _listed(self, value: ast.expr) -> bool:
+        """An entry of what `value` lists is a scoped path: a scoped folder's iterdir, or a
+        list of scoped paths."""
+        func = value.func if isinstance(value, ast.Call) else None
+        if isinstance(func, ast.Attribute) and func.attr in {"iterdir", "glob", "rglob"}:
+            return self.is_scoped(func.value)
+        return self.is_scoped(value)
+
+    def _bind(self, target: ast.expr, value: ast.expr, iterated: bool = False) -> bool:
+        """Record what `target` holds when given `value`; True when that adds something."""
+        scoped = self._listed(value) if iterated else self.is_scoped(value)
+        raw = not iterated and self.is_raw(value)
+        result = not iterated and self._storage_path(value)
+        if isinstance(target, ast.Name):
+            before = (len(self.scoped), len(self.raw), len(self.results))
+            for kept, holds in ((self.scoped, scoped), (self.raw, raw), (self.results, result)):
+                if holds:
+                    kept.add(target.id)
+            return before != (len(self.scoped), len(self.raw), len(self.results))
+        if isinstance(target, ast.Attribute) and scoped and target.attr not in self.paths.attrs:
+            self.paths.attrs.add(target.attr)  # self.folder = ...: `x.folder` holds one
+            return True
+        return False
+
+    def collect(self) -> bool:
+        """One pass over the unit's assignments; True when it learnt something."""
+        changed = False
+        for node in ast.walk(self.node):
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    changed |= self._bind(target, node.value)
+            elif isinstance(node, ast.AnnAssign | ast.NamedExpr) and node.value:
+                changed |= self._bind(node.target, node.value)
+            elif isinstance(node, ast.For | ast.comprehension):
+                changed |= self._bind(node.target, node.iter, iterated=True)
+        return changed
+
+    def uses(self) -> Iterator[tuple[int, str]]:
+        for node in ast.walk(self.node):
+            if not isinstance(node, ast.Call):
+                continue
+            name = self.paths.dotted(node.func)
+            if self.builds(node):
+                yield node.lineno, f"builds a path with {name}(...)"
+            func = node.func
+            if name in FILE_CALLS:
+                given = node.args[: FILE_CALLS[name]]
+                if len(given) < FILE_CALLS[name] or not all(map(self.is_scoped, given)):
+                    yield node.lineno, _opens(name)
+            elif isinstance(func, ast.Attribute) and not self.is_scoped(func.value):
+                raw = func.attr in RAW_ONLY_METHODS and self.is_raw(func.value)
+                if func.attr in PATH_METHODS or raw:
+                    yield node.lineno, _opens(f".{func.attr}")
+            kind = name.rpartition(".")[2]
+            if kind in PATH_TYPES:
+                yield node.lineno, f"makes {'an' if kind[0] == 'O' else 'a'} {kind}"
+
+
+def _opens(call: str) -> str:
+    return f"opens a file or folder from a value it did not get as a ScopedPath ({call})"
+
+
+def _outside_fields(source: Source, tree: ast.AST) -> Iterator[tuple[int, str]]:
+    """(line, field) for each class field typed OutsidePath that OUTSIDE_FIELDS does not list
+    for the source's module."""
+    allowed = OUTSIDE_FIELDS.get(source.owner, frozenset())
+    for cls in ast.walk(tree):
+        if not isinstance(cls, ast.ClassDef):
+            continue
+        for node in cls.body:
+            if (
+                isinstance(node, ast.AnnAssign)
+                and isinstance(node.target, ast.Name)
+                and "OutsidePath" in ast.unparse(node.annotation)
+                and node.target.id not in allowed
+            ):
+                yield node.lineno, node.target.id
+
+
+def violations(
+    source: Source,
+    tree: ast.Module,
+    top_level: frozenset[str],
+    fields: frozenset[str] = frozenset(),
+) -> list[Violation]:
+    """Each place in `source` that breaks a rule, in line order. `fields` are the names of its
+    owner's fields typed ScopedPath or OutsidePath (`path_fields`)."""
     found: list[Violation] = []
 
     def add(line: int, rule: Rule, what: str, fix: str) -> None:
@@ -381,16 +690,45 @@ def violations(source: Source, tree: ast.AST, top_level: frozenset[str]) -> list
         fix = "run another operation with context.dispatch(...), which records the caller"
         for line, what in _dispatch_bypasses(tree):
             add(line, Rule.DISPATCH, what, fix)
+        exempt = not source.plugin and source.owner in PATH_OWNERS
+        for line, what in [] if exempt else _Paths(tree, fields).uses():
+            add(line, Rule.RAW_PATH, what, RAW_PATH_FIX)
+        fix = (
+            "only storage.copy_in's source, files.fetch_*'s outside, vault.export's and "
+            "vault.import's path and backup's dir take an OutsidePath; take a scope and a "
+            "path in it instead"
+        )
+        for line, field in _outside_fields(source, tree):
+            add(line, Rule.OUTSIDE_PATH, f"takes `{field}` as an OutsidePath", fix)
     return sorted(found, key=lambda v: v.line or 0)
 
 
-def _file_violations(source: Source, top_level: frozenset[str]) -> list[Violation]:
+def _parsed(source: Source) -> ast.AST | Violation:
     try:
         # bytes: Python reads the file's encoding (a BOM, a coding line) as when it runs it
-        tree = ast.parse(source.path.read_bytes(), filename=source.file)
+        return ast.parse(source.path.read_bytes(), filename=source.file)
     except SyntaxError as exc:
-        return [Violation(source.file, exc.lineno, Rule.PARSE, "does not parse", str(exc.msg))]
-    return violations(source, tree, top_level)
+        return Violation(source.file, exc.lineno, Rule.PARSE, "does not parse", str(exc.msg))
+
+
+def _owner_violations(sources: Sequence[Source], top_level: frozenset[str]) -> list[Violation]:
+    """The violations in one owner's files: they share its fields typed as a path."""
+    parsed = [(source, _parsed(source)) for source in sources]
+    fields = path_fields([tree for _, tree in parsed if isinstance(tree, ast.AST)])
+    found: list[Violation] = []
+    for source, tree in parsed:
+        if isinstance(tree, Violation):
+            found.append(tree)
+        else:
+            found += violations(source, tree, top_level, fields)
+    return found
+
+
+def _by_owner(sources: Iterator[Source]) -> list[list[Source]]:
+    owners: dict[str, list[Source]] = {}
+    for source in sources:
+        owners.setdefault(source.owner, []).append(source)
+    return list(owners.values())
 
 
 def find_violations(repo: Path) -> list[Violation]:
@@ -399,10 +737,12 @@ def find_violations(repo: Path) -> list[Violation]:
     top_level = CORE | ROOTS
     if main.is_dir():
         top_level |= {p.stem for p in main.iterdir() if p.is_dir() or p.suffix == ".py"}
-    found = [v for s in _main_sources(repo) for v in _file_violations(s, top_level)]
+    found = []
+    for sources in _by_owner(_main_sources(repo)):
+        found += _owner_violations(sources, top_level)
     for folder in plugin_folders(repo):
         found += _layout(repo, folder)
-        found += [v for s in _plugin_sources(repo, folder) for v in _file_violations(s, top_level)]
+        found += _owner_violations(list(_plugin_sources(repo, folder)), top_level)
     return found
 
 

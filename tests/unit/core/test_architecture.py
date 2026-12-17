@@ -514,3 +514,158 @@ def test_the_plugin_folders_are_every_folder_under_plugins(tmp_path):
     _write(tmp_path, "plugins/README.md", "")
     assert [f.name for f in arch.plugin_folders(tmp_path)] == ["a", "b"]
     assert arch.plugin_package(tmp_path / "plugins" / "a") == tmp_path / "plugins/a/src/toft_a"
+
+
+# -- paths -----------------------------------------------------------------------------------
+
+RAW_PATHS = (
+    "import os\n"  # 1
+    "import shutil\n"
+    "from pathlib import Path\n"
+    "from os import listdir as ls\n"
+    "class H:\n"  # 5
+    "    def on_handle(self, request):\n"
+    "        p = request.params\n"
+    "        open(p.file).read()\n"
+    "        Path(p.folder).iterdir()\n"
+    "        os.makedirs(p.folder)\n"  # 10
+    "        shutil.rmtree(p.folder)\n"
+    "        (self.context.tenant.files_root / 'x').write_text('y')\n"
+    "        ls(self.context.tenant.temp)\n"
+    "        here = self.context.tenant.root / 'sneaked.txt'\n"
+    "        here.open('w')\n"  # 15
+    "        os.remove(os.path.join(p.folder, 'a'))\n"
+    "        p.name.replace('a', 'b')\n"
+)
+RAW_FOUND = [
+    "8: opens a file or folder from a value it did not get as a ScopedPath (open)",
+    "9: builds a path with Path(...)",
+    "9: opens a file or folder from a value it did not get as a ScopedPath (.iterdir)",
+    "10: opens a file or folder from a value it did not get as a ScopedPath (os.makedirs)",
+    "11: opens a file or folder from a value it did not get as a ScopedPath (shutil.rmtree)",
+    "12: opens a file or folder from a value it did not get as a ScopedPath (.write_text)",
+    "13: opens a file or folder from a value it did not get as a ScopedPath (os.listdir)",
+    "15: opens a file or folder from a value it did not get as a ScopedPath (.open)",
+    "16: builds a path with os.path.join(...)",
+    "16: opens a file or folder from a value it did not get as a ScopedPath (os.remove)",
+]
+
+
+def test_a_handler_using_a_path_it_did_not_get_as_a_scoped_path_is_a_violation(tmp_path):
+    _main(tmp_path, "a/handlers.py", RAW_PATHS)
+    _plugin(tmp_path, "p", "handlers.py", RAW_PATHS)
+    found = _find(tmp_path)
+    assert _where(found) == [
+        *(f"src/toft/a/handlers.py:{line}" for line in RAW_FOUND),
+        *(f"plugins/p/src/toft_p/handlers.py:{line}" for line in RAW_FOUND),
+    ]
+    assert all(v.rule is Rule.RAW_PATH and "storage.path" in v.fix for v in found)
+
+
+SCOPED = (
+    "import os\n"
+    "from dataclasses import dataclass\n"
+    "from toft.core.paths import ScopedPath\n"
+    "class H:\n"
+    "    def on_init(self, context):\n"
+    "        self.home = context.dispatch('storage.path', scope='a').value\n"
+    "    def on_handle(self, request):\n"
+    "        result = self.context.dispatch('storage.path', scope='a', relative='x', write=True)\n"
+    "        path = result.value\n"
+    "        path.read_text()\n"
+    "        (path / 'b').write_text('c')\n"
+    "        path.joinpath('d', 'e').mkdir(parents=True)\n"
+    "        for child in path.parent.iterdir():\n"
+    "            child.unlink()\n"
+    "        open(path.os_path, 'rb').close()\n"
+    "        os.listdir(self.home.os_path)\n"
+    "        (self.home / 'f').touch()\n"
+    "        tidy(path)\n"
+    "        'a b'.replace(' ', '_')\n"
+    "def tidy(target: ScopedPath) -> None:\n"
+    "    target.rmdir()\n"
+    "    kept = [p for p in target.iterdir()]\n"
+    "    kept[0].unlink()\n"
+)
+
+
+def test_a_handler_using_only_scoped_paths_passes(tmp_path):
+    _main(tmp_path, "a/handlers.py", SCOPED)
+    _plugin(tmp_path, "p", "handlers.py", SCOPED)
+    assert _where(_find(tmp_path)) == []
+
+
+@pytest.mark.parametrize("owner", ["storage", "tenants"])
+def test_storage_and_the_tenant_module_place_folders_themselves(tmp_path, owner):
+    _main(tmp_path, f"{owner}/scopes.py", RAW_PATHS)
+    assert _find(tmp_path) == []
+
+
+@pytest.mark.parametrize("place", ["core/paths.py", "session.py", "cli/main.py"])
+def test_the_core_packages_and_the_roots_are_not_handlers(tmp_path, place):
+    _main(tmp_path, place, RAW_PATHS)
+    assert _find(tmp_path) == []
+
+
+MAKES_PATHS = (
+    "from toft.core.paths import OutsidePath, ScopedPath\n"
+    "def f(folder):\n"
+    "    ScopedPath(scope='a', folder=folder, writable=True)\n"
+    "    OutsidePath('C:/x')\n"
+)
+
+
+def test_only_storage_makes_a_scoped_path(tmp_path):
+    _main(tmp_path, "a/x.py", MAKES_PATHS)
+    _main(tmp_path, "storage/x.py", MAKES_PATHS.replace("    OutsidePath('C:/x')\n", ""))
+    found = _find(tmp_path)
+    assert _where(found) == [
+        "src/toft/a/x.py:3: makes a ScopedPath",
+        "src/toft/a/x.py:4: makes an OutsidePath",
+    ]
+    assert all(v.rule is Rule.RAW_PATH for v in found)
+
+
+def _outside_params(field: str) -> str:
+    return (
+        "from dataclasses import dataclass\n"
+        "from toft.core.params import Params\n"
+        "from toft.core.paths import OutsidePath\n"
+        "@dataclass(frozen=True, kw_only=True)\n"
+        "class P(Params):\n"
+        f"    {field}: OutsidePath | None = None\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("owner", "field"),
+    [("storage", "source"), ("files", "outside"), ("vault", "path"), ("backup", "dir")],
+)
+def test_the_listed_operations_take_an_outside_path(tmp_path, owner, field):
+    _plugin(tmp_path, owner, "handlers.py", _outside_params(field))
+    _main(tmp_path, f"{owner}/handlers.py", _outside_params(field))
+    assert _find(tmp_path) == []
+
+
+@pytest.mark.parametrize(("owner", "field"), [("a", "source"), ("storage", "target")])
+def test_no_other_operation_takes_an_outside_path(tmp_path, owner, field):
+    _main(tmp_path, f"{owner}/handlers.py", _outside_params(field))
+    found = _find(tmp_path)
+    assert _where(found) == [f"src/toft/{owner}/handlers.py:6: takes `{field}` as an OutsidePath"]
+    assert found[0].rule is Rule.OUTSIDE_PATH and "storage.copy_in" in found[0].fix
+
+
+def test_an_outside_path_param_is_used_as_one(tmp_path):
+    text = _outside_params("outside") + (
+        "class H:\n"
+        "    def on_handle(self, request):\n"
+        "        p = request.params\n"
+        "        p.outside.read_bytes()\n"
+        "        open(p.outside.os_path, 'rb').close()\n"
+        "        open(p.other).close()\n"
+    )
+    _plugin(tmp_path, "files", "handlers.py", text)
+    assert _where(_find(tmp_path)) == [
+        "plugins/files/src/toft_files/handlers.py:12: opens a file or folder from a value it "
+        "did not get as a ScopedPath (open)"
+    ]

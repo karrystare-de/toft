@@ -86,8 +86,9 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   with where it left `main`, and prints the test folders to run: a module's own tests, a
   plugin's tests and the tests that import every plugin, every test for a change to a core
   package, nothing for a change to the docs only.
-- `scripts/architecture.py` prints one line for each import that breaks the boundary, with
-  its fix.
+- `scripts/architecture.py` prints one line for each import that breaks the boundary, and
+  each file or folder a module or plugin opens from a path it did not get from storage,
+  with its fix.
 - `scripts/gen_plugin_readmes.py` rewrites each plugin's README above its notes markers from
   the plugin's files; `--check` names each README that is out of date and changes nothing.
 - `ruff format` also formats the Python blocks in Markdown files such as this one.
