@@ -161,7 +161,7 @@ def test_a_project_asking_for_secrets_is_refused_until_they_are_approved(d, uv, 
     config = {"secrets": {"API": "fx-api"}}
     ok(d.dispatch("storage.create", scope="s", kind="project", project=config))
     e = err(d.dispatch("storage.test", scope="s"), "SECRET_NOT_APPROVED")
-    assert "API" in e.message and "approve" in e.hint
+    assert "API" in e.message and "toft storage approve_secrets s" in e.hint
     assert not spawned.calls
 
 
@@ -245,6 +245,9 @@ def test_every_run_gets_a_clean_set_of_variables(
     (row_id,) = {Path(env[n]).name for n in ("TEMP", "TMP", "TMPDIR")}
     temp = home / "tenants/acme/temp/projects" / row_id
     assert all(same(env[n], str(temp)) for n in ("TEMP", "TMP", "TMPDIR")) and temp.is_dir()
+    # nothing else points into TOFT_HOME: not its state, not the package store
+    others = [v for k, v in env.items() if k not in ("TEMP", "TMP", "TMPDIR")]
+    assert not [v for v in others if os.path.normcase(str(home)) in os.path.normcase(v)]
 
 
 def test_nothing_in_the_project_can_reach_toft(d, project, monkeypatch, tmp_path, capsys):

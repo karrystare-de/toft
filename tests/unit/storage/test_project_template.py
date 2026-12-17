@@ -103,6 +103,7 @@ def test_pyproject_installs_the_package_and_wires_the_tools(d, files, uv):
         "load": "python -m fx_rates --all",
     }
     assert toft["env"] == {"FX_BASE": "EUR"} and toft["secrets"] == {"API": "fx-api"}
+    assert "uv" not in meta["tool"]  # the index, as every project: never the package store
 
 
 def test_the_default_tasks_need_no_config(d, files, uv):

@@ -533,9 +533,9 @@ class _Project(Handler):
                 "SECRET_NOT_APPROVED",
                 f"{row.name} asks for secrets ({', '.join(sorted(found.secrets))}), and none "
                 "is approved",
-                "Secrets reach a project only once you approve them, which comes with toft "
-                "storage approve_secrets; to run it without them, remove [tool.toft.secrets] "
-                f"from its {PYPROJECT}.",
+                f"Approve them: toft storage approve_secrets {row.name} (coming with the "
+                "project lifecycle operations). To run it without them, remove "
+                f"[tool.toft.secrets] from its {PYPROJECT}.",
             )
         uv = uv_command()
         root = scopes.checked_folder(self.tenant, row.name)
