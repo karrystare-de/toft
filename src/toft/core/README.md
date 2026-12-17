@@ -1,0 +1,281 @@
+# core: errors, params and configs
+
+`toft.core` is one of the three core packages (with `toft.dispatch` and `toft.contracts`): the
+only toft code a module or plugin may import. This README covers the parts every operation
+uses to take its input and to fail well:
+
+| File | What it gives |
+|---|---|
+| `errors.py` | `HandlerError`, `ErrorCategory` and `did_you_mean`. |
+| `params.py` | `Params`, `parse`, `describe` and `sanitize`. |
+| `config.py` | `Config`, `ModuleConfig` and `ConnectorConfig`. |
+| `ids.py` | `new_id()`: a 26-character ULID that sorts in the order it was made. |
+| `names.py` | The scope segment rule: `validate_segment`, `is_reserved`, `slug`. |
+| `sizes.py` | `human_size` (`3.4 GiB`) and `Progress`, a long copy's progress lines. |
+| `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`. |
+
+## Errors
+
+An expected failure raises `HandlerError(category, CODE, message, hint=...)`:
+
+- **category:** one of the eight `ErrorCategory` members below. Anything else, a string
+  too, is refused.
+- **code:** a stable upper-case code such as `NOT_FOUND`. Callers and tests match on it, so
+  it never changes once it is out. A code that is not upper case is refused.
+- **message:** what went wrong. It never holds a value the caller gave: a password typed into
+  the wrong field would end up in run history.
+- **hint:** how to fix it. For a name that is not known, `did_you_mean` gives the closest one.
+
+```python
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+
+names = ["table", "tables"]
+error = HandlerError(
+    ErrorCategory.NOT_FOUND,
+    "TABLE_NOT_FOUND",
+    "no table of that name",
+    hint=did_you_mean("tabel", names),
+)
+print(error)  # TABLE_NOT_FOUND: no table of that name
+print(error.hint)  # Did you mean `table`?
+print(repr(did_you_mean("zzz", names)))  # '': nothing is close
+```
+
+| Category | When |
+|---|---|
+| `INVALID_INPUT` | The caller gave something wrong: a bad param, config or name. |
+| `NOT_FOUND` | What was asked for does not exist. |
+| `PERMISSION` | The caller may not do this. |
+| `CONFLICT` | It clashes with what is there: it exists already, or it is in use. |
+| `UNSUPPORTED` | toft cannot do this here. |
+| `RESOURCE` | A file is busy, the disk is full, or something ran out. |
+| `EXTERNAL` | A system outside toft failed. |
+| `INTERNAL` | A bug in toft or a plugin. |
+
+## Params
+
+Every operation takes keyword-only params: a frozen dataclass that subclasses `Params`.
+
+```python
+from dataclasses import dataclass, field
+from typing import Literal
+
+from toft.core.errors import HandlerError
+from toft.core.params import Params, describe, parse, sanitize
+
+
+@dataclass(frozen=True, kw_only=True)
+class FetchParams(Params):
+    table: str = field(metadata={"help": "The table to read.", "positional": True})
+    limit: int = field(default=100, metadata={"help": "At most this many rows."})
+    order: Literal["asc", "desc"] = "asc"
+    columns: tuple[str, ...] = ()
+    password: str = field(default="", metadata={"help": "Its password.", "secret": True})
+```
+
+`parse(cls, raw)` builds them from a mapping. A list is taken for a tuple field and stored as
+the tuple, so params stay hashable:
+
+```python
+params = parse(FetchParams, {"table": "orders", "columns": ["id", "total"]})
+print(params.columns)  # ('id', 'total')
+```
+
+It refuses an unknown key (naming the closest field), a missing required key and a wrongly
+typed value with `INVALID_PARAMS`, all at once. The message names each field's whole type and
+what was given, with its items' types; the hint says how to fix each one. Neither holds a
+value that was given:
+
+```python
+try:
+    parse(FetchParams, {"tabel": "orders", "columns": [7]})
+except HandlerError as e:
+    print(e.code)  # INVALID_PARAMS
+    print(e.message)
+    print(e.hint)
+```
+
+```text
+INVALID_PARAMS
+FetchParams: unknown parameter `tabel`; `columns`: expected tuple[str, ...], got list of int; missing required parameter `table`
+Did you mean `table`? Set `columns` to a list or tuple of str, e.g. `columns=["id"]`. Pass `table` (str). Valid parameters: table, limit, order, columns, password.
+```
+
+Text becomes an `int`, `float` or `bool` (`true`, `yes`, `1`; `false`, `no`, `0`) only from
+the CLI, with `from_cli=True`. Numbers are ASCII digits with an optional sign (`-5`, `2.5`,
+`1e3`); `١`, `1_000` and spaces stay text and are refused. A `bool` is never taken for an
+`int`:
+
+```python
+print(parse(FetchParams, {"table": "orders", "limit": "10"}, from_cli=True).limit)  # 10
+```
+
+A field's type is one of `str`, `int`, `float`, `bool`, `None`, a `Literal`, a nested
+`Config`, or a `Sequence`, `list`, `tuple`, `Mapping` or `dict` of those, alone or in a union
+(`str | None`, `CsvOptions | dict[str, Any]`). Containers may hold containers
+(`tuple[tuple[str, ...], ...]`), a container's items may be `Any`, and a bare `tuple` or
+`Mapping` takes any items. `parse` and `describe` refuse any other type with
+`PARAMS_TYPE_UNSUPPORTED`, and a class that is not a frozen, keyword-only dataclass of its own
+with `CLASS_NOT_FROZEN_KW_ONLY`.
+
+Field metadata says more about a field; the CLI, the facade and run history read it:
+
+| Key | What it does |
+|---|---|
+| `help` | The field's help, for `--help`, the facade's docstring and the console's forms. |
+| `secret` | Never recorded: run history keeps `<redacted>`. The CLI asks for it hidden. |
+| `unrecorded` | Run history keeps how many items it holds (`<2 not recorded>`), never the items. None stays None. |
+| `complete` | What the shell completes for it: `profile`, `scope` or `operation`. |
+| `internal` | Only a child call may set it. A top-level caller gets `INVALID_PARAMS`. |
+| `positional` | The CLI takes it without its flag. |
+| `ask` | The CLI asks for it in a terminal even though it is optional; Enter leaves it out. |
+| `confirm` | A terminal asks for it twice and compares, as for a passphrase. |
+| `params_of` | It holds the params of the operation another field names (`"operation"`). |
+
+A child call passes its caller, so it may set an `internal` field. An operation with a
+required internal field is refused at the top level: only a child call can run it.
+
+```python
+@dataclass(frozen=True, kw_only=True)
+class WriteParams(Params):
+    name: str
+    classification: str | None = field(default=None, metadata={"internal": True})
+
+
+raw = {"name": "orders", "classification": "internal"}
+print(parse(WriteParams, raw, caller="storage").classification)  # internal
+```
+
+`describe(cls)` gives each public field (internal ones are hidden) as a `FieldInfo`: its
+`name`, `type`, `required`, `default`, `help`, `choices` (a `Literal`'s values), `secret`,
+`complete`, `ask`, `confirm`, `positional` and `params_of`, for the CLI, the facade and
+completion to build on:
+
+```python
+for info in describe(FetchParams):
+    print(info.name, info.required, info.default, info.choices)
+```
+
+```text
+table True None None
+limit False 100 None
+order False asc ('asc', 'desc')
+columns False () None
+password False  None
+```
+
+`sanitize(params)` is what run history keeps. It replaces secret fields and bind values
+(fields named `binds` or `values`) with `<redacted>`, an `unrecorded` field with its count,
+and, at any depth of a mapping, nested config, list or tuple, the value under a key or
+field that names a secret
+(`password`, `passwd`, `pwd`, `secret*`, `passphrase`, `token`, `*_token`, `api_key`,
+`apikey`, `private_key`, `privatekey`, `credential`, `credentials`, in any case). Keys such as
+`token_url` and `keyspace` are kept. A nested config is kept as a mapping of its fields.
+
+```python
+params = parse(FetchParams, {"table": "orders", "password": "pw"})
+print(sanitize(params)["password"])  # <redacted>
+```
+
+## Configs
+
+Every module and engine has a frozen, keyword-only config: a dataclass that subclasses
+`Config`. Its fields are validated against their annotations when it is made, so a bad config
+fails at once with `INVALID_CONFIG`, naming `<Class>.<field>` and the type it expects. A list
+is taken for a tuple field, at any depth, and stored as the tuple, so the config stays
+hashable. A config class that is not a frozen, keyword-only dataclass of its own (a subclass
+left undecorated, or `@dataclass(frozen=True)` alone) is refused when it is first made, with
+`CLASS_NOT_FROZEN_KW_ONLY`.
+
+```python
+from toft.core.config import Config, ConnectorConfig, ModuleConfig
+
+
+@dataclass(frozen=True, kw_only=True)
+class CsvOptions(Config):
+    delimiter: str = ","
+    null_values: tuple[str, ...] = ()
+
+
+options = CsvOptions(null_values=["", "NA"])
+print(options.null_values)  # ('', 'NA')
+print(options.replace(delimiter=";").delimiter)  # ;
+print(CsvOptions.from_dict({"delimiter": "|"}).delimiter)  # |
+
+try:
+    CsvOptions(delimiter=1)
+except HandlerError as e:
+    print(e.message)  # CsvOptions.delimiter: expected str, got int
+
+try:
+    CsvOptions.from_dict({"delimter": ";"})
+except HandlerError as e:
+    print(e.hint)  # Did you mean `delimiter`? Valid fields: delimiter, null_values.
+
+
+@dataclass(frozen=True, kw_only=True)
+class ReadOptions(Config):
+    csv: CsvOptions = CsvOptions()
+    keys: tuple[tuple[str, ...], ...] = ()
+
+
+read = ReadOptions.from_dict({"csv": {"null_values": ["NA"]}, "keys": [["id", "day"]]})
+print(read.csv.null_values, read.keys)  # ('NA',) (('id', 'day'),)
+```
+
+- `from_dict(data)` builds one from a mapping, such as parsed JSON. At any depth, a list is
+  taken for a tuple and a mapping for a nested config, as JSON has neither. It refuses an
+  unknown key (with the closest name) and names every missing required field, a nested
+  config's too.
+- `replace(**changes)` gives a copy, validated again.
+- `to_dict()` gives a plain dict.
+- `ModuleConfig` is the base for a module's config. It adds `scope` and `catalog`, both
+  `str | None`.
+- `ConnectorConfig` is the base for an engine's config, such as a database's:
+
+```python
+@dataclass(frozen=True, kw_only=True)
+class OracleConfig(ConnectorConfig):
+    service: str
+    port: int = 1521
+
+
+print(OracleConfig.from_dict({"service": "ERP"}).port)  # 1521
+```
+
+## The small helpers
+
+```python
+from toft.core.ages import parse_age
+from toft.core.ids import new_id
+from toft.core.names import validate_segment, slug
+from toft.core.sizes import human_size
+
+print(len(new_id()))  # 26
+print(validate_segment("erp-2"))  # erp-2
+print(slug("My ERP"))  # my-erp
+print(human_size(3650722202))  # 3.4 GiB
+print(parse_age("2d", "since"))  # 2 days, 0:00:00
+```
+
+- **Names.** A scope segment matches `^[a-z0-9][a-z0-9_.-]{0,99}$`, does not end in a dot
+  (Windows drops it), and is not a Windows reserved name: `con`, `prn`, `aux`, `nul`,
+  `com0`-`com9`, `com¹`-`com³`, `lpt0`-`lpt9`, `lpt¹`-`lpt³`, `conin$`, `conout$` and
+  `clock$`, in any case and with any extension (`CON.txt`). `validate_segment` refuses any other
+  with `INVALID_NAME`. Its message says what was wrong and its hint states the rule; neither
+  holds the name given. `slug(name)` gives the closest name that follows the rule, for a
+  caller that offers one.
+- **Progress.** `Progress(total)` writes `copying 1.2 GiB of 3.4 GiB (35%)` at most once a
+  second as `add(count)` is called, then `copied 3.4 GiB` at `finish()`. It writes only to
+  stderr, and only when stderr is a terminal: a pipe, a log or a notebook gets nothing.
+- **Ages** are a whole number of up to 5 digits and a unit: `s`, `m`, `h` or `d`. Anything
+  else is `INVALID_PARAMS`, with examples in the hint.
+
+## Tests
+
+```sh
+uv run pytest tests/unit/core
+```
+
+A change here is a core change, so it runs every unit test and every plugin's tests (see
+`AGENTS.md`, "Tests").

@@ -1,0 +1,266 @@
+"""Params: the typed, keyword-only input of every operation, how raw input becomes them, and
+what run history keeps of them."""
+
+from __future__ import annotations
+
+import dataclasses
+import functools
+import math
+import re
+import typing
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from toft.core.config import (
+    Config,
+    as_declared,
+    field_types,
+    fix_hint,
+    is_union,
+    matches_type,
+    mismatch,
+    required,
+    type_text,
+    union_members,
+)
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+
+# CLI numbers are ASCII: int() and float() would also take `١`, `1_000` and spaces.
+_INT_TEXT = re.compile(r"[+-]?[0-9]+")
+_FLOAT_TEXT = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?")
+_TRUE = {"true", "yes", "1"}
+_FALSE = {"false", "no", "0"}
+_REDACTED = "<redacted>"
+# A key that names a secret. Run history redacts its value in a mapping param, and the vault
+# refuses it in a profile's settings: secrets go to the vault's store.
+SECRET_KEY = re.compile(
+    r"^(password|passwd|pwd|passphrase|secret.*|(.*_)?token|api_?key|private_?key|credentials?)$",
+    re.IGNORECASE,
+)
+# Fields whose values are bound into a statement: never recorded.
+_BIND_FIELDS = ("binds", "values")
+
+# The types a params field may have: what the CLI, the facade and run history all handle.
+_SCALARS = (str, int, float, bool, type(None))
+_CONTAINERS = (list, tuple, Sequence, dict, Mapping)
+TYPES_TEXT = (
+    "str, int, float, bool, None, a Literal, a Sequence or Mapping of those (their items may "
+    "be Any), or a Config"
+)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    """Frozen base for operation params. Field metadata keys: help, secret (never recorded),
+    unrecorded (run history keeps how many items the field holds, never the items: a batch's
+    names), complete (what the shell completes: "profile", "scope", "operation"), internal
+    (child dispatch only), positional, ask (the CLI asks for the optional field in a terminal
+    when it is not given, hidden when it is secret; Enter leaves it out), confirm (a terminal
+    asks for the value twice and compares, as for a passphrase whose typo can't be undone)
+    and params_of (the field holds the params of the operation another field names)."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class FieldInfo:
+    """One public field of a params class, as the CLI, the facade and completion see it."""
+
+    name: str
+    type: Any
+    required: bool
+    default: Any
+    help: str
+    choices: tuple[Any, ...] | None
+    secret: bool
+    complete: str | None
+    ask: bool
+    confirm: bool
+    positional: bool
+    params_of: str | None = None
+
+
+def describe(cls: type[Params]) -> list[FieldInfo]:
+    """Public fields in declaration order (internal fields are hidden)."""
+    hints = _types(cls)
+    out = []
+    for f in dataclasses.fields(cls):
+        if f.metadata.get("internal"):
+            continue
+        ann = hints[f.name]
+        default = None if f.default is dataclasses.MISSING else f.default
+        if f.default_factory is not dataclasses.MISSING:
+            default = f.default_factory()
+        out.append(
+            FieldInfo(
+                name=f.name,
+                type=ann,
+                required=required(f),
+                default=default,
+                help=f.metadata.get("help", ""),
+                choices=_choices(ann),
+                secret=bool(f.metadata.get("secret")),
+                complete=f.metadata.get("complete"),
+                ask=bool(f.metadata.get("ask")),
+                confirm=bool(f.metadata.get("confirm")),
+                positional=bool(f.metadata.get("positional")),
+                params_of=f.metadata.get("params_of"),
+            )
+        )
+    return out
+
+
+@functools.cache
+def _types(cls: type[Params]) -> dict[str, Any]:
+    """Each field's annotation, once every one is a type params may have."""
+    hints = field_types(cls)
+    for f in dataclasses.fields(cls):
+        if not _allowed(hints[f.name]):
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "PARAMS_TYPE_UNSUPPORTED",
+                f"{cls.__name__}.{f.name}: {type_text(hints[f.name])} is not a params type",
+                hint=f"Use {TYPES_TEXT}.",
+            )
+    return hints
+
+
+def _allowed(annotation: Any, *, item: bool = False) -> bool:
+    if annotation in _SCALARS or (item and annotation is Any):
+        return True
+    if isinstance(annotation, type) and issubclass(annotation, Config):
+        return True
+    origin, args = typing.get_origin(annotation), typing.get_args(annotation)
+    if origin is Literal:
+        return True
+    if is_union(annotation):
+        return all(_allowed(a, item=item) for a in args)
+    if (origin or annotation) in _CONTAINERS:
+        return all(a is Ellipsis or _allowed(a, item=True) for a in args)
+    return False
+
+
+def _choices(annotation: Any) -> tuple[Any, ...] | None:
+    """A Literal's values, also when it is optional (`Literal[...] | None`), so the CLI lists
+    and completes them; None for any other type."""
+    kept = [a for a in union_members(annotation) if a is not type(None)]
+    if len(kept) == 1 and typing.get_origin(kept[0]) is Literal:
+        return typing.get_args(kept[0])
+    return None
+
+
+def _coerce(value: str, annotation: Any) -> Any:
+    """CLI text as the annotated type where one fits (`5` for an int, `yes` for a bool, `none`
+    for None, a Literal's value); else the text, for `matches_type` to refuse."""
+    if matches_type(value, annotation):  # so `str | None` keeps the word "none" as a string
+        return value
+    for a in union_members(annotation):
+        if a is type(None) and value.lower() in ("none", "null"):
+            return None
+        if typing.get_origin(a) is Literal:
+            for lit in typing.get_args(a):
+                if str(lit) == value:
+                    return lit
+        if a is bool and value.lower() in _TRUE | _FALSE:
+            return value.lower() in _TRUE
+        if a is int and _INT_TEXT.fullmatch(value):
+            return int(value)
+        if a is float and _FLOAT_TEXT.fullmatch(value) and math.isfinite(float(value)):
+            return float(value)  # 1e400 is inf: it stays text, and is refused
+    return value
+
+
+def _cli_hint(key: str, annotation: Any) -> str:
+    """The hint for CLI text that is not the field's type, when the CLI spells it its own
+    way; "" otherwise."""
+    candidates = union_members(annotation)
+    if bool in candidates:
+        return f"Set `{key}` to one of: true/false/yes/no/1/0."
+    if float in candidates:
+        return f"Set `{key}` to a finite number (not nan or inf)."
+    return ""
+
+
+def parse[P: Params](
+    cls: type[P],
+    raw: Mapping[str, Any],
+    *,
+    from_cli: bool = False,
+    caller: str | None = None,
+) -> P:
+    """Build params from raw input; report every problem at once, never echoing values. Text
+    becomes an int, float or bool only `from_cli`; a list is taken for a tuple field from any
+    caller. An `internal` field is taken only from a child call (`caller` is set)."""
+    hints = _types(cls)
+    fields = {f.name: f for f in dataclasses.fields(cls)}
+    allowed = [n for n, f in fields.items() if caller is not None or not f.metadata.get("internal")]
+    problems: list[str] = []
+    fixes: list[str] = []
+    values: dict[str, Any] = {}
+
+    for key, value in raw.items():
+        if key not in fields:
+            problems.append(f"unknown parameter `{key}`")
+            fixes.append(did_you_mean(str(key), allowed) or f"Remove `{key}`.")
+        elif key not in allowed:
+            problems.append(f"`{key}` is internal and cannot be set directly")
+            fixes.append(f"Remove `{key}`.")
+        else:
+            if from_cli and isinstance(value, str):
+                value = _coerce(value, hints[key])
+            value = as_declared(value, hints[key])
+            if matches_type(value, hints[key]):
+                values[key] = value
+            else:
+                problems.append(f"`{key}`: {mismatch(value, hints[key])}")
+                cli = _cli_hint(key, hints[key]) if from_cli else ""
+                fixes.append(cli or fix_hint(value, hints[key], key))
+    for name, f in fields.items():
+        if name in raw or not required(f):
+            continue
+        if name in allowed:
+            problems.append(f"missing required parameter `{name}`")
+            fixes.append(f"Pass `{name}` ({type_text(hints[name])}).")
+        else:  # internal and required: the operation is only ever a child call
+            problems.append(f"missing `{name}`, which only a child call can pass")
+            fixes.append(f"Run this operation through the one that passes `{name}`.")
+    if problems:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            f"{cls.__name__}: " + "; ".join(problems),
+            hint=" ".join(fixes) + f" Valid parameters: {', '.join(allowed)}.",
+        )
+    return cls(**values)
+
+
+def sanitize(params: Params) -> dict[str, Any]:
+    """Dict of params with secret fields and `binds`/`values` replaced by '<redacted>', an
+    `unrecorded` field by how many items it holds, and the value of each key that names a
+    secret (`SECRET_KEY`) at any depth of its mappings, nested configs (kept as mappings),
+    lists and tuples."""
+    return {f.name: _sanitized(f, getattr(params, f.name)) for f in dataclasses.fields(params)}
+
+
+def _sanitized(f: dataclasses.Field[Any], value: Any) -> Any:
+    if f.metadata.get("secret") or f.name in _BIND_FIELDS:
+        return _REDACTED
+    if f.metadata.get("unrecorded") and value is not None:
+        return f"<{len(value)} not recorded>"
+    return _without_secret_keys(value)
+
+
+def _without_secret_keys(value: Any) -> Any:
+    if isinstance(value, Config):  # its fields are named like a mapping's keys
+        value = {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
+    if isinstance(value, Mapping):
+        return {
+            k: _REDACTED
+            if isinstance(k, str) and SECRET_KEY.fullmatch(k)
+            else _without_secret_keys(v)
+            for k, v in value.items()
+        }
+    if isinstance(value, tuple):  # a plain tuple: a NamedTuple's own class takes no iterable
+        return tuple(_without_secret_keys(v) for v in value)
+    if isinstance(value, list):
+        return [_without_secret_keys(v) for v in value]
+    return value
