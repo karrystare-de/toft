@@ -147,7 +147,8 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   `S2` operation that needs it is `TENANT_ARCHIVED`, whose hint is `toft tenant unarchive
   NAME`; an `S0` one still runs. Personal read from a tenant session (`read_only`) refuses
   them the same way with `PERSONAL_READ_ONLY`, whose hint says to open a personal session or
-  promote, also for an operation that needs no tenant. Both refuse a child call too. A refused call is not recorded: nothing ran.
+  promote, also for an operation that needs no tenant. Both refuse a child call too. A
+  refused call is not recorded: nothing ran.
 - **Run history.** Every call that runs is recorded through the injected `RunStore`:
   `started` (with the params sanitized: secret fields and bind values redacted), then
   `finished` with the result, or `cancelled` when Ctrl-C stops it. `NullRunStore` records
@@ -163,8 +164,9 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   with the Dispatcher. With none, the call is `NO_EXECUTOR`.
 - **Session calls.** `session_call(operation, **params)` runs a `child_only` operation for
   the session itself (the `sessions` module's bookkeeping), with the caller `session`.
-  Anything else is `NOT_CHILD_ONLY`. A handler reads which session it runs in from
-  `self.context.dispatcher.session_id`.
+  Anything else is `NOT_CHILD_ONLY`. `failed_result(operation, error)` is the result of a
+  call refused before it ran, for a caller that refuses one itself (the session does). A
+  handler reads which session it runs in from `self.context.dispatcher.session_id`.
 - **Closing.** `close()` closes the executor, then shuts every started handler down, and
   returns what failed (`SHUTDOWN_FAILED`). A closed Dispatcher refuses calls with
   `DISPATCHER_CLOSED`.

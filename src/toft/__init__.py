@@ -1,4 +1,4 @@
-"""toft: a personal, local-first workspace for data engineering.
+"""toft: a personal, local-first data-engineering workbench.
 
 `toft.init()` opens a session and makes it the process's current one; then `toft.<group>`
 reaches its operations (`toft.sessions.list()`), `toft.use(...)` changes its tenant or
@@ -21,14 +21,16 @@ __version__ = version("toft")
 
 __all__ = ["__version__", "current", "init", "use"]
 
-# what `toft` holds as such, its functions and its packages: never a session's command group
-_OWN = frozenset(
-    {
-        *__all__,
-        *("core", "dispatch", "contracts", "cli", "api", "console", "modules", "worker"),
-        "testing",
-    }
+# toft's core packages, and its roots: the modules that may import any module, through its
+# cli, facade or MODULE. The one list of them: scripts/architecture.py reads these two.
+CORE_PACKAGES = ("core", "dispatch", "contracts")
+ROOTS = ("cli", "api", "session", "console", "modules", "worker", "testing")
+# what `toft.<name>` is without any session: no command group may take one of these names
+RESERVED = frozenset(
+    {*(name for name in __all__ if not name.startswith("_")), "personal"} | {*CORE_PACKAGES, *ROOTS}
 )
+# the reserved names `toft.session` answers: `toft.personal`, and the removed `toft.session()`
+_SESSION_ANSWERS = frozenset({"personal", "session"})
 
 
 def _session() -> types.ModuleType:
@@ -65,8 +67,8 @@ class _Toft(types.ModuleType):
     package of the same name (`toft.sessions` is the sessions facade, not the package)."""
 
     def __getattribute__(self, name: str) -> Any:
-        if name.startswith("_") or name in _OWN:
-            return super().__getattribute__(name)
+        if name.startswith("_") or name.isupper() or name in RESERVED - _SESSION_ANSWERS:
+            return super().__getattribute__(name)  # a group's name is lower case
         return _session().namespace_attribute(
             name, lambda: super(_Toft, self).__getattribute__(name)
         )

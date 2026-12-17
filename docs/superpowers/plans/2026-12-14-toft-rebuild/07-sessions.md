@@ -65,10 +65,11 @@ module and the personal rules are new in toft.
   - Compared: *fit with the rules*: A keeps "one Dispatcher bound to one tenant" and needs
     no handler to know two levels; B makes every handler carry and choose between two. *Safety*:
     under A a handler bound to personal cannot reach the tenant's catalogs and the tenant's
-    handlers cannot reach personal's, and the refusal is one preflight check; under B both
-    levels sit in every handler's context and read-only holds only where each handler gets it
-    right. *Simplicity and testability*: A is one flag on `TenantContext`, one check and a
-    second Dispatcher (about 30 lines), tested once at the Dispatcher; B touches every module.
+    handlers cannot reach personal's, and the refusal is made once, before the call runs;
+    under B both levels sit in every handler's context and read-only holds only where each
+    handler gets it right. *Simplicity and testability*: A is one flag on `TenantContext`,
+    one refusal and a second Dispatcher (about 30 lines), tested once at the Dispatcher; B
+    touches every module.
     *Cost to change later*: A leaves resolving `personal:` names to the modules that keep
     them (artifacts, docs), which read personal through the session's reader or the console's
     personal session; B would have to be undone handler by handler. **Chose A**, the design's
@@ -93,7 +94,11 @@ module and the personal rules are new in toft.
     (`sessions.touch`, before the call) and when it closes (`sessions.close`). These are
     hidden, child-only, `SESSION_ONLY` and S0 (only the session's own record changes, so an
     archived tenant's sessions record themselves; ticket 11's temp operations made the same
-    call), and refuse a read-only context. A failed touch never fails the call: the result
+    call). They write, but the design's S0 covers "the steps a read needs", and every call,
+    a read too, needs its session recorded. They refuse a read-only context themselves
+    (`PERSONAL_READ_ONLY`): the session never runs them on its personal reader, and the
+    read-only catalog would refuse them anyway, but this way the error says why and
+    personal's catalog is never opened. A failed touch never fails the call: the result
     gets a `SESSION_NOT_RECORDED` warning.
   - "The first call" is any call through the session, a read of personal included; the
     session's own bookkeeping does not count. `toft.use(tenant=...)` before it closes the
@@ -102,19 +107,21 @@ module and the personal rules are new in toft.
     session made a call, the process keeps that tenant for good: `toft.init()` or `use()` in
     another is `TENANT_LOCKED`, also after the session closed (the same reason as `use`: the
     data stays in memory). Sessions opened as `Session(...)` (the console's) are never
-    current and do not fix the process's tenant.
+    current, so their calls do not fix the process's tenant, but they open only in it once
+    it is fixed.
   - Changing the environment starts the session's handlers again (a new Dispatcher, the same
     token), so a handler never keeps what it opened for the old environment.
   - A config of the wrong class is refused by the Dispatcher's existing `INVALID_CONFIG`;
     the session adds the one for a module that is not registered, with the close name.
     `toft.init(tenant=...)` names the tenant, so the `tenant` module's config can't be passed.
-  - Read-only is enforced in storage too, not only by tier: `Catalog.for_tenant` on a
-    read-only context opens the file with SQLite's `mode=ro` and `query_only`, never makes,
-    migrates or switches it to WAL (`CATALOG_READ_ONLY`, `CATALOG_MISSING`,
-    `CATALOG_OUTDATED`), so an S0 read leaves personal's catalog byte for byte the same
-    (SQLite may leave `-wal`/`-shm` files beside a WAL file). `PERSONAL_READ_ONLY` also
-    applies to operations that need no tenant. `sessions.list` reads an existing catalog
-    only, so reading makes no file.
+  - Read-only is enforced in the catalogs too, not only by tier: every path of a read-only
+    context is a `ReadOnlyPath`, and a `Catalog` at one, however it is made, opens the file
+    with SQLite's `mode=ro` (a URI that also reaches a UNC path) and `query_only`, and never
+    makes, migrates or switches it to WAL (`CATALOG_READ_ONLY`, `CATALOG_MISSING`,
+    `CATALOG_OUTDATED`). So an S0 read leaves personal's catalog byte for byte the same
+    (SQLite may leave `-wal`/`-shm` files beside a WAL file). Files are ticket 10's.
+    `PERSONAL_READ_ONLY` also applies to operations that need no tenant. `sessions.list`
+    reads an existing catalog only, so reading makes no file.
   - A call keeps its Dispatcher: one the session leaves (an environment change, a close) is
     closed when its last running call ends, so no handler shuts down under a call. A call
     after `close()` is `SESSION_CLOSED`.
@@ -146,9 +153,32 @@ module and the personal rules are new in toft.
     existing catalog on a read (as `sessions.list` does), so a tenant session leaves
     personal's folders as they were.
   - 15: `notebook.start` sets `TOFT_TENANT` (already `TENANT_LOCKED` for any other tenant);
-    the notebook-folder rule (`TENANT_MISMATCH`) is yours; the kernel's environment needs a
-    variable (`TOFT_ENVIRONMENT`?) that `toft.init()` does not read yet.
+    the notebook-folder rule (`TENANT_MISMATCH`) is yours. A kernel started for an
+    environment needs a variable that names it (`TOFT_ENVIRONMENT`?), which `toft.init()`
+    does not read yet.
   - 29: `toft.init(token)` and `"@last"`, `sessions.finish`, `SESSION_EXPIRED`, and a status
     for finished sessions (the `status` column has no CHECK, so a new status needs no
     migration). `sessions.touch` today revives an expired open session; decide whether a call
     after expiry is refused.
+- 2026-12-17, fixes from the standards and spec reviews (and the builder's own reviewer):
+  - Isolation: read-only travels with the paths (`ReadOnlyPath`), so a handler that builds
+    its catalog from personal's `root` cannot write it; `Session(...)` honours the process's
+    tenant (`TENANT_LOCKED`); the read-only URI reaches a UNC path; only a plain
+    `SQLITE_READONLY` is `CATALOG_READ_ONLY` (its extended codes come from reads and stay
+    `CATALOG_UNAVAILABLE`); the read-of-personal test pins the folder listing. An S0 handler
+    can still write a file into personal: ticket 10's Comments take it, with the probe.
+  - Glossary: "environment" names only toft's environment ("process variables", "a variable
+    the kernel sets"); `personal_read_only`'s hint says what is promoted instead of "item";
+    "check" is gone from the code and these Comments; `toft`'s docstring says "workbench".
+  - Standards: one `create` fixture for every unit test (`tests/unit/conftest.py`), one
+    `Tenant` fake in test_catalog.py; `SESSION_ONLY`'s hint gives `toft.sessions.list()`
+    (ticket 08's Comments: switch it to the CLI form); no private state is reached from
+    another class or module (`_Process` holds the current session and the process's tenant,
+    `reset_process()` is the documented test reset, `Personal` is given its call, sessions
+    expose `groups`, `context` and `token`); the reserved names have one source
+    (`toft.CORE_PACKAGES`, `toft.ROOTS`, `toft.RESERVED`; the architecture checker reads the
+    first two from `src/toft/__init__.py`, and a session's own names come from `dir(Session)`);
+    no duplicates (`Choice` validates a tenant and an environment once, `init()` resolves
+    once, `Dispatcher._parent_run`, `toft.dispatch.failed_result`); names (`_Facades`, not a
+    level; `_call(..., personal=True)`; `warning`; `_record_open`; `Opening`; the session
+    keeps only `expires_at`; `Path` types); the dispatch README's long line is wrapped.

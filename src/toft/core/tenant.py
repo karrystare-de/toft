@@ -267,7 +267,7 @@ def personal_read_only(name: str, operation: str) -> HandlerError:
         "PERSONAL_READ_ONLY",
         f"{name} is read-only from a tenant session; {operation} could change it",
         f'Change it in a personal session, toft.init(tenant="{PERSONAL}") in a new kernel or '
-        "process, or promote the item from this tenant to personal.",
+        "process, or promote what you wrote (code, a query, a document) from this tenant.",
     )
 
 

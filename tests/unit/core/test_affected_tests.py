@@ -192,10 +192,11 @@ def repo(tmp_path: Path) -> Path:
     path = tmp_path / "repo"
     path.mkdir()
     _git(path, "init", "-q", "-b", "main", "--object-format=sha256")
-    for script in (  # the script, and the scripts it loads
+    for script in (  # the script, the scripts it loads, and what they read
         "scripts/affected_tests.py",
         "scripts/architecture.py",
         ".github/scripts/ci_changes.py",
+        "src/toft/__init__.py",  # the architecture checker reads toft's roots there
     ):
         (path / script).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / script, path / script)

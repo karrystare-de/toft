@@ -20,6 +20,17 @@ class SessionStatus(StrEnum):
 
 
 @dataclass(frozen=True)
+class Opening:
+    """A session as it opens: what `SessionsCatalog.opened` records of it."""
+
+    token: str
+    tenant: str
+    environment: str | None
+    notebook: str | None
+    pid: int
+
+
+@dataclass(frozen=True)
 class SessionRecord:
     """One session as its tenant records it. Times are ISO 8601 in UTC, to the second;
     `last_call_at` is None until its first call."""
@@ -94,10 +105,8 @@ class SessionsCatalog(Catalog):
             row=SessionRecord,
         )
 
-    def opened(
-        self, token: str, tenant: str, environment: str | None, notebook: str | None, pid: int
-    ) -> SessionRecord | None:
-        """Record session `token` as opened now; when it is recorded and open, bring its
+    def opened(self, opening: Opening) -> SessionRecord | None:
+        """Record the session as opened now; when it is recorded and open, bring its
         environment, notebook and process up to date and keep when it opened. None when it
         is recorded and no longer open."""
         moment = now()
@@ -110,11 +119,11 @@ class SessionsCatalog(Catalog):
                 WHERE status = '{SessionStatus.OPEN.value}'
                 RETURNING {self.COLUMNS}""",
             (
-                token,
-                tenant,
-                environment,
-                notebook,
-                pid,
+                opening.token,
+                opening.tenant,
+                opening.environment,
+                opening.notebook,
+                opening.pid,
                 _text(moment),
                 _text(moment + IDLE),
                 SessionStatus.OPEN.value,

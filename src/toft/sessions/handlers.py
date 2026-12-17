@@ -15,7 +15,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.tenant import TenantContext, personal_read_only
 from toft.dispatch import SESSION_CALLER, Handler, Outcome, Request
-from toft.sessions.catalog import SessionRecord, SessionsCatalog, now
+from toft.sessions.catalog import Opening, SessionRecord, SessionsCatalog, now
 
 type Report = dict[str, Any]
 
@@ -42,10 +42,13 @@ class _Bookkeeping(Handler):
                 "SESSION_ONLY",
                 f"{self.name} is run by the session itself",
                 "Nothing to do here: toft.init() records the session. "
-                "See the open sessions with: toft sessions list",
+                "See the open sessions with toft.sessions.list()",
             )
         tenant: TenantContext = self.context.tenant
-        if tenant.read_only:  # only ever its own tenant: a tenant session never writes personal
+        # S0 as a step every call needs (the design's "steps a read needs"), yet it writes:
+        # refused on personal read from a tenant session before its catalog is opened, with
+        # the error that says why, though that catalog would refuse the write too
+        if tenant.read_only:
             raise personal_read_only(tenant.name, self.name)
         with SessionsCatalog.for_tenant(tenant) as catalog:
             record = self.record(catalog, request, self.context.dispatcher.session_id)
@@ -74,8 +77,10 @@ class Open(_Bookkeeping):
         self, catalog: SessionsCatalog, request: Request, token: str
     ) -> SessionRecord | None:
         tenant = self.context.tenant
-        notebook = request.params.notebook
-        return catalog.opened(token, tenant.name, tenant.environment, notebook, os.getpid())
+        opening = Opening(
+            token, tenant.name, tenant.environment, request.params.notebook, os.getpid()
+        )
+        return catalog.opened(opening)
 
 
 class Touch(_Bookkeeping):

@@ -1,5 +1,6 @@
-"""What the session's tests share: tenants made with the tenant commands, and a `probe`
-module registered beside toft's own, whose operations say what they can see.
+"""What the session's tests share: tenants made as the owner makes them (the unit tests'
+`create`), and a `probe` module registered beside toft's own, whose operations say what they
+can see.
 
 `probe.look` (S0) reports its tenant, environment and config, and every file and catalog in
 its tenant's folder; `probe.change` (S1) and `probe.drop` (S2) write a file there;
@@ -10,7 +11,7 @@ catalog it opens itself."""
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -18,13 +19,11 @@ from typing import Any
 import pytest
 
 from toft import modules
-from toft.contracts import ExecutionResult, Status
+from toft.contracts import ExecutionResult
 from toft.core.catalog import Catalog
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
-from toft.core.tenant import toft_home
-from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
-from toft.tenants import MODULE as TENANTS
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 
 SHUT_DOWN: list[str] = []  # each probe handler's name, as it shuts down
 STARTED = threading.Event()  # set when probe.wait has started
@@ -162,22 +161,6 @@ def probe(monkeypatch) -> ModuleSpec:
     STARTED.clear()
     RELEASE.clear()
     return PROBE
-
-
-@pytest.fixture
-def create() -> Callable[..., Path]:
-    """`create("acme", "beta")`: the tenants (and personal, with the first), made with
-    `tenant.create`. Gives TOFT_HOME."""
-
-    def make(*names: str) -> Path:
-        with Dispatcher(None, {}, NullRunStore()) as tenants:
-            tenants.register(TENANTS)
-            for name in names:
-                result = tenants.dispatch("tenant.create", name=name)
-                assert result.status is Status.SUCCESS, result.errors
-        return toft_home()
-
-    return make
 
 
 @pytest.fixture

@@ -9,6 +9,7 @@ from toft.dispatch.dispatcher import (
     Dispatcher,
     NullRunStore,
     RunStore,
+    failed_result,
     tenant_archived,
 )
 from toft.dispatch.executor import Executor, RuntimeCall
@@ -47,6 +48,7 @@ __all__ = [
     "SafetyTier",
     "Tenant",
     "call_of",
+    "failed_result",
     "platform_owners",
     "tenant_archived",
     "ticket_params",

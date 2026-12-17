@@ -34,9 +34,5 @@ def _no_current_session() -> Iterator[None]:
     tenant or token."""
     yield
     session = sys.modules.get("toft.session")  # never imported: no session was opened
-    if session is None:
-        return
-    current = session.current_session()
-    if current is not None:
-        current.close()
-    session._process_tenant = None  # a test is a process of its own
+    if session is not None:
+        session.reset_process()  # a test is a process of its own

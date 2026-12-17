@@ -72,8 +72,8 @@ result without raising. (Ticket 08 gives the facades real signatures and tables.
 - **Nor does the kernel.** For the same reason, once a session `toft.init()` opened has made a
   call in acme, the process stays in acme: `toft.init(tenant="beta")` is `TENANT_LOCKED`,
   also after that session closed. Restart the kernel (or start a new script) to work in beta.
-  A session opened as `toft.session.Session(...)` (the console's) is never current and does
-  not fix the process's tenant.
+  A session opened as `toft.session.Session(...)` (the console's) is never current, so its
+  calls do not fix the process's tenant; it still opens only in that tenant once it is fixed.
 - **`TOFT_TENANT`.** When it is set (by `notebook.start` for JupyterLab's kernels, say), any
   other tenant is `TENANT_LOCKED`, even before the first call.
 
@@ -108,13 +108,15 @@ session you read it through `s.personal` or `toft.personal`, never change it:
 toft.personal.sessions.list()  # reads personal's sessions catalog
 ```
 
-- Its `S0` operations run against personal's catalogs and files. They open personal's
-  catalogs read-only: SQLite refuses every write (`CATALOG_READ_ONLY`), a catalog personal
+- Its `S0` operations run against personal's catalogs and files. Every path of personal
+  read from a tenant session is read-only, so a catalog opened at one is read-only, however
+  a handler opens it: SQLite refuses every write (`CATALOG_READ_ONLY`), a catalog personal
   does not have yet is `CATALOG_MISSING`, and one an older toft wrote is `CATALOG_OUTDATED`
   until a personal session opens it. Only `-wal` and `-shm` files may appear beside it.
+  Storage refuses writes into personal's files (ticket 10).
 - Its `S1` and `S2` operations are refused with `PERSONAL_READ_ONLY`, a child call's too. The
   hint: change it in a personal session, `toft.init(tenant="personal")` in a new kernel, or
-  promote the item from the tenant.
+  promote what you wrote (code, a query, a document) from the tenant.
 - A read of personal is a call of the tenant session: it fixes the tenant, moves the
   session's expiry and goes into the tenant's run history, never personal's.
 - A personal session, `toft.init(tenant="personal")`, reaches no tenant: every call runs in
@@ -130,8 +132,10 @@ call after `close()` is `SESSION_CLOSED`.
 
 While a session is open, `toft.sessions` is the sessions facade, not the package. Import
 toft's modules with `from` (`from toft.sessions.catalog import SessionsCatalog`), or
-`import toft.sessions.catalog as catalog`, which both give the module. Give pytest's
-`monkeypatch.setattr` the module object, not a dotted string through `toft.sessions`.
+`import toft.sessions.catalog as catalog`, which both give the module. Not with
+`import toft.sessions as x`: that gives the facade while a session is open and the package
+otherwise. Give pytest's `monkeypatch.setattr` the module object, not a dotted string
+through `toft.sessions`.
 
 ## Module configs
 

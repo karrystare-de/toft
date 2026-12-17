@@ -334,16 +334,20 @@ class Dispatcher:
                 f"{operation} is not a child-only operation",
                 "session_call runs only what a session runs for itself; call it with dispatch().",
             )
-            return _failed(new_id(), operation, refused)
-        runs = self._runs.get()
+            return failed_result(operation, refused)
         return self._dispatch(
             operation,
             None,
             caller=SESSION_CALLER,
-            parent_run_id=runs[-1] if runs else None,
+            parent_run_id=self._parent_run(),
             from_cli=False,
             raw=raw,
         )
+
+    def _parent_run(self) -> str | None:
+        """The run in progress on this thread: the parent of a call made now."""
+        runs = self._runs.get()
+        return runs[-1] if runs else None
 
     def dispatch_child(
         self, context: HandlerContext, operation: str, /, value: Any = None, **params: Any
@@ -383,8 +387,7 @@ class Dispatcher:
         """Run a child call as `caller`, if `context` is one this Dispatcher gave out."""
         if not self._gave(context):
             return _failed(new_id(), operation, _not_a_handler_context(context.module))
-        runs = self._runs.get()
-        parent = runs[-1] if runs else None
+        parent = self._parent_run()
         return self._dispatch(
             operation,
             value,
@@ -636,6 +639,12 @@ def _unexpected(run_id: str, operation: str, exc: BaseException) -> Issue:
         f"This is a bug in toft or its plugin; report it with run id {run_id}.",
         ErrorCategory.INTERNAL,
     )
+
+
+def failed_result(operation: str, error: HandlerError) -> ExecutionResult:
+    """The result of a call refused before it ran: failed with `error`, under a new run id
+    (nothing was recorded under it)."""
+    return _failed(new_id(), operation, error)
 
 
 def _failed(run_id: str, operation: str, exc: HandlerError) -> ExecutionResult:
