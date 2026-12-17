@@ -117,6 +117,30 @@ def test_a_command_group_named_like_toft_or_a_session_s_own_is_refused(home, mon
     assert records(home) == []
 
 
+def test_the_clash_hint_lists_only_names_a_command_group_could_take(home, monkeypatch):
+    """The reserved names come from toft's own (`toft._OWN`), which holds `__version__`: no
+    group can be named that, so the hint must not offer it as one to avoid."""
+    from toft import modules
+    from toft.dispatch import Handler, ModuleSpec, Outcome
+
+    class Clash(Handler):
+        """Would hide toft.core."""
+
+        name = "core.it"
+        module = "core"
+        safety_tier = "S0"
+
+        def on_handle(self, request):
+            return Outcome()
+
+    clash = ModuleSpec("core", ModuleConfig, (Clash,))
+    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, clash), raising=False)
+    e = refused(toft.init, "FACADE_NAME_CLASH")
+    reserved = e.hint.partition("these names are toft's own: ")[2].rstrip(".").split(", ")
+    assert {"core", "init", "personal", "session", "use"} <= set(reserved)
+    assert not [name for name in reserved if name.startswith("_")]
+
+
 def test_a_session_opened_on_its_own_is_not_the_current_one(home):
     from toft.session import Session
 

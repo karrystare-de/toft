@@ -65,7 +65,7 @@ REMOVED_HINT = "toft.session() is removed: open a session with toft.init()"
 # What `toft` itself holds: no module's command group may take one of these names, as
 # `toft.<group>` would hide it (the managing modules' own packages, such as `toft.sessions`,
 # are the exception: their group is what `toft.<name>` means)
-TOFT_NAMES = frozenset({*toft._OWN, "personal", REMOVED})
+TOFT_NAMES = frozenset({*(n for n in toft._OWN if not n.startswith("_")), "personal", REMOVED})
 # environment variables and names a kernel tells its notebook by
 JUPYTERLAB_NOTEBOOK = "JPY_SESSION_NAME"
 VS_CODE_NOTEBOOK = "__vsc_ipynb_file__"
