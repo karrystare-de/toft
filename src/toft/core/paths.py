@@ -493,7 +493,8 @@ class _StagedWrite:
         # `.<id>.tmp`, never `.NAME.<id>.tmp`: a name near the 255-byte limit leaves no room
         self._staged = f".{new_id()}.tmp"
         self._folder: int | None = None
-        if os.open in os.supports_dir_fd and os.replace in os.supports_dir_fd:
+        # os.replace takes folder handles where os.rename does (renameat): one flag for both
+        if os.open in os.supports_dir_fd and os.rename in os.supports_dir_fd:
             self._folder = os.open(real.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
         try:

@@ -1,0 +1,72 @@
+"""Storage in a terminal: every command takes --json, and the shell completes scope names."""
+
+from __future__ import annotations
+
+import json
+import sys
+
+import pytest
+
+from toft.cli import main
+
+
+@pytest.fixture
+def run(capsys, monkeypatch, create):
+    """`run(*argv)`: the CLI's exit code and what it printed, in tenant acme, with no
+    terminal (so nothing asks)."""
+    create("acme")
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+
+    def call(*argv: str) -> tuple[int, str, str]:
+        code = main(list(argv))
+        out, err = capsys.readouterr()
+        return code, out, err
+
+    return call
+
+
+COMMANDS = [
+    ("storage", "create", "work/q3", "--kind", "lake", "--purpose", "Q3"),
+    ("storage", "show", "work/q3", "--size"),
+    ("storage", "list", "--under", "work"),
+    ("storage", "mark", "work/q3", "--status", "done"),
+    ("storage", "rename", "work/q3", "q4", "--dry-run"),
+    ("storage", "move", "work/q3", "--under", "old", "--dry-run"),
+    ("storage", "path", "work/q3", "lake.toml"),
+    ("storage", "trash", "work/q3", "--dry-run"),
+]
+
+
+def test_every_storage_command_takes_json(run):
+    for argv in COMMANDS:
+        code, out, err = run("--json", *argv)
+        assert code == 0, (argv, out, err)
+        result = json.loads(out)
+        assert result["status"] == "success" and result["operation"] == f"storage.{argv[1]}"
+    code, out, _ = run("--json", "storage", "list")
+    (scope,) = json.loads(out)["report"]["scopes"]
+    assert (scope["name"], scope["kind"], scope["status"]) == ("work/q3", "lake", "done")
+
+
+def test_a_refusal_comes_back_as_json_with_its_code_and_hint(run):
+    code, out, _ = run("--json", "storage", "create", "py", "--kind", "runtime")
+    assert code != 0
+    (error,) = json.loads(out)["errors"]
+    assert error["code"] == "KIND_RESERVED" and "toft runtimes create NAME" in error["hint"]
+
+
+def test_the_shell_completes_scope_names(run):
+    for name in ("work/q3", "work/q4", "erp"):
+        assert run("storage", "create", name)[0] == 0
+
+    def offered(*words: str) -> list[str]:
+        code, out, err = run("_complete", *words)
+        assert code == 0 and err == ""
+        return out.split()
+
+    assert offered("storage", "show", "") == ["erp", "work/q3", "work/q4"]
+    assert offered("storage", "trash", "w") == ["work/q3", "work/q4"]
+    for op in ("mark", "rename", "move", "path"):
+        assert offered("storage", op, "e") == ["erp"]
+    assert offered("storage", "list", "--under", "") == ["erp", "work/q3", "work/q4"]
+    assert "create" in offered("storage", "")

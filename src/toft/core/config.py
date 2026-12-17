@@ -301,8 +301,15 @@ class Config:
 class ModuleConfig(Config):
     """Base for a module's config (`ModuleSpec.config_cls`)."""
 
-    scope: str | None = None
-    catalog: str | None = None
+    scope: str | None = dataclasses.field(
+        default=None,
+        metadata={"help": "The module's own scope's name, for one that keeps files (None: "
+                  "ModuleSpec.scope names it)."},
+    )  # fmt: skip
+    catalog: str | None = dataclasses.field(
+        default=None,
+        metadata={"help": "The module's catalog's name (None: its catalog is named after it)."},
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

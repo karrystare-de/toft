@@ -1,0 +1,137 @@
+"""The trash: a whole scope, or a path in one, moved to the tenant's `temp/trash/<id>/data`
+with a row in the trash table, and `origin.json` beside it saying where it came from, so an
+item with no row is still found. A whole scope's row goes with it (`snapshot`), for restore."""
+
+from __future__ import annotations
+
+import contextlib
+import difflib
+import json
+import os
+from typing import Any
+
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
+from toft.core.paths import relative_parts
+from toft.core.tenant import TenantContext
+from toft.storage.catalog import StorageCatalog, TrashRow, now
+from toft.storage.scopes import (
+    check_scope,
+    gate,
+    get,
+    move_error,
+    place,
+    refuse_module_scope,
+    scoped,
+    tree_size,
+)
+
+ORIGIN = "origin.json"
+
+
+def trash(
+    cat: StorageCatalog,
+    tenant: TenantContext,
+    scope: str,
+    relative: str | None,
+    *,
+    dry_run: bool,
+    caller: str | None,
+) -> dict[str, Any]:
+    """Move scope `scope`, or `relative` in it, to the trash; with `dry_run` only say what
+    would go. The move is one rename: all of it goes, or nothing does."""
+    row = get(cat, check_scope(scope))
+    if relative is None:
+        refuse_module_scope(row, "trash")
+        src = place(tenant, scope)
+        report: dict[str, Any] = {"scope": scope, "kind": "scope", "path": None}
+        snapshot: str | None = json.dumps(row.report())
+    else:
+        gate(row, caller, "trashing a path")
+        parts = relative_parts(relative)
+        if not parts:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "the path is the scope's own folder",
+                f"Leave out the path to trash the whole scope: toft storage trash {scope}",
+            )
+        # the folder holding it is resolved and checked; the entry itself is not followed:
+        # a link at its name goes, never what it leads to
+        holder = scoped(tenant, row, "/".join(parts[:-1]), writable=True).os_path
+        src = holder / parts[-1]
+        if not os.path.lexists(src):
+            raise _not_found(holder, parts[-1], scope)
+        kind = "link" if _is_link(src) else "folder" if src.is_dir() else "file"
+        report = {"scope": scope, "kind": kind, "path": "/".join(parts)}
+        snapshot = None
+    report["bytes"] = tree_size(src)
+    if dry_run:
+        return {**report, "dry_run": True}
+    trash_id = new_id()
+    slot = tenant.temp / "trash" / trash_id
+    os.makedirs(slot, mode=0o700)
+    data = slot / "data"
+    origin = {k: report[k] for k in ("scope", "path", "kind")}
+    (slot / ORIGIN).write_text(json.dumps(origin), encoding="utf-8")
+    moved = False
+    try:
+        with cat.transaction():
+            cat.trashed(
+                TrashRow(
+                    id=trash_id,
+                    scope=scope,
+                    relative_path=report["path"],
+                    kind=report["kind"],
+                    lake_table=0,
+                    deleted_at=now(),
+                    bytes=report["bytes"],
+                    snapshot=snapshot,
+                )  # fmt: skip
+            )
+            if relative is None:
+                cat.removed(scope)
+            if os.path.lexists(src):
+                try:
+                    os.rename(src, data)  # last: a refused move rolls the rows back
+                except OSError as exc:
+                    what = f"scope {scope!r}" if relative is None else "the path"
+                    raise move_error(exc, what) from exc
+                moved = True
+    except BaseException as exc:
+        if moved:  # moved, then the rows failed: put it back
+            _move_back(data, src, exc)
+        (slot / ORIGIN).unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            slot.rmdir()
+        raise
+    return {"trash_id": trash_id, **report, "restore": f"toft storage restore {trash_id}"}
+
+
+def _is_link(path: os.PathLike[str]) -> bool:
+    return os.path.islink(path) or os.path.isjunction(path)
+
+
+def _move_back(data: os.PathLike[str], src: os.PathLike[str], exc: BaseException) -> None:
+    try:
+        os.rename(data, src)
+    except OSError:
+        raise HandlerError(
+            ErrorCategory.RESOURCE,
+            "TRASH_STRANDED",
+            f"it was moved to {data}, and moving it back failed",
+            f"Move {data} back to {src} by hand.",
+        ) from exc
+
+
+def _not_found(folder: os.PathLike[str], name: str, scope: str) -> HandlerError:
+    near: list[str] = []
+    with contextlib.suppress(OSError):
+        near = difflib.get_close_matches(name, os.listdir(folder), n=1)
+    return HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "FILE_NOT_FOUND",
+        f"no such file or folder in scope {scope!r}",
+        (f"Did you mean `{near[0]}`? " if near else "")
+        + f"See what it holds in its folder: toft storage show {scope}",
+    )

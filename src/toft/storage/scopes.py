@@ -1,0 +1,629 @@
+"""Scopes: named folders in a tenant's `files/`, each with a row in the storage catalog. A
+scope's name is its folder's path under `files/`; `/` in a name only groups scopes, as no scope
+sits inside another. Storage alone turns a name into a path (`place`, then a `ScopedPath`)."""
+
+from __future__ import annotations
+
+import contextlib
+import difflib
+import errno
+import json
+import os
+import re
+import stat
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
+
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
+from toft.core.names import validate_segment
+from toft.core.paths import (
+    LONG_PATHS_HINT,
+    ScopedPath,
+    case_insensitive,
+    held_open,
+    locate,
+    path_too_long,
+)
+from toft.core.tenant import TenantContext, toft_home
+from toft.storage.catalog import Kind, ScopeRow, StorageCatalog, now
+
+MAX_DEPTH = 8
+RESERVED_KINDS = ("runtime", "store", "temp")  # made by toft itself, never by storage.create
+LAKE_OWNER = "dataset"
+LAKE_TOML = "lake.toml"
+ALIAS = re.compile(r"^[a-z0-9][a-z0-9_-]{0,99}$")
+# DuckDB schema names a lake's alias would shadow
+RESERVED_ALIASES = frozenset(
+    {"main", "memory", "temp", "scratch", "system", "information_schema", "pg_catalog"}
+)
+_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+# -- names ---------------------------------------------------------------------------------
+
+
+def check_scope(name: object) -> str:
+    """`name` when it is a scope name: at most 8 `/`-separated segments, each following the
+    segment rule (`toft.core.names.validate_segment`). INVALID_NAME otherwise, never repeating
+    the name: it may be anything, a path included (`..`, `C:\\x`, `\\\\host\\share`)."""
+    if not isinstance(name, str):
+        validate_segment(name, "scope name")  # type: ignore[arg-type]
+        raise AssertionError("validate_segment refuses what is not text")
+    parts = name.split("/")
+    if len(parts) > MAX_DEPTH:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_NAME",
+            f"the scope name is {len(parts)} segments deep",
+            f"Scope names are at most {MAX_DEPTH} '/'-separated segments: pick a shallower one.",
+        )
+    for part in parts:
+        validate_segment(part, "a segment of the scope name")
+    return name
+
+
+def check_text(value: str | None, field: str) -> None:
+    """INVALID_PARAMS for text no catalog can keep (a lone surrogate)."""
+    if value and _SURROGATE.search(value):
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            f"`{field}` is not valid Unicode (it has a lone surrogate)",
+            f"Fix the text of `{field}`.",
+        )
+
+
+def free_names(base: str, taken: Callable[[str], bool], n: int = 3) -> list[str]:
+    """Up to `n` free names `base-2`, `base-3`, ..."""
+    found: list[str] = []
+    for i in range(2, 1000):
+        if len(found) == n:
+            break
+        if not taken(candidate := f"{base}-{i}"):
+            found.append(candidate)
+    return found
+
+
+# -- rows ----------------------------------------------------------------------------------
+
+
+def get(cat: StorageCatalog | None, name: str) -> ScopeRow:
+    """Scope `name`'s row; SCOPE_NOT_FOUND with the closest name otherwise. `cat` is None
+    when the tenant has no storage catalog yet."""
+    row = None if cat is None else cat.scope(name)
+    if row is not None:
+        return row
+    names = [] if cat is None else cat.names()
+    near = difflib.get_close_matches(name, names, n=1)
+    raise HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "SCOPE_NOT_FOUND",
+        f"no scope {name!r}",
+        (f"Did you mean `{near[0]}`? " if near else "")
+        + ("See them all: toft storage list" if names else f"Run: toft storage create {name}"),
+    )
+
+
+def taken(cat: StorageCatalog, files: Path, name: str) -> bool:
+    """Whether `name` is a scope, or a folder or file is already at its place."""
+    return cat.scope(name) is not None or os.path.lexists(files.joinpath(*name.split("/")))
+
+
+def exists_error(name: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.CONFLICT, "SCOPE_EXISTS", f"scope {name!r} exists", hint)
+
+
+def refuse_nested(cat: StorageCatalog, name: str, moving: str | None = None) -> None:
+    """SCOPE_NESTED when `name` would sit inside a scope or hold one: `/` only groups. A scope
+    `moving` to `name` does not count."""
+    other = cat.nested(name, other_than=moving)
+    if other is None:
+        return
+    where = "inside" if name.startswith(other + "/") else "above"
+    raise HandlerError(
+        ErrorCategory.CONFLICT,
+        "SCOPE_NESTED",
+        f"{name!r} would sit {where} the scope {other!r}; no scope sits inside another",
+        "Pick a name beside it: `/` only groups scopes (work/2026-q3 beside work/2026-q4), "
+        "and a scope holds plain folders, not scopes.",
+    )
+
+
+def check_kind_allowed(kind: str) -> None:
+    """KIND_RESERVED for a kind toft makes itself: runtime and store (the runtimes module),
+    temp (storage, for each call that needs one)."""
+    if kind not in RESERVED_KINDS:
+        return
+    if kind == "temp":
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "KIND_RESERVED",
+            "temp scopes are made by toft for each call that needs one, not with create",
+            "Nothing to create: toft makes one when a call needs it and removes it afterwards.",
+        )
+    raise HandlerError(
+        ErrorCategory.PERMISSION,
+        "KIND_RESERVED",
+        f"{kind} scopes are made by the runtimes module",
+        "Run: toft runtimes create NAME"
+        + (" (the package store comes with the first runtime)" if kind == "store" else ""),
+    )
+
+
+def check_reserved(name: str, caller: str | None, reserved: Mapping[str, str]) -> None:
+    """SCOPE_RESERVED: a top-level name a module keeps its own scope at (`reserved`: scope
+    name -> module) is that module's alone."""
+    top = name.split("/")[0]
+    if top in reserved and caller != reserved[top]:
+        free = free_names(top, lambda n: n in reserved)
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "SCOPE_RESERVED",
+            f"{top!r} is the {reserved[top]} module's own scope",
+            f"Pick another name, such as {', '.join(free)}.",
+        )
+
+
+# -- owners ----------------------------------------------------------------------------------
+
+
+def owner_hint(row: ScopeRow, caller: str | None) -> str:
+    """How to write into `row`'s scope instead: through the operation of its owner."""
+    if row.kind == "lake":
+        return (
+            "A lake's tables are written with toft dataset write and dropped with toft dataset "
+            "drop; rename, move or trash the whole lake with toft storage."
+        )
+    if row.owner is None:
+        return (
+            f"Scope {row.name!r} is yours: a module writes into it with storage.write_file, "
+            "and gets a path to write only in its own scope."
+        )
+    return (
+        f"The {row.name} scope is written by the {row.owner} module's own operations: "
+        f"toft {row.owner} --help"
+    )
+
+
+def not_owner(row: ScopeRow, caller: str | None, action: str) -> HandlerError:
+    """SCOPE_OWNED (LAKE_READ_ONLY in a lake): `action` inside `row`'s scope is its owner's."""
+    whose = "you" if row.owner is None else f"the {row.owner} module"
+    if row.kind == "lake":
+        return HandlerError(
+            ErrorCategory.PERMISSION,
+            "LAKE_READ_ONLY",
+            f"{row.name} is a lake: {action} inside it is the {row.owner} module's",
+            owner_hint(row, caller),
+        )
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "SCOPE_OWNED",
+        f"scope {row.name!r} belongs to {whose}: {action} inside it is its owner's alone",
+        owner_hint(row, caller),
+    )
+
+
+def gate(row: ScopeRow, caller: str | None, action: str) -> None:
+    """Refuse `action`, a write inside scope `row`, to anyone but its owner (`caller` None is
+    the user, who owns the scopes no module does). Reads need no gate."""
+    if caller != row.owner:
+        raise not_owner(row, caller, action)
+
+
+def refuse_module_scope(row: ScopeRow, action: str) -> None:
+    """SCOPE_OWNED for renaming, moving or trashing a module's whole scope: its module keeps
+    it at its name. A whole lake is the user's to rename, move or trash."""
+    if row.owner is not None and row.kind != "lake":
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "SCOPE_OWNED",
+            f"scope {row.name!r} belongs to the {row.owner} module, which keeps it where it is",
+            f"{action.capitalize()} what is inside it with the {row.owner} module's own "
+            f"operations: toft {row.owner} --help",
+        )
+
+
+# -- folders ---------------------------------------------------------------------------------
+
+
+def place(tenant: TenantContext, name: str) -> Path:
+    """The folder of scope `name` in the tenant's `files/`, checked: it, and each folder on
+    the way, must lie there by that name, so a link or junction at a group or at the scope's
+    folder that leads elsewhere (out of TOFT_HOME, into another tenant, or to another scope)
+    is PATH_OUTSIDE_SCOPE. Missing folders are fine: they are where the scope will be."""
+    files = tenant.files_root
+    folder = files.joinpath(*name.split("/"))
+    where = locate(toft_home(), tenant.name, folder)
+    insensitive = os.path.isdir(files) and case_insensitive(files)
+    same = where.rest.casefold() == name.casefold() if insensitive else where.rest == name
+    if where.area != "files" or not same:
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "PATH_OUTSIDE_SCOPE",
+            f"scope {name!r}'s folder leads out of the tenant's files folder through a link",
+            "Remove the link (or junction) on the way to the scope's folder in the tenant's "
+            "files folder, then retry.",
+        )
+    return folder
+
+
+def make_folders(files: Path, folder: Path) -> list[Path]:
+    """Make `folder` and the folders on the way from `files` (mode 0700); returns what it
+    made, outermost first. One that can't be made leaves none of them behind."""
+    rel = folder.relative_to(files)
+    chain = [files.joinpath(*rel.parts[: i + 1]) for i in range(len(rel.parts))]
+    made: list[Path] = []
+    try:
+        for path in chain:
+            if path.is_dir():
+                continue
+            os.mkdir(path, 0o700)
+            made.append(path)
+            os.chmod(path, 0o700)  # mkdir's mode is masked by the umask
+    except OSError as exc:
+        undo_folders(made)
+        raise folder_error(exc, folder) from exc
+    except BaseException:
+        undo_folders(made)
+        raise
+    return made
+
+
+def folder_error(exc: OSError, folder: Path) -> HandlerError | OSError:
+    """What a folder that can't be made means: a path too long, or a file in the way."""
+    if path_too_long(exc, folder):
+        return HandlerError(
+            ErrorCategory.RESOURCE, "PATH_TOO_LONG", "the scope's folder path is too long",
+            LONG_PATHS_HINT,
+        )  # fmt: skip
+    if isinstance(exc, FileExistsError | NotADirectoryError):
+        return HandlerError(
+            ErrorCategory.CONFLICT,
+            "FILE_IN_THE_WAY",
+            "a file sits where the scope's folder, or a group above it, would be",
+            "Move or rename that file in the tenant's files folder, or pick another name.",
+        )
+    return exc
+
+
+def undo_folders(made: list[Path]) -> None:
+    """Remove folders this call made, innermost first; one that gained content stays."""
+    for path in reversed(made):
+        try:
+            os.rmdir(path)
+        except OSError:
+            break
+
+
+def tree_size(path: Path) -> int:
+    """The bytes of `path`, or of every file under it: a link (or a Windows junction) counts
+    as itself, never as what it leads to. A file that goes meanwhile counts as nothing."""
+    try:
+        found = path.lstat()
+    except FileNotFoundError:
+        return 0
+    if not stat.S_ISDIR(found.st_mode):
+        return found.st_size
+    total, todo = 0, [path]
+    while todo:
+        with contextlib.suppress(FileNotFoundError), os.scandir(todo.pop()) as entries:
+            for entry in entries:
+                with contextlib.suppress(FileNotFoundError):
+                    if entry.is_dir(follow_symlinks=False) and not entry.is_junction():
+                        todo.append(Path(entry.path))
+                    else:
+                        total += entry.stat(follow_symlinks=False).st_size
+    return total
+
+
+def busy_error(exc: BaseException, what: str) -> HandlerError | None:
+    """RESOURCE_BUSY when Windows refuses to move `what` because another program holds a file
+    in it open (a sharing violation, or access denied while moving a folder holding one)."""
+    coded = isinstance(exc, PermissionError) and getattr(exc, "winerror", None) in (5, 32)
+    if coded or held_open(exc):
+        return HandlerError(
+            ErrorCategory.RESOURCE,
+            "RESOURCE_BUSY",
+            f"{what} is open in another program",
+            "Close the program using it (Excel, an editor, a notebook, a DuckDB or Delta "
+            "handle), then retry: nothing was moved.",
+        )
+    return None
+
+
+def move_error(exc: OSError, what: str) -> HandlerError | OSError:
+    """What a refused move of `what` means: two disks, a file held open, or the error."""
+    if exc.errno == errno.EXDEV:
+        return HandlerError(
+            ErrorCategory.RESOURCE,
+            "MOVE_ACROSS_DEVICES",
+            f"{what} is on another disk than where it would go",
+            "The tenant's files/ and temp/ must be on one disk: move the folder (or mount) "
+            "back onto it.",
+        )
+    return busy_error(exc, what) or exc
+
+
+def scoped(
+    tenant: TenantContext, row: ScopeRow, relative: str = "", *, writable: bool
+) -> ScopedPath:
+    """A `ScopedPath` to `relative` in `row`'s scope: the one place storage makes one."""
+    return ScopedPath(
+        scope=row.name, folder=place(tenant, row.name), relative=relative, writable=writable
+    )
+
+
+# -- lakes -----------------------------------------------------------------------------------
+
+
+def default_alias(name: str) -> str:
+    """The last segment, dots made underscores: `work/2026.q3` -> `2026_q3`."""
+    return name.rsplit("/", 1)[-1].replace(".", "_")
+
+
+def check_alias(cat: StorageCatalog, alias: str, scope: str) -> str:
+    """`alias` when no other lake uses it and it is a valid DuckDB schema name for a lake;
+    INVALID_ALIAS (never repeating it) or ALIAS_TAKEN (with free ones) otherwise."""
+    if not isinstance(alias, str) or not ALIAS.fullmatch(alias) or alias in RESERVED_ALIASES:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_ALIAS",
+            "the lake alias is not allowed",
+            f"Aliases match {ALIAS.pattern} (no dots) and are not DuckDB's own names "
+            f"({', '.join(sorted(RESERVED_ALIASES))}); pass --alias NAME.",
+        )
+    other = cat.alias_user(alias)
+    if other is not None and other != scope:
+        free = free_names(alias, lambda a: cat.alias_user(a) is not None)
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "ALIAS_TAKEN",
+            f"lake {other!r} already uses the alias {alias!r}",
+            f"Pass --alias with a free one: {', '.join(free)}.",
+        )
+    return alias
+
+
+def toml_str(value: str) -> str:
+    """A TOML basic string. JSON escaping is TOML's, but for DEL, which TOML escapes too."""
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+def lake_toml(row: ScopeRow) -> str:
+    """What `lake.toml` says of a lake, so its folder makes sense without toft."""
+    lines = ["# Written by toft: this folder is a lake. Change it with toft storage mark."]
+    for key in ("alias", "classification", "purpose"):
+        value = getattr(row, key)
+        if value:
+            lines.append(f"{key} = {toml_str(value)}")
+    return "\n".join(lines) + "\n"
+
+
+def write_lake_toml(tenant: TenantContext, row: ScopeRow) -> None:
+    """Write `lake.toml` into the lake's folder whole (staged, then moved into place)."""
+    scoped(tenant, row, LAKE_TOML, writable=True).write_text(lake_toml(row))
+
+
+# -- operations ------------------------------------------------------------------------------
+
+
+def create(
+    cat: StorageCatalog,
+    tenant: TenantContext,
+    name: str,
+    kind: Kind,
+    *,
+    alias: str | None,
+    classification: str | None,
+    purpose: str | None,
+    caller: str | None,
+    reserved: Mapping[str, str],
+) -> dict[str, Any]:
+    """Make scope `name` of `kind`: its row, then its folder (and lake.toml), or neither."""
+    check_scope(name)
+    check_kind_allowed(kind)
+    if alias is not None and kind != "lake":
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            f"`alias` is only for a lake, not a {kind}",
+            "Add --kind lake, or drop --alias.",
+        )
+    check_text(purpose, "purpose")
+    files = tenant.files_root
+    with cat.transaction():
+        if cat.scope(name) is not None:
+            free = free_names(name, lambda n: taken(cat, files, n))
+            raise exists_error(
+                name, f"See it: toft storage show {name}, or pick a free name: {', '.join(free)}."
+            )
+        refuse_nested(cat, name)
+        check_reserved(name, caller, reserved)
+        folder = place(tenant, name)
+        if kind == "lake":
+            alias = check_alias(cat, alias or default_alias(name), name)
+            if folder.is_dir() and any(os.scandir(folder)):
+                raise HandlerError(
+                    ErrorCategory.CONFLICT,
+                    "LAKE_FOLDER_NOT_EMPTY",
+                    f"{name}'s folder already holds files; a lake holds only its tables",
+                    "Create the lake under another name and write its tables with toft "
+                    "dataset write.",
+                )
+        moment = now()
+        row = ScopeRow(
+            id=new_id(), name=name, kind=kind, status="open", alias=alias,
+            classification=classification, purpose=purpose,  # type: ignore[arg-type]
+            owner=LAKE_OWNER if kind == "lake" else None, created_at=moment, updated_at=moment,
+        )  # fmt: skip
+        cat.add(row)
+        adopted = folder.is_dir()
+        made = make_folders(files, folder)
+        try:
+            if kind == "lake":
+                write_lake_toml(tenant, row)
+        except BaseException:
+            undo_folders(made)
+            raise
+    report = describe(tenant, row)
+    if adopted:
+        report["note"] = "the folder already existed; what it holds now belongs to this scope"
+    return report
+
+
+def describe(tenant: TenantContext, row: ScopeRow) -> dict[str, Any]:
+    """A scope's row, and its scoped path (`name:`) and folder."""
+    folder = tenant.files_root.joinpath(*row.name.split("/"))
+    return {**row.report(), "scoped_path": f"{row.name}:", "path": str(folder)}
+
+
+def show(cat: StorageCatalog | None, tenant: TenantContext, name: str, size: bool) -> dict:
+    row = get(cat, check_scope(name))
+    report = describe(tenant, row)
+    if size:
+        report["bytes"] = tree_size(place(tenant, row.name))
+    return report
+
+
+def list_scopes(
+    cat: StorageCatalog | None, kind: str | None, status: str | None, under: str | None
+) -> list[dict[str, Any]]:
+    """The scopes of `kind` and `status` under the group `under` (a scope, or the start of
+    some scopes' names), with what each list shows."""
+    if under is not None:
+        under = check_scope(under.rstrip("/"))
+    rows = [] if cat is None else cat.scopes(kind, status, under)
+    keep = ("name", "kind", "status", "classification", "alias", "owner", "purpose")
+    return [{**{k: getattr(r, k) for k in keep}, "updated_at": r.updated_at} for r in rows]
+
+
+def mark(
+    cat: StorageCatalog,
+    tenant: TenantContext,
+    name: str,
+    changes: Mapping[str, Any],
+    *,
+    caller: str | None,
+) -> dict[str, Any]:
+    """Set a scope's status, classification or purpose, or a lake's alias (and rewrite its
+    lake.toml). A module's scope is its module's to mark."""
+    check_text(changes.get("purpose"), "purpose")
+    with cat.transaction():
+        row = get(cat, check_scope(name))
+        if row.kind != "lake" and row.owner is not None and caller != row.owner:
+            raise not_owner(row, caller, "marking it")
+        if "alias" in changes:
+            if row.kind != "lake":
+                raise HandlerError(
+                    ErrorCategory.INVALID_INPUT,
+                    "NOT_A_LAKE",
+                    f"{name} is a {row.kind}; only a lake has an alias",
+                    "Drop --alias.",
+                )
+            check_alias(cat, changes["alias"], name)
+        cat.changed(name, changes)
+        row = get(cat, name)
+        if row.kind == "lake":
+            write_lake_toml(tenant, row)
+    return describe(tenant, row)
+
+
+def relocate(
+    cat: StorageCatalog,
+    tenant: TenantContext,
+    name: str,
+    new: str,
+    *,
+    dry_run: bool,
+    under: str | None,
+    caller: str | None,
+    reserved: Mapping[str, str],
+) -> dict[str, Any]:
+    """Rename or move scope `name` to `new`: its row and folder together, or neither. `under`
+    is set for `move` (its hint), None for `rename`."""
+    row = get(cat, check_scope(name))
+    check_scope(new)
+    refuse_module_scope(row, "rename or move")
+    files = tenant.files_root
+    if new == name or new.startswith(name + "/"):
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            f"{name} can't move to where it is, or inside itself",
+            "Pick another name, or a group outside the scope.",
+        )
+    if cat.scope(new) is not None:
+        raise _relocate_exists(cat, files, name, new, under)
+    refuse_nested(cat, new, moving=name)  # where it is now does not count
+    check_reserved(new, caller, reserved)
+    if taken(cat, files, new):  # a folder or file at its place: not this scope's
+        raise _relocate_exists(cat, files, name, new, under)
+    src, dst = place(tenant, name), place(tenant, new)
+    report: dict[str, Any] = {"from": name, "to": new, "path": str(dst)}
+    if row.kind == "lake":
+        report["note"] = (
+            f"the lake keeps its alias {row.alias!r}; change it with: toft storage mark {new} "
+            "--alias NAME"
+        )
+    if dry_run:
+        return {**report, "dry_run": True}
+    moved, made = False, []
+    try:
+        with cat.transaction():
+            cat.changed(name, {"name": new})
+            made = make_folders(files, dst.parent) if dst.parent != files else []
+            if os.path.lexists(src):
+                try:
+                    os.rename(src, dst)
+                except OSError as exc:
+                    raise move_error(exc, f"scope {name!r}") from exc
+                moved = True
+            else:
+                made += make_folders(files, dst)
+    except BaseException:
+        if moved:
+            os.rename(dst, src)
+        undo_folders(made)
+        raise
+    return report
+
+
+def _relocate_exists(
+    cat: StorageCatalog, files: Path, name: str, new: str, under: str | None
+) -> HandlerError:
+    """SCOPE_EXISTS for a rename or move of `name` to `new`, with free names and the commands
+    that take one."""
+    free = [f.rpartition("/")[2] for f in free_names(new, lambda n: taken(cat, files, n))]
+    hint = f"Free names: {', '.join(free)}. Run: toft storage rename {name} {free[0]}"
+    if under is not None:
+        renamed = f"{name.rpartition('/')[0]}/{free[0]}".lstrip("/")
+        hint += f", then: toft storage move {renamed} --under {under}"
+    return exists_error(new, hint + ".")
+
+
+def module_scope(cat: StorageCatalog, tenant: TenantContext, module: str, name: str) -> ScopeRow:
+    """Module `module`'s own scope `name`, made on its first use: a folder scope it owns."""
+    with cat.transaction():
+        row = cat.scope(name)
+        if row is not None and row.owner != module:
+            free = free_names(name, lambda n: taken(cat, tenant.files_root, n))
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "SCOPE_EXISTS",
+                f"a {row.kind} scope already uses the name {name!r}, which the {module} "
+                "module keeps its own files under",
+                f"Rename it: toft storage rename {name} {free[0]}",
+            )
+        if row is None:
+            refuse_nested(cat, name)
+            moment = now()
+            row = ScopeRow(
+                id=new_id(), name=name, kind="folder", status="open", alias=None,
+                classification=None, purpose=None, owner=module, created_at=moment,
+                updated_at=moment,
+            )  # fmt: skip
+            cat.add(row)
+        make_folders(tenant.files_root, place(tenant, name))
+    return row
