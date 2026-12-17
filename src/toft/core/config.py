@@ -140,10 +140,18 @@ def _type_names(values: Iterable[Any]) -> str:
     return ", ".join(sorted({type(v).__name__ for v in values}))
 
 
+def field_choices(annotation: Any) -> tuple[Any, ...] | None:
+    """A field's choices: its Literal's values or its StrEnum's members, optional or not
+    (`Literal[...] | None` too), so the CLI lists and completes them and a hint names the
+    closest; None for any other type."""
+    kept = [a for a in union_members(annotation) if a is not type(None)]
+    return choices_of(kept[0]) if len(kept) == 1 else None
+
+
 def fix_hint(value: Any, annotation: Any, field: str) -> str:
     """How to set `field` right: its choices (and the closest one), what holds its values,
     or its type. Never the value given."""
-    if (listed := choices_of(annotation)) is not None:
+    if (listed := field_choices(annotation)) is not None:
         choices = [str(a) for a in listed]
         hint = f"Set `{field}` to one of: {', '.join(choices)}."
         near = did_you_mean(value, choices) if isinstance(value, str) else ""

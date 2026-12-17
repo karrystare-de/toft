@@ -8,7 +8,7 @@ from __future__ import annotations
 import inspect
 import keyword
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from toft.api.errors import OperationError, raise_or_warn
@@ -37,12 +37,17 @@ __all__ = [
 type Run = Callable[..., Any]  # run(operation, **params): what a facade method calls
 
 
-def wrap(result: ExecutionResult) -> Item | Rows:
-    """A report that is one list of records becomes `Rows`; any other an `Item`."""
+def wrap(
+    result: ExecutionResult, tables: Mapping[str, Mapping[str, type]] | None = None
+) -> Item | Rows:
+    """A report that is one list of records becomes `Rows`; any other an `Item`, whose
+    lists of records that `tables` declares are `Rows` too. A declared table's columns have
+    the types it gives (`Handler.tables`)."""
+    tables = tables or {}
     if is_table(result.report):
-        (only,) = result.report.values()
-        return Rows(only, result)
-    return Item(result.report, result)
+        ((key, only),) = result.report.items()
+        return Rows(only, result, tables.get(key))
+    return Item(result.report, result, tables)
 
 
 def method_name(operation: str) -> str:

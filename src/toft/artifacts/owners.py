@@ -25,6 +25,10 @@ ID_GIVER = "storage"
 class RegisterParams(Params):
     type: str = field(metadata={"help": "One of the calling module's artifact types."})
     name: str = field(metadata={"help": "Unique per type among active artifacts, in any case."})
+    kind: str | None = field(
+        default=None,
+        metadata={"help": "What it is within its type, as the module names it (design)."},
+    )
     made_in: str = field(
         default=MAIN, metadata={"help": "Where it was made: main, or a project scope's name."}
     )
@@ -92,7 +96,7 @@ class Register(ArtifactsHandler):
         archived = p.stage == "archived"
         at = now()
         row = ArtifactRow(
-            id=p.id or new_id(), type=p.type, module=r.caller, name=name,
+            id=p.id or new_id(), type=p.type, kind=fields.kind(p.kind), module=r.caller, name=name,
             name_key=fields.name_key(name), made_in=self.made_in(p.made_in),
             description=fields.description(p.description),
             tags=tuple(fields.tags(p.tags)) if p.tags is not None else (),

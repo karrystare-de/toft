@@ -69,6 +69,19 @@ escaped, so a value can never be markup; control characters in a value show as e
 `pyarrow.Table` (an `Item` is one row), and `to_pandas()` a `pandas.DataFrame`; without
 pandas it is `NOT_INSTALLED`, with the hint to use `to_arrow()` or install it.
 
+An operation declares the tables its report holds, with each column's type
+(`Handler.tables`): `artifacts.graph` declares `nodes` and `links`. In an `Item`, each
+declared table is `Rows` of its own (`g.nodes`, `g.links`), shown below the item's other
+keys, and its `to_arrow()` has those columns and types even with no row, or no value in a
+column. Such an item makes no single row, so its own `to_arrow()` and `to_pandas()` are
+`RESULT_HAS_TABLES`, whose hint names each table's (`.nodes.to_arrow()`).
+
+```python
+g = s.artifacts.graph()
+g.nodes.to_arrow()  # id, type, kind, name, level, stage, status: all text, typed when empty
+g.links.to_arrow()  # id, source, type, target, written_by
+```
+
 ## Errors
 
 `OperationError` is a `HandlerError` with the whole `ExecutionResult` as `.result`. Its text
