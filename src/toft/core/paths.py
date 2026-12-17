@@ -1,12 +1,14 @@
 """Where a path lies under `TOFT_HOME`, decided by file identity (`os.path.samefile`) and
 on-disk names, never by spelling: on a case-insensitive volume `TENANTS/Acme` is the same
 folder as `tenants/acme`, and a link is followed to where it leads (`locate`,
-`refuse_other_tenant`). Also `TOFT_HOME`'s layout names, `make_private_folder`, and
+`refuse_other_tenant`). Also `TOFT_HOME`'s layout names, `make_private_folder`,
+`write_atomic`, and
 `path_too_long` / `held_open` for Windows' errors. The kinds of path a handler holds are in
 `toft.core.scoped_paths`."""
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import os
 import sys
@@ -15,6 +17,7 @@ from pathlib import Path
 from typing import Literal
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
 from toft.core.personal import PERSONAL
 
 # TOFT_HOME's layout: the one place its folders' names are spelled.
@@ -195,3 +198,21 @@ def make_private_folder(path: str | os.PathLike[str]) -> None:
     is masked by the umask, so the mode is set again once it is made."""
     os.mkdir(path, PRIVATE)
     os.chmod(path, PRIVATE)
+
+
+def write_atomic(path: Path, data: bytes) -> None:
+    """Write `data` to `path` whole, in a folder of toft's own (never a scope's: a
+    `ScopedPath` writes those): to a staged file beside it, moved into place with
+    `os.replace`, so a reader never sees half of it. A write that fails leaves the old file
+    and no staged one."""
+    staged = path.with_name(f".{new_id()}.tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    fd = os.open(staged, flags, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.replace(staged, path)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(staged)
+        raise

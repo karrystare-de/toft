@@ -12,6 +12,7 @@ from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
+from toft.core.paths import write_atomic
 from toft.core.scoped_paths import relative_parts
 from toft.core.tenant import TenantContext
 from toft.storage.catalog import StorageCatalog, TrashKind, TrashRow, now
@@ -74,7 +75,7 @@ def trash(
     os.makedirs(slot, mode=0o700)
     data = slot / "data"
     origin = {k: report[k] for k in ("scope", "path", "kind")}
-    (slot / ORIGIN).write_text(json.dumps(origin), encoding="utf-8")
+    write_atomic(slot / ORIGIN, json.dumps(origin).encode())
     moved = False
     try:
         with cat.transaction():

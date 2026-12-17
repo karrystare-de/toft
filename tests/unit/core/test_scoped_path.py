@@ -212,6 +212,19 @@ def test_writes_are_atomic_and_leave_no_staged_file(work):
     assert target.read_bytes() == b"id\n2\n" and listing(work) == ["raw", "raw/a.csv"]
 
 
+def test_text_mode_is_utf_8_on_every_platform_whatever_the_locale(work):
+    # the review's enc.py: "café ✓" read back as "cafÃ© âœ“" where the locale is cp1252
+    target = scoped(work, "notes.txt")
+    with target.open("w") as fh:
+        fh.write("café ✓")
+    assert (work / "notes.txt").read_bytes() == "café ✓".encode()
+    with target.open("r") as fh:
+        assert fh.read() == "café ✓"
+    with target.open("rt") as fh:
+        assert fh.read() == "café ✓"
+    assert target.read_text() == "café ✓"
+
+
 def test_mkdir_iterdir_unlink_and_rmdir_stay_in_the_scope(work):
     deeper = scoped(work, "made/deeper")
     deeper.mkdir(parents=True)

@@ -61,6 +61,23 @@ def test_trashing_a_scope_moves_its_folder_and_row_and_says_how_to_restore(d, ho
     ok(d.dispatch("storage.create", scope="work/q3"))  # the name is free again
 
 
+def test_origin_json_is_written_whole_never_in_place(d, home, work, monkeypatch):
+    from toft.storage import trash as module
+
+    written: list[str] = []
+
+    def spy(path, data):
+        written.append(path.name)
+        real(path, data)
+
+    real = module.write_atomic
+    monkeypatch.setattr(module, "write_atomic", spy)
+    report = ok(d.dispatch("storage.trash", scope="work/q3", path="raw/a.csv"))
+    assert written == ["origin.json"]
+    slot = home / "tenants/acme/temp/trash" / report["trash_id"]
+    assert sorted(os.listdir(slot)) == ["data", "origin.json"]  # no staged file left
+
+
 def test_trashing_a_path_moves_only_it(d, home, work):
     report = ok(d.dispatch("storage.trash", scope="work/q3", path="raw\\a.csv"))
     assert (report["kind"], report["path"], report["bytes"]) == ("file", "raw/a.csv", 5)

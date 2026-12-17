@@ -240,13 +240,14 @@ class _Guarded:
             if name_problem(entry) is None:
                 yield self._join((entry,))
 
-    def open(self, mode: str = "r", *, encoding: str | None = None) -> IO[Any]:
+    def open(self, mode: str = "r", *, encoding: str = "utf-8") -> IO[Any]:
         """Open the file to read (`r`, `rb`), or to write it whole (`w`, `wb`): written to a
-        staged file that replaces it when closed, and is dropped if the block raises."""
+        staged file that replaces it when closed, and is dropped if the block raises. Text is
+        UTF-8 unless `encoding` says otherwise, whatever the system's locale."""
         if mode in _READ_MODES:
             real = self._real()
             _refuse_hard_link(real)
-            return open(real, mode, encoding=encoding if "b" not in mode else None)  # noqa: SIM115
+            return open(real, mode, encoding=None if "b" in mode else encoding)  # noqa: SIM115
         if mode not in _WRITE_MODES:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
@@ -319,7 +320,7 @@ class _StagedWrite:
     staged file is made, moved and dropped in the folder that was checked, even if that
     folder is moved meanwhile; Windows refuses to move a folder holding an open file."""
 
-    def __init__(self, target: _Guarded, mode: str, encoding: str | None) -> None:
+    def __init__(self, target: _Guarded, mode: str, encoding: str) -> None:
         real = target._real()
         self._target, self._real = target, real
         # `.<id>.tmp`, never `.NAME.<id>.tmp`: a name near the 255-byte limit leaves no room
@@ -337,7 +338,7 @@ class _StagedWrite:
             raise
         binary = "b" in mode
         self._file = os.fdopen(
-            fd, "wb" if binary else "w", encoding=None if binary else encoding or "utf-8",
+            fd, "wb" if binary else "w", encoding=None if binary else encoding,
             newline=None if binary else "",
         )  # fmt: skip
         self._done = False
