@@ -693,7 +693,8 @@ class BrokerErrors:
         self.seen: list[str] = []
         config["error_cb"] = self.record
         quiet = logging.getLogger(f"kit.{SCRIPT_NAME}")
-        quiet.addHandler(logging.NullHandler())
+        if not quiet.handlers:  # one per process, however often main() runs
+            quiet.addHandler(logging.NullHandler())
         quiet.propagate = False
         config["logger"] = quiet
 
