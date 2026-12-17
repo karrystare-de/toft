@@ -10,7 +10,7 @@ at once.
 
 **Blocked by:** 07 Sessions, 11 Temp scopes, the sweep and Doctor
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Sessions", "Temp scopes", "Doctor", "Tests"
 
@@ -27,7 +27,7 @@ at once.
 - [x] `toft.init(token)` finishes that open session (one opened from another notebook, say) and
   carries its tenant and environment over; `toft.init("@last")` takes the tenant's most recent
   session.
-- [ ] A session never changes tenant through a resume: a token of another tenant than the
+- [x] A session never changes tenant through a resume: a token of another tenant than the
   notebook's folder is `TENANT_MISMATCH`, one of a tenant other than a set `TOFT_TENANT` is
   `TENANT_LOCKED`, and a tenant switch after the new session's first call stays `TENANT_LOCKED`.
 - [x] A session with no call for 12 hours has expired: resuming it is refused with a hint to
@@ -84,22 +84,21 @@ at once.
     "Doctor") names it as the one exception. `--dry-run` only lists. A finished session is a note (`SESSION_FINISHED`), not a
     finding; one it could not finish is a finding (`SESSION_NOT_FINISHED`) with the fix
     `toft sessions finish TOKEN`. S0, so it runs in an archived tenant too.
-- Left for ticket 15 (notebooks), not merged when this was built: "a token of another tenant
-  than the notebook's folder is `TENANT_MISMATCH`". Ticket 15's branch checks the tenant
-  asked for against the notebook's folder in `Choice.resolve(belongs_to=...)`; this ticket's
-  `Session._owner_choice` puts the token's tenant into the `Choice` before that, so with both
-  merged the guard holds. Whoever merges second, with ticket 15's own notes for this one:
-  - keeps that order: `_owner_choice` first, then `self._open(choice.resolve(self._home,
-    belongs_to=...), ...)` passes `belongs_to`;
-  - lets a resumed environment win over `TOFT_ENVIRONMENT` (only an environment named in
-    `toft.init()` wins over it now);
-  - folds ticket 15's `tenant_mismatch` into this ticket's `toft.session.tenant_mismatch(what,
-    belongs_to, wanted, hint)` (renamed from `token_mismatch` on review), so one builder
-    raises `TENANT_MISMATCH`;
-  - never hints "Leave the tenant out" when tenant beta's token is resumed from tenant acme's
-    notebooks folder: no tenant is named there, and leaving it out can't help;
-  - adds the test (a dead session of beta, `toft.init(token)` in a notebook kept in acme's
-    notebooks folder), ticks the last criterion and sets Status to done.
+- 2026-12-18, when ticket 15 (notebooks) merged: "a token of another tenant than the
+  notebook's folder is `TENANT_MISMATCH`" is built with ticket 15's notes for this one.
+  - `_owner_choice` runs first and tells a token of another tenant than the notebook's
+    folder before anything else (`token_of_another_folder`): `TENANT_MISMATCH` with or
+    without a tenant named and with or without `TOFT_TENANT`, whose hint never says to leave
+    the tenant out (a fresh session here, or the token's own tenant's folder). Then
+    `self._open(choice.resolve(self._home, belongs_to=...), ...)` holds the rest to the
+    folder.
+  - A resumed environment wins over `TOFT_ENVIRONMENT`; only one named in `toft.init()` wins
+    over it.
+  - One builder raises `TENANT_MISMATCH`: `toft.session.tenant_mismatch(what, belongs_to,
+    wanted, hint)`; ticket 15's hints live in `folder_mismatch`, which calls it.
+  - Tested in `tests/unit/session/test_resume.py` with a kernel as a real one runs:
+    `JPY_SESSION_NAME` names a notebook in acme's notebooks folder, with and without
+    `TOFT_TENANT=acme`.
 - 2026-12-18, on review: the calls made.
   - **Only one finisher wins.** `storage.temp_finish` claims a gone session's lock and keeps
     it until the sessions module's `storage.temp_release`, so the record is re-read and

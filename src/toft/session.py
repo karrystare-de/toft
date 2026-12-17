@@ -439,6 +439,7 @@ class Session(_Facades):
         specs: Sequence[ModuleSpec] | None = None,
         resume: str | None = None,
     ) -> None:
+        named_environment = environment is not None  # it wins over the one carried on from
         if environment is None:
             environment = default_environment()
         choice = Choice(tenant, environment)
@@ -470,7 +471,7 @@ class Session(_Facades):
         with _PROCESS.lock:
             if record:  # the token's tenant first, then the notebook's folder holds it to its own
                 choice = self._owner_choice(choice, resume)
-            carry = _Carry(resume, keeps_environment=environment is not None) if record else None
+            carry = _Carry(resume, keeps_environment=named_environment) if record else None
             self._open(choice.resolve(self._home, belongs_to=self._belongs_to), carry=carry)
         # the tee on sys.stderr from the session's start, so a stream bound before the first
         # call (`logging.basicConfig()`) is the tee and what it writes reaches the call's log
@@ -676,7 +677,9 @@ class Session(_Facades):
     def _owner_choice(self, choice: Choice, resume: str | None) -> Choice:
         """`choice` with the tenant of session `resume` when a tenant holds it open: a
         session never changes tenant through a resume, so a tenant named here must be that
-        one (TENANT_MISMATCH), and so must `TOFT_TENANT` (TENANT_LOCKED). What is no token
+        one (TENANT_MISMATCH), and so must `TOFT_TENANT` (TENANT_LOCKED); and in a notebook
+        kept in a tenant's notebooks folder, so must the folder's (TENANT_MISMATCH, told
+        first: naming no tenant can't help there). What is no token
         (a tenant given where the token goes) is NOT_A_TOKEN."""
         if resume in (None, LAST):
             return choice
@@ -688,6 +691,8 @@ class Session(_Facades):
             raise sessions_unreadable(token, unread)
         if owner is None:
             return choice
+        if self._belongs_to is not None and owner != self._belongs_to:
+            raise token_of_another_folder(token, owner, self._belongs_to)
         if choice.tenant not in (None, owner):
             raise tenant_mismatch(
                 f"session {resume}",
@@ -897,6 +902,21 @@ def tenant_mismatch(what: str, belongs_to: str, wanted: str, hint: str) -> Handl
         "TENANT_MISMATCH",
         f"{what} works in {belongs_to}, not {wanted}",
         hint,
+    )
+
+
+def token_of_another_folder(token: str, owner: str, belongs_to: str) -> HandlerError:
+    """TENANT_MISMATCH: session `token` is `owner`'s, and this notebook is kept in
+    `belongs_to`'s notebooks folder. Leaving the tenant out can't help, so the hint never
+    says to."""
+    return tenant_mismatch(
+        f"session {token} is {owner}'s, but this notebook is kept in {belongs_to}'s notebooks "
+        "folder, so it",
+        belongs_to,
+        owner,
+        f"A session never changes tenant: open a fresh session here with toft.init(), or carry "
+        f"{token} on from a notebook in {owner}'s notebooks folder (toft --tenant {owner} "
+        "notebook start opens it).",
     )
 
 

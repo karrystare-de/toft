@@ -138,7 +138,8 @@ acme dev 01JF3ZK8Q2N4V6W8Y0A2C4E6G8
   session. `toft.init(token)` carries on from any open session, one opened in another
   notebook, say (`toft sessions list` shows the tokens); `toft.init("@last")` from the
   tenant's most recent one (its last call, else its opening). An environment you name wins:
-  `toft.init(token, environment="prod")`.
+  `toft.init(token, environment="prod")`; `TOFT_ENVIRONMENT` does not (it is the environment
+  of a session that carries nothing on).
 - **Only a gone session.** A session whose process still holds it (another notebook that is
   running) is never finished: `toft.init(token)` is `SESSION_LIVE`, and `@last` and the
   notebook's own pass it over. Its lock (`temp/sessions/<token>.lock`) is what tells: a
@@ -151,8 +152,10 @@ acme dev 01JF3ZK8Q2N4V6W8Y0A2C4E6G8
   sessions to find it, and names a tenant whose sessions it could not read
   (`SESSIONS_UNREADABLE`) rather than say the session is not there. A tenant you name that is
   another is `TENANT_MISMATCH`; one other than a set `TOFT_TENANT`, or than the tenant this
-  kernel already works in, is `TENANT_LOCKED`. After the new session's first call, a switch
-  stays `TENANT_LOCKED` as for any session.
+  kernel already works in, is `TENANT_LOCKED`. In a notebook kept in a tenant's notebooks
+  folder, a token of another tenant is `TENANT_MISMATCH` (with or without a tenant named),
+  whose hint is to open a fresh session there or carry it on from that tenant's folder.
+  After the new session's first call, a switch stays `TENANT_LOCKED` as for any session.
 - **Expiry.** A session with no call for 12 hours has expired (`expires_at`). So has one
   whose expiry can't be trusted: unreadable, or further ahead than a call could set it (a
   clock that was ahead, a record changed by hand); its refusal says so. Resuming it, by token
@@ -274,7 +277,7 @@ tenant with no sessions yet leaves its `catalogs/` folder as it was.
 |---|---|---|
 | `NO_SESSION` | `toft.<group>`, `toft.use()` or `toft.current()` with no session open. | `toft.init()` |
 | `TENANT_LOCKED` | Another tenant after the session's, or the process's, first call; or other than a set `TOFT_TENANT` (a resumed token's tenant too). | Restart the kernel, or leave the tenant out. |
-| `TENANT_MISMATCH` | A notebook kept in one tenant's notebooks folder asked for another, by name or through `TOFT_TENANT`; or `toft.init(token, tenant=...)` names another tenant than the token's. | Leave the tenant out, or keep the notebook in the other tenant's folder. |
+| `TENANT_MISMATCH` | A notebook kept in one tenant's notebooks folder asked for another, by name or through `TOFT_TENANT`; or `toft.init(token, tenant=...)` names another tenant than the token's; or the token is of another tenant than the notebook's folder. | Leave the tenant out, or keep the notebook in the other tenant's folder; for another folder's token, open a fresh session (`toft.init()`) or carry it on from its own tenant's folder. |
 | `TENANT_REQUIRED`, `TENANT_NOT_FOUND`, `INVALID_NAME` | As in the tenants README. | The tenants, the close name, the rule. |
 | `INVALID_CONFIG` | A config of the wrong class, or for a module that is not registered. | The right class, or the close module name. |
 | `PERSONAL_READ_ONLY` | An S1 or S2 operation on personal from a tenant session. | A personal session, or promote. |

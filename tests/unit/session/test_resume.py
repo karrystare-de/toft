@@ -33,6 +33,7 @@ from toft.sessions import catalog
 from toft.storage import MODULE as STORAGE
 
 from .conftest import MANAGING, PROBE
+from .test_notebook_folder import kept_in
 from .test_sweep import SCRATCH, scopes_in
 
 T0 = datetime(2026, 12, 17, 9, 0, 0, tzinfo=UTC)
@@ -244,6 +245,41 @@ def test_a_token_of_another_tenant_than_the_named_one_is_tenant_mismatch(create,
     e = refused(lambda: toft.init(theirs.token, tenant="acme"), "TENANT_MISMATCH")
     assert "beta" in e.message and "acme" in e.message
     assert statuses(home, "beta") == {theirs.token: "open"}
+
+
+@pytest.mark.parametrize("named", [None, "acme"])
+@pytest.mark.parametrize("locked", [None, "acme"])
+def test_a_token_of_another_tenant_than_the_notebooks_folder_is_tenant_mismatch(
+    create, clock, monkeypatch, named, locked
+):
+    """A kernel as a real one runs: JupyterLab names its notebook, kept in acme's notebooks
+    folder, and notebook.start may set TOFT_TENANT to acme. beta's session can't be carried
+    on from there, and leaving the tenant out would not help, so the hint never says to."""
+    home = create("acme", "beta")
+    theirs = dead_kernel(home, "beta", notebook=str(kept_in(home, "beta")))
+    monkeypatch.setenv("JPY_SESSION_NAME", str(kept_in(home, "acme")))
+    if locked:
+        monkeypatch.setenv("TOFT_TENANT", locked)
+    e = refused(lambda: toft.init(theirs.token, tenant=named), "TENANT_MISMATCH")
+    assert theirs.token in e.message and "acme" in e.message and "beta" in e.message
+    assert "leave the tenant out" not in e.hint.lower()
+    assert "toft.init()" in e.hint and "toft --tenant beta notebook start" in e.hint
+    assert current_session() is None and statuses(home, "beta") == {theirs.token: "open"}
+    assert (home / "tenants" / "beta" / "temp" / "scopes" / theirs.scope).is_dir()
+    assert toft.init().context.name == "acme"  # a fresh session here, as the hint says
+
+
+def test_a_resumed_environment_wins_over_toft_environment(home, clock, notebook, monkeypatch):
+    """TOFT_ENVIRONMENT is the default for a session that names none; one carried on from
+    keeps its own, and only an environment named in toft.init() wins over it."""
+    monkeypatch.setenv("TOFT_ENVIRONMENT", "prod")
+    dead = dead_kernel(home, notebook=notebook, environment="dev")
+    s = toft.init()
+    assert s.resumed == dead.token and s.context.environment == "dev"
+    again = dead_kernel(home, environment="dev")
+    s = toft.init(again.token, environment="test")
+    assert s.resumed == again.token and s.context.environment == "test"
+    assert toft.init(tenant="acme").context.environment == "prod"  # nothing to carry on
 
 
 def test_a_token_of_another_tenant_than_toft_tenant_is_tenant_locked(create, clock, monkeypatch):
