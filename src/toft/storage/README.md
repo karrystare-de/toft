@@ -372,7 +372,8 @@ from the package store.
 These run from an argv list, never through a shell, and only in a project: any other scope,
 a runtime's included, is `NOT_A_PROJECT`. An archived tenant runs nothing in a project, lint
 and test included, as they change its venv and caches. The shell completes project names and
-each project's tasks, and `@last` names the newest project once a module fills it.
+each project's tasks, and `@last` names the last project the tenant touched (the artifacts
+module fills it).
 
 Trashing a whole project also discards `temp/projects/<scope id>/`: it holds only caches
 and the tools folder, and a restore makes a new one. One that will not go (a program holds a

@@ -18,14 +18,12 @@ from pathlib import Path
 import pytest
 
 import toft
-from toft import modules
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.cli import main
 from toft.contracts import ExecutionResult
-from toft.core.config import ModuleConfig
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
-from toft.dispatch import Dispatcher, ModuleSpec, NullRunStore, RunLog, RunStart, Shortcut
+from toft.dispatch import Dispatcher, NullRunStore, RunLog, RunStart
 from toft.storage import MODULE as STORAGE
 from toft.storage import projects
 from toft.storage.catalog import ScopeRow, StorageCatalog, now
@@ -724,7 +722,7 @@ def test_the_shell_completes_projects_and_their_tasks(cli):
         return out.split()
 
     for op in ("run", "lint", "format", "test", "git"):
-        assert offered("storage", op, "") == ["p"]  # a folder is no project
+        assert offered("storage", op, "") == ["p", "@last"]  # a folder is no project
     assert offered("storage", "show", "") == ["f", "p", "@last"]  # artifacts fills @last
     assert offered("storage", "run", "p", "") == ["format", "lint", "test"]
     assert offered("storage", "run", "p", "l") == ["lint"]
@@ -746,13 +744,9 @@ def test_a_terminal_lists_the_tasks_and_asks_which_to_run(cli, spawned, monkeypa
     assert spawned.last.argv[6:] == ["ruff", "check", "."]
 
 
-def test_at_last_names_the_newest_project(cli, spawned, monkeypatch):
-    keeper = ModuleSpec(
-        "keeper", ModuleConfig, (), shortcuts={"@last": Shortcut({"project"}, lambda d, c: "p")}
-    )
-    # artifacts fills @last for other field types: one module fills a word
-    others = tuple(m for m in modules.MODULES if m.name != "artifacts")
-    monkeypatch.setattr(modules, "MODULES", (*others, keeper), raising=False)
+def test_at_last_names_the_newest_project(cli, spawned):
+    """The artifacts module fills @last: in a project field, the last project touched (`p`;
+    folder `f`, made after it, is no project)."""
     code, out, err = cli("--json", "storage", "test", "@last")
     assert code == 0, err
     assert json.loads(out)["report"]["scope"] == "p"

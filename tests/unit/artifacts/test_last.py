@@ -143,3 +143,14 @@ def test_at_last_names_the_last_artifact_touched_archived_too(s):
 
 def test_recent_refuses_a_field_type_no_module_lists(s):
     err(s.dispatch("artifacts.recent", of="nothing"), "INVALID_PARAMS")
+
+
+def test_at_last_in_a_project_field_names_the_last_project(s):
+    ok(s.dispatch("storage.create", scope="first", kind="project"))
+    ok(s.dispatch("storage.create", scope="second", kind="project"))
+    ok(s.dispatch("storage.create", scope="work"))  # a folder: no project
+    reg(s, "a report")  # nor is this
+    assert ok(s.dispatch("storage.tasks", scope="@last"))["scope"] == "second"
+    ok(s.dispatch("artifacts.tag", id="first", tags=["x"]))  # touching it makes it the last
+    assert ok(s.dispatch("storage.tasks", scope="@last"))["scope"] == "first"
+    assert ok(s.dispatch("storage.show", scope="@last"))["name"] == "first"  # a scope too

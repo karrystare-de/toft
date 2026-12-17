@@ -93,8 +93,9 @@ and `personal:` targets are new in toft.
     console's "open" would, and is refused where any change is.
   - `unlink` of a `supersedes` link makes the artifact it superseded active again: the link
     and `superseded_by` are one fact, so dropping one drops the other.
-  - `@last` fills two field types, `artifact` (by id) and `scope` (by name); `artifacts.recent
-    --of TYPE` reads which artifact types a field type takes from the module that lists its
-    names.
+  - `@last` fills three field types: `artifact` (by id), `scope` and `project` (by name).
+    `artifacts.recent --of TYPE` reads which artifact types a field type takes from the module
+    that lists its names: all of that module's types, or only the type the field is named
+    after when the module lists some of its names (storage lists projects only for `project`).
   - `register` takes an `id` from storage alone, as the design says, so a scope's artifact has
     the scope's id.

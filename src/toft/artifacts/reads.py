@@ -69,8 +69,8 @@ class RecentParams(Params):
     of: str | None = field(
         default=None,
         metadata={
-            "help": "Only the types a field of this kind takes (scope: scope, project or lake): "
-            "what @last reads."
+            "help": "Only the types a field of this kind takes (scope: scope, project or lake; "
+            "project: project): what @last reads."
         },
     )
     limit: int = field(default=10, metadata={"help": "At most this many (default 10)."})
@@ -215,8 +215,10 @@ class Recent(Read):
         return {"artifacts": out}
 
     def types(self, p: RecentParams) -> set[str] | None:
-        """The types asked for: --type's, or those of the module that lists the names a field
-        of kind --of takes; None for any (an `artifact` field)."""
+        """The types asked for: --type's, or those a field of kind --of takes: the artifact
+        types of the module that lists its names, or the one type it is named after when
+        that module lists only some of its names (`project`: storage lists projects only);
+        None for any (an `artifact` field)."""
         if p.type:
             return {t.strip() for t in p.type.split(",")}
         if p.of is None:
@@ -227,7 +229,10 @@ class Recent(Read):
                 f"no module lists the names of a {fields.shown(p.of)} field",
                 "Pass a field type @last fills: artifact or scope.",
             )
-        return None if holder.name == self.module else set(holder.artifact_types)
+        if holder.name == self.module:
+            return None
+        narrowed = bool(holder.names[p.of].where) and p.of in holder.artifact_types
+        return {p.of} if narrowed else set(holder.artifact_types)
 
     def latest_runs(self) -> list[dict[str, Any]]:
         """The latest runs of the level's history; none when nothing is recorded yet."""
