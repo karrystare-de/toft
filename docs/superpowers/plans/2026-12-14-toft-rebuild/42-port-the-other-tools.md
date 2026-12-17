@@ -10,7 +10,7 @@ interface comes in ticket 77.
 
 **Blocked by:** 40 The toolkit project, 41 Port the database tools
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Toolkit and kits", "What stays"
 
