@@ -114,6 +114,51 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`:
 | `executor` | Set by the one module that runs runtime operations (`runtimes`): its context to the `Executor`. |
 | `names` | `complete` type to `NameSource(operation, key, field="name", where={})`: the operation, run with no params, whose report lists that type's names under `key` (each record's `field`, only those matching `where`). The CLI's completion and prompts dispatch it. |
 | `shortcuts` | Shortcut word (`@last`, `@last-run`: `SHORTCUT_WORDS`) to `Shortcut(types, find)`: in a field whose `complete` type is in `types`, the word stands for `find(dispatch, complete)`, which dispatches at the level of the call it serves. The module that keeps what the word names fills it (artifacts `@last`, runs `@last-run`). |
+| `doctor` | The name of one of its own operations that tests the module's setup: what `toft doctor` runs for it. See "A module's doctor" below. |
+
+### A module's doctor
+
+`toft doctor` runs every module's doctor, the operation its `ModuleSpec.doctor` names, and
+prints each finding with its fix. A doctor:
+
+- is one of the module's own operations, named `<module>.doctor` by convention
+  (`DOCTOR_UNKNOWN` otherwise);
+- runs with no params, in main and offline: it is S0, `runs_in="main"`, shown on the CLI
+  (neither hidden nor child-only), and every param has a default (`DOCTOR_INVALID`
+  otherwise). S0 lets it run in an archived tenant too;
+- needs a tenant or not (`needs_tenant`): `toft doctor` runs a tenant's doctors in one
+  session, which sweeps the tenant's temp scopes first, and the rest on a Dispatcher with no
+  tenant; with no tenant chosen it skips the tenant's doctors;
+- reports each **finding** as a warning (`Outcome.warnings`) whose code names the problem and
+  whose `hint` is its fix: a command that really runs, or what to do. A doctor that fails
+  counts as a finding too. Its report holds the details for `--json`;
+- may add **notes** that are not findings (shown, never counted) as `report["notes"]`, a list
+  of `{"code", "message", "hint"}`: a tool that is missing but optional, say;
+- only reads. A doctor that can fix what it finds takes a param for it with a default
+  (`artifacts.doctor --repair`, with `dry_run`), refuses it itself where it may not write (an
+  archived tenant: `tenant_archived`), and says the fix command in each finding's hint;
+- never names a secret, and names no path outside `TOFT_HOME`.
+
+```python
+class Doctor(Handler):
+    """Test main's packages against the lock."""
+
+    name = "notebook.doctor"
+    module = "notebook"
+    safety_tier = "S0"
+    needs_tenant = False  # main's packages: it runs with no tenant chosen too
+
+    def on_handle(self, request: Request) -> Outcome:
+        drifted = self.drifted()  # the packages whose version is not the lock's
+        findings = tuple(
+            Issue("PACKAGE_DRIFT", f"{name} differs from the lock", "Run: uv sync --all-extras")
+            for name in drifted
+        )
+        return Outcome(report={"drifted": drifted}, warnings=findings)
+
+
+MODULE = ModuleSpec("notebook", NotebookConfig, (Doctor, ...), doctor="notebook.doctor")
+```
 
 `dispatcher.modules()` gives the registered specs, in the order they were registered. That is
 how storage reads `owns_scope` and the vault finds `connector_configs`.
@@ -135,6 +180,8 @@ says how to fix it:
 | `HANDLER_NAME_INVALID` | A handler has no `name`, or it is not `<module>.<operation>` with the operation in lower-case letters, digits and `_`, starting with a letter. |
 | `MODULE_EXISTS`, `OPERATION_EXISTS` | A module or an operation of that name is registered already. |
 | `MODULE_NAME_RESERVED` | The module is named `session`: that is the caller of what a session runs for itself. |
+| `DOCTOR_UNKNOWN` | `doctor` names no operation of the module; the hint lists its operations. |
+| `DOCTOR_INVALID` | Its doctor could not run as `toft doctor` runs it: not S0, not in main, hidden or child-only, or a param with no default (the message says which). |
 | `PARAM_NAME_RESERVED` | A param is named `value`, `check` or `from_cli`, which `dispatch` and `context.dispatch` take themselves; or like a global CLI flag (`json`, `tenant`, `environment`, `help`, `version`) without being an option block (a `Config` field). |
 | `EXECUTOR_EXISTS` | A second module sets `executor`. |
 | `NAME_SOURCE_EXISTS` | A second module lists the names of one `complete` type. |

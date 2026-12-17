@@ -14,6 +14,7 @@ toft [--tenant T] [--environment E] [--json] <module> <operation> [--field value
 | `prompts.py` | What a terminal asks for, a secret given as `-`, and whether stdin is a terminal at all. |
 | `render.py` | What is printed: a short table or `key: value` lines, the result contract with `--json`, each warning and error with its hint, and the exit code. |
 | `complete.py` | `toft completion SHELL` and the hidden `toft _complete WORDS...`. |
+| `doctor.py` | `toft doctor`: every module's doctor in one summary. |
 
 ## Commands
 
@@ -49,7 +50,30 @@ toft --help                    # every command group and its operations
 - **One short session per command.** Each command runs in a session of its own that records
   nothing of itself (no token, never resumed, not in `toft sessions list`), and closes it
   when it ends, on Ctrl-C (exit 130) and SIGTERM (exit 143) too. The tenant commands run on
-  a Dispatcher with no tenant.
+  a Dispatcher with no tenant. Like every session, it sweeps the tenant's temp scopes when it
+  opens and when it closes (`src/toft/storage/README.md`, "Temp scopes and the sweep").
+
+## `toft doctor`
+
+`toft doctor` runs every module's doctor (the operation a module names in
+`ModuleSpec.doctor`) with no params, in main and offline, and prints one line per doctor,
+each finding with its fix, and a summary:
+
+```text
+$ toft doctor
+storage.doctor: found
+  warning LAKE_TOML_DRIFT: erp/lake.toml is missing or does not match the lake's scope
+  hint: Rewrite it: toft storage mark erp --alias erp
+1 doctor, 1 with findings
+```
+
+A doctor is `ok`, `found` (it found something), `failed` (it could not run, which counts as
+a finding) or `skipped`. A `note` below a doctor is shown but never counted. It exits 5 when
+any doctor finds something and 0 when all are clean, so a script can tell. `--json` prints
+`{"doctors": [...]}`, every doctor's result contract. The tenant's doctors run in the
+command's session (`--tenant`, `--environment`), whose sweep comes first; with no tenant
+chosen they are `skipped`, and the hint says how to choose one. Doctors only read: a doctor
+that can fix what it finds takes a param for it (`toft artifacts doctor --repair`).
 
 ## Output and exit codes
 
@@ -81,7 +105,7 @@ hint: Tenants: acme, personal.
 | 2 | Invalid input: a bad flag or value, a missing param, `CONFIRM_MISMATCH`. |
 | 3 | Not found (`TENANT_NOT_FOUND`, `NOT_AVAILABLE`). |
 | 4 | Refused permission. |
-| 5 | A partial result (its report and warnings are printed), or findings. |
+| 5 | A partial result (its report and warnings are printed), or findings (`toft doctor`). |
 | 1 | Anything else. |
 | 130 | Interrupted (Ctrl-C). |
 | 143 | Terminated (SIGTERM). |

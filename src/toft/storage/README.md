@@ -52,7 +52,8 @@ Every storage command takes `--json`, and the shell completes scope names (Tab a
 | `temp` | storage, for each call that needs one | A call's scratch, removed afterwards. |
 
 Creating a `runtime`, `store` or `temp` scope is `KIND_RESERVED`: for a runtime the hint is
-`toft runtimes create NAME`.
+`toft runtimes create NAME`. A temp scope is listed only when asked for
+(`toft storage list --kind temp`), and never offered by completion or a hint.
 
 ## Scoped paths
 
@@ -140,6 +141,63 @@ Windows (Excel, an editor) is `RESOURCE_BUSY`, and everything stays where it was
 whole scope is refused (`SCOPE_OWNED`); a path in a lake is the dataset module's to drop
 (`LAKE_READ_ONLY`).
 
+## Temp scopes and the sweep
+
+A call that needs scratch space (a runtime call's files, an export staged before it moves)
+gets a **temp scope**: a folder of its own, `temp/scopes/<id>/` in the tenant's folder (mode
+0700), never in `files/`. Storage's hidden, child-only operations make and remove them; they
+are S0, so they run in an archived tenant too, and they are no runs of their own.
+
+- `storage.temp_create(purpose, session)` writes the row first (kind `temp`, the module it
+  was made for, the session), then makes the folder, and gives the module a path to write
+  in it. A crash leaves a row to sweep, never a folder nobody knows about.
+- `storage.temp_discard(scope)` deletes the folder, then the row: only the module it was
+  made for, in the session that made it (`SCOPE_OWNED`, `SESSION_MISMATCH`). A scope already
+  gone is no error.
+- `storage.temp_sweep(session, closing)` is the session's alone (`SESSION_ONLY` for a module).
+
+A session's first temp operation takes its lock, `temp/sessions/<session>.lock`, and holds it
+until the session shuts down; the OS drops it when the process dies. Every session (a CLI
+command's too) **sweeps** when it opens and when it closes: it discards the temp scopes of
+every session whose lock nobody holds (it ended or crashed), and its own when it closes. A
+lock another process holds is a session that is open there, so its temp scopes stay. The
+sweep also removes what no row owns: a folder in `temp/scopes/` with no row, and the
+`temp/inline/` folder of earlier versions.
+
+Everything is deleted through scoped paths, so a link or junction is removed as itself and
+what it leads to is never touched; a folder swapped for a link while it is emptied is
+refused. A folder the OS will not delete yet keeps its row, marked `discard_failed` with the
+problem, and the call gets a `TEMP_NOT_REMOVED` warning with the fix, never an exception:
+
+| Problem | Why | Fix |
+|---|---|---|
+| `TEMP_BUSY` | A file in it is still open (Windows error 32). | Close the session that holds it; the next toft command sweeps it. |
+| `TEMP_ACCESS_DENIED` | toft may not delete a file in it. | Check the files' permissions; the next command tries again. |
+| `TEMP_BAD_NAME` | Its row names no folder toft would make: nothing is deleted. | Remove the row (the fix names its id and the catalog). |
+| `TEMP_DISCARD_FAILED` | Anything else (a link swapped in, a disk error). | The next command tries again; else delete it by hand. |
+
+The next sweep removes the folder once it is free. A sweep that fails never stops a session:
+what stays is the doctor's to report, so a session logs it at debug level only.
+
+The owner looks at a temp scope and does nothing else with it: `toft storage list --kind
+temp` and `toft storage show ID` (its module, session and discard) work, and `mark`,
+`rename`, `move`, `trash` and `path` are `TEMP_MANAGED`.
+
+## Doctor
+
+`storage.doctor` (S0, it only reads) is what `toft doctor` runs for storage. Each finding is
+a warning whose hint is its fix:
+
+- each temp scope that stayed, with its problem (above) and its fix;
+- each lake whose `lake.toml` is missing, unreadable, or says another alias, classification
+  or purpose than its scope (`LAKE_TOML_DRIFT`), fixed by
+  `toft storage mark SCOPE --alias ALIAS`. A lake whose folder is gone is not listed.
+
+```sh
+toft doctor              # every module's doctor; exit 5 when any finds something
+toft storage doctor --json
+```
+
 ## Config
 
 `StorageConfig` holds what every module's config holds (`scope`, `catalog`); the limits of
@@ -165,3 +223,11 @@ the trash and of copies come with the operations that read them.
 | `FILE_NOT_FOUND` | `trash` of a path that is not there; the hint has the closest name. |
 | `FILE_IN_THE_WAY` | A file sits where a scope's folder, or a group above it, would be. |
 | `RESOURCE_BUSY` | A file to move is open in another program; nothing moved. |
+| `TEMP_MANAGED` | `mark`, `rename`, `move`, `trash` or `path` of a temp scope by its owner. |
+| `NOT_A_TEMP_SCOPE` | `temp_discard` of a scope that is no temp scope. |
+| `SESSION_MISMATCH` | A temp operation for another session than the Dispatcher's. |
+| `SESSION_ONLY` | `temp_sweep` dispatched by a module. |
+| `SESSION_IN_USE` | The session's lock is held by another process (a session copied there). |
+| `TEMP_NOT_CREATED`, `TEMP_LOCK_FAILED` | The temp scope's folder, or the session's lock, could not be made. |
+| `TEMP_NOT_REMOVED` | A warning: a temp scope stayed (`TEMP_BUSY`, `TEMP_ACCESS_DENIED`, `TEMP_BAD_NAME`, `TEMP_DISCARD_FAILED`). |
+| `LAKE_TOML_DRIFT` | A doctor finding: a lake's `lake.toml` is missing or out of step. |

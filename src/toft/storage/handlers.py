@@ -339,13 +339,13 @@ class ResolvePath(_Storage):
             raise scopes.temp_managed(held.name, "a path in")
         temp.check_use(held, request.caller, self.context.dispatcher.session_id)
         path = temp.scoped(self.tenant, held, p.relative, writable=p.write)
-        folder = Path(path.parent.os_path_to_read()) if path.relative else None
+        folder = self.tenant.temp / temp.SCOPES / held.name  # checked by scoped() above
         report = {
             "scope": held.name,
             "relative": path.relative,
             "kind": "temp",
             "writable": path.writable,
-            "path": str(temp.folder_of(self.tenant, held.name) if folder is None else folder),
+            "path": str(folder.joinpath(*path.relative.split("/")) if path.relative else folder),
         }
         return Outcome(report=report, value=path)
 

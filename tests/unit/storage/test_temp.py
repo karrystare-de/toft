@@ -128,7 +128,8 @@ def test_the_row_is_written_before_the_folder(d, home, monkeypatch):
     real = ScopedPath.mkdir
 
     def watching(self, **kwargs):
-        seen.append([r["name"] for r in catalog_rows(home)])
+        if temp.NAME.fullmatch(self.name):  # the temp scope's own folder
+            seen.append([r["name"] for r in catalog_rows(home)])
         return real(self, **kwargs)
 
     monkeypatch.setattr(ScopedPath, "mkdir", watching)
@@ -137,7 +138,11 @@ def test_the_row_is_written_before_the_folder(d, home, monkeypatch):
 
 
 def test_a_folder_that_cannot_be_made_leaves_no_row(d, home, monkeypatch):
+    real = ScopedPath.mkdir
+
     def refused(self, **kwargs):
+        if not temp.NAME.fullmatch(self.name):  # temp/ and temp/sessions/ are made
+            return real(self, **kwargs)
         raise PermissionError(13, "Permission denied", str(self.os_path_to_write()))
 
     monkeypatch.setattr(ScopedPath, "mkdir", refused)
@@ -308,8 +313,9 @@ def test_the_owner_can_list_and_show_a_temp_scope_and_nothing_more(d, home, file
     assert sorted(p.name for p in folder.iterdir()) == ["a.txt"] and temp_rows(d) == [scope]
     assert not (files / scope).exists()
     # its own module, in its session, gets a path in it
-    path = by(d, "runtimes", "storage.path", scope=scope, relative="a.txt", write=True).value
-    assert path.read_text() == "x" and path.writable
+    given = by(d, "runtimes", "storage.path", scope=scope, relative="a.txt", write=True)
+    assert given.value.read_text() == "x" and given.value.writable
+    assert given.report["path"] == str(folder / "a.txt") and given.report["kind"] == "temp"
 
 
 def test_a_near_miss_never_suggests_a_temp_scope(d):
@@ -741,6 +747,19 @@ def test_a_scopes_folder_that_leads_elsewhere_is_never_used(d, home, link, link_
     assert [w.code for w in swept.warnings] == ["TEMP_NOT_REMOVED"] * 2
     assert "PATH_OUTSIDE_SCOPE" in swept.warnings[1].message
     assert sorted(os.listdir(outside)) == ["deep", "keep.txt"] and survived(outside)
+
+
+def test_a_temp_folder_that_leads_elsewhere_gets_nothing_made_or_deleted_there(
+    d, home, link, link_kind, outside
+):
+    temp_folder = home / "tenants" / "acme" / "temp"
+    shutil.rmtree(temp_folder, ignore_errors=True)
+    link(temp_folder, outside, link_kind)
+    made = by(d, "runtimes", "storage.temp_create", purpose="p", session=d.session_id)
+    assert err(made, "PATH_OUTSIDE_SCOPE").message.startswith("the tenant's temp folder")
+    swept = sweep(d, closing=True)
+    assert swept.status is Status.FAILED and survived(outside)
+    assert sorted(os.listdir(outside)) == ["deep", "keep.txt"]  # nothing made there either
 
 
 # -- the temp folder, and the locks -----------------------------------------------------------

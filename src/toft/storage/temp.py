@@ -119,21 +119,27 @@ def _checked(tenant: TenantContext, folder: Path, rest: str) -> Path:
     return folder
 
 
-def _folder(tenant: TenantContext, *names: str, make: bool = False) -> ScopedPath | None:
-    """`temp/<names>` as a path storage acts in, checked; None when it is not there. With
-    `make`, it and the folders above it in `temp/` are made (0700) first: a user may have
-    deleted the tenant's temp folder to free space."""
+def _folder(tenant: TenantContext, *names: str) -> ScopedPath | None:
+    """`temp/<names>` as a path storage acts in, checked; None when it is not there."""
     folder = tenant.temp.joinpath(*names)
-    if make:
-        for depth in range(len(names) + 1):
-            here = tenant.temp.joinpath(*names[:depth])
-            if not os.path.isdir(here):
-                with contextlib.suppress(FileExistsError):  # made meanwhile by another session
-                    make_private_folder(here)
-    elif not os.path.isdir(folder):
+    if not os.path.isdir(folder):
         return None
-    checked = _checked(tenant, folder, "/".join(names))
-    return ScopedPath(scope=TEMP, folder=checked, writable=True)
+    return ScopedPath(scope=TEMP, folder=_checked(tenant, folder, "/".join(names)), writable=True)
+
+
+def _made(tenant: TenantContext, *names: str) -> ScopedPath:
+    """`temp/<names>`, made (0700) with the folders above it in `temp/` when they are missing
+    (a user may have deleted the tenant's temp folder to free space): each made through the
+    checked one above it, so nothing is made through a link that leads elsewhere."""
+    with contextlib.suppress(FileExistsError):  # made meanwhile by another session
+        if not os.path.isdir(tenant.temp):
+            make_private_folder(tenant.temp)
+    top = ScopedPath(scope=TEMP, folder=_checked(tenant, tenant.temp, ""), writable=True)
+    for depth in range(1, len(names) + 1):
+        with contextlib.suppress(FileExistsError):
+            top.joinpath(*names[:depth]).mkdir(exist_ok=True)
+    folder = tenant.temp.joinpath(*names)
+    return ScopedPath(scope=TEMP, folder=_checked(tenant, folder, "/".join(names)), writable=True)
 
 
 def folder_of(tenant: TenantContext, name: str) -> Path | None:
@@ -211,7 +217,7 @@ def _take(tenant: TenantContext, path: Path, session: str) -> Any:
 def _lock(tenant: TenantContext, path: Path) -> Any:
     """The lock on `path` in `temp/sessions/`, or None when someone holds it."""
     try:
-        _folder(tenant, SESSIONS, make=True)
+        _made(tenant, SESSIONS)
         return try_lock(path)
     except OSError as exc:
         raise HandlerError(
@@ -245,9 +251,7 @@ def create(
     )  # fmt: skip
     cat.add_temp(row, made_for, session)
     try:
-        root = _folder(tenant, SCOPES, make=True)
-        assert root is not None  # made above
-        (root / name).mkdir()
+        _made(tenant, SCOPES).joinpath(name).mkdir()
         folder = _checked(tenant, tenant.temp / SCOPES / name, f"{SCOPES}/{name}")
     except (OSError, HandlerError) as exc:
         cat.removed(name)
