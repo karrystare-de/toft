@@ -79,3 +79,9 @@ Doctor
   command, since `toft storage restore` arrives here. Once restore works, add the command to
   trash's report (`"restore": "toft storage restore <id>"`) and to its README section, with a
   test that runs the printed command.
+
+- 2026-12-17, from ticket 10's review: `copy_in`'s `source` is an `OutsidePath` field. Declare
+  what it reaches in its metadata: `Outside(folder=True, write=True)`, since it may be a folder
+  and `--mode move` removes it; the handler removes it only when asked to move. Its params
+  class must be the one `OUTSIDE_FIELDS` names in `scripts/architecture.py` (`CopyInParams`):
+  rename the entry there if the class is named otherwise.

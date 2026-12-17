@@ -38,3 +38,13 @@ plugins at a glance", "Non-goals" (not in v1), "Personal, tenant and global", "S
       every expected error has a hint, and loading the screen records no run.
 - [ ] Matches the approved mockup (ticket 56).
 - [ ] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-17, from ticket 10's review: the `.ics` file to import is an `OutsidePath` param; add
+  the field to `OUTSIDE_FIELDS` in `scripts/architecture.py`, keyed by module, then by params
+  class (ticket 10 keyed it by class, so a field of another class is refused), and declare what
+  it reaches in its metadata, `field(metadata={"outside": Outside(...)})`
+  (`toft.core.scoped_paths.Outside`: a file to read by default; `folder=True` for a folder and
+  what is inside it; `write=True` only if the operation writes or removes it). It is only read:
+  `Outside()`.

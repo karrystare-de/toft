@@ -38,3 +38,12 @@ lists the level's unsorted artifacts and sorts or deletes one or many at once, w
       loading the Inbox records no run.
 - [ ] Matches the approved mockups (the existing mockups for screens 2 and 3).
 - [ ] The README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-17, from ticket 10's review: a file captured from outside toft is an `OutsidePath`
+  param; add the field to `OUTSIDE_FIELDS` in `scripts/architecture.py`, keyed by module, then
+  by params class (ticket 10 keyed it by class, so a field of another class is refused), and
+  declare what it reaches in its metadata, `field(metadata={"outside": Outside(...)})`
+  (`toft.core.scoped_paths.Outside`: a file to read by default; `folder=True` for a folder and
+  what is inside it; `write=True` only if the operation writes or removes it).

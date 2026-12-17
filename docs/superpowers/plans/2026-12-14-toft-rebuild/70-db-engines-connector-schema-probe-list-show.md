@@ -54,3 +54,14 @@ at `git show dc3289409f21:src/debox/modules/database/` (debox has no db plugin a
 - [ ] Profile names complete and take `@last`, missing params are asked for in a terminal, and
       `--json` prints the result contract.
 - [ ] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-17, from ticket 10's review: an SQLite profile's database file is an `OutsidePath`
+  param; add the field to `OUTSIDE_FIELDS` in `scripts/architecture.py`, keyed by module, then
+  by params class (ticket 10 keyed it by class, so a field of another class is refused), and
+  declare what it reaches in its metadata, `field(metadata={"outside": Outside(...)})`
+  (`toft.core.scoped_paths.Outside`: a file to read by default; `folder=True` for a folder and
+  what is inside it; `write=True` only if the operation writes or removes it). SQLite writes
+  its journal beside the file, so a profile that writes declares `Outside(write=True)`; one
+  only read is opened read-only.
