@@ -7,7 +7,7 @@ import dataclasses
 import functools
 import types
 import typing
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Self
 
@@ -66,7 +66,17 @@ def matches_type(value: Any, annotation: Any) -> bool:
 
 @functools.cache
 def field_types(cls: type) -> dict[str, Any]:
-    """The resolved annotation of each field of dataclass `cls`."""
+    """The resolved annotation of each field of `cls`, which must be a frozen, keyword-only
+    dataclass of its own: a subclass left undecorated would have its fields go unvalidated,
+    and a positional one would let `Port(5)` through."""
+    params = cls.__dict__.get("__dataclass_params__")
+    if params is None or not (params.frozen and params.kw_only):
+        raise HandlerError(
+            ErrorCategory.INTERNAL,
+            "CLASS_NOT_FROZEN_KW_ONLY",
+            f"{cls.__name__} is not a frozen, keyword-only dataclass",
+            hint=f"Decorate {cls.__name__} with @dataclass(frozen=True, kw_only=True).",
+        )
     try:
         return typing.get_type_hints(cls)
     except Exception as exc:  # any failure to resolve is the class's bug: report it typed
@@ -98,12 +108,18 @@ def type_text(annotation: Any) -> str:
 
 def mismatch(value: Any, annotation: Any) -> str:
     """`expected tuple[int, ...], got list of str`: the field's whole type, and the type of
-    what was given with its items' types, so a wrong item is told from a wrong container.
-    Never the values themselves."""
+    what was given with its items' types (`dict of str to int`), so a wrong item is told from
+    a wrong container. Never the values themselves."""
     got = type(value).__name__
     if isinstance(value, list | tuple | set | frozenset) and value:
-        got += " of " + ", ".join(sorted({type(v).__name__ for v in value}))
+        got += " of " + _type_names(value)
+    elif isinstance(value, Mapping) and value:
+        got += f" of {_type_names(value.keys())} to {_type_names(value.values())}"
     return f"expected {type_text(annotation)}, got {got}"
+
+
+def _type_names(values: Iterable[Any]) -> str:
+    return ", ".join(sorted({type(v).__name__ for v in values}))
 
 
 def fix_hint(value: Any, annotation: Any, field: str) -> str:
@@ -130,7 +146,7 @@ def _list_form(annotation: Any, field: str) -> str | None:
     return None
 
 
-# What a field of each type takes: a list stands for a tuple (`list_as_tuple`). Any other
+# What a field of each type takes: a list stands for a tuple (`as_declared`). Any other
 # container (a set) gets the plain type hint, never a list example.
 _HOLDERS: dict[Any, str] = {list: "a list", tuple: "a list or tuple", Sequence: "a list or tuple"}
 
@@ -162,14 +178,49 @@ def _example(element: Any) -> str | None:
     return None
 
 
-def list_as_tuple(value: Any, annotation: Any) -> Any:
-    """A list as a tuple where the field takes that tuple and not the list (`ids=[1, 2]` for
-    `tuple[int, ...]`): Python callers and JSON pass lists, and a frozen dataclass stays
-    hashable only with the tuple. Anything else as it is, for `matches_type` to refuse."""
-    if not isinstance(value, list) or matches_type(value, annotation):
+def as_declared(value: Any, annotation: Any, *, configs: bool = False) -> Any:
+    """`value` in the shape `annotation` declares, where it came in another, at any depth: a
+    list as a tuple (`ids=[1, 2]` for `tuple[int, ...]`; Python callers and JSON pass lists,
+    and a frozen dataclass stays hashable only with the tuple), and with `configs` a mapping
+    as a nested Config, built by its `from_dict` (JSON has no configs). A value that already
+    matches is kept, so `Options | dict` keeps a dict. Anything else as it is, for
+    `matches_type` to refuse; a nested config's own refusal is raised when nothing fits."""
+    if matches_type(value, annotation):
         return value
-    as_tuple = tuple(value)
-    return as_tuple if matches_type(as_tuple, annotation) else value
+    refused: HandlerError | None = None
+    for candidate in union_members(annotation):
+        try:
+            shaped = _reshaped(value, candidate, configs)
+        except HandlerError as exc:  # a mapping that is no good as this config
+            refused = refused or exc
+            continue
+        if matches_type(shaped, candidate):
+            return shaped
+    if refused is not None:
+        raise refused
+    return value
+
+
+def _reshaped(value: Any, annotation: Any, configs: bool) -> Any:
+    if configs and isinstance(value, Mapping) and _is_config(annotation):
+        return annotation.from_dict(value)
+    origin, args = typing.get_origin(annotation) or annotation, typing.get_args(annotation)
+    if isinstance(value, list | tuple) and origin in _HOLDERS:
+        if origin is tuple and args and args[-1] is not Ellipsis:  # tuple[str, int]
+            if len(args) != len(value):
+                return value
+            items = [as_declared(v, a, configs=configs) for v, a in zip(value, args, strict=True)]
+        else:
+            item = args[0] if args else Any
+            items = [as_declared(v, item, configs=configs) for v in value]
+        return tuple(items) if origin is tuple or isinstance(value, tuple) else items
+    if isinstance(value, Mapping) and origin in (dict, Mapping) and len(args) == 2:
+        return {k: as_declared(v, args[1], configs=configs) for k, v in value.items()}
+    return value
+
+
+def _is_config(annotation: Any) -> bool:
+    return isinstance(annotation, type) and issubclass(annotation, Config)
 
 
 def required(f: dataclasses.Field[Any]) -> bool:
@@ -213,7 +264,7 @@ class Config:
     def __post_init__(self) -> None:
         hints = field_types(type(self))
         for f in dataclasses.fields(self):
-            value = list_as_tuple(getattr(self, f.name), hints[f.name])
+            value = as_declared(getattr(self, f.name), hints[f.name])
             object.__setattr__(self, f.name, value)  # frozen: the tuple a list stood for
             if not matches_type(value, hints[f.name]):
                 raise HandlerError(
@@ -225,11 +276,13 @@ class Config:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Self:
-        """Build from a mapping, such as parsed JSON: a list is taken for a tuple field,
-        since JSON has no tuples (`{"null_values": ["", "NA"]}`)."""
+        """Build from a mapping, such as parsed JSON: a list is taken for a tuple and a
+        mapping for a nested config, at any depth, since JSON has neither
+        (`{"null_values": ["", "NA"]}`)."""
+        hints = field_types(cls)
         _refuse_unknown_keys(cls, data)
         _refuse_missing(cls, data)
-        return cls(**data)
+        return cls(**{k: as_declared(v, hints[k], configs=True) for k, v in data.items()})
 
     def replace(self, **changes: Any) -> Self:
         """A copy with `changes`, validated again."""

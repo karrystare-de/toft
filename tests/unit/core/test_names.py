@@ -24,6 +24,7 @@ def refused(segment: str) -> HandlerError:
     assert names.SEGMENT_RULE in e.value.hint  # the hint states the whole rule
     assert "ends in a dot" in e.value.hint or "end in a dot" in e.value.hint
     assert names.RESERVED_TEXT in e.value.hint
+    assert e.value.hint == names.SEGMENT_HINT  # the rule, and nothing made from the segment
     return e.value
 
 
@@ -62,18 +63,18 @@ def test_a_segment_ending_in_a_dot_is_refused(dotted):
     assert "dot" in e.message
 
 
-def test_the_refusal_names_the_segment_and_a_name_to_try():
-    e = refused("My ERP")
-    assert "'My ERP'" in e.message
-    assert e.hint.endswith("Try `my-erp`.")
-    assert refused("con").hint.endswith("Try `con-1`.")
-    assert refused("///").hint.endswith("clock$, in any case and with any extension.")
+@pytest.mark.parametrize("given", ["Hunter2!", "hunter2.", "CON.hunter2", "My hunter2"])
+def test_the_refusal_never_echoes_the_segment_or_a_name_made_from_it(given):
+    e = refused(given)
+    assert "hunter2" not in (e.message + e.hint).lower()
 
 
-def test_the_refusal_says_what_was_named():
+def test_the_refusal_says_what_was_named_and_why():
     with pytest.raises(HandlerError) as e:
         names.validate_segment("CON", "runtime name")
-    assert e.value.message.startswith("runtime name 'CON'")
+    assert e.value.message == "runtime name is a Windows reserved name"
+    assert refused("a.").message == "scope segment ends in a dot, which Windows drops"
+    assert refused("A b").message == "scope segment breaks the name rule"
 
 
 @pytest.mark.parametrize(

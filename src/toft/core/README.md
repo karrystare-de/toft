@@ -18,7 +18,8 @@ uses to take its input and to fail well:
 
 An expected failure raises `HandlerError(category, CODE, message, hint=...)`:
 
-- **category:** one of the eight `ErrorCategory` values below. Anything else is refused.
+- **category:** one of the eight `ErrorCategory` members below. Anything else, a string
+  too, is refused.
 - **code:** a stable upper-case code such as `NOT_FOUND`. Callers and tests match on it, so
   it never changes once it is out. A code that is not upper case is refused.
 - **message:** what went wrong. It never holds a value the caller gave: a password typed into
@@ -101,15 +102,21 @@ Did you mean `table`? Set `columns` to a list or tuple of str, e.g. `columns=["i
 ```
 
 Text becomes an `int`, `float` or `bool` (`true`, `yes`, `1`; `false`, `no`, `0`) only from
-the CLI, with `from_cli=True`. A `bool` is never taken for an `int`:
+the CLI, with `from_cli=True`. Numbers are ASCII digits with an optional sign (`-5`, `2.5`,
+`1e3`); `١`, `1_000` and spaces stay text and are refused. A `bool` is never taken for an
+`int`:
 
 ```python
 print(parse(FetchParams, {"table": "orders", "limit": "10"}, from_cli=True).limit)  # 10
 ```
 
-A field's type is one of `str`, `int`, `float`, `bool`, `None`, a `Literal`, a `Sequence` or
-`Mapping` of those (their items may be `Any`), or a nested `Config`, alone or in a union
-(`str | None`). `parse` and `describe` refuse any other with `PARAMS_TYPE_UNSUPPORTED`.
+A field's type is one of `str`, `int`, `float`, `bool`, `None`, a `Literal`, a nested
+`Config`, or a `Sequence`, `list`, `tuple`, `Mapping` or `dict` of those, alone or in a union
+(`str | None`, `CsvOptions | dict[str, Any]`). Containers may hold containers
+(`tuple[tuple[str, ...], ...]`), a container's items may be `Any`, and a bare `tuple` or
+`Mapping` takes any items. `parse` and `describe` refuse any other type with
+`PARAMS_TYPE_UNSUPPORTED`, and a class that is not a frozen, keyword-only dataclass of its own
+with `CLASS_NOT_FROZEN_KW_ONLY`.
 
 Field metadata says more about a field; the CLI, the facade and run history read it:
 
@@ -123,8 +130,10 @@ Field metadata says more about a field; the CLI, the facade and run history read
 | `positional` | The CLI takes it without its flag. |
 | `ask` | The CLI asks for it in a terminal even though it is optional; Enter leaves it out. |
 | `confirm` | A terminal asks for it twice and compares, as for a passphrase. |
+| `params_of` | It holds the params of the operation another field names (`"operation"`). |
 
-A child call passes its caller, so it may set an `internal` field:
+A child call passes its caller, so it may set an `internal` field. An operation with a
+required internal field is refused at the top level: only a child call can run it.
 
 ```python
 @dataclass(frozen=True, kw_only=True)
@@ -139,8 +148,8 @@ print(parse(WriteParams, raw, caller="storage").classification)  # internal
 
 `describe(cls)` gives each public field (internal ones are hidden) as a `FieldInfo`: its
 `name`, `type`, `required`, `default`, `help`, `choices` (a `Literal`'s values), `secret`,
-`complete`, `ask`, `confirm` and `positional`, for the CLI, the facade and completion to
-build on:
+`complete`, `ask`, `confirm`, `positional` and `params_of`, for the CLI, the facade and
+completion to build on:
 
 ```python
 for info in describe(FetchParams):
@@ -157,10 +166,11 @@ password False  None
 
 `sanitize(params)` is what run history keeps. It replaces secret fields and bind values
 (fields named `binds` or `values`) with `<redacted>`, an `unrecorded` field with its count,
-and, at any depth of a mapping, list or tuple, the value under a key that names a secret
+and, at any depth of a mapping, nested config, list or tuple, the value under a key or
+field that names a secret
 (`password`, `passwd`, `pwd`, `secret*`, `passphrase`, `token`, `*_token`, `api_key`,
 `apikey`, `private_key`, `privatekey`, `credential`, `credentials`, in any case). Keys such as
-`token_url` and `keyspace` are kept.
+`token_url` and `keyspace` are kept. A nested config is kept as a mapping of its fields.
 
 ```python
 params = parse(FetchParams, {"table": "orders", "password": "pw"})
@@ -172,7 +182,10 @@ print(sanitize(params)["password"])  # <redacted>
 Every module and engine has a frozen, keyword-only config: a dataclass that subclasses
 `Config`. Its fields are validated against their annotations when it is made, so a bad config
 fails at once with `INVALID_CONFIG`, naming `<Class>.<field>` and the type it expects. A list
-is taken for a tuple field and stored as the tuple, so the config stays hashable.
+is taken for a tuple field, at any depth, and stored as the tuple, so the config stays
+hashable. A config class that is not a frozen, keyword-only dataclass of its own (a subclass
+left undecorated, or `@dataclass(frozen=True)` alone) is refused when it is first made, with
+`CLASS_NOT_FROZEN_KW_ONLY`.
 
 ```python
 from toft.core.config import Config, ConnectorConfig, ModuleConfig
@@ -198,10 +211,22 @@ try:
     CsvOptions.from_dict({"delimter": ";"})
 except HandlerError as e:
     print(e.hint)  # Did you mean `delimiter`? Valid fields: delimiter, null_values.
+
+
+@dataclass(frozen=True, kw_only=True)
+class ReadOptions(Config):
+    csv: CsvOptions = CsvOptions()
+    keys: tuple[tuple[str, ...], ...] = ()
+
+
+read = ReadOptions.from_dict({"csv": {"null_values": ["NA"]}, "keys": [["id", "day"]]})
+print(read.csv.null_values, read.keys)  # ('NA',) (('id', 'day'),)
 ```
 
-- `from_dict(data)` builds one from a mapping, such as parsed JSON. It refuses an unknown key
-  (with the closest name) and names every missing required field.
+- `from_dict(data)` builds one from a mapping, such as parsed JSON. At any depth, a list is
+  taken for a tuple and a mapping for a nested config, as JSON has neither. It refuses an
+  unknown key (with the closest name) and names every missing required field, a nested
+  config's too.
 - `replace(**changes)` gives a copy, validated again.
 - `to_dict()` gives a plain dict.
 - `ModuleConfig` is the base for a module's config. It adds `scope` and `catalog`, both
@@ -237,7 +262,9 @@ print(parse_age("2d", "since"))  # 2 days, 0:00:00
   (Windows drops it), and is not a Windows reserved name: `con`, `prn`, `aux`, `nul`,
   `com0`-`com9`, `com¹`-`com³`, `lpt0`-`lpt9`, `lpt¹`-`lpt³`, `conin$`, `conout$` and
   `clock$`, in any case and with any extension (`CON.txt`). `validate_segment` refuses any other
-  with `INVALID_NAME`; its hint states the rule and a name to try.
+  with `INVALID_NAME`. Its message says what was wrong and its hint states the rule; neither
+  holds the name given. `slug(name)` gives the closest name that follows the rule, for a
+  caller that offers one.
 - **Progress.** `Progress(total)` writes `copying 1.2 GiB of 3.4 GiB (35%)` at most once a
   second as `add(count)` is called, then `copied 3.4 GiB` at `finish()`. It writes only to
   stderr, and only when stderr is a terminal: a pipe, a log or a notebook gets nothing.

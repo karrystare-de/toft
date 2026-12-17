@@ -42,9 +42,10 @@ def is_reserved(segment: str) -> bool:
 
 
 def validate_segment(segment: str, what: str = "scope segment") -> str:
-    """`segment` when it follows the rule; else INVALID_NAME, with the rule and a name to try
-    in the hint. A trailing dot passes the pattern, but Windows drops it, so the name on
-    disk would be another one."""
+    """`segment` when it follows the rule; else INVALID_NAME, whose hint states the rule.
+    Neither message nor hint holds the segment or a name made from it: what was typed may be
+    anything. A trailing dot passes the pattern, but Windows drops it, so the name on disk
+    would be another one."""
     if is_reserved(segment):
         why = "is a Windows reserved name"
     elif not SEGMENT.fullmatch(segment):
@@ -53,12 +54,8 @@ def validate_segment(segment: str, what: str = "scope segment") -> str:
         why = "ends in a dot, which Windows drops"
     else:
         return segment
-    fix = slug(segment)
     raise HandlerError(
-        ErrorCategory.INVALID_INPUT,
-        "INVALID_NAME",
-        f"{what} {segment!r} {why}",
-        hint=SEGMENT_HINT + (f" Try `{fix}`." if fix else ""),
+        ErrorCategory.INVALID_INPUT, "INVALID_NAME", f"{what} {why}", hint=SEGMENT_HINT
     )
 
 

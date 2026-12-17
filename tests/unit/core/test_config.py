@@ -167,3 +167,84 @@ def test_a_list_example_is_offered_only_where_a_list_is_taken():
     assert e.hint == "Set `names` to a value of type frozenset[str]."
     e = refused(lambda: Shapes(one=["a", "b"]))
     assert e.hint == 'Set `one` to a list or tuple of 1 value (str), e.g. `one=["id"]`.'
+
+
+@dataclass(frozen=True, kw_only=True)
+class Deep(Config):
+    groups: tuple[tuple[str, ...], ...] = ()
+    pairs: tuple[tuple[str, int], ...] = ()
+    inner: Inner = Inner()
+    inners: tuple[Inner, ...] = ()
+    maybe: Inner | None = None
+    either: Inner | dict[str, int] | None = None
+
+
+def test_from_dict_reads_json_at_any_depth():
+    """JSON has no tuples and no configs: a list stands for a tuple and an object for a
+    nested config, however deep, so a config read from JSON equals the one built in Python."""
+    deep = Deep.from_dict(
+        {
+            "groups": [["a", "b"], []],
+            "pairs": [["a", 1]],
+            "inner": {"port": 2},
+            "inners": [{"port": 3}, {}],
+            "maybe": {"port": 5},
+        }
+    )
+    assert deep == Deep(
+        groups=(("a", "b"), ()),
+        pairs=(("a", 1),),
+        inner=Inner(port=2),
+        inners=(Inner(port=3), Inner()),
+        maybe=Inner(port=5),
+    )
+    assert hash(deep) == hash(Deep.from_dict(deep.to_dict()))
+    assert Deep.from_dict({"either": {"port": 6}}).either == {"port": 6}  # a dict is taken
+
+
+def test_a_mapping_of_configs_is_read_from_json():
+    @dataclass(frozen=True, kw_only=True)
+    class Named(Config):
+        by_name: Mapping[str, Inner] = dataclasses.field(default_factory=dict)
+
+    assert Named.from_dict({"by_name": {"a": {"port": 7}}}).by_name == {"a": Inner(port=7)}
+
+
+def test_a_nested_config_from_json_is_refused_like_its_own():
+    e = refused(lambda: Deep.from_dict({"inners": [{"prt": 2}]}))
+    assert e.message == "Inner: unknown field `prt`"
+    assert e.hint.startswith("Did you mean `port`?")
+    e = refused(lambda: Deep.from_dict({"inner": {"port": "x"}}))
+    assert e.message == "Inner.port: expected int, got str"
+
+
+def test_nested_lists_are_taken_for_nested_tuples_in_python_too():
+    assert Deep(groups=[["a"], ("b",)]).groups == (("a",), ("b",))
+    refused(lambda: Deep(inner={"port": 1}))  # only from_dict reads a mapping as a config
+
+
+def shape_refused(make, name: str) -> None:
+    with pytest.raises(HandlerError) as e:
+        make()
+    assert e.value.code == "CLASS_NOT_FROZEN_KW_ONLY"
+    assert e.value.category is ErrorCategory.INTERNAL
+    assert e.value.message == f"{name} is not a frozen, keyword-only dataclass"
+    assert e.value.hint == f"Decorate {name} with @dataclass(frozen=True, kw_only=True)."
+
+
+def test_a_config_that_is_not_keyword_only_is_refused():
+    @dataclass(frozen=True)
+    class Positional(Config):
+        port: int = 1
+
+    shape_refused(lambda: Positional(5), "Positional")
+    shape_refused(lambda: Positional(port=5), "Positional")
+    shape_refused(lambda: Positional.from_dict({"port": 5}), "Positional")
+
+
+def test_a_config_subclass_without_its_own_dataclass_is_refused():
+    class Undecorated(Config):
+        port: int = 1
+
+    shape_refused(Undecorated, "Undecorated")
+    shape_refused(lambda: Undecorated.from_dict({"port": 5}), "Undecorated")

@@ -243,7 +243,11 @@ def test_every_allowed_field_type_is_taken():
 )
 def test_any_other_field_type_is_refused_by_parse_and_describe(annotation, shown):
     bad = dataclasses.make_dataclass(
-        "Bad", [("x", annotation, dataclasses.field(default=None))], bases=(Params,), frozen=True
+        "Bad",
+        [("x", annotation, dataclasses.field(default=None))],
+        bases=(Params,),
+        frozen=True,
+        kw_only=True,
     )
     for use in (lambda: parse(bad, {}), lambda: describe(bad)):
         with pytest.raises(HandlerError) as e:
@@ -452,3 +456,127 @@ def test_a_list_field_of_mappings_or_other_things_does_not_show_a_string_example
     assert '["id"]' not in e.hint
     e = err({"rules": [{"a": 1}], "tags": "x"}, cls=Q)
     assert e.hint.startswith("Set `tags` to a list of values.")
+
+
+@dataclass(frozen=True, kw_only=True)
+class Login(Config):
+    user: str = "app"
+    api_key: str = ""
+
+
+@dataclass(frozen=True, kw_only=True)
+class Conn(Config):
+    host: str = "db"
+    password: str = ""
+    login: Login = Login()
+
+
+@dataclass(frozen=True, kw_only=True)
+class Connect(Params):
+    conn: Conn | dict[str, Any] | None = None
+    conns: tuple[Conn, ...] = ()
+
+
+def test_sanitize_redacts_secret_named_fields_of_a_nested_config_at_any_depth():
+    """A Config holds what a mapping holds: run history keeps no value under a secret's name
+    in either, and keeps the config as a plain mapping."""
+    conn = Conn(password="hunter2", login=Login(api_key="hunter3"))
+    out = sanitize(parse(Connect, {"conn": conn, "conns": [conn]}))
+    redacted = {
+        "host": "db",
+        "password": "<redacted>",
+        "login": {"user": "app", "api_key": "<redacted>"},
+    }
+    assert out == {"conn": redacted, "conns": (redacted,)}
+    assert "hunter" not in str(out)
+    as_dict = {"host": "db", "password": "hunter2"}  # the dict form, as before
+    assert sanitize(parse(Connect, {"conn": as_dict}))["conn"]["password"] == "<redacted>"
+
+
+@dataclass(frozen=True, kw_only=True)
+class Step(Params):
+    name: str
+    origin: str = field(metadata={"internal": True})
+
+
+def test_a_required_internal_field_is_refused_from_a_top_level_caller():
+    e = err({"name": "x"}, cls=Step)
+    assert e.message == "Step: missing `origin`, which only a child call can pass"
+    assert e.hint.startswith("Run this operation through the one that passes `origin`.")
+    assert "origin" not in e.hint.partition("Valid parameters:")[2]
+    assert parse(Step, {"name": "x", "origin": "pipeline"}, caller="pipeline").origin == "pipeline"
+    e = err({"name": "x"}, cls=Step, caller="pipeline")  # a child call must pass it
+    assert e.message == "Step: missing required parameter `origin`"
+
+
+def test_nested_lists_are_taken_for_nested_tuples():
+    @dataclass(frozen=True, kw_only=True)
+    class Groups(Params):
+        groups: tuple[tuple[str, ...], ...] = ()
+
+    assert parse(Groups, {"groups": [["a", "b"], []]}).groups == (("a", "b"), ())
+
+
+@pytest.mark.parametrize("word", ["\u0663", "1_000", " 5", "5 ", "0x10", "+", "1e3", "\uff15"])
+def test_cli_text_is_an_int_only_in_ascii_digits_with_an_optional_sign(word):
+    e = err({"table": "t", "limit": word}, from_cli=True)
+    assert "`limit`: expected int, got str" in e.message
+
+
+@pytest.mark.parametrize("word", ["\u0663.5", "1_0.5", " 2.5", "0x1p3", ".", "e3", "1e"])
+def test_cli_text_is_a_float_only_in_ascii(word):
+    e = err({"table": "t", "ratio": word}, from_cli=True)
+    assert "`ratio`: expected float, got str" in e.message
+
+
+@pytest.mark.parametrize(
+    ("word", "number"),
+    [("-5", -5), ("+5", 5), ("007", 7)],
+)
+def test_cli_ints_may_carry_a_sign(word, number):
+    assert parse(P, {"table": "t", "limit": word}, from_cli=True).limit == number
+
+
+@pytest.mark.parametrize(
+    ("word", "number"),
+    [("2.5", 2.5), ("-0.5", -0.5), ("+.5", 0.5), ("5", 5.0), ("5.", 5.0), ("1e3", 1000.0)],
+)
+def test_cli_floats_are_ascii_decimals(word, number):
+    assert parse(P, {"table": "t", "ratio": word}, from_cli=True).ratio == number
+
+
+def test_a_wrong_mapping_reports_its_key_and_value_types():
+    e = err({"table": "t", "opts": {"a": "s3cret", "b": 1}})
+    assert "`opts`: expected Mapping[str, int], got dict of str to int, str" in e.message
+    assert "s3cret" not in e.message + e.hint
+    assert "got list" in err({"table": "t", "opts": []}).message
+
+
+def test_params_that_are_not_a_frozen_keyword_only_dataclass_are_refused():
+    @dataclass(frozen=True)
+    class Positional(Params):
+        table: str = "t"
+
+    class Undecorated(Params):
+        table: str = "t"
+
+    for cls in (Positional, Undecorated):
+        for use in (lambda c=cls: parse(c, {}), lambda c=cls: describe(c)):
+            with pytest.raises(HandlerError) as e:
+                use()
+            assert e.value.code == "CLASS_NOT_FROZEN_KW_ONLY"
+            assert e.value.category is ErrorCategory.INTERNAL
+            assert cls.__name__ in e.value.message
+
+
+def test_describe_gives_the_operation_a_field_holds_the_params_of():
+    @dataclass(frozen=True, kw_only=True)
+    class Explain(Params):
+        operation: str = field(metadata={"help": "The operation.", "complete": "operation"})
+        params: Mapping[str, Any] = field(
+            default_factory=dict, metadata={"help": "Its params.", "params_of": "operation"}
+        )
+
+    operation, params = describe(Explain)
+    assert params.params_of == "operation"
+    assert operation.params_of is None

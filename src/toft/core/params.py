@@ -14,10 +14,10 @@ from typing import Any, Literal
 
 from toft.core.config import (
     Config,
+    as_declared,
     field_types,
     fix_hint,
     is_union,
-    list_as_tuple,
     matches_type,
     mismatch,
     required,
@@ -26,6 +26,9 @@ from toft.core.config import (
 )
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 
+# CLI numbers are ASCII: int() and float() would also take `١`, `1_000` and spaces.
+_INT_TEXT = re.compile(r"[+-]?[0-9]+")
+_FLOAT_TEXT = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?")
 _TRUE = {"true", "yes", "1"}
 _FALSE = {"false", "no", "0"}
 _REDACTED = "<redacted>"
@@ -53,9 +56,9 @@ class Params:
     unrecorded (run history keeps how many items the field holds, never the items: a batch's
     names), complete (what the shell completes: "profile", "scope", "operation"), internal
     (child dispatch only), positional, ask (the CLI asks for the optional field in a terminal
-    when it is not given, hidden when it is secret; Enter leaves it out) and confirm (a
-    terminal asks for the value twice and compares, as for a passphrase whose typo can't be
-    undone)."""
+    when it is not given, hidden when it is secret; Enter leaves it out), confirm (a terminal
+    asks for the value twice and compares, as for a passphrase whose typo can't be undone)
+    and params_of (the field holds the params of the operation another field names)."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -73,6 +76,7 @@ class FieldInfo:
     ask: bool
     confirm: bool
     positional: bool
+    params_of: str | None = None
 
 
 def describe(cls: type[Params]) -> list[FieldInfo]:
@@ -99,6 +103,7 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
                 ask=bool(f.metadata.get("ask")),
                 confirm=bool(f.metadata.get("confirm")),
                 positional=bool(f.metadata.get("positional")),
+                params_of=f.metadata.get("params_of"),
             )
         )
     return out
@@ -155,15 +160,12 @@ def _coerce(value: str, annotation: Any) -> Any:
             for lit in typing.get_args(a):
                 if str(lit) == value:
                     return lit
-        try:
-            if a is bool and value.lower() in _TRUE | _FALSE:
-                return value.lower() in _TRUE
-            if a is int:
-                return int(value)
-            if a is float and math.isfinite(number := float(value)):
-                return number  # nan and inf stay text, and are refused
-        except ValueError:
-            continue
+        if a is bool and value.lower() in _TRUE | _FALSE:
+            return value.lower() in _TRUE
+        if a is int and _INT_TEXT.fullmatch(value):
+            return int(value)
+        if a is float and _FLOAT_TEXT.fullmatch(value) and math.isfinite(float(value)):
+            return float(value)  # 1e400 is inf: it stays text, and is refused
     return value
 
 
@@ -205,17 +207,22 @@ def parse[P: Params](
         else:
             if from_cli and isinstance(value, str):
                 value = _coerce(value, hints[key])
-            value = list_as_tuple(value, hints[key])
+            value = as_declared(value, hints[key])
             if matches_type(value, hints[key]):
                 values[key] = value
             else:
                 problems.append(f"`{key}`: {mismatch(value, hints[key])}")
                 cli = _cli_hint(key, hints[key]) if from_cli else ""
                 fixes.append(cli or fix_hint(value, hints[key], key))
-    for name in allowed:
-        if name not in raw and required(fields[name]):
+    for name, f in fields.items():
+        if name in raw or not required(f):
+            continue
+        if name in allowed:
             problems.append(f"missing required parameter `{name}`")
             fixes.append(f"Pass `{name}` ({type_text(hints[name])}).")
+        else:  # internal and required: the operation is only ever a child call
+            problems.append(f"missing `{name}`, which only a child call can pass")
+            fixes.append(f"Run this operation through the one that passes `{name}`.")
     if problems:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
@@ -229,7 +236,8 @@ def parse[P: Params](
 def sanitize(params: Params) -> dict[str, Any]:
     """Dict of params with secret fields and `binds`/`values` replaced by '<redacted>', an
     `unrecorded` field by how many items it holds, and the value of each key that names a
-    secret (`SECRET_KEY`) in a mapping param, at any depth of its mappings, lists and tuples."""
+    secret (`SECRET_KEY`) at any depth of its mappings, nested configs (kept as mappings),
+    lists and tuples."""
     return {f.name: _sanitized(f, getattr(params, f.name)) for f in dataclasses.fields(params)}
 
 
@@ -242,6 +250,8 @@ def _sanitized(f: dataclasses.Field[Any], value: Any) -> Any:
 
 
 def _without_secret_keys(value: Any) -> Any:
+    if isinstance(value, Config):  # its fields are named like a mapping's keys
+        value = {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
     if isinstance(value, Mapping):
         return {
             k: _REDACTED
