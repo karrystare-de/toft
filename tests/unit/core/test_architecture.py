@@ -544,7 +544,10 @@ RAW_FOUND = [
     "10: opens a file or folder from a value it did not get as a ScopedPath (os.makedirs)",
     "11: opens a file or folder from a value it did not get as a ScopedPath (shutil.rmtree)",
     "12: opens a file or folder from a value it did not get as a ScopedPath (.write_text)",
+    "12: reads the tenant's own folders (files_root)",
     "13: opens a file or folder from a value it did not get as a ScopedPath (os.listdir)",
+    "13: reads the tenant's own folders (temp)",
+    "14: reads the tenant's own folders (root)",
     "15: opens a file or folder from a value it did not get as a ScopedPath (.open)",
     "16: builds a path with os.path.join(...)",
     "16: opens a file or folder from a value it did not get as a ScopedPath (os.remove)",
@@ -706,6 +709,8 @@ def _probe(tmp_path: Path, body: str) -> list[str]:
     return [f"{v.line}: {v.what}" for v in found]
 
 
+OPENS = "opens a file or folder from a value it did not get as a ScopedPath"
+TENANT_FOLDERS = "reads the tenant's own folders"
 READ_FORM = "    q = ctx.dispatch('storage.path', scope='mine', relative='x').value\n"
 CAUGHT = {
     # the review's probes (probe_checker.py, probe.py, ro.py): each passed unseen
@@ -727,11 +732,11 @@ CAUGHT = {
     ),
     "os.makedirs below a read form": (
         "def f(ctx):\n" + READ_FORM + "    os.makedirs(q.os_path_to_read() / 'a', exist_ok=True)\n",
-        ["6: opens a file or folder from a value it did not get as a ScopedPath (os.makedirs)"],
+        [f"6: {OPENS} (os.makedirs)"],
     ),
     "a folder above a write form, by method": (
         "def f(ctx):\n" + READ_FORM + "    (q.os_path_to_write().parent / 'x').open('w')\n",
-        ["6: opens a file or folder from a value it did not get as a ScopedPath (.open)"],
+        [f"6: {OPENS} (.open)"],
     ),
     "a ScopedPath itself, given to a call": (
         "def f(src: ScopedPath):\n    os.remove(src)\n",
@@ -743,25 +748,25 @@ CAUGHT = {
     ),
     "builtins.open": (
         "def f(root):\n    builtins.open(root + '/x', 'w').write('y')\n",
-        ["5: opens a file or folder from a value it did not get as a ScopedPath (builtins.open)"],
+        [f"5: {OPENS} (builtins.open)"],
     ),
     "io.FileIO": (
         "def f(root):\n    io.FileIO(root + '/x', 'w').write(b'y')\n",
-        ["5: opens a file or folder from a value it did not get as a ScopedPath (io.FileIO)"],
+        [f"5: {OPENS} (io.FileIO)"],
     ),
     "os.utime": (
         "def f(root):\n    os.utime(root + '/x')\n",
-        ["5: opens a file or folder from a value it did not get as a ScopedPath (os.utime)"],
+        [f"5: {OPENS} (os.utime)"],
     ),
     "sqlite3.connect": (
         "def f(root):\n    sqlite3.connect(root + '/x.sqlite').execute('create table t(a)')\n",
-        ["5: opens a file or folder from a value it did not get as a ScopedPath (sqlite3.connect)"],
+        [f"5: {OPENS} (sqlite3.connect)"],
     ),
     "shutil's archives": (
         "def f(s, d):\n    shutil.make_archive(s, 'zip')\n    shutil.unpack_archive(s, d)\n",
         [
-            "5: opens a file or folder from a value it did not get as a ScopedPath (shutil.make_archive)",
-            "6: opens a file or folder from a value it did not get as a ScopedPath (shutil.unpack_archive)",
+            f"5: {OPENS} (shutil.make_archive)",
+            f"6: {OPENS} (shutil.unpack_archive)",
         ],
     ),
     "subprocess": (
@@ -773,11 +778,65 @@ CAUGHT = {
             "6: runs a process with a value that is not a write form (os.system)",
         ],
     ),
+    "Path imported as P": (
+        "def f(root):\n    P(root, 'x').open('w').write('y')\n",
+        [
+            "5: builds a path with Path(...)",
+            f"5: {OPENS} (.open)",
+        ],
+    ),
+    "pathlib imported as pl": (
+        "import pathlib as pl\ndef f(s):\n    pl.Path(s).write_text('x')\n",
+        [
+            "6: builds a path with pathlib.Path(...)",
+            f"6: {OPENS} (.write_text)",
+        ],
+    ),
+    "a str | ScopedPath annotation": (
+        "def helper(p: str | ScopedPath) -> None:\n    open(p, 'w').write('y')\n",
+        [f"5: {OPENS} (open)"],
+    ),
+    "a ScopedPath | str annotation, as text": (
+        "def helper(p: 'ScopedPath | str') -> None:\n    p.unlink()\n",
+        [f"5: {OPENS} (.unlink)"],
+    ),
+    "a tenant bound to a name": (
+        "def f(self):\n"
+        "    t = self.context.tenant\n"
+        "    (t.files_root / 'x').open('w').write('y')\n"
+        "    t.files_root.rename('elsewhere')\n",
+        [
+            f"6: {OPENS} (.open)",
+            f"6: {TENANT_FOLDERS} (files_root)",
+            f"7: {OPENS} (.rename)",
+            f"7: {TENANT_FOLDERS} (files_root)",
+        ],
+    ),
+    "a tenant's folders, only read": (
+        "def f(self, ctx: TenantContext):\n"
+        "    return self.context.tenant.temp, self.context.tenant.catalog_path, ctx.root\n",
+        [
+            f"5: {TENANT_FOLDERS} (catalog_path)",
+            f"5: {TENANT_FOLDERS} (root)",
+            f"5: {TENANT_FOLDERS} (temp)",
+        ],
+    ),
+    "what a tenant's folder lists": (
+        "def f(self):\n"
+        "    t = self.context.tenant\n"
+        "    for x in t.files_root.glob('*'):\n"
+        "        x.open('w')\n",
+        [
+            f"6: {OPENS} (.glob)",
+            f"6: {TENANT_FOLDERS} (files_root)",
+            f"7: {OPENS} (.open)",
+        ],
+    ),
     "a raw path given by keyword": (
         "def f(root):\n    open(file=root)\n    tarfile.open(name=root, mode='w')\n",
         [
-            "5: opens a file or folder from a value it did not get as a ScopedPath (open)",
-            "6: opens a file or folder from a value it did not get as a ScopedPath (tarfile.open)",
+            f"5: {OPENS} (open)",
+            f"6: {OPENS} (tarfile.open)",
         ],
     ),
 }
@@ -820,6 +879,19 @@ PASSES = {
         "    shutil.make_archive(w.os_path_to_write(), 'zip', root_dir=r.os_path_to_read())\n"
         "    shutil.unpack_archive(r.os_path_to_read(), w.os_path_to_write())\n"
         "    subprocess.run(['tool', '--out', w.os_path_to_write()], check=True)\n"
+    ),
+    "a ScopedPath in each kind of annotation": (
+        "def f(a: ScopedPath | None, b: 'ScopedPath', c: Optional[ScopedPath],\n"
+        "      d: list[ScopedPath], e: Annotated[ScopedPath, 'x'], g: 'Union[None, ScopedPath]'):\n"
+        "    a.unlink(), b.unlink(), c.unlink(), e.unlink(), g.unlink()\n"
+        "    for x in d:\n"
+        "        x.unlink()\n"
+    ),
+    "a tenant's name and level, and its catalog through the class": (
+        "def f(self):\n"
+        "    t = self.context.tenant\n"
+        "    t.name, t.read_only, self.context.tenant.environment\n"
+        "    NotesCatalog.for_tenant(t)\n"
     ),
     # the review's probe2.py: each was a finding
     "a read form given by keyword": (

@@ -215,7 +215,14 @@ PATH_METHODS = frozenset(
 # path built in the file
 RAW_ONLY_METHODS = frozenset({"open", "glob", "rename", "replace", "chmod", "walk"})
 # a tenant's own folders, which only storage and the tenant module use
-TENANT_FOLDERS = frozenset({"root", "files_root", "temp", "folders"})
+TENANT_FOLDERS = frozenset({"root", "files_root", "temp", "folders", "catalog_path"})
+TENANT_TYPES = frozenset({"TenantContext"})
+# what an annotation may wrap a path type in and still hold only paths of it
+WRAPPERS = frozenset({"Optional", "Union", "Annotated", "ClassVar", "Final"})
+CONTAINERS = frozenset(
+    {"list", "tuple", "set", "frozenset", "Sequence", "Iterable", "Iterator", "Collection",
+     "Generator", "AbstractSet", "MutableSequence", "List", "Tuple", "Set", "FrozenSet"}
+)  # fmt: skip
 # how a path stays in its kind: `/`, `joinpath` and `parent`
 DERIVED_ATTRS = frozenset({"parent"})
 RAW_PATH_FIX = (
@@ -513,10 +520,70 @@ def _dispatch_bypasses(tree: ast.AST) -> Iterator[tuple[int, str]]:
                 yield node.lineno, "builds a Dispatcher"
 
 
+def _names_type(annotation: ast.expr | None, types: Sequence[str] | frozenset[str]) -> bool:
+    """Whether an annotation says the value is only of `types`, or None: `ScopedPath`,
+    `ScopedPath | None`, `Optional[...]`, `Annotated[...]`, a container of them
+    (`list[ScopedPath]`, `tuple[ScopedPath, ...]`), and each of these as text. `str |
+    ScopedPath` is not: the value may be text."""
+    if annotation is None:
+        return False
+    alternatives = _alternatives(annotation)
+    if alternatives is None:
+        return False
+    kept = [a for a in alternatives if not (isinstance(a, ast.Constant) and a.value is None)]
+    return bool(kept) and all(_only(a, types) for a in kept)
+
+
+def _alternatives(annotation: ast.expr) -> list[ast.expr] | None:
+    """The alternatives of a union (`a | b`, `Union[a, b]`, `Optional[a]`), or the annotation
+    alone; None for text that does not parse."""
+    if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
+        try:
+            annotation = ast.parse(annotation.value, mode="eval").body
+        except SyntaxError:
+            return None
+    if isinstance(annotation, ast.BinOp) and isinstance(annotation.op, ast.BitOr):
+        left, right = _alternatives(annotation.left), _alternatives(annotation.right)
+        return None if left is None or right is None else [*left, *right]
+    if isinstance(annotation, ast.Subscript) and _last(annotation.value) in {"Union", "Optional"}:
+        found: list[ast.expr] = []
+        for item in _items(annotation.slice):
+            more = _alternatives(item)
+            if more is None:
+                return None
+            found += more
+        return found
+    return [annotation]
+
+
+def _only(annotation: ast.expr, types: Sequence[str] | frozenset[str]) -> bool:
+    if isinstance(annotation, ast.Name | ast.Attribute):
+        return _last(annotation) in types
+    if isinstance(annotation, ast.Subscript):
+        head, items = _last(annotation.value), _items(annotation.slice)
+        if head in WRAPPERS:  # Annotated[T, ...], Final[T]: what counts is T
+            return bool(items) and _names_type(items[0], types)
+        if head in CONTAINERS:
+            kept = [i for i in items if not (isinstance(i, ast.Constant) and i.value is ...)]
+            return bool(kept) and all(_names_type(i, types) for i in kept)
+    return _names_type(annotation, types) if isinstance(annotation, ast.Constant) else False
+
+
+def _items(node: ast.expr) -> list[ast.expr]:
+    return list(node.elts) if isinstance(node, ast.Tuple) else [node]
+
+
+def _last(node: ast.expr) -> str:
+    """The last name of `node`: `ScopedPath` for `scoped_paths.ScopedPath`."""
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return node.id if isinstance(node, ast.Name) else ""
+
+
 def _annotated(annotation: ast.expr | None) -> bool:
-    """Whether an annotation names a ScopedPath or an OutsidePath (alone, optional or in a
-    container)."""
-    return annotation is not None and any(t in ast.unparse(annotation) for t in PATH_TYPES)
+    """Whether an annotation says the value is a ScopedPath or an OutsidePath (alone,
+    optional or in a container), and nothing else."""
+    return _names_type(annotation, PATH_TYPES)
 
 
 def path_fields(trees: Sequence[ast.AST]) -> frozenset[str]:
@@ -564,12 +631,13 @@ class _Paths:
 
     def dotted(self, node: ast.expr) -> str:
         """`node` as a dotted name, imported names spelled out (`os.listdir` for `ls`); a name
-        from pathlib keeps its own (`Path`), as BUILDERS names both."""
+        taken from pathlib is its own name there (`Path` for `P`), as BUILDERS names both."""
         text = ast.unparse(node)
         head, _, rest = text.partition(".")
         full = self.aliases.get(head)
-        if full is None or full.startswith("pathlib."):
+        if full is None:
             return text
+        full = full.removeprefix("pathlib.") if full != "pathlib" else full
         return f"{full}.{rest}" if rest else full
 
     def uses(self) -> list[tuple[int, str]]:
@@ -608,9 +676,12 @@ class _Unit:
         self.results: set[str] = set()
         self.forms: dict[str, Role] = {}  # names holding one of a ScopedPath's OS forms
         self.handles: set[str] = set()  # names holding a file a scoped path or a form opened
+        self.tenants: set[str] = set()  # names holding a tenant's context
         for found in ast.walk(node):
             if isinstance(found, ast.arg) and _annotated(found.annotation):
                 self.scoped.add(found.arg)
+            elif isinstance(found, ast.arg) and _names_type(found.annotation, TENANT_TYPES):
+                self.tenants.add(found.arg)
             elif (
                 isinstance(found, ast.AnnAssign)
                 and isinstance(found.target, ast.Name)
@@ -666,6 +737,19 @@ class _Unit:
             return FORMS[node.func.attr]
         return None
 
+    def is_tenant(self, node: ast.expr) -> bool:
+        """A tenant's context: `<x>.tenant`, a name holding one or ending in `tenant`, or a
+        TenantContext made here."""
+        if isinstance(node, ast.Name):
+            return node.id in self.tenants or node.id.endswith("tenant")
+        if isinstance(node, ast.Attribute):
+            return node.attr.endswith("tenant")
+        if isinstance(node, ast.Call):
+            func = node.func
+            made = func.value if isinstance(func, ast.Attribute) and func.attr == "at" else func
+            return _last(made) in TENANT_TYPES
+        return False
+
     def is_handle(self, node: ast.expr) -> bool:
         """An open file, not a path: what a ScopedPath's own `open()` gives, or a FILE_CALLS
         opener's result (that call is checked where it is made), or a name holding one."""
@@ -704,7 +788,7 @@ class _Unit:
                 and self._from_raw(func.value)
             )
         if isinstance(node, ast.Attribute):
-            if node.attr in TENANT_FOLDERS and ast.unparse(node.value).endswith("tenant"):
+            if node.attr in TENANT_FOLDERS and self.is_tenant(node.value):
                 return True
             return node.attr == "parent" and self._from_raw(node.value)
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
@@ -719,10 +803,17 @@ class _Unit:
             return self.is_scoped(func.value)
         return self.is_scoped(value)
 
+    def _listed_raw(self, value: ast.expr) -> bool:
+        """An entry of what `value` lists is raw: what a raw folder (or a form) lists."""
+        func = value.func if isinstance(value, ast.Call) else None
+        if isinstance(func, ast.Attribute) and func.attr in {"iterdir", "glob", "rglob"}:
+            return self._from_raw(func.value)
+        return False
+
     def _bind(self, target: ast.expr, value: ast.expr, iterated: bool = False) -> bool:
         """Record what `target` holds when given `value`; True when that adds something."""
         scoped = self._listed(value) if iterated else self.is_scoped(value)
-        raw = not iterated and self.is_raw(value)
+        raw = self._listed_raw(value) if iterated else self.is_raw(value)
         result = not iterated and self._storage_path(value)
         form = None if iterated else self.form(value)
         if isinstance(target, ast.Name) and form is not None and target.id not in self.forms:
@@ -731,6 +822,10 @@ class _Unit:
         handle = not iterated and self.is_handle(value)
         if isinstance(target, ast.Name) and handle and target.id not in self.handles:
             self.handles.add(target.id)
+            return True
+        tenant = not iterated and self.is_tenant(value)
+        if isinstance(target, ast.Name) and tenant and target.id not in self.tenants:
+            self.tenants.add(target.id)
             return True
         if isinstance(target, ast.Name):
             before = (len(self.scoped), len(self.raw), len(self.results))
@@ -798,6 +893,12 @@ class _Unit:
 
     def uses(self) -> Iterator[tuple[int, str]]:
         for node in ast.walk(self.node):
+            if (
+                isinstance(node, ast.Attribute)
+                and node.attr in TENANT_FOLDERS
+                and self.is_tenant(node.value)
+            ):
+                yield node.lineno, f"reads the tenant's own folders ({node.attr})"
             if not isinstance(node, ast.Call):
                 continue
             name = self.paths.dotted(node.func)
