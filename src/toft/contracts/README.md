@@ -9,7 +9,7 @@ CLI and the console.
 |---|---|
 | `result.py` | `ExecutionResult`, `Status` and `RESULT_SCHEMA_VERSION`. |
 | `issue.py` | `Issue`: one warning or error in a result. |
-| `schema.py` | How every contract is read: `field_of`, `items_of`, `check_version` and `invalid_contract`. |
+| `schema.py` | How every contract is read: `field_of`, `enum_of`, `refuse_other_version` and `invalid_contract`. |
 
 `ErrorCategory` (from `toft.core.errors`) is exported here too, so a reader of results needs
 only `toft.contracts`.
@@ -27,6 +27,7 @@ Every call returns an `ExecutionResult`:
 | `report` | What the call did, as JSON values. Read-only. |
 | `warnings`, `errors` | `Issue`s: `code`, `message`, `hint` and `category`. |
 | `metrics` | Numbers about the run, such as `{"rows": 3}`. Read-only. |
+| `classification` | How sensitive the data the call gave is, or None when it gave none. |
 | `artifacts` | The ids of the artifacts the call touched. |
 
 ```python
@@ -77,19 +78,25 @@ except HandlerError as e:
 ```text
 True
 UNSUPPORTED_SCHEMA_VERSION
-This toft reads result schema version 1 only. A result from a newer toft needs that toft: upgrade this one to read it.
+This toft reads result schema version 1. A newer toft wrote this result: upgrade toft to read it.
 ```
+
+A result from an older schema version gets "An older toft wrote this result: read it with
+that toft." instead.
 
 - **Adding** a field with a default keeps the schema version: older readers ignore it, and
   newer readers give the default to documents without it.
 - **Removing** a field, or changing its type or what it means, needs a new schema version:
   bump the contract's constant (`RESULT_SCHEMA_VERSION`).
-- A document that is not what it says (a missing field, a wrong type, an unknown status or
-  category) is `INVALID_CONTRACT`. The message names the field and where it is, such as
-  ``result.warnings[0]: missing `message` ``, never the value read: a document can hold
-  anything, a secret too.
-- A new contract reads its fields with the helpers in `schema.py`, so every contract follows
-  the same rule.
+- A result that is not what it says (a missing field, a wrong type) is `INVALID_CONTRACT`.
+  The message names the field and where it is, such as ``result.warnings[0]: missing
+  `message` ``, never the value read: a result can hold anything, a secret too. The hint
+  says to run the call again, or to restore the catalog it came from.
+- A status or category this toft does not know is `INVALID_CONTRACT` too, with the hint to
+  upgrade toft: a newer toft may know more values.
+- A new contract reads its fields with the helpers in `schema.py` (`field_of` takes a type or
+  an annotation such as `dict[str, int | float]`; `enum_of` reads a `StrEnum`;
+  `refuse_other_version` checks the schema version), so every contract follows one rule.
 
 ## Tests
 

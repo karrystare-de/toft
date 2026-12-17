@@ -58,7 +58,10 @@ def test_the_reader_ignores_a_field_it_does_not_know():
         ({"code": "X"}, "missing `message`"),
         ({"code": 7, "message": "m"}, "`code` has the wrong type"),
         ({"code": "X", "message": "m", "hint": True}, "`hint` has the wrong type"),
-        ({"code": "X", "message": "m", "category": "SECRET-MARKER"}, "unknown category"),
+        (
+            {"code": "X", "message": "m", "category": "SECRET-MARKER"},
+            "`category` holds a value this toft does not know",
+        ),
     ],
 )
 def test_a_malformed_issue_is_an_invalid_contract_that_echoes_no_value(data, said):
@@ -70,4 +73,4 @@ def test_a_malformed_issue_is_an_invalid_contract_that_echoes_no_value(data, sai
     assert error.category is ErrorCategory.INVALID_INPUT
     assert error.message.startswith("result.errors[0]: ") and said in error.message
     assert error.hint
-    assert "SECRET-MARKER" not in f"{error.message} {error.hint}"
+    assert "SECRET-MARKER" not in f"{error.message} {error.hint} {error.__context__!r}"

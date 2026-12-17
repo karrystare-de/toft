@@ -1,33 +1,40 @@
-"""How every contract is read: typed fields, its schema version, and a refusal that never
-echoes a value it read. Every contract's reader shares these, so they all follow one rule:
-ignore a field you do not know, refuse a schema version you do not read."""
+"""How every contract is read: typed fields, known values, its schema version, and a refusal
+that never echoes a value it read. Every contract's reader uses these, so they all follow one
+rule: ignore a field you do not know, refuse a schema version you do not read."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from typing import Any
+from enum import StrEnum
+from typing import Any, Literal, overload
 
+from toft.core.config import matches_type
 from toft.core.errors import ErrorCategory, HandlerError
 
-_REGENERATE = "The document is damaged or was not written by toft; regenerate it."
 _REQUIRED: Any = object()  # no default: the field must be there
 
 
-def invalid_contract(where: str, what: str, hint: str = _REGENERATE) -> HandlerError:
+def _contract(where: str) -> str:
+    """The contract `where` is in: `result` for `result.errors[0]`."""
+    return where.split(".", 1)[0].split("[", 1)[0]
+
+
+def invalid_contract(where: str, what: str, hint: str | None = None) -> HandlerError:
     """`INVALID_CONTRACT` for `where` (`result.errors[0]`). `what` names a field, never its
-    value: a document can hold anything, a secret too."""
-    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_CONTRACT", f"{where}: {what}", hint)
+    value: a contract can hold anything, a secret too."""
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "INVALID_CONTRACT",
+        f"{where}: {what}",
+        hint
+        or f"This {_contract(where)} is not as toft wrote it: run the call again for a new one, "
+        "or restore the catalog it came from (toft backup restore NAME).",
+    )
 
 
-def field_of(
-    data: Any,
-    key: str,
-    kind: type | tuple[type, ...],
-    where: str,
-    default: Any = _REQUIRED,
-) -> Any:
-    """`data[key]` once it is a `kind` (a bool is never taken for an int), or `default` when
-    the key is missing. With no default, a missing key is refused."""
+def field_of(data: Any, key: str, kind: Any, where: str, default: Any = _REQUIRED) -> Any:
+    """`data[key]` once it matches `kind`, a type or an annotation such as `str | None` or
+    `dict[str, int | float]` (a bool is never taken for an int), or `default` when the key is
+    missing. With no default, a missing key is refused."""
     if not isinstance(data, dict):
         raise invalid_contract(where, "expected an object")
     if key not in data:
@@ -35,30 +42,52 @@ def field_of(
             raise invalid_contract(where, f"missing `{key}`")
         return default
     value = data[key]
-    if not _is(value, kind):
+    if not matches_type(value, kind):
         raise invalid_contract(where, f"`{key}` has the wrong type")
     return value
 
 
-def items_of(values: Iterable[Any], kind: type | tuple[type, ...], key: str, where: str) -> None:
-    """Refuse `values` (a list's items, or a dict's values) unless each one is a `kind`."""
-    if not all(_is(v, kind) for v in values):
-        raise invalid_contract(where, f"`{key}` holds an item of the wrong type")
+@overload
+def enum_of[E: StrEnum](data: Any, key: str, enum: type[E], where: str) -> E: ...
+@overload
+def enum_of[E: StrEnum](
+    data: Any, key: str, enum: type[E], where: str, *, optional: Literal[True]
+) -> E | None: ...
+def enum_of[E: StrEnum](
+    data: Any, key: str, enum: type[E], where: str, *, optional: bool = False
+) -> E | None:
+    """`data[key]` as a member of `enum`. An `optional` field may be missing or null (None).
+    A value the enum does not know is refused: a newer toft may know more values."""
+    if optional:
+        raw = field_of(data, key, str | None, where, None)
+    else:
+        raw = field_of(data, key, str, where)
+    if raw is None:
+        return None
+    try:
+        return enum(raw)
+    except ValueError:
+        pass  # refused below, outside the handler: the ValueError quotes the value
+    raise invalid_contract(
+        where,
+        f"`{key}` holds a value this toft does not know",
+        f"A newer toft may have written this {_contract(where)}: upgrade toft, then read it again.",
+    )
 
 
-def check_version(data: Any, expected: int, where: str, *, code: str, hint: str) -> None:
-    """Refuse a document whose `schema_version` is not `expected`, with `code` (`UNSUPPORTED`)
-    and `hint`, which says how to read it."""
+def refuse_other_version(data: Any, expected: int, where: str) -> None:
+    """Refuse a contract whose `schema_version` is not `expected` with
+    `UNSUPPORTED_SCHEMA_VERSION`, whose hint names the version this toft reads."""
     version = field_of(data, "schema_version", int, where)
-    if version != expected:
-        raise HandlerError(
-            ErrorCategory.UNSUPPORTED,
-            code,
-            f"{where} schema version {version} is not supported (this toft reads {expected})",
-            hint,
-        )
-
-
-def _is(value: Any, kind: type | tuple[type, ...]) -> bool:
-    kinds = kind if isinstance(kind, tuple) else (kind,)
-    return isinstance(value, kinds) and (bool in kinds or not isinstance(value, bool))
+    if version == expected:
+        return
+    if version > expected:
+        advice = f"A newer toft wrote this {where}: upgrade toft to read it."
+    else:
+        advice = f"An older toft wrote this {where}: read it with that toft."
+    raise HandlerError(
+        ErrorCategory.UNSUPPORTED,
+        "UNSUPPORTED_SCHEMA_VERSION",
+        f"{where} schema version {version} is not supported (this toft reads {expected})",
+        f"This toft reads {where} schema version {expected}. {advice}",
+    )

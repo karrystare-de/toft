@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from toft.contracts.schema import field_of, invalid_contract
+from toft.contracts.schema import enum_of, field_of
 from toft.core.errors import ErrorCategory, HandlerError
 
 
@@ -38,16 +38,9 @@ class Issue:
     @classmethod
     def from_dict(cls, data: Any, where: str = "issue") -> Issue:
         """Read an issue, ignoring fields it does not know; `where` names it in a refusal."""
-        raw = field_of(data, "category", (str, type(None)), where, None)
-        try:
-            category = None if raw is None else ErrorCategory(raw)
-        except ValueError:
-            raise invalid_contract(
-                where, "unknown category", f"Use one of: {', '.join(ErrorCategory)}."
-            ) from None
         return cls(
             code=field_of(data, "code", str, where),
             message=field_of(data, "message", str, where),
-            hint=field_of(data, "hint", (str, type(None)), where, None),
-            category=category,
+            hint=field_of(data, "hint", str | None, where, None),
+            category=enum_of(data, "category", ErrorCategory, where, optional=True),
         )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import traceback
 
 import pytest
 
@@ -10,6 +11,16 @@ from toft.contracts import RESULT_SCHEMA_VERSION, ErrorCategory, ExecutionResult
 from toft.core.errors import HandlerError
 
 RUN_ID = "01JFZ8Q4V6W7X8Y9Z0ABCDEFGH"
+
+
+def chain_text(error: BaseException) -> str:
+    """Everything the error and the errors chained to it say."""
+    text = ""
+    seen: BaseException | None = error
+    while seen is not None:
+        text += "".join(traceback.format_exception_only(seen)) + repr(seen.args)
+        seen = seen.__cause__ or seen.__context__
+    return text
 
 
 def a_partial_result() -> ExecutionResult:
@@ -21,6 +32,7 @@ def a_partial_result() -> ExecutionResult:
         warnings=(Issue("FILE_SKIPPED", "1 file was skipped", "Pass if_exists=replace."),),
         errors=(Issue("DISK_FULL", "the disk is full", "Free space.", ErrorCategory.RESOURCE),),
         metrics={"files": 1, "seconds": 0.25},
+        classification="internal",
         artifacts=("01JFZ8Q4V6W7X8Y9Z0ARTIFACT",),
     )
 
@@ -62,6 +74,7 @@ def test_a_result_round_trips_through_its_dict_and_json():
             }
         ],
         "metrics": {"files": 1, "seconds": 0.25},
+        "classification": "internal",
         "artifacts": ["01JFZ8Q4V6W7X8Y9Z0ARTIFACT"],
     }
     assert ExecutionResult.from_dict(data) == result
@@ -84,14 +97,10 @@ def test_a_result_starts_empty_and_at_this_schema_version():
         result.warnings,
         result.errors,
         dict(result.metrics),
+        result.classification,
         result.artifacts,
-    ) == (
-        {},
-        (),
-        (),
-        {},
-        (),
-    )
+    ) == ({}, (), (), {}, None, ())
+    assert result.to_dict()["classification"] is None
 
 
 def test_a_status_or_category_given_as_text_is_taken_as_its_enum():
@@ -141,8 +150,17 @@ def test_the_reader_gives_the_optional_fields_their_defaults():
     )
 
 
-@pytest.mark.parametrize("version", [0, 2, 99])
-def test_another_schema_version_is_refused_with_a_hint_naming_the_one_this_toft_reads(version):
+@pytest.mark.parametrize(
+    ("version", "advice"),
+    [
+        (2, "A newer toft wrote this result: upgrade toft to read it."),
+        (99, "A newer toft wrote this result: upgrade toft to read it."),
+        (0, "An older toft wrote this result: read it with that toft."),
+    ],
+)
+def test_another_schema_version_is_refused_with_a_hint_naming_the_one_this_toft_reads(
+    version, advice
+):
     data = {**a_partial_result().to_dict(), "schema_version": version}
 
     with pytest.raises(HandlerError) as caught:
@@ -152,7 +170,7 @@ def test_another_schema_version_is_refused_with_a_hint_naming_the_one_this_toft_
     assert error.code == "UNSUPPORTED_SCHEMA_VERSION"
     assert error.category is ErrorCategory.UNSUPPORTED
     assert f"schema version {version}" in error.message
-    assert "version 1" in error.hint
+    assert error.hint == f"This toft reads result schema version 1. {advice}"
 
 
 @pytest.mark.parametrize(
@@ -161,12 +179,13 @@ def test_another_schema_version_is_refused_with_a_hint_naming_the_one_this_toft_
         ({"schema_version": "1"}, "`schema_version` has the wrong type"),
         ({"schema_version": True}, "`schema_version` has the wrong type"),
         ({"run_id": None}, "`run_id` has the wrong type"),
-        ({"status": "SECRET-MARKER"}, "unknown status"),
+        ({"status": "SECRET-MARKER"}, "`status` holds a value this toft does not know"),
         ({"report": ["SECRET-MARKER"]}, "`report` has the wrong type"),
         ({"warnings": "SECRET-MARKER"}, "`warnings` has the wrong type"),
-        ({"metrics": {"rows": "SECRET-MARKER"}}, "`metrics` holds an item of the wrong type"),
-        ({"metrics": {"rows": True}}, "`metrics` holds an item of the wrong type"),
-        ({"artifacts": [7]}, "`artifacts` holds an item of the wrong type"),
+        ({"metrics": {"rows": "SECRET-MARKER"}}, "`metrics` has the wrong type"),
+        ({"metrics": {"rows": True}}, "`metrics` has the wrong type"),
+        ({"classification": ["SECRET-MARKER"]}, "`classification` has the wrong type"),
+        ({"artifacts": [7]}, "`artifacts` has the wrong type"),
     ],
 )
 def test_a_malformed_result_is_an_invalid_contract_that_echoes_no_value(change, said):
@@ -178,7 +197,7 @@ def test_a_malformed_result_is_an_invalid_contract_that_echoes_no_value(change, 
     error = caught.value
     assert error.code == "INVALID_CONTRACT"
     assert said in error.message and error.hint
-    assert "SECRET-MARKER" not in f"{error.message} {error.hint}"
+    assert "SECRET-MARKER" not in f"{error.message} {error.hint} {chain_text(error)}"
 
 
 def test_a_missing_required_field_or_a_bad_issue_names_where_it_is():

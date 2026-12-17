@@ -10,7 +10,7 @@ from types import MappingProxyType
 from typing import Any
 
 from toft.contracts.issue import Issue
-from toft.contracts.schema import check_version, field_of, invalid_contract, items_of
+from toft.contracts.schema import enum_of, field_of, refuse_other_version
 
 RESULT_SCHEMA_VERSION = 1
 
@@ -28,8 +28,9 @@ def _empty() -> Mapping[str, Any]:
 @dataclass(frozen=True, kw_only=True)
 class ExecutionResult:
     """What one call returned: its run, its status, a report, its warnings and errors, its
-    metrics and the ids of the artifacts it touched. Mappings are read-only copies, so a
-    result never changes after the fact (and is not hashable)."""
+    metrics, the classification of the data it gave (None when it gave none) and the ids of
+    the artifacts it touched. Mappings are read-only copies, so a result never changes after
+    the fact (and is not hashable)."""
 
     run_id: str
     operation: str
@@ -38,6 +39,7 @@ class ExecutionResult:
     warnings: tuple[Issue, ...] = ()
     errors: tuple[Issue, ...] = ()
     metrics: Mapping[str, int | float] = field(default_factory=_empty)
+    classification: str | None = None
     artifacts: tuple[str, ...] = ()
     schema_version: int = RESULT_SCHEMA_VERSION
 
@@ -56,6 +58,7 @@ class ExecutionResult:
             "warnings": [w.to_dict() for w in self.warnings],
             "errors": [e.to_dict() for e in self.errors],
             "metrics": dict(self.metrics),
+            "classification": self.classification,
             "artifacts": list(self.artifacts),
         }
 
@@ -64,33 +67,17 @@ class ExecutionResult:
         """Read a result, ignoring fields it does not know. Another schema version is
         `UNSUPPORTED_SCHEMA_VERSION`; a malformed one is `INVALID_CONTRACT`."""
         w = "result"
-        check_version(
-            data,
-            RESULT_SCHEMA_VERSION,
-            w,
-            code="UNSUPPORTED_SCHEMA_VERSION",
-            hint=f"This toft reads result schema version {RESULT_SCHEMA_VERSION} only. "
-            "A result from a newer toft needs that toft: upgrade this one to read it.",
-        )
-        try:
-            status = Status(field_of(data, "status", str, w))
-        except ValueError:
-            raise invalid_contract(
-                w, "unknown status", f"Use one of: {', '.join(Status)}."
-            ) from None
-        metrics = field_of(data, "metrics", dict, w, {})
-        items_of(metrics.values(), (int, float), "metrics", w)
-        artifacts = field_of(data, "artifacts", list, w, [])
-        items_of(artifacts, str, "artifacts", w)
+        refuse_other_version(data, RESULT_SCHEMA_VERSION, w)
         return cls(
             run_id=field_of(data, "run_id", str, w),
             operation=field_of(data, "operation", str, w),
-            status=status,
-            report=field_of(data, "report", dict, w, {}),
+            status=enum_of(data, "status", Status, w),
+            report=field_of(data, "report", dict[str, Any], w, {}),
             warnings=_issues(data, "warnings", w),
             errors=_issues(data, "errors", w),
-            metrics=metrics,
-            artifacts=tuple(artifacts),
+            metrics=field_of(data, "metrics", dict[str, int | float], w, {}),
+            classification=field_of(data, "classification", str | None, w, None),
+            artifacts=tuple(field_of(data, "artifacts", list[str], w, [])),
         )
 
 
