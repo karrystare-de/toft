@@ -286,3 +286,50 @@ def test_a_handler_without_a_name_is_refused():
 def test_a_good_name_takes_digits_and_underscores():
     d = Dispatcher(None, {}, NullRunStore())
     d.register(ModuleSpec("y", ModuleConfig, (handler(name="y.fetch_all2"),)))
+
+
+# -- the module's doctor: what `toft doctor` runs ----------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class DoctorParams(Params):
+    repair: bool = field(default=False, metadata={"help": "Fix what it finds."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class NeedsParams(Params):
+    name: str = field(metadata={"help": "A name."})
+
+
+def test_a_module_names_its_doctor():
+    doc = handler("a.doctor", "a", params_cls=DoctorParams)
+    d = Dispatcher(None, {}, NullRunStore())
+    d.register(ModuleSpec("a", ModuleConfig, (Echo, doc), doctor="a.doctor"))
+    (spec,) = d.modules()
+    assert spec.doctor == "a.doctor"
+    assert ModuleSpec("b", ModuleConfig, ()).doctor is None  # most modules have none
+
+
+def test_a_doctor_that_is_not_one_of_the_modules_operations_is_refused():
+    e = refused(ModuleSpec("a", ModuleConfig, (Echo,), doctor="a.doctor"), "DOCTOR_UNKNOWN")
+    assert "'a.doctor'" in e.message and "a.echo" in e.hint
+
+
+@pytest.mark.parametrize(
+    ("attrs", "why"),
+    [
+        ({"safety_tier": "S1"}, "S0"),
+        ({"runs_in": "runtime"}, "main"),
+        ({"child_only": True}, "child-only"),
+        ({"hidden": True}, "hidden"),
+        ({"params_cls": NeedsParams}, "`name`"),
+    ],
+)
+def test_a_doctor_toft_doctor_could_not_run_as_is_is_refused(attrs, why):
+    """`toft doctor` runs each doctor with no params, in main and offline, in an archived
+    tenant too: a doctor is S0, runs in main, is on the CLI, and every param has a default."""
+    doc = handler("a.doctor", "a", **attrs)
+    d = Dispatcher(None, {}, NullRunStore())
+    e = refused(ModuleSpec("a", ModuleConfig, (doc,), doctor="a.doctor"), "DOCTOR_INVALID", d)
+    assert "a.doctor" in e.message and why in e.message
+    assert d.modules() == []

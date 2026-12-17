@@ -74,6 +74,11 @@ class ModuleSpec:
     # shortcut word (one of SHORTCUT_WORDS) -> what it stands for: the module that keeps what
     # it names fills it (artifacts `@last`, runs `@last-run`); one module fills each word
     shortcuts: Mapping[str, Shortcut] = MappingProxyType({})
+    # its doctor: one of its own operations that tests the module's setup and lists each
+    # finding as a warning whose hint is its fix. `toft doctor` runs every module's with no
+    # params, so it is S0, runs in main, is on the CLI and takes only params with defaults
+    # (DOCTOR_UNKNOWN, DOCTOR_INVALID otherwise)
+    doctor: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "scope", self.scope or self.name)

@@ -222,6 +222,7 @@ class Dispatcher:
                         "Give each handler a unique `<module>.<operation>` name.",
                     )
                 names.add(h.name)
+            _check_doctor(spec)  # once its handlers passed: it reads what they declare
             self._specs[spec.name] = spec
             self._ops.update({h.name: h for h in spec.handlers})
 
@@ -972,6 +973,45 @@ def _not_a_handler_context(module: str) -> HandlerError:
         "Dispatch a child call (or plan one) from a handler, through its own context: "
         "self.context.dispatch(operation, ...).",
     )
+
+
+def _check_doctor(spec: ModuleSpec) -> None:
+    """DOCTOR_UNKNOWN or DOCTOR_INVALID for a doctor `toft doctor` could not run as it runs
+    every doctor: with no params, in main and offline, in an archived tenant too, and as the
+    command the CLI shows."""
+    if spec.doctor is None:
+        return
+    handlers = {h.name: h for h in spec.handlers}
+    doctor = handlers.get(spec.doctor)
+    if doctor is None:
+        raise _internal(
+            "DOCTOR_UNKNOWN",
+            f"module {spec.name!r} names its doctor {spec.doctor!r}, which is none of its "
+            "operations",
+            f"Name one of its own operations ({', '.join(sorted(handlers)) or 'none yet'}), "
+            "or leave `doctor` out.",
+        )
+    required = [
+        f.name
+        for f in dataclasses.fields(doctor.params_cls)
+        if f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING
+    ]
+    why = [
+        *([f"it is {doctor.safety_tier}, not S0"] if doctor.safety_tier != "S0" else []),
+        *([f"it runs in a {doctor.runs_in}, not in main"] if doctor.runs_in != "main" else []),
+        *(["it is child-only"] if doctor.child_only else []),
+        *(["it is hidden"] if doctor.hidden else []),
+        *([f"`{name}` has no default" for name in required]),
+    ]
+    if why:
+        raise _internal(
+            "DOCTOR_INVALID",
+            f"{spec.doctor} can't be run by toft doctor: {'; '.join(why)}",
+            "toft doctor runs every doctor with no params, in main and offline, in an archived "
+            "tenant too: make it S0 and runs_in='main', shown on the CLI, with a default for "
+            "every param (a fix is asked for with one, such as `repair`, which it refuses "
+            "itself where it may not write).",
+        )
 
 
 def _check_handler(h: type[Handler], module: str) -> None:
