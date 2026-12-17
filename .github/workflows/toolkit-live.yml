@@ -191,7 +191,7 @@ jobs:
           # The server takes a while to start; it runs with no authentication, so there is no
           # wrong password to try.
           LIVE_WAIT=180 bash toolkit/template/live.sh trino 0 --all
-      - name: Database utilities (charsetcheck, dbspace, ddldump, explain, grantdiff)
+      - name: Database utilities (charsetcheck, dbspace, ddldump, explain, grantdiff, invalidobjects)
         env:
           PG_URL: postgresql://postgres@127.0.0.1:5432/demo
           MY_URL: mysql://root@127.0.0.1:3306/kit
@@ -244,7 +244,9 @@ jobs:
             table=orders; [ "$engine" = MS ] && table=dbo.orders
             bash toolkit/template/live.sh explain 0 --sql "select * from $table where id = 1"
             bash toolkit/template/live.sh explain 2 --sql "drop table $table"
-            bash toolkit/template/live.sh grantdiff 1 --a kit_a --b kit_b
+            # Exit 1 is also what an unexpected error gives: check the code too.
+            out=$(bash toolkit/template/live.sh grantdiff 1 --a kit_a --b kit_b --json)
+            grep -q '"DIFFERENT"' <<< "$out"
             bash toolkit/template/live.sh grantdiff 0 --a kit_a --b kit_a
             CHARSETCHECK_PASSWORD=wrong bash toolkit/template/live.sh charsetcheck 3
             DBSPACE_PASSWORD=wrong bash toolkit/template/live.sh dbspace 3
@@ -252,6 +254,9 @@ jobs:
           grep -q 'CREATE TABLE "public"."orders"' "$RUNNER_TEMP/ddl-PG/public/table/orders.sql"
           grep -qi 'CREATE TABLE `orders`' "$RUNNER_TEMP/ddl-MY/kit/table/orders.sql"
           grep -q 'CREATE TABLE \[dbo\].\[orders\]' "$RUNNER_TEMP/ddl-MS/dbo/table/orders.sql"
+          # Only Oracle keeps invalid objects: PostgreSQL is refused before any query.
+          INVALIDOBJECTS_URL=$PG_URL INVALIDOBJECTS_PASSWORD=$PG_PW \
+            bash toolkit/template/live.sh invalidobjects 2
 
   nosql:
     name: Toolkit live runs (NoSQL)
@@ -635,10 +640,16 @@ jobs:
           GRPC_TARGET=localhost:50052 GRPC_TOKEN=kit-token bash toolkit/template/live.sh grpc 2
           # Stop the servers: a running `uv run` holds the uv cache that setup-uv prunes.
           pkill -f live_grpc_server.py || true
-      - name: Alerts (filewatch)
+      - name: Alerts (filewatch, heartbeat)
         env:
           FILEWATCH_WEBHOOK_URL: http://127.0.0.1:8081/post
         run: |
+          hb="$RUNNER_TEMP/hb/alive.json"
+          bash toolkit/template/live.sh heartbeat 0 --once --file "$hb" --url http://127.0.0.1:8081/get
+          bash toolkit/template/live.sh heartbeat 0 --file "$hb" --sqlite "$RUNNER_TEMP/hb/ops.db" \
+            --every 1s --duration 3
+          python3 -c "import json, sys; assert json.load(open(sys.argv[1]))['beat'] >= 2" "$hb"
+          bash toolkit/template/live.sh heartbeat 1 --once --url http://127.0.0.1:8081/status/500
           drop="$RUNNER_TEMP/drop" && mkdir -p "$drop"
           bash toolkit/template/live.sh filewatch 1 "$drop/*.csv" --by 00:00 --once
           echo a > "$drop/today.csv" && touch -d '-1 min' "$drop/today.csv"

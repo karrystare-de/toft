@@ -33,6 +33,7 @@ utils = [
     "google-auth>=2.30,<3",
     "openpyxl>=3.1,<4",
     "oracledb>=3.4,<27",
+    "pillow>=11.0,<13",
     "psycopg[binary]>=3.2,<4",
     "pyarrow>=17,<27",
     "pymssql>=2.3,<3",

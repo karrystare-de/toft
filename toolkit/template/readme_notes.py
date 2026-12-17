@@ -759,4 +759,71 @@ UTIL_NOTES: dict[str, list[str]] = {
         "**Secrets:** HAR files hold live cookies and tokens. They are hidden in the output, "
         "but treat the file itself like a password and delete it when done.",
     ],
+    "hashverify": [
+        "**Both ends:** run `write` before sending a folder, send SHA256SUMS with it (or "
+        "separately), and run `check` where it lands.",
+        "**Other tools' manifests work:** `sha256sum`, `md5sum`, BSD `shasum -a 256 --tag` and "
+        "PowerShell output saved as `hash *path` lines.",
+        "**Extra files** (in the folder but not in the manifest) are a warning, not a failure.",
+    ],
+    "heartbeat": [
+        "**Targets:** a JSON file rewritten atomically (`name`, `host`, `pid`, `beat`, "
+        "`time`), a URL pinged with GET, HEAD or POST (the beat as JSON), and a SQLite row per "
+        "name that counts beats. Use any mix.",
+        "**The other end:** healthchecks.io, Uptime Kuma push monitors and Cronitor alert "
+        "when pings stop; for the file, `filewatch --stale` does the same.",
+        "**Failures** are logged per beat and the next beat is tried; the run fails only "
+        "when no beat reached any target. The ping URL is secret and never printed.",
+    ],
+    "httpbench": [
+        "**Percentiles** use the nearest-rank method over successful round trips (any status "
+        "code); connection errors count as failures but not in latency.",
+        "**Pass limits:** by default any failed request (connection error or status 400 and "
+        "above) fails the run; `--max-errors 0.01` allows 1%. `--max-p95-ms` fails a slow run.",
+        "**Limits:** at most 100,000 requests and 200 workers, from one machine. Only test "
+        "services you own or are allowed to test.",
+    ],
+    "httptrace": [
+        "**Reading the timings:** a slow `dns` points at the resolver (try dnscheck), a slow "
+        "`connect` at the network path, a slow `tls` at the server or a TLS-inspecting proxy, "
+        "and a slow `first_byte` at the application itself.",
+        "**Proxies:** it uses HTTPS_PROXY, HTTP_PROXY and NO_PROXY like curl does. "
+        "`HTTPTRACE_PROXY=none` goes direct, to compare the two paths.",
+        "**Secrets:** Authorization, Cookie and token headers are sent but never shown; "
+        "response cookies show their names only.",
+    ],
+    "iamwhoami": [
+        "**Credentials:** the usual chain of each cloud: AWS variables, profiles, SSO and "
+        "roles; Azure variables, managed identity or `az login`; GCP "
+        "`GOOGLE_APPLICATION_CREDENTIALS`, `gcloud auth application-default login` or the "
+        "metadata server. Tokens and keys are never printed.",
+        "**Probes:** AWS tries three read-only calls (account alias, list buckets, list "
+        "regions); Azure lists the subscriptions; GCP asks `testIamPermissions` on the project "
+        "which of six common permissions you hold.",
+        "**Exit codes:** with no cloud named, clouds without credentials are skipped and the "
+        "run fails only when none answer; a named cloud's failure is the exit code.",
+    ],
+    "imageshrink": [
+        "Copies go to `-o`; originals change only with `--in-place`. Phone photos are turned"
+        " upright before EXIF (camera, time, GPS) is removed, so they do not end up sideways.",
+        "Colour profiles are kept. Transparent images saved as JPEG get a white background."
+        " Animated GIFs are left alone.",
+    ],
+    "invalidobjects": [
+        "**Oracle only.** Other engines do not keep compiled objects in an invalid state.",
+        "**The script is for a person to run:** types first, then package specs and stand-alone "
+        "code, then package bodies (`COMPILE BODY`), views and triggers. Objects with no "
+        "`ALTER ... COMPILE` are listed as comments.",
+    ],
+    "javacheck": [
+        "**Where it looks:** JAVA_HOME, the `java` on PATH (links followed to the real JDK), "
+        "`/usr/lib/jvm`, `/Library/Java/JavaVirtualMachines`, `C:\\Program Files\\Java` and "
+        "other vendor folders, SDKMAN and `~/.jdks`, plus `JAVACHECK_DIRS`.",
+        "**Truststore:** read with that JDK's own `keytool -list -rfc`, so JKS and PKCS12 both "
+        "work. The password goes to keytool through an environment variable, never the command "
+        "line; `changeit` (Java's published default) is used when `JAVACHECK_STOREPASS` is "
+        "empty.",
+        '**Corporate CA:** `--find "Corp Root"` exits 1 when no CA\'s name or alias contains '
+        "the text, so it works as a check in scripts.",
+    ],
 }

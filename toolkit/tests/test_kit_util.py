@@ -420,3 +420,22 @@ def test_a_placeholder_names_the_key_to_edit():
 )  # fmt: skip
 def test_secret_name_knows_the_names_that_carry_secrets(name, secret):
     assert ku.secret_name(name) is secret
+
+
+def test_header_pairs_reads_name_value_and_scrubs_credentials():
+    report = ku.Report()
+    headers = ku.header_pairs(
+        ["Authorization: Bearer tok-abcdefgh1", "X-Api-Key: key-12345678", "Accept: text/html"],
+        report,
+    )
+    assert headers == {"Authorization": "Bearer tok-abcdefgh1", "X-Api-Key": "key-12345678",
+                       "Accept": "text/html"}  # fmt: skip
+    assert {"Bearer tok-abcdefgh1", "tok-abcdefgh1", "key-12345678"} <= set(report.secrets)
+    assert "text/html" not in report.secrets
+
+
+@pytest.mark.parametrize("item", ["no colon here", ": value only"])
+def test_header_pairs_refuses_what_it_cannot_read(item):
+    with pytest.raises(ku.UtilError) as caught:
+        ku.header_pairs([item], ku.Report(), "BAD_SETTING")
+    assert caught.value.code == "BAD_SETTING" and "Name: value" in caught.value.hint

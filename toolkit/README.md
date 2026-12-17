@@ -323,6 +323,14 @@ when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
 | `grantdiff` | Compare the grants of two users or roles, on one database or two. | check |
 | `graphqltry` | Introspects a GraphQL endpoint to list its queries, mutations and their arguments, and runs a query with variables and your token. | check |
 | `harreplay` | Replays a request saved from the browser's network tab (a HAR file), optionally against another host, and compares the status and size with the recording. | check |
+| `hashverify` | Write a SHA-256 (or MD5, SHA-1, SHA-512) manifest for a folder, check files against one, or hash a single file. | oneshot |
+| `heartbeat` | Proves a host or job is alive: on an interval it rewrites a heartbeat file, pings a URL (healthchecks.io, Uptime Kuma push, any webhook) or updates a SQLite row. | server |
+| `httpbench` | A small load test: N requests at a set concurrency, with p50, p95 and p99 latency, requests per second, status counts and errors, and optional pass limits. | check |
+| `httptrace` | Make one HTTP(S) request and time each step (DNS, connect, proxy, TLS, first byte, download), following redirects, with headers shown and proxies honoured. | check |
+| `iamwhoami` | Who your credentials are on AWS, Azure and GCP (account, role, tenant, project) and a few read-only permission probes. | check |
+| `imageshrink` | Resizes and recompresses the images in a folder for email or the web, turns them upright and strips EXIF data such as GPS location, writing copies unless told otherwise. | oneshot |
+| `invalidobjects` | Oracle invalid objects with their compile errors, and a recompile script. | check |
+| `javacheck` | Installed JDKs and JREs, JAVA_HOME and the PATH java, and the truststore: certificate count, expired or expiring CAs, and whether your CA is in it. | oneshot |
 
 ## Adding a kit
 

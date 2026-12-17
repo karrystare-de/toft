@@ -54,6 +54,10 @@ _FALSE = ("0", "false", "no", "off")
 _SECRET_NAME = re.compile(r"(password|passwd|pwd|secret|token|apikey|accountkey|accesskey|sig)$")
 # Headers whose whole value is a credential, whatever their name ends with.
 _SECRET_HEADERS = ("authorization", "proxyauthorization", "cookie", "setcookie")
+# Schemes before a credential in a header value: "Bearer X" makes X a secret too.
+_AUTH_SCHEMES = frozenset(
+    {"basic", "bearer", "token", "digest", "negotiate", "ntlm", "apikey", "key", "ssws", "dpop"}
+)
 # key=value pairs in a connection string or a query string; a query may follow a path
 # with no scheme, as in md:shop?motherduck_token=...
 _PAIR = re.compile(r"""(?:^|[;\s&?])([A-Za-z][\w.\- ]*?)\s*=\s*('[^']*'|"[^"]*"|[^;\s&]+)""")
@@ -171,6 +175,26 @@ def clip(text: str, secrets: Sequence[str], limit: int = 200) -> str:
 def failure_reason(exc: BaseException, secrets: Sequence[str] = ()) -> str:
     """'<Type>: <first line>' of a non-fatal failure, for a warning; scrubbed, then cut."""
     return clip(f"{type(exc).__name__}: {exc}", secrets)
+
+
+def header_pairs(items: Sequence[str], report: Report, code: str = "BAD_INPUT") -> dict[str, str]:
+    """HTTP headers given as 'Name: value', one per item (each --header). The value of a
+    header whose name carries a secret (see secret_name) is scrubbed, and so is the credential
+    after an auth scheme: an error may echo either."""
+    headers: dict[str, str] = {}
+    for item in items:
+        name, sep, value = item.partition(":")
+        if not sep or not name.strip():
+            raise bad_input(code, f"Cannot read the header {name.strip()[:40]!r}.",
+                            "Write each header as 'Name: value'.")  # fmt: skip
+        name, value = name.strip(), value.strip()
+        headers[name] = value
+        if secret_name(name):
+            report.add_secret(value)
+            scheme, _, credential = value.partition(" ")
+            if scheme.lower() in _AUTH_SCHEMES and credential.strip():
+                report.add_secret(credential.strip())
+    return headers
 
 
 def network_hint(*settings: str) -> str:
