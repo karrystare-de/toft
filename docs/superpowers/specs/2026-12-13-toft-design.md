@@ -581,7 +581,7 @@ toft code a module or plugin may import.
     bring files in or send them out: `storage.copy_in`'s source, `files.fetch_*(outside=)`,
     `vault.export` / `vault.import`, backup's `dir`, a file added to the knowledge base or
     captured (`docs`), `.ics` import (`schedule`) and an SQLite profile's database file
-    (`db`). The checker holds that list.
+    (`db`) *(owner)*. The checker holds that list.
   - **`ScopedPath` stays in main.** It is not a contract type: a ticket still carries the real
     paths storage resolved, as today, so no contract changes. `FileSource` and `FileTarget`
     keep their `scope`, `dir` and `name` params; what changes is that storage returns a
@@ -728,7 +728,7 @@ A plugin's light part (everything outside `types/`) imports with only `toft` ins
   - **A personal session reads no tenant.**
 - **Global:** the view across personal and every tenant, for what is useful to see together.
   It is read-only and shows metadata only: each tenant appears by its own name, but never the name or content of anything inside it
-  *(call)*. Global has
+  *(owner)*. Global has
   no knowledge base and no graph, only counts per level.
 
 ### Promote
@@ -744,7 +744,7 @@ Promote copies something the owner wrote from a tenant to personal.
     IP addresses and hostnames.
 
   Each finding names the item, the line and what matched; a credential finding names only
-  its kind (a key, a token, a password), never the text *(call)*. The owner edits the copy or drops
+  its kind (a key, a token, a password), never the text *(owner)*. The owner edits the copy or drops
   the item; nothing is copied while a finding is open.
 - **The owner confirms.** `promote(items, dry_run=True)` is the default in a terminal and in
   the console: it lists what would be copied and every finding. The copy needs
@@ -830,7 +830,7 @@ to one tenant, an environment, and the jobs it started.
   notebook, say), and `toft.init("@last")` takes the tenant's most recent one. A plain
   `toft.init()` with nothing to resume opens a fresh session.
 - **Expiry.** A session expires after 12 hours without a call *(owner)*; a running job keeps
-  it alive. An expired session can't be resumed (`SESSION_EXPIRED` *(call)*, hint: `toft.init()`
+  it alive. An expired session can't be resumed (`SESSION_EXPIRED` *(owner)*, hint: `toft.init()`
   opens a fresh one). The next `toft.init()`, the console or
   Doctor finishes it the same way.
 - **Jobs outlive the kernel that started them *(owner)*.** A worker writes its result
@@ -1342,7 +1342,7 @@ plugin's light part, and goes through the normal gates.
   - `EXECUTOR_EXISTS`: a second module tried to provide the executor;
   - `NOT_A_RUNTIME_OPERATION`: `child` was given an operation that runs only in main.
     Dataset's lake reads and writes run in main and are also marked runnable as a job's
-    planned children (ADR 0004), so `child` accepts them *(call)*;
+    planned children (ADR 0004), so `child` accepts them *(owner)*;
   - `PLAN_WRITE_IN_DRY_RUN`: `ask` was given `write=True` in a dry run or explain;
   - `ASK_NOT_READ_ONLY`: `ask` was given an operation whose safety tier is not S0. The hint
     says to plan it with `defer`. (`profile` fetches `vault.secret` itself, whatever its
@@ -3082,7 +3082,7 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
   called from main: a notebook reads a lake table into Arrow and saves Arrow back without a
   worker start. deltalake is installed in main for this, and only dataset imports it. In a
   runtime they are a job's step (see "In a runtime"). This changes what was built. `show`
-  and `history` run in main the same way, so the Lakes screen starts no job *(call)*.
+  and `history` run in main the same way, so the Lakes screen starts no job *(owner)*.
 - `tables(lake=None)`: the lakes' folders that hold a Delta log (`storage.list(kind=lake)`,
   `storage.path`), joined with their `lake_table` artifacts.
 - `annotate(table, note)`: a note kept with the table, shown by `dataset.show`.
@@ -5021,7 +5021,7 @@ can, otherwise in their own runtime.
   Storage screen (screen 33). Its terminal is off (`ServerApp.terminals_enabled=False`), because a
   terminal in main could install packages and break what toft fixed. The console's Notebooks
   screen embeds it, with the jobs sidebar beside it.
-- **Embedding *(call)*.** The console starts JupyterLab with a token of its own and serves it
+- **Embedding *(owner)*.** The console starts JupyterLab with a token of its own and serves it
   through the console's address, so the console's token and Host and Origin validation
   cover it; only the console may frame it (`frame-ancestors`).
 - **VS Code.** `notebook.open --vscode` (and a console button) opens the tenant's `notebooks`
@@ -5375,9 +5375,9 @@ was built (Task 21b)").
 - **CI runs the full suite on every PR**, the end-to-end job included. Locally, run only the
   affected tests (`-m "not integration and not e2e"`); `pytest -m e2e` runs on its own.
 
-## Settled while writing the tickets *(calls, 2026-12-17)*
+## Settled while writing the tickets *(owner, 2026-12-17)*
 
-Writing the tickets raised these questions; each answer is a call the owner can change.
+Writing the tickets raised these questions; the owner accepted each answer.
 
 - **Trash and artifacts.** Trashing a document (or any artifact's item) sets the artifact's
   status to `trashed`: it is hidden, its links stay, and restoring brings it back. When the
