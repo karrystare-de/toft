@@ -8,12 +8,11 @@ from __future__ import annotations
 
 import json
 import re
-from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from toft.core.ages import parse_age
+from toft.core.ages import parse_moment, stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import personal_read_only
@@ -31,7 +30,6 @@ from toft.runs.catalog import (
     RunStatus,
     TreeRow,
     end_session,
-    iso,
     log_cutoff,
     status_of,
     utc_now,
@@ -125,15 +123,7 @@ def _where(text: str) -> tuple[str, str]:
 
 
 def _since(text: str) -> str:
-    with suppress(HandlerError):
-        return iso(datetime.now(UTC) - parse_age(text, "since"))
-    try:
-        return iso(datetime.fromisoformat(text))  # no zone: local time
-    except (ValueError, OverflowError, OSError):  # past the calendar in UTC, or the OS's
-        raise _invalid(
-            "`since` is neither an age nor a time",
-            "Use an age like 1h or 2d, or an ISO time like 2026-12-01 or 2026-12-01T09:30.",
-        ) from None
+    return stamp(parse_moment(text, "since"))
 
 
 def _duration(row: RunRow, status: str) -> str | None:

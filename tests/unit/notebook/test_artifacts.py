@@ -130,3 +130,14 @@ def test_a_notebook_whose_name_is_written_decomposed_is_a_warning(d, lab, starte
     (warning,) = result.warnings
     assert warning.message.startswith(f"{decomposed}: left out of the notebooks")
     assert warning.hint
+
+
+def test_search_and_the_graph_find_a_notebook_like_any_artifact(d, lab, started):
+    notebook(started, "q3/forecast.ipynb")
+    ok(d.dispatch("notebook.start"))
+    hits = ok(d.dispatch("artifacts.search", text="forecast"))["artifacts"]
+    assert [(h["type"], h["name"], h["snippet"]) for h in hits] == [
+        ("notebook", "q3/forecast.ipynb", "q3/**forecast**.ipynb")
+    ]
+    nodes = ok(d.dispatch("artifacts.graph", type="notebook"))["nodes"]
+    assert [(n["id"], n["name"]) for n in nodes] == [(hits[0]["id"], "q3/forecast.ipynb")]

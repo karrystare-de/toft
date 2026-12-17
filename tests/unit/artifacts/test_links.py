@@ -49,7 +49,7 @@ def test_a_run_of_this_level_is_a_target(s):
     run_id = as_(s, "maker", "artifacts.register", type="note", name="d").run_id
     ok(s.dispatch("artifacts.link", source=a, type="produced_by", target=f"run:{run_id}"))
     (row,) = ok(s.dispatch("artifacts.related", id=a))["links"]
-    assert (row["id"], row["kind"], row["name"]) == (f"run:{run_id}", "run", "maker.call")
+    assert (row["id"], row["end_type"], row["name"]) == (f"run:{run_id}", "run", "maker.call")
     err(s.dispatch("artifacts.link", source=a, type="produced_by", target="run:ZZZZ"),
         "RUN_NOT_FOUND")  # fmt: skip
     e = err(s.dispatch("artifacts.link", source=a, type="supersedes", target=f"run:{run_id}"),
@@ -93,6 +93,31 @@ def test_unlink_takes_a_link_id(s):
     assert ok(s.dispatch("artifacts.related", id=a))["links"] == []
     e = err(s.dispatch("artifacts.unlink", link_id=link), "LINK_NOT_FOUND")
     assert "toft artifacts related" in e.hint
+
+
+def test_a_personal_link_is_named_personal_and_read_only_from_a_tenant(s):
+    """`related` and `graph` name a link personal's catalog keeps `personal:<link_id>`; from a
+    tenant it is read-only, as every personal artifact is. In personal's own session the
+    prefix names its own."""
+    with Session("personal") as p:  # personal's own session, apart from the current one
+        x, y = reg(p, "plum notes", "note"), reg(p, "plum tips", "note")
+        link = ok(p.dispatch("artifacts.link", source=x, type="related_to", target=y))["link_id"]
+        mine = reg(s, "plum report")
+        ours = ok(
+            s.dispatch("artifacts.link", source=mine, type="references", target=f"personal:{x}")
+        )
+        lines = ok(s.dispatch("artifacts.related", id=f"personal:{x}"))["links"]
+        assert {(r["link_id"], r["id"]) for r in lines} == {
+            (f"personal:{link}", f"personal:{y}"),
+            (ours["link_id"], mine),  # the tenant's own link to it
+        }
+        graphed = {x["id"] for x in ok(s.dispatch("artifacts.graph"))["links"]}
+        assert graphed == {f"personal:{link}", ours["link_id"]}
+        for given in (f"personal:{link}", f"personal:{link[:20]}"):
+            e = err(s.dispatch("artifacts.unlink", link_id=given), "PERSONAL_READ_ONLY")
+            assert "personal session" in e.hint
+        ok(p.dispatch("artifacts.unlink", link_id=f"personal:{link}"))
+        assert ok(p.dispatch("artifacts.related", id=x))["links"] == []
 
 
 def test_unlinking_a_supersedes_link_makes_the_target_active_again(s):

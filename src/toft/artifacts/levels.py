@@ -6,7 +6,11 @@ tenant) the prefix names its own. A personal session reads no tenant: nothing he
 Resolving a reference (`resolve`) takes an id, a unique first part of one, or a unique name
 (in any case), and gives a `Found`: the row and whether it is personal's, read from a tenant.
 Such an artifact is reported with `personal:` before its id and its name, so what a report
-shows can be passed back to any field as it is."""
+shows can be passed back to any field as it is.
+
+A tenant reads personal's catalog read-only, so it never brings an older one up to date: a
+call from a tenant then leaves personal out, with one warning (CATALOG_OUTDATED) that names
+the command which does (`UPGRADE`); only a reference to a personal artifact stops with it."""
 
 from __future__ import annotations
 
@@ -15,18 +19,35 @@ from typing import Any
 
 from toft.artifacts.catalog import MAIN, ArtifactCatalog, ArtifactRow
 from toft.artifacts.fields import invalid, name_key, shown
+from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.personal import PERSONAL, personal_read_only
 from toft.core.tenant import TenantContext, toft_home
-from toft.dispatch import Tenant
+from toft.dispatch import Level, Tenant
 
 PREFIX = "personal:"
 RUN = "run:"
+# opens personal's catalog where it can be written, which brings it up to date
+UPGRADE = f"toft --tenant {PERSONAL} artifacts doctor"
+UNREAD = "unread"  # the status of a link's end a call could not read (personal left out)
 
 
 def personal_part(ref: str) -> str | None:
     """What follows `personal:` in `ref`, or None when it names no personal artifact."""
     return ref[len(PREFIX) :] if ref.startswith(PREFIX) else None
+
+
+def as_seen(end: str, personal: bool) -> str:
+    """A link's end, kept in personal's catalog when `personal`, as a tenant names it, with
+    `personal:` before it: an artifact's id, or a run's (`personal:run:<id>`), which is in
+    personal's run history, not the tenant's."""
+    return f"{PREFIX}{end}" if personal and not end.startswith(PREFIX) else end
+
+
+def is_run(ref: str) -> bool:
+    """Whether a link's end names a run (`run:<id>`), the call's own or, from a tenant,
+    personal's (`personal:run:<id>`): never a node of the graph."""
+    return ref.startswith((RUN, PREFIX + RUN))
 
 
 @dataclass(frozen=True)
@@ -67,7 +88,8 @@ class Found:
 @dataclass(frozen=True)
 class Where:
     """Where a reference points: the catalog to look in (None when that level has none yet),
-    the reference there, and whether it is personal's, read from a tenant."""
+    the reference there (empty for a whole catalog), and whether it is personal's, read from
+    a tenant."""
 
     catalog: ArtifactCatalog | None
     key: str
@@ -83,24 +105,78 @@ class Levels:
         self.own = own
         self._personal: ArtifactCatalog | None = None
         self._opened = False
+        self.left_out: HandlerError | None = None  # why personal is left out, if it is
+        self.warnings: list[Issue] = []  # the call's warnings: what it left out, and why
 
     @property
     def from_tenant(self) -> bool:
         """Whether the call runs in a tenant, from which `personal:` reaches personal."""
         return self.tenant.name != PERSONAL
 
+    def level_of(self, found: Found) -> Level:
+        """The level `found` belongs to: personal (read from a tenant, or in a personal
+        session), or tenant."""
+        return "personal" if found.personal or not self.from_tenant else "tenant"
+
+    def readable(self, level: Level | None = None) -> list[Where]:
+        """Each catalog a call reads (of `level`, or of both) that exists yet, with whether it
+        is personal's read from a tenant: the call's own level's, then, from a tenant,
+        personal's (unless it is left out). A personal session's is its own: no tenant is
+        ever opened."""
+        own: Level = "tenant" if self.from_tenant else "personal"
+        found = []
+        if self.own is not None and level in (None, own):
+            found.append(Where(self.own, "", False))
+        if self.from_tenant and level in (None, "personal"):
+            personal = self.personal()
+            if personal is not None:
+                found.append(Where(personal, "", True))
+        return found
+
     def personal(self) -> ArtifactCatalog | None:
-        """Personal's catalog, read-only (None when it has none yet); its own at personal."""
+        """Personal's catalog, read-only (None when it has none yet, or it is left out); its
+        own at personal."""
         if not self.from_tenant:
             return self.own
         if not self._opened:
             self._opened = True
-            context = TenantContext.at(toft_home(), PERSONAL, read_only=True)
-            catalog = ArtifactCatalog.existing(context)
-            if catalog is not None:
-                catalog.open()
-            self._personal = catalog
+            self._personal = self._open_personal()
         return self._personal
+
+    def _open_personal(self) -> ArtifactCatalog | None:
+        catalog = ArtifactCatalog.existing(TenantContext.at(toft_home(), PERSONAL, read_only=True))
+        if catalog is None:
+            return None
+        try:
+            catalog.open()
+        except HandlerError as exc:
+            if exc.code != "CATALOG_OUTDATED":
+                raise
+            self.left_out = HandlerError(
+                exc.category,
+                exc.code,
+                f"personal's artifacts catalog is older than this toft, which reads it "
+                f"read-only from a tenant: {exc.message}",
+                f"Bring it up to date: {UPGRADE} (a personal session opens it to write).",
+            )
+            self.warnings.append(
+                Issue(exc.code, f"personal's artifacts are left out: {self.left_out.message}",
+                      self.left_out.hint)
+            )  # fmt: skip
+            return None
+        return catalog
+
+    def unread(self, ref: str) -> bool:
+        """Whether `ref` names one of personal's artifacts, and this call left personal out."""
+        if personal_part(ref) is None or not self.from_tenant:
+            return False
+        return self.personal() is None and self.left_out is not None
+
+    def stop_if_left_out(self, at: Where) -> None:
+        """CATALOG_OUTDATED (with the command that fixes it) when `at` is in personal's
+        catalog and this call left personal out: a reference to one of its artifacts."""
+        if at.personal and at.catalog is None and self.left_out is not None:
+            raise self.left_out
 
     def close(self) -> None:
         if self._personal is not None:
@@ -120,6 +196,7 @@ class Levels:
     def resolve(self, ref: str) -> Found:
         """The artifact `ref` names (see the module)."""
         at = self.where(ref.strip())
+        self.stop_if_left_out(at)
         level = PREFIX if at.personal else ""
         return Found(resolve(at.catalog, at.key, level=level), personal=at.personal)
 

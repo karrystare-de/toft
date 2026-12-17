@@ -18,7 +18,7 @@ from typing import Any, Literal
 from toft.core.config import (
     Config,
     as_declared,
-    choices_of,
+    field_choices,
     field_types,
     fix_hint,
     is_choice,
@@ -111,7 +111,7 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
                 required=required(f),
                 default=default,
                 help=f.metadata.get("help", ""),
-                choices=_choices(ann),
+                choices=field_choices(ann),
                 secret=bool(f.metadata.get("secret")),
                 complete=f.metadata.get("complete"),
                 ask=bool(f.metadata.get("ask")),
@@ -167,13 +167,6 @@ def global_flag_clashes(cls: type[Params]) -> list[str]:
         for f in describe(cls)
         if f.name.rstrip("_") in GLOBAL_FLAG_NAMES and not is_option_block(f.type)
     ]
-
-
-def _choices(annotation: Any) -> tuple[Any, ...] | None:
-    """A Literal's values or a StrEnum's members, also when it is optional (`Literal[...] |
-    None`), so the CLI lists and completes them; None for any other type."""
-    kept = [a for a in union_members(annotation) if a is not type(None)]
-    return choices_of(kept[0]) if len(kept) == 1 else None
 
 
 def _coerce(value: str, annotation: Any) -> Any:

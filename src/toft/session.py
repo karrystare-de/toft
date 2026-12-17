@@ -226,6 +226,12 @@ class SessionGroups:
             )
         return cls(reached, frozenset(command_groups(ops, needs_tenant=False)))
 
+    def tables(self, operation: str) -> Mapping[str, Mapping[str, type]]:
+        """The tables `operation`'s report holds (`Handler.tables`); none for one not here."""
+        group, _, name = operation.partition(".")
+        info = self.reached.get(group, {}).get(name)
+        return info.tables if info is not None else {}
+
     def absent(self, name: str, what: str) -> str:
         """What `s.<name>` says when it is no group reached here: where a CLI-only group
         runs, else `what`, the closest group and every one."""
@@ -333,11 +339,13 @@ class _Facades:
     def run(self, operation: str, /, value: Any = None, **params: Any) -> Item | Rows:
         """Run `operation`: its report as `Item` or `Rows`. A failure raises `OperationError`
         (its code, message and hint); each warning is a Python warning."""
-        return wrap(raise_or_warn(self.dispatch(operation, value, **params), stacklevel=2))
+        result = raise_or_warn(self.dispatch(operation, value, **params), stacklevel=2)
+        return wrap(result, self._groups.tables(operation))
 
     def _run_method(self, operation: str, /, **params: Any) -> Item | Rows:
         """`run` for a facade's method: its warnings point at the method's caller."""
-        return wrap(raise_or_warn(self.dispatch(operation, **params), stacklevel=3))
+        result = raise_or_warn(self.dispatch(operation, **params), stacklevel=3)
+        return wrap(result, self._groups.tables(operation))
 
     def __getattr__(self, name: str) -> Any:
         groups: SessionGroups = self.__dict__.get("_groups") or SessionGroups({})

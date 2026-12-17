@@ -10,20 +10,39 @@ from typing import Any, Literal
 from toft.artifacts import fields
 from toft.artifacts.base import ID, ArtifactsHandler, Report, lister
 from toft.artifacts.catalog import (
-    ArtifactCatalog,
     ArtifactRow,
     ArtifactStatus,
     Filter,
     LinkRow,
     Stage,
 )
-from toft.artifacts.levels import PREFIX, RUN, Found, Levels
+from toft.artifacts.levels import PREFIX, RUN, UNREAD, Found, Levels, as_seen, is_run
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Request
 
 RECENT_RUNS = 500  # `recent` reads this many of the latest runs
+DEPTH_MAX = 5  # `related` and `graph` follow links at most this many steps
 TYPE: dict[str, Any] = {"complete": "artifact_type"}
+
+
+# The filters `find`, `search` and `graph` share, one field each.
+def type_filter() -> Any:
+    return field(default=None, metadata={"help": "Only this type (toft artifacts types).", **TYPE})
+
+
+def tags_filter() -> Any:
+    return field(
+        default_factory=list,
+        metadata={
+            "help": "Has all these tags, in any case (oracle also finds oracle/performance).",
+            "unrecorded": True,
+        },
+    )
+
+
+def stage_filter() -> Any:
+    return field(default=None, metadata={"help": "Only this stage."})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -35,7 +54,7 @@ class GetParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class FindParams(Params):
-    type: str | None = field(default=None, metadata={"help": "Only this type.", **TYPE})
+    type: str | None = type_filter()
     name: str | None = field(
         default=None,
         metadata={
@@ -44,17 +63,14 @@ class FindParams(Params):
         },
     )
     exact: bool = field(default=False, metadata={"help": "Match --name whole, in any case."})
-    tags: list[str] = field(
-        default_factory=list,
-        metadata={"help": "Has all these tags (a nested one counts for its parent)."},
-    )
+    tags: list[str] = tags_filter()
     text: str | None = field(
         default=None, metadata={"help": "Text in the name, description or tags, any case."}
     )
     status: ArtifactStatus | Literal["all"] = field(
         default="active", metadata={"help": "Only this status (default active), or all."}
     )
-    stage: Stage | None = field(default=None, metadata={"help": "Only this stage."})
+    stage: Stage | None = stage_filter()
     unsorted: bool | None = field(
         default=None, metadata={"help": "Only those in the inbox (--unsorted), or the sorted ones."}
     )
@@ -69,8 +85,8 @@ class RecentParams(Params):
     of: str | None = field(
         default=None,
         metadata={
-            "help": "Only the types a field of this kind takes (scope: scope, project or lake; "
-            "project: project): what @last reads."
+            "help": "Only the types a field that completes this takes (scope: scope, project "
+            "or lake; project: project): what @last reads."
         },
     )
     limit: int = field(default=10, metadata={"help": "At most this many (default 10)."})
@@ -82,7 +98,9 @@ class RelatedParams(Params):
     direction: Literal["both", "out", "in"] = field(
         default="both", metadata={"help": "out: its links, in: links to it, or both."}
     )
-    depth: int = field(default=1, metadata={"help": "Follow links this many steps (1-5)."})
+    depth: int = field(
+        default=1, metadata={"help": f"Follow links this many steps (1-{DEPTH_MAX})."}
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -138,6 +156,7 @@ class Get(Read):
     @staticmethod
     def by_name(levels: Levels, type_: str | None, name: str) -> Found:
         at = levels.where(name)
+        levels.stop_if_left_out(at)
         rows = at.catalog.named(fields.name_key(at.key), type_) if at.catalog else []
         if not rows:
             raise HandlerError(
@@ -150,15 +169,13 @@ class Get(Read):
 
 
 class Find(Read):
-    """Find artifacts by type, name (or --exact name), tags, text, status or stage, the newest
-    change first."""
+    """Find artifacts by type, name, tags, text, status or stage, the newest change first."""
 
     name = "artifacts.find"
     params_cls = FindParams
 
     def run(self, levels: Levels, p: FindParams, r: Request) -> Report:
-        if p.limit < 1:
-            raise fields.invalid("`limit` is below 1", "Pass --limit 1 or more.")
+        fields.check_limit(p.limit)
         if p.exact and p.name is None:
             raise fields.invalid(
                 "--exact matches --name whole, and no name is given",
@@ -183,23 +200,23 @@ class Find(Read):
     def matches(row: ArtifactRow, name: str, wanted: list[str], p: FindParams) -> bool:
         if name and not p.exact and name not in row.name_key:
             return False
-        if not all(any(fields.tag_matches(w, t) for t in row.tags) for w in wanted):
+        if not fields.has_tags(row.tags, wanted):
             return False
         hay = " ".join([row.name, row.description or "", *row.tags]).casefold()
         return not p.text or p.text.casefold() in hay
 
 
 class Recent(Read):
-    """The artifacts the latest runs touched, the newest first, archived ones too: what @last
-    names."""
+    """List the artifacts the latest runs touched, the newest first: what @last names.
+
+    Archived ones are listed too."""
 
     name = "artifacts.recent"
     params_cls = RecentParams
     recorded = False  # resolving @last must never become the last run itself
 
     def run(self, levels: Levels, p: RecentParams, r: Request) -> Report:
-        if p.limit < 1:
-            raise fields.invalid("`limit` is below 1", "Pass --limit 1 or more.")
+        fields.check_limit(p.limit)
         types = self.types(p)
         seen: dict[str, str] = {}  # artifact id -> the newest run that touched it
         for run in self.latest_runs():
@@ -249,68 +266,97 @@ class Related(Read):
     params_cls = RelatedParams
 
     def run(self, levels: Levels, p: RelatedParams, r: Request) -> Report:
-        if not 1 <= p.depth <= 5:
-            raise fields.invalid("`depth` is not 1-5", "Pass --depth 1 to 5.")
+        check_depth(p.depth)
         start = levels.resolve(p.id)
         lines: list[Report] = []
-        seen = {start.ref}
+        visited = {start.ref}
 
         def walk(ref: str, depth: int) -> None:
-            for arrow, link, other in edges(levels, ref, p.direction):
-                kind, name, status = self.end(levels, other)
+            for seen in links_of(levels, ref, p.direction):
+                link, other = seen.link, seen.other
+                end_type, name, status = self.end(levels, other)
                 lines.append(
                     {
-                        "link": "  " * (depth - 1) + f"{arrow} {link.type}",
-                        "direction": arrow,
+                        "link": "  " * (depth - 1) + f"{seen.arrow} {link.type}",
+                        "direction": seen.arrow,
                         "type": link.type,
                         "id": other,
-                        "kind": kind,
+                        "end_type": end_type,
                         "name": name,
                         "status": status,
-                        "link_id": link.id,
+                        "link_id": seen.ref,
                         "written_by": link.written_by,
                         "created_at": link.created_at,
                     }
                 )
-                if depth < p.depth and other not in seen and kind not in ("run", "-"):
-                    seen.add(other)
+                if depth < p.depth and other not in visited and end_type not in ("run", "-"):
+                    visited.add(other)
                     walk(other, depth + 1)
 
         walk(start.ref, 1)
         return {"artifact": start.label, "links": lines}
 
     def end(self, levels: Levels, target: str) -> tuple[str, str, str]:
-        """The kind, name and status of a link's end: a run, an artifact, or `-` when it is
-        gone (`missing`)."""
+        """The type, name and status of a link's other end: an artifact's, `run`, or `-` when
+        it is gone (`missing`). Personal's run, from a tenant, is `run` and `unread`: the
+        tenant's run history does not hold it."""
+        if is_run(target) and not target.startswith(RUN):
+            return "run", "", UNREAD
         if target.startswith(RUN):
             result = self.context.dispatch("runs.show", run_id=target[len(RUN) :], check=False)
             if not result.ok:
                 return "run", "", "missing"
             return "run", str(result.report["operation"]), str(result.report["status"])
+        if levels.unread(target):
+            return "-", "", UNREAD
         found = levels.find(target)
         if found is None:
             return "-", "", "missing"
         return found.row.type, found.name, found.row.status
 
 
-def edges(levels: Levels, ref: str, direction: str) -> list[tuple[str, LinkRow, str]]:
-    """Each link of artifact `ref` (an id, or `personal:<id>` from a tenant): the arrow, the
-    link, and the other end as a reference from the call's level."""
+def check_depth(depth: int) -> None:
+    """INVALID_PARAMS for a depth outside 1 to `DEPTH_MAX`."""
+    if not 1 <= depth <= DEPTH_MAX:
+        raise fields.invalid(f"`depth` is not 1-{DEPTH_MAX}", f"Pass --depth 1 to {DEPTH_MAX}.")
+
+
+@dataclass(frozen=True)
+class Seen:
+    """A link as a call sees it from one of its ends: the arrow (`->` from that end, `<-` to
+    it), the link, its other end as the call's level names it, and whether personal's catalog
+    keeps it, read from a tenant."""
+
+    arrow: str
+    link: LinkRow
+    other: str
+    personal: bool = False
+
+    @property
+    def ref(self) -> str:
+        """The link's id as the call's level names it: `personal:<id>` for one of personal's
+        from a tenant (read-only there), so what a report shows can be passed back."""
+        return link_ref(self.link, self.personal)
+
+
+def link_ref(link: LinkRow, personal: bool) -> str:
+    return f"{PREFIX}{link.id}" if personal else link.id
+
+
+def links_of(levels: Levels, ref: str, direction: str) -> list[Seen]:
+    """Each link of artifact `ref` (an id, or `personal:<id>` from a tenant), as seen from
+    it."""
     at = levels.where(ref)
     if at.catalog is None:
         return []
-
-    def other(end: str) -> str:  # personal's own ids, as the tenant names them
-        plain = not end.startswith((RUN, PREFIX))
-        return f"{PREFIX}{end}" if at.personal and plain else end
-
-    found: list[tuple[str, LinkRow, str]] = []
+    cat, mine = at.catalog, at.personal
+    found: list[Seen] = []
     if direction in ("out", "both"):
-        found += [("->", x, other(x.target)) for x in at.catalog.links_from(at.key)]
+        found += [Seen("->", x, as_seen(x.target, mine), mine) for x in cat.links_from(at.key)]
     if direction in ("in", "both"):
-        found += [("<-", x, other(x.source_id)) for x in at.catalog.links_to(at.key)]
-        if at.personal and levels.own is not None:  # the tenant's own links to it
-            found += [("<-", x, x.source_id) for x in levels.own.links_to(ref)]
+        found += [Seen("<-", x, as_seen(x.source_id, mine), mine) for x in cat.links_to(at.key)]
+        if mine and levels.own is not None:  # the tenant's own links to it
+            found += [Seen("<-", x, x.source_id) for x in levels.own.links_to(ref)]
     return found
 
 
@@ -324,14 +370,12 @@ class Names(Read):
     recorded = False
 
     def run(self, levels: Levels, p: NoParams, r: Request) -> Report:
-        rows = [Found(x) for x in _active(levels.own)]
-        if levels.from_tenant:
-            rows += [Found(x, personal=True) for x in _active(levels.personal())]
-        return {"artifacts": [{"name": f.name, "type": f.row.type} for f in rows]}
-
-
-def _active(cat: ArtifactCatalog | None) -> list[ArtifactRow]:
-    return [] if cat is None else cat.active()
+        found = [
+            Found(row, personal=at.personal)
+            for at in levels.readable()
+            for row in at.catalog.active()
+        ]
+        return {"artifacts": [{"name": f.name, "type": f.row.type} for f in found]}
 
 
 class Types(Read):

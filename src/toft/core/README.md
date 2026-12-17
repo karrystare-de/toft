@@ -14,7 +14,7 @@ tenant a call runs in:
 | `ids.py` | `new_id()`: a 26-character ULID that sorts in the order it was made. |
 | `names.py` | The name rules: `validate_segment` (scopes), `validate_tenant_name` (tenants, environments), `is_reserved`, `slug`. |
 | `sizes.py` | `human_size` (`3.4 GiB`) and `Progress`, a long copy's progress lines. |
-| `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`. |
+| `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`; `parse_moment`: an age back from now, or an ISO time; `stamp`: a moment as UTC ISO text to the millisecond, so stamps compare as text. |
 | `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps. |
 | `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant`, `locked_out`, and `default_environment` (`TOFT_ENVIRONMENT`). |
 | `paths.py` | `TOFT_HOME`'s layout names, `locate` (where a path lies under `TOFT_HOME`, by file identity), `refuse_other_tenant`, `make_private_folder`, `same_name_key` (one key for one name: NFC, then casefolded on Windows and macOS), and `path_too_long` / `held_open` for Windows' errors. |
@@ -35,7 +35,7 @@ An expected failure raises `HandlerError(category, CODE, message, hint=...)`:
 - **message:** what went wrong. It never holds a value the caller gave: a password typed into
   the wrong field would end up in run history.
 - **hint:** how to fix it. For a name that is not known, `did_you_mean` gives the closest one;
-  `with_names` adds every name there is (`Did you mean `demo`? Command groups: demo, sessions.`).
+  `with_names` adds every name there is (``Did you mean `demo`? Command groups: demo, sessions.``).
 
 ```python
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
@@ -113,7 +113,9 @@ Did you mean `table`? Set `columns` to a list or tuple of str, e.g. `columns=["i
 ```
 
 A field's choices are a `Literal` or a `StrEnum` (`Classification`, from
-`toft.core.classification`): the CLI lists and completes either, and a `StrEnum` field takes
+`toft.core.classification`), optional or not (`Literal["a", "b"] | None`): the CLI lists and
+completes either, a value off the list is refused with the closest choice
+(``Did you mean `designed`?``), and a `StrEnum` field takes
 a member or its text from any caller and holds the member
 (`parse(P, {"level": "internal"}).level is Classification.INTERNAL`).
 
@@ -678,7 +680,7 @@ one holds needs a new version.
 ## The small helpers
 
 ```python
-from toft.core.ages import parse_age
+from toft.core.ages import parse_age, parse_moment, stamp
 from toft.core.ids import new_id
 from toft.core.names import validate_segment, slug
 from toft.core.sizes import human_size
@@ -688,6 +690,8 @@ print(validate_segment("erp-2"))  # erp-2
 print(slug("My ERP"))  # my-erp
 print(human_size(3650722202))  # 3.4 GiB
 print(parse_age("2d", "since"))  # 2 days, 0:00:00
+print(parse_moment("2026-12-01T10:30+01:00", "since"))  # 2026-12-01 09:30:00+00:00
+print(stamp(parse_moment("2026-12-01T10:30+01:00", "since")))  # 2026-12-01T09:30:00.000+00:00
 ```
 
 - **Names.** A scope segment matches `^[a-z0-9][a-z0-9_.-]{0,99}$`, does not end in a dot
@@ -702,7 +706,10 @@ print(parse_age("2d", "since"))  # 2 days, 0:00:00
   second as `add(count)` is called, then `copied 3.4 GiB` at `finish()`. It writes only to
   stderr, and only when stderr is a terminal: a pipe, a log or a notebook gets nothing.
 - **Ages** are a whole number of up to 5 digits and a unit: `s`, `m`, `h` or `d`. Anything
-  else is `INVALID_PARAMS`, with examples in the hint.
+  else is `INVALID_PARAMS`, with examples in the hint. A **moment** (`--since`, `--before`) is
+  an age back from now or an ISO time (`2026-12-01`, `2026-12-01T09:30`), in local time
+  unless it names a zone, given back in UTC; anything else is `INVALID_PARAMS`, naming the
+  field only, and so is a time with no UTC time (the first hour of year 1 east of UTC).
 
 ## Tests
 
