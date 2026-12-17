@@ -41,6 +41,10 @@ Names are unique across `tools/` and `utils/`: `kit` refuses a name used in both
      `bad_input(...)`. Secrets go through `ctx.env.secret(...)` or `report.add_secret(...)`;
    - servers call `serve(report, ctx.args.duration)` and log with `report.event(...)`;
    - `check_offline(report)` for `--self-test`: prove the dependencies work, no network;
+   - a helper another utility already has lives in `template/kit_util.py` (every utility) or
+     in a named block in `template/blocks/` (some utilities): add its markers,
+     `# --- <name> block: begin (from template/blocks/<stem>.py; do not edit) ---` and
+     `# --- <name> block: end ---`, and `sync_common.py` fills it. Never copy it by hand;
    - `main(argv=None, environ=None)` calls `run(...)` with the shape.
 
    The sample utility in `toolkit/tests/kit_samples.py` shows all of these.
@@ -51,7 +55,9 @@ Names are unique across `tools/` and `utils/`: `kit` refuses a name used in both
 7. **Write tests** in `<name>/tests/test_<name>.py` with real inputs: call
    `module.main(["--json", ...], environ)` (or `run_util` from `tool_harness.py`) and read the
    JSON. Cover the happy path, each error code, no input, and that no secret is printed.
-   `tests/test_kit_contract.py` checks the contract for every kit. The tests run in parallel
+   `tests/test_kit_contract.py` checks the contract for every kit: among other things, each
+   `ERRORS` code must be named in the tests, and a hint may name only keys in `.env`. The
+   utilities with a database block share their refusal cases in `tests/db_checks.py`. The tests run in parallel
    processes, so never bind a port, read it and close it to use later: another test can take
    it meanwhile. Use `toolkit/tests/ports.py` instead: `closed_port()` for a port that must
    refuse connections, `--port 0` and `reported_port()` for a server that prints the port it

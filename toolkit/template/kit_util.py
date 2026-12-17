@@ -16,6 +16,7 @@ import json
 import math
 import os
 import re
+import ssl
 import sys
 import threading
 import time
@@ -34,6 +35,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 SCRIPT_NAME = Path(__file__).stem
 DEFAULT_ENV = SCRIPT_DIR / ".env"
 MIN_SCRUB_LENGTH = 3  # shorter "secrets" would blank out ordinary letters
+MAX_DETAIL = 500  # a library's message is cut to this, after the scrub
 
 _ENV_LINE = re.compile(r"^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
 _PLACEHOLDER = re.compile(r"^<[^<>]+>$")
@@ -102,28 +104,33 @@ def local_path(value: str | None) -> Path | None:
     return path if path.is_absolute() else SCRIPT_DIR / path
 
 
+def _decoded(value: str) -> list[str]:
+    """A value as typed and as drivers decode it: unquote, or unquote_plus (+ is a space)."""
+    return [value, unquote(value), unquote_plus(value)]
+
+
 def embedded_secrets(value: str) -> list[str]:
-    """Credentials inside a URL (user:password@, ?token=) or a key=value string."""
+    """Credentials inside a URL (user:password@, a token as user info, ?token=) or a key=value
+    string (password=..., AccountKey=..., sig=...), so they are scrubbed like any other
+    secret."""
     found: list[str] = []
     if "://" in value:
         for part in value.split(","):
             with contextlib.suppress(ValueError):
                 parts = urlsplit(part.strip())
                 if parts.password:
-                    # Drivers decode user info with unquote or unquote_plus (+ is a space).
-                    found += [
-                        parts.password,
-                        unquote(parts.password),
-                        unquote_plus(parts.password),
-                    ]
+                    found += _decoded(parts.password)
+                elif parts.username:  # nats://TOKEN@host: user info alone is a token
+                    found += _decoded(parts.username)
                 for name, val in parse_qsl(parts.query):
                     if _SECRET_NAME.search(re.sub(r"[^a-z]", "", name.lower())):
                         found.append(val)
     if "=" in value:
         for name, raw in _PAIR.findall(value):
             if _SECRET_NAME.search(re.sub(r"[^a-z]", "", name.lower())):
-                found.append(raw.strip("'\""))
-    return [s for s in found if s and len(s) >= MIN_SCRUB_LENGTH]
+                found += _decoded(raw.strip("'\""))
+    found = [s for s in found if s and len(s) >= MIN_SCRUB_LENGTH]
+    return list(dict.fromkeys(found))
 
 
 def scrub(text: str, secrets: Sequence[str]) -> str:
@@ -133,6 +140,39 @@ def scrub(text: str, secrets: Sequence[str]) -> str:
             for form in dict.fromkeys((secret, quote(secret, safe=""), quote_plus(secret))):
                 text = text.replace(form, "***")
     return text
+
+
+def clip(text: str, secrets: Sequence[str], limit: int = 200) -> str:
+    """The first line of ``text``, scrubbed and then cut to ``limit`` characters. A cut made
+    first could leave part of a secret, which the scrub no longer recognises."""
+    lines = scrub(text, secrets).strip().splitlines()
+    return lines[0][:limit] if lines else ""
+
+
+def failure_reason(exc: BaseException, secrets: Sequence[str] = ()) -> str:
+    """'<Type>: <first line>' of a non-fatal failure, for a warning; scrubbed, then cut."""
+    return clip(f"{type(exc).__name__}: {exc}", secrets)
+
+
+def network_hint(*settings: str) -> str:
+    """The hint for a connection that cannot get through, naming what to check:
+    ``network_hint("DEMO_HOST", "DEMO_PORT")``."""
+    names = settings[0] if len(settings) == 1 else f"{', '.join(settings[:-1])} and {settings[-1]}"
+    return f"Check {names}, and whether a firewall, proxy or VPN blocks the connection."
+
+
+def tls_context(
+    ca: str | None = None, verify: bool = True, cert: str | None = None, key: str | None = None
+) -> ssl.SSLContext:
+    """A client TLS context: trust ``ca`` (or the system store), check the server unless
+    ``verify`` is off, and present ``cert`` with ``key`` when a client certificate is set."""
+    context = ssl.create_default_context(cafile=ca)
+    if not verify:
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    if cert:
+        context.load_cert_chain(cert, key)
+    return context
 
 
 def scrub_value(value: Any, secrets: Sequence[str]) -> Any:
@@ -401,7 +441,7 @@ def classify_error(exc: BaseException, rules: Sequence[Rule], secrets: Sequence[
     if isinstance(exc, UtilError):
         return exc
     text = scrub(f"{type(exc).__name__}: {exc}".strip(), secrets)
-    first = text.splitlines()[0] if text else type(exc).__name__
+    first = clip(text, (), MAX_DETAIL) or type(exc).__name__
     for pattern, code, exit_code, message, hint in rules:
         if re.search(pattern, text, re.IGNORECASE):
             return UtilError(code, exit_code, f"{message} ({first})", hint)

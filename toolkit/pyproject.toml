@@ -15,6 +15,7 @@ default-groups = ["dev", "utils"]
 [dependency-groups]
 dev = [
     "hatchling>=1.27,<2",  # the wheel test builds the toolkit's wheel in-process, offline
+    "moto[iam,s3,sts]>=5,<6",
     "psutil>=6,<8",  # tests/ports.py asks which ports this process listens on
     "pytest>=8.3,<10",
     "pytest-xdist>=3.6,<4",
@@ -22,7 +23,15 @@ dev = [
 ]
 # What the utilities in utils/ import, so their tests run against the real libraries. Each
 # utility adds its own here.
-utils = []
+utils = [
+    "boto3>=1.35,<2",
+    "cryptography>=43,<52",
+    "fastavro>=1.9,<2",
+    "oracledb>=3.4,<27",
+    "psycopg[binary]>=3.2,<4",
+    "pymssql>=2.3,<3",
+    "pymysql>=1.1,<2",
+]
 
 [build-system]
 requires = ["hatchling>=1.27,<2"]

@@ -168,6 +168,20 @@ BREAKS = [
         '("NO_WORDS", 7,',
         "needs an upper-case code, exit 1-4",
     ),
+    (
+        UTILITY,
+        "tests/test_gizmo.py",
+        '"NO_WORDS"',
+        '"NO_WORD"',
+        "no test tries ERRORS code NO_WORDS",
+    ),
+    (
+        UTILITY,
+        "gizmo.py",
+        '"Give at least one word."),)',
+        '"Set GIZMO_WORDS."),)',
+        "the hint of ERRORS code NO_WORDS names GIZMO_WORDS, which .env does not have",
+    ),
 ]
 
 

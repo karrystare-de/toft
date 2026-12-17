@@ -93,10 +93,103 @@ def test_secrets_are_scrubbed_everywhere(capsys, monkeypatch, tmp_path):
     [
         ("md:shop?motherduck_token=eyJhbGci.TOKEN", "eyJhbGci.TOKEN"),
         ("mongodb://u:pa+ss%2Bword@h/", "pa ss+word"),
+        ("postgresql://u:SUPER%25SECRET@h/db", "SUPER%SECRET"),
+        ("https://h/x?api_key=abc123&page=2", "abc123"),
+        ("host=h port=1 password=pw1234 dbname=x", "pw1234"),
+        # User info with no password is a token (NATS, Redis).
+        ("nats://Zqtoken99@h:4222", "Zqtoken99"),
+        ("nats://h1:4222,nats://tok%2Fen99@h2:4222", "tok/en99"),
+        # A %-encoded key=value pair (an Azure SAS) is registered decoded too.
+        ("sv=2022-11-02&sig=s1gn%2Fx%2By", "s1gn/x+y"),
+        ("sv=2022-11-02&sig=s1gn%2Fx%2By", "s1gn%2Fx%2By"),
     ],
 )
 def test_secrets_inside_a_query_or_user_info_are_found(value, secret):
     assert secret in ku.embedded_secrets(value)
+
+
+def test_embedded_secrets_leave_ordinary_values():
+    assert ku.embedded_secrets("mongodb://h/db?authSource=admin&replicaSet=rs0") == []
+    assert ku.embedded_secrets("https://example.com/path") == []
+    assert "alice" not in ku.embedded_secrets("postgresql://alice:pw1234@h/db")
+    assert len(ku.embedded_secrets("redis://:samepw1@h,redis://:samepw1@h2")) == 1
+
+
+def test_a_url_token_setting_never_prints(capsys, monkeypatch, tmp_path):
+    monkeypatch.setattr(ku, "DEFAULT_ENV", tmp_path / "none")
+
+    def work(ctx):
+        ctx.report.say(f"url {ctx.env.get('DEMO_URL')}")
+
+    assert _run(work, environ={"DEMO_URL": "nats://Zqtoken99@h:4222"}) == 0
+    out = capsys.readouterr().out
+    assert "Zqtoken99" not in out and "nats://***@h:4222" in out
+
+
+@pytest.mark.parametrize(
+    ("settings", "names"),
+    [
+        (("DEMO_URL",), "DEMO_URL"),
+        (("DEMO_HOST", "DEMO_PORT"), "DEMO_HOST and DEMO_PORT"),
+        (("A_HOST", "A_PORT", "A_PROXY"), "A_HOST, A_PORT and A_PROXY"),
+    ],
+)
+def test_network_hint_names_the_settings(settings, names):
+    assert ku.network_hint(*settings) == (
+        f"Check {names}, and whether a firewall, proxy or VPN blocks the connection."
+    )
+
+
+LONG_SECRET = "Zq-secret-value-123"
+
+
+def test_clip_scrubs_before_it_cuts():
+    text = "x" * 190 + LONG_SECRET + "\nsecond line"
+    assert ku.clip(text, [LONG_SECRET]) == "x" * 190 + "***"
+    assert ku.clip(text, [LONG_SECRET], limit=192) == "x" * 190 + "**"
+    assert ku.failure_reason(RuntimeError("y" * 180 + LONG_SECRET), [LONG_SECRET]) == (
+        "RuntimeError: " + "y" * 180 + "***"
+    )
+
+
+def test_a_classified_error_is_scrubbed_before_it_is_cut():
+    rules = (("boom", "BOOM", 1, "It went boom", "Check DEMO_URL."),)
+    message = ku.classify_error(RuntimeError("boom " + "y" * 470 + LONG_SECRET + "z" * 40), rules,
+                                [LONG_SECRET]).message  # fmt: skip
+    assert LONG_SECRET[:6] not in message and message.endswith("***" + "z" * 8 + ")")
+    long = ku.classify_error(RuntimeError("boom " + "z" * 900), rules, []).message
+    assert len(long) == len("It went boom ()") + ku.MAX_DETAIL
+
+
+def test_tls_context_verifies_unless_told_not_to():
+    import ssl
+
+    strict = ku.tls_context()
+    assert strict.verify_mode == ssl.CERT_REQUIRED and strict.check_hostname
+    loose = ku.tls_context(None, verify=False)
+    assert loose.verify_mode == ssl.CERT_NONE and not loose.check_hostname
+
+
+def test_tls_context_trusts_the_ca_and_presents_a_client_certificate(monkeypatch):
+    import ssl
+
+    made = []
+
+    class Context:
+        check_hostname = True
+        verify_mode = ssl.CERT_REQUIRED
+
+        def load_cert_chain(self, cert, key):
+            made.append(("chain", cert, key))
+
+    def create(cafile=None):
+        made.append(("ca", cafile))
+        return Context()
+
+    monkeypatch.setattr(ku.ssl, "create_default_context", create)
+    ku.tls_context("ca.pem", cert="c.pem", key="k.pem")
+    ku.tls_context("ca.pem")
+    assert made == [("ca", "ca.pem"), ("chain", "c.pem", "k.pem"), ("ca", "ca.pem")]
 
 
 @pytest.mark.parametrize("secret", ["pa ss+word", "a/b?c=d&e"])

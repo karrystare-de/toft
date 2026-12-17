@@ -59,6 +59,8 @@ def kit_problems(folder: Path, kind: Kind, *, toolkit_readme: str) -> list[str]:
     found += run_problems(script, kind)
     if kind is Kind.UTILITY:
         found += error_table_problems(script)
+        found += tried_code_problems(script, folder / "tests")
+        found += unknown_key_problems(script, folder / ".env")
     else:
         found += hint_problems(script, folder / ".env")
         found += shared_check_problems(folder / "tests")
@@ -217,18 +219,46 @@ def hint_problems(script: Path, env_file: Path) -> list[str]:
     """Each error-table hint names a setting of the tool's .env, so the person reading it
     knows which key to change, and every setting it names with the tool's prefix is one."""
     keys = [entry.key for entry in read_env(env_file).entries]
-    prefixes = {key.split("_", 1)[0] for key in keys if key not in TOOL_SWITCHES}
     module = load_path(f"kit_contract_{script.stem}", script)
     found = []
     for row in error_rows(module):
         if not any(re.search(rf"\b{re.escape(key)}\b", row.hint) for key in keys):
             found.append(f"the hint of RULES code {row.code} names no .env key")
-        for word in re.findall(r"\b([A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9])\b", row.hint):
+    rows = [(row.code, row.hint) for row in error_rows(module)]
+    return found + _unknown_keys("RULES", rows, keys)
+
+
+def _unknown_keys(table: str, rows: list[tuple[str, str]], keys: list[str]) -> list[str]:
+    """Each setting a hint names with the kit's prefix must be one of its .env ``keys``."""
+    prefixes = {key.split("_", 1)[0] for key in keys if key not in TOOL_SWITCHES}
+    found = []
+    for code, hint in rows:
+        for word in re.findall(r"\b([A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9])\b", hint):
             if word.split("_", 1)[0] in prefixes and word not in keys:
                 found.append(
-                    f"the hint of RULES code {row.code} names {word}, which .env does not have"
+                    f"the hint of {table} code {code} names {word}, which .env does not have"
                 )
     return found
+
+
+def unknown_key_problems(script: Path, env_file: Path) -> list[str]:
+    """A utility's hints may name its settings; each one they name must be in its .env."""
+    keys = [entry.key for entry in read_env(env_file).entries]
+    module = load_path(f"kit_contract_{script.stem}", script)
+    rows = [(row[0], row[3]) for row in getattr(module, "ERRORS", ())]
+    return _unknown_keys("ERRORS", rows, keys)
+
+
+def tried_code_problems(script: Path, tests: Path) -> list[str]:
+    """Each code of a utility's ERRORS table is tried by its tests: the code is named in
+    one of tests/test_*.py."""
+    module = load_path(f"kit_contract_{script.stem}", script)
+    text = "\n".join(p.read_text(encoding="utf-8") for p in sorted(tests.glob("test_*.py")))
+    return [
+        f"no test tries ERRORS code {row[0]} (name it in tests/)"
+        for row in getattr(module, "ERRORS", ())
+        if not re.search(rf"\b{re.escape(row[0])}\b", text)
+    ]
 
 
 def shared_check_problems(tests: Path) -> list[str]:

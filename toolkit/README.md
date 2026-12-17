@@ -282,6 +282,14 @@ when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
 
 | Utility | What it does | Shape |
 |---|---|---|
+| `airflowstatus` | Scheduler health, DAG import errors, and recent failed DAG runs with their failed tasks, on Airflow 2 or 3. Read-only. | check |
+| `avrodecode` | Decode Confluent-framed Avro or Protobuf bytes, or an Avro container file, to JSON with a schema file or the registry. | oneshot |
+| `backfillplan` | Turns a date range into partition or batch windows: a list, CSV, or a bash, PowerShell or cmd script. | oneshot |
+| `bucketaudit` | Public access, encryption, versioning, lifecycle, ownership and logging per S3 bucket, with a verdict. Read-only. | check |
+| `bulkrename` | Renames many files by a pattern, a template or a CSV map, with a preview first, collision checks and an undo map. | oneshot |
+| `certexpiry` | List the certificates of TLS endpoints and certificate files or folders that expire within N days, or already have. | check |
+| `certgen` | Make a key plus a self-signed certificate, a CSR, a local CA or a certificate signed by it. | oneshot |
+| `charsetcheck` | Database and client character sets, and a Vietnamese text round trip to catch mojibake. | check |
 
 ## Adding a kit
 

@@ -1,0 +1,49 @@
+"""Shared cases for the utilities that carry the database block (template/blocks/database.py):
+charsetcheck, dbspace, ddldump, explain, grantdiff, invalidobjects, loadtable and others.
+
+Each utility's tests name the codes they try, so the kit contract sees them:
+
+    @pytest.mark.parametrize("code", ["MISSING_SETTING", "BAD_URL", "LOGIN_FAILED", "UNREACHABLE"])
+    def test_database_refusals(code, monkeypatch, capsys):
+        db_refusal_case(module, code, monkeypatch, capsys)
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+from urllib.parse import quote
+
+from tool_checks import SECRET, assert_scrubbed
+from tool_harness import run_util
+
+# What each driver says, as the block's rules read it; each text echoes the password.
+DRIVER_SAYS = {
+    "LOGIN_FAILED": f"ORA-01017: invalid username/password; logon denied (password={SECRET})",
+    "UNREACHABLE": f"connection refused: postgresql://app:{quote(SECRET, safe='')}@db.example/x",
+}
+EXITS = {"MISSING_SETTING": 2, "BAD_URL": 2, "LOGIN_FAILED": 3, "UNREACHABLE": 1}
+
+
+def db_refusal_case(
+    module: Any, code: str, monkeypatch: Any, capsys: Any, argv: tuple[str, ...] = (), **env: str
+) -> dict[str, Any]:
+    """Run ``module`` so that it stops with ``code``: no URL, a URL it cannot read, or a driver
+    that refuses the login or does not answer. The password never shows. Returns the report."""
+    prefix = module.SCRIPT_NAME.upper()
+    environ = {f"{prefix}_URL": "postgresql://app@db.example:5432/shop",
+               f"{prefix}_PASSWORD": SECRET, **env}  # fmt: skip
+    if code == "MISSING_SETTING":
+        environ.pop(f"{prefix}_URL")
+    elif code == "BAD_URL":
+        environ[f"{prefix}_URL"] = f"nosql://app:{quote(SECRET, safe='')}@db.example/shop"
+    else:
+
+        def refuse(target: Any, timeout: float, *_: Any) -> Any:
+            raise RuntimeError(DRIVER_SAYS[code])
+
+        monkeypatch.setattr(module, "connect", refuse)
+    got, data, err = run_util(module, list(argv), environ, capsys)
+    assert (data["error"]["code"], got) == (code, EXITS[code]), data
+    assert_scrubbed(json.dumps(data) + err)
+    return data

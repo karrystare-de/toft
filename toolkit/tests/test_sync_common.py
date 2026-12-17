@@ -3,6 +3,7 @@ copy that was edited in place."""
 
 from __future__ import annotations
 
+import ast
 import subprocess
 import sys
 from pathlib import Path
@@ -80,3 +81,90 @@ def test_a_script_without_markers_is_refused(tmp_path):
 
 def test_the_committed_kits_are_in_sync():
     assert sync_common.sync(check=True) == [], "run: uv run python template/sync_common.py"
+
+
+WIDGET = '''\
+"""A named block for the sample utility."""
+
+from __future__ import annotations
+
+# --- widget block: begin (from template/blocks/widget.py; do not edit) ---
+WIDGET_SIZE = 3
+# --- widget block: end ---
+'''
+
+
+def _carry_widget(toolkit: Path) -> Path:
+    """Write template/blocks/widget.py and give the sample utility its empty markers."""
+    (toolkit / "template" / "blocks").mkdir(exist_ok=True)
+    (toolkit / "template" / "blocks" / "widget.py").write_text(
+        WIDGET, encoding="utf-8", newline="\n"
+    )
+    script = toolkit / UTILITY
+    _edit(
+        script,
+        "\ndef main(",
+        "\n# --- widget block: begin ---\n# --- widget block: end ---\n\n\ndef main(",
+    )
+    return script
+
+
+def test_a_named_block_goes_only_to_the_utilities_that_carry_it(tmp_path):
+    toolkit = write_sample_toolkit(tmp_path / "toolkit")
+    script = _carry_widget(toolkit)
+    assert _sync(toolkit, "--check").stdout == f"{UTILITY}: differs\n"
+    assert (_sync(toolkit).returncode, _sync(toolkit, "--check").returncode) == (0, 0)
+    assert "WIDGET_SIZE = 3\n# --- widget block: end ---" in script.read_text(encoding="utf-8")
+    assert "WIDGET_SIZE" not in (toolkit / TOOL).read_text(encoding="utf-8")
+
+    _edit(script, "WIDGET_SIZE = 3", "WIDGET_SIZE = 4")  # a copy edited in place
+    assert _sync(toolkit, "--check").stdout == f"{UTILITY}: differs\n"
+    _sync(toolkit)
+    assert "WIDGET_SIZE = 3" in script.read_text(encoding="utf-8")
+
+
+def test_a_named_block_without_a_template_is_refused(tmp_path):
+    toolkit = write_sample_toolkit(tmp_path / "toolkit")
+    _edit(
+        toolkit / UTILITY,
+        "\ndef main(",
+        "\n# --- gadget block: begin ---\n# --- gadget block: end ---\n\n\ndef main(",
+    )
+    result = _sync(toolkit, "--check")
+    assert result.returncode == 2
+    assert "gizmo.py: no template/blocks/gadget.py for its gadget block" in result.stderr
+
+
+def test_a_named_block_without_its_end_marker_is_refused(tmp_path):
+    toolkit = write_sample_toolkit(tmp_path / "toolkit")
+    script = _carry_widget(toolkit)
+    _edit(script, "# --- widget block: end ---\n", "")
+    result = _sync(toolkit, "--check")
+    assert result.returncode == 2 and "no widget block markers" in result.stderr
+
+
+def test_named_blocks_lists_each_template_and_the_utilities_carrying_it(tmp_path):
+    toolkit = write_sample_toolkit(tmp_path / "toolkit")
+    _carry_widget(toolkit)
+    blocks = sync_common.named_blocks(toolkit / "template" / "blocks")
+    widget = next(b for b in blocks if b.name == "widget")
+    assert widget.template == toolkit / "template" / "blocks" / "widget.py"
+    assert sync_common.carriers(widget, toolkit / "utils") == [toolkit / UTILITY]
+    others = [b for b in blocks if b.name != "widget"]
+    assert all(sync_common.carriers(b, toolkit / "utils") == [] for b in others)
+
+
+@pytest.mark.parametrize("named", sync_common.named_blocks(), ids=lambda b: b.name)
+def test_each_named_block_has_its_markers_and_imports_nothing(named):
+    """A block's imports are its carriers' to make (two copies of one import would clash),
+    and its template imports only the standard library and the utilities' shared block."""
+    text = named.template.read_text(encoding="utf-8")
+    body = sync_common.block(text, named.begin, named.end)
+    assert not [n for n in ast.walk(ast.parse(body)) if isinstance(n, ast.Import | ast.ImportFrom)]
+    tops = {
+        (node.module if isinstance(node, ast.ImportFrom) else alias.name).split(".")[0]
+        for node in ast.parse(text).body
+        if isinstance(node, ast.Import | ast.ImportFrom)
+        for alias in node.names
+    }
+    assert tops <= set(sys.stdlib_module_names) | {"__future__", "kit_util"}

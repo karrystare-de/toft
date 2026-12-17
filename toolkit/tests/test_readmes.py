@@ -87,12 +87,12 @@ def test_notes_are_kept_when_regenerated(tmp_path):
 
 def test_a_new_readme_gets_its_first_notes_from_readme_notes(tmp_path):
     toolkit = write_sample_toolkit(tmp_path / "toolkit")
-    notes = toolkit / "template" / "readme_notes.py"
-    text = notes.read_text(encoding="utf-8")
-    text = text.replace(
-        "NOTES: dict[str, list[str]] = {}", 'NOTES: dict[str, list[str]] = {"demo": ["One."]}'
+    # Its own notes file: the real one names real kits, and "demo" is not one of them.
+    (toolkit / "template" / "readme_notes.py").write_text(
+        'NOTES: dict[str, list[str]] = {"demo": ["One."]}\nUTIL_NOTES: dict[str, list[str]] = {}\n',
+        encoding="utf-8",
+        newline="\n",
     )
-    notes.write_text(text, encoding="utf-8", newline="\n")
     _gen(toolkit)
     assert f"{gen.NOTES_BEGIN}\n- One.\n{gen.NOTES_END}" in (toolkit / TOOL).read_text(
         encoding="utf-8"

@@ -9,7 +9,8 @@ An item is a kit: a folder under tools/ or utils/. A change inside an item selec
 and the kit contract checks (tests/test_kit_contract.py). A change to code every item shares
 (the kit package, the test harness, this script, the kit workflow) selects everything, and the
 kit's own tests too. kit_common.py selects every tool and kit_util.py every utility, because
-their blocks are copied into each script. Any other change in template/ (sync_common.py,
+their blocks are copied into each script; a named block in template/blocks/ selects the
+utilities that carry it. Any other change in template/ (sync_common.py,
 gen_readmes.py, live.sh, ...) runs the kit's own tests, which test those scripts. Changes
 outside the toolkit select nothing.
 
@@ -81,6 +82,8 @@ TEMPLATE_DOCS = (".md",)
 CONTRACT_TESTS = "tests/test_kit_contract.py"
 # Each shared block's template, and the folder whose every kit carries a copy.
 BLOCKS = {f"toolkit/template/{kind.block}": kind.folder for kind in Kind}
+# Named blocks: template/blocks/<name>.py, copied into the utilities that carry its markers.
+NAMED_BLOCKS = "toolkit/template/blocks/"
 LIVE_CALL = re.compile(r"(?:live\.sh\"?|\$live\"?)\s+([a-z0-9_]+)")
 JOB = re.compile(r"^  ([A-Za-z0-9_-]+):\s*$", re.MULTILINE)
 
@@ -90,6 +93,8 @@ class Facts:
     """What git can tell beyond the changed paths. Unknown facts select everything."""
 
     helper_users: dict[str, set[str]] = field(default_factory=dict)  # tests/x.py -> items
+    # template/blocks/x.py -> the utilities carrying it; None: unknown, so every utility
+    block_users: dict[str, set[str]] | None = None
     lock_items: set[str] | None = None  # items a uv.lock change touches
     pyproject_deps_only: bool = False  # pyproject.toml changed only in [dependency-groups]
 
@@ -175,6 +180,11 @@ def select(paths: list[str], existing: set[str], facts: Facts | None = None) -> 
             selection.live_helper = True
         if path in BLOCKS:
             chosen |= {item for item in existing if item.startswith(BLOCKS[path] + "/")}
+        elif path.startswith(NAMED_BLOCKS) and path.endswith(".py"):
+            if facts.block_users is None:
+                chosen |= {item for item in existing if item.startswith("utils/")}
+            else:
+                chosen |= facts.block_users.get(path, set()) & existing
         if path.startswith("toolkit/"):
             selection.kit = True
             parts = path.split("/")
@@ -252,6 +262,20 @@ def helper_users(toolkit: Path = TOOLKIT_DIR) -> dict[str, set[str]]:
     return users
 
 
+def block_users(toolkit: Path = TOOLKIT_DIR) -> dict[str, set[str]]:
+    """template/blocks/<name>.py -> the utilities whose script carries that named block."""
+    users: dict[str, set[str]] = {}
+    templates = sorted((toolkit / "template" / "blocks").glob("*.py"))
+    for item in sorted(i for i in existing_items(toolkit) if i.startswith("utils/")):
+        project = tomllib.loads((toolkit / item / "pyproject.toml").read_text(encoding="utf-8"))
+        script = toolkit / item / project["tool"]["kit"]["script"]
+        text = script.read_text(encoding="utf-8") if script.is_file() else ""
+        for template in templates:
+            if f"# --- {template.stem.replace('_', ' ')} block: begin" in text:
+                users.setdefault(f"toolkit/template/blocks/{template.name}", set()).add(item)
+    return users
+
+
 def live_jobs(text: str) -> dict[str, str]:
     """A live-check workflow -> {job: its text}; the part before the jobs is under ""."""
     head, _, body = text.partition("\njobs:\n")
@@ -290,7 +314,7 @@ def show(commit: str, path: str) -> str | None:
 
 
 def gather_facts(base: str, head: str, paths: list[str]) -> Facts:
-    facts = Facts(helper_users=helper_users())
+    facts = Facts(helper_users=helper_users(), block_users=block_users())
     if LOCK in paths:
         old, new = show(base, LOCK), show(head, LOCK)
         if old is not None and new is not None:

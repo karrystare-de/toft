@@ -429,4 +429,79 @@ NOTES: dict[str, list[str]] = {
 }
 
 # Notes for utilities in toolkit/utils, same rules as NOTES.
-UTIL_NOTES: dict[str, list[str]] = {}
+UTIL_NOTES: dict[str, list[str]] = {
+    "airflowstatus": [
+        "**Airflow 2 and 3:** it asks `/api/v2/version` first (Airflow 3, which trades the "
+        "login for a token at `/auth/token`) and falls back to `/api/v1` with basic auth. "
+        "Set `AIRFLOW_API` to skip the question, or `AIRFLOW_TOKEN` to use a ready token.",
+        "**Exit 1** when a component is unhealthy, a DAG file fails to import, or a DAG run "
+        "failed in the window (`--since 24h` by default). A triggerer or DAG processor that "
+        "never reported is a warning, since not every install runs one.",
+        "**Rights:** the Viewer role is enough.",
+    ],
+    "avrodecode": [
+        "**Input:** a file with the raw bytes, `--hex` or `--base64` (kafkatail shows values it "
+        "cannot decode as hex). Avro container files (`Obj` header) carry their own schema.",
+        "**Protobuf** is decoded without the `.proto` file: fields are listed by number with "
+        "their wire type, nested messages and text are recognised. Compare the numbers with "
+        "the schema the registry shows (`schemaregistry <subject>`).",
+        "**Leftover bytes** after an Avro record mean the schema is not the one the producer "
+        "used; check the schema id in the message.",
+    ],
+    "backfillplan": [
+        "**Ends:** a date (`2024-01-31`) or month (`2024-03`) as the end is included; a time "
+        "(`2024-02-01T00:00`) is where the range stops. Windows line up with the calendar "
+        "(weeks start on Monday) unless `--no-align`, and the first and last are cut to the "
+        "range and marked partial.",
+        "**Templates:** `{start}` and `{end}` (end not included), `{last}` (last day or "
+        "second included), `{partition}` (`2024-01-31`, `2024-W05`, `2024-01`, `2024-Q1`), "
+        "`{index}` and `{count}`; `{start:%Y%m%d}` picks another date format.",
+        "**Scripts:** `--as bash`, `powershell` or `cmd` writes a script that prints each "
+        "step and stops at the first failing command. Nothing is run by the tool itself.",
+    ],
+    "bucketaudit": [
+        "**Fails (exit 1)** when a bucket policy or ACL makes a bucket public. **Warns** when "
+        "Block Public Access is not fully on, there is no default encryption, versioning is "
+        "off, or versioning keeps old versions forever with no lifecycle rule to expire them. "
+        "`--strict` makes warnings fail too.",
+        "**Unknown** means the credentials may not read that setting (it needs "
+        "`s3:GetBucket*` read rights) or the storage does not implement it, as many "
+        "S3-compatible stores do not.",
+    ],
+    "bulkrename": [
+        "Nothing changes without `--apply`; the preview is the same list, so check it first.",
+        "It refuses the whole batch when two files would get one name, a new name is taken,"
+        " or a name Windows cannot hold (`con.txt`, `a?.txt`, a trailing dot). Names that"
+        " differ only in case count as the same, as on Windows and macOS.",
+        "Renames go through temporary names, so swaps and case-only changes work. If a rename"
+        " fails midway, files not yet renamed are put back. `--undo undo.csv` writes a map that"
+        " `--map undo.csv --apply` reverses.",
+    ],
+    "certexpiry": [
+        "**On a schedule:** `./run.sh --quiet` prints only `ok` or the problems and exits 1 when "
+        "something expires within CERTEXPIRY_DAYS, which suits cron or Task Scheduler.",
+        "**Endpoints** report the certificate they serve, trusted or not; to check trust and the "
+        "chain use tlsinspect.",
+        "**Java keystores** are read by keystore (`keystore.py show app.jks`).",
+    ],
+    "certgen": [
+        "**Self-signed or a local CA?** A self-signed certificate must be trusted one by one. "
+        "For a team, make one CA (`--mode ca`), trust its `.crt` once on each machine, and sign "
+        "every server with `--mode signed`; servers then send `*.fullchain.crt`.",
+        "**Trusting the CA:** Windows `certutil -addstore Root team-dev-ca.crt` (admin); macOS "
+        "Keychain Access, System, Always Trust; Linux copy to `/usr/local/share/ca-certificates/` "
+        "and run `update-ca-certificates`; Java `keytool -importcert -cacerts -file ...`.",
+        "**For a real CA:** `--mode csr` writes the key and the CSR; send only the `.csr`. The "
+        "key never leaves this machine and is written readable by you only.",
+        "**Windows, IIS and Java** take the `.pfx` (`--pfx`). Set `CERTGEN_PFX_PASSWORD` in the "
+        "environment; without one the PFX is unprotected.",
+        "**Browsers** refuse server certificates valid for more than 397 days and always check "
+        "the names in CERTGEN_SANS, not the common name.",
+    ],
+    "charsetcheck": [
+        "**Two round trips:** as a bind value (driver encoding) and as a literal in the SQL "
+        "(client character set). On SQL Server a plain `'...'` literal is also tried; if only "
+        "that one breaks it is a warning, because `N'...'` and NVARCHAR are the fix.",
+        "**Nothing is stored:** it selects the text back, so it is safe on production.",
+    ],
+}

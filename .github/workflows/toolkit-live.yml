@@ -191,6 +191,23 @@ jobs:
           # The server takes a while to start; it runs with no authentication, so there is no
           # wrong password to try.
           LIVE_WAIT=180 bash toolkit/template/live.sh trino 0 --all
+      - name: Database utilities (charsetcheck)
+        env:
+          PG_URL: postgresql://postgres@127.0.0.1:5432/demo
+          MY_URL: mysql://root@127.0.0.1:3306/mysql
+          MS_URL: mssql://sa@127.0.0.1:1433/master
+          PG_PW: "kit#Pg pw1"
+          MY_PW: "kit#My pw1"
+          MS_PW: "Kit#Mssql pw1"
+        run: |
+          # The same utility on each engine: the URL and password come from PG_, MY_ and MS_.
+          for engine in PG MY MS; do
+            url_var="${engine}_URL"; pw_var="${engine}_PW"
+            export CHARSETCHECK_URL=${!url_var} CHARSETCHECK_PASSWORD=${!pw_var}
+            bash toolkit/template/live.sh charsetcheck 0
+          done
+          CHARSETCHECK_URL=$PG_URL CHARSETCHECK_PASSWORD=wrong \
+            bash toolkit/template/live.sh charsetcheck 3
 
   nosql:
     name: Toolkit live runs (NoSQL)
@@ -406,6 +423,18 @@ jobs:
           S3_BUCKET=demo S3_WRITE_TEST=1 bash toolkit/template/live.sh s3 0 --all
           S3_BUCKET=demo S3_SECRET_ACCESS_KEY=wrong bash toolkit/template/live.sh s3 3
           S3_BUCKET=missing bash toolkit/template/live.sh s3 2
+      - name: S3 utilities (bucketaudit)
+        env:
+          S3_ENDPOINT: http://127.0.0.1:8333
+          S3_REGION: us-east-1
+          S3_ACCESS_KEY_ID: kitadmin
+          S3_SECRET_ACCESS_KEY: "kitS3 pw1"
+        run: |
+          # The S3 step made the bucket "demo"; a bare bucket only warns, unless --strict.
+          bash toolkit/template/live.sh bucketaudit 0 demo --all
+          bash toolkit/template/live.sh bucketaudit 1 demo --strict
+          bash toolkit/template/live.sh bucketaudit 2 missing
+          S3_SECRET_ACCESS_KEY=wrong bash toolkit/template/live.sh bucketaudit 3 demo
       - name: Azure Blob (Azurite)
         env:
           # Azurite's published, well-known development account key.
@@ -469,6 +498,23 @@ jobs:
         with:
           python-version: "3.12"
           enable-cache: true
+      - name: Start Airflow (boots while the other runs go)
+        run: |
+          # A DAG file that cannot import, so airflowstatus has something to report. Safe mode
+          # only parses files that mention both "airflow" and "dag".
+          mkdir -p "$RUNNER_TEMP/airflow/dags" "$RUNNER_TEMP/airflow/auth"
+          printf 'from airflow.sdk import dag\nimport not_a_module\n' \
+            > "$RUNNER_TEMP/airflow/dags/broken.py"
+          echo '{"kit": "kitAirflow-pw1"}' > "$RUNNER_TEMP/airflow/auth/passwords.json"
+          chmod -R 777 "$RUNNER_TEMP/airflow"
+          docker run -d --name airflow -p 8088:8080 \
+            -v "$RUNNER_TEMP/airflow/dags:/opt/airflow/dags" \
+            -v "$RUNNER_TEMP/airflow/auth:/opt/airflow/auth" \
+            -e AIRFLOW__CORE__LOAD_EXAMPLES=False \
+            -e AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS=kit:admin \
+            -e AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE=/opt/airflow/auth/passwords.json \
+            -e AIRFLOW__DAG_PROCESSOR__REFRESH_INTERVAL=10 \
+            apache/airflow:3.4.0 standalone
       - name: SMTP
         env:
           SMTP_HOST: 127.0.0.1
@@ -545,6 +591,20 @@ jobs:
           GRPC_TARGET=localhost:50052 GRPC_TOKEN=kit-token bash toolkit/template/live.sh grpc 2
           # Stop the servers: a running `uv run` holds the uv cache that setup-uv prunes.
           pkill -f live_grpc_server.py || true
+      - name: airflowstatus (Airflow 3)
+        env:
+          AIRFLOW_URL: http://127.0.0.1:8088
+          AIRFLOW_USER: kit
+          AIRFLOW_PASSWORD: "kitAirflow-pw1"
+        run: |
+          # An unknown DAG exits 2 only once the API answers and takes the login; then the DAG
+          # processor needs a while to report the broken file (exit 1, IMPORT_ERRORS).
+          LIVE_WAIT=300 bash toolkit/template/live.sh airflowstatus 2 no_such_dag \
+            || { docker logs --tail 50 airflow; exit 1; }
+          out=$(LIVE_WAIT=180 bash toolkit/template/live.sh airflowstatus 1 --json) \
+            && grep -q '"IMPORT_ERRORS"' <<< "$out" || { docker logs --tail 50 airflow; exit 1; }
+          AIRFLOW_PASSWORD=wrong bash toolkit/template/live.sh airflowstatus 3
+          docker rm -f airflow > /dev/null
 
   messaging:
     name: Toolkit live runs (messaging and caches)
@@ -650,6 +710,43 @@ jobs:
           KAFKA_USER=admin KAFKA_PASSWORD="kitAdmin-pw1" KAFKA_TOPIC=never-made \
             bash toolkit/template/live.sh kafka 2
           KAFKA_SECURITY=sasl_ssl KAFKA_TIMEOUT=5 bash toolkit/template/live.sh kafka 2
+      - name: Kafka utilities (avrodecode)
+        env:
+          BOOT: 127.0.0.1:9094
+          ADMIN_PW: "kitAdmin-pw1"
+          REGISTRY: http://127.0.0.1:8081
+        run: |
+          # A Schema Registry on the same broker, with one registered schema.
+          docker run -d --network host --name registry \
+            -e SCHEMA_REGISTRY_HOST_NAME=localhost \
+            -e SCHEMA_REGISTRY_LISTENERS=http://0.0.0.0:8081 \
+            -e SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS=SASL_PLAINTEXT://$BOOT \
+            -e SCHEMA_REGISTRY_KAFKASTORE_SECURITY_PROTOCOL=SASL_PLAINTEXT \
+            -e SCHEMA_REGISTRY_KAFKASTORE_SASL_MECHANISM=PLAIN \
+            -e SCHEMA_REGISTRY_KAFKASTORE_TOPIC_REPLICATION_FACTOR=1 \
+            -e "SCHEMA_REGISTRY_KAFKASTORE_SASL_JAAS_CONFIG=org.apache.kafka.common.security.plain.PlainLoginModule required username=\"admin\" password=\"$ADMIN_PW\";" \
+            confluentinc/cp-schema-registry:7.7.1
+          curl -sf --retry 60 --retry-delay 2 --retry-all-errors "$REGISTRY/subjects" > /dev/null
+          v1='{"type":"record","name":"Order","fields":[{"name":"id","type":"long"},{"name":"customer","type":"string"}]}'
+          id=$(python3 -c 'import json,sys; print(json.dumps({"schema": sys.argv[1]}))' "$v1" \
+            | curl -sf -X POST -H 'Content-Type: application/vnd.schemaregistry.v1+json' \
+              --data @- "$REGISTRY/subjects/orders-value/versions" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+          # A Confluent-framed record, written with the fastavro release avrodecode asks for.
+          python3 toolkit/template/with_deps.py avrodecode python - "$id" "$v1" \
+            "$RUNNER_TEMP/msg.bin" <<'PY'
+          import io, json, struct, sys
+          import fastavro
+          out = io.BytesIO()
+          fastavro.schemaless_writer(out, fastavro.parse_schema(json.loads(sys.argv[2])),
+                                     {"id": 7, "customer": "Trần Bình"})
+          with open(sys.argv[3], "wb") as handle:
+              handle.write(b"\0" + struct.pack(">I", int(sys.argv[1])) + out.getvalue())
+          PY
+          AVRODECODE_REGISTRY_URL=$REGISTRY bash toolkit/template/live.sh avrodecode 0 "$RUNNER_TEMP/msg.bin"
+          bash toolkit/template/live.sh avrodecode 2 "$RUNNER_TEMP/msg.bin"
+          AVRODECODE_REGISTRY_URL=http://127.0.0.1:1 \
+            bash toolkit/template/live.sh avrodecode 1 "$RUNNER_TEMP/msg.bin"
       - name: RabbitMQ
         env:
           RABBITMQ_HOST: 127.0.0.1
