@@ -162,11 +162,12 @@ command line stays in the shell's history.
 ## `@last`
 
 A field marked `complete` takes `@last` (and a run field `@last-run`): the newest name of its
-type, found at the call's own level. The artifacts module fills `@last` (ticket 13) and runs
-fills `@last-run`, the tenant's latest top-level run (`toft runs show @last-run`), through
-`ModuleSpec.shortcuts`. Until a module fills one it is `NOT_AVAILABLE`, whose hint says to
-pass the name itself. The same words work in Python
-(`s.<module>.<operation>(name="@last")`).
+type, found at the call's own level. The artifacts module fills `@last` in an artifact field
+(the last artifact the tenant's runs touched: `toft artifacts get @last`) and a scope field
+(the last scope: `toft storage show @last`); runs fills `@last-run`, the tenant's latest
+top-level run (`toft runs show @last-run`), through `ModuleSpec.shortcuts`. Where no module
+fills a word for a field's type it is `NOT_AVAILABLE`, whose hint says to pass the name
+itself. The same words work in Python (`s.<module>.<operation>(name="@last")`).
 
 ## Shell completion
 

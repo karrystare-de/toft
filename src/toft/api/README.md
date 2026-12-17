@@ -46,9 +46,10 @@ s.close()
 A name that is no operation gets the closest one and the full list (`AttributeError`).
 
 A field marked `complete` takes `@last` (and a run field `@last-run`), as the CLI does: the
-newest name of its type at the call's own level, once the artifacts and runs modules fill
-`ModuleSpec.shortcuts` (tickets 13 and 09). Until then the call raises `NOT_AVAILABLE`,
-whose hint says to pass the name itself.
+newest name of its type at the call's own level, which the artifacts and runs modules fill
+through `ModuleSpec.shortcuts` (`s.artifacts.get(id="@last")`, `s.storage.show(scope="@last")`).
+In a field whose type no module fills it for, the call raises `NOT_AVAILABLE`, whose hint
+says to pass the name itself.
 
 ## Results
 
