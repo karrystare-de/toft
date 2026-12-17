@@ -23,6 +23,7 @@ from toft.core.scoped_paths import ReadOnlyPath
 
 HOME_VARIABLE = "TOFT_HOME"
 TENANT_VARIABLE = "TOFT_TENANT"
+ENVIRONMENT_VARIABLE = "TOFT_ENVIRONMENT"
 LIST_FILE = "tenants.sqlite"
 
 
@@ -34,6 +35,13 @@ def toft_home() -> Path:
 def locked_tenant() -> str | None:
     """The tenant `TOFT_TENANT` locks this process to, if it is set."""
     return os.environ.get(TENANT_VARIABLE) or None
+
+
+def default_environment() -> str | None:
+    """The environment a session takes when none is named: `TOFT_ENVIRONMENT`, if it is set
+    (`notebook.start` sets it for JupyterLab's kernels). Unlike the tenant, it locks
+    nothing: the session changes it at any time."""
+    return os.environ.get(ENVIRONMENT_VARIABLE) or None
 
 
 @dataclass(frozen=True)

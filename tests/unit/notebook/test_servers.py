@@ -1,0 +1,180 @@
+"""JupyterLab for a tenant: `notebook.start` runs it rooted at the tenant's notebooks scope,
+with the tenant fixed for its kernels; `notebook.list` shows it and `notebook.stop` stops it.
+No process starts here: `lab` stands in for JupyterLab (conftest.py)."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+
+import pytest
+
+from toft.core import jupyter
+from toft.core.tenant import TenantContext
+from toft.dispatch import Dispatcher, NullRunStore
+from toft.notebook import MODULE as NOTEBOOK
+from toft.notebook import handlers
+from toft.storage import MODULE as STORAGE
+
+from .conftest import Process, err, ok
+
+
+def test_start_runs_jupyterlab_for_the_tenant_rooted_at_its_notebooks_scope(d, lab, scope):
+    report = ok(d.dispatch("notebook.start"))
+    (start,) = lab.starts
+    assert start["cwd"] == scope and start["config"]["ServerApp"]["root_dir"] == str(scope)
+    assert start["argv"][:3] == [sys.executable, "-m", "jupyterlab"]
+    assert report["url"] == "http://127.0.0.1:8888/lab" and report["pid"] == 77
+    assert report["port"] == 8888 and report["folder"] == str(scope)
+    assert "port" not in start["config"]["ServerApp"]  # a free one: JupyterLab picks it
+    shown = ok(d.dispatch("storage.show", scope="notebooks"))
+    assert (shown["owner"], shown["kind"]) == ("notebook", "folder")  # made on first use
+
+
+def test_start_on_a_port_takes_that_port_or_none(d, lab):
+    report = ok(d.dispatch("notebook.start", port=8890))
+    server = lab.starts[0]["config"]["ServerApp"]
+    assert (server["port"], server["port_retries"]) == (8890, 0)
+    assert report["url"] == "http://127.0.0.1:8890/lab"
+
+
+def test_its_kernels_get_the_tenant_its_environment_and_its_temp(d, lab, home, monkeypatch):
+    monkeypatch.setenv("SOME_USER_VARIABLE", "kept")  # main's own variables are kept
+    monkeypatch.setenv("TOFT_ENVIRONMENT", "prod")  # the session's environment wins
+    ok(d.dispatch("notebook.start"))
+    env = lab.starts[0]["env"]
+    assert env["TOFT_HOME"] == str(home.resolve()) and env["TOFT_TENANT"] == "acme"
+    assert env["TOFT_ENVIRONMENT"] == "dev" and env["SOME_USER_VARIABLE"] == "kept"
+    temp = str((home / "tenants/acme/temp").resolve())
+    assert env["TEMP"] == env["TMP"] == env["TMPDIR"] == temp
+    runtime = home / "tenants/acme/temp/notebook"
+    assert env["JUPYTER_RUNTIME_DIR"] == str(runtime.resolve())
+
+
+def test_a_session_with_no_environment_leaves_toft_environment_out(home, lab, monkeypatch):
+    monkeypatch.setenv("TOFT_ENVIRONMENT", "prod")
+    with Dispatcher(TenantContext.at(home, "acme"), {}, NullRunStore()) as d:
+        d.register(STORAGE)
+        d.register(NOTEBOOK)
+        ok(d.dispatch("notebook.start"))
+    assert "TOFT_ENVIRONMENT" not in lab.starts[0]["env"]
+
+
+def test_the_server_listens_on_127_0_0_1_with_a_token_no_root_and_no_terminal(d, lab, home):
+    """Every setting that keeps the server to its owner is in the config toft writes, and
+    the token is nowhere on its command line or in its variables."""
+    ok(d.dispatch("notebook.start"))
+    (start,) = lab.starts
+    config = start["config"]
+    server = config["ServerApp"]
+    assert server["ip"] == "127.0.0.1" and server["allow_remote_access"] is False
+    assert server["terminals_enabled"] is False and server["allow_root"] is False
+    assert server["open_browser"] is False  # in the background
+    assert config["LabApp"]["extension_manager"] == "readonly"  # no pip install from it
+    token = config["IdentityProvider"]["token"]
+    assert len(token) >= 32
+    assert all(token not in word for word in start["argv"])
+    assert all(token not in value for value in start["env"].values())
+    (word,) = [w for w in start["argv"] if w.startswith("--config=")]
+    config_file = word.removeprefix("--config=")
+    runtime = (home / "tenants/acme/temp/notebook").resolve()
+    assert os.path.dirname(config_file) == str(runtime)  # inside TOFT_HOME, private
+    if os.name == "posix":
+        assert os.stat(runtime).st_mode & 0o777 == 0o700
+        assert os.stat(config_file).st_mode & 0o777 == 0o600
+
+
+def test_each_start_gets_a_new_token(d, lab):
+    ok(d.dispatch("notebook.start"))
+    ok(d.dispatch("notebook.stop"))
+    ok(d.dispatch("notebook.start"))
+    first, second = (s["config"]["IdentityProvider"]["token"] for s in lab.starts)
+    assert first != second
+
+
+def test_a_second_start_reports_the_running_server_and_how_to_restart_it(d, lab):
+    first = ok(d.dispatch("notebook.start", port=8890))
+    again = ok(d.dispatch("notebook.start"))
+    assert len(lab.starts) == 1 and again["pid"] == first["pid"] == 77
+    assert again["url"] == first["url"] and "already running" in again["note"]
+    assert "toft --tenant acme notebook stop" in again["note"]
+    moved = ok(d.dispatch("notebook.start", port=9999))
+    assert len(lab.starts) == 1 and "8890" in moved["note"] and "--port 9999" in moved["note"]
+    waited = ok(d.dispatch("notebook.start", wait=True))  # one server per tenant
+    assert len(lab.starts) == 1 and "already running" in waited["note"]
+
+
+def test_list_shows_the_running_servers_without_their_token(d, lab):
+    assert ok(d.dispatch("notebook.list")) == {"servers": []}
+    ok(d.dispatch("notebook.start", port=8890))
+    (server,) = ok(d.dispatch("notebook.list"))["servers"]
+    assert (server["pid"], server["port"]) == (77, 8890)
+    assert server["url"] == "http://127.0.0.1:8890/lab"
+    token = lab.starts[0]["config"]["IdentityProvider"]["token"]
+    assert token not in json.dumps(server)
+
+
+def test_stop_stops_them_and_says_so_when_none_runs(d, lab):
+    none = ok(d.dispatch("notebook.stop"))
+    assert none["stopped"] == [] and "no JupyterLab runs" in none["note"]
+    ok(d.dispatch("notebook.start"))
+    (stopped,) = ok(d.dispatch("notebook.stop"))["stopped"]
+    assert stopped["pid"] == 77 and lab.stopped == [77]
+    assert ok(d.dispatch("notebook.list"))["servers"] == []
+
+
+def test_a_server_that_stopped_by_itself_is_not_listed_and_its_file_goes(d, lab, home):
+    ok(d.dispatch("notebook.start"))
+    lab.stopped.append(77)  # it crashed: its runtime file stays, nothing answers there
+    assert ok(d.dispatch("notebook.list"))["servers"] == []
+    ok(d.dispatch("notebook.start"))  # a start clears what is stale
+    runtime = home / "tenants/acme/temp/notebook"
+    assert sorted(p.name for p in runtime.glob("jpserver-*.json")) == ["jpserver-78.json"]
+
+
+def test_wait_keeps_it_in_the_foreground_until_it_ends(d, lab):
+    report = ok(d.dispatch("notebook.start", wait=True))
+    (start,) = lab.starts
+    assert report["exit_code"] == 0 and start["log"] is None  # its output to the terminal
+    assert start["config"]["ServerApp"]["open_browser"] is True
+
+
+def test_ctrl_c_in_the_foreground_stops_the_server(d, lab):
+    lab.interrupt = True
+    with pytest.raises(KeyboardInterrupt):
+        d.dispatch("notebook.start", wait=True)
+    assert lab.stopped == [77]
+
+
+def test_without_jupyterlab_start_is_not_installed(d, lab, scope, monkeypatch):
+    monkeypatch.setattr(handlers, "installed", lambda name: False)
+    e = err(d.dispatch("notebook.start"), "NOT_INSTALLED")
+    assert "JupyterLab" in e.message and e.hint == "Run: uv sync --extra main --extra notebook"
+    assert lab.starts == [] and not scope.exists()
+
+
+def test_a_start_that_fails_shows_the_end_of_its_log_without_the_token(d, lab):
+    lab.exit_code = 1
+    lab.log = "starting\nhttp://127.0.0.1:8888/lab?token=abc123secret\nport 8890 is in use\n"
+    e = err(d.dispatch("notebook.start", port=8890), "NOTEBOOK_FAILED")
+    text = e.message + e.hint
+    assert "exit code 1" in e.message and "port 8890 is in use" in text
+    assert "abc123secret" not in text and "token=" in text
+
+
+def test_a_start_that_never_answers_is_notebook_slow(d, lab, monkeypatch):
+    monkeypatch.setattr(jupyter, "START_TIMEOUT", 0.0)
+    monkeypatch.setattr(jupyter, "popen", lambda argv, *, cwd, env, log: Process(5))
+    e = err(d.dispatch("notebook.start"), "NOTEBOOK_SLOW")
+    assert "toft --tenant acme notebook list" in e.hint
+
+
+def test_an_archived_tenant_starts_nothing(d, lab, create):
+    home = create()
+    with Dispatcher(TenantContext.at(home, "acme", archived=True), {}, NullRunStore()) as a:
+        a.register(STORAGE)
+        a.register(NOTEBOOK)
+        err(a.dispatch("notebook.start"), "TENANT_ARCHIVED")
+        assert ok(a.dispatch("notebook.list")) == {"servers": []}
+    assert lab.starts == []
