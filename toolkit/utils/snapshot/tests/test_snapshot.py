@@ -109,3 +109,60 @@ def test_a_probe_target_that_is_not_host_port(tmp_path, capsys):
     env = {"SNAPSHOT_OUT": str(tmp_path)}
     code, data, _ = run_util(sn, ["--probes", "db01"], env, capsys=capsys)
     assert (code, data["error"]["code"]) == (2, "BAD_TARGET")
+
+
+def read_zip(tmp_path, data):
+    archive = tmp_path / data["result"]["zip"].rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+    with zipfile.ZipFile(archive) as z:
+        return {n: z.read(n).decode("utf-8") for n in z.namelist()}
+
+
+def test_a_variable_named_or_shaped_like_a_secret_is_hidden(tmp_path, capsys):
+    """Webhooks, personal access tokens, DSNs, known token shapes under any name, and URLs
+    with a login or a token in their query: the whole value shows ***."""
+    hook = "https://hooks.slack.com/services/T0/B0/" + "Wh00kSecretPart"
+    values = {
+        "NOTIFY_SLACK_WEBHOOK": hook,
+        "GITHUB_PAT": "ghp_" + "PatSecret1234567890",
+        "AZURE_DEVOPS_PAT": "AdoPatSecret77",
+        "SENTRY_DSN": "https://PublicDsnKey99@o1.ingest.example/1",
+        "CI_THING": "glpat-" + "ShapeSecret0011",
+        "TEAMS_URL": "https://contoso.webhook.office.com/webhookb2/" + "TeamsSecret5/x",
+        "DATABASE_URL": "postgresql://app:DbUrlSecret3@db/x",
+        "FEED_URL": "https://feeds.example/x?access_token=QueryTokenSecret4&v=1",
+    }
+    env = {"SNAPSHOT_OUT": str(tmp_path), "SCRIPT_PATH": "/opt/app", "PATH": "/usr/bin", **values}
+    code, data, _ = run_util(sn, [], env, capsys=capsys)
+    assert code == 0, data
+    files = read_zip(tmp_path, data)
+    lines = files["env.txt"].splitlines()
+    for name in values:
+        assert f"{name}=***" in lines
+    for secret in (
+        "Wh00kSecretPart",
+        "PatSecret",
+        "AdoPatSecret77",
+        "PublicDsnKey99",
+        "ShapeSecret0011",
+        "TeamsSecret5",
+        "DbUrlSecret3",
+        "QueryTokenSecret4",
+    ):
+        assert secret not in "".join(files.values())
+    assert "SCRIPT_PATH=/opt/app" in lines and "PATH=/usr/bin" in lines
+
+
+def test_a_token_or_webhook_in_a_log_line_is_hidden(tmp_path, capsys):
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "app.log").write_text(
+        "pushing with ghp_" + "LogPatSecret12345 now\n"
+        "posting to https://hooks.slack.com/services/T0/B0/" + "LogHookSecret ok\n",
+        encoding="utf-8",
+    )
+    env = {"SNAPSHOT_LOGS": str(logs / "*.log"), "SNAPSHOT_OUT": str(tmp_path)}
+    code, data, _ = run_util(sn, [], env, capsys=capsys)
+    assert code == 0, data
+    log_text = next(t for n, t in read_zip(tmp_path, data).items() if n.startswith("logs/"))
+    assert "LogPatSecret" not in log_text and "LogHookSecret" not in log_text
+    assert "pushing with ***" in log_text

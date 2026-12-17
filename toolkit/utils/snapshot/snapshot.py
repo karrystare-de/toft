@@ -3,8 +3,9 @@
 Packs what support usually asks for into one zip you can attach to a ticket: facts about this
 machine (OS, Python, CPU, memory, disks, network addresses, time zone, proxy settings), the
 result of TCP probes to the hosts you name, the environment variables, and the last lines of the
-log files you list. Secrets are hidden before anything is written: variables whose names look
-secret show ***, and passwords, tokens and keys in values and log lines are replaced too.
+log files you list. Secrets are hidden before anything is written: a variable whose name looks
+secret, or whose value is a token, a webhook or a URL with a login, shows ***, and passwords,
+tokens and keys in other values and in log lines are replaced too.
 Read the zip before sending it outside your company all the same.
 
 Run it with::
@@ -722,22 +723,6 @@ import zipfile  # noqa: E402
 from collections import deque  # noqa: E402
 from datetime import datetime  # noqa: E402
 
-HIDE_WORDS = (
-    "password",
-    "passwd",
-    "pwd",
-    "secret",
-    "token",
-    "apikey",
-    "api_key",
-    "key",
-    "credential",
-    "authorization",
-    "auth",
-    "cookie",
-    "private",
-    "sig",
-)
 _LOG_SECRET = (
     r"(?i)((?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|authorization|"
     r"cookie)\s*[:=]\s*)(\"[^\"]*\"|'[^']*'|\S+)"
@@ -750,14 +735,14 @@ README = """Support snapshot made by toft-kit snapshot.
 
 facts.json   this machine: OS, Python, CPU, memory, disks, addresses, time zone, proxies
 probes.json  TCP probes from this machine (open, refused, filtered, unresolved)
-env.txt      environment variables; secret-looking names and embedded passwords show ***
+env.txt      environment variables; secret names, token shapes and URLs with a login show ***
 logs/        the last lines of each log file asked for, with secrets replaced by ***
 
 Secrets were hidden by name and by pattern. Read the files before sharing them outside.
 """
 
 EXAMPLES = (
-    ("uv run snapshot.py", "facts and environment only"),
+    ("uv run snapshot.py", "facts and environment variables only"),
     ("uv run snapshot.py --logs '/var/log/app/*.log'", "plus the end of each log"),
     ("uv run snapshot.py --probes db01:1521,api.corp:443", "plus TCP probes"),
 )
@@ -769,9 +754,53 @@ ERRORS = (
 )  # fmt: skip
 
 
-def hidden_name(name: str, extra: tuple[str, ...]) -> bool:
+# --- secret variables block: begin (from template/blocks/secret_variables.py; do not edit) ---
+
+SECRET_VARIABLE = re.compile(
+    r"pass(word|wd)?|pwd|secret|token|key|credential|auth|cookie|session|private|sig|webhook"
+    r"|dsn|(?:^|_)pat(?:$|_)",
+    re.IGNORECASE,
+)
+# Names that hold one of the words above but no secret: the current folder and X/SSH sockets.
+NOT_SECRET_VARIABLES = frozenset({"PWD", "OLDPWD", "XAUTHORITY", "SSH_AUTH_SOCK", "KEYTIMEOUT"})
+_TOKEN = (
+    r"(?:gh[pousr]_|github_pat_|glpat-|xox[abposr]-|sk-|sk_live_|rk_live_|AIza|ya29\.|npm_"
+    r"|pypi-|hf_|SG\.)[\w.-]{6,}|(?:AKIA|ASIA)[A-Z0-9]{16}"
+    r"|eyJ[\w-]{4,}\.eyJ[\w-]{2,}\.[\w-]{8,}"
+)
+_WEBHOOK = (
+    r"https://(?:hooks\.slack\.com/|[\w.-]*webhook\.office\.com/|outlook\.office\.com/webhook/"
+    r"|(?:discord|discordapp)\.com/api/webhooks/|chat\.googleapis\.com/|api\.telegram\.org/bot)"
+    r"\S*"
+)
+SECRET_SHAPE = re.compile(rf"^(?:{_TOKEN})$|^{_WEBHOOK}")
+# The same shapes inside a line of text, such as a log line.
+SECRET_IN_TEXT = re.compile(rf"\b(?:{_TOKEN})|{_WEBHOOK}")
+
+
+def secret_variable(name: str, extra: tuple[str, ...] = ()) -> bool:
+    """Whether a variable of this name carries a secret; ``extra`` adds words to hide."""
+    if name.upper() in NOT_SECRET_VARIABLES:
+        return False
     lowered = name.lower()
-    return any(word in lowered for word in (*HIDE_WORDS, *extra))
+    return bool(SECRET_VARIABLE.search(name)) or any(w.lower() in lowered for w in extra if w)
+
+
+def secret_value(value: str) -> bool:
+    """Whether a value is a secret whatever its name: a token or webhook URL of a known shape,
+    or a URL with a login or a secret in its query."""
+    value = value.strip()
+    if SECRET_SHAPE.search(value):
+        return True
+    return "://" in value and (bool(url_login(value)[0]) or bool(embedded_secrets(value)))
+
+
+def hidden_variable(name: str, value: str, extra: tuple[str, ...] = ()) -> bool:
+    """Whether to show this variable's value as hidden."""
+    return bool(value) and (secret_variable(name, extra) or secret_value(value))
+
+
+# --- secret variables block: end ---
 
 
 def mask_line(line: str, secrets: list[str], extra: tuple[str, ...]) -> str:
@@ -780,6 +809,7 @@ def mask_line(line: str, secrets: list[str], extra: tuple[str, ...]) -> str:
     # URL in the line is read on its own.
     found = [s for url in _URL.findall(line) for s in embedded_secrets(url)]
     line = scrub(line, [*secrets, *found, *embedded_secrets(line)])
+    line = SECRET_IN_TEXT.sub("***", line)
     line = _JWT.sub("***", line)
     line = _BEARER.sub(lambda m: f"{m.group(1)} ***", line)
     pattern = _LOG_SECRET
@@ -793,10 +823,10 @@ def env_lines(environ: Mapping[str, str], secrets: list[str], extra: tuple[str, 
     lines = []
     for name in sorted(environ):
         value = environ[name]
-        if hidden_name(name, extra):
-            if value and len(value) >= MIN_SCRUB_LENGTH:
+        if hidden_variable(name, value, extra):
+            if len(value) >= MIN_SCRUB_LENGTH:
                 secrets.append(value)
-            lines.append(f"{name}=***" if value else f"{name}=")
+            lines.append(f"{name}=***")
         else:
             secrets.extend(embedded_secrets(value))
             lines.append(f"{name}={value}")
@@ -959,7 +989,7 @@ def check_offline(report: Report) -> None:
 
 def main(argv: list[str] | None = None, environ: MutableMapping[str, str] | None = None) -> int:
     return run(
-        "Support snapshot: facts, TCP probes, environment and log tails in one scrubbed zip.",
+        "Support snapshot: facts, TCP probes, environment variables and log tails, secrets hidden.",
         work,
         argv=argv,
         environ=environ,

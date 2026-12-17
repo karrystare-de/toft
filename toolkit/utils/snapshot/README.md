@@ -6,7 +6,7 @@ Collect host facts, network probes, environment variables (secrets hidden) and l
 
 ## What it is
 
-Packs what support usually asks for into one zip you can attach to a ticket: facts about this machine (OS, Python, CPU, memory, disks, network addresses, time zone, proxy settings), the result of TCP probes to the hosts you name, the environment variables, and the last lines of the log files you list. Secrets are hidden before anything is written: variables whose names look secret show ***, and passwords, tokens and keys in values and log lines are replaced too. Read the zip before sending it outside your company all the same.
+Packs what support usually asks for into one zip you can attach to a ticket: facts about this machine (OS, Python, CPU, memory, disks, network addresses, time zone, proxy settings), the result of TCP probes to the hosts you name, the environment variables, and the last lines of the log files you list. Secrets are hidden before anything is written: a variable whose name looks secret, or whose value is a token, a webhook or a URL with a login, shows ***, and passwords, tokens and keys in other values and in log lines are replaced too. Read the zip before sending it outside your company all the same.
 
 **Shape:** oneshot. It reads its input, prints the result and exits.
 
@@ -29,7 +29,7 @@ It is one of toft's instant toolkit's utilities: a folder with this README, `.en
 4. Run it: `uv run snapshot.py` (slim), `./run.sh` (Linux) or `run.cmd` (Windows), with the arguments below.
 
 ```sh
-uv run snapshot.py                              # facts and environment only
+uv run snapshot.py                              # facts and environment variables only
 uv run snapshot.py --logs '/var/log/app/*.log'  # plus the end of each log
 uv run snapshot.py --probes db01:1521,api.corp:443  # plus TCP probes
 ```
@@ -42,7 +42,7 @@ uv run snapshot.py --probes db01:1521,api.corp:443  # plus TCP probes
 | `SNAPSHOT_LOGS` | Log files or globs to include the end of, comma-separated, e.g. /var/log/app/*.log,C:\app\logs\app.log |
 | `SNAPSHOT_LOG_LINES` | Lines to keep from the end of each log. Empty: 200. |
 | `SNAPSHOT_OUT` | Folder to write the zip to. Empty: this folder. |
-| `SNAPSHOT_HIDE` | Extra words that mark a secret in variable names or log lines, comma-separated (password, token, secret, key, credential and authorization are always hidden). |
+| `SNAPSHOT_HIDE` | Extra words that mark a secret in variable names or log lines, comma-separated (password, token, secret, key, credential, auth, webhook, dsn and pat are always hidden). |
 
 - Empty means the default. A value like `<host>` is a placeholder and stops the run with exit 2 until you replace it.
 - Real environment variables win over `.env`; `--env other.env` reads another file.
@@ -88,7 +88,8 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 ## Notes and FAQ
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
-- **Before sending it outside,** open the zip: secrets are hidden by variable name and by pattern (password=, token:, Bearer, JWTs, user:password@ in URLs), but a log can hold a secret in a shape nothing can recognise.
+- **What is hidden:** a variable whose name holds password, secret, token, key, auth, credential, cookie, session, private, sig, webhook or dsn, or the word pat (`GITHUB_PAT`, not `PATH`), and one whose value is a token with a known prefix (`ghp_`, `glpat-`, `xoxb-`, `sk-`, an AWS key id, a JWT), a webhook URL or a URL with a login or a secret in its query, shows `***`, as in `envaudit`. In log lines: password=, token:, Bearer, JWTs, known token shapes, webhook URLs and user:password@ in URLs.
+- **Before sending it outside,** open the zip: a log can hold a secret in a shape nothing can recognise.
 - **More words to hide:** SNAPSHOT_HIDE=customer_id,iban hides variables and log values with those names too.
 - **Logs** keep their last SNAPSHOT_LOG_LINES lines (200 by default) so the zip stays small enough to attach.
 <!-- notes: end -->

@@ -720,20 +720,53 @@ EXAMPLES = (
 )
 ERRORS = (("BAD_INPUT", 2, "--grep is not a valid pattern.", "Use plain text or a valid regex."),)
 
-HIDE_NAME = re.compile(
-    r"pass(word|wd)?|pwd|secret|token|key|credential|auth|cookie|session|private|sig",
+# --- secret variables block: begin (from template/blocks/secret_variables.py; do not edit) ---
+
+SECRET_VARIABLE = re.compile(
+    r"pass(word|wd)?|pwd|secret|token|key|credential|auth|cookie|session|private|sig|webhook"
+    r"|dsn|(?:^|_)pat(?:$|_)",
     re.IGNORECASE,
 )
-NOT_SECRET = {"PWD", "OLDPWD", "XAUTHORITY", "SSH_AUTH_SOCK", "KEYTIMEOUT"}
-# A value is hidden by its shape too, whatever its name: tokens with a known prefix (GitHub,
-# GitLab, Slack, OpenAI, AWS keys, JWTs) and webhook URLs, which work without a login.
-SECRET_SHAPE = re.compile(
-    r"^(?:gh[pousr]_|github_pat_|glpat-|xox[abposr]-|sk-|sk_live_|rk_live_|AIza|ya29\.|npm_"
-    r"|pypi-|hf_|SG\.)[\w.-]{6,}$|^(?:AKIA|ASIA)[A-Z0-9]{16}$"
-    r"|^eyJ[\w-]{4,}\.eyJ[\w-]{2,}\.[\w-]{8,}$"
-    r"|^https://(?:hooks\.slack\.com/|[\w.-]*webhook\.office\.com/|outlook\.office\.com/webhook/"
-    r"|(?:discord|discordapp)\.com/api/webhooks/|chat\.googleapis\.com/)"
+# Names that hold one of the words above but no secret: the current folder and X/SSH sockets.
+NOT_SECRET_VARIABLES = frozenset({"PWD", "OLDPWD", "XAUTHORITY", "SSH_AUTH_SOCK", "KEYTIMEOUT"})
+_TOKEN = (
+    r"(?:gh[pousr]_|github_pat_|glpat-|xox[abposr]-|sk-|sk_live_|rk_live_|AIza|ya29\.|npm_"
+    r"|pypi-|hf_|SG\.)[\w.-]{6,}|(?:AKIA|ASIA)[A-Z0-9]{16}"
+    r"|eyJ[\w-]{4,}\.eyJ[\w-]{2,}\.[\w-]{8,}"
 )
+_WEBHOOK = (
+    r"https://(?:hooks\.slack\.com/|[\w.-]*webhook\.office\.com/|outlook\.office\.com/webhook/"
+    r"|(?:discord|discordapp)\.com/api/webhooks/|chat\.googleapis\.com/|api\.telegram\.org/bot)"
+    r"\S*"
+)
+SECRET_SHAPE = re.compile(rf"^(?:{_TOKEN})$|^{_WEBHOOK}")
+# The same shapes inside a line of text, such as a log line.
+SECRET_IN_TEXT = re.compile(rf"\b(?:{_TOKEN})|{_WEBHOOK}")
+
+
+def secret_variable(name: str, extra: tuple[str, ...] = ()) -> bool:
+    """Whether a variable of this name carries a secret; ``extra`` adds words to hide."""
+    if name.upper() in NOT_SECRET_VARIABLES:
+        return False
+    lowered = name.lower()
+    return bool(SECRET_VARIABLE.search(name)) or any(w.lower() in lowered for w in extra if w)
+
+
+def secret_value(value: str) -> bool:
+    """Whether a value is a secret whatever its name: a token or webhook URL of a known shape,
+    or a URL with a login or a secret in its query."""
+    value = value.strip()
+    if SECRET_SHAPE.search(value):
+        return True
+    return "://" in value and (bool(url_login(value)[0]) or bool(embedded_secrets(value)))
+
+
+def hidden_variable(name: str, value: str, extra: tuple[str, ...] = ()) -> bool:
+    """Whether to show this variable's value as hidden."""
+    return bool(value) and (secret_variable(name, extra) or secret_value(value))
+
+
+# --- secret variables block: end ---
 
 
 @dataclass
@@ -743,19 +776,8 @@ class PathReport:
     shadowed: dict[str, list[str]] = field(default_factory=dict)
 
 
-def is_secret_name(name: str, extra: list[str]) -> bool:
-    if name.upper() in NOT_SECRET:
-        return False
-    return bool(HIDE_NAME.search(name)) or any(e.lower() in name.lower() for e in extra)
-
-
-def secret_shaped(value: str) -> bool:
-    """A token with a known prefix, a webhook URL, or a URL with a login."""
-    return bool(SECRET_SHAPE.search(value.strip())) or bool(url_login(value.strip())[0])
-
-
-def shown(name: str, value: str, extra: list[str], report: Report) -> str:
-    if value and (is_secret_name(name, extra) or secret_shaped(value)):
+def shown(name: str, value: str, extra: tuple[str, ...], report: Report) -> str:
+    if hidden_variable(name, value, extra):
         report.add_secret(value)
         return f"<hidden, {len(value)} chars>"
     for secret in embedded_secrets(value):
@@ -829,7 +851,7 @@ def path_exts(environ: Mapping[str, str]) -> list[str]:
 def work(ctx: Ctx) -> None:
     args, env, report = ctx.args, ctx.env, ctx.report
     environ = ctx.environ
-    extra = env.items("ENVAUDIT_HIDE")
+    extra = tuple(env.items("ENVAUDIT_HIDE"))
     try:
         pattern = re.compile(args.grep, re.IGNORECASE) if args.grep else None
     except re.error:
