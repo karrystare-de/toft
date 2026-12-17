@@ -741,6 +741,38 @@ CAUGHT = {
         "def f(ctx):\n" + READ_FORM + "    open(file=q.os_path_to_read(), mode='a')\n",
         ["6: writes with open through a read form (os_path_to_read)"],
     ),
+    "builtins.open": (
+        "def f(root):\n    builtins.open(root + '/x', 'w').write('y')\n",
+        ["5: opens a file or folder from a value it did not get as a ScopedPath (builtins.open)"],
+    ),
+    "io.FileIO": (
+        "def f(root):\n    io.FileIO(root + '/x', 'w').write(b'y')\n",
+        ["5: opens a file or folder from a value it did not get as a ScopedPath (io.FileIO)"],
+    ),
+    "os.utime": (
+        "def f(root):\n    os.utime(root + '/x')\n",
+        ["5: opens a file or folder from a value it did not get as a ScopedPath (os.utime)"],
+    ),
+    "sqlite3.connect": (
+        "def f(root):\n    sqlite3.connect(root + '/x.sqlite').execute('create table t(a)')\n",
+        ["5: opens a file or folder from a value it did not get as a ScopedPath (sqlite3.connect)"],
+    ),
+    "shutil's archives": (
+        "def f(s, d):\n    shutil.make_archive(s, 'zip')\n    shutil.unpack_archive(s, d)\n",
+        [
+            "5: opens a file or folder from a value it did not get as a ScopedPath (shutil.make_archive)",
+            "6: opens a file or folder from a value it did not get as a ScopedPath (shutil.unpack_archive)",
+        ],
+    ),
+    "subprocess": (
+        "def f(root):\n"
+        "    subprocess.run(['cmd', '/c', 'del', root + '/x'])\n"
+        "    os.system(f'del {root}')\n",
+        [
+            "5: runs a process with a value that is not a write form (subprocess.run)",
+            "6: runs a process with a value that is not a write form (os.system)",
+        ],
+    ),
     "a raw path given by keyword": (
         "def f(root):\n    open(file=root)\n    tarfile.open(name=root, mode='w')\n",
         [
@@ -776,6 +808,18 @@ PASSES = {
         "    target = w.os_path_to_write()\n"
         "    with open(target, 'wb') as fh:\n"
         "        fh.write(b'x')\n"
+    ),
+    "the forms, given to the calls the review added": (
+        "def f(ctx):\n"
+        "    r = ctx.dispatch('storage.path', scope='notes', relative='a.zip').value\n"
+        "    w = ctx.dispatch('storage.path', scope='mine', relative='b', write=True).value\n"
+        "    builtins.open(w.os_path_to_write(), 'w').close()\n"
+        "    io.FileIO(r.os_path_to_read()).close()\n"
+        "    os.utime(w.os_path_to_write())\n"
+        "    sqlite3.connect(w.os_path_to_write())\n"
+        "    shutil.make_archive(w.os_path_to_write(), 'zip', root_dir=r.os_path_to_read())\n"
+        "    shutil.unpack_archive(r.os_path_to_read(), w.os_path_to_write())\n"
+        "    subprocess.run(['tool', '--out', w.os_path_to_write()], check=True)\n"
     ),
     # the review's probe2.py: each was a finding
     "a read form given by keyword": (

@@ -129,24 +129,74 @@ def _args(role: Role, *names: str) -> tuple[Arg, ...]:
 _READ, _WRITE, _MODE = Role.READ, Role.WRITE, Role.MODE
 # calls that open, list, make or remove what they are given, and what each does with it
 FILE_CALLS: dict[str, tuple[Arg, ...]] = {
-    **{name: _args(_MODE, "file") for name in ("open", "io.open", "zipfile.ZipFile")},
-    **{name: _args(_MODE, "filename") for name in ("codecs.open", "gzip.open", "bz2.open",
-                                                     "lzma.open")},
-    "tarfile.open": (Arg(0, "name", _MODE, needed=False),),  # or fileobj=, an open file
+    **{name: _args(_MODE, "file") for name in ("open", "io.open", "builtins.open", "io.FileIO",
+                                                "zipfile.ZipFile")},
+    **{name: _args(_MODE, "filename") for name in ("codecs.open", "gzip.open", "gzip.GzipFile",
+                                                    "bz2.open", "bz2.BZ2File", "lzma.open",
+                                                    "lzma.LZMAFile")},
+    **{name: (Arg(0, "name", _MODE, needed=False),)  # or fileobj=, an open file
+       for name in ("tarfile.open", "tarfile.TarFile")},
+    "sqlite3.connect": _args(_WRITE, "database"),  # it makes the file, and its journal
     "os.open": _args(_MODE, "path"),
     **{name: _args(_READ, "path") for name in ("os.listdir", "os.scandir")},
     "os.walk": _args(_READ, "top"),
     **{name: _args(_READ, "pathname") for name in ("glob.glob", "glob.iglob")},
     **{name: _args(_WRITE, "path") for name in ("os.mkdir", "os.remove", "os.unlink",
                                                  "os.rmdir", "os.truncate", "os.chmod",
-                                                 "shutil.rmtree")},
+                                                 "os.lchmod", "os.chown", "os.lchown",
+                                                 "os.chflags", "os.lchflags", "os.utime",
+                                                 "os.mkfifo", "os.mknod", "os.setxattr",
+                                                 "os.removexattr", "shutil.rmtree",
+                                                 "shutil.chown")},
     **{name: _args(_WRITE, "name") for name in ("os.makedirs", "os.removedirs")},
     **{name: _args(_WRITE, "src", "dst") for name in ("os.rename", "os.replace", "os.link",
                                                        "os.symlink", "shutil.move")},
     "os.renames": _args(_WRITE, "old", "new"),
     **{name: (Arg(0, "src", _READ), Arg(1, "dst", _WRITE))
-       for name in ("shutil.copy", "shutil.copy2", "shutil.copyfile", "shutil.copytree")},
+       for name in ("shutil.copy", "shutil.copy2", "shutil.copyfile", "shutil.copytree",
+                    "shutil.copymode", "shutil.copystat")},
+    "shutil.make_archive": (Arg(0, "base_name", _WRITE), Arg(2, "root_dir", _READ),
+                            Arg(3, "base_dir", _READ, needed=False)),
+    "shutil.unpack_archive": (Arg(0, "filename", _READ), Arg(1, "extract_dir", _WRITE)),
 }  # fmt: skip
+# calls that run another program, which may do anything with what it is given: each value it
+# gets that is not a constant is a write form
+PROCESS_CALLS = frozenset(
+    {
+        "subprocess.run",
+        "subprocess.call",
+        "subprocess.check_call",
+        "subprocess.check_output",
+        "subprocess.Popen",
+        "subprocess.getoutput",
+        "subprocess.getstatusoutput",
+        "os.system",
+        "os.popen",
+        "os.startfile",
+        "os.execl",
+        "os.execle",
+        "os.execlp",
+        "os.execlpe",
+        "os.execv",
+        "os.execve",
+        "os.execvp",
+        "os.execvpe",
+        "os.spawnl",
+        "os.spawnle",
+        "os.spawnlp",
+        "os.spawnlpe",
+        "os.spawnv",
+        "os.spawnve",
+        "os.spawnvp",
+        "os.spawnvpe",
+        "os.posix_spawn",
+        "os.posix_spawnp",
+        "asyncio.create_subprocess_exec",
+        "asyncio.create_subprocess_shell",
+        "pty.spawn",
+    }
+)
+PROCESS_KEYWORDS = frozenset({"args", "executable", "cwd", "path", "file", "cmd", "command"})
 # what a mode with one of these letters does: writes (`w`, `a`, `x`, `r+`)
 WRITING_LETTERS = frozenset("wax+")
 # os.open's flags that only read; any other flag may write
@@ -731,6 +781,21 @@ class _Unit:
             else:
                 yield _opens(call)
 
+    @staticmethod
+    def _run_with(node: ast.Call) -> Iterator[ast.expr]:
+        """What a PROCESS_CALLS call gives the program: its arguments, a list's items one by
+        one, and the keywords that name a program, its arguments or its folder."""
+        given = [*node.args, *(k.value for k in node.keywords if k.arg in PROCESS_KEYWORDS)]
+        for value in given:
+            if isinstance(value, ast.List | ast.Tuple):
+                yield from value.elts
+            else:
+                yield value
+
+    def _passed_on(self, value: ast.expr) -> bool:
+        """Whether a program may be given `value`: a constant, or a write form."""
+        return isinstance(value, ast.Constant) or self.form(value) is Role.WRITE
+
     def uses(self) -> Iterator[tuple[int, str]]:
         for node in ast.walk(self.node):
             if not isinstance(node, ast.Call):
@@ -742,6 +807,8 @@ class _Unit:
             if name in FILE_CALLS:
                 found = dict.fromkeys(self._given(name, node))  # one line for each finding
                 yield from ((node.lineno, what) for what in found if what)
+            elif name in PROCESS_CALLS and not all(map(self._passed_on, self._run_with(node))):
+                yield node.lineno, f"runs a process with a value that is not a write form ({name})"
             elif (
                 isinstance(func, ast.Attribute)
                 and not self.is_scoped(func.value)
