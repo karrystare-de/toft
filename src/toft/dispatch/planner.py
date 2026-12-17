@@ -47,6 +47,7 @@ from toft.dispatch.handler import Handler, HandlerContext
 from toft.dispatch.wire import FOLDER_WRITE, fields_to_json, to_json
 
 PROFILE = "profile"  # the `complete` metadata of a param that names a profile
+RESOLVE_OPERATION = "vault.resolve"  # a profile's platform and settings, never its secret
 # the vault's read that gives a profile's secret: S0, so only this name keeps `ask` from it
 SECRET_OPERATION = "vault.secret"
 
@@ -99,10 +100,10 @@ class Plan:
     deferred: tuple[DeferredGrant, ...]
     runtime: str | None = None  # the runtime the call must run in; None: the executor picks
     made_for: str | None = None  # what that runtime was made for (a pipeline's id)
-    tenant: str
+    tenant: str | None  # None outside a tenant: such a plan builds no ticket
     environment: str | None
     run_id: str
-    temp: str  # the call's temp scope, where its runtime works
+    temp: str | None  # the call's temp scope, where its runtime works; None in explain
     planned_at: datetime
 
     def __repr__(self) -> str:
@@ -122,7 +123,25 @@ class Plan:
         caller: str | None = None,
     ) -> Ticket:
         """The single-use ticket for this plan: the call (`params` as `ticket_params` gives
-        them), the module configs the job needs, and everything planned."""
+        them), the module configs the job needs, and everything planned. A job runs in a
+        tenant and works in its call's temp scope: TENANT_REQUIRED or TEMP_REQUIRED when the
+        plan has none."""
+        if self.tenant is None:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "TENANT_REQUIRED",
+                f"{operation} runs in a runtime, which works for a tenant, and none is chosen",
+                "Run the call in a tenant: toft --tenant NAME, or toft.init(tenant=NAME). "
+                "Make the first with: toft tenant create NAME",
+            )
+        if self.temp is None:
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "TEMP_REQUIRED",
+                f"the plan of {operation} has no temp scope for its runtime to work in",
+                "This is a bug in the executor: plan a call that will run with "
+                "dispatcher.planner_for(..., temp_scope=...), never an explain planner.",
+            )
         return Ticket(
             ticket_id=new_id(),
             toft_version=version("toft"),
@@ -150,6 +169,14 @@ class Plan:
         )
 
 
+@dataclass(frozen=True)
+class _Profile:
+    """A planned profile's two reports, fetched once for the whole plan."""
+
+    resolved: Mapping[str, Any]
+    secret: Mapping[str, Any] | None = field(repr=False)  # None when explaining
+
+
 @dataclass
 class _State:
     """What one plan collects; a child's planner adds to its parent's."""
@@ -159,7 +186,7 @@ class _State:
     answers: dict[str, Answer] = field(default_factory=dict)  # by Call.key()
     children: dict[str, Call] = field(default_factory=dict)  # by Call.key()
     deferred: list[DeferredGrant] = field(default_factory=list)  # each one grants one write
-    profiles: dict[str, Mapping[str, Any]] = field(default_factory=dict)  # name -> resolved
+    profiles: dict[str, _Profile] = field(default_factory=dict)  # by name
     runtime: str | None = None
     made_for: str | None = None
     chain: list[str] = field(default_factory=list)  # operations being planned, outermost first
@@ -214,10 +241,10 @@ class Planner:
             deferred=tuple(s.deferred),
             runtime=s.runtime,
             made_for=s.made_for,
-            tenant=tenant.name if tenant else "",
+            tenant=tenant.name if tenant else None,
             environment=tenant.environment if tenant else None,
             run_id=self.run_id,
-            temp=self.temp_scope or "",
+            temp=self.temp_scope,
             planned_at=s.planned_at,
         )
 
@@ -238,9 +265,26 @@ class Planner:
                 value = getattr(params, f.name)
                 if f.metadata.get("complete") == PROFILE and value is not None:
                     self.profile(value)
-            handler.plan(params, self)
+            self._run_hook(handler, params)
         finally:
             chain.pop()
+
+    def _run_hook(self, handler: type[Handler], params: Params) -> None:
+        """Run `handler`'s plan hook. A bug in it (any exception but a HandlerError) becomes
+        UNEXPECTED_ERROR naming its type only, as the Dispatcher reports a handler's: its
+        message can hold a secret or a bound value."""
+        try:
+            handler.plan(params, self)
+        except HandlerError:
+            raise
+        except Exception as exc:
+            report = f" with run id {self.run_id}" if self.run_id else ""
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "UNEXPECTED_ERROR",
+                f"{type(exc).__name__} while planning {handler.name}",
+                f"This is a bug in the {handler.module} plugin's plan() hook; report it{report}.",
+            ) from None
 
     def _for_module(self, module: str) -> Planner:
         """A planner that asks as `module` (a child's) and adds to this plan."""
@@ -258,19 +302,28 @@ class Planner:
         """Resolve profile `name` (`vault.resolve`) and fetch its secret (`vault.secret`) now,
         keeping both answers, and add the engine feature of the plugin that owns its platform
         (`<plugin>[<platform>]`). Returns the resolved profile, never the secret. A profile
-        planned twice is fetched once; explaining, the secret is never fetched."""
+        planned twice is fetched once, and answered for each module that plans it (the job's
+        vault calls are granted by module); explaining, the secret is never fetched."""
         known = self._state.profiles.get(name)
-        if known is not None:
-            return known
-        report = self.ask("vault.resolve", name=name)
-        platform = report.get("platform")
-        for spec in platform_owners(self.context.dispatcher.modules(), platform, name):
-            self.feature(f"{spec.name}[{platform}]")
-        if not self.explain:  # the planner's own read: `ask` refuses it
-            _, parsed = self._parse(SECRET_OPERATION, {"name": name}, main_side="ask")
-            self._answer(SECRET_OPERATION, {"name": name}, parsed)
-        self._state.profiles[name] = report
-        return report
+        if known is None:
+            resolved = self.ask(RESOLVE_OPERATION, name=name)
+            platform = resolved.get("platform")
+            for spec in platform_owners(self.context.dispatcher.modules(), platform, name):
+                self.feature(f"{spec.name}[{platform}]")
+            secret = None
+            if not self.explain:  # the planner's own read: `ask` refuses it
+                _, parsed = self._parse(SECRET_OPERATION, {"name": name}, main_side="ask")
+                secret = self._answer(SECRET_OPERATION, {"name": name}, parsed)
+            self._state.profiles[name] = _Profile(resolved, secret)
+            return resolved
+        for operation, report in (
+            (RESOLVE_OPERATION, known.resolved),
+            (SECRET_OPERATION, known.secret),
+        ):
+            if report is not None:
+                _, parsed = self._parse(operation, {"name": name}, main_side="ask")
+                self._keep(operation, parsed, report)
+        return known.resolved
 
     def ask(self, operation: str, /, **params: Any) -> Mapping[str, Any]:
         """Run the read-only (S0) main-side `operation` now, as this module, and keep its
@@ -311,9 +364,13 @@ class Planner:
         """Run `operation` now, as this module, and keep its report as an answer."""
         done = self.context.dispatch(operation, **params)
         report = to_json(done.report, f"the report of {operation}")
+        self._keep(operation, parsed, report)
+        return report
+
+    def _keep(self, operation: str, parsed: Params, report: Mapping[str, Any]) -> None:
+        """Keep `report` as this module's answer to `operation` with `parsed` params."""
         call = call_of(self.context.module, operation, parsed)
         self._state.answers[call.key()] = Answer(call, report)
-        return report
 
     def child(self, operation: str, /, **params: Any) -> None:
         """The job may run the runtime operation `operation` itself, in the same runtime.

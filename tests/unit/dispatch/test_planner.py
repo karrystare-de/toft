@@ -211,6 +211,20 @@ class Outer(RuntimeOp):
         planner.feature("extra")
 
 
+class WritesToo(RuntimeOp):
+    """A runtime write that plans a main-side write of its own, and says how it was planned."""
+
+    name = "fake.writes"
+    module = "fake"
+    safety_tier = "S1"
+    planned_dry: ClassVar[list[bool]] = []
+
+    @classmethod
+    def plan(cls, params: Params, planner: Planner) -> None:
+        cls.planned_dry.append(planner.dry_run)
+        planner.defer("storage.write_file", path="out/a.csv")
+
+
 class MainOp(Handler):
     """Runs in main only."""
 
@@ -255,7 +269,7 @@ class OracleConfig(ConnectorConfig):
 FAKE = ModuleSpec(
     "fake",
     ModuleConfig,
-    (Bare, Query, Outer, MainOp, Refuser, FakeLend),
+    (Bare, Query, Outer, MainOp, Refuser, FakeLend, WritesToo),
     connector_configs={"oracle": OracleConfig},
 )
 
@@ -286,7 +300,8 @@ def make(tenant, marker: str, store=None) -> Dispatcher:
     """A Dispatcher for `tenant` (in environment dev) with the fakes, whose vault and storage
     give back `marker` as the secret."""
     configs = {"vault": Holds(secret=marker), "storage": Holds(secret=marker)}
-    d = Dispatcher(replace(tenant, environment="dev"), configs, store or NullRunStore())
+    tenant = replace(tenant, environment="dev") if tenant else None
+    d = Dispatcher(tenant, configs, store or NullRunStore())
     for spec in (FAKE, VAULT, STORAGE, EXEC):
         d.register(spec)
     return d
@@ -380,6 +395,34 @@ def test_a_profile_planned_twice_is_fetched_once(d):
     assert p.profile("prod") == p.profile("prod")
     assert [op for op, _ in SEEN] == ["vault.resolve", "vault.secret"]
     assert ops(p.finish()) == ["vault.resolve", "vault.secret"]
+
+
+def test_a_profile_two_modules_plan_is_fetched_once_and_answered_for_each(d, marker):
+    """The job's grants are keyed by (module, operation, params): a child in another module
+    that plans the same profile needs answers under its own module, or its vault calls in the
+    runtime would not be granted."""
+
+    class Hand(RuntimeOp):
+        """Hands a profile's work to the fake plugin."""
+
+        name = "other.hand"
+        module = "other"
+
+        @classmethod
+        def plan(cls, params: Params, planner: Planner) -> None:
+            planner.child("fake.bare", conn=params.conn)
+
+    d.register(ModuleSpec("other", ModuleConfig, (Hand,)))
+    plan = planner(d, "other").plan(Hand, QueryParams(conn="prod"))
+    assert [(a.call.module, a.call.operation, dict(a.call.params)) for a in plan.answers] == [
+        ("other", "vault.resolve", {"name": "prod"}),
+        ("other", "vault.secret", {"name": "prod"}),
+        ("fake", "vault.resolve", {"name": "prod"}),
+        ("fake", "vault.secret", {"name": "prod"}),
+    ]
+    assert [dict(a.report) for a in plan.answers][1::2] == [{"secret": marker}] * 2
+    assert SEEN == [("vault.resolve", "other"), ("vault.secret", "other")]  # fetched once
+    assert plan.features == ("other", "fake[oracle]", "fake")
 
 
 # -- ask -----------------------------------------------------------------------------------
@@ -649,6 +692,22 @@ def test_explain_plans_the_same_way_and_never_fetches_the_secret(d):
     assert p.dry_run and p.explain
 
 
+def test_a_child_keeps_its_parents_dry_run_so_its_writes_are_not_granted(d):
+    """The design passes a dry run down instead of refusing an S1 child: a child's planner
+    keeps its parent's, so the child is planned and none of its writes is granted (a child
+    that would write anyway is refused by its own plan, DRY_RUN_CHILD_WRITES, ticket 31)."""
+    WritesToo.planned_dry.clear()
+    for p in (planner(d, dry_run=True), explainer(d)):
+        p.child("fake.writes")
+        plan = p.finish()
+        assert [c.operation for c in plan.children] == ["fake.writes"]
+        assert plan.deferred == ()
+    assert WritesToo.planned_dry == [True, True]
+    granted = planner(d)
+    granted.child("fake.writes")  # not a dry run: the child's write is granted
+    assert [g.call.operation for g in granted.finish().deferred] == ["storage.write_file"]
+
+
 # -- use_runtime ---------------------------------------------------------------------------
 
 
@@ -692,6 +751,20 @@ def test_a_plan_builds_a_ticket_with_what_it_planned(d):
     )
     assert t.planned_at == plan.planned_at
     assert Ticket.from_bytes(t.to_bytes()).to_dict() == t.to_dict()  # it crosses as it is
+
+
+def test_a_plan_with_no_temp_scope_or_no_tenant_builds_no_ticket(d, marker):
+    """A job works in its call's temp scope, in a tenant: a ticket without either is never
+    built (an explain plan has no temp scope; it is never a ticket)."""
+    no_temp = planner(d).plan(Bare, QueryParams())
+    assert no_temp.temp is None and no_temp.tenant == "acme"
+    e = error_of(lambda: no_temp.ticket(operation="fake.bare", params={}, configs={}))
+    assert (e.code, e.category) == ("TEMP_REQUIRED", ErrorCategory.INTERNAL)
+    no_tenant = planner(make(None, marker), temp_scope="t1").plan(Bare, QueryParams())
+    assert no_tenant.tenant is None and no_tenant.environment is None
+    e = error_of(lambda: no_tenant.ticket(operation="fake.bare", params={}, configs={}))
+    assert (e.code, e.category) == ("TENANT_REQUIRED", ErrorCategory.INVALID_INPUT)
+    assert "toft tenant create NAME" in e.hint
 
 
 def test_the_plan_time_is_mains_local_time_when_planning_started(d, monkeypatch):
@@ -821,6 +894,39 @@ def test_an_archived_tenant_plans_no_child_or_deferred_write_that_could_change_i
 
 
 # -- secrets -------------------------------------------------------------------------------
+
+
+def test_a_plan_hook_that_breaks_is_unexpected_error_naming_its_type_only(d, marker):
+    """A plugin's bug can hold a secret in its message, as a driver's can: the planner turns
+    it into UNEXPECTED_ERROR as the Dispatcher does, whoever plans the call."""
+
+    class Breaks(RuntimeOp):
+        """A plan hook with a bug."""
+
+        name = "brk.breaks"
+        module = "brk"
+
+        @classmethod
+        def plan(cls, params: Params, planner: Planner) -> None:
+            raise ValueError(f"cannot reach {marker}")
+
+    class Hands(RuntimeOp):
+        name = "brk.hands"
+        module = "brk"
+
+        @classmethod
+        def plan(cls, params: Params, planner: Planner) -> None:
+            planner.child("brk.breaks")
+
+    d.register(ModuleSpec("brk", ModuleConfig, (Breaks, Hands)))
+    for p, handler in ((planner(d, "brk"), Breaks), (planner(d, "brk"), Hands)):
+        e = error_of(lambda p=p, handler=handler: p.plan(handler, QueryParams()))
+        assert (e.code, e.category) == ("UNEXPECTED_ERROR", ErrorCategory.INTERNAL)
+        assert e.message == "ValueError while planning brk.breaks"  # the child's own
+        assert "plan() hook" in e.hint and "run id R1" in e.hint
+        assert e.__cause__ is None and e.__suppress_context__
+        assert marker not in f"{e} {e.hint} {e!r}"
+    assert "run id" not in error_of(lambda: explainer(d, "brk").plan(Breaks, QueryParams())).hint
 
 
 def test_no_secret_reaches_a_plan_its_repr_its_errors_or_run_history(tenant, store, marker):
