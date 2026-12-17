@@ -17,7 +17,7 @@ tenant a call runs in:
 | `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`. |
 | `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps. |
 | `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant` and `locked_out`. |
-| `paths.py` | `TOFT_HOME`'s layout names, `locate` (where a path lies under `TOFT_HOME`, by file identity), `refuse_other_tenant`, `make_private_folder`, and `path_too_long` / `held_open` for Windows' errors. |
+| `paths.py` | `TOFT_HOME`'s layout names, `locate` (where a path lies under `TOFT_HOME`, by file identity), `refuse_other_tenant`, `make_private_folder`, `same_name_key` (one key for one name: NFC, then casefolded on Windows and macOS), and `path_too_long` / `held_open` for Windows' errors. |
 | `scoped_paths.py` | The three kinds of path a handler holds (`ScopedPath`, `OutsidePath`, `ReadOnlyPath`) and `relative_parts`. |
 | `packages.py` | `check_packages`: the rule for a plain package a person names (a requirement from the index: no path, URL, option or toft itself, refused by position, never by value), and `normal`, a package name's comparable form. |
 | `personal.py` | `PERSONAL`, the personal level's name, and `personal_read_only`, the error a tenant session gets for changing it. |
@@ -443,7 +443,9 @@ its tenant as a `TenantContext(name, root, environment, archived, read_only=Fals
 and the `toft.dispatch.Tenant` the Dispatcher runs for. `read_only` marks personal as a tenant
 session reads it: the Dispatcher refuses its S1 and S2 operations with `PERSONAL_READ_ONLY`
 (`toft.core.personal.personal_read_only(name, operation)` builds that error), and its `root`, and so every path
-made from it, is a `ReadOnlyPath` (see Catalogs). It says where each module finds its things:
+made from it, is a `ReadOnlyPath` (see Catalogs). `temp_home` is the tenant whose temp holds
+the temp scopes of the calls made there, when that is another one: the session's own tenant,
+for personal read from it. It says where each module finds its things:
 
 ```python
 from toft.core.tenant import TenantContext, resolve_tenant, toft_home
@@ -465,6 +467,11 @@ files temp
   repeats the name. `TenantContext` validates its name and environment when it is made, and
   `catalog_path(module)` validates the module name with the segment rule, so a catalog's path
   never leads out of the tenant's `catalogs/` folder.
+- **In a runtime** a job's tenant is `TenantContext.for_runtime(name, environment, temp)`:
+  its name, its environment and the call's temp folder (its `root` and `temp`). Catalogs and
+  files stay in main, so `catalog_path` and `files_root` are `NOT_GRANTED`, with a hint to
+  ask main for reads and let main make the writes (core names no dispatch API; the dispatch
+  README says how a plugin declares them).
 - **The tenant list** is `TenantCatalog`, one file for the whole home,
   `TOFT_HOME/tenants.sqlite`: name, display name, status (`active` or `archived`), created
   and archived times. Its statements are its methods (`records`, `record`, `add`,

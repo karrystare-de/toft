@@ -1,22 +1,103 @@
-"""Handlers of the echo test plugin (light: no driver at import time)."""
+"""Handlers of the echo test plugin (light: no driver at import time). Each is a fixture for
+one part of a runtime call: routing (`say`), answered reads (`ask_path`), deferred writes
+(`register`), refusals (`sneak`), child runs (`nested`) and secrets (`secret`)."""
 
 from __future__ import annotations
 
-from toft.dispatch import Handler, Outcome, Request
-from toft_echo.params import SayParams
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.dispatch import Handler, Outcome, Planner, Request
+from toft_echo.params import NameParams, OperationParams, ProfileParams, SayParams, ScopeParams
 
 
-class Say(Handler):
-    """Say the text back (a fixture for runtime routing)."""
-
-    name = "echo.say"
+class _Echo(Handler):
     module = "echo"
     params_cls = SayParams
     safety_tier = "S0"
     runs_in = "runtime"
 
+
+class Say(_Echo):
+    """Say the text back (a fixture for runtime routing)."""
+
+    name = "echo.say"
+
     def on_handle(self, request: Request) -> Outcome:
         return Outcome(report={"text": request.params.text})
 
 
-HANDLERS: tuple[type[Handler], ...] = (Say,)
+class AskPath(_Echo):
+    """Report main's storage.path answer for a scope (a fixture for answered reads)."""
+
+    name = "echo.ask_path"
+    params_cls = ScopeParams
+
+    @classmethod
+    def plan(cls, params: ScopeParams, planner: Planner) -> None:
+        planner.ask("storage.path", scope=params.scope)
+
+    def on_handle(self, request: Request) -> Outcome:
+        answer = self.context.dispatch("storage.path", scope=request.params.scope)
+        return Outcome(report=dict(answer.report))
+
+
+class Register(_Echo):
+    """Register an echo artifact after the call (a fixture for deferred writes)."""
+
+    name = "echo.register"
+    params_cls = NameParams
+    safety_tier = "S1"
+
+    @classmethod
+    def plan(cls, params: NameParams, planner: Planner) -> None:
+        planner.defer("artifacts.register", type="echo", name=params.name)
+
+    def on_handle(self, request: Request) -> Outcome:
+        res = self.context.dispatch("artifacts.register", type="echo", name=request.params.name)
+        return Outcome(report=dict(res.report))
+
+
+class Sneak(_Echo):
+    """Call an operation the plan never declared (a fixture for NOT_GRANTED)."""
+
+    name = "echo.sneak"
+    params_cls = OperationParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        self.context.dispatch(request.params.operation)
+        return Outcome()
+
+
+class Nested(_Echo):
+    """Say the text through a child echo.say (a fixture for child runs)."""
+
+    name = "echo.nested"
+
+    @classmethod
+    def plan(cls, params: SayParams, planner: Planner) -> None:
+        planner.child("echo.say", text=params.text)
+
+    def on_handle(self, request: Request) -> Outcome:
+        res = self.context.dispatch("echo.say", text=request.params.text)
+        return Outcome(report={"said": res.report["text"]})
+
+
+class Secret(_Echo):
+    """Report the length of a profile's secret, never the secret (a fixture for secrets)."""
+
+    name = "echo.secret"
+    params_cls = ProfileParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        name = request.params.profile
+        secret = self.context.dispatch("vault.secret", name=name).report["secret"]
+        if secret is None:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "NO_SECRET",
+                f"profile {name!r} has no secret to measure",
+                f"Give it one: toft vault edit {name} --secret -",
+            )
+        return Outcome(report={"length": len(secret)})
+
+
+HANDLERS: tuple[type[Handler], ...] = (Say, AskPath, Register, Sneak, Nested, Secret)

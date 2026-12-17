@@ -206,7 +206,10 @@ it as `ARTIFACT_ORPHANED`, the one place that rule is kept.
 A call that needs scratch space (a runtime call's files, an export staged before it moves)
 gets a **temp scope**: a folder of its own, `temp/scopes/<id>/` in the tenant's folder (mode
 0700), never in `files/`. Storage's hidden, child-only operations make and remove them; they
-are S0, so they run in an archived tenant too, and they are no runs of their own.
+are S0, so they run in an archived tenant too, and they are no runs of their own. A read at
+personal from a tenant session (`s.personal`) gets its temp scope where the session makes
+its own, in the session's tenant (`TenantContext.temp_home`): toft's scratch for a call is no
+write to personal, and personal's folder gets none.
 
 - `storage.temp_create(purpose, session)` writes the row first (kind `temp`, the module it
   was made for, the session), then makes the folder, and gives the module a path to write

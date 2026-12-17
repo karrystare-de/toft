@@ -125,40 +125,23 @@ class Say(Handler):
 - Unit tests live in `plugins/<name>/tests/` and use fake drivers: no network, no database.
 - Test an operation through the Dispatcher: register the plugin's `MODULE` and dispatch.
   Drive a handler directly only for lifecycle and edge cases.
-- A `runtime` operation needs an executor. Until the runtimes module provides one, register a
-  small module whose spec sets `executor` to a stand-in that runs the call's handler in the
-  test's process, as `plugins/echo/tests/test_echo.py` does:
+- A `runtime` operation needs an executor. Run it through `toft.testing.inline_session`:
+  a session with toft's modules, yours and an executor that runs each call's whole ticket
+  path (plan, ticket, stand-ins, grants, effects, run history) in the test's process, as
+  `plugins/echo/tests/test_echo.py` does:
 
   ```python
   import toft_echo
-  from toft.core.config import ModuleConfig
-  from toft.dispatch import Dispatcher, ModuleSpec, NullRunStore
-
-
-  class InProcess:
-      """Runs a runtime call's handler here, as a runtime would (a test stand-in)."""
-
-      def __init__(self, context):
-          self.context = context
-
-      def execute(self, call):
-          handler = call.handler()
-          handler.init(self.context)
-          try:
-              return handler.handle(call.request)
-          finally:
-              handler.shutdown()
-
-      def close(self):
-          pass
+  from toft.testing import inline_session
 
 
   def test_say():
-      d = Dispatcher(None, {}, NullRunStore())
-      d.register(toft_echo.MODULE)
-      d.register(ModuleSpec("runner", ModuleConfig, (), executor=InProcess))
-      assert dict(d.dispatch("echo.say", text="hi").report) == {"text": "hi"}
+      with inline_session(modules=(toft_echo.MODULE,)) as s:
+          assert dict(s.dispatch("echo.say", text="hi").report) == {"text": "hi"}
   ```
+
+  A call the plugin's `plan()` did not declare is `NOT_GRANTED` here as in a runtime, so
+  the test also proves the plan. See `src/toft/dispatch/README.md`, "Inside a runtime".
 - The root `conftest.py` gives every test, plugin tests included, a temporary `TOFT_HOME`
   and no `TOFT_TENANT`.
 - Run one plugin's tests with `uv run pytest plugins/<name>`. Set up the workspace first with

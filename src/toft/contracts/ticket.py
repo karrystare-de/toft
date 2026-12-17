@@ -64,24 +64,32 @@ class Call(WireContract):
 @dataclass(frozen=True)
 class Answer(WireContract):
     """The report main got for a main-side read while planning (`planner.ask`, a profile's
-    secret), so the job gets it without asking main again."""
+    secret), so the job gets it without asking main again. `secret`: the report is a secret
+    (a profile's, from the vault), so the runtime marks each of its texts as one and no
+    result it sends back holds them. Written by every writer; read as False when missing."""
 
     WHERE: ClassVar[str] = "answer"
 
     call: Call
     report: Mapping[str, Any] = field(repr=False)
+    secret: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "report", frozen(self.report, self.WHERE))
 
     def to_dict(self) -> dict[str, Any]:
-        return {"call": self.call.to_dict(), "report": json_value(self.report)}
+        return {
+            "call": self.call.to_dict(),
+            "report": json_value(self.report),
+            "secret": self.secret,
+        }
 
     @classmethod
     def from_dict(cls, data: Any, where: str = WHERE) -> Answer:
         return cls(
             Call.from_dict(field_of(data, "call", dict, where), f"{where}.call"),
             field_of(data, "report", dict[str, Any], where),
+            field_of(data, "secret", bool, where, False),
         )
 
 

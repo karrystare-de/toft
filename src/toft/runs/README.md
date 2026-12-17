@@ -37,7 +37,7 @@ completion record nothing.
 | `parent_run_id`, `caller` | The run that started it, and the module that called it. Empty for a call you made. |
 | `session_id` | The session's token (a notebook's or a script's), or the CLI command's own id. |
 | `status` | `running`, `success`, `partial`, `failed` or `cancelled` (Ctrl-C or SIGTERM stopped it). A run still `running` whose process has ended shows as `interrupted`. |
-| `started_at`, `finished_at` | When it started and ended, in UTC. |
+| `started_at`, `finished_at` | When it started and ended, in UTC. A run inside a runtime keeps the runtime's times, held within its parent run's. |
 | `params` | Its params, sanitized: secret fields and bind values are `<redacted>`, and so is a secret quoted in any other text. |
 | `result` | The result contract as history keeps it: of the report, only the keys the operation names in `history_keys` (short values only), and every warning and error, redacted. |
 | `artifacts` | The ids of the artifacts it touched. |

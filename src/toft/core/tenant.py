@@ -41,14 +41,17 @@ class TenantContext:
     """One tenant as a call sees it: its name, its folder under `TOFT_HOME/tenants/`, the
     session's environment and whether it is archived (the Dispatcher then refuses S1 and S2
     operations). `read_only` marks personal as a tenant session reads it: the Dispatcher
-    refuses its S1 and S2 operations with PERSONAL_READ_ONLY. It is the `toft.dispatch.Tenant`
-    the Dispatcher runs for."""
+    refuses its S1 and S2 operations with PERSONAL_READ_ONLY. `temp_home` is the tenant whose
+    temp holds the temp scopes of the calls made here, when that is not this one: the
+    session's own tenant, for personal read from it (toft's own scratch for a call is no
+    write to personal). It is the `toft.dispatch.Tenant` the Dispatcher runs for."""
 
     name: str
     root: Path
     environment: str | None
     archived: bool
     read_only: bool = False
+    temp_home: TenantContext | None = None
 
     def __post_init__(self) -> None:
         validate_tenant_name(self.name)
@@ -66,9 +69,10 @@ class TenantContext:
         environment: str | None = None,
         archived: bool = False,
         read_only: bool = False,
+        temp_home: TenantContext | None = None,
     ) -> Self:
         """Tenant `name`'s context, its folder at `home/tenants/<name>`."""
-        return cls(name, home / TENANTS / name, environment, archived, read_only)
+        return cls(name, home / TENANTS / name, environment, archived, read_only, temp_home)
 
     def catalog_path(self, module: str) -> Path:
         """Where `module` keeps its catalog: `catalogs/<module>.sqlite`. The module name
@@ -95,6 +99,42 @@ class TenantContext:
             FILES: self.files_root,
             TEMP: self.temp,
         }
+
+    @classmethod
+    def for_runtime(cls, name: str, environment: str | None, temp: Path) -> TenantContext:
+        """The tenant as a job in a runtime sees it: its name, its environment and the call's
+        temp folder. Its catalogs and files stay in main: reaching them is NOT_GRANTED."""
+        return RuntimeTenantContext(name, temp, environment, False)
+
+
+@dataclass(frozen=True)
+class RuntimeTenantContext(TenantContext):
+    """A runtime's tenant: `root` and `temp` are the call's temp folder, which is all a job
+    holds of the tenant. `archived` is False: main refused an archived tenant's writes before
+    it sent the call."""
+
+    def catalog_path(self, module: str) -> Path:
+        raise _not_in_a_runtime(
+            f"a job cannot open the {module} catalog: catalogs stay in main",
+            "Ask main for what the call reads, and let main make what it writes, through the "
+            "module's operations; the dispatch README says how a plugin declares them.",
+        )
+
+    @property
+    def files_root(self) -> Path:
+        raise _not_in_a_runtime(
+            "a job cannot reach the tenant's files: they stay in main",
+            "Ask main for a path through storage's operations, and let main write the file "
+            "after the call; the dispatch README says how a plugin declares them.",
+        )
+
+    @property
+    def temp(self) -> Path:
+        return self.root
+
+
+def _not_in_a_runtime(message: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.PERMISSION, "NOT_GRANTED", message, hint)
 
 
 class TenantStatus(StrEnum):
