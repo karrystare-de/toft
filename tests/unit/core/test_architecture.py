@@ -626,32 +626,51 @@ def test_only_storage_makes_a_scoped_path(tmp_path):
     assert all(v.rule is Rule.RAW_PATH for v in found)
 
 
-def _outside_params(field: str) -> str:
+def _outside_params(field: str, cls: str = "P") -> str:
     return (
         "from dataclasses import dataclass\n"
         "from toft.core.params import Params\n"
         "from toft.core.scoped_paths import OutsidePath\n"
         "@dataclass(frozen=True, kw_only=True)\n"
-        "class P(Params):\n"
+        f"class {cls}(Params):\n"
         f"    {field}: OutsidePath | None = None\n"
     )
 
 
-@pytest.mark.parametrize(
-    ("owner", "field"),
-    [("storage", "source"), ("files", "outside"), ("vault", "path"), ("backup", "dir")],
-)
-def test_the_listed_operations_take_an_outside_path(tmp_path, owner, field):
-    _plugin(tmp_path, owner, "handlers.py", _outside_params(field))
-    _main(tmp_path, f"{owner}/handlers.py", _outside_params(field))
+LISTED = [
+    ("storage", "CopyInParams", "source"),
+    ("files", "FileSource", "outside"),
+    ("vault", "ExportParams", "path"),
+    ("vault", "ImportParams", "path"),
+    ("backup", "BackupConfig", "dir"),
+]
+
+
+def test_the_list_names_each_params_class_by_its_module():
+    listed = [(o, c, f) for o, classes in arch.OUTSIDE_FIELDS.items() for c, fs in classes.items()
+              for f in fs]  # fmt: skip
+    assert sorted(listed) == sorted(LISTED)
+
+
+@pytest.mark.parametrize(("owner", "cls", "field"), LISTED)
+def test_the_listed_params_classes_take_an_outside_path(tmp_path, owner, cls, field):
+    _plugin(tmp_path, owner, "handlers.py", _outside_params(field, cls))
+    _main(tmp_path, f"{owner}/handlers.py", _outside_params(field, cls))
     assert _find(tmp_path) == []
 
 
-@pytest.mark.parametrize(("owner", "field"), [("a", "source"), ("storage", "target")])
-def test_no_other_operation_takes_an_outside_path(tmp_path, owner, field):
-    _main(tmp_path, f"{owner}/handlers.py", _outside_params(field))
+@pytest.mark.parametrize(
+    ("owner", "cls", "field"),
+    [("a", "CopyInParams", "source"), ("storage", "CopyInParams", "target"),
+     ("storage", "MarkParams", "source"), ("files", "OtherParams", "outside")],
+)  # fmt: skip
+def test_no_other_params_class_takes_an_outside_path(tmp_path, owner, cls, field):
+    """The review: listing fields by module let any params class in storage take a `source`."""
+    _main(tmp_path, f"{owner}/handlers.py", _outside_params(field, cls))
     found = _find(tmp_path)
-    assert _where(found) == [f"src/toft/{owner}/handlers.py:6: takes `{field}` as an OutsidePath"]
+    assert _where(found) == [
+        f"src/toft/{owner}/handlers.py:6: takes `{cls}.{field}` as an OutsidePath"
+    ]
     assert found[0].rule is Rule.OUTSIDE_PATH and "storage.copy_in" in found[0].fix
 
 
@@ -664,7 +683,7 @@ def test_an_outside_path_param_is_used_as_one(tmp_path):
         "        open(p.outside.os_path_to_read(), 'rb').close()\n"
         "        open(p.other).close()\n"
     )
-    _plugin(tmp_path, "files", "handlers.py", text)
+    _plugin(tmp_path, "files", "handlers.py", text.replace("class P(", "class FileSource("))
     assert _where(_find(tmp_path)) == [
         "plugins/files/src/toft_files/handlers.py:12: opens a file or folder from a value it "
         "did not get as a ScopedPath (open)"

@@ -79,13 +79,15 @@ ENGINE = "types/<engine>/"
 # the modules that place folders themselves: storage makes every scoped path, and the tenant
 # module a tenant's own folders
 PATH_OWNERS = frozenset({"storage", "tenants"})
-# the params fields that take an OutsidePath, by module: storage.copy_in's source,
-# files.fetch_*'s outside, vault.export's and vault.import's path, and backup's dir
-OUTSIDE_FIELDS = {
-    "storage": frozenset({"source"}),
-    "files": frozenset({"outside"}),
-    "vault": frozenset({"path"}),
-    "backup": frozenset({"dir"}),
+# the params fields that take an OutsidePath, by module, then by params class:
+# storage.copy_in's source, files.fetch_*'s outside, vault.export's and vault.import's path,
+# and backup's dir. The ticket that builds each one corrects its class's name; docs, schedule
+# and db add theirs.
+OUTSIDE_FIELDS: dict[str, dict[str, frozenset[str]]] = {
+    "storage": {"CopyInParams": frozenset({"source"})},
+    "files": {"FileSource": frozenset({"outside"})},
+    "vault": {"ExportParams": frozenset({"path"}), "ImportParams": frozenset({"path"})},
+    "backup": {"BackupConfig": frozenset({"dir"})},
 }
 PATH_TYPES = ("ScopedPath", "OutsidePath")
 # calls that build a path from a value: a concrete pathlib path, or os.path's joins
@@ -751,12 +753,13 @@ def _opens(call: str) -> str:
 
 
 def _outside_fields(source: Source, tree: ast.AST) -> Iterator[tuple[int, str]]:
-    """(line, field) for each class field typed OutsidePath that OUTSIDE_FIELDS does not list
-    for the source's module."""
-    allowed = OUTSIDE_FIELDS.get(source.owner, frozenset())
+    """(line, `Class.field`) for each class field typed OutsidePath that OUTSIDE_FIELDS does
+    not list for the source's module and that class."""
+    classes = OUTSIDE_FIELDS.get(source.owner, {})
     for cls in ast.walk(tree):
         if not isinstance(cls, ast.ClassDef):
             continue
+        allowed = classes.get(cls.name, frozenset())
         for node in cls.body:
             if (
                 isinstance(node, ast.AnnAssign)
@@ -764,7 +767,7 @@ def _outside_fields(source: Source, tree: ast.AST) -> Iterator[tuple[int, str]]:
                 and "OutsidePath" in ast.unparse(node.annotation)
                 and node.target.id not in allowed
             ):
-                yield node.lineno, node.target.id
+                yield node.lineno, f"{cls.name}.{node.target.id}"
 
 
 def violations(
@@ -800,9 +803,9 @@ def violations(
         for line, what in [] if exempt else _Paths(tree, fields).uses():
             add(line, Rule.RAW_PATH, what, RAW_PATH_FIX)
         fix = (
-            "only storage.copy_in's source, files.fetch_*'s outside, vault.export's and "
-            "vault.import's path and backup's dir take an OutsidePath; take a scope and a "
-            "path in it instead"
+            "only the params classes OUTSIDE_FIELDS lists take an OutsidePath (storage.copy_in's "
+            "source, files.fetch_*'s outside, vault.export's and vault.import's path, backup's "
+            "dir); take a scope and a path in it instead"
         )
         for line, field in _outside_fields(source, tree):
             add(line, Rule.OUTSIDE_PATH, f"takes `{field}` as an OutsidePath", fix)
