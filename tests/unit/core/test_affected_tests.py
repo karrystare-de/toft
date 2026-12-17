@@ -6,6 +6,8 @@ import importlib.util
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -14,18 +16,35 @@ ROOT = Path(__file__).parents[3]
 SCRIPT = ROOT / "scripts" / "affected_tests.py"
 _spec = importlib.util.spec_from_file_location("affected_tests", SCRIPT)
 mod = importlib.util.module_from_spec(_spec)
+sys.modules["affected_tests"] = mod  # its dataclasses look their module up there
 _spec.loader.exec_module(mod)
 
 PLUGINS = ["plugins/db/tests", "plugins/echo/tests"]
-EVERYTHING = [*PLUGINS, "tests/e2e", "tests/unit"]
+ALL_TESTS = [*PLUGINS, "tests/e2e", "tests/unit"]
+# the tests that import every plugin
+PLUGIN_IMPORTERS = [
+    "tests/unit/core/test_light_main.py",
+    "tests/unit/core/test_plugin_readmes.py",
+    "tests/unit/test_modules.py",
+]
 
 
 def ANY(_path: str) -> bool:
     return True
 
 
+@dataclass(frozen=True)
+class FakeCheckout:
+    """A checkout with these plugins' tests, where `exists` says which paths are there."""
+
+    exists: Callable[[str], bool] = ANY
+
+    def plugin_tests(self) -> list[str]:
+        return PLUGINS
+
+
 def _affected(*changed: str, exists=ANY) -> list[str]:
-    return mod.affected(list(changed), exists=exists, plugin_tests=lambda: PLUGINS)
+    return mod.affected(list(changed), FakeCheckout(exists))
 
 
 # -- the rules -------------------------------------------------------------------------------
@@ -43,12 +62,26 @@ def test_a_modules_source_or_unit_tests_select_its_test_folder(changed):
     assert _affected(changed.replace("storage", "notebook")) == ["tests/unit/notebook"]
 
 
-@pytest.mark.parametrize(
-    "changed",
-    ["plugins/db/src/toft_db/x.py", "plugins/db/tests/test_a.py", "plugins/db/pyproject.toml"],
-)
-def test_a_plugins_files_select_its_tests(changed):
-    assert _affected(changed) == ["plugins/db/tests"]
+@pytest.mark.parametrize("changed", ["plugins/db/src/toft_db/x.py", "plugins/db/pyproject.toml"])
+def test_a_plugins_files_select_its_tests_and_the_tests_that_import_every_plugin(changed):
+    assert _affected(changed) == ["plugins/db/tests", *PLUGIN_IMPORTERS]
+
+
+def test_a_plugins_tests_select_themselves():
+    assert _affected("plugins/db/tests/test_a.py") == ["plugins/db/tests"]
+
+
+def test_a_plugins_readme_selects_the_test_that_keeps_it_current():
+    assert _affected("plugins/db/README.md") == ["tests/unit/core/test_plugin_readmes.py"]
+
+
+def test_a_path_inside_another_selected_folder_is_left_out():
+    assert _affected("plugins/db/README.md", "scripts/x.py") == ["tests/unit/core"]
+    assert _affected("plugins/db/x.py", "tests/unit/core/test_a.py") == [
+        "plugins/db/tests",
+        "tests/unit/core",
+        "tests/unit/test_modules.py",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -79,7 +112,7 @@ def test_a_runtimes_or_storage_change_selects_the_end_to_end_tests_too(module):
 
 @pytest.mark.parametrize("changed", ["pyproject.toml", "uv.lock", "conftest.py"])
 def test_the_project_files_and_the_root_conftest_select_everything(changed):
-    assert _affected(changed) == EVERYTHING
+    assert _affected(changed) == ALL_TESTS
 
 
 @pytest.mark.parametrize(
@@ -88,6 +121,8 @@ def test_the_project_files_and_the_root_conftest_select_everything(changed):
         ["docs/superpowers/specs/2026-12-13-toft-design.md"],
         ["README.md", "AGENTS.md", "GLOSSARY.md", "docs/adr/0001-local-runtimes-before-docker.md"],
         ["toolkit/tools/oracle/oracle.py"],  # the toolkit's own tests run from toolkit/
+        ["src/toft/core/README.md", "src/toft/storage/README.md", "plugins/README.md"],
+        ["tests/unit/README.md"],
     ],
 )
 def test_docs_only_select_nothing(changed):
@@ -119,13 +154,15 @@ def test_only_paths_that_exist_are_selected():
     ]
     assert _affected("tests/unit/a/test_deleted.py", exists=there) == ["tests/unit/a"]
     assert _affected("src/toft/storage/x.py", exists=there) == [*PLUGINS, "tests/unit"]
-    assert _affected("plugins/gone/src/toft_gone/x.py", exists=there) == []
+    assert _affected("plugins/gone/tests/test_x.py", exists=there) == []
     assert _affected("uv.lock", exists=there) == [*PLUGINS, "tests/unit"]  # no tests/e2e yet
 
 
 def test_the_unit_and_plugin_tests_are_read_from_this_checkout():
-    assert "plugins/echo/tests" in mod.plugin_tests()
-    assert mod.unit_and_plugin_tests() == sorted(["tests/unit", *mod.plugin_tests()])
+    checkout = mod.CheckoutFolder()
+    assert "plugins/echo/tests" in checkout.plugin_tests()
+    assert mod.unit_and_plugin_tests(checkout) == sorted(["tests/unit", *checkout.plugin_tests()])
+    assert all(checkout.exists(p) for p in PLUGIN_IMPORTERS)  # the names are right
 
 
 # -- the script, against git -----------------------------------------------------------------
@@ -155,10 +192,11 @@ def repo(tmp_path: Path) -> Path:
     path = tmp_path / "repo"
     path.mkdir()
     _git(path, "init", "-q", "-b", "main", "--object-format=sha256")
-    for script in (
+    for script in (  # the script, and the scripts it loads
         "scripts/affected_tests.py",
+        "scripts/architecture.py",
         ".github/scripts/ci_changes.py",
-    ):  # and what it loads
+    ):
         (path / script).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / script, path / script)
     _write(

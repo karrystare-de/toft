@@ -11,12 +11,15 @@ and every unit test and every plugin's tests when there is no main to compare wi
 
 - `src/toft/<module>/...` or `tests/unit/<module>/...`: `tests/unit/<module>`; a module
   with no tests of its own yet selects every unit test.
-- `plugins/<name>/...`: `plugins/<name>/tests`.
+- `plugins/<name>/tests/...`: `plugins/<name>/tests`. Any other file of the plugin also selects
+  the tests that import every plugin (`PLUGIN_IMPORTERS`); its README, only the test that
+  keeps the README current.
 - `src/toft/{core,dispatch,contracts}/...` (the core packages), the `toft` package's own files
   (`src/toft/modules.py`) and `tests/unit/conftest.py`: every unit test and every plugin's.
 - `src/toft/{runtimes,storage}/...`: the end-to-end tests too.
 - `pyproject.toml`, `uv.lock` or the root `conftest.py`: all of the above.
 - `scripts/...` and `.github/...`: `tests/unit/core`, which tests them.
+- Any other Markdown file (docs, a module's README): nothing.
 
 Only paths that exist are printed: pytest refuses the others.
 """
@@ -27,58 +30,95 @@ import argparse
 import importlib.util
 import subprocess
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from types import ModuleType
+from typing import Protocol
 
 REPO = Path(__file__).resolve().parents[1]
-_spec = importlib.util.spec_from_file_location("ci_changes", REPO / ".github/scripts/ci_changes.py")
-ci_changes = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(ci_changes)  # how CI reads a change; read the same way here
+
+
+def _load(name: str, path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module  # its dataclasses look their module up there
+    spec.loader.exec_module(module)
+    return module
+
+
+# the checker knows toft's layout; CI's script reads a change: the same here
+architecture = _load("architecture", REPO / "scripts" / "architecture.py")
+ci_changes = _load("ci_changes", REPO / ".github" / "scripts" / "ci_changes.py")
+
 BASE = "main"  # work branches are cut from main and merge back into it
 UNIT = "tests/unit"
 E2E = "tests/e2e"
 CORE_TESTS = "tests/unit/core"  # also where the scripts' and CI's tests live
-CORE = frozenset({"core", "dispatch", "contracts"})
+README_TEST = "tests/unit/core/test_plugin_readmes.py"
+# the tests that import every plugin, which a change to any plugin can break
+PLUGIN_IMPORTERS = ("tests/unit/test_modules.py", "tests/unit/core/test_light_main.py", README_TEST)
 E2E_MODULES = frozenset({"runtimes", "storage"})  # a change can break a real runtime's run
-EVERYTHING = frozenset({"pyproject.toml", "uv.lock", "conftest.py"})
+PROJECT_FILES = frozenset({"pyproject.toml", "uv.lock", "conftest.py"})  # select every test
 
 
-def _exists(path: str) -> bool:
-    return (REPO / path).exists()
+class Checkout(Protocol):
+    """What the selection reads of a checkout: which paths exist, and the plugins' tests."""
+
+    def exists(self, path: str) -> bool: ...
+
+    def plugin_tests(self) -> list[str]: ...
 
 
-def plugin_tests() -> list[str]:
-    """Every plugin's test folder in this checkout."""
-    return sorted(p.relative_to(REPO).as_posix() for p in REPO.glob("plugins/*/tests"))
+@dataclass(frozen=True)
+class CheckoutFolder:
+    """The checkout at `root` (this one by default)."""
+
+    root: Path = REPO
+
+    def exists(self, path: str) -> bool:
+        return (self.root / path).exists()
+
+    def plugin_tests(self) -> list[str]:
+        folders = architecture.plugin_folders(self.root)
+        return sorted(f"plugins/{f.name}/tests" for f in folders if (f / "tests").is_dir())
 
 
-def unit_and_plugin_tests(
-    exists: Callable[[str], bool] = _exists,
-    plugin_tests: Callable[[], list[str]] = plugin_tests,
-) -> list[str]:
+def unit_and_plugin_tests(checkout: Checkout) -> list[str]:
     """What a change to a core package selects: every unit test and every plugin's tests."""
-    return sorted(p for p in {UNIT, *plugin_tests()} if exists(p))
+    return sorted(p for p in {UNIT, *checkout.plugin_tests()} if checkout.exists(p))
 
 
-def affected(
-    changed: Sequence[str],
-    exists: Callable[[str], bool] = _exists,
-    plugin_tests: Callable[[], list[str]] = plugin_tests,
-) -> list[str]:
+def _plugin_change(parts: tuple[str, ...]) -> set[str]:
+    """What a change to `plugins/<name>/<rest>` selects."""
+    if parts[2:] == ("README.md",):
+        return {README_TEST}
+    if parts[2] == "tests":
+        return {f"plugins/{parts[1]}/tests"}
+    return {f"plugins/{parts[1]}/tests", *PLUGIN_IMPORTERS}
+
+
+def affected(changed: Sequence[str], checkout: Checkout) -> list[str]:
     """The test paths the changed paths (from the checkout's root) can affect, sorted."""
     picked: set[str] = set()
     every_unit = e2e = False
     for path in changed:
         parts = PurePosixPath(path).parts
-        if path in EVERYTHING:
+        if path in PROJECT_FILES:
             every_unit = e2e = True
+        elif parts[:1] == ("plugins",) and len(parts) > 2:
+            picked |= _plugin_change(parts)
+        elif path.endswith(".md"):
+            continue  # docs: no test reads them
         elif parts[:1] in {("scripts",), (".github",)}:
             picked.add(CORE_TESTS)
-        elif parts[:1] == ("plugins",) and len(parts) > 2:
-            picked.add(f"plugins/{parts[1]}/tests")
-        elif parts[:2] == ("src", "toft") and len(parts) > 2:
+        elif parts[:2] == ("src", architecture.TOP) and len(parts) > 2:
             module = parts[2]
-            if len(parts) == 3 or module in CORE or not exists(f"{UNIT}/{module}"):
+            if (
+                len(parts) == 3
+                or module in architecture.CORE
+                or not checkout.exists(f"{UNIT}/{module}")
+            ):
                 every_unit = True
             else:
                 picked.add(f"{UNIT}/{module}")
@@ -93,10 +133,15 @@ def affected(
         elif parts[:2] == ("tests", "e2e"):
             e2e = True
     if every_unit:
-        picked = set(unit_and_plugin_tests(exists, plugin_tests))
+        picked = set(unit_and_plugin_tests(checkout))
     if e2e:
         picked.add(E2E)
-    return sorted(p for p in picked if exists(p))
+    return sorted(p for p in picked if checkout.exists(p) and not _inside_another(p, picked))
+
+
+def _inside_another(path: str, picked: set[str]) -> bool:
+    """`path` is in a folder also picked, which runs it already."""
+    return any(path.startswith(f"{other}/") for other in picked)
 
 
 def _merge_base() -> str | None:
@@ -131,9 +176,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             "test and every plugin's tests",
             file=sys.stderr,
         )
-        selection = unit_and_plugin_tests()
+        selection = unit_and_plugin_tests(CheckoutFolder())
     else:
-        selection = affected(changed)
+        selection = affected(changed, CheckoutFolder())
     if selection:
         print(" ".join(selection))
     else:
