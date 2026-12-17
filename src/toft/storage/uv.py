@@ -41,7 +41,7 @@ INSTEAD = {
     "venv": "toft storage sync {scope} makes the project's venv.",
     "init": "toft storage create NAME --kind project makes a project.",
     "python install": "A sync installs the Python the project pins: toft storage python_pin "
-    "{scope} VERSION.",
+    "{scope} 3.13.",
 }
 
 # -- options ---------------------------------------------------------------------------------

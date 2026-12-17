@@ -9,7 +9,7 @@ refused before anything starts.
 
 **Blocked by:** 37 The connected project template
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Storage as the Makefile", "Where work runs", "uv reads no config file",
 "Network settings", "Tests"
@@ -20,33 +20,33 @@ variables from ticket 37.
 
 ## Acceptance criteria
 
-- [ ] `storage.uv SCOPE ARGS...` (S1) runs uv in the project's folder, on that project only.
+- [x] `storage.uv SCOPE ARGS...` (S1) runs uv in the project's folder, on that project only.
   Its first argument must be a uv command, not an option (`INVALID_PARAMS`).
-- [ ] `storage.uv` refuses `uv tool`, `uv self`, `uv cache`, `uv python install` and
+- [x] `storage.uv` refuses `uv tool`, `uv self`, `uv cache`, `uv python install` and
   `uv python uninstall`, and `--project`, `--directory` or `--cache-dir` pointing at another
   folder, with `UV_COMMAND_REFUSED` and a hint naming what it may run. Nothing starts for a
   refused command.
-- [ ] `storage.add SCOPE PKG...` and `storage.remove SCOPE PKG...` (S1) run `uv add` and
+- [x] `storage.add SCOPE PKG...` and `storage.remove SCOPE PKG...` (S1) run `uv add` and
   `uv remove`, then sync; the project's `pyproject.toml` and `uv.lock` show the change.
-- [ ] `storage.sync SCOPE` and `storage.lock SCOPE` (S1) run `uv sync` and `uv lock`.
+- [x] `storage.sync SCOPE` and `storage.lock SCOPE` (S1) run `uv sync` and `uv lock`.
   `storage.upgrade SCOPE [PKG...]` (S1) upgrades the lock, every package or only the named
   ones, then syncs.
-- [ ] `storage.outdated SCOPE` (S0) lists the packages that have newer releases, with the
+- [x] `storage.outdated SCOPE` (S0) lists the packages that have newer releases, with the
   installed and the newest version.
-- [ ] `storage.python_pin SCOPE VERSION` (S1) pins the project's Python, then syncs;
+- [x] `storage.python_pin SCOPE VERSION` (S1) pins the project's Python, then syncs;
   `.python-version` shows the new version.
-- [ ] Each runs with the project's clean set of variables and `UV_NO_CONFIG=1`, so a user's
+- [x] Each runs with the project's clean set of variables and `UV_NO_CONFIG=1`, so a user's
   `uv.toml` never applies, installs from the package index and never from the package store,
   and records its exit code. A uv command that fails fails the run with uv's exit code and its
   reason, and a hint.
-- [ ] uv's output is redacted before it reaches an error, a report, a run log or run history:
+- [x] uv's output is redacted before it reaches an error, a report, a run log or run history:
   the values of the proxy and index variables (`HTTPS_PROXY`, `UV_INDEX_URL`, a `name=URL`
   entry in `UV_INDEX`) never show. A test sets them with a fake password and finds it nowhere.
-- [ ] Every operation here refuses a scope that is not a project, a runtime included
+- [x] Every operation here refuses a scope that is not a project, a runtime included
   (`NOT_A_PROJECT`).
-- [ ] In a terminal, missing package names are asked for; scope names complete in the shell,
+- [x] In a terminal, missing package names are asked for; scope names complete in the shell,
   `@last` works, and `--json` prints each result.
-- [ ] The storage README, the help text of each new operation and the ticket's status are
+- [x] The storage README, the help text of each new operation and the ticket's status are
   updated (`Status: done`, criteria ticked).
 
 ## Comments
@@ -58,3 +58,10 @@ variables from ticket 37.
   `uv sync --python <.python-version> --project ROOT` first (`projects._Project.run_task`):
   that sync is the only uv call that gets main's index variables (`UV_INDEX_VARIABLES`), and
   its output hides them (`projects.index_secrets`). `storage.sync` should be the same call.
+- 2026-12-17, from ticket 38: every uv call in a project goes through
+  `projects.ProjectHandler.run_uv` (the sync too, as `ProjectHandler.sync`); `spawn_in` hides
+  the index and proxy variables (`projects.network_secrets`) in every run in a project, git
+  and tasks included, and marks them secret. `uv add` gets main's index as `UV_INDEX_URL` and
+  `UV_EXTRA_INDEX_URL` (`projects.unwritten_index`): given as `UV_INDEX` or
+  `UV_DEFAULT_INDEX`, uv 0.13.1 writes it into the project's `pyproject.toml`. A project
+  whose own `[tool.uv]`, `uv.toml` or sources point uv beyond it is `UV_CONFIG_REFUSED`.

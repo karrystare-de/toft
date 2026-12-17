@@ -371,7 +371,7 @@ toft storage uv work/fx -- export -o requirements.txt
 | `lock SCOPE` | S1 | `uv lock` |
 | `upgrade SCOPE [PKG...]` | S1 | `uv lock --upgrade` (or `--upgrade-package PKG` each), then toft's sync |
 | `outdated SCOPE` | S0 | `uv pip list --outdated` on the project's venv (`VENV_MISSING` before a sync) |
-| `python_pin SCOPE VERSION` | S1 | `uv python pin VERSION` (it checks `requires-python`), then toft's sync |
+| `python_pin SCOPE PYTHON` | S1 | `uv python pin PYTHON` (`3.13` or `3.13.1`; uv checks it against `requires-python`), then toft's sync |
 | `uv SCOPE ARGS...` | S1 | any uv command that stays on the project (below) |
 
 Each runs in the project's folder with the run's clean variables, `UV_NO_CONFIG=1` (so no
