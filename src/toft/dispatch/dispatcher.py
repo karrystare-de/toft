@@ -10,9 +10,16 @@
 - A handler reaches another module only by child dispatch (`HandlerContext.dispatch`): the
   child runs on this Dispatcher and tenant, with `caller` set to the handler's module and
   `parent_run_id` to its run. A `child_only` operation called at the top level is CHILD_ONLY.
+  Only the executor's module may dispatch as another module (`HandlerContext.dispatch_for`),
+  to apply a job's writes as the plugin that asked for them, or get a planner that asks as
+  one (`planner_for`); any other is NOT_EXECUTOR.
 - An operation needs a tenant unless it says otherwise (`needs_tenant`): without one it is
   TENANT_REQUIRED, and an archived tenant refuses it at S1 and S2 (TENANT_ARCHIVED), a
-  child's too.
+  child's too (`refuse_by_tenant`, which the planner applies to what it plans); so does
+  personal read from a tenant session (PERSONAL_READ_ONLY).
+- `session_id` names the session the Dispatcher runs for (the token, for a notebook's or a
+  script's), and `session_call` runs a child-only operation for the session itself, with the
+  caller `session`.
 - A `runs_in="runtime"` operation has its params built and its run recorded as any call,
   then goes to the executor that one module provides (`ModuleSpec.executor`) instead of to
   its handler; without one it is refused with NO_EXECUTOR.
@@ -39,7 +46,7 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.params import GLOBAL_FLAG_NAMES, global_flag_clashes, parse, sanitize
-from toft.core.tenant import tenant_required
+from toft.core.tenant import personal_read_only, tenant_required
 from toft.dispatch.executor import Executor, RuntimeCall
 from toft.dispatch.handler import (
     Handler,
@@ -51,6 +58,7 @@ from toft.dispatch.handler import (
     Tenant,
 )
 from toft.dispatch.module import ModuleSpec
+from toft.dispatch.planner import Planner
 
 log = logging.getLogger("toft.dispatch")
 
@@ -112,8 +120,11 @@ class Dispatcher:
         tenant: Tenant | None,
         configs: Mapping[str, ModuleConfig],
         run_store: RunStore,
+        *,
+        session_id: str | None = None,
     ) -> None:
         self.tenant = tenant
+        self.session_id = session_id or new_id()  # the session's token, or an id of its own
         self._configs = dict(configs)
         self._store = run_store
         self._executor: Executor | None = None
@@ -123,7 +134,9 @@ class Dispatcher:
         self._ready: dict[str, Handler] = {}
         self._started: list[Handler] = []  # every handler whose init ran, in start order
         self._failed_inits: dict[str, Handler] = {}  # the last failed init of each operation
-        self._contexts: list[HandlerContext] = []  # every context given out, for child calls
+        # the one context of each module, given to its handlers, its executor and the planner
+        # acting for it: a child call is taken only from one of these
+        self._contexts: dict[str, HandlerContext] = {}
         # the runs this thread is inside, outermost first: a child's parent is the last one
         self._runs: ContextVar[tuple[str, ...]] = ContextVar(f"toft-runs-{id(self)}", default=())
         self._closed = False
@@ -190,6 +203,61 @@ class Dispatcher:
         with self._lock:
             return next((s.name for s in self._specs.values() if s.executor is not None), None)
 
+    def handler_for(self, operation: str) -> type[Handler]:
+        """The handler class of `operation` (the planner reads its tier and params from it);
+        UNKNOWN_OPERATION, with a close name, when none is registered."""
+        with self._lock:
+            self._check_open()
+            cls = self._ops.get(operation)
+            if cls is None:
+                raise self._unknown(operation)
+            return cls
+
+    def refuse_by_tenant(self, cls: type[Handler]) -> None:
+        """Raise if this Dispatcher's tenant refuses a call of `cls` before it runs, unless
+        `cls` needs no tenant: TENANT_REQUIRED when there is none, TENANT_ARCHIVED for one
+        that could change an archived tenant (any tier but S0), and PERSONAL_READ_ONLY for
+        one that could change personal read from a tenant session, needed tenant or not. The
+        planner applies it to the children and writes it plans, as a call of them would be
+        refused."""
+        if self.tenant is not None and self.tenant.read_only and cls.safety_tier != "S0":
+            raise personal_read_only(self.tenant.name, cls.name)
+        if not cls.needs_tenant:
+            return
+        if self.tenant is None:
+            raise tenant_required()  # the tenant list is not read: a damaged one is not this call's
+        if self.tenant.archived and cls.safety_tier != "S0":
+            raise tenant_archived(self.tenant.name, cls.name)
+
+    def planner_for(
+        self,
+        context: HandlerContext,
+        module: str,
+        /,
+        *,
+        run_id: str = "",
+        temp_scope: str | None = None,
+        dry_run: bool = False,
+        explain: bool = False,
+    ) -> Planner:
+        """A planner for a call of `module`'s, which asks main's questions as `module`: so,
+        like `dispatch_for`, only for the executor's module (`context`, its own), and
+        NOT_EXECUTOR for any other. `explain` plans like a dry run and fetches no secret.
+        UNKNOWN_MODULE, with a close name, for a module that is not registered."""
+        holder = self.executor_module()
+        if context.module != holder:
+            raise _not_executor(context.module, module, holder)
+        if not self._gave(context):
+            raise _not_a_handler_context(context.module)
+        return Planner(
+            self._context(module),
+            contexts=self._context,
+            run_id=run_id,
+            temp_scope=temp_scope,
+            dry_run=dry_run,
+            explain=explain,
+        )
+
     # -- dispatch ---------------------------------------------------------------------
 
     def dispatch(
@@ -197,8 +265,10 @@ class Dispatcher:
     ) -> ExecutionResult:
         """Run `operation` with keyword params. `value` is in-process input (an Arrow table)
         that is never recorded; `from_cli` takes text for numbers and yes/no. A top-level
-        call has no caller: only child dispatch (`HandlerContext.dispatch`) sets one, so no
-        caller can be forged from outside a handler."""
+        call has no caller: only child dispatch (`HandlerContext.dispatch`) sets a module's,
+        and `session_call` the session's (`session`), which runs child-only operations only.
+        A module calls `context.dispatch` only: the architecture checker refuses its
+        `dispatcher.session_call`."""
         return self._dispatch(
             operation, value, caller=None, parent_run_id=None, from_cli=from_cli, raw=raw
         )
@@ -253,6 +323,32 @@ class Dispatcher:
         finally:
             self._runs.reset(token)
 
+    def session_call(self, operation: str, /, **raw: Any) -> ExecutionResult:
+        """Run a child-only operation for the session itself (recording it, sweeping its
+        temp scopes), with the caller `session`. Anything else is NOT_CHILD_ONLY: call
+        `dispatch` for it. Never raises a HandlerError."""
+        cls = self._ops.get(operation)
+        if cls is not None and not cls.child_only:
+            refused = _internal(
+                "NOT_CHILD_ONLY",
+                f"{operation} is not a child-only operation",
+                "session_call runs only what a session runs for itself; call it with dispatch().",
+            )
+            return failed_result(operation, refused)
+        return self._dispatch(
+            operation,
+            None,
+            caller=SESSION_CALLER,
+            parent_run_id=self._parent_run(),
+            from_cli=False,
+            raw=raw,
+        )
+
+    def _parent_run(self) -> str | None:
+        """The run in progress on this thread: the parent of a call made now."""
+        runs = self._runs.get()
+        return runs[-1] if runs else None
+
     def dispatch_child(
         self, context: HandlerContext, operation: str, /, value: Any = None, **params: Any
     ) -> ExecutionResult:
@@ -260,16 +356,42 @@ class Dispatcher:
         of `context`: what `HandlerContext.dispatch` calls. Only a context this Dispatcher
         gave a handler or its executor is taken, so no caller can be forged; any other is
         NOT_A_HANDLER_CONTEXT. Never raises a HandlerError."""
-        with self._lock:
-            given = any(c is context for c in self._contexts)
-        if not given:
+        return self._child(context, context.module, operation, value, params)
+
+    def dispatch_for(
+        self,
+        context: HandlerContext,
+        module: str,
+        operation: str,
+        /,
+        value: Any = None,
+        **params: Any,
+    ) -> ExecutionResult:
+        """Run `operation` as a child of the run in progress, with `caller` set to `module`:
+        the executor's module acting for a plugin (applying the writes its job asked for).
+        What `HandlerContext.dispatch_for` calls. Only the module that provides the executor
+        may; any other is NOT_EXECUTOR. Never raises a HandlerError."""
+        holder = self.executor_module()
+        if context.module != holder:
+            return _failed(new_id(), operation, _not_executor(context.module, module, holder))
+        return self._child(context, module, operation, value, params)
+
+    def _child(
+        self,
+        context: HandlerContext,
+        caller: str,
+        operation: str,
+        value: Any,
+        params: dict[str, Any],
+    ) -> ExecutionResult:
+        """Run a child call as `caller`, if `context` is one this Dispatcher gave out."""
+        if not self._gave(context):
             return _failed(new_id(), operation, _not_a_handler_context(context.module))
-        runs = self._runs.get()
-        parent = runs[-1] if runs else None
+        parent = self._parent_run()
         return self._dispatch(
             operation,
             value,
-            caller=context.module,
+            caller=caller,
             parent_run_id=parent,
             from_cli=False,
             raw=params,
@@ -309,15 +431,29 @@ class Dispatcher:
                 self._executor = self._specs[module].executor(self._context(module))
             return self._executor
 
+    def _gave(self, context: HandlerContext) -> bool:
+        """Whether `context` is the one this Dispatcher gave its module."""
+        with self._lock:
+            return self._contexts.get(context.module) is context
+
     def _context(self, module: str) -> HandlerContext:
-        """A context that dispatches as `module`. Never handed out but to that module's own
-        handlers and executor: it could act as the module."""
-        config = self._configs.get(module)
-        if config is None:
-            config = self._specs[module].config_cls()
-        context = HandlerContext(self.tenant, config, module, self)
-        self._contexts.append(context)
-        return context
+        """The context that dispatches as `module`, made on first use: one per module, so
+        planning many calls keeps no more of them. Never handed out but to that module's own
+        handlers, its executor and a planner acting for it: it could act as the module.
+        UNKNOWN_MODULE, with a close name, for a module that is not registered."""
+        with self._lock:
+            context = self._contexts.get(module)
+            if context is not None:
+                return context
+            spec = self._specs.get(module)
+            if spec is None:
+                raise _unknown_module(module, sorted(self._specs))
+            config = self._configs.get(module)
+            if config is None:
+                config = spec.config_cls()
+            context = HandlerContext(self.tenant, config, module, self)
+            self._contexts[module] = context
+            return context
 
     def _check_open(self) -> None:
         if self._closed:
@@ -329,14 +465,8 @@ class Dispatcher:
 
     def _preflight(self, operation: str, depth: int) -> type[Handler]:
         """The handler class of `operation`, once nothing refuses the call before it runs."""
-        self._check_open()
-        cls = self._ops.get(operation)
-        if cls is None:
-            raise self._unknown(operation)
-        if cls.needs_tenant and self.tenant is None:
-            raise tenant_required()  # the tenant list is not read: a damaged one is not this call's
-        if cls.needs_tenant and self.tenant.archived and cls.safety_tier != "S0":
-            raise tenant_archived(self.tenant.name, operation)
+        cls = self.handler_for(operation)
+        self.refuse_by_tenant(cls)
         if depth > MAX_DEPTH:
             raise _internal(
                 "DISPATCH_TOO_DEEP",
@@ -511,6 +641,12 @@ def _unexpected(run_id: str, operation: str, exc: BaseException) -> Issue:
     )
 
 
+def failed_result(operation: str, error: HandlerError) -> ExecutionResult:
+    """The result of a call refused before it ran: failed with `error`, under a new run id
+    (nothing was recorded under it)."""
+    return _failed(new_id(), operation, error)
+
+
 def _failed(run_id: str, operation: str, exc: HandlerError) -> ExecutionResult:
     return _failed_with(run_id, operation, Issue.from_error(exc))
 
@@ -555,12 +691,33 @@ def _shut_down(handler: Handler) -> list[Issue]:
     return []
 
 
+def _unknown_module(module: str, modules: list[str]) -> HandlerError:
+    near = did_you_mean(module, modules)
+    return HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "UNKNOWN_MODULE",
+        f"unknown module {module!r}",
+        f"{near} Modules: {', '.join(modules) or '(none registered)'}.".lstrip(),
+    )
+
+
+def _not_executor(module: str, acting_for: str, holder: str | None) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "NOT_EXECUTOR",
+        f"module {module!r} cannot dispatch as module {acting_for!r}",
+        "Only the module that provides the executor may act for another module; dispatch as "
+        "your own module with self.context.dispatch(operation, ...)."
+        + (f" The executor is `{holder}`." if holder else ""),
+    )
+
+
 def _not_a_handler_context(module: str) -> HandlerError:
     return HandlerError(
         ErrorCategory.PERMISSION,
         "NOT_A_HANDLER_CONTEXT",
-        f"a child call as module {module!r} came with a context this Dispatcher did not give",
-        "Dispatch a child call from a handler, through its own context: "
+        f"a call as module {module!r} came with a context this Dispatcher did not give",
+        "Dispatch a child call (or plan one) from a handler, through its own context: "
         "self.context.dispatch(operation, ...).",
     )
 

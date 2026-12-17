@@ -27,6 +27,13 @@ Area = Literal[
 type Listing = dict[Path, frozenset[str]]  # each folder's names, listed once per call
 
 
+class ReadOnlyPath(Path):
+    """A path in a level that is only read: personal, as a tenant session reads it. Every
+    path made from one (`/`, `parent`, `with_name`) is one too, and a `Catalog` opened at
+    one is read-only, however it was made. `Path(p)` or `str(p)` drops the mark: only toft's
+    own code does that, on purpose."""
+
+
 @dataclass(frozen=True)
 class Place:
     area: Area

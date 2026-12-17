@@ -63,3 +63,16 @@ kind are new in toft.
 - [ ] Every storage command takes `--json` and completes scope names; the storage README
       explains scopes, kinds, scoped paths and module scopes, and `StorageConfig`'s fields have
       help; ticket 10 is `Status: done`, criteria ticked.
+
+## Comments
+
+- 2026-12-17, from ticket 07's review: a tenant session reads personal through a Dispatcher
+  on a read-only context of it (`TenantContext.read_only`). That Dispatcher refuses S1 and
+  S2 operations (`PERSONAL_READ_ONLY`), and a catalog at any of its paths opens read-only:
+  every path of a read-only context is a `toft.core.paths.ReadOnlyPath`. Files are not
+  covered yet: the review's probe ran an S0 handler on `s.personal` that wrote
+  `tenants/personal/sneaked.txt`, and it succeeded. Tiers cannot promise read-only files;
+  storage must. Refuse every write into personal's folder from a read-only Dispatcher:
+  a scoped path made from a `ReadOnlyPath` refuses to write, move or delete. Take that probe
+  as the test: an S0 handler on `s.personal` writing through storage is refused, and
+  personal's folder is unchanged.

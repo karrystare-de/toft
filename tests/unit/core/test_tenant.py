@@ -12,7 +12,7 @@ import pytest
 from toft.core.catalog import Catalog
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.paths import case_insensitive
+from toft.core.paths import ReadOnlyPath, case_insensitive
 from toft.core.tenant import TenantContext, refuse_other_tenant, resolve_tenant, toft_home
 from toft.dispatch import (
     Dispatcher,
@@ -204,6 +204,35 @@ def test_the_context_of_an_archived_tenant_says_archived_and_refuses_changes(see
     live = resolve_tenant(home, "acme")
     assert live.archived is False
     assert codes(live) == {"s0": "ok", "s1": "ok", "s2": "ok"}
+
+
+def test_personal_read_from_a_tenant_session_runs_s0_and_refuses_changes(seed):
+    """A tenant session reads personal through a read-only context of it: S0 runs, S1 and S2
+    are PERSONAL_READ_ONLY, with how to change personal instead."""
+    home = seed("personal", "acme")
+    reader = TenantContext.at(home, "personal", read_only=True)
+    assert reader.read_only is True and TenantContext.at(home, "personal").read_only is False
+    assert codes(reader) == {"s0": "ok", "s1": "PERSONAL_READ_ONLY", "s2": "PERSONAL_READ_ONLY"}
+    with Dispatcher(reader, {}, NullRunStore()) as d:
+        d.register(TIERS)
+        (e,) = d.dispatch("t.s1").errors
+    assert e.category is ErrorCategory.PERMISSION
+    assert e.message == "personal is read-only from a tenant session; t.s1 could change it"
+    assert 'toft.init(tenant="personal")' in e.hint and "promote" in e.hint
+    assert codes(TenantContext.at(home, "personal")) == {"s0": "ok", "s1": "ok", "s2": "ok"}
+
+
+def test_every_path_of_a_read_only_context_is_read_only(seed):
+    """Read-only travels with the paths, so a catalog a handler opens from any of them is
+    read-only too, not only one opened with `for_tenant`."""
+    home = seed("personal")
+    reader = TenantContext.at(home, "personal", read_only=True)
+    for path in (reader.root, reader.catalog_path("notes"), reader.files_root / "a", reader.temp):
+        assert isinstance(path, ReadOnlyPath), path
+    assert Catalog(reader.root / "catalogs" / "notes.sqlite").read_only
+    writer = replace(reader, read_only=False)
+    assert writer.root == reader.root and not isinstance(writer.root, ReadOnlyPath)
+    assert isinstance(replace(writer, read_only=True).catalog_path("notes"), ReadOnlyPath)
 
 
 def test_a_path_in_another_tenants_folder_is_refused(seed, tmp_path):

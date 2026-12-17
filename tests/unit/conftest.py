@@ -1,4 +1,5 @@
-"""What every unit test may use: a link to a folder, of each kind the system makes."""
+"""What every unit test may use: a link to a folder, of each kind the system makes, and
+tenants made as the owner makes them."""
 
 from __future__ import annotations
 
@@ -38,3 +39,24 @@ def link() -> Callable[..., None]:
 def link_kind(request: pytest.FixtureRequest) -> str:
     """Each kind of link the system makes: a test that takes it runs once per kind."""
     return request.param
+
+
+@pytest.fixture
+def create() -> Callable[..., Path]:
+    """`create("acme", "beta")`: the tenants (and personal, with the first), made with
+    `tenant.create` through a Dispatcher with no tenant, as the owner makes them. Gives
+    TOFT_HOME."""
+    from toft.contracts import Status
+    from toft.core.tenant import toft_home
+    from toft.dispatch import Dispatcher, NullRunStore
+    from toft.tenants import MODULE as TENANTS
+
+    def make(*names: str) -> Path:
+        with Dispatcher(None, {}, NullRunStore()) as tenants:
+            tenants.register(TENANTS)
+            for name in names:
+                result = tenants.dispatch("tenant.create", name=name)
+                assert result.status is Status.SUCCESS, result.errors
+        return toft_home()
+
+    return make

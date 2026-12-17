@@ -1,0 +1,198 @@
+# sessions: `toft.init()` and the record of each session
+
+A **session** is one notebook's or script's time with toft: one tenant for its whole life, an
+environment, and a token. Every call from a notebook or a script runs in one. `toft.init()`
+opens it; this module, `sessions`, records it in the tenant's `sessions` catalog. The session
+itself lives in `toft.session` (`src/toft/session.py`).
+
+## In a notebook
+
+Open a session once, at the top. After that, calls need no object and no `with` block:
+`toft.<group>` reaches the current session's operations.
+
+```python
+import toft
+
+toft.init()  # the only employer tenant (here acme); or toft.init(tenant="acme")
+toft.use(environment="dev")
+now = toft.current()
+print(now.tenant, now.environment, len(now.token), now.jobs)
+for row in toft.sessions.list().report["sessions"]:
+    print(row["tenant"], row["environment"], row["notebook"], row["current"])
+```
+
+```text
+acme dev 26 ()
+acme dev None True
+```
+
+In JupyterLab or VS Code the `notebook` column names the notebook (above, a script ran it, so
+it is `None`). `toft.init()` returns the session too: `s = toft.init()`, then `s.sessions`
+is the same as `toft.sessions`. Calling `toft.<group>` before `toft.init()` fails with
+`NO_SESSION` and the hint `toft.init()`. There is no `toft.session()`: `toft.init()` is the
+one way in.
+
+`toft.current()` gives the session's tenant, environment, token, when it expires and its
+running jobs (none until jobs outlive their kernel, ticket 30). In a notebook it shows as a
+small table.
+
+Running `toft.init()` again closes the current session and opens a new one, in the same
+tenant once a call was made (see [The tenant](#the-tenant)).
+
+## In a script
+
+Use the same call as a context manager. The session closes at the end of the block, also when
+the block raises: its handlers shut down and its record says `closed`.
+
+```python
+import toft
+
+with toft.init(tenant="acme") as s:
+    print(s.current().tenant, s.sessions.list().report["sessions"][0]["current"])
+```
+
+```text
+acme True
+```
+
+A facade method (`s.sessions.list()`) returns the call's `ExecutionResult`, and a failure
+raises its error with its code, message and hint. `s.dispatch("sessions.list")` returns the
+result without raising. (Ticket 08 gives the facades real signatures and tables.)
+
+## The tenant
+
+- **Which one.** The tenant you name, then `TOFT_TENANT`, then the only employer tenant that
+  is not archived (personal is not counted); otherwise `TENANT_REQUIRED`, whose hint lists
+  the tenants. An unknown one is `TENANT_NOT_FOUND`; a name that breaks the rule
+  (`^[a-z0-9][a-z0-9_-]{0,99}$`) is `INVALID_NAME`.
+- **A session never changes tenant.** `toft.use(tenant="beta")` works only before the
+  session's first call. It closes the session in the old tenant and opens one, with a new
+  token, in the new one. After the first call it is `TENANT_LOCKED`, with the hint to restart
+  the kernel: data already read sits in the kernel's memory and must not reach another tenant.
+- **Nor does the kernel.** For the same reason, once a session `toft.init()` opened has made a
+  call in acme, the process stays in acme: `toft.init(tenant="beta")` is `TENANT_LOCKED`,
+  also after that session closed. Restart the kernel (or start a new script) to work in beta.
+  A session opened as `toft.session.Session(...)` (the console's) is never current, so its
+  calls do not fix the process's tenant; it still opens only in that tenant once it is fixed.
+- **`TOFT_TENANT`.** When it is set (by `notebook.start` for JupyterLab's kernels, say), any
+  other tenant is `TENANT_LOCKED`, even before the first call.
+
+```python
+from toft.core.errors import HandlerError
+
+s = toft.init(tenant="acme")
+s.sessions.list()  # the first call: acme is fixed from here
+try:
+    toft.use(tenant="personal")
+except HandlerError as e:
+    print(e.code)
+```
+
+```text
+TENANT_LOCKED
+```
+
+## The environment
+
+`toft.use(environment="prod")` changes the environment at any time; the name follows the
+tenant name rule (`INVALID_NAME` otherwise). The session's handlers start again for it, so
+nothing opened for the old environment is used for the new one. A session with no
+environment resolves only untagged profiles (ticket 19).
+
+## Personal
+
+**Personal** is your own level, above every tenant (see the tenants README). From a tenant
+session you read it through `s.personal` or `toft.personal`, never change it:
+
+```python
+toft.personal.sessions.list()  # reads personal's sessions catalog
+```
+
+- Its `S0` operations run against personal's catalogs and files. Every path of personal
+  read from a tenant session is read-only, so a catalog opened at one is read-only, however
+  a handler opens it: SQLite refuses every write (`CATALOG_READ_ONLY`), a catalog personal
+  does not have yet is `CATALOG_MISSING`, and one an older toft wrote is `CATALOG_OUTDATED`
+  until a personal session opens it. Only `-wal` and `-shm` files may appear beside it.
+  Storage refuses writes into personal's files (ticket 10).
+- Its `S1` and `S2` operations are refused with `PERSONAL_READ_ONLY`, a child call's too. The
+  hint: change it in a personal session, `toft.init(tenant="personal")` in a new kernel, or
+  promote what you wrote (code, a query, a document) from the tenant.
+- A read of personal is a call of the tenant session: it fixes the tenant, moves the
+  session's expiry and goes into the tenant's run history, never personal's.
+- A personal session, `toft.init(tenant="personal")`, reaches no tenant: every call runs in
+  personal, its `s.personal` is the session itself, and the tenant commands are refused.
+
+## Calls that are running
+
+A call keeps the handlers it started with. When the session changes environment or closes
+while a call runs (from another thread), the old handlers shut down once that call ends. A
+call after `close()` is `SESSION_CLOSED`.
+
+## Importing toft's own modules
+
+While a session is open, `toft.sessions` is the sessions facade, not the package. Import
+toft's modules with `from` (`from toft.sessions.catalog import SessionsCatalog`), or
+`import toft.sessions.catalog as catalog`, which both give the module. Not with
+`import toft.sessions as x`: that gives the facade while a session is open and the package
+otherwise. Give pytest's `monkeypatch.setattr` the module object, not a dotted string
+through `toft.sessions`.
+
+## Module configs
+
+`toft.init(**module_configs)` takes one typed config per module, by its name:
+`toft.init(sessions=ModuleConfig())`. A config of the wrong class, or for a module that is not
+registered, is `INVALID_CONFIG`; the hint names the right class, or the closest module name.
+(The tenant module's config can't be passed this way: `tenant=` names the tenant.)
+
+## The record and its token
+
+Every notebook and script session gets a token, its id: a ULID such as
+`01JF3ZK8Q2N4V6W8Y0A2C4E6G8`. The token is not a password; it may be shown. This module
+records the session in `tenants/<tenant>/catalogs/sessions.sqlite`:
+
+| Column | What it holds |
+|---|---|
+| `token` | The session's id. |
+| `tenant`, `environment` | Where it runs; the environment as it is now. |
+| `notebook` | The notebook that opened it, when the kernel can tell: VS Code's `__vsc_ipynb_file__`, else JupyterLab's `JPY_SESSION_NAME`. Empty for a script. |
+| `pid` | The process it runs in. |
+| `opened_at`, `last_call_at` | When it opened, and its last call (empty until the first). |
+| `expires_at` | 12 hours after its last call (or its opening). Resume and expiry are ticket 29. |
+| `status`, `closed_at` | `open` or `closed`, and when it closed. |
+
+The session records itself through hidden, child-only operations that only the session runs
+(`Dispatcher.session_call`, caller `session`); from anywhere else they are `CHILD_ONLY` or
+`SESSION_ONLY`. They are `S0`, as they change only the session's own record, so a session in
+an archived tenant records itself too; they never write personal from a tenant session.
+
+| Operation | Tier | What it does |
+|---|---|---|
+| `sessions.list` | S0 | Each open session: token, notebook, tenant, environment, when it opened, its last call, expiry, `expired` and `current`, the newest first. |
+| `sessions.open` | S0, hidden | Records the session, or brings its environment up to date. |
+| `sessions.touch` | S0, hidden | Records a call: the last call and the new expiry. |
+| `sessions.close` | S0, hidden | Marks the session closed. |
+
+A call whose record fails (the catalog is locked, the session was closed elsewhere) still runs;
+its result carries a `SESSION_NOT_RECORDED` warning. Reading makes no catalog: listing a
+tenant with no sessions yet leaves its `catalogs/` folder as it was.
+
+## Errors
+
+| Code | When | Hint |
+|---|---|---|
+| `NO_SESSION` | `toft.<group>`, `toft.use()` or `toft.current()` with no session open. | `toft.init()` |
+| `TENANT_LOCKED` | Another tenant after the session's, or the process's, first call; or other than a set `TOFT_TENANT`. | Restart the kernel, or leave the tenant out. |
+| `TENANT_REQUIRED`, `TENANT_NOT_FOUND`, `INVALID_NAME` | As in the tenants README. | The tenants, the close name, the rule. |
+| `INVALID_CONFIG` | A config of the wrong class, or for a module that is not registered. | The right class, or the close module name. |
+| `PERSONAL_READ_ONLY` | An S1 or S2 operation on personal from a tenant session. | A personal session, or promote. |
+| `CATALOG_READ_ONLY`, `CATALOG_MISSING`, `CATALOG_OUTDATED` | A read of personal tried to write, found no catalog, or found an older one. | A personal session. |
+| `SESSION_CLOSED` | A call or `use()` on a closed session. | `toft.init()` |
+| `SESSION_NOT_OPEN` | The session's record was closed or is gone. | `toft.init()` |
+| `SESSION_ONLY` | A module ran the session's bookkeeping. | Nothing: the session records itself. |
+| `FACADE_NAME_CLASH` | A module's command group is named like toft's own (`use`, `current`, `personal`, ...). | Rename the operations. |
+
+## Tests
+
+```sh
+uv run pytest tests/unit/session tests/unit/sessions tests/unit/dispatch/test_session_calls.py
+```
