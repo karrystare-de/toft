@@ -1296,4 +1296,48 @@ UTIL_NOTES: dict[str, list[str]] = {
         "**Settings:** only a short list of sizing settings is printed, because Spark "
         "properties can hold passwords and keys.",
     ],
+    "mailsend": [
+        "It really sends a message; `--dry-run` builds it and checks the settings without"
+        " connecting.",
+        "SMTP logs in only over TLS unless `MAILSEND_ALLOW_PLAIN=1`. Microsoft 365 may need SMTP"
+        " AUTH turned on for the mailbox; Graph needs an app with the Mail.Send application"
+        " permission and admin consent, and sends at most 3 MB of attachments.",
+        "Passwords, client secrets and tokens are never printed.",
+    ],
+    "notify": [
+        "**Channels:** Slack incoming webhook, a Teams workflow webhook (Adaptive Card), a "
+        "Telegram bot, email over SMTP (STARTTLS, SSL or plain) and any JSON webhook. Every "
+        "channel whose settings are filled in gets the message, or only those named in `--to`.",
+        "**Failures:** a channel that fails is a warning naming the HTTP status or the error, "
+        "never the URL (webhook URLs carry their token). The run fails only when no channel "
+        "took the message.",
+        "**Same block:** jobnotify, uptimewatch and filewatch send through the same code, "
+        "each with its own prefix (`JOBNOTIFY_SLACK_WEBHOOK`, ...).",
+    ],
+    "procwatch": [
+        "**Picking processes:** `--pid` (repeatable) watches those until they exit; `--name` "
+        "is a regex on the name or command line and also catches processes started later.",
+        "**CPU:** percent of one core over the interval, so a busy multithreaded process can "
+        "show more than 100.",
+        "**CSV:** appended with a header when the file is new, one row per process per round, "
+        "flushed each round so you can chart it while it runs. Command lines are not written.",
+    ],
+    "retry": [
+        "**Waits:** `--delay` doubles each time (`--backoff`) up to `--max-delay`. Full jitter "
+        "picks each wait between half and all of it, so retrying jobs spread out; "
+        "`--no-jitter` waits exactly.",
+        "**When to stop:** after `--attempts`, when the next wait would pass `--deadline`, or "
+        "at once when the exit code is not in `--retry-on`. `--timeout` kills one attempt "
+        "that hangs (it counts as exit -1).",
+        "**Output:** the command's output passes straight through; with `--json` it goes to "
+        "stderr so stdout stays one JSON report.",
+    ],
+    "uptimewatch": [
+        "**Targets:** `https://host/path`, with `=301` for an exact status or `~text` for a "
+        "word the page must contain, and `host:port` for a TCP connect. Plain URLs are up on "
+        "any 2xx or 3xx (redirects are followed).",
+        "**Alerts:** one message when a target has failed `--fails` checks in a row, one "
+        "when it is back (with how long it was down). Nothing in between.",
+        "**`--once`** checks once, alerts on anything down and exits 1, for cron or a scheduler.",
+    ],
 }

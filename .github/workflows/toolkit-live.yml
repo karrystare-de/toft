@@ -675,9 +675,10 @@ jobs:
           PRESIGN_S3_SECRET_ACCESS_KEY=wrong bash "$live" presign 3 s3://kitdu/sync/2026/a.csv
           bash "$live" presign 0 az://kitlinks/report.csv
           bash "$live" presign 2 az://kitlinks/missing.csv
-          # An upload link works with plain curl; live.sh left its copy in live-presign.
-          url=$(cd "$RUNNER_TEMP/live-presign" && uv run -q presign.py s3://kitdu/up/new.txt \
-            --put --json | python3 -c "import json, sys; print(json.load(sys.stdin)['result']['url'])")
+          # An upload link works with plain curl. live.sh removes its copy, so this run has one.
+          dir="$RUNNER_TEMP/presign" && mkdir -p "$dir" && cp -r toolkit/utils/presign/. "$dir"
+          url=$(cd "$dir" && uv run -q presign.py s3://kitdu/up/new.txt --put --json \
+            | python3 -c "import json, sys; print(json.load(sys.stdin)['result']['url'])")
           printf 'uploaded' > "$RUNNER_TEMP/new.txt"
           curl -sf -X PUT -T "$RUNNER_TEMP/new.txt" "$url"
           bash "$live" presign 0 s3://kitdu/up/new.txt
@@ -851,6 +852,26 @@ jobs:
           bash toolkit/template/live.sh filewatch 0 "$drop" --stale 10m --once
           bash toolkit/template/live.sh filewatch 1 "$drop" --stale 10s --once
           bash toolkit/template/live.sh filewatch 2 "$drop" --stale 10s --once --to pager
+      - name: Alerts (notify, retry, uptimewatch)
+        env:
+          NOTIFY_SMTP_HOST: 127.0.0.1
+          NOTIFY_SMTP_PORT: "3025"
+          NOTIFY_SMTP_TLS: none
+          NOTIFY_SMTP_USER: kit@example.com
+          NOTIFY_SMTP_PASSWORD: "kitMail-pw1"
+          NOTIFY_MAIL_TO: kit@example.com
+          NOTIFY_WEBHOOK_URL: http://127.0.0.1:8081/post
+          UPTIMEWATCH_WEBHOOK_URL: http://127.0.0.1:8081/post
+        run: |
+          live=toolkit/template/live.sh
+          bash "$live" notify 0 "kit live run" --text "from CI"
+          NOTIFY_SMTP_PASSWORD=wrong bash "$live" notify 1 "kit" --to email
+          bash "$live" notify 2 "kit" --to telegram
+          bash "$live" retry 0 --attempts 3 --delay 1s -- curl -sf http://127.0.0.1:8081/status/200
+          bash "$live" retry 1 --attempts 2 --delay 1s -- curl -sf http://127.0.0.1:8081/status/503
+          bash "$live" uptimewatch 0 --once http://127.0.0.1:8081/get \
+            "http://127.0.0.1:8081/html~Moby" 127.0.0.1:3025
+          bash "$live" uptimewatch 1 --once http://127.0.0.1:8081/status/500 127.0.0.1:3025
       - name: airflowstatus (Airflow 3)
         env:
           AIRFLOW_URL: http://127.0.0.1:8088

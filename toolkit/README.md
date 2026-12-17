@@ -348,7 +348,9 @@ when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
 | `llmping` | Checks an LLM API endpoint and key (OpenAI-compatible, Anthropic or Azure OpenAI): reachability, the model list, and one tiny call, with plain reasons for 401, 403, 404 and 429. | check |
 | `loadtable` | Bulk loads a CSV, Parquet or JSON lines file into a table on Oracle, PostgreSQL, MySQL, SQL Server or SQLite, in batches inside one transaction, creating the table from the file's types if asked. | check |
 | `loggrep` | Filters big logs by time window, level and regex, gzip, bz2 and xz included, keeping stack traces with the line they belong to. | oneshot |
+| `mailsend` | Sends a real test email, with attachments, through SMTP or Microsoft Graph, to prove a mail setup works end to end. | check |
 | `masker` | Copies a table with personal data masked: consistent tokens, deterministic fake names, phones, emails and CCCDs, partial masks, date shifts and number noise, to another database table or a CSV or JSON lines file. | check |
+| `notify` | Sends one message to Slack, Teams, Telegram, email or a webhook from a shell script or a scheduler; one failing channel does not stop the others. | oneshot |
 | `numwords` | Reads numbers out in Vietnamese words for invoices and contracts (một triệu hai trăm nghìn đồng), with lẻ or linh, nghìn or ngàn, decimals and negative numbers. | oneshot |
 | `objectfind` | Finds objects under a bucket prefix by name pattern, date range, size and storage class. Read-only. | check |
 | `oracleunwrap` | Turn wrapped PL/SQL (10g and later) back into source, from files or ALL_SOURCE. | oneshot |
@@ -358,9 +360,11 @@ when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
 | `peek` | Show the schema, row count, empty values and first rows of a CSV, Parquet, JSON or Excel file. | oneshot |
 | `piiscan` | Flag columns that look like e-mails, Vietnamese phone, CCCD/CMND or tax numbers, or payment cards, with masked examples. | oneshot |
 | `presign` | Makes a time-limited download or upload link for one object in S3, Google Cloud Storage or Azure Blob, and tries the download link before it hands it over. | oneshot |
+| `procwatch` | Samples CPU, memory, threads and open files of one or more processes every few seconds into a CSV, until they exit or you stop it. | server |
 | `qr` | Makes QR codes from text, a URL, Wi-Fi details or a contact card, as PNG, SVG or in the terminal. | oneshot |
 | `regextest` | Tests a regular expression against sample lines and shows each match with its numbered and named groups, positions, and an optional replacement preview. | oneshot |
 | `render` | Renders a Jinja template with values from a .env file, --set or a CSV (one output file per row), in a sandbox that fails on missing values. | oneshot |
+| `retry` | Reruns a command with exponential backoff and jitter until it succeeds, a limit of attempts or time is hit, or it fails in a way you said not to retry. | oneshot |
 | `rowcountcompare` | Row counts per table between a source and a target database, with the difference. | check |
 | `s3du` | Size and object count per bucket and folder, with old versions and storage classes. Works with AWS and S3-compatible storage. Read-only. | check |
 | `s3synccheck` | Compares a local folder with a bucket prefix by size and MD5 (multipart ETags too): missing, extra and different files. Read-only. | check |
@@ -381,6 +385,7 @@ when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
 | `textclean` | Cleans text: strips control, invisible and odd space characters, trims lines and empty lines, and can change case, slugify, sort or dedupe lines, or reveal hidden characters. | oneshot |
 | `timeline` | Merges several log files, in different formats and time zones, into one stream ordered by timestamp, each line tagged with its file. | oneshot |
 | `tzconvert` | Shows a meeting time in several time zones at once, marks who is outside working hours, and finds the hours that suit everyone. | oneshot |
+| `uptimewatch` | Probes URLs and TCP ports on an interval and sends Slack, Teams, Telegram, email or webhook a message when one goes down, and again when it is back. | server |
 | `uuidulid` | Generate UUIDs of every version (1-8, nil, max) and ULIDs, and decode their version and time. | oneshot |
 | `vietqr` | Makes a VietQR (NAPAS 247) payment code for a bank account, amount and message, as the payload text, a PNG or an SVG, and decodes and checks an existing VietQR payload. | oneshot |
 | `vnid` | Validates and decodes Vietnamese identifiers in values or a CSV column: CCCD (province, gender, birth year), old CMND, tax codes (MST check digit), phone numbers (carrier), and bank account or card numbers. | oneshot |
