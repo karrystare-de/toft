@@ -8,7 +8,7 @@ the personal level read-only; from personal, neither ever shows a tenant.
 
 **Blocked by:** 13 Artifacts
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Artifacts (module `artifacts`)", "Personal, tenant and global"
 
