@@ -197,6 +197,13 @@ Also covers columns):
 | `clickhouse` | HTTP(S) login, `select 1`, server info, current grants | ClickHouse Cloud |
 | `trino` | login (none, password, JWT), `select 1`, catalog, schema, roles, visible catalogs | Starburst |
 | `presto` | login (none, password), `select 1`, visible catalogs | PrestoDB servers (Ahana, Amazon EMR) |
+| `hana` | login, `select 1 from dummy`, session info, granted roles and privileges | HANA Cloud |
+| `teradata` | login (TD2, LDAP), `select 1`, session info, role and database rights | Vantage |
+| `redshift` | login (password, IAM), `select 1`, session info, database and schema privileges | Redshift Serverless |
+| `databricks` | login (PAT, OAuth M2M), `select 1`, catalog, schema, visible catalogs | Databricks SQL warehouses, clusters |
+| `hiveserver2` | login (NOSASL, NONE, PLAIN, LDAP, Kerberos, JWT), `select 1`, databases | Hive, Impala, Spark Thrift Server, Kyuubi |
+| `bigquery` | service account or ADC login, `select 1`, datasets, IAM permissions on the project | |
+| `vertica` | login, `select 1`, session info, granted roles and privileges | |
 
 ## Utilities
 

@@ -8,11 +8,29 @@ from __future__ import annotations
 
 # Notes for tools in toolkit/tools, by tool name.
 NOTES: dict[str, list[str]] = {
+    "bigquery": [
+        "**Cost:** `SELECT 1` processes no bytes, so the check is free. Listing datasets and "
+        "`testIamPermissions` are free metadata calls.",
+        "**Credentials:** `BIGQUERY_CREDENTIALS` points at a service account JSON key. Empty uses "
+        "Application Default Credentials (`gcloud auth application-default login`, workload "
+        "identity, or the metadata server).",
+        "**Location:** jobs run in the location of `BIGQUERY_LOCATION` (default: US/multi-region "
+        "rules). A dataset in `europe-west1` needs that location for queries against it.",
+        "**403 `bigquery.jobs.create`:** the identity needs BigQuery Job User on the project that "
+        "runs the job, which can differ from the project that holds the data.",
+    ],
     "clickhouse": [
         "**HTTP interface:** port 8123 (plain) or 8443 (TLS, `CLICKHOUSE_SECURE=1`). The native "
         "port 9000/9440 is not used.",
         "**ClickHouse Cloud:** TLS on port 8443, user `default` unless you created others.",
         "**Grants:** `SHOW GRANTS` lists the user's own grants; role grants show under roles.",
+    ],
+    "databricks": [
+        "**A stopped warehouse starts** when the check connects, which can take minutes and "
+        "costs DBUs. Use `DATABRICKS_TIMEOUT` (default 120 s) to bound the wait.",
+        "**HTTP path:** copy it from the warehouse's Connection details "
+        "(`/sql/1.0/warehouses/<id>`).",
+        "**Service principals** (OAuth M2M) need workspace access and `CAN USE` on the warehouse.",
     ],
     "db2": [
         "**No client install:** the `ibm-db` wheel ships its own CLI driver.",
@@ -27,6 +45,21 @@ NOTES: dict[str, list[str]] = {
         "**MotherDuck:** use an `md:` path and set `DUCKDB_MOTHERDUCK_TOKEN`.",
         "**Version mismatch:** a file written by a newer DuckDB cannot be opened by an older one; "
         "the error names both storage versions.",
+    ],
+    "hana": [
+        "**HANA Cloud** needs `HANA_ENCRYPT=1` and port 443.",
+        "**Tenant databases:** connect to the tenant's SQL port (3<instance>15 for the first "
+        "tenant), not the system database port, unless you mean SYSTEMDB.",
+        "**Error 10 / 414:** wrong password, or the user must change the password at first logon.",
+    ],
+    "hiveserver2": [
+        "**Auth modes:** NOSASL, NONE, PLAIN, LDAP, KERBEROS and JWT; they must match "
+        "`hive.server2.authentication` on the server, or the connection hangs or closes.",
+        "**HTTP transport** (`HIVE_HTTP=1`, often behind Knox) needs `HIVE_HTTP_PATH`, usually "
+        "`cliservice`.",
+        "**Kerberos** needs `kinit` first and the `gssapi` package: "
+        "`uv run --with gssapi hiveserver2.py`.",
+        "**Impala** (21050) and **Spark Thrift Server** (10000) speak the same protocol.",
     ],
     "mssql": [
         "**Encryption:** `request` (default) encrypts when the server supports it; Azure SQL "
@@ -75,6 +108,14 @@ NOTES: dict[str, list[str]] = {
         "**HTTPS:** password login needs `PRESTO_HTTPS=1`; Presto refuses passwords over HTTP.",
         "**User** is required even without a password; it is the identity Presto runs as.",
     ],
+    "redshift": [
+        "**IAM login:** `REDSHIFT_AUTH=iam` gets temporary credentials for the cluster or "
+        "workgroup; the caller needs `redshift:GetClusterCredentials` or "
+        "`redshift-serverless:GetCredentials`.",
+        "**Port 5439** by default; publicly accessible clusters still need a security group "
+        "rule for this client.",
+        "**Serverless:** use the workgroup endpoint as host.",
+    ],
     "snowflake": [
         "**Account identifier:** `orgname-accountname` (or the legacy locator with region), "
         "without `.snowflakecomputing.com`.",
@@ -90,10 +131,23 @@ NOTES: dict[str, list[str]] = {
         "**Network shares:** SQLite locking is unreliable on SMB/NFS; checks pass but "
         "concurrent writers can corrupt the file.",
     ],
+    "teradata": [
+        "**Logon mechanisms:** TD2 (default), LDAP, KRB5, TDNEGO and JWT, set with "
+        "`TERADATA_LOGMECH`.",
+        "**TLS:** `TERADATA_SSLMODE` from DISABLE to VERIFY-FULL; Vantage Cloud usually needs "
+        "REQUIRE or stronger.",
+        "**Error 8017** is a wrong user or password; **3032** a locked user.",
+    ],
     "trino": [
         "**HTTPS is needed for passwords and JWT;** Trino refuses credentials over HTTP.",
         "**Starburst Galaxy:** port 443, user `email/role`, HTTPS on.",
         "**Catalogs** listed are those the user may see; access control can hide others.",
+    ],
+    "vertica": [
+        "**TLS modes:** disable, prefer (default), require, verify-ca, verify-full.",
+        "**Connection load balancing** may move the session to another node; that node must be "
+        "reachable too.",
+        "**Error 28000** is an authentication failure (wrong password or client auth rules).",
     ],
 }
 
