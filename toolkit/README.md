@@ -282,6 +282,72 @@ when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
 
 | Utility | What it does | Shape |
 |---|---|---|
+| `airflowstatus` | Scheduler health, DAG import errors, and recent failed DAG runs with their failed tasks, on Airflow 2 or 3. Read-only. | check |
+| `avrodecode` | Decode Confluent-framed Avro or Protobuf bytes, or an Avro container file, to JSON with a schema file or the registry. | oneshot |
+| `backfillplan` | Turns a date range into partition or batch windows: a list, CSV, or a bash, PowerShell or cmd script. | oneshot |
+| `bucketaudit` | Public access, encryption, versioning, lifecycle, ownership and logging per S3 bucket, with a verdict. Read-only. | check |
+| `bulkrename` | Renames many files by a pattern, a template or a CSV map, with a preview first, collision checks and an undo map. | oneshot |
+| `certexpiry` | List the certificates of TLS endpoints and certificate files or folders that expire within N days, or already have. | check |
+| `certgen` | Make a key plus a self-signed certificate, a CSR, a local CA or a certificate signed by it. | oneshot |
+| `charsetcheck` | Database and client character sets, and a Vietnamese text round trip to catch mojibake. | check |
+| `convert` | Convert between CSV, Parquet, JSON, JSONL, Excel and Arrow, with the format taken from the file names. | oneshot |
+| `costpeek` | Cloud spend for a period from AWS Cost Explorer, Azure Cost Management or the GCP billing export, split by service, account, region or tag, with a month-end estimate and a budget check. Read-only. | oneshot |
+| `cronexplain` | A cron string in words and its next run times in your time zone, with daylight-saving gaps named. | oneshot |
+| `csvdoctor` | Detect a CSV's encoding, BOM, delimiter and quoting, list broken rows, and write a repaired UTF-8 copy. | oneshot |
+| `curlconvert` | Turns a curl command into Python requests code, and a requests call back into curl, keeping secrets out of the generated code. | oneshot |
+| `dataprofile` | Per-column statistics for CSV, Parquet, JSON or Excel: nulls, distinct counts, min/max, top values and pattern shapes like 999-AAA. | oneshot |
+| `dbspace` | Largest tables and indexes, and tablespace, file or database use, with a fill limit. | check |
+| `ddldump` | Export the DDL of tables, views, routines, triggers, sequences and grants of a schema to files. | check |
+| `dedupe` | Find duplicate rows by key or fuzzy match and write keep and drop lists. | oneshot |
+| `diffdata` | Compare two CSV, Parquet or JSON files by key: added, removed and changed rows, with the changed columns named. | oneshot |
+| `diffdir` | Compares two folders by content hash: files missing on one side, extra on the other, and changed, with optional ignore patterns and a quick size-only mode. | oneshot |
+| `diskhog` | Largest folders and files under a path, with growth since a saved snapshot when run twice. | oneshot |
+| `dnscheck` | Look up A, AAAA, CNAME, MX, TXT, SRV and PTR records and compare this machine's resolver with named DNS servers to spot split-horizon DNS. | check |
+| `encode` | Base64, Base32, Base58, Base85, hex, URL, HTML and gzip encode or decode, numbers between bases, and HTTP Basic auth headers, for text, files or stdin. | oneshot |
+| `envaudit` | Environment variables with secrets hidden, plus PATH problems: missing folders, duplicates and commands shadowed by an earlier folder. | oneshot |
+| `envdiff` | Compares two .env, properties, YAML, JSON or TOML files key by key (nested keys flattened) with values hidden: missing, extra and changed keys. | oneshot |
+| `epoch` | Converts timestamps between epoch seconds, millis, micros or nanos, ISO 8601 and local or any time zone, guessing the unit from the size. | oneshot |
+| `errorgroup` | Groups similar error lines into patterns, with counts, first and last seen and one full example each, so a thousand stack traces become a short list. | oneshot |
+| `excelcompare` | Finds cell-by-cell differences between two workbooks and writes a copy of the new one with changed, added and removed cells highlighted and the old values in comments. | oneshot |
+| `excelmerge` | Merges workbooks into one, as separate sheets or stacked rows matched by header, and splits a workbook by sheet or by a column value into sheets or files. | oneshot |
+| `explain` | Execution plan of a query from any supported database in one readable form, with full scans flagged. | check |
+| `fakedata` | Realistic test rows for a schema, Vietnamese or English: names, addresses, phones, emails, CCCD and tax codes that pass their checks, numbers, dates and choices, to CSV, JSON lines, JSON or SQL inserts. | oneshot |
+| `filecrypt` | Encrypt or decrypt a file with a passphrase (AES-256-GCM, scrypt) to send it over chat or email. | oneshot |
+| `fileql` | Run a SQL query over the CSV, Parquet, JSON and Excel files in a folder (each file is a view) and print or save the result. | oneshot |
+| `fileshare` | Serves a folder over HTTP on the LAN behind a password made fresh each run, read-only unless --upload, hiding dotfiles and refusing paths outside the folder. | server |
+| `filewatch` | Alerts on Slack, Teams, Telegram, email or a webhook when an expected file has not landed by a deadline, or when a folder stops changing, and again when it recovers. | server |
+| `firewallmatrix` | Test every host and port row of a firewall request CSV from this machine and write a pass/fail CSV for the network team. | check |
+| `fixedwidth` | Turn a fixed-width mainframe or core-banking extract into CSV or Parquet from a layout file, with a rejects file. | oneshot |
+| `freeport` | Finds a free local TCP or UDP port, checks whether given ports are taken, or lists the free ones in a range. | oneshot |
+| `gitstats` | Commits per author and churn (lines added and removed) per file and folder over a date range, from git log, merges left out. | oneshot |
+| `grantdiff` | Compare the grants of two users or roles, on one database or two. | check |
+| `graphqltry` | Introspects a GraphQL endpoint to list its queries, mutations and their arguments, and runs a query with variables and your token. | check |
+| `harreplay` | Replays a request saved from the browser's network tab (a HAR file), optionally against another host, and compares the status and size with the recording. | check |
+| `hashverify` | Write a SHA-256 (or MD5, SHA-1, SHA-512) manifest for a folder, check files against one, or hash a single file. | oneshot |
+| `heartbeat` | Proves a host or job is alive: on an interval it rewrites a heartbeat file, pings a URL (healthchecks.io, Uptime Kuma push, any webhook) or updates a SQLite row. | server |
+| `httpbench` | A small load test: N requests at a set concurrency, with p50, p95 and p99 latency, requests per second, status counts and errors, and optional pass limits. | check |
+| `httptrace` | Make one HTTP(S) request and time each step (DNS, connect, proxy, TLS, first byte, download), following redirects, with headers shown and proxies honoured. | check |
+| `iamwhoami` | Who your credentials are on AWS, Azure and GCP (account, role, tenant, project) and a few read-only permission probes. | check |
+| `imageshrink` | Resizes and recompresses the images in a folder for email or the web, turns them upright and strips EXIF data such as GPS location, writing copies unless told otherwise. | oneshot |
+| `invalidobjects` | Oracle invalid objects with their compile errors, and a recompile script. | check |
+| `javacheck` | Installed JDKs and JREs, JAVA_HOME and the PATH java, and the truststore: certificate count, expired or expiring CAs, and whether your CA is in it. | oneshot |
+| `jobnotify` | Wraps any command and sends Slack, Teams, Telegram, email or webhook a message when it fails (or always), with its exit code, run time and the tail of its output. | oneshot |
+| `jsonflatten` | Flatten nested JSON or JSON Lines into a CSV table, with arrays exploded into rows. | oneshot |
+| `jsonyaml` | Converts between JSON, YAML and TOML, validates a file (with the line of the first error), and pretty-prints or compacts it. | oneshot |
+| `jwtdecode` | Decode a JWT: header, claims, expiry in local time, and the signature when a key is given. | oneshot |
+| `k8speek` | Pods that are not ready, crash-looping or restarting, deployments short of replicas, unhealthy nodes and recent warning events, in one namespace or all. Read-only. | check |
+| `kafkalag` | Consumer group lag per partition, who owns each partition, and a threshold to fail on. Read-only. | check |
+| `kafkaproduce` | Send test messages from a file or the command line, with keys, headers and partition, confirmed by the brokers. | check |
+| `kafkatail` | Print messages from a Kafka topic from an offset, a time or the last N, filtered, with JSON and Schema Registry Avro decoded. Read-only. | check |
+| `kafkatopics` | Topic partitions, replication, retention and key configs, with offline, under-replicated and leader-skew checks. Read-only. | check |
+| `kerberoscheck` | Find the realm's KDCs, try port 88, kinit with a keytab into a private cache, show ticket expiry and look up SPNs. | check |
+| `keystore` | Inspect and convert PEM, DER, PFX/P12 and Java JKS keystores: list aliases and expiry, convert between formats, and build a truststore from a chain. | oneshot |
+| `limits` | ulimits, open files per process against their limit, and inotify, file handle and ephemeral port limits with how much is in use. | oneshot |
+| `linkcheck` | Crawls a site to a set depth and lists broken links (with the page they are on) and slow pages, staying on the start host and honouring robots.txt. | check |
+| `listener` | Answer telnet, nc, UDP and HTTP calls on chosen ports and log who connected. | server |
+| `llmping` | Checks an LLM API endpoint and key (OpenAI-compatible, Anthropic or Azure OpenAI): reachability, the model list, and one tiny call, with plain reasons for 401, 403, 404 and 429. | check |
+| `loadtable` | Bulk loads a CSV, Parquet or JSON lines file into a table on Oracle, PostgreSQL, MySQL, SQL Server or SQLite, in batches inside one transaction, creating the table from the file's types if asked. | check |
+| `loggrep` | Filters big logs by time window, level and regex, gzip, bz2 and xz included, keeping stack traces with the line they belong to. | oneshot |
 
 ## Adding a kit
 

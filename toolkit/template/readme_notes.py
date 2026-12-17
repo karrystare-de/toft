@@ -97,7 +97,7 @@ NOTES: dict[str, list[str]] = {
     ],
     "dynamodb": [
         "**Credentials order:** keys in `.env`, then `DYNAMODB_PROFILE`, then the AWS default "
-        "chain (environment, `~/.aws`, SSO, instance role).",
+        "chain (environment variables, `~/.aws`, SSO, instance role).",
         "**Region matters:** tables are regional; an empty table list often means the wrong "
         "region.",
         "**DynamoDB Local:** set `DYNAMODB_ENDPOINT=http://localhost:8000` and any keys.",
@@ -429,4 +429,556 @@ NOTES: dict[str, list[str]] = {
 }
 
 # Notes for utilities in toolkit/utils, same rules as NOTES.
-UTIL_NOTES: dict[str, list[str]] = {}
+UTIL_NOTES: dict[str, list[str]] = {
+    "airflowstatus": [
+        "**Airflow 2 and 3:** it asks `/api/v2/version` first (Airflow 3, which trades the "
+        "login for a token at `/auth/token`) and falls back to `/api/v1` with basic auth. "
+        "Set `AIRFLOW_API` to skip the question, or `AIRFLOW_TOKEN` to use a ready token.",
+        "**Exit 1** when a component is unhealthy, a DAG file fails to import, or a DAG run "
+        "failed in the window (`--since 24h` by default). A triggerer or DAG processor that "
+        "never reported is a warning, since not every install runs one.",
+        "**Rights:** the Viewer role is enough.",
+    ],
+    "avrodecode": [
+        "**Input:** a file with the raw bytes, `--hex` or `--base64` (kafkatail shows values it "
+        "cannot decode as hex). Avro container files (`Obj` header) carry their own schema.",
+        "**Protobuf** is decoded without the `.proto` file: fields are listed by number with "
+        "their wire type, nested messages and text are recognised. Compare the numbers with "
+        "the schema the registry shows (`schemaregistry <subject>`).",
+        "**Leftover bytes** after an Avro record mean the schema is not the one the producer "
+        "used; check the schema id in the message.",
+    ],
+    "backfillplan": [
+        "**Ends:** a date (`2024-01-31`) or month (`2024-03`) as the end is included; a time "
+        "(`2024-02-01T00:00`) is where the range stops. Windows line up with the calendar "
+        "(weeks start on Monday) unless `--no-align`, and the first and last are cut to the "
+        "range and marked partial.",
+        "**Templates:** `{start}` and `{end}` (end not included), `{last}` (last day or "
+        "second included), `{partition}` (`2024-01-31`, `2024-W05`, `2024-01`, `2024-Q1`), "
+        "`{index}` and `{count}`; `{start:%Y%m%d}` picks another date format.",
+        "**Scripts:** `--as bash`, `powershell` or `cmd` writes a script that prints each "
+        "step and stops at the first failing command. Nothing is run by the tool itself.",
+    ],
+    "bucketaudit": [
+        "**Fails (exit 1)** when a bucket policy or ACL makes a bucket public. **Warns** when "
+        "Block Public Access is not fully on, there is no default encryption, versioning is "
+        "off, or versioning keeps old versions forever with no lifecycle rule to expire them. "
+        "`--strict` makes warnings fail too.",
+        "**Unknown** means the credentials may not read that setting (it needs "
+        "`s3:GetBucket*` read rights) or the storage does not implement it, as many "
+        "S3-compatible stores do not.",
+    ],
+    "bulkrename": [
+        "Nothing changes without `--apply`; the preview is the same list, so check it first.",
+        "It refuses the whole batch when two files would get one name, a new name is taken,"
+        " or a name Windows cannot hold (`con.txt`, `a?.txt`, a trailing dot). Names that"
+        " differ only in case count as the same, as on Windows and macOS.",
+        "Renames go through temporary names, so swaps and case-only changes work. If a rename"
+        " fails midway, files not yet renamed are put back. `--undo undo.csv` writes a map that"
+        " `--map undo.csv --apply` reverses.",
+    ],
+    "certexpiry": [
+        "**On a schedule:** `./run.sh --quiet` prints only `ok` or the problems and exits 1 when "
+        "something expires within CERTEXPIRY_DAYS, which suits cron or Task Scheduler.",
+        "**Endpoints** report the certificate they serve, trusted or not; to check trust and the "
+        "chain use tlsinspect.",
+        "**Java keystores** are read by keystore (`keystore.py show app.jks`).",
+    ],
+    "certgen": [
+        "**Self-signed or a local CA?** A self-signed certificate must be trusted one by one. "
+        "For a team, make one CA (`--mode ca`), trust its `.crt` once on each machine, and sign "
+        "every server with `--mode signed`; servers then send `*.fullchain.crt`.",
+        "**Trusting the CA:** Windows `certutil -addstore Root team-dev-ca.crt` (admin); macOS "
+        "Keychain Access, System, Always Trust; Linux copy to `/usr/local/share/ca-certificates/` "
+        "and run `update-ca-certificates`; Java `keytool -importcert -cacerts -file ...`.",
+        "**For a real CA:** `--mode csr` writes the key and the CSR; send only the `.csr`. The "
+        "key never leaves this machine and is written readable by you only.",
+        "**Windows, IIS and Java** take the `.pfx` (`--pfx`). Set `CERTGEN_PFX_PASSWORD` as an "
+        "environment variable; without one the PFX is unprotected.",
+        "**Browsers** refuse server certificates valid for more than 397 days and always check "
+        "the names in CERTGEN_SANS, not the common name.",
+    ],
+    "charsetcheck": [
+        "**Two round trips:** as a bind value (driver encoding) and as a literal in the SQL "
+        "(client character set). On SQL Server a plain `'...'` literal is also tried; if only "
+        "that one breaks it is a warning, because `N'...'` and NVARCHAR are the fix.",
+        "**Nothing is stored:** it selects the text back, so it is safe on production.",
+    ],
+    "convert": [
+        "**Formats come from the file names:** CSV, TSV, Parquet, JSON, JSON Lines, Excel and "
+        "Arrow/Feather. Globs read many files as one table.",
+        "**Safe by default:** an existing output needs `--force`, outputs are written to a "
+        "staged file first, and Excel output over 1,048,575 rows is refused before writing.",
+    ],
+    "costpeek": [
+        "**Sources:** AWS Cost Explorer (`ce:GetCostAndUsage`, USD 0.01 per request, about one "
+        "request per run), Azure Cost Management query API on `COSTPEEK_AZURE_SCOPE` (Cost "
+        "Management Reader), and the GCP billing export in BigQuery (`COSTPEEK_GCP_TABLE`; the "
+        "query is billed to `COSTPEEK_GCP_PROJECT` and scans the export).",
+        "**Numbers:** AWS unblended cost, Azure actual cost, GCP cost plus credits. Cost data "
+        "lags by up to a day, so today's figure is incomplete.",
+        "**Estimate and budget:** for this month the estimate is a straight line (spend so "
+        "far / days so far x days in the month). `--budget` judges the estimate when there is "
+        "one, otherwise the period's total.",
+    ],
+    "cronexplain": [
+        "**Format:** five fields (minute, hour, day of month, month, day of week) with `*`, "
+        "lists, ranges, steps and names (`MON-FRI`, `JAN`), or `@hourly`, `@daily`, "
+        "`@weekly`, `@monthly`, `@yearly`. A leading `CRON_TZ=Zone` is understood. Quartz "
+        "strings with seconds are refused with a hint.",
+        "**Day rule:** when both day of month and day of week are restricted, either one is "
+        "enough (`0 0 13 * 5` is the 13th and every Friday), as in Vixie cron.",
+        "**Daylight saving:** a run time the clocks skip is listed as skipped. Exit 1 when the "
+        "string matches no date (`0 0 31 2 *`).",
+    ],
+    "csvdoctor": [
+        "**Never changes the original.** `--fix` writes `<name>.fixed.csv` (UTF-8, `\\n`, the "
+        "same delimiter) and `<name>.rejects.csv` with the line number of each broken row.",
+        "**Vietnamese files from old Windows tools** are often cp1258 or cp1252; when the "
+        "guessed encoding shows wrong letters, pass `--encoding cp1258`.",
+        "**For Excel,** add `--bom`: Excel needs the byte order mark to read UTF-8 accents.",
+        "**A broken row** usually has a delimiter or a line break inside a value that was not "
+        "quoted; fix the export to quote text, or repair the rows listed in the rejects file.",
+    ],
+    "curlconvert": [
+        "**Copy as cURL:** browsers copy requests with many headers (cookies, `sec-ch-*`); "
+        "the code keeps them all, so delete the ones the API does not need.",
+        "**Secrets:** `Authorization`, `Cookie`, API key headers and `-u` passwords become "
+        "`os.environ[...]` lookups and are hidden in the output; set those variables before "
+        "running the code, or pass `--keep-secrets`.",
+        "**Supported:** `-X -H -d --data-raw --data-binary --data-urlencode --json -F -u -b "
+        "-A -e -k -L -G -m -x --url`. Other options stop with `UNSUPPORTED` and name the "
+        "option. `--to-curl` reads literal values only.",
+    ],
+    "dataprofile": [
+        "**One pass per file:** counts, nulls, distinct values, min and max, mean, the most "
+        "common values and the value shapes (`999-AAA`), so odd formats stand out.",
+        "**Old encodings:** `--encoding cp1258` (or latin-1) for exports from older systems.",
+    ],
+    "dbspace": [
+        "**Limits:** Oracle tablespaces and SQL Server files with a maximum size have a known "
+        "limit and can fail the check; PostgreSQL, MySQL and SQLite show size only.",
+        "**Oracle without `SELECT_CATALOG_ROLE`** shows the login's own segments, with a warning.",
+    ],
+    "ddldump": [
+        "**Layout:** `<out>/<schema>/<kind>/<object>.sql`, plus `_all.sql` with everything in "
+        "creation order (sequences, tables, indexes, views, routines, triggers, grants). Dump two "
+        "environments and compare them with `diff -r`.",
+        "**Where the DDL comes from:** Oracle `DBMS_METADATA` (storage clauses left out), MySQL "
+        "`SHOW CREATE`; PostgreSQL and SQL Server tables are rebuilt from the catalog (columns, "
+        "defaults, identity, keys), so storage options and partitions are not included.",
+        "**Objects it cannot read** (wrapped code, missing rights) are listed and the run exits "
+        "1; every other file is still written.",
+    ],
+    "dedupe": [
+        "**Never changes the source:** it writes `keep.csv` and `drop.csv`; `_row` is the "
+        "1-based row in the file and `_dup_of` the row that was kept.",
+        "**Cleaning:** spaces, case and Vietnamese accents are ignored unless `--strict`. Rows "
+        "whose key columns are all empty are never treated as duplicates.",
+        "**Fuzzy cost:** pairs are only compared inside a block (`--key` columns plus `--block`, "
+        "or the first three letters), so pick a block that keeps groups small.",
+    ],
+    "diffdata": [
+        "**CSV values are compared as text,** so `007` and `7` differ and `1.50` and `1.5` "
+        "differ; add `--numeric` to compare numbers by value.",
+        "**The key must be unique** on both sides; when it is not, add columns "
+        "(`--key order_id,line_no`) instead of getting a wrong diff.",
+        "**Big files** work: DuckDB streams them, so files larger than memory are fine.",
+        "**`--out diff/`** writes `added.csv`, `removed.csv` and `changed.csv` (one row per "
+        "changed value, with the key, the column, the old and the new value).",
+    ],
+    "diffdir": [
+        "Files are compared by SHA-256. `--quick` compares sizes only, which is faster on big"
+        " trees but misses an edit that keeps the size.",
+        "Paths are matched case-insensitively on Windows. `--ignore` takes a name or a glob and"
+        " applies at any depth; `DIFFDIR_IGNORE` holds the defaults, comma separated.",
+    ],
+    "diskhog": [
+        "**Sizes include sub-folders:** a folder's size is everything below it, so the top of "
+        "the list is often the root itself; read down the list to find where the space goes.",
+        "**Safe walk:** it never follows symbolic links or junctions and stays on the file "
+        "system it started on, so mounted shares are not counted.",
+        "**Growth:** `--save` writes folder sizes to a small JSON file (written atomically); "
+        "`--compare` with that file on a later run lists what grew most. Save and compare in "
+        "one run to keep a rolling snapshot.",
+    ],
+    "dnscheck": [
+        "**Split-horizon DNS:** a company DNS often answers inside names with private addresses "
+        "and the internet with public ones. Compare `--servers 10.0.0.53,8.8.8.8` to see both.",
+        "**The `os` line** is what programs actually get: it includes the hosts file and VPN "
+        "resolvers. When it differs from `system`, look at the hosts file first.",
+        "**SRV records** (`_ldap._tcp.corp.example`, `_kerberos._udp...`) show which domain "
+        "controllers a Windows domain advertises.",
+    ],
+    "encode": [
+        "`basic` asks for the password (or reads `ENCODE_PASSWORD`) and prints the whole header;"
+        " `basic -d` shows the user and only the password's length.",
+        "Binary output (for example `gzip -d`) needs `-o FILE`, so it never garbles the terminal.",
+        "`base85` is the RFC 1924 alphabet that git and Python use; `ascii85` is the PDF and"
+        " PostScript one, with or without `<~ ~>`.",
+    ],
+    "envaudit": [
+        "**What is hidden:** values of names containing password, secret, token, key, auth, "
+        "credential, cookie, session, private or sig, names matching `ENVAUDIT_HIDE`, values "
+        "shaped like a secret whatever their name (a token with a known prefix such as `ghp_`, "
+        "`glpat-`, `xoxb-` or `sk-`, an AWS key id, a JWT, a webhook URL, a URL with a login), "
+        "and passwords inside connection strings. Hidden values show their length only.",
+        "**Shadowed commands:** a command found in two PATH folders runs from the first one; "
+        "use `whichall` to see each copy's version.",
+        "**Windows:** PATH folders compare case-insensitively and commands are found by "
+        "`PATHEXT` (`.exe`, `.cmd` and so on).",
+    ],
+    "envdiff": [
+        "Reads `.env`, `.properties`, YAML (every document merged in order), JSON and TOML,"
+        " flattened to dotted keys, so `server.port` in YAML matches `server.port=` in"
+        " properties.",
+        "Values stay hidden unless you pass `--show-values`; keys that look like secrets"
+        " (password, token, key, secret) stay hidden even then.",
+    ],
+    "epoch": [
+        "Numbers are read as seconds, millis, micros or nanos from their size (below 1e11 is"
+        " seconds). Say `--unit` when a value is ambiguous, such as a small millisecond count.",
+        "ISO text without an offset is read in the chosen zone (`--tz`, `EPOCH_TZ`, or this"
+        " computer's), which is what a person usually means.",
+    ],
+    "errorgroup": [
+        "**Masking:** timestamps, UUIDs, e-mail addresses, IP addresses, hex ids, quoted values "
+        "and numbers become `<time>`, `<uuid>`, `<email>`, `<ip>`, `<hex>`, `<str>` and `<n>`; "
+        "the level word is dropped. For JSON lines the `msg` or `message` field is used.",
+        "**Stack traces:** the example keeps up to 40 lines of the first record; `cause` is "
+        "the last `...Exception`/`...Error` line. `--by-cause` groups on that line instead of "
+        "the first, which separates one log statement with different causes.",
+        "**Levels:** errors and worse by default, `--level warn` adds warnings, `--all` takes "
+        "every record (use `-e` to pick).",
+    ],
+    "excelcompare": [
+        "Cells are compared by position; inserting a row shifts everything below it, so it"
+        " shows as many changes. Trailing spaces and empty text are ignored unless you add"
+        " `--keep-spaces`.",
+        "By default formulas are compared as written. `--values` compares the results Excel"
+        " last saved; files saved by scripts may hold no results.",
+        "It exits 1 when the workbooks differ and 0 when they match, so it can gate a script.",
+    ],
+    "excelmerge": [
+        "Values are copied, not formatting, formulas or charts; a formula cell keeps the result"
+        " Excel last saved.",
+        "`--stack` matches columns by header name and warns when the inputs' headers differ;"
+        " a column missing from one input is left empty for its rows.",
+        "Sheet names are cut to Excel's 31 characters and made unique; characters Excel does"
+        " not allow in sheet or file names become `_`.",
+    ],
+    "explain": [
+        "**Never runs the statement:** only SELECT, WITH, INSERT, UPDATE, DELETE and MERGE are "
+        "accepted, one at a time, and only the plan is asked for. Oracle writes the plan to "
+        "`PLAN_TABLE` and the tool rolls that back.",
+        "**Full scans** are listed as warnings; on a small table they are fine, on a big one "
+        "they are the first thing to check. The exit code is 0 either way.",
+    ],
+    "fakedata": [
+        "People are consistent within a row: name, gender, birth date, email and CCCD belong to"
+        " one person, and the CCCD carries that person's gender, century and birth year. Tax"
+        " codes carry a valid check digit.",
+        "Emails use example domains and English phones use 555 numbers, so nothing can reach a"
+        " real person. CSV files get a BOM so Excel shows Vietnamese correctly (`--no-bom` to"
+        " drop it).",
+    ],
+    "filecrypt": [
+        "**Send the passphrase another way** than the file: a call, an SMS, a different chat. "
+        "Make one with `passgen.py --kind passphrase`.",
+        "**The other side needs this script** (or the zip from `kit bundle`) to decrypt; the "
+        "format is AES-256-GCM in 1 MiB segments with an scrypt key.",
+        "**Wrong passphrase or damaged file** are told apart: exit 3 for the passphrase, exit 1 "
+        "when the file was changed or cut short.",
+    ],
+    "fileql": [
+        "**Every file becomes a view** named after the file (odd names cleaned up), so a "
+        "folder of extracts can be joined with SQL without loading anything.",
+        "**Results go to the screen or to `--out`** as CSV, Parquet or Excel.",
+    ],
+    "fileshare": [
+        "Every request needs the password. Without `FILESHARE_PASSWORD`, a new one is made at"
+        " each start and shown once; pass it on to whoever downloads.",
+        "Dotfiles, links that point outside the folder and `..` paths are refused. Uploads are"
+        " off unless `--upload`, never overwrite (a copy gets ` (1)`), and stop at"
+        " `FILESHARE_MAX_MB`.",
+        "It is plain HTTP: use it on a network you trust, and stop it when done (`--duration`).",
+    ],
+    "filewatch": [
+        "**`--by HH:MM`:** after that local time, alerts once a day when no matching file "
+        "has been modified since midnight, and again when it lands. A file modified in the "
+        "last `--settle` seconds (30) is still being written and does not count yet.",
+        "**`--stale`:** alerts when the newest matching file is older than the duration "
+        "(or there are none), and again when a new one arrives.",
+        "**Patterns:** a folder means every file in it; otherwise a glob such as "
+        "`/data/in/sales_*.csv`. `**` matches subfolders with `--recursive`.",
+    ],
+    "firewallmatrix": [
+        "**Input:** any CSV with a host column (host, target, destination, ip...) and a port "
+        "column (port, ports). Ports can be lists and ranges: `443,8080-8082`. An optional "
+        "`expect` column marks rows that should be closed (deny, block, drop).",
+        "**Run it on every source server** of the request; each result row records the "
+        "machine and IP address it ran from, so the files can be merged.",
+        "**Filtered vs refused:** refused means the firewall let the packet through but nothing "
+        "listens; filtered means it was dropped on the way.",
+    ],
+    "fixedwidth": [
+        "**Layout CSV:** a header `name,start,length,type,scale,format`; `end` may replace "
+        "`length`. Start is 1-based. Types: text, int, decimal (implied decimals with `scale`), "
+        "date (`YYYYMMDD` unless `format` says otherwise; all-zero dates become empty).",
+        "**Rejects:** lines that are too short, too long or hold a bad value go to "
+        "`<out>.rejects.txt` with their line number and reason, and the run exits 1. `--pad` "
+        "accepts lines whose trailing spaces were trimmed.",
+    ],
+    "freeport": [
+        "A port is free when this computer lets the script bind it, so a port held by another"
+        " program, or reserved by Windows, counts as taken.",
+        "`--check` exits 1 when any port is taken, which suits a start script.",
+    ],
+    "gitstats": [
+        "Merge commits are left out, because their diff repeats work already counted. Binary"
+        " files count as touched but add no lines.",
+        "Names come from git, so a `.mailmap` in the repository merges an author's aliases.",
+    ],
+    "grantdiff": [
+        "**Oracle needs the DBA views** (`DBA_SYS_PRIVS`, `DBA_TAB_PRIVS`, `DBA_ROLE_PRIVS`): "
+        "use a DBA login or one with `SELECT ANY DICTIONARY`; otherwise it exits 3 and says so.",
+        "**Roles are listed, not expanded:** two users with different roles that grant the "
+        "same thing still show as different. MySQL accounts are `user` or `user@host`.",
+    ],
+    "graphqltry": [
+        "**Introspection** is often turned off in production. Then ask the team for the "
+        "schema file (SDL) or try a test server; queries still work without it.",
+        "**Variables:** `--var id=42` is sent as the number 42 and `--var flag=true` as a "
+        "boolean; quote JSON for strings that look like numbers, or use `--vars`.",
+        "**Exit code:** 1 when the answer has `errors`, even with partial data, so scripts notice.",
+    ],
+    "harreplay": [
+        "**Saving a HAR:** in Chrome or Edge DevTools, Network tab, right-click a request, "
+        "Save all as HAR with content. Firefox: the gear menu, Save All As HAR.",
+        "**What is sent:** the recorded method, URL, headers and body; pseudo-headers "
+        "(`:authority`), `Host`, `Content-Length` and `Accept-Encoding` are left for the "
+        "client to set. `--no-cookies` drops cookies and `-H` replaces a header.",
+        "**Secrets:** HAR files hold live cookies and tokens. They are hidden in the output, "
+        "but treat the file itself like a password and delete it when done.",
+    ],
+    "hashverify": [
+        "**Both ends:** run `write` before sending a folder, send SHA256SUMS with it (or "
+        "separately), and run `check` where it lands.",
+        "**Other tools' manifests work:** `sha256sum`, `md5sum`, BSD `shasum -a 256 --tag` and "
+        "PowerShell output saved as `hash *path` lines.",
+        "**Extra files** (in the folder but not in the manifest) are a warning, not a failure.",
+    ],
+    "heartbeat": [
+        "**Targets:** a JSON file rewritten atomically (`name`, `host`, `pid`, `beat`, "
+        "`time`), a URL pinged with GET, HEAD or POST (the beat as JSON), and a SQLite row per "
+        "name that counts beats. Use any mix.",
+        "**The other end:** healthchecks.io, Uptime Kuma push monitors and Cronitor alert "
+        "when pings stop; for the file, `filewatch --stale` does the same.",
+        "**Failures** are logged per beat and the next beat is tried; the run fails only "
+        "when no beat reached any target. The ping URL is secret and never printed.",
+    ],
+    "httpbench": [
+        "**Percentiles** use the nearest-rank method over successful round trips (any status "
+        "code); connection errors count as failures but not in latency.",
+        "**Pass limits:** by default any failed request (connection error or status 400 and "
+        "above) fails the run; `--max-errors 0.01` allows 1%. `--max-p95-ms` fails a slow run.",
+        "**Limits:** at most 100,000 requests and 200 workers, from one machine. Only test "
+        "services you own or are allowed to test.",
+    ],
+    "httptrace": [
+        "**Reading the timings:** a slow `dns` points at the resolver (try dnscheck), a slow "
+        "`connect` at the network path, a slow `tls` at the server or a TLS-inspecting proxy, "
+        "and a slow `first_byte` at the application itself.",
+        "**Proxies:** it uses HTTPS_PROXY, HTTP_PROXY and NO_PROXY like curl does. "
+        "`HTTPTRACE_PROXY=none` goes direct, to compare the two paths.",
+        "**Secrets:** Authorization, Cookie and token headers are sent but never shown; "
+        "response cookies show their names only.",
+    ],
+    "iamwhoami": [
+        "**Credentials:** the usual chain of each cloud: AWS variables, profiles, SSO and "
+        "roles; Azure variables, managed identity or `az login`; GCP "
+        "`GOOGLE_APPLICATION_CREDENTIALS`, `gcloud auth application-default login` or the "
+        "metadata server. Tokens and keys are never printed.",
+        "**Probes:** AWS tries three read-only calls (account alias, list buckets, list "
+        "regions); Azure lists the subscriptions; GCP asks `testIamPermissions` on the project "
+        "which of six common permissions you hold.",
+        "**Exit codes:** with no cloud named, clouds without credentials are skipped and the "
+        "run fails only when none answer; a named cloud's failure is the exit code.",
+    ],
+    "imageshrink": [
+        "Copies go to `-o`; originals change only with `--in-place`. Phone photos are turned"
+        " upright before EXIF (camera, time, GPS) is removed, so they do not end up sideways.",
+        "Colour profiles are kept. Transparent images saved as JPEG get a white background."
+        " Animated GIFs are left alone.",
+    ],
+    "invalidobjects": [
+        "**Oracle only.** Other engines do not keep compiled objects in an invalid state.",
+        "**The script is for a person to run:** types first, then package specs and stand-alone "
+        "code, then package bodies (`COMPILE BODY`), views and triggers. Objects with no "
+        "`ALTER ... COMPILE` are listed as comments.",
+    ],
+    "javacheck": [
+        "**Where it looks:** JAVA_HOME, the `java` on PATH (links followed to the real JDK), "
+        "`/usr/lib/jvm`, `/Library/Java/JavaVirtualMachines`, `C:\\Program Files\\Java` and "
+        "other vendor folders, SDKMAN and `~/.jdks`, plus `JAVACHECK_DIRS`.",
+        "**Truststore:** read with that JDK's own `keytool -list -rfc`, so JKS and PKCS12 both "
+        "work. The password goes to keytool through an environment variable, never the command "
+        "line; `changeit` (Java's published default) is used when `JAVACHECK_STOREPASS` is "
+        "empty.",
+        '**Corporate CA:** `--find "Corp Root"` exits 1 when no CA\'s name or alias contains '
+        "the text, so it works as a check in scripts.",
+    ],
+    "jobnotify": [
+        "**What the message holds:** the job name, `failed (exit N)`, `timed out` or "
+        "`succeeded`, how long it ran, the host, the command line and the last `--tail` lines "
+        "of its output (stdout and stderr together). Settings values that are secret are "
+        "masked in the tail and in the echoed output.",
+        "**Exit code:** 1 when the command fails or times out, so the scheduler sees it; 0 "
+        "otherwise, even if no channel took the message (that is a warning).",
+    ],
+    "jsonflatten": [
+        '**Nested names:** `{"customer": {"id": 7}}` becomes a `customer.id` column. Arrays '
+        "you do not `--explode` are kept as JSON text in one cell.",
+        "**Memory:** JSON Lines is streamed. A single JSON document is read whole, so for very "
+        "large API dumps ask for JSON Lines if the source can give it.",
+    ],
+    "jsonyaml": [
+        "YAML is read with the safe loader, so tags like `!!python/object` are refused.",
+        "TOML has no null and needs a table at the top; such input fails with `CANNOT_CONVERT`"
+        " instead of being changed quietly.",
+    ],
+    "jwtdecode": [
+        "**The token stays private.** It is never printed, and neither is the secret. The claims "
+        "are, so mind what you paste them into: they can hold names and emails.",
+        "**Keep it out of shell history:** `pbpaste | ./run.sh -` (macOS), `Get-Clipboard | "
+        "run.cmd -` (Windows) or `xclip -o | ./run.sh -`. A leading `Bearer ` is ignored.",
+        "**Azure AD / Entra, Keycloak, Okta:** use the issuer's JWKS URL, e.g. "
+        "`https://login.microsoftonline.com/<tenant>/discovery/v2.0/keys` or "
+        "`https://<keycloak>/realms/<realm>/protocol/openid-connect/certs`.",
+        "**Expired is not an error:** an expired token decodes with a warning and exit 0, so "
+        "you can still read it. A wrong signature, audience or issuer exits 3.",
+        "**JWE tokens** (five parts) are encrypted; only their header can be read without the "
+        "private key.",
+    ],
+    "k8speek": [
+        "**Problems (exit 1):** pods failed, unschedulable, waiting in CrashLoopBackOff, "
+        "ImagePullBackOff and similar, OOM-killed, at or above `--restarts`, or running but "
+        "not ready; deployments with fewer ready replicas than wanted; nodes not Ready, "
+        "cordoned or under memory, disk or PID pressure.",
+        "**Warning events** of the last `--since` are listed but do not fail the run.",
+        "**Access:** the kubeconfig's current context (or `--context`), or the pod's service "
+        "account inside a cluster. Listing every namespace needs cluster-wide `list` on pods, "
+        "deployments and events; nodes are skipped with a warning when they cannot be listed.",
+    ],
+    "kafkalag": [
+        "**Rights:** Describe on the consumer groups and on their topics. Nothing joins a group "
+        "or commits, so running it cannot move a consumer.",
+        "**No commit** means the group reads the partition but never committed an offset there; "
+        "the whole partition counts as lag, as it would after a restart from the beginning.",
+        "**In a scheduler:** `--warn 1000` exits 1 when any partition is 1000 or more behind.",
+    ],
+    "kafkaproduce": [
+        "**The one Kafka tool that writes.** Topics are never created, every line is checked "
+        "before the first message is sent, and `--dry-run` sends nothing.",
+        "**File formats:** `lines` (one message per line), `jsonl` (each line a JSON value, "
+        'sent compact) or `envelope` (`{"key": ..., "value": ..., "headers": {...}, '
+        '"partition": n}` per line). `.jsonl` and `.ndjson` files default to `jsonl`.',
+        "**Delivery:** `acks=all`; the run waits for every confirmation and lists the errors of "
+        "any message that was not confirmed.",
+    ],
+    "kafkatail": [
+        "**Safe on production:** a new throwaway consumer group each run, offsets never "
+        "committed, so no real consumer moves.",
+        "**Where to start:** `end-10` (default) shows the last 10 per partition; `beginning`, an "
+        "offset, an ISO time or an age like `15m` or `2h` also work.",
+        "**Avro** in the Confluent wire format needs KAFKATAIL_REGISTRY_URL; without it the "
+        "message shows as `avro?` with its schema id.",
+        "**Logins:** plain and SCRAM over TLS. For OAuth or Kerberos, check the connection with "
+        "the `kafka` tool first.",
+    ],
+    "kafkatopics": [
+        "**Health checks:** a partition with no leader (offline) or with fewer in-sync replicas "
+        "than `min.insync.replicas` exits 1, because producers with `acks=all` fail there. "
+        "Replicas out of sync, leaders off their preferred broker and leader skew are warnings.",
+        "**Configs:** a `*` marks a value set on the topic rather than inherited. Reading configs "
+        "needs DescribeConfigs; without it the configs are skipped with a warning.",
+    ],
+    "kerberoscheck": [
+        "**Your own tickets are safe:** kinit writes to a temporary cache that is deleted at the "
+        "end, never to the default one.",
+        "**Preauthentication failed with a keytab** usually means the account's password changed "
+        "after the keytab was made: the kvno in `klist -k` no longer matches.",
+        "**Clock skew too great:** run `ntpcheck.py` against a domain controller; Kerberos "
+        "allows five minutes.",
+    ],
+    "keystore": [
+        "**Passwords** come from KEYSTORE_PASSWORD (to read) and KEYSTORE_OUT_PASSWORD (to "
+        "write), never from the command line, so they stay out of shell history.",
+        "**PEM keys are written unencrypted** unless KEYSTORE_OUT_PASSWORD is set, because "
+        "nginx and most servers need them that way; the file is made readable by you only.",
+        "**JKS** is read and written without Java (key and trusted entries). JCEKS is refused; "
+        "convert it with `keytool -importkeystore -deststoretype pkcs12`.",
+        "**A PFX holds one key.** When a JKS has several, pick one with `--alias`.",
+    ],
+    "limits": [
+        "**Open files:** each process's count is compared with its own soft `nofile` limit "
+        "(Linux), which may differ from your shell's `ulimit -n` when a service sets its own.",
+        "**Without admin rights** other users' processes cannot be read; they are counted in "
+        "a warning. Run with `sudo` for the full list.",
+        "**Windows:** no ulimits; it lists handle counts and the dynamic port range from "
+        "`netsh`. Ephemeral ports in use count local ports in that range, not listeners.",
+    ],
+    "linkcheck": [
+        "**Depth:** the start page is depth 0. Pages up to `--depth` links away are fetched "
+        "and their links are checked; links on the deepest pages are checked with HEAD but "
+        "not followed.",
+        "**Politeness:** it honours `robots.txt`, sends `User-Agent: toft-kit-linkcheck`, uses "
+        "4 parallel requests and stops at `LINKCHECK_MAX_PAGES`. Use `--ignore-robots` only "
+        "on your own site.",
+        "**HEAD refused:** servers that answer 403, 405 or 501 to HEAD are asked again with "
+        "GET before a link is called broken.",
+    ],
+    "listener": [
+        "**The usual test:** run it on the target machine (`./run.sh --tcp 1521`), then from the "
+        "source machine `telnet <target> 1521`, `nc -vz <target> 1521` or, on Windows, "
+        "`Test-NetConnection <target> -Port 1521`. A banner or `TcpTestSucceeded: True` means the "
+        "path is open; the listener's log shows the caller's address as the target sees it (NAT "
+        "and proxies show up here).",
+        "**Nothing arrives?** Check the host firewall on the listener's side first: Windows asks "
+        "once to allow Python or uv through the firewall; on Linux check `firewall-cmd` or "
+        "`iptables`. A cloud security group or a network firewall can drop it too.",
+        "**Testing the real port while the service is down:** stop the service first, because "
+        "two programs cannot hold one port (`PORT_IN_USE`). Ports below 1024 need admin rights.",
+        "**UDP has no handshake:** a UDP test only proves something if the listener logs the "
+        "datagram, or the sender gets the banner back. `nc -u <target> 514` then type a line.",
+        "**TLS:** `LISTEN_TLS=1` makes a throwaway self-signed certificate for the machine's "
+        "names and addresses; use `curl -k` or `openssl s_client -connect <target>:8443` to test.",
+    ],
+    "llmping": [
+        "**Providers:** `openai` covers OpenAI and compatible servers (vLLM, Ollama, LiteLLM, "
+        "LM Studio: set `LLMPING_BASE_URL` to their `/v1`), `anthropic` the Anthropic API, "
+        "`azure` Azure OpenAI (the model is the deployment name).",
+        "**Cost:** the tiny call asks for at most 16 tokens and is billed like any request; "
+        "`--no-call` only lists models and spends nothing.",
+        "**Reasons:** 401 means a wrong or revoked key, 403 no access to that model or "
+        "region, 404 a wrong address, model or deployment, 429 a rate limit or an empty "
+        "quota or credit balance.",
+    ],
+    "loadtable": [
+        "Batches go in one transaction: a refused batch rolls everything back and names the"
+        " rows. A table made by `--create` stays, because most databases commit DDL at once.",
+        "`--create` sizes text columns at twice the longest value in the file (at least 50), so"
+        " check the CREATE statement with `--dry-run` before loading real volumes.",
+    ],
+    "loggrep": [
+        "**Records, not lines:** a line that starts with a timestamp starts a record; lines "
+        "without one (stack traces, wrapped messages) belong to it, so filters see and print "
+        "the whole record.",
+        "**Timestamps:** ISO 8601 and log4j (`2026-12-06 01:05:00,123`), Apache and nginx "
+        "(`[06/Dec/2026:01:05:00 +0000]`), syslog (`Dec  6 01:05:00`, this year) and JSON lines "
+        "(`time`, `ts`, `@timestamp`, epoch seconds or millis). Times without a zone are in "
+        "`LOGGREP_TZ`, or this computer's zone.",
+        "**Files:** plain, `.gz`, `.bz2` and `.xz`; folders and globs expand; `-` reads "
+        "stdin. Exit 1 when nothing matched.",
+    ],
+}

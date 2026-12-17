@@ -191,6 +191,72 @@ jobs:
           # The server takes a while to start; it runs with no authentication, so there is no
           # wrong password to try.
           LIVE_WAIT=180 bash toolkit/template/live.sh trino 0 --all
+      - name: Database utilities (charsetcheck, dbspace, ddldump, explain, grantdiff, invalidobjects)
+        env:
+          PG_URL: postgresql://postgres@127.0.0.1:5432/demo
+          MY_URL: mysql://root@127.0.0.1:3306/kit
+          MS_URL: mssql://sa@127.0.0.1:1433/kit
+          PG_PW: "kit#Pg pw1"
+          MY_PW: "kit#My pw1"
+          MS_PW: "Kit#Mssql pw1"
+        run: |
+          # A database "kit" and a table on each engine, made with the drivers ddldump asks for.
+          python3 toolkit/template/with_deps.py ddldump python - <<'PY'
+          import os
+          import psycopg, pymssql, pymysql
+          with psycopg.connect(host="127.0.0.1", dbname="demo", user="postgres",
+                               password=os.environ["PG_PW"], autocommit=True) as con:
+              con.execute("create table if not exists orders (id int primary key, name text)")
+              con.execute("create role kit_a")
+              con.execute("create role kit_b")
+              con.execute("grant select on orders to kit_a")
+          con = pymysql.connect(host="127.0.0.1", user="root", password=os.environ["MY_PW"],
+                                autocommit=True)
+          with con.cursor() as cur:
+              cur.execute("create database if not exists kit character set utf8mb4")
+              cur.execute("create table if not exists kit.orders (id int primary key, name varchar(20))")
+              cur.execute("create user kit_a, kit_b")
+              cur.execute("grant select on kit.* to kit_a")
+          con.close()
+          con = pymssql.connect(server="127.0.0.1", user="sa", password=os.environ["MS_PW"],
+                                autocommit=True)
+          cur = con.cursor()
+          cur.execute("if db_id('kit') is null create database kit")
+          cur.execute("use kit")
+          cur.execute("if object_id('dbo.orders') is null "
+                      "create table dbo.orders (id int primary key, name nvarchar(20))")
+          for sql in ("create user kit_a without login", "create user kit_b without login",
+                      "grant select on dbo.orders to kit_a"):
+              cur.execute(sql)
+          con.close()
+          PY
+          # The same utilities on each engine: the URL and password come from PG_, MY_ and MS_.
+          for engine in PG MY MS; do
+            url_var="${engine}_URL"; pw_var="${engine}_PW"
+            for kit in CHARSETCHECK DBSPACE DDLDUMP EXPLAIN GRANTDIFF; do
+              # Quoted: a password with a space must stay one word.
+              export "${kit}_URL=${!url_var}" "${kit}_PASSWORD=${!pw_var}"
+            done
+            bash toolkit/template/live.sh charsetcheck 0
+            bash toolkit/template/live.sh dbspace 0
+            bash toolkit/template/live.sh ddldump 0 --out "$RUNNER_TEMP/ddl-$engine"
+            bash toolkit/template/live.sh ddldump 2 --out "$RUNNER_TEMP/ddl-$engine"
+            table=orders; [ "$engine" = MS ] && table=dbo.orders
+            bash toolkit/template/live.sh explain 0 --sql "select * from $table where id = 1"
+            bash toolkit/template/live.sh explain 2 --sql "drop table $table"
+            # Exit 1 is also what an unexpected error gives: check the code too.
+            out=$(bash toolkit/template/live.sh grantdiff 1 --a kit_a --b kit_b --json)
+            grep -q '"DIFFERENT"' <<< "$out"
+            bash toolkit/template/live.sh grantdiff 0 --a kit_a --b kit_a
+            CHARSETCHECK_PASSWORD=wrong bash toolkit/template/live.sh charsetcheck 3
+            DBSPACE_PASSWORD=wrong bash toolkit/template/live.sh dbspace 3
+          done
+          grep -q 'CREATE TABLE "public"."orders"' "$RUNNER_TEMP/ddl-PG/public/table/orders.sql"
+          grep -qi 'CREATE TABLE `orders`' "$RUNNER_TEMP/ddl-MY/kit/table/orders.sql"
+          grep -q 'CREATE TABLE \[dbo\].\[orders\]' "$RUNNER_TEMP/ddl-MS/dbo/table/orders.sql"
+          # Only Oracle keeps invalid objects: PostgreSQL is refused before any query.
+          INVALIDOBJECTS_URL=$PG_URL INVALIDOBJECTS_PASSWORD=$PG_PW \
+            bash toolkit/template/live.sh invalidobjects 2
 
   nosql:
     name: Toolkit live runs (NoSQL)
@@ -406,6 +472,18 @@ jobs:
           S3_BUCKET=demo S3_WRITE_TEST=1 bash toolkit/template/live.sh s3 0 --all
           S3_BUCKET=demo S3_SECRET_ACCESS_KEY=wrong bash toolkit/template/live.sh s3 3
           S3_BUCKET=missing bash toolkit/template/live.sh s3 2
+      - name: S3 utilities (bucketaudit)
+        env:
+          S3_ENDPOINT: http://127.0.0.1:8333
+          S3_REGION: us-east-1
+          S3_ACCESS_KEY_ID: kitadmin
+          S3_SECRET_ACCESS_KEY: "kitS3 pw1"
+        run: |
+          # The S3 step made the bucket "demo"; a bare bucket only warns, unless --strict.
+          bash toolkit/template/live.sh bucketaudit 0 demo --all
+          bash toolkit/template/live.sh bucketaudit 1 demo --strict
+          bash toolkit/template/live.sh bucketaudit 2 missing
+          S3_SECRET_ACCESS_KEY=wrong bash toolkit/template/live.sh bucketaudit 3 demo
       - name: Azure Blob (Azurite)
         env:
           # Azurite's published, well-known development account key.
@@ -469,6 +547,23 @@ jobs:
         with:
           python-version: "3.12"
           enable-cache: true
+      - name: Start Airflow (boots while the other runs go)
+        run: |
+          # A DAG file that cannot import, so airflowstatus has something to report. Safe mode
+          # only parses files that mention both "airflow" and "dag".
+          mkdir -p "$RUNNER_TEMP/airflow/dags" "$RUNNER_TEMP/airflow/auth"
+          printf 'from airflow.sdk import dag\nimport not_a_module\n' \
+            > "$RUNNER_TEMP/airflow/dags/broken.py"
+          echo '{"kit": "kitAirflow-pw1"}' > "$RUNNER_TEMP/airflow/auth/passwords.json"
+          chmod -R 777 "$RUNNER_TEMP/airflow"
+          docker run -d --name airflow -p 8088:8080 \
+            -v "$RUNNER_TEMP/airflow/dags:/opt/airflow/dags" \
+            -v "$RUNNER_TEMP/airflow/auth:/opt/airflow/auth" \
+            -e AIRFLOW__CORE__LOAD_EXAMPLES=False \
+            -e AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS=kit:admin \
+            -e AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE=/opt/airflow/auth/passwords.json \
+            -e AIRFLOW__DAG_PROCESSOR__REFRESH_INTERVAL=10 \
+            apache/airflow:3.4.0 standalone
       - name: SMTP
         env:
           SMTP_HOST: 127.0.0.1
@@ -545,6 +640,43 @@ jobs:
           GRPC_TARGET=localhost:50052 GRPC_TOKEN=kit-token bash toolkit/template/live.sh grpc 2
           # Stop the servers: a running `uv run` holds the uv cache that setup-uv prunes.
           pkill -f live_grpc_server.py || true
+      - name: Alerts (filewatch, heartbeat, jobnotify)
+        env:
+          FILEWATCH_WEBHOOK_URL: http://127.0.0.1:8081/post
+          JOBNOTIFY_WEBHOOK_URL: http://127.0.0.1:8081/post
+        run: |
+          bash toolkit/template/live.sh jobnotify 0 --on always -- python3 -c "print('ok')"
+          bash toolkit/template/live.sh jobnotify 1 -- python3 -c "import sys; sys.exit(3)"
+          JOBNOTIFY_WEBHOOK_URL=http://127.0.0.1:8081/status/500 \
+            bash toolkit/template/live.sh jobnotify 0 --on always -- python3 -c "print('ok')"
+          hb="$RUNNER_TEMP/hb/alive.json"
+          bash toolkit/template/live.sh heartbeat 0 --once --file "$hb" --url http://127.0.0.1:8081/get
+          # Long enough for two beats even when Airflow's boot slows the disk.
+          bash toolkit/template/live.sh heartbeat 0 --file "$hb" --sqlite "$RUNNER_TEMP/hb/ops.db" \
+            --every 1s --duration 10
+          python3 -c "import json, sys; assert json.load(open(sys.argv[1]))['beat'] >= 2" "$hb"
+          bash toolkit/template/live.sh heartbeat 1 --once --url http://127.0.0.1:8081/status/500
+          drop="$RUNNER_TEMP/drop" && mkdir -p "$drop"
+          bash toolkit/template/live.sh filewatch 1 "$drop/*.csv" --by 00:00 --once
+          echo a > "$drop/today.csv" && touch -d '-1 min' "$drop/today.csv"
+          bash toolkit/template/live.sh filewatch 0 "$drop/*.csv" --by 00:00 --once
+          bash toolkit/template/live.sh filewatch 0 "$drop" --stale 10m --once
+          bash toolkit/template/live.sh filewatch 1 "$drop" --stale 10s --once
+          bash toolkit/template/live.sh filewatch 2 "$drop" --stale 10s --once --to pager
+      - name: airflowstatus (Airflow 3)
+        env:
+          AIRFLOW_URL: http://127.0.0.1:8088
+          AIRFLOW_USER: kit
+          AIRFLOW_PASSWORD: "kitAirflow-pw1"
+        run: |
+          # An unknown DAG exits 2 only once the API answers and takes the login; then the DAG
+          # processor needs a while to report the broken file (exit 1, IMPORT_ERRORS).
+          LIVE_WAIT=300 bash toolkit/template/live.sh airflowstatus 2 no_such_dag \
+            || { docker logs --tail 50 airflow; exit 1; }
+          out=$(LIVE_WAIT=180 bash toolkit/template/live.sh airflowstatus 1 --json) \
+            && grep -q '"IMPORT_ERRORS"' <<< "$out" || { docker logs --tail 50 airflow; exit 1; }
+          AIRFLOW_PASSWORD=wrong bash toolkit/template/live.sh airflowstatus 3
+          docker rm -f airflow > /dev/null
 
   messaging:
     name: Toolkit live runs (messaging and caches)
@@ -650,6 +782,90 @@ jobs:
           KAFKA_USER=admin KAFKA_PASSWORD="kitAdmin-pw1" KAFKA_TOPIC=never-made \
             bash toolkit/template/live.sh kafka 2
           KAFKA_SECURITY=sasl_ssl KAFKA_TIMEOUT=5 bash toolkit/template/live.sh kafka 2
+      - name: Kafka utilities (avrodecode, kafkaproduce, kafkalag, kafkatopics, kafkatail)
+        env:
+          BOOT: 127.0.0.1:9094
+          ADMIN_PW: "kitAdmin-pw1"
+          REGISTRY: http://127.0.0.1:8081
+        run: |
+          # A Schema Registry on the same broker, with one registered schema.
+          docker run -d --network host --name registry \
+            -e SCHEMA_REGISTRY_HOST_NAME=localhost \
+            -e SCHEMA_REGISTRY_LISTENERS=http://0.0.0.0:8081 \
+            -e SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS=SASL_PLAINTEXT://$BOOT \
+            -e SCHEMA_REGISTRY_KAFKASTORE_SECURITY_PROTOCOL=SASL_PLAINTEXT \
+            -e SCHEMA_REGISTRY_KAFKASTORE_SASL_MECHANISM=PLAIN \
+            -e SCHEMA_REGISTRY_KAFKASTORE_TOPIC_REPLICATION_FACTOR=1 \
+            -e "SCHEMA_REGISTRY_KAFKASTORE_SASL_JAAS_CONFIG=org.apache.kafka.common.security.plain.PlainLoginModule required username=\"admin\" password=\"$ADMIN_PW\";" \
+            confluentinc/cp-schema-registry:7.7.1
+          curl -sf --retry 60 --retry-delay 2 --retry-all-errors "$REGISTRY/subjects" > /dev/null
+          v1='{"type":"record","name":"Order","fields":[{"name":"id","type":"long"},{"name":"customer","type":"string"}]}'
+          id=$(python3 -c 'import json,sys; print(json.dumps({"schema": sys.argv[1]}))' "$v1" \
+            | curl -sf -X POST -H 'Content-Type: application/vnd.schemaregistry.v1+json' \
+              --data @- "$REGISTRY/subjects/orders-value/versions" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+          # A Confluent-framed record, written with the fastavro release avrodecode asks for.
+          python3 toolkit/template/with_deps.py avrodecode python - "$id" "$v1" \
+            "$RUNNER_TEMP/msg.bin" <<'PY'
+          import io, json, struct, sys
+          import fastavro
+          out = io.BytesIO()
+          fastavro.schemaless_writer(out, fastavro.parse_schema(json.loads(sys.argv[2])),
+                                     {"id": 7, "customer": "Trần Bình"})
+          with open(sys.argv[3], "wb") as handle:
+              handle.write(b"\0" + struct.pack(">I", int(sys.argv[1])) + out.getvalue())
+          PY
+          AVRODECODE_REGISTRY_URL=$REGISTRY bash toolkit/template/live.sh avrodecode 0 "$RUNNER_TEMP/msg.bin"
+          bash toolkit/template/live.sh avrodecode 2 "$RUNNER_TEMP/msg.bin"
+          AVRODECODE_REGISTRY_URL=http://127.0.0.1:1 \
+            bash toolkit/template/live.sh avrodecode 1 "$RUNNER_TEMP/msg.bin"
+          for prefix in KAFKAPRODUCE KAFKALAG KAFKATOPICS KAFKATAIL; do
+            export "${prefix}_BOOTSTRAP=$BOOT" "${prefix}_SECURITY=sasl_plaintext"
+            export "${prefix}_USER=admin" "${prefix}_PASSWORD=$ADMIN_PW"
+          done
+          # Produce: envelopes with keys and headers; an unknown topic; a login without Write.
+          printf '%s\n' '{"key": "1", "value": {"id": 1}, "headers": {"source": "kit"}}' \
+            '{"key": "2", "value": {"id": 2}}' '{"key": "3", "value": {"id": 3}, "partition": 2}' \
+            > "$RUNNER_TEMP/orders.jsonl"
+          bash toolkit/template/live.sh kafkaproduce 0 "$RUNNER_TEMP/orders.jsonl" --topic orders \
+            --format envelope
+          bash toolkit/template/live.sh kafkaproduce 2 --topic never-made --value x
+          KAFKAPRODUCE_USER=kit KAFKAPRODUCE_PASSWORD="kitKafka-pw1" \
+            bash toolkit/template/live.sh kafkaproduce 3 --topic orders --value x
+          # Read one message as group kit-lag, so the group lags on the rest.
+          docker exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server "$BOOT" \
+            --consumer.config /tmp/a.p --topic orders --group kit-lag --from-beginning \
+            --max-messages 1 --timeout-ms 20000
+          bash toolkit/template/live.sh kafkalag 0 kit-lag
+          bash toolkit/template/live.sh kafkalag 1 kit-lag --warn 1
+          bash toolkit/template/live.sh kafkalag 0
+          bash toolkit/template/live.sh kafkalag 2 ghost-group
+          bash toolkit/template/live.sh kafkatopics 0
+          bash toolkit/template/live.sh kafkatopics 0 "__*" --internal
+          bash toolkit/template/live.sh kafkatopics 2 "nothing*"
+          KAFKATOPICS_PASSWORD=wrong bash toolkit/template/live.sh kafkatopics 3
+          # kafkatail: the backlog; a login that may read only orders; unknown topic; wrong password.
+          bash toolkit/template/live.sh kafkatail 0 orders --from beginning --max 5
+          KAFKATAIL_USER=kit KAFKATAIL_PASSWORD="kitKafka-pw1" \
+            bash toolkit/template/live.sh kafkatail 0 orders --from beginning
+          bash toolkit/template/live.sh kafkatail 2 never-made
+          KAFKATAIL_PASSWORD=wrong bash toolkit/template/live.sh kafkatail 3 orders
+          # The framed Avro record on a topic of its own, decoded through the registry.
+          docker exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server "$BOOT" \
+            --command-config /tmp/a.p --create --topic avro-orders
+          python3 toolkit/template/with_deps.py kafkatail python - "$BOOT" "$RUNNER_TEMP/msg.bin" <<'PY'
+          import os, sys
+          from confluent_kafka import Producer
+          producer = Producer({"bootstrap.servers": sys.argv[1], "security.protocol": "SASL_PLAINTEXT",
+                               "sasl.mechanism": "PLAIN", "sasl.username": "admin",
+                               "sasl.password": os.environ["ADMIN_PW"]})
+          with open(sys.argv[2], "rb") as handle:
+              producer.produce("avro-orders", handle.read())
+          assert producer.flush(30) == 0, "the record was not delivered"
+          PY
+          out=$(KAFKATAIL_REGISTRY_URL=$REGISTRY \
+            bash toolkit/template/live.sh kafkatail 0 avro-orders --from beginning --json)
+          grep -q '"avro"' <<< "$out"
       - name: RabbitMQ
         env:
           RABBITMQ_HOST: 127.0.0.1
@@ -786,3 +1002,45 @@ jobs:
           FLINK_SQL_GATEWAY_URL=http://127.0.0.1:8083 FLINK_SQL_TEST=1 LIVE_WAIT=180 \
             bash toolkit/template/live.sh flink 0 --all
           FLINK_URL=http://127.0.0.1:8083 bash toolkit/template/live.sh flink 2
+
+  kubernetes:
+    name: Toolkit live runs (Kubernetes)
+    needs: changes
+    if: contains(needs.changes.outputs.live, ' kubernetes ')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # See the changes job: actions/checkout cannot fetch a SHA-256 repository.
+      - name: Checkout (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth=1 --no-tags origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: k8speek (kind)
+        run: |
+          # kind and kubectl come with the runner; the node image is pinned.
+          kind create cluster --name kit --image kindest/node:v1.33.1 --wait 180s
+          kubectl -n kube-system wait --for=condition=Ready pods --all --timeout=180s
+          LIVE_WAIT=60 bash toolkit/template/live.sh k8speek 0 -n kube-system
+          kubectl create namespace broken
+          kubectl -n broken create deployment nope --image=127.0.0.1:1/none:0
+          for i in $(seq 1 30); do
+            kubectl -n broken get pods -o jsonpath='{..waiting.reason}' | grep -q Err && break
+            sleep 4
+          done
+          bash toolkit/template/live.sh k8speek 1 -n broken
+          bash toolkit/template/live.sh k8speek 2 -n kube-system --context nope
+          kubectl config set-credentials bad --token=wrong-token
+          kubectl config set-context bad --cluster=kind-kit --user=bad
+          bash toolkit/template/live.sh k8speek 3 -n kube-system --context bad
