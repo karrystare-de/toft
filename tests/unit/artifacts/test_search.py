@@ -96,6 +96,25 @@ def test_every_word_must_match_in_any_case_and_form(s):
     assert names(s, "cafe nothing") == []  # every word must match
 
 
+def test_a_run_of_cjk_is_one_word_and_an_emoji_is_no_word_as_the_readme_says(s):
+    """The limits of SQLite's unicode61 tokenizer: it splits words at spaces and punctuation
+    only, so a run of CJK letters with no space is one word; an emoji is no letter, so it
+    is never part of a word: a word that is only emoji matches nothing, and as every word
+    must match, a search holding one finds nothing."""
+    tower = reg(s, "東京タワー guide")
+    reg(s, "launch 🚀 plan")
+
+    def names(text: str) -> list[str]:
+        return [a["name"] for a in ok(s.dispatch("artifacts.search", text=text))["artifacts"]]
+
+    assert names("東京タワー") == ["東京タワー guide"]
+    assert names("東京") == [] and names("タワー") == []  # part of the run: no match
+    assert names("🚀") == []
+    assert names("launch 🚀") == []  # every word must match, and the emoji never does
+    assert names("launch plan") == ["launch 🚀 plan"]
+    assert ok(s.dispatch("artifacts.get", id=tower))["name"] == "東京タワー guide"
+
+
 def test_a_name_matches_casefolded_both_ways_as_find_compares_names(s):
     """`STRASSE` and `Straße` are one name to `find`, so each finds the other in a name; in
     a description or a tag, case folds letter by letter, and ß and ss stay apart."""
@@ -332,6 +351,21 @@ def test_search_is_s0_and_reads_an_archived_tenant(home):
         assert names(s, "plum") == ["plum report"]
     (op,) = [o for o in operations() if o.name == "artifacts.search"]
     assert op.safety_tier == "S0"
+
+
+def test_on_the_command_line_a_word_with_a_leading_dash_follows_a_double_dash(home, capsys):
+    """As the README shows: `--` ends the flags, so `-draft` is text, and finds `draft`."""
+    from toft.cli import main
+
+    with Session("acme") as s:
+        reg(s, "draft plan")
+    assert main(["--tenant", "acme", "artifacts", "search", "--json", "--", "-draft"]) == 0
+    assert "draft plan" in capsys.readouterr().out
+    assert main(["--tenant", "acme", "artifacts", "search", "-draft"]) == 2
+    assert "toft artifacts search --help" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        main(["artifacts", "search", "--help"])  # which says how to pass it
+    assert "after --" in capsys.readouterr().out
 
 
 def test_the_search_text_and_snippets_stay_out_of_run_history_and_logs(s, home):

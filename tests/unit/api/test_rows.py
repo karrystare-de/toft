@@ -10,6 +10,7 @@ import pyarrow as pa
 import pytest
 
 from toft.api import Item, Rows, wrap
+from toft.api.rows import is_records
 from toft.contracts import ExecutionResult, Status
 from toft.core.errors import ErrorCategory, HandlerError
 
@@ -85,6 +86,12 @@ def test_an_item_holding_tables_names_them_instead_of_one_arrow_row():
             convert()
         assert caught.value.code == "RESULT_HAS_TABLES"
         assert ".nodes.to_arrow()" in (caught.value.hint or "") and ".links" in caught.value.hint
+
+
+def test_a_list_of_records_is_a_list_or_tuple_of_mappings_and_nothing_else():
+    assert is_records([{"a": 1}, {"a": 2}]) and is_records(({"a": 1},)) and is_records([])
+    for value in ([{"a": 1}, 2], [1], "ab", {"a": 1}, None, [[("a", 1)]]):
+        assert not is_records(value), value
 
 
 def test_an_item_is_a_read_only_mapping_whose_keys_are_attributes():

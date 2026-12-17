@@ -146,7 +146,12 @@ artifacts, so the order across the two is close, not exact.
 
 The text is only ever words. Each one is searched as it is, so FTS5's own syntax (`"`, `*`,
 `-`, `NEAR`, `AND`, `name:`) is plain text and never a syntax error: `-draft` finds `draft`,
-`NEAR` finds the word near.
+`NEAR` finds the word near. On the command line a word that starts with `-` goes after `--`,
+which ends the flags:
+
+```sh
+toft --tenant acme artifacts search -- -draft
+```
 
 What matches what:
 
@@ -156,6 +161,11 @@ What matches what:
 - **A description or a tag** is folded one letter at a time (SQLite's `unicode61`
   tokenizer): any case, and accents aside (`CAFE` finds `café`), but `ß` and `ss` stay
   apart, so there `STRASSE` does not find `Straße`, and `Straße` does not find `strasse`.
+- **Words** are split at spaces and punctuation only. A run of Chinese, Japanese or Korean
+  letters with no space is one word: `東京タワー` finds `東京タワー guide`, but `東京` does
+  not. An emoji is no letter, so it is never part of a word and can't be searched: a word
+  that is only emoji matches nothing, and since every word must match, `launch 🚀` finds
+  nothing (`launch` finds `launch 🚀 plan`).
 
 The index lives in the catalog beside the rows, and each change to an artifact rewrites its
 entry in the same statement, so the two never disagree. If the index is damaged anyway (a

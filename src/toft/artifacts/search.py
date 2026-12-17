@@ -28,7 +28,7 @@ class SearchParams(FilterParams):
     text: str = field(
         metadata={
             "help": "The words to look for in names, descriptions and tags; each must match, "
-            "in any case.",
+            "in any case. A word that starts with - goes after --: search -- -draft.",
             "positional": True,
             "unrecorded": True,
         }

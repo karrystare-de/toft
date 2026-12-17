@@ -82,5 +82,28 @@ ported in ticket 13).
     hint too. `parse_moment` gives UTC and refuses a time with no UTC time (year 1 east of
     UTC), which `runs list --since` crashed on with an explicit offset.
   - **The facade.** An `Item`'s value that is a list of records (the graph's `nodes` and
-    `links`) shows in a notebook as a table of its own; `to_arrow()` stays one row holding
-    both lists.
+    `links`) shows in a notebook as a table of its own (changed after review: see below).
+- 2026-12-18, from ticket 14's review, the calls made fixing it:
+  - **An outdated personal catalog** is left out of every read from a tenant with one
+    `CATALOG_OUTDATED` warning, whose hint is the command that upgrades it
+    (`toft --tenant personal artifacts doctor`); a reference that names personal
+    (`personal:...`) still stops with that error. In the doctor it is a finding, which
+    `--repair` reports as failed, since only a personal session can upgrade it.
+  - **A damaged index** (FTS5's `integrity-check`, a missing table or trigger, or rows out of
+    step) is one code, `SEARCH_INDEX_STALE`, whose hint is `toft artifacts doctor --repair`;
+    personal's, read from a tenant, is a warning and its matches are left out.
+  - **Names match casefolded both ways**: each word is also tried casefolded, on the
+    `name_key` column only, so descriptions and tags keep unicode61's letter-by-letter
+    folding (the README says what matches what, and the CJK and emoji limits).
+  - **Declared tables.** A handler declares its report's tables and their column types
+    (`Handler.tables`, on `OperationInfo`); a facade gives each as `Rows` whose `to_arrow()`
+    is typed even with no row. An item holding tables refuses its own `to_arrow()` and
+    `to_pandas()` with `RESULT_HAS_TABLES`, naming `.nodes.to_arrow()`. Only declared tables
+    nest in an item's HTML. Graph and search declare theirs, every column text.
+  - **Personal ids from a tenant.** A personal link is `personal:<link_id>`, and `unlink`
+    of one is `PERSONAL_READ_ONLY`; a personal link to a run keeps `personal:run:<id>`, which
+    `related` shows as `run`, `unread`. `--level tenant` in a personal session is
+    `INVALID_PARAMS` (search and graph).
+  - **A leading `-`** goes after `--` on the command line (`search -- -draft`), as the
+    `text` help says, rather than a parser change for one operation.
+  - **The tags filter** is unrecorded in `find` too, since `find` and the filters share it.
