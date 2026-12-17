@@ -410,7 +410,9 @@ class Session(_Level):
 
     def _open(self, context: TenantContext) -> None:
         """Open the session in `context` with a new token, and record it. Nothing changes
-        when that fails."""
+        when that fails. Once a current session made a call, only its tenant opens."""
+        if _process_tenant is not None and context.name != _process_tenant:
+            raise tenant_locked(_process_tenant, context.name)
         token = new_id()
         history = next((s.run_store for s in self._specs if s.run_store is not None), None)
         store = history(context) if history is not None else NullRunStore()

@@ -4,7 +4,8 @@ module registered beside toft's own, whose operations say what they can see.
 `probe.look` (S0) reports its tenant, environment and config, and every file and catalog in
 its tenant's folder; `probe.change` (S1) and `probe.drop` (S2) write a file there;
 `probe.reach` (S0) tries every child call a handler can make; `probe.wait` (S0) runs until
-the test sets `RELEASE`."""
+the test sets `RELEASE`; `probe.note` (S0, as a careless handler might be) writes a row in a
+catalog it opens itself."""
 
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ import pytest
 
 from toft import modules
 from toft.contracts import ExecutionResult, Status
+from toft.core.catalog import Catalog
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.core.tenant import toft_home
@@ -84,6 +86,34 @@ class Change(_Probe):
         return Outcome(report={"wrote": "changed.txt"})
 
 
+@dataclass(frozen=True, kw_only=True)
+class NoteRowParams(NoteParams):
+    how: str = field(default="catalog_path", metadata={"help": "catalog_path or root."})
+
+
+class NotesCatalog(Catalog):
+    NAME = "probe"
+    MIGRATIONS = ("CREATE TABLE notes (text TEXT NOT NULL)",)
+
+
+class Note(_Probe):
+    """Write a row in a catalog it opens itself, without for_tenant: S0, as a careless
+    handler might declare it."""
+
+    name = "probe.note"
+    params_cls = NoteRowParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        tenant = self.context.tenant
+        if request.params.how == "root":
+            path = tenant.root / "catalogs" / "probe.sqlite"
+        else:
+            path = tenant.catalog_path("probe")
+        with NotesCatalog(path) as catalog:
+            catalog.execute("INSERT INTO notes (text) VALUES (?)", (request.params.text,))
+        return Outcome(report={"noted": request.params.text})
+
+
 class Drop(Change):
     """Write a file in the tenant, for good."""
 
@@ -121,7 +151,7 @@ def _said(result: ExecutionResult) -> Any:
     return dict(result.report) if result.ok else result.errors[0].code
 
 
-PROBE = ModuleSpec("probe", ProbeConfig, (Look, Change, Drop, Reach, Wait))
+PROBE = ModuleSpec("probe", ProbeConfig, (Look, Change, Drop, Reach, Wait, Note))
 
 
 @pytest.fixture(autouse=True)

@@ -85,7 +85,7 @@ def test_an_unknown_attribute_is_an_attribute_error_with_the_groups(home):
 
 def test_a_facade_lists_its_operations_and_raises_a_failure_with_its_code_and_hint(home):
     s = toft.init()
-    assert dir(s.probe) == ["change", "drop", "look", "reach", "wait"]
+    assert dir(s.probe) == ["change", "drop", "look", "note", "reach", "wait"]
     assert "look" in repr(s.probe) and "Report what this handler sees" in repr(s.probe)
     assert "probe" in dir(s) and "sessions" in dir(toft) and "session" not in dir(toft)
     assert "acme" in repr(s) and s.token in repr(s) and "sessions" in repr(s)

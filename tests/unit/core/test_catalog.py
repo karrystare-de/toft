@@ -13,14 +13,15 @@ import time
 import traceback
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
-from pathlib import Path
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import pytest
 
 from toft.core import catalog as catalog_module
-from toft.core.catalog import Catalog
+from toft.core.catalog import Catalog, read_only_uri
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.paths import ReadOnlyPath
 
 MARKER = "s3cr3t-marker-7f9c"
 
@@ -257,18 +258,20 @@ def test_the_base_catalog_holds_no_domain_tables(path):
         assert cat.one("PRAGMA user_version") == {"user_version": 0}
 
 
+@dataclass(frozen=True)
+class Tenant:
+    """What `for_tenant` reads of a tenant: where its catalogs are."""
+
+    root: Path
+
+    def catalog_path(self, module: str) -> Path:
+        return self.root / "catalogs" / f"{module}.sqlite"
+
+
 def test_a_subclass_adds_its_tables_as_migrations_at_the_tenants_catalogs_folder():
     class RunsCatalog(Catalog):
         NAME = "runs"
         MIGRATIONS = ("CREATE TABLE runs (id TEXT PRIMARY KEY)",)
-
-    @dataclass(frozen=True)
-    class Tenant:
-        root: Path
-        read_only: bool = False
-
-        def catalog_path(self, module: str) -> Path:
-            return self.root / "catalogs" / f"{module}.sqlite"
 
     with RunsCatalog.for_tenant(Tenant(home() / "tenants" / "acme")) as cat:
         cat.execute("INSERT INTO runs (id) VALUES ('r1')")
@@ -281,12 +284,8 @@ def test_a_subclass_without_a_name_has_no_tenant_path():
     class Nameless(Catalog):
         MIGRATIONS = ("CREATE TABLE t (id INTEGER)",)
 
-    class Tenant:
-        def catalog_path(self, module: str) -> Path:
-            return home() / f"{module}.sqlite"
-
     with pytest.raises(HandlerError) as caught:
-        Nameless.for_tenant(Tenant())
+        Nameless.for_tenant(Tenant(home()))
 
     assert caught.value.code == "CATALOG_NAME_MISSING"
     assert caught.value.category is ErrorCategory.INTERNAL
@@ -640,53 +639,90 @@ def test_a_busy_or_damaged_catalog_quotes_no_bound_value(path, quick_busy):
 # -- read-only: personal as a tenant session reads it ------------------------------------------
 
 
-@dataclass(frozen=True)
-class ReadOnlyTenant:
-    root: Path
-    read_only: bool = True
-
-    def catalog_path(self, module: str) -> Path:
-        return self.root / "catalogs" / f"{module}.sqlite"
+def personal(read_only: bool = True) -> Tenant:
+    root = home() / "tenants" / "personal"
+    return Tenant(ReadOnlyPath(root) if read_only else root)
 
 
 def test_a_read_only_catalog_reads_and_never_changes_the_file():
-    tenant = ReadOnlyTenant(home() / "tenants" / "personal")
-    with Probe.for_tenant(replace(tenant, read_only=False)) as cat:
+    with Probe.for_tenant(personal(read_only=False)) as cat:
         cat.execute("INSERT INTO a (v) VALUES ('kept')")
-    path = tenant.catalog_path("probe")
+    path = personal().catalog_path("probe")
     before = path.read_bytes()
 
-    with Probe.for_tenant(tenant) as cat:
-        assert cat.query("SELECT v FROM a") == [{"v": "kept"}]
-        with pytest.raises(HandlerError) as caught:
-            cat.execute("INSERT INTO a (v) VALUES ('changed')")
-
-    assert caught.value.code == "CATALOG_READ_ONLY"
-    assert caught.value.category is ErrorCategory.PERMISSION and caught.value.hint
+    # read-only comes with the path, however the catalog is made
+    for made in (Probe.for_tenant(personal()), Probe(path), Probe(path.parent / path.name)):
+        with made as cat:
+            assert cat.query("SELECT v FROM a") == [{"v": "kept"}]
+            with pytest.raises(HandlerError) as caught:
+                cat.execute("INSERT INTO a (v) VALUES ('changed')")
+        assert caught.value.code == "CATALOG_READ_ONLY"
+        assert caught.value.category is ErrorCategory.PERMISSION and caught.value.hint
     assert path.read_bytes() == before
 
 
 def test_a_read_only_catalog_is_never_made_nor_migrated():
-    tenant = ReadOnlyTenant(home() / "tenants" / "personal")
     with pytest.raises(HandlerError) as missing:
-        Probe.for_tenant(tenant).open()
+        Probe.for_tenant(personal()).open()
     assert missing.value.code == "CATALOG_MISSING" and missing.value.hint
-    assert not (tenant.root / "catalogs").exists()
+    assert not (personal().root / "catalogs").exists()
 
     class Older(Catalog):
         NAME = "probe"
         MIGRATIONS = Probe.MIGRATIONS[:1]
 
-    with Older.for_tenant(replace(tenant, read_only=False)):
+    with Older.for_tenant(personal(read_only=False)):
         pass
-    path = tenant.catalog_path("probe")
+    path = personal().catalog_path("probe")
     before = path.read_bytes()
     with pytest.raises(HandlerError) as outdated:
-        Probe.for_tenant(tenant).open()
+        Probe.for_tenant(personal()).open()
     assert outdated.value.code == "CATALOG_OUTDATED"
     assert outdated.value.category is ErrorCategory.UNSUPPORTED
     assert "personal session" in outdated.value.hint
     assert path.read_bytes() == before
-    with sqlite3.connect(path) as con:
-        assert con.execute("PRAGMA user_version").fetchone() == (1,)
-    con.close()
+    assert user_version(path) == 1
+
+
+def test_a_read_that_sqlite_cannot_recover_read_only_is_not_called_a_refused_write(monkeypatch):
+    """SQLITE_READONLY_RECOVERY and its kin come from a read, not a write: they are
+    CATALOG_UNAVAILABLE, never CATALOG_READ_ONLY."""
+    with Probe.for_tenant(personal(read_only=False)):
+        pass
+
+    class Recovering(sqlite3.Connection):
+        def execute(self, sql, *args):
+            if sql.startswith("SELECT"):
+                error = sqlite3.OperationalError("cannot recover")
+                error.sqlite_errorcode = sqlite3.SQLITE_READONLY_RECOVERY
+                error.sqlite_errorname = "SQLITE_READONLY_RECOVERY"
+                raise error
+            return super().execute(sql, *args)
+
+    connect = sqlite3.connect
+    monkeypatch.setattr(sqlite3, "connect", lambda *a, **k: connect(*a, factory=Recovering, **k))
+    with Probe.for_tenant(personal()) as cat, pytest.raises(HandlerError) as caught:
+        cat.query("SELECT v FROM a")
+    assert caught.value.code == "CATALOG_UNAVAILABLE"
+    assert "SQLITE_READONLY_RECOVERY" in caught.value.message
+
+
+@pytest.mark.parametrize(
+    ("path", "uri"),
+    [
+        (PureWindowsPath(r"\\host\share\toft\c.sqlite"), "file:////host/share/toft/c.sqlite"),
+        (PureWindowsPath(r"C:\Users\a b\#1\c.sqlite"), "file:///C:/Users/a%20b/%231/c.sqlite"),
+        (PurePosixPath("/home/ü/50%?/c.sqlite"), "file:///home/%C3%BC/50%25%3F/c.sqlite"),
+    ],
+    ids=["unc", "drive", "posix"],
+)
+def test_the_read_only_uri_reaches_every_kind_of_path(path, uri):
+    assert read_only_uri(path) == f"{uri}?mode=ro"
+
+
+def test_a_read_only_catalog_opens_under_a_folder_with_odd_names():
+    odd = home() / "a b" / "#1 50%" / "ü"
+    with Probe(odd / "probe.sqlite") as cat:
+        cat.execute("INSERT INTO a (v) VALUES ('kept')")
+    with Probe(ReadOnlyPath(odd / "probe.sqlite")) as cat:
+        assert cat.query("SELECT v FROM a") == [{"v": "kept"}]

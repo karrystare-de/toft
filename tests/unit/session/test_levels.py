@@ -75,19 +75,27 @@ def test_a_tenant_session_records_nothing_in_personals_catalogs(home):
     assert not (catalogs / "sessions.sqlite").exists()  # the session is acme's, not personal's
 
 
-def test_reading_personal_s_catalog_leaves_it_as_it_was(home):
+def listing(folder: Path) -> set[str]:
+    return {p.name for p in folder.iterdir()}
+
+
+def test_reading_personal_s_catalog_keeps_its_bytes_and_adds_only_wal_and_shm(home):
     """Personal's own sessions are in its catalog; a tenant session reads them and the file
-    stays byte for byte the same, an older schema included."""
+    stays byte for byte the same, an older schema included. SQLite may leave the WAL file's
+    `-wal` and `-shm` beside it, and nothing else."""
     from toft.session import Session
     from toft.sessions.catalog import SessionsCatalog
 
     mine = Session("personal")  # kept apart: it does not fix the process's tenant
-    path = home / "tenants" / "personal" / "catalogs" / "sessions.sqlite"
-    before = path.read_bytes()
+    catalogs = home / "tenants" / "personal" / "catalogs"
+    path = catalogs / "sessions.sqlite"
+    before, files = path.read_bytes(), listing(catalogs)
+    assert files == {"sessions.sqlite"}
     s = toft.init()
     (row,) = s.personal.sessions.list().report["sessions"]
     assert (row["token"], row["tenant"], row["current"]) == (mine.token, "personal", False)
     assert path.read_bytes() == before
+    assert files <= listing(catalogs) <= files | {"sessions.sqlite-wal", "sessions.sqlite-shm"}
 
     newer = (*SessionsCatalog.MIGRATIONS, "ALTER TABLE sessions ADD COLUMN later TEXT")
     with pytest.MonkeyPatch.context() as patch:
@@ -95,6 +103,22 @@ def test_reading_personal_s_catalog_leaves_it_as_it_was(home):
         fails(s.personal.dispatch("sessions.list"), "CATALOG_OUTDATED")
     assert path.read_bytes() == before
     mine.close()
+
+
+def test_a_handler_that_opens_personal_s_catalog_itself_cannot_write_it(home):
+    """Read-only holds for a catalog a handler builds from its tenant's paths, not only for
+    one opened with `for_tenant`."""
+    from toft.session import Session
+
+    with Session("personal") as mine:  # kept apart: personal writes its own catalog
+        assert mine.probe.note(text="mine").ok
+    path = home / "tenants" / "personal" / "catalogs" / "probe.sqlite"
+    before = path.read_bytes()
+    s = toft.init()
+    for how in ("catalog_path", "root"):
+        fails(s.personal.dispatch("probe.note", text="sneaked", how=how), "CATALOG_READ_ONLY")
+    assert path.read_bytes() == before
+    assert s.probe.note(text="acme's").ok  # acme's own catalog it writes
 
 
 def test_without_personal_a_read_of_it_is_not_found(home):

@@ -17,7 +17,17 @@ from typing import Self
 from toft.core.catalog import Catalog
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import TENANT_NAME, validate_segment, validate_tenant_name
-from toft.core.paths import CATALOGS, FILES, TEMP, TENANTS, Area, Listing, Place, locate
+from toft.core.paths import (
+    CATALOGS,
+    FILES,
+    TEMP,
+    TENANTS,
+    Area,
+    Listing,
+    Place,
+    ReadOnlyPath,
+    locate,
+)
 
 HOME_VARIABLE = "TOFT_HOME"
 TENANT_VARIABLE = "TOFT_TENANT"
@@ -53,6 +63,9 @@ class TenantContext:
         validate_tenant_name(self.name)
         if self.environment is not None:
             validate_tenant_name(self.environment, "environment name")
+        # read-only travels with the paths: a catalog opened at any of them is read-only
+        root = ReadOnlyPath(self.root) if self.read_only else Path(self.root)
+        object.__setattr__(self, "root", root)
 
     @classmethod
     def at(

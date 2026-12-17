@@ -74,3 +74,7 @@ rulings of debox Tasks 14 and 17; debox `src/debox/cli/` (`main`, `render`, `com
   main build completion from the plugins with no driver ("Rules every plugin follows",
   `test_plugins_import_without_drivers`). When this ticket adds completion, extend that test
   to build it too, so CI's `light main` job covers it.
+- 2026-12-17, from ticket 07's review: the hint of `SESSION_ONLY` (the sessions module's
+  bookkeeping operations) says to see the open sessions with `toft.sessions.list()`, the form
+  that works before this ticket. When the CLI has `toft sessions list`, give that form too.
+  Ticket 07's Comments list what else it leaves to this ticket.

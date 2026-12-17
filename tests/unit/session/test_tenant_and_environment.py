@@ -99,6 +99,18 @@ def test_the_tenant_stays_locked_for_the_process_after_a_call(create, leave):
     assert s.probe.look().report["tenant"] == "acme"
 
 
+def test_a_session_kept_apart_honours_the_process_s_tenant_too(create):
+    from toft.session import Session
+
+    create("acme", "beta")
+    toft.init(tenant="acme").probe.look()
+    e = refused(lambda: Session("beta"), "TENANT_LOCKED")
+    assert "acme" in e.message
+    with Session("acme") as console:
+        refused(lambda: console.use(tenant="beta"), "TENANT_LOCKED")  # before its first call
+        assert console.probe.look().report["tenant"] == "acme"
+
+
 def test_a_session_kept_apart_does_not_lock_the_process(create):
     from toft.session import Session
 

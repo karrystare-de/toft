@@ -16,12 +16,14 @@ import functools
 import os
 import sqlite3
 import time
+import urllib.parse
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any, Protocol, Self, overload
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.paths import ReadOnlyPath
 
 BUSY_TIMEOUT_MS = 5000
 # How hard each commit is flushed to disk (PRAGMA synchronous). FULL survives a power cut. The
@@ -52,13 +54,19 @@ _FAILURES = (sqlite3.Error, OSError, UnicodeError, OverflowError)
 
 
 class CatalogPaths(Protocol):
-    """Where a tenant keeps each module's catalog, and whether it is only read (personal as a
-    tenant session reads it). `TenantContext` gives it."""
-
-    @property
-    def read_only(self) -> bool: ...
+    """Where a tenant keeps each module's catalog (`TenantContext` gives it)."""
 
     def catalog_path(self, module: str) -> Path: ...
+
+
+def read_only_uri(path: PurePath) -> str:
+    """The SQLite URI that opens the file at absolute `path` read-only, whatever its kind:
+    `file:///C:/a%20b/c.sqlite`, `file:////host/share/c.sqlite` (a UNC path), and
+    `file:///home/c.sqlite`. Every character a URI gives a meaning (`%`, `?`, `#`, a space)
+    and every non-ASCII one is percent-encoded."""
+    text = path.as_posix()  # C:/a b, //host/share/a, /home/a
+    lead = "" if text.startswith("/") else "/"
+    return f"file://{lead}{urllib.parse.quote(text, safe='/:')}?mode=ro"
 
 
 def _name(exc: BaseException, code: int) -> str:
@@ -78,22 +86,23 @@ def _name(exc: BaseException, code: int) -> str:
 class Catalog:
     """One SQLite catalog file. A subclass names its module in `NAME` and adds its tables as
     `MIGRATIONS`; the base has none. The connection belongs to the thread that opened it.
-    A `read_only` catalog only reads an existing, up-to-date file: it never makes, migrates
-    or writes it (CATALOG_MISSING, CATALOG_OUTDATED, CATALOG_READ_ONLY)."""
+    A catalog at a `ReadOnlyPath` (personal, as a tenant session reads it), or made with
+    `read_only=True`, only reads an existing, up-to-date file: it never makes, migrates or
+    writes it (CATALOG_MISSING, CATALOG_OUTDATED, CATALOG_READ_ONLY)."""
 
     NAME: str = ""
     MIGRATIONS: tuple[str, ...] = ()
 
     def __init__(self, path: Path, *, read_only: bool = False) -> None:
         self.path = path
-        self.read_only = read_only
+        self.read_only = read_only or isinstance(path, ReadOnlyPath)
         self._con: sqlite3.Connection | None = None
         self._in_transaction = False
 
     @classmethod
     def for_tenant(cls, tenant: CatalogPaths) -> Self:
-        """The subclass's catalog at the tenant's `catalogs/<NAME>.sqlite`, read-only when
-        the tenant is."""
+        """The subclass's catalog at the tenant's `catalogs/<NAME>.sqlite`: read-only when
+        the tenant is, as its paths are."""
         if not cls.NAME:
             raise HandlerError(
                 ErrorCategory.INTERNAL,
@@ -101,7 +110,7 @@ class Catalog:
                 f"{cls.__name__} has no NAME, so it has no file in a tenant",
                 f'Set NAME on {cls.__name__} to its module\'s name, e.g. NAME = "runs".',
             )
-        return cls(tenant.catalog_path(cls.NAME), read_only=tenant.read_only)
+        return cls(tenant.catalog_path(cls.NAME))
 
     def __enter__(self) -> Self:
         self.open()
@@ -134,7 +143,7 @@ class Catalog:
             name = _name(exc, code)
             if code & 0xFF == sqlite3.SQLITE_BUSY:
                 error = self._busy()
-            elif code & 0xFF == sqlite3.SQLITE_READONLY and self.read_only:
+            elif code == sqlite3.SQLITE_READONLY and self.read_only:  # a refused write only
                 error = self._refused_write()
             elif code & 0xFF in _DAMAGED:
                 error = self._damaged(name)
@@ -246,9 +255,7 @@ class Catalog:
             )
         # mode=ro: SQLite refuses every write, and the file is never migrated or switched to
         # WAL; reading a WAL file may still leave its -wal and -shm files beside it
-        return sqlite3.connect(
-            f"{self.path.absolute().as_uri()}?mode=ro", uri=True, autocommit=True
-        )
+        return sqlite3.connect(read_only_uri(self.path.absolute()), uri=True, autocommit=True)
 
     def _prepare(self, con: sqlite3.Connection) -> None:
         con.row_factory = sqlite3.Row
