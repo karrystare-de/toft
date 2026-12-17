@@ -188,6 +188,29 @@ def test_a_rename_counts_both_its_paths(repo, tmp_path, old, new):
     assert ci_changes.changed_paths(base, "HEAD", cwd=repo) == sorted([old, new])
 
 
+def test_a_non_ascii_file_name_counts_as_it_is(repo, tmp_path):
+    """Without -z, git quotes such a name ("toolkit/caf\\303\\251.py")."""
+    base = _git(repo, "rev-parse", "HEAD")
+    _commit(repo, {"toolkit/café.py": "x = 1\n"})
+    assert _skip(repo, base, tmp_path) == "skip=true"
+    assert ci_changes.changed_paths(base, "HEAD", cwd=repo) == ["toolkit/café.py"]
+
+
+def test_with_no_head_the_working_tree_and_untracked_files_count(repo):
+    base = _git(repo, "rev-parse", "HEAD")
+    _commit(repo, {"toolkit/README.md": "# toolkit 2\n"})
+    (repo / "src" / "toft" / "cli.py").write_text("print(2)\n", encoding="utf-8")
+    (repo / "src" / "toft" / "née.py").write_text("", encoding="utf-8")  # untracked
+    (repo / "toolkit" / "tools").joinpath("demo", "demo.py").unlink()
+    got = ci_changes.changed_paths(base, cwd=repo / "src")  # from anywhere in the checkout
+    assert got == [
+        "src/toft/cli.py",
+        "src/toft/née.py",
+        "toolkit/README.md",
+        "toolkit/tools/demo/demo.py",
+    ]
+
+
 def test_a_deleted_file_counts(repo, tmp_path):
     base = _git(repo, "rev-parse", "HEAD")
     _commit(repo, {"src/toft/cli.py": None})

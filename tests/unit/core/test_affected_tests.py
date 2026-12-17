@@ -155,8 +155,12 @@ def repo(tmp_path: Path) -> Path:
     path = tmp_path / "repo"
     path.mkdir()
     _git(path, "init", "-q", "-b", "main", "--object-format=sha256")
-    (path / "scripts").mkdir()
-    shutil.copy(SCRIPT, path / "scripts" / "affected_tests.py")
+    for script in (
+        "scripts/affected_tests.py",
+        ".github/scripts/ci_changes.py",
+    ):  # and what it loads
+        (path / script).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / script, path / script)
     _write(
         path,
         {
@@ -205,6 +209,14 @@ def test_the_script_diffs_against_the_branch_base_and_counts_untracked_files(rep
 def test_a_moved_file_counts_its_old_place_too(repo):
     _git(repo, "mv", "src/toft/b/old.py", "src/toft/a/new.py")
     _git(repo, "commit", "-q", "-m", "move")
+    assert _select(repo).stdout == "tests/unit/a tests/unit/b\n"
+
+
+def test_a_non_ascii_file_name_is_read_as_it_is(repo):
+    _write(repo, {"src/toft/b/café.py": ""})
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "a name git would quote")
+    _write(repo, {"src/toft/a/née.py": ""})  # untracked
     assert _select(repo).stdout == "tests/unit/a tests/unit/b\n"
 
 

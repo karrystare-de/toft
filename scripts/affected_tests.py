@@ -24,12 +24,16 @@ Only paths that exist are printed: pytest refuses the others.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path, PurePosixPath
 
 REPO = Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location("ci_changes", REPO / ".github/scripts/ci_changes.py")
+ci_changes = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(ci_changes)  # how CI reads a change; read the same way here
 BASE = "main"  # work branches are cut from main and merge back into it
 UNIT = "tests/unit"
 E2E = "tests/e2e"
@@ -95,38 +99,27 @@ def affected(
     return sorted(p for p in picked if exists(p))
 
 
-def _git(*args: str) -> str | None:
-    result = subprocess.run(
-        ["git", *args],
-        cwd=REPO,  # untracked paths come relative to it
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    return result.stdout if result.returncode == 0 else None
+def _merge_base() -> str | None:
+    """Where this branch left main: its merge base with origin/main, else with main."""
+    for ref in (f"origin/{BASE}", BASE):
+        result = subprocess.run(
+            ["git", "merge-base", "HEAD", ref],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            return result.stdout.strip()
+    return None
 
 
 def changed_files() -> list[str] | None:
     """Every path that differs from where this branch left main, untracked files included;
     None when there is no main to compare with."""
-    base = next(
-        (
-            found.strip()
-            for ref in (f"origin/{BASE}", BASE)
-            if (found := _git("merge-base", "HEAD", ref))
-        ),
-        None,
-    )
-    if not base:
-        return None
-    # -z: paths as they are, never quoted; --no-renames: a move is its old and new path
-    diff = _git("diff", "--name-only", "--no-renames", "-z", base)
-    untracked = _git("ls-files", "--others", "--exclude-standard", "-z")
-    if diff is None or untracked is None:
-        return None
-    return sorted({p for p in (diff + untracked).split("\0") if p})
+    base = _merge_base()
+    return ci_changes.changed_paths(base, cwd=REPO) if base else None
 
 
 def main(argv: Sequence[str] | None = None) -> int:
