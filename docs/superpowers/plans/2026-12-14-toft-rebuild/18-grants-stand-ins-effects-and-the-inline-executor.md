@@ -33,12 +33,16 @@ spelled out", "Modules: `ModuleSpec`", "The Dispatcher", "Tests"
 - [x] A granted child runs in the same ticket (`echo.nested` runs `echo.say`), and a planned
   read returns its stored report exactly (`echo.ask_path`).
 - [x] A deferred write (`echo.register` deferring `artifacts.register`) returns
-  `{"deferred": true}` with main's allocated ids at once, and main applies it after the call
-  with those ids. A second write that matches only a used grant is `NOT_GRANTED`, with the hint
+  `{"deferred": true}` at once, and main applies it after the call. An id the plan allocated
+  (`defer(allocate=...)`, a test sink's `sink.label`) comes back in that answer, and main
+  applies the write with it whatever the job passed; the id comes back in the call's
+  `effects` too. `artifacts.register` allocates none: only storage gives an artifact id
+  (ticket 13). A second write that matches only a used grant is `NOT_GRANTED`, with the hint
   that the grant was used; a write carrying an in-process value is `VALUE_NOT_DEFERRABLE`.
 - [x] A folder grant matches only `storage.write_file` of a file inside the folder (`out/a.csv`
-  yes; `out/../x`, `other/a.csv` and a path with a backslash no), once per file name, names that
-  differ only in case counted once on Windows and macOS.
+  yes; `out/../x`, `other/a.csv` and a name storage refuses no; `\` is a separator, as in
+  storage), once per file name, names that differ only in case counted once on Windows and
+  macOS, and one name spelled two ways in Unicode counted once everywhere.
 - [x] Main applies effects in order, each only if the ticket granted it. A failed effect makes
   the call PARTIAL with that effect's error and an `EFFECTS_SKIPPED` warning counting the rest;
   a failed call still gets the effects it asked for before it failed. The applied effects'
@@ -66,3 +70,39 @@ spelled out", "Modules: `ModuleSpec`", "The Dispatcher", "Tests"
   `PATH_OUTSIDE_GIVEN`) run where the file is used. The inline executor builds that path here;
   the worker (ticket 22) reads the same ticket. Test it with an outside path in another
   tenant's folder: refused on the runtime side, nothing run.
+- 2026-12-18, when built: grants live in `toft.dispatch.grants` (`Grants`, and `CallRules`,
+  what a Dispatcher asks of the place it runs in: `IN_MAIN` or a ticket's `Grants`), the
+  ticket's run in `_ticketrun.py` (`TicketRun`, the stand-ins, `BufferedRunStore`), main's
+  side in `apply.py` (`apply_result`) and `Dispatcher.record_imported`, and the inline
+  executor in `_inline.py`, used by `toft.testing.inline_session`. `TicketRun` and
+  `InlineExecutor` are private: the architecture checker refuses a module or plugin that
+  imports them, names them, or imports a private dispatch module.
+- Calls made while building it, and after the review:
+  - **A partial effect stops the rest**, as a failed one does: later effects may depend on
+    it. The call is PARTIAL (FAILED stays FAILED), with every error and warning of the
+    effect that stopped it and an `EFFECTS_SKIPPED` warning. An effect's status counts, not
+    its error count. The design's "Results, effects and run history" says so.
+  - **Child runs keep the runtime's times.** Each record carries `started_at` and
+    `finished_at`; main keeps them within the parent run's window and clamps a time outside
+    it. Main records child runs before it applies effects. A record main cannot read is a
+    `RUN_RECORD_INVALID` warning, not a failure: the effects still apply.
+  - **An envelope is applied once** (`RESULT_APPLIED`); an envelope for another call is
+    `TICKET_MISMATCH`.
+  - **Secrets.** An answer whose report is a secret (`vault.secret`, from a profile) carries
+    `secret: true` in the ticket, and the runtime scrubs it from child runs, errors, warnings
+    and the outcome before it builds the envelope. Main's scrub on import stays as a
+    backstop.
+  - **Criterion 5** was amended: the allocated id is proven with `sink.label`, and comes
+    back in the call's `effects`; an artifact id stays storage's (ticket 13).
+  - **Folder grants** read each name by storage's rule (`core.scoped_paths.relative_parts`,
+    `name_problem`): `\` is a separator, and `out/a.csv.`, `out/CON` or a NUL are refused.
+    One write per file is keyed as storage keys a name (`core.paths.same_name_key`: NFC, and
+    casefolded on Windows and macOS). The grant is tested at the `Grants` level until
+    `storage.write_file` lands; ticket 21 tests end to end that main applies only a granted
+    write.
+  - **The personal level.** An S0 runtime call through `s.personal` runs; its temp scope is
+    made in the session's own tenant (`TenantContext.temp_home`), since toft's scratch is no
+    write to personal. A write it plans stays `PERSONAL_READ_ONLY`.
+- What inline mode can't prove: the job runs in the test's process, so a handler that keeps a
+  context in a global or finds main's Dispatcher through `gc` reaches it there. Only a real
+  worker (ticket 22) closes that; `toft.testing` and the dispatch README say so.

@@ -3,6 +3,12 @@
 `inline_session` is how a plugin's unit tests run its operations: through the Dispatcher and
 the whole ticket path (planner, ticket, stand-ins, grants, effects, run history), in this
 process, with no runtime to build. See plugins/README.md, "Tests".
+
+What it can't prove: the job runs in the test's process, so a handler that keeps a context
+in a global, or finds main's Dispatcher through `gc`, can reach main's Dispatcher here and
+call past its ticket. A real runtime runs the job in a worker process where main's
+Dispatcher does not exist, so only there is that path closed. A green inline test shows the
+operation keeps to its ticket when it asks through its own context.
 """
 
 from __future__ import annotations

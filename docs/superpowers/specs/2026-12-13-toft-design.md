@@ -1411,8 +1411,10 @@ plugin's light part, and goes through the normal gates.
     `dataset.write`;
   - `planner.defer(operation, allocate=(), path_under=None, **params)`: the call may ask main
     to run this main-side write after it finishes. `allocate` names params of the deferred
-    operation that main fills now, each with a new id, for ids the runtime needs back (an
-    artifact id, for example). `defer` returns them, in a dry run too (where nothing is
+    operation that main fills now, each with a new id, for ids the runtime needs back. An
+    artifact id is not one: only storage gives one (see "Artifacts"), so
+    `artifacts.register` is deferred without `allocate`, and the id artifacts gave comes back
+    in the call's `effects`. `defer` returns them, in a dry run too (where nothing is
     recorded). The runtime leaves those params out: its stand-in answers with main's ids, and
     main applies the write with them, replacing any value the runtime passed. Each `defer`
     grants one write (see "Child calls inside a runtime");
@@ -1709,8 +1711,10 @@ runtime, the worker's Dispatcher handles each child call one of three ways:
    `vault.resolve`, `vault.secret`, `storage.path` and `dataset.contract_rules`. The runtime
    machinery treats every answer as the answered operation's report and never looks inside it.
 3. **A main-side write listed in `deferred`:** it is recorded as an effect and returns at once
-   with `{"deferred": true}` plus the allocated id. Examples: `artifacts.register`, and
-   `storage.write_file` for a file a `download` staged in the temp scope.
+   with `{"deferred": true}`, plus the ids its `defer` allocated, if any. Main applies it after
+   the call, and its report, with the id main gave it, comes back in the call's `effects`
+   (ticket 18 tests this with a test sink's `sink.label`). Examples: `artifacts.register`,
+   and `storage.write_file` for a file a `download` staged in the temp scope.
 
 Anything else is refused with `NOT_GRANTED`. The hint names the operation, and says which
 plugin's `plan()` must declare it. Matching is exact on (module, operation, params), with one

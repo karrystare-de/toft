@@ -621,6 +621,12 @@ with inline_session(modules=(toft_echo.MODULE,)) as s:
     assert s.dispatch("echo.say", text="hi").report["text"] == "hi"
 ```
 
+**What inline mode can't prove.** The job runs in the test's process, so a handler that keeps
+a context in a global, or finds main's Dispatcher through `gc`, can reach main's Dispatcher
+here and call past its ticket. A real runtime runs the job in a worker process where main's
+Dispatcher does not exist, so only there is that path closed. A green inline test shows the
+operation keeps to its ticket when it asks through its own context.
+
 ## Tests
 
 ```sh
