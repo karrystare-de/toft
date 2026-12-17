@@ -120,3 +120,16 @@ def test_the_cursor_messages_are_frozen():
         BatchRequest().close = True  # type: ignore[misc]
     with pytest.raises(dataclasses.FrozenInstanceError):
         BatchMessage(0, None, True).done = False  # type: ignore[misc]
+
+
+def test_a_batch_request_asks_for_a_batch_or_closes_never_both(refusal):
+    with pytest.raises(ValueError, match="size or close"):
+        BatchRequest(size=5, close=True)
+
+    error = refusal(lambda: BatchRequest.from_bytes(b'{"size": 5, "close": true}'))
+
+    assert (error.code, error.message) == (
+        "INVALID_CONTRACT",
+        "batch request: holds both `size` and `close`",
+    )
+    assert BatchRequest.from_bytes(b'{"size": null, "close": true}') == BatchRequest(close=True)

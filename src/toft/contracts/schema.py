@@ -4,7 +4,9 @@ rule: ignore a field you do not know, refuse a schema version you do not read.""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Any, Literal, overload
 
 from toft.core.config import matches_type
@@ -47,6 +49,18 @@ def invalid_contract(where: str, what: str, hint: str | None = None) -> HandlerE
             fix += "(toft backup restore NAME)."
         hint = f"This {contract} is not as toft wrote it: {fix}"
     return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_CONTRACT", f"{where}: {what}", hint)
+
+
+def frozen(value: Any) -> Any:
+    """`value` copied so that nothing can change it: every mapping read-only, every list or
+    tuple a tuple, all the way down. A contract keeps its JSON values this way, so a caller
+    changing its own dicts and lists later changes nothing in the contract, and a value
+    given as a tuple equals the same value read back from JSON."""
+    if isinstance(value, Mapping):
+        return MappingProxyType({key: frozen(item) for key, item in value.items()})
+    if isinstance(value, list | tuple):
+        return tuple([frozen(item) for item in value])  # a list, not a generator: no frame each
+    return value
 
 
 def field_of(data: Any, key: str, kind: Any, where: str, default: Any = _REQUIRED) -> Any:

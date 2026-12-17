@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any, ClassVar
 
 from toft.contracts._wire import WireContract
-from toft.contracts.schema import field_of
+from toft.contracts.schema import field_of, invalid_contract
 
 
 @dataclass(frozen=True)
@@ -25,16 +25,21 @@ class BatchRequest(WireContract):
     size: int | None = None
     close: bool = False
 
+    def __post_init__(self) -> None:
+        if self.size is not None and self.close:
+            raise ValueError("a batch request carries a size or close, never both")
+
     def to_dict(self) -> dict[str, Any]:
         return {"size": self.size, "close": self.close}
 
     @classmethod
     def from_dict(cls, data: Any) -> BatchRequest:
         """Read a request. Anything else its data holds is dropped: a request grants nothing."""
-        return cls(
-            field_of(data, "size", int | None, cls.WHERE, None),
-            field_of(data, "close", bool, cls.WHERE, False),
-        )
+        size = field_of(data, "size", int | None, cls.WHERE, None)
+        close = field_of(data, "close", bool, cls.WHERE, False)
+        if size is not None and close:
+            raise invalid_contract(cls.WHERE, "holds both `size` and `close`")
+        return cls(size, close)
 
 
 @dataclass(frozen=True)

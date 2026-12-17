@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Mapping
-from types import MappingProxyType
 from typing import Any, ClassVar, NoReturn, Self
 
 from toft.contracts.schema import field_of, invalid_contract
@@ -24,11 +23,6 @@ def listed(data: Any, key: str, where: str) -> list[tuple[str, Any]]:
     `ticket.answers[0]`, for reading it as a contract of its own."""
     items = field_of(data, key, list, where, [])
     return [(f"{where}.{key}[{i}]", item) for i, item in enumerate(items)]
-
-
-def read_only(data: Mapping[str, Any]) -> Mapping[str, Any]:
-    """A read-only copy of `data`: changing the caller's dict later changes nothing here."""
-    return MappingProxyType(dict(data))
 
 
 def plain(value: Any) -> Any:

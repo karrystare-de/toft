@@ -293,3 +293,20 @@ def test_every_runtime_contract_says_to_rebuild_the_runtime_when_it_is_damaged(c
         f"This {cls.WHERE} is not as toft wrote it: main and the runtime may run different "
         "tofts, so rebuild the runtime with `toft runtimes reset NAME`, then run the call again."
     )
+
+
+def test_nothing_the_caller_holds_can_change_a_runtime_result():
+    run = {"run_id": CHILD_RUN_ID, "params": {"columns": ["a"]}}
+    params = {"rows": [{"id": 1}]}
+    result = dataclasses.replace(
+        a_result(), child_runs=(run,), effects=(Effect("echo", "storage.write_file", params),)
+    )
+
+    run["params"]["columns"].append("b")
+    params["rows"][0]["id"] = 2
+
+    assert result.child_runs[0]["params"]["columns"] == ("a",)
+    assert result.effects[0].params["rows"][0]["id"] == 1
+    with pytest.raises(TypeError):
+        result.effects[0].params["rows"][0]["id"] = 3  # type: ignore[index]
+    assert RuntimeResult.from_bytes(result.to_bytes()) == result

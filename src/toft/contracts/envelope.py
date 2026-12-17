@@ -11,9 +11,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
-from toft.contracts._wire import WireContract, listed, plain, read_only
+from toft.contracts._wire import WireContract, listed, plain
 from toft.contracts.result import RESULT_SCHEMA_VERSION, ExecutionResult
-from toft.contracts.schema import field_of, refuse_other_version
+from toft.contracts.schema import field_of, frozen, refuse_other_version
 
 RUNTIME_RESULT_SCHEMA_VERSION = 1
 
@@ -32,7 +32,7 @@ class Effect(WireContract):
     value_file: str | None = None
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "params", read_only(self.params))
+        object.__setattr__(self, "params", frozen(self.params))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -69,7 +69,7 @@ class RuntimeResult(WireContract):
     schema_version: int = RUNTIME_RESULT_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "child_runs", tuple(read_only(r) for r in self.child_runs))
+        object.__setattr__(self, "child_runs", frozen(self.child_runs))
         object.__setattr__(self, "effects", tuple(self.effects))
 
     def to_dict(self) -> dict[str, Any]:

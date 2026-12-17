@@ -467,3 +467,51 @@ def test_a_ticket_made_with_lists_holds_tuples():
     assert (ticket.features, ticket.children) == (("echo",), (call,))
     assert (type(ticket.answers), type(ticket.deferred)) == (tuple, tuple)
     assert Ticket.from_bytes(ticket.to_bytes()) == ticket
+
+
+def test_a_call_with_tuples_or_lists_in_its_params_comes_back_equal():
+    call = Call("echo", "echo.say", {"columns": ("a", "b"), "nested": {"ids": [1, (2, 3)]}})
+
+    again = Call.from_bytes(call.to_bytes())
+
+    assert again == call
+    assert again.key() == call.key()
+    assert again == Call(
+        "echo", "echo.say", {"columns": ["a", "b"], "nested": {"ids": [1, [2, 3]]}}
+    )
+
+
+def test_nothing_the_caller_holds_can_change_a_ticket():
+    nested = {"columns": ["a", "b"], "options": {"limit": 5}}
+    report = {"rows": [{"id": 1}]}
+    configs = {"echo": {"tags": ["x"]}}
+    ticket = dataclasses.replace(
+        a_ticket(),
+        params={"query": nested},
+        configs=configs,
+        answers=(Answer(Call("echo", "storage.path", {"q": nested}), report),),
+    )
+
+    nested["columns"].append("c")  # the caller changes everything it still holds
+    nested["options"]["limit"] = 6
+    report["rows"][0]["id"] = 2
+    configs["echo"]["tags"].append("y")
+
+    assert ticket.params["query"] == {"columns": ("a", "b"), "options": {"limit": 5}}
+    assert ticket.answers[0].call.params["q"]["columns"] == ("a", "b")
+    assert ticket.answers[0].report["rows"][0]["id"] == 1
+    assert ticket.configs["echo"]["tags"] == ("x",)
+    with pytest.raises(TypeError):
+        ticket.params["query"]["options"]["limit"] = 7  # type: ignore[index]
+    with pytest.raises(TypeError):
+        ticket.answers[0].report["rows"][0]["id"] = 3  # type: ignore[index]
+    assert Ticket.from_bytes(ticket.to_bytes()) == ticket
+
+
+def test_params_nested_deeper_than_python_can_freeze_are_an_invalid_contract(refusal):
+    deep = b"[" * 2_500 + b"]" * 2_500  # JSON may parse it; freezing it is refused either way
+    raw = b'{"module": "m", "operation": "m.o", "params": {"x": ' + deep + b"}}"
+
+    error = refusal(lambda: Call.from_bytes(raw))
+
+    assert (error.code, error.message) == ("INVALID_CONTRACT", "call: nested too deeply")

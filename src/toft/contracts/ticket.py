@@ -2,8 +2,9 @@
 reader ignores fields it does not know and refuses another schema version (`TICKET_VERSION`).
 
 A ticket holds the call's params and the answers main already got, secrets included, so
-nothing here prints params, answers or reports. Its mappings are read-only copies (the
-configs two levels deep), so a ticket never changes after it is made, and is not hashable."""
+nothing here prints params, answers or reports. Its values are frozen copies, all the way
+down (mappings read-only, lists as tuples), so a ticket never changes after it is made, and
+is not hashable."""
 
 from __future__ import annotations
 
@@ -12,14 +13,10 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, ClassVar
 
-from toft.contracts._wire import WireContract, canonical, listed, plain, read_only
-from toft.contracts.schema import field_of, invalid_contract, refuse_other_version
+from toft.contracts._wire import WireContract, canonical, listed, plain
+from toft.contracts.schema import field_of, frozen, invalid_contract, refuse_other_version
 
 TICKET_SCHEMA_VERSION = 1
-
-
-def _empty() -> Mapping[str, Any]:
-    return read_only({})
 
 
 @dataclass(frozen=True)
@@ -35,7 +32,7 @@ class Call(WireContract):
     params: Mapping[str, Any] = field(repr=False)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "params", read_only(self.params))
+        object.__setattr__(self, "params", frozen(self.params))
 
     def key(self) -> str:
         """The same text for the same module, operation and params, whatever their order: what
@@ -65,7 +62,7 @@ class Answer(WireContract):
     report: Mapping[str, Any] = field(repr=False)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "report", read_only(self.report))
+        object.__setattr__(self, "report", frozen(self.report))
 
     def to_dict(self) -> dict[str, Any]:
         return {"call": self.call.to_dict(), "report": plain(self.report)}
@@ -88,10 +85,10 @@ class DeferredGrant(WireContract):
 
     call: Call
     path_under: str | None = None
-    ids: Mapping[str, str] = field(default_factory=_empty)
+    ids: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "ids", read_only(self.ids))
+        object.__setattr__(self, "ids", frozen(self.ids))
 
     def to_dict(self) -> dict[str, Any]:
         return {"call": self.call.to_dict(), "path_under": self.path_under, "ids": dict(self.ids)}
@@ -120,7 +117,7 @@ class Ticket(WireContract):
     ticket_id: str
     toft_version: str
     # each `toft-<name>` distribution the ticket's calls name, with the version main runs
-    plugin_versions: Mapping[str, str] = field(default_factory=_empty)
+    plugin_versions: Mapping[str, str] = field(default_factory=dict)
     tenant: str
     environment: str | None = None
     runtime: str | None = None
@@ -130,7 +127,7 @@ class Ticket(WireContract):
     # the module that called the operation in main; None for a top-level call
     caller: str | None = None
     features: tuple[str, ...] = ()
-    configs: Mapping[str, Mapping[str, Any]] = field(default_factory=_empty)
+    configs: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     answers: tuple[Answer, ...] = ()
     children: tuple[Call, ...] = ()
     deferred: tuple[DeferredGrant, ...] = ()
@@ -142,10 +139,8 @@ class Ticket(WireContract):
     def __post_init__(self) -> None:
         if self.planned_at.utcoffset() is None:
             raise ValueError("planned_at is main's local time with its UTC offset")
-        object.__setattr__(self, "plugin_versions", read_only(self.plugin_versions))
-        object.__setattr__(self, "params", read_only(self.params))
-        configs = {module: read_only(config) for module, config in self.configs.items()}
-        object.__setattr__(self, "configs", read_only(configs))
+        for name in ("plugin_versions", "params", "configs"):
+            object.__setattr__(self, name, frozen(getattr(self, name)))
         for name in ("features", "answers", "children", "deferred"):
             object.__setattr__(self, name, tuple(getattr(self, name)))
 
