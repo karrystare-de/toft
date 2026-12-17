@@ -18,7 +18,7 @@ from toft.core.tenant import TenantContext, toft_home
 from toft.storage import projects
 from toft.storage.catalog import StorageCatalog
 
-from .conftest import err, ok
+from .conftest import err, ok, remove_git
 
 CONFIG = {
     "purpose": "Monthly FX load",
@@ -523,7 +523,7 @@ def test_purpose_and_classification_come_from_the_config_too(d, uv):
 
 def test_a_folder_holding_every_template_file_gets_no_git(d, home, files, uv):
     make(d, scope="x")
-    assert projects.remove_tree(files / "x/.git")
+    remove_git(files / "x")
     with StorageCatalog.for_tenant(TenantContext.at(home, "acme")) as cat, cat.transaction():
         cat.removed("x")  # the folder stays, as if made by hand
     report = make(d, scope="x")

@@ -21,6 +21,7 @@ tenant a call runs in:
 | `scoped_paths.py` | The three kinds of path a handler holds (`ScopedPath`, `OutsidePath`, `ReadOnlyPath`) and `relative_parts`. |
 | `packages.py` | `check_packages`: the rule for a plain package a person names (a requirement from the index: no path, URL, option or toft itself, refused by position, never by value), and `normal`, a package name's comparable form. |
 | `personal.py` | `PERSONAL`, the personal level's name, and `personal_read_only`, the error a tenant session gets for changing it. |
+| `locks.py` | OS file locks that the OS drops when the process dies (msvcrt on Windows, flock on POSIX): `try_lock`, `wait_for`, `unlock`, `drop`. Storage holds each session's lock with them, so a sweep in another process can tell an open session from one that is gone. |
 
 ## Errors
 
@@ -518,6 +519,9 @@ makes or removes a file any other way.
   `WRITE_MODE_UNSUPPORTED`. One given to read refuses every write (`PATH_READ_ONLY`), and one
   in personal read from a tenant session refuses with `PERSONAL_READ_ONLY`. A `ScopedPath`
   has no `__fspath__`, so `open(scoped)` fails rather than skip the checks.
+  `unlink(read_only_too=True)` deletes a read-only file on Windows too, as it is
+  (`FileDispositionInfoEx`, Windows 10 1809 and later on NTFS; elsewhere the refusal stands):
+  the read-only mark is one for every name of a hard-linked file, so its other names keep it.
 
   A library that opens a path itself (pyarrow, `zipfile`, `sqlite3`) gets one of two forms of
   it, checked when asked for; hand it on at once:
@@ -581,8 +585,11 @@ use does is held to the folder it checked:
   POSIX it is opened next to the held folder without following a link);
 - deleting a file or folder and making a folder act in the held folder too.
 
-POSIX holds a folder by a handle reached from the scope's folder one name at a time, without
-following a link, and acts next to it. Windows holds it with a handle that shares no
+POSIX holds a folder by a handle reached from the root of the file system one name at a
+time, without following a link, and acts next to it: a link swapped in for the scope's own
+folder, or for a folder above it, is refused too (a folder above the scope that toft may
+not read, one of the system's, is passed by its path; Linux needs no read right to pass
+one). Windows holds it with a handle that shares no
 deletion, so neither it nor a folder above it can be moved or removed meanwhile, and checks
 what it made. Measured on Windows (`tests/unit/core/test_scoped_path_race.py`, run for
 15 seconds: a second process swapping a folder in the scope for a junction to a folder

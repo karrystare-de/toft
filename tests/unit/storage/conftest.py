@@ -12,6 +12,9 @@ must have a hint."""
 
 from __future__ import annotations
 
+import os
+import shutil
+import stat
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -124,3 +127,14 @@ def default_home(monkeypatch, tmp_path) -> Path:
         monkeypatch.setenv(name, str(user))
     assert Path.home() == user
     return user / ".toft"
+
+
+def remove_git(folder: Path) -> None:
+    """Delete `folder`'s `.git` as a person would by hand: git writes its objects read-only,
+    which Windows deletes only once they are made writable."""
+
+    def writable(func: Any, path: str, exc: BaseException) -> None:
+        os.chmod(path, stat.S_IREAD | stat.S_IWRITE | stat.S_IEXEC)
+        func(path)
+
+    shutil.rmtree(folder / ".git", onexc=writable)

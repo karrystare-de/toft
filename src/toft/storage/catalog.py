@@ -76,6 +76,25 @@ class TrashRow:
         object.__setattr__(self, "kind", TrashKind(self.kind))  # as its row holds it: text
 
 
+@dataclass(frozen=True)
+class TempRow:
+    """A temp scope's row: what every scope's row holds that a temp scope uses, the module it
+    was made for and the session that made it, and when and why its discard failed (None
+    while nothing failed)."""
+
+    id: str
+    name: str
+    purpose: str | None
+    made_for: str | None
+    session_id: str | None
+    discard_failed: str | None
+    discard_problem: str | None
+    created_at: str
+
+
+TEMP_COLUMNS = ", ".join(TempRow.__dataclass_fields__)
+
+
 class StorageCatalog(Catalog):
     """Every statement on the scopes and trash tables."""
 
@@ -105,6 +124,12 @@ class StorageCatalog(Catalog):
             bytes INTEGER NOT NULL DEFAULT 0,
             snapshot TEXT
         )""",
+        # a temp scope's row names the module it was made for and the session that made it,
+        # and keeps when and why its discard failed, for the next sweep and the doctor
+        """ALTER TABLE scopes ADD COLUMN made_for TEXT;
+        ALTER TABLE scopes ADD COLUMN session_id TEXT;
+        ALTER TABLE scopes ADD COLUMN discard_failed TEXT;
+        ALTER TABLE scopes ADD COLUMN discard_problem TEXT""",
     )
 
     @classmethod
@@ -121,8 +146,8 @@ class StorageCatalog(Catalog):
         self, kind: str | None = None, status: str | None = None, under: str | None = None
     ) -> list[ScopeRow]:
         """The scopes of `kind` and `status`, under the group `under` (its own name too), by
-        name."""
-        where, args = ["1 = 1"], []
+        name. Temp scopes only when `kind` asks for them: they are storage's, not the owner's."""
+        where, args = ["1 = 1" if kind else "kind != 'temp'"], []
         for column, value in (("kind", kind), ("status", status)):
             if value is not None:
                 where.append(f"{column} = ?")
@@ -134,8 +159,9 @@ class StorageCatalog(Catalog):
         return self.query(sql, args, row=ScopeRow)
 
     def names(self) -> list[str]:
-        """Every scope's name, by name: what a hint suggests from."""
-        return [r["name"] for r in self.query("SELECT name FROM scopes ORDER BY name")]
+        """Every scope's name but a temp scope's, by name: what a hint suggests from."""
+        found = self.query("SELECT name FROM scopes WHERE kind != 'temp' ORDER BY name")
+        return [r["name"] for r in found]
 
     def nested(self, name: str, other_than: str | None = None) -> str | None:
         """A scope that `name` would sit inside (a proper prefix of it) or above (one under
@@ -172,6 +198,40 @@ class StorageCatalog(Catalog):
 
     def removed(self, name: str) -> None:
         self.execute("DELETE FROM scopes WHERE name = ?", (name,))
+
+    # -- temp scopes ----------------------------------------------------------------------
+
+    def add_temp(self, row: ScopeRow, made_for: str, session_id: str) -> None:
+        """Scope `row`, of kind temp, made for module `made_for` in session `session_id`."""
+        columns = f"{SCOPE_COLUMNS}, made_for, session_id"
+        marks = ", ".join("?" * len(columns.split(", ")))
+        values = (*asdict(row).values(), made_for, session_id)
+        self.execute(f"INSERT INTO scopes ({columns}) VALUES ({marks})", values)
+
+    def temp(self, name: str) -> TempRow | None:
+        """Temp scope `name`'s row; None when there is none, or the scope is no temp scope."""
+        return self.one(
+            f"SELECT {TEMP_COLUMNS} FROM scopes WHERE name = ? AND kind = 'temp'",
+            (name,),
+            row=TempRow,
+        )
+
+    def temps(self, *, kept: bool = False) -> list[TempRow]:
+        """Every temp scope's row, by name; with `kept` only those whose discard failed."""
+        failed = " AND discard_failed IS NOT NULL" if kept else ""
+        return self.query(
+            f"SELECT {TEMP_COLUMNS} FROM scopes WHERE kind = 'temp'{failed} ORDER BY name",
+            row=TempRow,
+        )
+
+    def discard_failed(self, name: str, problem: str) -> None:
+        """Mark temp scope `name`'s discard failed now, for `problem` (its code)."""
+        moment = now()
+        self.execute(
+            "UPDATE scopes SET discard_failed = ?, discard_problem = ?, updated_at = ? "
+            "WHERE name = ? AND kind = 'temp'",
+            (moment, problem, moment, name),
+        )
 
     def trashed(self, row: TrashRow) -> None:
         columns = ", ".join(TrashRow.__dataclass_fields__)
