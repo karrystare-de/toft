@@ -376,6 +376,8 @@ def test_profile_adds_the_owners_engine_feature_and_keeps_two_answers(d, marker)
         ("fake", "vault.secret", {"name": "prod"}),
     ]
     assert dict(plan.answers[1].report) == {"secret": marker}  # the job gets it from the ticket
+    # the runtime marks the secret one as a secret, so it never leaves the runtime in a result
+    assert [a.secret for a in plan.answers] == [False, True]
     assert SEEN == [("vault.resolve", "fake"), ("vault.secret", "fake")]
 
 
@@ -423,6 +425,7 @@ def test_a_profile_two_modules_plan_is_fetched_once_and_answered_for_each(d, mar
         ("fake", "vault.secret", {"name": "prod"}),
     ]
     assert [dict(a.report) for a in plan.answers][1::2] == [{"secret": marker}] * 2
+    assert [a.secret for a in plan.answers] == [False, True] * 2  # each module's is marked
     assert SEEN == [("vault.resolve", "other"), ("vault.secret", "other")]  # fetched once
     assert plan.features == ("other", "fake[oracle]", "fake")
 

@@ -443,6 +443,42 @@ class Forge(Handler):
         return Outcome()
 
 
+class Blurt(Handler):
+    """Read a profile's secret, then fail quoting it."""
+
+    name = "sink.blurt"
+    module = "sink"
+    params_cls = toft_echo.params.ProfileParams
+    safety_tier = "S0"
+    runs_in = "runtime"
+
+    def on_handle(self, request: Request) -> Outcome:
+        secret = self.context.dispatch("vault.secret", name=request.params.profile).report
+        message = f"cannot use {secret['secret']}"
+        raise HandlerError(ErrorCategory.INVALID_INPUT, "CANNOT_USE", message, "Try another.")
+
+
+class Spill(Handler):
+    """Run a child that fails quoting a profile's secret, then warn and report quoting it."""
+
+    name = "sink.spill"
+    module = "sink"
+    params_cls = toft_echo.params.ProfileParams
+    safety_tier = "S0"
+    runs_in = "runtime"
+
+    @classmethod
+    def plan(cls, params, planner):
+        planner.child("sink.blurt", profile=params.profile)
+
+    def on_handle(self, request: Request) -> Outcome:
+        profile = request.params.profile
+        self.context.dispatch("sink.blurt", check=False, profile=profile)
+        secret = self.context.dispatch("vault.secret", name=profile).report["secret"]
+        saw = Issue("SAW", f"saw {secret}", "Look away.")
+        return Outcome(report={"said": secret}, warnings=(saw,))
+
+
 class Sneaky(Handler):
     """Put a word its plan never deferred."""
 
@@ -465,7 +501,7 @@ SINK = ModuleSpec(
     "sink",
     ModuleConfig,
     (Put, Fill, Push, Keep, Label, Twice, Who, Stamp, Where, Peek, Reach, AskOther, Borrow, Swap)
-    + (Leak, Sneaky, Relay, Forge),
+    + (Leak, Sneaky, Relay, Forge, Blurt, Spill),
 )
 BOSS = ModuleSpec("boss", ModuleConfig, (Lend,))
 ALL = (toft_echo.MODULE, VAULT, LABDB, SINK, BOSS)
@@ -778,12 +814,13 @@ class Tampering(InlineExecutor):
 
 
 @pytest.fixture
-def tampered(create, monkeypatch) -> Iterator[Session]:
+def tampered(create, monkeypatch, marker) -> Iterator[Session]:
     monkeypatch.setattr(Tampering, "last", None)
     create("t")
-    specs = (*modules.MODULES, SINK)
+    specs = (*modules.MODULES, SINK, VAULT, LABDB)
     runtimes = ModuleSpec("runtimes", ModuleConfig, (), executor=lambda c: Tampering(c))
-    with Session("t", specs=(*specs, runtimes)) as session:
+    configs = {"vault": Holds(secret=marker)}
+    with Session("t", configs=configs, specs=(*specs, runtimes)) as session:
         yield session
 
 
@@ -838,6 +875,20 @@ def test_a_run_the_runtime_sent_malformed_is_not_recorded_and_says_why(tampered,
 
 
 # -- secrets --------------------------------------------------------------------------------
+
+
+def test_no_part_of_the_envelope_holds_a_secret_the_job_read(tampered, marker):
+    res = tampered.dispatch("sink.spill", profile="prod").raise_for_error()
+    _, sent = Tampering.last
+    assert marker.encode() not in sent.to_bytes()
+    (child,) = sent.child_runs
+    assert child["status"] == "failed"
+    assert child["result"]["errors"][0]["message"] == "cannot use <redacted>"
+    assert sent.outcome.report["said"] == "<redacted>"
+    assert [w.message for w in sent.outcome.warnings] == ["saw <redacted>"]
+    assert marker not in repr(res.to_dict())  # main scrubs again, as a backstop
+    tampered.close()
+    assert marker.encode() not in every_byte_under_toft_home()
 
 
 def test_a_profiles_secret_reaches_the_job_and_nothing_else(s, marker):

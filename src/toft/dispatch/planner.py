@@ -388,7 +388,9 @@ class Planner:
     def _keep(self, operation: str, parsed: Params, report: Mapping[str, Any]) -> None:
         """Keep `report` as this module's answer to `operation` with `parsed` params."""
         call = call_of(self._context.module, operation, parsed)
-        self._state.answers[call.key()] = Answer(call, report)
+        # a profile's secret: the runtime marks it, so no result it sends back holds it
+        secret = operation == SECRET_OPERATION
+        self._state.answers[call.key()] = Answer(call, report, secret=secret)
 
     def child(self, operation: str, /, **params: Any) -> None:
         """The job may run the runtime operation `operation` itself, in the same runtime.

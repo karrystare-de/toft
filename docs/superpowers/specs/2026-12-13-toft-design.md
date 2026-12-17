@@ -1475,7 +1475,11 @@ plugin's light part, and goes through the normal gates.
     `request.caller`;
   - `features`;
   - the session's configs for the plugin modules its operations use;
-  - `answers`: (module, operation, params) → the report main got, with secrets included;
+  - `answers`: (module, operation, params) → the report main got, with secrets included,
+    and whether the report is a secret (`secret`: a profile's, from `vault.secret`). The
+    runtime marks each text of a secret answer when the job reads it, so the child runs, the
+    errors, the warnings and the outcome are scrubbed before the envelope is built: no part of
+    the envelope holds it, and main scrubs again *(ticket 18 review)*;
   - `children`: the runtime operations allowed, with their params;
   - `deferred`: the main-side writes allowed, with their params and allocated ids;
   - `temp`: the path of the call's temp scope, which storage created for this ticket;

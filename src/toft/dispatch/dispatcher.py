@@ -460,12 +460,15 @@ class Dispatcher:
         request = Request(run_id, operation, params, value, caller, parent_run_id)
         recorded = outer.recorded if outer else ()
         capture = outer.capture if outer else None
+        if ticket_call:  # what the runtime learns is secret, no result it sends back holds
+            capture = Capture(self._store.max_log_bytes)
         if not cls.recorded or ticket_call:
             frame = _Frame((*runs, run_id), recorded, capture, started=outer and outer.started)
             if capture is not None:
                 capture.add_secrets(secret_values(params))
             with self._in(cls.module, frame):
-                return self._outcome(cls, request)
+                result = self._outcome(cls, request)
+            return _scrubbed(result, capture.secrets) if ticket_call and capture else result
         # the outermost recorded run keeps the call's log; each run adds its secrets to it
         call = Capture(self._store.max_log_bytes) if capture is None else capture
         call.add_secrets(secret_values(params))
@@ -1138,6 +1141,18 @@ def _plain(value: Any, scrub: Callable[[str], str] | None = None) -> Any:
     if isinstance(value, list | tuple):
         return [_plain(v, scrub) for v in value]
     return value
+
+
+def _scrubbed(result: ExecutionResult, secrets: Collection[str]) -> ExecutionResult:
+    """`result` with every text of its report, warnings and errors scrubbed of `secrets`:
+    a runtime's own call, before its result leaves the runtime."""
+    report = _plain(result.report, Scrubber(secrets).scrub)
+    return dataclasses.replace(
+        result,
+        report=report,
+        warnings=tuple(_redacted(w, secrets) for w in result.warnings),
+        errors=tuple(_redacted(e, secrets) for e in result.errors),
+    )
 
 
 def _now() -> datetime:

@@ -17,7 +17,7 @@ in a `BufferedRunStore` and sent back in the result. A ticket runs once (TICKET_
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
@@ -28,7 +28,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import TenantContext
 from toft.dispatch.dispatcher import Dispatcher, RunStart, failed_result
 from toft.dispatch.grants import Grants, not_granted
-from toft.dispatch.handler import Handler, Outcome, Request
+from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request
 from toft.dispatch.module import ModuleSpec
 from toft.dispatch.planner import call_of
 from toft.dispatch.runlog import RunLog
@@ -40,10 +40,10 @@ class StandIn(Handler):
 
     runs_in = "main"
     recorded = False  # main records the real call: the question when planning, or the effect
-    answer: ClassVar[Callable[[Request], Outcome]]
+    answer: ClassVar[Callable[[HandlerContext, Request], Outcome]]
 
     def on_handle(self, request: Request) -> Outcome:
-        return type(self).answer(request)
+        return type(self).answer(self.context, request)
 
 
 class BufferedRunStore:
@@ -92,6 +92,17 @@ class BufferedRunStore:
 
     def records(self) -> tuple[dict[str, Any], ...]:
         return tuple(dict(r) for r in self._runs.values())
+
+
+def _texts(value: Any) -> list[str]:
+    """Every text in a JSON value (an answer's report)."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, Mapping):
+        return [t for v in value.values() for t in _texts(v)]
+    if isinstance(value, list | tuple):
+        return [t for v in value for t in _texts(v)]
+    return []
 
 
 def _stamp(moment: datetime | None) -> str:
@@ -208,13 +219,16 @@ class TicketRun:
         }
         return type(f"{real.__name__}StandIn", (StandIn,), attrs)
 
-    def _answer(self, request: Request) -> Outcome:
+    def _answer(self, context: HandlerContext, request: Request) -> Outcome:
         caller = request.caller
         if caller is None:  # the Dispatcher refuses this first; never answer a top-level call
             raise not_granted(self._grants.module, request.operation)
         call = call_of(caller, request.operation, request.params)
         kind, grant = self._grants.find(call.module, call.operation, call.params)
         if kind == "answer":
+            if grant.secret:  # each of its texts is redacted from every result sent back
+                for text in _texts(grant.report):
+                    context.mark_secret(text)
             return Outcome(report=to_json(grant.report))  # a copy: the job may change it
         if kind != "deferred":
             raise not_granted(caller, request.operation)

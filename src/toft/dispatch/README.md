@@ -561,16 +561,23 @@ Dispatcher in worker mode (`Dispatcher(..., grants=Grants.from_ticket(ticket))`)
 `TicketRun(ticket, modules, value)` (in `_ticketrun.py`) builds that Dispatcher from the
 modules the runtime loads. It runs runtime handlers with nothing recorded in main, so it is
 not exported: only the worker and `toft.testing` import it, and the architecture checker
-refuses it in a module or plugin, however it is reached. Their runtime handlers are registered as themselves and every main-side handler as a
-**stand-in**, with the same name and params, that never runs the real one. Stand-ins are
-not recorded: main records the questions when it plans and the writes when it applies them.
-The runtime's own child runs are kept in a `BufferedRunStore`, sanitized, with their start
-and end times by the runtime's clock. `result()` runs
-the call once (`TICKET_USED` after) and gives the `RuntimeResult` envelope. A report JSON
-cannot carry fails the call with `NOT_JSON` (`the report of sink.stamp: holds a datetime,
-which JSON cannot carry`), and the envelope still carries the effects and child runs.
+refuses it in a module or plugin, however it is reached. The modules' runtime handlers are
+registered as themselves and every main-side handler as a **stand-in**, with the same name
+and params, that never runs the real one. Stand-ins are not recorded: main records the
+questions when it plans and the writes when it applies them. The runtime's own child runs
+are kept in a `BufferedRunStore`, sanitized, with their start and end times by the
+runtime's clock. `result()` runs the call once (`TICKET_USED` after) and gives the
+`RuntimeResult` envelope. A report JSON cannot carry fails the call with `NOT_JSON` (`the
+report of sink.stamp: holds a datetime, which JSON cannot carry`), and the envelope still
+carries the effects and child runs.
 
-Back in main, `apply_result(context, ticket, result)` checks the envelope against the ticket
+**Secrets stay in the runtime.** The planner marks the answer of a profile's secret
+(`vault.secret`) as one (`Answer.secret`). When a job reads it, its stand-in marks each of
+its texts (`mark_secret`), as the vault does in main, so the child runs, the errors, the
+warnings and the outcome's report are scrubbed before the envelope is built: no part of the
+envelope holds the secret. Main scrubs what it records again with the call's own secrets.
+
+Back in main, `apply_result(context, ticket, result)` takes the envelope against the ticket
 main planned, and trusts nothing else:
 
 1. A result for another ticket, or whose outcome is another run's, is `TICKET_MISMATCH`, and
