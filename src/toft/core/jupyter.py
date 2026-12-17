@@ -166,13 +166,13 @@ def shutdown(server: Server) -> None:
     _call(server, "/api/shutdown", "POST")
 
 
-def launch(argv: list[str], *, cwd: Path, env: Mapping[str, str]) -> int:
+def launch(argv: list[str], *, cwd: Path) -> int:
     """Run a short command and give its exit code: VS Code's `code`, which hands the folder
-    to VS Code and ends."""
+    to VS Code and ends. It gets main's process variables as they are: a VS Code it starts
+    serves every folder, not only this tenant's (the tenant goes in the folder's env file)."""
     done = subprocess.run(
         argv,
         cwd=cwd,
-        env=dict(env),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

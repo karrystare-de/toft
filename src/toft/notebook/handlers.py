@@ -1,17 +1,20 @@
-"""Start, list and stop the tenant's JupyterLab, rooted at its `notebooks` scope (see
-README.md). The servers themselves are `toft.core.jupyter`'s: this module asks storage for
-its scope, starts what the tenant needs there and reports it, never with the server's token.
-The token goes only to a terminal: a start prints the full URL to a terminal's stderr, and
-marks the token secret first, so the run's log keeps it redacted."""
+"""Start, list and stop the tenant's JupyterLab, rooted at its `notebooks` scope, or open that
+scope in VS Code (see README.md). The servers and VS Code's command are `toft.core.jupyter`'s:
+this module asks storage for its scope, starts what the tenant needs there and reports it,
+never with the server's token. The token goes only to a terminal: a start prints the full
+URL to a terminal's stderr, and marks the token secret first, so the run's log keeps it
+redacted."""
 
 from __future__ import annotations
 
 import dataclasses
 import importlib.util
+import json
 import sys
 from dataclasses import dataclass, field
 from typing import Any
 
+from toft.contracts import Issue
 from toft.core import jupyter
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
@@ -21,6 +24,13 @@ from toft.notebook import registry
 
 SCOPE = "notebooks"  # the module's scope (MODULE.scope), made on first use
 INSTALL_HINT = "Run: uv sync --extra main --extra notebook"
+CODE_HINT = (
+    "Install VS Code (https://code.visualstudio.com) and put its `code` command on PATH: its "
+    "installer does on Windows and Linux; on macOS run 'Shell Command: Install code command in "
+    "PATH' from VS Code's command palette. Then run this again."
+)
+VSCODE = ".vscode"  # VS Code's folder settings, in the notebooks folder
+ENV_FILE = "toft.env"  # what VS Code's kernels get: `python.envFile` names it
 
 type Report = dict[str, Any]
 
@@ -52,6 +62,13 @@ def show(server: jupyter.Server) -> None:
     pipe."""
     if sys.stderr.isatty():
         print(f"JupyterLab: {server.full_url}", file=sys.stderr)
+
+
+@dataclass(frozen=True, kw_only=True)
+class OpenParams(Params):
+    vscode: bool = field(
+        default=False, metadata={"help": "Open it in VS Code, with main's Python as kernel."}
+    )
 
 
 class _Notebook(Handler):
@@ -153,4 +170,82 @@ class List(_Notebook):
         return Outcome(report={"servers": [s.public() for s in self.servers().running()]})
 
 
-HANDLERS = (Start, Stop, List)
+class Open(_Notebook):
+    """Open this tenant's notebooks folder in VS Code (--vscode), with main's Python as the
+    kernel and the tenant set."""
+
+    name = "notebook.open"
+    params_cls = OpenParams
+    history_keys = ("folder", "editor")
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: OpenParams = request.params
+        if not p.vscode:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "EDITOR_REQUIRED",
+                "which editor? VS Code is the one notebook.open opens",
+                f"Run: {self.command('open --vscode')} (or, for JupyterLab: "
+                f"{self.command('start')})",
+            )
+        code = jupyter.find_code()
+        if code is None:
+            raise HandlerError(
+                ErrorCategory.UNSUPPORTED,
+                "NOT_INSTALLED",
+                "VS Code's `code` command is not on PATH",
+                CODE_HINT,
+            )
+        if not installed("ipykernel"):
+            raise not_installed("ipykernel (main's kernel in VS Code)")
+        folder = self.folder()
+        kept = self.settings(folder / VSCODE)
+        where = folder.os_path_to_write()
+        # one constant argument, the folder as cwd: `code` is a batch file on Windows, where
+        # a path in its arguments could be read as commands
+        exit_code = jupyter.launch([code, "."], cwd=where)
+        if exit_code != 0:
+            raise HandlerError(
+                ErrorCategory.EXTERNAL,
+                "EDITOR_FAILED",
+                f"VS Code's `code` command ended with exit code {exit_code}",
+                f"Run `code .` in {where} to see why.",
+            )
+        report = {"folder": str(where), "editor": "vscode", "python": sys.executable}
+        outcome = self.synced(folder, report)
+        return dataclasses.replace(outcome, warnings=(*kept, *outcome.warnings))
+
+    def settings(self, vscode: ScopedPath) -> tuple[Issue, ...]:
+        """Write what VS Code needs into the folder's `.vscode/`: the env file, and the two
+        settings naming main's Python and that file, kept with one's own settings. Settings
+        toft can't read (VS Code allows comments) are kept as they are, with a warning
+        saying what to add."""
+        vscode.mkdir(exist_ok=True)
+        lines = [f"{k}={v}" for k, v in jupyter.kernel_variables(self.context.tenant).items()]
+        (vscode / ENV_FILE).write_text("\n".join(lines) + "\n")
+        wanted = {
+            "python.defaultInterpreterPath": sys.executable,
+            "python.envFile": f"${{workspaceFolder}}/{VSCODE}/{ENV_FILE}",
+        }
+        file = vscode / "settings.json"
+        have: object = {}
+        if file.exists():
+            try:
+                have = json.loads(file.read_text())
+            except ValueError:
+                have = None
+        if not isinstance(have, dict):
+            shown = json.dumps(wanted, indent=2)
+            return (
+                Issue(
+                    "VSCODE_SETTINGS_KEPT",
+                    f"{VSCODE}/settings.json is not plain JSON, so toft left it as it is",
+                    f"Add these settings to it yourself: {shown}",
+                ),
+            )
+        if any(have.get(k) != v for k, v in wanted.items()):
+            file.write_text(json.dumps({**have, **wanted}, indent=2) + "\n")
+        return ()
+
+
+HANDLERS = (Start, Stop, List, Open)

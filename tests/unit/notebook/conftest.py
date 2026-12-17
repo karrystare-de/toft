@@ -133,3 +133,28 @@ def lab(monkeypatch) -> FakeJupyter:
     monkeypatch.setattr(jupyter, "shutdown", fake.shutdown)
     monkeypatch.setattr(handlers, "installed", lambda name: True)
     return fake
+
+
+@dataclass
+class FakeCode:
+    """VS Code's `code` command, as `jupyter.find_code` finds it and `jupyter.launch` runs
+    it: each launch's argv and folder; `path` None when it is not installed."""
+
+    path: str | None = "/opt/vscode/bin/code"
+    exit_code: int = 0
+    launches: list[dict[str, Any]] = field(default_factory=list)
+
+    def launch(self, argv: list[str], *, cwd: Path) -> int:
+        self.launches.append({"argv": argv, "cwd": cwd})
+        return self.exit_code
+
+
+@pytest.fixture
+def code(monkeypatch) -> FakeCode:
+    """VS Code installed (and ipykernel, which main's kernel needs), with the stand-in in
+    place of its `code` command."""
+    fake = FakeCode()
+    monkeypatch.setattr(jupyter, "find_code", lambda: fake.path)
+    monkeypatch.setattr(jupyter, "launch", fake.launch)
+    monkeypatch.setattr(handlers, "installed", lambda name: True)
+    return fake
