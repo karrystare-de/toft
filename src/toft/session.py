@@ -51,6 +51,7 @@ import functools
 import html
 import logging
 import os
+import re
 import sys
 import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -619,8 +620,16 @@ class Session(_Facades):
     def _owner_choice(self, choice: Choice, resume: str | None) -> Choice:
         """`choice` with the tenant of session `resume` when a tenant holds it open: a
         session never changes tenant through a resume, so a tenant named here must be that
-        one (TENANT_MISMATCH), and so must `TOFT_TENANT` (TENANT_LOCKED)."""
-        owner = None if resume in (None, LAST) else self._owner_of(str(resume))
+        one (TENANT_MISMATCH), and so must `TOFT_TENANT` (TENANT_LOCKED). What is no token
+        (a tenant given where the token goes) is NOT_A_TOKEN."""
+        if resume in (None, LAST):
+            return choice
+        token = str(resume)
+        tenants = [t.name for t in read_tenants(self._home)]
+        refuse_no_token(token, tenants)
+        owner, unread = self._owner_of(token, tenants)
+        if owner is None and unread and choice.tenant is None:
+            raise sessions_unreadable(token, unread)
         if owner is None:
             return choice
         if choice.tenant not in (None, owner):
@@ -636,20 +645,23 @@ class Session(_Facades):
             raise token_locked_out(str(resume), owner, locked)
         return Choice(owner, choice.environment)
 
-    def _owner_of(self, token: str) -> str | None:
+    def _owner_of(self, token: str, tenants: list[str]) -> tuple[str | None, dict[str, Issue]]:
         """The tenant whose sessions catalog holds `token` open, read through each tenant's
-        `sessions.list` on a read-only Dispatcher, so no catalog is made or changed; None
-        when no tenant's does."""
+        `sessions.list` on a read-only Dispatcher, so no catalog is made or changed (None
+        when no tenant's does); and the tenants whose sessions could not be read, with why."""
         spec = next((s for s in self._specs if s.name == SESSIONS_MODULE), None)
+        unread: dict[str, Issue] = {}
         if spec is None:
-            return None
-        for tenant in read_tenants(self._home):
-            context = TenantContext.at(self._home, tenant.name, read_only=True)
+            return None, unread
+        for name in tenants:
+            context = TenantContext.at(self._home, name, read_only=True)
             with _registered(Dispatcher(context, {}, NullRunStore()), (spec,)) as reader:
                 listed = reader.dispatch("sessions.list")
-            if listed.ok and any(r["token"] == token for r in listed.report["sessions"]):
-                return tenant.name
-        return None
+            if not listed.ok:
+                unread[name] = listed.errors[0]
+            elif any(r["token"] == token for r in listed.report["sessions"]):
+                return name, unread
+        return None, unread
 
     def _carry_on(
         self, own: Dispatcher, context: TenantContext, store: RunStore, carry: _Carry
@@ -823,6 +835,47 @@ def tenant_mismatch(what: str, belongs_to: str, wanted: str, hint: str) -> Handl
         "TENANT_MISMATCH",
         f"{what} belongs to tenant {belongs_to!r}, not {wanted!r}: a session never changes tenant",
         hint,
+    )
+
+
+TOKEN = re.compile(r"[0-9A-Za-z]{26}")  # a session's token: a ULID
+
+
+def refuse_no_token(text: str, tenants: Sequence[str]) -> None:
+    """NOT_A_TOKEN for what can't be a session's token: a tenant (the old
+    `toft.init("acme")`), with the keyword to use, or anything else, never repeated (it may
+    be a secret pasted by mistake)."""
+    if text in tenants:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "NOT_A_TOKEN",
+            f"{text!r} is a tenant, not a session's token: toft.init's first argument is the "
+            "token of a session to carry on from",
+            f'To open a session in {text}: toft.init(tenant="{text}")',
+        )
+    if not TOKEN.fullmatch(text):
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "NOT_A_TOKEN",
+            "toft.init's first argument is no session's token (26 letters and digits)",
+            'Name a tenant by keyword: toft.init(tenant="NAME"). To carry on from a session, '
+            'pass its token (toft sessions list shows them) or "@last".',
+        )
+
+
+def sessions_unreadable(token: str, unread: Mapping[str, Issue]) -> HandlerError:
+    """SESSIONS_UNREADABLE: no tenant that could be read holds session `token`, and the
+    sessions of `unread` could not be read: it may be there."""
+    names = ", ".join(repr(name) for name in sorted(unread))
+    why = "; ".join(f"{name}: {issue.code}" for name, issue in sorted(unread.items()))
+    first = next(iter(unread.values()))
+    return HandlerError(
+        ErrorCategory.RESOURCE,
+        "SESSIONS_UNREADABLE",
+        f"session {token} is in no tenant whose sessions could be read; those of {names} "
+        f"could not be ({why})",
+        f"{first.hint or 'Run toft doctor.'} Or name the session's tenant: "
+        'toft.init(token, tenant="NAME").',
     )
 
 

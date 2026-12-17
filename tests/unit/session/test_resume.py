@@ -203,10 +203,34 @@ def test_a_resume_that_is_refused_opens_nothing(home, clock):
     before = statuses(home)
     refused(lambda: toft.init(new_id()), "SESSION_NOT_FOUND")
     refused(lambda: toft.init("@last"), "SESSION_NOT_FOUND")
-    e = refused(lambda: toft.init("not-a-token"), "SESSION_NOT_FOUND")
-    assert "not-a-token" not in e.message
+    refused(lambda: toft.init("not-a-token"), "NOT_A_TOKEN")
     assert current_session() is None and statuses(home) == before  # nothing was recorded
     toft.init(tenant="acme")  # and the process's tenant is not fixed by it
+
+
+def test_a_tenant_where_the_token_goes_is_refused_with_the_keyword(home, clock):
+    """The old positional form, toft.init("acme"): the first argument is a token now."""
+    e = refused(lambda: toft.init("acme"), "NOT_A_TOKEN")
+    assert "'acme' is a tenant" in e.message and 'toft.init(tenant="acme")' in e.hint
+    assert current_session() is None
+
+
+@pytest.mark.parametrize("text", ["gamma", "sk-live-123", "x y", "01ARZ3NDEKTSV4RRFFQ69G5FA"])
+def test_what_is_no_token_is_refused_without_repeating_it(home, clock, text):
+    e = refused(lambda: toft.init(text), "NOT_A_TOKEN")
+    assert text not in e.message + e.hint  # it may be anything: a secret pasted by mistake
+    assert 'toft.init(tenant="NAME")' in e.hint and "toft sessions list" in e.hint
+
+
+def test_a_tenant_whose_sessions_cant_be_read_is_named_not_skipped(create, clock):
+    home = create("acme", "beta")
+    catalogs = home / "tenants" / "beta" / "catalogs"
+    catalogs.mkdir(parents=True, exist_ok=True)
+    (catalogs / "sessions.sqlite").write_bytes(b"no database here " * 256)
+    e = refused(lambda: toft.init(new_id()), "SESSIONS_UNREADABLE")
+    assert "'beta'" in e.message and "tenant=" in e.hint
+    theirs = dead_kernel(home, "acme", environment="dev")  # found elsewhere: no matter
+    assert toft.init(theirs.token).context.environment == "dev"
 
 
 # -- a session never changes tenant --------------------------------------------------------------

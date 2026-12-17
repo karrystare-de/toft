@@ -137,7 +137,12 @@ acme dev 01JF3ZK8Q2N4V6W8Y0A2C4E6G8
   notebook's own pass it over. Its lock (`temp/sessions/<token>.lock`) is what tells: a
   session takes it as it starts, before it is recorded (`storage.temp_hold`), keeps it
   through every environment switch, and the OS lets it go when the process dies.
-- **Never another tenant.** The tenant comes from the token. A tenant you name that is
+- **The first argument is a token.** `toft.init("acme")`, a tenant where the token goes, is
+  `NOT_A_TOKEN` with the hint `toft.init(tenant="acme")`; so is anything else that is no
+  token, which the refusal never repeats.
+- **Never another tenant.** The tenant comes from the token: toft reads each tenant's open
+  sessions to find it, and names a tenant whose sessions it could not read
+  (`SESSIONS_UNREADABLE`) rather than say the session is not there. A tenant you name that is
   another is `TENANT_MISMATCH`; one other than a set `TOFT_TENANT`, or than the tenant this
   kernel already works in, is `TENANT_LOCKED`. After the new session's first call, a switch
   stays `TENANT_LOCKED` as for any session.
@@ -268,6 +273,8 @@ tenant with no sessions yet leaves its `catalogs/` folder as it was.
 | `SESSION_CLOSED` | A call or `use()` on a closed session. | `toft.init()` |
 | `SESSION_NOT_OPEN` | The session's record was closed or is gone; or the token named was closed or finished. | `toft.init()`; `toft sessions list` |
 | `SESSION_NOT_FOUND` | No open session of this tenant has that token, or `@last` found none whose process is gone. | `toft sessions list`, or `toft.init()` |
+| `NOT_A_TOKEN` | `toft.init("acme")`: a tenant, or anything else that is no token, where the token goes. | `toft.init(tenant="acme")`; a token from `toft sessions list`, or `"@last"`. |
+| `SESSIONS_UNREADABLE` | `toft.init(token)`: no tenant that could be read holds it, and some tenant's sessions could not be read (it is named). | That catalog's own fix, or name the tenant: `toft.init(token, tenant=...)`. |
 | `SESSION_EXPIRED` | Resuming a session with no call for 12 hours, or whose expiry can't be trusted. | Open a fresh session: `toft.init()`, which finishes it. |
 | `SESSION_LIVE` | Finishing or resuming a session whose lock is held: its process still runs, or another session is finishing it. | Close it where it runs, or restart that kernel. |
 | `SESSION_CURRENT` | A session tried to finish itself. | `s.close()` |
