@@ -546,7 +546,7 @@ class _Guarded:
         it."""
         for entry in sorted(os.listdir(self._real())):
             child = self._below((entry,))
-            child.note = unservable(entry)
+            object.__setattr__(child, "note", unservable(entry))  # a ScopedPath is fixed
             yield child
 
     def open(self, mode: str = "r", *, encoding: str = "utf-8") -> IO[Any]:
@@ -761,28 +761,58 @@ class ScopedPath(_Guarded):
     `ReadOnlyPath` (personal, read from a tenant session) is `read_only`, and refuses every
     write with PERSONAL_READ_ONLY whatever was asked; one given to read refuses with
     PATH_READ_ONLY, its write form (`os_path_to_write()`) included. A ScopedPath has no
-    `__fspath__`: `open(scoped)` fails, so no write gets past these checks by accident."""
+    `__fspath__`: `open(scoped)` fails, so no write gets past these refusals by accident.
+
+    It never changes once made: setting or deleting any of its attributes is PATH_FIXED, so
+    a path given to read stays one (the architecture checker refuses the attempt too, as
+    `path access`), and a copy of it is itself."""
 
     __slots__ = ("read_only", "relative", "scope", "writable")
 
     def __init__(self, *, scope: str, folder: Path, relative: str = "", writable: bool) -> None:
-        """For storage only: `folder` is the scope's folder, which storage has placed."""
-        self._folder = folder
-        self._parts = relative_parts(relative)
-        # the scope's folder as it was when storage placed it: every use compares against it
-        self._root = os.path.realpath(folder)
-        self.scope = scope
-        self.relative = "/".join(self._parts)
-        self.read_only = isinstance(folder, ReadOnlyPath)
-        self.writable = writable and not self.read_only
-        self.note = None
+        """For storage only (the architecture checker refuses one made anywhere else):
+        `folder` is the scope's folder, which storage has placed."""
+        parts = relative_parts(relative)
+        read_only = isinstance(folder, ReadOnlyPath)
+        _fill(
+            self,
+            _folder=folder,
+            _parts=parts,
+            # the scope's folder as it was when storage placed it: every use compares to it
+            _root=os.path.realpath(folder),
+            scope=scope,
+            relative="/".join(parts),
+            read_only=read_only,
+            writable=writable and not read_only,
+            note=None,
+        )
         self._real()  # refuses now what a use would refuse
+
+    def __setattr__(self, name: str, value: object) -> None:
+        raise _fixed(name)
+
+    def __delattr__(self, name: str) -> None:
+        raise _fixed(name)
+
+    def __copy__(self) -> ScopedPath:
+        return self  # it never changes: a copy is itself
+
+    def __deepcopy__(self, memo: dict[int, object]) -> ScopedPath:
+        return self
 
     def _copy(self, parts: tuple[str, ...]) -> ScopedPath:
         child = object.__new__(ScopedPath)
-        child._folder, child._root, child._parts = self._folder, self._root, parts
-        child.scope, child.relative = self.scope, "/".join(parts)
-        child.read_only, child.writable, child.note = self.read_only, self.writable, None
+        _fill(
+            child,
+            _folder=self._folder,
+            _root=self._root,
+            _parts=parts,
+            scope=self.scope,
+            relative="/".join(parts),
+            read_only=self.read_only,
+            writable=self.writable,
+            note=None,
+        )
         return child
 
     def _left_root(self) -> HandlerError:
@@ -841,6 +871,22 @@ class ScopedPath(_Guarded):
 
     def __hash__(self) -> int:
         return hash((self.scope, self._parts, self._root, self.writable))
+
+
+def _fill(path: ScopedPath, **values: object) -> None:
+    """Set a new ScopedPath's attributes: the one place they are set."""
+    for name, value in values.items():
+        object.__setattr__(path, name, value)
+
+
+def _fixed(name: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "PATH_FIXED",
+        f"a scoped path never changes: its `{name}` was fixed when storage made it",
+        "Ask storage for the path you need: storage.path(scope, relative, write=True) gives "
+        "one to write, to the scope's owner only; anyone else writes with storage.write_file.",
+    )
 
 
 class OutsidePath(_Guarded):
