@@ -4,6 +4,9 @@
 
 from __future__ import annotations
 
+import io
+import logging
+import sys
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -30,6 +33,35 @@ def test_what_a_call_writes_to_stderr_is_its_runs_log_with_secrets_redacted(s, h
     assert "note" not in got
     s.close()
     assert MARKER.encode() not in catalog_bytes(home)
+
+
+def test_a_logging_handler_made_before_the_first_call_writes_to_the_log(home, monkeypatch):
+    """`logging.basicConfig()` in a notebook's first cell, after `toft.init()`: its handler
+    binds the stream sys.stderr is then, the session's tee, so its lines are caught."""
+    terminal = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", terminal)
+    logger = logging.getLogger("probe")
+    monkeypatch.setattr(logger, "propagate", False)
+    with toft.init(tenant="acme") as s:
+        handler = logging.StreamHandler()  # binds sys.stderr now
+        logger.addHandler(handler)
+        try:
+            s.dispatch("probe.ok", logs=f"logged {MARKER}", token=MARKER)
+        finally:
+            logger.removeHandler(handler)
+        assert log(s)["log"] == "logged <redacted>\n"
+    assert terminal.getvalue() == f"logged {MARKER}\n"  # once, as it was written
+
+
+def test_the_session_puts_stderr_back_when_it_closes(home, monkeypatch):
+    terminal = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", terminal)
+    s = toft.init(tenant="acme")
+    assert sys.stderr is not terminal  # the tee, from the session's start
+    s.close()
+    assert sys.stderr is terminal
+    with toft.init(tenant="acme", runs=RunsConfig(max_log_bytes=0)):
+        assert sys.stderr is terminal  # a session that keeps no log leaves it alone
 
 
 def test_a_failed_or_cancelled_call_keeps_its_log(s, home):

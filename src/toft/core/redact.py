@@ -137,16 +137,30 @@ class Scrubber:
             self._by_head.setdefault(v[:REDACT_MIN], []).append(v)
         self.reach = max([MAX_SPAN, *(len(v) for v in values)])
 
+    @staticmethod
+    def reach_of(secrets: Iterable[str]) -> int:
+        """The `reach` of a scrubber for `secrets`, without building one."""
+        return max([MAX_SPAN, *(len(f) for s in secrets if s for f in forms(s))])
+
     def scrub(self, text: str) -> str:
         """`text` with every secret replaced."""
+        return self.scrub_after(text, 0)
+
+    def scrub_after(self, text: str, drop: int) -> str:
+        """`text` without its first `drop` characters (and the rest of a replacement they
+        fall in), with every secret replaced: the end of a text whose front was cut off."""
+        at = drop
         regions = self._regions(text)
-        if not regions:
-            return text
-        out, at = [], 0
+        for start, end, _ in regions:
+            if start >= at:
+                break
+            at = max(at, end)
+        out, pos = [], at
         for start, end, replacement in regions:
-            out += [text[at:start], replacement]
-            at = end
-        out.append(text[at:])
+            if start >= at:
+                out += [text[pos:start], replacement]
+                pos = end
+        out.append(text[pos:])
         return "".join(out)
 
     def spans(self, text: str) -> list[tuple[int, int]]:

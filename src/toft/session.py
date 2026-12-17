@@ -68,6 +68,7 @@ from toft.dispatch import (
     RunStore,
     Shortcut,
     failed_result,
+    runlog,
 )
 
 log = logging.getLogger("toft.session")
@@ -380,6 +381,11 @@ class Session(_Facades):
         )
         with _PROCESS.lock:
             self._open(choice.resolve(self._home))
+        # the tee on sys.stderr from the session's start, so a stream bound before the first
+        # call (`logging.basicConfig()`) is the tee and what it writes reaches the call's log
+        self._holds_stderr = self._store.max_log_bytes > 0
+        if self._holds_stderr:
+            runlog.hold()
 
     # -- what it is ---------------------------------------------------------------------------
 
@@ -601,6 +607,8 @@ class Session(_Facades):
                 self._retire(reader)
                 self._retire(own)
                 _PROCESS.forget(self)
+                if self._holds_stderr:
+                    runlog.release()
 
     def _record_open(self, dispatcher: Dispatcher) -> str | None:
         """Run `sessions.open` through `dispatcher`, which records the session or brings its

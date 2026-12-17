@@ -21,8 +21,9 @@ def human_size(count: int) -> str:
 
 class Progress:
     """`copying 1.2 GiB of 3.4 GiB (35%)` on stderr at most once every `every` seconds, then
-    `copied 3.4 GiB`. Silent unless stderr is a terminal: a pipe, a log or a notebook never
-    gets these lines, and no report or run history ever holds them."""
+    `copied 3.4 GiB`. Silent unless stderr is a terminal: a pipe or a notebook never gets
+    these lines. A terminal's also land in the running call's log (`toft runs log`), redacted
+    like the rest of it; no report holds them."""
 
     def __init__(
         self,

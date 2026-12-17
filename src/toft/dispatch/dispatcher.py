@@ -355,7 +355,7 @@ class Dispatcher:
         secrets = secret_values(params)
         log = self._log.get()
         if log is not None:  # every run's secrets are redacted from the whole call's log
-            log.secrets |= secrets
+            log.add_secrets(secrets)
         kept = _scrubbed(kept, log.secrets if log is not None else secrets)
         if not cls.recorded:
             return self._unrecorded(cls, request)
@@ -377,7 +377,7 @@ class Dispatcher:
         )
         own_log = Capture(self._store.max_log_bytes) if log is None else None
         if own_log is not None:
-            own_log.secrets |= secrets
+            own_log.add_secrets(secrets)
         tokens = (
             self._runs.set((*runs, run_id)),
             self._recorded.set((*recorded, run_id)),
@@ -386,7 +386,7 @@ class Dispatcher:
         try:
             with capturing(own_log) if own_log is not None else contextlib.nullcontext():
                 result = self._outcome(cls, request)
-            kept_log = own_log.log() if own_log is not None and own_log.limit > 0 else None
+            kept_log = own_log.log() if own_log is not None else None
             history = _for_history(result, cls.history_keys, (own_log or log).secrets)
             note = self._finish(history, kept_log) or note
             if note:
@@ -394,7 +394,7 @@ class Dispatcher:
             return result
         except BaseException as exc:  # Ctrl-C, SIGTERM: the run did not finish
             reason = type(exc).__name__
-            kept_log = own_log.log() if own_log is not None and own_log.limit > 0 else None
+            kept_log = own_log.log() if own_log is not None else None
             self._record("cancelled", lambda: self._store.cancelled(run_id, reason, log=kept_log))
             # each level names its run on the way out, so the outermost run's id is left
             with contextlib.suppress(AttributeError):

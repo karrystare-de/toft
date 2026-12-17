@@ -176,13 +176,18 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   never fails the call: the result gets a `RUN_NOT_RECORDED` warning, after `finished` is
   tried twice.
 - **A call's log.** While a recorded call runs, what it writes to `sys.stderr` still reaches
-  the terminal and is copied to its log; its children's lines go to the same log. The
-  outermost recorded run hands the log to `finished` or `cancelled` as a `RunLog(text,
-  written, cut)`: redacted with the secrets of every run in the call (`redact`), then cut to
-  the store's `max_log_bytes`, keeping the end from a line start; `cut` says how many bytes
-  were left out. A store with `max_log_bytes = 0` gets no log and nothing is caught. A
-  thread a handler starts, and a child process writing to the descriptor itself, reach the
-  terminal only.
+  the terminal and is copied to its log; its children's lines go to the same log. A session
+  puts the tee on `sys.stderr` when it opens and takes it off when it closes (`runlog.hold`,
+  `runlog.release`), so a logging handler made before the first call writes to the tee. The
+  tee is found by identity: never put on twice, and a wrapper a library leaves over it never
+  doubles a line. The outermost recorded run hands the log to `finished` or `cancelled` as
+  a `RunLog(text, written, cut)`: redacted first (`toft.core.redact`, with the secrets of
+  every run in the call and what handlers marked secret), then cut to the store's
+  `max_log_bytes`, keeping the end from a line start; `cut` says how many bytes were left
+  out. Memory holds the raw end only; where it dropped the front, a further `reach`
+  characters go too, so a secret the drop cut through leaves no piece. A store with
+  `max_log_bytes = 0` gets no log and nothing is caught. A thread a handler starts, and a
+  child process writing to the descriptor itself, reach the terminal only.
 - **Bugs.** An unexpected exception in a handler, or in a params class while the params are
   built, becomes `UNEXPECTED_ERROR`, which names the exception's type only: its message can
   hold a connection string or a bound value. So does an `Outcome` that cannot become a

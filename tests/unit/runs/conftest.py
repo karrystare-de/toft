@@ -1,14 +1,15 @@
 """What the runs module's tests share: a `probe` module registered beside toft's own, a session
 in the tenant acme, and readers of the runs catalog as SQLite holds it.
 
-`probe.ok` writes `say` to stderr `times` times and reports its text (a history key), lines
-(not one) and the artifact A1; `probe.partial` finishes partly; `probe.fail` fails quoting
-its secret; `probe.boom` raises a bug quoting it; `probe.parent` runs `probe.ok` and
-`probe.nest`, which runs `probe.ok`; `probe.secret` reports its secret, naming no history key
-(as `vault.secret`); `probe.stop` is stopped by Ctrl-C."""
+`probe.ok` writes `say` to stderr `times` times, logs `logs` as `probe`, and reports its
+text (a history key), lines (not one) and the artifact A1; `probe.partial` finishes partly;
+`probe.fail` fails quoting its secret; `probe.boom` raises a bug quoting it; `probe.parent`
+runs `probe.ok` and `probe.nest`, which runs `probe.ok`; `probe.secret` reports its secret,
+naming no history key (as `vault.secret`); `probe.stop` is stopped by Ctrl-C."""
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 import sys
 from collections.abc import Iterator
@@ -47,6 +48,7 @@ class OkParams(Params):
     )
     say: str | None = field(default=None, metadata={"help": "What to write to stderr."})
     times: int = field(default=1, metadata={"help": "How often to write it."})
+    logs: str | None = field(default=None, metadata={"help": "What to log as `probe`."})
 
 
 class _Probe(Handler):
@@ -66,6 +68,8 @@ class Ok(_Probe):
         if p.say is not None:
             for _ in range(p.times):
                 print(p.say, file=sys.stderr)
+        if p.logs is not None:
+            logging.getLogger("probe").warning(p.logs)
         report = {"text": p.text, "lines": [p.token, p.binds], "n": 3, "flag": True}
         return Outcome(report=report, artifacts=("A1",))
 
