@@ -42,18 +42,28 @@ class Synced:
         return {key: names for key, names in done.items() if names}
 
 
-def notebooks(folder: ScopedPath, prefix: str = "") -> list[str]:
+def notebooks(folder: ScopedPath, refused: list[Issue], prefix: str = "") -> list[str]:
     """The notebooks under `folder`, by path in it, sorted. Hidden entries are left out:
-    JupyterLab's `.ipynb_checkpoints`, VS Code's `.vscode`, and the like."""
+    JupyterLab's `.ipynb_checkpoints`, VS Code's `.vscode`, and the like. An entry storage
+    refuses (a link out of the scope) is left out too, with a warning in `refused`."""
     found: list[str] = []
     for entry in folder.iterdir():
         name = entry.name
         if name.startswith(".") or getattr(entry, "note", None):
             continue  # hidden, or a name toft can't serve
-        if entry.is_dir():
-            found += notebooks(entry, f"{prefix}{name}/")
-        elif name.casefold().endswith(SUFFIX) and entry.is_file():
-            found.append(prefix + name)
+        try:
+            if entry.is_dir():
+                found += notebooks(entry, refused, f"{prefix}{name}/")
+            elif name.casefold().endswith(SUFFIX) and entry.is_file():
+                found.append(prefix + name)
+        except HandlerError as exc:
+            refused.append(
+                Issue(
+                    exc.code,
+                    f"{prefix}{name}: not looked in for notebooks: {exc.message}",
+                    exc.hint,
+                )
+            )
     return sorted(found)
 
 
@@ -64,7 +74,7 @@ def key(name: str) -> str:
 def sync(context: HandlerContext, folder: ScopedPath) -> Synced:
     """Bring the tenant's notebook artifacts in step with the notebooks in `folder`."""
     done = Synced()
-    on_disk = {key(name): name for name in notebooks(folder)}
+    on_disk = {key(name): name for name in notebooks(folder, done.warnings)}
     known: dict[str, list[dict[str, Any]]] = {}
     found = context.dispatch("artifacts.find", type=TYPE, status="all", limit=FOUND_AT_MOST)
     for artifact in found.report["artifacts"]:  # the newest change first

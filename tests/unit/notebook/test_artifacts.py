@@ -93,3 +93,18 @@ def test_a_notebook_whose_name_looks_like_a_secret_is_a_warning_naming_no_secret
 
 def test_the_module_declares_the_notebook_type():
     assert MODULE.artifact_types == ("notebook",)
+
+
+def test_a_link_out_of_the_folder_is_neither_followed_nor_a_failure(
+    d, lab, started, link, link_kind, tmp_path
+):
+    outside = tmp_path / "outside"
+    notebook(outside, "theirs.ipynb")
+    link(started / "elsewhere", outside, link_kind)
+    notebook(started, "orders.ipynb")
+    result = d.dispatch("notebook.start")
+    assert ok(result)["registered"] == ["orders.ipynb"]
+    assert sorted(artifacts(d)) == ["orders.ipynb"]
+    (warning,) = result.warnings
+    assert warning.code == "PATH_OUTSIDE_SCOPE" and warning.message.startswith("elsewhere:")
+    assert warning.hint
