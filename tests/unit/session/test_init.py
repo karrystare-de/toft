@@ -50,9 +50,9 @@ def test_init_opens_a_session_makes_it_current_and_returns_it(home):
     assert s.context.name == "acme" and toft.current().token == s.token
     # toft.<group> and the session reach the same facades
     assert toft.sessions is s.sessions and toft.probe is s.probe
-    assert toft.probe.look().report["tenant"] == "acme"
-    assert s.probe.look().report == s.run("probe.look").report
-    listed = toft.sessions.list().report["sessions"]
+    assert toft.probe.look()["tenant"] == "acme"
+    assert s.probe.look() == s.run("probe.look")
+    listed = toft.sessions.list()
     assert [r["token"] for r in listed] == [s.token]
 
 
@@ -145,7 +145,7 @@ def test_a_session_opened_on_its_own_is_not_the_current_one(home):
     from toft.session import Session
 
     with Session() as kept_apart:
-        assert kept_apart.probe.look().report["tenant"] == "acme"
+        assert kept_apart.probe.look()["tenant"] == "acme"
         refused(lambda: toft.sessions, "NO_SESSION")
     s = toft.init()
     with Session() as other:
@@ -235,8 +235,8 @@ def test_init_again_closes_the_current_session_and_opens_a_new_one(home):
 
 def test_init_takes_a_typed_config_per_module(home):
     s = toft.init(probe=ProbeConfig(greeting="hi"))
-    assert s.probe.look().report["greeting"] == "hi"
-    assert toft.init().probe.look().report["greeting"] == "hello"  # the default
+    assert s.probe.look()["greeting"] == "hi"
+    assert toft.init().probe.look()["greeting"] == "hello"  # the default
 
 
 def test_a_config_of_the_wrong_class_is_invalid_config(home):
@@ -339,11 +339,11 @@ def test_sessions_list_shows_each_open_session_with_its_notebook_tenant_environm
     other = Session(environment="dev")  # another notebook's session: opened, not current
     monkeypatch.setenv("JPY_SESSION_NAME", "b.ipynb")
     s = toft.init()
-    listed = {r["token"]: r for r in s.sessions.list().report["sessions"]}
+    listed = {r["token"]: r for r in s.sessions.list()}
     assert set(listed) == {other.token, s.token}
     mine, theirs = listed[s.token], listed[other.token]
     assert (theirs["notebook"], theirs["tenant"]) == ("a.ipynb", "acme")
     assert theirs["environment"] == "dev"
     assert mine["notebook"] == "b.ipynb" and mine["expires_at"] and mine["current"] is True
     other.close()
-    assert [r["token"] for r in s.sessions.list().report["sessions"]] == [s.token]
+    assert [r["token"] for r in s.sessions.list()] == [s.token]

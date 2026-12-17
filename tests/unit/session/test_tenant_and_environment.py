@@ -56,7 +56,7 @@ def test_use_switches_the_tenant_before_the_first_call(create):
     assert now.token != first  # a new token in the new tenant: nothing links the two
     assert statuses(home, "acme") == {first: "closed"}
     assert statuses(home, "beta") == {now.token: "open"}
-    assert s.probe.look().report["tenant"] == "beta"
+    assert s.probe.look()["tenant"] == "beta"
 
 
 def test_after_the_first_call_the_tenant_is_locked_with_the_hint_to_restart(create):
@@ -96,7 +96,7 @@ def test_the_tenant_stays_locked_for_the_process_after_a_call(create, leave):
     assert "acme" in e.message and "restart the kernel" in e.hint.lower()
     s = toft.init(tenant="acme")
     refused(lambda: toft.use(tenant="beta"), "TENANT_LOCKED")  # before its own first call
-    assert s.probe.look().report["tenant"] == "acme"
+    assert s.probe.look()["tenant"] == "acme"
 
 
 def test_a_session_kept_apart_honours_the_process_s_tenant_too(create):
@@ -108,7 +108,7 @@ def test_a_session_kept_apart_honours_the_process_s_tenant_too(create):
     assert "acme" in e.message
     with Session("acme") as console:
         refused(lambda: console.use(tenant="beta"), "TENANT_LOCKED")  # before its first call
-        assert console.probe.look().report["tenant"] == "acme"
+        assert console.probe.look()["tenant"] == "acme"
 
 
 def test_a_session_kept_apart_does_not_lock_the_process(create):
@@ -117,7 +117,7 @@ def test_a_session_kept_apart_does_not_lock_the_process(create):
     create("acme", "beta")
     with Session("acme") as console:  # the console's sessions are never current
         console.probe.look()
-    assert toft.init(tenant="beta").probe.look().report["tenant"] == "beta"
+    assert toft.init(tenant="beta").probe.look()["tenant"] == "beta"
 
 
 def test_a_read_of_personal_is_a_first_call_too(create):
@@ -146,14 +146,14 @@ def test_a_tenant_name_that_breaks_the_rule_is_invalid_name(home):
 
 def test_use_changes_the_environment_at_any_time(home):
     s = toft.init()
-    assert s.probe.look().report["environment"] is None
+    assert s.probe.look()["environment"] is None
     toft.use(environment="prod")  # after a call too
     assert toft.current().environment == "prod"
-    assert s.probe.look().report["environment"] == "prod"  # its handlers see the new one
+    assert s.probe.look()["environment"] == "prod"  # its handlers see the new one
     assert SHUT_DOWN == ["probe.look"]  # the old environment's handlers were shut down
-    listed = s.sessions.list().report["sessions"]
+    listed = s.sessions.list()
     assert [(r["token"], r["environment"]) for r in listed] == [(s.token, "prod")]
-    assert s.personal.probe.look().report["environment"] == "prod"
+    assert s.personal.probe.look()["environment"] == "prod"
 
 
 @pytest.mark.parametrize("bad", ["Prod", "prod env", "con", "", "a" * 101, "pr.od"])

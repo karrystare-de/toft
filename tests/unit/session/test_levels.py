@@ -35,12 +35,12 @@ def personal_note(home) -> Path:
 
 def test_a_tenant_session_reads_personal(home, personal_note):
     s = toft.init()
-    seen = s.personal.probe.look().report
+    seen = s.personal.probe.look()
     assert (seen["tenant"], seen["read_only"]) == ("personal", True)
     assert "files/mine.md" in seen["found"]
-    assert toft.personal.probe.look().report == seen  # toft.personal is the same level
+    assert toft.personal.probe.look() == seen  # toft.personal is the same level
     assert s.personal.dispatch("probe.look").report == seen
-    assert s.probe.look().report["tenant"] == "acme"  # a plain call is the tenant's own
+    assert s.probe.look()["tenant"] == "acme"  # a plain call is the tenant's own
 
 
 @pytest.mark.parametrize("operation", ["probe.change", "probe.drop"])
@@ -55,12 +55,12 @@ def test_a_tenant_session_never_changes_personal(home, operation):
         toft.personal.probe.change()
     assert raised.value.code == "PERSONAL_READ_ONLY"
     assert not (home / "tenants" / "personal" / "files" / "changed.txt").exists()
-    assert s.probe.change().report == {"wrote": "changed.txt"}  # its own tenant it changes
+    assert s.probe.change() == {"wrote": "changed.txt"}  # its own tenant it changes
     assert (home / "tenants" / "acme" / "files" / "changed.txt").exists()
 
 
 def test_a_child_call_from_personal_cannot_change_it_either(home):
-    reached = toft.init().personal.probe.reach().report
+    reached = toft.init().personal.probe.reach()
     assert reached["change"] == "PERSONAL_READ_ONLY"
     assert reached["look"]["tenant"] == "personal"
     assert reached["tenants"] == "TENANT_COMMAND_IN_TENANT"
@@ -92,7 +92,7 @@ def test_reading_personal_s_catalog_keeps_its_bytes_and_adds_only_wal_and_shm(ho
     before, files = path.read_bytes(), listing(catalogs)
     assert files == {"sessions.sqlite"}
     s = toft.init()
-    (row,) = s.personal.sessions.list().report["sessions"]
+    (row,) = s.personal.sessions.list()
     assert (row["token"], row["tenant"], row["current"]) == (mine.token, "personal", False)
     assert path.read_bytes() == before
     assert files <= listing(catalogs) <= files | {"sessions.sqlite-wal", "sessions.sqlite-shm"}
@@ -111,14 +111,14 @@ def test_a_handler_that_opens_personal_s_catalog_itself_cannot_write_it(home):
     from toft.session import Session
 
     with Session("personal") as mine:  # kept apart: personal writes its own catalog
-        assert mine.probe.note(text="mine").ok
+        assert mine.probe.note(text="mine").result.ok
     path = home / "tenants" / "personal" / "catalogs" / "probe.sqlite"
     before = path.read_bytes()
     s = toft.init()
     for how in ("catalog_path", "root"):
         fails(s.personal.dispatch("probe.note", text="sneaked", how=how), "CATALOG_READ_ONLY")
     assert path.read_bytes() == before
-    assert s.probe.note(text="acme's").ok  # acme's own catalog it writes
+    assert s.probe.note(text="acme's").result.ok  # acme's own catalog it writes
 
 
 def test_without_personal_a_read_of_it_is_not_found(home):
@@ -130,7 +130,7 @@ def test_without_personal_a_read_of_it_is_not_found(home):
     result = s.personal.dispatch("probe.look")
     fails(result, "TENANT_NOT_FOUND")
     assert "acme" in result.errors[0].hint
-    assert s.probe.look().ok  # the session itself works on
+    assert s.probe.look().result.ok  # the session itself works on
 
 
 class Store:
@@ -189,15 +189,15 @@ def test_a_personal_session_reaches_no_tenant(create):
     s = toft.init(tenant="personal")
     said = [
         s.dispatch("probe.look"),
-        s.run("probe.look"),
-        s.probe.look(),
-        toft.probe.look(),
-        s.personal.probe.look(),
-        toft.personal.probe.look(),
-        s.probe.reach(),
-        s.personal.probe.reach(),
-        s.sessions.list(),
-        toft.sessions.list(),
+        s.run("probe.look").result,  # a facade's result keeps the call's whole result
+        s.probe.look().result,
+        toft.probe.look().result,
+        s.personal.probe.look().result,
+        toft.personal.probe.look().result,
+        s.probe.reach().result,
+        s.personal.probe.reach().result,
+        s.sessions.list().result,
+        toft.sessions.list().result,
         s.dispatch("probe.change", text="mine"),
         s.dispatch("tenant.list"),
         s.dispatch("tenant.show", name="acme"),

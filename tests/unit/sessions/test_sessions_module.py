@@ -158,7 +158,9 @@ class Forger(Handler):
 
     def on_handle(self, request: Request) -> Outcome:
         child = self.context.dispatch("sessions.close", check=False)
-        return Outcome(report={"code": child.errors[0].code if child.errors else "ran"})
+        if not child.errors:
+            return Outcome(report={"code": "ran"})
+        return Outcome(report={"code": child.errors[0].code, "hint": child.errors[0].hint})
 
 
 @pytest.mark.parametrize("operation", ["sessions.open", "sessions.touch", "sessions.close"])
@@ -168,7 +170,9 @@ def test_only_the_session_runs_its_bookkeeping(create, operation):
     d.register(ModuleSpec("forger", ModuleConfig, (Forger,)))
     ok(d.session_call("sessions.open"))
     assert err(d.dispatch(operation)).code == "CHILD_ONLY"  # never from outside
-    assert ok(d.dispatch("forger.run")) == {"code": "SESSION_ONLY"}  # nor by another module
+    refused = ok(d.dispatch("forger.run"))  # nor by another module
+    assert refused["code"] == "SESSION_ONLY"
+    assert "toft.sessions.list()" in refused["hint"] and "toft sessions list" in refused["hint"]
     assert rows(home, "acme")[0]["status"] == "open"
 
 

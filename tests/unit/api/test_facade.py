@@ -1,0 +1,147 @@
+"""Facades: one per command group, whose methods have real keyword-only signatures and the
+fields' help as their docstring, so Jupyter's `?` and Tab work; and the error a failed call
+raises."""
+
+from __future__ import annotations
+
+import inspect
+import pickle
+import warnings
+from dataclasses import dataclass, field
+from typing import Literal
+
+import pytest
+
+from toft.api import Facade, Item, OperationError, Rows, checked, facades, method_name
+from toft.contracts import ExecutionResult, Issue, Status
+from toft.core.config import ModuleConfig
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import Params
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request, operation_info
+
+
+@dataclass(frozen=True, kw_only=True)
+class SayParams(Params):
+    text: str = field(metadata={"help": "What to say.", "positional": True})
+    times: int = field(default=1, metadata={"help": "How often."})
+    mode: Literal["loud", "soft"] = field(default="soft", metadata={"help": "How."})
+    token: str = field(default="", metadata={"help": "A token.", "secret": True})
+    hidden_note: str = field(default="", metadata={"internal": True})
+
+
+def _op(op: str, params: type[Params] = Params, **attrs: object) -> type[Handler]:
+    def on_handle(self: Handler, request: Request) -> Outcome:
+        return Outcome()
+
+    body = {
+        "__doc__": f"Do {op}.\n\n    More about it.",
+        "name": f"kw.{op}",
+        "module": "kw",
+        "params_cls": params,
+        "safety_tier": "S0",
+        "on_handle": on_handle,
+    }
+    return type("Op", (Handler,), {**body, **attrs})
+
+
+SAY = _op("say", SayParams)
+KW = ModuleSpec(
+    "kw",
+    ModuleConfig,
+    (
+        SAY,
+        *(_op(o) for o in ("import", "class", "list")),
+        _op("secret", hidden=True),
+        _op("helper", child_only=True),
+    ),
+)
+OPS = [operation_info(h) for h in KW.handlers]
+
+
+def made(run=lambda op, **params: (op, params)) -> dict[str, Facade]:
+    return facades(OPS, run)
+
+
+def test_a_method_has_a_real_keyword_only_signature_from_its_params():
+    say = made()["kw"].say
+    sig = inspect.signature(say)
+    assert list(sig.parameters) == ["text", "times", "mode", "token"]  # internal: left out
+    assert all(p.kind is inspect.Parameter.KEYWORD_ONLY for p in sig.parameters.values())
+    assert sig.parameters["text"].default is inspect.Parameter.empty
+    assert sig.parameters["times"].default == 1
+    assert sig.parameters["mode"].annotation == Literal["loud", "soft"]
+    assert sig.return_annotation == Item | Rows
+
+
+def test_a_method_s_docstring_is_its_help_and_every_field_s_help():
+    say = made()["kw"].say
+    assert say.__name__ == "say" and say.__qualname__ == "say"
+    assert say.__doc__.startswith("Do say.")
+    assert "text: What to say." in say.__doc__
+    assert "times: How often. (default: 1)" in say.__doc__
+    assert "mode: How. (default: 'soft')" in say.__doc__
+
+
+def test_a_method_runs_its_operation_with_the_params_given():
+    assert made()["kw"].say(text="hi", times=2) == ("kw.say", {"text": "hi", "times": 2})
+
+
+def test_a_keyword_operation_gets_a_trailing_underscore_and_the_cli_keeps_its_name():
+    kw = made()["kw"]
+    assert {"import_", "class_", "list", "say"} <= set(dir(kw))
+    assert kw.import_.__name__ == "import_" and kw.class_.__name__ == "class_"
+    assert kw.import_() == ("kw.import", {}) and kw.list() == ("kw.list", {})
+    assert method_name("vault.import") == "import_" and method_name("vault.list") == "list"
+    with pytest.raises(AttributeError, match=r"Python keyword: call kw\.import_\(\)"):
+        getattr(kw, "import")
+    assert "import_()" in repr(kw)
+
+
+def test_hidden_and_child_only_operations_have_no_method():
+    kw = made()["kw"]
+    assert "secret" not in dir(kw) and "helper" not in dir(kw)
+    with pytest.raises(AttributeError):
+        kw.secret  # noqa: B018
+
+
+def test_an_unknown_method_names_the_closest_one_and_every_operation():
+    with pytest.raises(AttributeError) as e:
+        made()["kw"].sya  # noqa: B018
+    assert "Did you mean `say`?" in str(e.value) and "Operations: class_, import_" in str(e.value)
+
+
+def test_a_facade_lists_its_operations_with_their_signatures_and_help():
+    shown = repr(made()["kw"])
+    assert shown.splitlines()[0] == "kw:"
+    assert "  say(*, text: str, times: int = 1, mode: Literal['loud', 'soft'] = 'soft'" in shown
+    assert shown.splitlines()[-1].endswith(")  Do say.")
+
+
+def test_a_failed_call_raises_an_error_that_carries_code_message_hint_and_result():
+    failed = ExecutionResult(
+        run_id="R1",
+        operation="kw.say",
+        status=Status.FAILED,
+        errors=(Issue("NOPE", "it failed", "Do it right.", ErrorCategory.NOT_FOUND),),
+    )
+    with pytest.raises(OperationError) as e:
+        checked(failed, stacklevel=1)
+    error = e.value
+    assert isinstance(error, HandlerError)
+    assert (error.code, error.message, error.hint) == ("NOPE", "it failed", "Do it right.")
+    assert error.category is ErrorCategory.NOT_FOUND and error.result is failed
+    assert str(error) == "NOPE: it failed\nhint: Do it right."  # a notebook shows the fix
+    assert pickle.loads(pickle.dumps(error)).code == "NOPE"
+
+
+def test_a_call_s_warnings_are_python_warnings_with_their_hint():
+    warned = ExecutionResult(
+        run_id="R1",
+        operation="kw.say",
+        status=Status.SUCCESS,
+        warnings=(Issue("CAREFUL", "look out", "Look first."),),
+    )
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        assert checked(warned, stacklevel=1) is warned
+    assert [str(w.message) for w in seen] == ["CAREFUL: look out (hint: Look first.)"]
