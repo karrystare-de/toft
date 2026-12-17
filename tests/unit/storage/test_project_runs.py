@@ -48,18 +48,21 @@ class Spawned:
     argv: list[str]
     cwd: Path
     env: dict[str, str]
+    hide: tuple[str, ...] = ()
 
 
 @dataclass
 class Recorder:
-    """What `projects.spawn` was asked to run; each call exits with `exit_code`."""
+    """What `projects.spawn` was asked to run; toft's `uv sync` exits with `sync_exit_code`,
+    every other call with `exit_code`."""
 
     calls: list[Spawned] = field(default_factory=list)
     exit_code: int = 0
+    sync_exit_code: int = 0
 
-    def __call__(self, argv, *, cwd, env) -> int:
-        self.calls.append(Spawned(list(argv), Path(cwd), dict(env)))
-        return self.exit_code
+    def __call__(self, argv, *, cwd, env, hide=()) -> int:
+        self.calls.append(Spawned(list(argv), Path(cwd), dict(env), tuple(hide)))
+        return self.sync_exit_code if argv[1] == "sync" else self.exit_code
 
     @property
     def last(self) -> Spawned:
@@ -82,10 +85,11 @@ def project(d, files, uv) -> Path:
 
 
 def task_words(call: Spawned, root: Path, uv: Path) -> list[str]:
-    """The words after `uv run --project ROOT`, checking those."""
-    assert call.argv[:4] == [str(uv), "run", "--project", str(root)]
+    """The words after `uv run --no-sync --project ROOT --`, checking those: toft's own
+    `uv sync` made the venv just before."""
+    assert call.argv[:6] == [str(uv), "run", "--no-sync", "--project", str(root), "--"]
     assert call.cwd == root
-    return call.argv[4:]
+    return call.argv[6:]
 
 
 def edit_pyproject(root: Path, before: str, after: str) -> None:
@@ -192,6 +196,138 @@ def test_without_uv_a_run_is_not_installed(d, project, spawned, monkeypatch):
     assert "uv" in e.message and "docs.astral.sh/uv" in e.hint
 
 
+# -- the venv: toft's own uv sync, on the project's Python -------------------------------------
+
+
+def test_a_task_first_syncs_the_venv_on_the_projects_python(d, project, uv, spawned):
+    """UV_NO_CONFIG=1 makes uv skip `.python-version`: toft passes it on itself."""
+    ok(d.dispatch("storage.test", scope="p"))
+    sync, run = spawned.calls[-2:]
+    assert sync.argv == [str(uv), "sync", "--python", "3.12", "--project", str(project)]
+    assert sync.cwd == project
+    assert task_words(run, project, uv) == ["pytest"]
+    (project / ".python-version").write_text("3.13.1\n", encoding="utf-8")
+    ok(d.dispatch("storage.lint", scope="p"))
+    assert spawned.calls[-2].argv[1:4] == ["sync", "--python", "3.13.1"]
+
+
+@pytest.mark.parametrize("text", [None, "", "-p\n", "python3\n", "3.12\n3.13\n", "3.12 x\n"])
+def test_a_python_version_toft_cannot_pass_on_is_a_bad_project(d, project, spawned, text):
+    version = project / ".python-version"
+    if text is None:
+        version.unlink()
+    else:
+        version.write_text(text, encoding="utf-8")
+    e = err(d.dispatch("storage.test", scope="p"), "BAD_PROJECT")
+    assert ".python-version" in e.message and "3.12" in e.hint
+    assert spawned.calls == []
+
+
+def test_a_sync_that_fails_is_sync_failed_and_runs_no_task(d, project, spawned):
+    spawned.sync_exit_code = 2
+    e = err(d.dispatch("storage.test", scope="p"), "SYNC_FAILED")
+    assert [c.argv[1] for c in spawned.calls] == ["sync"]
+    assert "code 2" in e.message and "above" in e.hint
+
+
+INDEX = {
+    "UV_INDEX_URL": "https://tok:1ndex-s3cret@mirror.example/simple",
+    "UV_EXTRA_INDEX_URL": "https://extra.example/simple",
+    "UV_INDEX": "corp=https://me:c0rp-s3cret@corp.example/simple",
+    "UV_DEFAULT_INDEX": "https://default.example/simple",
+}
+
+
+def test_index_variables_reach_toft_s_own_sync_and_never_a_task(d, project, spawned, monkeypatch):
+    for name, value in INDEX.items():
+        monkeypatch.setenv(name, value)
+    ok(d.dispatch("storage.run", scope="p", task="load"))
+    sync, run = spawned.calls[-2:]
+    assert {name: sync.env[name] for name in INDEX} == INDEX
+    assert not [name for name in run.env if name.upper().startswith("UV_INDEX")]
+    assert "UV_DEFAULT_INDEX" not in run.env and "s3cret" not in json.dumps(run.env)
+    assert "s3cret" not in json.dumps(ok(d.dispatch("storage.run", scope="p", task="load")))
+
+
+def test_the_syncs_output_never_shows_an_index_url(d, project, monkeypatch, capsys):
+    """A real process stands in for `uv sync`: it prints the index variables, then fails.
+    Each URL is hidden whole (a token may sit in its path), and a login wherever it shows."""
+    for name, value in INDEX.items():
+        monkeypatch.setenv(name, value)
+    real_spawn = projects.spawn
+    show = (
+        "import os\n"
+        "for name in sorted(os.environ):\n"
+        "    if 'INDEX' in name: print(name, os.environ[name])\n"
+        "print('tok', '1ndex-s3cret')\n"
+        "raise SystemExit(3)\n"
+    )
+
+    def uv_sync(argv, *, cwd, env, **kwargs):
+        assert argv[1] == "sync"
+        return real_spawn([sys.executable, "-c", show], cwd=cwd, env=env, **kwargs)
+
+    monkeypatch.setattr(projects, "spawn", uv_sync)
+    capsys.readouterr()
+    e = err(d.dispatch("storage.test", scope="p"), "SYNC_FAILED")
+    shown = capsys.readouterr().err
+    assert "UV_INDEX_URL ***" in shown and "UV_INDEX corp=***" in shown  # the rest stays
+    hidden = ("1ndex-s3cret", "c0rp-s3cret", "tok:", "me:", "example/simple", ".example")
+    for secret in hidden:
+        assert secret not in shown and secret not in e.message + (e.hint or "")
+
+
+# -- PATH: a folder holding toft is left off; uv and git still reach the project ---------------
+
+
+def exe(name: str) -> str:
+    return name + (".exe" if os.name == "nt" else "")
+
+
+def project_bin(home: Path) -> Path:
+    (folder,) = (home / "tenants/acme/temp/projects").glob("*/bin")
+    return folder
+
+
+def test_a_folder_holding_toft_is_left_off_path_with_a_warning(
+    d, home, project, spawned, monkeypatch, tmp_path
+):
+    """With toft installed as a uv tool, `~/.local/bin` holds toft and uv: the folder is left
+    off, so a run gets uv (and git) through toft's own folder in the project's temp."""
+    userbin, other = tmp_path / "userbin", tmp_path / "other"
+    for folder in (userbin, other):
+        folder.mkdir()
+    for name in ("toft", "mytool", "uv", "git"):
+        (userbin / exe(name)).write_bytes(name.encode())
+    monkeypatch.setattr(projects, "find_uv", lambda: str(userbin / exe("uv")))
+    monkeypatch.setattr(projects, "find_git", lambda: str(userbin / exe("git")))
+    monkeypatch.setenv("PATH", os.pathsep.join([str(OWN_BIN), str(userbin), str(other)]))
+    result = d.dispatch("storage.test", scope="p")
+    ok(result)
+    tools = project_bin(home)
+    for call in spawned.calls[-2:]:
+        assert call.argv[0] == str(userbin / exe("uv"))  # toft runs the uv it found
+        assert call.env["PATH"].split(os.pathsep) == [str(tools), str(other)]
+    assert sorted(p.name for p in tools.iterdir()) == sorted([exe("uv"), exe("git")])
+    for name in ("uv", "git"):
+        assert (tools / exe(name)).read_bytes() == name.encode()
+    (warning,) = result.warnings  # toft's own venv is left off without a word
+    assert warning.code == "PATH_FOLDER_DROPPED"
+    assert str(userbin) in warning.message and "toft" in warning.message
+    assert "uv and git" in warning.hint
+    ok(d.dispatch("storage.test", scope="p"))  # a second run keeps the same links
+    assert sorted(p.name for p in tools.iterdir()) == sorted([exe("uv"), exe("git")])
+
+
+def test_a_run_with_no_folder_left_off_warns_nothing(d, project, uv, spawned, monkeypatch):
+    git = Path(projects.find_git())
+    monkeypatch.setenv("PATH", os.pathsep.join([str(uv.parent), str(git.parent)]))
+    result = d.dispatch("storage.test", scope="p")
+    ok(result)
+    assert result.warnings == ()
+    assert spawned.last.env["PATH"] == os.pathsep.join([str(uv.parent), str(git.parent)])
+
+
 # -- the clean set of variables ----------------------------------------------------------------
 
 
@@ -224,6 +360,11 @@ def same(a: str, b: str) -> bool:
     return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
 
+def same_or_in(path: str, folder: Path) -> bool:
+    full, top = (os.path.normcase(os.path.abspath(p)) for p in (path, folder))
+    return full == top or full.startswith(top.rstrip(os.sep) + os.sep)
+
+
 def test_every_run_gets_a_clean_set_of_variables(
     d, home, project, uv, spawned, monkeypatch, tmp_path
 ):
@@ -245,9 +386,10 @@ def test_every_run_gets_a_clean_set_of_variables(
     (row_id,) = {Path(env[n]).name for n in ("TEMP", "TMP", "TMPDIR")}
     temp = home / "tenants/acme/temp/projects" / row_id
     assert all(same(env[n], str(temp)) for n in ("TEMP", "TMP", "TMPDIR")) and temp.is_dir()
-    # nothing else points into TOFT_HOME: not its state, not the package store
-    others = [v for k, v in env.items() if k not in ("TEMP", "TMP", "TMPDIR")]
-    assert not [v for v in others if os.path.normcase(str(home)) in os.path.normcase(v)]
+    # nothing else points into TOFT_HOME (not its state, not the package store): only the
+    # project's own temp, which may hold the uv and git toft found (`bin/`)
+    inside = [p for v in env.values() for p in v.split(os.pathsep) if same_or_in(p, home)]
+    assert inside and all(same_or_in(p, temp) for p in inside)
 
 
 @pytest.fixture
@@ -260,9 +402,9 @@ def venv_uv(monkeypatch, tmp_path):
     real_spawn = projects.spawn
 
     def uv(argv, *, cwd, env, **kwargs):
-        words = argv[argv.index("--project") + 2 :]
-        if "sync" in argv[1:3]:
+        if argv[1] == "sync":
             return 0
+        words = argv[argv.index("--") + 1 :]
         assert argv[1] == "run" and words[0] == "python", argv
         return real_spawn([str(python), *words[1:]], cwd=cwd, env=env, **kwargs)
 
@@ -595,7 +737,7 @@ def test_a_terminal_lists_the_tasks_and_asks_which_to_run(cli, spawned, monkeypa
     code, out, err = cli("storage", "run", "p")
     assert code == 0, err
     assert "1) format" in out and "2) lint" in out and "3) test" in out
-    assert spawned.last.argv[4:] == ["ruff", "check", "."]
+    assert spawned.last.argv[6:] == ["ruff", "check", "."]
 
 
 def test_at_last_names_the_newest_project(cli, spawned, monkeypatch):

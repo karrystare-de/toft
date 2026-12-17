@@ -27,13 +27,19 @@ ENV_ALLOW = frozenset(
         "PROCESSOR_ARCHITECTURE", "USERNAME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE",
         "TZ", "TERM", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
         "TEMP", "TMP", "TMPDIR",
-        # the network settings uv needs behind a proxy or a mirror, and where uv keeps its
-        # cache and its Pythons, so a project's uv finds what main's already has
+        # the network settings uv needs behind a proxy, and where uv keeps its cache and its
+        # Pythons, so a project's uv finds what main's already has
         "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR",
-        "REQUESTS_CA_BUNDLE", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_DEFAULT_INDEX",
-        "UV_INDEX", "UV_NATIVE_TLS", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR",
+        "REQUESTS_CA_BUNDLE", "UV_NATIVE_TLS", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR",
     }
 )  # fmt: skip
+# Where uv finds packages: a URL may hold a login, so only toft's own uv calls get these
+# (the sync that makes a project's venv), and their output never shows one. A task never does.
+UV_INDEX_VARIABLES = frozenset(
+    {"UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_DEFAULT_INDEX", "UV_INDEX"}
+)
+# What `.python-version` may say for toft to pass it on: `3.12`, or `3.12.4`.
+PYTHON_VERSION = re.compile(r"^3\.\d{1,2}(\.\d{1,3})?$")
 # Prefixes a project may not set: toft's own, uv's, and what changes how Python or the
 # dynamic loader starts (PYTHONPATH, LD_PRELOAD, DYLD_INSERT_LIBRARIES...).
 RESERVED_PREFIXES = ("TOFT_", "UV_", "PYTHON", "LD_", "DYLD_")

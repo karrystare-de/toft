@@ -53,6 +53,16 @@ def test_a_new_project_passes_its_own_checks_straight_away(d, kind):
     assert venv.is_dir() and not list(venv.rglob("toft*.dist-info"))
 
 
+@pytest.mark.parametrize("python", ["3.12", "3.13"])
+def test_the_venv_runs_the_python_the_project_asks_for(d, python):
+    """UV_NO_CONFIG=1 makes uv skip `.python-version`: toft passes it on itself."""
+    want = tuple(int(n) for n in python.split("."))
+    check = f'python -c "import sys; assert sys.version_info[:2] == {want!r}, sys.version"'
+    project = {"python": python, "tasks": {"version": check}}
+    passes(d.dispatch("storage.create", scope="new", kind="project", project=project))
+    passes(d.dispatch("storage.run", scope="new", task="version"))
+
+
 def test_a_task_in_the_project_cannot_import_toft(d):
     tasks = {"reach": 'python -c "import toft"', "near": 'python -c "import new"'}
     passes(d.dispatch("storage.create", scope="new", kind="project", project={"tasks": tasks}))

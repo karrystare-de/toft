@@ -1597,8 +1597,11 @@ workspace lock covers every plugin extra and every kit's dependencies (see "Tool
 
 #### Network settings
 
-uv reads the proxy and index variables already in `ENV_ALLOW` (`HTTPS_PROXY`, `UV_INDEX_URL`,
-`SSL_CERT_FILE`, ...) from main's environment *(call)*. They are the same for every tenant,
+uv reads the proxy variables already in `ENV_ALLOW` (`HTTPS_PROXY`, `SSL_CERT_FILE`, ...)
+and the index variables (`UV_INDEX_URL`, `UV_EXTRA_INDEX_URL`, `UV_INDEX`,
+`UV_DEFAULT_INDEX`) from main's environment *(call)*. The index variables reach only toft's
+own uv calls, never a project's task, whose code would see any login in their URLs *(ticket
+37 review)*. They are the same for every tenant,
 because one console serves them all *(owner)*; per-tenant network settings are not in v1.
 No new setting is stored. Their values never
 reach an error, a report or run history: uv's output is redacted first, including the URL of a

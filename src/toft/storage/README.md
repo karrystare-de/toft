@@ -207,8 +207,12 @@ no folder and no `.git`.
 
 ### Running things in a project
 
-`toft storage run SCOPE TASK [ARGS...]` runs a `[tool.toft.tasks]` entry with
-`uv run --project`, in the project's folder and venv; the words after the task are passed on.
+`toft storage run SCOPE TASK [ARGS...]` runs a `[tool.toft.tasks]` entry in the project's
+folder and venv; the words after the task are passed on. toft first runs its own
+`uv sync --python VERSION --project ROOT`, with the version from the project's
+`.python-version` (`3.12` or `3.12.4`; anything else, or no file, is `BAD_PROJECT`), then
+`uv run --no-sync --project ROOT -- COMMAND`. A sync that fails is `SYNC_FAILED`, and no task
+runs.
 `lint` (S0), `format` (S1; `--check` is passed to the task) and `test` (S0) run their tasks
 the same way: `toft storage test SCOPE -k name`. Everything after SCOPE goes to the task, so
 toft's own flags go before it: `toft --json storage test SCOPE -k name`. With no task in a
@@ -235,7 +239,15 @@ that points to a repository elsewhere is not checked beyond its config.
 Every run toft starts in a project gets only main's system variables (`PATH`, `HOME`, the
 locale, proxies and the like), with toft's venv and any folder holding a `toft` command taken
 off `PATH`, `UV_NO_CONFIG=1`, and `TEMP`, `TMP` and `TMPDIR` in the tenant's
-`temp/projects/<scope id>/`; then the project's `[tool.toft.env]`. No `TOFT_*` variable, no
+`temp/projects/<scope id>/`; then the project's `[tool.toft.env]`. A folder left off `PATH`
+takes its other programs with it: when it held the uv or git toft found (with toft installed
+as a uv tool, `~/.local/bin` holds both toft and uv), the run gets them through
+`temp/projects/<scope id>/bin/` (a link where the system allows one, a copy otherwise), and
+warns `PATH_FOLDER_DROPPED`, naming the folder. Keep toft's command in a folder of its own to
+give runs the folder's other programs. (Git for Windows' `git.exe` finds its install from
+its own place, so a copy of it does not run: keep toft out of git's folder.) uv's index
+variables (`UV_INDEX_URL`, `UV_EXTRA_INDEX_URL`, `UV_INDEX`, `UV_DEFAULT_INDEX`) go only to
+toft's own `uv sync`, never to a task, and a login in their URLs never shows in its output. No `TOFT_*` variable, no
 session token, no `VIRTUAL_ENV`, no `PYTHON*` and no `GIT_*` gets through. `ProjectConfig`
 refuses an `env` or `secrets` name toft reserves (`TOFT_*`, `UV_*`, `PYTHON*`, `LD_*`,
 `DYLD_*`, or one of the system variables) with `INVALID_CONFIG`, and a hand-edited
@@ -279,8 +291,10 @@ the trash and of copies come with the operations that read them.
 | `NOT_A_PROJECT` | A project operation on a scope of another kind, a runtime's included. |
 | `NOT_INSTALLED` | git or uv is not on PATH; the hint says where to get it. |
 | `INVALID_CONFIG` | A `ProjectConfig` breaks a rule: a reserved `env` or `secrets` name, a bad task. |
-| `BAD_PROJECT` | The project's `pyproject.toml` breaks a rule of `[tool.toft]`. |
+| `BAD_PROJECT` | The project's `pyproject.toml` breaks a rule of `[tool.toft]`, or its `.python-version` is missing or holds no single version. |
 | `TASK_REQUIRED`, `TASK_NOT_FOUND` | No task given, or one the project lacks; the hint names its tasks. |
+| `SYNC_FAILED` | toft's `uv sync` could not make or sync the project's venv; uv's output is above, and no task ran. |
 | `TASK_FAILED`, `GIT_FAILED` | The task or git exited with an error; its output is above. |
+| `PATH_FOLDER_DROPPED` (warning) | A folder of your `PATH` holds a `toft` command, so runs in a project don't get it; uv and git still reach them. |
 | `GIT_CONFIG_RUNS_COMMAND` | The project's own git config sets a key that runs a command, or includes a file from outside the project; the hint names the keys. |
 | `SECRET_NOT_APPROVED` | The project asks for secrets that are not approved yet. |

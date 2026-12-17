@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import personal_read_only
@@ -41,7 +42,9 @@ from toft.storage.catalog import ScopeRow, read_catalog
 from toft.storage.configs import (
     ENV_ALLOW,
     ENV_NAME,
+    PYTHON_VERSION,
     TASK_NAME,
+    UV_INDEX_VARIABLES,
     ProjectConfig,
     check_env_names,
     check_task,
@@ -96,6 +99,11 @@ GIT_HINT = "Install git (https://git-scm.com/downloads) so `git` is on PATH, the
 UV_HINT = "Install uv (https://docs.astral.sh/uv/getting-started/installation/), then retry."
 NEW_PROJECT = "Create one: toft storage create NAME --kind project"
 PYPROJECT = "pyproject.toml"
+PYTHON_FILE = ".python-version"
+TOOLS_FOLDER = "bin"  # in a project's temp: the uv and git toft found, when PATH lost them
+# A URL in an index variable (`URL`, or `name=URL` in UV_INDEX), and the login in one
+INDEX_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s,]+")
+URL_LOGIN = re.compile(r"(?<=://)([^/@\s]+)@")
 
 
 # -- the tools -------------------------------------------------------------------------------
@@ -158,30 +166,134 @@ def clean_variables(temp: Path) -> dict[str, str]:
         for name, value in os.environ.items()
         if name.upper() in ENV_ALLOW and name.upper() not in TEMP_VARIABLES
     }
-    path_key = next((name for name in env if name.upper() == "PATH"), "PATH")
-    env[path_key] = without_toft(env.get(path_key, ""))
+    key = path_key(env)
+    env[key] = without_toft(env.get(key, ""))
     for name in TEMP_VARIABLES:
         env[name] = str(temp)
     env["UV_NO_CONFIG"] = "1"
     return env
 
 
+def path_key(env: Mapping[str, str]) -> str:
+    """The name PATH has in `env` (Windows keeps its case as given)."""
+    return next((name for name in env if name.upper() == "PATH"), "PATH")
+
+
 def without_toft(path: str) -> str:
     """`path` (a PATH value) without toft's own venv, nor any folder holding a `toft` command
-    (a uv tool or pipx install of it). A toft run from a Python that is no venv has no
-    environment of its own to drop: its prefix may be `/usr`, which every program needs."""
-    own = os.path.normcase(os.path.abspath(sys.prefix)) if sys.prefix != sys.base_prefix else None
-    kept = []
+    (a uv tool or pipx install of it)."""
+    return os.pathsep.join(split_path(path)[0])
+
+
+def split_path(path: str) -> tuple[list[str], list[str]]:
+    """The folders of `path` (a PATH value) a project's runs keep, and those left off because
+    they hold a `toft` command, toft's own venv aside (nothing of the owner's is there). A
+    toft run from a Python that is no venv has no venv of its own to drop: its prefix may be
+    `/usr`, which every program needs."""
+    own = _normal(sys.prefix) if sys.prefix != sys.base_prefix else None
+    kept: list[str] = []
+    dropped: list[str] = []
     for entry in path.split(os.pathsep):
         if not entry:
             continue
-        full = os.path.normcase(os.path.abspath(entry))
+        full = _normal(entry)
         if own is not None and (full == own or full.startswith(own.rstrip(os.sep) + os.sep)):
             continue
         if any(os.path.isfile(os.path.join(entry, name)) for name in TOFT_COMMANDS):
+            dropped.append(entry)
             continue
         kept.append(entry)
-    return os.pathsep.join(kept)
+    return kept, dropped
+
+
+def _normal(path: str) -> str:
+    return os.path.normcase(os.path.abspath(path))
+
+
+@dataclass(frozen=True)
+class Variables:
+    """A run's variables, and the warnings about what PATH lost."""
+
+    env: dict[str, str]
+    warnings: tuple[Issue, ...] = ()
+
+
+def run_variables(tenant: TenantContext, row: ScopeRow, tools: Sequence[str]) -> Variables:
+    """The clean variables of a run in project `row`. When PATH lost the folder of a tool
+    toft found (`tools`: its uv and git) because that folder holds a `toft` command, the run
+    gets the tool through `bin/` in the project's temp, and a PATH_FOLDER_DROPPED warning
+    names the folder: its other programs are gone from the run too."""
+    temp = project_temp(tenant, row)
+    env = clean_variables(temp)
+    key = path_key(env)
+    kept, dropped = split_path(os.environ.get(key, ""))
+    on_path = {_normal(folder) for folder in kept}
+    lost = [tool for tool in tools if _normal(os.path.dirname(tool)) not in on_path]
+    if lost:
+        folder = temp / TOOLS_FOLDER
+        folder.mkdir(mode=0o700, exist_ok=True)
+        for tool in lost:
+            link_tool(Path(tool), folder)
+        env[key] = os.pathsep.join([str(folder), *kept])
+    return Variables(env, tuple(_path_dropped(folder, row.name) for folder in dropped))
+
+
+def _path_dropped(folder: str, scope: str) -> Issue:
+    return Issue(
+        "PATH_FOLDER_DROPPED",
+        f"{folder} is left off the PATH of runs in {scope}: it holds a toft command, so no "
+        "program in it reaches the project",
+        "uv and git still reach the project, through toft's own folder in its temp. To give "
+        "the project the folder's other programs, keep toft's command in a folder of its "
+        "own, and put that folder on PATH.",
+    )
+
+
+def link_tool(tool: Path, folder: Path) -> None:
+    """`tool` in `folder` under its own name: a link where the system allows one, a copy
+    otherwise. One already there that is the same file, or a copy of it, stays."""
+    target = folder / tool.name
+    if target.exists() and _same_tool(target, tool):
+        return
+    stage = folder / f".{tool.name}.{os.getpid()}.part"
+    with contextlib.suppress(FileNotFoundError):
+        stage.unlink()
+    for make in (os.symlink, os.link):
+        try:
+            make(tool, stage)
+            break
+        except OSError:  # no right to make a link here, or another drive
+            continue
+    else:
+        shutil.copy2(tool, stage)
+    os.replace(stage, target)
+
+
+def _same_tool(target: Path, tool: Path) -> bool:
+    if os.path.samefile(target, tool):
+        return True
+    a, b = target.stat(), tool.stat()
+    return (a.st_size, a.st_mtime_ns) == (b.st_size, b.st_mtime_ns)
+
+
+def index_variables() -> dict[str, str]:
+    """Main's uv index variables, for toft's own uv calls only."""
+    return {k: v for k, v in os.environ.items() if k.upper() in UV_INDEX_VARIABLES}
+
+
+def index_secrets(values: Mapping[str, str]) -> tuple[str, ...]:
+    """What spawn hides of the index variables `values`: each URL whole (a token may sit in
+    its path), and each URL's login, with its password alone, wherever uv shows it."""
+    found: set[str] = set()
+    for value in values.values():
+        for url in INDEX_URL.findall(value):
+            found.add(url.rstrip("/"))
+            for login in URL_LOGIN.findall(url):
+                found.add(login + "@")
+                secret = login.partition(":")[2] or login
+                if len(secret) >= 4:  # a shorter one would hide every match of it
+                    found.add(secret)
+    return tuple(sorted(found, key=len, reverse=True))
 
 
 def project_temp(tenant: TenantContext, row: ScopeRow) -> Path:
@@ -195,11 +307,13 @@ def project_temp(tenant: TenantContext, row: ScopeRow) -> Path:
 # -- processes ---------------------------------------------------------------------------------
 
 
-def spawn(argv: Sequence[str], *, cwd: Path, env: Mapping[str, str]) -> int:
+def spawn(
+    argv: Sequence[str], *, cwd: Path, env: Mapping[str, str], hide: Sequence[str] = ()
+) -> int:
     """Run `argv` (a list, never a shell string) in `cwd` with exactly `env`, and give its
     exit code. Its output, stdout and stderr together, is copied to toft's stderr line by
-    line, so it reaches the terminal and the run's log, and `--json` keeps stdout for the
-    result. Nothing is read from stdin."""
+    line, each text in `hide` shown as `***`, so it reaches the terminal and the run's log,
+    and `--json` keeps stdout for the result. Nothing is read from stdin."""
     try:
         process = subprocess.Popen(
             list(argv),
@@ -219,6 +333,8 @@ def spawn(argv: Sequence[str], *, cwd: Path, env: Mapping[str, str]) -> int:
         assert process.stdout is not None
         try:
             for line in process.stdout:
+                for text in hide:
+                    line = line.replace(text, "***")
                 sys.stderr.write(line)
         except BaseException:
             process.kill()
@@ -530,6 +646,25 @@ def _bad_project(why: str) -> HandlerError:
     )
 
 
+def read_python(version: ScopedPath) -> str:
+    """The Python of a project, from its `.python-version`: `3.12`, or `3.12.4`. It is the
+    project's own file, so it is checked again at each run."""
+    try:
+        text = version.read_text().strip()
+    except FileNotFoundError:
+        text = None
+    if text is None or not PYTHON_VERSION.fullmatch(text):
+        why = "is missing" if text is None else "must hold one Python version, like 3.12"
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "BAD_PROJECT",
+            f"the project's {PYTHON_FILE} {why}",
+            f"Write the project's Python version in its {PYTHON_FILE}, on one line: 3.12 "
+            "(or 3.12.4), then retry.",
+        )
+    return text
+
+
 # -- the operations ------------------------------------------------------------------------------
 
 _PROJECT = {
@@ -631,13 +766,22 @@ class _Project(Handler):
     def settings(self, row: ScopeRow) -> Settings:
         return read_settings(scopes.scoped(self.tenant, row, PYPROJECT, writable=False))
 
-    def run_task(self, row: ScopeRow, task: str | None, args: Sequence[str]) -> dict[str, Any]:
+    def run_task(
+        self,
+        row: ScopeRow,
+        task: str | None,
+        args: Sequence[str],
+        extra: Mapping[str, Any] | None = None,
+    ) -> Outcome:
         """Run project task `task` with `args` after its own words, in the project's folder
-        and venv (`uv run`), with the clean variables and the project's own: its report, or
-        TASK_FAILED."""
+        and venv, with the clean variables and the project's own: first toft's own `uv
+        sync` on the project's Python (`.python-version`; UV_NO_CONFIG=1 makes uv skip it),
+        the only call that gets main's index variables, then `uv run --no-sync`. Its report
+        (with `extra`), or SYNC_FAILED, or TASK_FAILED."""
         self.refuse_changes()
         found = self.settings(row)
         command = _task_command(row.name, task, found.tasks)
+        python = read_python(scopes.scoped(self.tenant, row, PYTHON_FILE, writable=False))
         if found.secrets:
             raise HandlerError(
                 ErrorCategory.PERMISSION,
@@ -650,9 +794,21 @@ class _Project(Handler):
             )
         uv = uv_command()
         root = scopes.checked_folder(self.tenant, row.name)
-        env = {**clean_variables(project_temp(self.tenant, row)), **found.env}
-        argv = [uv, "run", "--project", str(root), *split_command(command), *args]
-        code = spawn(argv, cwd=root, env=env)
+        variables = run_variables(self.tenant, row, [uv, *filter(None, [find_git()])])
+        index = index_variables()
+        sync = [uv, "sync", "--python", python, "--project", str(root)]
+        code = spawn(sync, cwd=root, env={**variables.env, **index}, hide=index_secrets(index))
+        if code != 0:
+            raise HandlerError(
+                ErrorCategory.EXTERNAL,
+                "SYNC_FAILED",
+                f"uv could not make or sync the venv of {row.name} (exit code {code})",
+                "uv's message is above: fix what it says (the project's dependencies, its "
+                f"{PYTHON_FILE}, the network), then run it again.",
+            )
+        env = {**variables.env, **found.env}
+        argv = [uv, "run", "--no-sync", "--project", str(root), "--"]
+        code = spawn([*argv, *split_command(command), *args], cwd=root, env=env)
         if code != 0:
             raise HandlerError(
                 ErrorCategory.EXTERNAL,
@@ -661,7 +817,8 @@ class _Project(Handler):
                 f"Its output is above; fix it, then run it again: toft storage run {row.name} "
                 f"{task}",
             )
-        return {"scope": row.name, "task": task, "command": command, "exit_code": code}
+        report = {"scope": row.name, "task": task, "command": command, "exit_code": code}
+        return Outcome(report={**report, **(extra or {})}, warnings=variables.warnings)
 
 
 def _task_command(scope: str, task: str | None, tasks: Mapping[str, str]) -> str:
@@ -705,7 +862,7 @@ class Run(_Project):
 
     def on_handle(self, request: Request) -> Outcome:
         p: RunParams = request.params
-        return Outcome(report=self.run_task(self.project(p.scope), p.task, p.args))
+        return self.run_task(self.project(p.scope), p.task, p.args)
 
 
 class Lint(_Project):
@@ -718,7 +875,7 @@ class Lint(_Project):
 
     def on_handle(self, request: Request) -> Outcome:
         p: ArgsParams = request.params
-        return Outcome(report=self.run_task(self.project(p.scope), "lint", p.args))
+        return self.run_task(self.project(p.scope), "lint", p.args)
 
 
 class Format(_Project):
@@ -731,8 +888,7 @@ class Format(_Project):
     def on_handle(self, request: Request) -> Outcome:
         p: FormatParams = request.params
         args = ("--check",) if p.check_ else ()
-        report = self.run_task(self.project(p.scope), "format", args)
-        return Outcome(report={**report, "check": p.check_})
+        return self.run_task(self.project(p.scope), "format", args, {"check": p.check_})
 
 
 class Test(_Project):
@@ -746,7 +902,7 @@ class Test(_Project):
 
     def on_handle(self, request: Request) -> Outcome:
         p: ArgsParams = request.params
-        return Outcome(report=self.run_task(self.project(p.scope), "test", p.args))
+        return self.run_task(self.project(p.scope), "test", p.args)
 
 
 class Git(_Project):
@@ -775,6 +931,8 @@ class Git(_Project):
         root = scopes.checked_folder(self.tenant, row.name)
         env = git_variables(self.tenant, row, root)
         refuse_config_commands(git, root, env, row.name)
+        variables = run_variables(self.tenant, row, [git, *filter(None, [find_uv()])])
+        env.update(variables.env)
         env.update({k: v for k, v in os.environ.items() if k.upper() in GIT_PASS})
         args = list(p.args)
         if args[0] in DIFFING:  # a diff driver or textconv the attributes name runs nothing
@@ -787,7 +945,8 @@ class Git(_Project):
                 f"git {p.args[0]} exited with code {code} in {row.name}",
                 "git's own message is above; fix what it says, then run it again.",
             )
-        return Outcome(report={"scope": row.name, "command": p.args[0], "exit_code": code})
+        report = {"scope": row.name, "command": p.args[0], "exit_code": code}
+        return Outcome(report=report, warnings=variables.warnings)
 
 
 class Tasks(_Project):
