@@ -29,6 +29,7 @@ from toft.core.params import Params
 
 if TYPE_CHECKING:
     from toft.dispatch.dispatcher import Dispatcher
+    from toft.dispatch.planner import Planner
 
 SafetyTier = Literal["S0", "S1", "S2"]
 RunsIn = Literal["main", "runtime"]
@@ -113,14 +114,33 @@ class HandlerContext:
         """Run another operation as a child of the current run, on the same Dispatcher and
         tenant, with `caller` set to this module. A failed child raises its error as a
         HandlerError unless `check=False`; its hint names the child run."""
-        result = self.dispatcher.dispatch_child(self, operation, value, **params)
-        if not check:
-            return result
-        try:
-            return result.raise_for_error()
-        except HandlerError as exc:
-            exc.hint = _with_child_run(exc.hint, result.run_id)
-            raise
+        return _checked(self.dispatcher.dispatch_child(self, operation, value, **params), check)
+
+    def dispatch_for(
+        self,
+        module: str,
+        operation: str,
+        /,
+        value: Any = None,
+        check: bool = True,
+        **params: Any,
+    ) -> ExecutionResult:
+        """Like `dispatch`, but as module `module`: the executor's module acting for a plugin
+        (planning its job, applying the writes the job asked for). Only the module that
+        provides the executor may; any other is NOT_EXECUTOR."""
+        result = self.dispatcher.dispatch_for(self, module, operation, value, **params)
+        return _checked(result, check)
+
+
+def _checked(result: ExecutionResult, check: bool) -> ExecutionResult:
+    """`result`, or with `check` its error raised, the hint naming the child run."""
+    if not check:
+        return result
+    try:
+        return result.raise_for_error()
+    except HandlerError as exc:
+        exc.hint = _with_child_run(exc.hint, result.run_id)
+        raise
 
 
 def _with_child_run(hint: str | None, run_id: str) -> str:
@@ -183,6 +203,13 @@ class Handler(ABC):
             return
         self.state = HandlerState.STOPPED
         self.on_shutdown()
+
+    @classmethod  # noqa: B027 - optional hook
+    def plan(cls, params: Params, planner: Planner) -> None:
+        """Optional, for a runtime operation: tell main's planner what a call needs before it
+        runs (features, reads answered now, children, deferred writes; see `Planner`). Main
+        has already added the plugin's base feature and planned every `complete="profile"`
+        param."""
 
     def on_init(self, context: HandlerContext) -> None:  # noqa: B027 - optional hook
         """Optional: make sure the config and drivers are usable, open long-lived resources."""

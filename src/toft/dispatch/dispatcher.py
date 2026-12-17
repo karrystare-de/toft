@@ -10,6 +10,8 @@
 - A handler reaches another module only by child dispatch (`HandlerContext.dispatch`): the
   child runs on this Dispatcher and tenant, with `caller` set to the handler's module and
   `parent_run_id` to its run. A `child_only` operation called at the top level is CHILD_ONLY.
+  Only the executor's module may dispatch as another module (`HandlerContext.dispatch_for`),
+  so planning a job asks main's questions as the plugin; any other is NOT_EXECUTOR.
 - An archived tenant refuses every S1 and S2 operation (TENANT_ARCHIVED), a child's too.
 - A `runs_in="runtime"` operation has its params built and its run recorded as any call,
   then goes to the executor that one module provides (`ModuleSpec.executor`) instead of to
@@ -120,7 +122,9 @@ class Dispatcher:
         self._ready: dict[str, Handler] = {}
         self._started: list[Handler] = []  # every handler whose init ran, in start order
         self._failed_inits: dict[str, Handler] = {}  # the last failed init of each operation
-        self._contexts: list[HandlerContext] = []  # every context given out, for child calls
+        # the one context of each module, given to its handlers, its executor and the planner
+        # acting for it: a child call is taken only from one of these
+        self._contexts: dict[str, HandlerContext] = {}
         # the runs this thread is inside, outermost first: a child's parent is the last one
         self._runs: ContextVar[tuple[str, ...]] = ContextVar(f"toft-runs-{id(self)}", default=())
         self._closed = False
@@ -186,6 +190,16 @@ class Dispatcher:
         """The name of the module whose spec provides the executor, if any."""
         with self._lock:
             return next((s.name for s in self._specs.values() if s.executor is not None), None)
+
+    def handler_for(self, operation: str) -> type[Handler]:
+        """The handler class of `operation` (the planner reads its tier and params from it);
+        UNKNOWN_OPERATION, with a close name, when none is registered."""
+        with self._lock:
+            self._check_open()
+            cls = self._ops.get(operation)
+            if cls is None:
+                raise self._unknown(operation)
+            return cls
 
     # -- dispatch ---------------------------------------------------------------------
 
@@ -257,8 +271,37 @@ class Dispatcher:
         of `context`: what `HandlerContext.dispatch` calls. Only a context this Dispatcher
         gave a handler or its executor is taken, so no caller can be forged; any other is
         NOT_A_HANDLER_CONTEXT. Never raises a HandlerError."""
+        return self._child(context, context.module, operation, value, params)
+
+    def dispatch_for(
+        self,
+        context: HandlerContext,
+        module: str,
+        operation: str,
+        /,
+        value: Any = None,
+        **params: Any,
+    ) -> ExecutionResult:
+        """Run `operation` as a child of the run in progress, with `caller` set to `module`:
+        the executor's module acting for a plugin (planning its job, applying the writes the
+        job asked for). What `HandlerContext.dispatch_for` calls. Only the module that
+        provides the executor may; any other is NOT_EXECUTOR. Never raises a HandlerError."""
+        holder = self.executor_module()
+        if context.module != holder:
+            return _failed(new_id(), operation, _not_executor(context.module, module, holder))
+        return self._child(context, module, operation, value, params)
+
+    def _child(
+        self,
+        context: HandlerContext,
+        caller: str,
+        operation: str,
+        value: Any,
+        params: dict[str, Any],
+    ) -> ExecutionResult:
+        """Run a child call as `caller`, if `context` is one this Dispatcher gave out."""
         with self._lock:
-            given = any(c is context for c in self._contexts)
+            given = self._contexts.get(context.module) is context
         if not given:
             return _failed(new_id(), operation, _not_a_handler_context(context.module))
         runs = self._runs.get()
@@ -266,7 +309,7 @@ class Dispatcher:
         return self._dispatch(
             operation,
             value,
-            caller=context.module,
+            caller=caller,
             parent_run_id=parent,
             from_cli=False,
             raw=params,
@@ -307,14 +350,23 @@ class Dispatcher:
             return self._executor
 
     def _context(self, module: str) -> HandlerContext:
-        """A context that dispatches as `module`. Never handed out but to that module's own
-        handlers and executor: it could act as the module."""
-        config = self._configs.get(module)
-        if config is None:
-            config = self._specs[module].config_cls()
-        context = HandlerContext(self.tenant, config, module, self)
-        self._contexts.append(context)
-        return context
+        """The context that dispatches as `module`, made on first use: one per module, so
+        planning many calls keeps no more of them. Never handed out but to that module's own
+        handlers, its executor and the planner acting for it: it could act as the module.
+        UNKNOWN_MODULE, with a close name, for a module that is not registered."""
+        with self._lock:
+            context = self._contexts.get(module)
+            if context is not None:
+                return context
+            spec = self._specs.get(module)
+            if spec is None:
+                raise _unknown_module(module, sorted(self._specs))
+            config = self._configs.get(module)
+            if config is None:
+                config = spec.config_cls()
+            context = HandlerContext(self.tenant, config, module, self)
+            self._contexts[module] = context
+            return context
 
     def _check_open(self) -> None:
         if self._closed:
@@ -548,6 +600,27 @@ def _shut_down(handler: Handler) -> list[Issue]:
             )
         ]
     return []
+
+
+def _unknown_module(module: str, modules: list[str]) -> HandlerError:
+    near = did_you_mean(module, modules)
+    return HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "UNKNOWN_MODULE",
+        f"unknown module {module!r}",
+        f"{near} Modules: {', '.join(modules) or '(none registered)'}.".lstrip(),
+    )
+
+
+def _not_executor(module: str, acting_for: str, holder: str | None) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "NOT_EXECUTOR",
+        f"module {module!r} cannot dispatch as module {acting_for!r}",
+        "Only the module that provides the executor may act for another module; dispatch as "
+        "your own module with self.context.dispatch(operation, ...)."
+        + (f" The executor is `{holder}`." if holder else ""),
+    )
 
 
 def _not_a_handler_context(module: str) -> HandlerError:
