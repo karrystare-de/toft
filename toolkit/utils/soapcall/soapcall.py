@@ -899,10 +899,7 @@ def send(op: Operation, url: str, payload: bytes, auth: str | None,
         headers["Authorization"] = auth
     request = urllib.request.Request(url, data=payload, method="POST", headers=headers)
     try:
-        with open_url(request, timeout) as response:
-            return response.status, response.read()
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.read()
+        return read_url(request, timeout)
     except (OSError, ValueError) as exc:
         reason = getattr(exc, "reason", exc)
         raise UtilError("NETWORK", EXIT_FAILED, f"Could not send it: {type(reason).__name__}.",

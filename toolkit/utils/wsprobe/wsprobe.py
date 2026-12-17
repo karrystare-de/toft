@@ -718,6 +718,26 @@ def run(
 SECRET_HEADER = re.compile(r"authorization|cookie|token|key|secret|password", re.IGNORECASE)
 SHOW = 2000
 
+# --- quoted login block: begin (from template/blocks/quoted_login.py; do not edit) ---
+
+
+def quoted_login(url: str) -> str:
+    """``url`` with its user and password percent-encoded; unchanged when it has no login.
+    The login runs to the last @ a host follows (kit_util's url_login)."""
+    login, bare = url_login(url)
+    if not login:
+        return url
+    scheme, _, rest = bare.partition("://")
+    user, colon, password = login.partition(":")
+    login = quote(unquote(user), safe="") + (
+        ":" + quote(unquote(password), safe="") if colon else ""
+    )
+    return f"{scheme}://{login}@{rest}"
+
+
+# --- quoted login block: end ---
+
+
 EXAMPLES = (
     ("uv run wsprobe.py wss://host/ws --send ping", "send one message, print the reply"),
     ("uv run wsprobe.py ws://host:8080/events --wait", "wait for the first pushed message"),
@@ -795,10 +815,12 @@ def proxy_setting(env: Env, report: Report) -> str | bool | None:
         return None
     if not raw:
         return True  # websockets reads HTTPS_PROXY / HTTP_PROXY / NO_PROXY itself
-    parts = urlsplit(raw if "://" in raw else f"http://{raw}")
+    url = quoted_login(raw if "://" in raw else f"http://{raw}")
+    parts = urlsplit(url)
     if parts.password:
+        report.add_secret(unquote(parts.password))
         report.add_secret(parts.password)
-    return parts.geturl()
+    return url
 
 
 def shown(data: str | bytes) -> str:
@@ -812,6 +834,9 @@ def work(ctx: Ctx) -> None:
     url = args.url or env.text("WSPROBE_URL")
     if not url:
         raise bad_input("MISSING_INPUT", "Name a URL.", "uv run wsprobe.py wss://host/path")
+    for secret in embedded_secrets(url):
+        report.add_secret(secret)
+    url = quoted_login(url)  # a raw password holding @ or / would end the host early
     parts = urlsplit(url)
     if parts.scheme not in ("ws", "wss") or not parts.hostname:
         raise bad_input("BAD_URL", f"{url[:80]} is not a ws:// or wss:// URL.")

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -146,3 +147,16 @@ def test_bad_url_exits_2(capsys):
 def test_bad_settings_exit_2(env, code, capsys):
     got, data, _ = run_util(pc, ["https://example.invalid/", "--no-egress"], env, capsys)
     assert (got, data["error"]["code"]) == (2, code)
+
+
+def test_a_raw_password_with_at_and_slash_stays_hidden(capsys):
+    secret = "p@ss/w0rd x!"
+    with closed_port() as port:
+        env = {"PROXYCHECK_PROXY": f"http://kit:{secret}@127.0.0.1:{port}",
+               "PROXYCHECK_TIMEOUT": "2"}  # fmt: skip
+        target = f"http://kit:{secret}@127.0.0.1:{port}/p"
+        code, data, err = run_util(pc, [target, "--no-egress"], env, capsys)
+    assert data["result"]["proxy"] == f"http://***@127.0.0.1:{port}"
+    assert data["result"]["url"] == f"http://127.0.0.1:{port}/p"
+    shown = json.dumps(data) + err
+    assert "ss/w0rd" not in shown and "w0rd" not in shown.lower()

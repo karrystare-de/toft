@@ -967,6 +967,25 @@ def open_database(
 # --- database block: end ---
 
 
+# --- sql secrets block: begin (from template/blocks/sql_secrets.py; do not edit) ---
+SQL_SECRETS = (
+    re.compile(r"(IDENTIFIED\s+BY\s+)(\"[^\"]*\"|'[^']*'|\S+)", re.IGNORECASE),
+    re.compile(r"(PASSWORD\s*(?:=|\s)\s*)(\"[^\"]*\"|'[^']*'|[^\s;,]+)", re.IGNORECASE),
+    re.compile(r"((?:pwd|password)\s*=\s*)([^;\s,']+)", re.IGNORECASE),
+)
+
+
+def hide_sql_secrets(sql: str | None) -> str:
+    """The statement on one line, each password in it shown as ***."""
+    text = " ".join(str(sql or "").split())
+    for pattern in SQL_SECRETS:
+        text = pattern.sub(lambda m: m.group(1) + "***", text)
+    return text
+
+
+# --- sql secrets block: end ---
+
+
 EXAMPLES = (
     ("uv run sqlrun.py patch.sql --dry-run", "see how the script is split, run nothing"),
     ("uv run sqlrun.py patch.sql", "run it and roll back: a safe rehearsal"),
@@ -1016,11 +1035,6 @@ SELF_COMMITTING = re.compile(r"(CREATE|ALTER|DROP|TRUNCATE|RENAME|GRANT|REVOKE|C
 TRANSACTION = re.compile(r"(COMMIT|ROLLBACK|BEGIN|START\s+TRANSACTION|END)(\s+(WORK|TRAN|"
                          r"TRANSACTION))?\s*$",
                          re.IGNORECASE)  # fmt: skip
-SECRETS = (
-    re.compile(r"(IDENTIFIED\s+BY\s+)(\"[^\"]*\"|'[^']*'|\S+)", re.IGNORECASE),
-    re.compile(r"(PASSWORD\s*(?:=|\s)\s*)(\"[^\"]*\"|'[^']*'|[^\s;,]+)", re.IGNORECASE),
-    re.compile(r"((?:pwd|password)\s*=\s*)([^;\s,']+)", re.IGNORECASE),
-)
 
 
 @dataclass
@@ -1155,15 +1169,8 @@ def split_sql(text: str, engine: str) -> tuple[list[Statement], list[int]]:
     return splitter.split(), splitter.skipped
 
 
-def mask(sql: str) -> str:
-    text = " ".join(sql.split())
-    for pattern in SECRETS:
-        text = pattern.sub(lambda m: m.group(1) + "***", text)
-    return text
-
-
 def preview(sql: str, width: int = 80) -> str:
-    text = mask(sql)
+    text = hide_sql_secrets(sql)
     return text if len(text) <= width else text[: width - 3] + "..."
 
 

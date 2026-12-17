@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import threading
 import time
 
@@ -132,3 +133,12 @@ def test_a_closed_port_exits_1(capsys):
     with closed_port() as port:
         code, data, _ = run_util(wp, [f"ws://127.0.0.1:{port}/"], DIRECT, capsys)
     assert (code, data["error"]["code"]) == (1, "CONNECT_FAILED")
+
+
+def test_a_raw_password_with_at_and_slash_stays_hidden(capsys):
+    secret = "p@ss/w0rd x!"
+    with closed_port() as port:
+        code, data, err = run_util(wp, [f"ws://kit:{secret}@127.0.0.1:{port}/"], DIRECT, capsys)
+    assert (code, data["error"]["code"]) == (1, "CONNECT_FAILED")
+    assert data["error"]["message"].startswith("127.0.0.1:")
+    assert "w0rd" not in json.dumps(data) + err

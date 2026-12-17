@@ -960,6 +960,25 @@ def open_database(
 # --- database block: end ---
 
 
+# --- sql secrets block: begin (from template/blocks/sql_secrets.py; do not edit) ---
+SQL_SECRETS = (
+    re.compile(r"(IDENTIFIED\s+BY\s+)(\"[^\"]*\"|'[^']*'|\S+)", re.IGNORECASE),
+    re.compile(r"(PASSWORD\s*(?:=|\s)\s*)(\"[^\"]*\"|'[^']*'|[^\s;,]+)", re.IGNORECASE),
+    re.compile(r"((?:pwd|password)\s*=\s*)([^;\s,']+)", re.IGNORECASE),
+)
+
+
+def hide_sql_secrets(sql: str | None) -> str:
+    """The statement on one line, each password in it shown as ***."""
+    text = " ".join(str(sql or "").split())
+    for pattern in SQL_SECRETS:
+        text = pattern.sub(lambda m: m.group(1) + "***", text)
+    return text
+
+
+# --- sql secrets block: end ---
+
+
 EXAMPLES = (
     ("uv run sessiontop.py", "active sessions and blockers"),
     ("uv run sessiontop.py --long 60", "fail on queries running over a minute"),
@@ -1000,18 +1019,10 @@ SESSION_SQL = {
 MYSQL_LOCKS = (
     "SELECT CAST(waiting_pid AS CHAR), CAST(blocking_pid AS CHAR) FROM sys.innodb_lock_waits"
 )
-SECRETS = (
-    re.compile(r"(IDENTIFIED\s+BY\s+)(\"[^\"]*\"|'[^']*'|\S+)", re.IGNORECASE),
-    re.compile(r"(PASSWORD\s*(?:=|\s)\s*)(\"[^\"]*\"|'[^']*'|[^\s;,]+)", re.IGNORECASE),
-    re.compile(r"((?:pwd|password)\s*=\s*)([^;\s,']+)", re.IGNORECASE),
-)
 
 
 def mask(sql: str | None) -> str:
-    text = " ".join(str(sql or "").split())
-    for pattern in SECRETS:
-        text = pattern.sub(lambda m: m.group(1) + "***", text)
-    return text[:300]
+    return hide_sql_secrets(sql)[:300]
 
 
 def read_sessions(con: Any, engine: str) -> list[dict[str, Any]]:

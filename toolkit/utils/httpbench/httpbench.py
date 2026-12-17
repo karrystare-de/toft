@@ -720,6 +720,29 @@ import urllib.request  # noqa: E402
 
 MAX_REQUESTS = 100_000
 MAX_WORKERS = 200
+# --- request body block: begin (from template/blocks/request_body.py; do not edit) ---
+# The block's rows for the carrier's ERRORS table: ERRORS = (..., *REQUEST_BODY_ERRORS).
+REQUEST_BODY_ERRORS = (
+    ("BAD_INPUT", EXIT_INPUT, "The --data @file cannot be read.",
+     "Point --data @ at a file that exists, or give the body as text."),
+)  # fmt: skip
+
+
+def read_body(data: str | None) -> bytes | None:
+    """``--data``: None, the text as UTF-8, or the bytes of the file after @."""
+    if data is None:
+        return None
+    if data.startswith("@"):
+        try:
+            return Path(data[1:]).expanduser().read_bytes()
+        except OSError as exc:
+            raise bad_input("BAD_INPUT", f"Cannot read {data[1:]}: {type(exc).__name__}.") from None
+    return data.encode("utf-8")
+
+
+# --- request body block: end ---
+
+
 EXAMPLES = (
     ("uv run httpbench.py https://svc.test/health", "100 requests, 10 at a time"),
     ("uv run httpbench.py https://svc.test/api -n 1000 -c 50", "1000 requests, 50 at a time"),
@@ -732,6 +755,7 @@ ERRORS = (
      "e.g. httpbench.py https://svc.test/health -n 100 -c 10"),
     ("TOO_SLOW", 1, "p95 latency is above the limit.", "Read the percentiles above."),
     ("TOO_MANY_ERRORS", 1, "More requests failed than allowed.", "Read the status counts above."),
+    *REQUEST_BODY_ERRORS,
 )  # fmt: skip
 
 
@@ -760,17 +784,6 @@ def shoot(url: str, method: str, body: bytes | None, headers: dict[str, str],
         reason = getattr(exc, "reason", exc)
         return Shot((time.perf_counter() - start) * 1000, None, type(reason).__name__)
     return Shot((time.perf_counter() - start) * 1000, status)
-
-
-def read_body(data: str | None) -> bytes | None:
-    if data is None:
-        return None
-    if data.startswith("@"):
-        try:
-            return Path(data[1:]).expanduser().read_bytes()
-        except OSError as exc:
-            raise bad_input("BAD_INPUT", f"Cannot read {data[1:]}: {type(exc).__name__}.") from None
-    return data.encode("utf-8")
 
 
 def summarise(shots: list[Shot], seconds: float) -> dict[str, Any]:

@@ -718,6 +718,29 @@ import urllib.request  # noqa: E402
 from urllib.parse import urlencode, urljoin  # noqa: E402
 
 METHODS = ("get", "post", "put", "patch", "delete", "head", "options")
+# --- request body block: begin (from template/blocks/request_body.py; do not edit) ---
+# The block's rows for the carrier's ERRORS table: ERRORS = (..., *REQUEST_BODY_ERRORS).
+REQUEST_BODY_ERRORS = (
+    ("BAD_INPUT", EXIT_INPUT, "The --data @file cannot be read.",
+     "Point --data @ at a file that exists, or give the body as text."),
+)  # fmt: skip
+
+
+def read_body(data: str | None) -> bytes | None:
+    """``--data``: None, the text as UTF-8, or the bytes of the file after @."""
+    if data is None:
+        return None
+    if data.startswith("@"):
+        try:
+            return Path(data[1:]).expanduser().read_bytes()
+        except OSError as exc:
+            raise bad_input("BAD_INPUT", f"Cannot read {data[1:]}: {type(exc).__name__}.") from None
+    return data.encode("utf-8")
+
+
+# --- request body block: end ---
+
+
 EXAMPLES = (
     ("uv run openapitry.py api.yaml", "list every endpoint and its parameters"),
     ("uv run openapitry.py api.yaml --grep pet", "only endpoints mentioning 'pet'"),
@@ -735,6 +758,7 @@ ERRORS = (
     ("NETWORK", 1, "The call could not be sent.", NETWORK_HINT),
     ("BAD_INPUT", 2, "The server address, a -p value or the --data file cannot be used.",
      "Give OPENAPITRY_BASE (or --base), write -p name=value, and point --data @ at a file."),
+    *REQUEST_BODY_ERRORS,
 )  # fmt: skip
 
 
@@ -886,17 +910,6 @@ def build_url(base: str, endpoint: Endpoint, given: dict[str, str]) -> tuple[str
             query[name] = value
     url = base + path + (f"?{urlencode(query)}" if query else "")
     return url, headers
-
-
-def read_body(data: str | None) -> bytes | None:
-    if data is None:
-        return None
-    if data.startswith("@"):
-        try:
-            return Path(data[1:]).expanduser().read_bytes()
-        except OSError as exc:
-            raise bad_input("BAD_INPUT", f"Cannot read {data[1:]}: {type(exc).__name__}.") from None
-    return data.encode("utf-8")
 
 
 def call(url: str, method: str, body: bytes | None, headers: dict[str, str],

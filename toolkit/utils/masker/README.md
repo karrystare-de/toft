@@ -85,6 +85,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `MISSING_SETTING` | 2 | MASKER_SOURCE is not set, or there is no target. | Set MASKER_SOURCE, and MASKER_TARGET with --target-table or -o FILE. |
 | `BAD_RULE` | 2 | A rule cannot be read or names a column the table does not have. | column=rule in --rule or MASKER_RULES; rules: keep null redact hash partial email fake:KIND shift number. |
 | `BAD_INPUT` | 2 | A table name cannot be read, or the output file exists. | Use schema.table; add --force to overwrite a file. |
+| `BAD_INPUT` | 2 | A table name cannot be read. | Use table, schema.table, or "Mixed Case" in quotes. |
 | `NO_TABLE` | 2 | The target table does not exist. | Add --create. |
 | `NO_TABLE` | 2 | A table does not exist, or this login cannot see it. | Check the name (schema.table) and the grants. |
 | `LOAD_FAILED` | 1 | The target refused a batch; nothing was kept. | The message names the rows; check the column types of the table on MASKER_TARGET. |

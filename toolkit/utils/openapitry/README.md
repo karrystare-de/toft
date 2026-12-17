@@ -86,6 +86,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `HTTP_ERROR` | 1 | The call answered 400 or above. | Read the status and body above. |
 | `NETWORK` | 1 | The call could not be sent. | Check OPENAPITRY_BASE (or --base, or the spec's server), and whether a firewall, proxy or VPN blocks the connection. |
 | `BAD_INPUT` | 2 | The server address, a -p value or the --data file cannot be used. | Give OPENAPITRY_BASE (or --base), write -p name=value, and point --data @ at a file. |
+| `BAD_INPUT` | 2 | The --data @file cannot be read. | Point --data @ at a file that exists, or give the body as text. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |
 | `UNEXPECTED` | 1 | an error no rule knows | the message has the error type |

@@ -911,10 +911,7 @@ def send_smtp(ctx: Ctx, mail: Mail, message: EmailMessage, timeout: float) -> di
 def post(url: str, data: bytes, headers: dict[str, str], timeout: float) -> tuple[int, bytes]:
     request = urllib.request.Request(url, data=data, headers=headers, method="POST")
     try:
-        with open_url(request, timeout) as response:
-            return response.status, response.read()
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.read()
+        return read_url(request, timeout)
     except (urllib.error.URLError, OSError) as exc:
         host = urllib.parse.urlsplit(url).hostname
         raise UtilError(

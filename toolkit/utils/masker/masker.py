@@ -1001,6 +1001,29 @@ VI_CITIES = [("001", "Hà Nội"), ("079", "TP. Hồ Chí Minh"), ("048", "Đà 
 PHONE_PREFIXES = ["032", "035", "038", "070", "077", "081", "086", "090", "091", "096", "098"]
 COMPANY_WORDS = ["Phú Thịnh", "An Phát", "Hưng Long", "Minh Khang", "Tân Việt", "Sao Mai"]
 MST_WEIGHTS = (31, 29, 23, 19, 17, 13, 7, 5, 3)
+# --- typed name block: begin (from template/blocks/typed_name.py; do not edit) ---
+# The block's rows for the carrier's ERRORS table: ERRORS = (..., *TYPED_NAME_ERRORS).
+TYPED_NAME_ERRORS = (
+    ("BAD_INPUT", EXIT_INPUT, "A table name cannot be read.",
+     'Use table, schema.table, or "Mixed Case" in quotes.'),
+)  # fmt: skip
+_PART = r'("[^"]+"|[A-Za-z_][\w$#]*)'
+TYPED_NAME = re.compile(rf"^{_PART}(\.{_PART})?$")
+
+
+def typed_name(name: str, quote: Callable[[str], str]) -> str:
+    """A name the person typed: plain parts left to the database, which folds their case;
+    quoted parts passed through ``quote`` (the database block's quote_ident for the engine)."""
+    if not TYPED_NAME.match(name):
+        raise bad_input("BAD_INPUT", f"Cannot read table name {name!r}.",
+                        'Use table, schema.table, or "Mixed Case" in quotes.')  # fmt: skip
+    parts = re.findall(_PART, name)
+    return ".".join(quote(p[1:-1]) if p.startswith('"') else p for p in parts)
+
+
+# --- typed name block: end ---
+
+
 EXAMPLES = (
     ("uv run masker.py --table crm.customers --auto --dry-run", "see the plan and sample rows"),
     ("uv run masker.py --table crm.customers --auto -o customers_masked.csv", "to a file"),
@@ -1019,9 +1042,8 @@ ERRORS = (
     ("LOAD_FAILED", 1, "The target refused a batch; nothing was kept.",
      "The message names the rows; check the column types of the table on MASKER_TARGET."),
     *db_errors(*EITHER),
+    *TYPED_NAME_ERRORS,
 )  # fmt: skip
-_PART = r'("[^"]+"|[A-Za-z_][\w$#]*)'
-TYPED_NAME = re.compile(rf"^{_PART}(\.{_PART})?$")
 
 
 @dataclass(frozen=True)
@@ -1062,14 +1084,6 @@ def auto_rule(column: str) -> MaskRule | None:
         if re.search(pattern, lowered):
             return parse_rule(rule)
     return None
-
-
-def typed_name(engine: str, name: str) -> str:
-    if not TYPED_NAME.match(name):
-        raise bad_input("BAD_INPUT", f"Cannot read table name {name!r}.",
-                        'Use table, schema.table, or "Mixed Case" in quotes.')  # fmt: skip
-    parts = re.findall(_PART, name)
-    return ".".join(quote_ident(engine, p[1:-1]) if p.startswith('"') else p for p in parts)
 
 
 class Masker:
@@ -1331,7 +1345,7 @@ def work(ctx: Ctx) -> None:
     source, engine = open_database(ctx, env.text("MASKER_SOURCE"),
                                    env.secret("MASKER_SOURCE_PASSWORD"), timeout,
                                    keys=SOURCE_KEYS)  # fmt: skip
-    table = typed_name(engine, args.table)
+    table = typed_name(args.table, lambda part: quote_ident(engine, part))
     cursor = source.cursor()
     ctx.stack.callback(cursor.close)
     cursor.execute(source_query(engine, table, args.where, args.limit))
@@ -1374,7 +1388,7 @@ def work(ctx: Ctx) -> None:
         target, target_engine = open_database(ctx, target_url,
                                               env.secret("MASKER_TARGET_PASSWORD"), timeout,
                                               write=True, keys=TARGET_KEYS)  # fmt: skip
-        target_table = typed_name(target_engine, args.target_table)
+        target_table = typed_name(args.target_table, lambda part: quote_ident(target_engine, part))
         if not table_exists(target, target_table):
             if not args.create:
                 raise bad_input("NO_TABLE", f"{target_table} does not exist on the target.",

@@ -964,6 +964,29 @@ def open_database(
 
 
 FORMATS = ("csv", "parquet", "jsonl")
+# --- typed name block: begin (from template/blocks/typed_name.py; do not edit) ---
+# The block's rows for the carrier's ERRORS table: ERRORS = (..., *TYPED_NAME_ERRORS).
+TYPED_NAME_ERRORS = (
+    ("BAD_INPUT", EXIT_INPUT, "A table name cannot be read.",
+     'Use table, schema.table, or "Mixed Case" in quotes.'),
+)  # fmt: skip
+_PART = r'("[^"]+"|[A-Za-z_][\w$#]*)'
+TYPED_NAME = re.compile(rf"^{_PART}(\.{_PART})?$")
+
+
+def typed_name(name: str, quote: Callable[[str], str]) -> str:
+    """A name the person typed: plain parts left to the database, which folds their case;
+    quoted parts passed through ``quote`` (the database block's quote_ident for the engine)."""
+    if not TYPED_NAME.match(name):
+        raise bad_input("BAD_INPUT", f"Cannot read table name {name!r}.",
+                        'Use table, schema.table, or "Mixed Case" in quotes.')  # fmt: skip
+    parts = re.findall(_PART, name)
+    return ".".join(quote(p[1:-1]) if p.startswith('"') else p for p in parts)
+
+
+# --- typed name block: end ---
+
+
 EXAMPLES = (
     ("uv run loadtable.py customers.csv --table stg.customers --dry-run", "check, write nothing"),
     ("uv run loadtable.py customers.csv --table stg.customers --create", "create if missing"),
@@ -980,9 +1003,8 @@ ERRORS = (
     ("LOAD_FAILED", 1, "The database refused a batch; nothing was kept.",
      "The message names the batch's first line; fix the value or the column type."),
     *DB_ERRORS,
+    *TYPED_NAME_ERRORS,
 )  # fmt: skip
-_PART = r'("[^"]+"|[A-Za-z_][\w$#]*)'
-TYPED_NAME = re.compile(rf"^{_PART}(\.{_PART})?$")
 # DuckDB type -> column type per engine; {n} is the longest text, {p},{s} a decimal's size.
 TYPE_MAP = {
     "BOOLEAN": {"oracle": "NUMBER(1)", "postgres": "boolean", "mysql": "tinyint(1)",
@@ -1010,15 +1032,6 @@ class FileColumn:
     name: str
     duck_type: str
     longest: int = 0
-
-
-def typed_name(engine: str, name: str) -> str:
-    """A name the person typed: plain parts left to the database, quoted parts re-quoted."""
-    if not TYPED_NAME.match(name):
-        raise bad_input("BAD_INPUT", f"Cannot read table name {name!r}.",
-                        'Use table, schema.table, or "Mixed Case" in quotes.')  # fmt: skip
-    parts = re.findall(_PART, name)
-    return ".".join(quote_ident(engine, p[1:-1]) if p.startswith('"') else p for p in parts)
 
 
 def kind_of(path: Path, fmt: str | None) -> str:
@@ -1214,7 +1227,7 @@ def work(ctx: Ctx) -> None:
     total = int(duck.execute("SELECT count(*) FROM src").fetchall()[0][0])
     con, engine = open_database(ctx, env.text("LOADTABLE_URL"), env.secret("LOADTABLE_PASSWORD"),
                                 env.seconds("LOADTABLE_TIMEOUT", 15.0), write=True)  # fmt: skip
-    table = typed_name(engine, args.table)
+    table = typed_name(args.table, lambda part: quote_ident(engine, part))
     existing = table_columns(con, engine, table)
     mapping = parse_map(args.map or [])
     keep, names = match_columns(file_cols, existing, mapping, args.skip_extra)

@@ -718,6 +718,26 @@ import ipaddress  # noqa: E402
 import urllib.error  # noqa: E402
 import urllib.request  # noqa: E402
 
+# --- quoted login block: begin (from template/blocks/quoted_login.py; do not edit) ---
+
+
+def quoted_login(url: str) -> str:
+    """``url`` with its user and password percent-encoded; unchanged when it has no login.
+    The login runs to the last @ a host follows (kit_util's url_login)."""
+    login, bare = url_login(url)
+    if not login:
+        return url
+    scheme, _, rest = bare.partition("://")
+    user, colon, password = login.partition(":")
+    login = quote(unquote(user), safe="") + (
+        ":" + quote(unquote(password), safe="") if colon else ""
+    )
+    return f"{scheme}://{login}@{rest}"
+
+
+# --- quoted login block: end ---
+
+
 EXAMPLES = (
     ("uv run proxycheck.py https://api.example.com/", "which path a URL takes, and both tried"),
     ("uv run proxycheck.py", "proxy settings and egress IPs only"),
@@ -798,13 +818,15 @@ def bypass_entry(host: str, port: int, no_proxy: str) -> str | None:
 
 
 def proxy_url(raw: str, report: Report) -> str:
-    parts = urlsplit(raw if "://" in raw else f"http://{raw}")
+    """The proxy as urllib takes it, its login percent-encoded; the password is a secret."""
+    url = quoted_login(raw if "://" in raw else f"http://{raw}")
+    parts = urlsplit(url)
     if not parts.hostname:
         raise bad_input("BAD_SETTING", "The proxy setting has no host.")
     if parts.password:
+        report.add_secret(unquote(parts.password))
         report.add_secret(parts.password)
-        report.add_secret(quote(unquote(parts.password), safe=""))
-    return parts.geturl()
+    return url
 
 
 def shown(url: str) -> str:
@@ -877,12 +899,15 @@ def show_settings(environ: Mapping[str, str], report: Report) -> None:
     for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"):
         value = environ.get(name.lower()) or environ.get(name)
         if value:
-            report.say(f"{name:<12} {shown(value) if name != 'NO_PROXY' else value}")
+            report.say(f"{name:<12} {shown(quoted_login(value)) if name != 'NO_PROXY' else value}")
 
 
 def work(ctx: Ctx) -> None:
     env, args, report, environ = ctx.env, ctx.args, ctx.report, ctx.environ
     target = args.url or env.text("PROXYCHECK_URL")
+    for secret in embedded_secrets(target):
+        report.add_secret(secret)
+    target = url_login(target)[1]  # a login in the URL is not sent; its @ and / are not the host's
     timeout = env.seconds("PROXYCHECK_TIMEOUT", 10.0)
     context = ssl_context(env)
     for name in (
