@@ -718,3 +718,72 @@ jobs:
           # Standalone Pulsar runs without a login, so there is no wrong password to try.
           PULSAR_WRITE_TEST=1 LIVE_WAIT=180 bash toolkit/template/live.sh pulsar 0 --all
           PULSAR_TOPIC=persistent://nope/default/kit bash toolkit/template/live.sh pulsar 2
+
+  compute:
+    name: Toolkit live runs (Spark and Flink)
+    needs: changes
+    if: contains(needs.changes.outputs.live, ' compute ')
+    runs-on: ubuntu-latest
+    # These services run without a login, so there is no wrong password to try.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # See the changes job: actions/checkout cannot fetch a SHA-256 repository.
+      - name: Checkout (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth=1 --no-tags origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Start Spark and Flink
+        run: |
+          # These take commands and a shared network, which `services:` cannot set, so they run
+          # here. The Spark Connect server matches the pyspark-client release the tool resolves.
+          docker network create compute
+          docker run -d --network compute --name sm -p 8080:8080 apache/spark:3.5.5 \
+            /opt/spark/bin/spark-class org.apache.spark.deploy.master.Master
+          docker run -d --network compute apache/spark:3.5.5 \
+            /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker spark://sm:7077
+          docker run -d -p 18080:18080 -e SPARK_HISTORY_OPTS=-Dspark.history.fs.logDirectory=file:/tmp \
+            apache/spark:3.5.5 /opt/spark/bin/spark-class org.apache.spark.deploy.history.HistoryServer
+          docker run -d -p 15002:15002 apache/spark:4.3.0 /opt/spark/bin/spark-submit \
+            --class org.apache.spark.sql.connect.service.SparkConnectServer \
+            --conf spark.connect.grpc.binding.port=15002
+          docker run -d --network compute --name fjm -p 8081:8081 \
+            -e FLINK_PROPERTIES="jobmanager.rpc.address: fjm" flink:1.20.6 jobmanager
+          docker run -d --network compute -e FLINK_PROPERTIES="jobmanager.rpc.address: fjm
+          taskmanager.numberOfTaskSlots: 2" flink:1.20.6 taskmanager
+          docker run -d --network compute -p 8083:8083 -e FLINK_PROPERTIES="jobmanager.rpc.address: fjm
+          rest.address: fjm
+          sql-gateway.endpoint.rest.address: 0.0.0.0" flink:1.20.6 bin/sql-gateway.sh start-foreground
+      - name: Spark (REST)
+        run: |
+          SPARK_URL=http://127.0.0.1:8080 LIVE_WAIT=90 bash toolkit/template/live.sh spark 0 --all
+          SPARK_MODE=history SPARK_URL=http://127.0.0.1:18080 LIVE_WAIT=90 \
+            bash toolkit/template/live.sh spark 0 --all
+          SPARK_URL=http://127.0.0.1:18080 bash toolkit/template/live.sh spark 2
+      - name: Spark Connect
+        env:
+          SPARK_CONNECT_HOST: 127.0.0.1
+        run: |
+          SPARK_CONNECT_TIMEOUT=10 LIVE_WAIT=120 bash toolkit/template/live.sh sparkconnect 0
+          bash toolkit/template/live.sh sparkconnect 0 --all
+          SPARK_CONNECT_TLS=1 bash toolkit/template/live.sh sparkconnect 2
+          SPARK_CONNECT_DATABASE=nope bash toolkit/template/live.sh sparkconnect 2
+      - name: Flink
+        env:
+          FLINK_URL: http://127.0.0.1:8081
+        run: |
+          # The SQL test needs the task manager and the gateway, so it waits for both.
+          FLINK_SQL_GATEWAY_URL=http://127.0.0.1:8083 FLINK_SQL_TEST=1 LIVE_WAIT=180 \
+            bash toolkit/template/live.sh flink 0 --all
+          FLINK_URL=http://127.0.0.1:8083 bash toolkit/template/live.sh flink 2

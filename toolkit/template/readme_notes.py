@@ -120,6 +120,13 @@ NOTES: dict[str, list[str]] = {
         "such as `mail.example.com`) to skip it.",
         "**Read-only:** the inbox is opened and counted, never changed.",
     ],
+    "flink": [
+        "**Which port?** The JobManager REST API (8081). On YARN or Kubernetes use the proxied "
+        "URL that the Flink UI shows.",
+        "**SQL Gateway** (8083) is optional; with `FLINK_SQL_TEST=1` it opens a session, runs "
+        "`SELECT 1` and closes the session.",
+        "**401/403 behind Knox or a gateway:** set `FLINK_AUTH` and its user or token.",
+    ],
     "ftp": [
         "**Default is explicit FTPS** (`AUTH TLS` on port 21). Implicit FTPS uses port 990.",
         "**Plain FTP with a password is refused** unless `FTP_ALLOW_PLAIN=1`, because the "
@@ -360,6 +367,20 @@ NOTES: dict[str, list[str]] = {
         "programmatic access token. Accounts with MFA enforced reject plain passwords.",
         "**Network policies** reject unknown client IPs with error 390422.",
         "**Warehouse:** `SELECT 1` needs no running warehouse.",
+    ],
+    "spark": [
+        "**Three targets:** the standalone master UI/REST (8080), the history server (18080, "
+        "also for Spark on YARN) or Livy (8998).",
+        "**Livy session test** (`SPARK_SESSION_TEST=1`) starts a session, runs `1 + 1` and "
+        "deletes it; it can take minutes and uses cluster resources.",
+        "**Knox and EMR:** set the gateway URL and the login it expects (basic or Kerberos).",
+    ],
+    "sparkconnect": [
+        "**`sc://host:15002`** is the default Spark Connect port; Databricks endpoints need "
+        "TLS, a token and the cluster id header.",
+        "**Linux packages need glibc 2.28+** because of the gRPC and Arrow wheels.",
+        "**Version skew:** the client is Spark 4; older Spark 3.4/3.5 servers may refuse "
+        "newer plans.",
     ],
     "sqlite": [
         "**Read-only:** the file is opened with `mode=ro`, so nothing changes.",

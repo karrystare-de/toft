@@ -262,6 +262,14 @@ Also covers columns):
 | `memcached` | one or more servers, TLS and login optional, stats, memory, hit rate, optional write test | ElastiCache for Memcached |
 | `zookeeper` | ensemble session (TLS, digest or SASL), znode read, children and ACL, server version and mode, optional ephemeral write test | |
 
+### Compute
+
+| Tool | Probes | Also covers |
+|---|---|---|
+| `spark` | standalone master, history server or Livy REST API (none, basic, bearer or Kerberos login); workers, cores, applications, sessions; optional Livy session test | Spark on YARN (history server), Apache Knox, Amazon EMR (Livy) |
+| `sparkconnect` | Spark Connect (`sc://`) with TLS, token and headers; `SELECT 1`, catalog and database, visible catalogs and databases | Databricks Connect endpoints, Spark 4 servers |
+| `flink` | JobManager REST API (TLS, mutual TLS, basic or bearer); version, task managers, free slots, jobs; SQL Gateway, optional `SELECT 1` | Flink on YARN or Kubernetes |
+
 ## Utilities
 
 Utilities ship the same way (`kit bundle <name>`). Each has a shape: **oneshot** (input in,
