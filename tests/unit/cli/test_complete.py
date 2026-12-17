@@ -13,11 +13,12 @@ from pathlib import Path
 import pytest
 
 from toft import modules
+from toft.contracts import ExecutionResult
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.dispatch import ModuleSpec, Shortcut
+from toft.dispatch import ModuleSpec, RunLog, RunStart, Shortcut
 
-from .conftest import DEMO, fill_shortcut
+from .conftest import DEMO, MANAGING, fill_shortcut
 
 
 @pytest.fixture
@@ -93,26 +94,33 @@ def test_a_shortcut_is_offered_where_it_is_filled(acme, complete, monkeypatch):
     assert "@last" not in complete("tenant", "show", "")  # it names no tenant
 
 
+class Store:
+    """A run store that keeps the operations it is told of, and no log."""
+
+    max_log_bytes = 0
+
+    def __init__(self) -> None:
+        self.operations: list[str] = []
+
+    def started(self, run: RunStart) -> None:
+        self.operations.append(run.operation)
+
+    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None:
+        pass
+
+    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None:
+        pass
+
+
 def test_completion_records_no_run_and_writes_nothing(acme, complete, monkeypatch, tmp_path):
-    kept: list[str] = []
-
-    class Store:
-        def started(self, **run) -> None:
-            kept.append(run["operation"])
-
-        def finished(self, result) -> None:
-            pass
-
-        def cancelled(self, run_id, reason) -> None:
-            pass
-
-    history = ModuleSpec("history", ModuleConfig, (), run_store=lambda tenant: Store())
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, DEMO, history), raising=False)
+    store = Store()
+    history = ModuleSpec("history", ModuleConfig, (), run_store=lambda tenant, config: store)
+    monkeypatch.setattr(modules, "MODULES", (*MANAGING, DEMO, history), raising=False)
     home = tmp_path / "toft_home"
     before = sorted(p.relative_to(home).as_posix() for p in home.rglob("*"))
     for words in (("",), ("tenant", "show", ""), ("--tenant", ""), ("demo", "say", "--table", "")):
         complete(*words)
-    assert kept == []
+    assert store.operations == []
     assert sorted(p.relative_to(home).as_posix() for p in home.rglob("*")) == before
 
 

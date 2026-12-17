@@ -3,7 +3,6 @@ no tenant."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -13,9 +12,10 @@ from toft import modules
 from toft.contracts import ErrorCategory, ExecutionResult
 from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
-from toft.dispatch import ModuleSpec
+from toft.core.tenant import TenantContext
+from toft.dispatch import ModuleSpec, RunLog, RunStart
 
-from .conftest import PROBE
+from .conftest import MANAGING, PROBE
 
 
 def fails(result: ExecutionResult, code: str) -> None:
@@ -134,30 +134,34 @@ def test_without_personal_a_read_of_it_is_not_found(home):
 
 
 class Store:
-    def __init__(self, tenant: str) -> None:
-        self.tenant, self.operations = tenant, []
+    """A run store that keeps the operations it is told of, and no log."""
 
-    def started(self, **run) -> None:
-        self.operations.append(run["operation"])
+    max_log_bytes = 0
 
-    def finished(self, result) -> None:
+    def __init__(self) -> None:
+        self.operations: list[str] = []
+
+    def started(self, run: RunStart) -> None:
+        self.operations.append(run.operation)
+
+    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None:
         pass
 
-    def cancelled(self, run_id, reason) -> None:
+    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None:
         pass
 
 
 @pytest.fixture
-def stores(monkeypatch) -> Iterator[dict[str, Store]]:
+def stores(monkeypatch) -> dict[str, Store]:
     """A module that keeps run history, one store per tenant it is asked for."""
     made: dict[str, Store] = {}
 
-    def store_for(tenant) -> Store:
-        return made.setdefault(tenant.name, Store(tenant.name))
+    def store_for(tenant: TenantContext, config: ModuleConfig) -> Store:
+        return made.setdefault(tenant.name, Store())
 
     history = ModuleSpec("history", ModuleConfig, (), run_store=store_for)
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, PROBE, history), raising=False)
-    yield made
+    monkeypatch.setattr(modules, "MODULES", (*MANAGING, PROBE, history), raising=False)
+    return made
 
 
 def test_a_read_of_personal_is_recorded_in_the_tenants_history_never_personals(home, stores):

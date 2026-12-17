@@ -490,7 +490,7 @@ def test_a_failing_run_store_never_fails_the_run_and_says_so(tenant, store):
 
 
 def test_a_busy_run_history_says_another_process_holds_it(tenant, store):
-    def busy(**run):
+    def busy(run):
         raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "busy", "wait")
 
     store.started = busy
@@ -501,11 +501,11 @@ def test_a_busy_run_history_says_another_process_holds_it(tenant, store):
 def test_finishing_a_run_is_tried_twice(tenant, store):
     finished = store.finished
 
-    def flaky(result):
+    def flaky(result, **log):
         if store.events[-1][0] != "retry":
             store.events.append(("retry",))
             raise OSError("blip")
-        finished(result)
+        finished(result, **log)
 
     store.finished = flaky
     res = make(tenant, store).dispatch("a.echo", name="x")
