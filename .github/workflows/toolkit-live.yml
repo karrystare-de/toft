@@ -2,17 +2,20 @@ name: Toolkit live runs
 
 # Runs kits as a user would (`uv run <kit>.py`) against disposable service containers: for a
 # tool, the login must pass with --all (exit 0) and a wrong password must exit 3. Utilities
-# that talk to a service run here too. Runs when kits, their template or this workflow change,
-# or by hand (Actions -> Toolkit live runs).
+# that talk to a service run here too. Runs when kits, their template, a live test server
+# (toolkit/tests/live_*.py) or this workflow change, or by hand (Actions -> Toolkit live runs).
 #
 # The `changes` job asks template/changed_items.py which live jobs to run: the jobs that run a
-# changed kit, the jobs whose own steps changed, and all of them when shared kit code or
-# template/live.sh changed. Each live job, one per family of services, is added with its kits:
-# it says `needs: changes`, runs only when picked
-# (`if: contains(needs.changes.outputs.live, ' <job> ')`), checks out the repository with plain
-# git like the changes job, sets up uv like the main CI, and runs each kit through
-# `bash toolkit/template/live.sh <kit> <expected exit> [args...]` with its settings in `env`;
-# for a service that is still starting, `LIVE_WAIT=<seconds>` before it retries until then.
+# changed kit, the jobs whose own steps changed or name a changed file, and all of them when
+# shared kit code or template/live.sh changed. A helper a step needs (a demo file, a bucket, a
+# test server) runs through template/with_deps.py with the releases its kit asks for.
+#
+# Each live job, one per family of services, is added with its kits: it says `needs: changes`,
+# runs only when picked (`if: contains(needs.changes.outputs.live, ' <job> ')`), checks out the
+# repository with plain git like the changes job, sets up uv like the main CI, and runs each kit
+# through `bash toolkit/template/live.sh <kit> <expected exit> [args...]` with its settings in
+# `env`; for a service that is still starting, `LIVE_WAIT=<seconds>` before it retries until
+# then.
 on:
   workflow_dispatch:
   push:
@@ -21,6 +24,7 @@ on:
       - "toolkit/tools/**"
       - "toolkit/utils/**"
       - "toolkit/template/**"
+      - "toolkit/tests/live_*.py"
       - ".github/workflows/toolkit-live.yml"
       - ".github/scripts/ci_changes.py"
   pull_request:
@@ -28,6 +32,7 @@ on:
       - "toolkit/tools/**"
       - "toolkit/utils/**"
       - "toolkit/template/**"
+      - "toolkit/tests/live_*.py"
       - ".github/workflows/toolkit-live.yml"
       - ".github/scripts/ci_changes.py"
 
@@ -166,11 +171,8 @@ jobs:
           python3 -c "import sqlite3; sqlite3.connect('$RUNNER_TEMP/demo.db').execute('create table t(a)')"
           SQLITE_PATH="$RUNNER_TEMP/demo.db" bash toolkit/template/live.sh sqlite 0 --all
           # The demo file is made with the duckdb release the tool itself asks for.
-          duckdb=$(python3 -c 'import sys, tomllib
-          print(tomllib.load(sys.stdin.buffer)["project"]["dependencies"][0])' \
-            < toolkit/tools/duckdb/pyproject.toml)
-          (cd "$RUNNER_TEMP" && uv run -q --no-project --with "$duckdb" python -c \
-            "import duckdb; duckdb.connect('demo.duckdb').execute('create table t(a int)')")
+          python3 toolkit/template/with_deps.py duckdb python -c \
+            "import duckdb; duckdb.connect('$RUNNER_TEMP/demo.duckdb').execute('create table t(a int)')"
           DUCKDB_PATH="$RUNNER_TEMP/demo.duckdb" bash toolkit/template/live.sh duckdb 0 --all
       - name: ClickHouse
         env:
@@ -397,13 +399,10 @@ jobs:
           # lists the buckets: that waits for the server.
           S3_BUCKET= LIVE_WAIT=60 bash toolkit/template/live.sh s3 0
           # The demo bucket is made with the boto3 release the tool itself asks for.
-          boto3=$(python3 -c 'import sys, tomllib
-          print(tomllib.load(sys.stdin.buffer)["project"]["dependencies"][0])' \
-            < toolkit/tools/s3/pyproject.toml)
-          (cd "$RUNNER_TEMP" && uv run -q --no-project --with "$boto3" python -c \
+          python3 toolkit/template/with_deps.py s3 python -c \
             "import os, boto3; boto3.client('s3', endpoint_url=os.environ['S3_ENDPOINT'],
           aws_access_key_id=os.environ['S3_ACCESS_KEY_ID'], region_name=os.environ['S3_REGION'],
-          aws_secret_access_key=os.environ['S3_SECRET_ACCESS_KEY']).create_bucket(Bucket='demo')")
+          aws_secret_access_key=os.environ['S3_SECRET_ACCESS_KEY']).create_bucket(Bucket='demo')"
           S3_BUCKET=demo S3_WRITE_TEST=1 bash toolkit/template/live.sh s3 0 --all
           S3_BUCKET=demo S3_SECRET_ACCESS_KEY=wrong bash toolkit/template/live.sh s3 3
           S3_BUCKET=missing bash toolkit/template/live.sh s3 2
@@ -530,10 +529,10 @@ jobs:
           openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost \
             -addext subjectAltName=DNS:localhost \
             -keyout "$RUNNER_TEMP/grpc.key" -out "$RUNNER_TEMP/grpc.pem" 2> /dev/null
-          server="uv run -q --no-project --with grpcio --with grpcio-health-checking"
-          server="$server --with grpcio-reflection"
-          $server python toolkit/tests/live_grpc_server.py 50051 &
-          $server python toolkit/tests/live_grpc_server.py 50052 \
+          # The test servers run with the grpcio releases the tool itself asks for.
+          server="python3 toolkit/template/with_deps.py grpc python"
+          $server toolkit/tests/live_grpc_server.py 50051 &
+          $server toolkit/tests/live_grpc_server.py 50052 \
             --tls "$RUNNER_TEMP/grpc.pem" "$RUNNER_TEMP/grpc.key" --token kit-token &
           GRPC_TARGET=127.0.0.1:50051 GRPC_TLS=0 LIVE_WAIT=90 \
             bash toolkit/template/live.sh grpc 0 --all

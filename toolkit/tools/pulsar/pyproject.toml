@@ -11,5 +11,8 @@ package = false
 title = "Apache Pulsar connection probe"
 summary = "TLS; token, OAuth 2, basic or client certificate login; topic lookup; admin API facts and namespace permissions. Optional produce and read-back test."
 engine = "pulsar"
+# pulsar-client's Linux wheels after 3.6 need glibc 2.28+ (manylinux_2_28); on manylinux2014
+# the bundle would fall back to 3.6.1, not the 3.13 that Windows and the live run get.
+glibc = "2.28"
 script = "pulsar.py"
 tags = ["messaging", "connection", "pulsar"]

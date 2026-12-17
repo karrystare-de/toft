@@ -11,7 +11,7 @@ import json
 import pytest
 
 from toft_kit.cli import main
-from tool_harness import TOOLKIT_DIR, load_script, run_json
+from tool_harness import TOOLKIT_DIR, load_script, refuse_network, run_json
 
 OTHER_TOOLS = {
     "files": {"sftp", "ftp", "smb", "s3", "azureblob", "gcs", "webhdfs"},
@@ -51,32 +51,12 @@ def test_kit_list_finds_each_tool_under_its_tag(tag, capsys, monkeypatch):
     assert {kit["name"] for kit in kits if kit["kind"] == "tool"} == OTHER_TOOLS[tag]
 
 
-def _refused(monkeypatch, module) -> list[tuple[str, int]]:
-    """Refuse every TCP connection of ``module``; return the addresses it tried."""
-    tried: list[tuple[str, int]] = []
-
-    def connect(address, timeout=None):
-        tried.append(address)
-        raise ConnectionRefusedError("refused")
-
-    monkeypatch.setattr(module.socket, "create_connection", connect)
-    return tried
-
-
-def _proxy_environment(monkeypatch, **values: str) -> None:
-    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"):
-        monkeypatch.delenv(name, raising=False)
-        monkeypatch.delenv(name.lower(), raising=False)
-    for name, value in values.items():
-        monkeypatch.setenv(name, value)
-
-
 @pytest.mark.parametrize("tool", sorted(HTTP_TOOLS))
 def test_an_http_tool_goes_through_https_proxy(tool, monkeypatch, tmp_path):
     module = load_script(tool)
     monkeypatch.setattr(module, "DEFAULT_ENV", tmp_path / "none")
-    _proxy_environment(monkeypatch, HTTPS_PROXY=f"http://{PROXY}")
-    tried = _refused(monkeypatch, module)
+    monkeypatch.setenv("HTTPS_PROXY", f"http://{PROXY}")  # conftest clears the runner's
+    tried = refuse_network(monkeypatch, module)
     got, data = run_json(module, HTTP_TOOLS[tool], object())
     assert (got, data["error"]["code"]) == (1, "PROXY_UNREACHABLE"), data
     assert tried == [("proxy.example", 3128)]
@@ -86,8 +66,9 @@ def test_an_http_tool_goes_through_https_proxy(tool, monkeypatch, tmp_path):
 def test_an_http_tool_goes_direct_for_a_host_in_no_proxy(tool, monkeypatch, tmp_path):
     module = load_script(tool)
     monkeypatch.setattr(module, "DEFAULT_ENV", tmp_path / "none")
-    _proxy_environment(monkeypatch, HTTPS_PROXY=f"http://{PROXY}", NO_PROXY=HOST)
-    tried = _refused(monkeypatch, module)
+    monkeypatch.setenv("HTTPS_PROXY", f"http://{PROXY}")
+    monkeypatch.setenv("NO_PROXY", HOST)
+    tried = refuse_network(monkeypatch, module)
     got, data = run_json(module, HTTP_TOOLS[tool], object())
     assert (got, data["error"]["code"]) == (1, "TCP_FAILED"), data
     assert {host for host, _ in tried} == {HOST}

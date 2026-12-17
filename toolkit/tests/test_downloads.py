@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import gzip
 import hashlib
 import io
 import sys
 import tarfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -18,18 +20,19 @@ NEEDS_SYMLINKS = pytest.mark.skipif(
 
 
 def _uv_archive(url: str) -> bytes:
+    """The same bytes on every call: no header carries the current time."""
     if url.endswith(".zip"):
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as z:
-            z.writestr("uv.exe", b"MZ fake uv")
+            z.writestr(zipfile.ZipInfo("uv.exe", date_time=(2020, 1, 1, 0, 0, 0)), b"MZ fake uv")
         return buf.getvalue()
     buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+    with tarfile.open(fileobj=buf, mode="w") as tar:
         data = b"#!/bin/sh\necho fake uv\n"
-        info = tarfile.TarInfo("uv-x86_64-unknown-linux-gnu/uv")
+        info = tarfile.TarInfo("uv-x86_64-unknown-linux-gnu/uv")  # mtime 0
         info.size, info.mode = len(data), 0o755
         tar.addfile(info, io.BytesIO(data))
-    return buf.getvalue()
+    return gzip.compress(buf.getvalue(), mtime=0)
 
 
 class FakeFetch:
@@ -95,6 +98,17 @@ def test_cache_dir_default_elsewhere(monkeypatch, tmp_path):
     assert default_cache_dir() == tmp_path / "home" / ".cache" / "toft-kit"
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
     assert default_cache_dir() == tmp_path / "xdg" / "toft-kit"
+
+
+@pytest.mark.parametrize("url", ["uv-x86_64-unknown-linux-gnu.tar.gz", "uv-x86_64.zip"])
+def test_the_fake_uv_archive_does_not_depend_on_the_clock(url, monkeypatch):
+    """FakeFetch builds the archive once for its .sha256 and again for the download: bytes
+    that carry the time (gzip and zip headers) fail the checksum when a second passes between
+    the two, as under a loaded xdist worker."""
+    before = _uv_archive(url)
+    later = time.time() + 3600
+    monkeypatch.setattr(time, "time", lambda: later)
+    assert _uv_archive(url) == before
 
 
 def test_uv_binary_downloads_once_and_verifies_checksum(tmp_path):

@@ -105,6 +105,18 @@ def no_network(monkeypatch: Any, module: types.ModuleType) -> None:
     monkeypatch.setattr(module.socket, "create_connection", lambda *a, **k: _Sock())
 
 
+def refuse_network(monkeypatch: Any, module: types.ModuleType) -> list[tuple[str, int]]:
+    """Refuse every TCP connection of ``module``; return the addresses it tried, in order."""
+    tried: list[tuple[str, int]] = []
+
+    def connect(address: tuple[str, int], timeout: float | None = None) -> Any:
+        tried.append(address)
+        raise ConnectionRefusedError("refused")
+
+    monkeypatch.setattr(module.socket, "create_connection", connect)
+    return tried
+
+
 def run_json(module: types.ModuleType, env: dict, driver: Any = None, *argv: str) -> tuple:
     """Run a tool's main with --json; return (exit code, parsed report)."""
     import contextlib

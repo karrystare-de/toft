@@ -127,6 +127,23 @@ def test_ftp_implicit_and_plain(monkeypatch, tmp_path):
     assert any("unencrypted" in w for w in data["warnings"])
 
 
+@pytest.mark.parametrize(
+    ("env", "code"),
+    [
+        ({}, "MISSING_SETTING"),
+        ({"FTP_HOST": "<host>"}, "PLACEHOLDER_SETTING"),
+        (FTP_ENV | {"FTP_TLS": "maybe"}, "BAD_SETTING"),
+        (FTP_ENV | {"FTP_PORT": "0"}, "BAD_SETTING"),
+    ],
+)
+def test_ftp_bad_or_missing_settings(env, code, monkeypatch, tmp_path):
+    isolate(monkeypatch, ftp, tmp_path)
+    driver = ftp_driver()
+    got, data = run_json(ftp, env, driver)
+    assert (got, data["error"]["code"]) == (2, code), data
+    assert driver.calls == []
+
+
 def test_ftp_writes_nothing_by_default(monkeypatch, tmp_path):
     driver = ftp_driver()
     writes_nothing_case(

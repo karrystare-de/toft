@@ -1,7 +1,9 @@
 """A gRPC server for the toolkit live runs: health and reflection, optional TLS and token.
 
-    uv run --no-project --with grpcio --with grpcio-health-checking --with grpcio-reflection \
-        python live_grpc_server.py PORT [--tls CERT KEY] [--token TOKEN]
+    python3 toolkit/template/with_deps.py grpc \
+        python toolkit/tests/live_grpc_server.py PORT [--tls CERT KEY] [--token TOKEN]
+
+with_deps.py runs it with the grpcio releases the grpc tool asks for.
 """
 
 from __future__ import annotations

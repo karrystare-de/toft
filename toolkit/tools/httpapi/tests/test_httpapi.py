@@ -224,19 +224,6 @@ def test_api_kerberos_without_gssapi(monkeypatch, tmp_path):
     assert got == 4 and "uv run --with requests-gssapi httpapi.py" in data["error"]["hint"]
 
 
-def test_api_goes_through_https_proxy_unless_no_proxy(monkeypatch, tmp_path):
-    for name in ("HTTP_PROXY", "http_proxy", "https_proxy", "NO_PROXY", "no_proxy"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.corp:3128")
-    got, data = run(httpapi, API_ENV, api_driver(), monkeypatch, tmp_path)
-    assert got == 0, data
-    assert steps(data)["network"] == "via proxy proxy.corp:3128 (direct check skipped)"
-    monkeypatch.setenv("NO_PROXY", "api.example")
-    got, data = run(httpapi, API_ENV, api_driver(), monkeypatch, tmp_path)
-    assert got == 0, data
-    assert steps(data)["network"] == "api.example:443 reachable"
-
-
 BASIC_ENV = API_ENV | {"API_AUTH": "basic", "API_USER": "kit", "API_PASSWORD": SECRET}
 RULE_CASES = [
     ("SSLError: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed", "TLS_FAILED", 2),

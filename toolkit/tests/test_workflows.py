@@ -109,6 +109,7 @@ PROBES = [
     "toolkit/tools/demo/demo.py",
     "toolkit/utils/gizmo/gizmo.py",
     "toolkit/template/live.sh",
+    "toolkit/tests/live_grpc_server.py",
     "toolkit/uv.lock",
     ".github/workflows/toolkit.yml",
     ".github/workflows/toolkit-live.yml",
@@ -179,12 +180,16 @@ def test_live_ci_runs_for_kits_their_template_and_itself():
         "toolkit/tools/**",
         "toolkit/utils/**",
         "toolkit/template/**",
+        "toolkit/tests/live_*.py",
         ".github/workflows/toolkit-live.yml",
         SCOPE_SCRIPT,
     ]
     for event in ("push", "pull_request"):
         assert _trigger_paths(text, event) == expected
     assert "--live-workflow .github/workflows/toolkit-live.yml" in text
+    # Every live test server is named by a job, so a change to it runs that job.
+    for server in (TOOLKIT_DIR / "tests").glob("live_*.py"):
+        assert f"toolkit/tests/{server.name}" in text, server.name
     jobs = ci.live_jobs(text)
     assert "changes" in jobs
     # Every other job is a live job: it waits for the pick and runs only when picked.
@@ -192,6 +197,36 @@ def test_live_ci_runs_for_kits_their_template_and_itself():
         if name not in ("", "changes"):
             assert "needs: changes" in body and f"' {name} '" in body, name
             assert "toolkit/template/live.sh" in body, name
+
+
+def test_live_helpers_get_their_packages_from_the_kit():
+    """A demo file, bucket or test server is made with the releases the kit asks for, through
+    template/with_deps.py, not a pasted pyproject reader or an unpinned --with."""
+    text = _text(LIVE_YML)
+    assert "tomllib" not in text
+    assert re.findall(r"--with \S+", text) == []
+    for kit in ("duckdb", "s3", "grpc"):
+        assert f"python3 toolkit/template/with_deps.py {kit} " in text, kit
+
+
+# -- template/with_deps.py ---------------------------------------------------------------
+
+with_deps = load_path("kit_workflows_with_deps", TOOLKIT_DIR / "template" / "with_deps.py")
+
+
+def test_with_deps_runs_a_command_with_the_kits_own_dependencies():
+    assert with_deps.command("s3", ["python", "-c", "1"]) == [
+        "uv", "run", "-q", "--no-project", "--with", "boto3>=1.34,<2", "python", "-c", "1"
+    ]  # fmt: skip
+    grpc = with_deps.command("grpc", ["python", "server.py"])
+    assert grpc.count("--with") == 3 and "grpcio-reflection>=1.66,<2" in grpc
+
+
+def test_with_deps_refuses_an_unknown_kit_and_a_missing_command(capsys):
+    with pytest.raises(SystemExit) as err:
+        with_deps.command("nosuchkit", ["python"])
+    assert "nosuchkit" in str(err.value)
+    assert with_deps.main(["s3"]) == 2 and "with_deps.py" in capsys.readouterr().err
 
 
 # -- template/live.sh ----------------------------------------------------------------------

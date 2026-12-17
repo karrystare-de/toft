@@ -38,7 +38,7 @@ It is one of toft's instant toolkit's tools: a folder with this README, `.env`, 
 
    Add flags after the command, for example `./run.sh --all` or `uv run pulsar.py --json`.
 
-Linux bundles need glibc 2.17 or newer (RHEL 7 and later). Alpine is not supported.
+Linux bundles need glibc 2.28 or newer (RHEL 8, Ubuntu 20.04 and later), because the driver ships no older wheels.
 
 ## Settings (.env)
 

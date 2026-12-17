@@ -12,6 +12,7 @@ consistent, and tell CI what a change touches.
 | `readme_notes.py` | The first notes for each kit, used only when a README has no notes section yet. | not directly |
 | `changed_items.py` | Which kits a change touches, so CI tests and bundles only those; with `--live-workflow`, which live jobs to run. | by CI: `python3 toolkit/template/changed_items.py --base <sha> --head HEAD` |
 | `live.sh` | Runs a fresh copy of a kit as a user would (`uv run <kit>.py`) and checks its exit code, for the live jobs. | by CI: `bash toolkit/template/live.sh <kit> <exit> [args...]` |
+| `with_deps.py` | Runs a command with a kit's own dependencies (one `--with` each), so a live job's demo file, bucket or test server uses the releases the kit asks for. | by CI: `python3 toolkit/template/with_deps.py <kit> <command> [args...]` |
 
 ## Changing a shared block
 
