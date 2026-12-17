@@ -10,7 +10,7 @@ comes in ticket 77.
 
 **Blocked by:** 40 The toolkit project, 42 Port the other tools
 
-**Status:** in-progress
+**Status:** done
 
 **Design:** "Toolkit and kits", "What stays", "Special file handling is a kit"
 
@@ -54,7 +54,7 @@ loggrep), the Utilities table of `toolkit/README.md`, the notes in
   kafkatopics), each with the exit code debox expects.
 - [x] No `debox` name is left in these folders (user agents and temp-file names included), and
   the toolkit README's Utilities table lists them.
-- [ ] The ticket's status is updated (`Status: done`, criteria ticked).
+- [x] The ticket's status is updated (`Status: done`, criteria ticked).
 
 ## Comments
 
@@ -69,85 +69,52 @@ loggrep), the Utilities table of `toolkit/README.md`, the notes in
   commit `uv.lock`) when porting the first of them. debox's `utils` group (the libraries the
   utilities' tests run against) is empty in toft for the same reason; add each library with
   the utility that imports it.
-- 2026-12-17, paused mid-review (the owner paused all work). The ticket was built (031aedd)
-  and reviewed on two axes; none of the fixes below is started. Status is back to
-  in-progress until they land. Each item says what was found, how to see it and the call made.
-  - **Leaks, all inherited from debox (no new ones in 1044 paired runs):**
-    - A URL password holding an unencoded `/`, `#` or `?` is not found by `kit_util`'s
-      scrubber, so it prints: httpbench's text header, httptrace's `url` (and part of it in
-      the proxy's DNS_FAILED message), llmping's "No answer from", jwtdecode's JWKS_FAILED,
-      certexpiry's `source`. Split user info at the last `@` before the host, as core's
-      scrubber does since ticket 09.
-    - Credentials in a URL given as an argument (`harreplay --base http://u:pw@…`,
-      certexpiry targets) are never treated as secrets: register them with the scrubber
-      the way `.env` secrets are.
-    - envaudit hides values by key name only, so `GITHUB_PAT=ghp_…` and Slack webhook URLs
-      print. Also hide values by shape (known token prefixes, webhook URLs, URLs with a
-      login).
-  - **Over-scrubbing (from ticket 42's token-only rule):** `embedded_secrets`'s
-    `elif parts.username` adds a password-less URL's user name to the secret values, so with
-    `DEMO_URL=postgresql://postgres@db:5432/sales` a result's `"engine": "postgres"` prints
-    as `***`. Scrub a token-only user in place inside the URL only, never as a value
-    everywhere; keep a NATS-style token hidden. Test both.
-  - **Errors that miss their code:** an unreachable SQL Server gives NO_TABLE (exit 2) in all
-    7 database utilities, because pymssql 2.4.8 says "TDS server is unavailable or does not
-    exist" and the unreachable rule matches only "Adaptive Server". kafkalag on an
-    unreachable broker gives `UNEXPECTED: TimeoutError` about half the time (the future's
-    timeout in the kafka block's `wait()` is not classified). A bad Kafka client key gives
-    `UNEXPECTED: KafkaException`. An Oracle URL with no password gives UNEXPECTED.
-  - **Hints that don't name their `.env` key:** graphqltry HTTP_ERROR, jwtdecode JWKS_FAILED,
-    linkcheck START_FAILED, llmping BAD_KEY, httptrace PROXY_REFUSED, heartbeat NO_TARGET,
-    and the 4 Kafka utilities' MISSING_SETTING ("Edit .env."). A README showing only the
-    first row of a code drops block hints: kafkaproduce's and avrodecode's FILE_NOT_FOUND
-    lose the CA keys, and kafkatail never names `KAFKATAIL_REGISTRY_CA`. Show every row's
-    hint, or merge them.
-  - **Calls changed:** kafkatail's new `KAFKATAIL_REGISTRY_CA`/`_VERIFY` silently breaks a
-    setup that used `KAFKATAIL_CA` for the registry too (debox did): fall back to
-    `KAFKATAIL_CA` when unset, and say so in the README. Exit codes follow one rule: a login
-    the server refuses exits 3, anything else 1. So llmping's BAD_KEY (a 401) becomes 3, and
-    kafkaproduce's TOPIC_ERROR stays at 1.
-  - **Wording (GLOSSARY):** "environment" means only toft's environment. Ticket 40 changed
-    it to "environment variables"; it is back in `certgen/.env:25`, `jwtdecode/.env:3` and
-    their READMEs, `httptrace/.env:8`, `keystore.py:8`, `curlconvert.py:893`,
-    `readme_notes.py:100` and `:497`, and envaudit's title. ddldump's "compare two
-    environments" may stay. "DNS check" only looks things up, so it becomes a probe, like
-    kerberoscheck and charsetcheck. Java check (certificate checks) and Link check (tested
-    against rules) may stay. The folder names charsetcheck, dnscheck, javacheck, kerberoscheck
-    and linkcheck are kept as ported (no kit folder was ever renamed); this note records that.
-  - **Copies to fold into shared code:**
-    - Database block: `schema_name` and `DEFAULT_SCHEMA` (dbspace, ddldump).
-    - Data reader block: `write_excel` (convert, fileql).
-    - `kit_util`: `write_atomic`, whose staging, replace and clean-up appear in csvdoctor,
-      firewallmatrix and keystore, with about 20 more hand-written `mkstemp` and
-      `os.replace` pairs.
-    - `kit_util` or a block: the duration parser `DURATION`/`SCALE` (filewatch, heartbeat,
-      jobnotify, k8speek), `took()`, and `human()` (diskhog's copy of the s3 block's).
-    - The workbook opener (excelcompare, excelmerge), and `check_offline`/`make_admin`
-      (kafkalag, kafkatopics).
-    - The 2-line `open_url` in 9 utilities.
-  - **Blocks:**
-    - Give the data reader, log and s3 blocks their own `*_ERRORS` rows, and make
-      `kit_contract.unlisted_code_problems` scan the codes raised inside blocks too.
-      Today it removes named blocks first, so bucketaudit's s3 block can raise BAD_INPUT
-      without the utility listing it.
-    - Parse the named-block marker in one place: `kit_contract` can import `sync_common`.
-      `sync_common.carriers()` is used only by its own test.
-    - The database block's bare `RULES`, `connect`, `fetch` and `Target` get a prefix like
-      the other blocks. The notify and schema registry blocks both define `open_url`, with
-      different signatures: give it one home.
-    - Replace literal exit codes 1, 2 and 3 in `REGISTRY_ERRORS` and the kafka and s3
-      FILE_NOT_FOUND rows with `EXIT_*`.
-    - Notify block: make `Message.level` a StrEnum; settle `prefix` versus
-      `NOTIFY_PREFIX`; write the NO_CHANNEL hint once; one channel table instead of four
-      places to edit.
-    - The kafka block's `wait()` only wraps `future.result(timeout)`. heartbeat's `stop`
-      Event is never set.
-  - **Tests and comments:** graphqltry, harreplay, httpbench, k8speek and llmping connect to
-    `127.0.0.1:1`; use `closed_port`. The comment in `changed_items.py` says 20 items take
-    about a minute, against its own "266 s for 36 items".
-  - **Not yet verified:** CI on 031aedd (b980118 was green on all three workflows, longest
-    job 173 s); `kit bundle` and `--self-test` per target; a server's 401 and a broker
-    refusing a login through error_cb; Azure and GCP in costpeek and iamwhoami; the password
-    prompts in encode and filecrypt; the POSIX kinit path. Fidelity was sampled (18
-    utilities, 45 cases across all 7 blocks): exit codes, error codes and result shapes
-    match debox apart from the intended hint and stderr changes.
+- 2026-12-17, review fixes. Every item of the review (two axes, paused mid-way and resumed)
+  is fixed, each change of behaviour test-first; main was merged in twice (tickets 09 and
+  10, dec415b and 5a518f3).
+  - **Leaks** (1e29012): `url_login` splits a URL's user info at the last `@` a host
+    follows, as core's scrubber does, so a password holding `/`, `#`, `?` or `@` is hidden
+    raw, %-, +-encoded and decoded. A login in a URL argument is a secret like a setting's;
+    encode and curlconvert, which print what they are given, pass `argument_secrets=False`.
+    certexpiry takes URL targets. envaudit also hides values by shape: known token
+    prefixes, AWS key ids, JWTs, webhook URLs and URLs with a login.
+  - **Over-scrubbing** (1e29012): a user with no password is hidden only inside its URL
+    (`//***@`), so `"engine": "postgres"` prints; a NATS-style token stays hidden. Both
+    are tested.
+  - **Codes** (03adf06): pymssql's "TDS server is unavailable" is UNREACHABLE; the kafka
+    block's `wait()` turns a future's timeout into one CANNOT_CONNECT can classify; a bad
+    client key or certificate is the new BAD_CLIENT_CERT (exit 2); an Oracle URL with no
+    password is MISSING_SETTING.
+  - **Hints and calls** (6be405d): each hint the review named says its `.env` key. A README
+    shows every distinct row of a code. The schema registry block names the carrier's
+    own `<NAME>_REGISTRY_*` keys, and kafkatail's registry falls back to `KAFKATAIL_CA`
+    (its `.env` and README say so). A refused login exits 3: llmping's BAD_KEY is 3,
+    NO_ACCESS and kafkaproduce's TOPIC_ERROR stay 1.
+  - **Wording** (2e580c6): "environment variable(s)" wherever the text meant them; envaudit
+    is the "Environment variable audit", dnscheck a "DNS probe".
+  - **Shared code** (d9c7875, afdf3b6): `kit_util` holds `write_atomic` (19 utilities
+    staged by hand), `parse_duration`, `short_duration`, `human_size`, `open_url` and
+    `read_url`. The database block holds `db_schema`, the data reader block `write_excel`,
+    the kafka block `make_admin` and `kafka_self_check`, and a new excel block
+    `open_workbook` and `save_workbook`.
+  - **Blocks** (d9c7875, bfed56a): the database block's names carry `db_`/`DB_`/`Db`. The data
+    reader, log and excel blocks list their codes in `READER_ERRORS`, `LOG_ERRORS` and
+    `EXCEL_ERRORS`; the s3 block drops `parse_size` and `split_target`, which nothing
+    called. Every `*_ERRORS` row uses `EXIT_*`. The contract scans codes raised inside
+    blocks, and a test holds each block to its one table. `sync_common.carried_blocks` is
+    the one reader of the marker (`carriers()` is gone). The notify block has one
+    `CHANNELS` table, each hint once, `NOTIFY_PREFIX` only and a `Level` StrEnum. heartbeat
+    sleeps instead of waiting on an Event nobody set.
+  - **Tests and comments** (284c28e and the closing commit): the five port-1 tests hold a
+    port with `closed_port`; the bundle-runner comment matches its numbers (and six runners,
+    not three). Two timing tests no longer race a busy machine: linkcheck's slow page
+    takes 600 ms against a 300 ms limit (150 against 100 failed one full-suite run in
+    four), and heartbeat's loop has its own `clock` and `pause` to fake, where its test
+    patched the time module every thread shares.
+  - **Checks:** the reviewers' leak harness on all 66 utilities: 1182 runs, no marker in
+    any form. Their copy finder finds no shared code of 5 or more lines left: only each
+    utility's `main()`/`run(...)` call and import list, which every utility needs by its
+    shape. The toolkit suite, `sync_common --check`, `gen_readmes --check` and ruff pass.
+  - **Still not verified** (needs a real service): a server's 401 and a broker refusing a
+    login through error_cb; Azure and GCP in costpeek and iamwhoami; the password prompts
+    in encode and filecrypt; the POSIX kinit path.

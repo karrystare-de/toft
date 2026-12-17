@@ -56,10 +56,16 @@ def test_url_ping_post_and_secret(capsys, monkeypatch):
 
 
 def test_beats_until_duration(capsys, tmp_path, monkeypatch):
-    waits = []
-    monkeypatch.setattr(hb.time, "sleep", waits.append)
-    clock = iter(range(0, 1000, 30))
-    monkeypatch.setattr(hb.time, "monotonic", lambda: next(clock))
+    # The loop's own clock and pause, not the time module's: a thread another test left
+    # running would call those too.
+    now, waits = [0.0], []
+
+    def pause(seconds):
+        waits.append(seconds)
+        now[0] += seconds
+
+    monkeypatch.setattr(hb, "clock", lambda: now[0])
+    monkeypatch.setattr(hb, "pause", pause)
     code, data, _ = run_util(
         hb, ["--file", str(tmp_path / "a"), "--every", "30s", "--duration", "100"], {}, capsys
     )

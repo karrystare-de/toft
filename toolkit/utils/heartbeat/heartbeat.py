@@ -738,6 +738,9 @@ ERRORS = (
     ("BEATS_FAILED", 1, "No beat reached any target.", "Read the events: each says why."),
 )
 TABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,62}")
+# The beat loop's clock and wait, under names of their own so a test can run it at once.
+clock = time.monotonic
+pause = time.sleep
 
 
 def every(text: str) -> float:
@@ -855,7 +858,7 @@ def work(ctx: Ctx) -> None:
     interval = every(args.every or env.text("HEARTBEAT_EVERY", "60s"))
     name = args.name or env.get("HEARTBEAT_NAME") or socket.gethostname()
     duration = getattr(args, "duration", None)
-    deadline = time.monotonic() + duration if duration else None
+    deadline = clock() + duration if duration else None
     beats = good = 0
     report.event("start", f"beating as {name!r} every {interval:g} s to {', '.join(found)}",
                  name=name, every=interval, targets=list(found))  # fmt: skip
@@ -871,9 +874,9 @@ def work(ctx: Ctx) -> None:
             kind = "beat" if not failed else "failed"
             text = f"beat {beats}" + "".join(f"  {k}: {v}" for k, v in failed.items())
             report.event(kind, text, beat=beats, **outcome)
-            if args.once or (deadline is not None and time.monotonic() + interval > deadline):
+            if args.once or (deadline is not None and clock() + interval > deadline):
                 break
-            time.sleep(interval)
+            pause(interval)
     except KeyboardInterrupt:
         report.event("stop", "interrupted")
     report.result.update({"name": name, "beats": beats, "good_beats": good, "targets": list(found)})

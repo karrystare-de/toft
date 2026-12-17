@@ -28,7 +28,7 @@ class Site(BaseHTTPRequestHandler):
     def answer(self, body=True):
         FETCHED.append((self.command, self.path))
         if self.path == "/slow":
-            time.sleep(0.15)
+            time.sleep(0.6)  # well past the test's 300 ms; a busy runner slows the rest too
         if self.path == "/nohead" and self.command == "HEAD":
             self.send_response(405)
             self.end_headers()
@@ -80,8 +80,8 @@ def site():
 
 
 def test_broken_links_with_pages_and_robots(site, capsys):
-    code, data, _ = run_util(lc, [f"{site}/", "--depth", "2"], {"LINKCHECK_SLOW_MS": "100"},
-                             capsys)  # fmt: skip
+    env = {"LINKCHECK_SLOW_MS": "300"}
+    code, data, _ = run_util(lc, [f"{site}/", "--depth", "2"], env, capsys)
     assert code == 1 and data["error"]["code"] == "BROKEN_LINKS"
     broken = {b["url"]: b for b in data["result"]["broken"]}
     assert set(broken) == {f"{site}/missing"}
