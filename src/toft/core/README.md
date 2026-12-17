@@ -19,6 +19,7 @@ tenant a call runs in:
 | `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant` and `locked_out`. |
 | `paths.py` | `TOFT_HOME`'s layout names, `locate` (where a path lies under `TOFT_HOME`, by file identity), `refuse_other_tenant`, `make_private_folder`, and `path_too_long` / `held_open` for Windows' errors. |
 | `scoped_paths.py` | The three kinds of path a handler holds (`ScopedPath`, `OutsidePath`, `ReadOnlyPath`) and `relative_parts`. |
+| `packages.py` | `check_packages`: the rule for a plain package a person names (a requirement from the index: no path, URL, option or toft itself, refused by position, never by value), and `normal`, a package name's comparable form. |
 | `personal.py` | `PERSONAL`, the personal level's name, and `personal_read_only`, the error a tenant session gets for changing it. |
 
 ## Errors
