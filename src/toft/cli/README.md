@@ -45,7 +45,7 @@ toft --help                    # every command group and its operations
   only when it reads back the same (`1521`, `true` and `[1,2]` do; `3.10`, `01` and `True`
   stay text), or one JSON object (`--settings '{"host": "db1"}'`).
 - **Global flags** go anywhere before `--`: `--tenant` (default: `TOFT_TENANT`, else the only
-  employer tenant), `--environment` and `--json`. The tenant commands need no tenant: their help and
+  employer tenant), `--environment` (default: `TOFT_ENVIRONMENT`, else none) and `--json`. The tenant commands need no tenant: their help and
   completion leave `--tenant` and `--environment` out, and given anyway they have no effect
   there, which a `TENANT_FLAG_IGNORED` warning says. `--version` goes right after `toft`.
 - **`--` passes words on.** An operation that passes words on to a tool (a `rest` field:
