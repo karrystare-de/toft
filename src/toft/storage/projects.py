@@ -15,11 +15,10 @@ import difflib
 import os
 import re
 import shutil
-import stat
 import subprocess
 import sys
 import tomllib
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -36,7 +35,7 @@ from toft.core.tenant import (
     toft_home,
 )
 from toft.dispatch import Outcome, Request
-from toft.storage import scopes, template
+from toft.storage import scopes, temp_folders, temp_problems, template, tree
 from toft.storage.base import StorageHandler
 from toft.storage.catalog import ScopeRow, read_catalog
 from toft.storage.configs import (
@@ -223,15 +222,14 @@ def run_variables(tenant: TenantContext, row: ScopeRow, tools: Sequence[str]) ->
     toft found (`tools`: its uv and git) because that folder holds a `toft` command, the run
     gets the tool through `bin/` in the project's temp, and a PATH_FOLDER_DROPPED warning
     names the folder: its other programs are gone from the run too."""
-    temp = project_temp(tenant, row)
-    env = clean_variables(temp)
+    env = clean_variables(project_temp(tenant, row))
     key = path_key(env)
     kept, dropped = split_path(os.environ.get(key, ""))
     on_path = {_normal(folder) for folder in kept}
     lost = [tool for tool in tools if _normal(os.path.dirname(tool)) not in on_path]
     if lost:
-        folder = temp / TOOLS_FOLDER
-        folder.mkdir(mode=0o700, exist_ok=True)
+        # made and checked as the temp folder is; the links go in it by its real path
+        folder = _temp_folder(tenant, row.id, TOOLS_FOLDER)
         for tool in lost:
             link_tool(Path(tool), folder)
         env[key] = os.pathsep.join([str(folder), *kept])
@@ -299,9 +297,23 @@ def index_secrets(values: Mapping[str, str]) -> tuple[str, ...]:
 def project_temp(tenant: TenantContext, row: ScopeRow) -> Path:
     """Where a project's runs keep their temporary files: `temp/projects/<scope id>` in the
     tenant's folder, made on first use."""
-    folder = tenant.temp / "projects" / row.id
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return folder
+    return _temp_folder(tenant, row.id)
+
+
+def _temp_folder(tenant: TenantContext, *names: str) -> Path:
+    """`temp/projects/<names>`, made (0700) each folder through the checked one above it
+    (`temp_folders.made`), as its real path, for the processes a run starts. A link on the
+    way that leads elsewhere (at `temp/` too) is PATH_OUTSIDE_SCOPE, whose fix names it:
+    nothing is made through it."""
+    try:
+        made = temp_folders.made(tenant, temp_folders.PROJECTS, *names)
+    except HandlerError as exc:
+        link = temp_folders.link_on_the_way(tenant, temp_folders.PROJECTS, *names)
+        if link is None:
+            raise
+        hint = temp_folders.remove_link(link)
+        raise HandlerError(exc.category, exc.code, exc.message, hint) from None
+    return made.os_path_to_write()
 
 
 # -- processes ---------------------------------------------------------------------------------
@@ -474,7 +486,7 @@ def scaffold(
         for path in reversed(folders):
             with contextlib.suppress(OSError):  # one that gained a file of someone else's
                 path.rmdir()
-        if made_repo and not remove_tree(repo):
+        if made_repo and not _git_removed(tenant, row):
             raise HandlerError(
                 ErrorCategory.RESOURCE,
                 "PROJECT_UNDO_INCOMPLETE",
@@ -552,41 +564,38 @@ def first_commit(git: str, root: Path, env: Mapping[str, str], files: Sequence[s
 
 def discard_temp(tenant: TenantContext, row: ScopeRow) -> Issue | None:
     """Remove project `row`'s temp folder (caches, the tools folder), as its scope goes to
-    the trash: a restore makes a new one. A PROJECT_TEMP_LEFT warning when it would not go."""
-    folder = tenant.temp / "projects" / row.id
-    if not os.path.lexists(folder) or remove_tree(folder):
-        return None
-    return Issue(
-        "PROJECT_TEMP_LEFT",
-        f"{folder} could not be removed: a program may hold a file in it",
-        "Remove it by hand once nothing holds its files; it holds only caches.",
-    )
-
-
-def remove_tree(path: Path) -> bool:
-    """Remove `path` and everything under it (a missing one is fine): git writes its object
-    files read-only, and Windows deletes a read-only file only once it is made writable.
-    False when something stayed."""
+    the trash: a restore makes a new one. It is deleted as the sweep deletes (`storage.tree`):
+    nothing through a link that leads elsewhere, at `temp/` or `temp/projects/` too. A
+    PROJECT_TEMP_LEFT warning, with the problem, when it would not go; the sweep removes it
+    once it is free."""
+    folder = tenant.temp / temp_folders.PROJECTS / row.id
     try:
-        shutil.rmtree(path, onexc=_writable_retry)
-    except FileNotFoundError:
-        pass
-    except OSError:
+        holder = temp_folders.folder(tenant, temp_folders.PROJECTS)
+        if holder is not None:
+            tree.remove_tree(holder, row.id)
+    except (OSError, HandlerError) as exc:
+        problem = temp_problems.problem_of(exc)
+        link = temp_folders.link_on_the_way(tenant, temp_folders.PROJECTS, row.id)
+        return Issue(
+            "PROJECT_TEMP_LEFT",
+            f"{folder} could not be removed ({problem}): {temp_problems.PROBLEMS[problem].why}",
+            temp_folders.remove_link(link)
+            if link is not None
+            else "Nothing to do now: it holds only caches. The next toft command's sweep "
+            "tries again, and toft doctor lists it, with its fix, if it stays.",
+        )
+    return None
+
+
+def _git_removed(tenant: TenantContext, row: ScopeRow) -> bool:
+    """Project `row`'s `.git` removed as the sweep removes (`storage.tree`): links as links,
+    git's read-only objects too; False when something stayed (an undo reports it, never
+    raises past the failure it undoes)."""
+    try:
+        tree.remove_tree(scopes.scoped(tenant, row, writable=True), ".git")
+    except (OSError, HandlerError):
         return False
     return True
-
-
-def _writable_retry(func: Callable[..., Any], path: str, exc: BaseException) -> None:
-    if not isinstance(exc, PermissionError):
-        raise exc
-    try:
-        mode = os.lstat(path).st_mode  # the entry itself, never a link's target
-    except FileNotFoundError:
-        return
-    if not stat.S_ISLNK(mode):  # chmod on a link would change its target
-        extra = stat.S_IWRITE | stat.S_IREAD | (stat.S_IEXEC if stat.S_ISDIR(mode) else 0)
-        os.chmod(path, stat.S_IMODE(mode) | extra)
-    func(path)
 
 
 # -- a project's settings ------------------------------------------------------------------------

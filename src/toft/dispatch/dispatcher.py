@@ -70,6 +70,7 @@ from toft.core.params import (
 from toft.core.personal import PERSONAL, personal_read_only
 from toft.core.redact import Scrubber, redact
 from toft.core.tenant import tenant_required, toft_home
+from toft.dispatch.doctor import refuse_unrunnable_doctor
 from toft.dispatch.executor import Executor, RuntimeCall
 from toft.dispatch.handler import (
     Handler,
@@ -91,6 +92,9 @@ MAX_DEPTH = 8  # child dispatch nesting; deeper means a cycle
 SAFETY_TIERS: tuple[str, ...] = get_args(SafetyTier)
 RUNS_IN: tuple[str, ...] = get_args(RunsIn)
 SESSION_CALLER = "session"  # the caller of what a session runs for itself (its temp sweep)
+# toft's own commands beside the modules' command groups (`toft completion`, `toft doctor`):
+# a module of one of these names would make every command fail to parse
+CLI_COMMANDS = ("completion", "doctor")
 # what `dispatch` and `context.dispatch` take themselves: a param of these names could never
 # be passed
 DISPATCH_KEYWORDS = ("value", "check", "from_cli")
@@ -222,6 +226,7 @@ class Dispatcher:
                         "Give each handler a unique `<module>.<operation>` name.",
                     )
                 names.add(h.name)
+            refuse_unrunnable_doctor(spec)  # once its handlers passed: it reads them
             self._specs[spec.name] = spec
             self._ops.update({h.name: h for h in spec.handlers})
 
@@ -232,6 +237,13 @@ class Dispatcher:
                 f"no module may be named {SESSION_CALLER!r}",
                 f"`{SESSION_CALLER}` is the caller of what a session runs for itself (its temp "
                 "sweep); give the module another name.",
+            )
+        if spec.name in CLI_COMMANDS:
+            raise _internal(
+                "MODULE_NAME_RESERVED",
+                f"no module may be named {spec.name!r}: `toft {spec.name}` is a command of "
+                "toft's own",
+                "Its command group would hide toft's own command: give the module another name.",
             )
         if spec.name in self._specs:
             raise _internal(

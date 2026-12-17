@@ -485,3 +485,23 @@ def test_a_broken_module_is_an_error_with_its_fix_not_a_traceback(run, monkeypat
     monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, broken), raising=False)
     code, _, err = run("tenant", "list")
     assert code == 1 and "error OPERATION_EXISTS" in err and "hint: " in err
+
+
+# -- toft's own commands beside the command groups ---------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["doctor", "completion"])
+def test_a_plugin_named_like_a_command_of_toft_s_own_is_refused_not_a_crash(run, monkeypatch, name):
+    clash = ModuleSpec(name, ModuleConfig, ())
+    monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, clash), raising=False)
+    for argv in (["--help"], ["tenant", "list"], [name]):
+        code, out, err = run(*argv)
+        assert code != 0 and "error MODULE_NAME_RESERVED" in err and "Traceback" not in err
+        assert f"toft {name}" in err
+
+
+def test_one_table_names_toft_s_own_commands():
+    from toft.cli.commands import TOP_COMMANDS
+    from toft.dispatch import CLI_COMMANDS
+
+    assert tuple(c.name for c in TOP_COMMANDS) == CLI_COMMANDS

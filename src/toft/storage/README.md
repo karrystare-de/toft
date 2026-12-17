@@ -52,7 +52,8 @@ Every storage command takes `--json`, and the shell completes scope names (Tab a
 | `temp` | storage, for each call that needs one | A call's scratch, removed afterwards. |
 
 Creating a `runtime`, `store` or `temp` scope is `KIND_RESERVED`: for a runtime the hint is
-`toft runtimes create NAME`.
+`toft runtimes create NAME`. A temp scope is listed only when asked for
+(`toft storage list --kind temp`), and never offered by completion or a hint.
 
 ## Scoped paths
 
@@ -139,6 +140,96 @@ The move is one rename, so it all goes or nothing does: a file another program h
 Windows (Excel, an editor) is `RESOURCE_BUSY`, and everything stays where it was. A module's
 whole scope is refused (`SCOPE_OWNED`); a path in a lake is the dataset module's to drop
 (`LAKE_READ_ONLY`).
+
+## Temp scopes and the sweep
+
+A call that needs scratch space (a runtime call's files, an export staged before it moves)
+gets a **temp scope**: a folder of its own, `temp/scopes/<id>/` in the tenant's folder (mode
+0700), never in `files/`. Storage's hidden, child-only operations make and remove them; they
+are S0, so they run in an archived tenant too, and they are no runs of their own.
+
+- `storage.temp_create(purpose, session)` writes the row first (kind `temp`, the module it
+  was made for, the session), then makes the folder, and gives the module a path to write
+  in it. A crash leaves a row to sweep, never a folder nobody knows about.
+- `storage.temp_discard(scope)` deletes the folder, then the row: only the module it was
+  made for, in the session that made it (`SCOPE_OWNED`, `SESSION_MISMATCH`). A scope already
+  gone is no error.
+- `storage.temp_sweep(session, closing)` is the session's alone (`SESSION_ONLY` for a module).
+
+A session's first temp operation takes its lock, `temp/sessions/<session>.lock`, and holds it
+until the session shuts down; the OS drops it when the process dies. Every session (a CLI
+command's too) **sweeps** when it opens and when it closes: it discards the temp scopes of
+every session whose lock nobody holds (it ended or crashed), and its own when it closes,
+once the calls it still runs on other threads have ended (never in the middle of a call). A
+lock another process holds is a session that is open there, so its temp scopes stay. The
+sweep also removes what no row owns: anything in `temp/scopes/` with no row, whatever its
+name (a link as a link); anything in `temp/projects/` that names no project (one a trash
+could not remove, or a crash left); and the `temp/inline/` folder of earlier versions.
+
+The sweep when a session opens stops after about a second (`OPEN_BUDGET_S`), between two
+deletions, so a big temp scope never holds up a session's start: the rest waits, its rows
+as they were, for the next sweep (its report says `backlog`), and `temp/backlog` notes when
+until a sweep finishes. The sweep when a session closes has no limit.
+
+Everything is deleted through scoped paths, so a link or junction is removed as itself and
+what it leads to is never touched; a folder swapped for a link while it is emptied is
+refused. A read-only file is deleted as it is (git writes its objects read-only): on Windows
+through `FileDispositionInfoEx`, which ignores the read-only mark, so a hard link to a file
+elsewhere never makes that file writable (`ScopedPath.unlink(read_only_too=True)`). A folder the OS will not delete yet keeps its row, marked `discard_failed` with the
+problem, and the call gets a `TEMP_NOT_REMOVED` warning with the fix, never an exception:
+
+| Problem | Why | Fix |
+|---|---|---|
+| `TEMP_BUSY` | A file in it is still open (Windows error 32). | Close the session that holds it; the next toft command sweeps it. |
+| `TEMP_ACCESS_DENIED` | toft may not delete a file in it. | Check the files' permissions; the next command tries again. |
+| `PATH_OUTSIDE_SCOPE` | A link (or junction) on its way leads elsewhere: nothing is deleted through it. | Remove the link itself (the fix names it, inside `TOFT_HOME`); one inside the temp scope goes at the next sweep, as a link. |
+| `TEMP_BAD_NAME` | Its row names no folder toft would make: nothing is deleted. | Remove the row (the fix names its id and the catalog). |
+| `TEMP_READ_ONLY_LINK` | A read-only file in it is a hard link, and this Windows (before 10 1809, or not NTFS) can't delete it as it is: its read-only mark is the other file's too, so toft won't clear it. | Deleting it by hand (`del /f`) clears the other file's mark too; on Windows 10 1809 or later the next command removes it. |
+| `TEMP_DISCARD_FAILED` | Anything else (a disk error, say). | The next command tries again; else delete it by hand. |
+
+A fix never says to delete a folder that leads elsewhere through a link: whatever the
+problem was, a link on the way at `temp/` or `temp/scopes/` makes the fix "remove the link
+at ..." instead. `temp_discard`'s report has the problem (`report["problem"]`) and its
+`TEMP_NOT_REMOVED` warning the fix.
+
+The next sweep removes the folder once it is free. A sweep that fails never stops a session:
+what stays is the doctor's to report, so a session logs it at debug level only.
+
+The owner looks at a temp scope and does nothing else with it: `toft storage list --kind
+temp` and `toft storage show ID` (its module, session and discard) work, and `mark`,
+`rename`, `move`, `trash` and `path` are `TEMP_MANAGED`.
+
+The code, by concern: `temp.py` makes, hands out and discards a temp scope; `temp_folders.py`
+names what is in `temp/` and checks each path; `temp_locks.py` holds the session locks;
+`temp_sweep.py` sweeps; `temp_problems.py` is the table of problems above, with their fixes;
+`tree.py` deletes a tree through scoped paths (emptying the trash will use it too).
+
+## Doctor
+
+`storage.doctor` (S0, it only reads) is what `toft doctor` runs for storage. Each finding is
+a warning whose hint is its fix:
+
+- each temp scope that stayed, with its problem (above) and its fix;
+- what no row owns in `temp/scopes/` or `temp/projects/`, and `temp/inline/`, that the
+  sweep could not remove (`TEMP_LEFTOVER`), with the fix for it (a link: remove the link
+  itself);
+- a sweep that ran out of time when a session opened (`TEMP_BACKLOG`), until one finishes:
+  nothing to do, since a session's sweep when it closes has no limit;
+- `temp/`, `temp/scopes/`, `temp/sessions/` or `temp/projects/` when it is a link that
+  leads elsewhere
+  (`TEMP_LINKED`): toft makes and sweeps nothing through it, and the fix names the link to
+  remove;
+- each lake whose `lake.toml` is missing, unreadable, or says another alias, classification
+  or purpose than its scope (`LAKE_TOML_DRIFT`), fixed by
+  `toft storage mark SCOPE --alias ALIAS`. A lake whose folder is gone is not listed;
+- each lake whose `lake.toml` leads out of the lake through a link (`LAKE_TOML_LINKED`):
+  toft never reads or writes it, so the fix is to remove the link, which it names, then run
+  `toft storage mark`.
+
+```sh
+toft doctor              # every module's doctor; exit 5 when any finds something
+toft storage doctor --json
+```
 
 ## Projects
 
@@ -263,7 +354,14 @@ each project's tasks, and `@last` names the newest project once a module fills i
 
 Trashing a whole project also discards `temp/projects/<scope id>/`: it holds only caches
 and the tools folder, and a restore makes a new one. One that will not go (a program holds a
-file in it) is a `PROJECT_TEMP_LEFT` warning; the trash is still done.
+file in it) is a `PROJECT_TEMP_LEFT` warning, with the problem; the trash is still done, and
+the sweep removes the folder once it is free (see "Temp scopes and the sweep").
+
+The project's temp folder is made, and deleted, as temp scopes are: each folder through the
+checked one above it, and nothing through a link. A link at `temp/` or `temp/projects/` that
+leads elsewhere refuses a run with `PATH_OUTSIDE_SCOPE` before it starts, and a trash warns
+`PROJECT_TEMP_LEFT` (`PATH_OUTSIDE_SCOPE`) without deleting through it; both fixes name the
+link to remove.
 
 The boundary prevents mistakes, not hostile code: a project's code runs as you, without a
 sandbox.
@@ -293,6 +391,19 @@ the trash and of copies come with the operations that read them.
 | `FILE_NOT_FOUND` | `trash` of a path that is not there; the hint has the closest name. |
 | `FILE_IN_THE_WAY` | A file sits where a scope's folder, or a group above it, would be. |
 | `RESOURCE_BUSY` | A file to move is open in another program; nothing moved. |
+| `TEMP_MANAGED` | `mark`, `rename`, `move`, `trash` or `path` of a temp scope by its owner. |
+| `NOT_A_TEMP_SCOPE` | `temp_discard` of a scope that is no temp scope. |
+| `SESSION_MISMATCH` | A temp operation for another session than the Dispatcher's. |
+| `SESSION_ONLY` | `temp_sweep` dispatched by a module. |
+| `SESSION_IN_USE` | The session's lock is held by another process (a session copied there). |
+| `TEMP_NOT_CREATED`, `TEMP_LOCK_FAILED` | The temp scope's folder, or the session's lock, could not be made. |
+| `TEMP_NOT_REMOVED` | A warning: a temp scope stayed (`TEMP_BUSY`, `TEMP_ACCESS_DENIED`, `PATH_OUTSIDE_SCOPE`, `TEMP_BAD_NAME`, `TEMP_READ_ONLY_LINK`, `TEMP_DISCARD_FAILED`). |
+| `TEMP_LINKED` | A doctor finding: a folder of `temp/` is a link that leads elsewhere. |
+| `TEMP_BACKLOG` | A doctor finding: the sweep when a session opened ran out of time; the rest waits for the next sweep. |
+| `TEMP_BACKLOG_NOT_NOTED` | A sweep's warning: it could not write or remove `temp/backlog`. |
+| `TEMP_LEFTOVER` | A doctor finding: something no row owns is still in `temp/scopes/` or `temp/projects/` (or `temp/inline/` is). |
+| `LAKE_TOML_DRIFT` | A doctor finding: a lake's `lake.toml` is missing or out of step. |
+| `LAKE_TOML_LINKED` | A doctor finding: a lake's `lake.toml` leads out of the lake through a link. |
 | `NOT_A_PROJECT` | A project operation on a scope of another kind, a runtime's included. |
 | `NOT_INSTALLED` | git or uv is not on PATH; the hint says where to get it. |
 | `INVALID_CONFIG` | A `ProjectConfig` breaks a rule: a reserved `env` or `secrets` name, a bad task. |
@@ -300,7 +411,7 @@ the trash and of copies come with the operations that read them.
 | `TASK_REQUIRED`, `TASK_NOT_FOUND` | No task given, or one the project lacks; the hint names its tasks. |
 | `SYNC_FAILED` | toft's `uv sync` could not make or sync the project's venv; uv's output is above, and no task ran. |
 | `TASK_FAILED`, `GIT_FAILED` | The task or git exited with an error; its output is above. |
-| `PROJECT_TEMP_LEFT` (warning) | `trash` of a project could not remove its `temp/projects/<scope id>/`; remove it by hand. |
+| `PROJECT_TEMP_LEFT` (warning) | `trash` of a project could not remove its `temp/projects/<scope id>/` (the message says why); the sweep removes it once it is free, or the fix names the link to remove. |
 | `PATH_FOLDER_DROPPED` (warning) | A folder of your `PATH` holds a `toft` command, so runs in a project don't get it; uv and git still reach them. |
 | `GIT_CONFIG_RUNS_COMMAND` | The project's own git config sets a key that runs a command, or includes a file from outside the project; the hint names the keys. |
 | `SECRET_NOT_APPROVED` | The project asks for secrets that are not approved yet. |
