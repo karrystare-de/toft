@@ -666,7 +666,7 @@ ERRORS = (
      "Many production servers turn it off; ask for the schema file, or try a test server."),
     ("GRAPHQL_ERRORS", 1, "The answer contains errors.", "Read the errors above."),
     ("HTTP_ERROR", 1, "The server answered 400 or above without a GraphQL body.",
-     "Check the URL and the token."),
+     "Check GRAPHQLTRY_URL and GRAPHQLTRY_TOKEN."),
     ("NETWORK", 1, "The request could not be sent.", "Check the address and the proxy."),
 )  # fmt: skip
 
@@ -693,9 +693,9 @@ def post(url: str, payload: dict[str, Any], headers: dict[str, str],
     except ValueError:
         if status >= 400:
             raise UtilError("HTTP_ERROR", EXIT_FAILED, f"The server answered {status}.",
-                            "Check the URL and the token.") from None  # fmt: skip
+                            "Check GRAPHQLTRY_URL and GRAPHQLTRY_TOKEN.") from None  # fmt: skip
         raise UtilError("HTTP_ERROR", EXIT_FAILED, "The answer is not JSON; is this a GraphQL "
-                        "endpoint?", "Check the URL.") from None  # fmt: skip
+                        "endpoint?", "Check GRAPHQLTRY_URL.") from None  # fmt: skip
 
 
 def type_name(node: dict[str, Any] | None) -> str:

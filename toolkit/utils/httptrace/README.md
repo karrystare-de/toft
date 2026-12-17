@@ -87,7 +87,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `BAD_URL` | 2 | The URL is not http:// or https://. | Give a full URL. |
 | `DNS_FAILED` | 1 | The host name does not resolve. | Check the name; try dnscheck. |
 | `CONNECT_FAILED` | 1 | Nothing answered on the host and port. | Try portscan; check the firewall. |
-| `PROXY_REFUSED` | 3 | The proxy wants a login, or refused this site. | Check the proxy user. |
+| `PROXY_REFUSED` | 3 | The proxy wants a login, or refused this site. | Check the user and password in HTTPTRACE_PROXY (or HTTPS_PROXY). |
 | `PROXY_FAILED` | 1 | The proxy could not reach the site. | Check NO_PROXY, or HTTPTRACE_PROXY=none. |
 | `TLS_UNTRUSTED` | 1 | The certificate is not trusted here. | Set HTTPTRACE_CA; see tlsinspect. |
 | `TLS_FAILED` | 1 | The TLS handshake failed. | Check the port speaks HTTPS; try tlsinspect. |

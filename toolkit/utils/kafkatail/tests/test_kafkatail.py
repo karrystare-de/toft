@@ -280,3 +280,32 @@ def test_a_partition_the_topic_lacks(broker, capsys):
 
 def test_a_login_refused_only_through_error_cb(monkeypatch, capsys):
     silent_refusal_case(kt, "make_consumer", monkeypatch, capsys, argv=[], KAFKATAIL_TOPIC="orders")
+
+
+def test_the_missing_setting_row_names_the_settings():
+    assert "KAFKATAIL_BOOTSTRAP" in {row[0]: row[3] for row in kt.ERRORS}["MISSING_SETTING"]
+
+
+@pytest.mark.parametrize("own", [False, True])
+def test_the_registry_trusts_kafkatail_ca_unless_it_has_its_own(
+    broker, capsys, monkeypatch, tmp_path, own
+):
+    """debox read the registry with KAFKATAIL_CA: a setup that relies on it keeps working."""
+    fake_registry(monkeypatch, kt, {f"{REGISTRY}/schemas/ids/7": {"schema": json.dumps(SCHEMA)}})
+    used = []
+    monkeypatch.setattr(kt, "tls_context", lambda ca=None, verify=True, *_: used.append(ca))
+    (tmp_path / "broker.pem").write_text("ca", encoding="utf-8")
+    (tmp_path / "registry.pem").write_text("ca", encoding="utf-8")
+    env = {**ENV, "KAFKATAIL_REGISTRY_URL": REGISTRY, "KAFKATAIL_SECURITY": "ssl",
+           "KAFKATAIL_CA": str(tmp_path / "broker.pem")}  # fmt: skip
+    if own:
+        env["KAFKATAIL_REGISTRY_CA"] = str(tmp_path / "registry.pem")
+    code, data, _ = run_util(kt, ["--from", "beginning"], env, capsys)
+    assert code == 0, data
+    assert used and set(used) == {str(tmp_path / ("registry.pem" if own else "broker.pem"))}
+
+
+def test_the_registry_rows_name_kafkatail_settings():
+    rows = [row for row in kt.ERRORS if row[0] in ("FILE_NOT_FOUND", "LOGIN_FAILED")]
+    hints = " ".join(row[3] for row in rows)
+    assert "KAFKATAIL_REGISTRY_CA" in hints and "KAFKATAIL_REGISTRY_USER" in hints

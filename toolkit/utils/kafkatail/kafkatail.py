@@ -775,18 +775,20 @@ def wait(future: Any, timeout: float) -> Any:
 
 
 # --- schema registry block: begin (from template/blocks/schema_registry.py; do not edit) ---
-# The block's rows for the carrier's ERRORS table: ERRORS = (..., *REGISTRY_ERRORS). A carrier
-# lists its own row first for a code whose hint should name its settings.
+REGISTRY_PREFIX = f"{SCRIPT_NAME.upper()}_REGISTRY"  # of the carrier's settings
+# The block's rows for the carrier's ERRORS table: ERRORS = (..., *REGISTRY_ERRORS).
 REGISTRY_ERRORS = (
-    ("LOGIN_FAILED", 3, "The registry refused the login.", "Check the registry user and password."),
-    ("DENIED", 3, "The login may not read the schema.", "Ask for read access to its subject."),
-    ("UNREACHABLE", 1, "The registry did not answer.",
-     "Check the registry URL, and whether a firewall, proxy or VPN blocks it."),
-    ("NO_SCHEMA_ID", 2, "The registry has no schema with this id.",
+    ("LOGIN_FAILED", EXIT_REFUSED, "The registry refused the login.",
+     f"Check {REGISTRY_PREFIX}_USER and {REGISTRY_PREFIX}_PASSWORD."),
+    ("DENIED", EXIT_REFUSED, "The login may not read the schema.",
+     "Ask for read access to its subject."),
+    ("UNREACHABLE", EXIT_FAILED, "The registry did not answer.",
+     network_hint(f"{REGISTRY_PREFIX}_URL")),
+    ("NO_SCHEMA_ID", EXIT_INPUT, "The registry has no schema with this id.",
      "Is this the registry the producer used?"),
-    ("REGISTRY_ERROR", 1, "The registry answered with an error.", "Check its health."),
-    ("FILE_NOT_FOUND", 2, "The registry's CA file does not exist.",
-     "Check the path in the registry's CA setting."),
+    ("REGISTRY_ERROR", EXIT_FAILED, "The registry answered with an error.", "Check its health."),
+    ("FILE_NOT_FOUND", EXIT_INPUT, "The registry's CA file does not exist.",
+     f"Check {REGISTRY_PREFIX}_CA."),
 )  # fmt: skip
 
 
@@ -808,9 +810,11 @@ class Registry:
     prefix: str  # of its settings, for the hints: AVRODECODE_REGISTRY
 
 
-def registry_from(env: Env, timeout: float, prefix: str) -> Registry | None:
-    """The registry ``<prefix>_URL`` names, with ``_USER``, ``_PASSWORD``, ``_CA`` and
-    ``_VERIFY``; None when the URL is empty."""
+def registry_from(
+    env: Env, timeout: float, prefix: str = REGISTRY_PREFIX, ca_fallback: str = ""
+) -> Registry | None:
+    """The registry ``<prefix>_URL`` names, with ``_USER``, ``_PASSWORD``, ``_CA`` (or the
+    ``ca_fallback`` setting when that is empty) and ``_VERIFY``; None when the URL is empty."""
     url = env.text(f"{prefix}_URL")
     if not url:
         return None
@@ -822,6 +826,8 @@ def registry_from(env: Env, timeout: float, prefix: str) -> Registry | None:
         raise bad_input("MISSING_SETTING", f"Set both {prefix}_USER and {prefix}_PASSWORD.")
     auth = (user, password) if user and password else None
     ca = env.path(f"{prefix}_CA", must_exist=True)
+    if ca is None and ca_fallback:
+        ca = env.path(ca_fallback, must_exist=True)
     verify = env.boolean(f"{prefix}_VERIFY", True)
     return Registry(url.rstrip("/"), auth, ca, verify, timeout, prefix)
 
@@ -897,7 +903,8 @@ EXAMPLES = (
 
 ERRORS = (
     ("MISSING_INPUT", 2, "No topic given.", "uv run kafkatail.py <topic> (or KAFKATAIL_TOPIC)"),
-    ("MISSING_SETTING", 2, "KAFKATAIL_BOOTSTRAP (or a login value) is not set.", "Edit .env."),
+    ("MISSING_SETTING", 2, "KAFKATAIL_BOOTSTRAP (or a login value) is not set.",
+     "Set KAFKATAIL_BOOTSTRAP, and KAFKATAIL_USER with KAFKATAIL_PASSWORD for a login."),
     (
         "BAD_FROM",
         2,
@@ -908,12 +915,6 @@ ERRORS = (
     ("NO_PARTITION", 2, "A partition in --partitions does not exist.", "The message lists them."),
     ("BAD_SETTING", 2, "A setting cannot be read: a login without SASL, or --where.",
      "The message names the setting."),
-    ("LOGIN_FAILED", 3, "The broker or the registry refused the login.",
-     "Check KAFKATAIL_USER and KAFKATAIL_PASSWORD, or KAFKATAIL_REGISTRY_USER and "
-     "KAFKATAIL_REGISTRY_PASSWORD."),
-    ("DENIED", 3, "The login may not read this topic, or its schema.",
-     "Ask for Read and Describe on the topic, and read access to its subject."),
-    ("UNREACHABLE", 1, "The registry did not answer.", network_hint("KAFKATAIL_REGISTRY_URL")),
     *KAFKA_ERRORS,
     *REGISTRY_ERRORS,
 )  # fmt: skip
@@ -1089,7 +1090,8 @@ def work(ctx: Ctx) -> None:
             raise bad_input("BAD_SETTING", f"--where {item!r} must look like field=value.")
         where.append((path.strip(), value.strip()))
     config = consumer_config(env, timeout)
-    decoder = Decoder(registry_from(env, timeout, "KAFKATAIL_REGISTRY"), report)
+    # KAFKATAIL_CA, which debox read the registry with, still serves it when it has none.
+    decoder = Decoder(registry_from(env, timeout, ca_fallback="KAFKATAIL_CA"), report)
 
     errors = BrokerErrors(config)
     consumer = make_consumer(config)

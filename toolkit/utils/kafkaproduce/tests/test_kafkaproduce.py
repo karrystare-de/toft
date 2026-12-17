@@ -191,3 +191,7 @@ def test_a_login_refused_only_through_error_cb(monkeypatch, capsys):
     silent_refusal_case(
         kp, "make_producer", monkeypatch, capsys, argv=["--value", "x"], KAFKAPRODUCE_TOPIC="orders"
     )
+
+
+def test_the_missing_setting_row_names_the_settings():
+    assert "KAFKAPRODUCE_BOOTSTRAP" in {row[0]: row[3] for row in kp.ERRORS}["MISSING_SETTING"]

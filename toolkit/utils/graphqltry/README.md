@@ -81,7 +81,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `BAD_INPUT` | 2 | No URL, or a bad --var / --vars. | e.g. --var id=42 or --vars '{"id": 42}' |
 | `NO_INTROSPECTION` | 1 | The server refuses introspection. | Many production servers turn it off; ask for the schema file, or try a test server. |
 | `GRAPHQL_ERRORS` | 1 | The answer contains errors. | Read the errors above. |
-| `HTTP_ERROR` | 1 | The server answered 400 or above without a GraphQL body. | Check the URL and the token. |
+| `HTTP_ERROR` | 1 | The server answered 400 or above without a GraphQL body. | Check GRAPHQLTRY_URL and GRAPHQLTRY_TOKEN. |
 | `NETWORK` | 1 | The request could not be sent. | Check the address and the proxy. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |

@@ -88,14 +88,16 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
-| `MISSING_SETTING` | 2 | KAFKAPRODUCE_BOOTSTRAP or the topic is not set. | Edit .env. |
+| `MISSING_SETTING` | 2 | KAFKAPRODUCE_BOOTSTRAP or the topic is not set. | Set KAFKAPRODUCE_BOOTSTRAP and KAFKAPRODUCE_TOPIC (or give --topic). |
 | `MISSING_INPUT` | 2 | No file and no --value. | Name a file or use --value. |
 | `FILE_NOT_FOUND` | 2 | The file does not exist. | Check the path. |
+| `FILE_NOT_FOUND` | 2 | A CA, certificate or key file the settings name does not exist. | Check KAFKAPRODUCE_CA, KAFKAPRODUCE_CLIENT_CERT and KAFKAPRODUCE_CLIENT_KEY. |
 | `BAD_LINE` | 2 | A line of the file cannot be read; nothing was sent. | Fix that line. |
 | `TOO_MANY` | 2 | More than 100000 messages. | Lower --count or split the file. |
 | `NO_TOPIC` | 2 | The topic does not exist. | Check the name (topics are not auto-created). |
 | `NOT_DELIVERED` | 1 | Some messages were not confirmed. | See the errors per message. |
 | `DENIED` | 3 | The login may not write to the topic. | Ask for Write on the topic. |
+| `DENIED` | 3 | The login may not do this. | Ask for the ACLs the README lists. |
 | `TOPIC_ERROR` | 1 | The broker reports an error on the topic. | The message has the broker's error; check that the topic has a leader. |
 | `LOGIN_FAILED` | 3 | The broker refused the login. | Check KAFKAPRODUCE_USER, KAFKAPRODUCE_PASSWORD, KAFKAPRODUCE_MECHANISM and KAFKAPRODUCE_SECURITY. |
 | `CANNOT_CONNECT` | 1 | No broker answered. | Check KAFKAPRODUCE_BOOTSTRAP and KAFKAPRODUCE_SECURITY, and whether a firewall, proxy or VPN blocks the connection. |

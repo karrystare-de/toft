@@ -83,7 +83,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
-| `NO_TARGET` | 2 | Nothing to beat to. | Give --file, --url or --sqlite (or the settings). |
+| `NO_TARGET` | 2 | Nothing to beat to. | Give --file, --url or --sqlite, or set HEARTBEAT_FILE, HEARTBEAT_URL or HEARTBEAT_SQLITE. |
 | `BAD_INPUT` | 2 | --every is below 1s, or the URL is not http:// or https://. | e.g. --every 30s --url https://hc-ping.com/<uuid> |
 | `BEATS_FAILED` | 1 | No beat reached any target. | Read the events: each says why. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |

@@ -117,6 +117,8 @@ def test_head_refused_falls_back_to_get(site):
 def test_start_failure(site, capsys):
     code, data, _ = run_util(lc, [f"{site}/missing"], {}, capsys)
     assert code == 1 and data["error"]["code"] == "START_FAILED"
+    assert "LINKCHECK_URL" in data["error"]["hint"]
+    assert "LINKCHECK_URL" in {row[0]: row[3] for row in lc.ERRORS}["START_FAILED"]
 
 
 @pytest.mark.parametrize("argv", [[], ["ftp://x"], ["not a url"]])

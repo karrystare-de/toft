@@ -383,12 +383,14 @@ def render_utility(name: str, notes: str) -> str:
     entries = env_entries(folder / ".env")
     module = _load(script)
     examples = getattr(module, "EXAMPLES", ())
-    # A carrier lists its own row before a block's (*DB_ERRORS) for a code both have: the
-    # first row of each code is the one shown.
-    first: dict[str, tuple] = {}
+    # A carrier and its blocks (*DB_ERRORS) may list one code for different settings, each
+    # row's hint naming its own: every distinct row of a code shows, together, once.
+    by_code: dict[str, list[tuple]] = {}
     for row in getattr(module, "ERRORS", ()):
-        first.setdefault(row[0], row)
-    errors = list(first.values())
+        rows = by_code.setdefault(row[0], [])
+        if tuple(row) not in rows:
+            rows.append(tuple(row))
+    errors = [row for rows in by_code.values() for row in rows]
     shape = table["shape"]
     out: list[str] = [f"# {table['title']}", "", table["summary"], "", GENERATED, ""]
     out += ["## What it is", "", description(script) or table["summary"], ""]

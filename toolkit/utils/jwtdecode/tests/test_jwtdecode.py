@@ -110,3 +110,5 @@ def test_a_jwks_url_that_does_not_answer(capsys, monkeypatch, tmp_path):
         code, data, out = _run([token, "--jwks", url], capsys, monkeypatch, tmp_path)
     assert (code, data["error"]["code"]) == (1, "JWKS_FAILED")
     assert "jwks-Pw4" not in out
+    assert "JWT_JWKS_URL" in data["error"]["hint"]
+    assert "JWT_JWKS_URL" in {row[0]: row[3] for row in jd.ERRORS}["JWKS_FAILED"]

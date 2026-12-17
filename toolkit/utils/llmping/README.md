@@ -85,7 +85,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
 | `BAD_INPUT` | 2 | No key, an unknown provider, or Azure without an address or deployment. | Set LLMPING_API_KEY, LLMPING_PROVIDER and LLMPING_BASE_URL. |
-| `BAD_KEY` | 1 | The key was refused (401). | Check the key and that it belongs to this API. |
+| `BAD_KEY` | 3 | The key was refused (401). | Check LLMPING_API_KEY, and that it belongs to LLMPING_PROVIDER at LLMPING_BASE_URL. |
 | `NO_ACCESS` | 1 | The key may not use this model or endpoint (403). | Ask for access, or pick another model. |
 | `NOT_FOUND` | 1 | Wrong address, model or deployment (404). | Check LLMPING_BASE_URL and the model. |
 | `RATE_LIMITED` | 1 | Rate limit or quota reached (429). | Wait, or check billing and quota. |

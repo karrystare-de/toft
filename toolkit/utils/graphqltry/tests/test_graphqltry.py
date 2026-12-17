@@ -119,6 +119,8 @@ def test_bad_input(argv, capsys):
 def test_an_http_error_exits_1(api, capsys):
     code, data, _ = run_util(gq, [f"{api}/down", "--query", "{ orders { id } }"], {}, capsys)
     assert (code, data["error"]["code"]) == (1, "HTTP_ERROR")
+    assert "GRAPHQLTRY_URL" in data["error"]["hint"]
+    assert "GRAPHQLTRY_TOKEN" in {row[0]: row[3] for row in gq.ERRORS}["HTTP_ERROR"]
 
 
 def test_network_error(capsys):

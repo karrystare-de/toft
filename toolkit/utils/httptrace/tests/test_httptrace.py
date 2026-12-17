@@ -143,6 +143,8 @@ def test_proxy_refusing_connect(capsys):
     code, data, err = run_util(ht, ["https://example.invalid/"], env, capsys=capsys)
     proxy.close()
     assert code == 3 and data["error"]["code"] == "PROXY_REFUSED"
+    assert "HTTPTRACE_PROXY" in data["error"]["hint"]
+    assert "HTTPTRACE_PROXY" in {row[0]: row[3] for row in ht.ERRORS}["PROXY_REFUSED"]
     assert "Proxy-S3cret" not in json.dumps(data) + err
 
 

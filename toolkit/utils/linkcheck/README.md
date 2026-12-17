@@ -81,7 +81,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 |---|---|---|---|
 | `BAD_INPUT` | 2 | No start URL, or it is not http(s). | e.g. linkcheck.py https://docs.test/ |
 | `BROKEN_LINKS` | 1 | Some links are broken. | The list above names each link and its page. |
-| `START_FAILED` | 1 | The start page itself could not be fetched. | Check the URL and proxy. |
+| `START_FAILED` | 1 | The start page itself could not be fetched. | Check LINKCHECK_URL (or the URL given), the proxy and robots.txt. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |
 | `UNEXPECTED` | 1 | an error no rule knows | the message has the error type |

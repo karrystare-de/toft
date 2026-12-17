@@ -777,7 +777,12 @@ EXAMPLES = (
 )
 
 ERRORS = (
-    ("MISSING_SETTING", 2, "KAFKAPRODUCE_BOOTSTRAP or the topic is not set.", "Edit .env."),
+    (
+        "MISSING_SETTING",
+        2,
+        "KAFKAPRODUCE_BOOTSTRAP or the topic is not set.",
+        "Set KAFKAPRODUCE_BOOTSTRAP and KAFKAPRODUCE_TOPIC (or give --topic).",
+    ),
     ("MISSING_INPUT", 2, "No file and no --value.", "Name a file or use --value."),
     ("FILE_NOT_FOUND", 2, "The file does not exist.", "Check the path."),
     ("BAD_LINE", 2, "A line of the file cannot be read; nothing was sent.", "Fix that line."),

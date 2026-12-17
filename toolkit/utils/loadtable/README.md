@@ -81,6 +81,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `MISSING_SETTING` | 2 | LOADTABLE_URL is not set. | Set LOADTABLE_URL in .env. |
 | `BAD_INPUT` | 2 | The file cannot be read, or a --map or table name cannot be read. | Check the path, --format and --delimiter. |
 | `NO_TABLE` | 2 | The table does not exist. | Add --create, or check the name and grants. |
+| `NO_TABLE` | 2 | A table does not exist, or this login cannot see it. | Check the name (schema.table) and the grants. |
 | `COLUMNS` | 2 | File columns have no match in the table. | Add --map file_col=table_col, or --skip-extra to leave them out. |
 | `LOAD_FAILED` | 1 | The database refused a batch; nothing was kept. | The message names the batch's first line; fix the value or the column type. |
 | `BAD_URL` | 2 | LOADTABLE_URL cannot be read. | Set LOADTABLE_URL like postgresql://user@host:5432/db. |

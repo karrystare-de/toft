@@ -649,7 +649,12 @@ EXAMPLES = (
     ("uv run heartbeat.py --sqlite ops.db --name loader --duration 3600", "a row, for an hour"),
 )
 ERRORS = (
-    ("NO_TARGET", 2, "Nothing to beat to.", "Give --file, --url or --sqlite (or the settings)."),
+    (
+        "NO_TARGET",
+        2,
+        "Nothing to beat to.",
+        "Give --file, --url or --sqlite, or set HEARTBEAT_FILE, HEARTBEAT_URL or HEARTBEAT_SQLITE.",
+    ),
     (
         "BAD_INPUT",
         2,

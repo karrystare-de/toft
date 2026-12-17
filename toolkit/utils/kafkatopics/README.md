@@ -87,10 +87,11 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
-| `MISSING_SETTING` | 2 | KAFKATOPICS_BOOTSTRAP (or a login value) is not set. | Edit .env. |
+| `MISSING_SETTING` | 2 | KAFKATOPICS_BOOTSTRAP (or a login value) is not set. | Set KAFKATOPICS_BOOTSTRAP, and KAFKATOPICS_USER with KAFKATOPICS_PASSWORD for a login. |
 | `NO_TOPIC` | 2 | No topic matches the pattern. | Check the pattern and the login's ACLs. |
 | `UNHEALTHY` | 1 | Offline, under-replicated or under-min-ISR partitions. | See the list. |
 | `DENIED` | 3 | The login may not describe the cluster. | Ask for Describe on the topics. |
+| `DENIED` | 3 | The login may not do this. | Ask for the ACLs the README lists. |
 | `LOGIN_FAILED` | 3 | The broker refused the login. | Check KAFKATOPICS_USER, KAFKATOPICS_PASSWORD, KAFKATOPICS_MECHANISM and KAFKATOPICS_SECURITY. |
 | `CANNOT_CONNECT` | 1 | No broker answered. | Check KAFKATOPICS_BOOTSTRAP and KAFKATOPICS_SECURITY, and whether a firewall, proxy or VPN blocks the connection. |
 | `BAD_CLIENT_CERT` | 2 | The client certificate, its key or the CA cannot be read. | Check KAFKATOPICS_CLIENT_CERT, KAFKATOPICS_CLIENT_KEY, KAFKATOPICS_CLIENT_KEY_PASSWORD and KAFKATOPICS_CA (PEM files). |

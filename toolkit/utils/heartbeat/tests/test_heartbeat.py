@@ -103,3 +103,7 @@ def test_bad_input(capsys, argv, env, error):
 def test_self_test(capsys):
     code, data, _ = run_util(hb, ["--self-test"], {}, capsys)
     assert code == 0, data
+
+
+def test_the_no_target_row_names_the_settings():
+    assert "HEARTBEAT_FILE" in {row[0]: row[3] for row in hb.ERRORS}["NO_TARGET"]

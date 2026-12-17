@@ -88,10 +88,11 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
-| `MISSING_SETTING` | 2 | KAFKALAG_BOOTSTRAP (or a login value) is not set. | Edit .env. |
+| `MISSING_SETTING` | 2 | KAFKALAG_BOOTSTRAP (or a login value) is not set. | Set KAFKALAG_BOOTSTRAP, and KAFKALAG_USER with KAFKALAG_PASSWORD for a login. |
 | `NO_GROUP` | 2 | The group does not exist or has no offsets. | Run without a group to list. |
 | `LAG_HIGH` | 1 | A partition is --warn or more messages behind. | See the list. |
 | `DENIED` | 3 | The login may not describe the group. | Ask for Describe on group and topic. |
+| `DENIED` | 3 | The login may not do this. | Ask for the ACLs the README lists. |
 | `LOGIN_FAILED` | 3 | The broker refused the login. | Check KAFKALAG_USER, KAFKALAG_PASSWORD, KAFKALAG_MECHANISM and KAFKALAG_SECURITY. |
 | `CANNOT_CONNECT` | 1 | No broker answered. | Check KAFKALAG_BOOTSTRAP and KAFKALAG_SECURITY, and whether a firewall, proxy or VPN blocks the connection. |
 | `BAD_CLIENT_CERT` | 2 | The client certificate, its key or the CA cannot be read. | Check KAFKALAG_CLIENT_CERT, KAFKALAG_CLIENT_KEY, KAFKALAG_CLIENT_KEY_PASSWORD and KAFKALAG_CA (PEM files). |

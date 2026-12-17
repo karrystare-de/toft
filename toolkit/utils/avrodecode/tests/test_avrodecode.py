@@ -178,3 +178,9 @@ def test_bad_schema_file(tmp_path, capsys):
 def test_not_protobuf(capsys):
     code, out, _ = run_util(ad, ["--hex", "ff", "--format", "protobuf"], {}, capsys)
     assert code == 1 and out["error"]["code"] == "DECODE_FAILED"
+
+
+def test_the_registry_rows_name_avrodecode_settings():
+    rows = [row for row in ad.ERRORS if row[0] in ("FILE_NOT_FOUND", "UNREACHABLE")]
+    hints = " ".join(row[3] for row in rows)
+    assert "AVRODECODE_REGISTRY_CA" in hints and "AVRODECODE_REGISTRY_URL" in hints

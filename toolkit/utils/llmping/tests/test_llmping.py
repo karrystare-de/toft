@@ -110,8 +110,9 @@ def test_azure_uses_deployment_and_api_key(api, capsys):
 def test_bad_key_explained(api, capsys):
     env = {"LLMPING_API_KEY": "sk-wrong-key", "LLMPING_BASE_URL": f"{api}/v1"}
     code, data, _ = run_util(lp, [], env, capsys)
-    assert code == 1 and data["error"]["code"] == "BAD_KEY"
+    assert code == 3 and data["error"]["code"] == "BAD_KEY"  # a refused login exits 3
     assert "Incorrect API key" in data["error"]["message"]
+    assert "LLMPING_API_KEY" in data["error"]["hint"]
 
 
 def test_rate_limit_and_unknown_model_warning(api, capsys):

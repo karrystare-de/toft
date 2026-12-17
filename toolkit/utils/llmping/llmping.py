@@ -659,7 +659,12 @@ ERRORS = (
         "No key, an unknown provider, or Azure without an address or deployment.",
         "Set LLMPING_API_KEY, LLMPING_PROVIDER and LLMPING_BASE_URL.",
     ),
-    ("BAD_KEY", 1, "The key was refused (401).", "Check the key and that it belongs to this API."),
+    (
+        "BAD_KEY",
+        3,
+        "The key was refused (401).",
+        "Check LLMPING_API_KEY, and that it belongs to LLMPING_PROVIDER at LLMPING_BASE_URL.",
+    ),
     (
         "NO_ACCESS",
         1,
@@ -769,7 +774,7 @@ def fail(step: str, status: int, answer: Any) -> UtilError:
     detail = error_text(answer)
     return UtilError(
         code,
-        EXIT_FAILED,
+        EXIT_REFUSED if code == "BAD_KEY" else EXIT_FAILED,  # a refused login exits 3
         f"{step}: {meaning} ({status}){': ' + detail if detail else ''}",
         dict((row[0], row[3]) for row in ERRORS).get(code, ""),
     )

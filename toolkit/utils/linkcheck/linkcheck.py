@@ -655,7 +655,12 @@ EXAMPLES = (
 ERRORS = (
     ("BAD_INPUT", 2, "No start URL, or it is not http(s).", "e.g. linkcheck.py https://docs.test/"),
     ("BROKEN_LINKS", 1, "Some links are broken.", "The list above names each link and its page."),
-    ("START_FAILED", 1, "The start page itself could not be fetched.", "Check the URL and proxy."),
+    (
+        "START_FAILED",
+        1,
+        "The start page itself could not be fetched.",
+        "Check LINKCHECK_URL (or the URL given), the proxy and robots.txt.",
+    ),
 )
 
 
@@ -829,8 +834,12 @@ def work(ctx: Ctx) -> None:
     first = job.results.get(start)
     if first is None or first.status is None or first.status >= 400:
         why = first.error or f"status {first.status}" if first else "not fetched"
-        raise UtilError("START_FAILED", EXIT_FAILED, f"The start page failed: {why}.",
-                        "Check the URL, the proxy and robots.txt.")  # fmt: skip
+        raise UtilError(
+            "START_FAILED",
+            EXIT_FAILED,
+            f"The start page failed: {why}.",
+            "Check LINKCHECK_URL (or the URL given), the proxy and robots.txt.",
+        )
     broken = [r for r in job.results.values() if r.status is None or r.status >= 400]
     slow = sorted((r for r in job.results.values() if r.body and r.ms > slow_ms),
                   key=lambda r: -r.ms)  # fmt: skip

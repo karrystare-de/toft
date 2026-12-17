@@ -58,7 +58,7 @@ uv run kafkatail.py orders --from end --follow  # wait for new messages (Ctrl+C 
 | `KAFKATAIL_REGISTRY_URL` | Schema Registry for Avro messages (Confluent wire format), and its login if any. |
 | `KAFKATAIL_REGISTRY_USER` | see `KAFKATAIL_REGISTRY_URL` above |
 | `KAFKATAIL_REGISTRY_PASSWORD` | see `KAFKATAIL_REGISTRY_URL` above |
-| `KAFKATAIL_REGISTRY_CA` | CA bundle for an https registry; KAFKATAIL_REGISTRY_VERIFY=0 skips the check. |
+| `KAFKATAIL_REGISTRY_CA` | CA bundle for an https registry (empty: the broker CA, KAFKATAIL_CA); KAFKATAIL_REGISTRY_VERIFY=0 skips the check. |
 | `KAFKATAIL_REGISTRY_VERIFY` | see `KAFKATAIL_REGISTRY_CA` above |
 
 - Empty means the default. A value like `<host>` is a placeholder and stops the run with exit 2 until you replace it.
@@ -97,17 +97,20 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
 | `MISSING_INPUT` | 2 | No topic given. | uv run kafkatail.py <topic> (or KAFKATAIL_TOPIC) |
-| `MISSING_SETTING` | 2 | KAFKATAIL_BOOTSTRAP (or a login value) is not set. | Edit .env. |
+| `MISSING_SETTING` | 2 | KAFKATAIL_BOOTSTRAP (or a login value) is not set. | Set KAFKATAIL_BOOTSTRAP, and KAFKATAIL_USER with KAFKATAIL_PASSWORD for a login. |
 | `BAD_FROM` | 2 | --from is not a position this utility knows. | Use beginning, end, end-N, an offset, an ISO time or an age like 15m. |
 | `NO_TOPIC` | 2 | The topic does not exist (or this login cannot see it). | Check the name. |
 | `NO_PARTITION` | 2 | A partition in --partitions does not exist. | The message lists them. |
 | `BAD_SETTING` | 2 | A setting cannot be read: a login without SASL, or --where. | The message names the setting. |
-| `LOGIN_FAILED` | 3 | The broker or the registry refused the login. | Check KAFKATAIL_USER and KAFKATAIL_PASSWORD, or KAFKATAIL_REGISTRY_USER and KAFKATAIL_REGISTRY_PASSWORD. |
-| `DENIED` | 3 | The login may not read this topic, or its schema. | Ask for Read and Describe on the topic, and read access to its subject. |
-| `UNREACHABLE` | 1 | The registry did not answer. | Check KAFKATAIL_REGISTRY_URL, and whether a firewall, proxy or VPN blocks the connection. |
+| `LOGIN_FAILED` | 3 | The broker refused the login. | Check KAFKATAIL_USER, KAFKATAIL_PASSWORD, KAFKATAIL_MECHANISM and KAFKATAIL_SECURITY. |
+| `LOGIN_FAILED` | 3 | The registry refused the login. | Check KAFKATAIL_REGISTRY_USER and KAFKATAIL_REGISTRY_PASSWORD. |
+| `DENIED` | 3 | The login may not do this. | Ask for the ACLs the README lists. |
+| `DENIED` | 3 | The login may not read the schema. | Ask for read access to its subject. |
 | `CANNOT_CONNECT` | 1 | No broker answered. | Check KAFKATAIL_BOOTSTRAP and KAFKATAIL_SECURITY, and whether a firewall, proxy or VPN blocks the connection. |
 | `BAD_CLIENT_CERT` | 2 | The client certificate, its key or the CA cannot be read. | Check KAFKATAIL_CLIENT_CERT, KAFKATAIL_CLIENT_KEY, KAFKATAIL_CLIENT_KEY_PASSWORD and KAFKATAIL_CA (PEM files). |
 | `FILE_NOT_FOUND` | 2 | A CA, certificate or key file the settings name does not exist. | Check KAFKATAIL_CA, KAFKATAIL_CLIENT_CERT and KAFKATAIL_CLIENT_KEY. |
+| `FILE_NOT_FOUND` | 2 | The registry's CA file does not exist. | Check KAFKATAIL_REGISTRY_CA. |
+| `UNREACHABLE` | 1 | The registry did not answer. | Check KAFKATAIL_REGISTRY_URL, and whether a firewall, proxy or VPN blocks the connection. |
 | `NO_SCHEMA_ID` | 2 | The registry has no schema with this id. | Is this the registry the producer used? |
 | `REGISTRY_ERROR` | 1 | The registry answered with an error. | Check its health. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |

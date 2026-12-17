@@ -773,7 +773,12 @@ EXAMPLES = (
 )
 
 ERRORS = (
-    ("MISSING_SETTING", 2, "KAFKALAG_BOOTSTRAP (or a login value) is not set.", "Edit .env."),
+    (
+        "MISSING_SETTING",
+        2,
+        "KAFKALAG_BOOTSTRAP (or a login value) is not set.",
+        "Set KAFKALAG_BOOTSTRAP, and KAFKALAG_USER with KAFKALAG_PASSWORD for a login.",
+    ),
     ("NO_GROUP", 2, "The group does not exist or has no offsets.", "Run without a group to list."),
     ("LAG_HIGH", 1, "A partition is --warn or more messages behind.", "See the list."),
     ("DENIED", 3, "The login may not describe the group.", "Ask for Describe on group and topic."),

@@ -160,3 +160,7 @@ def test_refusals_by_the_broker(code, monkeypatch, capsys):
 
 def test_a_login_refused_only_through_error_cb(monkeypatch, capsys):
     silent_refusal_case(kl, "make_admin", monkeypatch, capsys, argv=[])
+
+
+def test_the_missing_setting_row_names_the_settings():
+    assert "KAFKALAG_BOOTSTRAP" in {row[0]: row[3] for row in kl.ERRORS}["MISSING_SETTING"]

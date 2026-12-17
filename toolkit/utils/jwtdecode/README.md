@@ -88,7 +88,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `NOT_A_JWT` | 2 | The text is not a JWT (three base64url parts separated by dots). | Copy the whole token; drop quotes. |
 | `ENCRYPTED` | 2 | The token is encrypted (JWE, five parts); only its header can be read. | Ask the issuer for the decryption key or a signed token. |
 | `BAD_SIGNATURE` | 3 | The signature does not match the key, or the audience is wrong. | Check the secret, key or JWKS URL and JWT_AUDIENCE. |
-| `JWKS_FAILED` | 1 | The JWKS URL could not be read, or has no key for this token's kid. | Check the URL and the proxy settings. |
+| `JWKS_FAILED` | 1 | The JWKS URL could not be read, or has no key for this token's kid. | Check JWT_JWKS_URL (or --jwks) and the proxy. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |
 | `UNEXPECTED` | 1 | an error no rule knows | the message has the error type |

@@ -676,7 +676,7 @@ ERRORS = (
         "JWKS_FAILED",
         1,
         "The JWKS URL could not be read, or has no key for this token's kid.",
-        "Check the URL and the proxy settings.",
+        "Check JWT_JWKS_URL (or --jwks) and the proxy.",
     ),
 )
 
@@ -717,7 +717,12 @@ def verify(token: str, header: dict, cfg: dict[str, Any], report: Report) -> str
                 .key
             )
         except jwt.exceptions.PyJWKClientError as exc:
-            raise UtilError("JWKS_FAILED", EXIT_FAILED, f"JWKS: {exc}") from None
+            raise UtilError(
+                "JWKS_FAILED",
+                EXIT_FAILED,
+                f"JWKS: {exc}",
+                "Check JWT_JWKS_URL (or --jwks) and the proxy.",
+            ) from None
         source = "JWKS"
     elif cfg["key"]:
         key = cfg["key"]

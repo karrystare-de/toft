@@ -772,7 +772,12 @@ EXAMPLES = (
 )
 
 ERRORS = (
-    ("MISSING_SETTING", 2, "KAFKATOPICS_BOOTSTRAP (or a login value) is not set.", "Edit .env."),
+    (
+        "MISSING_SETTING",
+        2,
+        "KAFKATOPICS_BOOTSTRAP (or a login value) is not set.",
+        "Set KAFKATOPICS_BOOTSTRAP, and KAFKATOPICS_USER with KAFKATOPICS_PASSWORD for a login.",
+    ),
     ("NO_TOPIC", 2, "No topic matches the pattern.", "Check the pattern and the login's ACLs."),
     ("UNHEALTHY", 1, "Offline, under-replicated or under-min-ISR partitions.", "See the list."),
     ("DENIED", 3, "The login may not describe the cluster.", "Ask for Describe on the topics."),

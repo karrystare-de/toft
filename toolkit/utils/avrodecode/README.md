@@ -86,15 +86,16 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 |---|---|---|---|
 | `MISSING_INPUT` | 2 | No bytes given. | Name a file or use --hex or --base64. |
 | `FILE_NOT_FOUND` | 2 | The file does not exist. | Check the path. |
+| `FILE_NOT_FOUND` | 2 | The registry's CA file does not exist. | Check AVRODECODE_REGISTRY_CA. |
 | `BAD_INPUT` | 2 | The hex or base64 text cannot be read. | Copy the whole value. |
 | `NOT_FRAMED` | 2 | No Confluent framing and no schema. | Give --schema to read raw Avro. |
 | `NEED_SCHEMA` | 2 | Framed data but no schema. | Give --schema or AVRODECODE_REGISTRY_URL. |
 | `BAD_SCHEMA` | 2 | The schema file cannot be read. | Check that it is Avro JSON. |
-| `NO_SCHEMA_ID` | 2 | The registry has no schema with this id. | Check registry and bytes. |
 | `DECODE_FAILED` | 1 | The bytes do not match the schema. | Check the schema version. |
 | `LOGIN_FAILED` | 3 | The registry refused the login. | Check AVRODECODE_REGISTRY_USER and AVRODECODE_REGISTRY_PASSWORD. |
-| `UNREACHABLE` | 1 | The registry did not answer. | Check AVRODECODE_REGISTRY_URL, and whether a firewall, proxy or VPN blocks the connection. |
 | `DENIED` | 3 | The login may not read the schema. | Ask for read access to its subject. |
+| `UNREACHABLE` | 1 | The registry did not answer. | Check AVRODECODE_REGISTRY_URL, and whether a firewall, proxy or VPN blocks the connection. |
+| `NO_SCHEMA_ID` | 2 | The registry has no schema with this id. | Is this the registry the producer used? |
 | `REGISTRY_ERROR` | 1 | The registry answered with an error. | Check its health. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |

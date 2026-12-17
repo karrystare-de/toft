@@ -650,18 +650,20 @@ import urllib.parse  # noqa: E402
 import urllib.request  # noqa: E402
 
 # --- schema registry block: begin (from template/blocks/schema_registry.py; do not edit) ---
-# The block's rows for the carrier's ERRORS table: ERRORS = (..., *REGISTRY_ERRORS). A carrier
-# lists its own row first for a code whose hint should name its settings.
+REGISTRY_PREFIX = f"{SCRIPT_NAME.upper()}_REGISTRY"  # of the carrier's settings
+# The block's rows for the carrier's ERRORS table: ERRORS = (..., *REGISTRY_ERRORS).
 REGISTRY_ERRORS = (
-    ("LOGIN_FAILED", 3, "The registry refused the login.", "Check the registry user and password."),
-    ("DENIED", 3, "The login may not read the schema.", "Ask for read access to its subject."),
-    ("UNREACHABLE", 1, "The registry did not answer.",
-     "Check the registry URL, and whether a firewall, proxy or VPN blocks it."),
-    ("NO_SCHEMA_ID", 2, "The registry has no schema with this id.",
+    ("LOGIN_FAILED", EXIT_REFUSED, "The registry refused the login.",
+     f"Check {REGISTRY_PREFIX}_USER and {REGISTRY_PREFIX}_PASSWORD."),
+    ("DENIED", EXIT_REFUSED, "The login may not read the schema.",
+     "Ask for read access to its subject."),
+    ("UNREACHABLE", EXIT_FAILED, "The registry did not answer.",
+     network_hint(f"{REGISTRY_PREFIX}_URL")),
+    ("NO_SCHEMA_ID", EXIT_INPUT, "The registry has no schema with this id.",
      "Is this the registry the producer used?"),
-    ("REGISTRY_ERROR", 1, "The registry answered with an error.", "Check its health."),
-    ("FILE_NOT_FOUND", 2, "The registry's CA file does not exist.",
-     "Check the path in the registry's CA setting."),
+    ("REGISTRY_ERROR", EXIT_FAILED, "The registry answered with an error.", "Check its health."),
+    ("FILE_NOT_FOUND", EXIT_INPUT, "The registry's CA file does not exist.",
+     f"Check {REGISTRY_PREFIX}_CA."),
 )  # fmt: skip
 
 
@@ -683,9 +685,11 @@ class Registry:
     prefix: str  # of its settings, for the hints: AVRODECODE_REGISTRY
 
 
-def registry_from(env: Env, timeout: float, prefix: str) -> Registry | None:
-    """The registry ``<prefix>_URL`` names, with ``_USER``, ``_PASSWORD``, ``_CA`` and
-    ``_VERIFY``; None when the URL is empty."""
+def registry_from(
+    env: Env, timeout: float, prefix: str = REGISTRY_PREFIX, ca_fallback: str = ""
+) -> Registry | None:
+    """The registry ``<prefix>_URL`` names, with ``_USER``, ``_PASSWORD``, ``_CA`` (or the
+    ``ca_fallback`` setting when that is empty) and ``_VERIFY``; None when the URL is empty."""
     url = env.text(f"{prefix}_URL")
     if not url:
         return None
@@ -697,6 +701,8 @@ def registry_from(env: Env, timeout: float, prefix: str) -> Registry | None:
         raise bad_input("MISSING_SETTING", f"Set both {prefix}_USER and {prefix}_PASSWORD.")
     auth = (user, password) if user and password else None
     ca = env.path(f"{prefix}_CA", must_exist=True)
+    if ca is None and ca_fallback:
+        ca = env.path(ca_fallback, must_exist=True)
     verify = env.boolean(f"{prefix}_VERIFY", True)
     return Registry(url.rstrip("/"), auth, ca, verify, timeout, prefix)
 
@@ -779,17 +785,7 @@ ERRORS = (
     ("NOT_FRAMED", 2, "No Confluent framing and no schema.", "Give --schema to read raw Avro."),
     ("NEED_SCHEMA", 2, "Framed data but no schema.", "Give --schema or AVRODECODE_REGISTRY_URL."),
     ("BAD_SCHEMA", 2, "The schema file cannot be read.", "Check that it is Avro JSON."),
-    ("NO_SCHEMA_ID", 2, "The registry has no schema with this id.", "Check registry and bytes."),
     ("DECODE_FAILED", 1, "The bytes do not match the schema.", "Check the schema version."),
-    (
-        "LOGIN_FAILED",
-        3,
-        "The registry refused the login.",
-        "Check AVRODECODE_REGISTRY_USER and AVRODECODE_REGISTRY_PASSWORD.",
-    ),
-    ("UNREACHABLE", 1, "The registry did not answer.", network_hint("AVRODECODE_REGISTRY_URL")),
-    ("DENIED", 3, "The login may not read the schema.", "Ask for read access to its subject."),
-    ("REGISTRY_ERROR", 1, "The registry answered with an error.", "Check its health."),
     *REGISTRY_ERRORS,
 )
 
@@ -967,9 +963,7 @@ def framed(data: bytes, ctx: Ctx, schema_path: Path | None) -> dict[str, Any]:
         else:
             kind, schema = "avro", load_schema(schema_path)
     elif kind != "protobuf":
-        registry = registry_from(
-            ctx.env, ctx.env.seconds("AVRODECODE_TIMEOUT", 15.0), "AVRODECODE_REGISTRY"
-        )
+        registry = registry_from(ctx.env, ctx.env.seconds("AVRODECODE_TIMEOUT", 15.0))
         if registry is None:
             raise bad_input("NEED_SCHEMA", f"The bytes name schema id {schema_id}; give "
                             "--schema or set AVRODECODE_REGISTRY_URL.")  # fmt: skip

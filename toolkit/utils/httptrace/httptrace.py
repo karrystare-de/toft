@@ -667,7 +667,12 @@ ERRORS = (
         "Nothing answered on the host and port.",
         "Try portscan; check the firewall.",
     ),
-    ("PROXY_REFUSED", 3, "The proxy wants a login, or refused this site.", "Check the proxy user."),
+    (
+        "PROXY_REFUSED",
+        3,
+        "The proxy wants a login, or refused this site.",
+        "Check the user and password in HTTPTRACE_PROXY (or HTTPS_PROXY).",
+    ),
     (
         "PROXY_FAILED",
         1,
@@ -828,6 +833,7 @@ def open_socket(
                 "PROXY_REFUSED",
                 EXIT_REFUSED,
                 f"The proxy answered {answer.status} {answer.reason} to CONNECT {host}:{port}.",
+                "Check the user and password in HTTPTRACE_PROXY (or HTTPS_PROXY).",
             )
         if answer.status != 200:
             sock.close()
