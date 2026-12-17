@@ -2,10 +2,13 @@
 restart, expiry): what the dead kernel held is let go, and the session is marked `finished`.
 
 - **Gone, never live.** Storage proves the session is gone first: it takes the session's lock
-  (`storage.temp_finish`), which a session holds from its first temp operation until it shuts
-  down and the OS drops when its process dies. A session whose lock is held, in this process
-  or another, is open there: SESSION_LIVE, and nothing of it is touched. So a live session is
-  never finished by naming its token, which is not a password.
+  (`storage.temp_finish`), which a session holds from its start until it shuts down and the
+  OS drops when its process dies. A session whose lock is held, in this process or another,
+  is open there, or being finished: SESSION_LIVE, and nothing of it is touched. So a live
+  session is never finished by naming its token, which is not a password.
+- **One finisher.** The lock stays held until the finish is done (`storage.temp_release`),
+  and the record is read again under it: a session another finisher ended meanwhile is
+  SESSION_NOT_OPEN, as is one whose record is no longer open when it is marked.
 - **Its temp scopes** go through the sweep's guarded delete, all of them (`temp_finish`).
 - **Its runs** still `running` end as `interrupted` (`runs.session_finished`), when run
   history is kept here.
@@ -18,7 +21,7 @@ own tenant."""
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -28,8 +31,10 @@ from toft.dispatch import HandlerContext
 from toft.sessions.catalog import SessionRecord, SessionsCatalog, SessionStatus
 
 TEMP_FINISH = "storage.temp_finish"  # proves the session is gone, then clears its temp scopes
+TEMP_RELEASE = "storage.temp_release"  # lets go of its lock once the finish is done
 RUNS_FINISHED = "runs.session_finished"  # ends the runs it left running
 LIVE = "SESSION_LIVE"  # storage's refusal of a session that holds its lock
+NOT_OPEN = "SESSION_NOT_OPEN"  # its record ended: closed, or finished by another
 LAST = "@last"  # resume: the tenant's most recent session
 LIST_HINT = "toft sessions list shows the open sessions and their tokens"
 
@@ -60,28 +65,59 @@ class Finished:
         }
 
 
+def _no_pause(token: str) -> None:
+    """Nothing: the finish goes straight on."""
+
+
+# Called while a finish holds the session's lock, right before it marks the record finished:
+# the seam a test acts through in that window, with no timing.
+pause: Callable[[str], None] = _no_pause
+
+
 def finish(context: HandlerContext, record: SessionRecord) -> Finished:
-    """Finish open session `record`, another than this Dispatcher's: SESSION_LIVE when its
-    process still holds it."""
+    """Finish open session `record`, another than this Dispatcher's, holding its lock from
+    start to end: SESSION_LIVE when someone holds it (its live process, or another finish),
+    SESSION_NOT_OPEN when its record ended before this finish could mark it."""
     temp = context.dispatch(TEMP_FINISH, check=False, session=record.token).raise_for_error()
-    interrupted, warnings = _end_runs(context, record.token)
-    with SessionsCatalog.for_tenant(context.tenant) as catalog:
-        done = catalog.finished(record.token) or record
+    try:
+        done, interrupted, warnings = _while_held(context, record)
+    finally:
+        released = context.dispatch(TEMP_RELEASE, check=False, session=record.token)
+    kept = tuple(Issue(e.code, e.message, e.hint) for e in released.errors)
     return Finished(
         done,
         tuple(temp.report["discarded"]),
         tuple(temp.report["left"]),
         interrupted,
-        (*temp.warnings, *warnings),
+        (*temp.warnings, *warnings, *kept),
     )
 
 
+def _while_held(
+    context: HandlerContext, record: SessionRecord
+) -> tuple[SessionRecord, int, tuple[Issue, ...]]:
+    """The finish's steps under the session's lock: read its record again, end its runs,
+    then mark it finished; its record now, and how many runs ended."""
+    with SessionsCatalog.for_tenant(context.tenant) as catalog:
+        now = catalog.record(record.token)
+    if now is None or now.status is not SessionStatus.OPEN:
+        raise not_open(now or record)
+    interrupted, warnings = _end_runs(context, record.token)
+    pause(record.token)
+    with SessionsCatalog.for_tenant(context.tenant) as catalog:
+        done = catalog.finished(record.token)
+        if done is None:  # it changed no row: its record ended meanwhile
+            raise not_open(catalog.record(record.token) or record)
+    return done, interrupted, warnings
+
+
 def finish_if_gone(context: HandlerContext, record: SessionRecord) -> Finished | None:
-    """`finish`, or None, nothing touched, when the session is open in a live process."""
+    """`finish`, or None when the session is held (its live process, or another finish) or
+    another finisher ended it first."""
     try:
         return finish(context, record)
     except HandlerError as exc:
-        if exc.code == LIVE:
+        if exc.code in (LIVE, NOT_OPEN):
             return None
         raise
 
@@ -125,7 +161,7 @@ def not_open(record: SessionRecord) -> HandlerError:
     ended = "finished" if record.status is SessionStatus.FINISHED else "closed"
     return HandlerError(
         ErrorCategory.CONFLICT,
-        "SESSION_NOT_OPEN",
+        NOT_OPEN,
         f"session {record.token} is {ended} already (at {record.closed_at})",
         f"Nothing to finish or resume: {LIST_HINT}. toft.init() opens a fresh one.",
     )

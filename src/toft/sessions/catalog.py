@@ -161,17 +161,19 @@ class SessionsCatalog(Catalog):
 
     def closed(self, token: str) -> SessionRecord | None:
         """Mark session `token` closed now, if it is open; its record, or None when there is
-        none."""
-        return self._ended(token, SessionStatus.CLOSED)
+        none (closing twice is fine)."""
+        return self._ended(token, SessionStatus.CLOSED) or self.record(token)
 
     def finished(self, token: str) -> SessionRecord | None:
-        """Mark session `token` finished now, if it is open; its record, or None when there
-        is none. Two sessions finishing it at once mark it once."""
+        """Mark session `token` finished now; its record, or None when it was not open (two
+        finishing it at once: only the first marks it)."""
         return self._ended(token, SessionStatus.FINISHED)
 
     def _ended(self, token: str, status: SessionStatus) -> SessionRecord | None:
-        self.execute(
-            "UPDATE sessions SET status = ?, closed_at = ? WHERE token = ? AND status = ?",
+        found = self.execute(
+            f"""UPDATE sessions SET status = ?, closed_at = ?
+                WHERE token = ? AND status = ? RETURNING {self.COLUMNS}""",
             (status.value, _text(now()), token, SessionStatus.OPEN.value),
+            row=SessionRecord,
         )
-        return self.record(token)
+        return found[0] if found else None

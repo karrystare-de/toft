@@ -456,6 +456,9 @@ class _Temp(StorageHandler):
         for path in getattr(self, "_sessions", {}).values():  # a partial init holds none
             temp_locks.release(path)
         self._sessions = {}
+        # a finish its session never let go of (it failed between temp_finish and release)
+        for path in temp_locks.claims_of(temp_locks.claimer(self.context.dispatcher)):
+            temp_locks.unclaim(path, temp_locks.claimer(self.context.dispatcher))
 
 
 class TempCreate(_Temp):
@@ -526,10 +529,10 @@ class TempSweep(_Temp):
 
 
 class TempFinish(_Temp):
-    """Discard every temp scope of a session that is gone, which is being finished.
+    """Take the lock of a session that is gone, and discard every temp scope it left.
 
-    The sessions module runs it as it finishes the session; SESSION_LIVE while the session
-    holds its lock."""
+    The sessions module runs it as it finishes the session, and lets the lock go with
+    temp_release when the finish is done; SESSION_LIVE while someone holds it."""
 
     name = "storage.temp_finish"
     params_cls = TempFinishParams
@@ -547,9 +550,33 @@ class TempFinish(_Temp):
                 "its `with` block).",
             )
         self.hold(mine)
-        swept = temp_sweep.finish(self.tenant, p.session)
+        path = temp_locks.lock_path(self.tenant, p.session)
+        by = temp_locks.claimer(self.context.dispatcher)
+        if temp_locks.claim(self.tenant, p.session, by) is None:
+            where = "this process" if temp_locks.held_here(path) else "another process"
+            raise temp_sweep.session_live(p.session, where)
+        try:
+            swept = temp_sweep.finish(self.tenant, p.session)
+        except BaseException:
+            temp_locks.unclaim(path, by)
+            raise
         report = {"session": p.session, "discarded": swept.discarded, "left": swept.left}
         return Outcome(report=report, warnings=tuple(swept.issues))
+
+
+class TempRelease(_Temp):
+    """Let go of the lock of a session this one finished (temp_finish took it)."""
+
+    name = "storage.temp_release"
+    params_cls = TempFinishParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: TempFinishParams = request.params
+        refuse_unless_sessions_module(request, self.name)
+        self.own(self.context.dispatcher.session_id)
+        path = temp_locks.lock_path(self.tenant, p.session)
+        released = temp_locks.unclaim(path, temp_locks.claimer(self.context.dispatcher))
+        return Outcome(report={"session": p.session, "released": released})
 
 
 class Doctor(StorageHandler):
@@ -594,4 +621,4 @@ class SyncArtifact(StorageHandler):
 
 
 HANDLERS = (Create, Show, ListScopes, Mark, Rename, Move, Trash, ResolvePath)
-HANDLERS += (TempCreate, TempDiscard, TempSweep, TempFinish, Doctor, SyncArtifact)
+HANDLERS += (TempCreate, TempDiscard, TempSweep, TempFinish, TempRelease, Doctor, SyncArtifact)

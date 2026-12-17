@@ -15,8 +15,8 @@ sessions that ended with nothing left, and `temp/inline/`, where earlier version
 call's files.
 
 Finishing a session that is gone (`finish`, for the sessions module) discards its temp scopes
-the same way, holding its lock meanwhile, with no time limit; a session whose lock is held is
-open, and is SESSION_LIVE."""
+the same way, with no time limit, while the finisher holds its lock (`temp_locks.claim`); a
+session whose lock is held is open or being finished, and is SESSION_LIVE."""
 
 from __future__ import annotations
 
@@ -160,21 +160,14 @@ def _while_gone(tenant: TenantContext, owner: str, work: Callable[[], None]) -> 
 
 
 def finish(tenant: TenantContext, owner: str) -> Swept:
-    """Discard every temp scope of session `owner`, which is gone, holding its lock meanwhile
-    and with no time limit: what finishing it needs. SESSION_LIVE, nothing touched, when its
-    lock is held, in this process or another."""
+    """Discard every temp scope of session `owner`, which is gone and whose lock the caller
+    claimed (`temp_locks.claim`), with no time limit: what finishing it needs."""
     swept = Swept()
-
-    def gone() -> None:
-        catalog = StorageCatalog.existing(tenant)  # none yet: no temp scope was ever made
-        if catalog is None:
-            return
-        with catalog as cat:
-            swept.discard(cat, tenant, [r for r in cat.temps() if r.session_id == owner])
-
-    if not _while_gone(tenant, owner, gone):
-        here = temp_locks.held_here(temp_locks.lock_path(tenant, owner))
-        raise session_live(owner, "this process" if here else "another process")
+    catalog = StorageCatalog.existing(tenant)  # none yet: no temp scope was ever made
+    if catalog is None:
+        return swept
+    with catalog as cat:
+        swept.discard(cat, tenant, [r for r in cat.temps() if r.session_id == owner])
     return swept
 
 
@@ -183,7 +176,7 @@ def session_live(session: str, where: str) -> HandlerError:
     return HandlerError(
         ErrorCategory.CONFLICT,
         "SESSION_LIVE",
-        f"session {session} is open in {where}: it holds its lock",
+        f"session {session} is held in {where}: it is open there, or being finished",
         "Only a session whose process is gone can be finished: close it where it runs "
         "(s.close()), or restart that kernel first. toft sessions list shows the open "
         "sessions.",

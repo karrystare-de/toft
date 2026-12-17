@@ -120,10 +120,12 @@ acme dev 01JF3ZK8Q2N4V6W8Y0A2C4E6G8
 01JF41B7M0P2R4T6V8X0Z2B4D6 2026-12-17T21:10:00+00:00
 ```
 
-- **Finishing** a session marks it `finished` in the `sessions` catalog, discards its temp
-  scopes (`storage.temp_finish`, the step of the temp sweep that takes a gone session's
-  lock), and ends the runs it left running, which show as `interrupted`
-  (`runs.session_finished`). The new session works at once.
+- **Finishing** a session takes its lock and holds it to the end (`storage.temp_finish`,
+  then `storage.temp_release`), discards its temp scopes, ends the runs it left running,
+  which show as `interrupted` (`runs.session_finished`), and marks it `finished` in the
+  `sessions` catalog. The new session works at once. Two that finish the same session at
+  once: the second is `SESSION_LIVE` while the first holds the lock, and `SESSION_NOT_OPEN`
+  after (the notebook's own and `@last` then open a fresh session instead).
 - **Which session.** With no token, the notebook's own most recent open session whose kernel
   is gone; with nothing to resume (a new notebook, a script), `toft.init()` opens a fresh
   session. `toft.init(token)` carries on from any open session, one opened in another
@@ -265,7 +267,7 @@ tenant with no sessions yet leaves its `catalogs/` folder as it was.
 | `SESSION_NOT_OPEN` | The session's record was closed or is gone; or the token named was closed or finished. | `toft.init()`; `toft sessions list` |
 | `SESSION_NOT_FOUND` | No open session of this tenant has that token, or `@last` found none whose process is gone. | `toft sessions list`, or `toft.init()` |
 | `SESSION_EXPIRED` | Resuming a session with no call for 12 hours. | Open a fresh session: `toft.init()`, which finishes it. |
-| `SESSION_LIVE` | Finishing or resuming a session whose process still holds it. | Close it where it runs, or restart that kernel. |
+| `SESSION_LIVE` | Finishing or resuming a session whose lock is held: its process still runs, or another session is finishing it. | Close it where it runs, or restart that kernel. |
 | `SESSION_CURRENT` | A session tried to finish itself. | `s.close()` |
 | `SESSION_ONLY` | A module ran the session's bookkeeping. | Nothing: the session records itself. |
 | `FACADE_NAME_CLASH` | A module's command group is named like toft's own (`use`, `current`, `personal`, ...). | Rename the operations. |

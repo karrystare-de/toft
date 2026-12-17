@@ -5,8 +5,12 @@ session drives it: its bookkeeping by `session_call`. Time is the sessions catal
 
 from __future__ import annotations
 
+import json
+import os
 import sqlite3
-from collections.abc import Iterator
+import subprocess
+import sys
+from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -24,6 +28,7 @@ from toft.runs import MODULE as RUNS
 from toft.runs.catalog import RunHistory, RunsConfig
 from toft.sessions import MODULE as SESSIONS
 from toft.sessions import catalog
+from toft.sessions import finish as finishing
 from toft.storage import MODULE as STORAGE
 
 T0 = datetime(2026, 12, 17, 9, 0, 0, tzinfo=UTC)
@@ -215,6 +220,90 @@ def test_finish_never_ends_a_live_session(home, me):
         assert "this process" in e.message and "toft sessions list" in e.hint
         assert rows(home)[live.session_id]["status"] == "open" and made.is_dir()
         assert ok(live.dispatch("scratch.make"))  # it works on
+
+
+# -- two at once ------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def meanwhile(monkeypatch) -> Callable[[Callable[[str], None]], None]:
+    """`meanwhile(act)`: `act(token)` runs while a finish holds the session's lock, right
+    before it marks the record finished (`finish.pause`), once; no timing involved."""
+
+    def set_act(act: Callable[[str], None]) -> None:
+        done: list[str] = []
+
+        def pause(token: str) -> None:
+            if not done:
+                done.append(token)
+                act(token)
+
+        monkeypatch.setattr(finishing, "pause", pause)
+
+    return set_act
+
+
+def finish_elsewhere(home: Path, token: str) -> dict[str, Any]:
+    """`toft sessions finish TOKEN --json` in a process of its own: the result contract."""
+    code = (
+        "import sys\nfrom toft.cli import main\n"
+        "raise SystemExit(main(['--json', '--tenant', 'acme', 'sessions', 'finish', sys.argv[1]]))"
+    )
+    env = {**os.environ, "TOFT_HOME": str(home)}
+    done = subprocess.run(
+        [sys.executable, "-c", code, token], env=env, capture_output=True, text=True, timeout=120
+    )
+    return json.loads(done.stdout)
+
+
+def mark_finished(home: Path, token: str) -> None:
+    """What a finisher that ignored the lock would leave: the record marked finished."""
+    path = home / "tenants" / "acme" / "catalogs" / "sessions.sqlite"
+    with closing(sqlite3.connect(path)) as con:
+        con.execute("UPDATE sessions SET status = 'finished' WHERE token = ?", (token,))
+        con.commit()
+
+
+def test_while_one_finishes_a_session_nobody_else_can_then_it_is_ended(home, me, meanwhile):
+    dead = dead_kernel(home, notebook="orders.ipynb")
+    seen: list[str] = []
+
+    def others_try(token: str) -> None:
+        with session(home) as other:  # another session of this process
+            other.session_call("sessions.open", notebook="orders.ipynb").raise_for_error()
+            seen.append(err(other.dispatch("sessions.finish", token=token), "SESSION_LIVE").code)
+            seen.append(err(resume(other, token=token), "SESSION_LIVE").code)
+            assert ok(resume(other, notebook="orders.ipynb"))["resumed"] is None  # passed over
+            err(resume(other, token="@last"), "SESSION_NOT_FOUND")  # none of them is gone
+        (error,) = finish_elsewhere(home, token)["errors"]  # and another process
+        seen.append(error["code"])
+
+    meanwhile(others_try)
+    assert ok(me.dispatch("sessions.finish", token=dead.token))["status"] == "finished"
+    assert seen == ["SESSION_LIVE", "SESSION_LIVE", "SESSION_LIVE"]
+    with session(home) as late:  # once it is done: the clear answer
+        e = err(late.dispatch("sessions.finish", token=dead.token), "SESSION_NOT_OPEN")
+        assert "finished" in e.message
+        err(resume(late, token=dead.token), "SESSION_NOT_OPEN")
+
+
+def test_a_finish_whose_record_ended_meanwhile_is_session_not_open(home, me, meanwhile):
+    dead = dead_kernel(home)
+    meanwhile(lambda token: mark_finished(home, token))
+    e = err(me.dispatch("sessions.finish", token=dead.token), "SESSION_NOT_OPEN")
+    assert dead.token in e.message
+    with session(home) as late:  # it let the lock go: the answer is the record's, not LIVE
+        err(late.dispatch("sessions.finish", token=dead.token), "SESSION_NOT_OPEN")
+
+
+def test_a_resume_that_loses_the_race_opens_fresh_or_says_so(home, me, meanwhile):
+    dead = dead_kernel(home, notebook="orders.ipynb")
+    meanwhile(lambda token: mark_finished(home, token))
+    assert ok(resume(me, notebook="orders.ipynb"))["resumed"] is None  # the notebook's own
+    other = dead_kernel(home)
+    meanwhile(lambda token: mark_finished(home, token))
+    err(resume(me, token=other.token), "SESSION_NOT_OPEN")  # one named: the clear answer
+    assert rows(home)[dead.token]["status"] == "finished"
 
 
 def test_a_session_never_finishes_itself(home, me):

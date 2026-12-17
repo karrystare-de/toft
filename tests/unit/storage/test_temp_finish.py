@@ -1,6 +1,8 @@
-"""`storage.temp_finish`: the sessions module finishing a session that is gone discards its
-temp scopes, with no time limit, through the sweep's guarded delete. A session whose lock is
-held (open here, or in another process) is SESSION_LIVE, and nothing of it is touched."""
+"""`storage.temp_finish` and `storage.temp_release`: the sessions module finishing a session
+that is gone takes its lock and keeps it until the finish is done (`temp_release`), and
+meanwhile discards its temp scopes, with no time limit, through the sweep's guarded delete. A
+session whose lock is held (open here or in another process, or being finished) is
+SESSION_LIVE, and nothing of it is touched."""
 
 from __future__ import annotations
 
@@ -44,6 +46,10 @@ def finish(d: Dispatcher, session: str, who: str = "sessions"):
     return by(d, who, "storage.temp_finish", session=session)
 
 
+def release(d: Dispatcher, session: str, who: str = "sessions"):
+    return by(d, who, "storage.temp_release", session=session)
+
+
 def gone_session(home: Path, scopes: int = 2) -> tuple[str, list[dict]]:
     """A session that made temp scopes and ended without a sweep, as a dead kernel leaves
     one: its rows and folders stay, and the OS dropped its lock."""
@@ -62,6 +68,7 @@ def test_it_discards_every_temp_scope_of_a_session_that_is_gone(home):
         assert report["left"] == [] and report["session"] == gone
         assert not any(Path(m["path"]).exists() for m in made)
         assert temp_rows(d) == [mine["scope"]]  # the finishing session's own stay
+        assert ok(release(d, gone))["released"] is True
         assert not lock_of(home, gone).exists()  # its lock file goes too
         assert ok(finish(d, gone))["discarded"] == []  # finishing again finds nothing
 
@@ -144,8 +151,43 @@ def test_personal_read_from_a_tenant_session_finishes_nothing(home):
     assert not (home / "tenants" / "personal" / "temp" / "sessions").exists()
 
 
-def test_a_finish_that_takes_the_lock_drops_it(home):
+def test_a_finish_holds_the_lock_until_it_is_released(home):
+    """So nobody else finishes, or resumes, the same session meanwhile."""
     gone, _ = gone_session(home, scopes=1)
     with finisher(home) as d:
         ok(finish(d, gone))
+        assert temp_locks.held_here(lock_of(home, gone))
+        with finisher(home) as other:  # another session, of this process
+            e = err(finish(other, gone), "SESSION_LIVE")
+            assert "this process" in e.message
+            assert ok(release(other, gone))["released"] is False  # not its to let go
+        assert temp_locks.held_here(lock_of(home, gone))
+        assert ok(release(d, gone)) == {"session": gone, "released": True}
         assert not temp_locks.held_here(lock_of(home, gone))
+        assert ok(release(d, gone))["released"] is False  # nothing held any more
+
+
+def test_a_held_finish_is_let_go_when_its_session_shuts_down(home):
+    gone, _ = gone_session(home, scopes=1)
+    with finisher(home) as d:
+        ok(finish(d, gone))
+    assert not temp_locks.held_here(lock_of(home, gone))
+    with finisher(home) as d:  # free again: a finish can take it
+        ok(finish(d, gone))
+
+
+def test_release_never_lets_go_of_a_live_sessions_own_lock(home):
+    with finisher(home) as live, finisher(home) as d:
+        make(live)  # it holds its own lock
+        assert ok(release(d, str(live.session_id)))["released"] is False
+        assert temp_locks.held_here(lock_of(home, str(live.session_id)))
+
+
+def test_only_the_sessions_module_releases(home):
+    gone, _ = gone_session(home, scopes=1)
+    with finisher(home) as d:
+        ok(finish(d, gone))
+        err(release(d, gone, who="runtimes"), "SESSIONS_MODULE_ONLY")
+        err(d.session_call("storage.temp_release", session=gone), "SESSIONS_MODULE_ONLY")
+        err(d.dispatch("storage.temp_release", session=gone), "CHILD_ONLY")
+        assert temp_locks.held_here(lock_of(home, gone))

@@ -217,9 +217,13 @@ are S0, so they run in an archived tenant too, and they are no runs of their own
 - `storage.temp_sweep(session, closing)` is the session's alone (`SESSION_ONLY` for a module).
 - `storage.temp_finish(session)` is the sessions module's alone, as it finishes a session
   that is gone (`SESSIONS_MODULE_ONLY` for another; see the sessions README): it takes that
-  session's lock, discards all its temp scopes with no time limit, then drops the lock. A
-  session whose lock is held, in this process or another, is open, and is `SESSION_LIVE`:
-  nothing of it is touched. A session never finishes itself (`SESSION_MISMATCH`).
+  session's lock at once or not at all, and discards all its temp scopes with no time limit.
+  It keeps the lock until the sessions module, done finishing, runs
+  `storage.temp_release(session)` (or the finishing session shuts down), so nobody else
+  finishes the same session meanwhile. A session whose lock is held, in this process or
+  another, is open or being finished, and is `SESSION_LIVE`: nothing of it is touched. A
+  session never finishes itself (`SESSION_CURRENT`). `temp_release` lets go only of a lock
+  its own `temp_finish` took (`released: false` otherwise), never a live session's.
 
 A session's first temp operation takes its lock, `temp/sessions/<session>.lock`, and holds it
 until the session shuts down; the OS drops it when the process dies. Every session (a CLI
@@ -463,8 +467,8 @@ the trash and of copies come with the operations that read them.
 | `SESSION_MISMATCH` | A temp operation for another session than the Dispatcher's. |
 | `SESSION_CURRENT` | `temp_finish` of the session itself. |
 | `SESSION_ONLY` | `temp_sweep` dispatched by a module. |
-| `SESSIONS_MODULE_ONLY` | `temp_finish` by any caller but the sessions module. |
-| `SESSION_LIVE` | `temp_finish` of a session that holds its lock: it is open here or in another process. |
+| `SESSIONS_MODULE_ONLY` | `temp_finish` or `temp_release` by any caller but the sessions module. |
+| `SESSION_LIVE` | `temp_finish` of a session whose lock is held: it is open, or being finished, here or in another process. |
 | `SESSION_IN_USE` | The session's lock is held by another process (a session copied there). |
 | `TEMP_NOT_CREATED`, `TEMP_LOCK_FAILED` | The temp scope's folder, or the session's lock, could not be made. |
 | `TEMP_NOT_REMOVED` | A warning: a temp scope stayed (`TEMP_BUSY`, `TEMP_ACCESS_DENIED`, `PATH_OUTSIDE_SCOPE`, `TEMP_BAD_NAME`, `TEMP_READ_ONLY_LINK`, `TEMP_DISCARD_FAILED`). |
