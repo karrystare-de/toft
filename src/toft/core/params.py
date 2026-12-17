@@ -316,9 +316,10 @@ def cli_mismatch(text: str, annotation: Any) -> str | None:
     return None if matches_type(value, annotation) else f"expected {type_text(annotation)}"
 
 
-def _cli_hint(key: str, annotation: Any) -> str:
+def _cli_hint(key: str, annotation: Any, default: Any = None) -> str:
     """The hint for CLI text that is not the field's type, when the CLI spells it its own
-    way; "" otherwise."""
+    way or an example helps (a whole number: the field's default, when it is one); ""
+    otherwise."""
     if (many := list_type(annotation)) is not None:
         item = _item_type(many)
         each = f" (each {type_text(item)})" if item is not None else ""
@@ -336,6 +337,9 @@ def _cli_hint(key: str, annotation: Any) -> str:
         return f"Set `{key}` to one of: true/false/yes/no/1/0."
     if float in candidates:
         return f"Set `{key}` to a finite number (not nan or inf)."
+    if int in candidates:
+        example = default if isinstance(default, int) and not isinstance(default, bool) else 1
+        return f"Set `{key}` to a whole number, e.g. --{key.replace('_', '-')} {example}."
     return ""
 
 
@@ -372,7 +376,7 @@ def parse[P: Params](
                 values[key] = value
             else:
                 problems.append(f"`{key}`: {mismatch(value, hints[key])}")
-                cli = _cli_hint(key, hints[key]) if from_cli else ""
+                cli = _cli_hint(key, hints[key], fields[key].default) if from_cli else ""
                 fixes.append(cli or fix_hint(value, hints[key], key))
     for name, f in fields.items():
         if name in raw or not required(f):

@@ -9,9 +9,10 @@ from typing import TYPE_CHECKING, Any
 
 from toft.contracts import ExecutionResult
 from toft.core.config import ConnectorConfig, ModuleConfig
-from toft.dispatch.handler import Handler, HandlerContext, Tenant
+from toft.dispatch.handler import Handler, HandlerContext
 
 if TYPE_CHECKING:
+    from toft.core.tenant import TenantContext
     from toft.dispatch.dispatcher import RunStore
     from toft.dispatch.executor import Executor
 
@@ -63,7 +64,7 @@ class ModuleSpec:
     connector_configs: Mapping[str, type[ConnectorConfig]] = MappingProxyType({})
     # the module that keeps run history (runs): its tenant and its config -> its RunStore
     # (the session injects it into the Dispatcher)
-    run_store: Callable[[Tenant, ModuleConfig], RunStore] | None = None
+    run_store: Callable[[TenantContext, ModuleConfig], RunStore] | None = None
     # the one module that runs runtime operations (runtimes): its context -> the executor. A
     # second module that sets it is refused with EXECUTOR_EXISTS.
     executor: Callable[[HandlerContext], Executor] | None = None

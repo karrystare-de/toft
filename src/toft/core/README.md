@@ -372,7 +372,9 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
 
 - **Opening.** The first use opens the file (`open()` does it early; a `with` block opens and
   closes it). A new catalog's folder is made at mode 0700 and its file at 0600, on Linux and
-  macOS. It opens in WAL mode, with a 5-second busy timeout and foreign keys on.
+  macOS. It opens in WAL mode, with a 5-second busy timeout and foreign keys on. A catalog
+  that deletes what must not be read back (run history's pruned logs) sets
+  `SECURE_DELETE = True`: SQLite then overwrites deleted content with zeros.
 - **Migrations.** `PRAGMA user_version` counts the migrations a file has. Opening reads it
   first. When the file is behind, each missing migration runs in its own `BEGIN IMMEDIATE`,
   which reads the version again under the lock, so two processes opening a new file at once

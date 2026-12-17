@@ -89,11 +89,31 @@ def test_a_read_of_personal_is_in_the_tenants_history_at_the_personal_level(s, h
     s.personal.dispatch("sessions.list")
     s.dispatch("probe.ok")
     listed = [show(s, r["run_id"]) for r in runs(s)]
-    assert [(r["operation"], r["tenant"]) for r in listed] == [
-        ("probe.ok", "acme"),
-        ("sessions.list", "personal"),
+    assert [(r["operation"], r["tenant"], r["level"]) for r in listed] == [
+        ("probe.ok", "acme", "tenant"),
+        ("sessions.list", "personal", "personal"),
     ]
+    assert [r["level"] for r in runs(s)] == ["tenant", "personal"]
+    assert [r["operation"] for r in runs(s, level="personal")] == ["sessions.list"]
+    assert [r["operation"] for r in runs(s, level="tenant")] == ["probe.ok"]
     assert not (home / "tenants" / "personal" / "catalogs" / "runs.sqlite").exists()
+
+
+def test_personal_read_from_a_tenant_session_finding_no_run_says_where_they_are(s):
+    """`s.personal.runs.*` reads personal's own history, which a tenant session never writes:
+    finding nothing there, it names where the session's personal runs are."""
+    s.personal.dispatch("sessions.list")
+    for operation, params in [
+        ("runs.list", {}),
+        ("runs.recent", {}),
+        ("runs.show", {"run_id": "01J"}),
+        ("runs.log", {"run_id": "01J"}),
+    ]:
+        error = err(s.personal.dispatch(operation, **params))
+        assert error.code in ("NO_RUNS", "RUN_NOT_FOUND")
+        assert 's.runs.list(level="personal")' in error.hint
+    error = err(s.personal.dispatch("runs.show", run_id="@last-run"))
+    assert error.code == "NO_RUNS" and 's.runs.list(level="personal")' in error.hint
 
 
 def test_a_cli_command_records_its_run_without_a_session_token(home, capsys):
@@ -231,6 +251,9 @@ def test_list_filters(s):
     [
         ({"since": "yesterday"}, "2d"),
         ({"since": "2026-13-45"}, "2026-12-01"),
+        ({"since": ""}, "2d"),
+        ({"since": "  "}, "2d"),
+        ({"level": "team"}, "personal"),
         ({"limit": 0}, "--limit 20"),
         ({"where": "text"}, "dry_run=true"),
         ({"where": "=one"}, "dry_run=true"),
@@ -356,8 +379,8 @@ def test_cli_list_is_a_table(s, capsys):
     s.dispatch("probe.ok")
     assert main(["--tenant", "acme", "runs", "list"]) == 0
     head, line = capsys.readouterr().out.splitlines()
-    assert head.split() == ["run_id", "operation", "status", "started", "duration", "children",
-                            "parent"]  # fmt: skip
+    assert head.split() == ["run_id", "operation", "level", "status", "started", "duration",
+                            "children", "parent"]  # fmt: skip
     assert "probe.ok" in line and "success" in line
 
 
@@ -382,6 +405,10 @@ def test_every_runs_command_takes_json(s, capsys, argv):
 def test_a_bad_filter_in_the_cli_names_its_flag(s, capsys):
     assert main(["--tenant", "acme", "runs", "list", "--limit", "0"]) == 2
     assert "--limit 20" in capsys.readouterr().err
+    assert main(["--tenant", "acme", "runs", "list", "--limit", "abc"]) == 2
+    assert "whole number, e.g. --limit 50" in capsys.readouterr().err
+    assert main(["--tenant", "acme", "runs", "list", "--since", ""]) == 2
+    assert "--since" in capsys.readouterr().err
 
 
 def test_runs_config_fields_have_help_and_refuse_a_value_out_of_range():

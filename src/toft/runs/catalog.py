@@ -13,36 +13,48 @@ from __future__ import annotations
 import json
 import os
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, Self
+from typing import Any, Literal, Self, get_args
 
 from toft.contracts import ExecutionResult
 from toft.core.catalog import Catalog, CatalogPaths
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.dispatch import RunLog, RunStart
+from toft.dispatch import Level, RunLog, RunStart
 
-STATUSES = ("running", "success", "partial", "failed", "cancelled")
+# A run's status as readers show it. A row stores every one but `interrupted`: a `running`
+# row whose process is gone (`status_of`).
+RunStatus = Literal["running", "interrupted", "success", "partial", "failed", "cancelled"]
+STATUSES: tuple[str, ...] = get_args(RunStatus)
+RUNNING, INTERRUPTED = "running", "interrupted"
+STORED = tuple(s for s in STATUSES if s != INTERRUPTED)
+LIVE = (RUNNING, INTERRUPTED)  # both stored as `running`; told apart by the pid
+LEVELS: tuple[str, ...] = get_args(Level)
+
+
+def _sql_in(values: tuple[str, ...]) -> str:
+    return ", ".join(f"'{v}'" for v in values)
+
+
 MAX_JSON_BYTES = 64 * 1024  # stored params larger than this keep a marker only
 MIB = 1024 * 1024
 
 MIGRATIONS = (
-    """
+    f"""
     CREATE TABLE runs (
         id TEXT PRIMARY KEY,
         operation TEXT NOT NULL,
         module TEXT NOT NULL,
         safety_tier TEXT NOT NULL,
         tenant TEXT,
-        level TEXT NOT NULL DEFAULT 'tenant' CHECK (level IN ('tenant', 'personal')),
+        level TEXT NOT NULL CHECK (level IN ({_sql_in(LEVELS)})),
         environment TEXT,
         parent_run_id TEXT,
         caller TEXT,
         session_id TEXT,
-        status TEXT NOT NULL
-            CHECK (status IN ('running', 'success', 'partial', 'failed', 'cancelled')),
+        status TEXT NOT NULL CHECK (status IN ({_sql_in(STORED)})),
         pid INTEGER,
         started_at TEXT NOT NULL,
         finished_at TEXT,
@@ -101,9 +113,60 @@ def _bad_config(name: str, wanted: str) -> HandlerError:
     )
 
 
+@dataclass(frozen=True, kw_only=True)
+class RunRow:
+    """A row of `runs`, as SQLite holds it."""
+
+    id: str
+    operation: str
+    module: str
+    safety_tier: str
+    tenant: str | None
+    level: str
+    environment: str | None
+    parent_run_id: str | None
+    caller: str | None
+    session_id: str | None
+    status: str
+    pid: int | None
+    started_at: str
+    finished_at: str | None
+    params_json: str
+    result_json: str | None
+    artifacts_json: str
+    log_written: int | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class ListedRow(RunRow):
+    """A run as `runs.list` reads it: with how many child runs it has."""
+
+    children: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class TreeRow(RunRow):
+    """A child run as `runs.show` reads it: how many levels below the run shown."""
+
+    depth: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class LogRow:
+    """A row of `logs`: a call's log as `RunLog` gave it, and when it was kept."""
+
+    run_id: str
+    text: str
+    written: int
+    cut: int
+    kept_at: str
+
+
 class RunCatalog(Catalog):
     NAME = "runs"
     MIGRATIONS = MIGRATIONS
+    # a pruned log is overwritten on disk, not left in free pages for a reader of the file
+    SECURE_DELETE = True
 
     @classmethod
     def existing(cls, tenant: CatalogPaths) -> Self | None:
@@ -133,9 +196,10 @@ def _fit(value: Any) -> Any:
 
 
 class RunHistory:
-    """The RunStore a tenant session injects (`ModuleSpec.run_store`). Each event opens the
-    catalog briefly, so the store works from any thread and holds no lock between runs.
-    `clock` gives the time each event is stamped with (tests pass their own)."""
+    """The RunStore a tenant session injects (`ModuleSpec.run_store`, through
+    `for_session`). Each event opens the catalog briefly, so the store works from any thread
+    and holds no lock between runs. `clock` gives the time each event is stamped with (tests
+    pass their own)."""
 
     def __init__(
         self,
@@ -149,6 +213,18 @@ class RunHistory:
         self.keep_log_days = config.keep_log_days
         self._clock = clock
 
+    @classmethod
+    def for_session(cls, tenant: CatalogPaths, config: ModuleConfig) -> RunHistory:
+        """The store of `tenant`'s history, with the session's config for this module."""
+        if not isinstance(config, RunsConfig):
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_CONFIG",
+                f"the config for module 'runs' is a {type(config).__name__}",
+                "Pass a RunsConfig for module `runs`: toft.init(runs=RunsConfig(...)).",
+            )
+        return cls(tenant, config)
+
     def _now(self) -> str:
         return iso(self._clock())
 
@@ -157,7 +233,7 @@ class RunHistory:
             cat.execute(
                 "INSERT INTO runs (id, operation, module, safety_tier, tenant, level, "
                 "environment, parent_run_id, caller, session_id, status, pid, started_at, "
-                "params_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?)",
+                "params_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     run.run_id,
                     run.operation,
@@ -169,6 +245,7 @@ class RunHistory:
                     run.parent_run_id,
                     run.caller,
                     run.session_id,
+                    RUNNING,
                     os.getpid(),
                     self._now(),
                     json.dumps(_fit(run.params), default=str),
@@ -198,37 +275,58 @@ class RunHistory:
         log: RunLog | None,
     ) -> None:
         moment = self._clock()
-        with RunCatalog.for_tenant(self.tenant) as cat, cat.transaction():
-            cat.execute(
-                "UPDATE runs SET status = ?, finished_at = ?, result_json = ?, "
-                "artifacts_json = coalesce(?, artifacts_json), log_written = ? WHERE id = ?",
-                (
-                    status,
-                    iso(moment),
-                    result_json,
-                    artifacts_json,
-                    log.written if log is not None else None,
-                    run_id,
-                ),
-            )
-            if log is not None and log.written:
-                self._keep(cat, run_id, log, moment)
+        with RunCatalog.for_tenant(self.tenant) as cat:
+            with cat.transaction():
+                pruned = self._update(cat, run_id, status, result_json, artifacts_json, log, moment)
+            if pruned:  # the WAL still holds the pruned text: fold it in, empty it
+                cat.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
-    def _keep(self, cat: RunCatalog, run_id: str, log: RunLog, moment: datetime) -> None:
-        """Keep `log` for `run_id`, and prune the logs older than `keep_log_days`."""
+    def _update(
+        self,
+        cat: RunCatalog,
+        run_id: str,
+        status: str,
+        result_json: str,
+        artifacts_json: str | None,
+        log: RunLog | None,
+        moment: datetime,
+    ) -> int:
+        """Record the run's end and keep its log; how many old logs were pruned."""
+        cat.execute(
+            "UPDATE runs SET status = ?, finished_at = ?, result_json = ?, "
+            "artifacts_json = coalesce(?, artifacts_json), log_written = ? WHERE id = ?",
+            (
+                status,
+                iso(moment),
+                result_json,
+                artifacts_json,
+                log.written if log is not None else None,
+                run_id,
+            ),
+        )
+        if log is None or not log.written:
+            return 0
+        return self._keep(cat, run_id, log, moment)
+
+    def _keep(self, cat: RunCatalog, run_id: str, log: RunLog, moment: datetime) -> int:
+        """Keep `log` for `run_id`, and prune the logs older than `keep_log_days`: how many."""
         cat.execute(
             "INSERT OR REPLACE INTO logs (run_id, text, written, cut, kept_at) "
             "VALUES (?, ?, ?, ?, ?)",
             (run_id, log.text, log.written, log.cut, iso(moment)),
         )
-        cat.execute("DELETE FROM logs WHERE kept_at < ?", (log_cutoff(moment, self.keep_log_days),))
+        pruned = cat.execute(
+            "DELETE FROM logs WHERE kept_at < ? RETURNING run_id",
+            (log_cutoff(moment, self.keep_log_days),),
+        )
+        return len(pruned)
 
 
-def status_of(row: Mapping[str, Any]) -> str:
+def status_of(row: RunRow) -> str:
     """The stored status, or `interrupted` for a `running` row whose process is gone."""
-    if row["status"] == "running" and not pid_alive(row["pid"] or 0):
-        return "interrupted"
-    return str(row["status"])
+    if row.status == RUNNING and not pid_alive(row.pid or 0):
+        return INTERRUPTED
+    return row.status
 
 
 def pid_alive(pid: int) -> bool:

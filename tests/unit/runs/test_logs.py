@@ -86,7 +86,7 @@ def test_a_log_keeps_its_end_and_says_how_much_was_cut(home):
         got = log(s)
     assert got["log"] == "0123456789 line\n" * 6  # whole lines only: 96 bytes of the end
     assert (got["written"], got["cut"]) == (800, 704)
-    assert "704 bytes were cut" in got["note"] and "100 bytes" in got["note"]
+    assert "704 B were cut" in got["note"] and "at most 100 B" in got["note"]
 
 
 def test_the_cap_is_one_mib_by_default(s):
@@ -160,6 +160,20 @@ def test_a_log_older_than_keep_log_days_is_pruned_and_its_run_stays(s, home):
     kept = [r["run_id"] for r in rows(home, "SELECT run_id FROM logs ORDER BY run_id")]
     assert kept == ["01JRECENT00000000000000000", runs(s)[0]["run_id"]]
     assert show(s, "01JOLD")["status"] == "success"  # the run itself stays
+
+
+def test_a_pruned_log_leaves_no_byte_of_its_text_on_disk(s, home):
+    """secure_delete: the pruned text is overwritten, not left in the file's free pages or
+    its write-ahead log."""
+    now = datetime.now(UTC)
+    clock = {"now": now - timedelta(days=31)}
+    history = RunHistory(s.context, RunsConfig(), clock=lambda: clock["now"])
+    _logged(history, "01JOLD00000000000000000000", "PRUNEDMARKER-" * 300 + "\n")
+    clock["now"] = now
+    _logged(history, "01JNEW00000000000000000000", "new log\n")  # prunes the old one
+    assert rows(home, "SELECT run_id FROM logs") == [{"run_id": "01JNEW00000000000000000000"}]
+    s.close()
+    assert b"PRUNEDMARKER" not in catalog_bytes(home)
 
 
 def test_keep_log_days_is_the_config(s, home):

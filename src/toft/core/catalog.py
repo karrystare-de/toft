@@ -92,6 +92,9 @@ class Catalog:
 
     NAME: str = ""
     MIGRATIONS: tuple[str, ...] = ()
+    # True: deleted content is overwritten with zeros (PRAGMA secure_delete), so what a
+    # catalog prunes (a run's log) can't be read back from the file's free pages
+    SECURE_DELETE: bool = False
 
     def __init__(self, path: Path, *, read_only: bool = False) -> None:
         self.path = path
@@ -267,6 +270,8 @@ class Catalog:
             return
         self._use_wal(con)
         con.execute(f"PRAGMA synchronous = {SYNCHRONOUS}")
+        if self.SECURE_DELETE:
+            con.execute("PRAGMA secure_delete = ON")
         self._migrate(con)
 
     def _use_wal(self, con: sqlite3.Connection) -> None:

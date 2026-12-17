@@ -33,6 +33,7 @@ completion record nothing.
 | `run_id` | The run's id: time-ordered, so the newest sorts last. |
 | `operation`, `module`, `safety_tier` | What ran. |
 | `tenant`, `environment` | Where it ran. `tenant` is `personal` for a read of personal from a tenant session; such a run is kept in the tenant's history, never personal's. |
+| `level` | `personal` for a run at personal (through `s.personal`, or in a personal session), else `tenant`. `runs list` shows it and filters on it. |
 | `parent_run_id`, `caller` | The run that started it, and the module that called it. Empty for a call you made. |
 | `session_id` | The session's token (a notebook's or a script's), or the CLI command's own id. |
 | `status` | `running`, `success`, `partial`, `failed` or `cancelled` (Ctrl-C or SIGTERM stopped it). A run still `running` whose process has ended shows as `interrupted`. |
@@ -53,17 +54,29 @@ What a call writes to stderr still reaches the terminal (or the notebook's cell)
 is kept as its run's **log**. A call's child runs write into the same log, in order, so it
 reads as the call happened; `toft runs log CHILD` names the run that holds it.
 
-- **Redacted.** Before it is kept, a log has each secret of the call replaced with
-  `<redacted>`: the values of its secret fields and bind values, the value after a secret's
-  name (`password=...`, `"token": "..."`), a URL's password and a bearer credential.
-- **Capped.** A log keeps the end of what was written, at most `max_log_bytes` (1 MiB),
-  cut at a line start. `toft runs log` then says how many bytes were cut.
+- **Redacted, then capped.** Before anything is cut, a log has each secret of the call
+  replaced (`toft.core.redact`): the values of its secret fields and bind values, and of
+  what an operation marked secret (`vault.secret` marks what it resolves), as typed,
+  `%`-encoded, `+`-encoded or decoded; the value after a secret's name (`PGPASSWORD=...`,
+  `"client_secret": "..."`, `?sig=...`, `Authorization: Bearer ...`); and a connection
+  string, whole, by `<connection string>` (a URL with a user, Oracle's `user/pw@host`,
+  `host=... user=...`). Then the log keeps the end of what was written, at most
+  `max_log_bytes` (1 MiB), cut at a line start, so no piece of a secret is left at the cut.
+  `toft runs log` says how much was cut.
+- **Bound values, whole.** A bind value is never kept, whatever its length: one of 4
+  characters or more is redacted wherever it is, a shorter one where it stands alone. That
+  has a cost: a call that binds `2026` has the year redacted from the dates in its log
+  (`<redacted>-12-17`), and one that binds `7` the 7 in `row 7`, never the 7 in `row 17`.
 - **Pruned.** A log older than `keep_log_days` (30 days) is deleted the next time a log is
-  kept; its run stays in the history. `toft runs log` says when a log was pruned, and when a
-  call wrote nothing.
+  kept; its run stays in the history. The catalog overwrites what it deletes
+  (`secure_delete`), so a pruned log can't be read back from the file. `toft runs log` says
+  when a log was pruned, and when a call wrote nothing.
 
-Only what is written to `sys.stderr` in the call is caught. A thread an operation starts, or
-a child process writing to the file descriptor itself, reaches the terminal only.
+What is written to `sys.stderr` while the call runs is caught, from the session's start: a
+logging handler made before the first call (`logging.basicConfig()`) writes to the log too.
+A child call made from a thread an operation starts belongs to that operation's run, and
+what the thread writes while the child runs is caught; anything else such a thread writes,
+and a child process writing to the file descriptor itself, reaches the terminal only.
 
 ## Config
 
@@ -89,6 +102,7 @@ a child process writing to the file descriptor itself, reaches the terminal only
 | Flag | Keeps |
 |---|---|
 | `OPERATION` | Runs of this operation, or of every operation it starts: `storage` or `storage.read`. |
+| `--level LEVEL` | Runs at this level: `personal` (made through `s.personal`) or `tenant`. |
 | `--status STATUS` | Runs with this status: `running`, `interrupted`, `success`, `partial`, `failed`, `cancelled`. |
 | `--failed` | `--status failed`. |
 | `--since AGE` | Runs started within an age (`90s`, `30m`, `1h`, `2d`) or after a time (`2026-12-01`, `2026-12-01T09:30`, local time unless it names a zone). |
@@ -96,22 +110,31 @@ a child process writing to the file descriptor itself, reaches the terminal only
 | `--where KEY=VALUE` | Runs whose history kept VALUE under KEY. Compared as text (`--where rows=3`); `true` and `false`, in any case, match a yes/no value (`--where dry_run=true`). `toft runs show ID` lists a run's keys under `result.report`. |
 | `--limit N` | At most N runs (default 50). |
 
-A bad `--since`, `--where` or `--limit` is `INVALID_PARAMS`, with an example in the hint.
+A bad `--since` (an empty one too), `--where` or `--limit` is `INVALID_PARAMS`, with an
+example in the hint.
+
+## Runs at personal
+
+A tenant session reads personal through `s.personal`, and the runs it makes there are kept in
+the session's tenant's history, at the level `personal`: list them with
+`s.runs.list(level="personal")` (`toft runs list --level personal`). `s.personal.runs.list()`
+reads personal's own history, the runs of personal sessions; when it finds nothing there, it
+is `NO_RUNS` (`RUN_NOT_FOUND` for an id), and the hint names where the session's are.
 
 ## Naming a run
 
 `RUN_ID` takes the full id, its first characters when only one run starts with them
 (`toft runs show 01JF3`; any case), or `@last-run`: this tenant's latest top-level run (at
-the level of the call: from `s.personal`, personal's). In a terminal, Tab completes the
+the level of the call: from `s.personal`, personal's own). In a terminal, Tab completes the
 latest run ids and `@last-run`.
 
 ## Errors
 
 | Code | When | Hint |
 |---|---|---|
-| `RUN_NOT_FOUND` | No run has that id, or starts with it. | `toft runs list`, or `@last-run`. |
+| `RUN_NOT_FOUND` | No run has that id, or starts with it. | `toft runs list`, or `@last-run`; from `s.personal`, `s.runs.list(level="personal")`. |
 | `RUN_ID_AMBIGUOUS` | Several runs start with it; the message lists them. | Type more of the id. |
-| `NO_RUNS` | `@last-run` before any run is recorded. | Run an operation first, or pass an id. |
+| `NO_RUNS` | `@last-run` before any run is recorded; from `s.personal`, any read that finds none. | Run an operation first, or pass an id; from `s.personal`, `s.runs.list(level="personal")`. |
 | `INVALID_PARAMS` | A bad filter: `--since`, `--where`, `--limit`, or `--failed` with another `--status`. | An example of each. |
 | `INVALID_CONFIG` | `RunsConfig` out of range (`max_log_bytes` below 0, `keep_log_days` below 1). | The range, with an example. |
 
@@ -120,8 +143,10 @@ latest run ids and `@last-run`.
 An operation that should never be a run sets `recorded = False` (its recorded child runs hang
 under the nearest recorded run). One whose report keys are worth filtering on names them in
 `history_keys`: `history_keys = ("rows", "dry_run")`. Leave out any key whose value could be
-a secret, rows or a file's text. See the dispatch README for the `RunStore` this module
-provides (`ModuleSpec.run_store`).
+a secret, rows or a file's text. An operation that resolves a secret no param held marks it,
+`self.context.mark_secret(value)`, so its callers' logs and errors are redacted of it. See
+the dispatch README for the `RunStore` this module provides (`ModuleSpec.run_store`,
+`RunHistory.for_session`).
 
 ## Tests
 

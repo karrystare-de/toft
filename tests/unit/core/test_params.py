@@ -116,7 +116,7 @@ def test_cli_text_that_is_not_the_type_is_refused_with_a_cli_hint():
     assert "Set `ratio` to a finite number (not nan or inf)." in e.hint
     err({"table": "t", "ratio": "inf"}, from_cli=True)
     e = err({"table": "t", "limit": "five"}, from_cli=True)
-    assert "Set `limit` to a value of type int." in e.hint
+    assert "Set `limit` to a whole number, e.g. --limit 10." in e.hint  # its default
 
 
 def test_an_optional_str_keeps_the_word_none():
