@@ -1,0 +1,226 @@
+"""Running one ticket the way a runtime does, in this process.
+
+`TicketRun` builds a worker-mode Dispatcher for the ticket's tenant (no catalogs, no files:
+`TenantContext.for_runtime`). The runtime handlers of the given modules are registered as
+themselves; every main-side handler is replaced by a **stand-in** with the same name and
+params, which never runs the real handler:
+- a call the ticket answered gets the stored report;
+- a write the ticket deferred is recorded as an `Effect` (its allocated params filled with
+  main's ids) and returns `{"deferred": true, **ids}` at once; each grant allows one write;
+- anything else is refused (NOT_GRANTED) by the Dispatcher before it runs.
+
+Stand-ins are not recorded in run history: main records the real calls, the questions when
+it planned and the effects when it applies them. Child runs of runtime operations are kept
+in a `BufferedRunStore` and sent back in the result. A ticket runs once (TICKET_USED).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any, ClassVar
+
+from toft.contracts import Call, Effect, ExecutionResult, Issue, RuntimeResult, Status, Ticket
+from toft.core.config import ModuleConfig
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.tenant import TenantContext
+from toft.dispatch.dispatcher import Dispatcher, RunStart, failed_result
+from toft.dispatch.grants import Grants, not_granted
+from toft.dispatch.handler import Handler, Outcome, Request
+from toft.dispatch.module import ModuleSpec
+from toft.dispatch.planner import call_of
+from toft.dispatch.runlog import RunLog
+from toft.dispatch.wire import fields_from_json, to_json
+
+
+class StandIn(Handler):
+    """Base of the stand-ins: answers a main-side operation inside a runtime from the ticket."""
+
+    runs_in = "main"
+    recorded = False  # main records the real call: the question when planning, or the effect
+    answer: ClassVar[Callable[[Request], Outcome]]
+
+    def on_handle(self, request: Request) -> Outcome:
+        return type(self).answer(request)
+
+
+class BufferedRunStore:
+    """Run history inside a runtime: kept in memory and sent back in the result, where main
+    records it under the call's run (`Dispatcher.record_imported`).
+
+    One record per run: the `RunStart` fields a runtime knows (params already sanitized),
+    `status` and `result`, the ExecutionResult as run history keeps it (the handler's
+    `history_keys` only, issues redacted). The tenant, level and session are main's, so main
+    fills them. It keeps no log: main's capture of the call holds what the job wrote."""
+
+    max_log_bytes = 0
+
+    def __init__(self) -> None:
+        self._runs: dict[str, dict[str, Any]] = {}
+
+    def started(self, run: RunStart) -> None:
+        self._runs[run.run_id] = {
+            "run_id": run.run_id,
+            "operation": run.operation,
+            "module": run.module,
+            "safety_tier": run.safety_tier,
+            "caller": run.caller,
+            "parent_run_id": run.parent_run_id,
+            "params": to_json(run.params, f"the params of {run.operation}"),
+            "status": "running",
+            "result": None,
+        }
+
+    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None:
+        sent = to_json(result.to_dict(), f"the result of {result.operation}")
+        self._runs[result.run_id].update(status=result.status.value, result=sent)
+
+    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None:
+        self._runs[run_id].update(status="cancelled", reason=reason)
+
+    def records(self) -> tuple[dict[str, Any], ...]:
+        return tuple(dict(r) for r in self._runs.values())
+
+
+class TicketRun:
+    """One single-use ticket, run in this process with only what it grants. `modules` are
+    the specs the runtime loads; `value` is the call's in-process input."""
+
+    def __init__(self, ticket: Ticket, modules: Sequence[ModuleSpec], value: Any = None) -> None:
+        self.ticket = ticket
+        self.value: Any = None  # the call's in-process output, once `result()` ran
+        self._value_in = value
+        self._modules = tuple(modules)
+        self._grants = Grants.from_ticket(ticket)
+        self._store = BufferedRunStore()
+        self._effects: list[Effect] = []
+        self._used = False
+
+    def __repr__(self) -> str:
+        return f"TicketRun({self.ticket!r})"
+
+    def result(self) -> RuntimeResult:
+        """Run the ticket's call, close the runtime's Dispatcher, and return the envelope."""
+        if self._used:
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "TICKET_USED",
+                f"ticket {self.ticket.ticket_id} has already run",
+                "A ticket runs once: plan the call again for a new one.",
+            )
+        self._used = True
+        dispatcher = self._dispatcher()
+        try:
+            res = self._run(dispatcher)
+        finally:
+            problems = dispatcher.close()
+        self.value = res.value
+        return self._envelope(res, problems)
+
+    def _envelope(self, res: ExecutionResult, problems: Sequence[Issue]) -> RuntimeResult:
+        """The result main gets. An outcome JSON cannot carry (a date or a Decimal in the
+        report) fails the call with NOT_JSON, but the effects the runtime already accepted
+        and its child runs still go back: main applies and records them as usual."""
+        operation = self.ticket.operation
+        warnings = (*res.warnings, *problems)
+        try:
+            outcome = dataclasses.replace(
+                res,
+                report=to_json(res.report, f"the report of {operation}"),
+                metrics=to_json(res.metrics, f"the metrics of {operation}"),
+                warnings=warnings,
+                value=None,
+            )
+        except HandlerError as exc:  # NOT_JSON: the type is named, never the value
+            outcome = dataclasses.replace(
+                res,
+                status=Status.FAILED,
+                report={},
+                metrics={},
+                warnings=warnings,
+                errors=(*res.errors, Issue.from_error(exc)),
+                value=None,
+            )
+        return RuntimeResult(
+            ticket_id=self.ticket.ticket_id,
+            outcome=outcome,
+            child_runs=self._store.records(),
+            effects=tuple(self._effects),
+        )
+
+    # -- the runtime's Dispatcher ------------------------------------------------------
+
+    def _dispatcher(self) -> Dispatcher:
+        t = self.ticket
+        tenant = TenantContext.for_runtime(t.tenant, t.environment, Path(t.temp))
+        dispatcher = Dispatcher(tenant, self._configs(), self._store, grants=self._grants)
+        try:
+            for spec in self._modules:
+                dispatcher.register(self._worker_spec(spec))
+        except BaseException:
+            dispatcher.close()
+            raise
+        return dispatcher
+
+    def _configs(self) -> dict[str, ModuleConfig]:
+        """The configs the ticket carries, of the modules this runtime loads."""
+        sent = self.ticket.configs
+        return {
+            s.name: s.config_cls.from_dict(fields_from_json(s.config_cls, sent[s.name]))
+            for s in self._modules
+            if s.name in sent
+        }
+
+    def _worker_spec(self, spec: ModuleSpec) -> ModuleSpec:
+        handlers = tuple(h if h.runs_in == "runtime" else self._stand_in(h) for h in spec.handlers)
+        # no executor and no run store inside a runtime: runtime operations run right here
+        return dataclasses.replace(spec, handlers=handlers, executor=None, run_store=None)
+
+    def _stand_in(self, real: type[Handler]) -> type[Handler]:
+        attrs = {
+            "__doc__": real.__doc__,
+            "__module__": __name__,
+            "name": real.name,
+            "module": real.module,
+            "params_cls": real.params_cls,
+            "safety_tier": real.safety_tier,
+            "hidden": real.hidden,
+            "child_only": real.child_only,
+            "needs_tenant": real.needs_tenant,
+            "answer": staticmethod(self._answer),
+        }
+        return type(f"{real.__name__}StandIn", (StandIn,), attrs)
+
+    def _answer(self, request: Request) -> Outcome:
+        caller = request.caller
+        if caller is None:  # the Dispatcher refuses this first; never answer a top-level call
+            raise not_granted(self._grants.module, request.operation)
+        call = call_of(caller, request.operation, request.params)
+        kind, grant = self._grants.find(call.module, call.operation, call.params)
+        if kind == "answer":
+            return Outcome(report=to_json(grant.report))  # a copy: the job may change it
+        if kind != "deferred":
+            raise not_granted(caller, request.operation)
+        if request.value is not None:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "VALUE_NOT_DEFERRABLE",
+                f"{request.operation} was deferred with an in-process value, which main "
+                "cannot receive",
+                "Write the data into the call's temp folder (context.tenant.temp) and pass "
+                "its path as `staged` (or `from_file`) instead of a value.",
+            )
+        used = self._grants.use(call.module, call.operation, call.params)
+        params = {**call.params, **used.ids}  # allocated params carry main's ids
+        self._effects.append(Effect(Call(call.module, call.operation, params)))
+        return Outcome(report={"deferred": True, **used.ids})
+
+    def _run(self, dispatcher: Dispatcher) -> ExecutionResult:
+        t = self.ticket
+        try:
+            cls = dispatcher.handler_for(t.operation)
+            params = fields_from_json(cls.params_cls, t.params)
+        except HandlerError as exc:
+            return failed_result(t.operation, exc, run_id=t.run_id)
+        return dispatcher.dispatch(t.operation, self._value_in, **params)

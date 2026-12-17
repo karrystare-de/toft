@@ -24,7 +24,14 @@
   caller `session`.
 - A `runs_in="runtime"` operation has its params built and its run recorded as any call,
   then goes to the executor that one module provides (`ModuleSpec.executor`) instead of to
-  its handler; without one it is refused with NO_EXECUTOR.
+  its handler; without one it is refused with NO_EXECUTOR. The executor's module records
+  the runs a runtime sends back under the call's run (`record_imported`).
+- Worker mode (`grants=`, inside a runtime, for one ticket): runtime operations run right
+  here, and a child call runs only as the ticket allows (`toft.dispatch.grants`); anything
+  else, an operation with no handler too, is NOT_GRANTED. The only top-level call is the
+  ticket's own operation, once: it takes the ticket's run id and caller (its params are
+  parsed as main parsed them, its outside paths bound again) and is not recorded here, since
+  main records it.
 - Runs are recorded through the injected RunStore, except a handler's whose `recorded` is
   False (the session's bookkeeping, reads of run history); a child of one hangs under the
   nearest recorded run. Of a result, history keeps the handler's `history_keys` with short
@@ -49,7 +56,7 @@ import logging
 import math
 import re
 import threading
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, get_args
@@ -61,6 +68,7 @@ from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.params import (
     GLOBAL_FLAG_NAMES,
+    Params,
     bind_outside_paths,
     global_flag_clashes,
     parse,
@@ -72,6 +80,7 @@ from toft.core.redact import Scrubber, redact
 from toft.core.tenant import tenant_required, toft_home
 from toft.dispatch.doctor import refuse_unrunnable_doctor
 from toft.dispatch.executor import Executor, RuntimeCall
+from toft.dispatch.grants import Grants, not_granted
 from toft.dispatch.handler import (
     Handler,
     HandlerContext,
@@ -83,7 +92,7 @@ from toft.dispatch.handler import (
     Tenant,
 )
 from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
-from toft.dispatch.planner import Planner
+from toft.dispatch.planner import Planner, call_of
 from toft.dispatch.runlog import Capture, RunLog, capturing
 
 logger = logging.getLogger("toft.dispatch")
@@ -188,9 +197,11 @@ class Dispatcher:
         run_store: RunStore,
         *,
         session_id: str | None = None,
+        grants: Grants | None = None,
     ) -> None:
         self.tenant = tenant
         self.session_id = session_id or new_id()  # the session's token, or an id of its own
+        self._grants = grants  # worker mode: inside a runtime, for one ticket
         self._configs = dict(configs)
         self._store = run_store
         self._executor: Executor | None = None
@@ -390,17 +401,26 @@ class Dispatcher:
         from_cli: bool,
         raw: dict[str, Any],
     ) -> ExecutionResult:
-        run_id = new_id()
+        grants = self._grants
+        ticket_call = grants is not None and caller is None  # main records this run
+        run_id = grants.run_id if grants is not None and caller is None else new_id()
         outer = self._frame.get()
         runs = outer.runs if outer else ()
         try:
-            cls = self._preflight(operation, depth=len(runs))
+            cls = self._preflight(operation, depth=len(runs), caller=caller)
+            if grants is not None and ticket_call:
+                grants.take_ticket_call(operation, cls.runs_in)
+                caller = grants.caller  # as main called it: parsed and checked the same
+            elif grants is not None and caller is not None:
+                _granted(grants, cls, caller, operation, None)  # before params: a clearer refusal
             if cls.child_only and caller is None:
                 raise _child_only(cls)
             params = parse(cls.params_cls, raw, from_cli=from_cli, caller=caller)
             params = bind_outside_paths(
                 params, toft_home(), self.tenant.name if self.tenant else ""
             )
+            if grants is not None and not ticket_call and caller is not None:
+                _granted(grants, cls, caller, operation, params)
         except HandlerError as exc:
             return _failed(run_id, operation, exc)
         except Exception as exc:  # a params class's own bug: its message may hold a value
@@ -408,7 +428,7 @@ class Dispatcher:
         request = Request(run_id, operation, params, value, caller, parent_run_id)
         recorded = outer.recorded if outer else ()
         capture = outer.capture if outer else None
-        if not cls.recorded:
+        if not cls.recorded or ticket_call:
             frame = _Frame((*runs, run_id), recorded, capture)
             if capture is not None:
                 capture.add_secrets(secret_values(params))
@@ -586,7 +606,7 @@ class Dispatcher:
         return result
 
     def _run(self, cls: type[Handler], request: Request, notes: list[Issue]) -> Outcome:
-        if cls.runs_in == "runtime":
+        if cls.runs_in == "runtime" and self._grants is None:
             call = RuntimeCall(request, cls, dict(self._configs))
             return self._executor_for_call().execute(call)
         return self._acquire(cls, notes).handle(request)
@@ -634,8 +654,10 @@ class Dispatcher:
                 "Open a new session: toft.init().",
             )
 
-    def _preflight(self, operation: str, depth: int) -> type[Handler]:
+    def _preflight(self, operation: str, depth: int, caller: str | None) -> type[Handler]:
         """The handler class of `operation`, once nothing refuses the call before it runs."""
+        if self._grants is not None and operation not in self._ops:
+            raise not_granted(caller or self._grants.module, operation)
         cls = self.handler_for(operation)
         self.refuse_by_tenant(cls)
         if depth > MAX_DEPTH:
@@ -644,11 +666,13 @@ class Dispatcher:
                 f"{operation}: child dispatch nested deeper than {MAX_DEPTH}",
                 "An operation probably calls itself in a cycle: look at its child dispatches.",
             )
-        if cls.runs_in == "runtime" and self.executor_module() is None:
+        if cls.runs_in == "runtime" and self._grants is None and self.executor_module() is None:
             raise _no_executor(cls)
         return cls
 
     def _unknown(self, operation: str) -> HandlerError:
+        if self._grants is not None:  # a runtime has only what the ticket needs
+            return not_granted(self._grants.module, operation)
         module = operation.split(".")[0]
         names = sorted(self._ops)
         ops = [n for n in names if n.split(".")[0] == module]
@@ -720,6 +744,66 @@ class Dispatcher:
                 f"the operation ran, but its run history was not saved ({why})",
                 hint,
             )
+
+    def record_imported(
+        self, context: HandlerContext, records: Sequence[Mapping[str, Any]]
+    ) -> list[Issue]:
+        """Record the runs a runtime ran for the call `context` acts in, as if they had run
+        in main: each under the run it names when that is one of `records`, else under the
+        call's run, with main's tenant, level, environment and session. The runtime sanitized
+        them; main scrubs them again with the call's secrets, and keeps of each result only
+        what history keeps of its operation's. Only the executor's module may (NOT_EXECUTOR
+        for any other). A record that cannot be kept is a RUN_NOT_RECORDED note."""
+        holder = self.executor_module()
+        if context.module != holder:
+            raise _not_executor(context.module, "runs", holder)
+        if not self._gave(context):
+            raise _not_a_handler_context(context.module)
+        frame = self._frame_of(context)
+        secrets = frame.capture.secrets if frame is not None and frame.capture else frozenset()
+        parent = frame.recorded[-1] if frame is not None and frame.recorded else None
+        ids = {r.get("run_id") for r in records}
+        notes: list[Issue] = []
+        for record in records:
+            note = self._record("imported", lambda r=record: self._import(r, ids, parent, secrets))
+            if note is not None and note not in notes:
+                notes.append(note)
+        return notes
+
+    def _import(
+        self,
+        record: Mapping[str, Any],
+        ids: Collection[Any],
+        parent: str | None,
+        secrets: Collection[str],
+    ) -> None:
+        """Record one run a runtime sent back (`record_imported`)."""
+        operation = _text(record, "operation")
+        cls = self._ops.get(operation)
+        named = record.get("parent_run_id")
+        scrub = Scrubber(secrets).scrub
+        start = RunStart(
+            run_id=_text(record, "run_id"),
+            operation=operation,
+            module=cls.module if cls else _text(record, "module"),
+            safety_tier=cls.safety_tier if cls else _text(record, "safety_tier"),
+            caller=_text(record, "caller") if record.get("caller") is not None else None,
+            parent_run_id=named if named in ids else parent,
+            tenant=self.tenant.name if self.tenant else None,
+            level=self._level(),
+            environment=self.tenant.environment if self.tenant else None,
+            session_id=self.session_id,
+            params=_scrubbed(dict(record["params"]), scrub),
+        )
+        self._store.started(start)
+        sent = record.get("result")
+        if sent is None:  # it never finished in the runtime (stopped there)
+            self._store.cancelled(start.run_id, str(record.get("reason") or "unfinished"))
+            return
+        result = ExecutionResult.from_dict(_scrubbed(sent, scrub), "a runtime's run")
+        if (result.run_id, result.operation) != (start.run_id, operation):
+            raise TypeError("a runtime's run holds the result of another run")
+        self._store.finished(_for_history(result, cls.history_keys if cls else (), secrets))
 
     def _finish(self, result: ExecutionResult, log: RunLog | None) -> Issue | None:
         failed = self._record("finished", lambda: self._store.finished(result, log=log))
@@ -928,6 +1012,25 @@ def _for_history(
     )
 
 
+def _text(record: Mapping[str, Any], key: str) -> str:
+    value = record[key]
+    if not isinstance(value, str):
+        raise TypeError(f"a runtime's run has a {key} that is not text")
+    return value
+
+
+def _scrubbed(value: Any, scrub: Callable[[str], str]) -> Any:
+    """`value`, JSON values from a runtime (read-only, as a contract holds them), as plain
+    dicts and lists with every text scrubbed of the call's secrets."""
+    if isinstance(value, str):
+        return scrub(value)
+    if isinstance(value, Mapping):
+        return {k: _scrubbed(v, scrub) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_scrubbed(v, scrub) for v in value]
+    return value
+
+
 def _short(value: Any) -> bool:
     if value is None or isinstance(value, bool | int | float):
         return True
@@ -963,6 +1066,22 @@ def _unknown_module(module: str, modules: list[str]) -> HandlerError:
         f"unknown module {module!r}",
         f"{near} Modules: {', '.join(modules) or '(none registered)'}.".lstrip(),
     )
+
+
+def _granted(
+    grants: Grants, cls: type[Handler], caller: str, operation: str, params: Params | None
+) -> None:
+    """Worker mode: refuse a child call the ticket does not allow (NOT_GRANTED). A runtime
+    handler runs only as a granted `child`, and a main-side stand-in only as a granted
+    answer or deferred write. Without params, only the name is checked."""
+    if params is None:
+        if not grants.names(caller, operation):
+            raise not_granted(caller, operation)
+        return
+    call = call_of(caller, operation, params)
+    kind = grants.match(call.module, call.operation, call.params)
+    if (kind == "child") != (cls.runs_in == "runtime"):
+        raise not_granted(caller, operation)
 
 
 def _not_executor(module: str, acting_for: str, holder: str | None) -> HandlerError:

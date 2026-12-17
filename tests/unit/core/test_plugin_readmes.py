@@ -18,6 +18,13 @@ sys.modules["gen_plugin_readmes"] = gen  # its dataclasses look their module up 
 _spec.loader.exec_module(gen)
 
 
+# echo's summary, as its pyproject.toml gives it
+SUMMARY = (
+    "Test fixture for runtime calls: routing, answers, deferred writes, refusals, child runs "
+    "and secrets."
+)
+
+
 def _copy_echo(tmp_path: Path, readme: bool = False) -> Path:
     """`plugins/echo/` under tmp_path: its pyproject.toml (and README when asked). The
     operations come from the installed toft_echo."""
@@ -53,15 +60,20 @@ def test_the_readme_is_written_from_tool_toft_and_the_modules_operations(tmp_pat
     plugins = _copy_echo(tmp_path)
     assert gen.sync(plugins, check=False) == ["echo"]
     text = (plugins / "echo" / "README.md").read_text(encoding="utf-8")
-    assert text.startswith("# Echo\n\nTest fixture that proves runtime routing.\n\n<!-- Generated")
+    assert text.startswith(f"# Echo\n\n{SUMMARY}\n\n<!-- Generated")
     assert "Plugin `toft-echo` (import `toft_echo`), module `echo`." in text
     assert "**Tags:** test." in text
     assert "**Internal:**" in text
     assert (
         "| Operation | Runs in | Tier | Help |\n"
         "|---|---|---|---|\n"
-        "| `echo.say` | runtime | S0 | Say the text back (a fixture for runtime routing). |\n"
+        "| `echo.ask_path` | runtime | S0 | Report main's storage.path answer for a scope (a "
+        "fixture for answered reads). |\n"
     ) in text
+    assert (
+        "| `echo.say` | runtime | S0 | Say the text back (a fixture for runtime routing). |\n"
+        in (text)
+    )
     assert "## Features" not in text  # echo lists none
     assert text.endswith(f"{gen.NOTES_BEGIN}\n- (none yet)\n{gen.NOTES_END}\n")
     assert b"\r" not in (plugins / "echo" / "README.md").read_bytes()
@@ -180,7 +192,7 @@ def test_the_plugins_pyproject_is_read_into_plugin_info():
     assert info == gen.PluginInfo(
         package="toft-echo",
         title="Echo",
-        summary="Test fixture that proves runtime routing.",
+        summary=SUMMARY,
         module="echo",
         tags=("test",),
         features={},
