@@ -8,7 +8,7 @@ latest run as `@last-run`.
 
 **Blocked by:** 08 The CLI and the Python facade
 
-**Status:** in-progress
+**Status:** done
 
 **Design:** "Runs (module `runs`)", "The Dispatcher"
 
@@ -61,39 +61,40 @@ at 1291f13. Run logs and the session token on each run are new in toft.
   word stands for, dispatching at the level of the call it serves. Registering refuses a word
   toft lacks (`SHORTCUT_UNKNOWN`) and a second module filling one word (`SHORTCUT_EXISTS`).
   Until it is filled the word is `NOT_AVAILABLE`, and Tab offers it only once it is.
-- 2026-12-17, paused mid-review. The owner paused all work; two reviews (standards, spec)
-  listed 17 items. Done, with their commits:
-  - 1 (a log's cap kept part of a secret): `Capture` holds the raw end, `log()` scrubs, drops
-    `Scrubber.reach` characters after a memory trim, then cuts at a line start. b2b16a5.
-  - 2 (metrics unchecked): INVALID_RESULT for a key that is no str or a value that is no
-    finite int or float. 3213cde.
-  - 3 (free-text redaction): one scrubber, `toft.core.redact` (names, URL user info to the
-    last `@`, Oracle `user/pw@host`, conninfo with 2+ known keys as `<connection string>`,
-    %/+/decoded forms). 96440a2. `HandlerContext.mark_secret`, tested with a fake vault
-    child. 3213cde.
-  - 4 (bound values): whole tokens under `REDACT_MIN`, anywhere from 4 up; the 2026 cost is
-    in the runs README. 96440a2, e1ce0bf. Measured: 10,000 values and 1,000 short ids over a
-    1 MiB log scrub in 0.44-0.56 s when every line holds one, 0.25-0.34 s when 50 appear
-    (build 0.03 s).
-  - 5 (secure delete): `Catalog.SECURE_DELETE`, a WAL checkpoint after a prune. e1ce0bf.
-  - 6 (a thread's child had no parent): per-module frames of calls in progress. 3213cde.
-  - 7 (level): `RunStart.level`, a `level` column, `runs.list --level`, NO_RUNS/RUN_NOT_FOUND
-    from `s.personal` naming `s.runs.list(level="personal")`. The call: runs through
-    `s.personal` stay in the tenant's history, at level `personal`. 3213cde, e1ce0bf.
-  - 8 (the tee): the session holds it from open to close, found by identity, an RLock.
-    b2b16a5. 9 (`--since ""`, `--limit abc`), 11 (`_refuse_below_one`), 14 (row dataclasses,
-    statuses once, `RunHistory.for_session`), 15 (`human_size`): e1ce0bf. 10: b2b16a5.
-    12: 96440a2. 13: 3213cde. 15 (repeated assertion), 16 (fake stores), 17 (GLOSSARY):
-    e96ca3d.
-
-  Left:
-  - Ticket 19's note (part of item 3): in 19's `## Comments`, say the vault calls
-    `self.context.mark_secret(value)` for each secret it resolves (so callers' logs and errors
-    are redacted of it), and that `SECRET_KEY` is now `toft.core.redact.SECRET_NAME`,
-    matched whole (`is_secret_name`), for SECRET_IN_SETTINGS.
-  - Run the review's probes against the branch (scratchpad `review/`: leak.py, edges.py,
-    levels.py, thr.py, progress.py, threads.py; reentrant.py and reentrant2.py already
-    finish). Each takes a fresh TOFT_HOME as argv[1].
-  - Replace this note with the "when it was built" note (the fixes and calls above), set
-    `Status: done`, update PR #18's body, run every check, and merge origin/main if it moved
-    (ticket 10 adds a line to MANAGING too).
+- 2026-12-17, when it was built (with the fixes from its two reviews, standards and spec):
+  - **Redaction is one text scrubber in core**, `toft.core.redact`, used for logs, error
+    messages and the text in stored params. It replaces each of the call's secret values
+    (as typed, `%`-encoded, `+`-encoded and decoded), the value after a secret's name in any
+    case or prefix (`PGPASSWORD=`, `DB_PASSWORD:`, `"client_secret": "..."`, `?sig=`,
+    `apikey`, `Authorization: Bearer`/`Basic`), and a connection string whole by
+    `<connection string>`: a URL with user info, to the last `@` before the host (so a
+    password holding `@`, `/` or `:` goes, and a token-only user), Oracle `user/pw@host`,
+    and `key=value` pairs naming two or more connection keys. `SECRET_KEY` is
+    `redact.SECRET_NAME`, matched whole. Error messages stay, redacted (the call: keep them,
+    they say what failed).
+  - **Bound values** are redacted whatever their length: from `REDACT_MIN` (4) characters
+    anywhere, shorter ones as whole tokens. The cost (a bound `2026` hides the year in
+    dates) is in the runs README. Timing, one `Scrubber` over a 1 MiB log: 10,000 values and
+    1,000 short ids, one in every line, 0.41-0.44 s; 50 of them present, 0.24-0.26 s; build
+    0.03 s.
+  - **A log is redacted before it is cut.** Memory holds the raw end; where it dropped the
+    front, `Scrubber.reach` more characters go, so no piece of a secret is kept at a cut.
+  - **What resolves a secret marks it**: `HandlerContext.mark_secret(value)` adds it to the
+    call's redaction set (ticket 19's vault must call it; its ticket has the note).
+  - **The tee** is on from the session's open to its close, found by identity (never twice,
+    never doubling a line under a library's wrapper), with an RLock. A logging handler made
+    before the session opened, writing to stderr, is pointed at a tee while it is on.
+  - **A child dispatched from a handler's own thread** hangs under its module's latest call
+    in progress, and what the thread writes meanwhile goes to the call's log.
+  - **Metrics** that are no finite number fail the call with `INVALID_RESULT`.
+  - **Level** (the call, answering ticket 07's note): runs through `s.personal` stay in the
+    tenant's history with `level` `personal`; `runs list` and `show` show it,
+    `runs.list --level` filters on it, and `s.personal.runs.*` finding nothing is `NO_RUNS`
+    (or `RUN_NOT_FOUND`) naming `s.runs.list(level="personal")`.
+  - **Pruned logs** are overwritten (`Catalog.SECURE_DELETE`, a WAL checkpoint after a prune).
+  - `--since ""` is `INVALID_PARAMS`; a mistyped int in the CLI gets its default as the
+    example (`--limit 50`). `RunStore.started` takes one `RunStart`; rows are dataclasses;
+    statuses are spelled once. The session and CLI tests keep fake run stores (runs left out
+    of their `MODULES`), so a runs change never changes them.
+  - The review's probes are tests now (`test_no_secret_any_other_way_reaches_...`,
+    `test_runlog.py`). A plain, non-secret param stays in history as given, by design.
