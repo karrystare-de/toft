@@ -107,10 +107,12 @@ def main(argv: list[str] | None = None) -> int:
         if base:
             print(base)
         return 0
-    line = f"skip={'true' if toolkit_only(args.base, args.head) else 'false'}"
+    # strip(): on Windows, `base=$(python ... base)` keeps the \r of Python's \r\n.
+    skip = toolkit_only(args.base.strip(), args.head.strip())
+    line = f"skip={'true' if skip else 'false'}"
     print(line)
     if args.github_output:
-        with args.github_output.open("a", encoding="utf-8") as handle:
+        with args.github_output.open("a", encoding="utf-8", newline="\n") as handle:
             handle.write(line + "\n")
     return 0
 

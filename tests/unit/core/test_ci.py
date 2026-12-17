@@ -125,6 +125,14 @@ def test_a_toolkit_only_change_skips(repo, tmp_path):
     assert _skip(repo, base, tmp_path) == "skip=true"
 
 
+def test_a_base_read_back_on_windows_still_compares(repo, tmp_path):
+    """On Windows, `base=$(python ... base)` keeps the \\r of Python's \\r\\n."""
+    base = _git(repo, "rev-parse", "HEAD")
+    _commit(repo, {"toolkit/README.md": "# toolkit 2\n"})
+    assert _skip(repo, base + "\r", tmp_path) == "skip=true"
+    assert b"\r" not in (tmp_path / f"github_output_{base[:8]}").read_bytes()
+
+
 def test_a_mixed_change_runs(repo, tmp_path):
     base = _git(repo, "rev-parse", "HEAD")
     _commit(repo, {"toolkit/README.md": "# toolkit 2\n", "src/toft/cli.py": "print(2)\n"})
