@@ -1,0 +1,174 @@
+"""Handler: the base class of every operation, and its lifecycle.
+
+State machine::
+
+    CREATED --init()--> READY --shutdown()--> STOPPED
+             \\--on_init raises--> FAILED --shutdown()--> STOPPED
+
+A subclass implements `on_handle`, and `on_init` / `on_shutdown` when it holds resources.
+Only the Dispatcher calls `init`, `handle` and `shutdown`, which enforce the transitions and
+run the hooks. `on_shutdown` runs for every handler whose `on_init` ran, also when it failed,
+so it must tolerate a partial init.
+"""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from enum import StrEnum
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol
+
+from toft.contracts import ExecutionResult, Issue, Status
+from toft.core.config import ModuleConfig
+from toft.core.errors import HandlerError
+from toft.core.params import Params
+
+if TYPE_CHECKING:
+    from toft.dispatch.dispatcher import Dispatcher
+
+SafetyTier = Literal["S0", "S1", "S2"]
+RunsIn = Literal["main", "runtime"]
+
+
+class Tenant(Protocol):
+    """What the Dispatcher reads of the tenant it runs for: its name, its environment and
+    whether it is archived. The tenants module's `TenantContext` gives it."""
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def environment(self) -> str | None: ...
+
+    @property
+    def archived(self) -> bool: ...
+
+
+class HandlerState(StrEnum):
+    CREATED = "created"
+    READY = "ready"
+    FAILED = "failed"
+    STOPPED = "stopped"
+
+
+class HandlerStateError(RuntimeError):
+    """A lifecycle method was called in a state that does not allow it."""
+
+
+@dataclass(frozen=True)
+class Request:
+    """One call as a handler gets it: its run, its operation, its parsed params, the value
+    it was given, and who called it (None at the top level)."""
+
+    run_id: str
+    operation: str
+    params: Params
+    # in-process data (an Arrow table): never recorded, logged or serialized
+    value: Any = field(default=None, compare=False, repr=False)
+    caller: str | None = None  # the module of the handler that dispatched this child call
+    parent_run_id: str | None = None
+
+
+def _empty() -> Mapping[str, Any]:
+    return MappingProxyType({})
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """What `on_handle` returns; the Dispatcher makes the call's `ExecutionResult` from it."""
+
+    status: Status = Status.SUCCESS
+    report: Mapping[str, Any] = field(default_factory=_empty)
+    warnings: tuple[Issue, ...] = ()
+    errors: tuple[Issue, ...] = ()
+    metrics: Mapping[str, int | float] = field(default_factory=_empty)
+    value: Any = field(default=None, compare=False, repr=False)
+    classification: str | None = None
+    artifacts: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class HandlerContext:
+    """What a handler gets at init: its tenant (None for the commands that make tenants), its
+    module's config, its module's name, and child dispatch."""
+
+    tenant: Tenant | None
+    config: ModuleConfig
+    module: str
+    dispatcher: Dispatcher = field(repr=False)
+
+    def dispatch(
+        self, operation: str, /, value: Any = None, check: bool = True, **params: Any
+    ) -> ExecutionResult:
+        """Run another operation as a child of the current run, on the same Dispatcher and
+        tenant, with `caller` set to this module. A failed child raises its error as a
+        HandlerError unless `check=False`."""
+        result = self.dispatcher._child(self.module, operation, value, params)
+        if not check:
+            return result
+        try:
+            return result.raise_for_error()
+        except HandlerError as exc:
+            exc.hint = f"{exc.hint or ''} (child run {result.run_id})".lstrip()
+            raise
+
+
+class Handler(ABC):
+    """The base of every operation. The docstring's first line is its one-line help."""
+
+    name: ClassVar[str]  # "<module>.<operation>"
+    module: ClassVar[str]
+    params_cls: ClassVar[type[Params]] = Params
+    safety_tier: ClassVar[SafetyTier]
+    # "main": needs only main's own dependencies; "runtime": touches a driver or a remote
+    # system, so the Dispatcher hands it to the executor
+    runs_in: ClassVar[RunsIn] = "main"
+    hidden: ClassVar[bool] = False  # left out of the CLI, completion and facades
+    # True: only a child dispatch runs it; a top-level call gets CHILD_ONLY
+    child_only: ClassVar[bool] = False
+
+    def __init__(self) -> None:
+        self.state = HandlerState.CREATED
+        self._context: HandlerContext | None = None
+
+    @property
+    def context(self) -> HandlerContext:
+        if self._context is None:
+            raise HandlerStateError(f"{self.name}: the context is only available after init()")
+        return self._context
+
+    def init(self, context: HandlerContext) -> None:
+        if self.state is not HandlerState.CREATED:
+            raise HandlerStateError(f"{self.name}: cannot init while {self.state.value}")
+        self._context = context
+        try:
+            self.on_init(context)
+        except BaseException:
+            self.state = HandlerState.FAILED
+            raise
+        self.state = HandlerState.READY
+
+    def handle(self, request: Request) -> Outcome:
+        if self.state is not HandlerState.READY:
+            raise HandlerStateError(f"{self.name}: cannot handle while {self.state.value}")
+        return self.on_handle(request)
+
+    def shutdown(self) -> None:
+        """Idempotent; runs `on_shutdown` once if `on_init` ran, also when it failed."""
+        if self.state in (HandlerState.STOPPED, HandlerState.CREATED):
+            self.state = HandlerState.STOPPED
+            return
+        self.state = HandlerState.STOPPED
+        self.on_shutdown()
+
+    def on_init(self, context: HandlerContext) -> None:  # noqa: B027 - optional hook
+        """Optional: check the config and drivers, open long-lived resources."""
+
+    @abstractmethod
+    def on_handle(self, request: Request) -> Outcome:
+        """Do the work for one request."""
+
+    def on_shutdown(self) -> None:  # noqa: B027 - optional hook
+        """Optional: close resources. Must tolerate a partial init."""
