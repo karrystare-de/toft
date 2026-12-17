@@ -264,7 +264,9 @@ def test_kafka_settings_refused(broker, capsys, tmp_path, env, error):
     assert "KAFKATAIL_" in data["error"]["message"] + data["error"]["hint"]
 
 
-@pytest.mark.parametrize("code", ["LOGIN_FAILED", "DENIED", "CANNOT_CONNECT", "FILE_NOT_FOUND"])
+@pytest.mark.parametrize(
+    "code", ["LOGIN_FAILED", "DENIED", "CANNOT_CONNECT", "BAD_CLIENT_CERT", "FILE_NOT_FOUND"]
+)
 def test_refusals_by_the_broker(code, monkeypatch, capsys):
     kafka_refusal_case(
         kt, "make_consumer", code, monkeypatch, capsys, argv=[], KAFKATAIL_TOPIC="orders"

@@ -166,7 +166,9 @@ def test_write_denied_on_delivery(monkeypatch, capsys):
     assert code == 3 and data["error"]["code"] == "DENIED"
 
 
-@pytest.mark.parametrize("code", ["LOGIN_FAILED", "DENIED", "CANNOT_CONNECT", "FILE_NOT_FOUND"])
+@pytest.mark.parametrize(
+    "code", ["LOGIN_FAILED", "DENIED", "CANNOT_CONNECT", "BAD_CLIENT_CERT", "FILE_NOT_FOUND"]
+)
 def test_refusals_by_the_broker(code, monkeypatch, capsys):
     kafka_refusal_case(
         kp,

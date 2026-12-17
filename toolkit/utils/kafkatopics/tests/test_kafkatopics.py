@@ -117,7 +117,9 @@ def test_topic_error_listed(monkeypatch, capsys):
     ]
 
 
-@pytest.mark.parametrize("code", ["LOGIN_FAILED", "DENIED", "CANNOT_CONNECT", "FILE_NOT_FOUND"])
+@pytest.mark.parametrize(
+    "code", ["LOGIN_FAILED", "DENIED", "CANNOT_CONNECT", "BAD_CLIENT_CERT", "FILE_NOT_FOUND"]
+)
 def test_refusals_by_the_broker(code, monkeypatch, capsys):
     kafka_refusal_case(kt, "make_admin", code, monkeypatch, capsys, argv=[])
 

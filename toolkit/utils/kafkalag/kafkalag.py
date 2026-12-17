@@ -658,6 +658,10 @@ KAFKA_RULES = (
     (r"_TRANSPORT|_ALL_BROKERS_DOWN|Timed out|_TIMED_OUT|_RESOLVE|Failed to resolve",
      "CANNOT_CONNECT", EXIT_FAILED, "No broker answered",
      network_hint(f"{KAFKA_PREFIX}_BOOTSTRAP", f"{KAFKA_PREFIX}_SECURITY")),
+    (r"ssl\.(?:key|certificate|ca)\.location failed", "BAD_CLIENT_CERT", EXIT_INPUT,
+     "The client certificate, its key or the CA cannot be read",
+     f"Check {KAFKA_PREFIX}_CLIENT_CERT, {KAFKA_PREFIX}_CLIENT_KEY, "
+     f"{KAFKA_PREFIX}_CLIENT_KEY_PASSWORD and {KAFKA_PREFIX}_CA (PEM files)."),
 )  # fmt: skip
 # The block's rows for the carrier's ERRORS table: ERRORS = (..., *KAFKA_ERRORS).
 KAFKA_ERRORS = (
@@ -736,7 +740,7 @@ class BrokerErrors:
     def talking(self, client: Any) -> Iterator[None]:
         try:
             yield
-        except need("confluent_kafka").KafkaException as exc:
+        except (need("confluent_kafka").KafkaException, TimeoutError) as exc:
             with contextlib.suppress(Exception):
                 client.poll(0.2)  # error_cb runs only while the client polls
             raise RuntimeError("; ".join([*dict.fromkeys(self.seen)][:5] + [str(exc)])) from None
@@ -749,8 +753,12 @@ def kafka_admin() -> Any:
 
 
 def wait(future: Any, timeout: float) -> Any:
-    """A confluent_kafka future's result; its KafkaException carries the broker's error name."""
-    return future.result(timeout=timeout)
+    """A confluent_kafka future's result; its KafkaException carries the broker's error name.
+    A future still pending after ``timeout`` means no broker answered: CANNOT_CONNECT."""
+    try:
+        return future.result(timeout=timeout)
+    except TimeoutError:
+        raise TimeoutError(f"Timed out after {timeout:g} s: no broker answered") from None
 
 
 # --- kafka block: end ---

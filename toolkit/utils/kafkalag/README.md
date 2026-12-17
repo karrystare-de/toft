@@ -94,6 +94,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `DENIED` | 3 | The login may not describe the group. | Ask for Describe on group and topic. |
 | `LOGIN_FAILED` | 3 | The broker refused the login. | Check KAFKALAG_USER, KAFKALAG_PASSWORD, KAFKALAG_MECHANISM and KAFKALAG_SECURITY. |
 | `CANNOT_CONNECT` | 1 | No broker answered. | Check KAFKALAG_BOOTSTRAP and KAFKALAG_SECURITY, and whether a firewall, proxy or VPN blocks the connection. |
+| `BAD_CLIENT_CERT` | 2 | The client certificate, its key or the CA cannot be read. | Check KAFKALAG_CLIENT_CERT, KAFKALAG_CLIENT_KEY, KAFKALAG_CLIENT_KEY_PASSWORD and KAFKALAG_CA (PEM files). |
 | `FILE_NOT_FOUND` | 2 | A CA, certificate or key file the settings name does not exist. | Check KAFKALAG_CA, KAFKALAG_CLIENT_CERT and KAFKALAG_CLIENT_KEY. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |

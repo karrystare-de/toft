@@ -85,8 +85,8 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `BAD_URL` | 2 | INVALIDOBJECTS_URL cannot be read. | Set INVALIDOBJECTS_URL like postgresql://user@host:5432/db. |
 | `FILE_NOT_FOUND` | 2 | A file does not exist: one given, or the SQLite file in INVALIDOBJECTS_URL. | Check the path; sqlite:///app.db is next to the script. |
 | `LOGIN_FAILED` | 3 | The database refused the login. | Check the user in INVALIDOBJECTS_URL and INVALIDOBJECTS_PASSWORD. |
-| `NO_TABLE` | 2 | A table does not exist, or this login cannot see it. | Check the name (schema.table) and the grants. |
 | `UNREACHABLE` | 1 | The database did not answer. | Check the host and port in INVALIDOBJECTS_URL, and whether a firewall, proxy or VPN blocks the connection. |
+| `NO_TABLE` | 2 | A table does not exist, or this login cannot see it. | Check the name (schema.table) and the grants. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |
 | `UNEXPECTED` | 1 | an error no rule knows | the message has the error type |

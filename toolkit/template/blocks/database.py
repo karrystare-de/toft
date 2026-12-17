@@ -52,20 +52,22 @@ RULES = (
         "The database refused the login",
         DB_LOGIN_HINT,
     ),
+    # Before NO_TABLE: pymssql says "TDS server is unavailable or does not exist".
+    (
+        r"DPY-6005|DPY-6000|connection refused|timed out|timeout expired|could not connect|"
+        r"Can't connect|Unable to connect|Adaptive Server is unavailable|TDS server is "
+        r"unavailable|No route to host",
+        "UNREACHABLE",
+        EXIT_FAILED,
+        "The database did not answer",
+        DB_NETWORK_HINT,
+    ),
     (
         r"ORA-00942|ORA-04043|does not exist|no such table|Invalid object name|doesn't exist",
         "NO_TABLE",
         EXIT_INPUT,
         "A table does not exist, or this login cannot see it",
         "Check the name (schema.table) and the grants.",
-    ),
-    (
-        r"DPY-6005|DPY-6000|connection refused|timed out|timeout expired|could not connect|"
-        r"Can't connect|Unable to connect|Adaptive Server is unavailable|No route to host",
-        "UNREACHABLE",
-        EXIT_FAILED,
-        "The database did not answer",
-        DB_NETWORK_HINT,
     ),
 )
 # The block's rows for the carrier's ERRORS table, so its README lists every code the block
@@ -132,6 +134,9 @@ def connect(target: Target, timeout: float, write: bool = False) -> Any:
             return sqlite3.connect(str(target.path), timeout=timeout)
         return sqlite3.connect(f"{target.path.resolve().as_uri()}?mode=ro", uri=True)
     if target.engine == "oracle":
+        if not target.password:  # oracledb says only DPY-4001: no credentials specified
+            raise bad_input("MISSING_SETTING", "The Oracle login has no password.",
+                            f"Set {DB_PASSWORD}, or the password in {DB_URL}.")  # fmt: skip
         oracledb = need("oracledb")
         dsn = f"{target.host}:{target.port}/{target.database}"
         return oracledb.connect(

@@ -106,6 +106,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `DENIED` | 3 | The login may not read this topic, or its schema. | Ask for Read and Describe on the topic, and read access to its subject. |
 | `UNREACHABLE` | 1 | The registry did not answer. | Check KAFKATAIL_REGISTRY_URL, and whether a firewall, proxy or VPN blocks the connection. |
 | `CANNOT_CONNECT` | 1 | No broker answered. | Check KAFKATAIL_BOOTSTRAP and KAFKATAIL_SECURITY, and whether a firewall, proxy or VPN blocks the connection. |
+| `BAD_CLIENT_CERT` | 2 | The client certificate, its key or the CA cannot be read. | Check KAFKATAIL_CLIENT_CERT, KAFKATAIL_CLIENT_KEY, KAFKATAIL_CLIENT_KEY_PASSWORD and KAFKATAIL_CA (PEM files). |
 | `FILE_NOT_FOUND` | 2 | A CA, certificate or key file the settings name does not exist. | Check KAFKATAIL_CA, KAFKATAIL_CLIENT_CERT and KAFKATAIL_CLIENT_KEY. |
 | `NO_SCHEMA_ID` | 2 | The registry has no schema with this id. | Is this the registry the producer used? |
 | `REGISTRY_ERROR` | 1 | The registry answered with an error. | Check its health. |

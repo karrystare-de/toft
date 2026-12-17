@@ -130,12 +130,30 @@ def test_denied_is_exit_3(monkeypatch, capsys):
     assert code == 3 and data["error"]["code"] == "DENIED"
 
 
+@pytest.mark.parametrize("pending", ["list_consumer_groups", "describe_consumer_groups"])
+def test_a_broker_that_never_answers_cannot_connect(monkeypatch, capsys, pending):
+    """A future still pending after the timeout means no broker answered."""
+    admin = FakeAdmin(GROUPS, COMMITTED, ENDS, STARTS)
+    never = Done(TimeoutError())
+    if pending == "list_consumer_groups":
+        admin.list_consumer_groups = lambda request_timeout=None: never
+    else:
+        admin.describe_consumer_groups = lambda names, request_timeout=None: {
+            n: never for n in names
+        }
+    fake(monkeypatch, admin)
+    code, data, _ = run_util(kl, [], ENV, capsys)
+    assert (code, data["error"]["code"]) == (1, "CANNOT_CONNECT"), data
+
+
 def test_missing_bootstrap(capsys):
     code, data, _ = run_util(kl, [], {}, capsys)
     assert code == 2 and data["error"]["code"] == "MISSING_SETTING"
 
 
-@pytest.mark.parametrize("code", ["LOGIN_FAILED", "DENIED", "CANNOT_CONNECT", "FILE_NOT_FOUND"])
+@pytest.mark.parametrize(
+    "code", ["LOGIN_FAILED", "DENIED", "CANNOT_CONNECT", "BAD_CLIENT_CERT", "FILE_NOT_FOUND"]
+)
 def test_refusals_by_the_broker(code, monkeypatch, capsys):
     kafka_refusal_case(kl, "make_admin", code, monkeypatch, capsys, argv=["billing"])
 

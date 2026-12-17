@@ -4,7 +4,7 @@
 Each utility's tests name the codes they try, so the kit contract sees them:
 
     @pytest.mark.parametrize("code", ["LOGIN_FAILED", "DENIED", "CANNOT_CONNECT",
-                                      "FILE_NOT_FOUND"])
+                                      "BAD_CLIENT_CERT", "FILE_NOT_FOUND"])
     def test_refusals_by_the_broker(code, monkeypatch, capsys):
         kafka_refusal_case(module, "make_admin", code, monkeypatch, capsys, argv=["orders"])
 """
@@ -24,6 +24,9 @@ SAYS = {
                f'authorization failed for kit:{PASSWORD}"}}', 3),
     "CANNOT_CONNECT": ('KafkaError{code=_TRANSPORT,val=-195,str="Failed to get metadata: '
                        f'Local: Broker transport failure ({PASSWORD})"}}', 1),
+    "BAD_CLIENT_CERT": ('KafkaError{code=_INVALID_ARG,val=-186,str="Failed to create admin '
+                        "client: ssl.key.location failed: error:0A080009:SSL routines::PEM lib "
+                        f'({PASSWORD})"}}', 2),
 }  # fmt: skip
 
 

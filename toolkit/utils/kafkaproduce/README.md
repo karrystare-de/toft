@@ -99,6 +99,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `TOPIC_ERROR` | 1 | The broker reports an error on the topic. | The message has the broker's error; check that the topic has a leader. |
 | `LOGIN_FAILED` | 3 | The broker refused the login. | Check KAFKAPRODUCE_USER, KAFKAPRODUCE_PASSWORD, KAFKAPRODUCE_MECHANISM and KAFKAPRODUCE_SECURITY. |
 | `CANNOT_CONNECT` | 1 | No broker answered. | Check KAFKAPRODUCE_BOOTSTRAP and KAFKAPRODUCE_SECURITY, and whether a firewall, proxy or VPN blocks the connection. |
+| `BAD_CLIENT_CERT` | 2 | The client certificate, its key or the CA cannot be read. | Check KAFKAPRODUCE_CLIENT_CERT, KAFKAPRODUCE_CLIENT_KEY, KAFKAPRODUCE_CLIENT_KEY_PASSWORD and KAFKAPRODUCE_CA (PEM files). |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |
 | `UNEXPECTED` | 1 | an error no rule knows | the message has the error type |
