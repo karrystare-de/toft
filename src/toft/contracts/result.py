@@ -10,7 +10,7 @@ from types import MappingProxyType
 from typing import Any
 
 from toft.contracts.issue import Issue
-from toft.contracts.schema import enum_of, field_of, refuse_other_version
+from toft.contracts.schema import enum_of, field_of, located_items, refuse_other_version
 
 RESULT_SCHEMA_VERSION = 1
 
@@ -63,11 +63,14 @@ class ExecutionResult:
         }
 
     @classmethod
-    def from_dict(cls, data: Any) -> ExecutionResult:
-        """Read a result, ignoring fields it does not know. Another schema version is
-        `UNSUPPORTED_SCHEMA_VERSION`; a malformed one is `INVALID_CONTRACT`."""
-        w = "result"
-        refuse_other_version(data, RESULT_SCHEMA_VERSION, w)
+    def from_dict(
+        cls, data: Any, where: str = "result", *, code: str = "UNSUPPORTED_SCHEMA_VERSION"
+    ) -> ExecutionResult:
+        """Read a result, ignoring fields it does not know. Another schema version is `code`;
+        a malformed one is `INVALID_CONTRACT`. Inside another contract, `where` names it in a
+        refusal (`runtime result.outcome`) and `code` is that contract's (`RESULT_VERSION`)."""
+        w = where
+        refuse_other_version(data, RESULT_SCHEMA_VERSION, w, code=code)
         return cls(
             run_id=field_of(data, "run_id", str, w),
             operation=field_of(data, "operation", str, w),
@@ -82,5 +85,4 @@ class ExecutionResult:
 
 
 def _issues(data: Any, key: str, where: str) -> tuple[Issue, ...]:
-    raw = field_of(data, key, list, where, [])
-    return tuple(Issue.from_dict(x, f"{where}.{key}[{i}]") for i, x in enumerate(raw))
+    return tuple(Issue.from_dict(x, at) for at, x in located_items(data, key, where))
