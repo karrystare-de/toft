@@ -152,8 +152,8 @@ toft storage create work/fx --kind project
 toft storage create tools/fx --kind project --project '{"kind": "script", "dependencies": ["httpx>=0.27"]}'
 toft storage lint work/fx
 toft storage format work/fx --check
-toft storage test work/fx -k rates
-toft storage run work/fx load --day 2026-12-01
+toft storage test work/fx -- -k rates
+toft storage run work/fx load -- --day 2026-12-01
 toft storage git work/fx status
 ```
 
@@ -214,8 +214,9 @@ folder and venv; the words after the task are passed on. toft first runs its own
 `uv run --no-sync --project ROOT -- COMMAND`. A sync that fails is `SYNC_FAILED`, and no task
 runs.
 `lint` (S0), `format` (S1; `--check` is passed to the task) and `test` (S0) run their tasks
-the same way: `toft storage test SCOPE -k name`. Everything after SCOPE goes to the task, so
-toft's own flags go before it: `toft --json storage test SCOPE -k name`. With no task in a
+the same way: `toft storage test SCOPE -- -k name`. Every word after `--` goes to the task,
+options too, and toft's own flags work anywhere before it:
+`toft storage test SCOPE --json -- -k name`. With no task in a
 terminal, `run` lists the tasks and asks which to run; elsewhere it is `TASK_REQUIRED`, whose
 hint names them. An unknown task is `TASK_NOT_FOUND`, with the closest name and the
 `[tool.toft.tasks]` line to add. A task that fails is `TASK_FAILED`; its output goes to

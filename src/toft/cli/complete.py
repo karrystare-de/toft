@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from toft.api import command_groups
-from toft.cli.flags import GLOBALS, TOP_FLAGS, flag, is_bool, operation_flags
+from toft.cli.flags import GLOBALS, PASS_ON, TOP_FLAGS, flag, is_bool, operation_flags
 from toft.contracts import ExecutionResult
 from toft.core.errors import HandlerError
 from toft.core.params import FieldInfo, describe, list_type
@@ -221,8 +221,8 @@ def _candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) 
     listed: list[str] = []  # the words a list positional took: not offered again
     known: dict[str, str] = {}  # the values typed so far, by field
     for w in rest[2:]:
-        if used < len(positional) and positional[used].rest:
-            return []  # every word from here on is passed on, as typed
+        if w == PASS_ON:
+            return []  # every word from here on is the tool's, as typed
         if flag_of is not None:
             known[flag_of.name], flag_of = w, None
         elif w.startswith("-"):
@@ -235,12 +235,10 @@ def _candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) 
                 listed.append(w)
     if prev in valued:
         return _completions(valued[prev], finder, known)
-    if used < len(positional) and positional[used].rest and used and cur.startswith("-"):
-        return []  # an option here is the tool's, not toft's
-    if cur.startswith("-"):
+    if cur.startswith("-"):  # before `--`, an option is toft's
         return operation_flags(info, fields)
-    if used == len(positional):
-        return []
+    if used == len(positional) or positional[used].rest:
+        return []  # a word passed on is the tool's
     return [c for c in _completions(positional[used], finder, known) if c not in listed]
 
 

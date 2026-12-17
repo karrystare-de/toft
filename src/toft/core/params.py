@@ -86,8 +86,8 @@ class FieldInfo:
     confirm: bool
     positional: bool
     params_of: str | None = None
-    # a positional list that takes every word after the ones before it, options too, as
-    # given (`toft storage test SCOPE -k name`): what an operation passes on to a tool
+    # a positional list of the words an operation passes on to a tool, kept as given: the
+    # CLI gives it every word after `--`, options too (`toft storage test SCOPE -- -k name`)
     rest: bool = False
 
 

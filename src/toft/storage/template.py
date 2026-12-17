@@ -424,7 +424,7 @@ main, each with a clean set of variables, and records the run:
 ```sh
 toft storage lint {scope}
 toft storage format {scope} --check
-toft storage test {scope} -k name
+toft storage test {scope} -- -k name
 toft storage run {scope} TASK
 ```
 

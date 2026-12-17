@@ -27,6 +27,7 @@ from toft.cli.flags import (
     GLOBALS,
     HELP,
     JSON,
+    PASS_ON,
     TOP_FLAGS,
     VERSION,
     GlobalFlag,
@@ -138,9 +139,38 @@ def _unrecognized(
     if shown:
         near = difflib.get_close_matches(shown.replace("_", "-"), valid, n=1)
     hint = f"Run: {where} --help"
+    if info is not None and passed_on(info) is not None and not near:
+        return message, _pass_on_hint(info, where)
     if not shown and all(not x.startswith("-") for x in extra) and _takes_words(info):
         hint = f"Positional words go together, before the flags. {hint}"
     return message, (f"Did you mean `{near[0]}`? " if near else "") + hint
+
+
+def passed_on(info: OperationInfo | None) -> FieldInfo | None:
+    """The operation's `rest` field: the words it passes on to a tool, if it has one."""
+    fields = describe(info.params_cls) if info is not None else ()
+    return next((f for f in fields if f.rest), None)
+
+
+def split_passed(argv: Sequence[str]) -> tuple[list[str], list[str] | None]:
+    """`argv` split at its first `--`: toft's words, and the words after it (None without
+    one). toft reads only the first part, so a word after `--` is never a flag of toft's,
+    whatever argparse's version does with `--`."""
+    argv = list(argv)
+    if PASS_ON not in argv:
+        return argv, None
+    at = argv.index(PASS_ON)
+    return argv[:at], argv[at + 1 :]
+
+
+def _pass_on_hint(info: OperationInfo, where: str) -> str:
+    """How to pass words on to the tool: `toft storage test SCOPE -- WORDS...`."""
+    fields = describe(info.params_cls)
+    before = " ".join(flag(f) for f in fields if f.positional and not f.rest)
+    return (
+        f"Put the words to pass on after `{PASS_ON}`, options too; toft's own flags go before "
+        f"it: {where} {before} {PASS_ON} WORDS..."
+    )
 
 
 def _takes_words(info: OperationInfo | None) -> bool:
@@ -173,7 +203,7 @@ def _field_help(f: FieldInfo) -> str:
     elif not f.required and f.default not in (None, (), [], {}):  # empty says nothing
         text += f" (default: {f.default})"
     if f.rest:
-        text += " (every word after it, options too: toft's own flags go before it)"
+        text += f" (after `{PASS_ON}`, options too; toft's own flags go before `{PASS_ON}`)"
     elif list_type(f.type) is not None:
         text += " (several: " + ("one word each)" if f.positional else "repeat the flag)")
     elif _takes_pairs(f):
@@ -190,11 +220,12 @@ def _add_field(p: argparse.ArgumentParser, f: FieldInfo) -> None:
     """One argument per field. A list field takes several values: positional words
     (`nargs="*"`) or a repeated flag (`append`); `params.cli_value` reads them, a single JSON
     list included. A mapping field is a repeated flag too: one KEY=VALUE each, or one JSON
-    object. A `rest` field takes every word after the positionals before it, as given."""
+    object. A `rest` field takes the plain words after the positionals before it; `main`
+    adds every word after `--` (`split_passed`)."""
     dest, help_ = PREFIX + f.name, _field_help(f)
     many = list_type(f.type) is not None or _takes_pairs(f)
     if f.positional:
-        nargs = argparse.REMAINDER if f.rest else "*" if many else "?"
+        nargs = "*" if many else "?"
         action = p.add_argument(
             dest, nargs=nargs, default=argparse.SUPPRESS, metavar=flag(f), help=help_
         )
@@ -383,6 +414,24 @@ def _complete(words: list[str]) -> int:
     return 0
 
 
+def _parse(
+    parser: argparse.ArgumentParser, argv: list[str]
+) -> tuple[argparse.Namespace, list[str]]:
+    """The parsed arguments and the words left over. For an operation that passes words on (a
+    `rest` field), the words after the first `--` are added to it as they are; for any other,
+    `--` is read as argparse reads it."""
+    head, tail = split_passed(argv)
+    if tail is None:
+        return parser.parse_known_args(argv)
+    args, extra = parser.parse_known_args(head)
+    rest = passed_on(getattr(args, "info", None))
+    if rest is None:
+        return parser.parse_known_args(argv)
+    dest = PREFIX + rest.name
+    setattr(args, dest, [*getattr(args, dest, []), *tail])
+    return args, extra
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     _escape_what_cannot_be_shown()
@@ -398,7 +447,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return render(failed_result("toft", exc), as_json=as_json)
         parser = build_parser(ops)
         try:
-            args, extra = parser.parse_known_args(argv)
+            args, extra = _parse(parser, argv)
             if extra:
                 _unknown_args(args, extra, ops)
         except ArgError as exc:

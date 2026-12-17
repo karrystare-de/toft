@@ -675,8 +675,8 @@ _PROJECT = {
 
 
 def _rest(what: str) -> dict[str, Any]:
-    """A field that takes every word after the ones before it, options too (`-k name`): what
-    is passed on. Run history keeps how many there were, never the words."""
+    """A field of the words passed on to a tool: every word after `--`, options too
+    (`-- -k name`). Run history keeps how many there were, never the words."""
     return {"help": what, "positional": True, "rest": True, "unrecorded": True}
 
 
@@ -702,7 +702,7 @@ class RunParams(Params):
 class ArgsParams(Params):
     scope: str = field(metadata=_PROJECT)
     args: tuple[str, ...] = field(
-        default=(), metadata=_rest("Words passed on to the task, e.g. -k name.")
+        default=(), metadata=_rest("Words passed on to the task, e.g. -- -k name.")
     )
 
 
@@ -720,7 +720,7 @@ class FormatParams(Params):
 class GitParams(Params):
     scope: str = field(metadata=_PROJECT)
     args: tuple[str, ...] = field(
-        default=(), metadata=_rest("A git command and its words, e.g. status, or log -3.")
+        default=(), metadata=_rest("A git command and its words, e.g. status, or -- log -3.")
     )
 
 
@@ -892,7 +892,7 @@ class Format(_Project):
 
 
 class Test(_Project):
-    """Run the project's `test` task (pytest), with any words passed on (-k name)."""
+    """Run the project's `test` task (pytest), with any words passed on (-- -k name)."""
 
     name = "storage.test"
     params_cls = ArgsParams
@@ -922,7 +922,7 @@ class Git(_Project):
                 "the first word must be a git command, not an option"
                 if p.args
                 else "no git command given",
-                f"Name the command first, its options after it: toft storage git {row.name} "
+                f"Name the command first, its options after it: toft storage git {row.name} -- "
                 "status --short. An option before the command (-c, -C) is refused, so "
                 "nothing can switch the hooks back on.",
             )

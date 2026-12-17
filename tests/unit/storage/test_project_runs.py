@@ -651,7 +651,7 @@ def test_a_commit_through_toft_runs_no_hook(d, project, tmp_path, monkeypatch):
 @pytest.mark.parametrize("args", [(), ("-c", "core.hooksPath=x", "commit"), ("--version",)])
 def test_git_refuses_an_option_first(d, project, spawned, args):
     e = err(d.dispatch("storage.git", scope="p", args=args), "INVALID_PARAMS")
-    assert "toft storage git p status" in e.hint
+    assert "toft storage git p -- status --short" in e.hint
     assert not spawned.calls
 
 
@@ -683,12 +683,12 @@ def cli(capsys, monkeypatch, create, uv, spawned):
 
 
 COMMANDS = [
-    (("storage", "run", "p", "test", "-k", "name"), ["pytest", "-k", "name"]),
-    (("storage", "lint", "p", "--fix"), ["ruff", "check", ".", "--fix"]),
+    (("storage", "run", "p", "test", "--", "-k", "name"), ["pytest", "-k", "name"]),
+    (("storage", "lint", "p", "--", "--fix"), ["ruff", "check", ".", "--fix"]),
     (("storage", "format", "p", "--check"), ["ruff", "format", ".", "--check"]),
-    (("storage", "test", "p", "-k", "name"), ["pytest", "-k", "name"]),
-    (("storage", "test", "p", "--", "-x"), ["pytest", "-x"]),
-    (("storage", "git", "p", "log", "-3"), ["log", "--no-ext-diff", "--no-textconv", "-3"]),
+    (("storage", "test", "p", "--json", "--", "-k", "name"), ["pytest", "-k", "name"]),
+    (("storage", "test", "p", "--", "-x", "--json"), ["pytest", "-x", "--json"]),
+    (("storage", "git", "p", "log", "--", "-3"), ["log", "--no-ext-diff", "--no-textconv", "-3"]),
 ]
 
 
@@ -724,8 +724,9 @@ def test_the_shell_completes_projects_and_their_tasks(cli):
     assert offered("storage", "run", "p", "") == ["format", "lint", "test"]
     assert offered("storage", "run", "p", "l") == ["lint"]
     assert offered("storage", "run", "f", "") == []  # no project: no tasks
-    assert offered("storage", "test", "p", "-") == []  # pytest's options, not toft's
-    assert offered("storage", "test", "p", "-k", "") == []
+    assert offered("storage", "test", "p", "--", "-") == []  # pytest's options, not toft's
+    assert offered("storage", "test", "p", "--", "-k", "") == []
+    assert offered("storage", "git", "p", "") == []  # git's words
     assert "--check" in offered("storage", "format", "p", "--")
 
 
@@ -761,8 +762,8 @@ def test_the_help_of_each_operation_says_what_it_does(cli, capsys):
     assert "Run the project's `lint` task" in help_of("lint")
     assert "--check, --no-check Only report what would change" in help_of("format")
     test = help_of("test")
-    assert "Words passed on to the task, e.g. -k name." in test
-    assert "toft's own flags go before it" in test
+    assert "Words passed on to the task, e.g. -- -k name." in test
+    assert "after `--`, options too; toft's own flags go before `--`" in test
     assert "hooks and fsmonitor off" in help_of("git")
 
 
