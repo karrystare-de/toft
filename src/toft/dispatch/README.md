@@ -62,7 +62,7 @@ class Greet(Handler):
 
 MODULE = ModuleSpec("hello", ModuleConfig, (Greet,))
 
-acme = TenantContext.at(toft_home(), "acme")  # a session resolves its tenant this way
+acme = TenantContext.at(toft_home(), "acme")  # a session takes it from resolve_tenant
 dispatcher = Dispatcher(acme, {}, NullRunStore())
 dispatcher.register(MODULE)
 result = dispatcher.dispatch("hello.greet", name="ada")
