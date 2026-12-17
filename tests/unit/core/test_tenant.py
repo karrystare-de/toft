@@ -10,6 +10,7 @@ import pytest
 
 from toft.contracts import Status
 from toft.core.catalog import Catalog
+from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.paths import case_insensitive
 from toft.core.tenant import (
@@ -20,7 +21,14 @@ from toft.core.tenant import (
     resolve_tenant,
     toft_home,
 )
-from toft.dispatch import Dispatcher, NullRunStore
+from toft.dispatch import (
+    Dispatcher,
+    Handler,
+    ModuleSpec,
+    NullRunStore,
+    Outcome,
+    Request,
+)
 from toft.tenants import MODULE as TENANTS
 
 
@@ -177,14 +185,37 @@ def test_an_unknown_tenant_is_not_found_with_the_close_name(monkeypatch):
     assert e.hint.startswith("Run: toft tenant create NAME")
 
 
-def test_the_context_of_an_archived_tenant_says_archived():
+def tiered(tier: str) -> type[Handler]:
+    def on_handle(self: Handler, request: Request) -> Outcome:
+        return Outcome()
+
+    body = {"__doc__": "x", "name": f"t.{tier.lower()}", "module": "t", "safety_tier": tier}
+    return type(tier, (Handler,), {**body, "on_handle": on_handle})
+
+
+TIERS = ModuleSpec("t", ModuleConfig, tuple(tiered(t) for t in ("S0", "S1", "S2")))
+
+
+def codes(tenant: TenantContext) -> dict[str, str]:
+    """What each tier's operation gives in `tenant`: `ok`, or the error's code."""
+    with Dispatcher(tenant, {}, NullRunStore()) as d:
+        d.register(TIERS)
+        results = {t: d.dispatch(f"t.{t}") for t in ("s0", "s1", "s2")}
+    return {t: r.errors[0].code if r.errors else "ok" for t, r in results.items()}
+
+
+def test_the_context_of_an_archived_tenant_says_archived_and_refuses_changes():
     home = create("acme")
     with Dispatcher(None, {}, NullRunStore()) as d:
         d.register(TENANTS)
         d.dispatch("tenant.archive", name="acme")
-        assert resolve_tenant(home, "acme").archived is True
+        archived = resolve_tenant(home, "acme")
+        assert archived.archived is True
+        assert codes(archived) == {"s0": "ok", "s1": "TENANT_ARCHIVED", "s2": "TENANT_ARCHIVED"}
         d.dispatch("tenant.unarchive", name="acme")
-        assert resolve_tenant(home, "acme").archived is False
+        live = resolve_tenant(home, "acme")
+        assert live.archived is False
+        assert codes(live) == {"s0": "ok", "s1": "ok", "s2": "ok"}
 
 
 def test_a_path_in_another_tenants_folder_is_refused(tmp_path):

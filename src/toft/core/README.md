@@ -1,8 +1,9 @@
-# core: errors, params, configs and catalogs
+# core: errors, params, configs, catalogs and tenants
 
 `toft.core` is one of the three core packages (with `toft.dispatch` and `toft.contracts`): the
 only toft code a module or plugin may import. This README covers the parts every operation
-uses to take its input and to fail well, and the catalog a module keeps its records in:
+uses to take its input and to fail well, the catalog a module keeps its records in, and the
+tenant a call runs in:
 
 | File | What it gives |
 |---|---|
@@ -14,6 +15,8 @@ uses to take its input and to fail well, and the catalog a module keeps its reco
 | `sizes.py` | `human_size` (`3.4 GiB`) and `Progress`, a long copy's progress lines. |
 | `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`. |
 | `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps. |
+| `tenant.py` | `toft_home`, the tenant name rule (`check_name`), `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant` and `refuse_other_tenant`. |
+| `paths.py` | `locate`: where a path lies under `TOFT_HOME`, by file identity. |
 
 ## Errors
 
@@ -358,6 +361,55 @@ catalog raises, from SQLite, from the file system or from a value SQLite cannot 
 `HandlerError` whose message names the file and the error's code (`SQLITE_CONSTRAINT_UNIQUE`,
 `SQLITE_ERROR`, `Permission denied`), and the error SQLite raised is not chained to it. So
 no value bound with `?` reaches an error, a result or run history.
+
+## Tenants
+
+Every operation but the tenant commands runs in a tenant, or in personal, your own level,
+which toft keeps like a tenant (see [the tenants module](../tenants/README.md)). A call sees
+its tenant as a `TenantContext(name, root, environment, archived)`: frozen, and the
+`toft.dispatch.Tenant` the Dispatcher runs for. It says where each module finds its things:
+
+```python
+from toft.core.tenant import TenantContext, resolve_tenant, toft_home
+
+acme = TenantContext.at(toft_home(), "acme", environment="prod")
+print(acme.catalog_path("vault").relative_to(toft_home()).as_posix())
+print(acme.files_root.name, acme.temp.name)
+```
+
+```text
+tenants/acme/catalogs/vault.sqlite
+files temp
+```
+
+- **`toft_home()`** is `TOFT_HOME`, or `.toft` in the user's folder.
+- **Names.** A tenant's name, and an environment's, match `^[a-z0-9][a-z0-9_-]{0,99}$` and
+  are not a Windows reserved name. `check_name(name, what)` refuses any other with
+  `INVALID_NAME`; the hint states the rule, and neither message nor hint repeats the name.
+  `TenantContext` checks its name and environment when it is made.
+- **The tenant list** is `TenantCatalog`, one file for the whole home,
+  `TOFT_HOME/tenants.sqlite`: name, display name, status (`active` or `archived`), created
+  and archived times. Only the tenants module writes it; `read_tenants(home)` reads it, and
+  makes nothing when there is none yet.
+- **`resolve_tenant(home, requested=None)`** gives the context a session runs in: the
+  tenant named, then `TOFT_TENANT`, then the only employer tenant (personal is not counted).
+  It refuses `TENANT_REQUIRED` (none chosen), `TENANT_NOT_FOUND` (with the close name) and
+  `TENANT_LOCKED` (a tenant other than a set `TOFT_TENANT`). On a home with no tenant:
+
+```python
+from toft.core.errors import HandlerError
+
+try:
+    resolve_tenant(toft_home())
+except HandlerError as e:
+    print(e.code, "|", e.hint)  # TENANT_REQUIRED | Run: toft tenant create NAME
+```
+
+- **Another tenant's folder.** `refuse_other_tenant(home, own, path, label)` says where a
+  path lies for tenant `own`, and refuses another tenant's folder with `OTHER_TENANT_PATH`.
+  Personal's folder is not refused to a tenant: every tenant may read it. It asks
+  `toft.core.paths.locate`, which decides by file identity and on-disk names, links
+  followed: on a case-insensitive volume `TENANTS/Acme` is acme's folder.
 
 ## Contracts
 
