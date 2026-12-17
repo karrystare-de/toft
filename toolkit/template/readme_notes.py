@@ -99,6 +99,15 @@ NOTES: dict[str, list[str]] = {
         "**403 on `_security/user/_has_privileges`:** shown as not visible; the login still "
         "passed.",
     ],
+    "exchange": [
+        "**Two back ends:** `EXCHANGE_MODE=ews` for Exchange Server (on-premises, NTLM or "
+        "basic) and `graph` for Exchange Online through Microsoft Graph.",
+        "**Exchange Online basic auth is gone:** use Graph with an app registration "
+        "(`Mail.Read` application permission, admin consent) or OAuth for EWS.",
+        "**Autodiscover** is slow and often blocked; set `EXCHANGE_SERVER` (the OWA host, "
+        "such as `mail.example.com`) to skip it.",
+        "**Read-only:** the inbox is opened and counted, never changed.",
+    ],
     "ftp": [
         "**Default is explicit FTPS** (`AUTH TLS` on port 21). Implicit FTPS uses port 990.",
         "**Plain FTP with a password is refused** unless `FTP_ALLOW_PLAIN=1`, because the "
@@ -115,6 +124,13 @@ NOTES: dict[str, list[str]] = {
         "**Uniform bucket-level access** hides object ACLs; permissions come from IAM only.",
         "**fake-gcs-server:** set `GCS_ENDPOINT=http://localhost:4443` and any project.",
     ],
+    "grpc": [
+        "**Health service:** uses the standard `grpc.health.v1.Health/Check`. A server without the "
+        "health service answers UNIMPLEMENTED, shown as not available, not as a failure.",
+        "**Reflection** lists services only when the server enables gRPC reflection.",
+        "**Plaintext:** `GRPC_TLS=0` for local servers; most cloud endpoints need TLS on 443.",
+        "**Proxies:** gRPC honours `grpc_proxy` / `https_proxy` itself.",
+    ],
     "hana": [
         "**HANA Cloud** needs `HANA_ENCRYPT=1` and port 443.",
         "**Tenant databases:** connect to the tenant's SQL port (3<instance>15 for the first "
@@ -130,11 +146,36 @@ NOTES: dict[str, list[str]] = {
         "`uv run --with gssapi hiveserver2.py`.",
         "**Impala** (21050) and **Spark Thrift Server** (10000) speak the same protocol.",
     ],
+    "httpapi": [
+        "**Read-only by default:** only GET, HEAD and OPTIONS run unless `API_ALLOW_WRITE=1`, "
+        "because POST, PUT, PATCH and DELETE can change data.",
+        "**Secrets in the URL** (`?api_key=...`) are scrubbed from the output, but prefer "
+        "`API_AUTH=apikey` with `API_KEY_IN=header` or `query`.",
+        "**Proxies:** honoured through `HTTPS_PROXY` / `NO_PROXY`; the network step then tests "
+        "the proxy instead of the server.",
+        "**Certificate facts** (issuer, expiry, protocol) show with `--info`; a certificate "
+        "that expires within 30 days gives a warning.",
+    ],
+    "imap": [
+        "**Default is implicit TLS** on 993; `IMAP_TLS=starttls` uses 143.",
+        "**Microsoft 365 and Gmail** need OAuth (`IMAP_AUTH=xoauth2` with a token); basic "
+        "passwords are refused there.",
+        "**Read-only:** the mailbox is opened read-only (`EXAMINE`), so flags never change.",
+        "**`IMAP_TLS=none` is refused** unless `IMAP_ALLOW_PLAIN=1`.",
+    ],
     "influxdb": [
         "**Versions:** 1.x uses user and password, 2.x and Cloud use a token and an org, 3.x "
         "Core/Enterprise uses a token and runs `SELECT 1`.",
         "**Users in the URL** are scrubbed from the output; prefer `INFLUX_USER` / `INFLUX_TOKEN`.",
         "**401 with a valid token:** the token may belong to another org; set `INFLUX_ORG`.",
+    ],
+    "ldap": [
+        "**Use LDAPS or StartTLS.** A simple bind over plain `ldap://` is refused unless "
+        "`LDAP_ALLOW_PLAIN=1`, because it sends the password in clear.",
+        "**Active Directory sub-codes** (`data 52e` wrong password, `775` locked, `532` expired, "
+        "`533` disabled) are translated into plain messages.",
+        "**User format:** AD accepts `user@domain` or a DN; NTLM needs `DOMAIN\\\\user`.",
+        "**Several servers:** `LDAP_URL=ldaps://dc1,ldaps://dc2` tries them in order.",
     ],
     "mongodb": [
         "**URI or fields:** `MONGO_URI` (with `mongodb+srv://` for Atlas) or host, user and "
@@ -232,6 +273,13 @@ NOTES: dict[str, list[str]] = {
         "`localhost\\\\<account>` or `AZURE\\\\<account>`, the storage key as password, and "
         "`SMB_ENCRYPT=1`.",
         "**Write test** writes and deletes a small file; a refused delete is reported.",
+    ],
+    "smtp": [
+        "**Ports:** 587 STARTTLS (default), 465 implicit TLS, 25 plain (server to server).",
+        "**A login over plain SMTP is refused** unless `SMTP_ALLOW_PLAIN=1`.",
+        "**Microsoft 365** needs SMTP AUTH enabled for the mailbox, or OAuth (`xoauth2`).",
+        "**Envelope test** (`SMTP_TEST_TO`) runs `MAIL FROM` / `RCPT TO` and resets; nothing is "
+        "sent unless `SMTP_SEND_TEST=1`.",
     ],
     "snowflake": [
         "**Account identifier:** `orgname-accountname` (or the legacy locator with region), "

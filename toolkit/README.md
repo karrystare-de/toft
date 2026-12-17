@@ -227,6 +227,22 @@ Also covers columns):
 | `gcs` | service account key or ADC, bucket listing (or buckets), object permissions, optional write test | fake-gcs-server |
 | `webhdfs` | active NameNode, home folder, status and listing, access rights (`CHECKACCESS`), optional write test through the DataNodes | HttpFS, Apache Knox |
 
+### Mail and directory
+
+| Tool | Probes | Also covers |
+|---|---|---|
+| `smtp` | STARTTLS, SSL or plain, login (auto, PLAIN, LOGIN, XOAUTH2), server extensions, optional envelope test or test message | Microsoft 365, Gmail, Postfix, Exchange |
+| `imap` | SSL or STARTTLS, login or XOAUTH2, read-only folder open, folders, quota, rights | Microsoft 365, Gmail, Dovecot |
+| `exchange` | EWS (NTLM, basic, OAuth) or Microsoft Graph login, read-only inbox, folders, token roles | Exchange Server (OWA hosts), Exchange Online |
+| `ldap` | LDAPS or StartTLS, simple, NTLM or anonymous bind, who-am-i, base DN, server facts, your groups | Active Directory, OpenLDAP, FreeIPA |
+
+### APIs
+
+| Tool | Probes | Also covers |
+|---|---|---|
+| `httpapi` | any HTTP(S) URL with none, basic, digest, bearer, API key, OAuth 2 (client credentials, password), NTLM, Kerberos, AWS SigV4 or mutual TLS; status, certificate, allowed methods | REST, GraphQL and SOAP endpoints, API gateways |
+| `grpc` | TLS, mutual TLS or plaintext channel, bearer token or metadata, standard health service (`grpc.health.v1`), services through reflection | |
+
 ## Utilities
 
 Utilities ship the same way (`kit bundle <name>`). Each has a shape: **oneshot** (input in,
