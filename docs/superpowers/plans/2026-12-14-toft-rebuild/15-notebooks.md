@@ -9,7 +9,7 @@ from what toft installed, with the command that puts them back.
 
 **Blocked by:** 07 Sessions, 10 Scopes and scoped paths
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Notebooks", "Sessions", "Storage", "Doctor"
 
@@ -20,31 +20,31 @@ terminal switch, `TENANT_MISMATCH` and the drift finding are new in toft.
 
 ## Acceptance criteria
 
-- [ ] `toft notebook start` starts JupyterLab in the background for the session's tenant, its
+- [x] `toft notebook start` starts JupyterLab in the background for the session's tenant, its
       root the `notebooks` scope (owned by the `notebook` module and made on first use), on a
       free port or `--port`; `--wait` keeps it in the foreground until Ctrl-C. A second start
       reports the running server and how to restart it.
-- [ ] JupyterLab's terminal is off (`ServerApp.terminals_enabled=False`): a test reads the
+- [x] JupyterLab's terminal is off (`ServerApp.terminals_enabled=False`): a test reads the
       server's settings, and a request to open a terminal is refused.
-- [ ] Its kernels get `TOFT_HOME`, `TOFT_TENANT` and the session's environment, with `TEMP`,
+- [x] Its kernels get `TOFT_HOME`, `TOFT_TENANT` and the session's environment, with `TEMP`,
       `TMP` and `TMPDIR` pointing at the tenant's `temp/`; `toft.init()` in such a kernel
       opens that tenant with no argument, and asking for another is `TENANT_LOCKED`.
-- [ ] A notebook kept in a tenant's notebooks folder belongs to that tenant: `toft.init()`
+- [x] A notebook kept in a tenant's notebooks folder belongs to that tenant: `toft.init()`
       takes the tenant from there, and asking for another is `TENANT_MISMATCH`.
-- [ ] Without JupyterLab installed, `toft notebook start` fails with `NOT_INSTALLED` and the
+- [x] Without JupyterLab installed, `toft notebook start` fails with `NOT_INSTALLED` and the
       hint `uv sync --extra main --extra notebook`.
-- [ ] JupyterLab's access token never reaches a result, run or log: reports carry the URL
+- [x] JupyterLab's access token never reaches a result, run or log: reports carry the URL
       without it, and the full URL goes only to a terminal's stderr.
-- [ ] `toft notebook list` shows the running servers (pid, port, URL without its token), and
+- [x] `toft notebook list` shows the running servers (pid, port, URL without its token), and
       `toft notebook stop` stops them, saying so when none runs.
-- [ ] `toft notebook open --vscode` opens the tenant's `notebooks` scope in VS Code with main's
+- [x] `toft notebook open --vscode` opens the tenant's `notebooks` scope in VS Code with main's
       Python as the kernel and the tenant set; it reports the same folder `notebook start` uses.
       Without VS Code's `code` command it fails with a hint to install it, and `toft doctor`
       notes the missing command without counting it as a failure.
-- [ ] `toft doctor` lists each of main's packages whose installed version differs from the
+- [x] `toft doctor` lists each of main's packages whose installed version differs from the
       repository's lock, or that the lock does not hold (a `!pip install` from a cell), with
       the `uv sync` command that puts main back; a clean install reports nothing.
-- [ ] Every notebook command takes `--json`; the notebook README explains JupyterLab, VS Code
+- [x] Every notebook command takes `--json`; the notebook README explains JupyterLab, VS Code
       and `toft.init()` in a notebook; ticket 15 is `Status: done`, criteria ticked.
 
 ## Comments
