@@ -9,9 +9,29 @@ The name: a toft is the plot a house and its yard stand on. This one is the owne
 
 ## Status
 
-Design stage. Nothing is built yet: the plan builds it ticket by ticket. toft rebuilds
+Early build. The plan builds toft ticket by ticket; so far there is the repository skeleton
+with its lint, tests and CI, and `toft --version`. toft rebuilds
 [debox](https://github.com/karrystare-de/debox) to a new design, porting debox's code where the
 design keeps it.
+
+## Set up, lint and test
+
+toft needs [uv](https://docs.astral.sh/uv/); uv brings Python 3.12 if it is missing.
+
+```sh
+uv sync --all-packages --all-extras    # install main, every plugin and the dev tools
+uv run toft --version                  # prints toft's version
+uv run ruff check . && uv run ruff format --check .
+uv run pytest -m "not integration and not e2e" -n logical --dist worksteal
+```
+
+- `ruff format` also formats the Python blocks in Markdown files such as this one.
+- pytest refuses a marker the project hasn't declared. The markers are `integration` (needs a
+  disposable database or an installed driver), `e2e` (builds a real runtime), and the engine
+  markers `oracle`, `postgres` and `sftp`.
+- Every test gets its own temporary `TOFT_HOME`, and `TOFT_TENANT` is unset, so a test never
+  touches your own `TOFT_HOME` and no test sees another's state.
+- CI runs the same lint and tests on Linux, macOS and Windows for every pull request.
 
 ## Read
 

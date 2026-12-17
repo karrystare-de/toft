@@ -1,0 +1,64 @@
+"""How the test suite is set up: its markers, and the `TOFT_HOME` every test gets."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).parents[3]
+MARKERS = ("integration", "e2e", "oracle", "postgres", "sftp")
+
+
+@pytest.fixture
+def suite(pytester: pytest.Pytester) -> pytest.Pytester:
+    """An empty suite that uses toft's own pytest settings."""
+    pytester.makepyprojecttoml((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    return pytester
+
+
+def test_the_declared_markers_are_accepted(suite):
+    marked = "\n".join(f"@pytest.mark.{m}\ndef test_{m}():\n    pass\n" for m in MARKERS)
+    suite.makepyfile(test_marked=f"import pytest\n\n{marked}")
+
+    result = suite.runpytest_inprocess("-p", "no:xdist", "test_marked.py")
+
+    result.assert_outcomes(passed=len(MARKERS))
+
+
+def test_an_unknown_marker_fails_the_run(suite):
+    suite.makepyfile(
+        test_typo="import pytest\n\n@pytest.mark.intgration\ndef test_x():\n    pass\n"
+    )
+
+    result = suite.runpytest_inprocess("-p", "no:xdist", "test_typo.py")
+
+    assert result.ret == pytest.ExitCode.INTERRUPTED
+    result.stdout.fnmatch_lines(["*'intgration' not found in `markers` configuration option*"])
+
+
+def test_a_test_gets_a_toft_home_under_its_own_tmp_path(tmp_path):
+    assert Path(os.environ["TOFT_HOME"]).is_relative_to(tmp_path)
+
+
+def test_two_tests_never_share_a_toft_home(suite, monkeypatch):
+    suite.makeconftest((ROOT / "conftest.py").read_text(encoding="utf-8"))
+    monkeypatch.setenv("TOFT_TENANT", "acme")
+    report = (
+        "import os\n\n"
+        "def test_{n}(tmp_path):\n"
+        "    print('|'.join(['HOME', os.environ['TOFT_HOME'], str(tmp_path),"
+        " str(os.environ.get('TOFT_TENANT'))]))\n"
+    )
+    suite.makepyfile(test_homes=report.format(n="a") + "\n\n" + report.format(n="b"))
+
+    result = suite.runpytest_inprocess("-p", "no:xdist", "-s", "test_homes.py")
+
+    result.assert_outcomes(passed=2)
+    # pytest's progress characters share the line, so the report starts mid-line
+    seen = [line.partition("HOME|")[2].split("|") for line in result.outlines if "HOME|" in line]
+    assert len(seen) == 2 and seen[0][0] != seen[1][0]
+    for home, tmp, tenant in seen:
+        assert Path(home).is_relative_to(Path(tmp))
+        assert tenant == "None"

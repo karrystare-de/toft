@@ -1,0 +1,51 @@
+[project]
+name = "toft"
+version = "0.1.0"
+description = "A personal, local-first workspace for data engineering."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "pyarrow>=17,<27",
+    "tzdata>=2024.1; sys_platform == 'win32'",  # Windows has no system time zone database
+]
+
+[project.scripts]
+toft = "toft.cli:main"
+
+[tool.uv.workspace]
+members = ["plugins/*"]
+
+[dependency-groups]
+dev = [
+    "packaging>=24,<27",  # the dependency rules test parses requirements with it
+    "pytest>=8.3,<10",
+    "pytest-xdist>=3.6,<4",
+    "ruff>=0.17,<0.18",  # 0.17 formats the Python blocks in Markdown files
+]
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/toft"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "plugins"]
+addopts = "-ra --strict-markers --import-mode=importlib"
+markers = [
+    "integration: needs a disposable database or an installed driver (not run in default CI)",
+    "e2e: runs a real runtime (builds a virtual environment)",
+    "oracle: needs the disposable Oracle database",
+    "postgres: needs the disposable PostgreSQL database",
+    "sftp: needs the disposable SFTP server",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests", "plugins/*/src"]
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]

@@ -1,0 +1,18 @@
+.DS_Store
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+# State and outputs live under TOFT_HOME, never in the repository
+.toft/
+*.duckdb
+*.duckdb.wal
+*.sqlite
+*.parquet
