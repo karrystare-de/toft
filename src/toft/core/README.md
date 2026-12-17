@@ -8,7 +8,7 @@ tenant a call runs in:
 | File | What it gives |
 |---|---|
 | `errors.py` | `HandlerError`, `ErrorCategory`, `did_you_mean` and `with_names`. |
-| `params.py` | `Params`, `parse`, `describe`, `sanitize`, `global_flag_clashes`, and how the CLI reads words (`cli_value`, `cli_mismatch`, `list_type`, `pairs_type`). |
+| `params.py` | `Params`, `parse`, `describe`, `sanitize`, `secret_values`, `redact`, `global_flag_clashes`, and how the CLI reads words (`cli_value`, `cli_mismatch`, `list_type`, `pairs_type`). |
 | `config.py` | `Config`, `ModuleConfig` and `ConnectorConfig`. |
 | `ids.py` | `new_id()`: a 26-character ULID that sorts in the order it was made. |
 | `names.py` | The name rules: `validate_segment` (scopes), `validate_tenant_name` (tenants, environments), `is_reserved`, `slug`. |
@@ -211,6 +211,22 @@ field that names a secret
 ```python
 params = parse(FetchParams, {"table": "orders", "password": "pw"})
 print(sanitize(params)["password"])  # <redacted>
+```
+
+What a run writes down besides its params (its log, the messages of its errors) goes through
+`redact(text, secrets)`. `secrets` is `secret_values(params)`: the text of every value
+`sanitize` leaves out. `redact` replaces each of them that is at least 4 characters long
+(`REDACT_MIN`: a shorter one, such as an id bound as `7`, is in every line), then whatever
+looks like a secret: the value after a name `sanitize` redacts (`password=x`, `"token": "x"`),
+the password in a URL, and a `Bearer` or `Basic` credential.
+
+```python
+from toft.core.params import redact, secret_values
+
+params = parse(FetchParams, {"table": "orders", "password": "hunter2-pw"})
+line = "connect oracle://scott:pw2@db as hunter2-pw; api_key=k123"
+print(redact(line, secret_values(params)))
+# connect oracle://scott:<redacted>@db as <redacted>; api_key=<redacted>
 ```
 
 ## Configs

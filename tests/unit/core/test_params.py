@@ -26,7 +26,9 @@ from toft.core.params import (
     list_type,
     pairs_type,
     parse,
+    redact,
     sanitize,
+    secret_values,
 )
 
 
@@ -720,3 +722,82 @@ def test_cli_value_and_cli_mismatch_read_words_as_the_cli_does():
     assert cli_mismatch("7", int) is None
     assert cli_mismatch("seven", int) == "expected int"
     assert cli_mismatch("a=1", Mapping[str, int]) is None
+
+
+# -- redacting text: what a run's log and its errors keep -----------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class Sign(Params):
+    user: str = "scott"
+    token: str = field(default="", metadata={"secret": True})
+    binds: Mapping[str, Any] = field(default_factory=dict)
+    values: tuple = ()
+    anything: Mapping[str, Any] | None = None
+    conn: Conn | None = None
+    count: int = 7
+
+
+def test_secret_values_are_the_values_sanitize_drops_at_any_depth():
+    """Every text and number a run's history leaves out: a secret field, each bind value,
+    each value under a secret's name in a mapping or a nested config. Never another value."""
+    params = parse(
+        Sign,
+        {
+            "token": "tok-1111",
+            "binds": {"id": "bind-2222", "n": 33333, "flag": True, "none": None},
+            "values": ("val-4444", ["val-5555"]),
+            "anything": {"host": "db1", "deep": [{"Password": "pw-6666"}]},
+            "conn": Conn(password="pw-7777", login=Login(api_key="key-8888")),
+        },
+    )
+    assert secret_values(params) == {
+        "tok-1111",
+        "bind-2222",
+        "33333",
+        "val-4444",
+        "val-5555",
+        "pw-6666",
+        "pw-7777",
+        "key-8888",
+    }
+    assert secret_values(parse(Sign, {})) == set()  # nothing secret given, nothing to redact
+
+
+def test_redact_replaces_every_value_it_is_given_longest_first():
+    text = "login hunter2-long ok; again hunter2-long and hunter2 alone"
+    out = redact(text, {"hunter2-long", "hunter2"})
+    assert out == "login <redacted> ok; again <redacted> and <redacted> alone"
+
+
+def test_redact_leaves_a_value_too_short_to_be_a_secret():
+    """A value of fewer than 4 characters (an id bound as 7) is everywhere in ordinary text:
+    replacing it would wreck the log and hide nothing."""
+    assert redact("row 7 of 777, key abc", {"7", "abc"}) == "row 7 of 777, key abc"
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        ("password=hunter2 next", "password=<redacted> next"),
+        ("PASSWORD: hunter2", "PASSWORD: <redacted>"),
+        ('{"api_key": "hunter2", "host": "db"}', '{"api_key": "<redacted>", "host": "db"}'),
+        ("{'secret': 'hunter2'}", "{'secret': '<redacted>'}"),
+        ("url?access_token=hunter2&user=a", "url?access_token=<redacted>&user=a"),
+        ("--pwd=hunter2", "--pwd=<redacted>"),
+        ("oracle://scott:hunter2@db:1521/x", "oracle://scott:<redacted>@db:1521/x"),
+        ("Authorization: Bearer abcdefgh12345", "Authorization: Bearer <redacted>"),
+    ],
+)
+def test_redact_hides_what_looks_like_a_secret_in_text(text, said):
+    """What no param named: a value after a secret's name (the names `sanitize` redacts), the
+    password in a URL, and a bearer token."""
+    assert redact(text, set()) == said
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["token_url=https://x/y", "keyspace: main", "host=db1 user=scott", "https://x.org/a@b"],
+)
+def test_redact_keeps_what_only_looks_like_a_secret(text):
+    assert redact(text, set()) == text

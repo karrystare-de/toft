@@ -42,6 +42,16 @@ SECRET_KEY = re.compile(
 )
 # Fields whose values are bound into a statement: never recorded.
 _BIND_FIELDS = ("binds", "values")
+# Text shorter than this is no secret worth replacing: an id bound as 7 is in every log line.
+REDACT_MIN = 4
+# What looks like a secret in text no param named: a value after a name `SECRET_KEY` matches
+# (`password=x`, `"api_key": "x"`), the password of a URL, and a bearer or basic credential.
+_NAMED_VALUE = re.compile(
+    r"(?<![A-Za-z0-9_])(?P<key>[A-Za-z0-9_]+)(?P<quote>[\"']?)(?P<sep>\s*[:=]\s*)"
+    r"(?P<value>\"[^\"\n]*\"|'[^'\n]*'|[^\s,;&\"'<>]+)"
+)
+_URL_PASSWORD = re.compile(r"(?P<head>\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]*:)[^\s/@]+@")
+_CREDENTIAL = re.compile(r"(?P<head>\b(?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE)
 
 # The types a params field may have: what the CLI, the facade and run history all handle.
 _SCALARS = (str, int, float, bool, type(None))
@@ -427,3 +437,66 @@ def _without_secret_keys(value: Any) -> Any:
     if isinstance(value, list):
         return [_without_secret_keys(v) for v in value]
     return value
+
+
+def secret_values(params: Params) -> set[str]:
+    """The text of every value `sanitize` leaves out (a secret field, each bind value, each
+    value under a key that names a secret, at any depth): what `redact` hides wherever else
+    a run writes it down."""
+    found: set[str] = set()
+    for f in dataclasses.fields(params):
+        value = getattr(params, f.name)
+        if f.metadata.get("secret") or f.name in _BIND_FIELDS:
+            found.update(_leaves(value))
+        else:
+            found.update(_under_secret_keys(value))
+    return found
+
+
+def _leaves(value: Any) -> list[str]:
+    """Every text or number inside `value`, as text (empty text, a yes/no or None says
+    nothing)."""
+    if isinstance(value, Config):
+        value = {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
+    if isinstance(value, Mapping):
+        return [x for v in value.values() for x in _leaves(v)]
+    if isinstance(value, list | tuple | set | frozenset):
+        return [x for v in value for x in _leaves(v)]
+    if isinstance(value, str | int | float) and not isinstance(value, bool) and value != "":
+        return [str(value)]
+    return []
+
+
+def _under_secret_keys(value: Any) -> list[str]:
+    if isinstance(value, Config):
+        value = {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
+    if isinstance(value, Mapping):
+        found = []
+        for k, v in value.items():
+            secret = isinstance(k, str) and SECRET_KEY.fullmatch(k)
+            found += _leaves(v) if secret else _under_secret_keys(v)
+        return found
+    if isinstance(value, list | tuple):
+        return [x for v in value for x in _under_secret_keys(v)]
+    return []
+
+
+def redact(text: str, secrets: set[str] | frozenset[str]) -> str:
+    """`text` with each of `secrets` (at least `REDACT_MIN` long; the longest first, so a
+    secret holding another goes whole), and whatever looks like a secret, replaced by
+    `<redacted>`: the value after a secret's name (`password=x`, `"token": "x"`), a URL's
+    password and a bearer or basic credential. A run's log and the errors in its history
+    keep text this way."""
+    for secret in sorted((s for s in secrets if len(s) >= REDACT_MIN), key=len, reverse=True):
+        text = text.replace(secret, _REDACTED)
+    text = _NAMED_VALUE.sub(_redacted_value, text)
+    text = _URL_PASSWORD.sub(rf"\g<head>{_REDACTED}@", text)
+    return _CREDENTIAL.sub(rf"\g<head>{_REDACTED}", text)
+
+
+def _redacted_value(m: re.Match[str]) -> str:
+    if not SECRET_KEY.fullmatch(m["key"]):
+        return m[0]
+    value = m["value"]
+    quote = value[0] if value[:1] in ("'", '"') else ""
+    return f"{m['key']}{m['quote']}{m['sep']}{quote}{_REDACTED}{quote}"
