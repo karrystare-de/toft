@@ -8,14 +8,15 @@ import pytest
 
 from toft.core.config import ModuleConfig
 from toft.dispatch import (
+    Dispatcher,
     Handler,
     HandlerContext,
     HandlerState,
     HandlerStateError,
+    NullRunStore,
     Outcome,
     Request,
 )
-from toft.dispatch.dispatcher import Dispatcher, NullRunStore
 
 
 class Tracked(Handler):

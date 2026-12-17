@@ -83,7 +83,8 @@ class NullRunStore:
 
 
 def _internal(code: str, message: str, hint: str) -> HandlerError:
-    """A refusal of a module that breaks a rule: a bug in the module, not in the call."""
+    """An INTERNAL error: a bug in toft or a plugin (a module that breaks a rule, a call
+    cycle), never in what the caller gave."""
     return HandlerError(ErrorCategory.INTERNAL, code, message, hint)
 
 
@@ -291,7 +292,7 @@ class Dispatcher:
             raise _internal(
                 "DISPATCH_TOO_DEEP",
                 f"{operation}: child dispatch nested deeper than {MAX_DEPTH}",
-                "An operation probably calls itself in a cycle; check its child dispatches.",
+                "An operation probably calls itself in a cycle: look at its child dispatches.",
             )
         if cls.runs_in == "runtime" and self.executor_module() is None:
             raise _no_executor(cls)
@@ -359,7 +360,7 @@ class Dispatcher:
                 "once it is free (see them with: toft runs list)."
                 if why == "CATALOG_BUSY"
                 else "Check the free disk space and the permissions of the tenant's catalogs "
-                "folder; toft doctor checks the run history."
+                "folder; toft doctor looks at the run history too."
             )
             return Issue(
                 "RUN_NOT_RECORDED",

@@ -26,6 +26,8 @@ class RuntimeCall:
 
 
 class Executor(Protocol):
+    """Runs the runtime operations of one Dispatcher, each in a runtime."""
+
     def execute(self, call: RuntimeCall) -> Outcome:
         """Run the call in a runtime and return its outcome."""
         ...

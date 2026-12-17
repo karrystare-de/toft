@@ -7,7 +7,7 @@ uses to take its input and to fail well, and the catalog a module keeps its reco
 | File | What it gives |
 |---|---|
 | `errors.py` | `HandlerError`, `ErrorCategory` and `did_you_mean`. |
-| `params.py` | `Params`, `parse`, `describe` and `sanitize`. |
+| `params.py` | `Params`, `parse`, `describe`, `sanitize` and `global_flag_clashes`. |
 | `config.py` | `Config`, `ModuleConfig` and `ConnectorConfig`. |
 | `ids.py` | `new_id()`: a 26-character ULID that sorts in the order it was made. |
 | `names.py` | The scope segment rule: `validate_segment`, `is_reserved`, `slug`. |
@@ -163,6 +163,24 @@ limit False 100 None
 order False asc ('asc', 'desc')
 columns False () None
 password False  None
+```
+
+A public field may not be named like one of the CLI's global flags, `GLOBAL_FLAG_NAMES`
+(`json`, `tenant`, `environment`, `help`, `version`; `version_` counts too), unless it holds
+an option block, a `Config` (`is_option_block`): the CLI shows that one as `--json-opts`.
+`global_flag_clashes(cls)` names the fields that break this, and `Dispatcher.register` refuses
+them with `PARAM_NAME_RESERVED`.
+
+```python
+from toft.core.params import global_flag_clashes
+
+
+@dataclass(frozen=True, kw_only=True)
+class ScopedParams(Params):
+    tenant: str
+
+
+print(global_flag_clashes(ScopedParams), global_flag_clashes(FetchParams))  # ['tenant'] []
 ```
 
 `sanitize(params)` is what run history keeps. It replaces secret fields and bind values

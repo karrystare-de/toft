@@ -6,9 +6,10 @@ State machine::
              \\--on_init raises--> FAILED --shutdown()--> STOPPED
 
 A subclass implements `on_handle`, and `on_init` / `on_shutdown` when it holds resources.
-Only the Dispatcher calls `init`, `handle` and `shutdown`, which enforce the transitions and
-run the hooks. `on_shutdown` runs for every handler whose `on_init` ran, also when it failed,
-so it must tolerate a partial init.
+The hooks run only through `init`, `handle` and `shutdown`, which enforce the transitions;
+the Dispatcher calls those (for a runtime operation, the executor does), never the handler
+itself. `on_shutdown` runs for every handler whose `on_init` ran, also when it failed, so it
+must tolerate a partial init.
 """
 
 from __future__ import annotations
@@ -164,7 +165,7 @@ class Handler(ABC):
         self.on_shutdown()
 
     def on_init(self, context: HandlerContext) -> None:  # noqa: B027 - optional hook
-        """Optional: check the config and drivers, open long-lived resources."""
+        """Optional: make sure the config and drivers are usable, open long-lived resources."""
 
     @abstractmethod
     def on_handle(self, request: Request) -> Outcome:
