@@ -16,7 +16,8 @@ IDLE = timedelta(hours=12)
 
 class SessionStatus(StrEnum):
     OPEN = "open"
-    CLOSED = "closed"
+    CLOSED = "closed"  # it closed itself (`s.close()`, the end of a `with` block)
+    FINISHED = "finished"  # another session finished it: its process was gone
 
 
 @dataclass(frozen=True)
@@ -49,8 +50,28 @@ class SessionRecord:
     def __post_init__(self) -> None:
         object.__setattr__(self, "status", SessionStatus(self.status))
 
+    @property
+    def last_active(self) -> str:
+        """When it last did something: its last call, else when it opened."""
+        return self.last_call_at or self.opened_at
+
     def expired(self, now: datetime) -> bool:
-        return datetime.fromisoformat(self.expires_at) <= now
+        """Whether it has expired by `now`: 12 hours without a call, or an expiry that can't
+        be trusted (`trusted_expiry`), so nothing resumes it."""
+        expires = self.trusted_expiry(now)
+        return expires is None or expires <= now
+
+    def trusted_expiry(self, now: datetime) -> datetime | None:
+        """When it expires; None when that can't be trusted: it can't be read, has no time
+        zone, or lies further ahead than a call at `now` would set it (a clock that was
+        ahead, a row changed by hand)."""
+        try:
+            expires = datetime.fromisoformat(self.expires_at)
+        except (TypeError, ValueError):
+            return None
+        if expires.tzinfo is None or expires > now + IDLE:
+            return None
+        return expires
 
 
 def now() -> datetime:
@@ -146,9 +167,19 @@ class SessionsCatalog(Catalog):
 
     def closed(self, token: str) -> SessionRecord | None:
         """Mark session `token` closed now, if it is open; its record, or None when there is
-        none."""
-        self.execute(
-            "UPDATE sessions SET status = ?, closed_at = ? WHERE token = ? AND status = ?",
-            (SessionStatus.CLOSED.value, _text(now()), token, SessionStatus.OPEN.value),
+        none (closing twice is fine)."""
+        return self._ended(token, SessionStatus.CLOSED) or self.record(token)
+
+    def finished(self, token: str) -> SessionRecord | None:
+        """Mark session `token` finished now; its record, or None when it was not open (two
+        finishing it at once: only the first marks it)."""
+        return self._ended(token, SessionStatus.FINISHED)
+
+    def _ended(self, token: str, status: SessionStatus) -> SessionRecord | None:
+        found = self.execute(
+            f"""UPDATE sessions SET status = ?, closed_at = ?
+                WHERE token = ? AND status = ? RETURNING {self.COLUMNS}""",
+            (status.value, _text(now()), token, SessionStatus.OPEN.value),
+            row=SessionRecord,
         )
-        return self.record(token)
+        return found[0] if found else None

@@ -40,15 +40,24 @@ def _session() -> types.ModuleType:
 
 
 def init(
-    tenant: str | None = None, environment: str | None = None, **module_configs: ModuleConfig
+    token: str | None = None,
+    *,
+    tenant: str | None = None,
+    environment: str | None = None,
+    **module_configs: ModuleConfig,
 ) -> Session:
     """Open a session and make it the process's current one; `toft.<group>` then reaches it.
 
-    The tenant is `tenant`, else `TOFT_TENANT`, else the only employer tenant (personal is
-    not counted). `environment` decides which profiles apply. `module_configs` are typed
-    configs by module name: `toft.init(sessions=ModuleConfig())`. Use it as `with
-    toft.init() as s:` in a script to close the session at the end of the block."""
-    return _session().init(tenant, environment, **module_configs)
+    In a notebook whose kernel restarted, it carries on from the notebook's open session:
+    that one is finished and its tenant and environment carry over. `token` names the
+    session to carry on from instead (one opened in another notebook, say), and `"@last"`
+    the tenant's most recent one; an expired session (no call for 12 hours) is never
+    resumed. Otherwise the tenant is `tenant`, else `TOFT_TENANT`, else the only employer
+    tenant (personal is not counted). `environment` decides which profiles apply.
+    `module_configs` are typed configs by module name: `toft.init(sessions=ModuleConfig())`.
+    Use it as `with toft.init() as s:` in a script to close the session at the end of the
+    block."""
+    return _session().init(token, tenant=tenant, environment=environment, **module_configs)
 
 
 def use(*, tenant: str | None = None, environment: str | None = None) -> Session:
