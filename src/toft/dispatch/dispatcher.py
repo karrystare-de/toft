@@ -58,7 +58,8 @@ import re
 import threading
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, get_args
 
 from toft.contracts import ExecutionResult, Issue, Status
@@ -124,7 +125,9 @@ class RunStart:
     and bind values redacted, every text scrubbed); `tenant` is the tenant it ran in and
     `level` which level that was: `personal` for a run at personal, from a personal session
     or read from a tenant session (`s.personal`), else `tenant`. `session_id` is the
-    session's (its token, for a notebook's or a script's)."""
+    session's (its token, for a notebook's or a script's). `started_at` is when it started
+    (the Dispatcher's clock; a run a runtime sent back keeps the runtime's), None for now
+    by the store's own clock."""
 
     run_id: str
     operation: str
@@ -137,21 +140,27 @@ class RunStart:
     environment: str | None
     session_id: str
     params: dict[str, Any]
+    started_at: datetime | None = None
 
 
 class RunStore(Protocol):
     """Run history (the `runs` module keeps it). A run arrives as a `RunStart`, a result as
     history keeps it (`history_keys`, issues redacted), and the outermost recorded run's log
-    redacted; in-process values never reach the store."""
+    redacted; in-process values never reach the store. `at` is when the run ended (a run a
+    runtime sent back), None for now by the store's own clock."""
 
     # the most of a log the store keeps, its end; 0 keeps none, and nothing is caught
     max_log_bytes: int
 
     def started(self, run: RunStart) -> None: ...
 
-    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None: ...
+    def finished(
+        self, result: ExecutionResult, *, log: RunLog | None = None, at: datetime | None = None
+    ) -> None: ...
 
-    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None: ...
+    def cancelled(
+        self, run_id: str, reason: str, *, log: RunLog | None = None, at: datetime | None = None
+    ) -> None: ...
 
 
 class NullRunStore:
@@ -163,10 +172,14 @@ class NullRunStore:
     def started(self, run: RunStart) -> None:
         pass
 
-    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None:
+    def finished(
+        self, result: ExecutionResult, *, log: RunLog | None = None, at: datetime | None = None
+    ) -> None:
         pass
 
-    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None:
+    def cancelled(
+        self, run_id: str, reason: str, *, log: RunLog | None = None, at: datetime | None = None
+    ) -> None:
         pass
 
 
@@ -174,12 +187,16 @@ class NullRunStore:
 class _Frame:
     """A call in progress: the runs it is inside (its own last), those of them recorded, and
     its call's capture (the log and secrets of the outermost recorded run; None for an
-    unrecorded call that no recorded one holds). `owns_log`: this run keeps the log."""
+    unrecorded call that no recorded one holds). `owns_log`: this run keeps the log.
+    `started`: when the last recorded run started. `applied`: the runs whose runtime result
+    was applied in this call (`record_imported`), so none is applied twice."""
 
     runs: tuple[str, ...]
     recorded: tuple[str, ...]
     capture: Capture | None
     owns_log: bool = False
+    started: datetime | None = None
+    applied: set[str] = field(default_factory=set, compare=False)
 
     def log(self) -> RunLog | None:
         """The call's log, for the run that keeps it."""
@@ -444,7 +461,7 @@ class Dispatcher:
         recorded = outer.recorded if outer else ()
         capture = outer.capture if outer else None
         if not cls.recorded or ticket_call:
-            frame = _Frame((*runs, run_id), recorded, capture)
+            frame = _Frame((*runs, run_id), recorded, capture, started=outer and outer.started)
             if capture is not None:
                 capture.add_secrets(secret_values(params))
             with self._in(cls.module, frame):
@@ -452,7 +469,10 @@ class Dispatcher:
         # the outermost recorded run keeps the call's log; each run adds its secrets to it
         call = Capture(self._store.max_log_bytes) if capture is None else capture
         call.add_secrets(secret_values(params))
-        frame = _Frame((*runs, run_id), (*recorded, run_id), call, owns_log=capture is None)
+        started = _now()
+        frame = _Frame(
+            (*runs, run_id), (*recorded, run_id), call, owns_log=capture is None, started=started
+        )
         start = RunStart(
             run_id=run_id,
             operation=operation,
@@ -465,6 +485,7 @@ class Dispatcher:
             environment=self.tenant.environment if self.tenant else None,
             session_id=self.session_id,
             params=sanitize(params, scrub=Scrubber(call.secrets).scrub),
+            started_at=started,
         )
         note = self._record("started", lambda: self._store.started(start))
         try:
@@ -761,64 +782,108 @@ class Dispatcher:
             )
 
     def record_imported(
-        self, context: HandlerContext, records: Sequence[Mapping[str, Any]]
+        self, context: HandlerContext, run_id: str, records: Sequence[Mapping[str, Any]]
     ) -> list[Issue]:
-        """Record the runs a runtime ran for the call `context` acts in, as if they had run
-        in main: each under the run it names when that is one of `records`, else under the
-        call's run, with main's tenant, level, environment and session. The runtime sanitized
-        them; main scrubs them again with the call's secrets, and keeps of each result only
-        what history keeps of its operation's. Only the executor's module may (NOT_EXECUTOR
-        for any other). A record that cannot be kept is a RUN_NOT_RECORDED note."""
+        """Take the runtime result of run `run_id`, the call `context` acts in, and record
+        the runs the runtime ran for it, as if they had run in main: each under the run it
+        names when that is one of `records`, else under the call's run, with main's tenant,
+        level, environment and session, and the runtime's times kept within the call's own
+        (from its start to now). The runtime sanitized them; main scrubs them again with the
+        call's secrets, and keeps of each result only what history keeps of its operation's.
+
+        Only the executor's module may (NOT_EXECUTOR for any other), for the call in
+        progress (TICKET_MISMATCH for another), once: a second time is RESULT_APPLIED, so one
+        envelope's effects are never applied twice. A record that is not one toft's worker
+        writes is a RUN_RECORD_INVALID note, and one the store cannot keep RUN_NOT_RECORDED."""
         holder = self.executor_module()
         if context.module != holder:
             raise _not_executor(context.module, "runs", holder)
         if not self._gave(context):
             raise _not_a_handler_context(context.module)
         frame = self._frame_of(context)
-        secrets = frame.capture.secrets if frame is not None and frame.capture else frozenset()
-        parent = frame.recorded[-1] if frame is not None and frame.recorded else None
+        if frame is None or frame.runs[-1:] != (run_id,):
+            raise _not_this_call(run_id)
+        with self._lock:
+            if run_id in frame.applied:
+                raise _applied(run_id)
+            frame.applied.add(run_id)
+        secrets = frame.capture.secrets if frame.capture else frozenset()
+        parent = frame.recorded[-1] if frame.recorded else None
+        window = (frame.started, _now())
         ids = {r.get("run_id") for r in records}
         notes: list[Issue] = []
         for record in records:
-            note = self._record("imported", lambda r=record: self._import(r, ids, parent, secrets))
+            try:
+                run = self._imported(record, ids, parent, secrets, window)
+            except HandlerError as exc:
+                note: Issue | None = Issue.from_error(exc)
+            else:
+                note = self._record("imported", lambda r=run: self._keep(r))
             if note is not None and note not in notes:
                 notes.append(note)
         return notes
 
-    def _import(
+    def _keep(self, run: _ImportedRun) -> None:
+        """Record one run a runtime sent back (`record_imported`)."""
+        self._store.started(run.start)
+        if run.result is None:  # it never finished in the runtime (stopped there)
+            self._store.cancelled(run.start.run_id, run.reason, at=run.finished_at)
+        else:
+            self._store.finished(run.result, at=run.finished_at)
+
+    def _imported(
         self,
         record: Mapping[str, Any],
         ids: Collection[Any],
         parent: str | None,
         secrets: Collection[str],
-    ) -> None:
-        """Record one run a runtime sent back (`record_imported`)."""
+        window: tuple[datetime | None, datetime],
+    ) -> _ImportedRun:
+        """One run of `record_imported`, read: RUN_RECORD_INVALID when the record is not one
+        toft's worker writes (a field missing or of another type, a result of another run).
+        Its times are kept within `window` (from the call's start to now)."""
+        if not isinstance(record, Mapping):
+            raise _record_invalid("it is not a record")
         operation = _text(record, "operation")
+        run_id = _text(record, "run_id")
         cls = self._ops.get(operation)
         named = record.get("parent_run_id")
-        scrub = Scrubber(secrets).scrub
+        caller = record.get("caller")
+        params = record.get("params")
+        if not isinstance(params, Mapping):
+            raise _record_invalid("its params are not a mapping")
+        began = _clamped(_time(record, "started_at"), *window)
+        ended = window[1] if record.get("finished_at") is None else _time(record, "finished_at")
+        tenant = self.tenant
         start = RunStart(
-            run_id=_text(record, "run_id"),
+            run_id=run_id,
             operation=operation,
             module=cls.module if cls else _text(record, "module"),
             safety_tier=cls.safety_tier if cls else _text(record, "safety_tier"),
-            caller=_text(record, "caller") if record.get("caller") is not None else None,
+            caller=None if caller is None else _text(record, "caller"),
             parent_run_id=named if named in ids else parent,
-            tenant=self.tenant.name if self.tenant else None,
+            tenant=tenant.name if tenant else None,
             level=self._level(),
-            environment=self.tenant.environment if self.tenant else None,
+            environment=tenant.environment if tenant else None,
             session_id=self.session_id,
-            params=_scrubbed(dict(record["params"]), scrub),
+            params=_plain(params, Scrubber(secrets).scrub),
+            started_at=began,
         )
-        self._store.started(start)
+        finished_at = max(_clamped(ended, *window), began)
         sent = record.get("result")
-        if sent is None:  # it never finished in the runtime (stopped there)
-            self._store.cancelled(start.run_id, str(record.get("reason") or "unfinished"))
-            return
-        result = ExecutionResult.from_dict(_scrubbed(sent, scrub), "a runtime's run")
-        if (result.run_id, result.operation) != (start.run_id, operation):
-            raise TypeError("a runtime's run holds the result of another run")
-        self._store.finished(_for_history(result, cls.history_keys if cls else (), secrets))
+        if sent is None:
+            reason = record.get("reason")
+            return _ImportedRun(
+                start, None, reason if isinstance(reason, str) else "unfinished", finished_at
+            )
+        try:  # scrubbed once, as history keeps it (`_for_history`)
+            result = ExecutionResult.from_dict(_plain(sent), "a runtime's run")
+        except (HandlerError, TypeError, ValueError, KeyError, AttributeError):
+            raise _record_invalid("its result is not a result") from None
+        if (result.run_id, result.operation) != (run_id, operation):
+            raise _record_invalid("it holds the result of another run")
+        keys = cls.history_keys if cls else ()
+        return _ImportedRun(start, _for_history(result, keys, secrets), "", finished_at)
 
     def _finish(self, result: ExecutionResult, log: RunLog | None) -> Issue | None:
         failed = self._record("finished", lambda: self._store.finished(result, log=log))
@@ -1027,23 +1092,56 @@ def _for_history(
     )
 
 
+@dataclass(frozen=True)
+class _ImportedRun:
+    """A run a runtime sent back, read and ready to record: its start, then its result as
+    history keeps it, or the reason it stopped (no result)."""
+
+    start: RunStart
+    result: ExecutionResult | None
+    reason: str
+    finished_at: datetime
+
+
 def _text(record: Mapping[str, Any], key: str) -> str:
-    value = record[key]
+    value = record.get(key)
     if not isinstance(value, str):
-        raise TypeError(f"a runtime's run has a {key} that is not text")
+        raise _record_invalid(f"its {key} is not text")
     return value
 
 
-def _scrubbed(value: Any, scrub: Callable[[str], str]) -> Any:
+def _time(record: Mapping[str, Any], key: str) -> datetime:
+    """A time a runtime sent (ISO 8601, with its zone)."""
+    try:
+        moment = datetime.fromisoformat(_text(record, key))
+    except ValueError:
+        raise _record_invalid(f"its {key} is not a time") from None
+    if moment.tzinfo is None:
+        raise _record_invalid(f"its {key} names no time zone")
+    return moment
+
+
+def _clamped(moment: datetime, earliest: datetime | None, latest: datetime) -> datetime:
+    """`moment` kept within the call's window: a runtime's clock is not main's."""
+    if earliest is not None and moment < earliest:
+        moment = earliest
+    return min(moment, latest)
+
+
+def _plain(value: Any, scrub: Callable[[str], str] | None = None) -> Any:
     """`value`, JSON values from a runtime (read-only, as a contract holds them), as plain
-    dicts and lists with every text scrubbed of the call's secrets."""
+    dicts and lists, with every text scrubbed by `scrub` when one is given."""
     if isinstance(value, str):
-        return scrub(value)
+        return scrub(value) if scrub else value
     if isinstance(value, Mapping):
-        return {k: _scrubbed(v, scrub) for k, v in value.items()}
+        return {k: _plain(v, scrub) for k, v in value.items()}
     if isinstance(value, list | tuple):
-        return [_scrubbed(v, scrub) for v in value]
+        return [_plain(v, scrub) for v in value]
     return value
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
 
 
 def _short(value: Any) -> bool:
@@ -1107,6 +1205,38 @@ def _not_executor(module: str, acting_for: str, holder: str | None) -> HandlerEr
         "Only the module that provides the executor may act for another module; dispatch as "
         "your own module with self.context.dispatch(operation, ...)."
         + (f" The executor is `{holder}`." if holder else ""),
+    )
+
+
+def _not_this_call(run_id: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "TICKET_MISMATCH",
+        f"a runtime result for run {run_id} arrived outside that run's call",
+        "Main applies a runtime's result only in the call it was planned for. Run the call "
+        "again; if it repeats, the executor is not applying results as it should.",
+    )
+
+
+def _applied(run_id: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "RESULT_APPLIED",
+        f"the runtime result of run {run_id} was applied already",
+        "A runtime result is applied once: its effects ran and its runs were recorded. Run "
+        "the call again for a new result.",
+    )
+
+
+def _record_invalid(why: str) -> HandlerError:
+    """A run a runtime sent back that is not one toft's worker writes; `why` names the field,
+    never its value."""
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "RUN_RECORD_INVALID",
+        f"a run the runtime sent back was not recorded: {why}",
+        "The runtime is not running toft's worker as it should: toft runtimes doctor NAME, "
+        "then toft runtimes reset NAME.",
     )
 
 

@@ -1745,7 +1745,8 @@ The result envelope (`toft.contracts.RuntimeResult`, schema version 1) holds:
 - `ticket_id`;
 - the outcome (status, report, warnings, errors, metrics, classification, artifacts);
 - the output value's file, if any;
-- the child runs' records, already sanitized in the runtime with `core.params.sanitize`;
+- the child runs' records, already sanitized in the runtime with `core.params.sanitize`, each
+  with its start and end time by the runtime's clock (`started_at`, `finished_at`);
 - `effects`, in order.
 
 The report and every other value in the envelope are JSON values. A report that holds a value
@@ -1757,20 +1758,32 @@ applies and records them as for any failed call.
 When the worker exits, main:
 1. **Checks the envelope.** It accepts exactly one envelope per ticket, only from the process
    it started for it. Anything else is refused with `TICKET_MISMATCH`: a result for another
-   ticket, or anything the worker sends after its result.
-2. **Applies the effects in order,** each as a child dispatch from the effect's module, through
-   the normal gates, and only those the ticket allowed. A failed effect makes the call
-   PARTIAL, with the effect's error. The effects after it are not applied, since they may
-   depend on it; an `EFFECTS_SKIPPED` warning says how many. A call that failed still gets
+   ticket, or anything the worker sends after its result. A result is applied once, in its
+   own call, and the run records that it was: applying the same envelope again is
+   `RESULT_APPLIED`, and in another call `TICKET_MISMATCH`, so no effect runs twice *(ticket
+   18 review)*.
+2. **Records the child runs** under the parent run, with `caller` and `parent_run_id`, as if
+   they had run in main, before any effect is applied, so history shows them in the order
+   they ran. Each keeps the runtime's start and end time, held within the parent's window
+   (from its start to now): a time outside it is clamped to its edge, since a runtime's clock
+   is not main's. A record that is not one the worker writes (a field missing or of another
+   type, the result of another run) is not recorded: `RUN_RECORD_INVALID` warns, its hint
+   naming `toft runtimes doctor NAME, then toft runtimes reset NAME` *(ticket 18 review)*.
+3. **Applies the effects in order,** each as a child dispatch from the effect's module, through
+   the normal gates, and only those the ticket allowed. The first effect that does not fully
+   succeed stops the effects after it, since they may depend on it: a FAILED effect and a
+   PARTIAL one (applied in part) alike, read from the effect's status, not its errors. The
+   call is then PARTIAL and gets every error and warning of that effect; an
+   `EFFECTS_SKIPPED` warning says how many were not applied *(ticket 18 review: the owner's
+   call)*. A call that failed still gets
    the effects it asked for before it failed: the runtime recorded them, so main applies them,
-   and the call stays FAILED with its own error first. The applied effects' reports go
+   and the call stays FAILED with its own error first. The applied effects' reports (a
+   PARTIAL one's included) go
    in the call's report as `effects`, in order. When any of them is a `storage.write_file`,
    the report also gets `files` (`download_report`): one row per file written, with
    `source`, `to_scope`, `to_dir`, `to_name`, `size`, `sha256` and `action`. So every call
    that writes files lists them, whichever module made it. The existing `ARTIFACT_MISSING` /
    `artifacts.doctor` path covers a registration that failed after a Delta commit.
-3. **Records the child runs** under the parent run, with `caller` and `parent_run_id`, as if
-   they had run in main.
 4. **Returns the outcome.** The value is read from its Arrow IPC file (memory-mapped). Storage
    discards the call's temp scope when the value is released, or at the latest when the
    session ends.

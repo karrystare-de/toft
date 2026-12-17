@@ -1,17 +1,21 @@
 """What main does with a runtime's result envelope.
 
 `apply_result` trusts nothing in the envelope that the ticket does not allow. It refuses an
-envelope for another ticket, or whose outcome is another run's (TICKET_MISMATCH). It applies
-each effect in order as a child dispatch from the effect's module, through the normal gates,
+envelope for another ticket, or whose outcome is another run's (TICKET_MISMATCH). It takes
+the result for the call in progress once (`Dispatcher.record_imported`: RESULT_APPLIED for a
+second time, TICKET_MISMATCH in another call) and records the runtime's child runs under the
+call's run first, with the runtime's times kept within the call's. Then it applies each
+effect in order as a child dispatch from the effect's module, through the normal gates,
 only if the ticket deferred it and the grant is still free; allocated params take the
-grant's ids, whatever the envelope says. The first effect that fails makes the call PARTIAL
-(it stays FAILED when the call failed) with that effect's error; the effects after it are
-not applied, since they may depend on it, and an EFFECTS_SKIPPED warning says how many. An
-effect applied in part (PARTIAL) makes the call PARTIAL with its errors, and the next one
-still runs. The
-applied effects' reports go, in order, in the report's `effects` (replacing any the handler
-set), and the artifacts they touched join the call's. Then it records the runtime's child
-runs under the call's run (`Dispatcher.record_imported`).
+grant's ids, whatever the envelope says.
+
+The first effect that does not fully succeed (FAILED, or PARTIAL: applied in part) stops the
+effects after it, since they may depend on it: an EFFECTS_SKIPPED warning says how many. The
+call is then PARTIAL (it stays FAILED when the call failed) and gets every error and warning
+of the effect that stopped it. Each effect's status is read, not its errors: a PARTIAL with
+no error stops the rest too. The reports of the effects applied, a PARTIAL one included, go
+in order in the report's `effects` (replacing any the handler set), and the artifacts they
+touched join the call's.
 """
 
 from __future__ import annotations
@@ -43,37 +47,34 @@ def apply_result(context: HandlerContext, ticket: Ticket, result: RuntimeResult)
             "nothing from another. Run the call again; if it repeats, the runtime is not "
             "running toft's worker as it should.",
         )
-    warnings, errors = list(ran.warnings), list(ran.errors)
+    notes = context.dispatcher.record_imported(context, ticket.run_id, result.child_runs)
+    warnings, errors = [*ran.warnings, *notes], list(ran.errors)
     reports: list[dict[str, Any]] = []
     artifacts = list(ran.artifacts)
     grants = Grants.from_ticket(ticket)
-    failed: Issue | None = None
-    for effect in result.effects:
-        res = _apply(context, grants, effect)
-        if not res.ok:
-            failed = res.errors[0]
-            break
-        reports.append(dict(res.report))
-        warnings += res.warnings
-        errors += res.errors  # an effect applied in part: what it could not do
-        artifacts += [a for a in res.artifacts if a not in artifacts]
     status = ran.status
-    if status is Status.SUCCESS and len(errors) > len(ran.errors):
-        status = Status.PARTIAL
-    if failed is not None:
-        errors.append(failed)
+    for place, effect in enumerate(result.effects):
+        res = _apply(context, grants, effect)
+        warnings += res.warnings
+        errors += res.errors
+        if res.status is not Status.FAILED:  # applied, at least in part
+            reports.append(dict(res.report))
+            artifacts += [a for a in res.artifacts if a not in artifacts]
+        if res.status is Status.SUCCESS:
+            continue
         status = Status.FAILED if ran.status is Status.FAILED else Status.PARTIAL
-        skipped = len(result.effects) - len(reports) - 1
+        skipped = len(result.effects) - place - 1
         if skipped:
             warnings.append(
                 Issue(
                     "EFFECTS_SKIPPED",
                     f"{skipped} later effect(s) of this call were not applied",
-                    "Effects apply in order and stop at the first that fails: fix its error, "
-                    "then run the call again.",
+                    "Effects apply in order and stop at the first that does not fully "
+                    "succeed, since the next may depend on it: fix its errors, then run the "
+                    "call again.",
                 )
             )
-    warnings += context.dispatcher.record_imported(context, result.child_runs)
+        break
     report = dict(ran.report)
     if result.effects:
         report["effects"] = reports

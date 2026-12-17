@@ -45,12 +45,16 @@ class RecordingStore:
         self.started_runs.append(dataclasses.asdict(run))
         self.events.append(("started", run.run_id, run.operation))
 
-    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None:
+    def finished(
+        self, result: ExecutionResult, *, log: RunLog | None = None, at: datetime | None = None
+    ) -> None:
         self.results[result.run_id] = result
         self.logs[result.run_id] = log
         self.events.append(("finished", result.run_id, result.status))
 
-    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None:
+    def cancelled(
+        self, run_id: str, reason: str, *, log: RunLog | None = None, at: datetime | None = None
+    ) -> None:
         self.logs[run_id] = log
         self.events.append(("cancelled", run_id, reason))
 

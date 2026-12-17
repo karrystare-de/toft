@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -51,8 +52,10 @@ class BufferedRunStore:
 
     One record per run: the `RunStart` fields a runtime knows (params already sanitized),
     `status` and `result`, the ExecutionResult as run history keeps it (the handler's
-    `history_keys` only, issues redacted). The tenant, level and session are main's, so main
-    fills them. It keeps no log: main's capture of the call holds what the job wrote."""
+    `history_keys` only, issues redacted), and when it started and ended by the runtime's
+    clock (`started_at`, `finished_at`: ISO 8601 with the zone), which main keeps within the
+    call's own times. The tenant, level and session are main's, so main fills them. It keeps
+    no log: main's capture of the call holds what the job wrote."""
 
     max_log_bytes = 0
 
@@ -70,17 +73,30 @@ class BufferedRunStore:
             "params": to_json(run.params, f"the params of {run.operation}"),
             "status": "running",
             "result": None,
+            "started_at": _stamp(run.started_at),
+            "finished_at": None,
         }
 
-    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None:
+    def finished(
+        self, result: ExecutionResult, *, log: RunLog | None = None, at: datetime | None = None
+    ) -> None:
         sent = to_json(result.to_dict(), f"the result of {result.operation}")
-        self._runs[result.run_id].update(status=result.status.value, result=sent)
+        self._runs[result.run_id].update(
+            status=result.status.value, result=sent, finished_at=_stamp(at)
+        )
 
-    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None:
-        self._runs[run_id].update(status="cancelled", reason=reason)
+    def cancelled(
+        self, run_id: str, reason: str, *, log: RunLog | None = None, at: datetime | None = None
+    ) -> None:
+        self._runs[run_id].update(status="cancelled", reason=reason, finished_at=_stamp(at))
 
     def records(self) -> tuple[dict[str, Any], ...]:
         return tuple(dict(r) for r in self._runs.values())
+
+
+def _stamp(moment: datetime | None) -> str:
+    """`moment` (now when None) as a record carries it."""
+    return (moment or datetime.now(UTC)).isoformat()
 
 
 class TicketRun:

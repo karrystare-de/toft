@@ -17,7 +17,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `wire.py` | `to_json` and `fields_to_json`: params and reports as the JSON values that cross to a runtime (sets sorted, paths as text, an outside path as the text it was given, configs as their fields); the rest is refused with the contracts' own `refuse_not_json`. `fields_from_json` gives them back in the shapes a params or config class declares. |
 | `grants.py` | `Grants`: what one ticket allows inside a runtime (a child, an answer, a deferred write), each deferred grant once. |
 | `_ticketrun.py` | `TicketRun` (private: the worker's and `toft.testing`'s only): one ticket run as a runtime runs it, its main-side operations replaced by stand-ins (`StandIn`); `BufferedRunStore` keeps the runtime's child runs for main. |
-| `apply.py` | `apply_result`: what main does with a runtime's result (effects in order, child runs recorded). |
+| `apply.py` | `apply_result`: what main does with a runtime's result, once (child runs recorded, then effects in order). |
 | `calls.py` | Main's side of a runtime call, for every executor: its temp scope, its plan and its ticket. |
 | `_inline.py` | `InlineExecutor` (private): the whole ticket path in this process, for tests (`toft.testing.inline_session`). |
 
@@ -564,7 +564,8 @@ not exported: only the worker and `toft.testing` import it, and the architecture
 refuses it in a module or plugin, however it is reached. Their runtime handlers are registered as themselves and every main-side handler as a
 **stand-in**, with the same name and params, that never runs the real one. Stand-ins are
 not recorded: main records the questions when it plans and the writes when it applies them.
-The runtime's own child runs are kept in a `BufferedRunStore`, sanitized. `result()` runs
+The runtime's own child runs are kept in a `BufferedRunStore`, sanitized, with their start
+and end times by the runtime's clock. `result()` runs
 the call once (`TICKET_USED` after) and gives the `RuntimeResult` envelope. A report JSON
 cannot carry fails the call with `NOT_JSON` (`the report of sink.stamp: holds a datetime,
 which JSON cannot carry`), and the envelope still carries the effects and child runs.
@@ -574,17 +575,23 @@ main planned, and trusts nothing else:
 
 1. A result for another ticket, or whose outcome is another run's, is `TICKET_MISMATCH`, and
    nothing of it is applied.
-2. Each effect is applied in order, as a child dispatch from its module through the normal
+2. The result is taken once, for the call in progress (`Dispatcher.record_imported`, the
+   executor's module only: `NOT_EXECUTOR` for another). The same envelope again is
+   `RESULT_APPLIED`, and in another call `TICKET_MISMATCH`, so no effect is applied twice.
+   The child runs are recorded first, under the call's run, with their `caller`,
+   `parent_run_id` and the runtime's times, held within the call's window (from its start
+   to now: a time outside is clamped), and scrubbed again with the call's secrets. A record
+   toft's worker would not write (a field missing or of another type, another run's result)
+   is not recorded: a `RUN_RECORD_INVALID` warning says why, naming the field, never its
+   value.
+3. Each effect is applied in order, as a child dispatch from its module through the normal
    gates (`dispatch_for`), and only if the ticket deferred it and the grant is still free;
-   allocated params take the grant's ids. The first that fails makes the call `PARTIAL`
-   (`FAILED` stays `FAILED`) with its error; the rest are not applied, and an
-   `EFFECTS_SKIPPED` warning counts them. An effect applied in part (`PARTIAL`) makes the
-   call `PARTIAL` with its errors, and the next one still runs. A call that failed still gets
-   the effects it asked for before it failed. The applied effects' reports go in the report's `effects`, in
-   order.
-3. The child runs are recorded under the call's run, with their `caller` and
-   `parent_run_id` (`Dispatcher.record_imported`, the executor's module only), scrubbed
-   again with the call's secrets.
+   allocated params take the grant's ids. The first effect that does not fully succeed,
+   `FAILED` or `PARTIAL` (read from its status, not its errors), stops the rest, which may
+   depend on it: the call is `PARTIAL` (`FAILED` stays `FAILED`) with every error and
+   warning of that effect, and an `EFFECTS_SKIPPED` warning counts the rest. A call that
+   failed still gets the effects it asked for before it failed. The reports of the effects
+   applied (a `PARTIAL` one's too) go in the report's `effects`, in order.
 
 ### The inline executor
 

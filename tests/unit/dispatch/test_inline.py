@@ -14,7 +14,7 @@ from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -33,8 +33,10 @@ from toft.core.config import ConnectorConfig, ModuleConfig
 from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.core.tenant import toft_home
-from toft.dispatch import Handler, ModuleSpec, Outcome, Request
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request, apply_result
 from toft.dispatch._inline import InlineExecutor
+from toft.dispatch.calls import Temp
+from toft.dispatch.executor import RuntimeCall
 from toft.session import Session
 from toft.testing import inline_session
 
@@ -104,50 +106,59 @@ LABDB = ModuleSpec("labdb", ModuleConfig, (), connector_configs={"lab": Lab})
 
 
 @dataclass(frozen=True, kw_only=True)
-class ItemParams(Params):
-    item: str
+class WordParams(Params):
+    word: str
 
 
 class Put(Handler):
-    """Keep an item (a main-side write)."""
+    """Keep a word (a main-side write)."""
 
     name = "sink.put"
     module = "sink"
-    params_cls = ItemParams
+    params_cls = WordParams
     safety_tier = "S1"
 
     def on_handle(self, request: Request) -> Outcome:
-        if request.params.item == "bad":
-            raise HandlerError(ErrorCategory.INVALID_INPUT, "BAD_ITEM", "a bad item", "Drop it.")
-        done.append(f"put {request.params.item}")
-        if request.params.item == "half":
-            half = Issue("HALF_PUT", "only half of it was kept", "Put it again.")
-            return Outcome(Status.PARTIAL, {"item": "half"}, errors=(half,))
-        return Outcome(report={"item": request.params.item})
+        if request.params.word == "bad":
+            raise HandlerError(ErrorCategory.INVALID_INPUT, "BAD_WORD", "a bad word", "Drop it.")
+        done.append(f"put {request.params.word}")
+        word = request.params.word
+        if word in ("half", "worse"):  # in part, or not at all: two errors and a warning
+            status = Status.PARTIAL if word == "half" else Status.FAILED
+            loud = word.upper()
+            errors = (
+                Issue(f"{loud}_PUT", "only half of it was kept", "Put it again."),
+                Issue(f"{loud}_LOST", "the rest was lost", "Put it again."),
+            )
+            warned = (Issue(f"{loud}_WARNED", "it was slow", "Wait."),)
+            return Outcome(status, {"word": word}, errors=errors, warnings=warned)
+        if word == "quiet":  # in part, saying nothing more
+            return Outcome(Status.PARTIAL, {"word": word})
+        return Outcome(report={"word": word})
 
 
 @dataclass(frozen=True, kw_only=True)
-class ItemsParams(Params):
-    items: tuple[str, ...]  # a list in the ticket: the runtime gets a tuple back
+class WordsParams(Params):
+    words: tuple[str, ...]  # a list in the ticket: the runtime gets a tuple back
     fail: bool = False  # fail after asking for the puts
 
 
 class Fill(Handler):
-    """Put each item after the call."""
+    """Put each word after the call."""
 
     name = "sink.fill"
     module = "sink"
-    params_cls = ItemsParams
+    params_cls = WordsParams
     safety_tier = "S1"
     runs_in = "runtime"
 
     @classmethod
     def plan(cls, params, planner):
-        for item in params.items:
-            planner.defer("sink.put", item=item)
+        for word in params.words:
+            planner.defer("sink.put", word=word)
 
     def on_handle(self, request: Request) -> Outcome:
-        answers = [self.context.dispatch("sink.put", item=i).report for i in request.params.items]
+        answers = [self.context.dispatch("sink.put", word=i).report for i in request.params.words]
         done.append("handled")
         if request.params.fail:
             raise HandlerError(ErrorCategory.INVALID_INPUT, "FILL_FAILED", "it failed", "Retry.")
@@ -164,10 +175,10 @@ class Push(Handler):
 
     @classmethod
     def plan(cls, params, planner):
-        planner.defer("sink.put", item="x")
+        planner.defer("sink.put", word="x")
 
     def on_handle(self, request: Request) -> Outcome:
-        self.context.dispatch("sink.put", b"data", item="x")
+        self.context.dispatch("sink.put", b"data", word="x")
         return Outcome()
 
 
@@ -216,10 +227,10 @@ class Twice(Handler):
 
     @classmethod
     def plan(cls, params, planner):
-        planner.defer("sink.put", item="once")
+        planner.defer("sink.put", word="once")
 
     def on_handle(self, request: Request) -> Outcome:
-        tries = [self.context.dispatch("sink.put", check=False, item="once") for _ in range(2)]
+        tries = [self.context.dispatch("sink.put", check=False, word="once") for _ in range(2)]
         return Outcome(report={"tries": [[(e.code, e.hint) for e in t.errors] for t in tries]})
 
 
@@ -249,7 +260,7 @@ class StampParams(Params):
 
 
 class Stamp(Handler):
-    """Put an item and run a child, then report a value JSON cannot carry."""
+    """Put a word and run a child, then report a value JSON cannot carry."""
 
     name = "sink.stamp"
     module = "sink"
@@ -259,11 +270,11 @@ class Stamp(Handler):
 
     @classmethod
     def plan(cls, params, planner):
-        planner.defer("sink.put", item="stamped")
+        planner.defer("sink.put", word="stamped")
         planner.child("sink.who", tag="stamp", token=params.token)
 
     def on_handle(self, request: Request) -> Outcome:
-        self.context.dispatch("sink.put", item="stamped")
+        self.context.dispatch("sink.put", word="stamped")
         self.context.dispatch("sink.who", tag="stamp", token=request.params.token)
         return Outcome(report={"at": datetime(2026, 12, 7, tzinfo=UTC)})
 
@@ -403,8 +414,37 @@ class Leak(Handler):
         raise ValueError(f"could not use {secret['secret']}")
 
 
+class Relay(Handler):
+    """Run a planned child in the runtime and pass its report on."""
+
+    name = "sink.relay"
+    module = "sink"
+    safety_tier = "S0"
+    runs_in = "runtime"
+
+    @classmethod
+    def plan(cls, params, planner):
+        planner.child("sink.who", tag="relayed")
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report=dict(self.context.dispatch("sink.who", tag="relayed").report))
+
+
+class Forge(Handler):
+    """Try to record runs as if a runtime had sent them, from a module that is not the
+    executor's."""
+
+    name = "sink.forge"
+    module = "sink"
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        self.context.dispatcher.record_imported(self.context, request.run_id, ())
+        return Outcome()
+
+
 class Sneaky(Handler):
-    """Put an item its plan never deferred."""
+    """Put a word its plan never deferred."""
 
     name = "sink.sneaky"
     module = "sink"
@@ -413,11 +453,11 @@ class Sneaky(Handler):
 
     @classmethod
     def plan(cls, params, planner):
-        planner.defer("sink.put", item="planned")
+        planner.defer("sink.put", word="planned")
 
     def on_handle(self, request: Request) -> Outcome:
-        self.context.dispatch("sink.put", item="planned")
-        self.context.dispatch("sink.put", item="evil")  # granted only in a widened ticket
+        self.context.dispatch("sink.put", word="planned")
+        self.context.dispatch("sink.put", word="evil")  # granted only in a widened ticket
         return Outcome()
 
 
@@ -425,7 +465,7 @@ SINK = ModuleSpec(
     "sink",
     ModuleConfig,
     (Put, Fill, Push, Keep, Label, Twice, Who, Stamp, Where, Peek, Reach, AskOther, Borrow, Swap)
-    + (Leak, Sneaky),
+    + (Leak, Sneaky, Relay, Forge),
 )
 BOSS = ModuleSpec("boss", ModuleConfig, (Lend,))
 ALL = (toft_echo.MODULE, VAULT, LABDB, SINK, BOSS)
@@ -601,35 +641,68 @@ def test_a_deferred_write_with_an_in_process_value_is_not_deferrable(s):
 
 
 def test_effects_are_applied_in_order_and_their_reports_kept_in_order(s):
-    res = s.dispatch("sink.fill", items=["a", "b", "c"]).raise_for_error()
+    res = s.dispatch("sink.fill", words=["a", "b", "c"]).raise_for_error()
     assert done == ["handled", "put a", "put b", "put c"]  # after the call, in order
-    assert res.report["effects"] == [{"item": "a"}, {"item": "b"}, {"item": "c"}]
+    assert res.report["effects"] == [{"word": "a"}, {"word": "b"}, {"word": "c"}]
     assert res.report["deferred"] == [True, True, True]
 
 
 def test_a_failed_effect_makes_the_call_partial_and_skips_the_rest(s):
-    res = s.dispatch("sink.fill", items=["a", "bad", "c", "d"])
+    res = s.dispatch("sink.fill", words=["a", "bad", "c", "d"])
     assert res.status is Status.PARTIAL
     (e,) = res.errors
-    assert (e.code, e.hint) == ("BAD_ITEM", "Drop it.")
+    assert (e.code, e.hint) == ("BAD_WORD", "Drop it.")
     (skipped,) = [w for w in res.warnings if w.code == "EFFECTS_SKIPPED"]
     assert skipped.message.startswith("2 later effect(s)")
     assert done == ["handled", "put a"]
-    assert res.report["effects"] == [{"item": "a"}]
+    assert res.report["effects"] == [{"word": "a"}]
 
 
-def test_an_effect_applied_in_part_makes_the_call_partial_with_its_error(s):
-    res = s.dispatch("sink.fill", items=["half", "b"])
-    assert res.status is Status.PARTIAL and [e.code for e in res.errors] == ["HALF_PUT"]
-    assert done == ["handled", "put half", "put b"]  # applied: the next one still runs
-    assert res.report["effects"] == [{"item": "half"}, {"item": "b"}]
+def test_a_failed_effect_keeps_every_error_and_warning_it_gave(s):
+    res = s.dispatch("sink.fill", words=["a", "worse", "c"])
+    assert res.status is Status.PARTIAL
+    assert [e.code for e in res.errors] == ["WORSE_PUT", "WORSE_LOST"]
+    assert [w.code for w in res.warnings] == ["WORSE_WARNED", "EFFECTS_SKIPPED"]
+    assert done == ["handled", "put a", "put worse"]
+    assert res.report["effects"] == [{"word": "a"}]
+
+
+def test_an_effect_applied_in_part_stops_the_rest_and_keeps_all_its_issues(s):
+    res = s.dispatch("sink.fill", words=["a", "half", "c", "d"])
+    assert res.status is Status.PARTIAL
+    assert [e.code for e in res.errors] == ["HALF_PUT", "HALF_LOST"]
+    assert [w.code for w in res.warnings] == ["HALF_WARNED", "EFFECTS_SKIPPED"]
+    assert res.warnings[-1].message.startswith("2 later effect(s)")
+    assert done == ["handled", "put a", "put half"]  # the rest may depend on it
+    assert res.report["effects"] == [{"word": "a"}, {"word": "half"}]  # applied, in part
+
+
+def test_an_effect_that_says_partial_and_nothing_more_still_makes_the_call_partial(s):
+    res = s.dispatch("sink.fill", words=["quiet", "b"])
+    assert res.status is Status.PARTIAL and res.errors == ()
+    assert done == ["handled", "put quiet"]
+
+
+def test_child_runs_keep_the_runtimes_times_and_are_recorded_before_the_effects(s):
+    s.dispatch("sink.stamp")
+    (call,) = runs("sink.stamp")
+    (child,) = runs("sink.who")
+    (effect,) = runs("sink.put")
+    assert call["started_at"] <= child["started_at"] <= child["finished_at"]
+    assert child["finished_at"] <= effect["started_at"] <= effect["finished_at"]
+    assert [r["operation"] for r in runs()][-3:] == ["sink.stamp", "sink.who", "sink.put"]
+
+
+def test_a_module_that_is_not_the_executor_cannot_record_a_runtimes_runs(s):
+    e = failed(s.dispatch("sink.forge"))
+    assert (e.code, e.category) == ("NOT_EXECUTOR", ErrorCategory.PERMISSION)
 
 
 def test_a_failed_call_still_gets_the_effects_it_asked_for(s):
-    res = s.dispatch("sink.fill", items=["a", "b"], fail=True)
+    res = s.dispatch("sink.fill", words=["a", "b"], fail=True)
     assert res.status is Status.FAILED and res.errors[0].code == "FILL_FAILED"
     assert done == ["handled", "put a", "put b"]
-    assert res.report["effects"] == [{"item": "a"}, {"item": "b"}]
+    assert res.report["effects"] == [{"word": "a"}, {"word": "b"}]
 
 
 def test_a_report_json_cannot_carry_fails_but_effects_and_child_runs_still_apply(s, marker):
@@ -652,25 +725,61 @@ def test_a_report_json_cannot_carry_fails_but_effects_and_child_runs_still_apply
 
 
 class Tampering(InlineExecutor):
-    """An inline executor whose "runtime" gets a ticket other than the one main planned, or
-    sends back a result for another call."""
+    """An inline executor whose "runtime" gets a ticket other than the one main planned, sends
+    back a result for another call or runs it does not write, or whose result is applied
+    twice, or in another call."""
 
     how = "widen"
+    last: ClassVar[tuple[Ticket, RuntimeResult] | None] = None  # main's ticket, its result
+
+    def _run(self, call: RuntimeCall, temp: Temp) -> Outcome:
+        if self.how == "stale" and Tampering.last is not None:
+            return apply_result(self.context, *Tampering.last)  # the last call's envelope
+        outcome = super()._run(call, temp)
+        if self.how == "twice":
+            apply_result(self.context, *Tampering.last)  # the same envelope again
+        return outcome
 
     def send(self, ticket: Ticket, value: Any) -> tuple[RuntimeResult, Any]:
         if self.how == "widen":  # one more write granted on the way to the runtime
-            extra = DeferredGrant(Call("sink", "sink.put", {"item": "evil"}))
-            ticket = dataclasses.replace(ticket, deferred=(*ticket.deferred, extra))
-            return super().send(ticket, value)
-        result, value = super().send(ticket, value)
+            extra = DeferredGrant(Call("sink", "sink.put", {"word": "evil"}))
+            wider = dataclasses.replace(ticket, deferred=(*ticket.deferred, extra))
+            result, value = super().send(wider, value)
+        else:
+            result, value = super().send(ticket, value)
+        result = self.tampered(result)
+        Tampering.last = (ticket, result)
+        return result, value
+
+    def tampered(self, result: RuntimeResult) -> RuntimeResult:
         if self.how == "other ticket":
-            return dataclasses.replace(result, ticket_id="T-OTHER"), value
-        outcome = dataclasses.replace(result.outcome, run_id="R-OTHER")
-        return dataclasses.replace(result, outcome=outcome), value
+            return dataclasses.replace(result, ticket_id="T-OTHER")
+        if self.how == "other run":
+            outcome = dataclasses.replace(result.outcome, run_id="R-OTHER")
+            return dataclasses.replace(result, outcome=outcome)
+        changes = {
+            "clock": {
+                "started_at": "2000-01-01T00:00:00.000+00:00",
+                "finished_at": "2100-01-01T00:00:00.000+00:00",
+            },
+            "not text": {"operation": 3},
+            "other result": {"result": {"run_id": "R-OTHER"}},
+            "no time": {"started_at": "yesterday"},
+        }.get(self.how)
+        if changes is None:
+            return result
+        runs = []
+        for run in result.child_runs:
+            changed = {**run, **changes}
+            if "result" in changes:
+                changed["result"] = {**run["result"], **changes["result"]}
+            runs.append(changed)
+        return dataclasses.replace(result, child_runs=tuple(runs))
 
 
 @pytest.fixture
 def tampered(create, monkeypatch) -> Iterator[Session]:
+    monkeypatch.setattr(Tampering, "last", None)
     create("t")
     specs = (*modules.MODULES, SINK)
     runtimes = ModuleSpec("runtimes", ModuleConfig, (), executor=lambda c: Tampering(c))
@@ -689,9 +798,43 @@ def test_main_applies_only_what_the_ticket_it_planned_allows(tampered):
 @pytest.mark.parametrize("how", ["other ticket", "other run"])
 def test_a_result_for_another_ticket_or_call_is_ticket_mismatch(tampered, monkeypatch, how):
     monkeypatch.setattr(Tampering, "how", how)
-    e = failed(tampered.dispatch("sink.fill", items=["a"]))
+    e = failed(tampered.dispatch("sink.fill", words=["a"]))
     assert (e.code, e.category) == ("TICKET_MISMATCH", ErrorCategory.PERMISSION)
     assert done == ["handled"]  # nothing of it applied
+
+
+def test_a_result_applied_twice_is_refused_and_its_effects_run_once(tampered, monkeypatch):
+    monkeypatch.setattr(Tampering, "how", "twice")
+    e = failed(tampered.dispatch("sink.fill", words=["a"]))
+    assert (e.code, e.category) == ("RESULT_APPLIED", ErrorCategory.PERMISSION)
+    assert "applied once" in e.hint
+    assert done == ["handled", "put a"]
+
+
+def test_a_result_applied_in_another_call_is_ticket_mismatch(tampered, monkeypatch):
+    monkeypatch.setattr(Tampering, "how", "stale")
+    tampered.dispatch("sink.fill", words=["a"]).raise_for_error()
+    e = failed(tampered.dispatch("sink.fill", words=["b"]))
+    assert (e.code, e.category) == ("TICKET_MISMATCH", ErrorCategory.PERMISSION)
+    assert done == ["handled", "put a"]  # neither b nor a second a
+
+
+def test_child_run_times_outside_the_calls_window_are_clamped_to_it(tampered, monkeypatch):
+    monkeypatch.setattr(Tampering, "how", "clock")
+    tampered.dispatch("sink.relay").raise_for_error()
+    (call,) = runs("sink.relay")
+    (child,) = runs("sink.who")
+    assert child["started_at"] == call["started_at"]  # 2000: before the call, so its start
+    assert child["started_at"] <= child["finished_at"] <= call["finished_at"]  # 2100: not yet
+
+
+@pytest.mark.parametrize("how", ["not text", "other result", "no time"])
+def test_a_run_the_runtime_sent_malformed_is_not_recorded_and_says_why(tampered, monkeypatch, how):
+    monkeypatch.setattr(Tampering, "how", how)
+    res = tampered.dispatch("sink.relay").raise_for_error()
+    (w,) = [w for w in res.warnings if w.code == "RUN_RECORD_INVALID"]
+    assert "toft's worker" in w.hint and "disk" not in w.hint
+    assert runs("sink.who") == []
 
 
 # -- secrets --------------------------------------------------------------------------------
