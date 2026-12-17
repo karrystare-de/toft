@@ -36,7 +36,7 @@ def a_ticket() -> Ticket:
         caller="pipeline",
         features=("echo",),
         configs={"echo": {"loud": True}},
-        answers=(Answer(secret, {"password": SECRET}),),
+        answers=(Answer(secret, {"password": SECRET}, secret=True),),
         children=(Call("echo", "echo.say", {"text": "hi"}),),
         deferred=(
             DeferredGrant(
@@ -110,6 +110,7 @@ def test_a_ticket_turns_into_compact_json_bytes():
                     "params": {"name": "db", "token": SECRET},
                 },
                 "report": {"password": SECRET},
+                "secret": True,
             }
         ],
         "children": [{"module": "echo", "operation": "echo.say", "params": {"text": "hi"}}],
@@ -257,6 +258,12 @@ def test_a_ticket_made_with_a_time_without_an_offset_is_refused():
 # -- versions and unknown fields ---------------------------------------------------------
 
 
+def test_an_answer_written_without_secret_is_no_secret():
+    data = ticket_data()
+    del data["answers"][0]["secret"]
+    assert read(data).answers[0].secret is False
+
+
 def test_the_reader_ignores_fields_it_does_not_know():
     data = ticket_data()
     data["added_later"] = {"anything": [1, 2]}
@@ -309,6 +316,18 @@ def test_another_schema_version_is_ticket_version_with_a_hint_naming_a_real_comm
                 ]
             },
             "ticket.answers[0]: `report` has the wrong type",
+        ),
+        (
+            {
+                "answers": [
+                    {
+                        "call": {"module": "m", "operation": "m.o", "params": {}},
+                        "report": {},
+                        "secret": "yes",
+                    }
+                ]
+            },
+            "ticket.answers[0]: `secret` has the wrong type",
         ),
         (
             {"children": [{"module": "m", "operation": "m.o"}]},

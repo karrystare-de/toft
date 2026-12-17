@@ -12,7 +12,9 @@ checkout.
 
 - A module or plugin imports only itself, `toft.core.*`, `toft.dispatch` and
   `toft.contracts`, and runs other operations with `context.dispatch`, never with the
-  Dispatcher itself. `toft.core` imports only `toft.core.*`; `toft.dispatch` and
+  Dispatcher itself, and never runs a ticket itself (`TicketRun`, `InlineExecutor`, kept in
+  `toft.dispatch`'s private parts for the worker and `toft.testing`; no module reaches a
+  core package's `_name` parts). `toft.core` imports only `toft.core.*`; `toft.dispatch` and
   `toft.contracts` import only the core packages.
 - The roots (`ROOTS`, and the `toft` package itself) import a module or plugin only through
   its `cli`, its `facade` or its `MODULE`.
@@ -80,6 +82,14 @@ PLUGIN_DRIVERS = {
 # what a module may use of its context's Dispatcher (the design's "Registered modules" and
 # "Session calls"); every call goes through context.dispatch, which records the caller
 DISPATCHER_READS = frozenset({"modules", "session_id"})
+# what runs a ticket in this process, its handlers unrecorded: the worker's and toft.testing's
+# only (toft.dispatch keeps them in private parts, `_ticketrun` and `_inline`)
+TICKET_RUNNERS = frozenset({"TicketRun", "InlineExecutor"})
+RUNNER_FIX = (
+    "a core package's private parts (`_name`) are its own, and only toft's worker and "
+    "toft.testing run a ticket (TicketRun, InlineExecutor): run another operation with "
+    "context.dispatch(...)"
+)
 IMPORTERS = frozenset({"import_module", "__import__"})
 ENGINE = "types/<engine>/"
 
@@ -479,6 +489,8 @@ def reaches(imp: Import, top_level: frozenset[str]) -> list[Reach]:
 def _module_rule(source: Source, reach: Reach) -> str | None:
     if reach.plugin == source.plugin and reach.owner == source.owner:
         return None
+    if not reach.plugin and reach.owner in CORE and _private(reach):
+        return RUNNER_FIX
     if not reach.plugin and reach.owner in CORE:
         return None
     if reach.plugin or (reach.owner not in ROOTS and reach.owner != TOP):
@@ -487,6 +499,12 @@ def _module_rule(source: Source, reach: Reach) -> str | None:
             "never by import"
         )
     return "a module imports only itself, toft.core, toft.dispatch and toft.contracts"
+
+
+def _private(reach: Reach) -> bool:
+    """A private part (`_name`) of a core package, or what runs a ticket."""
+    parts = [*reach.sub, *([reach.name] if reach.name else [])]
+    return any(p.startswith("_") for p in parts) or reach.name in TICKET_RUNNERS
 
 
 def _core_rule(source: Source, reach: Reach) -> str | None:
@@ -534,8 +552,12 @@ def _driver_rule(source: Source, driver: str) -> str | None:
 
 
 def _dispatch_bypasses(tree: ast.AST) -> Iterator[tuple[int, str]]:
-    """(line, what) for each use of the Dispatcher a module must leave to context.dispatch."""
+    """(line, what) for each use of the Dispatcher a module must leave to context.dispatch,
+    and each use of what runs a ticket (however it was reached: `sys.modules` too)."""
     for node in ast.walk(tree):
+        named_here = getattr(node, "id", None) or getattr(node, "attr", None)
+        if isinstance(node, ast.Name | ast.Attribute) and named_here in TICKET_RUNNERS:
+            yield node.lineno, f"runs a ticket itself ({named_here})"
         if isinstance(node, ast.Attribute) and node.attr not in DISPATCHER_READS:
             owner = node.value  # `context.dispatcher.<attr>`, or a `dispatcher` taken from it
             named = owner.attr if isinstance(owner, ast.Attribute) else getattr(owner, "id", None)

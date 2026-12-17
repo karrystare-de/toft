@@ -10,3 +10,23 @@ from toft.core.params import Params
 @dataclass(frozen=True, kw_only=True)
 class SayParams(Params):
     text: str = field(metadata={"help": "The text to say back.", "positional": True})
+
+
+@dataclass(frozen=True, kw_only=True)
+class ScopeParams(Params):
+    scope: str = field(metadata={"help": "A scope to ask main about.", "complete": "scope"})
+
+
+@dataclass(frozen=True, kw_only=True)
+class NameParams(Params):
+    name: str = field(metadata={"help": "The name of the echo artifact to register."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class OperationParams(Params):
+    operation: str = field(metadata={"help": "An operation the plan never declared."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class ProfileParams(Params):
+    profile: str = field(metadata={"help": "A connection profile.", "complete": "profile"})
