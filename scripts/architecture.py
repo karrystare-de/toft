@@ -98,21 +98,60 @@ BUILDERS = frozenset(
         "tempfile.NamedTemporaryFile", "tempfile.TemporaryDirectory", "tempfile.TemporaryFile",
     }
 )  # fmt: skip
-# calls that open, list, make or remove what their first `n` arguments name
-FILE_CALLS = {
-    **dict.fromkeys(
-        ("open", "io.open", "os.open", "codecs.open", "gzip.open", "bz2.open", "lzma.open",
-         "tarfile.open", "zipfile.ZipFile", "os.listdir", "os.scandir", "os.walk", "os.mkdir",
-         "os.makedirs", "os.remove", "os.unlink", "os.rmdir", "os.removedirs", "os.truncate",
-         "os.chmod", "shutil.rmtree", "glob.glob", "glob.iglob"),
-        1,
-    ),
-    **dict.fromkeys(
-        ("os.rename", "os.renames", "os.replace", "os.link", "os.symlink", "shutil.copy",
-         "shutil.copy2", "shutil.copyfile", "shutil.copytree", "shutil.move"),
-        2,
-    ),
+
+
+class Role(StrEnum):
+    """What a call does with a path it is given."""
+
+    READ = "read"  # a read form (os_path_to_read()) or a write form
+    WRITE = "write"  # only a write form (os_path_to_write())
+    MODE = "mode"  # as its mode says: `open(p)` reads, `open(p, "w")` writes
+
+
+@dataclass(frozen=True)
+class Arg:
+    """One path a call takes: its position, its keyword, and what the call does with it."""
+
+    index: int
+    keyword: str
+    role: Role
+
+
+def _args(role: Role, *names: str) -> tuple[Arg, ...]:
+    """The call's first paths, one per keyword in `names`, each with `role`."""
+    return tuple(Arg(i, name, role) for i, name in enumerate(names))
+
+
+_READ, _WRITE, _MODE = Role.READ, Role.WRITE, Role.MODE
+# calls that open, list, make or remove what they are given, and what each does with it
+FILE_CALLS: dict[str, tuple[Arg, ...]] = {
+    **{name: _args(_MODE, "file") for name in ("open", "io.open", "zipfile.ZipFile")},
+    **{name: _args(_MODE, "filename") for name in ("codecs.open", "gzip.open", "bz2.open",
+                                                     "lzma.open")},
+    "tarfile.open": _args(_MODE, "name"),
+    "os.open": _args(_MODE, "path"),
+    **{name: _args(_READ, "path") for name in ("os.listdir", "os.scandir")},
+    "os.walk": _args(_READ, "top"),
+    **{name: _args(_READ, "pathname") for name in ("glob.glob", "glob.iglob")},
+    **{name: _args(_WRITE, "path") for name in ("os.mkdir", "os.remove", "os.unlink",
+                                                 "os.rmdir", "os.truncate", "os.chmod",
+                                                 "shutil.rmtree")},
+    **{name: _args(_WRITE, "name") for name in ("os.makedirs", "os.removedirs")},
+    **{name: _args(_WRITE, "src", "dst") for name in ("os.rename", "os.replace", "os.link",
+                                                       "os.symlink", "shutil.move")},
+    "os.renames": _args(_WRITE, "old", "new"),
+    **{name: (Arg(0, "src", _READ), Arg(1, "dst", _WRITE))
+       for name in ("shutil.copy", "shutil.copy2", "shutil.copyfile", "shutil.copytree")},
 }  # fmt: skip
+# what a mode with one of these letters does: writes (`w`, `a`, `x`, `r+`)
+WRITING_LETTERS = frozenset("wax+")
+# os.open's flags that only read; any other flag may write
+READING_FLAGS = frozenset(
+    {"O_RDONLY", "O_BINARY", "O_TEXT", "O_NOFOLLOW", "O_CLOEXEC", "O_DIRECTORY", "O_NOINHERIT",
+     "O_SEQUENTIAL", "O_RANDOM", "O_NONBLOCK"}
+)  # fmt: skip
+# a ScopedPath's two OS forms, for a library that opens a path itself
+FORMS = {"os_path_to_read": Role.READ, "os_path_to_write": Role.WRITE}
 # what a path does to the file system by its own name, whatever the path came from
 PATH_METHODS = frozenset(
     {"read_text", "read_bytes", "write_text", "write_bytes", "mkdir", "rmdir", "unlink",
@@ -123,8 +162,8 @@ PATH_METHODS = frozenset(
 RAW_ONLY_METHODS = frozenset({"open", "glob", "rename", "replace", "chmod", "walk"})
 # a tenant's own folders, which only storage and the tenant module use
 TENANT_FOLDERS = frozenset({"root", "files_root", "temp", "folders"})
-# how a path stays in its kind: `/`, `joinpath`, `parent`, and `os_path` for a library
-DERIVED_ATTRS = frozenset({"parent", "os_path"})
+# how a path stays in its kind: `/`, `joinpath` and `parent`
+DERIVED_ATTRS = frozenset({"parent"})
 RAW_PATH_FIX = (
     "ask storage for the path: context.dispatch('storage.path', scope=..., relative=...).value "
     "is a ScopedPath, which reads, writes and lists itself"
@@ -513,6 +552,7 @@ class _Unit:
         self.scoped: set[str] = set()
         self.raw: set[str] = set()
         self.results: set[str] = set()
+        self.forms: dict[str, Role] = {}  # names holding one of a ScopedPath's OS forms
         for found in ast.walk(node):
             if isinstance(found, ast.arg) and _annotated(found.annotation):
                 self.scoped.add(found.arg)
@@ -557,6 +597,25 @@ class _Unit:
             return bool(node.elts) and all(map(self.is_scoped, node.elts))
         return False
 
+    def form(self, node: ast.expr) -> Role | None:
+        """Which of a ScopedPath's OS forms `node` is (`p.os_path_to_read()`, or a name
+        holding one), or None."""
+        if isinstance(node, ast.Name):
+            return self.forms.get(node.id)
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in FORMS
+            and self.is_scoped(node.func.value)
+        ):
+            return FORMS[node.func.attr]
+        return None
+
+    def _from_raw(self, node: ast.expr) -> bool:
+        """A path a new one is derived from that makes it raw: a raw one, or an OS form (a form
+        is given as it is; one below or above it was never checked)."""
+        return self.is_raw(node) or self.form(node) is not None
+
     def builds(self, node: ast.Call) -> bool:
         return self.paths.dotted(node.func) in BUILDERS
 
@@ -572,14 +631,16 @@ class _Unit:
                 return True
             derived = {"joinpath", "resolve", "absolute", "with_name", "with_suffix"}
             return (
-                isinstance(func, ast.Attribute) and func.attr in derived and self.is_raw(func.value)
+                isinstance(func, ast.Attribute)
+                and func.attr in derived
+                and self._from_raw(func.value)
             )
         if isinstance(node, ast.Attribute):
             if node.attr in TENANT_FOLDERS and ast.unparse(node.value).endswith("tenant"):
                 return True
-            return node.attr == "parent" and self.is_raw(node.value)
+            return node.attr == "parent" and self._from_raw(node.value)
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-            return self.is_raw(node.left)
+            return self._from_raw(node.left)
         return False
 
     def _listed(self, value: ast.expr) -> bool:
@@ -595,6 +656,10 @@ class _Unit:
         scoped = self._listed(value) if iterated else self.is_scoped(value)
         raw = not iterated and self.is_raw(value)
         result = not iterated and self._storage_path(value)
+        form = None if iterated else self.form(value)
+        if isinstance(target, ast.Name) and form is not None and target.id not in self.forms:
+            self.forms[target.id] = form
+            return True
         if isinstance(target, ast.Name):
             before = (len(self.scoped), len(self.raw), len(self.results))
             for kept, holds in ((self.scoped, scoped), (self.raw, raw), (self.results, result)):
@@ -619,6 +684,26 @@ class _Unit:
                 changed |= self._bind(node.target, node.iter, iterated=True)
         return changed
 
+    def _given(self, call: str, node: ast.Call) -> Iterator[str | None]:
+        """For each path `call` takes, what is wrong with what `node` gives it, or None."""
+        for arg in FILE_CALLS[call]:
+            value = node.args[arg.index] if arg.index < len(node.args) else None
+            if value is None:
+                yield _opens(call)  # by default the working folder: a path it did not get
+                continue
+            role = arg.role
+            if role is Role.MODE:
+                role = Role.WRITE if _writes(call, node) else Role.READ
+            form = self.form(value)
+            if form is Role.WRITE or (form is Role.READ and role is Role.READ):
+                yield None
+            elif form is Role.READ:
+                yield f"writes with {call} through a read form (os_path_to_read)"
+            elif self.is_scoped(value):
+                yield f"gives {call} a ScopedPath, not one of its OS forms"
+            else:
+                yield _opens(call)
+
     def uses(self) -> Iterator[tuple[int, str]]:
         for node in ast.walk(self.node):
             if not isinstance(node, ast.Call):
@@ -628,16 +713,37 @@ class _Unit:
                 yield node.lineno, f"builds a path with {name}(...)"
             func = node.func
             if name in FILE_CALLS:
-                given = node.args[: FILE_CALLS[name]]
-                if len(given) < FILE_CALLS[name] or not all(map(self.is_scoped, given)):
-                    yield node.lineno, _opens(name)
-            elif isinstance(func, ast.Attribute) and not self.is_scoped(func.value):
+                found = dict.fromkeys(self._given(name, node))  # one line for each finding
+                yield from ((node.lineno, what) for what in found if what)
+            elif (
+                isinstance(func, ast.Attribute)
+                and not self.is_scoped(func.value)
+                and self.form(func.value) is None  # a read form refuses its own writes
+            ):
                 raw = func.attr in RAW_ONLY_METHODS and self.is_raw(func.value)
                 if func.attr in PATH_METHODS or raw:
                     yield node.lineno, _opens(f".{func.attr}")
             kind = name.rpartition(".")[2]
             if kind in PATH_TYPES:
                 yield node.lineno, f"makes {'an' if kind[0] == 'O' else 'a'} {kind}"
+
+
+def _writes(call: str, node: ast.Call) -> bool:
+    """Whether `call`, a FILE_CALLS one whose path's role is MODE, may write: a mode with a
+    writing letter, one that isn't a constant, or os.open's flags other than reading ones."""
+    mode = node.args[1] if len(node.args) > 1 else None
+    if mode is None:
+        return False  # each one's default mode reads
+    if call == "os.open":
+        flags = {
+            n.attr if isinstance(n, ast.Attribute) else n.id
+            for n in ast.walk(mode)
+            if isinstance(n, ast.Attribute | ast.Name)
+        }
+        return not flags or not flags <= READING_FLAGS | {"os"}
+    if isinstance(mode, ast.Constant) and isinstance(mode.value, str):
+        return bool(WRITING_LETTERS.intersection(mode.value))
+    return True
 
 
 def _opens(call: str) -> str:

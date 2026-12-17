@@ -577,8 +577,8 @@ SCOPED = (
     "        path.joinpath('d', 'e').mkdir(parents=True)\n"
     "        for child in path.parent.iterdir():\n"
     "            child.unlink()\n"
-    "        open(path.os_path, 'rb').close()\n"
-    "        os.listdir(self.home.os_path)\n"
+    "        open(path.os_path_to_read(), 'rb').close()\n"
+    "        os.listdir(self.home.os_path_to_read())\n"
     "        (self.home / 'f').touch()\n"
     "        tidy(path)\n"
     "        'a b'.replace(' ', '_')\n"
@@ -661,7 +661,7 @@ def test_an_outside_path_param_is_used_as_one(tmp_path):
         "    def on_handle(self, request):\n"
         "        p = request.params\n"
         "        p.outside.read_bytes()\n"
-        "        open(p.outside.os_path, 'rb').close()\n"
+        "        open(p.outside.os_path_to_read(), 'rb').close()\n"
         "        open(p.other).close()\n"
     )
     _plugin(tmp_path, "files", "handlers.py", text)
@@ -669,3 +669,87 @@ def test_an_outside_path_param_is_used_as_one(tmp_path):
         "plugins/files/src/toft_files/handlers.py:12: opens a file or folder from a value it "
         "did not get as a ScopedPath (open)"
     ]
+
+
+# -- paths: the two OS forms, what each call may be given, and the review's probes ----------
+
+PROBE_HEAD = (
+    "import os, io, shutil, builtins, functools, subprocess, sqlite3, gzip, tarfile, zipfile\n"
+    "from pathlib import Path as P, PurePath\n"
+    "from toft.core.scoped_paths import ScopedPath\n"
+)  # 3 lines: a case's first line is line 4
+
+
+def _probe(tmp_path: Path, body: str) -> list[str]:
+    """`<line>: <what>` of each path finding in a plugin file holding PROBE_HEAD + `body`."""
+    _plugin(tmp_path, "p", "handlers.py", PROBE_HEAD + body)
+    found = [v for v in _find(tmp_path) if v.rule in (Rule.RAW_PATH, Rule.OUTSIDE_PATH)]
+    return [f"{v.line}: {v.what}" for v in found]
+
+
+READ_FORM = "    q = ctx.dispatch('storage.path', scope='mine', relative='x').value\n"
+CAUGHT = {
+    # the review's probes (probe_checker.py, probe.py, ro.py): each passed unseen
+    "open, a read form, mode w": (
+        "def f(ctx):\n" + READ_FORM + "    open(q.os_path_to_read(), 'w').write('sneaked')\n",
+        ["6: writes with open through a read form (os_path_to_read)"],
+    ),
+    "os.remove, a read form": (
+        "def f(ctx):\n" + READ_FORM + "    os.remove(q.os_path_to_read())\n",
+        ["6: writes with os.remove through a read form (os_path_to_read)"],
+    ),
+    "shutil.rmtree, a read form": (
+        "def f(ctx):\n" + READ_FORM + "    shutil.rmtree(q.os_path_to_read())\n",
+        ["6: writes with shutil.rmtree through a read form (os_path_to_read)"],
+    ),
+    "shutil.copy into a read form": (
+        "def f(ctx):\n" + READ_FORM + "    shutil.copy(q.os_path_to_read(), q.os_path_to_read())\n",
+        ["6: writes with shutil.copy through a read form (os_path_to_read)"],
+    ),
+    "os.makedirs below a read form": (
+        "def f(ctx):\n" + READ_FORM + "    os.makedirs(q.os_path_to_read() / 'a', exist_ok=True)\n",
+        ["6: opens a file or folder from a value it did not get as a ScopedPath (os.makedirs)"],
+    ),
+    "a folder above a write form, by method": (
+        "def f(ctx):\n" + READ_FORM + "    (q.os_path_to_write().parent / 'x').open('w')\n",
+        ["6: opens a file or folder from a value it did not get as a ScopedPath (.open)"],
+    ),
+    "a ScopedPath itself, given to a call": (
+        "def f(src: ScopedPath):\n    os.remove(src)\n",
+        ["5: gives os.remove a ScopedPath, not one of its OS forms"],
+    ),
+}
+
+
+@pytest.mark.parametrize(("body", "expected"), CAUGHT.values(), ids=CAUGHT.keys())
+def test_each_way_around_a_scoped_path_is_a_violation(tmp_path, body, expected):
+    found = _probe(tmp_path, body)
+    assert found == expected
+    assert all("storage.path" in v.fix for v in _find(tmp_path))
+
+
+PASSES = {
+    "each form where it may go": (
+        "def f(ctx):\n"
+        "    r = ctx.dispatch('storage.path', scope='notes', relative='a.csv').value\n"
+        "    w = ctx.dispatch('storage.path', scope='mine', relative='b', write=True).value\n"
+        "    open(r.os_path_to_read()).read()\n"
+        "    open(r.os_path_to_read(), 'rb').close()\n"
+        "    os.listdir(r.parent.os_path_to_read())\n"
+        "    zipfile.ZipFile(r.os_path_to_read()).close()\n"
+        "    tarfile.open(r.os_path_to_read(), 'r:gz')\n"
+        "    r.os_path_to_read().read_text()\n"
+        "    open(w.os_path_to_write(), 'w').write('x')\n"
+        "    os.remove(w.os_path_to_write())\n"
+        "    shutil.copy(r.os_path_to_read(), w.os_path_to_write())\n"
+        "    w.os_path_to_write().write_text('x')\n"
+        "    target = w.os_path_to_write()\n"
+        "    with open(target, 'wb') as fh:\n"
+        "        fh.write(b'x')\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("body", PASSES.values(), ids=PASSES.keys())
+def test_a_handler_using_the_forms_as_they_are_meant_passes(tmp_path, body):
+    assert _probe(tmp_path, body) == []
