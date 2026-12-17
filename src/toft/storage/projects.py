@@ -486,7 +486,7 @@ def scaffold(
         for path in reversed(folders):
             with contextlib.suppress(OSError):  # one that gained a file of someone else's
                 path.rmdir()
-        if made_repo and not _removed(scopes.scoped(tenant, row, writable=True), ".git"):
+        if made_repo and not _git_removed(tenant, row):
             raise HandlerError(
                 ErrorCategory.RESOURCE,
                 "PROJECT_UNDO_INCOMPLETE",
@@ -581,17 +581,18 @@ def discard_temp(tenant: TenantContext, row: ScopeRow) -> Issue | None:
             f"{folder} could not be removed ({problem}): {temp_problems.PROBLEMS[problem].why}",
             temp_folders.remove_link(link)
             if link is not None
-            else "Nothing to do: it holds only caches, and the next toft command's sweep "
-            "removes it once nothing holds its files.",
+            else "Nothing to do now: it holds only caches. The next toft command's sweep "
+            "tries again, and toft doctor lists it, with its fix, if it stays.",
         )
     return None
 
 
-def _removed(holder: ScopedPath, name: str) -> bool:
-    """`name` in `holder` removed as the sweep removes (`storage.tree`): links as links, git's
-    read-only objects too; False when something stayed."""
+def _git_removed(tenant: TenantContext, row: ScopeRow) -> bool:
+    """Project `row`'s `.git` removed as the sweep removes (`storage.tree`): links as links,
+    git's read-only objects too; False when something stayed (an undo reports it, never
+    raises past the failure it undoes)."""
     try:
-        tree.remove_tree(holder, name)
+        tree.remove_tree(scopes.scoped(tenant, row, writable=True), ".git")
     except (OSError, HandlerError):
         return False
     return True
