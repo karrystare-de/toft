@@ -4,9 +4,12 @@ Reads are open to everyone."""
 
 from __future__ import annotations
 
+import os
 import tomllib
 
 import pytest
+
+from toft.core.errors import HandlerError
 
 from .conftest import as_, err, ok
 
@@ -43,6 +46,21 @@ def test_only_its_module_writes_inside_it(d, files):
         e = err(result, "SCOPE_OWNED")
         assert "notes module" in e.hint and "notes.call, notes.write" in e.hint
         assert "--help" not in e.hint  # its operations by name, not a pointer to them
+    assert sorted(p.name for p in (files / "notes").iterdir()) == ["today.md"]
+
+
+def test_a_module_reads_another_modules_scope_but_never_gets_its_write_form(d, files):
+    ok(d.dispatch("notes.write", scope="notes", relative="today.md", text="mine"))
+    path = as_(d, "dataset", "storage.path", scope="notes", relative="today.md").value
+    assert path.os_path_to_read().read_text(encoding="utf-8") == "mine"
+    for route in (
+        lambda: open(path.os_path_to_write(), "w"),  # noqa: SIM115
+        lambda: os.remove(path.os_path_to_write()),
+        lambda: os.mkdir(path.parent.os_path_to_write() / "made"),
+    ):
+        with pytest.raises(HandlerError) as caught:
+            route()
+        assert caught.value.code == "PATH_READ_ONLY" and caught.value.hint
     assert sorted(p.name for p in (files / "notes").iterdir()) == ["today.md"]
 
 

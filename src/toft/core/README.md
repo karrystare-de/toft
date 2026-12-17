@@ -475,19 +475,44 @@ makes or removes a file any other way.
   with a `note` saying why, and each use of it is `INVALID_NAME`. A write is atomic: staged
   beside the file, then moved into place with `os.replace`; `open("a")` or `open("r+")` is
   `WRITE_MODE_UNSUPPORTED`. One given to read refuses every write (`PATH_READ_ONLY`), and one
-  in personal read from a tenant session refuses with `PERSONAL_READ_ONLY`. `os_path` hands
-  the real path, checked now, to a library that opens a path itself; for a path given to
-  read it is a `ReadOnlyPath`. A `ScopedPath` has no `__fspath__`, so `open(scoped)` fails
-  rather than skip the checks.
+  in personal read from a tenant session refuses with `PERSONAL_READ_ONLY`. A `ScopedPath`
+  has no `__fspath__`, so `open(scoped)` fails rather than skip the checks.
+
+  A library that opens a path itself (pyarrow, `zipfile`, `sqlite3`) gets one of two forms of
+  it, checked when asked for; hand it on at once:
+  - `os_path_to_read()`, the read form: a `ReadOnlyPath`, for a call that only reads;
+  - `os_path_to_write()`, the write form: refused with `PATH_READ_ONLY` (or
+    `PERSONAL_READ_ONLY`) unless the path may be written, which storage grants only to the
+    scope's owner, and with `HARD_LINKED_FILE` for a file with other names, since a library
+    writes in place.
+
+  The runtime can refuse only the write form: a library handed the read form could still
+  write by its path. The architecture checker closes that side: in a call that may write
+  (`open` in a write mode, `os.remove`, `shutil.*`, `sqlite3.connect`, ...) only the write
+  form counts as a scoped path.
 - **`OutsidePath`**: a path outside `TOFT_HOME`, taken only by the operations that bring
   files in or send them out (`storage.copy_in`'s `source`, `files.fetch_*`'s `outside`,
   `vault.export`, `vault.import`, a backup's `dir`): a params field typed `OutsidePath`, which
-  the architecture checker allows only there. The Dispatcher binds it to the call's tenant
-  before the handler runs, and each use checks it again, links followed: one in another
-  tenant's folder is `OTHER_TENANT_PATH`, one anywhere else in `TOFT_HOME` (personal's
-  folder included, which a session reads as `s.personal`) or a folder holding it
-  `INSIDE_TOFT_HOME`. Errors name the param, never the path; run
-  history keeps the path as it was given.
+  the architecture checker allows only on the params classes it lists. The field declares
+  what it reaches in its metadata, an `Outside`:
+
+  ```python
+  source: OutsidePath = field(metadata={"help": "A file to copy in."})  # a file, read
+  drop: OutsidePath = field(
+      metadata={"help": "A folder to write into.", "outside": Outside(folder=True, write=True)}
+  )
+  ```
+
+  It reaches exactly what was given: the file, or the folder and what is inside it. `parent`
+  never climbs above it, `/` below a file and a link inside that leads out are
+  `PATH_OUTSIDE_GIVEN`, and a write (or a removal) without `write=True` is `PATH_READ_ONLY`.
+  The Dispatcher binds it to the call's tenant before the handler runs, and each use checks
+  it again, links followed: one in another tenant's folder is `OTHER_TENANT_PATH`, one
+  anywhere else in `TOFT_HOME` (personal's folder included, which a session reads as
+  `s.personal`) or a folder holding it `INSIDE_TOFT_HOME`. A hard-linked file is
+  `HARD_LINKED_FILE` only on `TOFT_HOME`'s volume: a hard link can't cross volumes, and files
+  uv installs or `git clone --local` makes elsewhere have several names. Errors name the
+  param, never the path; run history keeps the path as it was given.
 - **`ReadOnlyPath`**: a `Path` that refuses its own writes (`write_text`, `mkdir`,
   `unlink`, `rename`, `open("w")`, ...) with `PATH_READ_ONLY`. Every path of a read-only
   tenant context is one (see Tenants).

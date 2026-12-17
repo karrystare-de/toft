@@ -18,6 +18,7 @@ import os
 import stat
 import unicodedata
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any, Self
 
@@ -46,11 +47,11 @@ def read_only_refusal(action: str) -> HandlerError:
 
 
 class ReadOnlyPath(Path):
-    """A path that is only read: in personal, as a tenant session reads it, or one storage gave
-    to read (`ScopedPath.os_path`). Every path made from one (`/`, `parent`, `with_name`) is
-    one too; a `Catalog` opened at one is read-only, however it was made; and its own writes
-    (`write_text`, `mkdir`, `unlink`, `open("w")`, ...) are PATH_READ_ONLY. `Path(p)` or
-    `str(p)` drops the mark: only toft's own code does that, on purpose."""
+    """A path that is only read: in personal, as a tenant session reads it, or the read form of
+    a scoped or outside path (`os_path_to_read()`). Every path made from one (`/`, `parent`,
+    `with_name`) is one too; a `Catalog` opened at one is read-only, however it was made; and
+    its own writes (`write_text`, `mkdir`, `unlink`, `open("w")`, ...) are PATH_READ_ONLY.
+    `Path(p)` or `str(p)` drops the mark: only toft's own code does that, on purpose."""
 
     def open(self, mode: str = "r", *args: Any, **kwargs: Any) -> IO[Any]:  # type: ignore[override]
         if _WRITING_LETTERS.intersection(mode):
@@ -165,6 +166,16 @@ def _within(path: str, folder: str) -> bool:
     return p == f or p.startswith(f.rstrip(os.sep) + os.sep)
 
 
+def hard_link_refused(found: os.stat_result, home_device: int | None) -> bool:
+    """Whether a file with these stats is refused as hard-linked: a regular file with other
+    names, which may be in another tenant's folder (identity covers folders, not a file's
+    other names). A hard link can't cross volumes, so a file outside TOFT_HOME is refused only
+    on TOFT_HOME's volume (`home_device`); None refuses it wherever it is (inside a scope)."""
+    if not stat.S_ISREG(found.st_mode) or found.st_nlink <= 1:
+        return False
+    return home_device is None or found.st_dev == home_device
+
+
 def _hard_link_refusal() -> HandlerError:
     return HandlerError(
         ErrorCategory.PERMISSION,
@@ -174,69 +185,138 @@ def _hard_link_refusal() -> HandlerError:
     )
 
 
-def _refuse_hard_link(path: Path) -> None:
-    """HARD_LINKED_FILE for a file with more than one name: its other names may be in another
-    tenant's folder, and identity covers folders, not a file's other names."""
-    try:
-        found = os.stat(path)
-    except OSError:
-        return  # opening it says what is wrong
-    if stat.S_ISREG(found.st_mode) and found.st_nlink > 1:
-        raise _hard_link_refusal()
+@dataclass(frozen=True)
+class Outside:
+    """What an `OutsidePath` params field gives its handler: a file (the default), or a folder
+    and what is inside it (`folder`); to read (the default), or to write too (`write`). The
+    field declares it in its metadata: `field(metadata={"outside": Outside(folder=True)})`."""
+
+    folder: bool = False
+    write: bool = False
 
 
 class _Guarded:
-    """A path checked again at every use, links followed: what `ScopedPath` and `OutsidePath`
-    share. A subclass gives `_real()` (the real path now, or the refusal), `_join(names)` (a
-    path below it) and `_may_write(action)` (the refusal of a write it may not make).
+    """A path below a root (a scope's folder, or what an outside field was given) that never
+    leaves it, checked again at every use, links followed: what `ScopedPath` and
+    `OutsidePath` share. `_folder` is the root as given, `_root` its real path when the path
+    was made, `_parts` the names below it, and `note` why toft can't serve its name (an entry
+    `iterdir` found), or None. A subclass says how each refusal reads and what it may write.
 
-    Writes are atomic: a file is written to a staged file beside it, then moved into place
-    with `os.replace`, so a reader never sees half of it and a hard link is replaced, never
-    written through. Updating a file in place (`a`, `r+`) is WRITE_MODE_UNSUPPORTED.
+    A library that opens a path itself gets one of two forms of it, checked now: the read form
+    (`os_path_to_read()`, a `ReadOnlyPath`) and the write form (`os_path_to_write()`, refused
+    unless this path may be written). Writes of its own are atomic: a file is written to a
+    staged file beside it, then moved into place with `os.replace`, so a reader never sees
+    half of it and a hard link is replaced, never written through. Updating a file in place
+    (`a`, `r+`) is WRITE_MODE_UNSUPPORTED."""
 
-    Shortcut: each use checks the path, then calls the file system by the real path it
-    checked, so a link swapped in between the two (microseconds, by another process that can
-    write in the scope) can still redirect the call. Upgrade to opening each folder by handle
-    (`dir_fd` with `O_NOFOLLOW` on POSIX; handles without delete sharing on Windows) if
-    anything but the owner can change links under TOFT_HOME."""
-
-    __slots__ = ()
+    __slots__ = ("_folder", "_parts", "_root", "note")
+    _folder: Path
+    _parts: tuple[str, ...]
+    _root: str
     note: str | None
 
-    def _real(self) -> Path:
+    # -- what a subclass says --------------------------------------------------------------
+
+    def _copy(self, parts: tuple[str, ...]) -> Self:
+        """This path's kind, root and rights, at `parts` below the root."""
         raise NotImplementedError
 
-    def _join(self, names: tuple[str, ...]) -> Self:
+    def _refuse_place(self, real: str) -> None:
+        """Refuse a real path in a place this kind never reaches."""
+
+    def _left_root(self) -> HandlerError:
+        """The refusal of a root whose real path changed since the path was made."""
+        raise NotImplementedError
+
+    def _led_out(self) -> HandlerError:
+        """The refusal of a path a link leads out of its root."""
         raise NotImplementedError
 
     def _may_write(self, action: str) -> None:
+        """Refuse `action`, a write, where this path may not make it."""
         raise NotImplementedError
 
-    def _shown(self, real: Path) -> Path:
-        """`real` as `os_path` gives it: a `ReadOnlyPath` when this path may not be written."""
-        return real
+    def _home_device(self) -> int | None:
+        """The volume a hard-linked file is refused on (`hard_link_refused`)."""
+        return None
+
+    def _root_entry(self) -> tuple[Path, str]:
+        """The real folder holding the root, and the root's name: what removing it removes."""
+        raise NotImplementedError
+
+    def _below(self, names: tuple[str, ...]) -> Self:
+        """The path `names` below this one."""
+        return self._copy((*self._parts, *names))
+
+    def _above(self) -> Self:
+        """The folder holding this path."""
+        raise NotImplementedError
+
+    # -- checking ----------------------------------------------------------------------------
+
+    def _real(self) -> Path:
+        """The real path now, checked: inside the root, which is still where it was."""
+        if self.note is not None:
+            raise _invalid_name(self.note)
+        now = os.path.realpath(self._folder)
+        real = os.path.realpath(os.path.join(now, *self._parts))
+        self._refuse_place(real)
+        if os.path.normcase(now) != os.path.normcase(self._root):
+            raise self._left_root()
+        if not _within(real, now):
+            raise self._led_out()
+        return Path(real)
 
     def _parent_real(self) -> tuple[Path, str]:
         """The real folder holding this path, and its last name: a write or a removal acts on
         the entry itself, never on where a link at its last name leads."""
-        raise NotImplementedError
+        if not self._parts:
+            return self._root_entry()
+        return self._copy(self._parts[:-1])._real(), self._parts[-1]
+
+    def _refuse_hard_link(self, real: Path) -> None:
+        try:
+            found = os.stat(real)
+        except OSError:
+            return  # opening it says what is wrong
+        if hard_link_refused(found, self._home_device()):
+            raise _hard_link_refusal()
+
+    # -- the path ------------------------------------------------------------------------------
 
     @property
     def name(self) -> str:
         raise NotImplementedError
 
     @property
-    def os_path(self) -> Path:
-        """The real path, checked now: for a library that opens a path itself. Hand it on at
-        once; keep the `ScopedPath`, never this."""
-        return self._shown(self._real())
+    def parent(self) -> Self:
+        """The folder holding this path."""
+        return self._copy(self._parts[:-1]) if self._parts else self._above()
 
     def joinpath(self, *names: str) -> Self:
         """The path `names` below this one, each checked as a path inside a scope is."""
-        return self._join(tuple(p for n in names for p in relative_parts(n)))
+        return self._below(tuple(p for n in names for p in relative_parts(n)))
 
     def __truediv__(self, name: str) -> Self:
         return self.joinpath(name)
+
+    def os_path_to_read(self) -> ReadOnlyPath:
+        """The real path, checked now, for a library that opens a path itself to read it:
+        a `ReadOnlyPath`, whose own writes are refused. Hand it on at once, and only to a call
+        that reads; the architecture checker refuses it in one that may write."""
+        real = self._real()
+        self._refuse_hard_link(real)
+        return ReadOnlyPath(real)
+
+    def os_path_to_write(self) -> Path:
+        """The real path, checked now, for a library that writes a path itself (it writes in
+        place, so a hard-linked file is refused): only where this path may be written, else
+        PATH_READ_ONLY (PERSONAL_READ_ONLY in personal from a tenant session). Hand it on at
+        once."""
+        self._may_write("handing it to a library to write")
+        real = self._real()
+        self._refuse_hard_link(real)
+        return Path(real)
 
     def exists(self) -> bool:
         return os.path.exists(self._real())
@@ -256,13 +336,9 @@ class _Guarded:
         saying why, and every use of it is INVALID_NAME, so a listing shows it, never hides
         it."""
         for entry in sorted(os.listdir(self._real())):
-            child = self._join((entry,))
+            child = self._below((entry,))
             child.note = unservable(entry)
             yield child
-
-    def _refuse_unservable(self) -> None:
-        if self.note is not None:
-            raise _invalid_name(self.note)
 
     def open(self, mode: str = "r", *, encoding: str = "utf-8") -> IO[Any]:
         """Open the file to read (`r`, `rb`), or to write it whole (`w`, `wb`): written to a
@@ -270,7 +346,7 @@ class _Guarded:
         UTF-8 unless `encoding` says otherwise, whatever the system's locale."""
         if mode in _READ_MODES:
             real = self._real()
-            _refuse_hard_link(real)
+            self._refuse_hard_link(real)
             return open(real, mode, encoding=None if "b" in mode else encoding)  # noqa: SIM115
         if mode not in _WRITE_MODES:
             raise HandlerError(
@@ -300,15 +376,15 @@ class _Guarded:
 
     def mkdir(self, *, parents: bool = False, exist_ok: bool = False) -> None:
         """Make this folder (mode 0700), and with `parents` the folders above it that are
-        missing, each checked as it is made."""
+        missing, up to the root, each checked as it is made."""
         self._may_write("making a folder")
         missing: list[Self] = []
         here = self
         while not here.exists():
             missing.insert(0, here)
-            if here.name == "" or not parents:
+            if not parents or not here._parts:
                 break
-            here = here.parent
+            here = here._copy(here._parts[:-1])
         if not missing:
             if exist_ok and self.is_dir():
                 return
@@ -331,10 +407,6 @@ class _Guarded:
         self._may_write("deleting it")
         folder, name = self._parent_real()
         os.rmdir(folder / name)
-
-    @property
-    def parent(self) -> Self:
-        raise NotImplementedError
 
 
 class _StagedWrite:
@@ -445,13 +517,10 @@ class ScopedPath(_Guarded):
     `writable` says storage gave it to write (only to its scope's owner). One made from a
     `ReadOnlyPath` (personal, read from a tenant session) is `read_only`, and refuses every
     write with PERSONAL_READ_ONLY whatever was asked; one given to read refuses with
-    PATH_READ_ONLY. `os_path`, for a library that opens a path itself, is then a
-    `ReadOnlyPath` too. A ScopedPath has no `__fspath__`: `open(scoped)` fails, so no write
-    gets past these checks by accident."""
+    PATH_READ_ONLY, its write form (`os_path_to_write()`) included. A ScopedPath has no
+    `__fspath__`: `open(scoped)` fails, so no write gets past these checks by accident."""
 
-    __slots__ = (
-        "_folder", "_parts", "_root", "note", "read_only", "relative", "scope", "writable"
-    )  # fmt: skip
+    __slots__ = ("read_only", "relative", "scope", "writable")
 
     def __init__(self, *, scope: str, folder: Path, relative: str = "", writable: bool) -> None:
         """For storage only: `folder` is the scope's folder, which storage has placed."""
@@ -463,44 +532,39 @@ class ScopedPath(_Guarded):
         self.relative = "/".join(self._parts)
         self.read_only = isinstance(folder, ReadOnlyPath)
         self.writable = writable and not self.read_only
-        self.note: str | None = None  # why toft can't serve its name (`iterdir`)
+        self.note = None
         self._real()  # refuses now what a use would refuse
 
-    def _join(self, names: tuple[str, ...]) -> ScopedPath:
+    def _copy(self, parts: tuple[str, ...]) -> ScopedPath:
         child = object.__new__(ScopedPath)
-        child._folder, child._root = self._folder, self._root
-        child._parts = (*self._parts, *names)
-        child.scope, child.relative = self.scope, "/".join(child._parts)
-        child.read_only, child.writable = self.read_only, self.writable
-        child.note = self.note
+        child._folder, child._root, child._parts = self._folder, self._root, parts
+        child.scope, child.relative = self.scope, "/".join(parts)
+        child.read_only, child.writable, child.note = self.read_only, self.writable, None
         return child
 
-    def _real(self) -> Path:
-        self._refuse_unservable()
-        now = os.path.realpath(self._folder)
-        if os.path.normcase(now) != os.path.normcase(self._root):
-            raise _outside_scope(
-                f"scope {self.scope!r}'s folder now leads somewhere else (a link replaced it)",
-                "Put the scope's folder back where it was and remove the link; toft storage "
-                f"show {self.scope} shows where it belongs.",
-            )
-        real = os.path.realpath(os.path.join(now, *self._parts))
-        if not _within(real, now):
-            raise _outside_scope(
-                f"a path in scope {self.scope!r} leads out of it through a link or junction",
-                "Remove the link from the scope's folder, or copy what it leads to into the scope.",
-            )
-        return Path(real)
+    def _left_root(self) -> HandlerError:
+        return _outside_scope(
+            f"scope {self.scope!r}'s folder now leads somewhere else (a link replaced it)",
+            "Put the scope's folder back where it was and remove the link; toft storage "
+            f"show {self.scope} shows where it belongs.",
+        )
 
-    def _parent_real(self) -> tuple[Path, str]:
-        if not self._parts:
-            raise HandlerError(
-                ErrorCategory.PERMISSION,
-                "SCOPE_FOLDER",
-                f"scope {self.scope!r}'s own folder is not removed this way",
-                f"Trash the whole scope: toft storage trash {self.scope}",
-            )
-        return self.parent._real(), self._parts[-1]
+    def _led_out(self) -> HandlerError:
+        return _outside_scope(
+            f"a path in scope {self.scope!r} leads out of it through a link or junction",
+            "Remove the link from the scope's folder, or copy what it leads to into the scope.",
+        )
+
+    def _root_entry(self) -> tuple[Path, str]:
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "SCOPE_FOLDER",
+            f"scope {self.scope!r}'s own folder is not removed this way",
+            f"Trash the whole scope: toft storage trash {self.scope}",
+        )
+
+    def _above(self) -> ScopedPath:
+        return self  # the scope's own folder is its own parent
 
     def _may_write(self, action: str) -> None:
         if self.read_only:
@@ -515,23 +579,10 @@ class ScopedPath(_Guarded):
                 "own scopes). Others write with storage.write_file.",
             )
 
-    def _shown(self, real: Path) -> Path:
-        return real if self.writable else ReadOnlyPath(real)
-
     @property
     def name(self) -> str:
         """The last name of the path; "" for the scope's own folder."""
         return self._parts[-1] if self._parts else ""
-
-    @property
-    def parent(self) -> ScopedPath:
-        """The folder holding this path; the scope's own folder is its own parent."""
-        return self._join(()) if not self._parts else self._replace_parts(self._parts[:-1])
-
-    def _replace_parts(self, parts: tuple[str, ...]) -> ScopedPath:
-        child = self._join(())
-        child._parts, child.relative = parts, "/".join(parts)
-        return child
 
     def __str__(self) -> str:
         return f"{self.scope}:{self.relative}"
@@ -542,12 +593,8 @@ class ScopedPath(_Guarded):
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, ScopedPath):
             return NotImplemented
-        return (self.scope, self._parts, self._root, self.writable) == (
-            other.scope,
-            other._parts,
-            other._root,
-            other.writable,
-        )
+        mine = (self.scope, self._parts, self._root, self.writable)
+        return mine == (other.scope, other._parts, other._root, other.writable)
 
     def __hash__(self) -> int:
         return hash((self.scope, self._parts, self._root, self.writable))
@@ -557,31 +604,50 @@ class OutsidePath(_Guarded):
     """A path outside `TOFT_HOME`, as the caller gave it (`given`): the one other kind of path
     a handler takes, and only the operations on the architecture checker's list take one (a
     params field typed `OutsidePath`). The Dispatcher binds it to the call's tenant before the
-    handler runs (`bound`), and every use checks it again, links followed: one in another
-    tenant's folder is OTHER_TENANT_PATH, one anywhere else in TOFT_HOME (personal's folder
-    included) or above it INSIDE_TOFT_HOME, and a hard-linked file HARD_LINKED_FILE. Errors
-    name the param (`label`), never the path."""
+    handler runs (`bound`), with what its field declares (`Outside`), and every use checks it
+    again, links followed:
 
-    __slots__ = ("_home", "_label", "_own", "_path", "given", "note")
+    - it reaches exactly what was given: the file, or, for a field that declares a folder,
+      the folder and what is inside it; `parent` never climbs above it, and a link inside
+      that leads out of it is PATH_OUTSIDE_GIVEN;
+    - it writes (or removes) only where its field declares `write`, else PATH_READ_ONLY;
+    - one in another tenant's folder is OTHER_TENANT_PATH, one anywhere else in TOFT_HOME
+      (personal's folder included) or above it INSIDE_TOFT_HOME, and a hard-linked file on
+      TOFT_HOME's volume HARD_LINKED_FILE.
+
+    Errors name the param (`label`), never the path."""
+
+    __slots__ = ("_home", "_label", "_own", "_use", "given")
 
     def __init__(self, given: str | os.PathLike[str]) -> None:
         self.given = os.fspath(given)
-        self.note: str | None = None  # why toft can't serve its name (`iterdir`)
-        self._path: Path | None = None
-        self._home, self._own, self._label = Path(), "", "the path"
+        self._folder, self._root, self._parts = Path(), "", ()
+        self._home: Path | None = None  # None until the Dispatcher binds it
+        self._own, self._label, self._use = "", "the path", Outside()
+        self.note = None
 
-    def bound(self, home: Path, own: str, label: str) -> OutsidePath:
+    def bound(self, home: Path, own: str, label: str, use: Outside | None = None) -> OutsidePath:
         """This path for tenant `own` in `home`, checked now; `label` names it in errors (the
-        param's name). A relative path is taken from the working folder, `~` as the user's."""
+        param's name) and `use` says what it reaches (`Outside`; a file to read by default).
+        A relative path is taken from the working folder, `~` as the user's."""
         made = OutsidePath(self.given)
-        made._path = Path(os.path.abspath(os.path.expanduser(self.given)))
+        made._folder = Path(os.path.abspath(os.path.expanduser(self.given)))
+        made._root = os.path.realpath(made._folder)
         made._home, made._own, made._label = home, own, label
-        _refuse_hard_link(made._real())
+        made._use = use or Outside()
+        made._refuse_hard_link(made._real())
         return made
 
+    def _copy(self, parts: tuple[str, ...]) -> OutsidePath:
+        child = OutsidePath(self.given)
+        child._folder, child._root, child._parts = self._folder, self._root, parts
+        child._home, child._own, child._label, child._use = (
+            self._home, self._own, self._label, self._use
+        )  # fmt: skip
+        return child
+
     def _real(self) -> Path:
-        self._refuse_unservable()
-        if self._path is None:
+        if self._home is None:
             raise HandlerError(
                 ErrorCategory.INTERNAL,
                 "OUTSIDE_PATH_UNBOUND",
@@ -589,8 +655,11 @@ class OutsidePath(_Guarded):
                 "Take an outside path as a params field typed OutsidePath: the Dispatcher "
                 "binds it to the call's tenant before the handler runs.",
             )
-        real = Path(os.path.realpath(self._path))
-        place = refuse_other_tenant(self._home, self._own, real, f"`{self._label}`")
+        return super()._real()
+
+    def _refuse_place(self, real: str) -> None:
+        assert self._home is not None  # _real checked it
+        place = refuse_other_tenant(self._home, self._own, Path(real), f"`{self._label}`")
         # personal is no other tenant to a tenant (every tenant reads it), but it is in
         # TOFT_HOME, so it is refused here: a session reads it as s.personal
         if place.area != "outside":
@@ -601,42 +670,66 @@ class OutsidePath(_Guarded):
                 "Give a path outside TOFT_HOME; a scope's files are reached with storage "
                 "(toft storage path SCOPE PATH), and personal's with s.personal.",
             )
-        return real
 
-    def _join(self, names: tuple[str, ...]) -> OutsidePath:
-        child = OutsidePath(os.path.join(self.given, *names))
-        child._home, child._own, child._label = self._home, self._own, self._label
-        child._path = None if self._path is None else self._path.joinpath(*names)
-        return child
+    def _beyond(self, message: str) -> HandlerError:
+        return HandlerError(
+            ErrorCategory.PERMISSION,
+            "PATH_OUTSIDE_GIVEN",
+            f"`{self._label}` {message}",
+            "Use the path as it was given: a file, or, for a field that takes a folder, what "
+            "is inside that folder.",
+        )
 
-    def _parent_real(self) -> tuple[Path, str]:
-        real = self._real()
-        return real.parent, real.name
+    def _left_root(self) -> HandlerError:
+        return self._beyond("now leads somewhere else than when it was given (a link replaced it)")
+
+    def _led_out(self) -> HandlerError:
+        return self._beyond("leads out of what was given through a link or junction")
+
+    def _below(self, names: tuple[str, ...]) -> OutsidePath:
+        if not self._use.folder:
+            raise self._beyond("was given as a file, so nothing lies below it")
+        return super()._below(names)
+
+    def _above(self) -> OutsidePath:
+        raise self._beyond("reaches above what was given")
+
+    def _root_entry(self) -> tuple[Path, str]:
+        return Path(os.path.realpath(self._folder.parent)), self._folder.name
 
     def _may_write(self, action: str) -> None:
+        if not self._use.write:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "PATH_READ_ONLY",
+                f"`{self._label}` was given to read; {action} could change it",
+                "Only an outside path whose field declares it written (Outside(write=True)) "
+                "is written; this one is read.",
+            )
         self._real()
+
+    def _home_device(self) -> int | None:
+        assert self._home is not None
+        try:
+            return os.stat(self._home).st_dev
+        except OSError:
+            return None  # no TOFT_HOME to share a volume with: refuse wherever it is
 
     @property
     def name(self) -> str:
-        return Path(self.given).name
-
-    @property
-    def parent(self) -> OutsidePath:
-        child = OutsidePath(os.path.dirname(self.given) or ".")
-        child._home, child._own, child._label = self._home, self._own, self._label
-        child._path = None if self._path is None else self._path.parent
-        return child
+        return self._parts[-1] if self._parts else self._folder.name or Path(self.given).name
 
     def __str__(self) -> str:
-        return self.given
+        return os.path.join(self.given, *self._parts)
 
     def __repr__(self) -> str:
-        return f"OutsidePath({self.given!r})"
+        return f"OutsidePath({str(self)!r})"
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, OutsidePath):
             return NotImplemented
-        return (self.given, self._path, self._own) == (other.given, other._path, other._own)
+        mine = (self.given, self._root, self._parts, self._own)
+        return mine == (other.given, other._root, other._parts, other._own)
 
     def __hash__(self) -> int:
-        return hash((self.given, self._path, self._own))
+        return hash((self.given, self._root, self._parts, self._own))

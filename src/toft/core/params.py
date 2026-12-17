@@ -28,7 +28,7 @@ from toft.core.config import (
     union_members,
 )
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
-from toft.core.scoped_paths import OutsidePath
+from toft.core.scoped_paths import Outside, OutsidePath
 
 # CLI numbers are ASCII: int() and float() would also take `١`, `1_000` and spaces.
 _INT_TEXT = re.compile(r"[+-]?[0-9]+")
@@ -65,8 +65,9 @@ class Params:
     names), complete (what the shell completes: "profile", "scope", "operation"), internal
     (child dispatch only), positional, ask (the CLI asks for the optional field in a terminal
     when it is not given, hidden when it is secret; Enter leaves it out), confirm (a terminal
-    asks for the value twice and compares, as for a passphrase whose typo can't be undone)
-    and params_of (the field holds the params of the operation another field names)."""
+    asks for the value twice and compares, as for a passphrase whose typo can't be undone),
+    params_of (the field holds the params of the operation another field names) and outside
+    (an `OutsidePath` field's `Outside`: a folder or a file, written or only read)."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -436,14 +437,18 @@ def _without_secret_keys(value: Any) -> Any:
 
 def bind_outside_paths[P: Params](params: P, home: Path, own: str) -> P:
     """`params` with each `OutsidePath` field (alone, in a union or in a list) bound to tenant
-    `own` in `home` and checked: OTHER_TENANT_PATH, INSIDE_TOFT_HOME or HARD_LINKED_FILE,
-    naming the field, never the path. The Dispatcher calls it before a handler runs."""
+    `own` in `home`, reaching what the field declares (its `outside` metadata, an `Outside`: a
+    file to read unless it says otherwise), and checked: OTHER_TENANT_PATH, INSIDE_TOFT_HOME
+    or HARD_LINKED_FILE, naming the field, never the path. The Dispatcher calls it before a
+    handler runs."""
     changes: dict[str, Any] = {}
     for f in dataclasses.fields(params):
-        value = getattr(params, f.name)
+        value, use = getattr(params, f.name), f.metadata.get("outside", Outside())
         if isinstance(value, OutsidePath):
-            changes[f.name] = value.bound(home, own, f.name)
+            changes[f.name] = value.bound(home, own, f.name, use)
         elif isinstance(value, list | tuple) and any(isinstance(v, OutsidePath) for v in value):
-            bound = [v.bound(home, own, f.name) if isinstance(v, OutsidePath) else v for v in value]
+            bound = [
+                v.bound(home, own, f.name, use) if isinstance(v, OutsidePath) else v for v in value
+            ]
             changes[f.name] = type(value)(bound)
     return dataclasses.replace(params, **changes) if changes else params

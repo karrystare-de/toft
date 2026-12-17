@@ -312,12 +312,14 @@ class ResolvePath(_Storage):
             folder = scopes.checked_folder(self.tenant, row.name)
             scopes.make_folders(self.tenant.files_root, folder)
         path = scopes.scoped(self.tenant, row, p.relative, writable=p.write)
+        folder = scopes.named_folder(self.tenant.files_root, row.name)
         report = {
             "scope": row.name,
             "relative": path.relative,
             "kind": row.kind,
             "writable": path.writable,
-            "path": str(path.os_path),
+            # where it is, for people: a library gets one of the path's two forms instead
+            "path": str(folder.joinpath(*path.relative.split("/")) if path.relative else folder),
         }
         return Outcome(report=report, value=path)
 

@@ -65,9 +65,11 @@ for entry in path.parent.iterdir():
     print(entry.relative, entry.stat().st_size)
 ```
 
-`storage.path(scope, relative="", write=False)` returns a `toft.core.scoped_paths.ScopedPath` as
-the call's value, and reports the scope, the relative path, whether it may write, and the
-real path. In a terminal, `toft storage path work/q3 raw/a.csv` prints the same report.
+`storage.path(scope, relative="", write=False)` returns a `toft.core.scoped_paths.ScopedPath`
+as the call's value, and reports the scope, the relative path, whether it may write, and
+where it is. A library that opens a path itself gets the path's read form
+(`os_path_to_read()`) or, where it may write, its write form (`os_path_to_write()`); see the
+core README, Paths. In a terminal, `toft storage path work/q3 raw/a.csv` prints the same report.
 
 The relative path takes `/` or `\` between names. It refuses, with `PATH_OUTSIDE_SCOPE`:
 

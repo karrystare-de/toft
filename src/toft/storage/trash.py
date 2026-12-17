@@ -60,7 +60,7 @@ def trash(
             )
         # the folder holding it is resolved and checked; the entry itself is not followed:
         # a link at its name goes, never what it leads to
-        holder = scoped(tenant, row, "/".join(parts[:-1]), writable=True).os_path
+        holder = scoped(tenant, row, "/".join(parts[:-1]), writable=True).os_path_to_write()
         src = holder / parts[-1]
         if not os.path.lexists(src):
             raise _not_found(holder, parts[-1], scope)

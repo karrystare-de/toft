@@ -12,7 +12,14 @@ from pathlib import Path
 import pytest
 
 from toft.core.errors import HandlerError
-from toft.core.scoped_paths import OutsidePath, ReadOnlyPath, ScopedPath, relative_parts
+from toft.core.scoped_paths import (
+    Outside,
+    OutsidePath,
+    ReadOnlyPath,
+    ScopedPath,
+    hard_link_refused,
+    relative_parts,
+)
 
 
 @pytest.fixture
@@ -77,7 +84,7 @@ def listing(folder: Path) -> list[str]:
 def test_a_path_inside_the_scope_resolves_to_its_folder(work, given, relative):
     path = scoped(work, given)
     assert (path.scope, path.relative) == ("work", relative)
-    assert path.os_path == Path(os.path.realpath(work.joinpath(*relative.split("/"))))
+    assert path.os_path_to_read() == Path(os.path.realpath(work.joinpath(*relative.split("/"))))
     assert str(path) == f"work:{relative}"
 
 
@@ -201,7 +208,8 @@ def test_a_link_swapped_in_after_resolving_is_refused_at_use(work, outside, link
     refused("PATH_OUTSIDE_SCOPE", target.open, "wb")
     refused("PATH_OUTSIDE_SCOPE", target.mkdir)
     refused("PATH_OUTSIDE_SCOPE", reader.read_bytes)
-    refused("PATH_OUTSIDE_SCOPE", lambda: reader.os_path)
+    refused("PATH_OUTSIDE_SCOPE", reader.os_path_to_read)
+    refused("PATH_OUTSIDE_SCOPE", target.os_path_to_write)
     refused("PATH_OUTSIDE_SCOPE", lambda: list(scoped(work, "").iterdir())[0].read_bytes())
     assert listing(outside) == before
 
@@ -281,10 +289,23 @@ def test_a_path_given_to_read_refuses_every_write(work):
         lambda: reader.parent.rmdir(),
     ):
         refused("PATH_READ_ONLY", call)
-    raw = reader.os_path  # what a library is given: it refuses writes too
+    raw = reader.os_path_to_read()  # what a library is given to read: it refuses writes too
     assert isinstance(raw, ReadOnlyPath)
     refused("PATH_READ_ONLY", raw.write_bytes, b"x")
+    refused("PATH_READ_ONLY", reader.os_path_to_write)  # and no form to write is given
     assert (work / "raw/a.csv").read_bytes() == b"id\n1\n"
+
+
+def test_a_library_gets_one_form_to_read_and_one_to_write_only_where_it_may(work):
+    real = Path(os.path.realpath(work / "raw/a.csv"))
+    writer = scoped(work, "raw/a.csv")
+    to_read, to_write = writer.os_path_to_read(), writer.os_path_to_write()
+    assert to_read == real and isinstance(to_read, ReadOnlyPath)
+    assert to_write == real and not isinstance(to_write, ReadOnlyPath)
+    with open(to_write, "wb") as fh:  # a library writing by path, as it would
+        fh.write(b"id\n3\n")
+    assert scoped(work, "raw/a.csv").read_bytes() == b"id\n3\n"
+    assert not hasattr(writer, "os_path")  # one form to read, one to write: no third
 
 
 @pytest.mark.parametrize("mode", ["a", "ab", "r+", "w+b", "x"])
@@ -303,6 +324,8 @@ def test_a_path_in_a_read_only_level_refuses_every_write(home):
         lambda: note.open("wb"),
         lambda: note.unlink(),
         lambda: (note.parent / "sneaked").mkdir(),
+        note.os_path_to_write,
+        note.parent.os_path_to_write,
     ):
         e = refused("PERSONAL_READ_ONLY", call)
         assert "personal" in e.message
@@ -342,6 +365,8 @@ def test_a_hard_linked_file_in_a_scope_is_not_read(home, work):
         pytest.skip("this volume makes no hard links")
     e = refused("HARD_LINKED_FILE", scoped(work, "raw/theirs.csv").read_bytes)
     assert "theirs" not in e.message
+    refused("HARD_LINKED_FILE", scoped(work, "raw/theirs.csv").os_path_to_read)
+    refused("HARD_LINKED_FILE", scoped(work, "raw/theirs.csv").os_path_to_write)
     scoped(work, "raw/theirs.csv").write_bytes(b"acme's")  # replaced whole: beta's stays
     assert theirs.read_bytes() == b"beta's"
 
@@ -349,10 +374,13 @@ def test_a_hard_linked_file_in_a_scope_is_not_read(home, work):
 # -- outside paths -----------------------------------------------------------------------------
 
 
-def bound(given: str | Path, own: str = "acme") -> OutsidePath:
+FOLDER_TO_WRITE = Outside(folder=True, write=True)
+
+
+def bound(given: str | Path, own: str = "acme", use: Outside = FOLDER_TO_WRITE) -> OutsidePath:
     from toft.core.tenant import toft_home
 
-    return OutsidePath(given).bound(toft_home(), own, "source")
+    return OutsidePath(given).bound(toft_home(), own, "source", use)
 
 
 def test_an_outside_path_reads_and_writes_outside_toft_home(home, outside):
@@ -361,8 +389,61 @@ def test_an_outside_path_reads_and_writes_outside_toft_home(home, outside):
     assert (found / "secret.txt").read_bytes() == b"not toft's"
     (found / "made.txt").write_bytes(b"made")
     assert (outside / "made.txt").read_bytes() == b"made"
-    assert found.os_path == Path(os.path.realpath(outside))
+    assert found.os_path_to_read() == Path(os.path.realpath(outside))
     assert OutsidePath(outside).given == str(outside)
+
+
+def test_an_outside_file_is_exactly_what_was_given_and_only_read(home, outside):
+    # the review's probe_outside.py: source.parent.parent / "unrelated/victim.txt" wrote, and
+    # source.unlink() deleted the source
+    given = bound(outside / "secret.txt", use=Outside())
+    assert given.read_bytes() == b"not toft's" and given.name == "secret.txt"
+    for call in (lambda: given.parent, lambda: given / "x"):
+        e = refused("PATH_OUTSIDE_GIVEN", call)
+        assert "`source`" in e.message and str(outside) not in e.message + e.hint
+    for call in (lambda: given.write_bytes(b"x"), given.unlink, given.os_path_to_write):
+        e = refused("PATH_READ_ONLY", call)
+        assert "`source`" in e.message
+    assert listing(outside) == ["secret.txt"]
+
+
+def test_an_outside_folder_reaches_only_what_is_inside_it(home, outside, tmp_path):
+    (tmp_path / "unrelated").mkdir()
+    folder = bound(outside)
+    assert (folder / "secret.txt").parent == folder
+    refused("PATH_OUTSIDE_GIVEN", lambda: folder.parent)
+    refused("PATH_OUTSIDE_GIVEN", lambda: (folder / "secret.txt").parent.parent)
+    refused("PATH_OUTSIDE_SCOPE", folder.__truediv__, "../unrelated/victim.txt")
+    read_only = bound(outside, use=Outside(folder=True))
+    assert (read_only / "secret.txt").read_bytes() == b"not toft's"
+    refused("PATH_READ_ONLY", (read_only / "made.txt").write_bytes, b"x")
+    assert listing(tmp_path / "unrelated") == [] and listing(outside) == ["secret.txt"]
+
+
+def test_a_link_in_an_outside_folder_that_leads_out_of_it_is_refused(
+    home, outside, tmp_path, link, link_kind
+):
+    (tmp_path / "elsewhere").mkdir()
+    link(outside / "door", tmp_path / "elsewhere", link_kind)
+    folder = bound(outside)
+    e = refused("PATH_OUTSIDE_GIVEN", (folder / "door" / "x.txt").write_bytes, b"x")
+    assert str(tmp_path) not in e.message + e.hint
+    refused("PATH_OUTSIDE_GIVEN", lambda: list((folder / "door").iterdir()))
+    assert listing(tmp_path / "elsewhere") == []
+
+
+def test_a_hard_link_outside_is_refused_only_on_toft_home_s_volume(outside):
+    plain = os.stat(outside / "secret.txt")
+    try:
+        os.link(outside / "secret.txt", outside / "twin.txt")
+    except OSError:
+        pytest.skip("this volume makes no hard links")
+    linked = os.stat(outside / "secret.txt")
+    assert hard_link_refused(linked, linked.st_dev)
+    # a hard link can't cross volumes: one elsewhere can't share a name with toft's files
+    assert not hard_link_refused(linked, linked.st_dev + 1)
+    assert not hard_link_refused(plain, plain.st_dev) and plain.st_nlink == 1
+    assert not hard_link_refused(os.stat(outside), linked.st_dev)  # a folder is no file
 
 
 def test_an_outside_path_in_another_tenants_folder_is_other_tenant_path(home):
