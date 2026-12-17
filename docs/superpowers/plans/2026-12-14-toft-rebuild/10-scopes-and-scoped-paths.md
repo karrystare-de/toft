@@ -56,7 +56,8 @@ kind are new in toft.
       creates or removes a file or folder from a value it did not get as a `ScopedPath`, and
       passes on the real tree.
 - [x] `toft storage trash SCOPE [PATH]` moves a scope, or a path in it, to the trash (a row with
-      id, scope, path, kind and deleted_at) and prints the restore command; `--dry-run` lists
+      id, scope, path, kind and deleted_at) and reports its `trash_id` (the restore command
+      comes with `toft storage restore` in ticket 12, noted there); `--dry-run` lists
       what would go and moves nothing; a whole module scope is refused (`SCOPE_OWNED`); a file
       another program holds open on Windows is `RESOURCE_BUSY` with a hint, and nothing is
       half-moved.
