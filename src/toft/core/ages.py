@@ -35,7 +35,8 @@ def parse_moment(text: str, field: str) -> datetime:
     if m:
         return datetime.now(UTC) - timedelta(**{AGE_UNITS[m[2]]: int(m[1])})
     try:
-        return datetime.fromisoformat(text).astimezone()  # no zone: local time
+        moment = datetime.fromisoformat(text)
+        return moment if moment.tzinfo is not None else moment.astimezone()  # local time
     except (ValueError, OverflowError, OSError):  # past the calendar in UTC, or the OS's
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
