@@ -64,7 +64,7 @@ credentials in the vault. The text is read as given and URL-decoded, for what ru
 redact (`toft.core.redact`): a connection string, a bearer credential, a token known by its
 shape (`ghp_...`, `github_pat_...`, `xoxb-...`, `AKIA...`, a JWT, `sk-...`), and a value after
 a secret's name. That last is refused only when the value looks like a secret (8 characters
-of two kinds, or 20 in one word), so `token=bucket rate limiter` and `password: see vault`
+of two classes, or 20 in one word), so `token=bucket rate limiter` and `password: see vault`
 are kept: refusing what a person wrote costs more than a log line redacted. Prose such as
 "my password is X" can't be told from plain text, and is not caught.
 

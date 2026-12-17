@@ -19,6 +19,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Self, get_args
 
 from toft.contracts import ExecutionResult
+from toft.core.ages import stamp
 from toft.core.catalog import Catalog, CatalogPaths
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
@@ -180,14 +181,9 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-def iso(t: datetime) -> str:
-    """UTC with milliseconds: one fixed format, so stored times compare as text."""
-    return t.astimezone(UTC).isoformat(timespec="milliseconds")
-
-
 def log_cutoff(now: datetime, keep_log_days: int) -> str:
     """The time before which a kept log is pruned."""
-    return iso(now - timedelta(days=keep_log_days))
+    return stamp(now - timedelta(days=keep_log_days))
 
 
 def _fit(value: Any) -> Any:
@@ -226,7 +222,7 @@ class RunHistory:
         return cls(tenant, config)
 
     def _now(self) -> str:
-        return iso(self._clock())
+        return stamp(self._clock())
 
     def started(self, run: RunStart) -> None:
         with RunCatalog.for_tenant(self.tenant) as cat:
@@ -297,7 +293,7 @@ class RunHistory:
             "artifacts_json = coalesce(?, artifacts_json), log_written = ? WHERE id = ?",
             (
                 status,
-                iso(moment),
+                stamp(moment),
                 result_json,
                 artifacts_json,
                 log.written if log is not None else None,
@@ -313,7 +309,7 @@ class RunHistory:
         cat.execute(
             "INSERT OR REPLACE INTO logs (run_id, text, written, cut, kept_at) "
             "VALUES (?, ?, ?, ?, ?)",
-            (run_id, log.text, log.written, log.cut, iso(moment)),
+            (run_id, log.text, log.written, log.cut, stamp(moment)),
         )
         pruned = cat.execute(
             "DELETE FROM logs WHERE kept_at < ? RETURNING run_id",

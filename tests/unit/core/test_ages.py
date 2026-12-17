@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from toft.core.ages import parse_age, parse_moment
+from toft.core.ages import parse_age, parse_moment, stamp
 from toft.core.errors import ErrorCategory, HandlerError
 
 
@@ -72,3 +72,10 @@ def test_anything_else_is_no_moment(text):
     assert e.value.code == "INVALID_PARAMS"
     assert "`before`" in e.value.message and "2d" in e.value.hint and "2026-12-01" in e.value.hint
     assert text.strip() == "" or text not in e.value.message + e.value.hint
+
+
+def test_a_stamp_is_utc_to_the_millisecond_so_stamps_compare_as_text():
+    east = datetime(2026, 12, 1, 10, 30, 0, 123456, tzinfo=UTC) + timedelta(hours=1)
+    assert stamp(east.astimezone()) == "2026-12-01T11:30:00.123+00:00"
+    times = [datetime(2026, 1, d, tzinfo=UTC) for d in (9, 10, 1)]
+    assert sorted(stamp(t) for t in times) == [stamp(t) for t in sorted(times)]

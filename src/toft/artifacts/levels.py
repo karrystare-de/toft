@@ -75,7 +75,8 @@ class Found:
 @dataclass(frozen=True)
 class Where:
     """Where a reference points: the catalog to look in (None when that level has none yet),
-    the reference there, and whether it is personal's, read from a tenant."""
+    the reference there (empty for a whole catalog), and whether it is personal's, read from
+    a tenant."""
 
     catalog: ArtifactCatalog | None
     key: str
@@ -103,16 +104,18 @@ class Levels:
         session), or tenant."""
         return "personal" if found.personal or not self.from_tenant else "tenant"
 
-    def readable(self, level: Level | None = None) -> list[tuple[ArtifactCatalog, bool]]:
-        """Each catalog a call reads (of `level`, or of both), that exists yet, with whether
-        it is personal's read from a tenant: the call's own level's, then, from a tenant,
+    def readable(self, level: Level | None = None) -> list[Where]:
+        """Each catalog a call reads (of `level`, or of both) that exists yet, with whether it
+        is personal's read from a tenant: the call's own level's, then, from a tenant,
         personal's. A personal session's is its own: no tenant is ever opened.
 
         Personal's catalog, read-only from a tenant, is never migrated there: one a personal
         session has not brought up to date yet is left out with a warning (in `warnings`),
         so a tenant still reads its own."""
         own: Level = "tenant" if self.from_tenant else "personal"
-        found = [(self.own, False)] if self.own is not None and level in (None, own) else []
+        found = []
+        if self.own is not None and level in (None, own):
+            found.append(Where(self.own, "", False))
         if self.from_tenant and level in (None, "personal"):
             try:
                 personal = self.personal()
@@ -124,7 +127,7 @@ class Levels:
                 )
                 personal = None
             if personal is not None:
-                found.append((personal, True))
+                found.append(Where(personal, "", True))
         return found
 
     def personal(self) -> ArtifactCatalog | None:

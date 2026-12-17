@@ -224,8 +224,9 @@ class Sort(ArtifactsHandler):
 
 
 class Link(ArtifactsHandler):
-    """Link an artifact to another one, to a run (run:RUN_ID) or, from a tenant, to a personal
-    artifact (personal:NAME)."""
+    """Link an artifact to another one, to a run (run:RUN_ID) or to a personal artifact.
+
+    A personal artifact is named personal:NAME, from a tenant."""
 
     name = "artifacts.link"
     params_cls = LinkParams
@@ -268,8 +269,9 @@ class Link(ArtifactsHandler):
 
 
 class Unlink(ArtifactsHandler):
-    """Remove one link (its id: toft artifacts related ID). Removing a supersedes link makes
-    the artifact it superseded active again."""
+    """Remove one link, by its id (toft artifacts related ID).
+
+    Removing a supersedes link makes the artifact it superseded active again."""
 
     name = "artifacts.unlink"
     params_cls = UnlinkParams

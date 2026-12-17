@@ -1,6 +1,7 @@
 """The filters `search` and `graph` share: an artifact's type, kind, tags, level, stage, and
 when it was created or last changed. `FilterParams` is what a call gives; `Narrow` is the
-filter checked, which keeps or drops each artifact."""
+filter checked: the part the catalog narrows on in SQL (`Narrow.filter`), and the part it
+keeps or drops each artifact by (`Narrow.keeps`: a kind in any case, nested tags, a level)."""
 
 from __future__ import annotations
 
@@ -9,9 +10,10 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from toft.artifacts import fields
-from toft.artifacts.catalog import ArtifactRow, Stage, stamp
+from toft.artifacts.catalog import Filter, Stage
 from toft.artifacts.levels import Found, Levels
-from toft.core.ages import parse_moment
+from toft.artifacts.reads import stage_filter, tags_filter, type_filter
+from toft.core.ages import parse_moment, stamp
 from toft.core.errors import did_you_mean
 from toft.core.params import Params
 from toft.dispatch import Dispatcher, Level
@@ -21,26 +23,17 @@ DateField = Literal["updated", "created"]
 
 @dataclass(frozen=True, kw_only=True)
 class FilterParams(Params):
-    type: str | None = field(
-        default=None,
-        metadata={"help": "Only this type (toft artifacts types).", "complete": "artifact_type"},
-    )
+    type: str | None = type_filter()
     kind: str | None = field(
         default=None,
         metadata={"help": "Only this kind, in any case: what its module calls it (design)."},
     )
-    tags: list[str] = field(
-        default_factory=list,
-        metadata={
-            "help": "Has all these tags, in any case (oracle also finds oracle/performance).",
-            "unrecorded": True,
-        },
-    )
+    tags: list[str] = tags_filter()
     level: Level | None = field(
         default=None,
         metadata={"help": "Only this level: tenant, or personal (read-only from a tenant)."},
     )
-    stage: Stage | None = field(default=None, metadata={"help": "Only this stage."})
+    stage: Stage | None = stage_filter()
     since: str | None = field(
         default=None,
         metadata={"help": "Only those changed (--date created: made) since an age (2d) or a time."},
@@ -62,17 +55,14 @@ def known_types(dispatcher: Dispatcher) -> list[str]:
 
 @dataclass(frozen=True)
 class Narrow:
-    """A filter, checked: each part None (or empty) takes every artifact. `kind` is
-    casefolded; `since` and `before` are UTC times as a row keeps them."""
+    """A filter, checked: `filter` what the catalog narrows on (every status), and what it
+    can't: `kind` (casefolded), `tags` (a nested one counts for its parent) and `level`;
+    each None (or empty) takes every artifact."""
 
-    type: str | None = None
+    filter: Filter = Filter(status=None)
     kind: str | None = None
     tags: tuple[str, ...] = ()
     level: Level | None = None
-    stage: str | None = None
-    since: str | None = None
-    before: str | None = None
-    date: DateField = "updated"
 
     @classmethod
     def of(cls, p: FilterParams, types: Collection[str]) -> Narrow:
@@ -85,14 +75,17 @@ class Narrow:
                 "(toft artifacts types).".lstrip(),
             )
         return cls(
-            type=p.type,
+            filter=Filter(
+                type=p.type,
+                status=None,
+                stage=p.stage,
+                since=_moment(p.since, "since"),
+                before=_moment(p.before, "before"),
+                date=p.date,
+            ),  # fmt: skip
             kind=fields.kind(p.kind).casefold() if p.kind is not None else None,
             tags=tuple(fields.tags(p.tags)) if p.tags else (),
             level=p.level,
-            stage=p.stage,
-            since=_moment(p.since, "since"),
-            before=_moment(p.before, "before"),
-            date=p.date,
         )
 
     def reads(self, level: Level) -> bool:
@@ -100,21 +93,12 @@ class Narrow:
         return self.level is None or self.level == level
 
     def keeps(self, levels: Levels, found: Found) -> bool:
-        """Whether `found` passes every part."""
+        """Whether `found`, which `filter` keeps, passes the rest."""
         row = found.row
         return (
             self.reads(levels.level_of(found))
-            and (self.type is None or row.type == self.type)
             and (self.kind is None or (row.kind or "").casefold() == self.kind)
-            and all(any(fields.tag_matches(w, t) for t in row.tags) for w in self.tags)
-            and (self.stage is None or row.stage == self.stage)
-            and self._in_time(row)
-        )
-
-    def _in_time(self, row: ArtifactRow) -> bool:
-        at = row.created_at if self.date == "created" else row.updated_at
-        return (self.since is None or at >= self.since) and (
-            self.before is None or at < self.before
+            and fields.has_tags(row.tags, self.tags)
         )
 
 

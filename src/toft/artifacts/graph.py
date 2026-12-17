@@ -8,18 +8,16 @@ becomes a node; a link whose artifact is gone (doctor lists it) is left out."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from toft.artifacts import fields
 from toft.artifacts.base import ID, WARNINGS, Report
-from toft.artifacts.catalog import Filter, LinkRow
+from toft.artifacts.catalog import LinkRow
 from toft.artifacts.filters import FilterParams, Narrow, known_types
 from toft.artifacts.levels import PREFIX, RUN, Found, Levels, as_seen
-from toft.artifacts.reads import Read, edges
+from toft.artifacts.reads import DEPTH_MAX, Read, check_depth, links_of
 from toft.contracts import Issue
 from toft.dispatch import Request
-
-DEPTH_MAX = 5
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -52,36 +50,33 @@ def node(levels: Levels, found: Found) -> Report:
     }
 
 
-def link(x: LinkRow, source: str, target: str) -> Report:
+def link_report(link: LinkRow, source: str, target: str) -> Report:
     """A link with its ends as the call's level names them; one that personal's catalog
     keeps, read from a tenant (its source named `personal:`), has `personal:` before its id
     too."""
     return {
-        "id": f"{PREFIX}{x.id}" if source != x.source_id else x.id,
+        "id": f"{PREFIX}{link.id}" if source != link.source_id else link.id,
         "source": source,
-        "type": x.type,
+        "type": link.type,
         "target": target,
-        "written_by": x.written_by,
+        "written_by": link.written_by,
     }
 
 
 class Graph(Read):
-    """The nodes and links of the level for a filter, or of an artifact's neighbours to a
-    depth; from a tenant, personal's too."""
+    """Give the nodes and links of the level, or of one artifact's neighbours to a depth."""
 
     name = "artifacts.graph"
     params_cls = GraphParams
 
     def run(self, levels: Levels, p: GraphParams, r: Request) -> Report:
-        if p.limit < 1:
-            raise fields.invalid("`limit` is below 1", "Pass --limit 1 or more.")
+        fields.check_limit(p.limit)
         if p.id is None and p.depth != 1:
             raise fields.invalid(
                 "a depth goes with an artifact, and none is given",
                 "Pass the artifact whose neighbours to show: toft artifacts graph ID --depth 2",
             )
-        if not 1 <= p.depth <= DEPTH_MAX:
-            raise fields.invalid(f"`depth` is not 1-{DEPTH_MAX}", f"Pass --depth 1 to {DEPTH_MAX}.")
+        check_depth(p.depth)
         narrow = Narrow.of(p, known_types(self.context.dispatcher))
         if p.id is None:
             nodes, links = self.level(levels, narrow)
@@ -107,13 +102,15 @@ class Graph(Read):
         link the level keeps."""
         nodes: list[Report] = []
         links: list[Report] = []
-        for cat, personal in levels.readable(narrow.level):
-            for row in cat.found(Filter(status=None)):
-                found = Found(row, personal=personal)
+        for at in levels.readable(narrow.level):
+            cat, mine = at.catalog, at.personal
+            for row in cat.found(narrow.filter):
+                found = Found(row, personal=mine)
                 if narrow.keeps(levels, found):
                     nodes.append(node(levels, found))
-            for x in cat.every_link():
-                links.append(link(x, as_seen(x.source_id, personal), as_seen(x.target, personal)))
+            for link in cat.every_link():
+                ends = as_seen(link.source_id, mine), as_seen(link.target, mine)
+                links.append(link_report(link, *ends))
         return nodes, links
 
     @staticmethod
@@ -129,7 +126,7 @@ class Graph(Read):
         for step in range(depth + 1):
             following: list[str] = []
             for ref in frontier:
-                for arrow, x, other in edges(levels, ref, "both"):
+                for arrow, link, other in links_of(levels, ref, "both"):
                     ends = (ref, other) if arrow == "->" else (other, ref)
                     if other not in reached and step == depth:
                         continue  # beyond the depth: only links between those reached
@@ -139,15 +136,27 @@ class Graph(Read):
                             continue  # a broken link: nothing to draw it to
                         reached[other] = found
                         following.append(other)
-                    shown = link(x, *ends)
+                    shown = link_report(link, *ends)
                     links.setdefault(shown["id"], shown)
             frontier = following
-        nodes = [
-            node(levels, found)
-            for ref, found in reached.items()
-            if ref == start.ref or narrow.keeps(levels, found)
-        ]
+        kept = Graph.kept(levels, [f for ref, f in reached.items() if ref != start.ref], narrow)
+        nodes = [node(levels, f) for f in reached.values() if f is start or f.ref in kept]
         return nodes, list(links.values())
+
+    @staticmethod
+    def kept(levels: Levels, found: list[Found], narrow: Narrow) -> set[str]:
+        """The references of the artifacts in `found` that `narrow` keeps: its filter asked of
+        each one's catalog, then the rest of it."""
+        kept: set[str] = set()
+        for personal in (False, True):
+            mine = [f for f in found if f.personal is personal]
+            at = levels.where(PREFIX if personal else "")
+            if not mine or at.catalog is None:
+                continue
+            rows = at.catalog.found(replace(narrow.filter, ids=tuple(f.row.id for f in mine)))
+            passed = (Found(row, personal=personal) for row in rows)
+            kept |= {f.ref for f in passed if narrow.keeps(levels, f)}
+        return kept
 
 
 def drawn_end(target: str, drawn: set[str]) -> bool:

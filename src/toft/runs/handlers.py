@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from toft.core.ages import parse_moment
+from toft.core.ages import parse_moment, stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.sizes import human_size
@@ -27,7 +27,6 @@ from toft.runs.catalog import (
     RunsConfig,
     RunStatus,
     TreeRow,
-    iso,
     log_cutoff,
     status_of,
 )
@@ -120,7 +119,7 @@ def _where(text: str) -> tuple[str, str]:
 
 
 def _since(text: str) -> str:
-    return iso(parse_moment(text, "since"))
+    return stamp(parse_moment(text, "since"))
 
 
 def _duration(row: RunRow, status: str) -> str | None:

@@ -13,6 +13,7 @@ from dataclasses import dataclass, fields
 from datetime import UTC, datetime
 from typing import Any, Literal, get_args
 
+from toft.core.ages import stamp
 from toft.core.catalog import Catalog, CatalogPaths
 
 ArtifactStatus = Literal["active", "archived", "superseded"]
@@ -134,11 +135,6 @@ MIGRATIONS = (
 )
 
 
-def stamp(moment: datetime) -> str:
-    """A time as a row records it: in UTC, to the millisecond, so times compare as text."""
-    return moment.astimezone(UTC).isoformat(timespec="milliseconds")
-
-
 def now() -> str:
     """The time a row records now: `find` sorts on it."""
     return stamp(datetime.now(UTC))
@@ -224,14 +220,42 @@ class ViewRow:
 
 @dataclass(frozen=True)
 class Filter:
-    """What `find` narrows on in the catalog: a type, a whole name (its `name_key`), a status
-    (None: every one), a stage, and whether it waits in the inbox."""
+    """What the catalog narrows artifacts on: a type, a whole name (its `name_key`), a status
+    (None: every one), a stage, whether it waits in the inbox, a time it was last changed
+    (`date` updated) or made (created) at or `since` and `before` (as `stamp` writes them),
+    and only these ids. Each None takes every artifact."""
 
     type: str | None = None
     name_key: str | None = None
     status: str | None = "active"
     stage: str | None = None
     unsorted: bool | None = None
+    since: str | None = None
+    before: str | None = None
+    date: Literal["updated", "created"] = "updated"
+    ids: tuple[str, ...] | None = None
+
+    def where(self, alias: str = "") -> tuple[str, tuple[Any, ...]]:
+        """The SQL condition on the artifacts' columns (`alias.` before each), and its
+        values: each part is fixed text, each value bound."""
+        a = f"{alias}." if alias else ""
+        at = {"updated": f"{a}updated_at", "created": f"{a}created_at"}[self.date]
+        parts = (
+            (f"{a}type = ?", self.type),
+            (f"{a}name_key = ?", self.name_key),
+            (f"{a}status = ?", self.status),
+            (f"{a}stage = ?", self.stage),
+            (f"{a}unsorted = ?", None if self.unsorted is None else int(self.unsorted)),
+            (f"{at} >= ?", self.since),
+            (f"{at} < ?", self.before),
+            (f"{a}id IN (SELECT value FROM json_each(?))", _listed(self.ids)),
+        )
+        kept = [(sql, value) for sql, value in parts if value is not None]
+        return " AND ".join(sql for sql, _ in kept) or "1", tuple(v for _, v in kept)
+
+
+def _listed(ids: tuple[str, ...] | None) -> str | None:
+    return None if ids is None else json.dumps(list(ids))
 
 
 _SELECT = f"SELECT {', '.join(COLUMNS)} FROM artifacts"
@@ -291,19 +315,15 @@ class ArtifactCatalog(Catalog):
 
     def found(self, f: Filter) -> list[ArtifactRow]:
         """The artifacts `f` narrows to, the newest change first."""
-        unsorted = None if f.unsorted is None else int(f.unsorted)
-        return self._rows(
-            "(? IS NULL OR type = ?) AND (? IS NULL OR name_key = ?) AND (? IS NULL OR status = ?)"
-            " AND (? IS NULL OR stage = ?) AND (? IS NULL OR unsorted = ?)",
-            (f.type, f.type, f.name_key, f.name_key, f.status, f.status, f.stage, f.stage,
-             unsorted, unsorted),
-        )  # fmt: skip
+        return self._rows(*f.where())
 
-    def matching(self, query: str) -> list[SearchHit]:
-        """The artifacts an FTS5 `query` matches, the best first (then the newest change)."""
+    def matching(self, query: str, f: Filter) -> list[SearchHit]:
+        """The artifacts an FTS5 `query` matches that `f` narrows to, the best first (then
+        the newest change)."""
         weights = ", ".join(str(w) for w in WEIGHTS.values())
         marks = (MATCH_START, MATCH_END)
         cut = (*marks, CUT, SNIPPET_WORDS)
+        narrowed, values = f.where("a")
         rows = self.query(
             f"SELECT {', '.join(f'a.{c}' for c in COLUMNS)}, "
             f"bm25(artifacts_search, {weights}) AS search_rank, "
@@ -311,9 +331,9 @@ class ArtifactCatalog(Catalog):
             "snippet(artifacts_search, 1, ?, ?, ?, ?) AS search_description, "
             "snippet(artifacts_search, 2, ?, ?, ?, ?) AS search_tags "
             "FROM artifacts_search JOIN artifacts AS a ON a.rowid = artifacts_search.rowid "
-            "WHERE artifacts_search MATCH ? "
+            f"WHERE artifacts_search MATCH ? AND {narrowed} "
             "ORDER BY search_rank, a.updated_at DESC, a.id DESC",
-            (*marks, *cut, *cut, query),
+            (*marks, *cut, *cut, query, *values),
         )
         return [
             SearchHit(

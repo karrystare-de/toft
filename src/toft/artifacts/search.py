@@ -61,24 +61,22 @@ def snippet(hit: SearchHit) -> str:
 
 
 class Search(Read):
-    """Search artifacts by the words of their name, description or tags, the best match first,
-    each with a snippet; from a tenant, personal's too."""
+    """Search names, descriptions and tags for words, the best match first, with snippets."""
 
     name = "artifacts.search"
     params_cls = SearchParams
 
     def run(self, levels: Levels, p: SearchParams, r: Request) -> Report:
         query = fts_query(p.text)
-        if p.limit < 1:
-            raise fields.invalid("`limit` is below 1", "Pass --limit 1 or more.")
+        fields.check_limit(p.limit)
         narrow = Narrow.of(p, known_types(self.context.dispatcher))
         found: list[tuple[SearchHit, Found]] = []
-        for cat, personal in levels.readable(narrow.level):
+        for at in levels.readable(narrow.level):
             kept = 0
-            for hit in cat.matching(query):
-                at = Found(hit.row, personal=personal)
-                if narrow.keeps(levels, at):
-                    found.append((hit, at))
+            for hit in at.catalog.matching(query, narrow.filter):
+                artifact = Found(hit.row, personal=at.personal)
+                if narrow.keeps(levels, artifact):
+                    found.append((hit, artifact))
                     kept += 1
                     if kept == p.limit:
                         break

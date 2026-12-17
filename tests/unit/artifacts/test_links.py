@@ -49,7 +49,7 @@ def test_a_run_of_this_level_is_a_target(s):
     run_id = as_(s, "maker", "artifacts.register", type="note", name="d").run_id
     ok(s.dispatch("artifacts.link", source=a, type="produced_by", target=f"run:{run_id}"))
     (row,) = ok(s.dispatch("artifacts.related", id=a))["links"]
-    assert (row["id"], row["kind"], row["name"]) == (f"run:{run_id}", "run", "maker.call")
+    assert (row["id"], row["end_type"], row["name"]) == (f"run:{run_id}", "run", "maker.call")
     err(s.dispatch("artifacts.link", source=a, type="produced_by", target="run:ZZZZ"),
         "RUN_NOT_FOUND")  # fmt: skip
     e = err(s.dispatch("artifacts.link", source=a, type="supersedes", target=f"run:{run_id}"),

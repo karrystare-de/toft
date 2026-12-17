@@ -1,5 +1,6 @@
 """Ages such as `2d`, `12h`, `30m` or `90s` (gc, search, run-history filters, rule
-freshness), and moments: an age back from now, or an ISO time."""
+freshness), moments (an age back from now, or an ISO time), and `stamp`, the one form a
+catalog stores a time in."""
 
 from __future__ import annotations
 
@@ -32,9 +33,8 @@ def parse_moment(text: str, field: str) -> datetime:
     `2026-12-01T09:30`, in local time when it names no zone); INVALID_PARAMS for anything
     else, a time with no UTC time too (year 1 east of UTC). The message names the field,
     never what was given."""
-    m = AGE.fullmatch(text or "")
-    if m:
-        return datetime.now(UTC) - timedelta(**{AGE_UNITS[m[2]]: int(m[1])})
+    if AGE.fullmatch(text or ""):
+        return datetime.now(UTC) - parse_age(text, field)
     try:
         return datetime.fromisoformat(text).astimezone(UTC)  # no zone: local time
     except (ValueError, OverflowError, OSError):  # past the calendar in UTC, or the OS's
@@ -44,3 +44,9 @@ def parse_moment(text: str, field: str) -> datetime:
             f"`{field}` is neither an age nor a time",
             hint="Use an age like 1h or 2d, or an ISO time like 2026-12-01 or 2026-12-01T09:30.",
         ) from None
+
+
+def stamp(moment: datetime) -> str:
+    """`moment` as a catalog stores it: in UTC, to the millisecond, one fixed form, so stored
+    times compare as text (`2026-12-01T09:30:00.000+00:00`)."""
+    return moment.astimezone(UTC).isoformat(timespec="milliseconds")
