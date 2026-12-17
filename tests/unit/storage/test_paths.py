@@ -30,7 +30,7 @@ ESCAPES = [
     "C:x",
     "c:",
 ]
-BAD_NAMES = ["CON", "raw/nul.txt", "a.csv.", "a.csv ", "a.csv:stream", "\uff0e\uff0e", "a\u2215b"]
+BAD_NAMES = ["CON", "raw/nul.txt", "a.csv.", "a.csv ", "a.csv:stream"]
 
 
 @pytest.fixture

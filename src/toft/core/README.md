@@ -461,14 +461,18 @@ makes or removes a file any other way.
     `C:x`) are `PATH_OUTSIDE_SCOPE` when it is made; `/` or `\` separate names on every
     platform;
   - a name Windows refuses or changes (`CON`, `nul.txt`, a trailing dot or space, a stream
-    `a.csv:s`, a look-alike such as `．．` or `ＣＯＮ`) is `INVALID_NAME`;
+    `a.csv:s`) is `INVALID_NAME`; a character that only looks like a refused one is a
+    name like any other (`会议记录：2026.docx`, `Q＆A？.txt`), and every name is kept composed
+    (Unicode NFC), so `é` typed as `e` and an accent names the same file;
   - a link or junction that leads out of the scope's folder, whenever it was made, is
     `PATH_OUTSIDE_SCOPE` at the use it would redirect: every use resolves the path again;
   - a hard-linked file is not read (`HARD_LINKED_FILE`): its other name may be in another
     tenant's folder.
 
   It reads and writes itself (`open`, `read_bytes`, `read_text`, `write_bytes`,
-  `write_text`, `iterdir`, `mkdir`, `unlink`, `rmdir`, `/`). A write is atomic: staged
+  `write_text`, `iterdir`, `mkdir`, `unlink`, `rmdir`, `/`). `iterdir` lists every entry:
+  one toft can't serve (`a:b` made on POSIX, a name another program wrote decomposed) comes
+  with a `note` saying why, and each use of it is `INVALID_NAME`. A write is atomic: staged
   beside the file, then moved into place with `os.replace`; `open("a")` or `open("r+")` is
   `WRITE_MODE_UNSUPPORTED`. One given to read refuses every write (`PATH_READ_ONLY`), and one
   in personal read from a tenant session refuses with `PERSONAL_READ_ONLY`. `os_path` hands

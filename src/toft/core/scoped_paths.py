@@ -16,6 +16,7 @@ import contextlib
 import errno
 import os
 import stat
+import unicodedata
 from collections.abc import Iterator
 from pathlib import Path
 from typing import IO, Any, Self
@@ -114,7 +115,9 @@ def relative_parts(relative: str) -> tuple[str, ...]:
     scope is PATH_OUTSIDE_SCOPE: one that starts at a root (`/x`, UNC `\\\\host\\share`, a device
     or long form `\\\\?\\C:` or `\\\\.\\CON`), names a drive (`C:\\x`, `C:x`) or holds `..`. A name
     Windows refuses or changes (`name_problem`: a device name, a trailing dot or space, a
-    stream `a.csv:s`, a look-alike) is INVALID_NAME. Neither error repeats what was given."""
+    stream `a.csv:s`) is INVALID_NAME. Neither error repeats what was given. Each name is
+    kept composed (Unicode NFC): `e` and a combining accent is `é`, so two spellings of one
+    name never both exist."""
     if not isinstance(relative, str):
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
@@ -127,19 +130,33 @@ def relative_parts(relative: str) -> tuple[str, ...]:
         raise _outside_scope("the path starts at a root (an absolute, UNC or device path)")
     if len(text) >= 2 and text[1] == ":" and text[0] in _DRIVE_LETTERS:
         raise _outside_scope("the path names a drive")
-    parts = tuple(p for p in text.split("/") if p not in ("", "."))
+    parts = tuple(unicodedata.normalize("NFC", p) for p in text.split("/") if p not in ("", "."))
     if ".." in parts:
         raise _outside_scope("the path climbs out with `..`")
     for part in parts:
         why = name_problem(part)
         if why is not None:
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "INVALID_NAME",
-                f"a name in the path {why}",
-                f"Rename it: {WINDOWS_NAME_RULE}.",
-            )
+            raise _invalid_name(why)
     return parts
+
+
+def _invalid_name(why: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "INVALID_NAME",
+        f"a name in the path {why}",
+        f"Rename it: {WINDOWS_NAME_RULE}.",
+    )
+
+
+def unservable(name: str) -> str | None:
+    """Why toft can't give back `name`, found in a folder, as a path, or None when it can: a
+    name Windows refuses (`a:b`, made on POSIX), or one written decomposed (not NFC) by
+    another program, which toft's own spelling of it would not find."""
+    why = name_problem(name)
+    if why is None and unicodedata.normalize("NFC", name) != name:
+        why = "is not in composed form (NFC), the form toft spells every name in"
+    return why
 
 
 def _within(path: str, folder: str) -> bool:
@@ -184,6 +201,7 @@ class _Guarded:
     anything but the owner can change links under TOFT_HOME."""
 
     __slots__ = ()
+    note: str | None
 
     def _real(self) -> Path:
         raise NotImplementedError
@@ -233,12 +251,18 @@ class _Guarded:
         return os.stat(self._real())
 
     def iterdir(self) -> Iterator[Self]:
-        """The entries of this folder, by name. A name toft could not give back as a path
-        (`name_problem`: `a:b` made by another program on POSIX) is left out: no scoped path
-        can name it."""
+        """The entries of this folder, by name, every one: an entry toft can't serve
+        (`unservable`: `a:b` made on POSIX, a name written decomposed) comes with a `note`
+        saying why, and every use of it is INVALID_NAME, so a listing shows it, never hides
+        it."""
         for entry in sorted(os.listdir(self._real())):
-            if name_problem(entry) is None:
-                yield self._join((entry,))
+            child = self._join((entry,))
+            child.note = unservable(entry)
+            yield child
+
+    def _refuse_unservable(self) -> None:
+        if self.note is not None:
+            raise _invalid_name(self.note)
 
     def open(self, mode: str = "r", *, encoding: str = "utf-8") -> IO[Any]:
         """Open the file to read (`r`, `rb`), or to write it whole (`w`, `wb`): written to a
@@ -425,7 +449,9 @@ class ScopedPath(_Guarded):
     `ReadOnlyPath` too. A ScopedPath has no `__fspath__`: `open(scoped)` fails, so no write
     gets past these checks by accident."""
 
-    __slots__ = ("_folder", "_parts", "_root", "read_only", "relative", "scope", "writable")
+    __slots__ = (
+        "_folder", "_parts", "_root", "note", "read_only", "relative", "scope", "writable"
+    )  # fmt: skip
 
     def __init__(self, *, scope: str, folder: Path, relative: str = "", writable: bool) -> None:
         """For storage only: `folder` is the scope's folder, which storage has placed."""
@@ -437,6 +463,7 @@ class ScopedPath(_Guarded):
         self.relative = "/".join(self._parts)
         self.read_only = isinstance(folder, ReadOnlyPath)
         self.writable = writable and not self.read_only
+        self.note: str | None = None  # why toft can't serve its name (`iterdir`)
         self._real()  # refuses now what a use would refuse
 
     def _join(self, names: tuple[str, ...]) -> ScopedPath:
@@ -445,9 +472,11 @@ class ScopedPath(_Guarded):
         child._parts = (*self._parts, *names)
         child.scope, child.relative = self.scope, "/".join(child._parts)
         child.read_only, child.writable = self.read_only, self.writable
+        child.note = self.note
         return child
 
     def _real(self) -> Path:
+        self._refuse_unservable()
         now = os.path.realpath(self._folder)
         if os.path.normcase(now) != os.path.normcase(self._root):
             raise _outside_scope(
@@ -533,10 +562,11 @@ class OutsidePath(_Guarded):
     included) or above it INSIDE_TOFT_HOME, and a hard-linked file HARD_LINKED_FILE. Errors
     name the param (`label`), never the path."""
 
-    __slots__ = ("_home", "_label", "_own", "_path", "given")
+    __slots__ = ("_home", "_label", "_own", "_path", "given", "note")
 
     def __init__(self, given: str | os.PathLike[str]) -> None:
         self.given = os.fspath(given)
+        self.note: str | None = None  # why toft can't serve its name (`iterdir`)
         self._path: Path | None = None
         self._home, self._own, self._label = Path(), "", "the path"
 
@@ -550,6 +580,7 @@ class OutsidePath(_Guarded):
         return made
 
     def _real(self) -> Path:
+        self._refuse_unservable()
         if self._path is None:
             raise HandlerError(
                 ErrorCategory.INTERNAL,

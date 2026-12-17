@@ -119,13 +119,45 @@ def test_dot_dot_a_root_a_drive_or_unc_is_outside_the_scope(work, given):
         "a.csv::$DATA",
         "a?.csv",
         "a\x00b",
-        "\uff0e\uff0e",  # fullwidth dots
-        "raw\u2215..\u2215x",  # division slashes
-        "\uff23\uff2f\uff2e",  # fullwidth CON
     ],
 )
 def test_a_name_windows_refuses_or_changes_is_an_invalid_name(work, given):
     assert not echoes(given, refused("INVALID_NAME", scoped, work, given))
+
+
+@pytest.mark.parametrize("name", ["会议记录：2026.docx", "Q＆A？.txt", "．．", "ＣＯＮ", "a∕b"])
+def test_a_name_that_only_looks_like_a_refused_one_is_served(work, name):
+    path = scoped(work, f"raw/{name}")
+    path.write_text("kept")
+    assert path.read_text() == "kept" and name in os.listdir(work / "raw")
+    entries = list(scoped(work, "raw").iterdir())
+    assert sorted(p.name for p in entries) == sorted(["a.csv", name])
+    assert all(p.note is None for p in entries)
+
+
+def test_names_are_kept_composed_so_two_spellings_of_one_never_both_exist(work):
+    decomposed, composed = "cafe\u0301.txt", "caf\u00e9.txt"
+    assert relative_parts(f"raw/{decomposed}") == ("raw", composed)
+    scoped(work, f"raw/{decomposed}").write_text("one")
+    scoped(work, f"raw/{composed}").write_text("two")
+    assert sorted(os.listdir(work / "raw")) == ["a.csv", composed]
+    assert scoped(work, f"raw/{decomposed}").read_text() == "two"
+
+
+def test_a_listing_shows_every_name_and_notes_one_it_cannot_serve(work):
+    raw = work / "raw"
+    unservable = ["cafe\u0301.txt"]  # written decomposed by another program
+    if sys.platform != "win32":
+        unservable.append("b.csv:stream")  # a name Windows refuses, made on POSIX
+    for name in unservable:
+        (raw / name).write_bytes(b"theirs")
+    entries = {p.name: p for p in scoped(work, "raw").iterdir()}
+    assert sorted(entries) == sorted(["a.csv", *unservable])  # nothing left out
+    assert entries["a.csv"].note is None and entries["a.csv"].read_bytes() == b"id\n1\n"
+    for name in unservable:
+        assert entries[name].note
+        e = refused("INVALID_NAME", entries[name].read_bytes)
+        assert name not in e.message + e.hint
 
 
 def test_a_link_inside_the_scope_that_stays_inside_is_followed(work, link, link_kind):

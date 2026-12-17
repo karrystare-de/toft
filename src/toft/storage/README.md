@@ -79,7 +79,8 @@ The relative path takes `/` or `\` between names. It refuses, with `PATH_OUTSIDE
 - a scope whose own folder, or a group above it, is a link that leads elsewhere.
 
 A name Windows refuses or changes (`CON`, `nul.txt`, `a.csv.`, `a.csv `, a stream
-`a.csv:s`, a look-alike `．．` or `ＣＯＮ`) is `INVALID_NAME`. Neither error repeats the path.
+`a.csv:s`) is `INVALID_NAME`. Neither error repeats the path. Names are kept composed
+(Unicode NFC): `café` typed with a combining accent names the same file as `café`.
 
 A path may write only when it was asked for with `write=True`, which storage grants only to
 the scope's **owner**: a module in its own scope, the dataset module in a lake, and you, at

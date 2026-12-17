@@ -5,7 +5,6 @@ A file or folder name follows Windows' rule (`name_problem`, `WINDOWS_NAME_RULE`
 from __future__ import annotations
 
 import re
-import unicodedata
 
 from toft.core.errors import ErrorCategory, HandlerError
 
@@ -37,13 +36,9 @@ MAX_NAME_BYTES = 255  # file systems limit a name's bytes, not its characters
 # what no file or folder name may hold: what Windows forbids, both separators, control
 # characters, and a lone surrogate (no file system's text)
 _FORBIDDEN = re.compile(r'[\\/<>:"|?*\x00-\x1f\x7f\ud800-\udfff]')
-# Slashes that are not `/` or `\\` and that NFKC leaves alone, but that a conversion to a
-# Windows code page ("best fit") turns into one: a name holding one could become a path.
-_SLASH_LOOK_ALIKES = frozenset("\u2044\u2215\u2216\u29f5\u29f8\u29f9\ufe68")
 # Windows' rule for a file or folder name, in the one wording every hint gives it
 WINDOWS_NAME_RULE = (
-    'no / \\ < > : " | ? * or control characters, nor a look-alike of one, of a dot or of a '
-    "reserved name (a fullwidth or division slash), no dot or space at the end, none of "
+    'no / \\ < > : " | ? * or control characters, no dot or space at the end, none of '
     f"{RESERVED_TEXT} (in any case, with any extension), and at most {MAX_NAME_BYTES} bytes"
 )
 
@@ -71,22 +66,8 @@ def is_reserved(segment: str) -> bool:
 
 def name_problem(name: str) -> str | None:
     """Why `name` cannot be a file or folder name as it is on every platform (Windows would
-    refuse it, or change it: a trailing dot or space is dropped), or None when it can. A
-    look-alike counts as what it looks like: a character that NFKC or a conversion to a Windows
-    code page reads as a separator, a dot, a colon or a letter of a device name (`．．`,
-    `a∕b`, `ＣＯＮ`), so no system that converts the name can make it a path. The reason never
-    holds the name: what was typed may be anything."""
-    problem = _plain_problem(name)
-    if problem is not None:
-        return problem
-    folded = unicodedata.normalize("NFKC", name)
-    if _SLASH_LOOK_ALIKES.intersection(name) or (folded != name and _plain_problem(folded)):
-        return "holds a look-alike of a separator, a dot or a reserved name"
-    return None
-
-
-def _plain_problem(name: str) -> str | None:
-    """`name_problem` for the characters as they are, look-alikes left aside."""
+    refuse it, or change it: a trailing dot or space is dropped), or None when it can. The
+    reason never holds the name: what was typed may be anything."""
     if name in ("", ".", ".."):
         return "is empty" if not name else "is `.` or `..`"
     if _FORBIDDEN.search(name):
