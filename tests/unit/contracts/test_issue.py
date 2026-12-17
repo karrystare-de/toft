@@ -1,0 +1,73 @@
+"""toft.contracts.issue: one warning or error in a result."""
+
+from __future__ import annotations
+
+import pytest
+
+from toft.contracts import ErrorCategory, Issue
+from toft.core.errors import HandlerError
+
+
+def test_an_issue_round_trips_through_its_dict():
+    issue = Issue(
+        "TABLE_NOT_FOUND",
+        "no table of that name",
+        "Did you mean `orders`?",
+        ErrorCategory.NOT_FOUND,
+    )
+
+    data = issue.to_dict()
+
+    assert data == {
+        "code": "TABLE_NOT_FOUND",
+        "message": "no table of that name",
+        "hint": "Did you mean `orders`?",
+        "category": "NOT_FOUND",
+    }
+    assert Issue.from_dict(data) == issue
+
+
+def test_a_warning_without_hint_or_category_round_trips_without_them():
+    warning = Issue("EFFECTS_SKIPPED", "2 effects were not applied")
+
+    assert warning.to_dict() == {"code": "EFFECTS_SKIPPED", "message": "2 effects were not applied"}
+    assert Issue.from_dict(warning.to_dict()) == warning
+
+
+def test_an_issue_is_made_from_a_handler_error():
+    error = HandlerError(
+        ErrorCategory.CONFLICT, "TENANT_EXISTS", "that tenant exists", hint="Pick another name."
+    )
+
+    assert Issue.from_error(error) == Issue(
+        "TENANT_EXISTS", "that tenant exists", "Pick another name.", ErrorCategory.CONFLICT
+    )
+
+
+def test_the_reader_ignores_a_field_it_does_not_know():
+    data = {"code": "X", "message": "m", "category": "INTERNAL", "added_later": {"any": 1}}
+
+    assert Issue.from_dict(data) == Issue("X", "m", None, ErrorCategory.INTERNAL)
+
+
+@pytest.mark.parametrize(
+    ("data", "said"),
+    [
+        ("not an object", "expected an object"),
+        ({"message": "m"}, "missing `code`"),
+        ({"code": "X"}, "missing `message`"),
+        ({"code": 7, "message": "m"}, "`code` has the wrong type"),
+        ({"code": "X", "message": "m", "hint": True}, "`hint` has the wrong type"),
+        ({"code": "X", "message": "m", "category": "SECRET-MARKER"}, "unknown category"),
+    ],
+)
+def test_a_malformed_issue_is_an_invalid_contract_that_echoes_no_value(data, said):
+    with pytest.raises(HandlerError) as caught:
+        Issue.from_dict(data, "result.errors[0]")
+
+    error = caught.value
+    assert error.code == "INVALID_CONTRACT"
+    assert error.category is ErrorCategory.INVALID_INPUT
+    assert error.message.startswith("result.errors[0]: ") and said in error.message
+    assert error.hint
+    assert "SECRET-MARKER" not in f"{error.message} {error.hint}"
