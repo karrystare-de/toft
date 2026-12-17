@@ -40,24 +40,28 @@ else:
     def link(at):
         os.symlink(outside, at, target_is_directory=True)
     unlink = os.unlink
-current, named, stop = [None], threading.Event(), threading.Event()
+current, fresh, stop = [None], threading.Event(), threading.Event()
 def follow():  # each line names the temp scope to swap from now on; the end of input: stop
     for line in sys.stdin.buffer:
         current[0] = Path(line.decode("utf-8").rstrip("\\r\\n"))
-        named.set()
+        fresh.set()
     stop.set()
-    named.set()
+    fresh.set()
 threading.Thread(target=follow, daemon=True).start()
-named.wait()
+fresh.wait()
 swaps, told = 0, None
 while not stop.is_set():
+    fresh.clear()  # before reading it: a temp scope named after this sets it again
     scope = current[0]
     target = scope / "sub" if level == "sub" else scope
     parked = target.with_name(target.name + ".parked")
     try:
         os.rename(target, parked)
+    except FileNotFoundError:
+        fresh.wait()  # gone: nothing to swap until the next temp scope is named
+        continue
     except OSError:
-        continue  # gone already, or held: the next one
+        continue  # held: again
     try:
         link(target)
         unlink(target)
