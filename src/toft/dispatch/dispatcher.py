@@ -10,7 +10,9 @@
 - A handler reaches another module only by child dispatch (`HandlerContext.dispatch`): the
   child runs on this Dispatcher and tenant, with `caller` set to the handler's module and
   `parent_run_id` to its run. A `child_only` operation called at the top level is CHILD_ONLY.
-- An archived tenant refuses every S1 and S2 operation (TENANT_ARCHIVED), a child's too.
+- An operation needs a tenant unless it says otherwise (`needs_tenant`): without one it is
+  TENANT_REQUIRED, and an archived tenant refuses it at S1 and S2 (TENANT_ARCHIVED), a
+  child's too.
 - A `runs_in="runtime"` operation has its params built and its run recorded as any call,
   then goes to the executor that one module provides (`ModuleSpec.executor`) instead of to
   its handler; without one it is refused with NO_EXECUTOR.
@@ -37,6 +39,7 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.params import GLOBAL_FLAG_NAMES, global_flag_clashes, parse, sanitize
+from toft.core.tenant import tenant_required
 from toft.dispatch.executor import Executor, RuntimeCall
 from toft.dispatch.handler import (
     Handler,
@@ -330,7 +333,9 @@ class Dispatcher:
         cls = self._ops.get(operation)
         if cls is None:
             raise self._unknown(operation)
-        if self.tenant is not None and self.tenant.archived and cls.safety_tier != "S0":
+        if cls.needs_tenant and self.tenant is None:
+            raise tenant_required()  # the tenant list is not read: a damaged one is not this call's
+        if cls.needs_tenant and self.tenant.archived and cls.safety_tier != "S0":
             raise tenant_archived(self.tenant.name, operation)
         if depth > MAX_DEPTH:
             raise _internal(
