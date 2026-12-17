@@ -952,7 +952,10 @@ RULES: tuple[Rule, ...] = (
         "NO_PERMISSION",
         EXIT_AUTH,
         "This identity may not use the warehouse or cluster.",
-        "Ask for CAN USE on the SQL warehouse (or CAN ATTACH TO on the cluster).",
+        (
+            "Ask for CAN USE on the SQL warehouse (or CAN ATTACH TO on the cluster) that "
+            "DATABRICKS_HTTP_PATH names."
+        ),
     ),
     (
         r"\b404\b|RESOURCE_DOES_NOT_EXIST|does not exist.*(warehouse|endpoint|cluster)|"
@@ -981,7 +984,7 @@ RULES: tuple[Rule, ...] = (
         "IP_BLOCKED",
         EXIT_AUTH,
         "The workspace IP access list blocks this client.",
-        "Ask the workspace admin to allow this machine's public IP.",
+        "Ask the admin of the workspace in DATABRICKS_HOST to allow this machine's public IP.",
     ),
     (
         r"TEMPORARILY_UNAVAILABLE|\b(502|503)\b|is starting|Retry-After",
@@ -995,7 +998,7 @@ RULES: tuple[Rule, ...] = (
         "CANNOT_CONNECT",
         EXIT_FAILED,
         "Could not reach the workspace.",
-        NETWORK_HINT,
+        "Check DATABRICKS_HOST, and whether a firewall, proxy or VPN blocks the connection.",
     ),
 )
 DENIED = (

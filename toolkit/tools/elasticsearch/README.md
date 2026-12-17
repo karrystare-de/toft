@@ -121,7 +121,7 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 |---|---|---|---|
 | `TLS_FAILED` | 2 | The TLS connection failed. | Check http:// or https:// in ES_URL, and ES_CA. |
 | `NOT_HTTP` | 2 | The server did not answer HTTP. | Check the port (9200 is REST; 9300 is the transport port) and http/https in ES_URL. |
-| `CANNOT_CONNECT` | 1 | Could not connect to the server. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
+| `CANNOT_CONNECT` | 1 | Could not connect to the server. | Check ES_URL (or ES_CLOUD_ID), and whether a firewall, proxy or VPN blocks the connection. |
 
 Network, TLS and setup errors every tool shares:
 

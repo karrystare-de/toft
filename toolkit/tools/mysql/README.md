@@ -119,19 +119,19 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
-| `ACCOUNT_LOCKED` | 3 | The account is locked. | Ask the DBA to unlock it. |
-| `PASSWORD_EXPIRED` | 3 | The password has expired. | Ask the DBA to reset it. |
+| `ACCOUNT_LOCKED` | 3 | The account is locked. | Ask the DBA to unlock MYSQL_USER. |
+| `PASSWORD_EXPIRED` | 3 | The password has expired. | Ask the DBA to reset the password of MYSQL_USER, then update MYSQL_PASSWORD. |
 | `NO_DB_ACCESS` | 3 | The user may not use this database. | Check MYSQL_DATABASE, or ask for a grant on it. |
 | `AUTH_FAILED` | 3 | Wrong user name or password (or the user is not allowed from this host). | Check MYSQL_USER and MYSQL_PASSWORD (quote the password if it has # or spaces). |
-| `HOST_NOT_ALLOWED` | 3 | The server does not allow this user from this client host. | Ask the DBA for an account 'user'@'this-host' (or '%'). |
+| `HOST_NOT_ALLOWED` | 3 | The server does not allow this user from this client host. | Ask the DBA for an account 'MYSQL_USER'@'this-host' (or '%'). |
 | `NO_DATABASE` | 2 | The database does not exist. | Check MYSQL_DATABASE, or leave it empty. |
 | `NEEDS_TLS` | 2 | The server accepts only TLS connections. | Set MYSQL_SSL=on (or verify with MYSQL_SSL_CA). |
-| `AUTH_PLUGIN` | 4 | The server uses an authentication plugin this driver lacks. | Ask the DBA for a mysql_native_password or caching_sha2_password account. |
+| `AUTH_PLUGIN` | 4 | The server uses an authentication plugin this driver lacks. | Ask the DBA to give MYSQL_USER mysql_native_password or caching_sha2_password; for caching_sha2_password over a plain connection, set MYSQL_SSL=on. |
 | `NEEDS_CRYPTO` | 4 | caching_sha2_password over plain TCP needs RSA support. | Run with `uv run mysql.py` (installs cryptography), or set MYSQL_SSL=on. |
-| `TOO_MANY` | 1 | The server has no free connection slots. | Try again later or ask the DBA. |
-| `HOST_BLOCKED` | 1 | The server has blocked this client host after too many failed connections. | Ask the DBA to run FLUSH HOSTS. |
+| `TOO_MANY` | 1 | The server has no free connection slots. | Try again later, or ask the DBA to raise max_connections on MYSQL_HOST. |
+| `HOST_BLOCKED` | 1 | The server has blocked this client host after too many failed connections. | Ask the DBA to run FLUSH HOSTS on MYSQL_HOST. |
 | `DNS_FAILED` | 1 | The host name could not be resolved. | Check MYSQL_HOST. |
-| `CANNOT_CONNECT` | 1 | Could not connect to the server. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
+| `CANNOT_CONNECT` | 1 | Could not connect to the server. | Check MYSQL_HOST and MYSQL_PORT, and whether a firewall, proxy or VPN blocks the connection. |
 | `CONNECTION_LOST` | 1 | The server closed the connection during login. | A TLS mismatch, a proxy or a firewall can do this. Check MYSQL_SSL and the port. |
 
 Network, TLS and setup errors every tool shares:

@@ -126,13 +126,13 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 |---|---|---|---|
 | `AUTH_FAILED` | 3 | Wrong user name or password. | Check REDSHIFT_USER and REDSHIFT_PASSWORD. |
 | `NO_AWS_CREDENTIALS` | 2 | No AWS credentials were found for the IAM login. | Set REDSHIFT_PROFILE, or REDSHIFT_ACCESS_KEY_ID and REDSHIFT_SECRET_ACCESS_KEY. |
-| `IAM_DENIED` | 3 | AWS IAM refused to issue database credentials. | The IAM identity needs redshift:GetClusterCredentials (or redshift-serverless:GetCredentials) for this user and database. |
+| `IAM_DENIED` | 3 | AWS IAM refused to issue database credentials. | With REDSHIFT_AUTH=iam the IAM identity needs redshift:GetClusterCredentials (or redshift-serverless:GetCredentials) for REDSHIFT_USER and REDSHIFT_DATABASE. |
 | `AWS_KEYS_REJECTED` | 3 | AWS rejected the access keys or session token. | Check REDSHIFT_ACCESS_KEY_ID, REDSHIFT_SECRET_ACCESS_KEY and REDSHIFT_SESSION_TOKEN. |
 | `NO_CLUSTER` | 2 | The cluster or workgroup was not found in this region. | Check REDSHIFT_CLUSTER_ID / REDSHIFT_WORKGROUP and REDSHIFT_REGION. |
 | `NO_DATABASE` | 2 | The database does not exist. | Check REDSHIFT_DATABASE. |
 | `HBA_REJECTED` | 3 | The cluster does not allow this connection. | Check the user and REDSHIFT_SSLMODE. |
 | `TLS_FAILED` | 2 | The TLS connection failed. | Check REDSHIFT_HOST (use the endpoint name for verify-full) and REDSHIFT_SSLMODE. |
-| `CANNOT_CONNECT` | 1 | Could not connect to the endpoint. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. The cluster must be publicly accessible, or reached over VPN/peering, and its security group must allow this client. |
+| `CANNOT_CONNECT` | 1 | Could not connect to the endpoint. | Check REDSHIFT_HOST and REDSHIFT_PORT, and whether a firewall, proxy or VPN blocks the connection. The cluster must be publicly accessible, or reached over VPN/peering, and its security group must allow this client. |
 
 Network, TLS and setup errors every tool shares:
 

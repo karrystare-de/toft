@@ -125,22 +125,22 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
-| `ORA-01017` | 3 | Wrong user name or password. | Check case and special characters in .env; quote the password if it has # or spaces. |
-| `ORA-28000` | 3 | The account is locked. | Ask the DBA to unlock it. |
-| `ORA-28001` | 3 | The password has expired. | Ask the DBA to reset it. |
-| `ORA-01045` | 3 | The account lacks the CREATE SESSION privilege. | Ask the DBA to grant CREATE SESSION. |
+| `ORA-01017` | 3 | Wrong user name or password. | Check ORACLE_USER and ORACLE_PASSWORD: case and special characters; quote the password in .env if it has # or spaces. |
+| `ORA-28000` | 3 | The account is locked. | Ask the DBA to unlock ORACLE_USER. |
+| `ORA-28001` | 3 | The password has expired. | Ask the DBA to reset the password of ORACLE_USER, then update ORACLE_PASSWORD. |
+| `ORA-01045` | 3 | The account lacks the CREATE SESSION privilege. | Ask the DBA to grant CREATE SESSION to ORACLE_USER. |
 | `ORA-12514` | 2 | The listener does not know this service name. | Check ORACLE_SERVICE, or set ORACLE_SID if it is a SID. |
 | `DPY-6001` | 2 | The listener does not know this service name. | Check ORACLE_SERVICE, or set ORACLE_SID if it is a SID. |
 | `ORA-12505` | 2 | The listener does not know this SID. | Try ORACLE_SERVICE instead of ORACLE_SID. |
 | `ORA-12154` | 2 | The connect identifier could not be resolved. | Check the alias, and set ORACLE_CONFIG_DIR to the folder with tnsnames.ora. |
 | `DPY-4027` | 2 | The connect identifier could not be resolved. | Check the alias, and set ORACLE_CONFIG_DIR to the folder with tnsnames.ora. |
 | `DPY-4026` | 2 | tnsnames.ora was not found. | Set ORACLE_CONFIG_DIR to the folder with tnsnames.ora. |
-| `ORA-12541` | 1 | No listener at this host and port. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
-| `DPY-6005` | 1 | Could not connect to the database. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
-| `DPY-6000` | 1 | The listener refused the connection. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
-| `ORA-12170` | 1 | The connection timed out. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
-| `ORA-12543` | 1 | The destination host is unreachable. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
-| `DPY-4011` | 1 | The database or network closed the connection. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
+| `ORA-12541` | 1 | No listener at this host and port. | Check ORACLE_HOST and ORACLE_PORT (or ORACLE_DSN), and whether a firewall, proxy or VPN blocks the connection. |
+| `DPY-6005` | 1 | Could not connect to the database. | Check ORACLE_HOST and ORACLE_PORT (or ORACLE_DSN), and whether a firewall, proxy or VPN blocks the connection. |
+| `DPY-6000` | 1 | The listener refused the connection. | Check ORACLE_HOST and ORACLE_PORT (or ORACLE_DSN), and whether a firewall, proxy or VPN blocks the connection. |
+| `ORA-12170` | 1 | The connection timed out. | Check ORACLE_HOST and ORACLE_PORT (or ORACLE_DSN), and whether a firewall, proxy or VPN blocks the connection. |
+| `ORA-12543` | 1 | The destination host is unreachable. | Check ORACLE_HOST and ORACLE_PORT (or ORACLE_DSN), and whether a firewall, proxy or VPN blocks the connection. |
+| `DPY-4011` | 1 | The database or network closed the connection. | Check ORACLE_HOST and ORACLE_PORT (or ORACLE_DSN), and whether a firewall, proxy or VPN blocks the connection. |
 | `DPY-3010` | 4 | This database version is too old for thin mode (needs 12.1+). | Set ORACLE_MODE=thick and install Oracle Instant Client (ORACLE_CLIENT_LIB_DIR). |
 | `DPY-3001` | 4 | The server requires native network encryption or checksumming. | Set ORACLE_MODE=thick and install Oracle Instant Client (ORACLE_CLIENT_LIB_DIR). |
 | `DPY-3015` | 4 | The account uses a 10G password verifier, which thin mode cannot use. | Set ORACLE_MODE=thick and install Oracle Instant Client (ORACLE_CLIENT_LIB_DIR). Or ask the DBA to reset the password. |

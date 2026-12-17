@@ -947,14 +947,17 @@ RULES: tuple[Rule, ...] = (
         "LOCKED_OUT",
         EXIT_AUTH,
         "Too many failed logins; the server is refusing logins for a while.",
-        "Wait a few seconds and check the password before trying again.",
+        "Wait a few seconds and check NEO4J_PASSWORD before trying again.",
     ),
     (
         r"CredentialsExpired|credentials have expired|change the password",
         "PASSWORD_EXPIRED",
         EXIT_AUTH,
         "The password has expired and must be changed first.",
-        "Change it in Neo4j Browser or with ALTER CURRENT USER SET PASSWORD.",
+        (
+            "Change the password of NEO4J_USER in Neo4j Browser or with ALTER CURRENT USER SET "
+            "PASSWORD, then update NEO4J_PASSWORD."
+        ),
     ),
     (
         r"DatabaseNotFound|database does not exist|Graph not found",
@@ -968,7 +971,7 @@ RULES: tuple[Rule, ...] = (
         "ACCESS_DENIED",
         EXIT_AUTH,
         "The user may not do this.",
-        "Ask for a role that allows it.",
+        "Ask for a role for NEO4J_USER that allows it, or set NEO4J_DATABASE to one it may use.",
     ),
     (
         r"SSLCertVerificationError|CERTIFICATE_VERIFY_FAILED|SSL",
@@ -982,7 +985,7 @@ RULES: tuple[Rule, ...] = (
         "CANNOT_CONNECT",
         EXIT_FAILED,
         "Could not reach a Neo4j server.",
-        NETWORK_HINT,
+        "Check NEO4J_URI, and whether a firewall, proxy or VPN blocks the connection.",
     ),
 )
 DENIED = (r"Forbidden", r"not allowed", r"Unsupported administration command", r"Enterprise")

@@ -947,7 +947,11 @@ RULES: tuple[Rule, ...] = (
         "CREDENTIALS_REJECTED",
         EXIT_AUTH,
         "Google rejected the credentials.",
-        "The key may be deleted or disabled, or the machine clock is wrong. Create a new key.",
+        (
+            "The key in BIGQUERY_CREDENTIALS may be deleted or disabled, or the machine clock is "
+            "wrong. Create a new key, or leave BIGQUERY_CREDENTIALS empty to use Application "
+            "Default Credentials."
+        ),
     ),
     (
         r"MalformedError|Service account info was not in the expected format|"
@@ -969,7 +973,10 @@ RULES: tuple[Rule, ...] = (
         "NO_BILLING",
         EXIT_SETTINGS,
         "The project has no billing account, so it cannot run query jobs.",
-        "Use a project with billing (or the BigQuery sandbox limits).",
+        (
+            "Set BIGQUERY_PROJECT to a project with billing (or stay within the BigQuery sandbox "
+            "limits)."
+        ),
     ),
     (
         r"bigquery\.jobs\.create|User does not have .*permission|403 .*Access Denied|"
@@ -991,9 +998,11 @@ RULES: tuple[Rule, ...] = (
         "CANNOT_CONNECT",
         EXIT_FAILED,
         "Could not reach Google APIs.",
-        NETWORK_HINT
-        + " BigQuery needs HTTPS to bigquery.googleapis.com and oauth2.googleapis.com; "
-        "set HTTPS_PROXY if the machine uses a proxy.",
+        (
+            "BigQuery needs HTTPS to bigquery.googleapis.com and oauth2.googleapis.com: check "
+            "whether a firewall, proxy or VPN blocks it, set HTTPS_PROXY if the machine uses a "
+            "proxy, or raise BIGQUERY_TIMEOUT on a slow link."
+        ),
     ),
 )
 DENIED = (r"403", r"PermissionDenied", r"Forbidden", r"Access Denied")

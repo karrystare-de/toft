@@ -128,7 +128,7 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 | `NO_KEYSPACE` | 2 | The keyspace does not exist. | Check CASSANDRA_KEYSPACE. |
 | `BAD_BUNDLE` | 2 | The secure connect bundle could not be read. | Download the bundle again from Astra and point CASSANDRA_BUNDLE at the zip. |
 | `TLS_FAILED` | 2 | The TLS connection failed. | Check CASSANDRA_SSL and CASSANDRA_CA, or whether the node expects TLS at all. |
-| `CANNOT_CONNECT` | 1 | No Cassandra node answered. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
+| `CANNOT_CONNECT` | 1 | No Cassandra node answered. | Check CASSANDRA_HOST and CASSANDRA_PORT, and whether a firewall, proxy or VPN blocks the connection. |
 
 Network, TLS and setup errors every tool shares:
 

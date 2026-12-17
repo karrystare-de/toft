@@ -941,7 +941,10 @@ RULES: tuple[Rule, ...] = (
         "FIREWALL",
         EXIT_AUTH,
         "The account firewall blocks this client IP.",
-        "Ask the admin to add this IP (or network) to the account's networking rules.",
+        (
+            "Ask the admin to add this IP (or network) to the networking rules of the account in "
+            "COSMOS_URL."
+        ),
     ),
     (
         r"Status code: 401|authorization token can't serve|Unauthorized|"
@@ -964,8 +967,10 @@ RULES: tuple[Rule, ...] = (
         "ACCESS_DENIED",
         EXIT_AUTH,
         "The identity may not do this.",
-        "Entra ID needs a Cosmos DB data-plane role (e.g. Built-in Data Reader); local keys "
-        "may be disabled on the account.",
+        (
+            "With COSMOS_AUTH=entra the identity needs a Cosmos DB data-plane role (e.g. Built-in "
+            "Data Reader); local keys (COSMOS_KEY) may be disabled on the account."
+        ),
     ),
     (
         r"Status code: 404|NotFound|Resource Not Found",
@@ -980,7 +985,7 @@ RULES: tuple[Rule, ...] = (
         "CANNOT_CONNECT",
         EXIT_FAILED,
         "Could not reach the account endpoint.",
-        NETWORK_HINT,
+        "Check COSMOS_URL, and whether a firewall, proxy or VPN blocks the connection.",
     ),
 )
 DENIED = (r"Status code: 403", r"Forbidden", r"RBAC")

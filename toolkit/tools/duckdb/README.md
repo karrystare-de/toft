@@ -114,9 +114,9 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 |---|---|---|---|
 | `LOCKED` | 1 | Another process has the database open for writing. | Close the other process, or keep DUCKDB_READ_ONLY=1 and try again. |
 | `NOT_A_DATABASE` | 2 | The file is not a DuckDB database. | Check DUCKDB_PATH. |
-| `STORAGE_VERSION` | 4 | The file was written by a DuckDB version this driver cannot read. | Pin the duckdb version in pyproject.toml to the one that wrote the file. |
+| `STORAGE_VERSION` | 4 | The file was written by a DuckDB version this driver cannot read. | Pin the duckdb version in pyproject.toml to the one that wrote DUCKDB_PATH. |
 | `MOTHERDUCK_AUTH` | 3 | MotherDuck refused the token. | Check DUCKDB_MOTHERDUCK_TOKEN. |
-| `EXTENSION` | 1 | A DuckDB extension could not be loaded (MotherDuck needs to download one). | MotherDuck needs internet access from this machine. |
+| `EXTENSION` | 1 | A DuckDB extension could not be loaded (MotherDuck needs to download one). | An md: DUCKDB_PATH (MotherDuck) needs internet access from this machine; check DUCKDB_PATH and DUCKDB_MOTHERDUCK_TOKEN. |
 | `NO_ACCESS` | 3 | This account may not open the file in this mode. | Check the file and folder permissions, or keep DUCKDB_READ_ONLY=1. |
 
 Network, TLS and setup errors every tool shares:

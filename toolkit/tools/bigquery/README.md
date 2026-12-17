@@ -110,13 +110,13 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
 | `NO_CREDENTIALS` | 2 | No Google credentials were found. | Set BIGQUERY_CREDENTIALS to a service account key, or run `gcloud auth application-default login`. |
-| `CREDENTIALS_REJECTED` | 3 | Google rejected the credentials. | The key may be deleted or disabled, or the machine clock is wrong. Create a new key. |
+| `CREDENTIALS_REJECTED` | 3 | Google rejected the credentials. | The key in BIGQUERY_CREDENTIALS may be deleted or disabled, or the machine clock is wrong. Create a new key, or leave BIGQUERY_CREDENTIALS empty to use Application Default Credentials. |
 | `BAD_KEY_FILE` | 2 | The credentials file is not a valid service account key. | Check BIGQUERY_CREDENTIALS (a JSON key downloaded from IAM > Service accounts). |
 | `API_DISABLED` | 2 | The BigQuery API is not enabled in this project. | Enable bigquery.googleapis.com in the project, or use another BIGQUERY_PROJECT. |
-| `NO_BILLING` | 2 | The project has no billing account, so it cannot run query jobs. | Use a project with billing (or the BigQuery sandbox limits). |
+| `NO_BILLING` | 2 | The project has no billing account, so it cannot run query jobs. | Set BIGQUERY_PROJECT to a project with billing (or stay within the BigQuery sandbox limits). |
 | `NO_PERMISSION` | 3 | This identity may not run query jobs in the project. | Grant roles/bigquery.jobUser (or bigquery.user) on BIGQUERY_PROJECT. |
 | `NO_PROJECT` | 2 | The project was not found. | Check BIGQUERY_PROJECT (the project ID, not its name). |
-| `CANNOT_CONNECT` | 1 | Could not reach Google APIs. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. BigQuery needs HTTPS to bigquery.googleapis.com and oauth2.googleapis.com; set HTTPS_PROXY if the machine uses a proxy. |
+| `CANNOT_CONNECT` | 1 | Could not reach Google APIs. | BigQuery needs HTTPS to bigquery.googleapis.com and oauth2.googleapis.com: check whether a firewall, proxy or VPN blocks it, set HTTPS_PROXY if the machine uses a proxy, or raise BIGQUERY_TIMEOUT on a slow link. |
 
 Network, TLS and setup errors every tool shares:
 

@@ -952,7 +952,7 @@ RULES: tuple[Rule, ...] = (
         "STORAGE_VERSION",
         EXIT_DRIVER,
         "The file was written by a DuckDB version this driver cannot read.",
-        "Pin the duckdb version in pyproject.toml to the one that wrote the file.",
+        "Pin the duckdb version in pyproject.toml to the one that wrote DUCKDB_PATH.",
     ),
     (
         r"motherduck.*token|invalid token|Unauthenticated",
@@ -966,7 +966,10 @@ RULES: tuple[Rule, ...] = (
         "EXTENSION",
         EXIT_FAILED,
         "A DuckDB extension could not be loaded (MotherDuck needs to download one).",
-        "MotherDuck needs internet access from this machine.",
+        (
+            "An md: DUCKDB_PATH (MotherDuck) needs internet access from this machine; check "
+            "DUCKDB_PATH and DUCKDB_MOTHERDUCK_TOKEN."
+        ),
     ),
     (
         r"Permission denied|Read-only file system",

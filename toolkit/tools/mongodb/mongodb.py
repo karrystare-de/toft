@@ -983,7 +983,10 @@ RULES: tuple[Rule, ...] = (
         "CANNOT_CONNECT",
         EXIT_FAILED,
         "Could not reach a MongoDB server.",
-        NETWORK_HINT,
+        (
+            "Check MONGO_URI (or MONGO_HOST and MONGO_PORT), and whether a firewall, proxy or VPN "
+            "blocks the connection."
+        ),
     ),
 )
 MAX_ACTIONS = 12  # actions printed per privileged resource

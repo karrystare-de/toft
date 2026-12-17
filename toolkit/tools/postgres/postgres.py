@@ -959,14 +959,14 @@ RULES: tuple[Rule, ...] = (
         "HBA_REJECTED",
         EXIT_AUTH,
         "The server's pg_hba.conf does not allow this host, user and database.",
-        "Ask the DBA to add a pg_hba.conf line for this client, user and database.",
+        "Ask the DBA to add a pg_hba.conf line for this client, PG_USER and PG_DATABASE.",
     ),
     (
         r"pg_hba\.conf rejects",
         "HBA_REJECTED",
         EXIT_AUTH,
         "The server's pg_hba.conf rejects this connection.",
-        "Ask the DBA to add a pg_hba.conf line for this client, user and database.",
+        "Ask the DBA to add a pg_hba.conf line for this client, PG_USER and PG_DATABASE.",
     ),
     (
         r"database \S+ does not exist|3D000",
@@ -981,7 +981,7 @@ RULES: tuple[Rule, ...] = (
         "NO_CONNECT",
         EXIT_AUTH,
         "The user may not connect to this database.",
-        "Ask the DBA for LOGIN and CONNECT on the database.",
+        "Ask the DBA for LOGIN for PG_USER and CONNECT on PG_DATABASE.",
     ),
     (
         r"server does not support SSL|SSL is not enabled",
@@ -1009,21 +1009,24 @@ RULES: tuple[Rule, ...] = (
         "TOO_MANY",
         EXIT_FAILED,
         "The server has no free connection slots.",
-        "Try again later or ask the DBA.",
+        "Try again later, or ask the DBA to raise max_connections on PG_HOST.",
     ),
     (
         r"starting up|shutting down|in recovery mode|57P03",
         "NOT_READY",
         EXIT_FAILED,
         "The server is not accepting connections right now.",
-        "Try again in a minute.",
+        "Try again in a minute, or set PG_HOST to another server.",
     ),
     (
         r"GSSAPI|Kerberos|SSPI",
         "NEEDS_KERBEROS",
         EXIT_DRIVER,
         "The server asks for Kerberos (GSSAPI), which this check does not set up.",
-        "Ask the DBA for a password login, or run kinit on a machine with libpq GSSAPI.",
+        (
+            "Ask the DBA for a password login for PG_USER, or run kinit on a machine with libpq "
+            "GSSAPI."
+        ),
     ),
     (
         r"invalid connection option|invalid dsn|missing \"=\"|invalid URI",
@@ -1037,7 +1040,7 @@ RULES: tuple[Rule, ...] = (
         "TCP_REFUSED",
         EXIT_FAILED,
         "The connection was refused.",
-        NETWORK_HINT,
+        "Check PG_HOST and PG_PORT, and whether a firewall, proxy or VPN blocks the connection.",
     ),
 )
 DENIED = (

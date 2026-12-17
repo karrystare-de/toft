@@ -121,7 +121,7 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 |---|---|---|---|
 | `TLS_FAILED` | 2 | The TLS connection failed. | Check http:// or https:// in INFLUX_URL, and INFLUX_CA. |
 | `NOT_HTTP` | 2 | The server did not answer HTTP. | Check the port (8086 for 1.x and 2.x, 8181 for 3.x) and http/https in INFLUX_URL. |
-| `CANNOT_CONNECT` | 1 | Could not connect to the server. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
+| `CANNOT_CONNECT` | 1 | Could not connect to the server. | Check INFLUX_URL, and whether a firewall, proxy or VPN blocks the connection. |
 
 Network, TLS and setup errors every tool shares:
 

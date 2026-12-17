@@ -57,6 +57,8 @@ def kit_problems(folder: Path, kind: Kind, *, toolkit_readme: str) -> list[str]:
     found += run_problems(script, kind)
     if kind is Kind.UTILITY:
         found += error_table_problems(script)
+    else:
+        found += hint_problems(script, folder / ".env")
     return found
 
 
@@ -190,6 +192,27 @@ def run_problems(script: Path, kind: Kind) -> list[str]:
         if ran.returncode != 2:
             found.append(f"a run with the shipped .env exits {ran.returncode}, not 2")
     return found
+
+
+def rule_hints(module: object) -> list[tuple[str, str]]:
+    """(code, hint) of each row of a tool's error table: ``RULES`` rows are
+    ``(regex, code, exit, message, hint)``, ``KNOWN_ERRORS`` maps a code to
+    ``(exit, message, hint)``."""
+    rows = [(row[1], row[4]) for row in getattr(module, "RULES", ())]
+    rows += [(code, row[2]) for code, row in getattr(module, "KNOWN_ERRORS", {}).items()]
+    return rows
+
+
+def hint_problems(script: Path, env_file: Path) -> list[str]:
+    """Each error-table hint names a setting of the tool's .env, so the person reading it
+    knows which key to change."""
+    keys = [entry.key for entry in read_env(env_file).entries]
+    module = load_path(f"kit_contract_{script.stem}", script)
+    return [
+        f"the hint of RULES code {code} names no .env key"
+        for code, hint in rule_hints(module)
+        if not any(re.search(rf"\b{re.escape(key)}\b", hint) for key in keys)
+    ]
 
 
 def error_table_problems(script: Path) -> list[str]:

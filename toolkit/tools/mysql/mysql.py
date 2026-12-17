@@ -940,14 +940,14 @@ RULES: tuple[Rule, ...] = (
         "ACCOUNT_LOCKED",
         EXIT_AUTH,
         "The account is locked.",
-        "Ask the DBA to unlock it.",
+        "Ask the DBA to unlock MYSQL_USER.",
     ),
     (
         r"\b(1862|1820)\b|password has expired|must reset your password",
         "PASSWORD_EXPIRED",
         EXIT_AUTH,
         "The password has expired.",
-        "Ask the DBA to reset it.",
+        "Ask the DBA to reset the password of MYSQL_USER, then update MYSQL_PASSWORD.",
     ),
     (
         r"\b1044\b|Access denied for user .* to database",
@@ -968,7 +968,7 @@ RULES: tuple[Rule, ...] = (
         "HOST_NOT_ALLOWED",
         EXIT_AUTH,
         "The server does not allow this user from this client host.",
-        "Ask the DBA for an account 'user'@'this-host' (or '%').",
+        "Ask the DBA for an account 'MYSQL_USER'@'this-host' (or '%').",
     ),
     (
         r"\b1049\b|Unknown database",
@@ -989,7 +989,10 @@ RULES: tuple[Rule, ...] = (
         "AUTH_PLUGIN",
         EXIT_DRIVER,
         "The server uses an authentication plugin this driver lacks.",
-        "Ask the DBA for a mysql_native_password or caching_sha2_password account.",
+        (
+            "Ask the DBA to give MYSQL_USER mysql_native_password or caching_sha2_password; for "
+            "caching_sha2_password over a plain connection, set MYSQL_SSL=on."
+        ),
     ),
     (
         r"cryptography.* is required|RSA public key is not available",
@@ -1003,14 +1006,14 @@ RULES: tuple[Rule, ...] = (
         "TOO_MANY",
         EXIT_FAILED,
         "The server has no free connection slots.",
-        "Try again later or ask the DBA.",
+        "Try again later, or ask the DBA to raise max_connections on MYSQL_HOST.",
     ),
     (
         r"\b1129\b|blocked because of many connection errors",
         "HOST_BLOCKED",
         EXIT_FAILED,
         "The server has blocked this client host after too many failed connections.",
-        "Ask the DBA to run FLUSH HOSTS.",
+        "Ask the DBA to run FLUSH HOSTS on MYSQL_HOST.",
     ),
     (
         r"\b2005\b|Unknown (MySQL )?server host",
@@ -1024,7 +1027,10 @@ RULES: tuple[Rule, ...] = (
         "CANNOT_CONNECT",
         EXIT_FAILED,
         "Could not connect to the server.",
-        NETWORK_HINT,
+        (
+            "Check MYSQL_HOST and MYSQL_PORT, and whether a firewall, proxy or VPN blocks the "
+            "connection."
+        ),
     ),
     (
         r"\b2013\b|Lost connection to MySQL server",

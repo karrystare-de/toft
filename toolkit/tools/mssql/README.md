@@ -119,10 +119,10 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
-| `AZURE_FIREWALL` | 3 | The Azure SQL firewall does not allow this client IP. | Ask for a server firewall rule for this machine's public IP. |
-| `PASSWORD_EXPIRED` | 3 | The password must be changed before this login can be used. | Ask the DBA to reset it. |
-| `ACCOUNT_LOCKED` | 3 | The login is locked out. | Ask the DBA to unlock it. |
-| `UNTRUSTED_DOMAIN` | 3 | The Windows login is from a domain the server does not trust. | Use a SQL login, or DOMAIN\user from a trusted domain. |
+| `AZURE_FIREWALL` | 3 | The Azure SQL firewall does not allow this client IP. | Ask for a firewall rule on the server in MSSQL_HOST for this machine's public IP. |
+| `PASSWORD_EXPIRED` | 3 | The password must be changed before this login can be used. | Ask the DBA to reset the password of MSSQL_USER, then update MSSQL_PASSWORD. |
+| `ACCOUNT_LOCKED` | 3 | The login is locked out. | Ask the DBA to unlock MSSQL_USER. |
+| `UNTRUSTED_DOMAIN` | 3 | The Windows login is from a domain the server does not trust. | Set MSSQL_USER to a SQL login, or to DOMAIN\user from a trusted domain. |
 | `NO_DATABASE` | 2 | The database does not exist or the login cannot open it. | Check MSSQL_DATABASE, or leave it empty to use the login's default database. |
 | `AUTH_FAILED` | 3 | Login failed: wrong user name or password, or the login is disabled. | Check MSSQL_USER and MSSQL_PASSWORD; Windows logins are DOMAIN\user. |
 | `ENCRYPTION` | 2 | The client and server disagree on encryption. | Set MSSQL_ENCRYPT=require (Azure SQL needs it), or request. |

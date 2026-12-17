@@ -43,7 +43,9 @@ def toolkit(tmp_path_factory) -> Path:
 def kit_copy(toolkit, tmp_path):
     """A fresh copy of the sample toolkit, for a test that breaks one of its kits."""
     root = tmp_path / "toolkit"
-    shutil.copytree(toolkit, root)
+    # Without the bytecode an earlier check left: a break of the same length, written in the
+    # same second as the original, would otherwise load the original's cached bytecode.
+    shutil.copytree(toolkit, root, ignore=shutil.ignore_patterns("__pycache__"))
     return root
 
 
@@ -119,6 +121,13 @@ BREAKS = [
         "\ndef main(",
         "\n# --- kit common: begin ---\ndef main(",
         "does not carry the kit common block",
+    ),
+    (
+        TOOL,
+        "demo.py",
+        '"Check DEMO_HOST."',
+        '"Check the host."',
+        "the hint of RULES code UNKNOWN_DATABASE names no .env key",
     ),
     (TOOL, ".env", "DEMO_USER=<user>", "DEMO_USER=scott", ".env sets DEMO_USER"),
     (TOOL, ".env", "DEMO_PORT=", "OTHER_PORT=", ".env keys must share one prefix"),

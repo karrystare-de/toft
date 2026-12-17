@@ -956,7 +956,7 @@ RULES: tuple[Rule, ...] = (
         "CANNOT_CONNECT",
         EXIT_FAILED,
         "Could not connect to the server.",
-        NETWORK_HINT,
+        "Check INFLUX_URL, and whether a firewall, proxy or VPN blocks the connection.",
     ),
 )
 API_MODES = ("auto", "v1", "v2", "v3")

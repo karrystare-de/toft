@@ -959,7 +959,7 @@ RULES: tuple[Rule, ...] = (
         "NETWORK_POLICY",
         EXIT_AUTH,
         "A Snowflake network policy blocks this client IP.",
-        "Ask the account admin to allow this machine's public IP.",
+        "Ask the account admin to allow this machine's public IP for SNOWFLAKE_USER.",
     ),
     (
         r"390201|390189|role .* (does not exist|not authorized)|not authorized to use role",
@@ -980,7 +980,7 @@ RULES: tuple[Rule, ...] = (
         "ACCOUNT_LOCKED",
         EXIT_AUTH,
         "The user is disabled or temporarily locked.",
-        "Ask the account admin.",
+        "Ask the account admin to unlock or enable SNOWFLAKE_USER.",
     ),
     (
         r"39410[0-9]|MFA|Duo",
@@ -1009,7 +1009,11 @@ RULES: tuple[Rule, ...] = (
         "CANNOT_CONNECT",
         EXIT_FAILED,
         "Could not reach Snowflake.",
-        NETWORK_HINT + " Snowflake needs HTTPS to the account host and its OCSP responders.",
+        (
+            "Check SNOWFLAKE_ACCOUNT (or SNOWFLAKE_HOST), and whether a firewall, proxy or VPN "
+            "blocks the connection. Snowflake needs HTTPS to the account host and its OCSP "
+            "responders."
+        ),
     ),
 )
 DENIED = (r"003001", r"Insufficient privileges", r"not authorized", r"does not exist")

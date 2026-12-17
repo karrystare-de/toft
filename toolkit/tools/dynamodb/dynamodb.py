@@ -951,14 +951,20 @@ RULES: tuple[Rule, ...] = (
         "TOKEN_EXPIRED",
         EXIT_AUTH,
         "The temporary credentials or SSO session have expired.",
-        "Get fresh credentials (aws sso login, or a new session token).",
+        (
+            "Get fresh credentials: aws sso login for DYNAMODB_PROFILE, or a new "
+            "DYNAMODB_SESSION_TOKEN."
+        ),
     ),
     (
         r"AccessDenied|not authorized to perform",
         "ACCESS_DENIED",
         EXIT_AUTH,
         "The identity may not call this DynamoDB action.",
-        "Ask for an IAM policy that allows it (dynamodb:ListTables for the login check).",
+        (
+            "Ask for an IAM policy that allows it (dynamodb:ListTables for the login check), or "
+            "leave DYNAMODB_TABLE empty to skip the table check."
+        ),
     ),
     (
         r"ResourceNotFoundException|Requested resource not found|Cannot do operations on a "
@@ -994,7 +1000,10 @@ RULES: tuple[Rule, ...] = (
         "CANNOT_CONNECT",
         EXIT_FAILED,
         "Could not reach the DynamoDB endpoint.",
-        NETWORK_HINT,
+        (
+            "Check DYNAMODB_REGION and DYNAMODB_ENDPOINT, and whether a firewall, proxy or VPN "
+            "blocks the connection."
+        ),
     ),
 )
 DENIED = (r"AccessDenied", r"not authorized", r"UnknownOperation", r"InvalidAction")

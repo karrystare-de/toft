@@ -949,7 +949,7 @@ RULES: tuple[Rule, ...] = (
         "ACCESS_DENIED",
         EXIT_AUTH,
         "Access denied by the access control rules.",
-        "Ask the admin for access to the catalog, or try without a catalog.",
+        "Ask the admin for access for PRESTO_USER to the catalog, or leave PRESTO_CATALOG empty.",
     ),
     (
         r"CATALOG_NOT_FOUND|Catalog .* (does not exist|not found)",
@@ -984,14 +984,17 @@ RULES: tuple[Rule, ...] = (
         "NOT_READY",
         EXIT_FAILED,
         "The coordinator is not ready (starting up, or no workers).",
-        "Try again in a minute.",
+        "Try again in a minute, or check PRESTO_HOST and PRESTO_PORT.",
     ),
     (
         r"NewConnectionError|Max retries exceeded|Connection refused|ConnectionError",
         "CANNOT_CONNECT",
         EXIT_FAILED,
         "Could not connect to the coordinator.",
-        NETWORK_HINT,
+        (
+            "Check PRESTO_HOST and PRESTO_PORT, and whether a firewall, proxy or VPN blocks the "
+            "connection."
+        ),
     ),
 )
 DENIED = (r"Access Denied", r"PERMISSION_DENIED", r"not found", r"does not exist")

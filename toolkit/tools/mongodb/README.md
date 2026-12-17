@@ -128,7 +128,7 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 | `SRV_LOOKUP_FAILED` | 2 | The mongodb+srv host has no SRV record. | Check the cluster host name in MONGO_URI (copy it again from the Atlas Connect dialog). |
 | `TLS_FAILED` | 2 | The TLS connection failed. | Check MONGO_TLS and MONGO_CA, or whether the server expects TLS at all. |
 | `NO_PRIMARY` | 1 | No suitable replica set member answered. | Check MONGO_REPLICA_SET, or set MONGO_DIRECT=1 to talk to this one node. |
-| `CANNOT_CONNECT` | 1 | Could not reach a MongoDB server. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
+| `CANNOT_CONNECT` | 1 | Could not reach a MongoDB server. | Check MONGO_URI (or MONGO_HOST and MONGO_PORT), and whether a firewall, proxy or VPN blocks the connection. |
 
 Network, TLS and setup errors every tool shares:
 

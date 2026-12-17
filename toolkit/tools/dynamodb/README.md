@@ -121,13 +121,13 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
 | `AUTH_FAILED` | 3 | AWS did not accept the credentials. | Check DYNAMODB_ACCESS_KEY_ID and DYNAMODB_SECRET_ACCESS_KEY (and DYNAMODB_SESSION_TOKEN). |
-| `TOKEN_EXPIRED` | 3 | The temporary credentials or SSO session have expired. | Get fresh credentials (aws sso login, or a new session token). |
-| `ACCESS_DENIED` | 3 | The identity may not call this DynamoDB action. | Ask for an IAM policy that allows it (dynamodb:ListTables for the login check). |
+| `TOKEN_EXPIRED` | 3 | The temporary credentials or SSO session have expired. | Get fresh credentials: aws sso login for DYNAMODB_PROFILE, or a new DYNAMODB_SESSION_TOKEN. |
+| `ACCESS_DENIED` | 3 | The identity may not call this DynamoDB action. | Ask for an IAM policy that allows it (dynamodb:ListTables for the login check), or leave DYNAMODB_TABLE empty to skip the table check. |
 | `NO_TABLE` | 2 | The table does not exist in this region. | Check DYNAMODB_TABLE and DYNAMODB_REGION. |
 | `NO_CREDENTIALS` | 2 | No AWS credentials were found. | Set DYNAMODB_ACCESS_KEY_ID and DYNAMODB_SECRET_ACCESS_KEY, or DYNAMODB_PROFILE. |
 | `NO_PROFILE` | 2 | The AWS profile does not exist. | Check DYNAMODB_PROFILE against ~/.aws/config. |
 | `NO_REGION` | 2 | No AWS region is set. | Set DYNAMODB_REGION. |
-| `CANNOT_CONNECT` | 1 | Could not reach the DynamoDB endpoint. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
+| `CANNOT_CONNECT` | 1 | Could not reach the DynamoDB endpoint. | Check DYNAMODB_REGION and DYNAMODB_ENDPOINT, and whether a firewall, proxy or VPN blocks the connection. |
 
 Network, TLS and setup errors every tool shares:
 

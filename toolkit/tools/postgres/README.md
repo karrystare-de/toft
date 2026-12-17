@@ -122,18 +122,18 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 |---|---|---|---|
 | `AUTH_FAILED` | 3 | Wrong user name or password. | Check PG_USER and PG_PASSWORD (case matters; quote the password if it has # or spaces). |
 | `HBA_NEEDS_SSL` | 2 | The server accepts this login only over TLS. | Set PG_SSLMODE: require (or verify-full with PG_SSLROOTCERT) if the server wants TLS. |
-| `HBA_REJECTED` | 3 | The server's pg_hba.conf does not allow this host, user and database. | Ask the DBA to add a pg_hba.conf line for this client, user and database. |
+| `HBA_REJECTED` | 3 | The server's pg_hba.conf does not allow this host, user and database. | Ask the DBA to add a pg_hba.conf line for this client, PG_USER and PG_DATABASE. |
 | `NO_DATABASE` | 2 | The database does not exist. | Check PG_DATABASE. |
 | `NO_ROLE` | 3 | The user does not exist. | Check PG_USER and PG_PASSWORD (case matters; quote the password if it has # or spaces). |
-| `NO_CONNECT` | 3 | The user may not connect to this database. | Ask the DBA for LOGIN and CONNECT on the database. |
+| `NO_CONNECT` | 3 | The user may not connect to this database. | Ask the DBA for LOGIN for PG_USER and CONNECT on PG_DATABASE. |
 | `NO_SERVER_SSL` | 2 | The server does not offer TLS. | Set PG_SSLMODE=prefer or disable. |
 | `NO_ROOT_CERT` | 2 | The CA file for TLS verification is missing. | Set PG_SSLROOTCERT to the CA bundle, or use PG_SSLMODE=require. |
 | `TLS_CERT` | 2 | The server certificate did not verify. | Check PG_SSLROOTCERT and the host name, or use PG_SSLMODE=require. |
-| `TOO_MANY` | 1 | The server has no free connection slots. | Try again later or ask the DBA. |
-| `NOT_READY` | 1 | The server is not accepting connections right now. | Try again in a minute. |
-| `NEEDS_KERBEROS` | 4 | The server asks for Kerberos (GSSAPI), which this check does not set up. | Ask the DBA for a password login, or run kinit on a machine with libpq GSSAPI. |
+| `TOO_MANY` | 1 | The server has no free connection slots. | Try again later, or ask the DBA to raise max_connections on PG_HOST. |
+| `NOT_READY` | 1 | The server is not accepting connections right now. | Try again in a minute, or set PG_HOST to another server. |
+| `NEEDS_KERBEROS` | 4 | The server asks for Kerberos (GSSAPI), which this check does not set up. | Ask the DBA for a password login for PG_USER, or run kinit on a machine with libpq GSSAPI. |
 | `BAD_DSN` | 2 | PG_DSN could not be read. | Check PG_DSN, or leave it empty. |
-| `TCP_REFUSED` | 1 | The connection was refused. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
+| `TCP_REFUSED` | 1 | The connection was refused. | Check PG_HOST and PG_PORT, and whether a firewall, proxy or VPN blocks the connection. |
 
 Network, TLS and setup errors every tool shares:
 

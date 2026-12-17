@@ -120,13 +120,13 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 |---|---|---|---|
 | `OAUTH_CLIENT` | 3 | The service principal's client ID or secret was rejected. | Check DATABRICKS_CLIENT_ID and DATABRICKS_CLIENT_SECRET (an OAuth secret, not a PAT). |
 | `AUTH_FAILED` | 3 | The token was rejected or has expired. | Check DATABRICKS_TOKEN, or create a new one. |
-| `NO_PERMISSION` | 3 | This identity may not use the warehouse or cluster. | Ask for CAN USE on the SQL warehouse (or CAN ATTACH TO on the cluster). |
+| `NO_PERMISSION` | 3 | This identity may not use the warehouse or cluster. | Ask for CAN USE on the SQL warehouse (or CAN ATTACH TO on the cluster) that DATABRICKS_HTTP_PATH names. |
 | `BAD_HTTP_PATH` | 2 | The warehouse or cluster in the HTTP path was not found. | Copy DATABRICKS_HTTP_PATH from the warehouse's Connection details tab. |
 | `NO_CATALOG` | 2 | The catalog does not exist or is not visible. | Check DATABRICKS_CATALOG. |
 | `NO_SCHEMA` | 2 | The schema does not exist or is not visible. | Check DATABRICKS_SCHEMA. |
-| `IP_BLOCKED` | 3 | The workspace IP access list blocks this client. | Ask the workspace admin to allow this machine's public IP. |
+| `IP_BLOCKED` | 3 | The workspace IP access list blocks this client. | Ask the admin of the workspace in DATABRICKS_HOST to allow this machine's public IP. |
 | `NOT_READY` | 1 | The warehouse or cluster is not ready. | It may be starting; try again or raise DATABRICKS_TIMEOUT. |
-| `CANNOT_CONNECT` | 1 | Could not reach the workspace. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
+| `CANNOT_CONNECT` | 1 | Could not reach the workspace. | Check DATABRICKS_HOST, and whether a firewall, proxy or VPN blocks the connection. |
 
 Network, TLS and setup errors every tool shares:
 

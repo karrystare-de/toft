@@ -944,14 +944,17 @@ RULES: tuple[Rule, ...] = (
         "ACCOUNT_LOCKED",
         EXIT_AUTH,
         "The user is locked.",
-        "Ask the DBA to unlock it (ALTER USER ... ACCOUNT UNLOCK).",
+        "Ask the DBA to unlock VERTICA_USER (ALTER USER ... ACCOUNT UNLOCK).",
     ),
     (
         r"password has expired|PASSWORD EXPIRE",
         "PASSWORD_EXPIRED",
         EXIT_AUTH,
         "The password has expired.",
-        "Change it, or ask the DBA to reset it.",
+        (
+            "Change the password of VERTICA_USER, or ask the DBA to reset it, then update "
+            "VERTICA_PASSWORD."
+        ),
     ),
     (
         r"Database .* does not exist|3D000",
@@ -965,7 +968,10 @@ RULES: tuple[Rule, ...] = (
         "AUTH_METHOD",
         EXIT_DRIVER,
         "The server asks for an authentication method this check does not do.",
-        "Ask the DBA for a password (hash) login, or check the client authentication rules.",
+        (
+            "Ask the DBA for a password (hash) login for VERTICA_USER, or check the client "
+            "authentication rules."
+        ),
     ),
     (
         r"SSL|TLS|certificate",
@@ -979,7 +985,10 @@ RULES: tuple[Rule, ...] = (
         "CANNOT_CONNECT",
         EXIT_FAILED,
         "Could not connect to any node.",
-        NETWORK_HINT,
+        (
+            "Check VERTICA_HOST and VERTICA_PORT, and whether a firewall, proxy or VPN blocks the "
+            "connection."
+        ),
     ),
 )
 DENIED = (r"Permission denied", r"42501", r"does not exist")

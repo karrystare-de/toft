@@ -124,13 +124,13 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
 | `AUTH_FAILED` | 3 | The coordinator rejected the login. | Check TRINO_USER and TRINO_PASSWORD (or TRINO_TOKEN / TRINO_CERT). |
-| `ACCESS_DENIED` | 3 | Access denied by the access control rules. | Ask the admin for access to the catalog, or try without a catalog. |
+| `ACCESS_DENIED` | 3 | Access denied by the access control rules. | Ask the admin for access for TRINO_USER to the catalog, or leave TRINO_CATALOG empty. |
 | `NO_CATALOG` | 2 | The catalog does not exist. | Check TRINO_CATALOG, or leave it empty. |
 | `NO_SCHEMA` | 2 | The schema does not exist. | Check TRINO_SCHEMA, or leave it empty. |
 | `NEEDS_HTTPS` | 2 | Passwords and tokens can only be sent over HTTPS. | Set TRINO_HTTPS=1. |
 | `TLS_FAILED` | 2 | The TLS connection failed. | Check TRINO_HTTPS, TRINO_PORT and TRINO_CA. |
-| `NOT_READY` | 1 | The coordinator is not ready (starting up, or no workers). | Try again in a minute. |
-| `CANNOT_CONNECT` | 1 | Could not connect to the coordinator. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
+| `NOT_READY` | 1 | The coordinator is not ready (starting up, or no workers). | Try again in a minute, or check TRINO_HOST and TRINO_PORT. |
+| `CANNOT_CONNECT` | 1 | Could not connect to the coordinator. | Check TRINO_HOST and TRINO_PORT, and whether a firewall, proxy or VPN blocks the connection. |
 
 Network, TLS and setup errors every tool shares:
 

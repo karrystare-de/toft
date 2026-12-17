@@ -953,8 +953,10 @@ RULES: tuple[Rule, ...] = (
         "IAM_DENIED",
         EXIT_AUTH,
         "AWS IAM refused to issue database credentials.",
-        "The IAM identity needs redshift:GetClusterCredentials (or "
-        "redshift-serverless:GetCredentials) for this user and database.",
+        (
+            "With REDSHIFT_AUTH=iam the IAM identity needs redshift:GetClusterCredentials (or "
+            "redshift-serverless:GetCredentials) for REDSHIFT_USER and REDSHIFT_DATABASE."
+        ),
     ),
     (
         r"ExpiredToken|InvalidClientTokenId|SignatureDoesNotMatch|security token",
@@ -996,8 +998,11 @@ RULES: tuple[Rule, ...] = (
         "CANNOT_CONNECT",
         EXIT_FAILED,
         "Could not connect to the endpoint.",
-        NETWORK_HINT + " The cluster must be publicly accessible, or reached over VPN/peering, "
-        "and its security group must allow this client.",
+        (
+            "Check REDSHIFT_HOST and REDSHIFT_PORT, and whether a firewall, proxy or VPN blocks "
+            "the connection. The cluster must be publicly accessible, or reached over VPN/peering, "
+            "and its security group must allow this client."
+        ),
     ),
 )
 DENIED = (r"permission denied", r"42501", r"does not exist", r"42P01")

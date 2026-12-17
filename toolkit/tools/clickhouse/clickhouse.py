@@ -959,7 +959,10 @@ RULES: tuple[Rule, ...] = (
         "IP_NOT_ALLOWED",
         EXIT_AUTH,
         "The user may not connect from this client IP.",
-        "Ask the admin to add this IP to the user's HOST list (or the Cloud IP access list).",
+        (
+            "Ask the admin to add this IP to the HOST list of CLICKHOUSE_USER (or to the Cloud IP "
+            "access list)."
+        ),
     ),
     (
         r"Code: 81|UNKNOWN_DATABASE",
@@ -980,14 +983,20 @@ RULES: tuple[Rule, ...] = (
         "NOT_HTTP",
         EXIT_SETTINGS,
         "The server did not answer HTTP.",
-        "This check uses the HTTP interface (8123/8443), not the native port 9000/9440.",
+        (
+            "Set CLICKHOUSE_PORT to the HTTP interface (8123, or 8443 with CLICKHOUSE_SECURE=1), "
+            "not the native port 9000/9440."
+        ),
     ),
     (
         r"NewConnectionError|Max retries exceeded|Connection refused",
         "CANNOT_CONNECT",
         EXIT_FAILED,
         "Could not connect to the server.",
-        NETWORK_HINT,
+        (
+            "Check CLICKHOUSE_HOST and CLICKHOUSE_PORT, and whether a firewall, proxy or VPN "
+            "blocks the connection."
+        ),
     ),
 )
 DENIED = (

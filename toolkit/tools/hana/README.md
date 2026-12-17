@@ -119,12 +119,12 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
 | `AUTH_FAILED` | 3 | Wrong user name or password. | Check HANA_USER and HANA_PASSWORD (quote the password if it has # or spaces). |
-| `ACCOUNT_LOCKED` | 3 | The user is locked or deactivated. | Ask the administrator to unlock it. |
-| `PASSWORD_EXPIRED` | 3 | The user must change the password first. | Log in once interactively and change it. |
+| `ACCOUNT_LOCKED` | 3 | The user is locked or deactivated. | Ask the administrator to unlock HANA_USER. |
+| `PASSWORD_EXPIRED` | 3 | The user must change the password first. | Log in once interactively as HANA_USER, change the password, then update HANA_PASSWORD. |
 | `NEEDS_TLS` | 2 | The server accepts only encrypted connections. | Set HANA_ENCRYPT=1. |
 | `NO_DATABASE` | 2 | The tenant database name is not known. | Check HANA_DATABASE, or connect to the tenant's own SQL port and leave it empty. |
 | `TLS_FAILED` | 2 | The TLS handshake failed. | Check HANA_ENCRYPT, HANA_CA and HANA_VALIDATE_CERT. |
-| `CANNOT_CONNECT` | 1 | Could not connect to the server. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. Tenant SQL ports are 3<instance>15 (30015) or 30041 and up. |
+| `CANNOT_CONNECT` | 1 | Could not connect to the server. | Check HANA_HOST and HANA_PORT, and whether a firewall, proxy or VPN blocks the connection. Tenant SQL ports are 3<instance>15 (30015) or 30041 and up. |
 
 Network, TLS and setup errors every tool shares:
 

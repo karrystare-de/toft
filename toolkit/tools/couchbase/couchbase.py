@@ -969,8 +969,11 @@ RULES: tuple[Rule, ...] = (
         "TIMEOUT",
         EXIT_FAILED,
         "The cluster did not become ready in time.",
-        "Check that every node's data and query ports are reachable, not only the first host. "
-        + NETWORK_HINT,
+        (
+            "Check that every node's data and query ports are reachable, not only the first host "
+            "in COUCHBASE_URL, and whether a firewall, proxy or VPN blocks them. Raise "
+            "COUCHBASE_TIMEOUT on a slow link."
+        ),
     ),
 )
 DENIED = (

@@ -121,11 +121,11 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 | `AUTH_FAILED` | 3 | Wrong user name or password. | Check CLICKHOUSE_USER and CLICKHOUSE_PASSWORD. |
 | `UNKNOWN_USER` | 3 | The user does not exist. | Check CLICKHOUSE_USER. |
 | `PASSWORD_REQUIRED` | 3 | The user needs a password. | Set CLICKHOUSE_PASSWORD. |
-| `IP_NOT_ALLOWED` | 3 | The user may not connect from this client IP. | Ask the admin to add this IP to the user's HOST list (or the Cloud IP access list). |
+| `IP_NOT_ALLOWED` | 3 | The user may not connect from this client IP. | Ask the admin to add this IP to the HOST list of CLICKHOUSE_USER (or to the Cloud IP access list). |
 | `NO_DATABASE` | 2 | The database does not exist. | Check CLICKHOUSE_DATABASE. |
 | `TLS_FAILED` | 2 | The TLS connection failed. | Check CLICKHOUSE_SECURE and the port (8443 for HTTPS, 8123 for HTTP) and CLICKHOUSE_CA. |
-| `NOT_HTTP` | 2 | The server did not answer HTTP. | This check uses the HTTP interface (8123/8443), not the native port 9000/9440. |
-| `CANNOT_CONNECT` | 1 | Could not connect to the server. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
+| `NOT_HTTP` | 2 | The server did not answer HTTP. | Set CLICKHOUSE_PORT to the HTTP interface (8123, or 8443 with CLICKHOUSE_SECURE=1), not the native port 9000/9440. |
+| `CANNOT_CONNECT` | 1 | Could not connect to the server. | Check CLICKHOUSE_HOST and CLICKHOUSE_PORT, and whether a firewall, proxy or VPN blocks the connection. |
 
 Network, TLS and setup errors every tool shares:
 

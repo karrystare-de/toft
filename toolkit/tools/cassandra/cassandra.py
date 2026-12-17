@@ -984,7 +984,10 @@ RULES: tuple[Rule, ...] = (
         "CANNOT_CONNECT",
         EXIT_FAILED,
         "No Cassandra node answered.",
-        NETWORK_HINT,
+        (
+            "Check CASSANDRA_HOST and CASSANDRA_PORT, and whether a firewall, proxy or VPN blocks "
+            "the connection."
+        ),
     ),
 )
 DENIED = (r"Unauthorized", r"has no .* permission", r"not authorized", r"Only superusers")

@@ -947,8 +947,10 @@ RULES: tuple[Rule, ...] = (
         "NO_KERBEROS_LIBS",
         EXIT_DRIVER,
         "Kerberos login needs the gssapi package and system Kerberos libraries.",
-        "Install the Kerberos libraries (Linux: krb5), run with "
-        "`uv run --with gssapi hiveserver2.py`, run kinit, or use PLAIN.",
+        (
+            "Install the Kerberos libraries (Linux: krb5), run with `uv run --with gssapi "
+            "hiveserver2.py`, run kinit, or set HIVE_AUTH=PLAIN."
+        ),
     ),
     (
         r"No Kerberos credentials|Ticket expired|No credentials cache|GSS",
@@ -977,7 +979,7 @@ RULES: tuple[Rule, ...] = (
         "NO_PERMISSION",
         EXIT_AUTH,
         "The user is not authorized.",
-        "Ask for access in Ranger/Sentry or the Hive authorization rules.",
+        "Ask for access for HIVE_USER in Ranger/Sentry or the Hive authorization rules.",
     ),
     (
         r"SSL|certificate",
@@ -991,7 +993,10 @@ RULES: tuple[Rule, ...] = (
         "CANNOT_CONNECT",
         EXIT_FAILED,
         "Could not connect to the server.",
-        NETWORK_HINT,
+        (
+            "Check HIVE_HOST and HIVE_PORT, and whether a firewall, proxy or VPN blocks the "
+            "connection."
+        ),
     ),
 )
 DENIED = (

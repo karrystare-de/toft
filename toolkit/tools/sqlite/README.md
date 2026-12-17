@@ -109,10 +109,10 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
 | `NOT_A_DATABASE` | 2 | The file is not a SQLite database (or it is encrypted). | Check SQLITE_PATH. |
-| `READ_ONLY` | 3 | The database is read-only for this account. | Check the file and folder permissions. |
+| `READ_ONLY` | 3 | The database is read-only for this account. | Check the permissions of SQLITE_PATH and its folder, or set SQLITE_READ_ONLY=1. |
 | `CANNOT_OPEN` | 2 | The file could not be opened. | Check SQLITE_PATH and that this account may read it. |
 | `LOCKED` | 1 | Another process holds a lock on the database. | Try again, or raise SQLITE_TIMEOUT. A network share can also cause this. |
-| `IO_ERROR` | 1 | SQLite could not read the file (I/O error or corruption). | Copy the file locally and try again; network shares are a common cause. |
+| `IO_ERROR` | 1 | SQLite could not read the file (I/O error or corruption). | Copy the file locally, point SQLITE_PATH at the copy and try again; network shares are a common cause. |
 
 Network, TLS and setup errors every tool shares:
 

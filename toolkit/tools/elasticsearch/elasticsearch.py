@@ -957,7 +957,10 @@ RULES: tuple[Rule, ...] = (
         "CANNOT_CONNECT",
         EXIT_FAILED,
         "Could not connect to the server.",
-        NETWORK_HINT,
+        (
+            "Check ES_URL (or ES_CLOUD_ID), and whether a firewall, proxy or VPN blocks the "
+            "connection."
+        ),
     ),
 )
 AUTH_MODES = ("none", "basic", "apikey", "bearer")

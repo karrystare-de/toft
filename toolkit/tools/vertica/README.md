@@ -114,12 +114,12 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
 | `AUTH_FAILED` | 3 | Wrong user name or password. | Check VERTICA_USER and VERTICA_PASSWORD (quote the password if it has # or spaces). |
-| `ACCOUNT_LOCKED` | 3 | The user is locked. | Ask the DBA to unlock it (ALTER USER ... ACCOUNT UNLOCK). |
-| `PASSWORD_EXPIRED` | 3 | The password has expired. | Change it, or ask the DBA to reset it. |
+| `ACCOUNT_LOCKED` | 3 | The user is locked. | Ask the DBA to unlock VERTICA_USER (ALTER USER ... ACCOUNT UNLOCK). |
+| `PASSWORD_EXPIRED` | 3 | The password has expired. | Change the password of VERTICA_USER, or ask the DBA to reset it, then update VERTICA_PASSWORD. |
 | `NO_DATABASE` | 2 | The database name is not known. | Check VERTICA_DATABASE. |
-| `AUTH_METHOD` | 4 | The server asks for an authentication method this check does not do. | Ask the DBA for a password (hash) login, or check the client authentication rules. |
+| `AUTH_METHOD` | 4 | The server asks for an authentication method this check does not do. | Ask the DBA for a password (hash) login for VERTICA_USER, or check the client authentication rules. |
 | `TLS_FAILED` | 2 | The TLS connection failed. | Check VERTICA_TLSMODE and VERTICA_CA. |
-| `CANNOT_CONNECT` | 1 | Could not connect to any node. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
+| `CANNOT_CONNECT` | 1 | Could not connect to any node. | Check VERTICA_HOST and VERTICA_PORT, and whether a firewall, proxy or VPN blocks the connection. |
 
 Network, TLS and setup errors every tool shares:
 

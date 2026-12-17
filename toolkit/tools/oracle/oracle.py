@@ -943,14 +943,21 @@ KNOWN_ERRORS: dict[str, tuple[int, str, str]] = {
     "ORA-01017": (
         3,
         "Wrong user name or password.",
-        "Check case and special characters in .env; quote the password if it has # or spaces.",
+        (
+            "Check ORACLE_USER and ORACLE_PASSWORD: case and special characters; quote the "
+            "password in .env if it has # or spaces."
+        ),
     ),
-    "ORA-28000": (3, "The account is locked.", "Ask the DBA to unlock it."),
-    "ORA-28001": (3, "The password has expired.", "Ask the DBA to reset it."),
+    "ORA-28000": (3, "The account is locked.", "Ask the DBA to unlock ORACLE_USER."),
+    "ORA-28001": (
+        3,
+        "The password has expired.",
+        ("Ask the DBA to reset the password of ORACLE_USER, then update ORACLE_PASSWORD."),
+    ),
     "ORA-01045": (
         3,
         "The account lacks the CREATE SESSION privilege.",
-        "Ask the DBA to grant CREATE SESSION.",
+        "Ask the DBA to grant CREATE SESSION to ORACLE_USER.",
     ),
     "ORA-12514": (
         2,
@@ -982,12 +989,67 @@ KNOWN_ERRORS: dict[str, tuple[int, str, str]] = {
         "tnsnames.ora was not found.",
         "Set ORACLE_CONFIG_DIR to the folder with tnsnames.ora.",
     ),
-    "ORA-12541": (1, "No listener at this host and port.", NETWORK_HINT),
-    "DPY-6005": (1, "Could not connect to the database.", NETWORK_HINT),
-    "DPY-6000": (1, "The listener refused the connection.", NETWORK_HINT),
-    "ORA-12170": (1, "The connection timed out.", NETWORK_HINT),
-    "ORA-12543": (1, "The destination host is unreachable.", NETWORK_HINT),
-    "DPY-4011": (1, "The database or network closed the connection.", NETWORK_HINT),
+    "ORA-12541": (
+        1,
+        "No listener at this host and port.",
+        (
+            "Check ORACLE_HOST and ORACLE_PORT "
+            "(or ORACLE_DSN), and whether a "
+            "firewall, proxy or VPN blocks the "
+            "connection."
+        ),
+    ),
+    "DPY-6005": (
+        1,
+        "Could not connect to the database.",
+        (
+            "Check ORACLE_HOST and ORACLE_PORT "
+            "(or ORACLE_DSN), and whether a "
+            "firewall, proxy or VPN blocks the "
+            "connection."
+        ),
+    ),
+    "DPY-6000": (
+        1,
+        "The listener refused the connection.",
+        (
+            "Check ORACLE_HOST and ORACLE_PORT "
+            "(or ORACLE_DSN), and whether a "
+            "firewall, proxy or VPN blocks the "
+            "connection."
+        ),
+    ),
+    "ORA-12170": (
+        1,
+        "The connection timed out.",
+        (
+            "Check ORACLE_HOST and ORACLE_PORT (or "
+            "ORACLE_DSN), and whether a firewall, proxy "
+            "or VPN blocks the connection."
+        ),
+    ),
+    "ORA-12543": (
+        1,
+        "The destination host is unreachable.",
+        (
+            "Check ORACLE_HOST and "
+            "ORACLE_PORT (or ORACLE_DSN), and "
+            "whether a firewall, proxy or VPN "
+            "blocks the connection."
+        ),
+    ),
+    "DPY-4011": (
+        1,
+        "The database or network closed the connection.",
+        (
+            "Check ORACLE_HOST and "
+            "ORACLE_PORT (or "
+            "ORACLE_DSN), and "
+            "whether a firewall, "
+            "proxy or VPN blocks the "
+            "connection."
+        ),
+    ),
     "DPY-3010": (4, "This database version is too old for thin mode (needs 12.1+).", THICK_HINT),
     "DPY-3001": (
         4,

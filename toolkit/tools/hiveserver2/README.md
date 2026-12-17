@@ -124,13 +124,13 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
 | `AUTH_FAILED` | 3 | The server rejected the user name or password. | Check HIVE_USER and HIVE_PASSWORD. |
-| `NO_KERBEROS_LIBS` | 4 | Kerberos login needs the gssapi package and system Kerberos libraries. | Install the Kerberos libraries (Linux: krb5), run with `uv run --with gssapi hiveserver2.py`, run kinit, or use PLAIN. |
+| `NO_KERBEROS_LIBS` | 4 | Kerberos login needs the gssapi package and system Kerberos libraries. | Install the Kerberos libraries (Linux: krb5), run with `uv run --with gssapi hiveserver2.py`, run kinit, or set HIVE_AUTH=PLAIN. |
 | `NO_TICKET` | 3 | No valid Kerberos ticket. | Run kinit first (and check HIVE_KERBEROS_SERVICE). |
 | `TRANSPORT_MISMATCH` | 2 | The server and this client disagree on the transport or SASL setting. | Check HIVE_AUTH (try NOSASL vs NONE/PLAIN), HIVE_SSL, and HIVE_HTTP with the port. |
 | `NO_DATABASE` | 2 | The database does not exist. | Check HIVE_DATABASE, or leave it empty. |
-| `NO_PERMISSION` | 3 | The user is not authorized. | Ask for access in Ranger/Sentry or the Hive authorization rules. |
+| `NO_PERMISSION` | 3 | The user is not authorized. | Ask for access for HIVE_USER in Ranger/Sentry or the Hive authorization rules. |
 | `TLS_FAILED` | 2 | The TLS connection failed. | Check HIVE_SSL and HIVE_CA, and that the port is the TLS one. |
-| `CANNOT_CONNECT` | 1 | Could not connect to the server. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
+| `CANNOT_CONNECT` | 1 | Could not connect to the server. | Check HIVE_HOST and HIVE_PORT, and whether a firewall, proxy or VPN blocks the connection. |
 
 Network, TLS and setup errors every tool shares:
 

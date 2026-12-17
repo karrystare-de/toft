@@ -945,7 +945,7 @@ RULES: tuple[Rule, ...] = (
         "READ_ONLY",
         EXIT_AUTH,
         "The database is read-only for this account.",
-        "Check the file and folder permissions.",
+        "Check the permissions of SQLITE_PATH and its folder, or set SQLITE_READ_ONLY=1.",
     ),
     (
         r"unable to open database file",
@@ -966,7 +966,10 @@ RULES: tuple[Rule, ...] = (
         "IO_ERROR",
         EXIT_FAILED,
         "SQLite could not read the file (I/O error or corruption).",
-        "Copy the file locally and try again; network shares are a common cause.",
+        (
+            "Copy the file locally, point SQLITE_PATH at the copy and try again; network shares "
+            "are a common cause."
+        ),
     ),
 )
 HEADER = b"SQLite format 3\x00"

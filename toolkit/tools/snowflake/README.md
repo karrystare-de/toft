@@ -121,14 +121,14 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 | `AUTH_FAILED` | 3 | Wrong user name or password. | Check SNOWFLAKE_USER and SNOWFLAKE_PASSWORD. |
 | `KEYPAIR_REJECTED` | 3 | Snowflake rejected the key pair login. | Check that the user's RSA_PUBLIC_KEY matches SNOWFLAKE_PRIVATE_KEY_FILE, and the account. |
 | `TOKEN_REJECTED` | 3 | The token was rejected or has expired. | Get a fresh token for SNOWFLAKE_TOKEN. |
-| `NETWORK_POLICY` | 3 | A Snowflake network policy blocks this client IP. | Ask the account admin to allow this machine's public IP. |
+| `NETWORK_POLICY` | 3 | A Snowflake network policy blocks this client IP. | Ask the account admin to allow this machine's public IP for SNOWFLAKE_USER. |
 | `BAD_ROLE` | 3 | The role does not exist or is not granted to this user. | Check SNOWFLAKE_ROLE, or leave it empty for the user's default role. |
 | `BAD_WAREHOUSE` | 2 | The warehouse does not exist or the role cannot use it. | Check SNOWFLAKE_WAREHOUSE. |
-| `ACCOUNT_LOCKED` | 3 | The user is disabled or temporarily locked. | Ask the account admin. |
+| `ACCOUNT_LOCKED` | 3 | The user is disabled or temporarily locked. | Ask the account admin to unlock or enable SNOWFLAKE_USER. |
 | `NEEDS_MFA` | 4 | The user needs MFA, which a headless check cannot answer. | Use a key pair or a programmatic access token (SNOWFLAKE_AUTH=keypair or pat). |
 | `BAD_ACCOUNT` | 2 | Snowflake does not know this account identifier. | Check SNOWFLAKE_ACCOUNT (orgname-accountname, or locator.region.cloud). |
 | `BAD_KEY` | 2 | The private key could not be read. | Check SNOWFLAKE_PRIVATE_KEY_FILE and SNOWFLAKE_PRIVATE_KEY_PASSPHRASE. |
-| `CANNOT_CONNECT` | 1 | Could not reach Snowflake. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. Snowflake needs HTTPS to the account host and its OCSP responders. |
+| `CANNOT_CONNECT` | 1 | Could not reach Snowflake. | Check SNOWFLAKE_ACCOUNT (or SNOWFLAKE_HOST), and whether a firewall, proxy or VPN blocks the connection. Snowflake needs HTTPS to the account host and its OCSP responders. |
 
 Network, TLS and setup errors every tool shares:
 

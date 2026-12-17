@@ -119,7 +119,7 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 | `NO_BUCKET` | 2 | The bucket does not exist or the user may not see it. | Check COUCHBASE_BUCKET. |
 | `BAD_CONNECTION_STRING` | 2 | The connection string is not valid. | COUCHBASE_URL looks like couchbase://host1,host2 or couchbases://cb.xxxx.cloud.couchbase.com. |
 | `TLS_FAILED` | 2 | The TLS connection failed. | Check couchbases:// and COUCHBASE_CA (Capella needs couchbases://). |
-| `TIMEOUT` | 1 | The cluster did not become ready in time. | Check that every node's data and query ports are reachable, not only the first host. Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
+| `TIMEOUT` | 1 | The cluster did not become ready in time. | Check that every node's data and query ports are reachable, not only the first host in COUCHBASE_URL, and whether a firewall, proxy or VPN blocks them. Raise COUCHBASE_TIMEOUT on a slow link. |
 
 Network, TLS and setup errors every tool shares:
 

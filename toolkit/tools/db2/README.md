@@ -117,17 +117,17 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
-| `PASSWORD_EXPIRED` | 3 | The password has expired. | Change it, or ask the DBA to reset it. |
-| `ACCOUNT_DISABLED` | 3 | The user is disabled, revoked or restricted. | Ask the administrator to enable it. |
+| `PASSWORD_EXPIRED` | 3 | The password has expired. | Change the password of DB2_USER, or ask the DBA to reset it, then update DB2_PASSWORD. |
+| `ACCOUNT_DISABLED` | 3 | The user is disabled, revoked or restricted. | Ask the administrator to enable DB2_USER. |
 | `AUTH_FAILED` | 3 | Wrong user name or password. | Check DB2_USER and DB2_PASSWORD (quote the password if it has # or spaces). |
-| `SECURITY_FAILED` | 3 | Security processing failed at login. | The reason code in the message says why; most often user, password or account state. |
-| `NO_CONNECT` | 3 | The user may not connect to this database. | Ask the DBA to GRANT CONNECT. |
+| `SECURITY_FAILED` | 3 | Security processing failed at login. | The reason code in the message says why; most often DB2_USER, DB2_PASSWORD or the account's state. |
+| `NO_CONNECT` | 3 | The user may not connect to this database. | Ask the DBA to GRANT CONNECT on DB2_DATABASE to DB2_USER. |
 | `NO_DATABASE` | 2 | The database name is not known on this server. | Check DB2_DATABASE. |
 | `TLS_FAILED` | 2 | The TLS handshake failed. | Check DB2_SSL, DB2_PORT (the TLS port) and DB2_SSL_CA. |
-| `TIMEOUT` | 1 | The connection timed out. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
-| `COMM_ERROR` | 1 | Communication error reaching the server. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
-| `NOT_STARTED` | 1 | The Db2 instance or database is not running. | Ask the DBA to start it. |
-| `TOO_MANY` | 1 | The database has no free connection slots. | Try again later or ask the DBA. |
+| `TIMEOUT` | 1 | The connection timed out. | Check DB2_HOST and DB2_PORT, and whether a firewall, proxy or VPN blocks the connection. |
+| `COMM_ERROR` | 1 | Communication error reaching the server. | Check DB2_HOST and DB2_PORT, and whether a firewall, proxy or VPN blocks the connection. |
+| `NOT_STARTED` | 1 | The Db2 instance or database is not running. | Ask the DBA to start the instance or DB2_DATABASE. |
+| `TOO_MANY` | 1 | The database has no free connection slots. | Try again later, or ask the DBA to raise the limit for DB2_DATABASE. |
 
 Network, TLS and setup errors every tool shares:
 

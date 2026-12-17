@@ -945,14 +945,14 @@ RULES: tuple[Rule, ...] = (
         "ACCOUNT_LOCKED",
         EXIT_AUTH,
         "The user is locked or deactivated.",
-        "Ask the administrator to unlock it.",
+        "Ask the administrator to unlock HANA_USER.",
     ),
     (
         r"\(663,|password change|password expired|force.*password",
         "PASSWORD_EXPIRED",
         EXIT_AUTH,
         "The user must change the password first.",
-        "Log in once interactively and change it.",
+        "Log in once interactively as HANA_USER, change the password, then update HANA_PASSWORD.",
     ),
     (
         r"only secure connections are allowed|4321",
@@ -980,7 +980,10 @@ RULES: tuple[Rule, ...] = (
         "CANNOT_CONNECT",
         EXIT_FAILED,
         "Could not connect to the server.",
-        NETWORK_HINT + " Tenant SQL ports are 3<instance>15 (30015) or 30041 and up.",
+        (
+            "Check HANA_HOST and HANA_PORT, and whether a firewall, proxy or VPN blocks the "
+            "connection. Tenant SQL ports are 3<instance>15 (30015) or 30041 and up."
+        ),
     ),
 )
 DENIED = (r"\(258,", r"insufficient privilege", r"invalid table name", r"\(259,")

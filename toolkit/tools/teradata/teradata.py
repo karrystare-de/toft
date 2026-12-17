@@ -945,21 +945,24 @@ RULES: tuple[Rule, ...] = (
         "ACCOUNT_LOCKED",
         EXIT_AUTH,
         "The user is locked.",
-        "Ask the DBA to release the lock (MODIFY USER ... RELEASE PASSWORD LOCK).",
+        "Ask the DBA to release the lock on TERADATA_USER (MODIFY USER ... RELEASE PASSWORD LOCK).",
     ),
     (
         r"\b3004\b|Logons are only enabled for user DBC|\b8024\b",
         "LOGONS_DISABLED",
         EXIT_FAILED,
         "The system is not accepting logons right now.",
-        "Try again later or ask the DBA.",
+        "Try again later, or ask the DBA when TERADATA_HOST accepts logons again.",
     ),
     (
         r"\b8018\b|password has expired|\b3010\b",
         "PASSWORD_EXPIRED",
         EXIT_AUTH,
         "The password has expired.",
-        "Change it, or ask the DBA to reset it.",
+        (
+            "Change the password of TERADATA_USER, or ask the DBA to reset it, then update "
+            "TERADATA_PASSWORD."
+        ),
     ),
     (
         r"\b3802\b|Database .* does not exist",
@@ -988,7 +991,10 @@ RULES: tuple[Rule, ...] = (
         "CANNOT_CONNECT",
         EXIT_FAILED,
         "Could not connect to the database.",
-        NETWORK_HINT,
+        (
+            "Check TERADATA_HOST and TERADATA_PORT, and whether a firewall, proxy or VPN blocks "
+            "the connection."
+        ),
     ),
 )
 DENIED = (r"\b3523\b", r"\b3524\b", r"does not have", r"\b3807\b")

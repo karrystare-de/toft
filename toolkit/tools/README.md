@@ -156,7 +156,8 @@ uv run kit verify dist/<tool>-package-linux.zip     # checksum, placeholders, st
 The kit contract (`tests/kit_contract.py`) checks each kit's metadata, that every dependency
 has a floor and a cap, that the script imports only the standard library at its top level and
 never toft or `toft_kit`, its shared block, its `.env`, its README, its row in the toolkit
-README, and that `--help` works with plain Python and the shipped `.env` stops at exit 2.
+README, that each hint in a tool's `RULES` (or `KNOWN_ERRORS`) names one of its `.env` keys,
+and that `--help` works with plain Python and the shipped `.env` stops at exit 2.
 
 Then try the bundle as a user would, in a copy outside the repository:
 

@@ -119,13 +119,13 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
 | `AUTH_FAILED` | 3 | Wrong user name or password. | Check TERADATA_USER, TERADATA_PASSWORD and TERADATA_LOGMECH (LDAP users need LDAP). |
-| `ACCOUNT_LOCKED` | 3 | The user is locked. | Ask the DBA to release the lock (MODIFY USER ... RELEASE PASSWORD LOCK). |
-| `LOGONS_DISABLED` | 1 | The system is not accepting logons right now. | Try again later or ask the DBA. |
-| `PASSWORD_EXPIRED` | 3 | The password has expired. | Change it, or ask the DBA to reset it. |
+| `ACCOUNT_LOCKED` | 3 | The user is locked. | Ask the DBA to release the lock on TERADATA_USER (MODIFY USER ... RELEASE PASSWORD LOCK). |
+| `LOGONS_DISABLED` | 1 | The system is not accepting logons right now. | Try again later, or ask the DBA when TERADATA_HOST accepts logons again. |
+| `PASSWORD_EXPIRED` | 3 | The password has expired. | Change the password of TERADATA_USER, or ask the DBA to reset it, then update TERADATA_PASSWORD. |
 | `NO_DATABASE` | 2 | The default database does not exist. | Check TERADATA_DATABASE, or leave it empty. |
 | `BAD_LOGMECH` | 2 | The server does not accept this logon mechanism. | Check TERADATA_LOGMECH (TD2, LDAP, KRB5, TDNEGO or JWT). |
 | `TLS_FAILED` | 2 | The TLS connection failed. | Check TERADATA_SSLMODE and TERADATA_SSLCA (TLS also uses port 443 on many systems). |
-| `CANNOT_CONNECT` | 1 | Could not connect to the database. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
+| `CANNOT_CONNECT` | 1 | Could not connect to the database. | Check TERADATA_HOST and TERADATA_PORT, and whether a firewall, proxy or VPN blocks the connection. |
 
 Network, TLS and setup errors every tool shares:
 

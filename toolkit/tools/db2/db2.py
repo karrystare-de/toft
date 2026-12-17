@@ -938,14 +938,14 @@ RULES: tuple[Rule, ...] = (
         "PASSWORD_EXPIRED",
         EXIT_AUTH,
         "The password has expired.",
-        "Change it, or ask the DBA to reset it.",
+        "Change the password of DB2_USER, or ask the DBA to reset it, then update DB2_PASSWORD.",
     ),
     (
         r"SQL30082N.*(reason \"?(7|19)\"?[^0-9]|DISABLED|REVOKED|RESTRICTED)",
         "ACCOUNT_DISABLED",
         EXIT_AUTH,
         "The user is disabled, revoked or restricted.",
-        "Ask the administrator to enable it.",
+        "Ask the administrator to enable DB2_USER.",
     ),
     (
         r"SQL30082N.*(reason \"?(2|3|5|6|24)\"?[^0-9]|INVALID|MISSING)",
@@ -959,14 +959,17 @@ RULES: tuple[Rule, ...] = (
         "SECURITY_FAILED",
         EXIT_AUTH,
         "Security processing failed at login.",
-        "The reason code in the message says why; most often user, password or account state.",
+        (
+            "The reason code in the message says why; most often DB2_USER, DB2_PASSWORD or the "
+            "account's state."
+        ),
     ),
     (
         r"SQL1060N|CONNECT privilege",
         "NO_CONNECT",
         EXIT_AUTH,
         "The user may not connect to this database.",
-        "Ask the DBA to GRANT CONNECT.",
+        "Ask the DBA to GRANT CONNECT on DB2_DATABASE to DB2_USER.",
     ),
     (
         r"SQL1013N|SQL1031N|SQL1001N|SQL30061N|"
@@ -988,28 +991,28 @@ RULES: tuple[Rule, ...] = (
         "TIMEOUT",
         EXIT_FAILED,
         "The connection timed out.",
-        NETWORK_HINT,
+        "Check DB2_HOST and DB2_PORT, and whether a firewall, proxy or VPN blocks the connection.",
     ),
     (
         r"SQL30081N",
         "COMM_ERROR",
         EXIT_FAILED,
         "Communication error reaching the server.",
-        NETWORK_HINT,
+        "Check DB2_HOST and DB2_PORT, and whether a firewall, proxy or VPN blocks the connection.",
     ),
     (
         r"SQL1032N|SQL1224N|no start database manager",
         "NOT_STARTED",
         EXIT_FAILED,
         "The Db2 instance or database is not running.",
-        "Ask the DBA to start it.",
+        "Ask the DBA to start the instance or DB2_DATABASE.",
     ),
     (
         r"SQL1040N|maximum number of applications",
         "TOO_MANY",
         EXIT_FAILED,
         "The database has no free connection slots.",
-        "Try again later or ask the DBA.",
+        "Try again later, or ask the DBA to raise the limit for DB2_DATABASE.",
     ),
 )
 DENIED = (r"SQL0551N", r"SQL0204N", r"SQL0552N", r"SQL0206N", r"not authorized")

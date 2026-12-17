@@ -120,12 +120,12 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
-| `FIREWALL` | 3 | The account firewall blocks this client IP. | Ask the admin to add this IP (or network) to the account's networking rules. |
+| `FIREWALL` | 3 | The account firewall blocks this client IP. | Ask the admin to add this IP (or network) to the networking rules of the account in COSMOS_URL. |
 | `AUTH_FAILED` | 3 | The account key or token was not accepted. | Check COSMOS_KEY (primary or secondary key), or the Entra ID settings. |
 | `ENTRA_LOGIN_FAILED` | 3 | Microsoft Entra ID refused the service principal login. | Check COSMOS_TENANT_ID, COSMOS_CLIENT_ID and COSMOS_CLIENT_SECRET. |
-| `ACCESS_DENIED` | 3 | The identity may not do this. | Entra ID needs a Cosmos DB data-plane role (e.g. Built-in Data Reader); local keys may be disabled on the account. |
+| `ACCESS_DENIED` | 3 | The identity may not do this. | With COSMOS_AUTH=entra the identity needs a Cosmos DB data-plane role (e.g. Built-in Data Reader); local keys (COSMOS_KEY) may be disabled on the account. |
 | `NOT_FOUND` | 2 | The database or container does not exist. | Check COSMOS_DATABASE and COSMOS_CONTAINER. |
-| `CANNOT_CONNECT` | 1 | Could not reach the account endpoint. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. |
+| `CANNOT_CONNECT` | 1 | Could not reach the account endpoint. | Check COSMOS_URL, and whether a firewall, proxy or VPN blocks the connection. |
 
 Network, TLS and setup errors every tool shares:
 
