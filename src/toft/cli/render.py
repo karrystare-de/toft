@@ -11,7 +11,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from toft.api import cell, is_table, text_table
+from toft.api import cell, is_table, text_table, visible
 from toft.cli.flags import flag
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory
@@ -85,7 +85,8 @@ def issue_lines(kind: str, issue: Issue) -> list[str]:
 
 
 def plain(report: Mapping[str, Any]) -> str:
-    """A report as a table (one list of records) or `key: value` lines, never a raw dict."""
+    """A report as a table (one list of records) or `key: value` lines, never a raw dict;
+    text of several lines as `key:` and its lines indented below."""
     if is_table(report):
         ((key, rows),) = report.items()
         return text_table(rows) if rows else f"(no {key})"
@@ -97,6 +98,8 @@ def plain(report: Mapping[str, Any]) -> str:
             lines += [f"{k}:", *("  " + x for x in text_table(v).splitlines())]
         elif isinstance(v, list | tuple) and not any(isinstance(x, Mapping | list) for x in v):
             lines.append(f"{k}: {', '.join(map(cell, v))}")  # names read better bare
+        elif isinstance(v, str) and "\n" in v:  # a log, say: it reads as lines
+            lines += [f"{k}:", *("  " + visible(x) for x in v.splitlines())]
         else:
             lines.append(f"{k}: {cell(v)}")
     return "\n".join(lines)

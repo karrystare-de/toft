@@ -10,7 +10,7 @@ import math
 import re
 import types
 import typing
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -27,19 +27,16 @@ from toft.core.config import (
     union_members,
 )
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.redact import REDACTED, SECRET_NAME, is_secret_name
 
 # CLI numbers are ASCII: int() and float() would also take `١`, `1_000` and spaces.
 _INT_TEXT = re.compile(r"[+-]?[0-9]+")
 _FLOAT_TEXT = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?")
 _TRUE = {"true", "yes", "1"}
 _FALSE = {"false", "no", "0"}
-_REDACTED = "<redacted>"
-# A key that names a secret. Run history redacts its value in a mapping param, and the vault
-# refuses it in a profile's settings: secrets go to the vault's store.
-SECRET_KEY = re.compile(
-    r"^(password|passwd|pwd|passphrase|secret.*|(.*_)?token|api_?key|private_?key|credentials?)$",
-    re.IGNORECASE,
-)
+# A key that names a secret (`toft.core.redact.is_secret_name`): run history redacts its
+# value in a mapping param, and the vault refuses it in a profile's settings.
+SECRET_KEY = SECRET_NAME
 # Fields whose values are bound into a statement: never recorded.
 _BIND_FIELDS = ("binds", "values")
 
@@ -319,9 +316,10 @@ def cli_mismatch(text: str, annotation: Any) -> str | None:
     return None if matches_type(value, annotation) else f"expected {type_text(annotation)}"
 
 
-def _cli_hint(key: str, annotation: Any) -> str:
+def _cli_hint(key: str, annotation: Any, default: Any = None) -> str:
     """The hint for CLI text that is not the field's type, when the CLI spells it its own
-    way; "" otherwise."""
+    way or an example helps (a whole number: the field's default, when it is one); ""
+    otherwise."""
     if (many := list_type(annotation)) is not None:
         item = _item_type(many)
         each = f" (each {type_text(item)})" if item is not None else ""
@@ -339,6 +337,9 @@ def _cli_hint(key: str, annotation: Any) -> str:
         return f"Set `{key}` to one of: true/false/yes/no/1/0."
     if float in candidates:
         return f"Set `{key}` to a finite number (not nan or inf)."
+    if int in candidates:
+        example = default if isinstance(default, int) and not isinstance(default, bool) else 1
+        return f"Set `{key}` to a whole number, e.g. --{key.replace('_', '-')} {example}."
     return ""
 
 
@@ -375,7 +376,7 @@ def parse[P: Params](
                 values[key] = value
             else:
                 problems.append(f"`{key}`: {mismatch(value, hints[key])}")
-                cli = _cli_hint(key, hints[key]) if from_cli else ""
+                cli = _cli_hint(key, hints[key], fields[key].default) if from_cli else ""
                 fixes.append(cli or fix_hint(value, hints[key], key))
     for name, f in fields.items():
         if name in raw or not required(f):
@@ -396,34 +397,61 @@ def parse[P: Params](
     return cls(**values)
 
 
-def sanitize(params: Params) -> dict[str, Any]:
+def sanitize(params: Params, scrub: Callable[[str], str] | None = None) -> dict[str, Any]:
     """Dict of params with secret fields and `binds`/`values` replaced by '<redacted>', an
     `unrecorded` field by how many items it holds, and the value of each key that names a
     secret (`SECRET_KEY`) at any depth of its mappings, nested configs (kept as mappings),
-    lists and tuples."""
-    return {f.name: _sanitized(f, getattr(params, f.name)) for f in dataclasses.fields(params)}
+    lists and tuples. `scrub` rewrites each text that is kept (a run's history passes
+    `Scrubber.scrub`, for a secret quoted in a plain field)."""
+    return _walked(params, scrub or _same)[0]
 
 
-def _sanitized(f: dataclasses.Field[Any], value: Any) -> Any:
-    if f.metadata.get("secret") or f.name in _BIND_FIELDS:
-        return _REDACTED
-    if f.metadata.get("unrecorded") and value is not None:
-        return f"<{len(value)} not recorded>"
-    return _without_secret_keys(value)
+def secret_values(params: Params) -> set[str]:
+    """The text of every value `sanitize` leaves out (a secret field, each bind value, each
+    value under a key that names a secret, at any depth): what is redacted wherever else a
+    run writes it down."""
+    return _walked(params, _same)[1]
 
 
-def _without_secret_keys(value: Any) -> Any:
-    if isinstance(value, Config):  # its fields are named like a mapping's keys
+def _same(text: str) -> str:
+    return text
+
+
+def _walked(params: Params, scrub: Callable[[str], str]) -> tuple[dict[str, Any], set[str]]:
+    """What run history keeps of `params`, and the text of every value it leaves out."""
+    hidden: set[str] = set()
+    kept = {}
+    for f in dataclasses.fields(params):
+        value = getattr(params, f.name)
+        if f.metadata.get("unrecorded") and value is not None:
+            kept[f.name] = f"<{len(value)} not recorded>"
+        else:
+            secret = bool(f.metadata.get("secret")) or f.name in _BIND_FIELDS
+            kept[f.name] = _walk(value, secret, hidden, scrub)
+    return kept, hidden
+
+
+def _walk(value: Any, hide: bool, hidden: set[str], scrub: Callable[[str], str]) -> Any:
+    """`value` as history keeps it: '<redacted>' when `hide` (each text or number in it added
+    to `hidden`), else with each value under a secret's name hidden the same way, and each
+    text kept through `scrub`. A config is walked as a mapping of its fields."""
+    if isinstance(value, Config):
         value = {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
     if isinstance(value, Mapping):
-        return {
-            k: _REDACTED
-            if isinstance(k, str) and SECRET_KEY.fullmatch(k)
-            else _without_secret_keys(v)
+        walked: Any = {
+            k: _walk(v, hide or (isinstance(k, str) and is_secret_name(k)), hidden, scrub)
             for k, v in value.items()
         }
-    if isinstance(value, tuple):  # a plain tuple: a NamedTuple's own class takes no iterable
-        return tuple(_without_secret_keys(v) for v in value)
-    if isinstance(value, list):
-        return [_without_secret_keys(v) for v in value]
-    return value
+    elif isinstance(value, tuple):  # a plain tuple: a NamedTuple's own class takes no iterable
+        walked = tuple(_walk(v, hide, hidden, scrub) for v in value)
+    elif isinstance(value, list | set | frozenset):
+        walked = [_walk(v, hide, hidden, scrub) for v in value]
+    elif isinstance(value, bool) or value is None or (isinstance(value, str) and not value):
+        walked = value  # a yes/no, nothing or empty text says nothing
+    elif isinstance(value, str | int | float):
+        if hide:
+            hidden.add(str(value))
+        walked = scrub(value) if isinstance(value, str) else value
+    else:
+        walked = value
+    return REDACTED if hide else walked

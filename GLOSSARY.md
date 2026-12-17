@@ -44,6 +44,18 @@ The one gate every action passes through, so that every action has the same inte
 permitted, recorded and observable.
 _Avoid_: router, bus
 
+**Run**:
+The record of one call through the Dispatcher: what ran, when, for whom, at which level, with
+its params sanitized, how it ended and the artifacts it touched. A child call is a run of its
+own under its parent. Runs are link targets, not artifacts. "Call", as a verb, means to
+dispatch an operation, and a call is one dispatch; the work a runtime does is still a job.
+_Avoid_: execution, invocation, history entry
+
+**Log**:
+What a call wrote to stderr, kept with its run: redacted before anything else, then its end
+only, and pruned after a month while the run stays.
+_Avoid_: output, transcript, trace
+
 ### Levels
 
 **Personal**:

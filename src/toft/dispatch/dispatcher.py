@@ -23,8 +23,17 @@
 - A `runs_in="runtime"` operation has its params built and its run recorded as any call,
   then goes to the executor that one module provides (`ModuleSpec.executor`) instead of to
   its handler; without one it is refused with NO_EXECUTOR.
-- Runs are recorded through the injected RunStore; a failing store never fails the run, it
-  adds a RUN_NOT_RECORDED warning.
+- Runs are recorded through the injected RunStore, except a handler's whose `recorded` is
+  False (the session's bookkeeping, reads of run history); a child of one hangs under the
+  nearest recorded run. Of a result, history keeps the handler's `history_keys` with short
+  values, and each warning and error redacted with the call's secrets. The outermost
+  recorded run keeps the call's log, what it wrote to stderr (`toft.dispatch.runlog`). A
+  failing store never fails the run, it adds a RUN_NOT_RECORDED warning.
+- A child dispatched from a thread a handler started has the handler's run as its parent:
+  the Dispatcher keeps the calls in progress of each module, and a context with none on its
+  thread takes its module's latest. What resolves a secret (the vault) marks it
+  (`HandlerContext.mark_secret`), and it is redacted from the call's log and history.
+- Metrics are numbers: an Outcome whose metrics are not is INVALID_RESULT.
 - An unexpected exception becomes UNEXPECTED_ERROR naming its type only: a driver's message
   can hold a connection string or a bound value.
 - `dispatch` never raises a HandlerError: every failure is in the result.
@@ -35,19 +44,22 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import logging
+import math
 import re
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from contextvars import ContextVar
-from typing import Any, Protocol, get_args
+from dataclasses import dataclass
+from typing import Any, Literal, Protocol, get_args
 
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.contracts.result import failed_without_error
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
-from toft.core.params import GLOBAL_FLAG_NAMES, global_flag_clashes, parse, sanitize
-from toft.core.tenant import personal_read_only, tenant_required
+from toft.core.params import GLOBAL_FLAG_NAMES, global_flag_clashes, parse, sanitize, secret_values
+from toft.core.redact import Scrubber, redact
+from toft.core.tenant import PERSONAL, personal_read_only, tenant_required
 from toft.dispatch.executor import Executor, RuntimeCall
 from toft.dispatch.handler import (
     Handler,
@@ -61,8 +73,9 @@ from toft.dispatch.handler import (
 )
 from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
 from toft.dispatch.planner import Planner
+from toft.dispatch.runlog import Capture, RunLog, capturing
 
-log = logging.getLogger("toft.dispatch")
+logger = logging.getLogger("toft.dispatch")
 
 MAX_DEPTH = 8  # child dispatch nesting; deeper means a cycle
 SAFETY_TIERS: tuple[str, ...] = get_args(SafetyTier)
@@ -73,41 +86,78 @@ SESSION_CALLER = "session"  # the caller of what a session runs for itself (its 
 DISPATCH_KEYWORDS = ("value", "check", "from_cli")
 OPERATION_RULE = "lower-case letters, digits and `_`, starting with a letter"
 _OPERATION = re.compile(r"[a-z][a-z0-9_]*")
+HISTORY_TEXT_MAX = 200  # run history keeps a report's text up to this long, no longer
+
+
+Level = Literal["tenant", "personal"]
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunStart:
+    """A run as run history records it when it starts. `params` are sanitized (secret fields
+    and bind values redacted, every text scrubbed); `tenant` is the tenant it ran in and
+    `level` which level that was: `personal` for a run at personal, from a personal session
+    or read from a tenant session (`s.personal`), else `tenant`. `session_id` is the
+    session's (its token, for a notebook's or a script's)."""
+
+    run_id: str
+    operation: str
+    module: str
+    safety_tier: str
+    caller: str | None
+    parent_run_id: str | None
+    tenant: str | None
+    level: Level
+    environment: str | None
+    session_id: str
+    params: dict[str, Any]
 
 
 class RunStore(Protocol):
-    """Run history (the `runs` module keeps it). `params` arrive sanitized (secret fields and
-    bind values redacted); in-process values never reach the store."""
+    """Run history (the `runs` module keeps it). A run arrives as a `RunStart`, a result as
+    history keeps it (`history_keys`, issues redacted), and the outermost recorded run's log
+    redacted; in-process values never reach the store."""
 
-    def started(
-        self,
-        *,
-        run_id: str,
-        operation: str,
-        module: str,
-        safety_tier: str,
-        caller: str | None,
-        parent_run_id: str | None,
-        environment: str | None,
-        params: dict[str, Any],
-    ) -> None: ...
+    # the most of a log the store keeps, its end; 0 keeps none, and nothing is caught
+    max_log_bytes: int
 
-    def finished(self, result: ExecutionResult) -> None: ...
+    def started(self, run: RunStart) -> None: ...
 
-    def cancelled(self, run_id: str, reason: str) -> None: ...
+    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None: ...
+
+    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None: ...
 
 
 class NullRunStore:
-    """Records nothing: what a Dispatcher uses until the runs module keeps run history."""
+    """Records nothing and keeps no log: a Dispatcher's store where no run history is kept
+    (the tenant commands, shell completion)."""
 
-    def started(self, **run: Any) -> None:
+    max_log_bytes = 0
+
+    def started(self, run: RunStart) -> None:
         pass
 
-    def finished(self, result: ExecutionResult) -> None:
+    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None:
         pass
 
-    def cancelled(self, run_id: str, reason: str) -> None:
+    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None:
         pass
+
+
+@dataclass(frozen=True)
+class _Frame:
+    """A call in progress: the runs it is inside (its own last), those of them recorded, and
+    its call's capture (the log and secrets of the outermost recorded run; None for an
+    unrecorded call that no recorded one holds). `owns_log`: this run keeps the log."""
+
+    runs: tuple[str, ...]
+    recorded: tuple[str, ...]
+    capture: Capture | None
+    owns_log: bool = False
+
+    def log(self) -> RunLog | None:
+        """The call's log, for the run that keeps it."""
+        return self.capture.log() if self.owns_log and self.capture is not None else None
 
 
 def _internal(code: str, message: str, hint: str) -> HandlerError:
@@ -139,8 +189,11 @@ class Dispatcher:
         # the one context of each module, given to its handlers, its executor and the planner
         # acting for it: a child call is taken only from one of these
         self._contexts: dict[str, HandlerContext] = {}
-        # the runs this thread is inside, outermost first: a child's parent is the last one
-        self._runs: ContextVar[tuple[str, ...]] = ContextVar(f"toft-runs-{id(self)}", default=())
+        # the call this thread is inside: a child's parent is its last run
+        self._frame: ContextVar[_Frame | None] = ContextVar(f"toft-call-{id(self)}", default=None)
+        # each module's calls in progress, oldest first: a thread a handler started has no
+        # frame of its own, and takes its module's latest
+        self._calls: dict[str, list[_Frame]] = {}
         self._closed = False
 
     # -- registering ------------------------------------------------------------------
@@ -316,47 +369,98 @@ class Dispatcher:
         raw: dict[str, Any],
     ) -> ExecutionResult:
         run_id = new_id()
-        runs = self._runs.get()
+        outer = self._frame.get()
+        runs = outer.runs if outer else ()
         try:
             cls = self._preflight(operation, depth=len(runs))
             if cls.child_only and caller is None:
                 raise _child_only(cls)
             params = parse(cls.params_cls, raw, from_cli=from_cli, caller=caller)
-            kept = sanitize(params)
         except HandlerError as exc:
             return _failed(run_id, operation, exc)
         except Exception as exc:  # a params class's own bug: its message may hold a value
             return _failed_with(run_id, operation, _unexpected(run_id, operation, exc))
         request = Request(run_id, operation, params, value, caller, parent_run_id)
-        note = self._record(
-            "started",
-            lambda: self._store.started(
-                run_id=run_id,
-                operation=operation,
-                module=cls.module,
-                safety_tier=cls.safety_tier,
-                caller=caller,
-                parent_run_id=parent_run_id,
-                environment=self.tenant.environment if self.tenant else None,
-                params=kept,
-            ),
+        recorded = outer.recorded if outer else ()
+        capture = outer.capture if outer else None
+        if not cls.recorded:
+            frame = _Frame((*runs, run_id), recorded, capture)
+            if capture is not None:
+                capture.add_secrets(secret_values(params))
+            with self._in(cls.module, frame):
+                return self._outcome(cls, request)
+        # the outermost recorded run keeps the call's log; each run adds its secrets to it
+        call = Capture(self._store.max_log_bytes) if capture is None else capture
+        call.add_secrets(secret_values(params))
+        frame = _Frame((*runs, run_id), (*recorded, run_id), call, owns_log=capture is None)
+        start = RunStart(
+            run_id=run_id,
+            operation=operation,
+            module=cls.module,
+            safety_tier=cls.safety_tier,
+            caller=caller,
+            parent_run_id=recorded[-1] if parent_run_id and recorded else None,
+            tenant=self.tenant.name if self.tenant else None,
+            level=self._level(),
+            environment=self.tenant.environment if self.tenant else None,
+            session_id=self.session_id,
+            params=sanitize(params, scrub=Scrubber(call.secrets).scrub),
         )
-        token = self._runs.set((*runs, run_id))
+        note = self._record("started", lambda: self._store.started(start))
         try:
-            result = self._outcome(cls, request)
-            note = self._finish(result) or note
-            if note:
-                result = dataclasses.replace(result, warnings=(*result.warnings, note))
-            return result
+            with self._in(cls.module, frame), _caught(frame):
+                result = self._outcome(cls, request)
+            history = _for_history(result, cls.history_keys, call.secrets)
+            note = self._finish(history, frame.log()) or note
         except BaseException as exc:  # Ctrl-C, SIGTERM: the run did not finish
             reason = type(exc).__name__
-            self._record("cancelled", lambda: self._store.cancelled(run_id, reason))
+            self._record(
+                "cancelled", lambda: self._store.cancelled(run_id, reason, log=frame.log())
+            )
             # each level names its run on the way out, so the outermost run's id is left
             with contextlib.suppress(AttributeError):
                 exc.toft_run_id = run_id  # type: ignore[attr-defined]
             raise
+        if note:
+            result = dataclasses.replace(result, warnings=(*result.warnings, note))
+        return result
+
+    def _level(self) -> Level:
+        return "personal" if self.tenant is not None and self.tenant.name == PERSONAL else "tenant"
+
+    @contextlib.contextmanager
+    def _in(self, module: str, frame: _Frame) -> Iterator[None]:
+        """Run the block as `frame`, a call of `module`'s: on this thread, and as the call a
+        thread one of `module`'s handlers starts belongs to."""
+        token = self._frame.set(frame)
+        with self._lock:
+            self._calls.setdefault(module, []).append(frame)
+        try:
+            yield
         finally:
-            self._runs.reset(token)
+            with self._lock:
+                self._calls[module].remove(frame)
+            self._frame.reset(token)
+
+    def _frame_of(self, context: HandlerContext) -> _Frame | None:
+        """The call `context` acts in: this thread's, else (a thread its handler started) its
+        module's latest call in progress."""
+        frame = self._frame.get()
+        if frame is not None:
+            return frame
+        with self._lock:
+            calls = self._calls.get(context.module)
+            return calls[-1] if calls else None
+
+    def mark_secret(self, context: HandlerContext, value: str) -> None:
+        """Redact `value` from the log and history of the call `context` acts in: what
+        `HandlerContext.mark_secret` calls, for a secret a handler resolved. A context this
+        Dispatcher did not give is NOT_A_HANDLER_CONTEXT."""
+        if not self._gave(context):
+            raise _not_a_handler_context(context.module)
+        frame = self._frame_of(context)
+        if frame is not None and frame.capture is not None and value:
+            frame.capture.add_secrets((value,))
 
     def session_call(self, operation: str, /, **raw: Any) -> ExecutionResult:
         """Run a child-only operation for the session itself (recording it, sweeping its
@@ -381,8 +485,8 @@ class Dispatcher:
 
     def _parent_run(self) -> str | None:
         """The run in progress on this thread: the parent of a call made now."""
-        runs = self._runs.get()
-        return runs[-1] if runs else None
+        frame = self._frame.get()
+        return frame.runs[-1] if frame and frame.runs else None
 
     def dispatch_child(
         self, context: HandlerContext, operation: str, /, value: Any = None, **params: Any
@@ -422,15 +526,22 @@ class Dispatcher:
         """Run a child call as `caller`, if `context` is one this Dispatcher gave out."""
         if not self._gave(context):
             return _failed(new_id(), operation, _not_a_handler_context(context.module))
-        parent = self._parent_run()
-        return self._dispatch(
-            operation,
-            value,
-            caller=caller,
-            parent_run_id=parent,
-            from_cli=False,
-            raw=params,
-        )
+        own = self._frame.get()
+        # a thread the handler started has no call of its own: it acts in its module's
+        frame = own if own is not None else self._frame_of(context)
+        token = self._frame.set(frame)
+        try:
+            with contextlib.nullcontext() if own is not None else _caught(frame, joined=True):
+                return self._dispatch(
+                    operation,
+                    value,
+                    caller=caller,
+                    parent_run_id=self._parent_run(),
+                    from_cli=False,
+                    raw=params,
+                )
+        finally:
+            self._frame.reset(token)
 
     def _outcome(self, cls: type[Handler], request: Request) -> ExecutionResult:
         """The result of running the request, a failure included."""
@@ -571,7 +682,7 @@ class Dispatcher:
             return None
         except Exception as exc:  # run history must never break the run itself
             why = exc.code if isinstance(exc, HandlerError) else type(exc).__name__
-            log.warning("run history: %s failed (%s)", event, why)
+            logger.warning("run history: %s failed (%s)", event, why)
             hint = (
                 "Another toft process is writing the run history; later runs are recorded "
                 "once it is free (see them with: toft runs list)."
@@ -585,10 +696,10 @@ class Dispatcher:
                 hint,
             )
 
-    def _finish(self, result: ExecutionResult) -> Issue | None:
-        failed = self._record("finished", lambda: self._store.finished(result))
+    def _finish(self, result: ExecutionResult, log: RunLog | None) -> Issue | None:
+        failed = self._record("finished", lambda: self._store.finished(result, log=log))
         if failed:  # once more: a short lock should not leave the run `running`
-            failed = self._record("finished", lambda: self._store.finished(result))
+            failed = self._record("finished", lambda: self._store.finished(result, log=log))
         return failed
 
     # -- shutdown ---------------------------------------------------------------------
@@ -633,7 +744,7 @@ class Dispatcher:
 
     def __exit__(self, *exc_info: object) -> None:
         for issue in self.close():
-            log.warning("%s: %s", issue.code, issue.message)
+            logger.warning("%s: %s", issue.code, issue.message)
 
 
 def _operation_info(handler: type[Handler]) -> OperationInfo:
@@ -707,6 +818,17 @@ def cancelled_run(exc: BaseException) -> str | None:
     return getattr(exc, "toft_run_id", None)
 
 
+@contextlib.contextmanager
+def _caught(frame: _Frame | None, *, joined: bool = False) -> Iterator[None]:
+    """Catch what this thread writes to stderr in the call's log: from the run that keeps
+    it, or (`joined`) from a thread a handler started, for the child it runs."""
+    if frame is None or frame.capture is None or not (frame.owns_log or joined):
+        yield
+        return
+    with capturing(frame.capture):
+        yield
+
+
 def _failed(run_id: str, operation: str, exc: HandlerError) -> ExecutionResult:
     return _failed_with(run_id, operation, Issue.from_error(exc))
 
@@ -718,6 +840,9 @@ def _failed_with(run_id: str, operation: str, error: Issue) -> ExecutionResult:
 
 
 def _result(run_id: str, operation: str, o: Outcome) -> ExecutionResult:
+    bad = _not_a_metric(o.metrics)
+    if bad is not None:
+        return _failed_with(run_id, operation, _invalid_metric(run_id, operation, bad))
     errors = o.errors
     if o.status is Status.FAILED and not errors:
         errors = (failed_without_error(operation, run_id),)
@@ -733,6 +858,60 @@ def _result(run_id: str, operation: str, o: Outcome) -> ExecutionResult:
         artifacts=o.artifacts,
         value=o.value,
     )
+
+
+def _not_a_metric(metrics: Mapping[Any, Any]) -> str | None:
+    """How the first metric that is not a finite number names itself (its key and type,
+    never its value: a value that is no number may be anything), or None."""
+    for key, value in metrics.items():
+        if not isinstance(key, str):
+            return f"a key of type {type(key).__name__}"
+        number = isinstance(value, int | float) and not isinstance(value, bool)
+        if not number or not math.isfinite(value):
+            return f"{key!r} ({type(value).__name__})"
+    return None
+
+
+def _invalid_metric(run_id: str, operation: str, what: str) -> Issue:
+    return Issue(
+        "INVALID_RESULT",
+        f"{operation} returned a metric that is not a number: {what}",
+        "This is a bug in toft or its plugin: a metric is an int or a float, finite, never "
+        f"yes/no or text; report it with run id {run_id}.",
+        ErrorCategory.INTERNAL,
+    )
+
+
+def _for_history(
+    result: ExecutionResult, keys: tuple[str, ...], secrets: Collection[str]
+) -> ExecutionResult:
+    """The result as run history keeps it: of the report, only the handler's `history_keys`
+    whose values are short text, numbers or yes/no (a report can quote rows, files and
+    secrets: `vault.secret` names none, so its secret is never stored); each warning and
+    error redacted with the call's `secrets`; never the value."""
+    report = {
+        k: redact(v, secrets) if isinstance(v, str) else v
+        for k in keys
+        if k in result.report and _short(v := result.report[k])
+    }
+    return dataclasses.replace(
+        result,
+        report=report,
+        warnings=tuple(_redacted(w, secrets) for w in result.warnings),
+        errors=tuple(_redacted(e, secrets) for e in result.errors),
+        value=None,
+    )
+
+
+def _short(value: Any) -> bool:
+    if value is None or isinstance(value, bool | int | float):
+        return True
+    return isinstance(value, str) and len(value) <= HISTORY_TEXT_MAX
+
+
+def _redacted(issue: Issue, secrets: Collection[str]) -> Issue:
+    hint = redact(issue.hint, secrets) if issue.hint is not None else None
+    return dataclasses.replace(issue, message=redact(issue.message, secrets), hint=hint)
 
 
 def _shut_down(handler: Handler) -> list[Issue]:

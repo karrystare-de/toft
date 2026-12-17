@@ -27,6 +27,7 @@ from toft.core.params import (
     pairs_type,
     parse,
     sanitize,
+    secret_values,
 )
 
 
@@ -115,7 +116,7 @@ def test_cli_text_that_is_not_the_type_is_refused_with_a_cli_hint():
     assert "Set `ratio` to a finite number (not nan or inf)." in e.hint
     err({"table": "t", "ratio": "inf"}, from_cli=True)
     e = err({"table": "t", "limit": "five"}, from_cli=True)
-    assert "Set `limit` to a value of type int." in e.hint
+    assert "Set `limit` to a whole number, e.g. --limit 10." in e.hint  # its default
 
 
 def test_an_optional_str_keeps_the_word_none():
@@ -356,6 +357,11 @@ SECRET_NAMES = [
     "credential",
     "credentials",
     "Credentials",
+    "PGPASSWORD",
+    "DB_PASSWORD",
+    "client_secret",
+    "sig",
+    "auth",
 ]
 
 
@@ -720,3 +726,51 @@ def test_cli_value_and_cli_mismatch_read_words_as_the_cli_does():
     assert cli_mismatch("7", int) is None
     assert cli_mismatch("seven", int) == "expected int"
     assert cli_mismatch("a=1", Mapping[str, int]) is None
+
+
+# -- redacting text: what a run's log and its errors keep -----------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class Sign(Params):
+    user: str = "scott"
+    token: str = field(default="", metadata={"secret": True})
+    binds: Mapping[str, Any] = field(default_factory=dict)
+    values: tuple = ()
+    anything: Mapping[str, Any] | None = None
+    conn: Conn | None = None
+    count: int = 7
+
+
+def test_sanitize_passes_each_text_it_keeps_through_scrub():
+    """Run history scrubs what it keeps: a secret quoted in a plain field goes too."""
+    params = parse(Sign, {"token": "tok-1111", "anything": {"note": "uses tok-1111", "n": 3}})
+    kept = sanitize(params, scrub=lambda text: text.replace("tok-1111", "<redacted>"))
+    assert kept["token"] == "<redacted>"
+    assert kept["anything"] == {"note": "uses <redacted>", "n": 3}
+
+
+def test_secret_values_are_the_values_sanitize_drops_at_any_depth():
+    """Every text and number a run's history leaves out: a secret field, each bind value,
+    each value under a secret's name in a mapping or a nested config. Never another value."""
+    params = parse(
+        Sign,
+        {
+            "token": "tok-1111",
+            "binds": {"id": "bind-2222", "n": 33333, "flag": True, "none": None},
+            "values": ("val-4444", ["val-5555"]),
+            "anything": {"host": "db1", "deep": [{"Password": "pw-6666"}]},
+            "conn": Conn(password="pw-7777", login=Login(api_key="key-8888")),
+        },
+    )
+    assert secret_values(params) == {
+        "tok-1111",
+        "bind-2222",
+        "33333",
+        "val-4444",
+        "val-5555",
+        "pw-6666",
+        "pw-7777",
+        "key-8888",
+    }
+    assert secret_values(parse(Sign, {})) == set()  # nothing secret given, nothing to redact

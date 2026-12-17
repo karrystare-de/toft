@@ -5,9 +5,12 @@ from __future__ import annotations
 from toft.core.errors import HandlerError
 from toft.dispatch.connectors import platform_owners
 from toft.dispatch.dispatcher import (
+    HISTORY_TEXT_MAX,
     SESSION_CALLER,
     Dispatcher,
+    Level,
     NullRunStore,
+    RunStart,
     RunStore,
     cancelled_run,
     failed_result,
@@ -28,8 +31,10 @@ from toft.dispatch.handler import (
 )
 from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec, NameSource, Shortcut
 from toft.dispatch.planner import Plan, Planner, call_of, ticket_params
+from toft.dispatch.runlog import RunLog
 
 __all__ = [
+    "HISTORY_TEXT_MAX",
     "SESSION_CALLER",
     "SHORTCUT_WORDS",
     "Dispatcher",
@@ -39,6 +44,7 @@ __all__ = [
     "HandlerError",
     "HandlerState",
     "HandlerStateError",
+    "Level",
     "ModuleSpec",
     "NameSource",
     "NullRunStore",
@@ -47,6 +53,8 @@ __all__ = [
     "Plan",
     "Planner",
     "Request",
+    "RunLog",
+    "RunStart",
     "RunStore",
     "RunsIn",
     "RuntimeCall",

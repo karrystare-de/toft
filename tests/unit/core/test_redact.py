@@ -1,0 +1,207 @@
+"""toft.core.redact: text with every secret taken out, for what run history, a run's log and
+an error keep (AGENTS.md: no credentials, connection strings or bound values)."""
+
+from __future__ import annotations
+
+import random
+import string
+import time
+
+import pytest
+
+from toft.core.redact import (
+    CONNECTION_STRING,
+    REDACTED,
+    Scrubber,
+    is_secret_name,
+    redact,
+)
+
+# -- a secret's name ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "password",
+        "PGPASSWORD",
+        "DB_PASSWORD",
+        "passwd",
+        "pwd",
+        "db_pwd",
+        "pass",
+        "passphrase",
+        "secret",
+        "client_secret",
+        "secret_key",
+        "secrets",
+        "token",
+        "access_token",
+        "REFRESH_TOKEN",
+        "apikey",
+        "api_key",
+        "x-api-key",
+        "access_key",
+        "AccountKey",
+        "private_key",
+        "sig",
+        "x-amz-signature",
+        "credential",
+        "credentials",
+        "auth",
+        "x-auth",
+        "authorization",
+    ],
+)
+def test_a_secrets_name_is_known_at_any_case_or_prefix(name):
+    assert is_secret_name(name)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["token_url", "tokens", "keyspace", "monkey", "api", "credit", "my_password_hint", "bypass"],
+)
+def test_a_name_that_only_looks_like_a_secrets_is_not_one(name):
+    assert not is_secret_name(name)
+
+
+# -- a value after a secret's name -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        ("PGPASSWORD=hunter2 psql", "PGPASSWORD=<redacted> psql"),
+        ("DB_PASSWORD: hunter2", "DB_PASSWORD: <redacted>"),
+        (
+            '{"client_secret": "hunter2", "host": "db"}',
+            '{"client_secret": "<redacted>", "host": "db"}',
+        ),
+        ("{'secret': 'hunter2'}", "{'secret': '<redacted>'}"),
+        ("url?sv=1&sig=hunter2&x=1", "url?sv=1&sig=<redacted>&x=1"),
+        ("--pwd=hunter2", "--pwd=<redacted>"),
+        ("apikey=hunter2 api_key=hunter3", "apikey=<redacted> api_key=<redacted>"),
+        ("access_key = hunter2", "access_key = <redacted>"),
+        ("passwd:hunter2", "passwd:<redacted>"),
+        ("auth=hunter2", "auth=<redacted>"),
+        ("token=a%40b+c", "token=<redacted>"),
+        ("user=scott/password=hunter2", "user=scott/password=<redacted>"),
+        ("opt=password=hunter2", "opt=password=<redacted>"),
+        ("Authorization: Bearer abcdefgh12345", "Authorization: Bearer <redacted>"),
+        ("authorization: Basic dXNlcjpwdw==", "authorization: Basic <redacted>"),
+        ("sent Bearer abcdefgh12345 to it", "sent Bearer <redacted> to it"),
+    ],
+)
+def test_the_value_after_a_secrets_name_is_redacted(text, said):
+    assert redact(text) == said
+
+
+# -- connection strings ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "postgres://scott:hunter2@db:5432/prod",
+        "postgres://u:p@ss/w:rd@db/prod",  # the last @ before the host: @, / and : in it
+        "nats://S3CR3TTOKEN@nats.example:4222",  # a token alone as the user
+        "oracle://scott:hunter2@db:1521/svc?mode=x",
+        "scott/hunter2@db:1521/svc",  # Oracle's user/password@host
+        "scott/p@ss@db",
+        "host=db port=5432 user=scott dbname=prod password=hunter2",
+        "Server=db;Database=prod;Uid=sa;Pwd=hunter2;",
+        "Data Source=db;Initial Catalog=prod;User ID=sa;Password=hunter2",
+        "host=db.internal dbname=prod",
+    ],
+)
+def test_a_connection_string_is_replaced_whole(text):
+    assert redact(f"cannot reach {text} now") == f"cannot reach {CONNECTION_STRING} now"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "token_url=https://x/y",
+        "keyspace: main",
+        "host=db1",  # one key of a connection string alone is no connection string
+        "https://x.org/a?b=c@d",  # an @ after the path's ? is not user info
+        "rows=3 took=1.2s",
+        "see https://example.com/docs",
+    ],
+)
+def test_what_only_looks_like_a_secret_is_kept(text):
+    assert redact(text) == text
+
+
+def test_a_run_of_pairs_with_one_known_key_keeps_its_pairs_and_redacts_its_secrets():
+    assert redact("rows=3 password=hunter2 took=1s") == "rows=3 password=<redacted> took=1s"
+
+
+# -- values the call was given ----------------------------------------------------------------
+
+
+def test_each_value_is_redacted_longest_first():
+    text = "login hunter2-long ok; again hunter2-long and hunter2 alone"
+    out = redact(text, {"hunter2-long", "hunter2"})
+    assert out == "login <redacted> ok; again <redacted> and <redacted> alone"
+
+
+def test_a_short_value_is_redacted_as_a_whole_token_only():
+    """A bound value is never kept, however short: as a token of its own. Inside longer text
+    only a value of REDACT_MIN characters or more is: 7 in 777 is no value."""
+    assert redact("row 7 of 777, id=7; a7b x-7", {"7"}) == (
+        "row <redacted> of 777, id=<redacted>; a7b x-<redacted>"
+    )
+    assert redact("in 2026-12-17", {"2026"}) == "in <redacted>-12-17"
+    assert redact("xhunter2y", {"hunter2"}) == "x<redacted>y"
+
+
+def test_a_value_is_redacted_as_typed_percent_encoded_plus_encoded_and_decoded():
+    secrets = {"p@ss word/1"}
+    for form in ("p@ss word/1", "p%40ss%20word%2F1", "p%40ss+word%2F1"):
+        assert redact(f"x {form} y", secrets) == "x <redacted> y", form
+    assert redact("x p@ss y", {"p%40ss"}) == "x <redacted> y"  # given encoded, printed decoded
+
+
+def test_a_known_secret_inside_a_named_value_goes_whole():
+    assert redact("password=hunter22x next", {"hunter22"}) == "password=<redacted> next"
+
+
+def test_the_spans_are_where_text_would_be_replaced():
+    scrubber = Scrubber({"hunter22"})
+    text = "a hunter22 b password=x c"
+    assert [text[s:e] for s, e in scrubber.spans(text)] == ["hunter22", "password=x"]
+    assert scrubber.reach >= len("hunter22")
+
+
+def test_ten_thousand_values_over_a_mebibyte_take_well_under_a_second():
+    rng = random.Random(9)
+    alpha = string.ascii_letters + string.digits
+    values = {"".join(rng.choices(alpha, k=rng.randint(4, 30))) for _ in range(10_000)}
+    values |= {str(n) for n in range(1000)}  # short ids, whole tokens only
+    words = [
+        "copied",
+        "rows",
+        "to",
+        "table",
+        "in",
+        "seconds",
+        "reading",
+        "file",
+        "writing",
+        "batch",
+        "of",
+        "the",
+    ]
+    printed = sorted(values)
+    lines, size = [], 0
+    while size < 1 << 20:
+        line = f"09:{rng.randint(0, 59):02d} " + " ".join(rng.choices(words, k=8))
+        line += f" {rng.randint(0, 99999)} {rng.choice(printed)}"  # most values, once or more
+        lines.append(line)
+        size += len(line) + 1
+    text = "\n".join(lines)
+    started = time.perf_counter()
+    out = redact(text, values)
+    took = time.perf_counter() - started
+    assert REDACTED in out and took < 2.0  # about 0.5 s on a laptop; CI runners are slower

@@ -8,7 +8,8 @@ tenant a call runs in:
 | File | What it gives |
 |---|---|
 | `errors.py` | `HandlerError`, `ErrorCategory`, `did_you_mean` and `with_names`. |
-| `params.py` | `Params`, `parse`, `describe`, `sanitize`, `global_flag_clashes`, and how the CLI reads words (`cli_value`, `cli_mismatch`, `list_type`, `pairs_type`). |
+| `params.py` | `Params`, `parse`, `describe`, `sanitize`, `secret_values`, `global_flag_clashes`, and how the CLI reads words (`cli_value`, `cli_mismatch`, `list_type`, `pairs_type`). |
+| `redact.py` | `redact`, `Scrubber` and `is_secret_name`: text with every secret, bound value and connection string taken out. |
 | `config.py` | `Config`, `ModuleConfig` and `ConnectorConfig`. |
 | `ids.py` | `new_id()`: a 26-character ULID that sorts in the order it was made. |
 | `names.py` | The name rules: `validate_segment` (scopes), `validate_tenant_name` (tenants, environments), `is_reserved`, `slug`. |
@@ -203,14 +204,45 @@ print(global_flag_clashes(ScopedParams), global_flag_clashes(FetchParams))  # ['
 `sanitize(params)` is what run history keeps. It replaces secret fields and bind values
 (fields named `binds` or `values`) with `<redacted>`, an `unrecorded` field with its count,
 and, at any depth of a mapping, nested config, list or tuple, the value under a key or
-field that names a secret
-(`password`, `passwd`, `pwd`, `secret*`, `passphrase`, `token`, `*_token`, `api_key`,
-`apikey`, `private_key`, `privatekey`, `credential`, `credentials`, in any case). Keys such as
-`token_url` and `keyspace` are kept. A nested config is kept as a mapping of its fields.
+field that names a secret (`is_secret_name`: `password`, `PGPASSWORD`, `DB_PASSWORD`,
+`passwd`, `pwd`, `secret*`, `client_secret`, `passphrase`, `token`, `*_token`, `api_key`,
+`apikey`, `access_key`, `private_key`, `sig`, `auth`, `authorization`, `credential(s)`, in any
+case). Keys such as `token_url` and `keyspace` are kept. A nested config is kept as a mapping
+of its fields. `sanitize(params, scrub=...)` also passes each text it keeps through `scrub`.
 
 ```python
 params = parse(FetchParams, {"table": "orders", "password": "pw"})
 print(sanitize(params)["password"])  # <redacted>
+```
+
+### Text: `toft.core.redact`
+
+What a run writes down besides its params (its log, the messages of its errors, the text in
+its params) goes through `redact(text, secrets)`, or `Scrubber(secrets).scrub(text)` to use one
+set many times. `secrets` is the call's values: `secret_values(params)` (the text of every
+value `sanitize` leaves out) and what a handler marked secret. One pass replaces:
+
+- each value, as typed, `%`-encoded, `+`-encoded and decoded. One of 4 characters or more
+  (`REDACT_MIN`) goes wherever it is; a shorter one only as a whole token. So a bind value is
+  never kept, at a cost: a bound `7` hides the 7 in `row 7`, a bound `2026` the year in
+  `2026-12-17`;
+- the value after a secret's name: `PGPASSWORD=x`, `DB_PASSWORD: x`, `"client_secret": "x"`,
+  `?sig=x`, `Authorization: Bearer x`, and a bearer or basic credential anywhere;
+- a connection string, whole, by `<connection string>`: a URL with user info (to the last `@`
+  before the host, so a password holding `@`, `/` or `:` goes too), Oracle's
+  `user/password@host`, and `key=value` pairs naming two or more of a connection string's keys
+  (`host=db user=scott`, `Server=db;Uid=sa;`).
+
+10,000 values over a 1 MiB log take about half a second.
+
+```python
+from toft.core.params import secret_values
+from toft.core.redact import redact
+
+params = parse(FetchParams, {"table": "orders", "password": "hunter2-pw"})
+line = "connect postgres://scott:pw2@db/prod as hunter2-pw; api_key=k123"
+print(redact(line, secret_values(params)))
+# connect <connection string> as <redacted>; api_key=<redacted>
 ```
 
 ## Configs
@@ -340,7 +372,9 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
 
 - **Opening.** The first use opens the file (`open()` does it early; a `with` block opens and
   closes it). A new catalog's folder is made at mode 0700 and its file at 0600, on Linux and
-  macOS. It opens in WAL mode, with a 5-second busy timeout and foreign keys on.
+  macOS. It opens in WAL mode, with a 5-second busy timeout and foreign keys on. A catalog
+  that deletes what must not be read back (run history's pruned logs) sets
+  `SECURE_DELETE = True`: SQLite then overwrites deleted content with zeros.
 - **Migrations.** `PRAGMA user_version` counts the migrations a file has. Opening reads it
   first. When the file is behind, each missing migration runs in its own `BEGIN IMMEDIATE`,
   which reads the version again under the lock, so two processes opening a new file at once
