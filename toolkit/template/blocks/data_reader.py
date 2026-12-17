@@ -61,7 +61,11 @@ def scratch(ctx: Ctx) -> Path:
     return folder
 
 
-def excel_to_csv(path: Path, sheet: str | None, folder: Path) -> Path:
+def excel_to_csv(
+    path: Path, sheet: str | None, folder: Path, seen: dict[str, Any] | None = None
+) -> Path:
+    """One sheet of a workbook as a UTF-8 CSV in ``folder``; ``seen`` gets the sheet read and
+    every sheet's name."""
     openpyxl = need("openpyxl")
     book = openpyxl.load_workbook(path, read_only=True, data_only=True)
     try:
@@ -70,6 +74,8 @@ def excel_to_csv(path: Path, sheet: str | None, folder: Path) -> Path:
             raise bad_input(
                 "NO_SHEET", f"No sheet {chosen!r}; it has {', '.join(book.sheetnames)}."
             )
+        if seen is not None:
+            seen.update(sheet=chosen, sheets=list(book.sheetnames))
         target = folder / f"{path.stem}.csv"
         with target.open("w", newline="", encoding="utf-8") as handle:
             writer = csv.writer(handle)
@@ -109,8 +115,11 @@ def open_source(
     sheet: str | None = None,
     encoding: str | None = None,
     delimiter: str | None = None,
+    seen: dict[str, Any] | None = None,
 ) -> Any:
-    """A DuckDB relation over a file or a quoted glob."""  # fmt: skip
+    """A DuckDB relation over a file or a quoted glob. ``seen``, when given, gets what was
+    read: the file DuckDB read (``source``, a UTF-8 copy for another encoding), or a
+    workbook's sheet and sheet names."""
     path = Path(target).expanduser()
     is_glob = any(ch in target for ch in "*?[")
     if not is_glob and not path.is_file():
@@ -119,7 +128,7 @@ def open_source(
     source = str(path)
     try:
         if kind == "excel":
-            sheet_csv = excel_to_csv(path, sheet, scratch(ctx))
+            sheet_csv = excel_to_csv(path, sheet, scratch(ctx), seen)
             return con.read_csv(str(sheet_csv), delimiter=",", header=True, quotechar='"')
         if kind == "parquet":
             return con.read_parquet(source)
@@ -132,6 +141,8 @@ def open_source(
             if is_glob:
                 raise bad_input("BAD_SETTING", "--encoding works on one file, not a glob.")
             source = str(to_utf8(path, encoding, scratch(ctx)))
+        if seen is not None:
+            seen["source"] = source
         options = {"delimiter": delimiter} if delimiter else {}
         return con.read_csv(source, **options)
     except UtilError:

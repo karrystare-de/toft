@@ -8,6 +8,7 @@ import urllib.request
 
 import pytest
 
+from listen_checks import run_on_a_taken_port
 from ports import serve_on_unused_port
 from tool_harness import load_util
 
@@ -127,12 +128,8 @@ def test_tls_listener(start):
 
 def test_port_in_use_exits_1(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(li, "DEFAULT_ENV", tmp_path / "none")
-    with socket.socket() as holder:
-        holder.bind(("127.0.0.1", 0))
-        holder.listen()
-        port = holder.getsockname()[1]
-        code = li.main(["--json", "--host", "127.0.0.1", "--tcp", str(port), "--duration", "1"], {})
-    data = json.loads(capsys.readouterr().out.splitlines()[-1])
+    argv = ["--json", "--host", "127.0.0.1", "--tcp", "{port}", "--duration", "1"]
+    code, data = run_on_a_taken_port(li.main, argv, capsys)
     assert code == 1 and data["error"]["code"] == "PORT_IN_USE"
 
 

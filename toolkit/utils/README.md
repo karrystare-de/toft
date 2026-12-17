@@ -14,6 +14,8 @@ generated `README.md` and its `tests/`, and nothing else. To *use* a utility, re
 | Shared block | `template/kit_common.py`: settings, network pre-check, login, probe, info, permissions | `template/kit_util.py`: settings, flags, report, scrubbing, atomic writes, `serve()` |
 | `[tool.kit]` | no `kind` | `kind = "utility"` and `shape = "check" \| "oneshot" \| "server"` |
 | Shipped `.env` | placeholders; a run stops with `PLACEHOLDER_SETTING` | empty values; defaults live in the script, so it runs as shipped |
+| URL settings | as the driver reads them | a user or password in a URL is percent-encoded (`@` is `%40`, `/` is `%2F`); typed raw, the run stops with `BAD_SETTING` before anything connects |
+| Targets shown | — | a target shown whole (netpath, proxycheck) shows its login, its fragment and each path segment that looks like a credential (a token known by its shape, or 16 or more letters and digits, mixed) as `***`: the host port block's `shown_target`; `/health` stays |
 | Flags | `--info --perms --all --ask --timeout --deadline --strict ...` | `--json --quiet --env --self-test --version`, plus `--duration` for servers and the utility's own arguments |
 | `--json` | tool report, `schema_version` 1 | `schema: "kit-utility-report"`, `schema_version` 1, `result` holds the findings |
 | Exit codes | 0 ok, 1 failure, 2 settings, 3 login, 4 driver, 130 interrupted | 0 ok, 1 failure, 2 settings or input, 3 refused, 4 dependency, 130 interrupted |
@@ -46,7 +48,12 @@ Names are unique across `tools/` and `utils/`: `kit` refuses a name used in both
    - a file the utility writes goes through `with write_atomic(path) as staging:`, so a
      reader never sees half of it; `parse_duration`, `short_duration` and `human_size` read
      and print durations and sizes the same way everywhere; `open_url` and `read_url` are the
-     only way to the network over HTTP, so a test can stand in for it;
+     only way to the network over HTTP, so a test can stand in for it (pass `handlers` for
+     one proxy or no redirects, `context` for TLS settings);
+   - read a text file with `read_utf8(path)`: a file in another encoding stops with
+     `NOT_UTF8` (list it in `ERRORS`) instead of a `UnicodeDecodeError`; read CSV with the
+     `csv` module only after `wide_csv_fields()` (the csv fields block), or a field over
+     128 KiB fails the file. The kit contract checks both;
    - servers call `serve(report, ctx.args.duration)` and log with `report.event(...)`;
    - `check_offline(report)` for `--self-test`: prove the dependencies work, no network;
    - a helper another utility already has lives in `template/kit_util.py` (every utility) or
@@ -64,7 +71,9 @@ Names are unique across `tools/` and `utils/`: `kit` refuses a name used in both
    `module.main(["--json", ...], environ)` (or `run_util` from `tool_harness.py`) and read the
    JSON. Cover the happy path, each error code, no input, and that no secret is printed.
    `tests/test_kit_contract.py` checks the contract for every kit: among other things, each
-   `ERRORS` code must be named in the tests, and a hint may name only keys in `.env`. The
+   `ERRORS` code must be named in the tests and have a hint, and a hint may name only keys
+   in `.env`. A failure raised with no hint takes the first hint `ERRORS` gives its code
+   (`table_hint`), so give one at the raise site only when it knows the cause better. The
    utilities with a database block share their refusal cases in `tests/db_checks.py`. The tests run in parallel
    processes, so never bind a port, read it and close it to use later: another test can take
    it meanwhile. Use `toolkit/tests/ports.py` instead: `closed_port()` for a port that must

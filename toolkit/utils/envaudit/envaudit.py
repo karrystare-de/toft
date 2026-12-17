@@ -39,6 +39,8 @@ from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, ur
 
 EXIT_OK, EXIT_FAILED, EXIT_INPUT, EXIT_REFUSED, EXIT_DRIVER = 0, 1, 2, 3, 4
 EXIT_INTERRUPTED = 130
+# One row of a utility's ERRORS table: code, exit code, what happened, the hint.
+ErrorRow = tuple[str, int, str, str]
 REPORT_SCHEMA = "kit-utility-report"
 REPORT_SCHEMA_VERSION = 1
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -65,6 +67,9 @@ _PAIR = re.compile(r"""(?:^|[;\s&?])([A-Za-z][\w.\- ]*?)\s*=\s*('[^']*'|"[^"]*"|
 _ONE_HOST = r"(?:\[[0-9A-Fa-f:.]+\]|[\w.-]+)(?::\d+)?"
 _HOST = re.compile(rf"{_ONE_HOST}(?:,{_ONE_HOST})*")
 _NEXT_URL = re.compile(r",(?=\s*[A-Za-z][\w+.-]*://)")  # the comma before a URL in a list
+# What RFC 3986 lets a URL's user and password hold unencoded; @, /, ?, #, a space or a lone %
+# must be percent-encoded, or the URL's host ends early.
+_USERINFO = re.compile(r"(?:[\w\-.~!$&'()*+,;=:]|%[0-9A-Fa-f]{2})*", re.ASCII)
 
 # (regex searched in "<ExceptionType>: <message>", code, exit code, message, hint)
 Rule = tuple[str, str, int, str, str]
@@ -104,7 +109,7 @@ def load_env(path: Path, environ: MutableMapping[str, str], *, required: bool = 
             raise bad_input("ENV_NOT_FOUND", f"Settings file {path.name} does not exist.")
         return
     values: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
+    for line in read_utf8(path).splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
@@ -122,6 +127,16 @@ def local_path(value: str | None) -> Path | None:
         return None
     path = Path(value).expanduser()
     return path if path.is_absolute() else SCRIPT_DIR / path
+
+
+# Tokens known by their shape, whatever holds them: GitHub's, GitLab's, Slack's, OpenAI's and
+# Stripe's keys, Google's, npm's, PyPI's, Hugging Face's and SendGrid's tokens, AWS key ids and
+# JWTs. A pattern to build on (anchor it, or put \b before it).
+TOKEN_SHAPE = (
+    r"(?:gh[pousr]_|github_pat_|glpat-|xox[abposr]-|sk-|sk_live_|rk_live_|AIza|ya29\.|npm_"
+    r"|pypi-|hf_|SG\.)[\w.-]{6,}|(?:AKIA|ASIA)[A-Z0-9]{16}"
+    r"|eyJ[\w-]{4,}\.eyJ[\w-]{2,}\.[\w-]{8,}"
+)
 
 
 def _decoded(value: str) -> list[str]:
@@ -197,20 +212,32 @@ def clip(text: str, secrets: Sequence[str], limit: int = 200) -> str:
 
 
 def failure_reason(exc: BaseException, secrets: Sequence[str] = ()) -> str:
-    """'<Type>: <first line>' of a non-fatal failure, for a warning; scrubbed, then cut."""
-    return clip(f"{type(exc).__name__}: {exc}", secrets)
+    """'<Type>: <first line>' of a failure, for a warning or a message; scrubbed, then cut. A
+    driver that gives its message as bytes (pymssql) shows the text, not its repr."""
+    if any(isinstance(arg, bytes) for arg in exc.args):
+        text = " ".join(
+            arg.decode("utf-8", "replace") if isinstance(arg, bytes) else str(arg)
+            for arg in exc.args
+        )
+    else:
+        text = str(exc)
+    return clip(f"{type(exc).__name__}: {text}", secrets)
 
 
-def header_pairs(items: Sequence[str], report: Report, code: str = "BAD_INPUT") -> dict[str, str]:
-    """HTTP headers given as 'Name: value', one per item (each --header). The value of a
-    header whose name carries a secret (see secret_name) is scrubbed, and so is the credential
-    after an auth scheme: an error may echo either."""
+def header_pairs(
+    items: Sequence[str], report: Report, code: str = "BAD_INPUT", setting: str = ""
+) -> dict[str, str]:
+    """HTTP headers given as 'Name: value', one per item (each --header, or each of
+    ``setting``'s values, which the hint names). The value of a header whose name carries a
+    secret (see secret_name) is scrubbed, and so is the credential after an auth scheme: an
+    error may echo either."""
     headers: dict[str, str] = {}
     for item in items:
         name, sep, value = item.partition(":")
         if not sep or not name.strip():
+            where = f" in --header or {setting}" if setting else ""
             raise bad_input(code, f"Cannot read the header {name.strip()[:40]!r}.",
-                            "Write each header as 'Name: value'.")  # fmt: skip
+                            f"Write each header as 'Name: value'{where}.")  # fmt: skip
         name, value = name.strip(), value.strip()
         headers[name] = value
         if secret_name(name):
@@ -255,6 +282,21 @@ def scrub_value(value: Any, secrets: Sequence[str]) -> Any:
     return value
 
 
+def _encoded_login(key: str, value: str) -> None:
+    """Refuse a URL in setting ``key`` whose user or password is typed raw: a driver would
+    take part of the password for the host, and its error would show it. Never shows it."""
+    for part in _NEXT_URL.split(value) if "://" in value else ():
+        login = url_login(part.strip())[0]
+        if login and not _USERINFO.fullmatch(login):
+            raise bad_input(
+                "BAD_SETTING",
+                f"{key} holds a URL whose user or password is not percent-encoded.",
+                f"In {key}, write @ as %40, / as %2F, ? as %3F, # as %23, % as %25 and a space "
+                "as %20 in the user and password, or give them in the utility's own user and "
+                "password settings where it has them.",
+            )
+
+
 class Env:
     """Typed access to settings. Every error exits 2 and names the key, never its value."""
 
@@ -273,6 +315,7 @@ class Env:
         for secret in embedded_secrets(value) if value else ():
             if secret not in self.secrets:
                 self.secrets.append(secret)
+        _encoded_login(key, value)
         return value
 
     def get(self, key: str, default: str | None = None) -> str | None:
@@ -288,6 +331,7 @@ class Env:
             raise bad_input("PLACEHOLDER_SETTING", f"{key} still has its placeholder value.")
         if value and value not in self.secrets:
             self.secrets.append(value)
+        _encoded_login(key, value)
         return value or None
 
     def require(self, *keys: str) -> None:
@@ -388,23 +432,60 @@ def human_size(size: float) -> str:
     return f"{size:.1f} TB"
 
 
-def open_url(request: Any, timeout: float, context: ssl.SSLContext | None = None) -> Any:
-    """urllib's urlopen under one name, so a test can stand in for the network."""
+def open_url(
+    request: Any,
+    timeout: float,
+    context: ssl.SSLContext | None = None,
+    handlers: Sequence[Any] = (),
+) -> Any:
+    """urllib's urlopen under one name, so a test can stand in for the network. ``handlers``
+    (a ProxyHandler for one proxy, a redirect handler that follows none) join urllib's own
+    for this request."""
     import urllib.request  # most utilities never open a URL: keep it off the start-up path
 
-    return urllib.request.urlopen(request, timeout=timeout, context=context)  # noqa: S310
+    if not handlers:
+        return urllib.request.urlopen(request, timeout=timeout, context=context)  # noqa: S310
+    https = urllib.request.HTTPSHandler(context=context)
+    return urllib.request.build_opener(*handlers, https).open(request, timeout=timeout)
 
 
-def read_url(request: Any, timeout: float) -> tuple[int, bytes]:
+def read_url(
+    request: Any,
+    timeout: float,
+    context: ssl.SSLContext | None = None,
+    handlers: Sequence[Any] = (),
+) -> tuple[int, bytes]:
     """The status and body of any HTTP answer, error statuses included; a network failure
     (no answer at all) raises OSError or ValueError."""
     import urllib.error
 
     try:
-        with open_url(request, timeout) as response:
+        with open_url(request, timeout, context, handlers) as response:
             return response.status, response.read()
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read()
+        try:
+            return exc.code, exc.read()
+        finally:
+            exc.close()
+
+
+def read_utf8(path: Path, setting: str = "") -> str:
+    """A text file's text, read as UTF-8 with a BOM dropped and every line ending made \n, as
+    Path.read_text reads it. A file saved in another encoding stops with NOT_UTF8 (the carrier
+    lists it in ERRORS), saying where the first byte that is not UTF-8 is; ``setting`` names
+    the carrier's setting for another encoding, if it has one."""
+    data = path.read_bytes()
+    try:
+        return data.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+    except UnicodeDecodeError as exc:
+        line = data.count(b"\n", 0, exc.start) + 1
+        other = f", or name its encoding in {setting}" if setting else ""
+        raise bad_input(
+            "NOT_UTF8",
+            f"{path.name} is not UTF-8: byte 0x{data[exc.start]:02x} on line {line} is not "
+            "(a Windows code page such as cp1252 is likely).",
+            f"Save it as UTF-8 (in Notepad: Save as, Encoding: UTF-8){other}.",
+        ) from None
 
 
 @contextlib.contextmanager
@@ -593,6 +674,14 @@ def classify_error(exc: BaseException, rules: Sequence[Rule], secrets: Sequence[
     return UtilError("UNEXPECTED", EXIT_FAILED, type(exc).__name__)
 
 
+def table_hint(code: str) -> str:
+    """The hint this script's ERRORS table gives ``code``: the first of its rows that has one.
+    A failure raised with no hint gets it, so every code says how to fix it; a raise site that
+    knows the cause better gives its own."""
+    rows = globals().get("ERRORS", ())
+    return next((row[3] for row in rows if row[0] == code and row[3]), "")
+
+
 def print_json(report: Report, exit_code: int, duration_ms: int) -> None:
     error = report.error
     data = {
@@ -696,6 +785,7 @@ def run(
             stack.close()
     report.warnings = [scrub(w, report.secrets) for w in report.warnings]
     if report.error:
+        report.error.hint = report.error.hint or table_hint(report.error.code)
         report.error.message = scrub(report.error.message, report.secrets)
         report.error.hint = scrub(report.error.hint, report.secrets)
     exit_code = report.error.exit_code if report.error else EXIT_OK
@@ -720,20 +810,48 @@ EXAMPLES = (
 )
 ERRORS = (("BAD_INPUT", 2, "--grep is not a valid pattern.", "Use plain text or a valid regex."),)
 
-HIDE_NAME = re.compile(
-    r"pass(word|wd)?|pwd|secret|token|key|credential|auth|cookie|session|private|sig",
+# --- secret variables block: begin (from template/blocks/secret_variables.py; do not edit) ---
+
+SECRET_VARIABLE = re.compile(
+    r"pass(word|wd)?|pwd|secret|token|key|credential|auth|cookie|session|private|sig|webhook"
+    r"|dsn|(?:^|_)pat(?:$|_)",
     re.IGNORECASE,
 )
-NOT_SECRET = {"PWD", "OLDPWD", "XAUTHORITY", "SSH_AUTH_SOCK", "KEYTIMEOUT"}
-# A value is hidden by its shape too, whatever its name: tokens with a known prefix (GitHub,
-# GitLab, Slack, OpenAI, AWS keys, JWTs) and webhook URLs, which work without a login.
-SECRET_SHAPE = re.compile(
-    r"^(?:gh[pousr]_|github_pat_|glpat-|xox[abposr]-|sk-|sk_live_|rk_live_|AIza|ya29\.|npm_"
-    r"|pypi-|hf_|SG\.)[\w.-]{6,}$|^(?:AKIA|ASIA)[A-Z0-9]{16}$"
-    r"|^eyJ[\w-]{4,}\.eyJ[\w-]{2,}\.[\w-]{8,}$"
-    r"|^https://(?:hooks\.slack\.com/|[\w.-]*webhook\.office\.com/|outlook\.office\.com/webhook/"
-    r"|(?:discord|discordapp)\.com/api/webhooks/|chat\.googleapis\.com/)"
+# Names that hold one of the words above but no secret: the current folder and X/SSH sockets.
+NOT_SECRET_VARIABLES = frozenset({"PWD", "OLDPWD", "XAUTHORITY", "SSH_AUTH_SOCK", "KEYTIMEOUT"})
+_WEBHOOK = (
+    r"https://(?:hooks\.slack\.com/|[\w.-]*webhook\.office\.com/|outlook\.office\.com/webhook/"
+    r"|(?:discord|discordapp)\.com/api/webhooks/|chat\.googleapis\.com/|api\.telegram\.org/bot)"
+    r"\S*"
 )
+SECRET_SHAPE = re.compile(rf"^(?:{TOKEN_SHAPE})$|^{_WEBHOOK}")
+# The same shapes inside a line of text, such as a log line.
+SECRET_IN_TEXT = re.compile(rf"\b(?:{TOKEN_SHAPE})|{_WEBHOOK}")
+
+
+def secret_variable(name: str, extra: tuple[str, ...] = ()) -> bool:
+    """Whether a variable of this name carries a secret; ``extra`` adds words to hide."""
+    if name.upper() in NOT_SECRET_VARIABLES:
+        return False
+    lowered = name.lower()
+    return bool(SECRET_VARIABLE.search(name)) or any(w.lower() in lowered for w in extra if w)
+
+
+def secret_value(value: str) -> bool:
+    """Whether a value is a secret whatever its name: a token or webhook URL of a known shape,
+    or a URL with a login or a secret in its query."""
+    value = value.strip()
+    if SECRET_SHAPE.search(value):
+        return True
+    return "://" in value and (bool(url_login(value)[0]) or bool(embedded_secrets(value)))
+
+
+def hidden_variable(name: str, value: str, extra: tuple[str, ...] = ()) -> bool:
+    """Whether to show this variable's value as hidden."""
+    return bool(value) and (secret_variable(name, extra) or secret_value(value))
+
+
+# --- secret variables block: end ---
 
 
 @dataclass
@@ -743,19 +861,8 @@ class PathReport:
     shadowed: dict[str, list[str]] = field(default_factory=dict)
 
 
-def is_secret_name(name: str, extra: list[str]) -> bool:
-    if name.upper() in NOT_SECRET:
-        return False
-    return bool(HIDE_NAME.search(name)) or any(e.lower() in name.lower() for e in extra)
-
-
-def secret_shaped(value: str) -> bool:
-    """A token with a known prefix, a webhook URL, or a URL with a login."""
-    return bool(SECRET_SHAPE.search(value.strip())) or bool(url_login(value.strip())[0])
-
-
-def shown(name: str, value: str, extra: list[str], report: Report) -> str:
-    if value and (is_secret_name(name, extra) or secret_shaped(value)):
+def shown(name: str, value: str, extra: tuple[str, ...], report: Report) -> str:
+    if hidden_variable(name, value, extra):
         report.add_secret(value)
         return f"<hidden, {len(value)} chars>"
     for secret in embedded_secrets(value):
@@ -811,17 +918,25 @@ def check_path(raw: str, exts: list[str]) -> PathReport:
     return found
 
 
+# --- command path block: begin (from template/blocks/command_path.py; do not edit) ---
+
+
 def path_exts(environ: Mapping[str, str]) -> list[str]:
+    """PATHEXT in lower case on Windows (.com, .exe, .bat, .cmd unless set); nothing elsewhere,
+    where a command is found by its own name."""
     if os.name != "nt":
         return []
     raw = environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD"
     return [e.lower() for e in raw.split(";") if e]
 
 
+# --- command path block: end ---
+
+
 def work(ctx: Ctx) -> None:
     args, env, report = ctx.args, ctx.env, ctx.report
     environ = ctx.environ
-    extra = env.items("ENVAUDIT_HIDE")
+    extra = tuple(env.items("ENVAUDIT_HIDE"))
     try:
         pattern = re.compile(args.grep, re.IGNORECASE) if args.grep else None
     except re.error:

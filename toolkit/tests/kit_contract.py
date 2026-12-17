@@ -294,6 +294,7 @@ def raised_codes(source: str) -> set[str]:
 
 
 PATH_SETTING = re.compile(r"\.path\([^()]*must_exist=True")
+CSV_READER = re.compile(r"\bcsv\.(?:reader|DictReader)\(")
 
 
 def unlisted_code_problems(script: Path) -> list[str]:
@@ -312,6 +313,12 @@ def unlisted_code_problems(script: Path) -> list[str]:
     # Env.path(..., must_exist=True) stops with FILE_NOT_FOUND, in the utility or a block.
     if PATH_SETTING.search(carried) and "FILE_NOT_FOUND" not in listed:
         found.append("reads a path setting that must exist, so ERRORS lists FILE_NOT_FOUND")
+    # kit_util's read_utf8 stops with NOT_UTF8 on a file in another encoding.
+    if "read_utf8(" in carried and "NOT_UTF8" not in listed:
+        found.append("reads a file with read_utf8, so ERRORS lists NOT_UTF8")
+    # The csv module stops at a 128 KiB field unless the csv fields block lifts the limit.
+    if CSV_READER.search(carried) and "wide_csv_fields()" not in carried:
+        found.append("reads CSV with the csv module, so it calls wide_csv_fields() first")
     for name, rows in sorted(vars(module).items()):
         if name.endswith("_ERRORS") and name != "ERRORS" and isinstance(rows, tuple):
             found += [
@@ -353,6 +360,14 @@ def error_table_problems(script: Path) -> list[str]:
         code, exit_code, meaning, _hint = row
         if not (_CODE.fullmatch(code) and exit_code in (1, 2, 3, 4) and meaning):
             found.append(f"ERRORS row {row!r} needs an upper-case code, exit 1-4 and a meaning")
+    # A failure raised with no hint takes its code's hint from this table (kit_util's
+    # table_hint), so each code needs one; every code a utility raises is listed here.
+    hinted = {row[0] for row in getattr(module, "ERRORS", ()) if row[3]}
+    found += [
+        f"ERRORS code {code} has no hint"
+        for code in dict.fromkeys(row[0] for row in getattr(module, "ERRORS", ()))
+        if code not in hinted
+    ]
     if not callable(getattr(module, "main", None)):
         found.append("the script has no main()")
     return found

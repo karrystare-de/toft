@@ -39,6 +39,8 @@ from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, ur
 
 EXIT_OK, EXIT_FAILED, EXIT_INPUT, EXIT_REFUSED, EXIT_DRIVER = 0, 1, 2, 3, 4
 EXIT_INTERRUPTED = 130
+# One row of a utility's ERRORS table: code, exit code, what happened, the hint.
+ErrorRow = tuple[str, int, str, str]
 REPORT_SCHEMA = "kit-utility-report"
 REPORT_SCHEMA_VERSION = 1
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -65,6 +67,9 @@ _PAIR = re.compile(r"""(?:^|[;\s&?])([A-Za-z][\w.\- ]*?)\s*=\s*('[^']*'|"[^"]*"|
 _ONE_HOST = r"(?:\[[0-9A-Fa-f:.]+\]|[\w.-]+)(?::\d+)?"
 _HOST = re.compile(rf"{_ONE_HOST}(?:,{_ONE_HOST})*")
 _NEXT_URL = re.compile(r",(?=\s*[A-Za-z][\w+.-]*://)")  # the comma before a URL in a list
+# What RFC 3986 lets a URL's user and password hold unencoded; @, /, ?, #, a space or a lone %
+# must be percent-encoded, or the URL's host ends early.
+_USERINFO = re.compile(r"(?:[\w\-.~!$&'()*+,;=:]|%[0-9A-Fa-f]{2})*", re.ASCII)
 
 # (regex searched in "<ExceptionType>: <message>", code, exit code, message, hint)
 Rule = tuple[str, str, int, str, str]
@@ -104,7 +109,7 @@ def load_env(path: Path, environ: MutableMapping[str, str], *, required: bool = 
             raise bad_input("ENV_NOT_FOUND", f"Settings file {path.name} does not exist.")
         return
     values: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
+    for line in read_utf8(path).splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
@@ -122,6 +127,16 @@ def local_path(value: str | None) -> Path | None:
         return None
     path = Path(value).expanduser()
     return path if path.is_absolute() else SCRIPT_DIR / path
+
+
+# Tokens known by their shape, whatever holds them: GitHub's, GitLab's, Slack's, OpenAI's and
+# Stripe's keys, Google's, npm's, PyPI's, Hugging Face's and SendGrid's tokens, AWS key ids and
+# JWTs. A pattern to build on (anchor it, or put \b before it).
+TOKEN_SHAPE = (
+    r"(?:gh[pousr]_|github_pat_|glpat-|xox[abposr]-|sk-|sk_live_|rk_live_|AIza|ya29\.|npm_"
+    r"|pypi-|hf_|SG\.)[\w.-]{6,}|(?:AKIA|ASIA)[A-Z0-9]{16}"
+    r"|eyJ[\w-]{4,}\.eyJ[\w-]{2,}\.[\w-]{8,}"
+)
 
 
 def _decoded(value: str) -> list[str]:
@@ -197,20 +212,32 @@ def clip(text: str, secrets: Sequence[str], limit: int = 200) -> str:
 
 
 def failure_reason(exc: BaseException, secrets: Sequence[str] = ()) -> str:
-    """'<Type>: <first line>' of a non-fatal failure, for a warning; scrubbed, then cut."""
-    return clip(f"{type(exc).__name__}: {exc}", secrets)
+    """'<Type>: <first line>' of a failure, for a warning or a message; scrubbed, then cut. A
+    driver that gives its message as bytes (pymssql) shows the text, not its repr."""
+    if any(isinstance(arg, bytes) for arg in exc.args):
+        text = " ".join(
+            arg.decode("utf-8", "replace") if isinstance(arg, bytes) else str(arg)
+            for arg in exc.args
+        )
+    else:
+        text = str(exc)
+    return clip(f"{type(exc).__name__}: {text}", secrets)
 
 
-def header_pairs(items: Sequence[str], report: Report, code: str = "BAD_INPUT") -> dict[str, str]:
-    """HTTP headers given as 'Name: value', one per item (each --header). The value of a
-    header whose name carries a secret (see secret_name) is scrubbed, and so is the credential
-    after an auth scheme: an error may echo either."""
+def header_pairs(
+    items: Sequence[str], report: Report, code: str = "BAD_INPUT", setting: str = ""
+) -> dict[str, str]:
+    """HTTP headers given as 'Name: value', one per item (each --header, or each of
+    ``setting``'s values, which the hint names). The value of a header whose name carries a
+    secret (see secret_name) is scrubbed, and so is the credential after an auth scheme: an
+    error may echo either."""
     headers: dict[str, str] = {}
     for item in items:
         name, sep, value = item.partition(":")
         if not sep or not name.strip():
+            where = f" in --header or {setting}" if setting else ""
             raise bad_input(code, f"Cannot read the header {name.strip()[:40]!r}.",
-                            "Write each header as 'Name: value'.")  # fmt: skip
+                            f"Write each header as 'Name: value'{where}.")  # fmt: skip
         name, value = name.strip(), value.strip()
         headers[name] = value
         if secret_name(name):
@@ -255,6 +282,21 @@ def scrub_value(value: Any, secrets: Sequence[str]) -> Any:
     return value
 
 
+def _encoded_login(key: str, value: str) -> None:
+    """Refuse a URL in setting ``key`` whose user or password is typed raw: a driver would
+    take part of the password for the host, and its error would show it. Never shows it."""
+    for part in _NEXT_URL.split(value) if "://" in value else ():
+        login = url_login(part.strip())[0]
+        if login and not _USERINFO.fullmatch(login):
+            raise bad_input(
+                "BAD_SETTING",
+                f"{key} holds a URL whose user or password is not percent-encoded.",
+                f"In {key}, write @ as %40, / as %2F, ? as %3F, # as %23, % as %25 and a space "
+                "as %20 in the user and password, or give them in the utility's own user and "
+                "password settings where it has them.",
+            )
+
+
 class Env:
     """Typed access to settings. Every error exits 2 and names the key, never its value."""
 
@@ -273,6 +315,7 @@ class Env:
         for secret in embedded_secrets(value) if value else ():
             if secret not in self.secrets:
                 self.secrets.append(secret)
+        _encoded_login(key, value)
         return value
 
     def get(self, key: str, default: str | None = None) -> str | None:
@@ -288,6 +331,7 @@ class Env:
             raise bad_input("PLACEHOLDER_SETTING", f"{key} still has its placeholder value.")
         if value and value not in self.secrets:
             self.secrets.append(value)
+        _encoded_login(key, value)
         return value or None
 
     def require(self, *keys: str) -> None:
@@ -388,23 +432,60 @@ def human_size(size: float) -> str:
     return f"{size:.1f} TB"
 
 
-def open_url(request: Any, timeout: float, context: ssl.SSLContext | None = None) -> Any:
-    """urllib's urlopen under one name, so a test can stand in for the network."""
+def open_url(
+    request: Any,
+    timeout: float,
+    context: ssl.SSLContext | None = None,
+    handlers: Sequence[Any] = (),
+) -> Any:
+    """urllib's urlopen under one name, so a test can stand in for the network. ``handlers``
+    (a ProxyHandler for one proxy, a redirect handler that follows none) join urllib's own
+    for this request."""
     import urllib.request  # most utilities never open a URL: keep it off the start-up path
 
-    return urllib.request.urlopen(request, timeout=timeout, context=context)  # noqa: S310
+    if not handlers:
+        return urllib.request.urlopen(request, timeout=timeout, context=context)  # noqa: S310
+    https = urllib.request.HTTPSHandler(context=context)
+    return urllib.request.build_opener(*handlers, https).open(request, timeout=timeout)
 
 
-def read_url(request: Any, timeout: float) -> tuple[int, bytes]:
+def read_url(
+    request: Any,
+    timeout: float,
+    context: ssl.SSLContext | None = None,
+    handlers: Sequence[Any] = (),
+) -> tuple[int, bytes]:
     """The status and body of any HTTP answer, error statuses included; a network failure
     (no answer at all) raises OSError or ValueError."""
     import urllib.error
 
     try:
-        with open_url(request, timeout) as response:
+        with open_url(request, timeout, context, handlers) as response:
             return response.status, response.read()
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read()
+        try:
+            return exc.code, exc.read()
+        finally:
+            exc.close()
+
+
+def read_utf8(path: Path, setting: str = "") -> str:
+    """A text file's text, read as UTF-8 with a BOM dropped and every line ending made \n, as
+    Path.read_text reads it. A file saved in another encoding stops with NOT_UTF8 (the carrier
+    lists it in ERRORS), saying where the first byte that is not UTF-8 is; ``setting`` names
+    the carrier's setting for another encoding, if it has one."""
+    data = path.read_bytes()
+    try:
+        return data.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+    except UnicodeDecodeError as exc:
+        line = data.count(b"\n", 0, exc.start) + 1
+        other = f", or name its encoding in {setting}" if setting else ""
+        raise bad_input(
+            "NOT_UTF8",
+            f"{path.name} is not UTF-8: byte 0x{data[exc.start]:02x} on line {line} is not "
+            "(a Windows code page such as cp1252 is likely).",
+            f"Save it as UTF-8 (in Notepad: Save as, Encoding: UTF-8){other}.",
+        ) from None
 
 
 @contextlib.contextmanager
@@ -593,6 +674,14 @@ def classify_error(exc: BaseException, rules: Sequence[Rule], secrets: Sequence[
     return UtilError("UNEXPECTED", EXIT_FAILED, type(exc).__name__)
 
 
+def table_hint(code: str) -> str:
+    """The hint this script's ERRORS table gives ``code``: the first of its rows that has one.
+    A failure raised with no hint gets it, so every code says how to fix it; a raise site that
+    knows the cause better gives its own."""
+    rows = globals().get("ERRORS", ())
+    return next((row[3] for row in rows if row[0] == code and row[3]), "")
+
+
 def print_json(report: Report, exit_code: int, duration_ms: int) -> None:
     error = report.error
     data = {
@@ -696,6 +785,7 @@ def run(
             stack.close()
     report.warnings = [scrub(w, report.secrets) for w in report.warnings]
     if report.error:
+        report.error.hint = report.error.hint or table_hint(report.error.code)
         report.error.message = scrub(report.error.message, report.secrets)
         report.error.hint = scrub(report.error.hint, report.secrets)
     exit_code = report.error.exit_code if report.error else EXIT_OK
@@ -724,6 +814,132 @@ HTTP_METHODS = (b"GET ", b"POST ", b"PUT ", b"HEAD ", b"DELETE ", b"OPTIONS ", b
 LOG_CHARS = 200
 HOSTNAME = socket.gethostname()
 
+# --- listen block: begin (from template/blocks/listen.py; do not edit) ---
+# The settings that hold the port and the address, named in the hints: <NAME>_PORT and
+# <NAME>_HOST unless the carrier passes its own.
+LISTEN_KEYS = (f"{SCRIPT_NAME.upper()}_PORT", f"{SCRIPT_NAME.upper()}_HOST")
+
+
+def listen_errors(keys: tuple[str, str] = LISTEN_KEYS) -> tuple[ErrorRow, ...]:
+    """The block's rows for the carrier's ERRORS table, naming its port and address settings:
+    ERRORS = (..., *listen_errors(("LISTEN_TCP", "LISTEN_HOST")))."""
+    port, host = keys
+    both = port if port == host else f"{host} and {port}"
+    return (
+        ("PORT_IN_USE", EXIT_FAILED, "Another program listens on that port.",
+         f"Use another port ({port}), or stop the program that holds it."),
+        ("PORT_DENIED", EXIT_REFUSED, "The system refused the port: ports below 1024 need "
+         "administrator or root rights.", f"Use a port above 1024 ({port}), or run as admin."),
+        ("BAD_ADDRESS", EXIT_INPUT, "The address is not one of this machine's.",
+         f"Set {host} to one of its addresses, or leave it empty for all of them."),
+        ("BIND_FAILED", EXIT_FAILED, "The system would not listen there.",
+         f"Check {both}; the message says why."),
+    )  # fmt: skip
+
+
+LISTEN_ERRORS = listen_errors()
+
+
+def bind_error(
+    exc: OSError, port: int, proto: str = "tcp", keys: tuple[str, str] = LISTEN_KEYS
+) -> UtilError:
+    """What a failed bind means: taken, refused, not this machine's address, or other."""
+    rows = {code: (exit_code, hint) for code, exit_code, _, hint in listen_errors(keys)}
+    text = f"{type(exc).__name__}: {exc}"
+    where = f"{port}/{proto}"
+    if isinstance(exc, PermissionError) or "WinError 10013" in text:
+        # Windows says "access denied" for a port another program holds exclusively.
+        if os.name == "nt" and port >= 1024:
+            code, message = "PORT_IN_USE", f"Port {where} is in use or reserved by Windows."
+        else:
+            code, message = "PORT_DENIED", f"The system refused port {where}."
+    elif "in use" in text.lower() or "WinError 10048" in text or exc.errno == 98:
+        code, message = "PORT_IN_USE", f"Port {where} is already in use by another program."
+    elif "assign requested address" in text.lower() or "WinError 10049" in text:
+        code, message = "BAD_ADDRESS", "The address to listen on is not one of this machine's."
+    else:
+        code, message = "BIND_FAILED", f"Cannot listen on {where}: {text}"
+    exit_code, hint = rows[code]
+    return UtilError(code, exit_code, message, hint)
+
+
+def claim_port(sock: socket.socket) -> None:
+    """Hold the port alone: SO_REUSEADDR on Windows lets two programs share it, elsewhere it
+    only allows a quick restart while old connections sit in TIME_WAIT."""
+    if os.name == "nt":
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+    else:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+
+
+def listen_socket(
+    family: int, kind: int, host: str, port: int, keys: tuple[str, str] = LISTEN_KEYS
+) -> socket.socket:
+    """A bound socket (listening, for TCP) that wakes every half second to look for a stop."""
+    sock = socket.socket(family, kind)
+    claim_port(sock)
+    bind_host = host or ("::" if family == socket.AF_INET6 else "0.0.0.0")
+    try:
+        sock.bind((bind_host, port))
+        if kind == socket.SOCK_STREAM:
+            sock.listen(128)
+    except OSError as exc:
+        sock.close()
+        proto = "tcp" if kind == socket.SOCK_STREAM else "udp"
+        raise bind_error(exc, port, proto, keys) from None
+    sock.settimeout(0.5)
+    return sock
+
+
+def peer_allowed(address: str, networks: Sequence[Any]) -> bool:
+    """Whether a peer is in the allow list (an empty list allows everyone); an IPv4 peer on an
+    IPv6 socket comes as ::ffff:a.b.c.d."""
+    if not networks:
+        return True
+    try:
+        ip = ipaddress.ip_address(address.split("%")[0])
+    except ValueError:
+        return False
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return any(ip in net for net in networks)
+
+
+def http_server(address: tuple[str, int], handler: type) -> Any:
+    """A threading HTTP server on ``address`` that holds its port alone."""
+
+    class Server(need("http.server").ThreadingHTTPServer):
+        daemon_threads = True
+        allow_reuse_address = False  # claim_port sets the options; both would clash on Windows
+
+        def server_bind(self) -> None:
+            claim_port(self.socket)
+            super().server_bind()
+
+    return Server(address, handler)
+
+
+def serve_http(
+    ctx: Ctx, host: str, port: int, handler: type, keys: tuple[str, str] = LISTEN_KEYS
+) -> Any:
+    """Serve HTTP in a thread until the run ends: the server stops and closes with ctx.stack."""
+    try:
+        server = http_server((host, port), handler)
+    except OSError as exc:
+        raise bind_error(exc, port, "tcp", keys) from None
+    ctx.stack.callback(server.server_close)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.2},
+                              daemon=True)  # fmt: skip
+    thread.start()
+    ctx.stack.callback(server.shutdown)
+    return server
+
+
+# --- listen block: end ---
+
+# The ports are in LISTEN_TCP and LISTEN_UDP, the address in LISTEN_HOST.
+KEYS = ("LISTEN_TCP or LISTEN_UDP", "LISTEN_HOST")
+TCP_KEYS, UDP_KEYS = ("LISTEN_TCP", "LISTEN_HOST"), ("LISTEN_UDP", "LISTEN_HOST")
 EXAMPLES = (
     ("uv run listener.py", "TCP 8080 on every interface"),
     ("uv run listener.py --tcp 1521,8080-8082", "several TCP ports"),
@@ -737,30 +953,12 @@ EXAMPLES = (
 
 ERRORS = (
     (
-        "PORT_IN_USE",
-        1,
-        "Another program already listens on that port.",
-        "Pick another port, or stop the other program (the message names the port).",
-    ),
-    (
-        "PORT_DENIED",
-        3,
-        "The system refused the port: ports below 1024 need administrator or root rights.",
-        "Run as administrator/root, or use a port above 1024.",
-    ),
-    (
-        "BAD_ADDRESS",
-        2,
-        "LISTEN_HOST is not an address of this machine.",
-        "Leave it empty for every interface, or use one of this machine's IP addresses.",
-    ),
-    (
         "BAD_CIDR",
         2,
         "LISTEN_ALLOW has an entry that is not an IP or CIDR.",
         "Use 10.0.0.0/8,192.168.1.5",
     ),
-    ("BIND_FAILED", 1, "The system would not listen on the port.", "The message says why."),
+    *listen_errors(KEYS),
 )
 
 
@@ -795,52 +993,6 @@ def settings(ctx: Ctx) -> dict[str, Any]:
         "max_bytes": env.integer("LISTEN_MAX_BYTES", 4096, 1, 1_048_576),
         "idle": env.seconds("LISTEN_IDLE", 5.0),
     }
-
-
-def bind_error(exc: OSError, port: int, proto: str) -> UtilError:
-    """Turn a bind failure into a clear error."""
-    text = f"{type(exc).__name__}: {exc}"
-    if isinstance(exc, PermissionError) or "WinError 10013" in text:
-        return UtilError(
-            "PORT_DENIED",
-            EXIT_REFUSED,
-            f"The system refused port {port}/{proto} (ports below 1024 need admin rights, "
-            "and Windows may reserve some ranges).",
-            "Run as administrator/root, or use another port.",
-        )
-    if "in use" in text.lower() or "WinError 10048" in text or getattr(exc, "errno", 0) == 98:
-        return UtilError(
-            "PORT_IN_USE",
-            EXIT_FAILED,
-            f"Port {port}/{proto} is already in use by another program.",
-            "Pick another port, or stop the program that holds it.",
-        )
-    if "assign requested address" in text.lower() or "WinError 10049" in text:
-        return UtilError(
-            "BAD_ADDRESS",
-            EXIT_INPUT,
-            "LISTEN_HOST is not an address of this machine.",
-            "Leave LISTEN_HOST empty to listen on every interface.",
-        )
-    return UtilError("BIND_FAILED", EXIT_FAILED, f"Cannot listen on {port}/{proto}: {text}")
-
-
-def open_socket(family: int, kind: int, host: str, port: int) -> socket.socket:
-    sock = socket.socket(family, kind)
-    if os.name == "nt":  # SO_REUSEADDR on Windows lets two programs share a port
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-    else:  # allow a quick restart while old connections sit in TIME_WAIT
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    bind_host = host or ("::" if family == socket.AF_INET6 else "0.0.0.0")
-    try:
-        sock.bind((bind_host, port))
-        if kind == socket.SOCK_STREAM:
-            sock.listen(128)
-    except OSError as exc:
-        sock.close()
-        raise bind_error(exc, port, "tcp" if kind == socket.SOCK_STREAM else "udp") from None
-    sock.settimeout(0.5)
-    return sock
 
 
 _DNS_LABEL = re.compile(r"^(?!-)[A-Za-z0-9-]{1,63}(?<!-)$")
@@ -938,14 +1090,7 @@ class Listener:
                 self.log_file.flush()
 
     def allowed(self, address: str) -> bool:
-        if not self.cfg["allow"]:
-            return True
-        with contextlib.suppress(ValueError):
-            ip = ipaddress.ip_address(address.split("%")[0])
-            if ip.version == 6 and ip.ipv4_mapped:
-                ip = ip.ipv4_mapped
-            return any(ip in net for net in self.cfg["allow"])
-        return False
+        return peer_allowed(address, self.cfg["allow"])
 
     def banner(self, port: int) -> bytes:
         text = self.cfg["banner"] or f"toft listener {HOSTNAME}:{port} OK"
@@ -1077,11 +1222,11 @@ def listen(ctx: Ctx) -> None:
     server = Listener(ctx, cfg)
     sockets: list[tuple[socket.socket, int, str]] = []
     for port in cfg["tcp"]:
-        sock = open_socket(cfg["family"], socket.SOCK_STREAM, cfg["host"], port)
+        sock = listen_socket(cfg["family"], socket.SOCK_STREAM, cfg["host"], port, TCP_KEYS)
         ctx.stack.callback(sock.close)
         sockets.append((sock, port, "tcp"))
     for port in cfg["udp"]:
-        sock = open_socket(cfg["family"], socket.SOCK_DGRAM, cfg["host"], port)
+        sock = listen_socket(cfg["family"], socket.SOCK_DGRAM, cfg["host"], port, UDP_KEYS)
         ctx.stack.callback(sock.close)
         sockets.append((sock, port, "udp"))
     addresses = local_addresses()
@@ -1154,7 +1299,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def check_offline(report: Report) -> None:
-    sock = open_socket(socket.AF_INET, socket.SOCK_STREAM, "127.0.0.1", 0)
+    sock = listen_socket(socket.AF_INET, socket.SOCK_STREAM, "127.0.0.1", 0, TCP_KEYS)
     report.say(f"bind 127.0.0.1:{sock.getsockname()[1]}/tcp: ok")
     sock.close()
     folder = Path(tempfile.mkdtemp(prefix="listener-"))

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
 
 from db_checks import db_refusal_case
@@ -111,3 +113,12 @@ def test_grantee_spelling(engine, name, expected):
                                   "LOGIN_FAILED", "NO_TABLE", "UNREACHABLE"])  # fmt: skip
 def test_database_refusals(code, monkeypatch, capsys):
     db_refusal_case(gd, code, monkeypatch, capsys, ("--a", "app_ro", "--b", "app_rw"))
+
+
+@pytest.mark.parametrize("code", ["BAD_URL", "FILE_NOT_FOUND", "LOGIN_FAILED", "UNREACHABLE"])
+def test_the_other_database_names_its_own_settings(code, tmp_path, monkeypatch, capsys):
+    first = tmp_path / "first.db"
+    sqlite3.connect(first).close()
+    db_refusal_case(gd, code, monkeypatch, capsys, ("--a", "app_ro", "--b", "app_rw"),
+                    ("GRANTDIFF_OTHER_URL", "GRANTDIFF_OTHER_PASSWORD"),
+                    GRANTDIFF_URL=f"sqlite:///{first.as_posix()}")  # fmt: skip

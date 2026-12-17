@@ -40,6 +40,8 @@ from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, ur
 
 EXIT_OK, EXIT_FAILED, EXIT_INPUT, EXIT_REFUSED, EXIT_DRIVER = 0, 1, 2, 3, 4
 EXIT_INTERRUPTED = 130
+# One row of a utility's ERRORS table: code, exit code, what happened, the hint.
+ErrorRow = tuple[str, int, str, str]
 REPORT_SCHEMA = "kit-utility-report"
 REPORT_SCHEMA_VERSION = 1
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -66,6 +68,9 @@ _PAIR = re.compile(r"""(?:^|[;\s&?])([A-Za-z][\w.\- ]*?)\s*=\s*('[^']*'|"[^"]*"|
 _ONE_HOST = r"(?:\[[0-9A-Fa-f:.]+\]|[\w.-]+)(?::\d+)?"
 _HOST = re.compile(rf"{_ONE_HOST}(?:,{_ONE_HOST})*")
 _NEXT_URL = re.compile(r",(?=\s*[A-Za-z][\w+.-]*://)")  # the comma before a URL in a list
+# What RFC 3986 lets a URL's user and password hold unencoded; @, /, ?, #, a space or a lone %
+# must be percent-encoded, or the URL's host ends early.
+_USERINFO = re.compile(r"(?:[\w\-.~!$&'()*+,;=:]|%[0-9A-Fa-f]{2})*", re.ASCII)
 
 # (regex searched in "<ExceptionType>: <message>", code, exit code, message, hint)
 Rule = tuple[str, str, int, str, str]
@@ -105,7 +110,7 @@ def load_env(path: Path, environ: MutableMapping[str, str], *, required: bool = 
             raise bad_input("ENV_NOT_FOUND", f"Settings file {path.name} does not exist.")
         return
     values: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
+    for line in read_utf8(path).splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
@@ -123,6 +128,16 @@ def local_path(value: str | None) -> Path | None:
         return None
     path = Path(value).expanduser()
     return path if path.is_absolute() else SCRIPT_DIR / path
+
+
+# Tokens known by their shape, whatever holds them: GitHub's, GitLab's, Slack's, OpenAI's and
+# Stripe's keys, Google's, npm's, PyPI's, Hugging Face's and SendGrid's tokens, AWS key ids and
+# JWTs. A pattern to build on (anchor it, or put \b before it).
+TOKEN_SHAPE = (
+    r"(?:gh[pousr]_|github_pat_|glpat-|xox[abposr]-|sk-|sk_live_|rk_live_|AIza|ya29\.|npm_"
+    r"|pypi-|hf_|SG\.)[\w.-]{6,}|(?:AKIA|ASIA)[A-Z0-9]{16}"
+    r"|eyJ[\w-]{4,}\.eyJ[\w-]{2,}\.[\w-]{8,}"
+)
 
 
 def _decoded(value: str) -> list[str]:
@@ -198,20 +213,32 @@ def clip(text: str, secrets: Sequence[str], limit: int = 200) -> str:
 
 
 def failure_reason(exc: BaseException, secrets: Sequence[str] = ()) -> str:
-    """'<Type>: <first line>' of a non-fatal failure, for a warning; scrubbed, then cut."""
-    return clip(f"{type(exc).__name__}: {exc}", secrets)
+    """'<Type>: <first line>' of a failure, for a warning or a message; scrubbed, then cut. A
+    driver that gives its message as bytes (pymssql) shows the text, not its repr."""
+    if any(isinstance(arg, bytes) for arg in exc.args):
+        text = " ".join(
+            arg.decode("utf-8", "replace") if isinstance(arg, bytes) else str(arg)
+            for arg in exc.args
+        )
+    else:
+        text = str(exc)
+    return clip(f"{type(exc).__name__}: {text}", secrets)
 
 
-def header_pairs(items: Sequence[str], report: Report, code: str = "BAD_INPUT") -> dict[str, str]:
-    """HTTP headers given as 'Name: value', one per item (each --header). The value of a
-    header whose name carries a secret (see secret_name) is scrubbed, and so is the credential
-    after an auth scheme: an error may echo either."""
+def header_pairs(
+    items: Sequence[str], report: Report, code: str = "BAD_INPUT", setting: str = ""
+) -> dict[str, str]:
+    """HTTP headers given as 'Name: value', one per item (each --header, or each of
+    ``setting``'s values, which the hint names). The value of a header whose name carries a
+    secret (see secret_name) is scrubbed, and so is the credential after an auth scheme: an
+    error may echo either."""
     headers: dict[str, str] = {}
     for item in items:
         name, sep, value = item.partition(":")
         if not sep or not name.strip():
+            where = f" in --header or {setting}" if setting else ""
             raise bad_input(code, f"Cannot read the header {name.strip()[:40]!r}.",
-                            "Write each header as 'Name: value'.")  # fmt: skip
+                            f"Write each header as 'Name: value'{where}.")  # fmt: skip
         name, value = name.strip(), value.strip()
         headers[name] = value
         if secret_name(name):
@@ -256,6 +283,21 @@ def scrub_value(value: Any, secrets: Sequence[str]) -> Any:
     return value
 
 
+def _encoded_login(key: str, value: str) -> None:
+    """Refuse a URL in setting ``key`` whose user or password is typed raw: a driver would
+    take part of the password for the host, and its error would show it. Never shows it."""
+    for part in _NEXT_URL.split(value) if "://" in value else ():
+        login = url_login(part.strip())[0]
+        if login and not _USERINFO.fullmatch(login):
+            raise bad_input(
+                "BAD_SETTING",
+                f"{key} holds a URL whose user or password is not percent-encoded.",
+                f"In {key}, write @ as %40, / as %2F, ? as %3F, # as %23, % as %25 and a space "
+                "as %20 in the user and password, or give them in the utility's own user and "
+                "password settings where it has them.",
+            )
+
+
 class Env:
     """Typed access to settings. Every error exits 2 and names the key, never its value."""
 
@@ -274,6 +316,7 @@ class Env:
         for secret in embedded_secrets(value) if value else ():
             if secret not in self.secrets:
                 self.secrets.append(secret)
+        _encoded_login(key, value)
         return value
 
     def get(self, key: str, default: str | None = None) -> str | None:
@@ -289,6 +332,7 @@ class Env:
             raise bad_input("PLACEHOLDER_SETTING", f"{key} still has its placeholder value.")
         if value and value not in self.secrets:
             self.secrets.append(value)
+        _encoded_login(key, value)
         return value or None
 
     def require(self, *keys: str) -> None:
@@ -389,23 +433,60 @@ def human_size(size: float) -> str:
     return f"{size:.1f} TB"
 
 
-def open_url(request: Any, timeout: float, context: ssl.SSLContext | None = None) -> Any:
-    """urllib's urlopen under one name, so a test can stand in for the network."""
+def open_url(
+    request: Any,
+    timeout: float,
+    context: ssl.SSLContext | None = None,
+    handlers: Sequence[Any] = (),
+) -> Any:
+    """urllib's urlopen under one name, so a test can stand in for the network. ``handlers``
+    (a ProxyHandler for one proxy, a redirect handler that follows none) join urllib's own
+    for this request."""
     import urllib.request  # most utilities never open a URL: keep it off the start-up path
 
-    return urllib.request.urlopen(request, timeout=timeout, context=context)  # noqa: S310
+    if not handlers:
+        return urllib.request.urlopen(request, timeout=timeout, context=context)  # noqa: S310
+    https = urllib.request.HTTPSHandler(context=context)
+    return urllib.request.build_opener(*handlers, https).open(request, timeout=timeout)
 
 
-def read_url(request: Any, timeout: float) -> tuple[int, bytes]:
+def read_url(
+    request: Any,
+    timeout: float,
+    context: ssl.SSLContext | None = None,
+    handlers: Sequence[Any] = (),
+) -> tuple[int, bytes]:
     """The status and body of any HTTP answer, error statuses included; a network failure
     (no answer at all) raises OSError or ValueError."""
     import urllib.error
 
     try:
-        with open_url(request, timeout) as response:
+        with open_url(request, timeout, context, handlers) as response:
             return response.status, response.read()
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read()
+        try:
+            return exc.code, exc.read()
+        finally:
+            exc.close()
+
+
+def read_utf8(path: Path, setting: str = "") -> str:
+    """A text file's text, read as UTF-8 with a BOM dropped and every line ending made \n, as
+    Path.read_text reads it. A file saved in another encoding stops with NOT_UTF8 (the carrier
+    lists it in ERRORS), saying where the first byte that is not UTF-8 is; ``setting`` names
+    the carrier's setting for another encoding, if it has one."""
+    data = path.read_bytes()
+    try:
+        return data.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+    except UnicodeDecodeError as exc:
+        line = data.count(b"\n", 0, exc.start) + 1
+        other = f", or name its encoding in {setting}" if setting else ""
+        raise bad_input(
+            "NOT_UTF8",
+            f"{path.name} is not UTF-8: byte 0x{data[exc.start]:02x} on line {line} is not "
+            "(a Windows code page such as cp1252 is likely).",
+            f"Save it as UTF-8 (in Notepad: Save as, Encoding: UTF-8){other}.",
+        ) from None
 
 
 @contextlib.contextmanager
@@ -594,6 +675,14 @@ def classify_error(exc: BaseException, rules: Sequence[Rule], secrets: Sequence[
     return UtilError("UNEXPECTED", EXIT_FAILED, type(exc).__name__)
 
 
+def table_hint(code: str) -> str:
+    """The hint this script's ERRORS table gives ``code``: the first of its rows that has one.
+    A failure raised with no hint gets it, so every code says how to fix it; a raise site that
+    knows the cause better gives its own."""
+    rows = globals().get("ERRORS", ())
+    return next((row[3] for row in rows if row[0] == code and row[3]), "")
+
+
 def print_json(report: Report, exit_code: int, duration_ms: int) -> None:
     error = report.error
     data = {
@@ -697,6 +786,7 @@ def run(
             stack.close()
     report.warnings = [scrub(w, report.secrets) for w in report.warnings]
     if report.error:
+        report.error.hint = report.error.hint or table_hint(report.error.code)
         report.error.message = scrub(report.error.message, report.secrets)
         report.error.hint = scrub(report.error.hint, report.secrets)
     exit_code = report.error.exit_code if report.error else EXIT_OK
@@ -730,48 +820,59 @@ ENGINES = {
     "sqlite": "sqlite",
 }
 DEFAULT_PORTS = {"oracle": 1521, "postgres": 5432, "mysql": 3306, "mssql": 1433}
-# The settings each carrier reads: CHARSETCHECK_URL and CHARSETCHECK_PASSWORD.
+# The settings a carrier reads unless it names others: CHARSETCHECK_URL, CHARSETCHECK_PASSWORD.
 DB_URL, DB_PASSWORD = f"{SCRIPT_NAME.upper()}_URL", f"{SCRIPT_NAME.upper()}_PASSWORD"
-DB_LOGIN_HINT = f"Check the user in {DB_URL} and {DB_PASSWORD}."
-DB_NETWORK_HINT = network_hint(f"the host and port in {DB_URL}")
 
-DB_RULES = (
-    (
-        r"ORA-01017|ORA-28000|password authentication failed|Access denied for user|"
-        r"Login failed|Authentication failed",
-        "LOGIN_FAILED",
-        EXIT_REFUSED,
-        "The database refused the login",
-        DB_LOGIN_HINT,
-    ),
-    # Before NO_TABLE: pymssql says "TDS server is unavailable or does not exist".
-    (
-        r"DPY-6005|DPY-6000|connection refused|timed out|timeout expired|could not connect|"
-        r"Can't connect|Unable to connect|Adaptive Server is unavailable|TDS server is "
-        r"unavailable|No route to host",
-        "UNREACHABLE",
-        EXIT_FAILED,
-        "The database did not answer",
-        DB_NETWORK_HINT,
-    ),
-    (
-        r"ORA-00942|ORA-04043|does not exist|no such table|Invalid object name|doesn't exist",
-        "NO_TABLE",
-        EXIT_INPUT,
-        "A table does not exist, or this login cannot see it",
-        "Check the name (schema.table) and the grants.",
-    ),
-)
-# The block's rows for the carrier's ERRORS table, so its README lists every code the block
-# can stop with: ERRORS = (..., *DB_ERRORS). MISSING_SETTING is a common row already.
-DB_ERRORS = (
-    ("BAD_URL", EXIT_INPUT, f"{DB_URL} cannot be read.",
-     f"Set {DB_URL} like postgresql://user@host:5432/db."),
-    ("FILE_NOT_FOUND", EXIT_INPUT,
-     f"A file does not exist: one given, or the SQLite file in {DB_URL}.",
-     "Check the path; sqlite:///app.db is next to the script."),
-    *((code, exit_code, f"{meaning}.", hint) for _, code, exit_code, meaning, hint in DB_RULES),
-)  # fmt: skip
+
+def db_rules(url: str = DB_URL, password: str = DB_PASSWORD) -> tuple[Rule, ...]:
+    """What the drivers say, as codes, with hints naming the settings ``url`` and ``password``
+    (a carrier with two databases names both: "SCHEMADIFF_SOURCE or SCHEMADIFF_TARGET")."""
+    return (
+        (
+            r"ORA-01017|ORA-28000|password authentication failed|Access denied for user|"
+            r"Login failed|Authentication failed",
+            "LOGIN_FAILED",
+            EXIT_REFUSED,
+            "The database refused the login",
+            f"Check the user in {url} and {password}.",
+        ),
+        # Before NO_TABLE: pymssql says "TDS server is unavailable or does not exist".
+        (
+            r"DPY-6005|DPY-6000|connection refused|timed out|timeout expired|could not connect|"
+            r"Can't connect|Unable to connect|Adaptive Server is unavailable|TDS server is "
+            r"unavailable|No route to host",
+            "UNREACHABLE",
+            EXIT_FAILED,
+            "The database did not answer",
+            network_hint(f"the host and port in {url}"),
+        ),
+        (
+            r"ORA-00942|ORA-04043|does not exist|no such table|Invalid object name|doesn't exist",
+            "NO_TABLE",
+            EXIT_INPUT,
+            "A table does not exist, or this login cannot see it",
+            "Check the name (schema.table) and the grants.",
+        ),
+    )
+
+
+def db_errors(url: str = DB_URL, password: str = DB_PASSWORD) -> tuple[ErrorRow, ...]:
+    """The block's rows for the carrier's ERRORS table, so its README lists every code the
+    block can stop with: ERRORS = (..., *DB_ERRORS), or *db_errors(...) with the carrier's
+    settings. MISSING_SETTING is a common row already."""
+    return (
+        ("BAD_URL", EXIT_INPUT, f"{url} cannot be read.",
+         f"Set {url} like postgresql://user@host:5432/db."),
+        ("FILE_NOT_FOUND", EXIT_INPUT,
+         f"A file does not exist: one given, or the SQLite file in {url}.",
+         "Check the path; sqlite:///app.db is next to the script."),
+        *((code, exit_code, f"{meaning}.", hint)
+          for _, code, exit_code, meaning, hint in db_rules(url, password)),
+    )  # fmt: skip
+
+
+DB_RULES = db_rules()
+DB_ERRORS = db_errors()
 
 
 @dataclass(frozen=True)
@@ -783,16 +884,20 @@ class DbTarget:
     user: str
     password: str | None
     path: Path | None = None
+    keys: tuple[str, str] = (DB_URL, DB_PASSWORD)  # the settings that hold the URL and password
 
 
-def db_target(url: str, password: str | None) -> DbTarget:
+def db_target(
+    url: str, password: str | None, keys: tuple[str, str] = (DB_URL, DB_PASSWORD)
+) -> DbTarget:
+    """The database ``url`` names, read from the settings ``keys`` (URL, password)."""
     parts = urlsplit(url)
     engine = ENGINES.get(parts.scheme.lower().split("+")[0])
     if engine is None:
         raise bad_input(
             "BAD_URL",
             f"Unsupported database URL scheme {parts.scheme!r}.",
-            "Use oracle://, postgresql://, mysql://, mssql:// or sqlite:///.",
+            f"Use oracle://, postgresql://, mysql://, mssql:// or sqlite:/// in {keys[0]}.",
         )
     if engine == "sqlite":
         # As in SQLAlchemy: sqlite:///app.db is relative (to this folder), sqlite:////srv/app.db
@@ -800,14 +905,18 @@ def db_target(url: str, password: str | None) -> DbTarget:
         raw = unquote(url.split("://", 1)[1]).removeprefix("/")
         path = Path(raw) if Path(raw).is_absolute() else local_path(raw)
         if not raw or path is None or not path.is_file():
-            raise bad_input("FILE_NOT_FOUND", f"SQLite file {raw or '(none)'} does not exist.")
-        return DbTarget("sqlite", "", 0, "", "", None, path)
+            raise bad_input("FILE_NOT_FOUND", f"SQLite file {raw or '(none)'} does not exist.",
+                            f"Check the path in {keys[0]}; sqlite:///app.db is next to the "
+                            "script.")  # fmt: skip
+        return DbTarget("sqlite", "", 0, "", "", None, path, keys)
     if not parts.hostname:
-        raise bad_input("BAD_URL", f"The {engine} URL has no host.")
+        raise bad_input("BAD_URL", f"The {engine} URL has no host.",
+                        f"Set {keys[0]} like {engine}://user@host/db.")  # fmt: skip
     try:
         port = parts.port or DEFAULT_PORTS[engine]
     except ValueError:
-        raise bad_input("BAD_URL", f"The {engine} URL has an invalid port.") from None
+        raise bad_input("BAD_URL", f"The {engine} URL has an invalid port.",
+                        f"Check the port in {keys[0]}.") from None  # fmt: skip
     return DbTarget(
         engine=engine,
         host=parts.hostname,
@@ -815,6 +924,7 @@ def db_target(url: str, password: str | None) -> DbTarget:
         database=unquote(parts.path.lstrip("/")),
         user=unquote(parts.username or ""),
         password=password if password is not None else unquote(parts.password or "") or None,
+        keys=keys,
     )
 
 
@@ -827,8 +937,9 @@ def db_connect(target: DbTarget, timeout: float, write: bool = False) -> Any:
         return sqlite3.connect(f"{target.path.resolve().as_uri()}?mode=ro", uri=True)
     if target.engine == "oracle":
         if not target.password:  # oracledb says only DPY-4001: no credentials specified
+            url_key, password_key = target.keys
             raise bad_input("MISSING_SETTING", "The Oracle login has no password.",
-                            f"Set {DB_PASSWORD}, or the password in {DB_URL}.")  # fmt: skip
+                            f"Set {password_key}, or the password in {url_key}.")  # fmt: skip
         oracledb = need("oracledb")
         dsn = f"{target.host}:{target.port}/{target.database}"
         return oracledb.connect(
@@ -869,9 +980,11 @@ DB_DEFAULT_SCHEMA = {"postgres": "public", "mssql": "dbo", "sqlite": "main"}
 
 
 def db_schema(engine: str, given: str | None, con: Any) -> str:
-    """The schema to look in: ``given`` (upper case on Oracle), else the login's own on
-    Oracle and MySQL, else the engine's default (public, dbo, main)."""
+    """The schema to look in: ``given`` (upper case on Oracle, unless quoted: "Sales"), else
+    the login's own on Oracle and MySQL, else the engine's default (public, dbo, main)."""
     if given:
+        if given.startswith('"'):
+            return given.strip('"')
         return given.upper() if engine == "oracle" else given
     if engine == "oracle":
         return str(db_fetch(con, engine, "SELECT user FROM dual")[0][0])
@@ -911,12 +1024,25 @@ def db_fetch(con: Any, engine: str, sql: str, params: Sequence[Any] = ()) -> lis
 
 
 def open_database(
-    ctx: Ctx, url: str, password: str | None, timeout: float, write: bool = False
+    ctx: Ctx,
+    url: str,
+    password: str | None,
+    timeout: float,
+    write: bool = False,
+    keys: tuple[str, str] = (DB_URL, DB_PASSWORD),
 ) -> tuple[Any, str]:
-    """Connect to ``url`` (closed when the run ends); returns the connection and the engine."""
-    target = db_target(url, password)
+    """Connect to ``url`` (closed when the run ends); returns the connection and the engine.
+    ``keys`` are the settings that hold the URL and the password, which a refused or
+    unanswered login names."""
+    target = db_target(url, password, keys)
     ctx.report.add_secret(target.password)
-    con = db_connect(target, timeout, write)
+    try:
+        con = db_connect(target, timeout, write)
+    except Exception as exc:  # noqa: BLE001 - told with this database's settings, or raised on
+        error = classify_error(exc, db_rules(*keys), ctx.report.secrets)
+        if error.code == "UNEXPECTED":
+            raise
+        raise error from None
     ctx.stack.callback(con.close)
     return con, target.engine
 

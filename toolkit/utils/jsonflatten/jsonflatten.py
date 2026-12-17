@@ -39,6 +39,8 @@ from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, ur
 
 EXIT_OK, EXIT_FAILED, EXIT_INPUT, EXIT_REFUSED, EXIT_DRIVER = 0, 1, 2, 3, 4
 EXIT_INTERRUPTED = 130
+# One row of a utility's ERRORS table: code, exit code, what happened, the hint.
+ErrorRow = tuple[str, int, str, str]
 REPORT_SCHEMA = "kit-utility-report"
 REPORT_SCHEMA_VERSION = 1
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -65,6 +67,9 @@ _PAIR = re.compile(r"""(?:^|[;\s&?])([A-Za-z][\w.\- ]*?)\s*=\s*('[^']*'|"[^"]*"|
 _ONE_HOST = r"(?:\[[0-9A-Fa-f:.]+\]|[\w.-]+)(?::\d+)?"
 _HOST = re.compile(rf"{_ONE_HOST}(?:,{_ONE_HOST})*")
 _NEXT_URL = re.compile(r",(?=\s*[A-Za-z][\w+.-]*://)")  # the comma before a URL in a list
+# What RFC 3986 lets a URL's user and password hold unencoded; @, /, ?, #, a space or a lone %
+# must be percent-encoded, or the URL's host ends early.
+_USERINFO = re.compile(r"(?:[\w\-.~!$&'()*+,;=:]|%[0-9A-Fa-f]{2})*", re.ASCII)
 
 # (regex searched in "<ExceptionType>: <message>", code, exit code, message, hint)
 Rule = tuple[str, str, int, str, str]
@@ -104,7 +109,7 @@ def load_env(path: Path, environ: MutableMapping[str, str], *, required: bool = 
             raise bad_input("ENV_NOT_FOUND", f"Settings file {path.name} does not exist.")
         return
     values: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
+    for line in read_utf8(path).splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
@@ -122,6 +127,16 @@ def local_path(value: str | None) -> Path | None:
         return None
     path = Path(value).expanduser()
     return path if path.is_absolute() else SCRIPT_DIR / path
+
+
+# Tokens known by their shape, whatever holds them: GitHub's, GitLab's, Slack's, OpenAI's and
+# Stripe's keys, Google's, npm's, PyPI's, Hugging Face's and SendGrid's tokens, AWS key ids and
+# JWTs. A pattern to build on (anchor it, or put \b before it).
+TOKEN_SHAPE = (
+    r"(?:gh[pousr]_|github_pat_|glpat-|xox[abposr]-|sk-|sk_live_|rk_live_|AIza|ya29\.|npm_"
+    r"|pypi-|hf_|SG\.)[\w.-]{6,}|(?:AKIA|ASIA)[A-Z0-9]{16}"
+    r"|eyJ[\w-]{4,}\.eyJ[\w-]{2,}\.[\w-]{8,}"
+)
 
 
 def _decoded(value: str) -> list[str]:
@@ -197,20 +212,32 @@ def clip(text: str, secrets: Sequence[str], limit: int = 200) -> str:
 
 
 def failure_reason(exc: BaseException, secrets: Sequence[str] = ()) -> str:
-    """'<Type>: <first line>' of a non-fatal failure, for a warning; scrubbed, then cut."""
-    return clip(f"{type(exc).__name__}: {exc}", secrets)
+    """'<Type>: <first line>' of a failure, for a warning or a message; scrubbed, then cut. A
+    driver that gives its message as bytes (pymssql) shows the text, not its repr."""
+    if any(isinstance(arg, bytes) for arg in exc.args):
+        text = " ".join(
+            arg.decode("utf-8", "replace") if isinstance(arg, bytes) else str(arg)
+            for arg in exc.args
+        )
+    else:
+        text = str(exc)
+    return clip(f"{type(exc).__name__}: {text}", secrets)
 
 
-def header_pairs(items: Sequence[str], report: Report, code: str = "BAD_INPUT") -> dict[str, str]:
-    """HTTP headers given as 'Name: value', one per item (each --header). The value of a
-    header whose name carries a secret (see secret_name) is scrubbed, and so is the credential
-    after an auth scheme: an error may echo either."""
+def header_pairs(
+    items: Sequence[str], report: Report, code: str = "BAD_INPUT", setting: str = ""
+) -> dict[str, str]:
+    """HTTP headers given as 'Name: value', one per item (each --header, or each of
+    ``setting``'s values, which the hint names). The value of a header whose name carries a
+    secret (see secret_name) is scrubbed, and so is the credential after an auth scheme: an
+    error may echo either."""
     headers: dict[str, str] = {}
     for item in items:
         name, sep, value = item.partition(":")
         if not sep or not name.strip():
+            where = f" in --header or {setting}" if setting else ""
             raise bad_input(code, f"Cannot read the header {name.strip()[:40]!r}.",
-                            "Write each header as 'Name: value'.")  # fmt: skip
+                            f"Write each header as 'Name: value'{where}.")  # fmt: skip
         name, value = name.strip(), value.strip()
         headers[name] = value
         if secret_name(name):
@@ -255,6 +282,21 @@ def scrub_value(value: Any, secrets: Sequence[str]) -> Any:
     return value
 
 
+def _encoded_login(key: str, value: str) -> None:
+    """Refuse a URL in setting ``key`` whose user or password is typed raw: a driver would
+    take part of the password for the host, and its error would show it. Never shows it."""
+    for part in _NEXT_URL.split(value) if "://" in value else ():
+        login = url_login(part.strip())[0]
+        if login and not _USERINFO.fullmatch(login):
+            raise bad_input(
+                "BAD_SETTING",
+                f"{key} holds a URL whose user or password is not percent-encoded.",
+                f"In {key}, write @ as %40, / as %2F, ? as %3F, # as %23, % as %25 and a space "
+                "as %20 in the user and password, or give them in the utility's own user and "
+                "password settings where it has them.",
+            )
+
+
 class Env:
     """Typed access to settings. Every error exits 2 and names the key, never its value."""
 
@@ -273,6 +315,7 @@ class Env:
         for secret in embedded_secrets(value) if value else ():
             if secret not in self.secrets:
                 self.secrets.append(secret)
+        _encoded_login(key, value)
         return value
 
     def get(self, key: str, default: str | None = None) -> str | None:
@@ -288,6 +331,7 @@ class Env:
             raise bad_input("PLACEHOLDER_SETTING", f"{key} still has its placeholder value.")
         if value and value not in self.secrets:
             self.secrets.append(value)
+        _encoded_login(key, value)
         return value or None
 
     def require(self, *keys: str) -> None:
@@ -388,23 +432,60 @@ def human_size(size: float) -> str:
     return f"{size:.1f} TB"
 
 
-def open_url(request: Any, timeout: float, context: ssl.SSLContext | None = None) -> Any:
-    """urllib's urlopen under one name, so a test can stand in for the network."""
+def open_url(
+    request: Any,
+    timeout: float,
+    context: ssl.SSLContext | None = None,
+    handlers: Sequence[Any] = (),
+) -> Any:
+    """urllib's urlopen under one name, so a test can stand in for the network. ``handlers``
+    (a ProxyHandler for one proxy, a redirect handler that follows none) join urllib's own
+    for this request."""
     import urllib.request  # most utilities never open a URL: keep it off the start-up path
 
-    return urllib.request.urlopen(request, timeout=timeout, context=context)  # noqa: S310
+    if not handlers:
+        return urllib.request.urlopen(request, timeout=timeout, context=context)  # noqa: S310
+    https = urllib.request.HTTPSHandler(context=context)
+    return urllib.request.build_opener(*handlers, https).open(request, timeout=timeout)
 
 
-def read_url(request: Any, timeout: float) -> tuple[int, bytes]:
+def read_url(
+    request: Any,
+    timeout: float,
+    context: ssl.SSLContext | None = None,
+    handlers: Sequence[Any] = (),
+) -> tuple[int, bytes]:
     """The status and body of any HTTP answer, error statuses included; a network failure
     (no answer at all) raises OSError or ValueError."""
     import urllib.error
 
     try:
-        with open_url(request, timeout) as response:
+        with open_url(request, timeout, context, handlers) as response:
             return response.status, response.read()
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read()
+        try:
+            return exc.code, exc.read()
+        finally:
+            exc.close()
+
+
+def read_utf8(path: Path, setting: str = "") -> str:
+    """A text file's text, read as UTF-8 with a BOM dropped and every line ending made \n, as
+    Path.read_text reads it. A file saved in another encoding stops with NOT_UTF8 (the carrier
+    lists it in ERRORS), saying where the first byte that is not UTF-8 is; ``setting`` names
+    the carrier's setting for another encoding, if it has one."""
+    data = path.read_bytes()
+    try:
+        return data.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+    except UnicodeDecodeError as exc:
+        line = data.count(b"\n", 0, exc.start) + 1
+        other = f", or name its encoding in {setting}" if setting else ""
+        raise bad_input(
+            "NOT_UTF8",
+            f"{path.name} is not UTF-8: byte 0x{data[exc.start]:02x} on line {line} is not "
+            "(a Windows code page such as cp1252 is likely).",
+            f"Save it as UTF-8 (in Notepad: Save as, Encoding: UTF-8){other}.",
+        ) from None
 
 
 @contextlib.contextmanager
@@ -593,6 +674,14 @@ def classify_error(exc: BaseException, rules: Sequence[Rule], secrets: Sequence[
     return UtilError("UNEXPECTED", EXIT_FAILED, type(exc).__name__)
 
 
+def table_hint(code: str) -> str:
+    """The hint this script's ERRORS table gives ``code``: the first of its rows that has one.
+    A failure raised with no hint gets it, so every code says how to fix it; a raise site that
+    knows the cause better gives its own."""
+    rows = globals().get("ERRORS", ())
+    return next((row[3] for row in rows if row[0] == code and row[3]), "")
+
+
 def print_json(report: Report, exit_code: int, duration_ms: int) -> None:
     error = report.error
     data = {
@@ -696,6 +785,7 @@ def run(
             stack.close()
     report.warnings = [scrub(w, report.secrets) for w in report.warnings]
     if report.error:
+        report.error.hint = report.error.hint or table_hint(report.error.code)
         report.error.message = scrub(report.error.message, report.secrets)
         report.error.hint = scrub(report.error.hint, report.secrets)
     exit_code = report.error.exit_code if report.error else EXIT_OK
@@ -715,6 +805,48 @@ def run(
 # --- kit util: end ---
 
 import csv  # noqa: E402
+
+# --- rows out block: begin (from template/blocks/rows_out.py; do not edit) ---
+
+
+def write_rows(
+    out: Path,
+    rows: Iterator[dict[str, Any]],
+    columns: Sequence[str] = (),
+    cell: Callable[[Any], Any] = lambda value: value,
+) -> tuple[int, list[str]]:
+    """Write ``rows`` to ``out``: JSON lines for .jsonl, else CSV whose header is ``columns``
+    and then each other key in the order the rows bring it, every value through ``cell``.
+    Returns the row count and the header. The rows pass through a scratch file beside
+    ``out``, so a big file never sits in memory; when ``rows`` raises, ``out`` is untouched."""
+    header = dict.fromkeys(columns)
+    count = 0
+    with write_atomic(out) as final:
+        scratch = final.with_name(final.name + ".jsonl")
+        try:
+            with scratch.open("w", encoding="utf-8", newline="\n") as handle:
+                for row in rows:
+                    header.update(dict.fromkeys(row))
+                    handle.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+                    count += 1
+            if out.suffix.lower() == ".jsonl":
+                os.replace(scratch, final)
+            else:
+                with (
+                    scratch.open(encoding="utf-8") as lines,
+                    final.open("w", encoding="utf-8", newline="") as handle,
+                ):
+                    writer = csv.writer(handle)
+                    writer.writerow(header)
+                    for line in lines:
+                        row = json.loads(line)
+                        writer.writerow([cell(row.get(c)) for c in header])
+        finally:
+            scratch.unlink(missing_ok=True)
+    return count, list(header)
+
+
+# --- rows out block: end ---
 
 EXAMPLES = (
     ("uv run jsonflatten.py events.jsonl --out events.csv", "JSON Lines to CSV"),
@@ -841,43 +973,20 @@ def settings(ctx: Ctx) -> tuple[Path, Path, list[str], list[str], str]:
     return path, out, [p for p in root if p], [p for p in explode if p], sep
 
 
-def stage(out: Path, suffix: str) -> Path:
-    fd, name = tempfile.mkstemp(dir=out.parent, prefix=f".{out.stem}-", suffix=suffix)
-    os.close(fd)
-    return Path(name)
-
-
 def work(ctx: Ctx) -> None:
     report = ctx.report
     path, out, root, explode, sep = settings(ctx)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    flat = stage(out, ".jsonl")
-    ctx.stack.callback(flat.unlink, missing_ok=True)
-    header: dict[str, None] = {}
-    count = sources = 0
-    with flat.open("w", encoding="utf-8", newline="\n") as handle:
+    sources = 0
+
+    def flat_rows() -> Iterator[dict[str, Any]]:
+        nonlocal sources
         for record in records(path, root):
             sources += 1
-            for row in rows_for(record, explode, sep):
-                header.update(dict.fromkeys(row))
-                handle.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
-                count += 1
-    if out.suffix.lower() == ".jsonl":
-        os.replace(flat, out)
-    else:
-        columns = list(header)
-        with (
-            flat.open(encoding="utf-8") as rows,
-            write_atomic(out) as table,
-            table.open("w", encoding="utf-8", newline="") as handle,
-        ):
-            writer = csv.writer(handle)
-            writer.writerow(columns)
-            for line in rows:
-                row = json.loads(line)
-                writer.writerow([cell(row.get(c)) for c in columns])
+            yield from rows_for(record, explode, sep)
+
+    count, header = write_rows(out, flat_rows(), cell=cell)
     report.result.update({"file": str(path), "output": str(out), "records": sources,
-                          "rows": count, "columns": list(header)})  # fmt: skip
+                          "rows": count, "columns": header})  # fmt: skip
     report.say(f"{path} -> {out}: {sources:,} records, {count:,} rows, {len(header)} columns")
 
 

@@ -8,7 +8,8 @@ import urllib.request
 
 import pytest
 
-from ports import closed_port, reported_port
+from listen_checks import run_on_a_taken_port
+from ports import reported_port
 from tool_harness import load_util
 
 fs = load_util("fileshare")
@@ -158,20 +159,23 @@ def test_folder_must_exist(tmp_path, capsys):
 
 
 def test_a_taken_port_exits_1(share, capsys):
-    with closed_port() as port:
-        code = fs.main(["--json", "--host", "127.0.0.1", "--port", str(port), str(share)], {})
-    assert code == 1 and json.loads(capsys.readouterr().out)["error"]["code"] == "PORT_IN_USE"
+    argv = ["--json", "--host", "127.0.0.1", "--port", "{port}", str(share)]
+    code, data = run_on_a_taken_port(fs.main, argv, capsys)
+    assert code == 1 and data["error"]["code"] == "PORT_IN_USE"
 
 
 @pytest.mark.parametrize(("error", "port", "code"), [
     (PermissionError(13, "Permission denied"), 80, "PORT_DENIED"),
-    (OSError(99, "Cannot assign requested address"), 8000, "BIND_FAILED"),
+    (OSError(99, "Cannot assign requested address"), 8000, "BAD_ADDRESS"),
+    (OSError(22, "Invalid argument"), 8000, "BIND_FAILED"),
 ])  # fmt: skip
 def test_refused_addresses(share, monkeypatch, capsys, error, port, code):
     def refuse(*args, **kwargs):
         raise error
 
-    monkeypatch.setattr(fs, "Server", refuse)
+    monkeypatch.setattr(fs, "http_server", refuse)
     got = fs.main(["--json", "--host", "10.9.9.9", "--port", str(port), str(share)], {})
-    assert json.loads(capsys.readouterr().out)["error"]["code"] == code
-    assert got == {"PORT_DENIED": 3, "BIND_FAILED": 1}[code]
+    data = json.loads(capsys.readouterr().out)
+    assert data["error"]["code"] == code
+    assert got == {"PORT_DENIED": 3, "BAD_ADDRESS": 2, "BIND_FAILED": 1}[code]
+    assert "FILESHARE_" in data["error"]["hint"]

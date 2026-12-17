@@ -115,3 +115,22 @@ def test_linked_folder_counts_as_duplicate(tmp_path, capsys):
     assert code == 0
     assert data["result"]["path"]["duplicates"] == [str(link)]
     assert data["result"]["path"]["shadowed"] == {}
+
+
+@pytest.mark.parametrize(
+    "name", ["NOTIFY_SLACK_WEBHOOK", "GITHUB_PAT", "AZURE_DEVOPS_PAT", "PAT", "SENTRY_DSN"]
+)
+def test_a_webhook_pat_or_dsn_name_is_hidden(capsys, name):
+    value = "plain-" + "named-secret"
+    code, data, err = run_util(ea, [], {name: value, "SCRIPT_PATH": "/opt/x", "PATH": ""}, capsys)
+    assert code == 0, data["error"]
+    assert data["result"]["variables"][name].startswith("<hidden")
+    assert data["result"]["variables"]["SCRIPT_PATH"] == "/opt/x"
+    assert value not in json.dumps(data) + err
+
+
+def test_a_url_with_a_token_in_its_query_is_hidden(capsys):
+    value = "https://feeds.example/x?access_token=" + "QueryTok9&v=1"
+    code, data, err = run_util(ea, [], {"FEED": value, "PATH": ""}, capsys)
+    assert code == 0 and data["result"]["variables"]["FEED"].startswith("<hidden")
+    assert "QueryTok9" not in json.dumps(data) + err

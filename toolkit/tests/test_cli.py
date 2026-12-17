@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import io
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -29,6 +31,17 @@ def test_list_in_this_checkout(capsys, monkeypatch):
     assert data["problems"] == []
     assert main(["list"]) == 0
     assert f"(from {TOOLKIT_DIR / 'tools'}, checkout)" in capsys.readouterr().err
+
+
+def test_list_into_a_file_on_a_windows_code_page(monkeypatch):
+    # Redirected output on Windows uses the ANSI code page (cp1252), which cannot hold the
+    # Vietnamese in numwords' summary: the list switches its streams to UTF-8 first.
+    monkeypatch.chdir(TOOLKIT_DIR)
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="cp1252"))
+    assert main(["list", "--kind", "utility"]) == 0
+    sys.stdout.flush()
+    assert "một triệu" in raw.getvalue().decode("utf-8")
 
 
 def test_list_human_and_json(oracle_kit, capsys):

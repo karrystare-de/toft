@@ -619,10 +619,12 @@ UTIL_NOTES: dict[str, list[str]] = {
     ],
     "envaudit": [
         "**What is hidden:** values of names containing password, secret, token, key, auth, "
-        "credential, cookie, session, private or sig, names matching `ENVAUDIT_HIDE`, values "
-        "shaped like a secret whatever their name (a token with a known prefix such as `ghp_`, "
-        "`glpat-`, `xoxb-` or `sk-`, an AWS key id, a JWT, a webhook URL, a URL with a login), "
-        "and passwords inside connection strings. Hidden values show their length only.",
+        "credential, cookie, session, private, sig, webhook or dsn, or the word pat "
+        "(`GITHUB_PAT`, not `PATH`), names matching `ENVAUDIT_HIDE`, values shaped like a "
+        "secret whatever their name (a token with a known prefix such as `ghp_`, `glpat-`, "
+        "`xoxb-` or `sk-`, an AWS key id, a JWT, a webhook URL, a URL with a login or a secret "
+        "in its query), and passwords inside connection strings. Hidden values show their "
+        "length only. `snapshot` hides the same variables.",
         "**Shadowed commands:** a command found in two PATH folders runs from the first one; "
         "use `whichall` to see each copy's version.",
         "**Windows:** PATH folders compare case-insensitively and commands are found by "
@@ -980,5 +982,568 @@ UTIL_NOTES: dict[str, list[str]] = {
         "`LOGGREP_TZ`, or this computer's zone.",
         "**Files:** plain, `.gz`, `.bz2` and `.xz`; folders and globs expand; `-` reads "
         "stdin. Exit 1 when nothing matched.",
+    ],
+    "numwords": [
+        "Writes amounts the way Vietnamese invoices and cheques do: `1.250.000` becomes"
+        ' "Một triệu hai trăm năm mươi nghìn đồng". Dots, commas and spaces in the number are'
+        " ignored.",
+        "Regional words are switches: `--zero-tens linh` instead of `lẻ`, `--thousand ngàn`"
+        ' instead of `nghìn`, and `--even` adds "chẵn" to round amounts.',
+    ],
+    "passgen": [
+        "**Symbols are shell-safe:** no quotes, backslashes or spaces, so the result can go "
+        "into a .env file or a command line. Use PASSGEN_SYMBOLS when a system accepts fewer.",
+        "**Passphrases** use made-up pronounceable words; five words are about 98 bits, "
+        "stronger than a 14-character password and easier to type.",
+        "**Nothing is stored or logged;** the values are only printed.",
+    ],
+    "qr": [
+        "The Wi-Fi password comes from `QR_WIFI_PASSWORD` or a prompt and is never printed;"
+        " anyone who scans the code can read it, so print it only where guests should join.",
+        "Error level M (the default) survives a smudge; use H for codes printed small or on"
+        " rough surfaces, L to fit more text.",
+    ],
+    "regextest": [
+        "Uses Python's `re`. `(?<name>...)` from other languages is read as `(?P<name>...)` with"
+        " a warning; PCRE-only syntax such as `\\h` or `[[:digit:]]` is flagged.",
+        "`--expect` makes a missing match exit 1, which suits CI checks.",
+    ],
+    "uuidulid": [
+        "**Which version for database keys?** v7 (or a ULID): random enough to be unguessable, "
+        "but ordered by time, so B-tree indexes stay compact. v4 is fully random; v1 and v6 "
+        "carry the machine's MAC address unless it is random.",
+        "**Repeatable IDs:** v5 (SHA-1) or v3 (MD5) always give the same UUID for the same "
+        "namespace and name, e.g. `--namespace url --name https://example.com/order/42`.",
+        "**ULID vs UUID:** a ULID is the same 128 bits written as 26 Crockford base32 letters; "
+        "`decode` shows the UUID form, which fits a `uuid` column.",
+        "**Windows GUIDs:** `--upper --braces` prints `{XXXXXXXX-...}`; decode accepts braces, "
+        "`urn:uuid:` and hex without dashes.",
+        "**Bulk:** `--count 100000` writes one per line, ready to pipe into a file or a loader.",
+    ],
+    "vietqr": [
+        "The payload follows the NAPAS VietQR (EMVCo) format with a CRC16 checksum; any"
+        " Vietnamese banking app scans it. With `--amount` the code is dynamic and the payer"
+        " cannot change the amount.",
+        'Messages lose their accents ("Hóa đơn" becomes "Hoa don"), because bank apps show'
+        " only plain characters reliably. Images need `segno`, which `uv run` installs.",
+        "`--decode` checks the checksum before it shows anything, so a changed or cut payload"
+        " is refused.",
+    ],
+    "vnid": [
+        "Checks shape and the parts that can be checked offline: CCCD province, gender and"
+        " century digit; the MST check digit; mobile prefixes and carriers; Luhn for cards. A"
+        " valid number may still not be issued to anyone.",
+        "With `--file` it adds `vnid_valid`, `vnid_kind` and `vnid_detail` columns and exits 1"
+        " when any value is invalid, so it can gate an import.",
+    ],
+    "vntext": [
+        "**Which encoding?** Text typed with .VnTime fonts is TCVN3 (ABC); with VNI-Times fonts "
+        "it is VNI. Auto detection picks the one that yields more Vietnamese letters; name it "
+        "with `--from` when a short text is ambiguous.",
+        "**TCVN3 upper case:** TCVN3 used one code for a toned letter in both cases (the font "
+        "decided), so `TRƯỜNG` typed in .VnTimeH comes out as `TRườNG`; fix the case afterwards.",
+        "**Excel files:** save as CSV, run `--file data.csv --out fixed.csv`, open the result. "
+        "Text already in Unicode is left alone, so mixed files are safe.",
+        "**Search keys:** `--strip` turns `Đường Hồ Chí Minh` into `Duong Ho Chi Minh`.",
+    ],
+    "render": [
+        "Templates run in Jinja's sandbox, and a missing value is an error, not an empty string.",
+        "With `--csv`, every row is rendered before any file is written, so one bad row leaves"
+        " nothing half done. File names stay inside the output folder.",
+    ],
+    "samldecode": [
+        "**Where to get the value:** the browser's developer tools, Network tab, the POST to "
+        "the app's ACS URL (form field SAMLResponse), or the IdP URL with SAMLRequest=.",
+        "**Common causes it shows:** the audience is not the app's entity ID, the Recipient "
+        "is another URL, the assertion expired because a clock is off, or the status is not "
+        "Success.",
+        "**Signatures are not verified;** it shows whether one is present. Real assertions "
+        "contain personal data: do not paste them into public tools.",
+    ],
+    "secretscan": [
+        "**Found one?** Removing it from the file is not enough: it stays in git history and in "
+        "every clone. Rotate the secret first, then clean the history if you must.",
+        "**False alarms** (test fixtures, documented examples): add the `#fingerprint` from the "
+        "report to `.secretscan-ignore` in the scanned folder, with a comment saying why.",
+        "**The report is safe to share:** only the first four characters and the length of "
+        "each finding are shown.",
+    ],
+    "textclean": [
+        "The default clean: control characters (not tabs or line breaks), invisible characters"
+        " (zero-width space, BOM, soft hyphen, direction marks) and odd spaces go; line endings"
+        " become `\\n`; Unicode becomes NFC; lines are trimmed; empty lines at the start and"
+        " end go. The zero-width joiner stays, because emoji need it.",
+        "Every step has a switch (`--keep-controls`, `--keep-invisible`, `--keep-spaces`,"
+        " `--trim`, `--empty-lines`, `--normalize`) and the last three have settings in `.env`.",
+        "It warns with a count of each hidden character it removed; `--reveal` shows them in"
+        " place as `<U+200B>` without changing anything.",
+    ],
+    "timeline": [
+        "**Order:** each log is read in its own order and the records are merged by time, so "
+        "a log that is not in time order merges only roughly. Records before a log's first "
+        "timestamp are left out (and counted in a warning).",
+        "**Zones:** `TIMELINE_TZ` applies to stamps without a zone; `file@+02:00` overrides it "
+        "for one file. Output times are in the local zone, or UTC with `--utc`.",
+        "**Same reader as loggrep:** formats, compression and multi-line records work the same.",
+    ],
+    "tzconvert": [
+        "A time without an offset is read in the `--from` zone (default this computer's);"
+        " daylight saving is applied for the date given, so the same meeting can shift by an"
+        " hour between March and November.",
+        '"Outside working hours" means before or after `--hours` (default 9-18) or on a'
+        " weekend. `--find` lists the whole hours of a day, in the first zone, that suit"
+        " everyone.",
+        "City aliases cover common business cities; any IANA name works, and `--zones` searches"
+        " both.",
+    ],
+    "vnlunar": [
+        "Uses Hồ Ngọc Đức's astronomical algorithm for UTC+7, so leap months and Tết match the"
+        " Vietnamese calendar, which differs from the Chinese one in some years (Tết 1985).",
+        "`--lunar 15/8/2026` converts back to a solar date; add `--leap` for a leap month. A"
+        " lunar date that does not exist is refused, not guessed.",
+    ],
+    "workdays": [
+        "Public holidays follow the Labour Code: New Year, Tết (eve plus four days), Giỗ Tổ,"
+        " 30/4, 1/5, 2 September plus the day next to it, and 24/11 from 2026. A holiday on a"
+        " weekend gives a compensatory day off.",
+        "The government moves days each year (bridge days and make-up Saturdays). Put them in"
+        " `WORKDAYS_EXTRA_OFF` and `WORKDAYS_EXTRA_WORK`; it warns while both are empty.",
+    ],
+    "parquetmeta": [
+        "**Reads only the footers,** so it is quick even on large files and on a glob of many.",
+        "**Flags:** many tiny files (compact them), small or uneven row groups, uncompressed "
+        "columns, and columns without statistics (engines cannot skip row groups for them).",
+    ],
+    "pdftools": [
+        "Pages are counted from 1, and lists keep your order: `--pages 3,1-2,10-` puts page 3"
+        " first. `rotate` turns clockwise.",
+        "`text` reads the text layer only; a scanned PDF has none and needs OCR, which it"
+        " warns about. `tables` finds tables drawn with lines best.",
+        "Protected files open with `PDFTOOLS_PASSWORD`; outputs are written without protection.",
+    ],
+    "peek": [
+        "**Nothing leaves the machine.** The file is read locally by DuckDB; only what you see "
+        "on screen is produced.",
+        "**Old Vietnamese or Windows exports:** pass `--encoding cp1258` (Vietnamese Windows), "
+        "`--encoding latin-1` or `--encoding utf-16`. Any codec Python knows works; the file is "
+        "converted to UTF-8 in a temporary folder first.",
+        "**Big files:** the row count reads the whole file, but nothing is loaded into memory "
+        "at once; Parquet counts come from its metadata and are instant.",
+        "**Reusing the CSV options:** the sniffed delimiter, quote and header are printed and "
+        "are in `--json` (`csv_options`), ready for a loader or `read_csv` call.",
+        "**Excel:** formulas show their last saved values. Old `.xls` files are not read; save "
+        "them as `.xlsx` first.",
+    ],
+    "piiscan": [
+        "**What it looks for:** e-mails, Vietnamese mobile numbers, CCCD and CMND numbers, "
+        "tax codes (MST, check digit tested), card numbers (Luhn tested), and column names "
+        "such as ho_ten, dia_chi or ngay_sinh.",
+        "**Examples are masked** (`a***@corp.vn`), so the report can go into a ticket. Exit 1 "
+        "means something was found, which suits a pre-share check in a script.",
+    ],
+    "sample": [
+        "**Repeatable:** the same `--seed` gives the same rows on any machine; rows keep their "
+        "order from the file.",
+        "**Stratified with `--by`:** each value keeps its share, and a group too small for its "
+        "share still keeps one row.",
+    ],
+    "schemainfer": [
+        "**Reads a sample and writes CREATE TABLE** for Oracle, PostgreSQL, SQL Server, MySQL "
+        "or Spark. Lengths are rounded up, and NOT NULL is only added when no null was seen.",
+        "**Check the DDL before running it:** a sample can miss rare long values or nulls.",
+    ],
+    "splitfile": [
+        "**Header in every part;** quoted fields with line breaks stay in one row.",
+        "**`--by` values become file names,** cleaned to letters, digits, `.`, `-` and `_`; "
+        "two values that clean to the same name get `~2`. Parts keep the input encoding.",
+    ],
+    "xmltable": [
+        "**Path rules** are relative to the row: `Amt`, `@Ccy`, `Amt/@Ccy`, "
+        "`Party[@role='payer']/Nm`. Namespaces need no prefix.",
+        "**Streams the file** and frees each row once written, so large statements fit in "
+        "memory. External entities are never fetched.",
+    ],
+    "masker": [
+        "Masking is deterministic for one `MASKER_KEY`: the same input always gives the same"
+        " output, so masked keys still join across tables and runs. Keep the key secret; anyone"
+        " with it can test guesses against tokens.",
+        "`--auto` reads column names (email, phone, cccd, ho_ten, dia_chi, ngay_sinh, luong, ...)"
+        " and always shows its plan; check it with `--dry-run`, because a column it does not"
+        " recognise is kept as it is.",
+    ],
+    "oracleunwrap": [
+        "**Your code only.** Wrapping is how vendors protect their packages, and many licences "
+        "forbid reverse engineering. Use this to recover source your team wrote and lost.",
+        "**Which versions?** Code wrapped by Oracle 10g and later (including 19c, 21c and 23ai) "
+        "uses the format this tool decodes. Oracle 9i and older wrapped differently; those files "
+        "are reported as `OLD_FORMAT`.",
+        "**From the database:** `--db` reads `ALL_SOURCE`, so the account must see the object "
+        "(its owner, or `SELECT ANY DICTIONARY`/`DBA` rights for other schemas). `OWNER.*` "
+        "unwraps every wrapped object of a schema.",
+        "**Output:** each object becomes a `CREATE OR REPLACE ... /` script you can run in "
+        "SQL*Plus or SQLcl. Comments inside the original are kept; the original formatting may "
+        "differ where `wrap` normalised it.",
+        "**Encoding:** source is written as UTF-8. Text that is not valid UTF-8 is read as "
+        "Latin-1 rather than failing.",
+    ],
+    "sqlformat": [
+        "**Comments are kept** (written as `/* ... */`). Several statements in one file are "
+        "kept apart with `;`.",
+        "**`--check`** fails when a file would change or has a finding, which suits a pull "
+        "request gate. **`--write`** rewrites files in place, atomically.",
+    ],
+    "sqlrun": [
+        "**Rolled back unless `--commit`:** a plain run is a rehearsal. Oracle and MySQL commit "
+        "DDL on their own, so a warning names those statements before anything runs; PostgreSQL, "
+        "SQL Server and SQLite roll DDL back too.",
+        "**Splitting** follows each engine's own client: `/` after PL/SQL blocks (SQL*Plus lines "
+        "such as `SET DEFINE OFF` and `PROMPT` are skipped), `GO` between T-SQL batches, "
+        "`DELIMITER` for MySQL, `$$` bodies for PostgreSQL. Check it first with `--dry-run`.",
+        "**Errors:** the run stops at the first failing statement, names its number and line and "
+        "rolls back. `--continue` runs the rest and still commits with `--commit`.",
+        "**Results:** `--out` writes one CSV per result set (`003.csv`, or `003_1.csv` and "
+        "`003_2.csv` when a statement returns several), at most `--max-rows` rows each.",
+    ],
+    "sqltranslate": [
+        "**Exit 1 does not mean nothing was written:** the translation is complete; the list "
+        "names what a person must check, statement by statement.",
+        "**Checked by hand on top of sqlglot:** `CONNECT BY`, `ROWNUM`, `(+)` outer joins, "
+        "`seq.NEXTVAL`, and unknown functions copied as they are.",
+    ],
+    "subset": [
+        "Parents of every row come along, up to the top; parents never fan out to their other"
+        " children, so the slice stays small. `--children N` adds child rows down N levels.",
+        "The target's tables must already exist. Rows go in parent-first order in one"
+        " transaction; a foreign key cycle needs the target to defer its checks.",
+    ],
+    "rowcountcompare": [
+        "**`--schema` mode** finds each source table on the target without regard to case, so "
+        "Oracle `ORDERS` matches PostgreSQL `orders`. A table missing on the target is listed.",
+        "**Counts only.** Equal counts do not prove equal data: run `tablechecksum` for that.",
+    ],
+    "schemadiff": [
+        "**Same engine:** type names are compared exactly. **Different engines:** types are "
+        "compared by family (text, integer, decimal, float, date, datetime, boolean, binary) "
+        "plus length, precision and scale. An Oracle `DATE` counts as a date and time.",
+        "**Names** of tables and columns are matched without regard to case.",
+    ],
+    "seqcheck": [
+        "**Percent used** is how far the current value is through the range, for ascending "
+        "and descending sequences. Identity columns count from 0 to the type's maximum.",
+        "**Cycling sequences** are listed but do not fail the check: they wrap and reuse values "
+        "instead of failing. MySQL counters are read fresh (stats cache turned off for the "
+        "session).",
+    ],
+    "sessiontop": [
+        "**Rights:** Oracle needs `SELECT_CATALOG_ROLE` (exit 3 without it); SQL Server shows "
+        "only your own sessions without `VIEW SERVER STATE`; MySQL blockers need the `sys` "
+        "schema (MariaDB has none).",
+        "**SQL text** is cut to 300 characters and passwords in it are masked.",
+    ],
+    "tablechecksum": [
+        "**Only SELECT runs.** Every row is read once (twice for tables that differ), so run "
+        "it off-peak on very large tables.",
+        "**Across engines** values are compared by meaning: `1.50` = `1.5`, a date = a "
+        "timestamp at midnight, `true` = `1`, time zones converted to UTC.",
+        "**Oracle quirks:** `TABLECHECKSUM_EMPTY_IS_NULL=1` because Oracle stores `''` as NULL; "
+        "`TABLECHECKSUM_TRIM=1` when CHAR columns became VARCHAR.",
+        "**Floating point:** FLOAT and BINARY_DOUBLE values that were rounded by the migration "
+        "show as changed; leave such columns out with TABLECHECKSUM_IGNORE when that is expected.",
+        "**Passwords** go in TABLECHECKSUM_SOURCE_PASSWORD and _TARGET_PASSWORD, not in the "
+        "URLs, and are never printed.",
+    ],
+    "objectfind": [
+        "**Filters:** `--name` matches the file name, `--key` the path below the prefix "
+        "(both shell patterns, repeatable); `--since`/`--until` take `24h`, `7d` or a date; "
+        "`--min-size`/`--max-size` take `500`, `20MB`, `1.5GB`; `--class` a storage class.",
+        "**Exit 1** when nothing matches, so `objectfind s3://in/today --name '*.csv' "
+        "--since 24h` can gate a job on a file's arrival.",
+    ],
+    "presign": [
+        "**Clouds:** `s3://` (AWS and S3-compatible storage, SigV4), `gs://` (V4 signed URL) "
+        "and `az://` or the blob URL (SAS). The settings are all `PRESIGN_...`, one block per "
+        "cloud. Upload links are made with `--put`; a download link is fetched once (the first "
+        "byte only) before it is shown, and `--no-try` skips that.",
+        "**Signing without a key:** GCS signs through the IAM API when the login has no "
+        "private key (`PRESIGN_GCS_SIGNER`, needs Service Account Token Creator). Azure uses a "
+        "user delegation key from the Entra login when no account key is set.",
+        "**The link is a credential:** anyone who has it can use it until it expires, and "
+        "seven days is the most any of the three allows. A link signed with temporary AWS "
+        "credentials carries the session token and dies with the session.",
+    ],
+    "s3du": [
+        "**Settings:** the same `S3_` names as the `s3` connection probe, so one `.env` serves "
+        "both; works with AWS and S3-compatible storage through `S3_ENDPOINT`.",
+        "**Why is the bucket bigger than its files?** `--versions` adds old versions and "
+        "delete markers, which a plain listing never shows. `--by-class` splits the size by "
+        "storage class.",
+        "**Big buckets:** listing reads 1000 keys per request; `--max-objects` stops early "
+        "and exits 1 so a partial total is never mistaken for the whole.",
+    ],
+    "s3synccheck": [
+        "**How content is compared:** the S3 ETag is the file's MD5, or for multipart uploads "
+        "the MD5 of the parts' MD5s with the part count. The tool recomputes it with the part "
+        "sizes common clients use (8, 16, 5, 64 MiB ...) or `--part-size`.",
+        "**Not comparable:** objects encrypted with SSE-KMS or SSE-C have ETags that are not "
+        "MD5s; same-size files of that kind are listed apart and do not fail the run.",
+        "**Exit 1** when a file is missing on either side or differs in size or content.",
+    ],
+    "sparklog": [
+        "**Where the log is:** the folder in `spark.eventLog.dir` (the history server reads "
+        "the same files). Plain, `.gz`, `.bz2` and `.zstd` files and `eventlog_v2_*` rolling "
+        "folders work; lz4, snappy and lzf use Spark-only framing and are refused.",
+        "**Skew:** a stage is listed when its slowest successful task takes `--skew` times "
+        "(default 3) the median and at least a second, with the executor and the shuffle "
+        "read of that task next to the median's.",
+        "**Settings:** only a short list of sizing settings is printed, because Spark "
+        "properties can hold passwords and keys.",
+    ],
+    "mailsend": [
+        "It really sends a message; `--dry-run` builds it and checks the settings without"
+        " connecting.",
+        "SMTP logs in only over TLS unless `MAILSEND_ALLOW_PLAIN=1`. Microsoft 365 may need SMTP"
+        " AUTH turned on for the mailbox; Graph needs an app with the Mail.Send application"
+        " permission and admin consent, and sends at most 3 MB of attachments.",
+        "Passwords, client secrets and tokens are never printed.",
+    ],
+    "notify": [
+        "**Channels:** Slack incoming webhook, a Teams workflow webhook (Adaptive Card), a "
+        "Telegram bot, email over SMTP (STARTTLS, SSL or plain) and any JSON webhook. Every "
+        "channel whose settings are filled in gets the message, or only those named in `--to`.",
+        "**Failures:** a channel that fails is a warning naming the HTTP status or the error, "
+        "never the URL (webhook URLs carry their token). The run fails only when no channel "
+        "took the message.",
+        "**Same block:** jobnotify, uptimewatch and filewatch send through the same code, "
+        "each with its own prefix (`JOBNOTIFY_SLACK_WEBHOOK`, ...).",
+    ],
+    "procwatch": [
+        "**Picking processes:** `--pid` (repeatable) watches those until they exit; `--name` "
+        "is a regex on the name or command line and also catches processes started later.",
+        "**CPU:** percent of one core over the interval, so a busy multithreaded process can "
+        "show more than 100.",
+        "**CSV:** appended with a header when the file is new, one row per process per round, "
+        "flushed each round so you can chart it while it runs. Command lines are not written.",
+    ],
+    "retry": [
+        "**Waits:** `--delay` doubles each time (`--backoff`) up to `--max-delay`. Full jitter "
+        "picks each wait between half and all of it, so retrying jobs spread out; "
+        "`--no-jitter` waits exactly.",
+        "**When to stop:** after `--attempts`, when the next wait would pass `--deadline`, or "
+        "at once when the exit code is not in `--retry-on`. `--timeout` kills one attempt "
+        "that hangs (it counts as exit -1).",
+        "**Output:** the command's output passes straight through; with `--json` it goes to "
+        "stderr so stdout stays one JSON report.",
+    ],
+    "uptimewatch": [
+        "**Targets:** `https://host/path`, with `=301` for an exact status or `~text` for a "
+        "word the page must contain, and `host:port` for a TCP connect. Plain URLs are up on "
+        "any 2xx or 3xx (redirects are followed).",
+        "**Alerts:** one message when a target has failed `--fails` probes in a row, one "
+        "when it is back (with how long it was down). Nothing in between.",
+        "**`--once`** probes once, alerts on anything down and exits 1, for cron or a scheduler.",
+    ],
+    "mockapi": [
+        "**Layout:** `users.json` answers `GET /users`, `users/7.json` answers `GET /users/7`, "
+        "`users/_id.json` answers any `GET /users/<x>`, `users.POST.json` answers "
+        "`POST /users`, and `index.json` answers a folder's own path. Unknown paths get 404 "
+        "with the list of routes.",
+        '**Status and headers:** a fixture like `{"$mock": {"status": 409, "headers": '
+        '{"Retry-After": "5"}, "delay": 1, "body": {...}}}` controls its answer. POST answers '
+        "201 by default.",
+        "**Chaos:** `--delay 0.2-1.0` adds a random delay and `--error-rate 0.1` answers 10% "
+        "of requests with 500; `--seed` makes both repeatable. Paths cannot leave the folder.",
+    ],
+    "portwho": [
+        "**Admin rights:** without them, Linux and Windows still list every socket but hide the "
+        "process of other users' sockets (shown as `pid hidden`); macOS refuses the list "
+        "entirely. Run it with `sudo` or as administrator to see everything.",
+        "**Secrets:** values after `--password`, `--token`, `-p` and passwords inside URLs on "
+        "a command line are replaced with `***` in all output.",
+        "**Free ports:** a port nobody holds is listed under `free`, so the same command answers "
+        "'is 8080 free?'.",
+    ],
+    "pythoncheck": [
+        "**Pythons:** every `python`, `python3` and `python3.N` on PATH (links to the same "
+        "file count once) and, on Windows, the `py` launcher's list. Each one is run once with "
+        "`-I` to read its version, OpenSSL, pip and certifi.",
+        "**Bundles:** `PIP_CERT`, `REQUESTS_CA_BUNDLE`, `SSL_CERT_FILE`, each Python's certifi "
+        "and pip's own vendored copy. `--ca` passes when every certificate in your file is in "
+        "a bundle; `--url` tries a real handshake with each (through `HTTPS_PROXY` when set).",
+        "**Fixing a missing CA:** point `PIP_CERT` and `REQUESTS_CA_BUNDLE` at a bundle that "
+        "has it, or install `truststore` so Python uses the system store.",
+    ],
+    "snapshot": [
+        "**What is hidden:** a variable whose name holds password, secret, token, key, auth, "
+        "credential, cookie, session, private, sig, webhook or dsn, or the word pat "
+        "(`GITHUB_PAT`, not `PATH`), and one whose value is a token with a known prefix "
+        "(`ghp_`, `glpat-`, `xoxb-`, `sk-`, an AWS key id, a JWT), a webhook URL or a URL with "
+        "a login or a secret in its query, shows `***`, as in `envaudit`. In log lines: "
+        "password=, token:, Bearer, JWTs, known token shapes, webhook URLs and user:password@ "
+        "in URLs.",
+        "**Before sending it outside,** open the zip: a log can hold a secret in a shape "
+        "nothing can recognise.",
+        "**More words to hide:** SNAPSHOT_HIDE=customer_id,iban hides variables and log values "
+        "with those names too.",
+        "**Logs** keep their last SNAPSHOT_LOG_LINES lines (200 by default) so the zip stays "
+        "small enough to attach.",
+    ],
+    "sysinfo": [
+        "**For a ticket:** `./run.sh --json > facts.json` and attach it; run it on the working "
+        "and the broken machine and diff the two files.",
+        "**Safe to share:** proxy passwords are replaced by `***`. Host names, user name and IP "
+        "addresses are shown, so read it before posting publicly.",
+        "**Java:** shows the `java` on PATH and JAVA_HOME separately; when they differ, tools "
+        "that use JAVA_HOME (Spark, Maven, many launchers) run another Java than your shell.",
+        "**ODBC:** on Windows the 64-bit drivers registered in the registry; on Linux and macOS "
+        "the sections of `odbcinst.ini`.",
+        "**Disks:** mounts under 1 GB (snap, squashfs) are left out; add a folder to "
+        "SYSINFO_PATHS to see the space where it lives.",
+    ],
+    "tcprelay": [
+        "**Data passes untouched:** TLS stays end to end, so certificates are checked against "
+        "the real server name; point the client at the relay but keep the original host name "
+        "where the client allows it (hosts file, SNI setting).",
+        "**Limit who may use it** with TCPRELAY_ALLOW, and stop it when done: `--duration` "
+        "ends it on its own.",
+        "**A target that refuses** is logged as `failed` and the client is closed; the relay "
+        "keeps serving the next connection.",
+    ],
+    "webhookcatch": [
+        "**Safe default:** it listens on 127.0.0.1 only. Use `--host 0.0.0.0` (and open the "
+        "firewall) when the sender is another machine.",
+        "**Secrets:** values of `Authorization`, `Cookie`, API key, token and signature "
+        "headers, and of token-like query values, are replaced with `***` on screen and in "
+        "saved files.",
+        "**Answer:** every request gets `WEBHOOKCATCH_STATUS` (200) and `WEBHOOKCATCH_REPLY`; "
+        "use `--status 500` to test the sender's retries.",
+    ],
+    "whichall": [
+        "**Order:** copies are listed in PATH order and the `*` marks the one that runs; the "
+        "real location follows symbolic links (for example `/usr/bin/java` to the JDK).",
+        "**Versions:** each copy is run once with `--version` (or `--version-flag`), with no "
+        "input and a timeout of `WHICHALL_TIMEOUT` seconds. Use `--no-version` to run nothing.",
+        "**Exit code:** 1 when any command is not on PATH at all, so scripts can test for it.",
+    ],
+    "netpath": [
+        "**When ping is blocked** (common between data centres), add `--port` with a port the "
+        "target listens on: TCP connect times show the latency and jitter instead.",
+        "**Path MTU below 1500** usually means a VPN or tunnel; large packets that hang (TLS "
+        "handshakes, big queries) while small ones work point there.",
+        "**No admin rights needed:** it runs the system's ping and tracepath, traceroute or "
+        "tracert, whichever is installed.",
+    ],
+    "ntpcheck": [
+        "**Five minutes** is Kerberos' default limit: past it, Active Directory, Hadoop and "
+        "Oracle Kerberos logins fail with confusing errors. The probe fails at NTPCHECK_MAX "
+        "(300 s) and warns from NTPCHECK_WARN (1 s).",
+        "**In a Windows domain** ask the domain controllers (`ntpcheck.py dc1.corp.local`); "
+        "`w32tm /query /source` shows which one Windows uses.",
+        "**No answer** usually means UDP 123 is blocked on the way, not that the server is down.",
+    ],
+    "portscan": [
+        "**Open, refused, filtered:** open means something accepted the connection; refused "
+        "means the host answered but nothing listens on that port (the firewall is fine); "
+        "filtered means no answer before the timeout, almost always a firewall dropping it.",
+        "**Proving a firewall request:** put the rows of the request in a file, run "
+        "`./run.sh --file request.txt --json > result.json` from the source machine and attach "
+        "the result to the ticket.",
+        "**Only TCP connects** are made and nothing is sent, so it is safe against databases "
+        "and production services. For UDP use the listener on the far side.",
+    ],
+    "proxycheck": [
+        "**Which path, and why:** the line under the settings says whether the URL goes through "
+        "the proxy or direct, and names the NO_PROXY entry that sent it direct. The `*` marks "
+        "the path programs on this box really use.",
+        "**Both paths are tried,** so when only the other one works the fix is in HTTP_PROXY or "
+        "NO_PROXY, not in the firewall.",
+        "**Egress IPs** come from PROXYCHECK_ECHO_URL (api.ipify.org by default): give those to "
+        "the partner who has to allow-list you. `--no-egress` skips the call.",
+    ],
+    "sshcheck": [
+        "**Compare the fingerprint** with the one the server's admin sends (`ssh-keygen -lf "
+        "/etc/ssh/ssh_host_ed25519_key.pub` on the server) and put it in SSHCHECK_FINGERPRINT "
+        "so later runs fail if it ever changes.",
+        "**Login methods** come from the server before any password is sent. A partner SFTP "
+        "that offers only `publickey` will never accept a password, whatever it is.",
+        "**Old algorithms** are listed as a warning: some clients (new OpenSSH, Java) refuse "
+        "them, which shows up as a handshake failure on one side only.",
+    ],
+    "tlsinspect": [
+        "**Browser happy, Java or Python not?** Look for `missing_intermediate`: browsers fetch "
+        "a missing intermediate certificate themselves, other clients do not. The fix is on the "
+        "server: serve the full chain (leaf, then intermediates).",
+        "**Private CA:** `--ca corp-root.pem` (or `TLSINSPECT_CA`) trusts your company root "
+        "instead of this machine's store; that is what `trusted` then means.",
+        "**Old protocols:** `not testable here` means this machine's OpenSSL will not even try "
+        'TLS 1.0/1.1, so the answer is unknown, not "refused".',
+        "**Behind a proxy:** port 443 goes through `HTTPS_PROXY` with CONNECT unless "
+        "`NO_PROXY` covers the host or `TLSINSPECT_DIRECT=1`. Other ports always connect directly.",
+        "**Database and LDAP ports** (Oracle TCPS 2484, LDAPS 636, Kafka 9093) speak TLS from "
+        "the first byte and work. Protocols that start in plain text and upgrade (SMTP "
+        "STARTTLS, Postgres) show `NO_TLS`.",
+    ],
+    "wsprobe": [
+        "**HTTP 101** means the upgrade worked. A 200, 404 or 502 instead usually means a proxy "
+        "or load balancer in front does not pass WebSockets on that path.",
+        "**Tokens:** put them in WSPROBE_HEADERS (`Authorization: Bearer <token>`); the value "
+        "is never printed.",
+        "**`--wait`** waits for the first message the server pushes, for feeds that send "
+        "without being asked.",
+    ],
+    "oauthtoken": [
+        "**403 from the API but a token is issued?** Compare `aud` and `roles` / `scp` in the "
+        "claims with what the API expects; a wrong scope gives a valid token for another API.",
+        "**Azure AD:** OAUTHTOKEN_ISSUER=https://login.microsoftonline.com/<tenant-id>/v2.0 and "
+        "OAUTHTOKEN_SCOPE=api://<app-id>/.default for client credentials.",
+        "**The token stays hidden** unless you ask for it with `--show-token`; then treat the "
+        "output like a password.",
+    ],
+    "openapitry": [
+        "**Specs:** OpenAPI 3 and Swagger 2, JSON or YAML, from a file or an address. Local "
+        "`$ref`s to shared parameters are followed; the base address comes from the first "
+        "`servers` entry (or `host` and `basePath`), or `--base`.",
+        "**Parameters:** `-p name=value` goes into the path, a header or the query, as the "
+        "spec says; names the spec does not know go into the query. Path parameters are "
+        "always required.",
+        "**Token:** `OPENAPITRY_TOKEN` is sent as a Bearer header, or as-is in "
+        "`OPENAPITRY_AUTH_HEADER` (for example `X-API-Key`). It never appears in the output.",
+    ],
+    "queuedepth": [
+        "**Brokers:** RabbitMQ through the management API (the login needs the `monitoring` "
+        "tag), ActiveMQ Classic and Artemis through the web console's Jolokia endpoint (port "
+        "8161), Amazon SQS through the AWS API with the usual credential chain.",
+        "**Columns:** waiting is ready to deliver; in flight is delivered but not yet "
+        "acknowledged (SQS: not visible). SQS cannot count consumers, so it shows `-`.",
+        "**In a scheduler:** `--warn 1000` exits 1 when a queue has 1000 or more waiting; "
+        "`--require-consumers` exits 1 when a queue has messages and no consumer.",
+    ],
+    "registrycheck": [
+        "**What it checks:** the tag (or digest) exists, which platforms it is built for, the "
+        "size and build date of the chosen platform (default `linux/amd64`), and that the "
+        "first layer can really be fetched, so `docker pull` will work. `--tags` lists the "
+        "repository's tags in natural order.",
+        "**Login:** `REGISTRYCHECK_USER` and `_PASSWORD`, or the entry for that registry in "
+        "`~/.docker/config.json`. Credential helpers (`credsStore`) are not run; you get a "
+        "warning and an anonymous check. Docker Hub, GHCR, ECR, ACR, GAR, Harbor and "
+        "`registry:2` all use the same token flow.",
+        "**Plain HTTP:** only for `localhost` and `127.0.0.1`, or with "
+        "`REGISTRYCHECK_PLAIN_HTTP=1`.",
+    ],
+    "schemaregistry": [
+        "**Before you register:** `--check new.avsc` asks the registry itself whether the "
+        "schema is compatible with the latest version under the subject's rule (BACKWARD, "
+        "FULL, ...), and prints its reasons when it is not. Nothing is registered.",
+        "**Works with** Confluent Platform and Cloud, Redpanda, Karapace and other registries "
+        "that speak the Confluent API. `.proto` and `.json` files are sent as Protobuf and "
+        "JSON Schema.",
+    ],
+    "soapcall": [
+        "**WSDL 1.1** with SOAP 1.1 or 1.2 bindings, document or RPC style. The input's "
+        "fields come from the schema in the WSDL's `types` (one level); imported XSD files "
+        "are not followed, so use `--body` for deep or imported structures.",
+        "**Skeleton:** `--skeleton` prints the envelope it would send, so you can copy it into "
+        "a file, fill the nested parts and send it with `--body @file.xml`.",
+        "**Faults:** a SOAP fault exits 1 and shows its code and text, whatever the HTTP "
+        "status. `SOAPCALL_PASSWORD` is sent with HTTP Basic and never printed.",
     ],
 }

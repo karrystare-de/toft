@@ -38,6 +38,8 @@ from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, ur
 
 EXIT_OK, EXIT_FAILED, EXIT_INPUT, EXIT_REFUSED, EXIT_DRIVER = 0, 1, 2, 3, 4
 EXIT_INTERRUPTED = 130
+# One row of a utility's ERRORS table: code, exit code, what happened, the hint.
+ErrorRow = tuple[str, int, str, str]
 REPORT_SCHEMA = "kit-utility-report"
 REPORT_SCHEMA_VERSION = 1
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -64,6 +66,9 @@ _PAIR = re.compile(r"""(?:^|[;\s&?])([A-Za-z][\w.\- ]*?)\s*=\s*('[^']*'|"[^"]*"|
 _ONE_HOST = r"(?:\[[0-9A-Fa-f:.]+\]|[\w.-]+)(?::\d+)?"
 _HOST = re.compile(rf"{_ONE_HOST}(?:,{_ONE_HOST})*")
 _NEXT_URL = re.compile(r",(?=\s*[A-Za-z][\w+.-]*://)")  # the comma before a URL in a list
+# What RFC 3986 lets a URL's user and password hold unencoded; @, /, ?, #, a space or a lone %
+# must be percent-encoded, or the URL's host ends early.
+_USERINFO = re.compile(r"(?:[\w\-.~!$&'()*+,;=:]|%[0-9A-Fa-f]{2})*", re.ASCII)
 
 # (regex searched in "<ExceptionType>: <message>", code, exit code, message, hint)
 Rule = tuple[str, str, int, str, str]
@@ -103,7 +108,7 @@ def load_env(path: Path, environ: MutableMapping[str, str], *, required: bool = 
             raise bad_input("ENV_NOT_FOUND", f"Settings file {path.name} does not exist.")
         return
     values: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
+    for line in read_utf8(path).splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
@@ -121,6 +126,16 @@ def local_path(value: str | None) -> Path | None:
         return None
     path = Path(value).expanduser()
     return path if path.is_absolute() else SCRIPT_DIR / path
+
+
+# Tokens known by their shape, whatever holds them: GitHub's, GitLab's, Slack's, OpenAI's and
+# Stripe's keys, Google's, npm's, PyPI's, Hugging Face's and SendGrid's tokens, AWS key ids and
+# JWTs. A pattern to build on (anchor it, or put \b before it).
+TOKEN_SHAPE = (
+    r"(?:gh[pousr]_|github_pat_|glpat-|xox[abposr]-|sk-|sk_live_|rk_live_|AIza|ya29\.|npm_"
+    r"|pypi-|hf_|SG\.)[\w.-]{6,}|(?:AKIA|ASIA)[A-Z0-9]{16}"
+    r"|eyJ[\w-]{4,}\.eyJ[\w-]{2,}\.[\w-]{8,}"
+)
 
 
 def _decoded(value: str) -> list[str]:
@@ -196,20 +211,32 @@ def clip(text: str, secrets: Sequence[str], limit: int = 200) -> str:
 
 
 def failure_reason(exc: BaseException, secrets: Sequence[str] = ()) -> str:
-    """'<Type>: <first line>' of a non-fatal failure, for a warning; scrubbed, then cut."""
-    return clip(f"{type(exc).__name__}: {exc}", secrets)
+    """'<Type>: <first line>' of a failure, for a warning or a message; scrubbed, then cut. A
+    driver that gives its message as bytes (pymssql) shows the text, not its repr."""
+    if any(isinstance(arg, bytes) for arg in exc.args):
+        text = " ".join(
+            arg.decode("utf-8", "replace") if isinstance(arg, bytes) else str(arg)
+            for arg in exc.args
+        )
+    else:
+        text = str(exc)
+    return clip(f"{type(exc).__name__}: {text}", secrets)
 
 
-def header_pairs(items: Sequence[str], report: Report, code: str = "BAD_INPUT") -> dict[str, str]:
-    """HTTP headers given as 'Name: value', one per item (each --header). The value of a
-    header whose name carries a secret (see secret_name) is scrubbed, and so is the credential
-    after an auth scheme: an error may echo either."""
+def header_pairs(
+    items: Sequence[str], report: Report, code: str = "BAD_INPUT", setting: str = ""
+) -> dict[str, str]:
+    """HTTP headers given as 'Name: value', one per item (each --header, or each of
+    ``setting``'s values, which the hint names). The value of a header whose name carries a
+    secret (see secret_name) is scrubbed, and so is the credential after an auth scheme: an
+    error may echo either."""
     headers: dict[str, str] = {}
     for item in items:
         name, sep, value = item.partition(":")
         if not sep or not name.strip():
+            where = f" in --header or {setting}" if setting else ""
             raise bad_input(code, f"Cannot read the header {name.strip()[:40]!r}.",
-                            "Write each header as 'Name: value'.")  # fmt: skip
+                            f"Write each header as 'Name: value'{where}.")  # fmt: skip
         name, value = name.strip(), value.strip()
         headers[name] = value
         if secret_name(name):
@@ -254,6 +281,21 @@ def scrub_value(value: Any, secrets: Sequence[str]) -> Any:
     return value
 
 
+def _encoded_login(key: str, value: str) -> None:
+    """Refuse a URL in setting ``key`` whose user or password is typed raw: a driver would
+    take part of the password for the host, and its error would show it. Never shows it."""
+    for part in _NEXT_URL.split(value) if "://" in value else ():
+        login = url_login(part.strip())[0]
+        if login and not _USERINFO.fullmatch(login):
+            raise bad_input(
+                "BAD_SETTING",
+                f"{key} holds a URL whose user or password is not percent-encoded.",
+                f"In {key}, write @ as %40, / as %2F, ? as %3F, # as %23, % as %25 and a space "
+                "as %20 in the user and password, or give them in the utility's own user and "
+                "password settings where it has them.",
+            )
+
+
 class Env:
     """Typed access to settings. Every error exits 2 and names the key, never its value."""
 
@@ -272,6 +314,7 @@ class Env:
         for secret in embedded_secrets(value) if value else ():
             if secret not in self.secrets:
                 self.secrets.append(secret)
+        _encoded_login(key, value)
         return value
 
     def get(self, key: str, default: str | None = None) -> str | None:
@@ -287,6 +330,7 @@ class Env:
             raise bad_input("PLACEHOLDER_SETTING", f"{key} still has its placeholder value.")
         if value and value not in self.secrets:
             self.secrets.append(value)
+        _encoded_login(key, value)
         return value or None
 
     def require(self, *keys: str) -> None:
@@ -387,23 +431,60 @@ def human_size(size: float) -> str:
     return f"{size:.1f} TB"
 
 
-def open_url(request: Any, timeout: float, context: ssl.SSLContext | None = None) -> Any:
-    """urllib's urlopen under one name, so a test can stand in for the network."""
+def open_url(
+    request: Any,
+    timeout: float,
+    context: ssl.SSLContext | None = None,
+    handlers: Sequence[Any] = (),
+) -> Any:
+    """urllib's urlopen under one name, so a test can stand in for the network. ``handlers``
+    (a ProxyHandler for one proxy, a redirect handler that follows none) join urllib's own
+    for this request."""
     import urllib.request  # most utilities never open a URL: keep it off the start-up path
 
-    return urllib.request.urlopen(request, timeout=timeout, context=context)  # noqa: S310
+    if not handlers:
+        return urllib.request.urlopen(request, timeout=timeout, context=context)  # noqa: S310
+    https = urllib.request.HTTPSHandler(context=context)
+    return urllib.request.build_opener(*handlers, https).open(request, timeout=timeout)
 
 
-def read_url(request: Any, timeout: float) -> tuple[int, bytes]:
+def read_url(
+    request: Any,
+    timeout: float,
+    context: ssl.SSLContext | None = None,
+    handlers: Sequence[Any] = (),
+) -> tuple[int, bytes]:
     """The status and body of any HTTP answer, error statuses included; a network failure
     (no answer at all) raises OSError or ValueError."""
     import urllib.error
 
     try:
-        with open_url(request, timeout) as response:
+        with open_url(request, timeout, context, handlers) as response:
             return response.status, response.read()
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read()
+        try:
+            return exc.code, exc.read()
+        finally:
+            exc.close()
+
+
+def read_utf8(path: Path, setting: str = "") -> str:
+    """A text file's text, read as UTF-8 with a BOM dropped and every line ending made \n, as
+    Path.read_text reads it. A file saved in another encoding stops with NOT_UTF8 (the carrier
+    lists it in ERRORS), saying where the first byte that is not UTF-8 is; ``setting`` names
+    the carrier's setting for another encoding, if it has one."""
+    data = path.read_bytes()
+    try:
+        return data.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+    except UnicodeDecodeError as exc:
+        line = data.count(b"\n", 0, exc.start) + 1
+        other = f", or name its encoding in {setting}" if setting else ""
+        raise bad_input(
+            "NOT_UTF8",
+            f"{path.name} is not UTF-8: byte 0x{data[exc.start]:02x} on line {line} is not "
+            "(a Windows code page such as cp1252 is likely).",
+            f"Save it as UTF-8 (in Notepad: Save as, Encoding: UTF-8){other}.",
+        ) from None
 
 
 @contextlib.contextmanager
@@ -592,6 +673,14 @@ def classify_error(exc: BaseException, rules: Sequence[Rule], secrets: Sequence[
     return UtilError("UNEXPECTED", EXIT_FAILED, type(exc).__name__)
 
 
+def table_hint(code: str) -> str:
+    """The hint this script's ERRORS table gives ``code``: the first of its rows that has one.
+    A failure raised with no hint gets it, so every code says how to fix it; a raise site that
+    knows the cause better gives its own."""
+    rows = globals().get("ERRORS", ())
+    return next((row[3] for row in rows if row[0] == code and row[3]), "")
+
+
 def print_json(report: Report, exit_code: int, duration_ms: int) -> None:
     error = report.error
     data = {
@@ -695,6 +784,7 @@ def run(
             stack.close()
     report.warnings = [scrub(w, report.secrets) for w in report.warnings]
     if report.error:
+        report.error.hint = report.error.hint or table_hint(report.error.code)
         report.error.message = scrub(report.error.message, report.secrets)
         report.error.hint = scrub(report.error.hint, report.secrets)
     exit_code = report.error.exit_code if report.error else EXIT_OK
@@ -762,7 +852,15 @@ def load_file(path: Path, password: str | None) -> list[Any]:
     return [x509.load_der_x509_certificate(data)]
 
 
+# --- tunnel block: begin (from template/blocks/tunnel.py; do not edit) ---
+
+
+class ProxyRefused(OSError):
+    """The proxy answered CONNECT with something other than 200."""
+
+
 def proxy_for(host: str, port: int) -> tuple[str, int] | None:
+    """The HTTPS proxy for host:443, or None: other ports and bypassed hosts go direct."""
     if port != 443:
         return None
     proxy = urllib.request.getproxies().get("https")
@@ -775,8 +873,8 @@ def proxy_for(host: str, port: int) -> tuple[str, int] | None:
     return (parts.hostname, parts.port or 8080) if parts.hostname else None
 
 
-def open_tcp(host: str, port: int, timeout: float) -> socket.socket:
-    proxy = proxy_for(host, port)
+def open_tcp(host: str, port: int, timeout: float, proxy: tuple[str, int] | None) -> socket.socket:
+    """A connection to host:port, direct or through ``proxy`` with CONNECT."""
     if proxy is None:
         return socket.create_connection((host, port), timeout=timeout)
     sock = socket.create_connection(proxy, timeout=timeout)
@@ -790,15 +888,18 @@ def open_tcp(host: str, port: int, timeout: float) -> socket.socket:
     status = reply.split(b"\r\n", 1)[0].decode("latin-1")
     if " 200" not in status:
         sock.close()
-        raise OSError(f"the proxy answered {status or 'nothing'}")
+        raise ProxyRefused(f"the proxy answered {status or 'nothing'}")
     return sock
+
+
+# --- tunnel block: end ---
 
 
 def fetch(host: str, port: int, timeout: float) -> Any:
     """The certificate the endpoint serves; trust is not checked (tlsinspect does that)."""
     context = tls_context(verify=False)
     with (
-        open_tcp(host, port, timeout) as raw,
+        open_tcp(host, port, timeout, proxy_for(host, port)) as raw,
         context.wrap_socket(raw, server_hostname=host) as tls,
     ):
         der = tls.getpeercert(binary_form=True)
@@ -836,18 +937,106 @@ def expand(target: str) -> list[Path] | None:
     return [path] if looks_like_path else None
 
 
+# --- host port block: begin (from template/blocks/host_port.py; do not edit) ---
+
+_HOST_PORT = re.compile(r"\[([^\]]+)\](?::(\d+))?|([^:\s\[\]@/]+)(?::(\d+))?|([0-9a-fA-F:]+)")
+
+
+def bare_target(item: str) -> str:
+    """``item`` without its scheme, login and path: https://hu:pw@db01:8443/x reads db01:8443."""
+    item = item.strip()
+    scheme, sep, rest = item.partition("://")
+    if not sep:
+        rest = item
+    rest = url_login(f"x://{rest}")[1].partition("://")[2]
+    if "@" in rest.split("/", 1)[0]:  # user@host with a login url_login cannot place
+        rest = rest.rpartition("@")[2]
+    return re.split(r"[/?#]", rest, maxsplit=1)[0]
+
+
+def split_target(item: str, code: str = "BAD_TARGET") -> tuple[str, int | None]:
+    """The host and port ``item`` names, the port None when it names none. Refuses with
+    ``code`` when it is not host[:port] or the port is not 1 to 65535."""
+    target = bare_target(item)
+    match = _HOST_PORT.fullmatch(target)
+    if not match:
+        raise bad_input(code, f"Cannot read {target[:60]!r} as host or host:port.")
+    host = match.group(1) or match.group(3) or match.group(5)
+    text = match.group(2) or match.group(4)
+    if text is None:
+        return host, None
+    port = int(text)
+    if not 0 < port < 65536:
+        raise bad_input(code, f"{target[:60]}: the port must be from 1 to 65535.")
+    return host, port
+
+
+def host_port(item: str, default_port: int | None, code: str = "BAD_TARGET") -> tuple[str, int]:
+    """The host and port ``item`` names; ``default_port`` when it names none. With no default
+    the port must be given."""
+    host, port = split_target(item, code)
+    port = port or default_port
+    if port is None:
+        raise bad_input(code, f"{bare_target(item)[:60]!r} names no port; write host:port.")
+    return host, port
+
+
+# A piece of a path segment (between - _ . ~) that no word or id of a path is: 16 or more
+# letters and digits, mixed (a hex or base62 token; a UUID's pieces are shorter).
+_RANDOM_PIECE = re.compile(r"(?=[A-Za-z0-9]*[A-Za-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{16,}")
+_TOKEN_IN_SEGMENT = re.compile(rf"\b(?:{TOKEN_SHAPE})")
+
+
+def credential_segment(segment: str) -> bool:
+    """Whether a URL's path segment looks like a credential: a token known by its shape (a
+    Slack or GitHub token, a JWT), or a piece of 16 or more letters and digits, mixed."""
+    text = unquote(segment)
+    if _TOKEN_IN_SEGMENT.search(text):
+        return True
+    return any(_RANDOM_PIECE.fullmatch(piece) for piece in re.split(r"[-_.~]", text))
+
+
+def target_secrets(item: str) -> list[str]:
+    """The path segments of ``item`` that look like credentials, as typed and decoded, for the
+    report to scrub wherever a library's message repeats them."""
+    path = re.split(r"[?#]", bare_path(item), maxsplit=1)[0]
+    found = [s for s in path.split("/") if s and credential_segment(s)]
+    return list(dict.fromkeys(found + [unquote(s) for s in found]))
+
+
+def bare_path(item: str) -> str:
+    """What follows ``item``'s host: its path, query and fragment ('' when it has none)."""
+    rest = item.strip().partition("://")[2] if "://" in item else item.strip()
+    return re.match(r"[^/?#]*(.*)", rest, re.DOTALL).group(1)  # type: ignore[union-attr]
+
+
+def shown_target(item: str) -> str:
+    """``item`` as a report or a message may show it: its login, each path segment that looks
+    like a credential, and its fragment as ***. https://kit:pw@h/x/T0kEnT0kEnT0kEn99/health#a
+    shows as https://***@h/x/***/health#***."""
+    item = item.strip()
+    scheme, sep, rest = item.partition("://")
+    if not sep:
+        scheme, rest = "", item
+    login, bare = url_login(f"x://{rest}")
+    rest = bare.partition("://")[2]
+    authority = re.match(r"[^/?#]*", rest).group(0)  # type: ignore[union-attr]
+    after = rest[len(authority) :]
+    if login or "@" in authority:
+        authority = "***@" + authority.rpartition("@")[2]
+    path, hashmark, fragment = after.partition("#")
+    path, qmark, query = path.partition("?")
+    path = "/".join("***" if s and credential_segment(s) else s for s in path.split("/"))
+    shown = f"{scheme}{sep}{authority}{path}{qmark}{query}"
+    return shown + ("#***" if fragment else hashmark)
+
+
+# --- host port block: end ---
+
+
 def endpoint(target: str) -> tuple[str, int]:
     """host[:port], or a URL's host and port (its login is never used, nor shown)."""
-    if "://" in target:
-        parts = urlsplit(url_login(target.strip())[1])
-        if not parts.hostname:
-            raise ValueError("the URL names no host")
-        return parts.hostname, parts.port or 443
-    match = re.fullmatch(r"\[([^\]]+)\](?::(\d+))?|([^:]+)(?::(\d+))?", target.strip())
-    if not match:
-        raise ValueError("cannot read host[:port]")
-    host = match.group(1) or match.group(3)
-    return host, int(match.group(2) or match.group(4) or 443)
+    return host_port(target, 443)
 
 
 def check_target(
@@ -855,11 +1044,13 @@ def check_target(
 ) -> list[dict[str, Any]]:
     files = expand(target)
     if files is None:
-        label = "the URL" if "://" in target else target
+        label = bare_target(target) or "the URL"
         try:
             host, port = endpoint(target)
             label = f"{host}:{port}"
             return [row_for(label, fetch(host, port, timeout), warn_days, now)]
+        except UtilError as exc:
+            return [error_row(label, exc.message)]
         except (OSError, ValueError, ssl.SSLError) as exc:
             return [error_row(label, str(exc) or type(exc).__name__)]
     rows: list[dict[str, Any]] = []

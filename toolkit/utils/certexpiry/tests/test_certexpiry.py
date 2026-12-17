@@ -96,3 +96,10 @@ def test_a_url_login_never_prints(capsys, login):
 def test_missing_input(capsys):
     code, data, _ = run_util(ce, [], capsys=capsys)
     assert code == 2 and data["error"]["code"] == "MISSING_INPUT"
+
+
+def test_a_login_before_host_port_never_prints(capsys):
+    with closed_port() as port:
+        code, data, err = run_util(ce, [f"hu:pwZ9q@127.0.0.1:{port}"], capsys=capsys)
+    assert code == 1 and data["result"]["certificates"][0]["source"] == f"127.0.0.1:{port}"
+    assert "Z9q" not in str(data) + err

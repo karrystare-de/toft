@@ -348,6 +348,72 @@ when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
 | `llmping` | Checks an LLM API endpoint and key (OpenAI-compatible, Anthropic or Azure OpenAI): reachability, the model list, and one tiny call, with plain reasons for 401, 403, 404 and 429. | check |
 | `loadtable` | Bulk loads a CSV, Parquet or JSON lines file into a table on Oracle, PostgreSQL, MySQL, SQL Server or SQLite, in batches inside one transaction, creating the table from the file's types if asked. | check |
 | `loggrep` | Filters big logs by time window, level and regex, gzip, bz2 and xz included, keeping stack traces with the line they belong to. | oneshot |
+| `mailsend` | Sends a real test email, with attachments, through SMTP or Microsoft Graph, to prove a mail setup works end to end. | check |
+| `masker` | Copies a table with personal data masked: consistent tokens, deterministic fake names, phones, emails and CCCDs, partial masks, date shifts and number noise, to another database table or a CSV or JSON lines file. | check |
+| `mockapi` | Serves JSON fixtures from a folder as a fake REST API, with wildcard path segments, per-method files, delays and an error rate. | server |
+| `netpath` | Ping, traceroute, path MTU, jitter and TCP connect times between this box and a target. | check |
+| `notify` | Sends one message to Slack, Teams, Telegram, email or a webhook from a shell script or a scheduler; one failing channel does not stop the others. | oneshot |
+| `ntpcheck` | Clock skew of this box against NTP servers; warns before Kerberos and TLS start failing. | check |
+| `numwords` | Reads numbers out in Vietnamese words for invoices and contracts (một triệu hai trăm nghìn đồng), with lẻ or linh, nghìn or ngàn, decimals and negative numbers. | oneshot |
+| `oauthtoken` | Get a token by client credentials, password or device flow and show its claims and expiry (never the token unless asked). | check |
+| `objectfind` | Finds objects under a bucket prefix by name pattern, date range, size and storage class. Read-only. | check |
+| `openapitry` | Lists the endpoints in an OpenAPI or Swagger spec (file or URL, JSON or YAML) and calls one with your token, path and query values and a body. | check |
+| `oracleunwrap` | Turn wrapped PL/SQL (10g and later) back into source, from files or ALL_SOURCE. | oneshot |
+| `parquetmeta` | Row groups, column stats, codecs and encodings of Parquet files; flags tiny files, skew and missing stats. | oneshot |
+| `passgen` | Passwords, passphrases, API keys or hex secrets with chosen rules, from the system's secure random source. | oneshot |
+| `pdftools` | Merges, splits, picks and rotates PDF pages, and extracts the text or the tables (to CSV or Excel), including password-protected files. | oneshot |
+| `peek` | Show the schema, row count, empty values and first rows of a CSV, Parquet, JSON or Excel file. | oneshot |
+| `piiscan` | Flag columns that look like e-mails, Vietnamese phone, CCCD/CMND or tax numbers, or payment cards, with masked examples. | oneshot |
+| `portscan` | Try many host:port pairs in parallel and say which are open, refused or filtered. | check |
+| `portwho` | Shows which process holds a TCP or UDP port (or every listening port): PID, name, user, start time and command line, with secrets in the command line hidden. | oneshot |
+| `presign` | Makes a time-limited download or upload link for one object in S3, Google Cloud Storage or Azure Blob, and tries the download link before it hands it over. | oneshot |
+| `procwatch` | Samples CPU, memory, threads and open files of one or more processes every few seconds into a CSV, until they exit or you stop it. | server |
+| `proxycheck` | Show which proxy a URL takes (HTTP_PROXY, NO_PROXY), try it direct and through the proxy, and print the egress IP of each path. | check |
+| `pythoncheck` | Pythons on the machine, pip and uv index and certificate settings, and whether each Python's certifi bundle trusts your corporate CA. | oneshot |
+| `qr` | Makes QR codes from text, a URL, Wi-Fi details or a contact card, as PNG, SVG or in the terminal. | oneshot |
+| `queuedepth` | Messages waiting, in flight and consumers per queue on RabbitMQ, ActiveMQ Classic, Artemis or Amazon SQS, with thresholds to fail on. Read-only. | check |
+| `regextest` | Tests a regular expression against sample lines and shows each match with its numbered and named groups, positions, and an optional replacement preview. | oneshot |
+| `registrycheck` | An image's digest, platforms, size and tags in a container registry (Docker Hub, GHCR, ECR, ACR, Harbor ...), and whether you can pull it. Read-only. | check |
+| `render` | Renders a Jinja template with values from a .env file, --set or a CSV (one output file per row), in a sandbox that fails on missing values. | oneshot |
+| `retry` | Reruns a command with exponential backoff and jitter until it succeeds, a limit of attempts or time is hit, or it fails in a way you said not to retry. | oneshot |
+| `rowcountcompare` | Row counts per table between a source and a target database, with the difference. | check |
+| `s3du` | Size and object count per bucket and folder, with old versions and storage classes. Works with AWS and S3-compatible storage. Read-only. | check |
+| `s3synccheck` | Compares a local folder with a bucket prefix by size and MD5 (multipart ETags too): missing, extra and different files. Read-only. | check |
+| `samldecode` | Decode a SAML request or response (POST or Redirect binding, or a whole URL) and show issuer, audience, subject, attributes and validity window. | oneshot |
+| `sample` | Random or stratified sample of a big CSV, Parquet, JSON or Excel file, repeatable with a seed. | oneshot |
+| `schemadiff` | Compare two database schemas: missing tables and columns, type and nullability differences. | check |
+| `schemainfer` | CREATE TABLE for Oracle, PostgreSQL, SQL Server, MySQL or Spark from a sample CSV, Parquet, JSON or Excel file. | oneshot |
+| `schemaregistry` | Subjects, versions and ids in a Confluent-compatible Schema Registry, and a compatibility check before you register. Read-only. | check |
+| `secretscan` | Find keys, passwords and tokens in a folder or its git history, masked in the report. | oneshot |
+| `seqcheck` | Sequences, identity and auto-increment columns close to their maximum value. | check |
+| `sessiontop` | Active sessions, blockers and waiters, and the longest-running queries of a database. | check |
+| `snapshot` | Collect host facts, network probes, environment variables (secrets hidden) and log tails into one scrubbed zip to attach to a ticket. | oneshot |
+| `soapcall` | Lists the operations in a WSDL (services, endpoints, SOAP actions and inputs) and calls one with a generated or hand-written body, showing faults clearly. | check |
+| `sparklog` | Summarises a Spark event log: slowest stages, skewed tasks, spill, shuffle sizes and failures. | oneshot |
+| `splitfile` | Split a big CSV by rows, size or a column value, with the header in every part. | oneshot |
+| `sqlformat` | Format and lint SQL files for any dialect: SELECT *, UPDATE or DELETE without WHERE, comma joins. | oneshot |
+| `sqlrun` | Run a SQL script statement by statement with timings and results to CSV; rolls back unless told to commit. | check |
+| `sqltranslate` | Translate SQL between dialects, e.g. Oracle to PostgreSQL or Spark, and list what it could not. | oneshot |
+| `sshcheck` | SSH reachability, server banner, host key fingerprint, offered login methods and algorithms; optional login test. | check |
+| `subset` | Copies a small, referentially consistent slice of a database: rows from a start table plus every parent they reference (and children if asked), into another database or a folder of CSVs in load order. | check |
+| `sysinfo` | Print OS, CPU, memory, disks, network, Python, Java, ODBC, Oracle client, proxy and CA facts. | oneshot |
+| `tablechecksum` | Hash tables on a source and a target database (Oracle, PostgreSQL, MySQL, SQL Server, SQLite) to prove a migration copied every row, and name the rows that differ. | check |
+| `tcprelay` | Forward one local port to host:port and log every connection with bytes and duration, for bridging through a jump box. | server |
+| `textclean` | Cleans text: strips control, invisible and odd space characters, trims lines and empty lines, and can change case, slugify, sort or dedupe lines, or reveal hidden characters. | oneshot |
+| `timeline` | Merges several log files, in different formats and time zones, into one stream ordered by timestamp, each line tagged with its file. | oneshot |
+| `tlsinspect` | Show protocols, cipher, certificate chain, trust, name match and expiry of TLS endpoints. | check |
+| `tzconvert` | Shows a meeting time in several time zones at once, marks who is outside working hours, and finds the hours that suit everyone. | oneshot |
+| `uptimewatch` | Probes URLs and TCP ports on an interval and sends Slack, Teams, Telegram, email or webhook a message when one goes down, and again when it is back. | server |
+| `uuidulid` | Generate UUIDs of every version (1-8, nil, max) and ULIDs, and decode their version and time. | oneshot |
+| `vietqr` | Makes a VietQR (NAPAS 247) payment code for a bank account, amount and message, as the payload text, a PNG or an SVG, and decodes and checks an existing VietQR payload. | oneshot |
+| `vnid` | Validates and decodes Vietnamese identifiers in values or a CSV column: CCCD (province, gender, birth year), old CMND, tax codes (MST check digit), phone numbers (carrier), and bank account or card numbers. | oneshot |
+| `vnlunar` | Converts between solar and Vietnamese lunar dates (leap months included), with can chi names, and lists a year's Tết, festivals and public holidays. | oneshot |
+| `vntext` | Convert TCVN3 (ABC) and VNI legacy Vietnamese text to Unicode, normalise to NFC or NFD, and strip diacritics for search keys. | oneshot |
+| `webhookcatch` | A local receiver that prints every request it gets (method, path, headers with secrets hidden, body) and can save each one as a JSON file. | server |
+| `whichall` | Every copy of a command on PATH with its version and real location, marking the one that runs. | oneshot |
+| `workdays` | Counts working days between dates, adds N working days to a date, or checks one day, using Vietnam's public holidays (Tết and Giỗ Tổ from the lunar calendar, compensatory days) plus your own days off and make-up days. | oneshot |
+| `wsprobe` | Connect to a WebSocket URL (ws:// or wss://, through the proxy), send one message and print the reply with timings. | check |
+| `xmltable` | Turn repeating XML elements into CSV rows with simple path rules, streaming so large files fit. | oneshot |
 
 ## Adding a kit
 

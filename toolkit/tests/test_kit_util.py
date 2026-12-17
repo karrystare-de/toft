@@ -586,6 +586,34 @@ def test_open_url_passes_the_timeout_and_the_tls_context(monkeypatch):
     ]
 
 
+def test_open_url_takes_handlers_for_one_request(monkeypatch):
+    import urllib.request
+
+    seen = []
+
+    class Opener:
+        def open(self, request, timeout):
+            seen.append((request, timeout))
+            return "ok"
+
+    def build_opener(*handlers):
+        seen.append(handlers)
+        return Opener()
+
+    monkeypatch.setattr(urllib.request, "build_opener", build_opener)
+    route = urllib.request.ProxyHandler({})
+    context = ssl.create_default_context()
+    assert ku.open_url("https://h/", 5.0, context, (route,)) == "ok"
+    (handlers, call) = seen
+    assert handlers[0] is route and handlers[1]._context is context
+    assert call == ("https://h/", 5.0)
+
+
+def test_failure_reason_reads_a_driver_message_given_in_bytes():
+    exc = RuntimeError(208, b"Invalid object name 'x'.\nGeneral error\n")
+    assert ku.failure_reason(exc) == "RuntimeError: 208 Invalid object name 'x'."
+
+
 def test_read_url_returns_any_http_answer_and_lets_a_network_failure_through(monkeypatch):
     import io
     import urllib.error
@@ -600,8 +628,89 @@ def test_read_url_returns_any_http_answer_and_lets_a_network_failure_through(mon
         ),
         "http://down/": lambda: (_ for _ in ()).throw(ConnectionRefusedError("refused")),
     }
-    monkeypatch.setattr(ku, "open_url", lambda request, timeout: answers[request]())
+    monkeypatch.setattr(ku, "open_url", lambda request, timeout, *rest: answers[request]())
     assert ku.read_url("http://ok/", 2.0) == (200, b"fine")
     assert ku.read_url("http://busy/", 2.0) == (503, b"later")
     with pytest.raises(ConnectionRefusedError):
         ku.read_url("http://down/", 2.0)
+
+
+def test_a_failure_without_a_hint_takes_the_hint_of_its_code_in_errors(
+    capsys, monkeypatch, tmp_path
+):
+    """The hint comes from the script's own ERRORS table, the first row of the code that has
+    one; a raise site that gives its own hint keeps it."""
+    monkeypatch.setattr(ku, "DEFAULT_ENV", tmp_path / "none")
+    rows = (("NO_WORDS", 2, "No word.", ""), ("NO_WORDS", 2, "Empty.", "Give a word."))
+    monkeypatch.setattr(ku, "ERRORS", rows, raising=False)
+
+    def bare(ctx):
+        raise ku.bad_input("NO_WORDS", "No word was given.")
+
+    def own(ctx):
+        raise ku.bad_input("NO_WORDS", "No word was given.", "Pass --word.")
+
+    assert _run(bare, ["--json"]) == 2
+    assert json.loads(capsys.readouterr().out)["error"]["hint"] == "Give a word."
+    assert _run(own) == 2
+    assert "hint: Pass --word." in capsys.readouterr().err
+    assert _run(bare) == 2
+    assert "hint: Give a word." in capsys.readouterr().err
+
+
+def test_read_utf8_reads_as_read_text_does_and_refuses_another_encoding(tmp_path):
+    path = tmp_path / "q.sql"
+    path.write_bytes(b"\xef\xbb\xbfselect 1;\r\nselect 'c\xc3\xa0';\r")
+    assert ku.read_utf8(path) == path.read_text(encoding="utf-8-sig") == "select 1;\nselect 'cà';\n"
+    path.write_bytes("a\nselect 'café';\n".encode("cp1252"))
+    with pytest.raises(ku.UtilError) as refused:
+        ku.read_utf8(path, "DEMO_ENCODING")
+    assert (refused.value.code, refused.value.exit_code) == ("NOT_UTF8", 2)
+    assert refused.value.message.startswith("q.sql is not UTF-8: byte 0xe9 on line 2")
+    assert "DEMO_ENCODING" in refused.value.hint
+
+
+def test_a_settings_file_that_is_not_utf8_is_refused(capsys, tmp_path):
+    settings = tmp_path / "demo.env"
+    settings.write_bytes("DEMO_NAME=café\n".encode("cp1252"))
+    assert _run(lambda ctx: None, ["--json", "--env", str(settings)]) == 2
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert error["code"] == "NOT_UTF8" and error["message"].startswith("demo.env is not UTF-8")
+
+
+RAW_LOGINS = [
+    "postgresql://hu:p@ss/w0rd@db/x",
+    "http://hu:p#w0rd?q/@z@h:8080/p",
+    "https://hu:w0rd x@h/",
+    "amqp://hu:50%w0rd@h/",
+    "http://a.test/ok,http://hu:p@ss/w0rd@b.test/",
+]
+
+
+@pytest.mark.parametrize("value", RAW_LOGINS)
+@pytest.mark.parametrize("read", ["text", "get", "secret"])
+def test_a_url_setting_with_a_login_typed_raw_is_refused(value, read):
+    """Typed raw, a password holding @, /, #, ? or a space ends the host early: the driver
+    dials part of the password, and its error shows it. The value never shows."""
+    env = ku.Env({"DEMO_URL": value})
+    with pytest.raises(ku.UtilError) as refused:
+        getattr(env, read)("DEMO_URL")
+    error = refused.value
+    assert (error.code, error.exit_code) == ("BAD_SETTING", 2)
+    assert "DEMO_URL" in error.message and "DEMO_URL" in error.hint and "%40" in error.hint
+    assert "w0rd" not in error.message + error.hint
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "postgresql://hu:p%40ss%2Fw0rd@db/x",
+        "nats://tok-en.1~@h:4222",
+        "smtp://user%40corp.test:pw!$&'()*+,;=@h:587",
+        "https://h.test/a@b?q=c@d",
+        "postgresql://hu@/db?host=/var/run/postgresql",
+        "C:\\data\\file.csv",
+    ],
+)
+def test_a_url_setting_with_an_encoded_login_is_read(value):
+    assert ku.Env({"DEMO_URL": value}).text("DEMO_URL") == value

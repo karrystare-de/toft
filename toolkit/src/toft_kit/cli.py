@@ -154,7 +154,17 @@ def _print_doctor(data: dict[str, Any]) -> None:
         print(f"[{check['status']}] {check['name']}: {check['detail']}")
 
 
+def utf8_streams() -> None:
+    """Redirected output on Windows uses the ANSI code page, which cannot hold the Vietnamese
+    and other text in kit summaries; switch stdout and stderr to UTF-8, which holds anything."""
+    for stream in (sys.stdout, sys.stderr):
+        encoding = (getattr(stream, "encoding", "") or "").lower().replace("-", "")
+        if encoding != "utf8" and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    utf8_streams()
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command is None:

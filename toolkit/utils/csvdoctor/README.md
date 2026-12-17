@@ -83,7 +83,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `MISSING_INPUT` | 2 | No file given. | uv run csvdoctor.py <file> (or CSVDOCTOR_FILE) |
 | `FILE_NOT_FOUND` | 2 | The file does not exist. | Check the path. |
 | `EMPTY_FILE` | 2 | The file is empty. | Check the export finished. |
-| `BAD_SETTING` | 2 | Unknown encoding, or a delimiter that is not one character. | - |
+| `BAD_SETTING` | 2 | Unknown encoding, or a delimiter that is not one character. | Set CSVDOCTOR_ENCODING or CSVDOCTOR_FALLBACK to a Python codec such as cp1252, and CSVDOCTOR_DELIMITER to one character or tab. |
 | `EXISTS` | 2 | The repaired copy already exists. | Add --force to replace it. |
 | `PROBLEMS_FOUND` | 1 | Broken rows, NUL bytes, mixed line endings or bad column names were found. | Run again with --fix for a repaired copy. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |

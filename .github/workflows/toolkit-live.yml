@@ -257,6 +257,129 @@ jobs:
           # Only Oracle keeps invalid objects: PostgreSQL is refused before any query.
           INVALIDOBJECTS_URL=$PG_URL INVALIDOBJECTS_PASSWORD=$PG_PW \
             bash toolkit/template/live.sh invalidobjects 2
+      - name: Database utilities (rowcountcompare, schemadiff, seqcheck, sessiontop, sqlrun, tablechecksum)
+        env:
+          PG_URL: postgresql://postgres@127.0.0.1:5432/demo
+          MY_URL: mysql://root@127.0.0.1:3306/kit
+          MS_URL: mssql://sa@127.0.0.1:1433/kit
+          PG_PW: "kit#Pg pw1"
+          MY_PW: "kit#My pw1"
+          MS_PW: "Kit#Mssql pw1"
+        run: |
+          live=toolkit/template/live.sh
+          # run_sql PG|MY|MS SQL...: statements on demo (PostgreSQL) or kit, committed, with the
+          # drivers tablechecksum asks for; prints the first row the last one returns.
+          run_sql() {
+            python3 toolkit/template/with_deps.py tablechecksum python - "$@" <<'PY'
+          import os, sys
+          import psycopg, pymssql, pymysql
+          engine, statements = sys.argv[1], sys.argv[2:]
+          if engine == "PG":
+              con = psycopg.connect(host="127.0.0.1", dbname="demo", user="postgres",
+                                    password=os.environ["PG_PW"], autocommit=True)
+          elif engine == "MY":
+              con = pymysql.connect(host="127.0.0.1", user="root", password=os.environ["MY_PW"],
+                                    database="kit", autocommit=True)
+          else:
+              con = pymssql.connect(server="127.0.0.1", user="sa", password=os.environ["MS_PW"],
+                                    database="kit", autocommit=True)
+          cur = con.cursor()
+          for sql in statements:
+              cur.execute(sql)
+          if cur.description:
+              print(*cur.fetchone())
+          con.close()
+          PY
+          }
+          # The same two rows on PostgreSQL and MySQL, in types that differ.
+          run_sql PG "create table pays (id int primary key, name text, amount numeric(10,2), due date, paid boolean)" \
+            "insert into pays values (1, 'An', 10.50, '2026-01-02', true), (2, 'Bình', 20, null, false)"
+          run_sql MY "create table pays (id int primary key, name varchar(20), amount decimal(10,2), due datetime, paid tinyint)" \
+            "insert into pays values (1, 'An', 10.5, '2026-01-02 00:00:00', 1), (2, 'Bình', 20.00, null, 0)"
+          export TABLECHECKSUM_SOURCE="$PG_URL" TABLECHECKSUM_SOURCE_PASSWORD="$PG_PW" \
+            TABLECHECKSUM_TARGET="$MY_URL" TABLECHECKSUM_TARGET_PASSWORD="$MY_PW" TABLECHECKSUM_TABLES=pays:id
+          bash "$live" tablechecksum 0
+          run_sql MY "update pays set amount = 20.01 where id = 2"
+          # Exit 1 is also what an unexpected error gives: check the code too.
+          out=$(bash "$live" tablechecksum 1 --json)
+          grep -q '"MISMATCH"' <<< "$out"
+          TABLECHECKSUM_TARGET_PASSWORD=wrong bash "$live" tablechecksum 3
+          # Row counts: orders (empty) and pays match; then MySQL's pays gets a third row.
+          export ROWCOUNTCOMPARE_SOURCE="$PG_URL" ROWCOUNTCOMPARE_SOURCE_PASSWORD="$PG_PW" \
+            ROWCOUNTCOMPARE_TARGET="$MY_URL" ROWCOUNTCOMPARE_TARGET_PASSWORD="$MY_PW"
+          bash "$live" rowcountcompare 0 --schema public --target-schema kit
+          run_sql MY "insert into pays values (3, 'Chi', 1, null, 0)"
+          out=$(bash "$live" rowcountcompare 1 --tables pays --json)
+          grep -q '"MISMATCH"' <<< "$out"
+          ROWCOUNTCOMPARE_TARGET_PASSWORD=wrong bash "$live" rowcountcompare 3 --tables pays
+          # Schemas: PostgreSQL's matches itself; against MySQL, due and paid differ.
+          export SCHEMADIFF_SOURCE="$PG_URL" SCHEMADIFF_SOURCE_PASSWORD="$PG_PW"
+          SCHEMADIFF_TARGET="$PG_URL" SCHEMADIFF_TARGET_PASSWORD="$PG_PW" bash "$live" schemadiff 0
+          out=$(SCHEMADIFF_TARGET="$MY_URL" SCHEMADIFF_TARGET_PASSWORD="$MY_PW" \
+            bash "$live" schemadiff 1 --target-schema kit --json)
+          grep -q '"DIFFERENT"' <<< "$out"
+          # Near their limit: a sequence on PostgreSQL, an auto-increment on MySQL (made after
+          # the row counts, which it would change) and an identity on SQL Server.
+          run_sql PG "create sequence kit_seq maxvalue 100 start 90" "select nextval('kit_seq')"
+          run_sql MY "create table small (id tinyint auto_increment primary key, v int) auto_increment = 120" \
+            "insert into small (v) values (1)"
+          run_sql MS "create table dbo.t (id tinyint identity(250, 1) primary key, v int)" \
+            "insert into dbo.t (v) values (1)"
+          out=$(SEQCHECK_URL="$PG_URL" SEQCHECK_PASSWORD="$PG_PW" bash "$live" seqcheck 1 --json)
+          grep -q '"NEAR_LIMIT"' <<< "$out"
+          SEQCHECK_URL="$PG_URL" SEQCHECK_PASSWORD="$PG_PW" bash "$live" seqcheck 0 --warn 95
+          SEQCHECK_URL="$MY_URL" SEQCHECK_PASSWORD="$MY_PW" bash "$live" seqcheck 1
+          SEQCHECK_URL="$MS_URL" SEQCHECK_PASSWORD="$MS_PW" bash "$live" seqcheck 1
+          SEQCHECK_URL="$MS_URL" SEQCHECK_PASSWORD="$MS_PW" bash "$live" seqcheck 0 --warn 100
+          for engine in PG MY MS; do
+            url_var="${engine}_URL"; pw_var="${engine}_PW"
+            SESSIONTOP_URL="${!url_var}" SESSIONTOP_PASSWORD="${!pw_var}" bash "$live" sessiontop 0 --long 0
+          done
+          # A session holding a lock and one waiting on it: sessiontop names the blocker. The
+          # waiter may not wait yet, so sessiontop is tried until it says so.
+          run_sql PG "begin" "lock table pays in access exclusive mode" "select pg_sleep(120)" &
+          holder=$!
+          sleep 3
+          run_sql PG "select count(*) from pays" &
+          waiter=$!
+          out=$(LIVE_WAIT=30 SESSIONTOP_URL="$PG_URL" SESSIONTOP_PASSWORD="$PG_PW" \
+            bash "$live" sessiontop 1 --long 0 --json)
+          grep -q '"BLOCKING"' <<< "$out"
+          run_sql PG "select pg_terminate_backend(pid) from pg_stat_activity where query like 'select pg_sleep%'"
+          wait "$holder" "$waiter" || true
+          # sqlrun rehearses by default: the failing statement stops it, the delete is rolled back.
+          for engine in PG MY MS; do
+            url_var="${engine}_URL"; pw_var="${engine}_PW"
+            export SQLRUN_URL="${!url_var}" SQLRUN_PASSWORD="${!pw_var}"
+            table=pays; [ "$engine" = MS ] && table=dbo.t
+            out=$(bash "$live" sqlrun 1 --sql "select * from no_such_table" --json)
+            grep -q '"STATEMENT_FAILED"' <<< "$out"
+            before=$(run_sql "$engine" "select count(*) from $table")
+            bash "$live" sqlrun 0 --sql "delete from $table" --out "$RUNNER_TEMP/rows-$engine"
+            test "$(run_sql "$engine" "select count(*) from $table")" -eq "$before"
+          done
+          # Engine-specific scripts, committed: $$ bodies, DELIMITER and GO batches.
+          cat > "$RUNNER_TEMP/pg.sql" <<'SQL'
+          create function kit_add(a int, b int) returns int as $$ begin return a + b; end; $$ language plpgsql;
+          select kit_add(2, 3) as total;
+          SQL
+          SQLRUN_URL="$PG_URL" SQLRUN_PASSWORD="$PG_PW" bash "$live" sqlrun 0 "$RUNNER_TEMP/pg.sql" \
+            --commit --out "$RUNNER_TEMP/pg-out"
+          grep -qx 5 "$RUNNER_TEMP/pg-out/002.csv"
+          cat > "$RUNNER_TEMP/my.sql" <<'SQL'
+          DELIMITER //
+          create procedure kit_two() begin select 1 as a; select 2 as b; end//
+          DELIMITER ;
+          call kit_two();
+          SQL
+          SQLRUN_URL="$MY_URL" SQLRUN_PASSWORD="$MY_PW" bash "$live" sqlrun 0 "$RUNNER_TEMP/my.sql" \
+            --commit --out "$RUNNER_TEMP/my-out"
+          grep -qx 2 "$RUNNER_TEMP/my-out/002_2.csv"
+          printf 'create procedure dbo.kit_two as\nbegin\n  select 1 as a;\n  select 2 as b;\nend\nGO\nexec dbo.kit_two\nGO\n' \
+            > "$RUNNER_TEMP/ms.sql"
+          SQLRUN_URL="$MS_URL" SQLRUN_PASSWORD="$MS_PW" bash "$live" sqlrun 0 "$RUNNER_TEMP/ms.sql" \
+            --commit --out "$RUNNER_TEMP/ms-out"
+          grep -qx 2 "$RUNNER_TEMP/ms-out/002_2.csv"
 
   nosql:
     name: Toolkit live runs (NoSQL)
@@ -431,6 +554,15 @@ jobs:
           SFTP_PASSWORD=wrong bash toolkit/template/live.sh sftp 3
           SFTP_HOST_KEY_POLICY=strict SFTP_KNOWN_HOSTS="$RUNNER_TEMP/none" \
             bash toolkit/template/live.sh sftp 2
+      - name: sshcheck (OpenSSH, the SFTP server)
+        env:
+          SSHCHECK_HOST: "127.0.0.1:2222"
+          SSHCHECK_USER: kit
+        run: |
+          LIVE_WAIT=60 bash toolkit/template/live.sh sshcheck 0
+          SSHCHECK_PASSWORD="kitSftp-pw1" bash toolkit/template/live.sh sshcheck 0
+          SSHCHECK_PASSWORD=wrong bash toolkit/template/live.sh sshcheck 3
+          SSHCHECK_FINGERPRINT="SHA256:AAAA" bash toolkit/template/live.sh sshcheck 1
       - name: FTPS
         env:
           FTP_HOST: 127.0.0.1
@@ -484,6 +616,41 @@ jobs:
           bash toolkit/template/live.sh bucketaudit 1 demo --strict
           bash toolkit/template/live.sh bucketaudit 2 missing
           S3_SECRET_ACCESS_KEY=wrong bash toolkit/template/live.sh bucketaudit 3 demo
+      - name: S3 utilities (s3du, objectfind, s3synccheck on SeaweedFS)
+        env:
+          S3_ENDPOINT: http://127.0.0.1:8333
+          S3_REGION: us-east-1
+          S3_ACCESS_KEY_ID: kitadmin
+          S3_SECRET_ACCESS_KEY: "kitS3 pw1"
+        run: |
+          local="$RUNNER_TEMP/s3local"
+          mkdir -p "$local/2026" && printf 'a,b\n1,2\n' > "$local/2026/a.csv"
+          printf 'hello' > "$local/readme.txt"
+          # The bucket and its copy of the folder are made with the boto3 release s3du asks for.
+          python3 toolkit/template/with_deps.py s3du python - "$local" <<'PY'
+          import os, pathlib, sys, boto3
+          s3 = boto3.client("s3", endpoint_url=os.environ["S3_ENDPOINT"],
+                            region_name=os.environ["S3_REGION"],
+                            aws_access_key_id=os.environ["S3_ACCESS_KEY_ID"],
+                            aws_secret_access_key=os.environ["S3_SECRET_ACCESS_KEY"])
+          s3.create_bucket(Bucket="kitdu")
+          root = pathlib.Path(sys.argv[1])
+          for path in root.rglob("*"):
+              if path.is_file():
+                  s3.upload_file(str(path), "kitdu", "sync/" + path.relative_to(root).as_posix())
+          PY
+          live=toolkit/template/live.sh
+          bash "$live" s3du 0
+          bash "$live" s3du 0 s3://kitdu --depth 2
+          bash "$live" s3du 2 s3://missing
+          S3_SECRET_ACCESS_KEY=wrong bash "$live" s3du 3 s3://kitdu
+          bash "$live" objectfind 0 s3://kitdu --name "*.csv" --since 1h
+          bash "$live" objectfind 1 s3://kitdu --name "*.parquet"
+          S3_SECRET_ACCESS_KEY=wrong bash "$live" objectfind 3 s3://kitdu
+          bash "$live" s3synccheck 0 "$local" s3://kitdu/sync
+          printf 'changed' > "$local/readme.txt"
+          bash "$live" s3synccheck 1 "$local" s3://kitdu/sync
+          bash "$live" s3synccheck 2 "$local" s3://missing/sync
       - name: Azure Blob (Azurite)
         env:
           # Azurite's published, well-known development account key.
@@ -493,6 +660,37 @@ jobs:
           LIVE_WAIT=60 bash toolkit/template/live.sh azureblob 0 --all
           AZBLOB_KEY=d3Jvbmcga2V5 bash toolkit/template/live.sh azureblob 3
           AZBLOB_CONTAINER=missing bash toolkit/template/live.sh azureblob 2
+      - name: presign (SeaweedFS and Azurite)
+        env:
+          PRESIGN_S3_ENDPOINT: http://127.0.0.1:8333
+          PRESIGN_S3_REGION: us-east-1
+          PRESIGN_S3_ACCESS_KEY_ID: kitadmin
+          PRESIGN_S3_SECRET_ACCESS_KEY: "kitS3 pw1"
+          # Azurite's published, well-known development account key.
+          PRESIGN_AZURE_ACCOUNT_URL: http://127.0.0.1:10000/devstoreaccount1
+          PRESIGN_AZURE_KEY: "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw=="
+        run: |
+          live=toolkit/template/live.sh
+          python3 toolkit/template/with_deps.py presign python - <<'PY'
+          import os
+          from azure.storage.blob import BlobServiceClient
+          service = BlobServiceClient(os.environ["PRESIGN_AZURE_ACCOUNT_URL"], credential={
+              "account_name": "devstoreaccount1", "account_key": os.environ["PRESIGN_AZURE_KEY"]})
+          service.create_container("kitlinks").upload_blob("report.csv", b"a,b\n1,2\n")
+          PY
+          # The S3 utilities step put s3://kitdu/sync/2026/a.csv.
+          bash "$live" presign 0 s3://kitdu/sync/2026/a.csv --expires 10m
+          bash "$live" presign 2 s3://kitdu/missing.csv
+          PRESIGN_S3_SECRET_ACCESS_KEY=wrong bash "$live" presign 3 s3://kitdu/sync/2026/a.csv
+          bash "$live" presign 0 az://kitlinks/report.csv
+          bash "$live" presign 2 az://kitlinks/missing.csv
+          # An upload link works with plain curl. live.sh removes its copy, so this run has one.
+          dir="$RUNNER_TEMP/presign" && mkdir -p "$dir" && cp -r toolkit/utils/presign/. "$dir"
+          url=$(cd "$dir" && uv run -q presign.py s3://kitdu/up/new.txt --put --json \
+            | python3 -c "import json, sys; print(json.load(sys.stdin)['result']['url'])")
+          printf 'uploaded' > "$RUNNER_TEMP/new.txt"
+          curl -sf -X PUT -T "$RUNNER_TEMP/new.txt" "$url"
+          bash "$live" presign 0 s3://kitdu/up/new.txt
       - name: GCS (fake-gcs-server)
         env:
           GCS_ENDPOINT: http://127.0.0.1:4443
@@ -663,6 +861,49 @@ jobs:
           bash toolkit/template/live.sh filewatch 0 "$drop" --stale 10m --once
           bash toolkit/template/live.sh filewatch 1 "$drop" --stale 10s --once
           bash toolkit/template/live.sh filewatch 2 "$drop" --stale 10s --once --to pager
+      - name: Alerts (notify, retry, uptimewatch)
+        env:
+          NOTIFY_SMTP_HOST: 127.0.0.1
+          NOTIFY_SMTP_PORT: "3025"
+          NOTIFY_SMTP_TLS: none
+          NOTIFY_SMTP_USER: kit@example.com
+          NOTIFY_SMTP_PASSWORD: "kitMail-pw1"
+          NOTIFY_MAIL_TO: kit@example.com
+          NOTIFY_WEBHOOK_URL: http://127.0.0.1:8081/post
+          UPTIMEWATCH_WEBHOOK_URL: http://127.0.0.1:8081/post
+        run: |
+          live=toolkit/template/live.sh
+          bash "$live" notify 0 "kit live run" --text "from CI"
+          NOTIFY_SMTP_PASSWORD=wrong bash "$live" notify 1 "kit" --to email
+          bash "$live" notify 2 "kit" --to telegram
+          bash "$live" retry 0 --attempts 3 --delay 1s -- curl -sf http://127.0.0.1:8081/status/200
+          bash "$live" retry 1 --attempts 2 --delay 1s -- curl -sf http://127.0.0.1:8081/status/503
+          bash "$live" uptimewatch 0 --once http://127.0.0.1:8081/get \
+            "http://127.0.0.1:8081/html~Moby" 127.0.0.1:3025
+          bash "$live" uptimewatch 1 --once http://127.0.0.1:8081/status/500 127.0.0.1:3025
+      - name: registrycheck (a registry with a login)
+        run: |
+          live=toolkit/template/live.sh
+          mkdir -p "$RUNNER_TEMP/auth"
+          docker run --rm --entrypoint htpasswd httpd:2.4.62 -Bbn kit "kitReg-pw1" \
+            > "$RUNNER_TEMP/auth/htpasswd"
+          docker run -d -p 5000:5000 --name registry -v "$RUNNER_TEMP/auth:/auth" \
+            -e REGISTRY_AUTH=htpasswd -e REGISTRY_AUTH_HTPASSWD_REALM=kit \
+            -e REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd registry:2.8.3
+          curl -s -o /dev/null --retry 30 --retry-delay 1 --retry-connrefused \
+            http://127.0.0.1:5000/v2/
+          echo "kitReg-pw1" | docker login localhost:5000 -u kit --password-stdin
+          docker pull -q busybox:1.37
+          docker tag busybox:1.37 localhost:5000/kit/busybox:1.37
+          docker push -q localhost:5000/kit/busybox:1.37
+          docker logout localhost:5000
+          export REGISTRYCHECK_USER=kit REGISTRYCHECK_PASSWORD="kitReg-pw1"
+          LIVE_WAIT=30 bash "$live" registrycheck 0 localhost:5000/kit/busybox:1.37 --tags
+          bash "$live" registrycheck 2 localhost:5000/kit/busybox:9.9
+          REGISTRYCHECK_PASSWORD=wrong bash "$live" registrycheck 3 localhost:5000/kit/busybox:1.37
+          REGISTRYCHECK_USER= REGISTRYCHECK_PASSWORD= bash "$live" registrycheck 0 alpine:3.20 \
+            --platform linux/arm64
+          docker rm -f registry > /dev/null
       - name: airflowstatus (Airflow 3)
         env:
           AIRFLOW_URL: http://127.0.0.1:8088
@@ -782,7 +1023,7 @@ jobs:
           KAFKA_USER=admin KAFKA_PASSWORD="kitAdmin-pw1" KAFKA_TOPIC=never-made \
             bash toolkit/template/live.sh kafka 2
           KAFKA_SECURITY=sasl_ssl KAFKA_TIMEOUT=5 bash toolkit/template/live.sh kafka 2
-      - name: Kafka utilities (avrodecode, kafkaproduce, kafkalag, kafkatopics, kafkatail)
+      - name: Kafka utilities (avrodecode, schemaregistry, kafkaproduce, kafkalag, kafkatopics, kafkatail)
         env:
           BOOT: 127.0.0.1:9094
           ADMIN_PW: "kitAdmin-pw1"
@@ -819,6 +1060,22 @@ jobs:
           bash toolkit/template/live.sh avrodecode 2 "$RUNNER_TEMP/msg.bin"
           AVRODECODE_REGISTRY_URL=http://127.0.0.1:1 \
             bash toolkit/template/live.sh avrodecode 1 "$RUNNER_TEMP/msg.bin"
+          # The registered subject; a schema that adds an optional field and one that adds a
+          # required field, tested against it under the default BACKWARD rule.
+          sr() { SCHEMAREGISTRY_URL=$REGISTRY bash toolkit/template/live.sh schemaregistry "$@"; }
+          sr 0
+          sr 0 orders-value
+          sr 2 ghost-value
+          python3 - "$v1" "$RUNNER_TEMP" <<'PY'
+          import json, sys
+          schema = json.loads(sys.argv[1])
+          for name, field in (("ok", {"name": "note", "type": ["null", "string"], "default": None}),
+                              ("bad", {"name": "total", "type": "double"})):
+              with open(f"{sys.argv[2]}/order_{name}.avsc", "w", encoding="utf-8") as handle:
+                  json.dump({**schema, "fields": [*schema["fields"], field]}, handle)
+          PY
+          sr 0 orders-value --check "$RUNNER_TEMP/order_ok.avsc"
+          sr 1 orders-value --check "$RUNNER_TEMP/order_bad.avsc"
           for prefix in KAFKAPRODUCE KAFKALAG KAFKATOPICS KAFKATAIL; do
             export "${prefix}_BOOTSTRAP=$BOOT" "${prefix}_SECURITY=sasl_plaintext"
             export "${prefix}_USER=admin" "${prefix}_PASSWORD=$ADMIN_PW"
@@ -882,6 +1139,27 @@ jobs:
           RABBITMQ_VHOST=nope bash toolkit/template/live.sh rabbitmq 3
           RABBITMQ_USER=kit RABBITMQ_PASSWORD="kitKit pw1" RABBITMQ_WRITE_TEST=1 \
             bash toolkit/template/live.sh rabbitmq 3
+      - name: queuedepth (RabbitMQ)
+        env:
+          QUEUEDEPTH_TYPE: rabbitmq
+          QUEUEDEPTH_URL: http://127.0.0.1:15672
+          QUEUEDEPTH_USER: admin
+          QUEUEDEPTH_PASSWORD: "kitRabbit pw1"
+        run: |
+          api=http://127.0.0.1:15672/api
+          auth=(-u "admin:kitRabbit pw1" -H 'content-type: application/json')
+          # RabbitMQ 4 refuses transient non-exclusive queues, so the queue is durable.
+          curl -sSf "${auth[@]}" -X PUT "$api/queues/%2F/kit.depth" -d '{"durable":true}'
+          for n in 1 2 3; do
+            curl -sSf "${auth[@]}" -X POST "$api/exchanges/%2F/amq.default/publish" \
+              -d '{"properties":{},"routing_key":"kit.depth","payload":"x","payload_encoding":"string"}'
+          done
+          # The management API counts every few seconds: wait until it sees all three.
+          LIVE_WAIT=30 bash toolkit/template/live.sh queuedepth 1 "kit.*" --warn 3
+          bash toolkit/template/live.sh queuedepth 0 "kit.*"
+          bash toolkit/template/live.sh queuedepth 1 "kit.*" --require-consumers
+          QUEUEDEPTH_VHOST=nope bash toolkit/template/live.sh queuedepth 2
+          QUEUEDEPTH_PASSWORD=wrong bash toolkit/template/live.sh queuedepth 3
       - name: MQTT
         env:
           MQTT_HOST: 127.0.0.1
@@ -924,6 +1202,15 @@ jobs:
           ACTIVEMQ_WRITE_TEST=1 ACTIVEMQ_DESTINATION=/queue/kit.test \
             bash toolkit/template/live.sh activemq 0
           ACTIVEMQ_PASSWORD=wrong bash toolkit/template/live.sh activemq 3
+      - name: queuedepth (Artemis, Jolokia)
+        env:
+          QUEUEDEPTH_TYPE: artemis
+          QUEUEDEPTH_URL: http://127.0.0.1:8161
+          QUEUEDEPTH_USER: kit
+          QUEUEDEPTH_PASSWORD: "kitAmq-pw1"
+        run: |
+          bash toolkit/template/live.sh queuedepth 0
+          QUEUEDEPTH_PASSWORD=wrong bash toolkit/template/live.sh queuedepth 3
       - name: Pulsar
         env:
           PULSAR_URL: pulsar://127.0.0.1:6650
@@ -1002,6 +1289,24 @@ jobs:
           FLINK_SQL_GATEWAY_URL=http://127.0.0.1:8083 FLINK_SQL_TEST=1 LIVE_WAIT=180 \
             bash toolkit/template/live.sh flink 0 --all
           FLINK_URL=http://127.0.0.1:8083 bash toolkit/template/live.sh flink 2
+      - name: sparklog (event logs written by spark-submit)
+        run: |
+          ev="$RUNNER_TEMP/eventlogs"
+          mkdir -p "$ev/zstd" "$ev/rolling" && chmod -R 777 "$ev"
+          submit() {
+            docker run --rm -v "$ev:/ev" apache/spark:3.5.5 /opt/spark/bin/spark-submit \
+              --master "local[2]" --conf spark.eventLog.enabled=true "$@" \
+              --class org.apache.spark.examples.SparkPi \
+              /opt/spark/examples/jars/spark-examples_2.12-3.5.5.jar 20
+          }
+          submit --conf spark.eventLog.dir=file:/ev/zstd --conf spark.eventLog.compress=true \
+            --conf spark.eventLog.compression.codec=zstd
+          submit --conf spark.eventLog.dir=file:/ev/rolling --conf spark.eventLog.rolling.enabled=true
+          # Spark writes as its own user (uid 185) with group-only permissions.
+          sudo chmod -R a+rX "$ev"
+          bash toolkit/template/live.sh sparklog 0 "$(ls -d "$ev"/zstd/*)"
+          bash toolkit/template/live.sh sparklog 0 "$(ls -d "$ev"/rolling/*)"
+          bash toolkit/template/live.sh sparklog 2 "$ev/zstd/missing"
 
   kubernetes:
     name: Toolkit live runs (Kubernetes)

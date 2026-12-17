@@ -83,6 +83,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
 | `BAD_INPUT` | 2 | No URL, a URL that is not http(s), or a bad -n, -c or header. | e.g. httpbench.py https://svc.test/health -n 100 -c 10 |
+| `BAD_INPUT` | 2 | The --data @file cannot be read. | Point --data @ at a file that exists, or give the body as text. |
 | `TOO_SLOW` | 1 | p95 latency is above the limit. | Read the percentiles above. |
 | `TOO_MANY_ERRORS` | 1 | More requests failed than allowed. | Read the status counts above. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |

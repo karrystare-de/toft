@@ -112,7 +112,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `FILE_NOT_FOUND` | 2 | The registry's CA file does not exist. | Check KAFKATAIL_REGISTRY_CA. |
 | `UNREACHABLE` | 1 | The registry did not answer. | Check KAFKATAIL_REGISTRY_URL, and whether a firewall, proxy or VPN blocks the connection. |
 | `NO_SCHEMA_ID` | 2 | The registry has no schema with this id. | Is this the registry the producer used? |
-| `REGISTRY_ERROR` | 1 | The registry answered with an error. | Check its health. |
+| `REGISTRY_ERROR` | 1 | The registry answered with an error. | Check its health and logs. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |
 | `UNEXPECTED` | 1 | an error no rule knows | the message has the error type |
