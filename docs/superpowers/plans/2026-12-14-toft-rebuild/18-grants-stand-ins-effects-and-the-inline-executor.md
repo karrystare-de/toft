@@ -9,7 +9,7 @@ take the real ticket path with no process and no uv, through `toft.testing.inlin
 
 **Blocked by:** 09 Runs and their logs, 11 Temp scopes, the sweep and Doctor, 17 The planner
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Child calls inside a runtime", "Results, effects and run history", "Single use,
 spelled out", "Modules: `ModuleSpec`", "The Dispatcher", "Tests"
