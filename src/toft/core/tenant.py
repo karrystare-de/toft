@@ -1,0 +1,284 @@
+"""Tenants as the rest of toft sees them: `TOFT_HOME`, a tenant's context (the folders a module
+finds its catalog and files in), the tenant list (`TenantCatalog`, at
+`TOFT_HOME/tenants.sqlite`, which the tenants module writes), which tenant a call runs in,
+and the refusal of a path in another tenant's folder. The tenant name rule is in
+`toft.core.names`."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from enum import StrEnum
+from pathlib import Path
+from typing import Self
+
+from toft.core.catalog import Catalog
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.names import TENANT_NAME, validate_segment, validate_tenant_name
+from toft.core.paths import CATALOGS, FILES, TEMP, TENANTS, Area, Listing, Place, locate
+
+HOME_VARIABLE = "TOFT_HOME"
+TENANT_VARIABLE = "TOFT_TENANT"
+PERSONAL = "personal"  # the owner's own level, kept like a tenant under this reserved name
+LIST_FILE = "tenants.sqlite"
+
+
+def toft_home() -> Path:
+    """Where toft keeps everything: `TOFT_HOME`, or `.toft` in the user's folder."""
+    return Path(os.environ.get(HOME_VARIABLE) or Path.home() / ".toft")
+
+
+def locked_tenant() -> str | None:
+    """The tenant `TOFT_TENANT` locks this process to, if it is set."""
+    return os.environ.get(TENANT_VARIABLE) or None
+
+
+@dataclass(frozen=True)
+class TenantContext:
+    """One tenant as a call sees it: its name, its folder under `TOFT_HOME/tenants/`, the
+    session's environment and whether it is archived (the Dispatcher then refuses S1 and S2
+    operations). It is the `toft.dispatch.Tenant` the Dispatcher runs for."""
+
+    name: str
+    root: Path
+    environment: str | None
+    archived: bool
+
+    def __post_init__(self) -> None:
+        validate_tenant_name(self.name)
+        if self.environment is not None:
+            validate_tenant_name(self.environment, "environment name")
+
+    @classmethod
+    def at(
+        cls, home: Path, name: str, environment: str | None = None, archived: bool = False
+    ) -> Self:
+        """Tenant `name`'s context, its folder at `home/tenants/<name>`."""
+        return cls(name, home / TENANTS / name, environment, archived)
+
+    def catalog_path(self, module: str) -> Path:
+        """Where `module` keeps its catalog: `catalogs/<module>.sqlite`. The module name
+        follows the segment rule, so the path stays in the tenant's catalogs folder."""
+        return self.root / CATALOGS / f"{validate_segment(module, 'module name')}.sqlite"
+
+    @property
+    def files_root(self) -> Path:
+        """Storage's root: the tenant's scopes live here."""
+        return self.root / FILES
+
+    @property
+    def temp(self) -> Path:
+        """The tenant's scratch: temp scopes, session locks."""
+        return self.root / TEMP
+
+    @property
+    def folders(self) -> dict[Area, Path]:
+        """The tenant's folder and the three it holds, by the area each one is, in the order
+        `tenant.create` makes them."""
+        return {
+            "own": self.root,
+            CATALOGS: self.root / CATALOGS,
+            FILES: self.files_root,
+            TEMP: self.temp,
+        }
+
+
+class TenantStatus(StrEnum):
+    ACTIVE = "active"
+    ARCHIVED = "archived"
+
+
+@dataclass(frozen=True)
+class TenantRecord:
+    """One row of the tenant list. Times are ISO 8601 in UTC, to the second."""
+
+    name: str
+    display_name: str | None
+    status: TenantStatus
+    created_at: str
+    archived_at: str | None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "status", TenantStatus(self.status))
+
+    @property
+    def archived(self) -> bool:
+        return self.status is TenantStatus.ARCHIVED
+
+
+class TenantCatalog(Catalog):
+    """The tenant list, and every statement on it: one file for the whole home,
+    `TOFT_HOME/tenants.sqlite`. It sets no `Catalog.NAME`, so `for_tenant` refuses it: no
+    tenant holds a copy."""
+
+    MIGRATIONS = (
+        """CREATE TABLE tenants (
+            name TEXT PRIMARY KEY,
+            display_name TEXT,
+            status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+            created_at TEXT NOT NULL,
+            archived_at TEXT
+        )""",
+    )
+    COLUMNS = "name, display_name, status, created_at, archived_at"
+
+    @classmethod
+    def at(cls, home: Path) -> Self:
+        """`home`'s tenant list, made when it is first opened."""
+        return cls(home / LIST_FILE)
+
+    @classmethod
+    def existing(cls, home: Path) -> Self | None:
+        """`home`'s tenant list, or None when there is none yet: reading makes nothing."""
+        path = home / LIST_FILE
+        return cls(path) if path.exists() else None
+
+    def records(self) -> list[TenantRecord]:
+        """Every tenant, personal first, then by name."""
+        return self.query(
+            f"SELECT {self.COLUMNS} FROM tenants ORDER BY name != ?, name",
+            (PERSONAL,),
+            row=TenantRecord,
+        )
+
+    def record(self, name: str) -> TenantRecord | None:
+        return self.one(
+            f"SELECT {self.COLUMNS} FROM tenants WHERE name = ?", (name,), row=TenantRecord
+        )
+
+    def add(self, name: str, display_name: str | None) -> None:
+        """Write a new tenant's row: active, created now."""
+        self.execute(
+            "INSERT INTO tenants (name, display_name, status, created_at) VALUES (?, ?, ?, ?)",
+            (name, display_name, TenantStatus.ACTIVE.value, _now()),
+        )
+
+    def set_archived(self, name: str, archived: bool) -> None:
+        """Archive tenant `name` now, or make it active again."""
+        status = TenantStatus.ARCHIVED if archived else TenantStatus.ACTIVE
+        self.execute(
+            "UPDATE tenants SET status = ?, archived_at = ? WHERE name = ?",
+            (status.value, _now() if archived else None, name),
+        )
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def read_tenants(home: Path) -> list[TenantRecord]:
+    """Every tenant in `home`'s tenant list, personal first; none when there is no list yet.
+    Reading never makes the list, nor `home`."""
+    catalog = TenantCatalog.existing(home)
+    if catalog is None:
+        return []
+    with catalog:
+        return catalog.records()
+
+
+def employers(records: Sequence[TenantRecord]) -> list[TenantRecord]:
+    """The employer tenants: every tenant but personal."""
+    return [r for r in records if r.name != PERSONAL]
+
+
+def default_tenant(records: Sequence[TenantRecord]) -> str | None:
+    """The tenant toft takes when none is named: `TOFT_TENANT`, else the only employer
+    tenant that is not archived (personal is not counted); None when neither picks one."""
+    named = locked_tenant()
+    if named is not None:
+        return named
+    active = [r for r in employers(records) if not r.archived]
+    return active[0].name if len(active) == 1 else None
+
+
+def _named(name: str, otherwise: str) -> str:
+    """`tenant 'acme'` for a name that follows the rule; else `otherwise`. What was typed may
+    be anything, so a name that breaks the rule is not repeated."""
+    return f"tenant {name!r}" if TENANT_NAME.fullmatch(name) else otherwise
+
+
+def tenant_not_found(name: str, names: Sequence[str]) -> HandlerError:
+    """TENANT_NOT_FOUND, with the closest name and every tenant, or how to make the first."""
+    if names:
+        listing = f"Tenants: {', '.join(sorted(names))}."
+        hint = f"{did_you_mean(name.lower(), names)} {listing}".lstrip()
+    else:
+        hint = "Run: toft tenant create NAME"
+    return HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "TENANT_NOT_FOUND",
+        f"{_named(name, 'a tenant of that name')} does not exist",
+        hint,
+    )
+
+
+_NAME_IT = f"toft --tenant NAME, toft.init(tenant=NAME) or {TENANT_VARIABLE}=NAME"
+
+
+def tenant_required(employer_records: Sequence[TenantRecord] | None = None) -> HandlerError:
+    """TENANT_REQUIRED: no tenant was named and no employer tenant is the only active one.
+    The hint lists the employer tenants (the archived marked), says how to unarchive one when
+    every one is archived, or how to make the first. Without the records (a caller that does
+    not read the tenant list) it says how to choose one."""
+    if employer_records is None:
+        hint = f"Name the tenant: {_NAME_IT}. toft tenant list shows them."
+    elif not employer_records:
+        hint = "Run: toft tenant create NAME"
+    elif all(r.archived for r in employer_records):
+        names = ", ".join(sorted(r.name for r in employer_records))
+        hint = (
+            f"Every employer tenant is archived ({names}): run toft tenant unarchive NAME, "
+            f"or name one to read it ({_NAME_IT})."
+        )
+    else:
+        marked = (f"{r.name} (archived)" if r.archived else r.name for r in employer_records)
+        hint = f"Name the tenant: {', '.join(sorted(marked))}, or {PERSONAL} ({_NAME_IT})."
+    return HandlerError(ErrorCategory.INVALID_INPUT, "TENANT_REQUIRED", "no tenant chosen", hint)
+
+
+def resolve_tenant(home: Path, requested: str | None = None) -> TenantContext:
+    """The context of the tenant a call runs in: `requested`, then `TOFT_TENANT`, then the
+    only employer tenant (personal is not counted). Refused: no such tenant
+    (TENANT_NOT_FOUND), none chosen (TENANT_REQUIRED), and while `TOFT_TENANT` is set, any
+    other tenant (TENANT_LOCKED). Resolving makes nothing."""
+    locked = locked_tenant()
+    if requested and locked and requested != locked:
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "TENANT_LOCKED",
+            f"this process works only in {_named(locked, 'the tenant TOFT_TENANT names')}",
+            f"{TENANT_VARIABLE} is set: leave the tenant out, or start a new process without "
+            f"{TENANT_VARIABLE} to work in another tenant.",
+        )
+    records = read_tenants(home)
+    name = requested or default_tenant(records)
+    if name is None:
+        raise tenant_required(employers(records))
+    record = next((r for r in records if r.name == name), None)
+    if record is None:
+        error = tenant_not_found(name, [r.name for r in records])
+        if name == locked:
+            error.hint += f" {TENANT_VARIABLE} names it: change it or unset it."
+        raise error
+    return TenantContext.at(home, name, archived=record.archived)
+
+
+def refuse_other_tenant(
+    home: Path, own: str, path: Path, label: str, cache: Listing | None = None
+) -> Place:
+    """Where `path` (links followed) lies for tenant `own`; OTHER_TENANT_PATH, naming `label`
+    (the path as the caller gave it), when that is another tenant's folder. Personal's folder
+    is not refused to a tenant: every tenant may read personal, and its place comes back as
+    area `tenant`, tenant `personal`, for the caller to keep to reading. Decided by file
+    identity, so `TENANTS/Beta` on a case-insensitive volume is beta's folder."""
+    place = locate(home, own, path, cache)
+    if place.area == "tenant" and not (place.tenant == PERSONAL and own != PERSONAL):
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "OTHER_TENANT_PATH",
+            f"{label} is in another tenant's folder",
+            f"Open a session in that tenant to use it; this one works in {own!r}.",
+        )
+    return place

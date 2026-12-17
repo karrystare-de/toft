@@ -4,7 +4,6 @@ import os
 import sys
 import tomllib
 import zipfile
-from pathlib import Path
 
 import pytest
 
@@ -16,59 +15,6 @@ S_IFLNK = 0o120000
 NEEDS_SYMLINKS = pytest.mark.skipif(
     sys.platform == "win32", reason="creating symlinks needs extra rights on Windows"
 )
-
-
-class FakeDownloads:
-    def __init__(self, root: Path, symlinks: bool = False):
-        self.root = root
-        self.symlinks = symlinks
-        self.calls: list[str] = []
-
-    def uv_binary(self, target):
-        self.calls.append("uv")
-        p = self.root / "uv" / target / ("uv.exe" if target == "windows" else "uv")
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_bytes(b"uv")
-        return p
-
-    def python_dir(self, target):
-        self.calls.append("python")
-        d = self.root / "python" / target
-        real = d / "cpython-3.12.13-fake"
-        (real / "bin").mkdir(parents=True, exist_ok=True)
-        (real / "bin" / "python3.12").write_bytes(b"py")
-        (real / "bin" / "python3.12").chmod(0o755)
-        (d / ".lock").write_text("", encoding="utf-8")
-        (d / ".temp").mkdir(exist_ok=True)
-        if self.symlinks and not (real / "bin" / "python3").is_symlink():
-            (real / "bin" / "python3").symlink_to("python3.12")
-            (d / "cpython-3.12-fake").symlink_to(real)  # absolute dir link, like uv makes
-            (real / "bin" / "broken").symlink_to("/nowhere/at/all")
-        return d
-
-    def wheels(self, kit, target):
-        self.calls.append("wheels")
-        d = self.root / "wheels" / target
-        d.mkdir(parents=True, exist_ok=True)
-        (d / "oracledb-3.4.0-cp312-cp312-fake.whl").write_bytes(b"whl")
-        return d
-
-    def instant_client(self, target):
-        self.calls.append("client")
-        d = self.root / "ic" / target
-        d.mkdir(parents=True, exist_ok=True)
-        (d / "libclntsh.so.23.1").write_bytes(b"lib")
-        return d
-
-
-@pytest.fixture
-def fake_downloads(tmp_path):
-    return FakeDownloads(tmp_path / "rt")
-
-
-@pytest.fixture
-def fake_downloads_with_symlink(tmp_path):
-    return FakeDownloads(tmp_path / "rt", symlinks=True)
 
 
 def _mode(z, name):

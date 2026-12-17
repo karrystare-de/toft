@@ -42,7 +42,7 @@ _CHILD_RUN = re.compile(
 
 class Tenant(Protocol):
     """What the Dispatcher reads of the tenant it runs for: its name, its environment and
-    whether it is archived. The tenants module's `TenantContext` gives it."""
+    whether it is archived. `toft.core.tenant.TenantContext` gives it."""
 
     @property
     def name(self) -> str: ...
@@ -149,6 +149,8 @@ class Handler(ABC):
     hidden: ClassVar[bool] = False  # left out of the CLI, completion and facades
     # True: only a child dispatch runs it; a top-level call gets CHILD_ONLY
     child_only: ClassVar[bool] = False
+    # False only for the tenant commands, which run on a Dispatcher without a tenant
+    needs_tenant: ClassVar[bool] = True
 
     def __init__(self) -> None:
         self.state = HandlerState.CREATED

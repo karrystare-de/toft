@@ -6,6 +6,7 @@ import json
 import sys
 import threading
 import time
+from urllib.parse import quote, quote_plus
 
 import pytest
 
@@ -85,6 +86,23 @@ def test_secrets_are_scrubbed_everywhere(capsys, monkeypatch, tmp_path):
     assert _run(work, ["--json"], environ={"DEMO_PASSWORD": "hunter22"}) == 1
     out, err = capsys.readouterr()
     assert "hunter22" not in out + err
+
+
+@pytest.mark.parametrize(
+    ("value", "secret"),
+    [
+        ("md:shop?motherduck_token=eyJhbGci.TOKEN", "eyJhbGci.TOKEN"),
+        ("mongodb://u:pa+ss%2Bword@h/", "pa ss+word"),
+    ],
+)
+def test_secrets_inside_a_query_or_user_info_are_found(value, secret):
+    assert secret in ku.embedded_secrets(value)
+
+
+@pytest.mark.parametrize("secret", ["pa ss+word", "a/b?c=d&e"])
+def test_scrub_covers_every_url_encoding_of_a_secret(secret):
+    text = f"{secret} | {quote(secret, safe='')} | {quote_plus(secret)}"
+    assert ku.scrub(text, [secret]) == "*** | *** | ***"
 
 
 def test_unexpected_exception_reports_type_only(capsys, monkeypatch, tmp_path):
