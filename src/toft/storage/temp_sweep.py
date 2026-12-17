@@ -3,6 +3,11 @@ crashed), and its own when it closes. A session is gone when nobody holds its lo
 (`temp_locks`): this process skips its own open sessions, and a lock another process holds
 fails to take. It never decides by a process id.
 
+The sweep when a session opens stops after about a second (`OPEN_BUDGET_S`), between two
+deletions, so a big temp scope never holds up a session's start: the rest waits, its rows as
+they were, for the next sweep, and `temp/backlog` says when that happened until a sweep
+finishes. The sweep when a session closes has no limit.
+
 It also removes what no row owns: anything in `temp/scopes/` without a row, by any name (a
 row is written before its folder and deleted after it, so nothing will claim it; toft puts
 nothing else there), each through the guarded delete, a link as a link; the lock files of
@@ -12,6 +17,7 @@ call's files."""
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,10 +29,13 @@ from toft.core.locks import drop
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.storage import temp_folders, temp_locks, tree
-from toft.storage.catalog import StorageCatalog, TempRow
+from toft.storage.catalog import StorageCatalog, TempRow, now
 from toft.storage.temp import discard
-from toft.storage.temp_folders import INLINE, SCOPES, SESSION, SESSIONS
+from toft.storage.temp_folders import BACKLOG, INLINE, SCOPES, SESSION, SESSIONS
 from toft.storage.temp_problems import NOT_REMOVED, leftover_not_removed, not_removed, problem_of
+
+OPEN_BUDGET_S = 1.0  # how long the sweep when a session opens may take
+clock = time.monotonic  # what the time is read from, before each deletion
 
 
 @dataclass
@@ -38,13 +47,20 @@ class Swept:
     left: list[str] = field(default_factory=list)
     sessions_gone: int = 0
     issues: list[Issue] = field(default_factory=list)
+    deadline: tree.Deadline = tree.NO_LIMIT
+    backlog: bool = False  # it ran out of time: the rest waits for the next sweep
 
     def report(self) -> dict[str, Any]:
-        return {"discarded": self.discarded, "left": self.left, "sessions_gone": self.sessions_gone}
+        return {
+            "discarded": self.discarded,
+            "left": self.left,
+            "sessions_gone": self.sessions_gone,
+            "backlog": self.backlog,
+        }
 
     def discard(self, cat: StorageCatalog, tenant: TenantContext, rows: Iterable[TempRow]) -> None:
         for row in rows:
-            problem = discard(cat, tenant, row)
+            problem = discard(cat, tenant, row, self.deadline)
             if problem is None:
                 self.discarded.append(row.name)
             else:
@@ -54,12 +70,40 @@ class Swept:
 
 def sweep(tenant: TenantContext, session: str, closing: bool) -> Swept:
     """Discard the temp scopes of sessions that are gone, and `session`'s own when it is
-    closing; then remove what no row owns."""
-    swept = Swept()
-    owners = _sweep_rows(tenant, session, closing, swept)
-    _remove_free_locks(tenant, owners | {session})
-    swept.issues += _remove_leftovers(tenant)
+    closing; then remove what no row owns. Not closing, it stops after OPEN_BUDGET_S."""
+    swept = Swept(deadline=tree.Deadline.within(None if closing else OPEN_BUDGET_S, clock))
+    try:
+        owners = _sweep_rows(tenant, session, closing, swept)
+        _remove_free_locks(tenant, owners | {session})
+        swept.issues += _remove_leftovers(tenant, swept.deadline)
+    except tree.OutOfTime:
+        swept.backlog = True
+    swept.issues += _note_backlog(tenant, swept.backlog)
     return swept
+
+
+def _note_backlog(tenant: TenantContext, backlog: bool) -> list[Issue]:
+    """`temp/backlog` says when the last sweep ran out of time, for the doctor; a sweep that
+    finishes removes it. A note that can't be written is a warning, never a failed sweep."""
+    top = temp_folders.folder(tenant)
+    if top is None or not (backlog or os.path.lexists(tenant.temp / BACKLOG)):
+        return []
+    try:
+        if backlog:
+            top.joinpath(BACKLOG).write_text(now(), encoding="utf-8")
+        else:
+            top.joinpath(BACKLOG).unlink(missing_ok=True)
+    except OSError as exc:
+        return [
+            Issue(
+                "TEMP_BACKLOG_NOT_NOTED",
+                f"the sweep could not note in temp/{BACKLOG} whether it has more to remove "
+                f"({type(exc).__name__})",
+                f"Check the permissions of {tenant.temp}; until then toft doctor may say "
+                "nothing of a backlog, or of one that is gone.",
+            )
+        ]
+    return []
 
 
 def _sweep_rows(tenant: TenantContext, session: str, closing: bool, swept: Swept) -> set[str]:
@@ -114,7 +158,7 @@ def _remove_free_locks(tenant: TenantContext, known: set[str]) -> None:
             drop(handle, path)
 
 
-def _remove_leftovers(tenant: TenantContext) -> list[Issue]:
+def _remove_leftovers(tenant: TenantContext, deadline: tree.Deadline) -> list[Issue]:
     """What no row owns: anything in `temp/scopes/` without a row, and `temp/inline/`. The
     rows are read after the folder is listed: a row is written before its folder and deleted
     after it, so what is listed first and then found without a row is nobody's."""
@@ -129,10 +173,10 @@ def _remove_leftovers(tenant: TenantContext) -> list[Issue]:
         issues.append(Issue(NOT_REMOVED, message, hint))
     if root is not None:
         for name in _unowned(tenant, root):
-            issues += _removed_or_issue(root, name, f"{SCOPES}/{name}")
+            issues += _removed_or_issue(root, name, f"{SCOPES}/{name}", deadline)
     top = temp_folders.folder(tenant)
     if top is not None and os.path.lexists(tenant.temp / INLINE):
-        issues += _removed_or_issue(top, INLINE, INLINE)
+        issues += _removed_or_issue(top, INLINE, INLINE, deadline)
     return issues
 
 
@@ -149,9 +193,11 @@ def _unowned(tenant: TenantContext, root: ScopedPath) -> list[str]:
         return temp_folders.unowned(listed, (row.name for row in cat.temps()))
 
 
-def _removed_or_issue(holder: ScopedPath, name: str, where: str) -> list[Issue]:
+def _removed_or_issue(
+    holder: ScopedPath, name: str, where: str, deadline: tree.Deadline
+) -> list[Issue]:
     try:
-        tree.remove_tree(holder, name)
+        tree.remove_tree(holder, name, deadline)
     except (OSError, HandlerError) as exc:
         return [leftover_not_removed(where, problem_of(exc))]
     return []

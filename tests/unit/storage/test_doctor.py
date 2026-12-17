@@ -14,11 +14,12 @@ from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
-from toft.storage import temp_problems
+from toft.storage import temp_problems, temp_sweep
 
 from .conftest import err, ok
 from .test_temp import (
     RUNTIMES,
+    Clock,
     by,
     catalog_rows,
     dispatcher,
@@ -51,6 +52,7 @@ def test_a_clean_tenant_has_no_findings(d, files):
         "temp_kept": [],
         "temp_linked": [],
         "temp_leftovers": [],
+        "temp_backlog": None,
         "lake_toml_drift": [],
         "lake_toml_linked": [],
     }
@@ -223,3 +225,19 @@ def test_the_doctor_runs_in_an_archived_tenant(home):
         d.register(STORAGE)
         assert not doctor(d).warnings
         err(d.dispatch("storage.create", scope="work"), "TENANT_ARCHIVED")
+
+
+def test_a_sweep_that_ran_out_of_time_is_a_finding_until_one_finishes(d, home, monkeypatch):
+    with dispatcher(home) as gone:  # a session that ended, leaving a big temp scope
+        folder = Path(make(gone)["path"])
+        for i in range(30):
+            (folder / f"part-{i}.arrow").write_bytes(b"ARROW1")
+    monkeypatch.setattr(temp_sweep, "clock", Clock(0.1))
+    assert ok(sweep(d))["backlog"] is True  # the sweep when a session opens: about a second
+    found = doctor(d)
+    (finding,) = found.warnings
+    assert finding.code == "TEMP_BACKLOG" and found.report["temp_backlog"]
+    assert "when it closes" in finding.hint and folder.is_dir()
+    assert ok(sweep(d, closing=True))["backlog"] is False  # no limit when it closes
+    found = doctor(d)
+    assert not found.warnings and found.report["temp_backlog"] is None

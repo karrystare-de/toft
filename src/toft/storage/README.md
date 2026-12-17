@@ -165,6 +165,11 @@ lock another process holds is a session that is open there, so its temp scopes s
 sweep also removes what no row owns: anything in `temp/scopes/` with no row, whatever its
 name (a link as a link), and the `temp/inline/` folder of earlier versions.
 
+The sweep when a session opens stops after about a second (`OPEN_BUDGET_S`), between two
+deletions, so a big temp scope never holds up a session's start: the rest waits, its rows
+as they were, for the next sweep (its report says `backlog`), and `temp/backlog` notes when
+until a sweep finishes. The sweep when a session closes has no limit.
+
 Everything is deleted through scoped paths, so a link or junction is removed as itself and
 what it leads to is never touched; a folder swapped for a link while it is emptied is
 refused. A folder the OS will not delete yet keeps its row, marked `discard_failed` with the
@@ -203,6 +208,8 @@ a warning whose hint is its fix:
 - each temp scope that stayed, with its problem (above) and its fix;
 - what no row owns in `temp/scopes/`, and `temp/inline/`, that the sweep could not remove
   (`TEMP_LEFTOVER`), with the fix for it (a link: remove the link itself);
+- a sweep that ran out of time when a session opened (`TEMP_BACKLOG`), until one finishes:
+  nothing to do, since a session's sweep when it closes has no limit;
 - `temp/`, `temp/scopes/` or `temp/sessions/` when it is a link that leads elsewhere
   (`TEMP_LINKED`): toft makes and sweeps nothing through it, and the fix names the link to
   remove;
@@ -251,6 +258,8 @@ the trash and of copies come with the operations that read them.
 | `TEMP_NOT_CREATED`, `TEMP_LOCK_FAILED` | The temp scope's folder, or the session's lock, could not be made. |
 | `TEMP_NOT_REMOVED` | A warning: a temp scope stayed (`TEMP_BUSY`, `TEMP_ACCESS_DENIED`, `PATH_OUTSIDE_SCOPE`, `TEMP_BAD_NAME`, `TEMP_DISCARD_FAILED`). |
 | `TEMP_LINKED` | A doctor finding: a folder of `temp/` is a link that leads elsewhere. |
+| `TEMP_BACKLOG` | A doctor finding: the sweep when a session opened ran out of time; the rest waits for the next sweep. |
+| `TEMP_BACKLOG_NOT_NOTED` | A sweep's warning: it could not write or remove `temp/backlog`. |
 | `TEMP_LEFTOVER` | A doctor finding: something no temp scope's row owns is still in `temp/scopes/` (or `temp/inline/` is). |
 | `LAKE_TOML_DRIFT` | A doctor finding: a lake's `lake.toml` is missing or out of step. |
 | `LAKE_TOML_LINKED` | A doctor finding: a lake's `lake.toml` leads out of the lake through a link. |

@@ -24,6 +24,7 @@ from toft.storage.catalog import ScopeRow, StorageCatalog, TempRow, now
 from toft.storage.scopes import temp_managed, tree_size, validate_text
 from toft.storage.temp_folders import NAME, SCOPES, checked, folder_of
 from toft.storage.temp_problems import BAD_NAME, problem_of
+from toft.storage.tree import NO_LIMIT, Deadline
 
 OWNER = "storage"  # the only module that changes a temp scope's row or removes its folder
 
@@ -94,17 +95,20 @@ def scoped(
     return ScopedPath(scope=row.name, folder=folder, relative=relative, writable=writable), folder
 
 
-def discard(cat: StorageCatalog, tenant: TenantContext, row: TempRow) -> str | None:
+def discard(
+    cat: StorageCatalog, tenant: TenantContext, row: TempRow, deadline: Deadline = NO_LIMIT
+) -> str | None:
     """Delete a temp scope's folder, then its row; None once both are gone. A folder that
     stays keeps the row, marked `discard_failed` with the problem, which comes back (its
-    warning is `temp_problems.not_removed`)."""
+    warning is `temp_problems.not_removed`). Past `deadline` it stops (`tree.OutOfTime`)
+    and leaves the row as it was, for the next sweep."""
     if not NAME.fullmatch(row.name):  # never a path: only toft names temp scopes
         cat.discard_failed(row.name, BAD_NAME)
         return BAD_NAME
     try:
         holder = temp_folders.folder(tenant, SCOPES)
         if holder is not None:
-            tree.remove_tree(holder, row.name)
+            tree.remove_tree(holder, row.name, deadline)
     except (OSError, HandlerError) as exc:
         problem = problem_of(exc)
         cat.discard_failed(row.name, problem)

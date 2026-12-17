@@ -3,7 +3,8 @@ checked to lie where its name says (a link on the way that leads elsewhere is re
 
 - `temp/scopes/<id>/`: the temp scopes, each named by its id in lower case;
 - `temp/sessions/<session>.lock`: each session's lock (`temp_locks`);
-- `temp/inline/`: where earlier versions kept a call's files, removed by the sweep."""
+- `temp/inline/`: where earlier versions kept a call's files, removed by the sweep;
+- `temp/backlog`: when the last sweep ran out of time, while it has more to remove."""
 
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from toft.core.tenant import TenantContext, toft_home
 SCOPES = "scopes"
 SESSIONS = "sessions"
 INLINE = "inline"
+BACKLOG = "backlog"  # temp/backlog: when the last sweep ran out of time, if it did
 SESSION = re.compile(r"^[0-9A-Za-z]{1,64}$")  # a session id is a name, never a path
 NAME = re.compile(r"^[0-9a-z]{26}$")  # a temp scope is named by its id, in lower case
 

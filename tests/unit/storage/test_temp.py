@@ -26,7 +26,7 @@ from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
 from toft.storage import MODULE as STORAGE
-from toft.storage import temp_folders, temp_locks, temp_problems, tree
+from toft.storage import temp_folders, temp_locks, temp_problems, temp_sweep, tree
 
 from .conftest import CallParams, err, ok
 
@@ -526,11 +526,15 @@ def held_by_another_process(lock: Path, ready: Path) -> Iterator[None]:
     )
     try:
         deadline = time.monotonic() + 60
-        while not ready.exists():
-            assert proc.poll() is None, "the lock holder died"
-            assert time.monotonic() < deadline, "the lock holder did not start"
-            time.sleep(0.05)
-        assert ready.read_text(encoding="utf-8") == "locked"
+        while True:
+            try:
+                said = ready.read_text(encoding="utf-8")
+                break
+            except (FileNotFoundError, PermissionError):  # not yet, or a scanner holds it
+                assert proc.poll() is None, "the lock holder died"
+                assert time.monotonic() < deadline, "the lock holder did not start"
+                time.sleep(0.05)
+        assert said == "locked"
         yield
     finally:
         assert proc.stdin is not None
@@ -693,11 +697,11 @@ def test_a_folder_swapped_for_a_link_while_emptied_is_never_followed(
     (folder / "sub" / "a.txt").write_text("x", encoding="utf-8")
     real = tree._empty
 
-    def swapping(path: ScopedPath) -> None:
+    def swapping(path: ScopedPath, *rest: Any) -> None:
         if path.name == "sub":  # listed as a folder; now a link to outside
             shutil.rmtree(folder / "sub")
             link(folder / "sub", outside, link_kind)
-        real(path)
+        real(path, *rest)
 
     with monkeypatch.context() as m:
         m.setattr(tree, "_empty", swapping)
@@ -910,3 +914,49 @@ def test_a_folder_in_flux_while_it_is_checked_is_refused_never_a_crash(d, monkey
     assert gone.status is Status.SUCCESS, gone.errors
     assert gone.report["problem"] == "PATH_OUTSIDE_SCOPE" and Path(made["path"]).is_dir()
     assert [w.code for w in gone.warnings] == ["TEMP_NOT_REMOVED"]
+
+
+# -- the sweep's time -------------------------------------------------------------------------
+
+
+class Clock:
+    """A clock that moves `step` seconds each time it is read."""
+
+    def __init__(self, step: float) -> None:
+        self.now, self.step = 0.0, step
+
+    def __call__(self) -> float:
+        self.now += self.step
+        return self.now
+
+
+def left_by_a_gone_session(home: Path, files: int) -> Path:
+    with dispatcher(home) as gone:
+        folder = Path(make(gone)["path"])
+        for i in range(files):
+            (folder / f"part-{i}.arrow").write_bytes(b"ARROW1")
+    return folder
+
+
+@pytest.mark.parametrize("what", ["a gone session's temp scope", "a leftover"])
+def test_the_sweep_when_a_session_opens_stops_after_about_a_second(d, home, monkeypatch, what):
+    """Sweeping 10,000 files took 11.5 s and held up the session's start: the sweep when a
+    session opens stops after OPEN_BUDGET_S and leaves the rest, unmarked, for the next
+    sweep; the one when it closes has no limit."""
+    if what == "a leftover":
+        make(d)  # its own: the sweep when it opens leaves it alone
+        folder = scopes_folder(home) / "junk"
+        folder.mkdir()
+        for i in range(40):
+            (folder / f"part-{i}.arrow").write_bytes(b"ARROW1")
+    else:
+        folder = left_by_a_gone_session(home, 40)
+    rows = catalog_rows(home)
+    assert temp_sweep.OPEN_BUDGET_S == 1.0
+    monkeypatch.setattr(temp_sweep, "clock", Clock(0.1))  # read before each deletion
+    swept = ok(sweep(d))
+    assert swept["backlog"] is True and swept["discarded"] == [] and swept["left"] == []
+    assert folder.is_dir() and 0 < len(os.listdir(folder)) < 40  # part of it went
+    assert catalog_rows(home) == rows  # its row as it was: not marked, the next sweep goes on
+    swept = ok(sweep(d, closing=True))  # no limit when it closes
+    assert swept["backlog"] is False and not os.path.lexists(folder)

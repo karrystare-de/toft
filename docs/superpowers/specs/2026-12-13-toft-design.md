@@ -1175,7 +1175,12 @@ after it.
   - Every toft session (a notebook, a script, a CLI command) sweeps when it opens and when it
     closes. It discards its own leftovers, and those of sessions that are gone. A session
     closed while a call of its own still runs (on another thread) sweeps once that call has
-    ended: the call keeps its temp scope and the session's lock until then *(call)*.
+    ended: the call keeps its temp scope and the session's lock until then *(call)*. The
+    sweep when a session opens stops after about a second, between two deletions, so a big
+    temp scope never holds up a session's start (sweeping 10,000 files took 11.5 s); the
+    rest waits for the next sweep, and `storage.doctor` reports the backlog
+    (`TEMP_BACKLOG`) until a sweep finishes. The sweep when a session closes has no limit
+    *(call)*.
   - A session counts as gone when it no longer holds its lock file
     (`temp/sessions/<id>.lock`). So a second notebook that is still open keeps its temp scopes
     *(call)*. The first temp operation of a session takes its lock, and storage holds it until
@@ -5352,7 +5357,9 @@ terminal, `--json` everywhere, shell completion, `@last` / `@last-run`, notebook
 `toft doctor` runs the doctors and lists each finding with the command that fixes it. It
 exits 5 when it finds anything. The console's Doctor screen shows the same findings.
 - **`storage.doctor`:** temp scopes that could not be removed, each with the fix for its
-  problem (see "Temp scopes"); a folder of `temp/` that is a link leading elsewhere
+  problem (see "Temp scopes"); what no row owns that the sweep could not remove
+  (`TEMP_LEFTOVER`); a sweep that ran out of time (`TEMP_BACKLOG`); a folder of `temp/`
+  that is a link leading elsewhere
   (`TEMP_LINKED`: remove the link, which it names); lakes whose `lake.toml` is missing or out
   of step with the scope (`LAKE_TOML_DRIFT`; `storage mark SCOPE --alias ALIAS` rewrites it),
   or leads out of the lake through a link (`LAKE_TOML_LINKED`: remove the link, then

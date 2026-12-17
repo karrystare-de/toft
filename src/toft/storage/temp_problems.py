@@ -36,6 +36,7 @@ DISCARD_FAILED = "TEMP_DISCARD_FAILED"
 OUTSIDE = "PATH_OUTSIDE_SCOPE"  # a link on its way leads elsewhere: nothing went through it
 LINKED = "TEMP_LINKED"  # the doctor's finding: a folder of temp/ is a link
 LEFTOVER = "TEMP_LEFTOVER"  # the doctor's finding: what no row owns, which the sweep left
+BACKLOG = "TEMP_BACKLOG"  # the doctor's finding: the last sweep ran out of time
 NOT_REMOVED = "TEMP_NOT_REMOVED"  # the warning's code; its message names the problem
 BUSY_FIX = "Close the session that holds it; the next toft command sweeps it."
 
@@ -189,6 +190,26 @@ def leftovers(cat: StorageCatalog, tenant: TenantContext) -> tuple[list[str], li
         for path in found
     ]  # fmt: skip
     return [str(path) for path in found], findings
+
+
+def backlog(tenant: TenantContext) -> tuple[str | None, list[Issue]]:
+    """When the last sweep ran out of time (`temp/backlog`), and a finding, while no sweep
+    has finished since; None and none otherwise."""
+    try:
+        top = temp_folders.folder(tenant)
+        at = None if top is None else top.joinpath(temp_folders.BACKLOG).read_text("utf-8")
+    except (OSError, HandlerError):  # none, or temp/ leads elsewhere: `linked` says so
+        return None, []
+    at = at.strip()
+    return at, [
+        Issue(
+            BACKLOG,
+            f"the sweep when a session opened ({at}) had more to remove than it could in about "
+            "a second, so the rest waits for the next sweep",
+            "Nothing to do: a session sweeps with no time limit when it closes, so this goes "
+            "once this session or any toft command ends. Run toft doctor again to see it gone.",
+        )
+    ]
 
 
 def _leftover_fix(path: Path) -> str:
