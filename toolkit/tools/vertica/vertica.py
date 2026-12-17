@@ -57,6 +57,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 SCRIPT_NAME = Path(__file__).stem
 DEFAULT_ENV = SCRIPT_DIR / ".env"
 MIN_SCRUB_LENGTH = 3  # shorter "secrets" would blank out ordinary letters
+MAX_DETAIL = 500  # a driver's message is cut to this, after the scrub
 CERT_WARN_DAYS = 30
 
 _ENV_LINE = re.compile(r"^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
@@ -101,6 +102,10 @@ _SENSITIVE_NAMES = frozenset(
 # key=value pairs in a connection string or a query string; a query may follow a path
 # with no scheme, as in md:shop?motherduck_token=...
 _PAIR = re.compile(r"""(?:^|[;\s&?])([A-Za-z][\w.\- ]*?)\s*=\s*('[^']*'|"[^"]*"|[^;\s&]+)""")
+# HTTP auth schemes: in "Authorization: Bearer X" the credential X is a secret on its own.
+_AUTH_SCHEMES = frozenset(
+    {"basic", "bearer", "token", "digest", "negotiate", "ntlm", "apikey", "key", "ssws", "dpop"}
+)
 
 # (regex searched in "<ExceptionType>: <message>", code, exit code, message, hint)
 Rule = tuple[str, str, int, str, str]
@@ -176,29 +181,33 @@ def _sensitive_name(name: str) -> bool:
     )
 
 
+def _decoded(value: str) -> list[str]:
+    """A value as typed and as drivers decode it: unquote, or unquote_plus (+ is a space)."""
+    return [value, unquote(value), unquote_plus(value)]
+
+
 def embedded_secrets(value: str) -> list[str]:
-    """Credentials inside a URL (user:password@, ?token=) or a key=value connection string
-    (password=..., AccountKey=...), so they are scrubbed like any other secret."""
+    """Credentials inside a URL (user:password@, a token as user info, ?token=) or a key=value
+    connection string (password=..., AccountKey=..., sig=...), so they are scrubbed like any
+    other secret."""
     found: list[str] = []
     if "://" in value:
         for part in value.split(","):
             with contextlib.suppress(ValueError):
                 parts = urlsplit(part.strip())
                 if parts.password:
-                    # Drivers decode user info with unquote or unquote_plus (+ is a space).
-                    found += [
-                        parts.password,
-                        unquote(parts.password),
-                        unquote_plus(parts.password),
-                    ]
+                    found += _decoded(parts.password)
+                elif parts.username:  # nats://TOKEN@host: user info alone is a token
+                    found += _decoded(parts.username)
                 for name, val in parse_qsl(parts.query, keep_blank_values=False):
                     if _sensitive_name(name):
                         found.append(val)
     if "=" in value:
         for name, raw in _PAIR.findall(value):
             if _sensitive_name(name.strip()):
-                found.append(raw.strip("'\""))
-    return [s for s in found if s and len(s) >= MIN_SCRUB_LENGTH]
+                found += _decoded(raw.strip("'\""))
+    found = [s for s in found if s and len(s) >= MIN_SCRUB_LENGTH]
+    return list(dict.fromkeys(found))
 
 
 class Env:
@@ -315,6 +324,28 @@ class Env:
         return value
 
 
+def header_pairs(env: Env, key: str, *, lower: bool = False) -> list[tuple[str, str]]:
+    """Read HTTP headers or gRPC metadata from ``key``: 'name: value; other: value'.
+
+    Every value is a secret, and so is the credential after an auth scheme (Bearer X registers
+    X too): an error may echo one value, or the credential alone. ``lower`` lower-cases the
+    names, as gRPC metadata needs."""
+    pairs: list[tuple[str, str]] = []
+    for part in (env.secret(key) or "").split(";"):
+        if not part.strip():
+            continue
+        name, sep, value = part.partition(":")
+        if not sep or not name.strip():
+            raise bad_setting("BAD_SETTING", f"{key} must look like 'name: value; other: value'.")
+        name, value = name.strip(), value.strip()
+        pairs.append((name.lower() if lower else name, value))
+        env.add_secret(value)
+        scheme, _, credential = value.partition(" ")
+        if scheme.lower() in _AUTH_SCHEMES and credential.strip():
+            env.add_secret(credential.strip())
+    return pairs
+
+
 def parse_endpoints(raw: str, default_port: int) -> list[tuple[str, int]]:
     """``h1:p1,h2,[::1]:p3`` -> [(h1, p1), (h2, default), (::1, p3)]."""
     endpoints = []
@@ -413,12 +444,26 @@ def check_tcp(
             tls_facts(parts.hostname or "", parts.port or 443, timeout, report, ca=ca)
 
 
+def tls_context(
+    ca: str | None = None, verify: bool = True, cert: str | None = None, key: str | None = None
+) -> ssl.SSLContext:
+    """A client TLS context: trust ``ca`` (or the system store), check the server unless
+    ``verify`` is off, and present ``cert`` with ``key`` when a client certificate is set."""
+    context = ssl.create_default_context(cafile=ca)
+    if not verify:
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    if cert:
+        context.load_cert_chain(cert, key)
+    return context
+
+
 def tls_facts(host: str, port: int, timeout: float, report: Report, *, ca: str | None = None):
     """Certificate subject, issuer and expiry of a direct TLS server (verified handshake).
 
     Adds a warning when the certificate expires within CERT_WARN_DAYS, and an info item with
     --info. Silent when the handshake fails: the tool's own client reports that."""
-    context = ssl.create_default_context(cafile=ca)
+    context = tls_context(ca)
     with (
         socket.create_connection((host, port), timeout=timeout) as sock,
         context.wrap_socket(sock, server_hostname=host) as tls,
@@ -456,6 +501,18 @@ def scrub(text: str, secrets: Sequence[str]) -> str:
             for form in dict.fromkeys((secret, quote(secret, safe=""), quote_plus(secret))):
                 text = text.replace(form, "***")
     return text
+
+
+def clip(text: str, secrets: Sequence[str], limit: int = 200) -> str:
+    """The first line of ``text``, scrubbed and then cut to ``limit`` characters. A cut made
+    first could leave part of a secret, which the scrub no longer recognises."""
+    lines = scrub(text, secrets).strip().splitlines()
+    return lines[0][:limit] if lines else ""
+
+
+def failure_reason(exc: BaseException, secrets: Sequence[str] = ()) -> str:
+    """'<Type>: <first line>' of a non-fatal failure, for a warning; scrubbed, then cut."""
+    return clip(f"{type(exc).__name__}: {exc}", secrets)
 
 
 def scrub_value(value: Any, secrets: Sequence[str]) -> Any:
@@ -535,7 +592,7 @@ def classify_error(exc: BaseException, rules: Sequence[Rule], secrets: Sequence[
     if isinstance(exc, CheckError):
         return exc
     text = scrub(f"{type(exc).__name__}: {exc}".strip(), secrets)
-    first = text.splitlines()[0] if text else type(exc).__name__
+    first = clip(text, (), MAX_DETAIL) or type(exc).__name__
     for pattern, code, exit_code, message, hint in (*rules, *COMMON_RULES):
         if re.search(pattern, text, re.IGNORECASE):
             return CheckError(code, exit_code, f"{message} Driver says: {first}", hint)
@@ -579,6 +636,45 @@ def require_driver(import_name: str, script: str) -> Any:
         sys.path[:] = saved
 
 
+def kerberos_auth() -> Any:
+    """requests-gssapi's SPNEGO login for an HTTP session. It is not bundled, because it needs
+    the system Kerberos library, so a missing package says how to add it."""
+    script = f"{SCRIPT_NAME}.py"
+    try:
+        gssapi = require_driver("requests_gssapi", script)
+    except CheckError as exc:
+        if exc.code != "DRIVER_MISSING":
+            raise
+        raise CheckError(
+            "DRIVER_MISSING",
+            EXIT_DRIVER,
+            "Kerberos needs the requests-gssapi package, which is not installed.",
+            f"Run `uv run --with requests-gssapi {script}` on a machine with Kerberos "
+            "(MIT krb5 or Heimdal; on Windows it uses SSPI).",
+        ) from None
+    return gssapi.HTTPSPNEGOAuth(mutual_authentication=gssapi.OPTIONAL)
+
+
+def http_session(driver: Any, settings: Mapping[str, Any]) -> Any:
+    """A requests session with the toft-kit User-Agent that logs in as ``settings["auth"]``
+    says: basic (user, password), bearer (token) or kerberos. Other values send no login."""
+    session = driver.Session()
+    session.headers["User-Agent"] = "toft-kit"
+    auth = settings.get("auth")
+    if auth == "basic":
+        session.auth = (settings.get("user") or "", settings.get("password") or "")
+    elif auth == "bearer":
+        session.headers["Authorization"] = f"Bearer {settings['token']}"
+    elif auth == "kerberos":
+        session.auth = kerberos_auth()
+    return session
+
+
+def as_text(value: Any) -> str:
+    """A driver's bytes as text (undecodable bytes replaced); anything else through str."""
+    return value.decode(errors="replace") if isinstance(value, bytes) else str(value)
+
+
 @dataclass
 class Item:
     name: str
@@ -594,6 +690,8 @@ class Report:
     warnings: list[str] = field(default_factory=list)
     error: CheckError | None = None
     show_info: bool = False
+    # The run's Env.secrets (the same list), so a warning is scrubbed before it is cut.
+    secrets: list[str] = field(default_factory=list, repr=False)
     _mark: float = field(default_factory=time.monotonic, repr=False)
 
     def step(self, name: str, detail: str = "", status: str = "ok") -> None:
@@ -623,22 +721,42 @@ def probe(
             items.append(Item(name, classify_error(exc, rules, secrets).message, "error"))
 
 
-def write_then_delete(
-    report: Report, name: str, write: Callable[[], Any], delete: Callable[[], Any]
-) -> str:
-    """An optional write test: write ``name``, then delete it. A failed delete is not fatal
-    (the account can write), but the leftover is named in a warning so it can be removed."""
-    write()
+def clean_up(report: Report, what: str, delete: Callable[[], Any], stays: str) -> bool:
+    """Delete something a check made. A failure is not fatal: a warning names ``what``, the
+    reason and ``stays``, a sentence that says what becomes of it. True when deleted."""
     try:
         delete()
     except Exception as exc:  # noqa: BLE001 - reported as a warning
-        reason = f"{type(exc).__name__}: {(str(exc).splitlines() or [''])[0]}"[:200]
+        reason = failure_reason(exc, report.secrets)
         report.warnings.append(
-            f"The write test left {name} behind and could not delete it ({reason}). "
-            "The account can write but not delete; remove the file by hand."
+            f"The check left {what} behind: deleting it failed ({reason}). {stays}"
         )
-        return f"wrote {name}, could not delete it"
-    return f"wrote and deleted {name}"
+        return False
+    return True
+
+
+def write_then_delete(
+    report: Report,
+    name: str,
+    write: Callable[[], Any],
+    delete: Callable[[], Any],
+    *,
+    stays: str = "Remove it by hand.",
+) -> str:
+    """An optional write test: write ``name``, then delete it. What may be left is named in a
+    warning with ``stays``: after a failed delete (not fatal: the account can write), and
+    after a write that failed part-way (the error then ends the check)."""
+    try:
+        write()
+    except BaseException:  # Ctrl-C and --deadline too: the write may be half done
+        report.warnings.append(
+            f"The write test stopped while writing {name}, so part of it may be left behind. "
+            + stays
+        )
+        raise
+    if clean_up(report, name, delete, stays):
+        return f"wrote and deleted {name}"
+    return f"wrote {name}, could not delete it"
 
 
 def rows_value(rows: Sequence[Sequence[Any]]) -> Any:
@@ -860,7 +978,7 @@ def run(
     merged: MutableMapping[str, str] = dict(os.environ if environ is None else environ)
     env = Env(merged)
     env.ask = args.ask
-    report = Report()
+    report = Report(secrets=env.secrets)
     stack = contextlib.ExitStack()
     started = time.monotonic()
     expired = threading.Event()

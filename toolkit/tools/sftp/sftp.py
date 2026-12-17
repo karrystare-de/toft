@@ -1,0 +1,1333 @@
+"""SFTP connection probe.
+
+Opens an SSH connection, checks the server's host key, logs in with a password or a key
+file, opens SFTP and lists a folder. On request it prints the server banner, the
+negotiated algorithms, the home folder and what the user may do there; with
+``SFTP_WRITE_TEST=1`` it also writes and deletes a small file. Self-contained: needs only
+this file, ``.env`` and ``pyproject.toml``. Run it with::
+
+    uv run sftp.py            # login probe and folder listing
+    uv run sftp.py --all      # plus server facts and access rights
+    uv run sftp.py --json     # machine-readable output
+
+Exit codes: 0 ok, 1 network or other failure, 2 invalid settings, 3 login or permission
+problem, 4 driver problem.
+"""
+
+from __future__ import annotations
+
+# --- kit common: begin (generated from toolkit/template/kit_common.py; do not edit) ---
+# Shared by every toolkit script. Edit toolkit/template/kit_common.py, then run
+# `uv run python toolkit/template/sync_common.py` to copy it into each script.
+import _thread
+import argparse
+import contextlib
+import getpass
+import importlib
+import json
+import math
+import os
+import re
+import socket
+import ssl
+import sys
+import threading
+import time
+import tomllib
+import urllib.request
+from collections.abc import Callable, Mapping, MutableMapping, Sequence
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, urlsplit
+
+EXIT_OK, EXIT_FAILED, EXIT_SETTINGS, EXIT_AUTH, EXIT_DRIVER = 0, 1, 2, 3, 4
+EXIT_INTERRUPTED = 130
+REPORT_SCHEMA_VERSION = 1
+
+
+def network_hint(*settings: str) -> str:
+    """The hint for a connection that cannot get through, naming what to check:
+    ``network_hint("PG_HOST", "PG_PORT")``."""
+    names = settings[0] if len(settings) == 1 else f"{', '.join(settings[:-1])} and {settings[-1]}"
+    return f"Check {names}, and whether a firewall, proxy or VPN blocks the connection."
+
+
+NETWORK_HINT = network_hint("the host and port")
+TLS_HINT = "Point the CA setting at the CA bundle that signed the server certificate."
+SCRIPT_DIR = Path(__file__).resolve().parent
+SCRIPT_NAME = Path(__file__).stem
+DEFAULT_ENV = SCRIPT_DIR / ".env"
+MIN_SCRUB_LENGTH = 3  # shorter "secrets" would blank out ordinary letters
+MAX_DETAIL = 500  # a driver's message is cut to this, after the scrub
+CERT_WARN_DAYS = 30
+
+_ENV_LINE = re.compile(r"^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
+_PLACEHOLDER = re.compile(r"^<[^<>]+>$")
+_TRUE = ("1", "true", "yes", "on")
+_FALSE = ("0", "false", "no", "off")
+# Settings whose empty value --ask prompts for.
+_ASKABLE = re.compile(
+    r"(PASSWORD|PASSPHRASE|SECRET|SECRET_ACCESS_KEY|TOKEN|CONNECTION_STRING|_SAS|NKEY_SEED)$"
+    r"|^[A-Z0-9]+_(API_)?KEY$"
+)
+# Names of URL query parameters and key=value pairs whose values are credentials.
+_SENSITIVE_NAMES = frozenset(
+    {
+        "pwd",
+        "pass",
+        "passwd",
+        "password",
+        "secret",
+        "token",
+        "key",
+        "apikey",
+        "sig",
+        "sas",
+        "code",
+        "delegation",
+        "credential",
+        "accountkey",
+        "sharedaccesskey",
+        "accesskey",
+        "sharedaccesssignature",
+        "signature",
+        "accesstoken",
+        "refreshtoken",
+        "clientsecret",
+        "xamzcredential",
+        "xamzsignature",
+        "xamzsecuritytoken",
+        "sessiontoken",
+    }
+)
+# key=value pairs in a connection string or a query string; a query may follow a path
+# with no scheme, as in md:shop?motherduck_token=...
+_PAIR = re.compile(r"""(?:^|[;\s&?])([A-Za-z][\w.\- ]*?)\s*=\s*('[^']*'|"[^"]*"|[^;\s&]+)""")
+# HTTP auth schemes: in "Authorization: Bearer X" the credential X is a secret on its own.
+_AUTH_SCHEMES = frozenset(
+    {"basic", "bearer", "token", "digest", "negotiate", "ntlm", "apikey", "key", "ssws", "dpop"}
+)
+
+# (regex searched in "<ExceptionType>: <message>", code, exit code, message, hint)
+Rule = tuple[str, str, int, str, str]
+
+
+class CheckError(Exception):
+    """A failure with a code, an exit code and a hint. Never contains a secret."""
+
+    def __init__(self, code: str, exit_code: int, message: str, hint: str = "") -> None:
+        super().__init__(message)
+        self.code = code
+        self.exit_code = exit_code
+        self.message = message
+        self.hint = hint
+
+
+def _unquote(raw: str) -> str:
+    raw = raw.strip()
+    if raw.startswith("#"):
+        return ""  # KEY= # comment
+    if raw[:1] in ("'", '"'):
+        end = raw.find(raw[0], 1)
+        if end > 0 and (raw[end + 1 :].strip() == "" or raw[end + 1 :].lstrip().startswith("#")):
+            return raw[1:end]
+    return re.split(r"\s+#", raw, maxsplit=1)[0].strip()
+
+
+def load_env(path: Path, environ: MutableMapping[str, str], *, required: bool = False) -> None:
+    """Read KEY=VALUE lines into ``environ``.
+
+    Real environment variables win. Within the file a later line for the same key replaces an
+    earlier one, so uncommenting a line at the end of .env takes effect. Values may be quoted;
+    a quoted value may be followed by a comment: KEY="a #b" # note gives `a #b`. A UTF-8 byte
+    order mark (Notepad, PowerShell 5) is ignored. With ``required``, a missing file is an error.
+    """
+    if not path.is_file():
+        if required:
+            raise bad_setting(
+                "ENV_NOT_FOUND",
+                f"Settings file {path.name} does not exist.",
+                "Check the --env path.",
+            )
+        return
+    values: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        match = _ENV_LINE.match(stripped)
+        if match:
+            values[match.group(1)] = _unquote(match.group(2))
+    for key, value in values.items():
+        if key not in environ:
+            environ[key] = value
+
+
+def bad_setting(code: str, message: str, hint: str = "Edit .env.") -> CheckError:
+    return CheckError(code, EXIT_SETTINGS, message, hint)
+
+
+def local_path(value: str | None) -> str | None:
+    """Relative paths in .env are relative to this script's folder, not the current one."""
+    if not value:
+        return value
+    path = Path(value).expanduser()
+    return str(path if path.is_absolute() else SCRIPT_DIR / path)
+
+
+def _sensitive_name(name: str) -> bool:
+    flat = re.sub(r"[^a-z]", "", name.lower())
+    return flat in _SENSITIVE_NAMES or flat.endswith(
+        ("password", "secret", "token", "signature", "apikey", "accountkey", "accesskey")
+    )
+
+
+def _decoded(value: str) -> list[str]:
+    """A value as typed and as drivers decode it: unquote, or unquote_plus (+ is a space)."""
+    return [value, unquote(value), unquote_plus(value)]
+
+
+def embedded_secrets(value: str) -> list[str]:
+    """Credentials inside a URL (user:password@, a token as user info, ?token=) or a key=value
+    connection string (password=..., AccountKey=..., sig=...), so they are scrubbed like any
+    other secret."""
+    found: list[str] = []
+    if "://" in value:
+        for part in value.split(","):
+            with contextlib.suppress(ValueError):
+                parts = urlsplit(part.strip())
+                if parts.password:
+                    found += _decoded(parts.password)
+                elif parts.username:  # nats://TOKEN@host: user info alone is a token
+                    found += _decoded(parts.username)
+                for name, val in parse_qsl(parts.query, keep_blank_values=False):
+                    if _sensitive_name(name):
+                        found.append(val)
+    if "=" in value:
+        for name, raw in _PAIR.findall(value):
+            if _sensitive_name(name.strip()):
+                found += _decoded(raw.strip("'\""))
+    found = [s for s in found if s and len(s) >= MIN_SCRUB_LENGTH]
+    return list(dict.fromkeys(found))
+
+
+class Env:
+    """Typed access to settings. Every error exits 2 and names the key, never its value."""
+
+    def __init__(self, environ: MutableMapping[str, str] | Mapping[str, str]) -> None:
+        self._environ = environ
+        self.secrets: list[str] = []
+        self.ask = False  # --ask: prompt for empty passwords and tokens
+        self.timeout: float | None = None  # --timeout: overrides every *_TIMEOUT setting
+        self._asked: set[str] = set()
+
+    def add_secret(self, value: str) -> None:
+        for secret in (value, *embedded_secrets(value)):
+            if secret and secret not in self.secrets:
+                self.secrets.append(secret)
+
+    def _prompt(self, key: str) -> str:
+        if key in self._asked or not self.ask:
+            return ""
+        self._asked.add(key)
+        if not sys.stdin or not sys.stdin.isatty():
+            raise bad_setting(
+                "NO_TERMINAL",
+                f"--ask needs a terminal to ask for {key}.",
+                "Run it in a terminal, or put the value in .env.",
+            )
+        value = getpass.getpass(f"{key} (Enter to leave empty): ")
+        if value and isinstance(self._environ, MutableMapping):
+            self._environ[key] = value
+            self.add_secret(value)
+        return value
+
+    def _raw(self, key: str) -> str:
+        value = (self._environ.get(key) or "").strip()
+        if _PLACEHOLDER.match(value):
+            raise bad_setting("PLACEHOLDER_SETTING", f"{key} still has its placeholder value.")
+        if not value and _ASKABLE.search(key):
+            value = self._prompt(key).strip()
+        if value and ("://" in value or "=" in value):
+            for secret in embedded_secrets(value):
+                if secret not in self.secrets:
+                    self.secrets.append(secret)
+        return value
+
+    def get(self, key: str, default: str | None = None) -> str | None:
+        return self._raw(key) or default
+
+    def secret(self, key: str) -> str | None:
+        """Like get, but not stripped, and the value is scrubbed from every message."""
+        value = self._environ.get(key) or ""
+        if _PLACEHOLDER.match(value.strip()):
+            raise bad_setting("PLACEHOLDER_SETTING", f"{key} still has its placeholder value.")
+        if not value:
+            value = self._prompt(key)
+        if value:
+            self.add_secret(value)
+        return value or None
+
+    def require(self, *keys: str) -> None:
+        missing = [key for key in keys if not self._raw(key)]
+        if missing:
+            raise bad_setting("MISSING_SETTING", f"Missing settings: {', '.join(missing)}.")
+
+    def integer(self, key: str, default: int, low: int = 0, high: int = 2**31) -> int:
+        raw = self._raw(key)
+        if not raw:
+            return default
+        if not re.fullmatch(r"-?[0-9]+", raw) or not low <= int(raw) <= high:
+            raise bad_setting("BAD_SETTING", f"{key} must be a whole number from {low} to {high}.")
+        return int(raw)
+
+    def port(self, key: str, default: int) -> int:
+        return self.integer(key, default, 1, 65535)
+
+    def seconds(self, key: str, default: float) -> float:
+        if self.timeout is not None and key.endswith("_TIMEOUT"):
+            return self.timeout
+        raw = self._raw(key)
+        if not raw:
+            return default
+        try:
+            value = float(raw)
+        except ValueError:
+            value = 0.0
+        if not math.isfinite(value) or value <= 0:
+            raise bad_setting("BAD_SETTING", f"{key} must be a number of seconds above 0.")
+        return value
+
+    def boolean(self, key: str, default: bool) -> bool:
+        """1/true/yes/on or 0/false/no/off; empty gives ``default``; anything else exits 2."""
+        raw = self._raw(key).lower()
+        if not raw:
+            return default
+        if raw in _TRUE:
+            return True
+        if raw in _FALSE:
+            return False
+        raise bad_setting("BAD_SETTING", f"{key} must be 1 or 0 (or true/false, yes/no, on/off).")
+
+    def flag(self, key: str) -> bool:
+        return self.boolean(key, False)
+
+    def choice(self, key: str, choices: Sequence[str], default: str) -> str:
+        value = (self._raw(key) or default).lower()
+        if value not in choices:
+            raise bad_setting("BAD_SETTING", f"{key} must be one of: {', '.join(choices)}.")
+        return value
+
+    def path(self, key: str, *, must_exist: bool = True) -> str | None:
+        value = local_path(self._raw(key) or None)
+        if value and must_exist and not Path(value).exists():
+            raise bad_setting("FILE_NOT_FOUND", f"{key} points to a file that does not exist.")
+        return value
+
+
+def header_pairs(env: Env, key: str, *, lower: bool = False) -> list[tuple[str, str]]:
+    """Read HTTP headers or gRPC metadata from ``key``: 'name: value; other: value'.
+
+    Every value is a secret, and so is the credential after an auth scheme (Bearer X registers
+    X too): an error may echo one value, or the credential alone. ``lower`` lower-cases the
+    names, as gRPC metadata needs."""
+    pairs: list[tuple[str, str]] = []
+    for part in (env.secret(key) or "").split(";"):
+        if not part.strip():
+            continue
+        name, sep, value = part.partition(":")
+        if not sep or not name.strip():
+            raise bad_setting("BAD_SETTING", f"{key} must look like 'name: value; other: value'.")
+        name, value = name.strip(), value.strip()
+        pairs.append((name.lower() if lower else name, value))
+        env.add_secret(value)
+        scheme, _, credential = value.partition(" ")
+        if scheme.lower() in _AUTH_SCHEMES and credential.strip():
+            env.add_secret(credential.strip())
+    return pairs
+
+
+def parse_endpoints(raw: str, default_port: int) -> list[tuple[str, int]]:
+    """``h1:p1,h2,[::1]:p3`` -> [(h1, p1), (h2, default), (::1, p3)]."""
+    endpoints = []
+    for part in (p.strip() for p in raw.split(",")):
+        if not part:
+            continue
+        match = re.fullmatch(r"\[([^\]]+)\](?::(\d+))?|([^:\s]+)(?::(\d+))?", part)
+        if not match:
+            raise bad_setting("BAD_HOST", f"Cannot read host {part!r}.")
+        host = match.group(1) or match.group(3)
+        port_text = match.group(2) or match.group(4)
+        port = int(port_text) if port_text else default_port
+        if not 0 < port < 65536:
+            raise bad_setting("BAD_PORT", f"Port {port} is out of range.")
+        endpoints.append((host, port))
+    if not endpoints:
+        raise bad_setting("MISSING_SETTING", "No host given.")
+    return endpoints
+
+
+def proxy_for(url: str) -> tuple[str, int] | None:
+    """The HTTP(S) proxy that requests/urllib would use for ``url``, as (host, port)."""
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return None
+    proxies = urllib.request.getproxies()
+    proxy = proxies.get(parts.scheme) or proxies.get("all")
+    if not proxy:
+        return None
+    with contextlib.suppress(Exception):
+        if urllib.request.proxy_bypass(parts.hostname):
+            return None
+    proxy_parts = urlsplit(proxy if "://" in proxy else f"http://{proxy}")
+    if not proxy_parts.hostname:
+        return None
+    return proxy_parts.hostname, proxy_parts.port or (443 if proxy_parts.scheme == "https" else 80)
+
+
+def _connect(host: str, port: int, timeout: float) -> tuple[str, str, str] | None:
+    """None when the TCP connection opens, else (where, why, code)."""
+    try:
+        socket.create_connection((host, port), timeout=timeout).close()
+        return None
+    except TimeoutError:
+        return (f"{host}:{port}", "no answer", "TCP_TIMEOUT")
+    except socket.gaierror:
+        return (f"{host}:{port}", "host name not found", "DNS_FAILED")
+    except OSError as exc:
+        return (f"{host}:{port}", type(exc).__name__, "TCP_FAILED")
+
+
+def check_tcp(
+    endpoints: Sequence[tuple[str, int]],
+    timeout: float,
+    report: Report,
+    *,
+    url: str | None = None,
+    ca: str | None = None,
+) -> None:
+    """Open and close a TCP connection to each endpoint, so network problems show first.
+
+    Passes when at least one endpoint answers; the others become warnings. With ``url`` (an
+    HTTP(S) tool), a proxy from HTTPS_PROXY / HTTP_PROXY (or the Windows settings) is checked
+    instead of the server, because the HTTP client will go through it; and for a direct
+    https:// URL the server certificate's expiry is checked.
+    """
+    proxy = proxy_for(url) if url else None
+    if proxy:
+        failure = _connect(*proxy, timeout)
+        if failure:
+            raise CheckError(
+                "PROXY_UNREACHABLE",
+                EXIT_FAILED,
+                f"Cannot reach the proxy {failure[0]}: {failure[1]}.",
+                "Check HTTPS_PROXY / HTTP_PROXY, or add the host to NO_PROXY.",
+            )
+        report.step("network", f"via proxy {proxy[0]}:{proxy[1]} (direct check skipped)")
+        return
+    failures = []
+    reachable = []
+    for host, port in endpoints:
+        failure = _connect(host, port, timeout)
+        if failure:
+            failures.append(failure)
+        else:
+            reachable.append(f"{host}:{port}")
+    if not reachable:
+        detail = "; ".join(f"{where}: {why}" for where, why, _ in failures)
+        raise CheckError(failures[0][2], EXIT_FAILED, f"Cannot reach {detail}.", NETWORK_HINT)
+    for where, why, _ in failures:
+        report.warnings.append(f"{where} is not reachable ({why}).")
+    report.step("network", ", ".join(reachable) + " reachable")
+    if url and url.lower().startswith("https://"):
+        parts = urlsplit(url)
+        with contextlib.suppress(Exception):
+            tls_facts(parts.hostname or "", parts.port or 443, timeout, report, ca=ca)
+
+
+def tls_context(
+    ca: str | None = None, verify: bool = True, cert: str | None = None, key: str | None = None
+) -> ssl.SSLContext:
+    """A client TLS context: trust ``ca`` (or the system store), check the server unless
+    ``verify`` is off, and present ``cert`` with ``key`` when a client certificate is set."""
+    context = ssl.create_default_context(cafile=ca)
+    if not verify:
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    if cert:
+        context.load_cert_chain(cert, key)
+    return context
+
+
+def tls_facts(host: str, port: int, timeout: float, report: Report, *, ca: str | None = None):
+    """Certificate subject, issuer and expiry of a direct TLS server (verified handshake).
+
+    Adds a warning when the certificate expires within CERT_WARN_DAYS, and an info item with
+    --info. Silent when the handshake fails: the tool's own client reports that."""
+    context = tls_context(ca)
+    with (
+        socket.create_connection((host, port), timeout=timeout) as sock,
+        context.wrap_socket(sock, server_hostname=host) as tls,
+    ):
+        cert = tls.getpeercert() or {}
+        version = tls.version()
+    expires = datetime.fromtimestamp(ssl.cert_time_to_seconds(cert["notAfter"]), UTC)
+    days = (expires - datetime.now(UTC)).days
+
+    def name(field_name: str) -> str:
+        pairs = [f"{k}={v}" for rdn in cert.get(field_name, ()) for k, v in rdn]
+        return ", ".join(pairs)
+
+    if days < CERT_WARN_DAYS:
+        report.warnings.append(f"The TLS certificate of {host} expires in {days} days.")
+    if report.show_info:
+        report.info.append(
+            Item(
+                "tls certificate",
+                {
+                    "subject": name("subject"),
+                    "issuer": name("issuer"),
+                    "expires": expires.date().isoformat(),
+                    "days left": days,
+                    "protocol": version,
+                },
+            )
+        )
+
+
+def scrub(text: str, secrets: Sequence[str]) -> str:
+    for secret in sorted(secrets, key=len, reverse=True):
+        if secret and len(secret) >= MIN_SCRUB_LENGTH:
+            # The secret as typed, and as a URL path (%20) or a query string (+) carries it.
+            for form in dict.fromkeys((secret, quote(secret, safe=""), quote_plus(secret))):
+                text = text.replace(form, "***")
+    return text
+
+
+def clip(text: str, secrets: Sequence[str], limit: int = 200) -> str:
+    """The first line of ``text``, scrubbed and then cut to ``limit`` characters. A cut made
+    first could leave part of a secret, which the scrub no longer recognises."""
+    lines = scrub(text, secrets).strip().splitlines()
+    return lines[0][:limit] if lines else ""
+
+
+def failure_reason(exc: BaseException, secrets: Sequence[str] = ()) -> str:
+    """'<Type>: <first line>' of a non-fatal failure, for a warning; scrubbed, then cut."""
+    return clip(f"{type(exc).__name__}: {exc}", secrets)
+
+
+def scrub_value(value: Any, secrets: Sequence[str]) -> Any:
+    """``scrub`` through strings, lists, tuples and dicts."""
+    if isinstance(value, str):
+        return scrub(value, secrets)
+    if isinstance(value, (list, tuple)):
+        return type(value)(scrub_value(v, secrets) for v in value)
+    if isinstance(value, dict):
+        return {scrub_value(k, secrets): scrub_value(v, secrets) for k, v in value.items()}
+    return value
+
+
+COMMON_RULES: tuple[Rule, ...] = (
+    (
+        r"CERTIFICATE_VERIFY_FAILED|certificate verify failed|self[- ]signed certificate",
+        "TLS_CERT",
+        EXIT_SETTINGS,
+        "The server's TLS certificate is not trusted.",
+        TLS_HINT,
+    ),
+    (
+        r"WRONG_VERSION_NUMBER|wrong version number|UNSUPPORTED_PROTOCOL|unsupported protocol",
+        "TLS_MISMATCH",
+        EXIT_SETTINGS,
+        "TLS is on at one end and off at the other.",
+        "Check the TLS setting and the port: the server may expect plain text, or the reverse.",
+    ),
+    (
+        r"hostname mismatch|doesn't match|does not match .*certificate",
+        "TLS_HOSTNAME",
+        EXIT_SETTINGS,
+        "The certificate is for another host name.",
+        "Connect with the name the certificate was issued for.",
+    ),
+    (
+        r"ProxyError|Tunnel connection failed|407 Proxy",
+        "PROXY_FAILED",
+        EXIT_FAILED,
+        "The proxy refused or failed the connection.",
+        "Check HTTPS_PROXY / HTTP_PROXY and NO_PROXY, and whether the proxy needs a login.",
+    ),
+    (
+        r"gaierror|Name or service not known|nodename nor servname|getaddrinfo failed|"
+        r"No address associated|Temporary failure in name resolution|could not translate host",
+        "DNS_FAILED",
+        EXIT_FAILED,
+        "The host name could not be resolved.",
+        "Check the host name, or use an IP address.",
+    ),
+    (
+        r"ConnectionRefused|Connection refused|actively refused",
+        "TCP_REFUSED",
+        EXIT_FAILED,
+        "The connection was refused.",
+        NETWORK_HINT,
+    ),
+    (
+        r"TimeoutError|timed out|Timeout",
+        "TIMEOUT",
+        EXIT_FAILED,
+        "The connection timed out.",
+        NETWORK_HINT,
+    ),
+    (
+        r"ConnectionResetError|Connection reset|EOF occurred|unexpected eof|closed the connection",
+        "CONNECTION_CLOSED",
+        EXIT_FAILED,
+        "The server closed the connection.",
+        "A TLS mismatch or a firewall can do this. Check the TLS setting and the port.",
+    ),
+)
+
+
+def classify_error(exc: BaseException, rules: Sequence[Rule], secrets: Sequence[str]) -> CheckError:
+    """Turn a driver or network exception into a CheckError with a hint."""
+    if isinstance(exc, CheckError):
+        return exc
+    text = scrub(f"{type(exc).__name__}: {exc}".strip(), secrets)
+    first = clip(text, (), MAX_DETAIL) or type(exc).__name__
+    for pattern, code, exit_code, message, hint in (*rules, *COMMON_RULES):
+        if re.search(pattern, text, re.IGNORECASE):
+            return CheckError(code, exit_code, f"{message} Driver says: {first}", hint)
+    return CheckError("UNEXPECTED", EXIT_FAILED, first)
+
+
+NATIVE_HINT = (
+    "The package is installed but a library it needs did not load. On Windows install the "
+    "Microsoft Visual C++ Redistributable (x64); on Linux install the system library the "
+    "message names. See Troubleshooting in README.md."
+)
+
+
+def require_driver(import_name: str, script: str) -> Any:
+    """Import a driver, never this script: a tool named like its driver (redis.py) would
+    otherwise import itself, because Python puts the script's folder first on sys.path."""
+    saved = sys.path[:]
+    sys.path[:] = [p for p in sys.path if Path(p or ".").resolve() != SCRIPT_DIR]
+    try:
+        return importlib.import_module(import_name)
+    except ModuleNotFoundError as exc:
+        if exc.name and import_name.split(".")[0] != exc.name.split(".")[0]:
+            raise CheckError(
+                "DRIVER_LOAD_FAILED",
+                EXIT_DRIVER,
+                f"{import_name} needs the module {exc.name}, which is missing.",
+                f"Run with `uv run {script}`; the bundle may be incomplete.",
+            ) from None
+        raise CheckError(
+            "DRIVER_MISSING",
+            EXIT_DRIVER,
+            f"The {import_name} package is not installed.",
+            f"Run with `uv run {script}`, not `python {script}`.",
+        ) from None
+    except ImportError as exc:  # a native library (DLL, .so) did not load
+        first = (str(exc).splitlines() or [type(exc).__name__])[0]
+        raise CheckError(
+            "DRIVER_LOAD_FAILED", EXIT_DRIVER, f"{import_name} could not load: {first}", NATIVE_HINT
+        ) from None
+    finally:
+        sys.path[:] = saved
+
+
+def kerberos_auth() -> Any:
+    """requests-gssapi's SPNEGO login for an HTTP session. It is not bundled, because it needs
+    the system Kerberos library, so a missing package says how to add it."""
+    script = f"{SCRIPT_NAME}.py"
+    try:
+        gssapi = require_driver("requests_gssapi", script)
+    except CheckError as exc:
+        if exc.code != "DRIVER_MISSING":
+            raise
+        raise CheckError(
+            "DRIVER_MISSING",
+            EXIT_DRIVER,
+            "Kerberos needs the requests-gssapi package, which is not installed.",
+            f"Run `uv run --with requests-gssapi {script}` on a machine with Kerberos "
+            "(MIT krb5 or Heimdal; on Windows it uses SSPI).",
+        ) from None
+    return gssapi.HTTPSPNEGOAuth(mutual_authentication=gssapi.OPTIONAL)
+
+
+def http_session(driver: Any, settings: Mapping[str, Any]) -> Any:
+    """A requests session with the toft-kit User-Agent that logs in as ``settings["auth"]``
+    says: basic (user, password), bearer (token) or kerberos. Other values send no login."""
+    session = driver.Session()
+    session.headers["User-Agent"] = "toft-kit"
+    auth = settings.get("auth")
+    if auth == "basic":
+        session.auth = (settings.get("user") or "", settings.get("password") or "")
+    elif auth == "bearer":
+        session.headers["Authorization"] = f"Bearer {settings['token']}"
+    elif auth == "kerberos":
+        session.auth = kerberos_auth()
+    return session
+
+
+def as_text(value: Any) -> str:
+    """A driver's bytes as text (undecodable bytes replaced); anything else through str."""
+    return value.decode(errors="replace") if isinstance(value, bytes) else str(value)
+
+
+@dataclass
+class Item:
+    name: str
+    value: Any
+    status: Literal["ok", "not visible", "error"] = "ok"
+
+
+@dataclass
+class Report:
+    steps: list[dict[str, Any]] = field(default_factory=list)
+    info: list[Item] = field(default_factory=list)
+    permissions: list[Item] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    error: CheckError | None = None
+    show_info: bool = False
+    # The run's Env.secrets (the same list), so a warning is scrubbed before it is cut.
+    secrets: list[str] = field(default_factory=list, repr=False)
+    _mark: float = field(default_factory=time.monotonic, repr=False)
+
+    def step(self, name: str, detail: str = "", status: str = "ok") -> None:
+        now = time.monotonic()
+        ms = int((now - self._mark) * 1000)
+        self._mark = now
+        self.steps.append({"name": name, "status": status, "detail": detail, "ms": ms})
+
+
+def probe(
+    items: list[Item],
+    name: str,
+    fn: Callable[[], Any],
+    *,
+    denied: Sequence[str] = (),
+    rules: Sequence[Rule] = (),
+    secrets: Sequence[str] = (),
+) -> None:
+    """Run one info or permission probe. Denied means "not visible"; nothing here is fatal."""
+    try:
+        items.append(Item(name, fn()))
+    except Exception as exc:  # noqa: BLE001 - each probe stands alone
+        text = f"{type(exc).__name__}: {exc}"
+        if any(re.search(p, text, re.IGNORECASE) for p in denied):
+            items.append(Item(name, None, "not visible"))
+        else:
+            items.append(Item(name, classify_error(exc, rules, secrets).message, "error"))
+
+
+def clean_up(report: Report, what: str, delete: Callable[[], Any], stays: str) -> bool:
+    """Delete something a check made. A failure is not fatal: a warning names ``what``, the
+    reason and ``stays``, a sentence that says what becomes of it. True when deleted."""
+    try:
+        delete()
+    except Exception as exc:  # noqa: BLE001 - reported as a warning
+        reason = failure_reason(exc, report.secrets)
+        report.warnings.append(
+            f"The check left {what} behind: deleting it failed ({reason}). {stays}"
+        )
+        return False
+    return True
+
+
+def write_then_delete(
+    report: Report,
+    name: str,
+    write: Callable[[], Any],
+    delete: Callable[[], Any],
+    *,
+    stays: str = "Remove it by hand.",
+) -> str:
+    """An optional write test: write ``name``, then delete it. What may be left is named in a
+    warning with ``stays``: after a failed delete (not fatal: the account can write), and
+    after a write that failed part-way (the error then ends the check)."""
+    try:
+        write()
+    except BaseException:  # Ctrl-C and --deadline too: the write may be half done
+        report.warnings.append(
+            f"The write test stopped while writing {name}, so part of it may be left behind. "
+            + stays
+        )
+        raise
+    if clean_up(report, name, delete, stays):
+        return f"wrote and deleted {name}"
+    return f"wrote {name}, could not delete it"
+
+
+def rows_value(rows: Sequence[Sequence[Any]]) -> Any:
+    if len(rows) == 1 and len(rows[0]) == 1:
+        return rows[0][0]
+    if rows and all(len(r) == 1 for r in rows):
+        return [r[0] for r in rows]
+    return [list(r) for r in rows]
+
+
+def sql_value(conn: Any, sql: str, params: Sequence[Any] | None = None) -> Any:
+    """Run one query on a DB-API connection: a single value, a list, or a list of rows."""
+    cursor = conn.cursor()
+    try:
+        if params is None:
+            cursor.execute(sql)
+        else:
+            cursor.execute(sql, params)
+        return rows_value([tuple(r) for r in cursor.fetchall()])
+    finally:
+        with contextlib.suppress(Exception):
+            cursor.close()
+
+
+def _format_value(value: Any) -> str:
+    if isinstance(value, dict):
+        value = [f"{k}: {v}" for k, v in value.items()]
+    if isinstance(value, (list, tuple)):
+        if not value:
+            return "(none)"
+        return "\n      " + "\n      ".join(
+            ", ".join(map(str, v)) if isinstance(v, (list, tuple)) else str(v) for v in value
+        )
+    return str(value)
+
+
+def print_human(report: Report, *, quiet: bool = False) -> None:
+    if not quiet:
+        for step in report.steps:
+            detail = f": {step['detail']}" if step["detail"] else ""
+            print(f"[{step['status']}] {step['name']}{detail} ({step.get('ms', 0)} ms)")
+        for title, items in (("Info", report.info), ("Permissions", report.permissions)):
+            if not items:
+                continue
+            print(f"\n{title}")
+            for item in items:
+                if item.status == "error":
+                    shown = f"error: {item.value}"
+                elif item.status == "not visible":
+                    shown = "not visible"
+                else:
+                    shown = _format_value(item.value)
+                print(f"  {item.name}: {shown}")
+    elif report.error is None:
+        print(f"ok: {SCRIPT_NAME} ({len(report.steps)} steps)")
+    for warning in report.warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+    if report.error:
+        after = report.steps[-1]["name"] if report.steps else None
+        if not quiet:
+            print(f"[failed] {'after ' + after if after else 'before the first step'}")
+        print(f"error: {report.error.code}: {report.error.message}", file=sys.stderr)
+        if report.error.hint:
+            print(f"hint: {report.error.hint}", file=sys.stderr)
+
+
+def build_info() -> dict[str, Any]:
+    """What `kit bundle` stamped into pyproject.toml ([tool.kit.build]); empty when not bundled."""
+    with contextlib.suppress(Exception):
+        data = tomllib.loads((SCRIPT_DIR / "pyproject.toml").read_text(encoding="utf-8"))
+        return dict(data["tool"]["kit"].get("build", {}))
+    return {}
+
+
+def print_json(report: Report, exit_code: int, duration_ms: int) -> None:
+    error = report.error
+    data = {
+        "schema_version": REPORT_SCHEMA_VERSION,
+        "tool": SCRIPT_NAME,
+        "build": build_info(),
+        "ok": error is None,
+        "exit_code": exit_code,
+        "duration_ms": duration_ms,
+        "steps": report.steps,
+        "failed_after": (report.steps[-1]["name"] if report.steps else None) if error else None,
+        "info": [asdict(i) for i in report.info],
+        "permissions": [asdict(i) for i in report.permissions],
+        "warnings": report.warnings,
+        "error": (
+            {"code": error.code, "message": error.message, "hint": error.hint} if error else None
+        ),
+    }
+    print(json.dumps(data, indent=2, default=str))
+    if error:
+        print(f"error: {error.code}: {error.message}", file=sys.stderr)
+
+
+@dataclass
+class Ctx:
+    env: Env
+    report: Report
+    args: argparse.Namespace
+    stack: contextlib.ExitStack
+    show_info: bool
+    show_perms: bool
+    driver: Any = None
+    environ: MutableMapping[str, str] = field(default_factory=dict)
+
+    def probe(self, items: list[Item], name: str, fn: Callable[[], Any], **kw: Any) -> None:
+        kw.setdefault("secrets", self.env.secrets)
+        probe(items, name, fn, **kw)
+
+
+def _dependency_names() -> list[str]:
+    data = tomllib.loads((SCRIPT_DIR / "pyproject.toml").read_text(encoding="utf-8"))
+    names = []
+    for dep in data.get("project", {}).get("dependencies", []):
+        name = re.split(r"[\s\[<>=!~;]", dep, maxsplit=1)[0]
+        names.append(re.sub(r"[-_.]+", "-", name).lower())
+    return names
+
+
+def _driver_imports(tops: set[str]) -> list[str]:
+    """The modules this script loads with require_driver("..."), when a dependency or the
+    standard library provides them. Optional dependencies (installed with --with) are left out."""
+    try:
+        source = Path(__file__).read_text(encoding="utf-8")
+    except OSError:
+        return []
+    found = re.findall(r"""require_driver\(\s*["']([\w.]+)["']""", source)
+    keep = [m for m in found if m.split(".")[0] in tops | set(sys.stdlib_module_names)]
+    return list(dict.fromkeys(keep))
+
+
+def self_test(report: Report) -> None:
+    """--self-test: check every dependency is installed and import the modules the check
+    uses, so a bundle proves offline that its drivers and native libraries load."""
+    from importlib import metadata  # noqa: PLC0415 - only here
+
+    modules: dict[str, list[str]] = {}
+    for module, dists in metadata.packages_distributions().items():
+        for dist in dists:
+            modules.setdefault(re.sub(r"[-_.]+", "-", dist).lower(), []).append(module)
+    report.step("python", f"{sys.version.split()[0]} at {sys.executable}")
+    tops: dict[str, str] = {}
+    for name in _dependency_names():
+        try:
+            version = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            raise CheckError(
+                "DRIVER_MISSING",
+                EXIT_DRIVER,
+                f"{name} is not installed.",
+                f"Run with `uv run {SCRIPT_NAME}.py`.",
+            ) from None
+        for module in modules.get(name, []):
+            tops.setdefault(module, name)
+        report.step("package", f"{name} {version}")
+    imports = _driver_imports(set(tops))
+    if not imports:  # the script names its driver indirectly: import each dependency's own
+        for name in _dependency_names():
+            own = name.replace("-", "_")
+            if own in tops:
+                imports.append(own)
+    for module in imports:
+        require_driver(module, f"{SCRIPT_NAME}.py")
+        report.step("driver", f"{module} loads")
+
+
+def run(
+    description: str,
+    check: Callable[[Ctx], None],
+    *,
+    argv: list[str] | None,
+    environ: MutableMapping[str, str] | None,
+    rules: Sequence[Rule] = (),
+    driver: Any = None,
+    extra_args: Callable[[argparse.ArgumentParser], None] | None = None,
+) -> int:
+    """Parse flags, load .env, run ``check`` and print the report. Returns the exit code."""
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("--info", action="store_true", help="print identity and server info")
+    parser.add_argument("--perms", action="store_true", help="print what the account may do")
+    parser.add_argument("--all", action="store_true", help="same as --info --perms")
+    parser.add_argument("--json", action="store_true", help="print JSON on stdout")
+    parser.add_argument("--env", type=Path, help="settings file (default: .env next to the script)")
+    parser.add_argument(
+        "--ask",
+        action="store_true",
+        help="prompt for empty passwords and tokens instead of reading .env",
+    )
+    parser.add_argument(
+        "--timeout", type=float, metavar="SECONDS", help="override the tool's *_TIMEOUT settings"
+    )
+    parser.add_argument(
+        "--deadline",
+        type=float,
+        metavar="SECONDS",
+        help="stop the whole check after this many seconds",
+    )
+    parser.add_argument(
+        "--strict", action="store_true", help="exit 1 when an info or permission probe errors"
+    )
+    parser.add_argument("--quiet", action="store_true", help="print one line unless it fails")
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="only check that the drivers load (no settings, no network)",
+    )
+    parser.add_argument("--version", action="store_true", help="print the build and exit")
+    if extra_args:
+        extra_args(parser)
+    args = parser.parse_args(argv)
+    if args.version:
+        build = build_info()
+        stamp = " ".join(f"{k}={v}" for k, v in build.items()) or "not bundled with kit"
+        print(f"{SCRIPT_NAME} ({stamp})")
+        return EXIT_OK
+    merged: MutableMapping[str, str] = dict(os.environ if environ is None else environ)
+    env = Env(merged)
+    env.ask = args.ask
+    report = Report(secrets=env.secrets)
+    stack = contextlib.ExitStack()
+    started = time.monotonic()
+    expired = threading.Event()
+    timer = None
+    if args.deadline and args.deadline > 0:
+
+        def _expire() -> None:
+            expired.set()
+            _thread.interrupt_main()
+
+        timer = threading.Timer(args.deadline, _expire)
+        timer.daemon = True
+        timer.start()
+    try:
+        if args.timeout is not None:
+            if not math.isfinite(args.timeout) or args.timeout <= 0:
+                raise bad_setting("BAD_SETTING", "--timeout must be above 0.", "")
+            env.timeout = args.timeout
+        if args.self_test:
+            self_test(report)
+        else:
+            load_env(args.env or DEFAULT_ENV, merged, required=args.env is not None)
+            report.show_info = args.info or args.all or env.flag("SHOW_INFO")
+            ctx = Ctx(
+                env=env,
+                report=report,
+                args=args,
+                stack=stack,
+                show_info=report.show_info,
+                show_perms=args.perms or args.all or env.flag("SHOW_PERMISSIONS"),
+                driver=driver,
+                environ=merged,
+            )
+            check(ctx)
+            if args.strict and report.error is None:
+                errors = [
+                    i.name for i in (*report.info, *report.permissions) if i.status == "error"
+                ]
+                if errors:
+                    raise CheckError(
+                        "PROBE_ERRORS",
+                        EXIT_FAILED,
+                        f"{len(errors)} probes failed: {', '.join(errors)}.",
+                        "Run with --all to see each error.",
+                    )
+    except CheckError as exc:
+        report.error = exc
+    except KeyboardInterrupt:
+        if expired.is_set():
+            report.error = CheckError(
+                "DEADLINE",
+                EXIT_FAILED,
+                f"The check did not finish within {args.deadline:g} s.",
+                "Raise --deadline, or lower the *_TIMEOUT settings.",
+            )
+        else:
+            report.error = CheckError("INTERRUPTED", EXIT_INTERRUPTED, "Interrupted.", "")
+    except Exception as exc:  # noqa: BLE001 - classified, never a traceback with secrets
+        report.error = classify_error(exc, rules, env.secrets)
+    finally:
+        if timer is not None:
+            timer.cancel()
+        # ExitStack runs every callback even if one fails; a failed close never hides
+        # the result. A second Ctrl-C during cleanup is ignored so cleanup can finish.
+        with contextlib.suppress(Exception, KeyboardInterrupt):
+            stack.close()
+    secrets = env.secrets
+    report.steps = scrub_value(report.steps, secrets)
+    for item in (*report.info, *report.permissions):
+        item.value = scrub_value(item.value, secrets)
+    report.warnings = [scrub(w, secrets) for w in report.warnings]
+    if report.error:
+        report.error.message = scrub(report.error.message, secrets)
+        report.error.hint = scrub(report.error.hint, secrets)
+    exit_code = report.error.exit_code if report.error else EXIT_OK
+    if args.json:
+        print_json(report, exit_code, int((time.monotonic() - started) * 1000))
+    else:
+        print_human(report, quiet=args.quiet)
+    return exit_code
+
+
+# --- kit common: end ---
+
+import base64  # noqa: E402
+import hashlib  # noqa: E402
+import posixpath  # noqa: E402
+import stat as stat_module  # noqa: E402
+import time  # noqa: E402
+
+RULES: tuple[Rule, ...] = (
+    (
+        r"Error reading SSH protocol banner|Incompatible ssh|SSH protocol banner",
+        "NOT_SSH",
+        EXIT_SETTINGS,
+        "The server did not answer as an SSH server.",
+        "Check SFTP_PORT (22 is usual; FTP and FTPS need the ftp tool).",
+    ),
+    (
+        r"private key file is encrypted|PasswordRequiredException|password-protected, but",
+        "KEY_PASSPHRASE",
+        EXIT_SETTINGS,
+        "The key file is encrypted.",
+        "Set SFTP_KEY_PASSPHRASE.",
+    ),
+    (
+        r"not a valid .*private key|cannot load key|Invalid key|q must be exactly|[Bb]ad decrypt|"
+        r"incorrect password|Corrupt data|Are you sure this is a private key|"
+        r"encountered .* key, expected",
+        "BAD_KEY",
+        EXIT_SETTINGS,
+        "The key file could not be read, or the passphrase is wrong.",
+        "Check SFTP_KEY (OpenSSH or PEM private key) and SFTP_KEY_PASSPHRASE.",
+    ),
+    (
+        r"Authentication failed|AuthenticationException|Bad authentication type",
+        "AUTH_FAILED",
+        EXIT_AUTH,
+        "The server refused the login.",
+        "Check SFTP_USER and SFTP_PASSWORD or SFTP_KEY.",
+    ),
+    (
+        r"No such file|Errno 2\]",
+        "NO_PATH",
+        EXIT_SETTINGS,
+        "The folder does not exist.",
+        "Check SFTP_PATH.",
+    ),
+    (
+        r"Permission denied|Errno 13\]|PermissionError",
+        "ACCESS_DENIED",
+        EXIT_AUTH,
+        "The user may not read the folder (or write to it, for the write test).",
+        "Check SFTP_PATH, or ask for access.",
+    ),
+    (
+        r"subsystem request failed|Channel closed|EOF during negotiation",
+        "NO_SFTP",
+        EXIT_AUTH,
+        "The login worked, but the server does not allow SFTP for this user.",
+        (
+            "The account may be shell-only, SCP-only or chrooted without SFTP; ask the admin "
+            "to allow SFTP for SFTP_USER."
+        ),
+    ),
+)
+HOST_KEY_POLICIES = ("strict", "accept-new", "ignore")
+LIST_LIMIT = 50
+
+
+def read_settings(env: Env) -> dict[str, Any]:
+    env.require("SFTP_HOST", "SFTP_USER")
+    password = env.secret("SFTP_PASSWORD")
+    key = env.path("SFTP_KEY")
+    if not password and not key:
+        raise bad_setting("MISSING_SETTING", "Set SFTP_PASSWORD or SFTP_KEY.")
+    known_hosts = env.path("SFTP_KNOWN_HOSTS", must_exist=False) or str(
+        Path.home() / ".ssh" / "known_hosts"
+    )
+    fingerprint = env.get("SFTP_FINGERPRINT")
+    if fingerprint and not fingerprint.startswith("SHA256:"):
+        raise bad_setting(
+            "BAD_SETTING", "SFTP_FINGERPRINT must look like SHA256:... (ssh-keygen -lf)."
+        )
+    return {
+        "host": env.get("SFTP_HOST"),
+        "port": env.port("SFTP_PORT", 22),
+        "user": env.get("SFTP_USER"),
+        "password": password,
+        "key": key,
+        "passphrase": env.secret("SFTP_KEY_PASSPHRASE"),
+        "policy": env.choice("SFTP_HOST_KEY_POLICY", HOST_KEY_POLICIES, "strict"),
+        "known_hosts": known_hosts,
+        "fingerprint": fingerprint,
+        "path": env.get("SFTP_PATH") or ".",
+        "write_test": env.flag("SFTP_WRITE_TEST"),
+        "timeout": env.seconds("SFTP_TIMEOUT", 10.0),
+    }
+
+
+def fingerprint_of(key: Any) -> str:
+    digest = hashlib.sha256(key.asbytes()).digest()
+    return "SHA256:" + base64.b64encode(digest).decode().rstrip("=")
+
+
+def verify_host_key(driver: Any, settings: dict[str, Any], key: Any, report: Report) -> str:
+    """Check the server key against SFTP_FINGERPRINT or known_hosts; returns how."""
+    found = fingerprint_of(key)
+    if settings["fingerprint"]:
+        if found != settings["fingerprint"]:
+            raise CheckError(
+                "HOST_KEY_MISMATCH",
+                EXIT_SETTINGS,
+                f"The server key {found} is not SFTP_FINGERPRINT.",
+                "Someone may be intercepting the connection, or the server was rebuilt; "
+                "confirm the fingerprint with the server admin.",
+            )
+        return "matches SFTP_FINGERPRINT"
+    if settings["policy"] == "ignore":
+        report.warnings.append(f"Host key not checked (SFTP_HOST_KEY_POLICY=ignore): {found}.")
+        return "not checked"
+    name = (
+        settings["host"] if settings["port"] == 22 else f"[{settings['host']}]:{settings['port']}"
+    )
+    known = driver.HostKeys()
+    if Path(settings["known_hosts"]).is_file():
+        known.load(settings["known_hosts"])
+    entry = known.lookup(name) or {}
+    if key.get_name() in entry:
+        if entry[key.get_name()].asbytes() == key.asbytes():
+            return "matches known_hosts"
+        raise CheckError(
+            "HOST_KEY_CHANGED",
+            EXIT_SETTINGS,
+            f"The server key {found} differs from the one in known_hosts.",
+            "Someone may be intercepting the connection, or the server was rebuilt; "
+            "confirm the fingerprint with the server admin before updating known_hosts.",
+        )
+    if settings["policy"] == "accept-new":
+        report.warnings.append(
+            f"Host key {key.get_name()} {found} is not in known_hosts; accepted for this "
+            "run only (not saved). Compare it with what the server admin says."
+        )
+        return "new key accepted"
+    raise CheckError(
+        "UNKNOWN_HOST_KEY",
+        EXIT_SETTINGS,
+        f"The server key {key.get_name()} {found} is not in known_hosts.",
+        "Confirm the fingerprint with the server admin, then set SFTP_FINGERPRINT to it "
+        "(or SFTP_HOST_KEY_POLICY=accept-new to accept it for this run).",
+    )
+
+
+def login(driver: Any, transport: Any, settings: dict[str, Any]) -> str:
+    user = settings["user"]
+    allowed: list[str] = []
+    try:
+        transport.auth_none(user)
+        return "none"
+    except driver.BadAuthenticationType as exc:
+        allowed = list(exc.allowed_types)
+    except driver.SSHException:
+        allowed = []
+    if settings["key"]:
+        passphrase = settings["passphrase"].encode() if settings["passphrase"] else None
+        pkey = driver.PKey.from_path(settings["key"], passphrase)
+        rest = transport.auth_publickey(user, pkey)
+        if not rest:
+            return "publickey"
+        # Some servers want a key and then a password.
+    if settings["password"]:
+        if not allowed or "password" in allowed:
+            try:
+                transport.auth_password(user, settings["password"])
+                return "password"
+            except driver.BadAuthenticationType as exc:
+                allowed = list(exc.allowed_types)
+        if "keyboard-interactive" in allowed:
+            password = settings["password"]
+            transport.auth_interactive(user, lambda title, text, prompts: [password] * len(prompts))
+            return "keyboard-interactive"
+    raise CheckError(
+        "AUTH_METHOD",
+        EXIT_AUTH,
+        f"The server allows only: {', '.join(allowed) or 'unknown'}.",
+        "Use a login method the server allows (SFTP_KEY for publickey, SFTP_PASSWORD for "
+        "password or keyboard-interactive).",
+    )
+
+
+def _load_driver() -> Any:
+    return require_driver("paramiko", "sftp.py")
+
+
+def check(ctx: Ctx) -> None:
+    settings = read_settings(ctx.env)
+    ctx.report.step("settings", f"{settings['user']} @ {settings['host']}:{settings['port']}")
+    check_tcp([(settings["host"], settings["port"])], settings["timeout"], ctx.report)
+    driver = ctx.driver or _load_driver()
+    sock = socket.create_connection((settings["host"], settings["port"]), settings["timeout"])
+    transport = driver.Transport(sock)
+    ctx.stack.callback(transport.close)
+    transport.banner_timeout = settings["timeout"]
+    transport.auth_timeout = settings["timeout"]
+    transport.start_client(timeout=settings["timeout"])
+    key = transport.get_remote_server_key()
+    how = verify_host_key(driver, settings, key, ctx.report)
+    ctx.report.step("host key", f"{key.get_name()} {fingerprint_of(key)} ({how})")
+    method = login(driver, transport, settings)
+    ctx.report.step("login", f"{method}, paramiko {getattr(driver, '__version__', '?')}")
+    sftp = driver.SFTPClient.from_transport(transport)
+    ctx.stack.callback(sftp.close)
+    sftp.get_channel().settimeout(settings["timeout"])
+    home = sftp.normalize(".")
+    path = settings["path"]
+    entries = sftp.listdir_attr(path)
+    ctx.report.step("list", f"{path}: {len(entries)} entries")
+    if ctx.show_info:
+        ctx.report.info.append(Item("server", transport.remote_version))
+        ctx.report.info.append(Item("cipher", transport.remote_cipher))
+        ctx.report.info.append(Item("mac", transport.remote_mac))
+        ctx.report.info.append(Item("home", home))
+        ctx.report.info.append(Item("path", sftp.normalize(path)))
+    if ctx.show_perms:
+        names = sorted(
+            f"{e.filename}/" if stat_module.S_ISDIR(e.st_mode or 0) else e.filename for e in entries
+        )
+        more = [f"(+{len(names) - LIST_LIMIT} more)"] if len(names) > LIST_LIMIT else []
+        ctx.report.permissions.append(Item("entries", names[:LIST_LIMIT] + more or "(empty)"))
+        ctx.probe(ctx.report.permissions, "mode", lambda: _mode(sftp, path), rules=RULES)
+    if settings["write_test"]:
+        ctx.report.step("write test", write_test(ctx.report, sftp, path))
+    elif ctx.show_perms:
+        ctx.report.permissions.append(Item("write_test", "skipped (set SFTP_WRITE_TEST=1)"))
+
+
+def _mode(sftp: Any, path: str) -> str:
+    attrs = sftp.stat(path)
+    return f"{stat_module.filemode(attrs.st_mode or 0)} uid={attrs.st_uid} gid={attrs.st_gid}"
+
+
+def write_test(report: Report, sftp: Any, path: str) -> str:
+    name = posixpath.join(path, f".toft-kit-{int(time.time())}.tmp")
+
+    def write() -> None:
+        with sftp.open(name, "w") as handle:
+            handle.write(b"toft kit write test\n")
+
+    return write_then_delete(report, name, write, lambda: sftp.remove(name))
+
+
+def main(
+    argv: list[str] | None = None,
+    *,
+    driver: Any = None,
+    environ: MutableMapping[str, str] | None = None,
+) -> int:
+    return run(
+        "SFTP connection probe.",
+        check,
+        argv=argv,
+        environ=environ,
+        rules=RULES,
+        driver=driver,
+    )
+
+
+if __name__ == "__main__":
+    sys.exit(main())

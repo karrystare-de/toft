@@ -1,0 +1,4 @@
+# `uv run` in a kit folder writes a lock file next to its pyproject.toml. Kits never ship one
+# (the bundle pins its own versions); the kit contract refuses one that is committed.
+tools/*/uv.lock
+utils/*/uv.lock

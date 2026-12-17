@@ -161,8 +161,12 @@ uv run <tool>.py --version  # how this copy was built
 account may not run print "not visible" and do not fail the run. Passwords and tokens are never
 printed, and are scrubbed from driver errors, URLs and connection strings. Relative paths in
 `.env` are relative to the script's folder. Probes are read-only by default: a tool that can
-test writing does it only when you set its `*_WRITE_TEST=1` or `*_SEND_TEST=1` key, and deletes
-what it wrote.
+test writing (a file, a message, a key) does it only when you set its `*_WRITE_TEST=1` or
+`*_SEND_TEST=1` key, and deletes what it wrote. A failed delete, or a write that stops part-way,
+gives a warning that names what may be left, why, and what becomes of it. A message sent to a
+broker reaches its other subscribers, and a sent mail cannot be taken back; each tool's `.env`
+says so next to its write setting. Tools that would send a password unencrypted (plain SMTP, IMAP, LDAP or FTP)
+refuse with `PLAIN_PASSWORD` unless you set their `*_ALLOW_PLAIN=1`.
 
 The network pre-check honours `HTTPS_PROXY` and `NO_PROXY` for HTTP-based tools, and for HTTPS
 it warns when the server's certificate expires within 30 days. `--json` output carries
@@ -212,6 +216,61 @@ Also covers columns):
 | `dynamodb` | AWS keys, profile or default chain, `ListTables`, identity, table, limits | DynamoDB Local |
 | `cosmosdb` | account key or Entra ID, databases, `SELECT VALUE 1` on a container, account facts | NoSQL API (use `mongodb` or `cassandra` for those APIs) |
 | `influxdb` | ping, login, organizations, buckets or databases, `SELECT 1` on 3.x | InfluxDB 1.x, 2.x, Cloud, 3.x Core / Enterprise |
+
+### Files
+
+| Tool | Probes | Also covers |
+|---|---|---|
+| `sftp` | host key (known_hosts or fingerprint), password, key file or keyboard-interactive login, folder listing, optional write test | |
+| `ftp` | explicit or implicit FTPS (or plain FTP), login, data-connection listing, features, optional write test | |
+| `smb` | SMB 2/3 login (NTLM, Kerberos), share and folder listing, dialect, signing, encryption, optional write test | Samba, NAS, Azure Files |
+| `s3` | keys, profile or default chain, bucket open and listing (or buckets), region, versioning, optional write test | MinIO, Ceph RGW, Cloudflare R2, Wasabi, SeaweedFS |
+| `azureblob` | connection string, key, SAS or Entra ID, container listing (or containers), account facts, optional write test | ADLS Gen2, Azurite |
+| `gcs` | service account key or ADC, bucket listing (or buckets), object permissions, optional write test | fake-gcs-server |
+| `webhdfs` | active NameNode, home folder, status and listing, access rights (`CHECKACCESS`), optional write test through the DataNodes | HttpFS, Apache Knox |
+
+### Mail and directory
+
+| Tool | Probes | Also covers |
+|---|---|---|
+| `smtp` | STARTTLS, SSL or plain, login (auto, PLAIN, LOGIN, XOAUTH2), server extensions, optional envelope test or test message | Microsoft 365, Gmail, Postfix, Exchange |
+| `imap` | SSL or STARTTLS, login or XOAUTH2, read-only folder open, folders, quota, rights | Microsoft 365, Gmail, Dovecot |
+| `exchange` | EWS (NTLM, basic, OAuth) or Microsoft Graph login, read-only inbox, folders, token roles | Exchange Server (OWA hosts), Exchange Online |
+| `ldap` | LDAPS or StartTLS, simple, NTLM or anonymous bind, who-am-i, base DN, server facts, your groups | Active Directory, OpenLDAP, FreeIPA |
+
+### APIs
+
+| Tool | Probes | Also covers |
+|---|---|---|
+| `httpapi` | any HTTP(S) URL with none, basic, digest, bearer, API key, OAuth 2 (client credentials, password), NTLM, Kerberos, AWS SigV4 or mutual TLS; status, certificate, allowed methods | REST, GraphQL and SOAP endpoints, API gateways |
+| `grpc` | TLS, mutual TLS or plaintext channel, bearer token or metadata, standard health service (`grpc.health.v1`), services through reflection | |
+
+### Messaging
+
+| Tool | Probes | Also covers |
+|---|---|---|
+| `kafka` | plain, TLS or SASL (PLAIN, SCRAM, OAuth, Kerberos) login, metadata, every advertised broker reachable, topic offsets, allowed operations, ACLs, optional write test | Confluent Cloud, Azure Event Hubs, Redpanda, Amazon MSK (SCRAM, mutual TLS) |
+| `rabbitmq` | AMQP login (password or certificate, TLS), virtual host, queue counts, tags and permissions from the management API, optional write test | Amazon MQ for RabbitMQ, CloudAMQP |
+| `activemq` | STOMP login (TLS), broker facts, optional send and receive test | ActiveMQ Classic, Artemis, Amazon MQ for ActiveMQ |
+| `mqtt` | TCP or WebSockets, TLS or mutual TLS, CONNACK reason, subscribe rights, broker facts, optional publish test | Mosquitto, EMQX, HiveMQ, AWS IoT Core, Azure IoT Hub and Event Grid |
+| `nats` | TLS; user, token, NKey or .creds login; round trip, server facts, JetStream account, subject rights, optional publish test | Synadia Cloud |
+| `pulsar` | TLS; token, OAuth 2, basic or certificate login; topic lookup, admin API facts and permissions, optional write test | StreamNative Cloud |
+
+### Caches and coordination
+
+| Tool | Probes | Also covers |
+|---|---|---|
+| `redis` | single server, cluster or Sentinel, TLS, password or ACL login, `PING`, server facts, ACL rules, optional write test | Valkey, KeyDB, Dragonfly, Azure Cache, ElastiCache, MemoryDB |
+| `memcached` | one or more servers, TLS and login optional, stats, memory, hit rate, optional write test | ElastiCache for Memcached |
+| `zookeeper` | ensemble session (TLS, digest or SASL), znode read, children and ACL, server version and mode, optional ephemeral write test | |
+
+### Compute
+
+| Tool | Probes | Also covers |
+|---|---|---|
+| `spark` | standalone master, history server or Livy REST API (none, basic, bearer or Kerberos login); workers, cores, applications, sessions; optional Livy session test | Spark on YARN (history server), Apache Knox, Amazon EMR (Livy) |
+| `sparkconnect` | Spark Connect (`sc://`) with TLS, token and headers; `SELECT 1`, catalog and database, visible catalogs and databases | Databricks Connect endpoints, Spark 4 servers |
+| `flink` | JobManager REST API (TLS, mutual TLS, basic or bearer); version, task managers, free slots, jobs; SQL Gateway, optional `SELECT 1` | Flink on YARN or Kubernetes |
 
 ## Utilities
 
