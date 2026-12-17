@@ -8,7 +8,7 @@ employer tenant, never counting personal.
 
 **Blocked by:** 03 Contracts and catalogs, 04 The Dispatcher and the handler lifecycle
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Personal, tenant and global", "Tenants", "`TOFT_HOME`", "Sessions"
 
