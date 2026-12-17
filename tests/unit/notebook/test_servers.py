@@ -10,6 +10,7 @@ import sys
 
 import pytest
 
+from toft.artifacts import MODULE as ARTIFACTS
 from toft.core import jupyter
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
@@ -55,8 +56,8 @@ def test_its_kernels_get_the_tenant_its_environment_and_its_temp(d, lab, home, m
 def test_a_session_with_no_environment_leaves_toft_environment_out(home, lab, monkeypatch):
     monkeypatch.setenv("TOFT_ENVIRONMENT", "prod")
     with Dispatcher(TenantContext.at(home, "acme"), {}, NullRunStore()) as d:
-        d.register(STORAGE)
-        d.register(NOTEBOOK)
+        for spec in (STORAGE, ARTIFACTS, NOTEBOOK):
+            d.register(spec)
         ok(d.dispatch("notebook.start"))
     assert "TOFT_ENVIRONMENT" not in lab.starts[0]["env"]
 
@@ -170,11 +171,16 @@ def test_a_start_that_never_answers_is_notebook_slow(d, lab, monkeypatch):
     assert "toft --tenant acme notebook list" in e.hint
 
 
-def test_an_archived_tenant_starts_nothing(d, lab, create):
+def test_an_archived_tenant_starts_and_stops_nothing_but_lists(d, lab, scope, create):
+    """Start and stop are changes, which an archived tenant refuses: a server started before
+    the archive is listed, and stops once the tenant is back (the refusal's hint)."""
+    ok(d.dispatch("notebook.start"))
     home = create()
     with Dispatcher(TenantContext.at(home, "acme", archived=True), {}, NullRunStore()) as a:
-        a.register(STORAGE)
-        a.register(NOTEBOOK)
+        for spec in (STORAGE, ARTIFACTS, NOTEBOOK):
+            a.register(spec)
         err(a.dispatch("notebook.start"), "TENANT_ARCHIVED")
-        assert ok(a.dispatch("notebook.list")) == {"servers": []}
-    assert lab.starts == []
+        assert ok(a.dispatch("notebook.list"))["servers"][0]["pid"] == 77
+        e = err(a.dispatch("notebook.stop"), "TENANT_ARCHIVED")
+        assert e.hint == "toft tenant unarchive acme"
+    assert len(lab.starts) == 1 and lab.stopped == []

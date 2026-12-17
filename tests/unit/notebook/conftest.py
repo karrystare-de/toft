@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from toft.artifacts import MODULE as ARTIFACTS
 from toft.contracts import ExecutionResult, Status
 from toft.core import jupyter
 from toft.core.tenant import TenantContext
@@ -115,9 +116,10 @@ def scope(home) -> Path:
 
 @pytest.fixture
 def d(home) -> Iterator[Dispatcher]:
-    """A Dispatcher on acme, environment dev, with storage and the notebook module."""
+    """A Dispatcher on acme, environment dev, with storage, artifacts and the notebook
+    module."""
     with Dispatcher(TenantContext.at(home, "acme", "dev"), {}, NullRunStore()) as d:
-        for spec in (STORAGE, NOTEBOOK):
+        for spec in (STORAGE, ARTIFACTS, NOTEBOOK):
             d.register(spec)
         yield d
 

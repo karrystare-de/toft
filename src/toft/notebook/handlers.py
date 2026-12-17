@@ -6,6 +6,7 @@ marks the token secret first, so the run's log keeps it redacted."""
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import sys
 from dataclasses import dataclass, field
@@ -16,6 +17,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import Handler, Outcome, Request
+from toft.notebook import registry
 
 SCOPE = "notebooks"  # the module's scope (MODULE.scope), made on first use
 INSTALL_HINT = "Run: uv sync --extra main --extra notebook"
@@ -67,6 +69,18 @@ class _Notebook(Handler):
         """The CLI command `toft notebook <words>` for this tenant."""
         return f"toft --tenant {self.context.tenant.name} notebook {words}"
 
+    def synced(self, folder: ScopedPath | None, report: Report) -> Outcome:
+        """`report`, after the tenant's notebook artifacts were brought in step with
+        `folder` (see registry.py); nothing to do without a folder."""
+        if folder is None:
+            return Outcome(report=report)
+        done = registry.sync(self.context, folder)
+        return Outcome(
+            report={**report, **done.report()},
+            warnings=tuple(done.warnings),
+            artifacts=tuple(done.ids),
+        )
+
     def shown(self, server: jupyter.Server) -> Report:
         """`server` as a report shows it. Its token is marked secret first, then the full
         URL goes to a terminal."""
@@ -87,17 +101,21 @@ class Start(_Notebook):
         p: StartParams = request.params
         if not installed("jupyterlab"):
             raise not_installed("JupyterLab")
+        root = self.folder()
         servers = self.servers()
         running = servers.running(prune=True)
         if running:  # one server per tenant
             server = running[0]
-            return Outcome(report={**self.shown(server), "note": self.restart_note(server, p)})
-        root = self.folder()
+            report = {**self.shown(server), "note": self.restart_note(server, p)}
+            return self.synced(root, report)
+        outcome = self.synced(root, {})  # before a foreground server holds the call
         launched = servers.start(root.os_path_to_write(), port=p.port, foreground=p.wait)
-        report = self.shown(launched.server)
-        if not p.wait:
-            return Outcome(report={**report, "log": launched.log})
-        return Outcome(report={**report, "exit_code": servers.wait(launched)})
+        report = {**self.shown(launched.server), **outcome.report}
+        if p.wait:
+            report["exit_code"] = servers.wait(launched)
+        else:
+            report["log"] = launched.log
+        return dataclasses.replace(outcome, report=report)
 
     def restart_note(self, server: jupyter.Server, p: StartParams) -> str:
         """What a start says of the server that runs already."""
@@ -118,10 +136,11 @@ class Stop(_Notebook):
     def on_handle(self, request: Request) -> Outcome:
         servers = self.servers()
         running = servers.running(prune=True)
+        report: Report = {"stopped": [s.public() for s in running if servers.stop(s)]}
         if not running:
-            note = f"no JupyterLab runs for {self.context.tenant.name}"
-            return Outcome(report={"stopped": [], "note": note})
-        return Outcome(report={"stopped": [s.public() for s in running if servers.stop(s)]})
+            report["note"] = f"no JupyterLab runs for {self.context.tenant.name}"
+        folder = self.context.dispatch("storage.path", scope=SCOPE, check=False)
+        return self.synced(folder.value if folder.ok else None, report)  # none until made
 
 
 class List(_Notebook):
