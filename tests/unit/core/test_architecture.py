@@ -737,6 +737,17 @@ CAUGHT = {
         "def f(src: ScopedPath):\n    os.remove(src)\n",
         ["5: gives os.remove a ScopedPath, not one of its OS forms"],
     ),
+    "a read form, its mode given by keyword": (
+        "def f(ctx):\n" + READ_FORM + "    open(file=q.os_path_to_read(), mode='a')\n",
+        ["6: writes with open through a read form (os_path_to_read)"],
+    ),
+    "a raw path given by keyword": (
+        "def f(root):\n    open(file=root)\n    tarfile.open(name=root, mode='w')\n",
+        [
+            "5: opens a file or folder from a value it did not get as a ScopedPath (open)",
+            "6: opens a file or folder from a value it did not get as a ScopedPath (tarfile.open)",
+        ],
+    ),
 }
 
 
@@ -765,6 +776,24 @@ PASSES = {
         "    target = w.os_path_to_write()\n"
         "    with open(target, 'wb') as fh:\n"
         "        fh.write(b'x')\n"
+    ),
+    # the review's probe2.py: each was a finding
+    "a read form given by keyword": (
+        "def f(p: ScopedPath) -> None:\n"
+        "    tarfile.open(name=p.os_path_to_read())\n"
+        "    open(file=p.os_path_to_read(), mode='rb').close()\n"
+        "    zipfile.ZipFile(file=p.os_path_to_read()).close()\n"
+    ),
+    "a file a ScopedPath opened, given to a library": (
+        "def f(src: ScopedPath) -> None:\n"
+        "    with src.open('rb') as fh:\n"
+        "        gzip.open(fh).read()\n"
+        "        zipfile.ZipFile(fh).namelist()\n"
+        "        tarfile.open(fileobj=fh)\n"
+        "    out = src.open('wb')\n"
+        "    zipfile.ZipFile(out, 'w').close()\n"
+        "    with open(src.os_path_to_write(), 'wb') as raw, gzip.open(raw, 'wb') as packed:\n"
+        "        packed.write(b'x')\n"
     ),
 }
 

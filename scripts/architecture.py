@@ -112,11 +112,13 @@ class Role(StrEnum):
 
 @dataclass(frozen=True)
 class Arg:
-    """One path a call takes: its position, its keyword, and what the call does with it."""
+    """One path a call takes: its position, its keyword, what the call does with it, and
+    whether leaving it out means the working folder (`needed`), or nothing at all."""
 
     index: int
     keyword: str
     role: Role
+    needed: bool = True
 
 
 def _args(role: Role, *names: str) -> tuple[Arg, ...]:
@@ -130,7 +132,7 @@ FILE_CALLS: dict[str, tuple[Arg, ...]] = {
     **{name: _args(_MODE, "file") for name in ("open", "io.open", "zipfile.ZipFile")},
     **{name: _args(_MODE, "filename") for name in ("codecs.open", "gzip.open", "bz2.open",
                                                      "lzma.open")},
-    "tarfile.open": _args(_MODE, "name"),
+    "tarfile.open": (Arg(0, "name", _MODE, needed=False),),  # or fileobj=, an open file
     "os.open": _args(_MODE, "path"),
     **{name: _args(_READ, "path") for name in ("os.listdir", "os.scandir")},
     "os.walk": _args(_READ, "top"),
@@ -555,6 +557,7 @@ class _Unit:
         self.raw: set[str] = set()
         self.results: set[str] = set()
         self.forms: dict[str, Role] = {}  # names holding one of a ScopedPath's OS forms
+        self.handles: set[str] = set()  # names holding a file a scoped path or a form opened
         for found in ast.walk(node):
             if isinstance(found, ast.arg) and _annotated(found.annotation):
                 self.scoped.add(found.arg)
@@ -613,6 +616,19 @@ class _Unit:
             return FORMS[node.func.attr]
         return None
 
+    def is_handle(self, node: ast.expr) -> bool:
+        """An open file, not a path: what a ScopedPath's own `open()` gives, or a FILE_CALLS
+        opener's result (that call is checked where it is made), or a name holding one."""
+        if isinstance(node, ast.Name):
+            return node.id in self.handles
+        if not isinstance(node, ast.Call):
+            return False
+        func = node.func
+        if isinstance(func, ast.Attribute) and func.attr == "open":
+            return self.is_scoped(func.value)
+        roles = FILE_CALLS.get(self.paths.dotted(func), ())
+        return any(arg.role is Role.MODE for arg in roles)
+
     def _from_raw(self, node: ast.expr) -> bool:
         """A path a new one is derived from that makes it raw: a raw one, or an OS form (a form
         is given as it is; one below or above it was never checked)."""
@@ -662,6 +678,10 @@ class _Unit:
         if isinstance(target, ast.Name) and form is not None and target.id not in self.forms:
             self.forms[target.id] = form
             return True
+        handle = not iterated and self.is_handle(value)
+        if isinstance(target, ast.Name) and handle and target.id not in self.handles:
+            self.handles.add(target.id)
+            return True
         if isinstance(target, ast.Name):
             before = (len(self.scoped), len(self.raw), len(self.results))
             for kept, holds in ((self.scoped, scoped), (self.raw, raw), (self.results, result)):
@@ -684,20 +704,25 @@ class _Unit:
                 changed |= self._bind(node.target, node.value)
             elif isinstance(node, ast.For | ast.comprehension):
                 changed |= self._bind(node.target, node.iter, iterated=True)
+            elif isinstance(node, ast.With | ast.AsyncWith):
+                for item in node.items:
+                    if item.optional_vars is not None:
+                        changed |= self._bind(item.optional_vars, item.context_expr)
         return changed
 
     def _given(self, call: str, node: ast.Call) -> Iterator[str | None]:
         """For each path `call` takes, what is wrong with what `node` gives it, or None."""
         for arg in FILE_CALLS[call]:
-            value = node.args[arg.index] if arg.index < len(node.args) else None
+            value = _argument(node, arg.index, arg.keyword)
             if value is None:
-                yield _opens(call)  # by default the working folder: a path it did not get
+                # by default the working folder: a path it did not get
+                yield _opens(call) if arg.needed else None
                 continue
             role = arg.role
             if role is Role.MODE:
                 role = Role.WRITE if _writes(call, node) else Role.READ
             form = self.form(value)
-            if form is Role.WRITE or (form is Role.READ and role is Role.READ):
+            if self.is_handle(value) or form is Role.WRITE or (form is role is Role.READ):
                 yield None
             elif form is Role.READ:
                 yield f"writes with {call} through a read form (os_path_to_read)"
@@ -730,10 +755,17 @@ class _Unit:
                 yield node.lineno, f"makes {'an' if kind[0] == 'O' else 'a'} {kind}"
 
 
+def _argument(node: ast.Call, index: int, keyword: str) -> ast.expr | None:
+    """What `node` gives the parameter at `index`, named `keyword`: by position or by name."""
+    if index < len(node.args) and not any(isinstance(a, ast.Starred) for a in node.args[:index]):
+        return node.args[index]
+    return next((k.value for k in node.keywords if k.arg == keyword), None)
+
+
 def _writes(call: str, node: ast.Call) -> bool:
     """Whether `call`, a FILE_CALLS one whose path's role is MODE, may write: a mode with a
     writing letter, one that isn't a constant, or os.open's flags other than reading ones."""
-    mode = node.args[1] if len(node.args) > 1 else None
+    mode = _argument(node, 1, "flags" if call == "os.open" else "mode")
     if mode is None:
         return False  # each one's default mode reads
     if call == "os.open":
