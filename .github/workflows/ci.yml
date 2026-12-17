@@ -25,8 +25,10 @@ jobs:
         shell: bash
     steps:
       # The repository uses the SHA-256 object format, which actions/checkout cannot fetch (it
-      # initializes a SHA-1 repository). Check out with git directly.
-      - name: Checkout (SHA-256 repository)
+      # initializes a SHA-1 repository). Check out with git directly. The first three steps are
+      # anchored (&checkout, &uv, &scope) for the light main job to reuse.
+      - &checkout
+        name: Checkout (SHA-256 repository)
         env:
           TOKEN: ${{ github.token }}
         run: |
@@ -38,14 +40,16 @@ jobs:
           git checkout -q --detach FETCH_HEAD
           git log -1 --format='Checked out %H'
       # uv sets up Python 3.12, which the scope step needs on every system.
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - &uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           python-version: "3.12"
           enable-cache: true
       # A change to the toolkit alone is the toolkit workflow's (toolkit.yml). The job still runs,
       # so its required check reports, but every later step is skipped. Without a commit to
       # compare with, nothing is skipped.
-      - name: Skip toolkit-only changes
+      - &scope
+        name: Skip toolkit-only changes
         id: scope
         env:
           TOKEN: ${{ github.token }}
@@ -90,7 +94,7 @@ jobs:
             exit 1
           fi
 
-  # Main with no plugin extra, so no driver: every plugin's light part (its MODULE and the
+  # Main with no extras at all, so no driver: every plugin's light part (its MODULE and the
   # modules beside it) must still import, and the CLI build, as main imports them.
   light-main:
     name: light main
@@ -99,36 +103,13 @@ jobs:
       run:
         shell: bash
     steps:
-      # As in the test job: git checks out the SHA-256 repository, and a toolkit-only change
-      # skips every step after the scope step.
-      - name: Checkout (SHA-256 repository)
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          git init --object-format=sha256 -q .
-          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
-          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
-          git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
-            fetch -q --depth=1 --no-tags origin "$GITHUB_SHA"
-          git checkout -q --detach FETCH_HEAD
-          git log -1 --format='Checked out %H'
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-        with:
-          python-version: "3.12"
-          enable-cache: true
-      - name: Skip toolkit-only changes
-        id: scope
-        env:
-          TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          base=$(uv run --no-project python .github/scripts/ci_changes.py base)
-          if [ -n "$base" ]; then
-            uv run --no-project python .github/scripts/ci_changes.py toolkit-only "$base" \
-              --github-output "$GITHUB_OUTPUT"
-          fi
-      - name: Install main with no plugin extras
+      # The test job's first three steps, by their anchors: git checks out the SHA-256
+      # repository, and a toolkit-only change skips every step after the scope step. (A local
+      # action could not share them: it cannot run before the checkout.)
+      - *checkout
+      - *uv
+      - *scope
+      - name: Install main with no extras
         if: steps.scope.outputs.skip != 'true'
         run: uv sync --locked --all-packages
       - name: Plugins import without drivers

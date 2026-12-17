@@ -26,8 +26,8 @@ ci_changes = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ci_changes)
 
 
-def _jobs(text: str) -> dict[str, list[str]]:
-    """Each job's steps, each as its text, by the job's id."""
+def _written_jobs(text: str) -> dict[str, list[str]]:
+    """Each job's steps as written (an alias is its `- *name` line), by the job's id."""
     body = text.split("\njobs:\n", 1)[1]
     heads = list(re.finditer(r"^  ([\w-]+):$", body, re.M))
     jobs = {}
@@ -38,6 +38,22 @@ def _jobs(text: str) -> dict[str, list[str]]:
         chunks = re.split(r"\n(?=      - )", steps.strip("\n"))
         jobs[head[1]] = [s for s in chunks if s.startswith("      - ")]
     return jobs
+
+
+def _jobs(text: str) -> dict[str, list[str]]:
+    """Each job's steps, each as its text, by the job's id; a `- *name` alias is the text of
+    the step anchored `- &name`, as YAML (and GitHub Actions) reads it."""
+    jobs = _written_jobs(text)
+    anchors = {}
+    for steps in jobs.values():
+        for step in steps:
+            if anchor := re.match(r"      - &([\w-]+)\n", step):
+                anchors[anchor[1]] = step
+    alias = re.compile(r"      - \*([\w-]+)")
+    return {
+        job: [anchors[a[1]] if (a := alias.fullmatch(s)) else s for s in steps]
+        for job, steps in jobs.items()
+    }
 
 
 def _run_lines(step: str) -> list[str]:
@@ -82,7 +98,18 @@ def test_every_pull_request_checks_the_import_boundary_and_the_plugin_readmes():
     ]
 
 
-def test_light_main_installs_no_plugin_extras_and_imports_every_plugin():
+def test_light_main_starts_with_the_test_jobs_steps_not_a_copy():
+    """The checkout, uv and the scope step are anchored in the test job and aliased here; a
+    local action could not share them, since it cannot run before the checkout."""
+    assert _written_jobs(CI)["light-main"][:3] == [
+        "      - *checkout",
+        "      - *uv",
+        "      - *scope",
+    ]
+    assert _jobs(CI)["light-main"][:3] == _jobs(CI)["test"][:3]
+
+
+def test_light_main_installs_no_extras_at_all_and_imports_every_plugin():
     install, run = _jobs(CI)["light-main"][3:]
     assert _run_lines(install) == ["uv sync --locked --all-packages"]  # no --all-extras
     # --no-sync: uv run would otherwise sync the project before running
