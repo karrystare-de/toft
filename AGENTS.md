@@ -143,8 +143,10 @@ QoL as a finding.**
 - Raise `HandlerError(category, CODE, message)` for expected failures, with a stable
   upper-case code. Do not catch broad `Exception` except at a boundary that reports it.
 - Each dependency beyond the base ones is an optional extra, with a lower bound and a cap on
-  the next major (`tzdata`, versioned by date, takes a lower bound only). Add it with `uv add --optional <extra>`, commit `uv.lock`.
-- Code must work on Linux, macOS and Windows: `pathlib`, no shell-only tricks, explicit encodings.
+  the next major (`tzdata`, versioned by date, takes a lower bound only). Add it with
+  `uv add --optional <extra>`, commit `uv.lock`.
+- Code must work on Linux, macOS and Windows: `pathlib`, no shell-only tricks, explicit
+  encodings.
 - Write atomically: stage, then `os.replace`. Check paths stay inside their scope or home.
 - Comments say why, not what. No commented-out code, no `TODO` without a ticket.
 
@@ -256,5 +258,5 @@ uv run pytest -m "not integration and not e2e" -n logical --dist worksteal     #
 uv run toft --version
 ```
 
-Tickets add their checks here as they build them: the architecture checker, affected tests
+Tickets add their commands here as they build them: the architecture checker, affected tests
 and plugin READMEs (05), the end-to-end test (28), and the toolkit's checks (40).

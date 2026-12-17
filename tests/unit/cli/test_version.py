@@ -16,7 +16,9 @@ def test_version_prints_the_projects_version(capsys):
     assert capsys.readouterr().out == f"toft {project['version']}\n"
 
 
-def test_the_toft_command_runs_main():
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+def test_toft_alone_prints_its_help(capsys):
+    assert main([]) == 0
 
-    assert project["scripts"]["toft"] == "toft.cli:main"
+    out = capsys.readouterr().out
+    assert out.startswith("usage: toft")
+    assert "--version" in out

@@ -52,9 +52,12 @@ jobs:
         run: uv run pytest -m "not integration and not e2e" -n logical --dist worksteal
       - name: CLI smoke test
         run: uv run toft --version
+      # Ignored files count too: a stray catalog or lake file matches .gitignore, so plain
+      # `git status` would not show it. Only the venv and the tools' caches may appear.
       - name: No state written into the repository
         run: |
-          changes=$(git status --porcelain)
+          changes=$(git status --porcelain --ignored \
+            | grep -vE '^!! (\.venv|\.pytest_cache|\.ruff_cache)/$|__pycache__/$' || true)
           if [ -n "$changes" ]; then
             echo "The run wrote into the repository; state belongs under TOFT_HOME:"
             echo "$changes"

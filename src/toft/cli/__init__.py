@@ -14,4 +14,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.version:
         print(f"toft {toft.__version__}")
+    else:
+        parser.print_help()
     return 0

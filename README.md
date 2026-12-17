@@ -9,9 +9,10 @@ The name: a toft is the plot a house and its yard stand on. This one is the owne
 
 ## Status
 
-Early build. The plan builds toft ticket by ticket; so far there is the repository skeleton and
-its checks, and `toft --version`. toft rebuilds [debox](https://github.com/karrystare-de/debox)
-to a new design, porting debox's code where the design keeps it.
+Early build. The plan builds toft ticket by ticket; so far there is the repository skeleton
+with its lint, tests and CI, and `toft --version`. toft rebuilds
+[debox](https://github.com/karrystare-de/debox) to a new design, porting debox's code where the
+design keeps it.
 
 ## Set up, lint and test
 
@@ -29,8 +30,8 @@ uv run pytest -m "not integration and not e2e" -n logical --dist worksteal
   disposable database or an installed driver), `e2e` (builds a real runtime), and the engine
   markers `oracle`, `postgres` and `sftp`.
 - Every test gets its own temporary `TOFT_HOME`, and `TOFT_TENANT` is unset, so a test never
-  touches your real home and no test sees another's state.
-- CI runs the same checks on Linux, macOS and Windows for every pull request.
+  touches your own `TOFT_HOME` and no test sees another's state.
+- CI runs the same lint and tests on Linux, macOS and Windows for every pull request.
 
 ## Read
 
