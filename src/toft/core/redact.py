@@ -11,6 +11,9 @@ history or logs).
 - **The value after a secret's name** (`is_secret_name`): `password=x`, `DB_PASSWORD: x`,
   `"client_secret": "x"`, `?sig=x`, `Authorization: Bearer x`, and a bearer or basic
   credential anywhere.
+- **Tokens known by their shape**, wherever they stand: GitHub's (`ghp_...`,
+  `github_pat_...`), Slack's (`xoxb-...`), an AWS access key id (`AKIA...`), a JWT
+  (`eyJ....`) and an API key in the `sk-...` shape.
 - **Connection strings, whole**, as `<connection string>`: a URL with user info (split at the
   last `@` before the host, so a password holding `@`, `/` or `:` goes too, and so does a
   token given as the user), Oracle's `user/password@host`, and a key=value connection string
@@ -63,6 +66,15 @@ _VALUE = re.compile(
     re.IGNORECASE,
 )
 _AUTH = re.compile(r"(?:[\w.-]*[_.-])?auth(?:orization)?", re.IGNORECASE)
+# A token known by its shape alone, wherever it stands: GitHub's (ghp_ gho_ ghu_ ghs_ ghr_,
+# github_pat_), Slack's (xoxa- xoxb- xoxp- xoxs-), an AWS access key id, a JWT, and an API key
+# in the sk- shape. Long enough that a word sharing the start is no token.
+_TOKEN = re.compile(
+    r"(?<![\w-])(?:gh[pousr]_[A-Za-z0-9]{30,255}|github_pat_[A-Za-z0-9_]{40,255}"
+    r"|xox[abps]-[A-Za-z0-9-]{10,255}|AKIA[0-9A-Z]{16}"
+    r"|eyJ[A-Za-z0-9_-]{5,2048}\.[A-Za-z0-9_-]{5,2048}\.[A-Za-z0-9_-]{5,2048}"
+    r"|sk-[A-Za-z0-9_-]{20,255})(?![\w-])"
+)
 _BEARER = re.compile(r"\b(?P<scheme>(?:bearer|basic)[ \t]+)[A-Za-z0-9._~+/=-]{8,1024}", re.I)
 
 # A key=value connection string: libpq's (spaces between pairs) or ODBC's (semicolons).
@@ -201,6 +213,8 @@ class Scrubber:
             yield m.start(), value.end(), f"{m[0]}{keep}{quoted}{REDACTED}{quoted}"
         for m in _BEARER.finditer(text):
             yield m.start(), m.end(), f"{m['scheme']}{REDACTED}"
+        for m in _TOKEN.finditer(text):
+            yield m.start(), m.end(), REDACTED
         if "=" in text:
             for m in _PAIRS.finditer(text):
                 keys = {" ".join(p["key"].lower().split()) for p in _ONE_PAIR.finditer(m[0])}

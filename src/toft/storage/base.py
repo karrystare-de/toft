@@ -1,13 +1,17 @@
-"""What every storage handler shares: its module, its tier, its tenant, who asks, and the
+"""What every storage handler shares: its module, its tier, its tenant, who asks, the
 refusal of a change where the tenant takes none (personal read from a tenant session, an
-archived tenant)."""
+archived tenant), and a scope's artifact kept in step after a change (`synced`)."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 from toft.core.personal import personal_read_only
 from toft.core.tenant import TenantContext
-from toft.dispatch import Handler, Request, tenant_archived
-from toft.storage import scopes
+from toft.dispatch import Handler, Outcome, Request, tenant_archived
+from toft.storage import registration, scopes
+from toft.storage.catalog import ScopeRow
 
 
 class StorageHandler(Handler):
@@ -39,3 +43,11 @@ class StorageHandler(Handler):
             raise personal_read_only(self.tenant.name, what)
         if self.tenant.archived:
             raise tenant_archived(self.tenant.name, what)
+
+    def synced(self, report: dict[str, Any], row: ScopeRow, changes: Mapping[str, Any]) -> Outcome:
+        """The outcome of a change to scope `row` that committed, its artifact brought in
+        step (`changes`) when the scope is one."""
+        if row.artifact_type is None:
+            return Outcome(report=report)
+        warnings = registration.changed(self.context, row, dict(changes))
+        return Outcome(report=report, warnings=warnings, artifacts=(row.id,))

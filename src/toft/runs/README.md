@@ -58,7 +58,8 @@ reads as the call happened; `toft runs log CHILD` names the run that holds it.
   replaced (`toft.core.redact`): the values of its secret fields and bind values, and of
   what an operation marked secret (`vault.secret` marks what it resolves), as typed,
   `%`-encoded, `+`-encoded or decoded; the value after a secret's name (`PGPASSWORD=...`,
-  `"client_secret": "..."`, `?sig=...`, `Authorization: Bearer ...`); and a connection
+  `"client_secret": "..."`, `?sig=...`, `Authorization: Bearer ...`); a token known by its
+  shape (`ghp_...`, `xoxb-...`, `AKIA...`, a JWT, `sk-...`); and a connection
   string, whole, by `<connection string>` (a URL with a user, Oracle's `user/pw@host`,
   `host=... user=...`). Then the log keeps the end of what was written, at most
   `max_log_bytes` (1 MiB), cut at a line start, so no piece of a secret is left at the cut.

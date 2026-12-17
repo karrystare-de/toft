@@ -153,9 +153,10 @@ def _said(result: ExecutionResult) -> Any:
 PROBE = ModuleSpec("probe", ProbeConfig, (Look, Change, Drop, Reach, Wait, Note))
 
 
-# toft's managing modules but runs: these tests keep no run history (a test that needs one
-# registers a fake store), so a change to the runs module never changes them
-MANAGING = tuple(m for m in modules.MANAGING if m.name != "runs")
+# toft's managing modules but runs and artifacts: these tests keep no run history (a test
+# that needs one registers a fake store) and fill the shortcut words with modules of their
+# own, so a change to either module never changes them
+MANAGING = tuple(m for m in modules.MANAGING if m.name not in ("runs", "artifacts"))
 
 
 @pytest.fixture(autouse=True)

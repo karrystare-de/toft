@@ -1,0 +1,102 @@
+"""The artifacts commands in the CLI: `--json` on each, tables, and artifact names and types
+completed in the shell (ticket 13, criterion 10)."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from toft.cli import main
+from toft.session import Session, operations
+
+from .conftest import as_, ok, reg
+
+
+@pytest.fixture
+def made(home) -> dict[str, str]:
+    """acme with two reports linked, and a scope: the ids by name, and the link's."""
+    with Session("acme") as s:
+        a, b = reg(s, "first report"), reg(s, "second")
+        link = ok(s.dispatch("artifacts.link", source=a, type="supports", target=b))["link_id"]
+        ok(s.dispatch("storage.create", scope="work"))
+        return {"a": a, "b": b, "link": link}
+
+
+def commands() -> list[str]:
+    return sorted(
+        o.name.partition(".")[2]
+        for o in operations()
+        if o.module == "artifacts" and not o.hidden and not o.child_only
+    )
+
+
+def test_the_commands_a_person_runs():
+    assert commands() == [
+        "describe", "doctor", "find", "get", "link", "recent", "related", "set_stage",
+        "set_status", "sort", "tag", "types", "unlink", "untag", "views",
+    ]  # fmt: skip
+
+
+def test_every_artifacts_command_takes_json(made, capsys):
+    a, link = made["a"], made["link"]
+    words = {
+        "describe": [a, "Q3 numbers"],
+        "doctor": [],
+        "find": ["--name", "report"],
+        "get": [a],
+        "link": [a, "explains", made["b"]],
+        "recent": [],
+        "related": [a],
+        "set_stage": [a, "designed"],
+        "set_status": [made["b"], "archived"],
+        "sort": [a],
+        "tag": [a, "q3", "finance"],
+        "types": [],
+        "unlink": [link],
+        "untag": [a, "q3"],
+        "views": ["pin", "--id", a],
+    }
+    assert sorted(words) == commands()
+    for command, rest in words.items():
+        code = main(["--tenant", "acme", "artifacts", command, *rest, "--json"])
+        out = capsys.readouterr().out
+        assert code == 0, (command, out)
+        assert json.loads(out)["status"] == "success", command
+
+
+def test_find_prints_a_table(made, capsys):
+    assert main(["--tenant", "acme", "artifacts", "find"]) == 0
+    out = capsys.readouterr().out
+    assert "first report" in out and "scope" in out and "{" not in out
+
+
+def test_tab_offers_artifact_names_types_and_at_last(made, capsys):
+    def complete(*words: str) -> list[str]:
+        assert main(["_complete", "--tenant", "acme", *words]) == 0
+        return capsys.readouterr().out.split("\n")
+
+    words = complete("artifacts", "get", "")
+    assert {"first report", "second", "work", "@last"} <= set(words)
+    assert "@last-run" not in words
+    assert {"report", "note", "scope", "project", "lake"} <= set(
+        complete("artifacts", "find", "--type", "")
+    )
+    assert {"derived_from", "mentions"} <= set(complete("artifacts", "link", made["a"], ""))
+    assert "@last" in complete("storage", "show", "")
+
+
+def test_types_lists_each_module_s_types(made):
+    with Session("acme") as s:
+        types = {(r["type"], r["module"]) for r in ok(s.dispatch("artifacts.types"))["types"]}
+    assert {("scope", "storage"), ("project", "storage"), ("lake", "storage")} <= types
+    assert {("report", "maker"), ("note", "maker"), ("report", "other")} <= types
+
+
+def test_doctor_prints_each_finding_with_its_fix(made, capsys):
+    with Session("acme") as s:
+        ok(as_(s, "maker", "artifacts.remove", id=made["b"]))
+    assert main(["--tenant", "acme", "artifacts", "doctor"]) == 0
+    out = capsys.readouterr()
+    said = out.out + out.err
+    assert "ARTIFACT_LINKS_BROKEN" in said and f"toft artifacts unlink {made['link']}" in said

@@ -137,6 +137,46 @@ def test_a_run_of_pairs_with_one_known_key_keeps_its_pairs_and_redacts_its_secre
     assert redact("rows=3 password=hunter2 took=1s") == "rows=3 password=<redacted> took=1s"
 
 
+# -- a token known by its shape alone --------------------------------------------------------
+
+# Each token is put together from parts, so no secret scanner takes this file for a leak.
+JWT = "eyJ" + "hbGciOiJIUzI1NiJ9." + "eyJzdWIiOiIxIn0." + "c2lnbmF0dXJlLXNpZ25hdHVyZQ"
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "gh" + "p_" + "a1B2" * 9,  # GitHub: a personal token; gho_ ghu_ ghs_ ghr_ the same way
+        "gh" + "o_" + "Z9y8" * 9,
+        "github" + "_pat_" + "11ABCDEFG0" + "q1W2e3R4t5" * 7,
+        "xo" + "xb-" + "1234567890-" + "AbCdEfGhIjKl",  # Slack: xoxa- xoxp- xoxs- too
+        "xo" + "xp-" + "1234567890-" + "abcdefghij",
+        "AK" + "IA" + "IOSFODNN7" + "EXAMPLE",  # an AWS access key id
+        JWT,
+        "s" + "k-" + "Ab1" * 12,  # an API key in the sk- shape
+        "s" + "k-ant-api03-" + "x9Y" * 10,
+    ],
+)
+def test_a_token_known_by_its_shape_is_redacted_anywhere(token):
+    assert redact(f"use {token} here") == f"use {REDACTED} here"
+    assert redact(token) == REDACTED
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ghp_short",  # too short to be a token
+        "task-1234 and sk-1",
+        "AKIA is a prefix",
+        "eyJ alone, or eyJa.b",
+        "xox-not-slack",
+        "the desk-lamp",
+    ],
+)
+def test_what_only_starts_like_a_token_is_kept(text):
+    assert redact(text) == text
+
+
 # -- values the call was given ----------------------------------------------------------------
 
 

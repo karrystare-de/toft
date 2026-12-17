@@ -1,0 +1,191 @@
+"""The operations only an artifact's module runs: `register`, `rename`, `remove` and
+`set_classification` (a child call from that module; anyone else is NOT_OWNER). They are
+hidden, as a person makes an artifact through its module's own commands."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from toft.artifacts import fields
+from toft.artifacts.base import ID, REPAIR, ArtifactsHandler, Report, change, exists_error, owned
+from toft.artifacts.catalog import MAIN, ArtifactRow, Stage, now
+from toft.artifacts.levels import Levels
+from toft.core.classification import Classification
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.ids import new_id
+from toft.core.params import Params
+from toft.dispatch import Request
+
+# The one module that registers an artifact under an id it gives (the design: a scope's
+# artifact has the scope's id); any other gets a new one.
+ID_GIVER = "storage"
+
+
+@dataclass(frozen=True, kw_only=True)
+class RegisterParams(Params):
+    type: str = field(metadata={"help": "One of the calling module's artifact types."})
+    name: str = field(metadata={"help": "Unique per type among active artifacts, in any case."})
+    made_in: str = field(
+        default=MAIN, metadata={"help": "Where it was made: main, or a project scope's name."}
+    )
+    description: str | None = field(
+        default=None, metadata={"help": "What it is.", "unrecorded": True}
+    )
+    classification: Classification | None = field(
+        default=None, metadata={"help": "How sensitive its data is."}
+    )
+    tags: list[str] | None = field(
+        default=None,
+        metadata={"help": "Tags, as artifacts.tag takes them.", "unrecorded": True},
+    )
+    stage: Stage | None = field(default=None, metadata={"help": "Its first stage, if it has one."})
+    unsorted: bool = field(default=False, metadata={"help": "It waits in the inbox."})
+    id: str | None = field(
+        default=None, metadata={"help": "Use this id (storage: the scope's).", "internal": True}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class IdParams(Params):
+    id: str = field(metadata=ID)
+
+
+@dataclass(frozen=True, kw_only=True)
+class RenameParams(Params):
+    id: str = field(metadata=ID)
+    name: str = field(metadata={"help": "The new name.", "positional": True})
+
+
+@dataclass(frozen=True, kw_only=True)
+class ClassifyParams(Params):
+    id: str = field(metadata=ID)
+    level: Classification | None = field(
+        metadata={"help": "public, internal, confidential or restricted (None clears it)."}
+    )
+
+
+class Register(ArtifactsHandler):
+    """Register an artifact the calling module made (modules only)."""
+
+    name = "artifacts.register"
+    params_cls = RegisterParams
+    hidden = True
+
+    def run(self, levels: Levels, p: RegisterParams, r: Request) -> Report:
+        if r.caller is None:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "NOT_OWNER",
+                "artifacts are registered by the module that makes them",
+                "Make it with its module's operation (e.g. toft storage create NAME); tags, "
+                "descriptions, status and links are open to everyone.",
+            )
+        self.refuse_type(r.caller, p.type)
+        if p.id and r.caller != ID_GIVER:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "NOT_OWNER",
+                f"only {ID_GIVER} registers an artifact under an id it gives, not {r.caller}",
+                "Leave out `id`; register gives the new id.",
+            )
+        name = fields.name(p.name)
+        archived = p.stage == "archived"
+        at = now()
+        row = ArtifactRow(
+            id=p.id or new_id(), type=p.type, module=r.caller, name=name,
+            name_key=fields.name_key(name), made_in=self.made_in(p.made_in),
+            description=fields.description(p.description),
+            tags=tuple(fields.tags(p.tags)) if p.tags is not None else (),
+            classification=p.classification, status="archived" if archived else "active",
+            superseded_by=None, archived_because="chosen" if archived else None, stage=p.stage,
+            prior_stage=None, unsorted=p.unsorted, created_at=at, updated_at=at,
+        )  # fmt: skip
+        cat = self.catalog(levels)
+        if p.id and (there := cat.artifact(p.id)) is not None:
+            owned(there, r.caller)  # registering again is nothing new for its owner
+            return {"id": there.id, "type": there.type, "note": "already registered"}
+        try:
+            cat.add(row)
+        except HandlerError as exc:
+            if exc.code != "CATALOG_DUPLICATE":
+                raise
+            raise exists_error(cat, row.type, row.name) from None
+        return {"id": row.id, "type": row.type, "name": row.name}
+
+    def refuse_type(self, module: str, type_: str) -> None:
+        spec = next((m for m in self.context.dispatcher.modules() if m.name == module), None)
+        types = spec.artifact_types if spec is not None else ()
+        if type_ not in types:
+            raise fields.invalid(
+                f"the {module} module registers no artifact type {fields.shown(type_)}",
+                f"{did_you_mean(type_, types)} Its types: "
+                f"{', '.join(types) or '(none: set ModuleSpec.artifact_types)'}.".lstrip(),
+            )
+
+    def made_in(self, made_in: str) -> str:
+        """`main`, or the id of the project scope named `made_in` (storage tells), whose
+        name a report shows as it is then."""
+        if made_in == MAIN:
+            return MAIN
+        scope = self.context.dispatch("storage.show", scope=made_in).report
+        if scope.get("kind") != "project":
+            raise fields.invalid(
+                f"made_in names a {scope.get('kind')} scope, not a project",
+                "Pass main, or a project scope's name (toft storage list --kind project).",
+            )
+        return str(scope["id"])
+
+
+class Rename(ArtifactsHandler):
+    """Rename an artifact (its module only)."""
+
+    name = "artifacts.rename"
+    params_cls = RenameParams
+    hidden = True
+
+    def run(self, levels: Levels, p: RenameParams, r: Request) -> Report:
+        row = self.changeable(levels, p.id).row
+        owned(row, r.caller)
+        name = fields.name(p.name)
+        change(self.catalog(levels), row, name=name)
+        return {"id": row.id, "from": row.name, "to": name}
+
+
+class Remove(ArtifactsHandler):
+    """Remove an artifact and the links it makes; links to it stay, broken (its module only)."""
+
+    name = "artifacts.remove"
+    params_cls = IdParams
+    hidden = True
+    history_keys = ("id", "broken_links", "removed_links")
+    touches = False
+
+    def run(self, levels: Levels, p: IdParams, r: Request) -> Report:
+        row = self.changeable(levels, p.id).row
+        owned(row, r.caller)
+        cat = self.catalog(levels)
+        with cat.transaction():
+            outgoing = len(cat.links_from(row.id))
+            incoming = len(cat.links_to(row.id))
+            cat.delete(row.id)
+        report: Report = {"id": row.id, "removed_links": outgoing, "broken_links": incoming}
+        if incoming:
+            report["note"] = f"{incoming} link(s) to it are broken now; {REPAIR} drops them"
+        return report
+
+
+class SetClassification(ArtifactsHandler):
+    """Set an artifact's classification (its module only)."""
+
+    name = "artifacts.set_classification"
+    params_cls = ClassifyParams
+    hidden = True
+
+    def run(self, levels: Levels, p: ClassifyParams, r: Request) -> Report:
+        row = self.changeable(levels, p.id).row
+        owned(row, r.caller)
+        change(self.catalog(levels), row, classification=p.level)
+        return {"id": row.id, "classification": p.level}
+
+
+HANDLERS = (Register, Rename, Remove, SetClassification)
