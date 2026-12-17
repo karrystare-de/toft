@@ -249,16 +249,16 @@ _UNSUPPORTED = (1, 50, 87)  # ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED, _INVA
 def _delete_as_it_is(path: Path) -> None:
     """Delete the file (or link) at `path`, read-only or not, its read-only mark unchanged:
     every name of a hard-linked file shares that mark, so the file's other names keep it.
-    It is opened as itself (a link too) and checked to be at `path` before it is deleted.
-    Windows 10 1809 and later, on NTFS; elsewhere an OSError whose winerror is one of
-    `_UNSUPPORTED`."""
+    It is opened as itself (a link too) and checked to be at `path` before it is deleted; a
+    folder is never opened (no backup semantics), so none is deleted (error 5). Windows 10
+    1809 and later, on NTFS; elsewhere an OSError whose winerror is one of `_UNSUPPORTED`."""
     import _winapi
     import ctypes
     from ctypes import wintypes
 
     handle = _winapi.CreateFile(
         str(path), _DELETE | _FILE_READ_ATTRIBUTES, _SHARE_ALL, 0, _winapi.OPEN_EXISTING,
-        _FILE_FLAG_BACKUP_SEMANTICS | _FILE_FLAG_OPEN_REPARSE_POINT, 0,
+        _FILE_FLAG_OPEN_REPARSE_POINT, 0,
     )  # fmt: skip
     try:
         if not _same_path(_final_path(handle), path):
@@ -275,11 +275,12 @@ def _delete_as_it_is(path: Path) -> None:
 
 
 def _delete_read_only(path: Path, refused: PermissionError) -> None:
-    """`_delete_as_it_is(path)`; `refused` again where this Windows can't."""
+    """`_delete_as_it_is(path)`; `refused` again where this Windows can't, or where it was
+    refused for another reason than the read-only mark (a folder, no right to delete)."""
     try:
         _delete_as_it_is(path)
     except OSError as exc:
-        if getattr(exc, "winerror", None) in _UNSUPPORTED:
+        if getattr(exc, "winerror", None) in (*_UNSUPPORTED, 5):  # 5: ERROR_ACCESS_DENIED
             raise refused from None
         raise
 

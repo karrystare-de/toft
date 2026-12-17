@@ -327,6 +327,10 @@ def test_unlink_read_only_too_deletes_a_read_only_file_as_it_is(work, outside):
     path.unlink(read_only_too=True, missing_ok=True)  # gone already: fine
     with pytest.raises(FileNotFoundError):
         path.unlink(read_only_too=True)
+    (work / "empty").mkdir()
+    with pytest.raises(PermissionError):  # unlink deletes no folder, as pathlib's does not
+        scoped(work, "empty").unlink(read_only_too=True)
+    assert (work / "empty").is_dir()
 
 
 def test_a_path_given_to_read_refuses_every_write(work):
