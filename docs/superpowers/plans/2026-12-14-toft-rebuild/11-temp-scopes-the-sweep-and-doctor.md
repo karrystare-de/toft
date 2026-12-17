@@ -8,7 +8,7 @@ lists each finding with the command that fixes it, starting with `storage.doctor
 
 **Blocked by:** 09 Runs and their logs, 10 Scopes and scoped paths
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Temp scopes", "Sessions", "Doctor", "The Dispatcher"
 
