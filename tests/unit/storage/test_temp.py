@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from toft.artifacts import MODULE as ARTIFACTS
 from toft.contracts import ExecutionResult, Status
 from toft.core.config import ModuleConfig
 from toft.core.ids import new_id
@@ -59,7 +60,7 @@ RUNTIMES, PROBE = maker("runtimes"), maker("probe")
 
 def dispatcher(home: Path, store: Any = None, *, archived: bool = False) -> Dispatcher:
     d = Dispatcher(TenantContext.at(home, "acme", archived=archived), {}, store or NullRunStore())
-    for spec in (STORAGE, RUNTIMES, PROBE):
+    for spec in (STORAGE, ARTIFACTS, RUNTIMES, PROBE):
         d.register(spec)
     return d
 

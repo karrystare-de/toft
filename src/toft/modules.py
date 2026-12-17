@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING, Any
 
+from toft.artifacts import MODULE as ARTIFACTS
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import ModuleSpec
 from toft.runs import MODULE as RUNS
@@ -19,7 +20,7 @@ from toft.storage import MODULE as STORAGE
 from toft.tenants import MODULE as TENANTS
 
 # Each managing module's MODULE, as its ticket builds it.
-MANAGING: tuple[ModuleSpec, ...] = (TENANTS, SESSIONS, RUNS, STORAGE)
+MANAGING: tuple[ModuleSpec, ...] = (TENANTS, SESSIONS, RUNS, STORAGE, ARTIFACTS)
 # The plugins main installs with its `main` extra, by module name (package `toft_<name>`).
 FIRST_PARTY: tuple[str, ...] = ()
 

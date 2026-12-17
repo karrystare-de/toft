@@ -16,6 +16,7 @@ import pytest
 
 import toft
 from toft import modules
+from toft.artifacts import MODULE as ARTIFACTS
 from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
 from toft.core.tenant import TenantContext
@@ -79,6 +80,7 @@ def home(create, monkeypatch) -> Path:
     home = create("acme")
     with Dispatcher(TenantContext.at(home, "personal"), {}, NullRunStore()) as own:
         own.register(STORAGE)
+        own.register(ARTIFACTS)
         assert own.dispatch("storage.create", scope="mine").ok
         path = own.dispatch("storage.path", scope="mine", relative="mine.md", write=True).value
         path.write_text("kept from job to job")
