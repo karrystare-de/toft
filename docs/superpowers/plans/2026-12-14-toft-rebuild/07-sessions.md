@@ -9,7 +9,7 @@ personal session reaches no tenant.
 
 **Blocked by:** 06 Tenants and the personal level
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Sessions", "Personal, tenant and global", "Levels"
 
