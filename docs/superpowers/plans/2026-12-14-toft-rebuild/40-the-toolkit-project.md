@@ -60,3 +60,32 @@ own CI on Linux and Windows. It ships with no kits yet: tickets 41 to 44 port th
 - [x] `toolkit/README.md`, `toolkit/tools/README.md`, `toolkit/utils/README.md` and
   `toolkit/template/README.md` say how to add, test and ship a kit, with toft's names, and the
   ticket's status is updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-17, review fixes (standards and spec reviews), on the same branch:
+  - CI: `.github/scripts/ci_changes.py` fetches the base for all three workflows and decides
+    what is toolkit-only with `git diff --no-renames`, so a file moved into `toolkit/` no
+    longer skips the main CI; its tests use real git (a rename, a toolkit-only change, a mixed
+    change, a deletion, a base read back on Windows). `toolkit.yml` also runs for
+    `toolkit-live.yml` and that script, and a test keeps the main CI's list and both
+    workflows' path filters in agreement. Test paths reach pytest through `env`.
+    `changed_items.py` lists renames both ways and lost its dead `tests/conftest.py` entry.
+  - Code: one `.env` reader (`toft_kit.envfile`) for the contract, `kit bundle`, `kit show`,
+    `kit verify` and the README generator; one `Kind` (`toft_kit.kinds`) with its folder and
+    block; the contract takes the block markers from `sync_common.py`; scripts, READMEs and a
+    bundle's `.sha256` are written atomically (`toft_kit.atomic`); every text read, write and
+    text-mode subprocess names its encoding, and `__init__.py` postpones annotations (both
+    checked by a test).
+  - QoL: every `KitError` has a hint, shown under the error and in `--json`, with close names
+    for a misspelt kit, file, mode, target, kind or cache part; `--mode`, `--target` and
+    `--what` are argparse choices; `--json` works after the command.
+  - Names: `runtimes.py`/`RuntimeProvider` became `downloads.py`/`Downloads`
+    (`CachedDownloads`), `Kit.extras` became `Kit.other_files`, the `[tool.kit]` dict is
+    `table`, no one-letter `t`, and nothing but an Environment is called an environment.
+  - Docs: the root README's Status and CI lines, AGENTS.md's reading list, and the toolkit
+    READMEs and generated kit READMEs, which no longer describe the toolkit plugin (ticket 78)
+    as built.
+  - Deferred, noted in tickets 41 to 44: `certs_helper.py`, `s3_fixtures.py` and
+    `live_grpc_server.py`, the `moto` dev dependency, and a cap for teradata's
+    `teradatasql>=20.0`.

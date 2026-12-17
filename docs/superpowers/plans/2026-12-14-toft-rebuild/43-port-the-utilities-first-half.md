@@ -55,3 +55,17 @@ loggrep), the Utilities table of `toolkit/README.md`, the notes in
 - [ ] No `debox` name is left in these folders (user agents and temp-file names included), and
   the toolkit README's Utilities table lists them.
 - [ ] The ticket's status is updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-17, from ticket 40: ticket 40 left out two shared test helpers from debox's
+  `toolkit/tests/`, since no kit used them yet. Port each with the first utility here whose
+  tests import it:
+  - `certs_helper.py` (throwaway CAs and certificates for TLS tests): certexpiry, httptrace,
+    javacheck and keystore;
+  - `s3_fixtures.py` (an in-process S3 built on moto): bucketaudit.
+- It also dropped `moto[iam,s3,sts]>=5,<6` from the toolkit's dev dependency group, which
+  `s3_fixtures.py` and iamwhoami's tests need: add it back (with `uv add --group dev`, and
+  commit `uv.lock`) when porting the first of them. debox's `utils` group (the libraries the
+  utilities' tests run against) is empty in toft for the same reason; add each library with
+  the utility that imports it.
