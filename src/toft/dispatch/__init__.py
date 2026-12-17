@@ -8,6 +8,7 @@ from toft.dispatch.dispatcher import (
     CLI_COMMANDS,
     HISTORY_TEXT_MAX,
     SESSION_CALLER,
+    SESSIONS_MODULE,
     Dispatcher,
     Level,
     NullRunStore,
@@ -15,6 +16,8 @@ from toft.dispatch.dispatcher import (
     RunStore,
     cancelled_run,
     failed_result,
+    refuse_unless_session,
+    refuse_unless_sessions_module,
     tenant_archived,
 )
 from toft.dispatch.doctor import DOCTOR, DoctorNote, is_doctor, notes_of
@@ -40,6 +43,7 @@ __all__ = [
     "DOCTOR",
     "HISTORY_TEXT_MAX",
     "SESSION_CALLER",
+    "SESSIONS_MODULE",
     "SHORTCUT_WORDS",
     "Dispatcher",
     "DoctorNote",
@@ -72,6 +76,8 @@ __all__ = [
     "is_doctor",
     "notes_of",
     "platform_owners",
+    "refuse_unless_session",
+    "refuse_unless_sessions_module",
     "tenant_archived",
     "ticket_params",
 ]

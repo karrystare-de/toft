@@ -163,8 +163,6 @@ def finish(tenant: TenantContext, owner: str) -> Swept:
     """Discard every temp scope of session `owner`, which is gone, holding its lock meanwhile
     and with no time limit: what finishing it needs. SESSION_LIVE, nothing touched, when its
     lock is held, in this process or another."""
-    if temp_locks.held_here(temp_locks.lock_path(tenant, owner)):
-        raise session_live(owner, "this process")
     swept = Swept()
 
     def gone() -> None:
@@ -175,7 +173,8 @@ def finish(tenant: TenantContext, owner: str) -> Swept:
             swept.discard(cat, tenant, [r for r in cat.temps() if r.session_id == owner])
 
     if not _while_gone(tenant, owner, gone):
-        raise session_live(owner, "another process")
+        here = temp_locks.held_here(temp_locks.lock_path(tenant, owner))
+        raise session_live(owner, "this process" if here else "another process")
     return swept
 
 

@@ -92,6 +92,7 @@ MAX_DEPTH = 8  # child dispatch nesting; deeper means a cycle
 SAFETY_TIERS: tuple[str, ...] = get_args(SafetyTier)
 RUNS_IN: tuple[str, ...] = get_args(RunsIn)
 SESSION_CALLER = "session"  # the caller of what a session runs for itself (its temp sweep)
+SESSIONS_MODULE = "sessions"  # the module that records sessions, and finishes the gone ones
 # toft's own commands beside the modules' command groups (`toft completion`, `toft doctor`):
 # a module of one of these names would make every command fail to parse
 CLI_COMMANDS = ("completion", "doctor")
@@ -835,6 +836,31 @@ def failed_result(
     """The result of a call refused before it ran: failed with `error`, under a new run id
     (nothing was recorded under it), or the `run_id` of a run that was stopped."""
     return _failed(run_id or new_id(), operation, error)
+
+
+def refuse_unless_session(request: Request, operation: str, hint: str) -> None:
+    """SESSION_ONLY unless the session itself runs `operation` (`Dispatcher.session_call`):
+    what a session runs for itself (its record, its temp sweep)."""
+    if request.caller != SESSION_CALLER:
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "SESSION_ONLY",
+            f"{operation} is run by the session itself, not for the {request.caller} module",
+            hint,
+        )
+
+
+def refuse_unless_sessions_module(request: Request, operation: str) -> None:
+    """SESSIONS_MODULE_ONLY unless the sessions module runs `operation`: a step of finishing
+    a session whose process is gone."""
+    if request.caller != SESSIONS_MODULE:
+        caller = "the session itself" if request.caller == SESSION_CALLER else request.caller
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "SESSIONS_MODULE_ONLY",
+            f"{operation} runs when the sessions module finishes a session, not for {caller}",
+            "Nothing to do here: finish a session with: toft sessions finish TOKEN",
+        )
 
 
 def cancelled_run(exc: BaseException) -> str | None:

@@ -18,7 +18,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import personal_read_only
 from toft.core.sizes import human_size
-from toft.dispatch import Handler, Level, Outcome, Request
+from toft.dispatch import Handler, Level, Outcome, Request, refuse_unless_sessions_module
 from toft.runs.catalog import (
     INTERRUPTED,
     LIVE,
@@ -438,9 +438,6 @@ class SessionFinishedParams(Params):
     session: str = field(metadata={"help": "The token of the session that was finished."})
 
 
-FINISHER = "sessions"  # the module that finishes sessions: session_finished's one caller
-
-
 class SessionFinished(Handler):
     """End each run a finished session left running, so it shows as interrupted.
 
@@ -457,14 +454,7 @@ class SessionFinished(Handler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: SessionFinishedParams = request.params
-        if request.caller != FINISHER:
-            raise HandlerError(
-                ErrorCategory.PERMISSION,
-                "SESSION_ONLY",
-                f"{self.name} runs when the sessions module finishes a session, not for the "
-                f"{request.caller} module",
-                "Nothing to do here: finish a session with: toft sessions finish TOKEN",
-            )
+        refuse_unless_sessions_module(request, self.name)
         tenant = self.context.tenant
         if tenant.read_only:  # S0, as a gone session's end needs, yet it writes
             raise personal_read_only(tenant.name, self.name)

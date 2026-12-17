@@ -101,17 +101,17 @@ def test_a_session_open_in_another_process_is_session_live(home, tmp_path):
 def test_a_session_never_finishes_itself(home):
     with finisher(home) as d:
         mine = make(d)
-        e = err(finish(d, d.session_id), "SESSION_MISMATCH")
-        assert "itself" in e.message
+        e = err(finish(d, d.session_id), "SESSION_CURRENT")  # the sessions module's code too
+        assert "itself" in e.message and "s.close()" in e.hint
         assert Path(mine["path"]).is_dir()
 
 
 def test_only_the_sessions_module_finishes_a_session(home):
     gone, made = gone_session(home, scopes=1)
     with finisher(home) as d:
-        e = err(finish(d, gone, who="runtimes"), "SESSION_ONLY")
+        e = err(finish(d, gone, who="runtimes"), "SESSIONS_MODULE_ONLY")
         assert "runtimes" in e.message and "toft sessions finish" in e.hint
-        e = err(d.session_call("storage.temp_finish", session=gone), "SESSION_ONLY")
+        e = err(d.session_call("storage.temp_finish", session=gone), "SESSIONS_MODULE_ONLY")
         assert err(d.dispatch("storage.temp_finish", session=gone), "CHILD_ONLY")
     assert Path(made[0]["path"]).is_dir()
 

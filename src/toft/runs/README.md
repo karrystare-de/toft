@@ -98,7 +98,7 @@ and a child process writing to the file descriptor itself, reaches the terminal 
 | `runs.show RUN_ID` | S0 | One run: its params, result, artifacts and child runs as a tree (each level indented). |
 | `runs.log RUN_ID` | S0 | The run's log, with how many bytes it wrote and how many were cut, or a note saying why there is none. |
 | `runs.recent` | S0 | The latest runs, child runs too, with the artifacts they touched (`--top-level` leaves child runs out). What `@last-run` and completion read. |
-| `runs.session_finished` | S0, hidden | Ends each run a finished session left running, so it shows as `interrupted`. Child-only, run by the sessions module as it finishes a session (`SESSION_ONLY` for any other); not a run itself. |
+| `runs.session_finished` | S0, hidden | Ends each run a finished session left running, so it shows as `interrupted`. Child-only, run by the sessions module as it finishes a session (`SESSIONS_MODULE_ONLY` for any other); not a run itself. |
 
 ### Filters of `runs list`
 

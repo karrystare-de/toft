@@ -16,7 +16,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import personal_read_only
 from toft.core.tenant import TenantContext
-from toft.dispatch import SESSION_CALLER, Handler, HandlerContext, Outcome, Request
+from toft.dispatch import Handler, HandlerContext, Outcome, Request, refuse_unless_session
 from toft.sessions import catalog as sessions_catalog  # its `now` is the clock tests set
 from toft.sessions.catalog import Opening, SessionRecord, SessionsCatalog
 from toft.sessions.finish import (
@@ -111,14 +111,12 @@ class _SessionOnly(Handler):
 
     def refuse_others(self, request: Request) -> TenantContext:
         """The session's tenant; SESSION_ONLY for anyone but the session itself."""
-        if request.caller != SESSION_CALLER:
-            raise HandlerError(
-                ErrorCategory.PERMISSION,
-                "SESSION_ONLY",
-                f"{self.name} is run by the session itself",
-                "Nothing to do here: toft.init() records the session. See the open sessions "
-                "with toft.sessions.list(), or in a terminal: toft sessions list",
-            )
+        refuse_unless_session(
+            request,
+            self.name,
+            "Nothing to do here: toft.init() records the session. See the open sessions "
+            "with toft.sessions.list(), or in a terminal: toft sessions list",
+        )
         tenant: TenantContext = self.context.tenant
         _refuse_read_only(tenant, self.name)
         return tenant

@@ -75,6 +75,7 @@ from toft.core.tenant import (
     toft_home,
 )
 from toft.dispatch import (
+    SESSIONS_MODULE,
     SHORTCUT_WORDS,
     Dispatcher,
     ModuleSpec,
@@ -89,7 +90,6 @@ from toft.dispatch import (
 log = logging.getLogger("toft.session")
 SWEEP = "storage.temp_sweep"  # what a session runs when it opens and when it closes
 RESUME = "sessions.resume"  # what a session runs as it opens: finish the one it carries on from
-SESSIONS = "sessions"  # the module that records sessions
 LAST = "@last"  # a token that names the tenant's most recent session
 
 # what `toft.session()` was: removed, there is one way in
@@ -618,7 +618,13 @@ class Session(_Facades):
         if owner is None:
             return choice
         if choice.tenant not in (None, owner):
-            raise token_mismatch(str(resume), owner, choice.tenant)
+            raise tenant_mismatch(
+                f"session {resume}",
+                owner,
+                choice.tenant,
+                f"Leave the tenant out to resume it in {owner} (toft.init(token)), or open a "
+                f'fresh session in {choice.tenant}: toft.init(tenant="{choice.tenant}")',
+            )
         locked = locked_tenant()
         if locked is not None and locked != owner:
             raise token_locked_out(str(resume), owner, locked)
@@ -628,7 +634,7 @@ class Session(_Facades):
         """The tenant whose sessions catalog holds `token` open, read through each tenant's
         `sessions.list` on a read-only Dispatcher, so no catalog is made or changed; None
         when no tenant's does."""
-        spec = next((s for s in self._specs if s.name == SESSIONS), None)
+        spec = next((s for s in self._specs if s.name == SESSIONS_MODULE), None)
         if spec is None:
             return None
         for tenant in read_tenants(self._home):
@@ -786,15 +792,15 @@ def own_context(dispatcher: Dispatcher, fallback: TenantContext) -> TenantContex
     return tenant if isinstance(tenant, TenantContext) else fallback
 
 
-def token_mismatch(token: str, owner: str, named: str) -> HandlerError:
-    """TENANT_MISMATCH: session `token` belongs to `owner`, and the caller named `named`."""
+def tenant_mismatch(what: str, belongs_to: str, wanted: str, hint: str) -> HandlerError:
+    """TENANT_MISMATCH: `what` (a session resumed, a notebook kept in a tenant's folder)
+    belongs to tenant `belongs_to`, and `wanted` was asked for. The one builder of that code:
+    a session never changes tenant."""
     return HandlerError(
         ErrorCategory.PERMISSION,  # as TENANT_LOCKED: it guards the tenant's data
         "TENANT_MISMATCH",
-        f"session {token} belongs to tenant {owner!r}, not {named!r}: a session never "
-        "changes tenant",
-        f"Leave the tenant out to resume it in {owner} (toft.init(token)), or open a fresh "
-        f'session in {named}: toft.init(tenant="{named}")',
+        f"{what} belongs to tenant {belongs_to!r}, not {wanted!r}: a session never changes tenant",
+        hint,
     )
 
 

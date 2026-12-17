@@ -131,10 +131,12 @@ def test_no_history_yet_is_nothing_to_end_and_makes_nothing(d, home):
 def test_only_the_sessions_module_runs_it(d, history):
     run = started(history, OLD)
     e = finished(d, OLD, who="probe").errors[0]
-    assert e.code == "SESSION_ONLY" and "probe" in e.message and "toft sessions finish" in e.hint
+    assert e.code == "SESSIONS_MODULE_ONLY" and "probe" in e.message
+    assert "toft sessions finish" in (e.hint or "")
     e = d.dispatch("runs.session_finished", session=OLD).errors[0]
     assert e.code == "CHILD_ONLY"
-    assert d.session_call("runs.session_finished", session=OLD).errors[0].code == "SESSION_ONLY"
+    refused = d.session_call("runs.session_finished", session=OLD).errors[0]
+    assert refused.code == "SESSIONS_MODULE_ONLY" and "session" in refused.message
     assert statuses(d)[run] == "running"
 
 

@@ -6,11 +6,11 @@
 from __future__ import annotations
 
 from toft.core.config import ModuleConfig
-from toft.dispatch import ModuleSpec, NameSource
+from toft.dispatch import SESSIONS_MODULE, ModuleSpec, NameSource
 from toft.sessions.handlers import HANDLERS
 
 MODULE = ModuleSpec(
-    "sessions",
+    SESSIONS_MODULE,
     ModuleConfig,
     HANDLERS,
     names={"session": NameSource("sessions.list", key="sessions", field="token")},

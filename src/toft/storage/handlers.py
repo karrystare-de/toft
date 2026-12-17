@@ -19,7 +19,13 @@ from toft.core.names import validate_segment
 from toft.core.params import Params
 from toft.core.personal import personal_read_only
 from toft.core.scoped_paths import ScopedPath
-from toft.dispatch import SESSION_CALLER, HandlerContext, Outcome, Request
+from toft.dispatch import (
+    HandlerContext,
+    Outcome,
+    Request,
+    refuse_unless_session,
+    refuse_unless_sessions_module,
+)
 from toft.storage import doctor, projects, registration, scopes, temp, temp_locks, temp_sweep
 from toft.storage.base import StorageHandler
 from toft.storage.catalog import Kind, Status, StorageCatalog, TempRow, read_catalog
@@ -409,9 +415,6 @@ class TempFinishParams(Params):
     session: str = field(metadata={"help": "The session being finished, one that is gone."})
 
 
-FINISHER = "sessions"  # the module that finishes sessions: temp_finish's one caller
-
-
 class _Temp(StorageHandler):
     """Temp scopes, for the modules that need scratch space and the session only (the design,
     "Temp scopes"). A session makes, discards and sweeps its own temp scopes only. The handler
@@ -504,14 +507,12 @@ class TempSweep(_Temp):
 
     def on_handle(self, request: Request) -> Outcome:
         p: TempSweepParams = request.params
-        if request.caller != SESSION_CALLER:
-            raise HandlerError(
-                ErrorCategory.PERMISSION,
-                "SESSION_ONLY",
-                f"the temp sweep runs for the session itself, not for the {request.caller} module",
-                "Nothing to do: a session sweeps when it opens and when it closes. To see what "
-                "stayed, run: toft doctor",
-            )
+        refuse_unless_session(
+            request,
+            self.name,
+            "Nothing to do: a session sweeps when it opens and when it closes. To see what "
+            "stayed, run: toft doctor",
+        )
         self.hold(self.own(p.session))
         swept = temp_sweep.sweep(self.tenant, p.session, p.closing)
         return Outcome(report=swept.report(), warnings=tuple(swept.issues))
@@ -528,21 +529,15 @@ class TempFinish(_Temp):
 
     def on_handle(self, request: Request) -> Outcome:
         p: TempFinishParams = request.params
-        if request.caller != FINISHER:
-            raise HandlerError(
-                ErrorCategory.PERMISSION,
-                "SESSION_ONLY",
-                f"{self.name} runs when the sessions module finishes a session, not for the "
-                f"{request.caller} module",
-                "Nothing to do here: finish a session with: toft sessions finish TOKEN",
-            )
+        refuse_unless_sessions_module(request, self.name)
         mine = self.own(self.context.dispatcher.session_id)
         if check_session(p.session) == mine:
             raise HandlerError(
-                ErrorCategory.PERMISSION,
-                "SESSION_MISMATCH",
+                ErrorCategory.INVALID_INPUT,
+                "SESSION_CURRENT",  # as the sessions module says it
                 f"session {mine} would finish itself",
-                "A session finishes another one, never itself: it ends when it closes (s.close()).",
+                "A session never finishes itself: close it instead (s.close(), or the end of "
+                "its `with` block).",
             )
         self.hold(mine)
         swept = temp_sweep.finish(self.tenant, p.session)

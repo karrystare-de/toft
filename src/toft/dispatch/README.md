@@ -250,6 +250,10 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   result of a call refused before it ran, for a caller that refuses one itself (the session
   does), under a new run id or a stopped run's. A
   handler reads which session it runs in from `self.context.dispatcher.session_id`.
+  Two guards refuse the wrong caller: `refuse_unless_session(request, operation, hint)`
+  (`SESSION_ONLY`, for what a session runs for itself: its record, its temp sweep) and
+  `refuse_unless_sessions_module(request, operation)` (`SESSIONS_MODULE_ONLY`, for a step
+  of finishing a gone session, which only the `sessions` module, `SESSIONS_MODULE`, runs).
 - **Closing.** `close()` closes the executor, then shuts every started handler down, and
   returns what failed (`SHUTDOWN_FAILED`). A closed Dispatcher refuses calls with
   `DISPATCHER_CLOSED`.
