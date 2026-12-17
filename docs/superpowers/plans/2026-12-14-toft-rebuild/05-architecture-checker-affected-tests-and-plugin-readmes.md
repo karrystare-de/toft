@@ -9,7 +9,7 @@ CI fails when one is out of date.
 
 **Blocked by:** 04 The Dispatcher and the handler lifecycle
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Import boundary", "Tests", "Rules every plugin follows"
 
