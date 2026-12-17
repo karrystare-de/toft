@@ -26,9 +26,10 @@
   then goes to the executor that one module provides (`ModuleSpec.executor`) instead of to
   its handler; without one it is refused with NO_EXECUTOR. The executor's module records
   the runs a runtime sends back under the call's run (`record_imported`).
-- Worker mode (`grants=`, inside a runtime, for one ticket): runtime operations run right
-  here, and a child call runs only as the ticket allows (`toft.dispatch.grants`); anything
-  else, an operation with no handler too, is NOT_GRANTED. The only top-level call is the
+- Worker mode (`grants=`, inside a runtime, for one ticket): the Dispatcher asks the
+  ticket's `Grants` where it would ask main's rules (`toft.dispatch.grants`, one object for
+  both). Runtime operations run right here, and a child call runs only as the ticket allows;
+  anything else, an operation with no handler too, is NOT_GRANTED. The only top-level call is the
   ticket's own operation, once: it takes the ticket's run id and caller (its params are
   parsed as main parsed them, its outside paths bound again) and is not recorded here, since
   main records it.
@@ -69,7 +70,6 @@ from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.params import (
     GLOBAL_FLAG_NAMES,
-    Params,
     bind_outside_paths,
     global_flag_clashes,
     parse,
@@ -81,7 +81,7 @@ from toft.core.redact import Scrubber, redact
 from toft.core.tenant import tenant_required, toft_home
 from toft.dispatch.doctor import refuse_unrunnable_doctor
 from toft.dispatch.executor import Executor, RuntimeCall
-from toft.dispatch.grants import Grants, not_granted
+from toft.dispatch.grants import IN_MAIN, CallRules, Grants
 from toft.dispatch.handler import (
     Handler,
     HandlerContext,
@@ -93,7 +93,7 @@ from toft.dispatch.handler import (
     Tenant,
 )
 from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
-from toft.dispatch.planner import Planner, call_of
+from toft.dispatch.planner import Planner
 from toft.dispatch.runlog import Capture, RunLog, capturing
 
 logger = logging.getLogger("toft.dispatch")
@@ -221,7 +221,8 @@ class Dispatcher:
     ) -> None:
         self.tenant = tenant
         self.session_id = session_id or new_id()  # the session's token, or an id of its own
-        self._grants = grants  # worker mode: inside a runtime, for one ticket
+        # what this Dispatcher allows: main's rules, or one ticket's grants (worker mode)
+        self._rules: CallRules = IN_MAIN if grants is None else grants
         self._configs = dict(configs)
         self._store = run_store
         self._executor: Executor | None = None
@@ -433,26 +434,27 @@ class Dispatcher:
         from_cli: bool,
         raw: dict[str, Any],
     ) -> ExecutionResult:
-        grants = self._grants
-        ticket_call = grants is not None and caller is None  # main records this run
-        run_id = grants.run_id if grants is not None and caller is None else new_id()
+        rules = self._rules
+        ticket = rules.ticket_call if caller is None else None  # a runtime's own call
+        ticket_call = ticket is not None  # main records this run, not the runtime
+        run_id = ticket.run_id if ticket is not None else new_id()
         outer = self._frame.get()
         runs = outer.runs if outer else ()
         try:
             cls = self._preflight(operation, depth=len(runs), caller=caller)
-            if grants is not None and ticket_call:
-                grants.take_ticket_call(operation, cls.runs_in)
-                caller = grants.caller  # as main called it: parsed and checked the same
-            elif grants is not None and caller is not None:
-                _granted(grants, cls, caller, operation, None)  # before params: a clearer refusal
+            if ticket is not None:
+                rules.take_ticket_call(operation, cls.runs_in)
+                caller = ticket.caller  # as main called it: parsed and refused the same
+            elif caller is not None:
+                rules.allow(cls.runs_in, caller, operation, None)  # by name: a clearer refusal
             if cls.child_only and caller is None:
                 raise _child_only(cls)
             params = parse(cls.params_cls, raw, from_cli=from_cli, caller=caller)
             params = bind_outside_paths(
                 params, toft_home(), self.tenant.name if self.tenant else ""
             )
-            if grants is not None and not ticket_call and caller is not None:
-                _granted(grants, cls, caller, operation, params)
+            if not ticket_call and caller is not None:
+                rules.allow(cls.runs_in, caller, operation, params)
         except HandlerError as exc:
             return _failed(run_id, operation, exc)
         except Exception as exc:  # a params class's own bug: its message may hold a value
@@ -645,7 +647,7 @@ class Dispatcher:
         return result
 
     def _run(self, cls: type[Handler], request: Request, notes: list[Issue]) -> Outcome:
-        if cls.runs_in == "runtime" and self._grants is None:
+        if cls.runs_in == "runtime" and not self._rules.in_runtime:
             call = RuntimeCall(request, cls, dict(self._configs))
             return self._executor_for_call().execute(call)
         return self._acquire(cls, notes).handle(request)
@@ -695,8 +697,9 @@ class Dispatcher:
 
     def _preflight(self, operation: str, depth: int, caller: str | None) -> type[Handler]:
         """The handler class of `operation`, once nothing refuses the call before it runs."""
-        if self._grants is not None and operation not in self._ops:
-            raise not_granted(caller or self._grants.module, operation)
+        refused = self._rules.unknown(caller, operation) if operation not in self._ops else None
+        if refused is not None:  # a runtime names the caller's plan(), not its ticket's
+            raise refused
         cls = self.handler_for(operation)
         self.refuse_by_tenant(cls)
         if depth > MAX_DEPTH:
@@ -705,13 +708,15 @@ class Dispatcher:
                 f"{operation}: child dispatch nested deeper than {MAX_DEPTH}",
                 "An operation probably calls itself in a cycle: look at its child dispatches.",
             )
-        if cls.runs_in == "runtime" and self._grants is None and self.executor_module() is None:
+        here = self._rules.in_runtime
+        if cls.runs_in == "runtime" and not here and self.executor_module() is None:
             raise _no_executor(cls)
         return cls
 
     def _unknown(self, operation: str) -> HandlerError:
-        if self._grants is not None:  # a runtime has only what the ticket needs
-            return not_granted(self._grants.module, operation)
+        refused = self._rules.unknown(None, operation)
+        if refused is not None:  # a runtime has only what the ticket needs
+            return refused
         module = operation.split(".")[0]
         names = sorted(self._ops)
         ops = [n for n in names if n.split(".")[0] == module]
@@ -1194,22 +1199,6 @@ def _unknown_module(module: str, modules: list[str]) -> HandlerError:
         f"unknown module {module!r}",
         f"{near} Modules: {', '.join(modules) or '(none registered)'}.".lstrip(),
     )
-
-
-def _granted(
-    grants: Grants, cls: type[Handler], caller: str, operation: str, params: Params | None
-) -> None:
-    """Worker mode: refuse a child call the ticket does not allow (NOT_GRANTED). A runtime
-    handler runs only as a granted `child`, and a main-side stand-in only as a granted
-    answer or deferred write. Without params, only the name is checked."""
-    if params is None:
-        if not grants.names(caller, operation):
-            raise not_granted(caller, operation)
-        return
-    call = call_of(caller, operation, params)
-    kind = grants.match(call.module, call.operation, call.params)
-    if (kind == "child") != (cls.runs_in == "runtime"):
-        raise not_granted(caller, operation)
 
 
 def _not_executor(module: str, acting_for: str, holder: str | None) -> HandlerError:

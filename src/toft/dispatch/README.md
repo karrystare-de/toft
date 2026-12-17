@@ -15,7 +15,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `planner.py` | The `Planner` and its `Plan`: what main works out before a runtime call runs, and the `Ticket` it builds. |
 | `connectors.py` | `platform_owners`: which plugin owns a profile's platform. |
 | `wire.py` | `to_json` and `fields_to_json`: params and reports as the JSON values that cross to a runtime (sets sorted, paths as text, an outside path as the text it was given, configs as their fields); the rest is refused with the contracts' own `refuse_not_json`. `fields_from_json` gives them back in the shapes a params or config class declares. |
-| `grants.py` | `Grants`: what one ticket allows inside a runtime (a child, an answer, a deferred write), each deferred grant once. |
+| `grants.py` | `CallRules`, what a Dispatcher asks of the place it runs in: `IN_MAIN` in main, or `Grants`, what one ticket allows inside a runtime (a child, an answer, a deferred write), each deferred grant once. |
 | `_ticketrun.py` | `TicketRun` (private: the worker's and `toft.testing`'s only): one ticket run as a runtime runs it, its main-side operations replaced by stand-ins (`StandIn`); `BufferedRunStore` keeps the runtime's child runs for main. |
 | `apply.py` | `apply_result`: what main does with a runtime's result, once (child runs recorded, then effects in order). |
 | `calls.py` | Main's side of a runtime call, for every executor: its temp scope, its plan and its ticket. |

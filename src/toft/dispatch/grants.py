@@ -1,12 +1,14 @@
 """What a ticket allows inside a runtime.
 
-`Grants` answers one question for the runtime's Dispatcher: may module `caller` run
-`operation` with these params, and how? A runtime operation listed in the ticket's
-`children` runs in the runtime; a main-side read listed in `answers` gets the stored report;
-a main-side write listed in `deferred` becomes an effect main applies after the call.
-Anything else is NOT_GRANTED. Matching is exact on `Call.key()`, except that a deferred
-`storage.write_file` may be granted for a folder (`path_under`), and that params a defer
-allocated (`allocate=`) are main's: they take the allocated ids, whatever the runtime passes.
+A Dispatcher asks one object what it allows: `IN_MAIN` in main, where every registered
+operation runs as asked, or a ticket's `Grants` in a runtime (worker mode). `Grants` answers
+one question: may module `caller` run `operation` with these params, and how? A runtime
+operation listed in the ticket's `children` runs in the runtime; a main-side read listed in
+`answers` gets the stored report; a main-side write listed in `deferred` becomes an effect
+main applies after the call. Anything else is NOT_GRANTED. Matching is exact on
+`Call.key()`, except that a deferred `storage.write_file` may be granted for a folder
+(`path_under`), and that params a defer allocated (`allocate=`) are main's: they take the
+allocated ids, whatever the runtime passes.
 
 Deferred grants are single use: each allows one effect, and a folder grant one per file.
 Two identical defers in a plan are two grants, so they allow two identical writes. `use`
@@ -23,16 +25,17 @@ import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from toft.contracts import Answer, Call, DeferredGrant, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import Params
 from toft.core.paths import same_name_key
 from toft.core.scoped_paths import relative_parts
-from toft.dispatch.planner import FOLDER_WRITE
+from toft.dispatch.planner import FOLDER_WRITE, call_of
 
 GrantKind = Literal["child", "answer", "deferred"]
-_LOOSE = ("path", "from_file", "staged")  # the params a folder grant checks itself
+_LOOSE = ("path", "from_file", "staged")  # the params a folder grant matches by its own rule
 
 
 def not_granted(module: str, operation: str) -> HandlerError:
@@ -77,6 +80,58 @@ def file_key(path: Any, folder: str) -> str | None:
 
 
 @dataclass(frozen=True)
+class TicketCall:
+    """The one top-level call a runtime runs: its ticket's run id and the caller main had."""
+
+    run_id: str
+    caller: str | None
+
+
+class CallRules(Protocol):
+    """What a Dispatcher asks of the place it runs in (`IN_MAIN`, or a ticket's `Grants`)."""
+
+    @property
+    def in_runtime(self) -> bool:
+        """Runtime operations run right here, not through an executor."""
+        ...
+
+    @property
+    def ticket_call(self) -> TicketCall | None:
+        """The one top-level call allowed, when only one is."""
+        ...
+
+    def take_ticket_call(self, operation: str, runs_in: str) -> None: ...
+
+    def allow(self, runs_in: str, caller: str, operation: str, params: Params | None) -> None:
+        """Refuse a child call (NOT_GRANTED); `params` None: by its name only."""
+        ...
+
+    def unknown(self, caller: str | None, operation: str) -> HandlerError | None:
+        """The refusal of an operation with no handler, when it is not UNKNOWN_OPERATION."""
+        ...
+
+
+class _InMain:
+    """Main's rules: every registered operation runs as asked, a runtime one through the
+    executor, and an unknown one is UNKNOWN_OPERATION."""
+
+    in_runtime = False
+    ticket_call: TicketCall | None = None
+
+    def take_ticket_call(self, operation: str, runs_in: str) -> None:
+        pass  # main has no ticket: never asked, since ticket_call is None
+
+    def allow(self, runs_in: str, caller: str, operation: str, params: Params | None) -> None:
+        pass
+
+    def unknown(self, caller: str | None, operation: str) -> HandlerError | None:
+        return None
+
+
+IN_MAIN: CallRules = _InMain()
+
+
+@dataclass(frozen=True)
 class _Slot:
     grant: DeferredGrant
     mark: tuple[int, str]  # (the grant's place in the ticket, the file of a folder grant)
@@ -93,8 +148,9 @@ class Grants:
     deferred: tuple[DeferredGrant, ...] = ()  # in plan order: exact and `path_under` grants
     named: frozenset[tuple[str, str]] = frozenset()  # (module, operation) of every grant
     _used: set[tuple[int, str]] = field(default_factory=set, init=False, compare=False)
-    _ran: list[str] = field(default_factory=list, init=False, compare=False)
+    _ticket_taken: list[str] = field(default_factory=list, init=False, compare=False)
     _taking: threading.Lock = field(default_factory=threading.Lock, init=False, compare=False)
+    in_runtime = True  # CallRules: runtime operations run right here
 
     @classmethod
     def from_ticket(cls, ticket: Ticket) -> Grants:
@@ -125,79 +181,102 @@ class Grants:
         """The module of the ticket's own operation."""
         return self.operation.split(".")[0]
 
+    @property
+    def ticket_call(self) -> TicketCall:
+        return TicketCall(self.run_id, self.caller)
+
+    def unknown(self, caller: str | None, operation: str) -> HandlerError:
+        """A runtime has only what the ticket needs: an operation with no handler is
+        NOT_GRANTED too, never UNKNOWN_OPERATION."""
+        return not_granted(caller or self.module, operation)
+
+    def allow(self, runs_in: str, caller: str, operation: str, params: Params | None) -> None:
+        """Refuse a child call the ticket does not allow (NOT_GRANTED): a runtime handler
+        runs only as a granted `child`, and a main-side stand-in only as a granted answer or
+        deferred write. Without params (before they are parsed), by its name only."""
+        if params is None:
+            if not self.plans_operation(caller, operation):
+                raise not_granted(caller, operation)
+            return
+        kind = self.match(call_of(caller, operation, params))
+        if (kind == "child") != (runs_in == "runtime"):
+            raise not_granted(caller, operation)
+
     def take_ticket_call(self, operation: str, runs_in: str) -> None:
         """Allow the one top-level call a runtime runs: the ticket's own runtime operation,
         once. Anything else is NOT_GRANTED, a second run of it too: a ticket is single use."""
         if operation != self.operation or runs_in != "runtime":
             raise not_granted(self.module, operation)
         with self._taking:
-            if self._ran:
+            if self._ticket_taken:
                 raise HandlerError(
                     ErrorCategory.PERMISSION,
                     "NOT_GRANTED",
                     f"{operation} already ran with this ticket, which runs once",
                     "A ticket is single use: plan the call again in main for a new one.",
                 )
-            self._ran.append(operation)
+            self._ticket_taken.append(operation)
 
-    def names(self, caller: str, operation: str) -> bool:
+    def plans_operation(self, caller: str, operation: str) -> bool:
         """Whether any grant is for `operation` called by `caller` (before params count)."""
         return (caller, operation) in self.named
 
-    def match(self, caller: str, operation: str, params: Mapping[str, Any]) -> GrantKind:
-        """How the call may run; raises NOT_GRANTED. `params` are `call_of(...).params`."""
-        return self.find(caller, operation, params)[0]
+    def match(self, call: Call) -> GrantKind:
+        """How `call` (as `call_of` gives it) may run; raises NOT_GRANTED."""
+        return self.find(call)[0]
 
-    def find(
-        self, caller: str, operation: str, params: Mapping[str, Any]
-    ) -> tuple[GrantKind, Call | Answer | DeferredGrant]:
-        """The grant that allows the call, with its kind; raises NOT_GRANTED, also for a
+    def find(self, call: Call) -> tuple[GrantKind, Call | Answer | DeferredGrant]:
+        """The grant that allows `call`, with its kind; raises NOT_GRANTED, also for a
         deferred grant already used. Takes nothing: `use` does."""
-        key = Call(caller, operation, params).key()
+        key = call.key()
         if key in self.children:
             return "child", self.children[key]
         if key in self.answers:
             return "answer", self.answers[key]
-        return "deferred", self._free(caller, operation, params).grant
+        return "deferred", self._free(call).grant
 
-    def use(self, caller: str, operation: str, params: Mapping[str, Any]) -> DeferredGrant:
+    def use(self, call: Call) -> DeferredGrant:
         """Take the deferred grant that allows this write, so it allows no second one. The
-        effect is `{**params, **grant.ids}`: allocated params take main's ids. Raises
+        effect is `{**call.params, **grant.ids}`: allocated params take main's ids. Raises
         NOT_GRANTED."""
         with self._taking:  # from the look to the mark: no other thread takes it between
-            slot = self._free(caller, operation, params)
+            slot = self._free(call)
             self._used.add(slot.mark)
         return slot.grant
 
-    def _free(self, caller: str, operation: str, params: Mapping[str, Any]) -> _Slot:
-        slots = self._slots(caller, operation, params)
+    def _free(self, call: Call) -> _Slot:
+        slots = self._slots(call)
         for slot in slots:
             if slot.mark not in self._used:
                 return slot
-        raise already_used(caller, operation) if slots else not_granted(caller, operation)
+        if slots:
+            raise already_used(call.module, call.operation)
+        raise not_granted(call.module, call.operation)
 
-    def _slots(self, caller: str, operation: str, params: Mapping[str, Any]) -> list[_Slot]:
+    def _slots(self, call: Call) -> list[_Slot]:
         """Every deferred grant that allows the write, used or not, in plan order."""
         slots = []
         for place, grant in enumerate(self.deferred):
-            filled = {**params, **grant.ids}  # allocated params are main's
-            if grant.path_under is None:
-                if Call(caller, operation, filled).key() == grant.call.key():
+            filled = Call(call.module, call.operation, {**call.params, **grant.ids})
+            if grant.path_under is None:  # allocated params are main's
+                if filled.key() == grant.call.key():
                     slots.append(_Slot(grant, (place, "")))
-            elif (file := self._in_folder(grant, caller, operation, filled)) is not None:
+            elif (file := self._in_folder(grant, filled)) is not None:
                 slots.append(_Slot(grant, (place, file)))
         return slots
 
-    def _in_folder(
-        self, grant: DeferredGrant, caller: str, operation: str, params: Mapping[str, Any]
-    ) -> str | None:
-        """The key of the file this write names inside the grant's folder (`file_key`), or
-        None when the grant does not allow it."""
-        planned = grant.call
-        if (caller, operation) != (planned.module, planned.operation) or operation != FOLDER_WRITE:
+    def _in_folder(self, grant: DeferredGrant, call: Call) -> str | None:
+        """The key of the file `call` writes inside the grant's folder (`file_key`), or None
+        when the grant does not allow it."""
+        planned, params = grant.call, call.params
+        if (call.module, call.operation) != (planned.module, planned.operation):
             return None
-        rest = {k: v for k, v in params.items() if k not in _LOOSE}
-        if Call(caller, operation, rest).key() != Call(caller, operation, _fixed(planned)).key():
+        if call.operation != FOLDER_WRITE:
+            return None
+        rest = Call(
+            call.module, call.operation, {k: v for k, v in params.items() if k not in _LOOSE}
+        )
+        if rest.key() != Call(call.module, call.operation, _fixed(planned)).key():
             return None
         sources = [params[k] for k in ("from_file", "staged") if params.get(k) is not None]
         if not all(self._staged(source) for source in sources):

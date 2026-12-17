@@ -94,7 +94,7 @@ def _apply(context: HandlerContext, grants: Grants, effect: Effect) -> Execution
     yet; a refusal is a failed result naming the effect's operation."""
     call = effect.call
     try:
-        grant = grants.use(call.module, call.operation, call.params)
+        grant = grants.use(call)
         if effect.value_file is not None:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,

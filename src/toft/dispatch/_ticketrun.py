@@ -20,7 +20,7 @@ import dataclasses
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, NotRequired, TypedDict
 
 from toft.contracts import Call, Effect, ExecutionResult, Issue, RuntimeResult, Status, Ticket
 from toft.core.config import ModuleConfig
@@ -46,6 +46,23 @@ class StandIn(Handler):
         return type(self).answer(self.context, request)
 
 
+class RunRecord(TypedDict):
+    """One run a runtime sends back in its result's `child_runs` (`BufferedRunStore`)."""
+
+    run_id: str
+    operation: str
+    module: str
+    safety_tier: str
+    caller: str | None
+    parent_run_id: str | None
+    params: dict[str, Any]  # sanitized, as JSON values
+    status: str  # running, then a result's status or cancelled
+    result: dict[str, Any] | None  # the ExecutionResult as JSON, once it finished
+    reason: NotRequired[str]  # why it was cancelled
+    started_at: str  # ISO 8601 with the zone, by the runtime's clock
+    finished_at: str | None
+
+
 class BufferedRunStore:
     """Run history inside a runtime: kept in memory and sent back in the result, where main
     records it under the call's run (`Dispatcher.record_imported`).
@@ -60,38 +77,41 @@ class BufferedRunStore:
     max_log_bytes = 0
 
     def __init__(self) -> None:
-        self._runs: dict[str, dict[str, Any]] = {}
+        self._runs: dict[str, RunRecord] = {}
 
     def started(self, run: RunStart) -> None:
-        self._runs[run.run_id] = {
-            "run_id": run.run_id,
-            "operation": run.operation,
-            "module": run.module,
-            "safety_tier": run.safety_tier,
-            "caller": run.caller,
-            "parent_run_id": run.parent_run_id,
-            "params": to_json(run.params, f"the params of {run.operation}"),
-            "status": "running",
-            "result": None,
-            "started_at": _stamp(run.started_at),
-            "finished_at": None,
-        }
+        self._runs[run.run_id] = RunRecord(
+            run_id=run.run_id,
+            operation=run.operation,
+            module=run.module,
+            safety_tier=run.safety_tier,
+            caller=run.caller,
+            parent_run_id=run.parent_run_id,
+            params=to_json(run.params, f"the params of {run.operation}"),
+            status="running",
+            result=None,
+            started_at=_stamp(run.started_at),
+            finished_at=None,
+        )
 
     def finished(
         self, result: ExecutionResult, *, log: RunLog | None = None, at: datetime | None = None
     ) -> None:
-        sent = to_json(result.to_dict(), f"the result of {result.operation}")
-        self._runs[result.run_id].update(
-            status=result.status.value, result=sent, finished_at=_stamp(at)
-        )
+        record = self._runs[result.run_id]
+        record["status"] = result.status.value
+        record["result"] = to_json(result.to_dict(), f"the result of {result.operation}")
+        record["finished_at"] = _stamp(at)
 
     def cancelled(
         self, run_id: str, reason: str, *, log: RunLog | None = None, at: datetime | None = None
     ) -> None:
-        self._runs[run_id].update(status="cancelled", reason=reason, finished_at=_stamp(at))
+        record = self._runs[run_id]
+        record["status"] = "cancelled"
+        record["reason"] = reason
+        record["finished_at"] = _stamp(at)
 
-    def records(self) -> tuple[dict[str, Any], ...]:
-        return tuple(dict(r) for r in self._runs.values())
+    def records(self) -> tuple[RunRecord, ...]:
+        return tuple(RunRecord(**r) for r in self._runs.values())  # copies
 
 
 def _texts(value: Any) -> list[str]:
@@ -224,7 +244,7 @@ class TicketRun:
         if caller is None:  # the Dispatcher refuses this first; never answer a top-level call
             raise not_granted(self._grants.module, request.operation)
         call = call_of(caller, request.operation, request.params)
-        kind, grant = self._grants.find(call.module, call.operation, call.params)
+        kind, grant = self._grants.find(call)
         if kind == "answer":
             if grant.secret:  # each of its texts is redacted from every result sent back
                 for text in _texts(grant.report):
@@ -241,7 +261,7 @@ class TicketRun:
                 "Write the data into the call's temp folder (context.tenant.temp) and pass "
                 "its path as `staged` (or `from_file`) instead of a value.",
             )
-        used = self._grants.use(call.module, call.operation, call.params)
+        used = self._grants.use(call)
         params = {**call.params, **used.ids}  # allocated params carry main's ids
         self._effects.append(Effect(Call(call.module, call.operation, params)))
         return Outcome(report={"deferred": True, **used.ids})
