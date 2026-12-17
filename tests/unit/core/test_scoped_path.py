@@ -507,3 +507,64 @@ def test_a_device_or_long_form_of_a_path_in_another_tenant_is_refused(home, pref
 def test_relative_parts_are_the_names_of_a_path_inside_a_scope():
     assert relative_parts("a\\b//./c/") == ("a", "b", "c")
     assert relative_parts("") == ()
+
+
+# the review's rel.py: each spelling is refused, without echoing it, or is one name inside the
+# scope, in composed form; a look-alike of a refused name is a name like any other
+REL_REFUSED = {
+    "a/..\\..": "PATH_OUTSIDE_SCOPE",
+    "C:": "PATH_OUTSIDE_SCOPE",
+    "c:x": "PATH_OUTSIDE_SCOPE",
+    "\\\\?\\UNC\\h\\s": "PATH_OUTSIDE_SCOPE",
+    "CON": "INVALID_NAME",
+    "con.txt": "INVALID_NAME",
+    "nul .txt": "INVALID_NAME",
+    "COM\u00b9": "INVALID_NAME",
+    "LPT\u00b3.log": "INVALID_NAME",
+    "a.txt:secret": "INVALID_NAME",
+    "a.txt::$DATA": "INVALID_NAME",
+    "a ": "INVALID_NAME",
+    "CONIN$": "INVALID_NAME",
+    "clock$": "INVALID_NAME",
+    ".\u200b.": "INVALID_NAME",
+}
+REL_SERVED = {
+    "\u2025": "\u2025",
+    "\uff0e\uff0e": "\uff0e\uff0e",
+    "a\u2215b": "a\u2215b",
+    "PROGRA~1": "PROGRA~1",
+    "con\u200b": "con\u200b",
+    " a": " a",
+    "a\u3000": "a\u3000",
+    "\u212a": "K",  # the Kelvin sign is K, composed
+    "a\u0338": "a\u0338",
+    "..\u200b": "..\u200b",
+    "\u0130": "\u0130",
+    "e\u0301": "\u00e9",
+    "a\u2024": "a\u2024",
+    "\u2024\u2024": "\u2024\u2024",
+    "x\ufe52": "x\ufe52",
+    "\uff1a": "\uff1a",
+    "\u2236": "\u2236",
+    "a\u037e": "a;",  # the Greek question mark is ;, composed
+    "\uff3c": "\uff3c",
+    "\u00a5": "\u00a5",
+    "\u20a9": "\u20a9",
+    "AUX\u3002txt": "AUX\u3002txt",
+}
+
+
+@pytest.mark.parametrize(("given", "code"), REL_REFUSED.items())
+def test_the_review_s_refused_spellings_are_refused_without_echoing_them(given, code):
+    fixed_hint = refused(code, relative_parts, "CON" if code == "INVALID_NAME" else "..").hint
+    e = refused(code, relative_parts, given)
+    assert not echoes(given, HandlerError(e.category, e.code, e.message, ""))
+    assert e.hint == fixed_hint  # the hint states the rule, the same for every name
+
+
+@pytest.mark.parametrize(("given", "name"), REL_SERVED.items())
+def test_the_review_s_served_spellings_are_one_composed_name(work, given, name):
+    assert relative_parts(given) == (name,)
+    scoped(work, given).write_bytes(b"kept")
+    assert scoped(work, name).read_bytes() == b"kept"
+    assert name in os.listdir(work)  # one name, in the scope's own folder
