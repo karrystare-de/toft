@@ -1107,4 +1107,58 @@ UTIL_NOTES: dict[str, list[str]] = {
         "The government moves days each year (bridge days and make-up Saturdays). Put them in"
         " `WORKDAYS_EXTRA_OFF` and `WORKDAYS_EXTRA_WORK`; it warns while both are empty.",
     ],
+    "parquetmeta": [
+        "**Reads only the footers,** so it is quick even on large files and on a glob of many.",
+        "**Flags:** many tiny files (compact them), small or uneven row groups, uncompressed "
+        "columns, and columns without statistics (engines cannot skip row groups for them).",
+    ],
+    "pdftools": [
+        "Pages are counted from 1, and lists keep your order: `--pages 3,1-2,10-` puts page 3"
+        " first. `rotate` turns clockwise.",
+        "`text` reads the text layer only; a scanned PDF has none and needs OCR, which it"
+        " warns about. `tables` finds tables drawn with lines best.",
+        "Protected files open with `PDFTOOLS_PASSWORD`; outputs are written without protection.",
+    ],
+    "peek": [
+        "**Nothing leaves the machine.** The file is read locally by DuckDB; only what you see "
+        "on screen is produced.",
+        "**Old Vietnamese or Windows exports:** pass `--encoding cp1258` (Vietnamese Windows), "
+        "`--encoding latin-1` or `--encoding utf-16`. Any codec Python knows works; the file is "
+        "converted to UTF-8 in a temporary folder first.",
+        "**Big files:** the row count reads the whole file, but nothing is loaded into memory "
+        "at once; Parquet counts come from its metadata and are instant.",
+        "**Reusing the CSV options:** the sniffed delimiter, quote and header are printed and "
+        "are in `--json` (`csv_options`), ready for a loader or `read_csv` call.",
+        "**Excel:** formulas show their last saved values. Old `.xls` files are not read; save "
+        "them as `.xlsx` first.",
+    ],
+    "piiscan": [
+        "**What it looks for:** e-mails, Vietnamese mobile numbers, CCCD and CMND numbers, "
+        "tax codes (MST, check digit tested), card numbers (Luhn tested), and column names "
+        "such as ho_ten, dia_chi or ngay_sinh.",
+        "**Examples are masked** (`a***@corp.vn`), so the report can go into a ticket. Exit 1 "
+        "means something was found, which suits a pre-share check in a script.",
+    ],
+    "sample": [
+        "**Repeatable:** the same `--seed` gives the same rows on any machine; rows keep their "
+        "order from the file.",
+        "**Stratified with `--by`:** each value keeps its share, and a group too small for its "
+        "share still keeps one row.",
+    ],
+    "schemainfer": [
+        "**Reads a sample and writes CREATE TABLE** for Oracle, PostgreSQL, SQL Server, MySQL "
+        "or Spark. Lengths are rounded up, and NOT NULL is only added when no null was seen.",
+        "**Check the DDL before running it:** a sample can miss rare long values or nulls.",
+    ],
+    "splitfile": [
+        "**Header in every part;** quoted fields with line breaks stay in one row.",
+        "**`--by` values become file names,** cleaned to letters, digits, `.`, `-` and `_`; "
+        "two values that clean to the same name get `~2`. Parts keep the input encoding.",
+    ],
+    "xmltable": [
+        "**Path rules** are relative to the row: `Amt`, `@Ccy`, `Amt/@Ccy`, "
+        "`Party[@role='payer']/Nm`. Namespaces need no prefix.",
+        "**Streams the file** and frees each row once written, so large statements fit in "
+        "memory. External entities are never fetched.",
+    ],
 }
