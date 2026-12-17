@@ -57,3 +57,11 @@ def did_you_mean(name: str, names: Iterable[str]) -> str:
     """`Did you mean `table`?` for the name closest to `name`, or "" when none is close."""
     near = difflib.get_close_matches(name, list(names), n=1)
     return f"Did you mean `{near[0]}`?" if near else ""
+
+
+def with_names(what: str, name: str, names: Iterable[str], kind: str = "Names") -> str:
+    """`what`, then the closest of `names` to `name`, then every one of them under `kind`:
+    `s has no 'dmeo'. Did you mean `demo`? Command groups: demo, sessions.`"""
+    names = sorted(names)
+    near = did_you_mean(name, names)
+    return " ".join(part for part in (what, near, f"{kind}: {', '.join(names)}.") if part)

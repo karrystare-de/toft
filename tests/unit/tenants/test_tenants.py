@@ -171,6 +171,45 @@ def test_list_marks_the_tenant_toft_would_take(tenants, create, monkeypatch):
     assert current(tenants) == ["personal"]
 
 
+def test_toft_tenant_holds_the_tenant_commands_to_its_tenant_and_personal(
+    tenants, create, monkeypatch
+):
+    create("acme", "beta")
+    monkeypatch.setenv("TOFT_TENANT", "acme")
+    listed = ok(tenants.dispatch("tenant.list"))["tenants"]
+    assert [t["name"] for t in listed] == ["personal", "acme"]
+    assert ok(tenants.dispatch("tenant.show", name="personal"))["name"] == "personal"
+    assert ok(tenants.dispatch("tenant.archive", name="acme"))["status"] == "archived"
+    assert ok(tenants.dispatch("tenant.unarchive", name="acme"))["status"] == "active"
+    calls = [
+        ("tenant.show", {"name": "beta"}),
+        ("tenant.show", {"name": "nope"}),  # unknown or not: no name leaks out
+        ("tenant.archive", {"name": "beta"}),
+        ("tenant.unarchive", {"name": "beta"}),
+        ("tenant.create", {"name": "gamma"}),
+    ]
+    for operation, params in calls:
+        e = err(tenants.dispatch(operation, **params))
+        assert (e.code, e.category) == ("TENANT_LOCKED", ErrorCategory.PERMISSION), operation
+        assert "'acme'" in e.message and "unset TOFT_TENANT" in e.hint
+        assert "beta" not in e.message + e.hint.replace(params["name"], "")
+    assert sorted(stored(toft_home())) == ["acme", "beta", "personal"]  # gamma: not made
+
+
+def test_toft_tenant_may_name_a_tenant_to_create(tenants, monkeypatch):
+    monkeypatch.setenv("TOFT_TENANT", "acme")
+    assert ok(tenants.dispatch("tenant.create", name="acme"))["name"] == "acme"
+    assert err(tenants.dispatch("tenant.create", name="acme")).code == "TENANT_EXISTS"
+
+
+def test_a_toft_tenant_that_breaks_the_name_rule_is_not_repeated(tenants, create, monkeypatch):
+    create("acme")
+    monkeypatch.setenv("TOFT_TENANT", "Bad Name!")
+    e = err(tenants.dispatch("tenant.show", name="acme"))
+    assert e.code == "TENANT_LOCKED" and "Bad Name!" not in e.message + e.hint
+    assert [t["name"] for t in ok(tenants.dispatch("tenant.list"))["tenants"]] == ["personal"]
+
+
 def test_show_gives_one_tenant(tenants):
     home = toft_home()
     ok(tenants.dispatch("tenant.create", name="acme", display_name="Acme Corp"))

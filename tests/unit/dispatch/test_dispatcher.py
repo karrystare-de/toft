@@ -21,6 +21,7 @@ from toft.dispatch import (
     Outcome,
     Request,
     Tenant,
+    cancelled_run,
 )
 
 SEEN: list[Request] = []
@@ -489,7 +490,7 @@ def test_a_failing_run_store_never_fails_the_run_and_says_so(tenant, store):
 
 
 def test_a_busy_run_history_says_another_process_holds_it(tenant, store):
-    def busy(**run):
+    def busy(run):
         raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "busy", "wait")
 
     store.started = busy
@@ -500,11 +501,11 @@ def test_a_busy_run_history_says_another_process_holds_it(tenant, store):
 def test_finishing_a_run_is_tried_twice(tenant, store):
     finished = store.finished
 
-    def flaky(result):
+    def flaky(result, **log):
         if store.events[-1][0] != "retry":
             store.events.append(("retry",))
             raise OSError("blip")
-        finished(result)
+        finished(result, **log)
 
     store.finished = flaky
     res = make(tenant, store).dispatch("a.echo", name="x")
@@ -524,9 +525,22 @@ def test_a_call_stopped_with_ctrl_c_is_recorded_as_cancelled(tenant, store):
 
     d = make(tenant, store)
     d.register(ModuleSpec("c", ModuleConfig, (Stop,)))
-    with pytest.raises(KeyboardInterrupt):
+    with pytest.raises(KeyboardInterrupt) as e:
         d.dispatch("c.stop")
     assert store.events[-1][0] == "cancelled" and store.events[-1][2] == "KeyboardInterrupt"
+    assert cancelled_run(e.value) == store.events[-1][1]  # the CLI reports that run
+    assert cancelled_run(KeyboardInterrupt()) is None
+
+
+def test_a_cancelled_child_names_its_outermost_run(tenant, store, monkeypatch):
+    def stop(self, request):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Child, "on_handle", stop)
+    with pytest.raises(KeyboardInterrupt) as e:
+        family(tenant, store).dispatch("a.parent")
+    started = [event[1] for event in store.events if event[0] == "started"]
+    assert len(started) == 2 and cancelled_run(e.value) == started[0]  # the parent's
 
 
 # -- child dispatch ---------------------------------------------------------------------

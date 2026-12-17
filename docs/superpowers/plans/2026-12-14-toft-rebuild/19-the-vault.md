@@ -83,3 +83,21 @@ inline executor
 - [ ] Profile names complete from the artifacts and take `@last`; `--platform` completes from
       the registered platforms; every command takes `--json`; the vault README explains
       profiles, environments, export and import; ticket 19 is `Status: done`, criteria ticked.
+
+## Comments
+
+- 2026-12-17, from ticket 08's review: the CLI completes and prompts names through
+  `ModuleSpec.names`, a `NameSource(operation, key, field, where)` whose operation runs with
+  no params. Profile names will need params (`artifacts.find` with `type="profile"`, say),
+  which `NameSource` cannot pass yet: give it a `params` mapping, passed to that operation,
+  when this ticket makes profile names complete (or give the vault a list operation that
+  needs none).
+- 2026-12-17, from ticket 09's review: a secret the vault resolves is in no param, so run
+  history can't know it. `vault.secret`, and anything else here that reads a secret from the
+  keyring, must call `self.context.mark_secret(value)` on every secret it resolves, before it
+  returns it: the call's log, its runs' errors and the text in their params are then redacted
+  of it, so a caller that prints or raises it leaves no trace. Ticket 09's test does this with
+  a fake vault child (`tests/unit/dispatch/test_run_history.py`). For SECRET_IN_SETTINGS,
+  `toft.core.params.SECRET_KEY` is now `toft.core.redact.SECRET_NAME`, matched whole
+  (`is_secret_name`): `PGPASSWORD`, `client_secret`, `sig` and `auth` name secrets too, while
+  `token_url` and `keyspace` don't.

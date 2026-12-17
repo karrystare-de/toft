@@ -17,7 +17,7 @@ toft.init()  # the only employer tenant (here acme); or toft.init(tenant="acme")
 toft.use(environment="dev")
 now = toft.current()
 print(now.tenant, now.environment, len(now.token), now.jobs)
-for row in toft.sessions.list().report["sessions"]:
+for row in toft.sessions.list():
     print(row["tenant"], row["environment"], row["notebook"], row["current"])
 ```
 
@@ -48,16 +48,24 @@ the block raises: its handlers shut down and its record says `closed`.
 import toft
 
 with toft.init(tenant="acme") as s:
-    print(s.current().tenant, s.sessions.list().report["sessions"][0]["current"])
+    print(s.current().tenant, s.sessions.list()[0]["current"])
 ```
 
 ```text
 acme True
 ```
 
-A facade method (`s.sessions.list()`) returns the call's `ExecutionResult`, and a failure
-raises its error with its code, message and hint. `s.dispatch("sessions.list")` returns the
-result without raising. (Ticket 08 gives the facades real signatures and tables.)
+A facade method (`s.sessions.list()`) has a real keyword-only signature and returns `Rows`
+(a list of records) or an `Item` (one), which show as tables in a notebook and turn into
+Arrow; a failure raises `OperationError` with its code, message and hint (see
+[the api README](../api/README.md)). `s.run("sessions.list")` does the same by name, and
+`s.dispatch("sessions.list")` returns the call's `ExecutionResult` without raising. The
+tenant commands have no facade: they run only without a tenant, from a terminal
+(`toft tenant list`).
+
+From a terminal, `toft sessions list` shows the open sessions. A CLI command runs in a
+session of its own that records nothing of itself (no token, never resumed:
+`Session(record=False)`), so it is not in that list.
 
 ## The tenant
 
@@ -164,6 +172,7 @@ The session records itself through hidden, child-only operations that only the s
 (`Dispatcher.session_call`, caller `session`); from anywhere else they are `CHILD_ONLY` or
 `SESSION_ONLY`. They are `S0`, as they change only the session's own record, so a session in
 an archived tenant records itself too; they never write personal from a tenant session.
+They are not runs (`recorded = False`): run history shows the calls, not their bookkeeping.
 
 | Operation | Tier | What it does |
 |---|---|---|

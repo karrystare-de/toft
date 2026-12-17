@@ -1,0 +1,226 @@
+"""A session's facades: real signatures and docstrings, `Item` and `Rows`, errors that carry
+the code and hint, warnings that point at the caller, the tenant commands left to the CLI,
+the `@last` shortcut, and a session that records nothing of itself (the CLI's)."""
+
+from __future__ import annotations
+
+import inspect
+import sqlite3
+from contextlib import closing
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+
+import toft
+from toft import modules
+from toft.api import Item, OperationError, Rows
+from toft.contracts import ExecutionResult, Issue
+from toft.core.config import ModuleConfig
+from toft.core.params import Params
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request, RunLog, RunStart, Shortcut
+from toft.session import Session
+
+from .conftest import MANAGING, PROBE
+
+
+@dataclass(frozen=True, kw_only=True)
+class PickParams(Params):
+    table: str = field(metadata={"help": "The table.", "complete": "table", "positional": True})
+    note: str = field(default="", metadata={"help": "Any text."})
+
+
+class Pick(Handler):
+    """Say which table was picked, with a warning."""
+
+    name = "picks.pick"
+    module = "picks"
+    params_cls = PickParams
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        p = request.params
+        level = self.context.tenant.name
+        return Outcome(
+            report={"table": p.table, "note": p.note, "level": level},
+            warnings=(Issue("PICKED", "a table was picked", "Pick another next time."),),
+        )
+
+
+class Recent(Handler):
+    """Name the newest table of this level."""
+
+    name = "picks.recent"
+    module = "picks"
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report={"name": f"newest-of-{self.context.tenant.name}"})
+
+
+PICKS = ModuleSpec("picks", ModuleConfig, (Pick, Recent))
+
+
+@pytest.fixture
+def picks(monkeypatch) -> ModuleSpec:
+    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, PROBE, PICKS), raising=False)
+    return PICKS
+
+
+def filled(monkeypatch, **shortcuts: Shortcut) -> None:
+    """A module that fills shortcut words (`last=` fills `@last`), registered beside picks."""
+    words = {"@" + word.replace("_", "-"): found for word, found in shortcuts.items()}
+    keeper = ModuleSpec("keeper", ModuleConfig, (), shortcuts=words)
+    monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, keeper), raising=False)
+
+
+def sessions_recorded(home: Path) -> int:
+    path = home / "tenants" / "acme" / "catalogs" / "sessions.sqlite"
+    if not path.exists():
+        return 0
+    with closing(sqlite3.connect(path)) as con:
+        return con.execute("SELECT count(*) FROM sessions").fetchone()[0]
+
+
+# -- signatures, docstrings and results --------------------------------------------------------
+
+
+def test_a_facade_method_has_the_params_as_its_keyword_only_signature(home):
+    s = toft.init()
+    sig = inspect.signature(s.probe.note)
+    assert list(sig.parameters) == ["text", "how"]
+    assert all(p.kind is inspect.Parameter.KEYWORD_ONLY for p in sig.parameters.values())
+    assert sig.parameters["text"].default == "note" and sig.parameters["text"].annotation is str
+    assert s.probe.note.__doc__.startswith("Write a row in a catalog it opens itself")
+    assert "text: What to write. (default: 'note')" in s.probe.note.__doc__
+    assert "note(*, text: str = 'note', how: str = 'catalog_path')" in repr(s.probe)
+
+
+def test_a_report_comes_back_as_an_item_and_a_list_of_records_as_rows(home):
+    s = toft.init()
+    look = s.probe.look()
+    assert isinstance(look, Item) and look.tenant == "acme" and look.result.ok
+    listed = s.sessions.list()
+    assert isinstance(listed, Rows) and listed[0]["token"] == s.token
+    assert "<table>" in listed._repr_html_() and listed.to_arrow().num_rows == 1
+
+
+def test_a_failed_call_raises_an_error_with_code_message_hint_and_its_result(home):
+    s = toft.init()
+    with pytest.raises(OperationError) as e:
+        s.probe.look(nope=1)
+    assert e.value.code == "INVALID_PARAMS" and "nope" in e.value.message and e.value.hint
+    assert e.value.result.errors[0].code == "INVALID_PARAMS"
+    assert str(e.value).endswith(f"\nhint: {e.value.hint}")
+
+
+def test_a_call_s_warnings_point_at_the_line_that_made_the_call(home, picks):
+    s = toft.init()
+    with pytest.warns(UserWarning, match=r"PICKED: a table was picked \(hint: Pick") as seen:
+        s.picks.pick(table="orders")
+    with pytest.warns(UserWarning, match="PICKED") as also:
+        s.run("picks.pick", table="orders")
+    assert [w.filename for w in (*seen, *also)] == [__file__, __file__]
+
+
+# -- the tenant commands are the CLI's ---------------------------------------------------------
+
+
+def test_the_tenant_commands_have_no_facade_and_say_where_they_run(home):
+    s = toft.init()
+    assert "tenant" not in dir(s) and "tenant" not in dir(toft)
+    for get in (lambda: s.tenant, lambda: toft.tenant, lambda: s.personal.tenant):
+        with pytest.raises(AttributeError, match=r"run them in a terminal \(toft tenant --help\)"):
+            get()
+
+
+def test_without_a_session_the_tenant_group_says_where_it_runs_too():
+    with pytest.raises(AttributeError, match="toft tenant --help"):
+        toft.tenant  # noqa: B018
+
+
+# -- @last -----------------------------------------------------------------------------------
+
+
+def test_at_last_is_not_available_until_a_module_fills_it(home, picks):
+    s = toft.init()
+    for word in ("@last", "@last-run"):
+        with pytest.raises(OperationError) as e:
+            s.picks.pick(table=word)
+        assert e.value.code == "NOT_AVAILABLE" and word in e.value.message
+        assert "Pass the table's name itself" in e.value.hint
+        assert s.dispatch("picks.pick", table=word).errors[0].code == "NOT_AVAILABLE"
+
+
+def test_at_last_in_a_field_with_nothing_to_complete_is_plain_text(home, picks):
+    s = toft.init()
+    with pytest.warns(UserWarning):
+        assert s.picks.pick(table="t", note="@last").note == "@last"
+
+
+def test_at_last_is_resolved_through_the_hook_at_the_calls_own_level(home, picks, monkeypatch):
+    asked = []
+
+    def newest(dispatch, complete):
+        asked.append(complete)
+        return dispatch("picks.recent").report["name"]
+
+    filled(monkeypatch, last=Shortcut({"table"}, newest))
+    s = toft.init()
+    with pytest.warns(UserWarning):
+        assert s.picks.pick(table="@last").table == "newest-of-acme"
+    with pytest.warns(UserWarning):
+        assert s.personal.picks.pick(table="@last").table == "newest-of-personal"
+    assert asked == ["table", "table"]
+    assert s.dispatch("picks.pick", table="@last-run").errors[0].code == "NOT_AVAILABLE"
+
+
+def test_at_last_in_a_field_whose_type_it_does_not_name_is_not_available(home, picks, monkeypatch):
+    filled(monkeypatch, last=Shortcut({"profile"}, lambda d, c: "p"))
+    error = toft.init().dispatch("picks.pick", table="@last").errors[0]
+    assert (error.code, error.message) == ("NOT_AVAILABLE", "@last names no table")
+    assert error.hint == "Pass the table's name itself."
+
+
+# -- a session that records nothing of itself ---------------------------------------------------
+
+
+def test_a_session_opened_with_record_false_has_no_token_and_no_record(home):
+    with Session(record=False) as s:
+        assert s.token is None and s.probe.look().tenant == "acme"
+        assert s.sessions.list().result.report["sessions"] == []  # nothing recorded
+        assert s.current().token is None and s.current().expires_at is None
+        assert "not recorded" in repr(s)
+        s.use(environment="prod")
+        assert s.probe.look().environment == "prod"
+    assert sessions_recorded(home) == 0
+
+
+class Store:
+    """A run store that keeps the operations it is told of, and no log."""
+
+    max_log_bytes = 0
+
+    def __init__(self) -> None:
+        self.operations: list[str] = []
+
+    def started(self, run: RunStart) -> None:
+        self.operations.append(run.operation)
+
+    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None:
+        pass
+
+    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None:
+        pass
+
+
+def test_a_session_opened_with_runs_false_records_no_run(home, monkeypatch):
+    store = Store()
+    history = ModuleSpec("history", ModuleConfig, (), run_store=lambda tenant, config: store)
+    monkeypatch.setattr(modules, "MODULES", (*MANAGING, PROBE, history), raising=False)
+    with Session(record=False, runs=False) as quiet:
+        quiet.probe.look()
+    assert store.operations == []
+    with Session(record=False) as command:
+        command.probe.look()
+    assert store.operations == ["probe.look"]

@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import json
 import math
 import re
+import types
 import typing
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -25,19 +27,16 @@ from toft.core.config import (
     union_members,
 )
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.redact import REDACTED, SECRET_NAME, is_secret_name
 
 # CLI numbers are ASCII: int() and float() would also take `١`, `1_000` and spaces.
 _INT_TEXT = re.compile(r"[+-]?[0-9]+")
 _FLOAT_TEXT = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?")
 _TRUE = {"true", "yes", "1"}
 _FALSE = {"false", "no", "0"}
-_REDACTED = "<redacted>"
-# A key that names a secret. Run history redacts its value in a mapping param, and the vault
-# refuses it in a profile's settings: secrets go to the vault's store.
-SECRET_KEY = re.compile(
-    r"^(password|passwd|pwd|passphrase|secret.*|(.*_)?token|api_?key|private_?key|credentials?)$",
-    re.IGNORECASE,
-)
+# A key that names a secret (`toft.core.redact.is_secret_name`): run history redacts its
+# value in a mapping param, and the vault refuses it in a profile's settings.
+SECRET_KEY = SECRET_NAME
 # Fields whose values are bound into a statement: never recorded.
 _BIND_FIELDS = ("binds", "values")
 
@@ -168,7 +167,8 @@ def _choices(annotation: Any) -> tuple[Any, ...] | None:
 
 def _coerce(value: str, annotation: Any) -> Any:
     """CLI text as the annotated type where one fits (`5` for an int, `yes` for a bool, `none`
-    for None, a Literal's value); else the text, for `matches_type` to refuse."""
+    for None, a Literal's value, JSON for a list or a mapping); else the text, for
+    `matches_type` to refuse."""
     if matches_type(value, annotation):  # so `str | None` keeps the word "none" as a string
         return value
     for a in union_members(annotation):
@@ -184,17 +184,162 @@ def _coerce(value: str, annotation: Any) -> Any:
             return int(value)
         if a is float and _FLOAT_TEXT.fullmatch(value) and math.isfinite(float(value)):
             return float(value)  # 1e400 is inf: it stays text, and is refused
+        if _holds_several(a):
+            try:
+                return json.loads(value)  # a list for a tuple too: the caller reshapes it
+            except (ValueError, RecursionError):  # RecursionError: nested too deep to read
+                continue
     return value
 
 
-def _cli_hint(key: str, annotation: Any) -> str:
+def _is_container(annotation: Any, kind: type | types.UnionType) -> bool:
+    """Whether `annotation` (`tuple[int, ...]`, `Mapping[str, Any]`) is a `kind` of container
+    (`Sequence`, `Mapping`); text is no list here."""
+    origin = typing.get_origin(annotation) or annotation
+    return isinstance(origin, type) and origin is not str and issubclass(origin, kind)
+
+
+def _holds_several(annotation: Any) -> bool:
+    """Whether `annotation` is a list or a mapping type."""
+    return _is_container(annotation, Sequence | Mapping)
+
+
+def list_type(annotation: Any) -> Any | None:
+    """The list or tuple type a field takes several values as (`tuple[int, ...]`), or None.
+    The CLI takes such a field as a repeated flag, or as several positional words."""
+    for a in union_members(annotation):
+        if _is_container(a, Sequence):
+            return a
+    return None
+
+
+def pairs_type(annotation: Any) -> Any | None:
+    """The mapping type a field takes as KEY=VALUE words (`Mapping[str, int]`), or None: a
+    mapping with text keys, in a field that is no option block (that one takes JSON)."""
+    if is_option_block(annotation):
+        return None
+    for a in union_members(annotation):
+        args = typing.get_args(a)
+        if _is_container(a, Mapping) and (not args or args[0] in (str, Any)):
+            return a
+    return None
+
+
+class _Changed(ValueError):
+    """A number JSON would write back differently (3.10 -> 3.1): the VALUE stays text."""
+
+
+def _same_int(literal: str) -> int:
+    value = int(literal)
+    if str(value) != literal:  # -0
+        raise _Changed(literal)
+    return value
+
+
+def _same_float(literal: str) -> float:
+    value = float(literal)
+    if not math.isfinite(value) or json.dumps(value) != literal:  # 3.10, 1e3, 1e400
+        raise _Changed(literal)
+    return value
+
+
+def _no_constant(literal: str) -> Any:
+    raise _Changed(literal)  # NaN, Infinity: no setting is a number that isn't one
+
+
+def _json_word(text: str) -> Any:
+    """A KEY=VALUE word's VALUE: JSON when it is JSON and every number in it reads back the
+    same (1521, 2.5, true, null, "01", [1, 2]), else the text itself: `3.10` (a version),
+    `1e3`, `-0`, `01` and `True` stay as typed, never silently changed."""
+    try:
+        return json.loads(
+            text, parse_int=_same_int, parse_float=_same_float, parse_constant=_no_constant
+        )
+    except (ValueError, RecursionError):  # not JSON, _Changed, or nested too deep to read
+        return text
+
+
+def _pairs(words: Sequence[str]) -> dict[str, Any] | None:
+    """KEY=VALUE words as a mapping (the last of a repeated key wins), or None when a word
+    is not KEY=VALUE with a key."""
+    out: dict[str, Any] = {}
+    for word in words:
+        key, eq, text = word.partition("=")
+        if not eq or not key.strip():
+            return None
+        out[key.strip()] = _json_word(text)
+    return out
+
+
+def _mapping(words: Sequence[str], annotation: Any) -> Any:
+    """CLI words as a mapping: one JSON object (or `none`), else KEY=VALUE words; anything
+    else as it is, for the type check to refuse."""
+    if len(words) == 1 and matches_type(one := _coerce(words[0], annotation), annotation):
+        return one
+    pairs = _pairs(words)
+    if pairs is not None:
+        return pairs
+    return words[0] if len(words) == 1 else list(words)
+
+
+def _item_type(many: Any) -> Any | None:
+    """What each value of list type `many` is (`tuple[int, ...]` -> int); None: anything."""
+    origin, args = typing.get_origin(many) or many, typing.get_args(many)
+    if not args or (origin is tuple and not (len(args) == 2 and args[1] is Ellipsis)):
+        return None
+    return args[0]
+
+
+def cli_value(value: str | Sequence[str], annotation: Any) -> Any:
+    """CLI words as the annotated type. A list field gets one word per value (a repeated
+    flag, several positional words), each read as its item type; one word is first read
+    whole (a JSON list, `none`), else taken as the one item. A mapping field with text keys
+    (`pairs_type`) takes KEY=VALUE words, or one JSON object. Anything else is one word."""
+    words = [value] if isinstance(value, str) else list(value)
+    many = list_type(annotation)
+    if many is None:
+        if pairs_type(annotation) is not None:
+            return _mapping(words, annotation)
+        return _coerce(value, annotation) if isinstance(value, str) else value
+    if len(words) == 1:
+        one = as_declared(_coerce(words[0], annotation), annotation)  # a JSON list for a tuple
+        if matches_type(one, annotation):
+            return one
+    item = _item_type(many)
+    return as_declared([w if item is None else _coerce(w, item) for w in words], annotation)
+
+
+def cli_mismatch(text: str, annotation: Any) -> str | None:
+    """None when CLI text is a value of `annotation`, else what was expected
+    (`expected int`): a terminal asks again."""
+    value = as_declared(cli_value(text, annotation), annotation)  # a JSON list for a tuple
+    return None if matches_type(value, annotation) else f"expected {type_text(annotation)}"
+
+
+def _cli_hint(key: str, annotation: Any, default: Any = None) -> str:
     """The hint for CLI text that is not the field's type, when the CLI spells it its own
-    way; "" otherwise."""
+    way or an example helps (a whole number: the field's default, when it is one); ""
+    otherwise."""
+    if (many := list_type(annotation)) is not None:
+        item = _item_type(many)
+        each = f" (each {type_text(item)})" if item is not None else ""
+        return f"Give `{key}` once per value{each}: repeat the flag, or list the words."
+    if pairs_type(annotation) is not None:
+        flag = "--" + key.replace("_", "-")
+        return (
+            f"Give `{key}` once per key: {flag} KEY=VALUE (repeat the flag), e.g. {flag} "
+            f'host=db1; or as one JSON object, e.g. {flag} \'{{"host": "db1"}}\'.'
+        )
     candidates = union_members(annotation)
+    if any(_is_container(a, Mapping) for a in candidates):
+        return f"Pass `{key}` as JSON, e.g. --{key.replace('_', '-')} '{{\"k\": 1}}'."
     if bool in candidates:
         return f"Set `{key}` to one of: true/false/yes/no/1/0."
     if float in candidates:
         return f"Set `{key}` to a finite number (not nan or inf)."
+    if int in candidates:
+        example = default if isinstance(default, int) and not isinstance(default, bool) else 1
+        return f"Set `{key}` to a whole number, e.g. --{key.replace('_', '-')} {example}."
     return ""
 
 
@@ -206,8 +351,9 @@ def parse[P: Params](
     caller: str | None = None,
 ) -> P:
     """Build params from raw input; report every problem at once, never echoing values. Text
-    becomes an int, float or bool only `from_cli`; a list is taken for a tuple field from any
-    caller. An `internal` field is taken only from a child call (`caller` is set)."""
+    becomes an int, float or bool only `from_cli`, and words a list or a mapping
+    (`cli_value`); a list is taken for a tuple field from any caller. An `internal` field is
+    taken only from a child call (`caller` is set)."""
     hints = _types(cls)
     fields = {f.name: f for f in dataclasses.fields(cls)}
     allowed = [n for n, f in fields.items() if caller is not None or not f.metadata.get("internal")]
@@ -223,14 +369,14 @@ def parse[P: Params](
             problems.append(f"`{key}` is internal and cannot be set directly")
             fixes.append(f"Remove `{key}`.")
         else:
-            if from_cli and isinstance(value, str):
-                value = _coerce(value, hints[key])
+            if from_cli and isinstance(value, str | list):
+                value = cli_value(value, hints[key])
             value = as_declared(value, hints[key])
             if matches_type(value, hints[key]):
                 values[key] = value
             else:
                 problems.append(f"`{key}`: {mismatch(value, hints[key])}")
-                cli = _cli_hint(key, hints[key]) if from_cli else ""
+                cli = _cli_hint(key, hints[key], fields[key].default) if from_cli else ""
                 fixes.append(cli or fix_hint(value, hints[key], key))
     for name, f in fields.items():
         if name in raw or not required(f):
@@ -251,34 +397,61 @@ def parse[P: Params](
     return cls(**values)
 
 
-def sanitize(params: Params) -> dict[str, Any]:
+def sanitize(params: Params, scrub: Callable[[str], str] | None = None) -> dict[str, Any]:
     """Dict of params with secret fields and `binds`/`values` replaced by '<redacted>', an
     `unrecorded` field by how many items it holds, and the value of each key that names a
     secret (`SECRET_KEY`) at any depth of its mappings, nested configs (kept as mappings),
-    lists and tuples."""
-    return {f.name: _sanitized(f, getattr(params, f.name)) for f in dataclasses.fields(params)}
+    lists and tuples. `scrub` rewrites each text that is kept (a run's history passes
+    `Scrubber.scrub`, for a secret quoted in a plain field)."""
+    return _walked(params, scrub or _same)[0]
 
 
-def _sanitized(f: dataclasses.Field[Any], value: Any) -> Any:
-    if f.metadata.get("secret") or f.name in _BIND_FIELDS:
-        return _REDACTED
-    if f.metadata.get("unrecorded") and value is not None:
-        return f"<{len(value)} not recorded>"
-    return _without_secret_keys(value)
+def secret_values(params: Params) -> set[str]:
+    """The text of every value `sanitize` leaves out (a secret field, each bind value, each
+    value under a key that names a secret, at any depth): what is redacted wherever else a
+    run writes it down."""
+    return _walked(params, _same)[1]
 
 
-def _without_secret_keys(value: Any) -> Any:
-    if isinstance(value, Config):  # its fields are named like a mapping's keys
+def _same(text: str) -> str:
+    return text
+
+
+def _walked(params: Params, scrub: Callable[[str], str]) -> tuple[dict[str, Any], set[str]]:
+    """What run history keeps of `params`, and the text of every value it leaves out."""
+    hidden: set[str] = set()
+    kept = {}
+    for f in dataclasses.fields(params):
+        value = getattr(params, f.name)
+        if f.metadata.get("unrecorded") and value is not None:
+            kept[f.name] = f"<{len(value)} not recorded>"
+        else:
+            secret = bool(f.metadata.get("secret")) or f.name in _BIND_FIELDS
+            kept[f.name] = _walk(value, secret, hidden, scrub)
+    return kept, hidden
+
+
+def _walk(value: Any, hide: bool, hidden: set[str], scrub: Callable[[str], str]) -> Any:
+    """`value` as history keeps it: '<redacted>' when `hide` (each text or number in it added
+    to `hidden`), else with each value under a secret's name hidden the same way, and each
+    text kept through `scrub`. A config is walked as a mapping of its fields."""
+    if isinstance(value, Config):
         value = {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
     if isinstance(value, Mapping):
-        return {
-            k: _REDACTED
-            if isinstance(k, str) and SECRET_KEY.fullmatch(k)
-            else _without_secret_keys(v)
+        walked: Any = {
+            k: _walk(v, hide or (isinstance(k, str) and is_secret_name(k)), hidden, scrub)
             for k, v in value.items()
         }
-    if isinstance(value, tuple):  # a plain tuple: a NamedTuple's own class takes no iterable
-        return tuple(_without_secret_keys(v) for v in value)
-    if isinstance(value, list):
-        return [_without_secret_keys(v) for v in value]
-    return value
+    elif isinstance(value, tuple):  # a plain tuple: a NamedTuple's own class takes no iterable
+        walked = tuple(_walk(v, hide, hidden, scrub) for v in value)
+    elif isinstance(value, list | set | frozenset):
+        walked = [_walk(v, hide, hidden, scrub) for v in value]
+    elif isinstance(value, bool) or value is None or (isinstance(value, str) and not value):
+        walked = value  # a yes/no, nothing or empty text says nothing
+    elif isinstance(value, str | int | float):
+        if hide:
+            hidden.add(str(value))
+        walked = scrub(value) if isinstance(value, str) else value
+    else:
+        walked = value
+    return REDACTED if hide else walked

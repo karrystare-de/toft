@@ -1,0 +1,431 @@
+"""`toft [--tenant T] [--environment E] [--json] <module> <operation> [--field value ...]`.
+
+Commands are generated from every registered operation's params. Each command runs through
+one short session that records nothing of itself (no token) and is always closed, also on
+Ctrl-C and SIGTERM; the tenant commands run on a Dispatcher with no tenant."""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import difflib
+import io
+import re
+import signal
+import sys
+import threading
+import traceback
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+from typing import Any, NoReturn
+
+import toft
+from toft import modules
+from toft.api import command_groups
+from toft.cli.complete import COMPLETION, SCRIPTS, SHELLS, LazyRunner, NameFinder, Runner, complete
+from toft.cli.flags import (
+    GLOBALS,
+    HELP,
+    JSON,
+    TOP_FLAGS,
+    VERSION,
+    GlobalFlag,
+    flag,
+    globals_of,
+    is_bool,
+    operation_flags,
+)
+from toft.cli.prompts import ask_missing, interactive, read_secrets
+from toft.cli.render import EXIT_INTERRUPTED, EXIT_OTHER, EXIT_TERMINATED, render
+from toft.contracts import ExecutionResult, Issue
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import FieldInfo, describe, list_type, pairs_type
+from toft.dispatch import OperationInfo, cancelled_run, failed_result
+from toft.session import Session, TenantCommands, operations
+
+PREFIX = "p_"  # argparse dest of a field, so fields never clash with the global flags
+
+
+class ArgError(Exception):
+    def __init__(self, message: str, hint: str) -> None:
+        super().__init__(message)
+        self.message, self.hint = message, hint
+
+
+class Terminated(BaseException):
+    """SIGTERM, raised on the main thread so the command's session closes as on Ctrl-C."""
+
+
+class _Formatter(argparse.HelpFormatter):
+    """Shows a required positional bare in usage (`TEXT`, `NAME [NAME ...]`): it parses as
+    optional (`nargs="?"`, `"*"`) only so that a terminal can ask for it when it is left out."""
+
+    def _format_args(self, action: argparse.Action, default_metavar: str) -> str:
+        if not getattr(action, "toft_required", False):
+            return super()._format_args(action, default_metavar)
+        name = str(action.metavar or default_metavar)
+        return name if action.nargs == argparse.OPTIONAL else f"{name} [{name} ...]"
+
+
+class Parser(argparse.ArgumentParser):
+    """argparse's parser, which never takes an abbreviated flag (`--colo` is no `--color`:
+    a typo must not run a command) and says how to fix an error instead of printing usage."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        kwargs.setdefault("allow_abbrev", False)
+        kwargs.setdefault("formatter_class", _Formatter)
+        super().__init__(*args, **kwargs)
+
+    def error(self, message: str) -> NoReturn:
+        hint = f"Run: {self.prog} --help"
+        m = re.search(r"invalid choice: '([^']*)' \(choose from (.*)\)", message)
+        if m and not message.startswith("argument -"):  # a sub-command: its name is no value
+            near = difflib.get_close_matches(m[1], re.findall(r"[\w.-]+", m[2]), n=1)
+            if near:
+                hint = f"Did you mean `{near[0]}`? {hint}"
+        raise ArgError(_without_values(message), hint)
+
+
+def _without_values(message: str) -> str:
+    """argparse's message without what was typed as a flag's value (a password may be
+    there): the text after `=`, and an option's invalid choice. A sub-command's choice stays."""
+    ignored = re.match(r"argument (-[^:]*): ignored explicit argument ", message, re.DOTALL)
+    if ignored:  # `--dry-run/--no-dry-run` -> the long flag, `--dry-run`
+        names = ignored[1].split("/")
+        return f"`{next((n for n in names if n.startswith('--')), names[0])}` takes no value"
+    return re.sub(r"^(argument -[^:]*: invalid choice):? '[^']*'", r"\1", message)
+
+
+def _invalid_args(message: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_ARGS", message, hint)
+
+
+def _unknown_args(
+    args: argparse.Namespace, extra: list[str], ops: Sequence[OperationInfo]
+) -> NoReturn:
+    """Words the parser did not take: the closest flag the command takes (`--dry_run` ->
+    `--dry-run`), never a word typed (it may be a value)."""
+    info: OperationInfo | None = getattr(args, "info", None)
+    where = " ".join(x for x in ("toft", args.command, getattr(args, "op", None)) if x)
+    group = command_groups(ops).get(args.command) if args.command else None
+    if info is not None:
+        valid = operation_flags(info, describe(info.params_cls))
+    elif group is not None:
+        valid = [*(g.spelled for g in globals_of(group.values())), HELP]
+    else:
+        valid = list(TOP_FLAGS)
+    raise ArgError(*_unrecognized(extra, info, where, valid))
+
+
+def _unrecognized(
+    extra: list[str], info: OperationInfo | None, where: str, valid: Sequence[str]
+) -> tuple[str, str]:
+    """The message and hint for words the parser did not take. Any of them may be a value (a
+    password), so only the first unknown `--flag` is named (before its `=`), with the close
+    flag of `valid`; a word after it, a bare word and a `-x` word are counted, never shown."""
+    first = next((x for x in extra if x.startswith("-")), "")
+    shown = first.split("=", 1)[0] if first.startswith("--") else ""
+    hidden = len(extra) - (1 if shown else 0)
+    words = f"{hidden} word{'s' if hidden != 1 else ''}"
+    if shown:
+        message = f"unknown flag `{shown}`" + (f" (and {words} not shown)" if hidden else "")
+    else:
+        may = "they may be values" if hidden != 1 else "it may be a value"
+        message = f"{words} it does not take (not shown: {may})"
+    if shown == VERSION and where != "toft":
+        return message, f"`{VERSION}` goes right after toft: toft {VERSION}"
+    near = []
+    if shown:
+        near = difflib.get_close_matches(shown.replace("_", "-"), valid, n=1)
+    hint = f"Run: {where} --help"
+    if not shown and all(not x.startswith("-") for x in extra) and _takes_words(info):
+        hint = f"Positional words go together, before the flags. {hint}"
+    return message, (f"Did you mean `{near[0]}`? " if near else "") + hint
+
+
+def _takes_words(info: OperationInfo | None) -> bool:
+    """Whether the operation has a positional field that takes several words."""
+    fields = describe(info.params_cls) if info is not None else ()
+    return any(f.positional and list_type(f.type) is not None for f in fields)
+
+
+def _globals(
+    parser: argparse.ArgumentParser, *, top: bool, shown: Iterable[GlobalFlag] = GLOBALS
+) -> None:
+    """The global flags (`flags.GLOBALS`), which every command takes before or after it. Only
+    those `shown` are in its help: a tenant command takes --tenant and --environment only to
+    warn that they do nothing there (TENANT_FLAG_IGNORED)."""
+    shown = list(shown)
+    for g in GLOBALS:
+        # below the top level, SUPPRESS keeps a subcommand from resetting the top-level value
+        default = (None if g.takes_value else False) if top else argparse.SUPPRESS
+        action = "store" if g.takes_value else "store_true"
+        help_ = g.help if g in shown else argparse.SUPPRESS
+        parser.add_argument(g.spelled, action=action, default=default, help=help_)
+
+
+def _field_help(f: FieldInfo) -> str:
+    text = f.help or ""
+    if f.secret:
+        text += " (secret: pass - to type it hidden)"
+    if f.required:
+        text += " (required)"
+    elif not f.required and f.default not in (None, (), [], {}):  # empty says nothing
+        text += f" (default: {f.default})"
+    if list_type(f.type) is not None:
+        text += " (several: " + ("one word each)" if f.positional else "repeat the flag)")
+    elif _takes_pairs(f):
+        text += " (KEY=VALUE, repeat the flag; or one JSON object)"
+    return text.strip()
+
+
+def _takes_pairs(f: FieldInfo) -> bool:
+    """A mapping field that takes KEY=VALUE flags."""
+    return pairs_type(f.type) is not None and not f.positional
+
+
+def _add_field(p: argparse.ArgumentParser, f: FieldInfo) -> None:
+    """One argument per field. A list field takes several values: positional words
+    (`nargs="*"`) or a repeated flag (`append`); `params.cli_value` reads them, a single JSON
+    list included. A mapping field is a repeated flag too: one KEY=VALUE each, or one JSON
+    object."""
+    dest, help_ = PREFIX + f.name, _field_help(f)
+    many = list_type(f.type) is not None or _takes_pairs(f)
+    if f.positional:
+        nargs = "*" if many else "?"
+        action = p.add_argument(
+            dest, nargs=nargs, default=argparse.SUPPRESS, metavar=flag(f), help=help_
+        )
+        action.toft_required = f.required  # type: ignore[attr-defined]  # usage shows it bare
+    elif is_bool(f):
+        p.add_argument(
+            flag(f),
+            dest=dest,
+            action=argparse.BooleanOptionalAction,
+            default=argparse.SUPPRESS,
+            help=help_,
+        )
+    else:
+        meta = (
+            "{" + ",".join(map(str, f.choices)) + "}" if f.choices else f.name.rstrip("_").upper()
+        )
+        meta = "KEY=VALUE" if _takes_pairs(f) else meta
+        p.add_argument(
+            flag(f),
+            dest=dest,
+            action="append" if many else "store",
+            default=argparse.SUPPRESS,
+            metavar=meta,
+            help=help_,
+        )
+
+
+def build_parser(ops: list[OperationInfo]) -> Parser:
+    parser = Parser(prog="toft", description="toft: a personal data engineering workbench.")
+    parser.add_argument(VERSION, action="store_true", help="print toft's version and exit")
+    _globals(parser, top=True)
+    sub = parser.add_subparsers(dest="command", metavar="COMMAND")
+    for group, members in sorted(command_groups(ops).items()):
+        gp = sub.add_parser(group, help=", ".join(sorted(members)))
+        gp.set_defaults(group_parser=gp)
+        _globals(gp, top=False, shown=globals_of(members.values()))
+        opsub = gp.add_subparsers(dest="op", metavar="OPERATION")
+        for name, info in sorted(members.items()):
+            dashed = [name.replace("_", "-")] if "_" in name else []  # `fetch-many` works too
+            op = opsub.add_parser(name, aliases=dashed, help=info.help, description=info.help)
+            op.set_defaults(info=info)
+            _globals(op, top=False, shown=globals_of([info]))
+            for f in describe(info.params_cls):
+                _add_field(op, f)
+    comp = sub.add_parser(COMPLETION, help="print a shell completion script")
+    comp.add_argument("shell", choices=SHELLS)
+    return parser
+
+
+# -- running a command -----------------------------------------------------------------------
+
+
+def _usage(operation: str, hint: str, *, as_json: bool, help_of: argparse.ArgumentParser) -> int:
+    """No operation given: its group's help, or INVALID_ARGS with --json."""
+    if not as_json:
+        help_of.print_help(sys.stderr)
+        return 2
+    error = _invalid_args("no command given", hint)
+    return render(failed_result(operation, error), as_json=True, fields=[])
+
+
+def _escape_what_cannot_be_shown() -> None:
+    """A pipe on Windows takes the locale's code page: a character it lacks is printed as an
+    escape (`\\u2603`), never a crash after the command ran."""
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="backslashreplace")
+
+
+def _unix_lines() -> None:
+    """Lines end in `\\n` alone, on Windows too: what a shell reads (Git Bash would keep a
+    `\\r` in each completion, and in each line of a script it evaluates)."""
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(newline="\n")
+
+
+def _raise_on_sigterm(signum: int, frame: object) -> NoReturn:
+    raise Terminated
+
+
+def _wants_json(argv: Sequence[str]) -> bool:
+    """Whether --json is among `argv` as the parser reads the global flags (never a value
+    that spells it, a word after `--`, or `--js`): for an error found before a command's own
+    flags are read."""
+    pre = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
+    for g in GLOBALS:
+        pre.add_argument(g.spelled, action="store" if g.takes_value else "store_true")
+    try:
+        return bool(getattr(pre.parse_known_args(list(argv))[0], JSON.name))
+    except argparse.ArgumentError:
+        return False
+
+
+def _stopped(exc: KeyboardInterrupt | Terminated, operation: str, *, as_json: bool) -> int:
+    """Ctrl-C (exit 130) or SIGTERM (exit 143): `interrupted` or `terminated` on stderr, or
+    with --json the result contract of the run it stopped (or of none: a prompt, say)."""
+    terminated = isinstance(exc, Terminated)
+    code = EXIT_TERMINATED if terminated else EXIT_INTERRUPTED
+    if not as_json:
+        print("terminated" if terminated else "interrupted", file=sys.stderr)
+        return code
+    run_id = cancelled_run(exc)
+    error = HandlerError(
+        ErrorCategory.EXTERNAL,
+        "INTERRUPTED",
+        f"stopped by {'SIGTERM' if terminated else 'Ctrl-C'} before it finished",
+        "The run was cancelled part way: run the command again."
+        if run_id
+        else "Nothing ran: run the command again.",
+    )
+    render(failed_result(operation, error, run_id=run_id), as_json=True)
+    return code
+
+
+def _flags_ignored(args: argparse.Namespace) -> Issue | None:
+    """The warning for --tenant and --environment given to a command that needs no tenant."""
+    given = [f"--{name}" for name in ("tenant", "environment") if getattr(args, name)]
+    if not given:
+        return None
+    verb = "have" if len(given) > 1 else "has"
+    return Issue(
+        "TENANT_FLAG_IGNORED",
+        f"{' and '.join(given)} {verb} no effect on the tenant commands",
+        "The tenant commands take the tenant as an argument, e.g. toft tenant show NAME.",
+    )
+
+
+def _runner(info: OperationInfo, args: argparse.Namespace) -> Runner:
+    """What runs the command: a session that records nothing of itself, or for an operation
+    that needs no tenant (the tenant commands), a Dispatcher with none."""
+    if not info.needs_tenant:
+        return TenantCommands()
+    return Session(args.tenant, args.environment, record=False)
+
+
+def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]) -> int:
+    fields = describe(info.params_cls)
+    raw = {k[len(PREFIX) :]: v for k, v in vars(args).items() if k.startswith(PREFIX)}
+    runner: Runner | None = None
+    finder: NameFinder | None = None
+    try:
+        try:
+            raw = read_secrets(raw, fields)
+            runner = _runner(info, args)
+            # the command's own runner lists names too; a tenant command has no session
+            own = LazyRunner(given=runner)
+            if info.needs_tenant:
+                finder = NameFinder(modules.MODULES, ops, in_tenant=own)
+            else:
+                finder = NameFinder(modules.MODULES, ops, in_tenant=LazyRunner(), tenantless=own)
+            if not args.json and interactive():
+                ask_missing(raw, fields, finder)
+        except HandlerError as exc:
+            return render(failed_result(info.name, exc), as_json=args.json, fields=fields)
+        result = runner.dispatch(info.name, from_cli=True, **raw)
+        if not info.needs_tenant and (ignored := _flags_ignored(args)) is not None:
+            result = _with_warning(result, ignored)
+        return render(result, as_json=args.json, fields=fields)
+    finally:
+        if finder is not None:
+            finder.close()
+        if runner is not None:
+            runner.close()
+
+
+def _with_warning(result: ExecutionResult, warning: Issue) -> ExecutionResult:
+    return dataclasses.replace(result, warnings=(warning, *result.warnings))
+
+
+def _complete(words: list[str]) -> int:
+    """`toft _complete WORDS...`: one candidate a line. A module that breaks a rule offers
+    nothing (the command itself says why); a bug is one line on stderr, which the scripts
+    drop, naming where it happened but never its message (it may hold what was typed)."""
+    _unix_lines()
+    words = [w if w != '""' else "" for w in words]  # PowerShell passes '' as ""
+    try:
+        offered = complete(words, operations(), modules.MODULES)
+    except HandlerError:
+        offered = []
+    except Exception as exc:  # the boundary: Tab must never print a traceback
+        frame = traceback.extract_tb(exc.__traceback__)[-1]
+        where = f"{Path(frame.filename).name}:{frame.lineno}"
+        print(f"toft _complete: {type(exc).__name__} at {where}", file=sys.stderr)
+        return EXIT_OTHER
+    print("\n".join(offered))
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    _escape_what_cannot_be_shown()
+    if argv[:1] == ["_complete"]:
+        return _complete(argv[1:])
+    as_json, operation = _wants_json(argv), "toft"
+    on_main = threading.current_thread() is threading.main_thread()  # signal needs it
+    previous = signal.signal(signal.SIGTERM, _raise_on_sigterm) if on_main else None
+    try:
+        try:
+            ops = operations()
+        except HandlerError as exc:  # a module that breaks a rule: its fix, not a traceback
+            return render(failed_result("toft", exc), as_json=as_json)
+        parser = build_parser(ops)
+        try:
+            args, extra = parser.parse_known_args(argv)
+            if extra:
+                _unknown_args(args, extra, ops)
+        except ArgError as exc:
+            error = _invalid_args(exc.message, exc.hint)
+            return render(failed_result("toft", error), as_json=as_json)
+        as_json = args.json
+        if args.version:
+            print(f"toft {toft.__version__}")
+            return 0
+        if args.command is None:
+            if as_json:
+                return _usage("toft", "Run: toft --help", as_json=True, help_of=parser)
+            parser.print_help()
+            return 0
+        if args.command == COMPLETION:
+            _unix_lines()
+            print(SCRIPTS[args.shell], end="")
+            return 0
+        info: OperationInfo | None = getattr(args, "info", None)
+        if info is None:
+            hint = f"Run: toft {args.command} --help"
+            return _usage(args.command, hint, as_json=as_json, help_of=args.group_parser)
+        operation = info.name
+        return _run(args, info, ops)
+    except (KeyboardInterrupt, Terminated) as exc:
+        return _stopped(exc, operation, as_json=as_json)
+    finally:
+        if on_main:
+            signal.signal(signal.SIGTERM, previous)
+
+
+__all__ = ["build_parser", "main"]

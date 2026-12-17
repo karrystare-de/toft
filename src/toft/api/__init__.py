@@ -1,0 +1,140 @@
+"""The Python facade: one `Facade` per command group, whose methods have real keyword-only
+signatures and the fields' help as their docstring, and the results they return (`Item`,
+`Rows`) or raise (`OperationError`). A session (`toft.session`) builds its facades here, and
+the CLI groups its commands and prints its tables with the same functions; see README.md."""
+
+from __future__ import annotations
+
+import inspect
+import keyword
+import sys
+from collections.abc import Callable, Iterable
+from typing import Any
+
+from toft.api.errors import OperationError, raise_or_warn
+from toft.api.rows import Item, Rows, cell, is_table, text_table, visible
+from toft.contracts import ExecutionResult
+from toft.core.errors import with_names
+from toft.core.params import describe
+from toft.dispatch import OperationInfo
+
+__all__ = [
+    "Facade",
+    "Item",
+    "OperationError",
+    "Rows",
+    "cell",
+    "command_groups",
+    "facade_method",
+    "is_table",
+    "method_name",
+    "raise_or_warn",
+    "text_table",
+    "visible",
+    "wrap",
+]
+
+type Run = Callable[..., Any]  # run(operation, **params): what a facade method calls
+
+
+def wrap(result: ExecutionResult) -> Item | Rows:
+    """A report that is one list of records becomes `Rows`; any other an `Item`."""
+    if is_table(result.report):
+        (only,) = result.report.values()
+        return Rows(only, result)
+    return Item(result.report, result)
+
+
+def method_name(operation: str) -> str:
+    """A facade's method for `operation`: its name after the group, with a trailing underscore
+    when that is a Python keyword (`vault.import` is `s.vault.import_`; the CLI keeps
+    `import`)."""
+    suffix = operation.partition(".")[2]
+    return f"{suffix}_" if keyword.iskeyword(suffix) else suffix
+
+
+def command_groups(
+    ops: Iterable[OperationInfo], *, needs_tenant: bool | None = None
+) -> dict[str, dict[str, OperationInfo]]:
+    """The operations a person calls (neither hidden nor child-only) by command group (the
+    name before the dot), each by its name after the dot: the CLI's commands. With
+    `needs_tenant`, only the operations that need a tenant (True: a session's facades) or
+    run without one (False: the tenant commands, the CLI's alone)."""
+    groups: dict[str, dict[str, OperationInfo]] = {}
+    for o in ops:
+        if o.hidden or o.child_only:
+            continue
+        if needs_tenant is not None and o.needs_tenant != needs_tenant:
+            continue
+        group, _, name = o.name.partition(".")
+        groups.setdefault(group, {})[name] = o
+    return groups
+
+
+def facade_method(info: OperationInfo, run: Run) -> Callable[..., Item | Rows]:
+    """The method that runs `info`'s operation: `run(operation, **params)`. Its signature is
+    the params' public fields, keyword-only, with their types and defaults; its docstring is
+    the operation's help and each field's."""
+    fields = describe(info.params_cls)
+    operation = info.name
+
+    def method(**params: Any) -> Item | Rows:
+        return run(operation, **params)
+
+    method.__name__ = method.__qualname__ = method_name(operation)
+    method.__signature__ = inspect.Signature(  # type: ignore[attr-defined]
+        [
+            inspect.Parameter(
+                f.name,
+                inspect.Parameter.KEYWORD_ONLY,
+                default=inspect.Parameter.empty if f.required else f.default,
+                annotation=f.type,
+            )
+            for f in fields
+        ],
+        return_annotation=Item | Rows,
+    )
+    lines = [
+        f"    {f.name}: {f.help or '-'}" + ("" if f.required else f" (default: {f.default!r})")
+        for f in fields
+    ]
+    head = info.help or operation
+    method.__doc__ = head + ("\n\nParameters:\n" + "\n".join(lines) if lines else "")
+    return method
+
+
+class Facade:
+    """The operations of one command group, as methods: `s.sessions.list()`. A method runs its
+    operation through the session: it returns `Item` or `Rows`, raises `OperationError` (code,
+    message, hint) when the call failed, and warns about each of its warnings."""
+
+    def __init__(self, group: str, ops: Iterable[OperationInfo], run: Run) -> None:
+        methods = {method_name(o.name): facade_method(o, run) for o in ops}
+        self.__dict__.update(methods)
+        self._group = group
+        self._names = sorted(methods)
+
+    def __dir__(self) -> list[str]:
+        return list(self._names)
+
+    def __getattr__(self, name: str) -> Any:
+        group = self.__dict__.get("_group")
+        # `import toft.sessions.catalog as m` reaches the module through `toft.sessions`,
+        # which is this facade while a session is open
+        module = sys.modules.get(f"toft.{group}.{name}")
+        if module is not None:
+            return module
+        names = self.__dict__.get("_names", [])
+        if f"{name}_" in names:
+            raise AttributeError(f"`{name}` is a Python keyword: call {group}.{name}_()")
+        what = f"{group} has no operation {name!r}."
+        raise AttributeError(with_names(what, name, names, "Operations"))
+
+    def __repr__(self) -> str:
+        lines = [f"{self._group}:"]
+        for name in self._names:
+            method = getattr(self, name)
+            head = (method.__doc__ or "").splitlines()[0]
+            shown = inspect.signature(method).replace(return_annotation=inspect.Signature.empty)
+            lines.append(f"  {name}{shown}  {head}")
+        return "\n".join(lines)

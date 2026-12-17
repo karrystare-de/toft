@@ -1,19 +1,8 @@
-"""The `toft` command line."""
+"""The `toft` command line (see README.md): `toft <module> <operation> [--field value ...]`,
+generated from every operation's params."""
 
 from __future__ import annotations
 
-import argparse
-from collections.abc import Sequence
+from toft.cli.main import main
 
-import toft
-
-
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="toft")
-    parser.add_argument("--version", action="store_true", help="print toft's version and exit")
-    args = parser.parse_args(argv)
-    if args.version:
-        print(f"toft {toft.__version__}")
-    else:
-        parser.print_help()
-    return 0
+__all__ = ["main"]

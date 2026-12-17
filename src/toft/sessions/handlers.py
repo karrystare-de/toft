@@ -34,6 +34,7 @@ class _Bookkeeping(Handler):
     safety_tier = "S0"
     hidden = True
     child_only = True
+    recorded = False  # it runs around every call: part of the call, never a run of its own
 
     def on_handle(self, request: Request) -> Outcome:
         if request.caller != SESSION_CALLER:
@@ -41,8 +42,8 @@ class _Bookkeeping(Handler):
                 ErrorCategory.PERMISSION,
                 "SESSION_ONLY",
                 f"{self.name} is run by the session itself",
-                "Nothing to do here: toft.init() records the session. "
-                "See the open sessions with toft.sessions.list()",
+                "Nothing to do here: toft.init() records the session. See the open sessions "
+                "with toft.sessions.list(), or in a terminal: toft sessions list",
             )
         tenant: TenantContext = self.context.tenant
         # S0 as a step every call needs (the design's "steps a read needs"), yet it writes:

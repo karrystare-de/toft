@@ -135,6 +135,12 @@ class HandlerContext:
         result = self.dispatcher.dispatch_for(self, module, operation, value, **params)
         return _checked(result, check)
 
+    def mark_secret(self, value: str) -> None:
+        """Redact `value` from the log and run history of the call this handler runs in, as a
+        secret param is: for a secret it resolved that no param held (the vault's, one the
+        planner fetched). A caller that prints or raises it then leaves no trace of it."""
+        self.dispatcher.mark_secret(self, value)
+
 
 def _checked(result: ExecutionResult, check: bool) -> ExecutionResult:
     """`result`, or with `check` its error raised, the hint naming the child run."""
@@ -175,6 +181,11 @@ class Handler(ABC):
     child_only: ClassVar[bool] = False
     # False only for the tenant commands, which run on a Dispatcher without a tenant
     needs_tenant: ClassVar[bool] = True
+    # False: run history never records it (the session's own bookkeeping, reads of history)
+    recorded: ClassVar[bool] = True
+    # the report keys run history keeps of each call, when their values are short text,
+    # numbers or yes/no; nothing else of the report is ever stored
+    history_keys: ClassVar[tuple[str, ...]] = ()
 
     def __init__(self) -> None:
         self.state = HandlerState.CREATED
@@ -226,3 +237,22 @@ class Handler(ABC):
 
     def on_shutdown(self) -> None:  # noqa: B027 - optional hook
         """Optional: close resources. Must tolerate a partial init."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class OperationInfo:
+    """What one operation declares, as the CLI's help, shell completion and the facades read
+    it: its name and module, its tier, its one-line help (the docstring's first line), its
+    params, where it runs, whether it needs a tenant, is hidden or child-only, and whether
+    its params take `dry_run`."""
+
+    name: str
+    module: str
+    safety_tier: SafetyTier
+    help: str
+    params_cls: type[Params]
+    needs_tenant: bool
+    hidden: bool
+    child_only: bool
+    runs_in: RunsIn
+    dry_run: bool

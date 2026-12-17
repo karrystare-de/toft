@@ -1,5 +1,6 @@
 """The tenant commands' work on the tenant list (`TenantCatalog`) and the tenants' folders.
-The handlers pass `TOFT_HOME` in. A lookup never makes the list, nor `TOFT_HOME`."""
+The handlers pass `TOFT_HOME` in. A lookup never makes the list, nor `TOFT_HOME`. While
+`TOFT_TENANT` is set they reach only its tenant and personal (TENANT_LOCKED)."""
 
 from __future__ import annotations
 
@@ -12,10 +13,13 @@ from toft.core.names import validate_tenant_name
 from toft.core.paths import TENANTS
 from toft.core.tenant import (
     PERSONAL,
+    TENANT_VARIABLE,
     TenantCatalog,
     TenantContext,
     TenantRecord,
     default_tenant,
+    locked_out,
+    locked_tenant,
     read_tenants,
     tenant_not_found,
 )
@@ -26,6 +30,7 @@ type Report = dict[str, Any]
 def create(home: Path, name: str, display_name: str | None = None) -> Report:
     """Make tenant `name`: its folders and its row. On a home without personal, personal is
     made first, the same way. A name that is taken, reserved or breaks the rule is refused."""
+    _reachable(name)
     validate_tenant_name(name)
     if name == PERSONAL:
         raise _reserved()
@@ -44,14 +49,18 @@ def create(home: Path, name: str, display_name: str | None = None) -> Report:
 
 
 def list_tenants(home: Path) -> list[Report]:
-    """Every tenant, personal first. `current` marks the tenant toft takes when none is
-    named."""
+    """Every tenant, personal first, or while `TOFT_TENANT` is set its tenant and personal.
+    `current` marks the tenant toft takes when none is named."""
     records = read_tenants(home)
     current = default_tenant(records)
+    locked = locked_tenant()
+    if locked:
+        records = [r for r in records if r.name in (locked, PERSONAL)]
     return [{**_report(home, r), "current": r.name == current} for r in records]
 
 
 def show(home: Path, name: str) -> Report:
+    _reachable(name)
     with _existing(home, name) as catalog:
         return _report(home, _find(catalog, name))
 
@@ -59,6 +68,7 @@ def show(home: Path, name: str) -> Report:
 def set_archived(home: Path, name: str, archived: bool) -> Report:
     """Archive or unarchive tenant `name`. When it already is, nothing changes and the report
     says `already`. Personal is never archived."""
+    _reachable(name)
     if archived and name == PERSONAL:
         raise _personal_not_archivable()
     with _existing(home, name) as catalog, catalog.transaction():
@@ -67,6 +77,18 @@ def set_archived(home: Path, name: str, archived: bool) -> Report:
             return {**_report(home, record), "already": True}
         catalog.set_archived(name, archived)
         return {**_report(home, _find(catalog, name)), "already": False}
+
+
+def _reachable(name: str) -> None:
+    """TENANT_LOCKED for any tenant but the one `TOFT_TENANT` names and personal, while it is
+    set: checked before the lookup, so not even whether `name` exists comes out."""
+    locked = locked_tenant()
+    if locked and name not in (locked, PERSONAL):
+        raise locked_out(
+            locked,
+            f"While {TENANT_VARIABLE} is set the tenant commands reach only its tenant and "
+            f"{PERSONAL}: unset {TENANT_VARIABLE} to work with the others.",
+        )
 
 
 def _existing(home: Path, name: str) -> TenantCatalog:

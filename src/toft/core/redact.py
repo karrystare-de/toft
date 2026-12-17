@@ -1,0 +1,279 @@
+"""Text with every secret taken out: what run history, a run's log and an error may keep
+(AGENTS.md: no credentials, connection strings or bound values in results, messages, run
+history or logs).
+
+`Scrubber(secrets).scrub(text)` (or `redact(text, secrets)`) replaces, in one pass:
+
+- **Values the call was given** (`secrets`: its secret fields' and bind values, and what a
+  handler marked secret), as typed and in their URL forms (`%40`, `+`) and decoded forms. A
+  value of `REDACT_MIN` characters or more goes wherever it is; a shorter one (an id bound as
+  `7`) only as a whole token, so `7` in `777` stays.
+- **The value after a secret's name** (`is_secret_name`): `password=x`, `DB_PASSWORD: x`,
+  `"client_secret": "x"`, `?sig=x`, `Authorization: Bearer x`, and a bearer or basic
+  credential anywhere.
+- **Connection strings, whole**, as `<connection string>`: a URL with user info (split at the
+  last `@` before the host, so a password holding `@`, `/` or `:` goes too, and so does a
+  token given as the user), Oracle's `user/password@host`, and a key=value connection string
+  naming two or more of its keys (`host=... user=... dbname=...`, `Server=...;Uid=...;`).
+
+Every pattern replaces at most `MAX_SPAN` characters, so text cut anywhere loses no more than
+`Scrubber.reach` characters around the cut to a secret it could not recognise there."""
+
+from __future__ import annotations
+
+import functools
+import re
+from collections.abc import Iterable
+from urllib.parse import quote, quote_plus, unquote, unquote_plus
+
+REDACTED = "<redacted>"
+CONNECTION_STRING = "<connection string>"
+# A value shorter than this is redacted only as a whole token: inside longer text it is in
+# every line (an id bound as 7 is in 777).
+REDACT_MIN = 4
+MAX_SPAN = 8192  # the most text one pattern takes: what a cut must keep away from
+
+# A secret's name, in any case: these words with anything before them (PGPASSWORD,
+# client_secret, x-api-key), and the short ones alone or after a separator (pwd, db_pwd,
+# x-auth; never bypass).
+_LONG_NAMES = (
+    r"pass(?:word|wd|phrase)|token|signature|credentials?"
+    r"|(?:api|access|account|private|sas|secret)[_-]?key|secret[\w.-]*"
+)
+_SHORT_NAMES = r"pwd|pass|sig|sas|auth|authorization"
+SECRET_NAME = re.compile(
+    rf"[\w.-]*?(?:{_LONG_NAMES})|(?:[\w.-]*[_.-])?(?:{_SHORT_NAMES})", re.IGNORECASE
+)
+
+# A URL with user info, from its scheme: up to the last @ before ? or # is the user's.
+_URL = re.compile(
+    r"""(?<![\w+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}://[^\s"'<>?#]{0,2048}@[^\s"'<>]{0,2048}"""
+)
+# Oracle's user/password@host[:port][/service], the password up to the last @.
+_ORACLE = re.compile(
+    r"(?<![\w$#./@:-])[A-Za-z][\w$#.]{0,127}/"
+    r"""[^\s"'<>]{1,1024}@[A-Za-z0-9][\w.-]{0,253}(?::\d{1,5})?(?:/[\w.$-]{1,128})?"""
+)
+# A name and its separator: the name is a secret's (`is_secret_name`) or the value is kept.
+_NAME_SEP = re.compile(r"""(?<![\w.-])(?P<name>[\w.-]{1,64})["']?[ \t]*[:=][ \t]*""")
+_SCHEMES = r"bearer|basic|token|digest|negotiate|ntlm"
+_VALUE = re.compile(
+    rf"(?P<scheme>(?:{_SCHEMES})[ \t]+)?"
+    r"""(?P<value>"[^"\n]{0,1024}"|'[^'\n]{0,1024}'|(?:<redacted>|[^\s,;&"'<>]){1,1024})""",
+    re.IGNORECASE,
+)
+_AUTH = re.compile(r"(?:[\w.-]*[_.-])?auth(?:orization)?", re.IGNORECASE)
+_BEARER = re.compile(r"\b(?P<scheme>(?:bearer|basic)[ \t]+)[A-Za-z0-9._~+/=-]{8,1024}", re.I)
+
+# A key=value connection string: libpq's (spaces between pairs) or ODBC's (semicolons).
+_CONN_KEYS = frozenset(
+    {
+        "host",
+        "hostaddr",
+        "port",
+        "user",
+        "username",
+        "dbname",
+        "database",
+        "password",
+        "server",
+        "uid",
+        "pwd",
+        "driver",
+        "dsn",
+        "data source",
+        "initial catalog",
+        "user id",
+        "sslmode",
+        "service_name",
+        "sid",
+    }
+)
+_KEY = r"data[ \t]+source|initial[ \t]+catalog|user[ \t]+id|[A-Za-z][\w.-]{0,63}"
+_PAIR_VALUE = r"""(?:'[^'\n]{0,1024}'|"[^"\n]{0,1024}"|\{[^}\n]{0,1024}\}|[^\s;'"]{0,1024})"""
+_PAIR = rf"(?:{_KEY})[ \t]*=[ \t]*{_PAIR_VALUE}"
+_PAIRS = re.compile(
+    rf"(?<![\w.-]){_PAIR}(?:(?:[ \t]*;[ \t]*|[ \t]+){_PAIR}){{1,31}}(?:[ \t]*;)?", re.IGNORECASE
+)
+_ONE_PAIR = re.compile(rf"(?P<key>{_KEY})[ \t]*=[ \t]*{_PAIR_VALUE}", re.IGNORECASE)
+
+_WORD = re.compile(r"\w+")
+# With no more long values than this, each is looked for itself (a scan of the text each);
+# with more, first only those whose first characters the text holds, up to `_SOME`.
+_FEW = 32
+_SOME = 512
+
+
+def is_secret_name(name: str) -> bool:
+    """Whether `name` (a mapping's key, a setting) names a secret: `password`, `PGPASSWORD`,
+    `client_secret`, `api_key`, `sig`; never `token_url` or `keyspace`."""
+    return SECRET_NAME.fullmatch(name) is not None
+
+
+def forms(value: str) -> set[str]:
+    """`value` as typed, as a URL carries it (`%40`, `+` for a space) and decoded."""
+    found = {value, quote(value, safe=""), quote_plus(value), unquote(value), unquote_plus(value)}
+    return {f for f in found if f}
+
+
+class Scrubber:
+    """Takes `secrets` (and what looks like one) out of text; built once for a set of values.
+    `reach` is how far a replacement can run: text cut anywhere keeps no part of a secret
+    once that much on each side of the cut is dropped."""
+
+    def __init__(self, secrets: Iterable[str] = ()) -> None:
+        values = {f for s in secrets if s for f in forms(s)}
+        self._long = sorted((v for v in values if len(v) >= REDACT_MIN), key=len, reverse=True)
+        short = [v for v in values if len(v) < REDACT_MIN]
+        self._short_words = frozenset(v for v in short if _WORD.fullmatch(v))
+        others = sorted((v for v in short if not _WORD.fullmatch(v)), key=len, reverse=True)
+        self._short_others = (
+            re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, others)) + r")(?!\w)")
+            if others
+            else None
+        )
+        self._by_head: dict[str, list[str]] = {}
+        for v in self._long:  # longest first within each head, so a longer value goes whole
+            self._by_head.setdefault(v[:REDACT_MIN], []).append(v)
+        self.reach = max([MAX_SPAN, *(len(v) for v in values)])
+
+    @staticmethod
+    def reach_of(secrets: Iterable[str]) -> int:
+        """The `reach` of a scrubber for `secrets`, without building one."""
+        return max([MAX_SPAN, *(len(f) for s in secrets if s for f in forms(s))])
+
+    def scrub(self, text: str) -> str:
+        """`text` with every secret replaced."""
+        return self.scrub_after(text, 0)
+
+    def scrub_after(self, text: str, drop: int) -> str:
+        """`text` without its first `drop` characters (and the rest of a replacement they
+        fall in), with every secret replaced: the end of a text whose front was cut off."""
+        at = drop
+        regions = self._regions(text)
+        for start, end, _ in regions:
+            if start >= at:
+                break
+            at = max(at, end)
+        out, pos = [], at
+        for start, end, replacement in regions:
+            if start >= at:
+                out += [text[pos:start], replacement]
+                pos = end
+        out.append(text[pos:])
+        return "".join(out)
+
+    def spans(self, text: str) -> list[tuple[int, int]]:
+        """Where `scrub` replaces text, in order: no two overlap."""
+        return [(start, end) for start, end, _ in self._regions(text)]
+
+    def _regions(self, text: str) -> list[tuple[int, int, str]]:
+        """Every replacement: (start, end, the text that goes there). Overlapping finds are
+        joined, so a secret is never kept in part."""
+        found = [*self._patterns(text), *self._values(text)]
+        found.sort(key=lambda r: (r[0], -r[1]))
+        merged: list[tuple[int, int, str]] = []
+        for start, end, replacement in found:
+            if merged and start < merged[-1][1]:
+                last_start, last_end, last = merged[-1]
+                if end <= last_end:
+                    continue  # inside what is replaced already
+                kind = CONNECTION_STRING if CONNECTION_STRING in (last, replacement) else REDACTED
+                merged[-1] = (last_start, end, kind)
+            else:
+                merged.append((start, end, replacement))
+        return merged
+
+    def _patterns(self, text: str) -> Iterable[tuple[int, int, str]]:
+        yield from _around(text, "://", _URL, 40, CONNECTION_STRING)
+        yield from _around(text, "@", _ORACLE, 1200, CONNECTION_STRING)
+        for m in _NAME_SEP.finditer(text):
+            if not is_secret_name(m["name"]):
+                continue
+            value = _VALUE.match(text, m.end())
+            if value is None:
+                continue
+            # a scheme stays after an authorization header's name; anywhere else it may be
+            # the secret itself (password=basic)
+            scheme = value["scheme"] or ""
+            keep = scheme if scheme and _AUTH.fullmatch(m["name"]) else ""
+            quoted = value["value"][0] if value["value"][0] in "'\"" else ""
+            yield m.start(), value.end(), f"{m[0]}{keep}{quoted}{REDACTED}{quoted}"
+        for m in _BEARER.finditer(text):
+            yield m.start(), m.end(), f"{m['scheme']}{REDACTED}"
+        if "=" in text:
+            for m in _PAIRS.finditer(text):
+                keys = {" ".join(p["key"].lower().split()) for p in _ONE_PAIR.finditer(m[0])}
+                if len(keys & _CONN_KEYS) >= 2:
+                    yield m.start(), m.end(), CONNECTION_STRING
+
+    def _values(self, text: str) -> Iterable[tuple[int, int, str]]:
+        if self._long:
+            yield from self._long_values(text)
+        if self._short_words:
+            for m in _WORD.finditer(text):
+                if m[0] in self._short_words:
+                    yield m.start(), m.end(), REDACTED
+        if self._short_others is not None:
+            for m in self._short_others.finditer(text):
+                yield m.start(), m.end(), REDACTED
+
+    def _long_values(self, text: str) -> Iterable[tuple[int, int, str]]:
+        """Each long value wherever it is. A few values are each looked for. Of many, only
+        those whose first `REDACT_MIN` characters the text holds are; when many of those
+        are left, each position's first characters say which to try there."""
+        values = list(self._long)
+        if len(values) > _FEW:
+            held = self._by_head.keys() & set(_grams(text))
+            values = [v for head in held for v in self._by_head[head]]
+            if len(values) > _SOME:
+                yield from self._at_each_position(text)
+                return
+        values.sort(key=len, reverse=True)  # a longer value holding a shorter one goes whole
+        for value in values:
+            at = text.find(value)
+            while at >= 0:
+                yield at, at + len(value), REDACTED
+                at = text.find(value, at + 1)  # overlapping ones too: joined, never cut
+
+    def _at_each_position(self, text: str) -> Iterable[tuple[int, int, str]]:
+        heads = self._by_head
+        for at, gram in enumerate(_grams(text)):
+            for value in heads.get(gram, ()):
+                if text.startswith(value, at):
+                    yield at, at + len(value), REDACTED
+                    break
+
+
+def _grams(text: str) -> Iterable[str]:
+    """The `REDACT_MIN` characters at each position of `text`, in order."""
+    return map("".join, zip(*(text[i:] for i in range(REDACT_MIN)), strict=False))
+
+
+def _around(
+    text: str, mark: str, pattern: re.Pattern[str], before: int, replacement: str
+) -> Iterable[tuple[int, int, str]]:
+    """Each match of `pattern` that holds `mark`, looked for only near each `mark`: a pattern
+    tried at every position of a long log costs more than one that is rare in it."""
+    at, done = text.find(mark), 0
+    while at >= 0:
+        if at >= done:
+            m = pattern.search(text, max(at - before, done), at + MAX_SPAN)
+            while m is not None and m.end() <= at:  # an earlier one, before this mark
+                yield m.start(), m.end(), replacement
+                done = m.end()
+                m = pattern.search(text, done, at + MAX_SPAN)
+            if m is not None and m.start() <= at:
+                yield m.start(), m.end(), replacement
+                done = m.end()
+        at = text.find(mark, at + 1)
+
+
+@functools.lru_cache(maxsize=64)
+def _scrubber(secrets: frozenset[str]) -> Scrubber:
+    return Scrubber(secrets)
+
+
+def redact(text: str, secrets: Iterable[str] = ()) -> str:
+    """`text` with `secrets`, and whatever looks like a secret, replaced (see the module)."""
+    return _scrubber(frozenset(secrets)).scrub(text)

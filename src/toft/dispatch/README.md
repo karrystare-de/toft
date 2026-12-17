@@ -9,7 +9,8 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 |---|---|
 | `handler.py` | `Handler` and its lifecycle, `Request`, `Outcome`, `HandlerContext` (child dispatch). |
 | `module.py` | `ModuleSpec`: what every module and plugin exports as `MODULE`. |
-| `dispatcher.py` | The `Dispatcher`, `RunStore` and `NullRunStore`. |
+| `dispatcher.py` | The `Dispatcher`, `RunStore`, `RunStart` and `NullRunStore`. |
+| `runlog.py` | `RunLog` and how a call's log is caught: what it writes to `sys.stderr`, redacted, its end kept. |
 | `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations. |
 | `planner.py` | The `Planner` and its `Plan`: what main works out before a runtime call runs, and the `Ticket` it builds. |
 | `connectors.py` | `platform_owners`: which plugin owns a profile's platform. |
@@ -30,12 +31,16 @@ An operation is a class that subclasses `Handler`. It declares:
 | `runs_in` | `"main"` (the default) or `"runtime"`, for anything that touches a driver or a remote system. A runtime operation may also have a `plan()` hook (see "Planning a runtime call"). |
 | `hidden` | `True`: left out of the CLI, completion and the facades. Default `False`. |
 | `child_only` | `True`: only another operation runs it; a top-level call is `CHILD_ONLY`. Default `False`. |
+| `recorded` | `False`: run history does not keep it (the session's bookkeeping, reads of run history); a recorded child of it hangs under the nearest recorded run. Default `True`. |
+| `history_keys` | The report keys run history keeps, each when its value is a number, a yes/no or text of at most 200 characters (`HISTORY_TEXT_MAX`); `toft runs list --where KEY=VALUE` matches them. Default `()`: none (`vault.secret` names none, so its secret is never stored). |
 | `needs_tenant` | `False` only for the tenant commands, which run without a tenant (and refuse a tenant's Dispatcher). Default `True`. |
 
 The docstring's first line is its one-line help. `on_handle(request)` does the work and
 returns an `Outcome`: a status, a report, warnings, errors, metrics, a value, the data's
-classification and the artifacts it touched. An expected failure raises `HandlerError` with
-a hint that says how to fix it.
+classification and the artifacts it touched. Metrics are numbers (an int or a finite float,
+never yes/no): any other is a bug, and the call fails with `INVALID_RESULT`, naming the key
+and never the value. An expected failure raises `HandlerError` with a hint that says how to
+fix it.
 
 ```python
 from dataclasses import dataclass, field
@@ -105,11 +110,19 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`:
 | `owns_scope`, `scope` | Whether it owns a scope, and the scope's top-level name: its own name unless set (`notebooks` for `notebook`). |
 | `artifact_types` | The artifact types it registers. |
 | `connector_configs` | Platform to `ConnectorConfig` class; the plugin that holds a platform owns its feature. |
-| `run_store` | Set by the module that keeps run history (`runs`): its tenant to its `RunStore`. |
+| `run_store` | Set by the module that keeps run history (`runs`): its tenant and its config to its `RunStore`. |
 | `executor` | Set by the one module that runs runtime operations (`runtimes`): its context to the `Executor`. |
+| `names` | `complete` type to `NameSource(operation, key, field="name", where={})`: the operation, run with no params, whose report lists that type's names under `key` (each record's `field`, only those matching `where`). The CLI's completion and prompts dispatch it. |
+| `shortcuts` | Shortcut word (`@last`, `@last-run`: `SHORTCUT_WORDS`) to `Shortcut(types, find)`: in a field whose `complete` type is in `types`, the word stands for `find(dispatch, complete)`, which dispatches at the level of the call it serves. The module that keeps what the word names fills it (artifacts `@last`, runs `@last-run`). |
 
 `dispatcher.modules()` gives the registered specs, in the order they were registered. That is
 how storage reads `owns_scope` and the vault finds `connector_configs`.
+
+`dispatcher.operations()` gives one `OperationInfo` per registered operation, in name order:
+its name, module, safety tier, one-line help (the docstring's first line), `params_cls`,
+`needs_tenant`, `hidden`, `child_only`, `runs_in`, and `dry_run` (whether its params take
+one). The CLI's help, shell completion and the facades' signatures read it, and leave out
+the hidden and child-only operations.
 
 `Dispatcher.register(spec)` refuses a spec that breaks a rule, registers nothing of it, and
 says how to fix it:
@@ -124,6 +137,9 @@ says how to fix it:
 | `MODULE_NAME_RESERVED` | The module is named `session`: that is the caller of what a session runs for itself. |
 | `PARAM_NAME_RESERVED` | A param is named `value`, `check` or `from_cli`, which `dispatch` and `context.dispatch` take themselves; or like a global CLI flag (`json`, `tenant`, `environment`, `help`, `version`) without being an option block (a `Config` field). |
 | `EXECUTOR_EXISTS` | A second module sets `executor`. |
+| `NAME_SOURCE_EXISTS` | A second module lists the names of one `complete` type. |
+| `SHORTCUT_UNKNOWN` | A module fills a shortcut word toft does not have. |
+| `SHORTCUT_EXISTS` | A second module fills one shortcut word. |
 | `INVALID_CONFIG` | The config given for the module is not its `config_cls`. |
 
 ## The Dispatcher
@@ -149,11 +165,33 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   them the same way with `PERSONAL_READ_ONLY`, whose hint says to open a personal session or
   promote, also for an operation that needs no tenant. Both refuse a child call too. A
   refused call is not recorded: nothing ran.
-- **Run history.** Every call that runs is recorded through the injected `RunStore`:
-  `started` (with the params sanitized: secret fields and bind values redacted), then
-  `finished` with the result, or `cancelled` when Ctrl-C stops it. `NullRunStore` records
-  nothing; it serves until the runs module keeps run history. A store that fails never fails
-  the call: the result gets a `RUN_NOT_RECORDED` warning.
+- **Run history.** Every call that runs is recorded through the injected `RunStore`, unless
+  its handler sets `recorded = False`: `started(RunStart(...))` (its tenant; its `level`,
+  `personal` for a run at personal, a read of personal from a tenant session included, else
+  `tenant`; its environment; its parent, the nearest recorded run above it; the session's
+  id; and its params sanitized: secret fields and bind values redacted, and every text in
+  them scrubbed as a log is), then `finished` with the result,
+  or `cancelled` when Ctrl-C (or SIGTERM) stops it; the exception then carries the outermost
+  stopped run's id, which `cancelled_run(exc)` reads (the CLI reports that run with
+  `--json`). History keeps of a result only the report's `history_keys` with short values,
+  and each warning and error redacted; the caller still gets the whole result.
+  `NullRunStore` records nothing (the tenant commands, shell completion). A store that fails
+  never fails the call: the result gets a `RUN_NOT_RECORDED` warning, after `finished` is
+  tried twice.
+- **A call's log.** While a recorded call runs, what it writes to `sys.stderr` still reaches
+  the terminal and is copied to its log; its children's lines go to the same log. A session
+  puts the tee on `sys.stderr` when it opens and takes it off when it closes (`runlog.hold`,
+  `runlog.release`), so a logging handler made before the first call writes to the tee; one
+  made before the session opened, writing to stderr, is pointed at a tee while it is on and
+  back after. The tee is found by identity: never put on twice, and a wrapper a library leaves over it never
+  doubles a line. The outermost recorded run hands the log to `finished` or `cancelled` as
+  a `RunLog(text, written, cut)`: redacted first (`toft.core.redact`, with the secrets of
+  every run in the call and what handlers marked secret), then cut to the store's
+  `max_log_bytes`, keeping the end from a line start; `cut` says how many bytes were left
+  out. Memory holds the raw end only; where it dropped the front, a further `reach`
+  characters go too, so a secret the drop cut through leaves no piece. A store with
+  `max_log_bytes = 0` gets no log and nothing is caught. A thread a handler starts, and a
+  child process writing to the descriptor itself, reach the terminal only.
 - **Bugs.** An unexpected exception in a handler, or in a params class while the params are
   built, becomes `UNEXPECTED_ERROR`, which names the exception's type only: its message can
   hold a connection string or a bound value. So does an `Outcome` that cannot become a
@@ -164,8 +202,9 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   with the Dispatcher. With none, the call is `NO_EXECUTOR`.
 - **Session calls.** `session_call(operation, **params)` runs a `child_only` operation for
   the session itself (the `sessions` module's bookkeeping), with the caller `session`.
-  Anything else is `NOT_CHILD_ONLY`. `failed_result(operation, error)` is the result of a
-  call refused before it ran, for a caller that refuses one itself (the session does). A
+  Anything else is `NOT_CHILD_ONLY`. `failed_result(operation, error, run_id=None)` is the
+  result of a call refused before it ran, for a caller that refuses one itself (the session
+  does), under a new run id or a stopped run's. A
   handler reads which session it runs in from `self.context.dispatcher.session_id`.
 - **Closing.** `close()` closes the executor, then shuts every started handler down, and
   returns what failed (`SHUTDOWN_FAILED`). A closed Dispatcher refuses calls with
@@ -189,6 +228,17 @@ calls deeper than 8 is `DISPATCH_TOO_DEEP`: an operation that calls itself.
 **params)`, the Dispatcher's entry point for child calls. It takes only a context the
 Dispatcher gave a handler or its executor, so no caller can be forged; any other is
 `NOT_A_HANDLER_CONTEXT`. Call `context.dispatch`, not `dispatch_child`.
+
+A thread a handler starts has none of its call's context, so the Dispatcher keeps each
+module's calls in progress: a child dispatched from such a thread hangs under its module's
+latest call, and what the thread writes while the child runs goes to that call's log. Two
+calls of one module running at once on two threads can't be told apart this way; the child
+then hangs under the later one.
+
+`context.mark_secret(value)` adds a secret the handler resolved, one no param held, to its
+call's redaction set: the call's log, its runs' errors and the text in their params are
+redacted of it, as of a secret param. The vault marks each secret it resolves, so a caller
+that prints or raises it leaves no trace of it.
 
 `context.dispatch_for(module, operation, value=None, check=True, **params)` dispatches a
 child as another module: `request.caller` is `module`. It is for the module that provides

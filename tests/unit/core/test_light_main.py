@@ -81,12 +81,14 @@ def no_drivers() -> Iterator[None]:
             modules.MODULES = built
 
 
-def test_plugins_import_without_drivers(no_drivers):
+def test_plugins_import_without_drivers(no_drivers, capsys, monkeypatch):
     packages = _plugin_packages(ROOT)
     assert "toft_echo" in [p.name for p in packages]  # internal plugins count too
+    specs = []
     for folder in packages:
         module = importlib.import_module(folder.name).MODULE
         assert isinstance(module, ModuleSpec) and module.name
+        specs.append(module)
         for submodule in _light_submodules(folder):
             importlib.import_module(submodule)
 
@@ -95,6 +97,18 @@ def test_plugins_import_without_drivers(no_drivers):
     with pytest.raises(SystemExit) as helped:
         main(["--help"])
     assert helped.value.code == 0
+    # completion is built from every plugin too (the internal ones registered as main
+    # registers its first-party plugins): their groups, and each one's operations
+    from toft import modules
+
+    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, *specs), raising=False)
+    capsys.readouterr()
+    assert main(["_complete", ""]) == 0
+    offered = capsys.readouterr().out.split()
+    assert "tenant" in offered and "echo" in offered, offered
+    assert main(["_complete", "echo", ""]) == 0
+    assert capsys.readouterr().out.split(), "echo's operations"
+    assert main(["completion", "bash"]) == 0
 
 
 @pytest.mark.parametrize("driver", sorted(DRIVERS))

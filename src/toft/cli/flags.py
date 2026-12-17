@@ -1,0 +1,77 @@
+"""How the CLI spells things: the global flags every command takes (one table: the parser,
+the hints and completion read it), a field as a flag (`--display-name`) or a positional word
+(`NAME`), and the flags each operation takes."""
+
+from __future__ import annotations
+
+import typing
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+from toft.core.params import GLOBAL_FLAG_NAMES, FieldInfo, is_option_block
+from toft.dispatch import OperationInfo
+
+HELP = "--help"
+VERSION = "--version"  # the top level's only
+
+
+@dataclass(frozen=True)
+class GlobalFlag:
+    """A flag every command takes, before or after its operation. `in_tenant`: only the
+    commands that run in a tenant take it (the tenant commands run without one)."""
+
+    name: str
+    help: str
+    takes_value: bool = True
+    complete: str | None = None  # the `complete` type of its value: what Tab offers
+    in_tenant: bool = False
+
+    @property
+    def spelled(self) -> str:
+        return "--" + self.name
+
+
+TENANT = GlobalFlag(
+    "tenant",
+    "tenant (default: TOFT_TENANT, else the only one)",
+    complete="active-tenant",
+    in_tenant=True,
+)
+ENVIRONMENT = GlobalFlag("environment", "environment, e.g. dev or prod", in_tenant=True)
+JSON = GlobalFlag("json", "print the result contract as JSON", takes_value=False)
+GLOBALS = (TENANT, ENVIRONMENT, JSON)
+# every global flag and --help and --version: the names no field may take
+# (`toft.core.params.GLOBAL_FLAG_NAMES`, which a test holds to this table)
+TOP_FLAGS = [*(g.spelled for g in GLOBALS), HELP, VERSION]
+
+
+def globals_of(ops: Iterable[OperationInfo]) -> list[GlobalFlag]:
+    """The global flags a command of `ops` takes (an operation, or a group's operations): the
+    tenant flags only where one of them runs in a tenant."""
+    in_tenant = any(o.needs_tenant for o in ops)
+    return [g for g in GLOBALS if in_tenant or not g.in_tenant]
+
+
+def is_bool(f: FieldInfo) -> bool:
+    return f.type is bool or bool in typing.get_args(f.type)
+
+
+def flag(f: FieldInfo) -> str:
+    """A field as the CLI spells it: `--display-name`, or `NAME` for a positional one."""
+    name = f.name.rstrip("_")  # `as_` (a Python keyword) is --as
+    if f.positional:
+        return name.upper()
+    # an option block named like a global flag (FileSource.json) must not take its place:
+    # --json-opts. Any other field named so is refused when its module is registered.
+    opts = name in GLOBAL_FLAG_NAMES and is_option_block(f.type)
+    return "--" + name.replace("_", "-") + ("-opts" if opts else "")
+
+
+def operation_flags(info: OperationInfo, fields: Iterable[FieldInfo]) -> list[str]:
+    """Every flag an operation's command takes: its fields' (`--no-x` too for a bool), then
+    the global flags it takes and --help."""
+    out: list[str] = []
+    for f in fields:
+        if not f.positional:
+            out += [flag(f), "--no-" + flag(f)[2:]] if is_bool(f) else [flag(f)]
+    return [*out, *(g.spelled for g in globals_of([info])), HELP]

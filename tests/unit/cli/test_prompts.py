@@ -1,0 +1,294 @@
+"""In a terminal the CLI asks for what is missing: a required param, an optional one marked
+`ask` (Enter leaves it out), a secret hidden, a `confirm` field twice. Off a terminal it asks
+nothing. No secret's value appears in the CLI's output, its errors or its prompts."""
+
+from __future__ import annotations
+
+import builtins
+import getpass
+import io
+import json
+import os
+import sys
+
+import pytest
+
+from toft.cli.prompts import is_terminal
+
+from .conftest import MARKER
+
+
+def answers(monkeypatch, *typed: str) -> list[tuple[str, str]]:
+    """Answer each prompt from `typed`, in order; return what was asked, and how (`input`,
+    or `getpass`: hidden)."""
+    asked: list[tuple[str, str]] = []
+    left = iter(typed)
+
+    def answer(how: str):
+        return lambda prompt="": asked.append((how, prompt)) or next(left)
+
+    monkeypatch.setattr(builtins, "input", answer("input"))
+    monkeypatch.setattr(getpass, "getpass", answer("getpass"))
+    return asked
+
+
+# -- a required param ---------------------------------------------------------------------------
+
+
+def test_a_missing_required_param_is_asked_for_with_a_literal_s_choices(
+    acme, run, tty, monkeypatch
+):
+    asked = answers(monkeypatch, "hi", "2")
+    code, out, err = run("demo", "say")
+    assert code == 0, err
+    assert "text: hi" in out and "color: blue" in out
+    assert "1) red" in out and "2) blue" in out
+    assert [p.split(" ")[0] for _, p in asked] == ["text", "color"]
+    assert asked[0][1] == "text (Text to echo): "
+
+
+def test_a_wrong_answer_is_asked_again(acme, run, tty, monkeypatch):
+    answers(monkeypatch, "hi", "9", "green", "2")
+    code, out, err = run("demo", "say")
+    assert code == 0, err
+    assert "color: blue" in out and "pick 1-2 or one of: red, blue" in out
+    answers(monkeypatch, "x", "3")
+    code, out, err = run("demo", "count")
+    assert code == 0, err
+    assert "n: 3" in out and "expected int, got 'x'; try again" in out
+
+
+def test_off_a_terminal_a_missing_param_is_invalid_params_naming_its_flag(
+    acme, run, no_tty, monkeypatch
+):
+    asked = answers(monkeypatch)
+    code, out, err = run("demo", "count")
+    assert code == 2 and out == "" and asked == []
+    assert err.startswith("error INVALID_PARAMS: CountParams: missing required parameter `--n`")
+    assert "hint: Pass `--n` (int)." in err
+
+
+def test_json_asks_nothing_even_in_a_terminal(acme, run, tty, monkeypatch):
+    asked = answers(monkeypatch)
+    code, out, _ = run("--json", "demo", "say")
+    assert code == 2 and json.loads(out)["errors"][0]["code"] == "INVALID_PARAMS"
+    assert asked == []
+
+
+def test_a_known_name_is_listed_and_can_be_picked_by_number(acme, run, tty, monkeypatch):
+    run("tenant", "create", "beta")
+    asked = answers(monkeypatch, "3")
+    code, out, err = run("tenant", "show")
+    assert code == 0, err
+    assert "1) acme" in out and "2) beta" in out and "3) personal" in out
+    assert "name: personal" in out and len(asked) == 1
+
+
+def test_names_a_tenant_command_lists_are_listed_in_a_tenant_s_command(acme, run, tty, monkeypatch):
+    asked = answers(monkeypatch, "1")
+    code, out, err = run("demo", "visit")
+    assert code == 0, err
+    assert "1) acme" in out and "2) personal" in out and "to: acme" in out and len(asked) == 1
+
+
+def test_enter_leaves_a_required_param_out_and_the_operation_says_so(acme, run, tty, monkeypatch):
+    answers(monkeypatch, "")
+    code, _, err = run("demo", "count")
+    assert code == 2 and "missing required parameter `--n`" in err
+
+
+# -- an optional param marked ask ------------------------------------------------------------------
+
+
+def test_an_ask_field_is_asked_for_and_enter_leaves_it_out(acme, run, tty, monkeypatch):
+    asked = answers(monkeypatch, "", "")  # Enter twice: no secret, no note
+    code, out, err = run("demo", "add", "x")
+    assert code == 0, err
+    assert [how for how, _ in asked] == ["getpass", "input"]  # the secret hidden
+    assert "secret" in asked[0][1] and "Enter for none" in asked[0][1]
+    assert "note" in asked[1][1]
+    assert "length: -" in out and "note: -" in out
+
+
+def test_an_ask_field_s_answer_is_used(acme, run, tty, monkeypatch):
+    answers(monkeypatch, MARKER, "a note")
+    code, out, err = run("demo", "add", "x")
+    assert code == 0, err
+    assert f"length: {len(MARKER)}" in out and "note: a note" in out
+    assert MARKER not in out + err
+
+
+def test_an_ask_field_given_or_off_a_terminal_is_not_asked(acme, run, no_tty, monkeypatch):
+    asked = answers(monkeypatch)
+    code, out, err = run("demo", "add", "x", "--note", "n")
+    assert code == 0, err
+    assert asked == [] and "length: -" in out and "note: n" in out
+
+
+# -- secrets -------------------------------------------------------------------------------------
+
+
+def test_a_secret_is_typed_hidden(acme, run, tty, monkeypatch):
+    monkeypatch.setattr(builtins, "input", lambda p="": pytest.fail("a secret read with input"))
+    asked = []
+    monkeypatch.setattr(getpass, "getpass", lambda p="": asked.append(p) or MARKER)
+    code, out, err = run("demo", "login")
+    assert code == 0, err
+    assert len(asked) == 1 and asked[0].startswith("password")
+    assert f"length: {len(MARKER)}" in out and MARKER not in out + err
+
+
+def test_a_secret_given_as_dash_is_typed_hidden_in_a_terminal(acme, run, tty, monkeypatch):
+    monkeypatch.setattr(getpass, "getpass", lambda p="": "abc")
+    code, out, _ = run("demo", "login", "--password", "-")
+    assert code == 0 and "length: 3" in out
+
+
+def test_a_secret_given_as_dash_is_read_from_a_pipe(acme, run, no_tty, monkeypatch):
+    monkeypatch.setattr(sys, "stdin", io.StringIO(f"{MARKER}\n"))
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    code, out, err = run("demo", "login", "--password", "-")
+    assert code == 0, err
+    assert f"length: {len(MARKER)}" in out and MARKER not in out + err
+
+
+def test_a_pipe_gives_one_secret_only(acme, run, no_tty, monkeypatch):
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    code, _, err = run("demo", "login", "--password", "-")
+    assert code == 2 and "error STDIN_EMPTY: `--password`: nothing to read on stdin" in err
+    assert "hint: Pipe the secret in, e.g. `... --password - < file`." in err
+
+
+def test_a_second_secret_from_the_same_pipe_is_refused(acme, run, no_tty, monkeypatch):
+    monkeypatch.setattr(sys, "stdin", io.StringIO(f"{MARKER}\n{MARKER}\n"))
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    code, out, err = run("demo", "login", "--password", "-", "--code", "-")
+    assert code == 2 and "error STDIN_USED: `--code`: stdin already gave another secret" in err
+    assert "hint: " in err and MARKER not in out + err
+
+
+def piped(data: bytes) -> io.TextIOWrapper:
+    """stdin as a Windows pipe has it: the locale's code page (cp1252), whatever the bytes."""
+    return io.TextIOWrapper(io.BytesIO(data), encoding="cp1252")
+
+
+def test_a_piped_secret_is_read_as_utf_8_whatever_stdin_s_code_page(acme, run, no_tty, monkeypatch):
+    monkeypatch.setattr(sys, "stdin", piped("p\u00e4\u2603\n".encode()))
+    code, out, err = run("demo", "login", "--password", "-")
+    assert code == 0, err
+    assert "length: 3" in out  # cp1252 would make 6 characters of it, or fail
+
+
+def test_a_piped_secret_with_a_utf_8_bom_loses_the_bom(acme, run, no_tty, monkeypatch):
+    monkeypatch.setattr(sys, "stdin", piped(b"\xef\xbb\xbfabc\r\n"))
+    code, out, err = run("demo", "login", "--password", "-")
+    assert code == 0 and "length: 3" in out, err
+
+
+def test_a_piped_secret_that_is_not_utf_8_is_refused_never_shown(acme, run, no_tty, monkeypatch):
+    monkeypatch.setattr(sys, "stdin", piped("S3CRET-\u00e9t\u00e9\n".encode("latin-1")))
+    code, out, err = run("demo", "login", "--password", "-", "--json")
+    error = json.loads(out)["errors"][0]
+    assert code == 2 and error["code"] == "STDIN_NOT_UTF8" and "`--password`" in error["message"]
+    assert "UTF-8" in error["hint"] and "S3CRET" not in out + err
+
+
+def test_the_null_device_on_stdin_is_no_terminal(acme, run, monkeypatch):
+    """Windows calls NUL a tty; only a console is a terminal there, so nothing is asked."""
+
+    def asked(prompt=""):
+        raise AssertionError(f"asked: {prompt}")
+
+    monkeypatch.setattr(getpass, "getpass", asked)
+    monkeypatch.setattr(builtins, "input", asked)
+    with open(os.devnull, encoding="utf-8") as null:
+        monkeypatch.setattr(sys, "stdin", null)
+        assert not is_terminal(null)
+        code, _, err = run("demo", "login", "--password", "-")
+        assert code == 2 and "error STDIN_EMPTY" in err
+        monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+        code, _, err = run("demo", "count")  # --n missing, and no terminal to ask in
+        assert code == 2 and "error INVALID_PARAMS" in err and "`--n`" in err
+
+
+def test_a_stream_with_no_handle_is_a_terminal_when_it_says_so(monkeypatch):
+    stream = io.StringIO()
+    monkeypatch.setattr(stream, "isatty", lambda: True)
+    assert is_terminal(stream)
+    monkeypatch.setattr(stream, "isatty", lambda: False)
+    assert not is_terminal(stream)
+
+
+def test_no_secret_appears_in_output_errors_or_prompts(acme, run, tty, monkeypatch, capsys):
+    """A marker secret passed through a secret field every way the CLI takes one: as a flag,
+    typed at a prompt, refused by the params, and in --json; it is found nowhere the CLI
+    wrote, prompts included."""
+    asked = answers(monkeypatch, MARKER, MARKER, MARKER)
+    said = []
+    for argv in (
+        ["demo", "login", "--password", MARKER],
+        ["demo", "login", "--password", MARKER, "--json"],
+        ["demo", "login"],  # typed at the prompt
+        ["demo", "say", "hi", "--color", "red", "--token", MARKER, "--times", "x"],  # refused
+        ["demo", "say", "hi", "--color", "red", "--tokn", MARKER],  # an unknown flag
+        ["demo", "seal", "--path", "f"],  # typed twice
+    ):
+        code, out, err = run(*argv)
+        said.append(out + err)
+    assert all(MARKER not in text for text in said), said
+    assert all(MARKER not in prompt for _, prompt in asked)
+    with pytest.raises(SystemExit):
+        from toft.cli import main
+
+        main(["demo", "login", "--help"])
+    assert MARKER not in capsys.readouterr().out
+
+
+# -- a field marked confirm ------------------------------------------------------------------------
+
+
+def test_a_confirm_field_is_typed_twice_after_the_file(acme, run, tty, monkeypatch):
+    asked = answers(monkeypatch, "out.bin", "pass-word-1", "pass-word-1")
+    code, out, err = run("demo", "seal")
+    assert code == 0, out + err
+    assert [how for how, _ in asked] == ["input", "getpass", "getpass"]  # the file first
+    assert asked[0][1].startswith("path (")
+    assert asked[1][1].startswith("passphrase (") and asked[2][1] == "passphrase (again): "
+    assert "length: 11" in out and "path: out.bin" in out and "pass-word-1" not in out + err
+
+
+def test_a_confirm_mismatch_asks_again(acme, run, tty, monkeypatch):
+    asked = answers(monkeypatch, "out.bin", "typo-1", "type-1", "right-22", "right-22")
+    code, out, err = run("demo", "seal")
+    assert code == 0, out + err
+    assert len(asked) == 5 and "length: 8" in out and "did not match" in out + err
+    assert all(word not in out + err for word in ("typo-1", "type-1", "right-22"))
+
+
+def test_three_confirm_mismatches_fail_having_done_nothing(acme, run, tty, monkeypatch):
+    pairs = ("a-1", "a-2", "b-1", "b-2", "c-1", "c-2")
+    asked = answers(monkeypatch, "out.bin", *pairs)
+    code, out, err = run("demo", "seal")
+    assert code == 2, out + err
+    assert len(asked) == 7  # the file, then three pairs: never a fourth
+    assert "error CONFIRM_MISMATCH" in err and "hint: " in err and "nothing was done" in err
+    assert "length" not in out  # the operation never ran
+    assert all(word not in out + err for word in pairs)
+
+
+def test_a_confirm_field_given_as_dash_in_a_terminal_is_typed_twice(acme, run, tty, monkeypatch):
+    asked = answers(monkeypatch, "pass-1", "pass-2", "pass-3", "pass-3")
+    code, out, err = run("demo", "seal", "--path", "f", "--passphrase", "-")
+    assert code == 0, out + err
+    assert [how for how, _ in asked] == ["getpass"] * 4 and "length: 6" in out
+    assert asked[1][1] == "passphrase (again): "
+
+
+def test_a_confirm_field_read_from_a_pipe_is_read_once(acme, run, no_tty, monkeypatch):
+    monkeypatch.setattr(sys, "stdin", io.StringIO("piped-pass\n"))
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    asked = answers(monkeypatch)  # any prompt fails: nothing is left to answer
+    code, out, err = run("demo", "seal", "--path", "f", "--passphrase", "-")
+    assert code == 0, out + err
+    assert asked == [] and "length: 10" in out
