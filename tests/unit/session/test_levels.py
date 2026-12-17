@@ -3,19 +3,13 @@ no tenant."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 import toft
-from toft import modules
 from toft.contracts import ErrorCategory, ExecutionResult
-from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
-from toft.dispatch import ModuleSpec
-
-from .conftest import PROBE
 
 
 def fails(result: ExecutionResult, code: str) -> None:
@@ -133,42 +127,13 @@ def test_without_personal_a_read_of_it_is_not_found(home):
     assert s.probe.look().result.ok  # the session itself works on
 
 
-class Store:
-    def __init__(self, tenant: str) -> None:
-        self.tenant, self.operations = tenant, []
-
-    def started(self, **run) -> None:
-        self.operations.append(run["operation"])
-
-    def finished(self, result) -> None:
-        pass
-
-    def cancelled(self, run_id, reason) -> None:
-        pass
-
-
-@pytest.fixture
-def stores(monkeypatch) -> Iterator[dict[str, Store]]:
-    """A module that keeps run history, one store per tenant it is asked for."""
-    made: dict[str, Store] = {}
-
-    def store_for(tenant) -> Store:
-        return made.setdefault(tenant.name, Store(tenant.name))
-
-    history = ModuleSpec("history", ModuleConfig, (), run_store=store_for)
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, PROBE, history), raising=False)
-    yield made
-
-
-def test_a_read_of_personal_is_recorded_in_the_tenants_history_never_personals(home, stores):
+def test_a_read_of_personal_is_recorded_in_the_tenants_history_never_personals(home):
     s = toft.init()
     s.personal.probe.look()
     s.probe.look()
-    assert set(stores) == {"acme"}
-    assert [op for op in stores["acme"].operations if op.startswith("probe.")] == [
-        "probe.look",
-        "probe.look",
-    ]
+    listed = s.runs.list().result.report["runs"]
+    assert [r["operation"] for r in listed] == ["probe.look", "probe.look"]
+    assert not (home / "tenants" / "personal" / "catalogs" / "runs.sqlite").exists()
 
 
 # -- a personal session reaches no tenant -----------------------------------------------------

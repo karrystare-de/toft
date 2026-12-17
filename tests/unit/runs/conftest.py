@@ -1,0 +1,201 @@
+"""What the runs module's tests share: a `probe` module registered beside toft's own, a session
+in the tenant acme, and readers of the runs catalog as SQLite holds it.
+
+`probe.ok` writes `say` to stderr `times` times and reports its text (a history key), lines
+(not one) and the artifact A1; `probe.partial` finishes partly; `probe.fail` fails quoting
+its secret; `probe.boom` raises a bug quoting it; `probe.parent` runs `probe.ok` and
+`probe.nest`, which runs `probe.ok`; `probe.secret` reports its secret, naming no history key
+(as `vault.secret`); `probe.stop` is stopped by Ctrl-C."""
+
+from __future__ import annotations
+
+import sqlite3
+import sys
+from collections.abc import Iterator
+from contextlib import closing
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import toft
+from toft import modules
+from toft.contracts import ErrorCategory, Issue, Status
+from toft.core.config import Config, ModuleConfig
+from toft.core.errors import HandlerError
+from toft.core.params import Params
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request
+from toft.session import Session
+
+MARKER = "hunter2-marker-secret"  # a secret: it must reach no byte of the runs catalog
+
+
+@dataclass(frozen=True, kw_only=True)
+class Login(Config):
+    user: str = "app"
+    password: str = ""
+
+
+@dataclass(frozen=True, kw_only=True)
+class OkParams(Params):
+    text: str = field(default="hi", metadata={"help": "What to report.", "positional": True})
+    token: str | None = field(default=None, metadata={"help": "A secret.", "secret": True})
+    binds: dict[str, Any] = field(default_factory=dict, metadata={"help": "Bound values."})
+    login: Login | dict[str, Any] | None = field(
+        default=None, metadata={"help": "A nested config, or its fields."}
+    )
+    say: str | None = field(default=None, metadata={"help": "What to write to stderr."})
+    times: int = field(default=1, metadata={"help": "How often to write it."})
+
+
+class _Probe(Handler):
+    module = "probe"
+    safety_tier = "S0"
+    params_cls = OkParams
+
+
+class Ok(_Probe):
+    """Succeed, writing to stderr when asked."""
+
+    name = "probe.ok"
+    history_keys = ("text", "n", "flag")
+
+    def on_handle(self, request: Request) -> Outcome:
+        p = request.params
+        if p.say is not None:
+            for _ in range(p.times):
+                print(p.say, file=sys.stderr)
+        report = {"text": p.text, "lines": [p.token, p.binds], "n": 3, "flag": True}
+        return Outcome(report=report, artifacts=("A1",))
+
+
+class Partial(_Probe):
+    """Finish only partly."""
+
+    name = "probe.partial"
+
+    def on_handle(self, request: Request) -> Outcome:
+        warning = Issue("SOME_SKIPPED", "skipped 2", "Run it again for them.")
+        return Outcome(status=Status.PARTIAL, warnings=(warning,))
+
+
+class Fail(_Probe):
+    """Fail, quoting its secret in the message (a careless handler)."""
+
+    name = "probe.fail"
+
+    def on_handle(self, request: Request) -> Outcome:
+        print(f"failing with {request.params.token}", file=sys.stderr)
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "PROBE_BAD",
+            f"bad token {request.params.token}",
+            f"fix {request.params.token}",
+        )
+
+
+class Boom(_Probe):
+    """Raise a bug whose message holds the secret."""
+
+    name = "probe.boom"
+
+    def on_handle(self, request: Request) -> Outcome:
+        raise ValueError(f"cannot use {request.params.token}")
+
+
+class Parent(_Probe):
+    """Run two children, one of them nested."""
+
+    name = "probe.parent"
+
+    def on_handle(self, request: Request) -> Outcome:
+        print("parent says", file=sys.stderr)
+        self.context.dispatch("probe.ok", text="child", say="child says")
+        self.context.dispatch("probe.nest")
+        return Outcome()
+
+
+class Nest(_Probe):
+    """A child with its own child."""
+
+    name = "probe.nest"
+
+    def on_handle(self, request: Request) -> Outcome:
+        self.context.dispatch("probe.ok", text="grandchild")
+        return Outcome()
+
+
+class Secret(_Probe):
+    """Report a secret, as `vault.secret` does; it names no history key."""
+
+    name = "probe.secret"
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report={"value": request.params.token})
+
+
+class Stop(_Probe):
+    """Stopped by Ctrl-C half way."""
+
+    name = "probe.stop"
+
+    def on_handle(self, request: Request) -> Outcome:
+        print("stopping", file=sys.stderr)
+        raise KeyboardInterrupt
+
+
+PROBE = ModuleSpec("probe", ModuleConfig, (Ok, Partial, Fail, Boom, Parent, Nest, Secret, Stop))
+
+
+@pytest.fixture(autouse=True)
+def probe(monkeypatch) -> ModuleSpec:
+    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, PROBE), raising=False)
+    return PROBE
+
+
+@pytest.fixture
+def home(create) -> Path:
+    """TOFT_HOME with the tenant acme (and personal)."""
+    return create("acme")
+
+
+@pytest.fixture
+def s(home) -> Iterator[Session]:
+    """A session in acme, current, with a token."""
+    with toft.init(tenant="acme") as session:
+        yield session
+
+
+def catalog_bytes(home: Path, tenant: str = "acme") -> bytes:
+    """Every byte of the tenant's runs catalog, its WAL files too."""
+    folder = home / "tenants" / tenant / "catalogs"
+    return b"".join(p.read_bytes() for p in sorted(folder.glob("runs.sqlite*")))
+
+
+def rows(home: Path, sql: str = "SELECT * FROM runs ORDER BY id", tenant: str = "acme") -> list:
+    """The tenant's runs catalog, read with sqlite3 itself."""
+    path = home / "tenants" / tenant / "catalogs" / "runs.sqlite"
+    with closing(sqlite3.connect(path)) as con:
+        con.row_factory = sqlite3.Row
+        return [dict(r) for r in con.execute(sql)]
+
+
+def ok(result) -> dict[str, Any]:
+    assert result.ok, result.errors
+    return dict(result.report)
+
+
+def runs(s, **kw) -> list[dict[str, Any]]:
+    return ok(s.dispatch("runs.list", **kw))["runs"]
+
+
+def show(s, run_id: str) -> dict[str, Any]:
+    return ok(s.dispatch("runs.show", run_id=run_id))
+
+
+def err(result) -> Issue:
+    assert not result.ok
+    (error,) = result.errors
+    assert error.hint  # every refusal says how to fix it
+    return error

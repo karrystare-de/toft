@@ -172,6 +172,7 @@ The session records itself through hidden, child-only operations that only the s
 (`Dispatcher.session_call`, caller `session`); from anywhere else they are `CHILD_ONLY` or
 `SESSION_ONLY`. They are `S0`, as they change only the session's own record, so a session in
 an archived tenant records itself too; they never write personal from a tenant session.
+They are not runs (`recorded = False`): run history shows the calls, not their bookkeeping.
 
 | Operation | Tier | What it does |
 |---|---|---|

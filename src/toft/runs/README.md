@@ -1,0 +1,130 @@
+# runs: run history and each call's log
+
+Every call is a **run**. This module, `runs`, keeps the tenant's run history in its `runs`
+catalog (`TOFT_HOME/tenants/<tenant>/catalogs/runs.sqlite`): what ran, when, for whom, how
+it ended and what it wrote to stderr. The session writes it; `toft runs` reads it.
+
+```sh
+uv run toft --tenant acme runs list                  # the latest calls, newest first
+uv run toft --tenant acme runs list --failed --since 2d
+uv run toft --tenant acme runs show @last-run        # the last call: params, result, child runs
+uv run toft --tenant acme runs log @last-run         # what it wrote to stderr
+```
+
+```python
+import toft
+
+s = toft.init(tenant="acme")
+s.sessions.list()
+print(s.runs.list(limit=5))  # a table in a notebook; .to_arrow() too
+last = s.runs.show(run_id="@last-run")
+print(last.result.report["operation"], last.result.report["status"])
+s.close()
+```
+
+## What a run keeps
+
+A session records each call it makes, and each child call an operation makes, as it starts
+and as it ends. A CLI command records its call the same way; the tenant commands and shell
+completion record nothing.
+
+| Field | What it is |
+|---|---|
+| `run_id` | The run's id: time-ordered, so the newest sorts last. |
+| `operation`, `module`, `safety_tier` | What ran. |
+| `tenant`, `environment` | Where it ran. `tenant` is `personal` for a read of personal from a tenant session; such a run is kept in the tenant's history, never personal's. |
+| `parent_run_id`, `caller` | The run that started it, and the module that called it. Empty for a call you made. |
+| `session_id` | The session's token (a notebook's or a script's), or the CLI command's own id. |
+| `status` | `running`, `success`, `partial`, `failed` or `cancelled` (Ctrl-C or SIGTERM stopped it). A run still `running` whose process has ended shows as `interrupted`. |
+| `started_at`, `finished_at` | When it started and ended, in UTC. |
+| `params` | Its params, sanitized: secret fields and bind values are `<redacted>`, and so is a secret quoted in any other text. |
+| `result` | The result contract as history keeps it: of the report, only the keys the operation names in `history_keys` (short values only), and every warning and error, redacted. |
+| `artifacts` | The ids of the artifacts it touched. |
+
+The caller always gets the whole result; only history keeps less. An operation that returns
+a secret (`vault.secret`) names no history key, so its secret is never stored.
+
+Reading run history is not itself a run: `runs.list`, `show`, `recent` and `log` are not
+recorded, and neither is the session's bookkeeping. So `@last-run` names your own last call.
+
+## Logs
+
+What a call writes to stderr still reaches the terminal (or the notebook's cell), and a copy
+is kept as its run's **log**. A call's child runs write into the same log, in order, so it
+reads as the call happened; `toft runs log CHILD` names the run that holds it.
+
+- **Redacted.** Before it is kept, a log has each secret of the call replaced with
+  `<redacted>`: the values of its secret fields and bind values, the value after a secret's
+  name (`password=...`, `"token": "..."`), a URL's password and a bearer credential.
+- **Capped.** A log keeps the end of what was written, at most `max_log_bytes` (1 MiB),
+  cut at a line start. `toft runs log` then says how many bytes were cut.
+- **Pruned.** A log older than `keep_log_days` (30 days) is deleted the next time a log is
+  kept; its run stays in the history. `toft runs log` says when a log was pruned, and when a
+  call wrote nothing.
+
+Only what is written to `sys.stderr` in the call is caught. A thread an operation starts, or
+a child process writing to the file descriptor itself, reaches the terminal only.
+
+## Config
+
+`RunsConfig` sets how logs are kept; pass it to the session:
+`toft.init(tenant="acme", runs=RunsConfig(max_log_bytes=4_000_000))`.
+
+| Field | Default | What it is |
+|---|---|---|
+| `max_log_bytes` | `1048576` (1 MiB) | The most of a call's log that is kept, its end. `0` keeps no log. |
+| `keep_log_days` | `30` | Days a log is kept; an older one is pruned, and its run stays. |
+
+## Operations
+
+| Operation | Tier | What it does |
+|---|---|---|
+| `runs.list` | S0 | Top-level runs, newest first, with status, start, duration, how many child runs and the parent. Filters below. |
+| `runs.show RUN_ID` | S0 | One run: its params, result, artifacts and child runs as a tree (each level indented). |
+| `runs.log RUN_ID` | S0 | The run's log, with how many bytes it wrote and how many were cut, or a note saying why there is none. |
+| `runs.recent` | S0 | The latest runs, child runs too, with the artifacts they touched (`--top-level` leaves child runs out). What `@last-run` and completion read. |
+
+### Filters of `runs list`
+
+| Flag | Keeps |
+|---|---|
+| `OPERATION` | Runs of this operation, or of every operation it starts: `storage` or `storage.read`. |
+| `--status STATUS` | Runs with this status: `running`, `interrupted`, `success`, `partial`, `failed`, `cancelled`. |
+| `--failed` | `--status failed`. |
+| `--since AGE` | Runs started within an age (`90s`, `30m`, `1h`, `2d`) or after a time (`2026-12-01`, `2026-12-01T09:30`, local time unless it names a zone). |
+| `--all` | Child runs too. |
+| `--where KEY=VALUE` | Runs whose history kept VALUE under KEY. Compared as text (`--where rows=3`); `true` and `false`, in any case, match a yes/no value (`--where dry_run=true`). `toft runs show ID` lists a run's keys under `result.report`. |
+| `--limit N` | At most N runs (default 50). |
+
+A bad `--since`, `--where` or `--limit` is `INVALID_PARAMS`, with an example in the hint.
+
+## Naming a run
+
+`RUN_ID` takes the full id, its first characters when only one run starts with them
+(`toft runs show 01JF3`; any case), or `@last-run`: this tenant's latest top-level run (at
+the level of the call: from `s.personal`, personal's). In a terminal, Tab completes the
+latest run ids and `@last-run`.
+
+## Errors
+
+| Code | When | Hint |
+|---|---|---|
+| `RUN_NOT_FOUND` | No run has that id, or starts with it. | `toft runs list`, or `@last-run`. |
+| `RUN_ID_AMBIGUOUS` | Several runs start with it; the message lists them. | Type more of the id. |
+| `NO_RUNS` | `@last-run` before any run is recorded. | Run an operation first, or pass an id. |
+| `INVALID_PARAMS` | A bad filter: `--since`, `--where`, `--limit`, or `--failed` with another `--status`. | An example of each. |
+| `INVALID_CONFIG` | `RunsConfig` out of range (`max_log_bytes` below 0, `keep_log_days` below 1). | The range, with an example. |
+
+## For module authors
+
+An operation that should never be a run sets `recorded = False` (its recorded child runs hang
+under the nearest recorded run). One whose report keys are worth filtering on names them in
+`history_keys`: `history_keys = ("rows", "dry_run")`. Leave out any key whose value could be
+a secret, rows or a file's text. See the dispatch README for the `RunStore` this module
+provides (`ModuleSpec.run_store`).
+
+## Tests
+
+```sh
+uv run pytest tests/unit/runs tests/unit/dispatch/test_run_history.py
+```

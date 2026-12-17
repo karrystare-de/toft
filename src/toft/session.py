@@ -547,13 +547,21 @@ class Session(_Facades):
         when that fails. Once the process's tenant is fixed, only that tenant opens."""
         _PROCESS.refuse_other(context.name)
         token = new_id() if self._records else None
-        history = next((s.run_store for s in self._specs if s.run_store is not None), None)
-        keeps = history is not None and self._keeps_runs
-        store = history(context) if keeps else NullRunStore()
+        store = self._run_store(context)
         own = self._build(context, token, store)
         expires_at = self._record_open(own)
         self._token, self._store, self._expires_at = token, store, expires_at
         self._context, self._own = context, own
+
+    def _run_store(self, context: TenantContext) -> RunStore:
+        """The tenant's run history, from the module that keeps it (`ModuleSpec.run_store`)
+        with its config; a store that records nothing when no module does or the session
+        keeps no runs (`runs=False`)."""
+        history = next((s for s in self._specs if s.run_store is not None), None)
+        if history is None or history.run_store is None or not self._keeps_runs:
+            return NullRunStore()
+        config = self._configs.get(history.name) or history.config_cls()
+        return history.run_store(context, config)
 
     def _build(self, context: TenantContext, token: str | None, store: RunStore) -> Dispatcher:
         """A Dispatcher for `context` with every module, under the session's token. Its runs

@@ -199,6 +199,14 @@ def test_text_the_output_cannot_carry_is_escaped_never_a_crash(acme, monkeypatch
     assert "text: snow \\u2603" in stream.buffer.getvalue().decode("cp1252")
 
 
+def test_text_of_several_lines_prints_as_indented_lines_with_escapes_still_visible(acme, run):
+    """A log reads as lines; a terminal escape in one is still shown, never obeyed."""
+    code, out, _ = run("demo", "say", "first\nsecond \x1b[31mred\n", "--color", "red")
+    lines = out.splitlines()
+    assert code == 0 and lines[:3] == ["text:", "  first", "  second \\x1b[31mred"]
+    assert lines[3] == "color: red"
+
+
 def test_an_error_prints_its_code_message_and_hint(run):
     code, out, err = run("tenant", "show", "nope")
     assert code == 3 and out == ""

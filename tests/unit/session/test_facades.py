@@ -196,24 +196,12 @@ def test_a_session_opened_with_record_false_has_no_token_and_no_record(home):
     assert sessions_recorded(home) == 0
 
 
-def test_a_session_opened_with_runs_false_records_no_run(home, monkeypatch):
-    kept: list[str] = []
-
-    class Store:
-        def started(self, **run) -> None:
-            kept.append(run["operation"])
-
-        def finished(self, result) -> None:
-            pass
-
-        def cancelled(self, run_id, reason) -> None:
-            pass
-
-    history = ModuleSpec("history", ModuleConfig, (), run_store=lambda tenant: Store())
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, PROBE, history), raising=False)
+def test_a_session_opened_with_runs_false_records_no_run(home):
+    history = home / "tenants" / "acme" / "catalogs" / "runs.sqlite"
     with Session(record=False, runs=False) as quiet:
         quiet.probe.look()
-    assert kept == []
+    assert not history.exists()
     with Session(record=False) as command:
         command.probe.look()
-    assert kept == ["probe.look"]
+        listed = command.runs.list().result.report["runs"]
+    assert [r["operation"] for r in listed] == ["probe.look"]

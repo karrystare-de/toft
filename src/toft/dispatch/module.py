@@ -61,9 +61,9 @@ class ModuleSpec:
     artifact_types: tuple[str, ...] = ()
     # platform -> its engine's config; the plugin that holds a platform owns its feature
     connector_configs: Mapping[str, type[ConnectorConfig]] = MappingProxyType({})
-    # the module that keeps run history (runs): its tenant -> its RunStore (the session
-    # injects it into the Dispatcher)
-    run_store: Callable[[Tenant], RunStore] | None = None
+    # the module that keeps run history (runs): its tenant and its config -> its RunStore
+    # (the session injects it into the Dispatcher)
+    run_store: Callable[[Tenant, ModuleConfig], RunStore] | None = None
     # the one module that runs runtime operations (runtimes): its context -> the executor. A
     # second module that sets it is refused with EXECUTOR_EXISTS.
     executor: Callable[[HandlerContext], Executor] | None = None

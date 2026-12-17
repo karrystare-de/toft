@@ -12,12 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from toft import modules
-from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.dispatch import ModuleSpec, Shortcut
+from toft.dispatch import Shortcut
 
-from .conftest import DEMO, fill_shortcut
+from .conftest import fill_shortcut
 
 
 @pytest.fixture
@@ -93,26 +91,20 @@ def test_a_shortcut_is_offered_where_it_is_filled(acme, complete, monkeypatch):
     assert "@last" not in complete("tenant", "show", "")  # it names no tenant
 
 
-def test_completion_records_no_run_and_writes_nothing(acme, complete, monkeypatch, tmp_path):
-    kept: list[str] = []
-
-    class Store:
-        def started(self, **run) -> None:
-            kept.append(run["operation"])
-
-        def finished(self, result) -> None:
-            pass
-
-        def cancelled(self, run_id, reason) -> None:
-            pass
-
-    history = ModuleSpec("history", ModuleConfig, (), run_store=lambda tenant: Store())
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, DEMO, history), raising=False)
+def test_completion_records_no_run_and_writes_nothing(acme, complete, tmp_path):
+    """No run is recorded (acme has no run history yet) and no file changes."""
     home = tmp_path / "toft_home"
     before = sorted(p.relative_to(home).as_posix() for p in home.rglob("*"))
-    for words in (("",), ("tenant", "show", ""), ("--tenant", ""), ("demo", "say", "--table", "")):
+    for words in (
+        ("",),
+        ("tenant", "show", ""),
+        ("--tenant", ""),
+        ("demo", "say", "--table", ""),
+        ("--tenant", "acme", "runs", "show", ""),
+    ):
         complete(*words)
-    assert kept == []
+    assert sorted(p.relative_to(home).as_posix() for p in home.rglob("*")) == before
+    assert not (home / "tenants" / "acme" / "catalogs" / "runs.sqlite").exists()
     assert sorted(p.relative_to(home).as_posix() for p in home.rglob("*")) == before
 
 

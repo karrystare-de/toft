@@ -23,8 +23,12 @@
 - A `runs_in="runtime"` operation has its params built and its run recorded as any call,
   then goes to the executor that one module provides (`ModuleSpec.executor`) instead of to
   its handler; without one it is refused with NO_EXECUTOR.
-- Runs are recorded through the injected RunStore; a failing store never fails the run, it
-  adds a RUN_NOT_RECORDED warning.
+- Runs are recorded through the injected RunStore, except a handler's whose `recorded` is
+  False (the session's bookkeeping, reads of run history); a child of one hangs under the
+  nearest recorded run. Of a result, history keeps the handler's `history_keys` with short
+  values, and each warning and error redacted with the call's secrets. The outermost
+  recorded run keeps the call's log, what it wrote to stderr (`toft.dispatch.runlog`). A
+  failing store never fails the run, it adds a RUN_NOT_RECORDED warning.
 - An unexpected exception becomes UNEXPECTED_ERROR naming its type only: a driver's message
   can hold a connection string or a bound value.
 - `dispatch` never raises a HandlerError: every failure is in the result.
@@ -46,7 +50,14 @@ from toft.contracts.result import failed_without_error
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
-from toft.core.params import GLOBAL_FLAG_NAMES, global_flag_clashes, parse, sanitize
+from toft.core.params import (
+    GLOBAL_FLAG_NAMES,
+    global_flag_clashes,
+    parse,
+    redact,
+    sanitize,
+    secret_values,
+)
 from toft.core.tenant import personal_read_only, tenant_required
 from toft.dispatch.executor import Executor, RuntimeCall
 from toft.dispatch.handler import (
@@ -61,6 +72,7 @@ from toft.dispatch.handler import (
 )
 from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
 from toft.dispatch.planner import Planner
+from toft.dispatch.runlog import Capture, RunLog, capturing
 
 log = logging.getLogger("toft.dispatch")
 
@@ -73,11 +85,18 @@ SESSION_CALLER = "session"  # the caller of what a session runs for itself (its 
 DISPATCH_KEYWORDS = ("value", "check", "from_cli")
 OPERATION_RULE = "lower-case letters, digits and `_`, starting with a letter"
 _OPERATION = re.compile(r"[a-z][a-z0-9_]*")
+HISTORY_TEXT_MAX = 200  # run history keeps a report's text up to this long, no longer
 
 
 class RunStore(Protocol):
     """Run history (the `runs` module keeps it). `params` arrive sanitized (secret fields and
-    bind values redacted); in-process values never reach the store."""
+    bind values redacted), a result as history keeps it (`history_keys`, issues redacted),
+    and the outermost recorded run's log redacted; in-process values never reach the store.
+    `tenant` is the level the run ran at (`personal` for a read of personal from a tenant
+    session) and `session_id` the session's (its token, for a notebook's or a script's)."""
+
+    # the most of a log the store keeps, its end; 0 keeps none, and nothing is caught
+    max_log_bytes: int
 
     def started(
         self,
@@ -88,25 +107,30 @@ class RunStore(Protocol):
         safety_tier: str,
         caller: str | None,
         parent_run_id: str | None,
+        tenant: str | None,
         environment: str | None,
+        session_id: str,
         params: dict[str, Any],
     ) -> None: ...
 
-    def finished(self, result: ExecutionResult) -> None: ...
+    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None: ...
 
-    def cancelled(self, run_id: str, reason: str) -> None: ...
+    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None: ...
 
 
 class NullRunStore:
-    """Records nothing: what a Dispatcher uses until the runs module keeps run history."""
+    """Records nothing and keeps no log: a Dispatcher's store where no run history is kept
+    (the tenant commands, shell completion)."""
+
+    max_log_bytes = 0
 
     def started(self, **run: Any) -> None:
         pass
 
-    def finished(self, result: ExecutionResult) -> None:
+    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None:
         pass
 
-    def cancelled(self, run_id: str, reason: str) -> None:
+    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None:
         pass
 
 
@@ -141,6 +165,12 @@ class Dispatcher:
         self._contexts: dict[str, HandlerContext] = {}
         # the runs this thread is inside, outermost first: a child's parent is the last one
         self._runs: ContextVar[tuple[str, ...]] = ContextVar(f"toft-runs-{id(self)}", default=())
+        # those of them that are recorded: a recorded child's parent in run history
+        self._recorded: ContextVar[tuple[str, ...]] = ContextVar(
+            f"toft-recorded-{id(self)}", default=()
+        )
+        # the log of the call this thread is inside, kept by its outermost recorded run
+        self._log: ContextVar[Capture | None] = ContextVar(f"toft-log-{id(self)}", default=None)
         self._closed = False
 
     # -- registering ------------------------------------------------------------------
@@ -328,6 +358,14 @@ class Dispatcher:
         except Exception as exc:  # a params class's own bug: its message may hold a value
             return _failed_with(run_id, operation, _unexpected(run_id, operation, exc))
         request = Request(run_id, operation, params, value, caller, parent_run_id)
+        secrets = secret_values(params)
+        log = self._log.get()
+        if log is not None:  # every run's secrets are redacted from the whole call's log
+            log.secrets |= secrets
+        kept = _scrubbed(kept, log.secrets if log is not None else secrets)
+        if not cls.recorded:
+            return self._unrecorded(cls, request)
+        recorded = self._recorded.get()
         note = self._record(
             "started",
             lambda: self._store.started(
@@ -336,25 +374,50 @@ class Dispatcher:
                 module=cls.module,
                 safety_tier=cls.safety_tier,
                 caller=caller,
-                parent_run_id=parent_run_id,
+                parent_run_id=recorded[-1] if parent_run_id and recorded else None,
+                tenant=self.tenant.name if self.tenant else None,
                 environment=self.tenant.environment if self.tenant else None,
+                session_id=self.session_id,
                 params=kept,
             ),
         )
-        token = self._runs.set((*runs, run_id))
+        own_log = Capture(self._store.max_log_bytes) if log is None else None
+        if own_log is not None:
+            own_log.secrets |= secrets
+        tokens = (
+            self._runs.set((*runs, run_id)),
+            self._recorded.set((*recorded, run_id)),
+            self._log.set(own_log or log),
+        )
         try:
-            result = self._outcome(cls, request)
-            note = self._finish(result) or note
+            with capturing(own_log) if own_log is not None else contextlib.nullcontext():
+                result = self._outcome(cls, request)
+            kept_log = own_log.log() if own_log is not None and own_log.limit > 0 else None
+            history = _for_history(result, cls.history_keys, (own_log or log).secrets)
+            note = self._finish(history, kept_log) or note
             if note:
                 result = dataclasses.replace(result, warnings=(*result.warnings, note))
             return result
         except BaseException as exc:  # Ctrl-C, SIGTERM: the run did not finish
             reason = type(exc).__name__
-            self._record("cancelled", lambda: self._store.cancelled(run_id, reason))
+            kept_log = own_log.log() if own_log is not None and own_log.limit > 0 else None
+            self._record("cancelled", lambda: self._store.cancelled(run_id, reason, log=kept_log))
             # each level names its run on the way out, so the outermost run's id is left
             with contextlib.suppress(AttributeError):
                 exc.toft_run_id = run_id  # type: ignore[attr-defined]
             raise
+        finally:
+            self._log.reset(tokens[2])
+            self._recorded.reset(tokens[1])
+            self._runs.reset(tokens[0])
+
+    def _unrecorded(self, cls: type[Handler], request: Request) -> ExecutionResult:
+        """Run a call that run history does not keep (`recorded = False`): its children
+        hang under the nearest recorded run, and what it writes to stderr goes to that run's
+        log when there is one."""
+        token = self._runs.set((*self._runs.get(), request.run_id))
+        try:
+            return self._outcome(cls, request)
         finally:
             self._runs.reset(token)
 
@@ -585,10 +648,10 @@ class Dispatcher:
                 hint,
             )
 
-    def _finish(self, result: ExecutionResult) -> Issue | None:
-        failed = self._record("finished", lambda: self._store.finished(result))
+    def _finish(self, result: ExecutionResult, log: RunLog | None) -> Issue | None:
+        failed = self._record("finished", lambda: self._store.finished(result, log=log))
         if failed:  # once more: a short lock should not leave the run `running`
-            failed = self._record("finished", lambda: self._store.finished(result))
+            failed = self._record("finished", lambda: self._store.finished(result, log=log))
         return failed
 
     # -- shutdown ---------------------------------------------------------------------
@@ -733,6 +796,52 @@ def _result(run_id: str, operation: str, o: Outcome) -> ExecutionResult:
         artifacts=o.artifacts,
         value=o.value,
     )
+
+
+def _for_history(
+    result: ExecutionResult, keys: tuple[str, ...], secrets: set[str]
+) -> ExecutionResult:
+    """The result as run history keeps it: of the report, only the handler's `history_keys`
+    whose values are short text, numbers or yes/no (a report can quote rows, files and
+    secrets: `vault.secret` names none, so its secret is never stored); each warning and
+    error redacted with the call's `secrets`; never the value."""
+    report = {
+        k: redact(v, secrets) if isinstance(v, str) else v
+        for k in keys
+        if k in result.report and _short(v := result.report[k])
+    }
+    return dataclasses.replace(
+        result,
+        report=report,
+        warnings=tuple(_redacted(w, secrets) for w in result.warnings),
+        errors=tuple(_redacted(e, secrets) for e in result.errors),
+        value=None,
+    )
+
+
+def _scrubbed(value: Any, secrets: set[str]) -> Any:
+    """Sanitized params with every text in them redacted: a secret field is redacted by name
+    already, but its value may be quoted in a plain one too (SQL text, a note)."""
+    if isinstance(value, str):
+        return redact(value, secrets)
+    if isinstance(value, dict):
+        return {k: _scrubbed(v, secrets) for k, v in value.items()}
+    if isinstance(value, tuple):
+        return tuple(_scrubbed(v, secrets) for v in value)
+    if isinstance(value, list):
+        return [_scrubbed(v, secrets) for v in value]
+    return value
+
+
+def _short(value: Any) -> bool:
+    if value is None or isinstance(value, bool | int | float):
+        return True
+    return isinstance(value, str) and len(value) <= HISTORY_TEXT_MAX
+
+
+def _redacted(issue: Issue, secrets: set[str]) -> Issue:
+    hint = redact(issue.hint, secrets) if issue.hint is not None else None
+    return dataclasses.replace(issue, message=redact(issue.message, secrets), hint=hint)
 
 
 def _shut_down(handler: Handler) -> list[Issue]:

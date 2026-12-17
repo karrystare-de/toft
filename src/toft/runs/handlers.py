@@ -1,0 +1,377 @@
+"""Run-history operations: `list`, `show`, `recent` and `log`. Reading the history is not
+itself recorded (`recorded = False`), so `@last-run` names the owner's own last run."""
+
+from __future__ import annotations
+
+import json
+import re
+from contextlib import suppress
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any, Literal
+
+from toft.core.ages import parse_age
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import Params
+from toft.dispatch import Handler, Outcome, Request
+from toft.runs.catalog import RunCatalog, RunsConfig, iso, log_cutoff, status_of
+
+RunStatus = Literal["running", "interrupted", "success", "partial", "failed", "cancelled"]
+LIVE = ("running", "interrupted")  # both stored as `running`; told apart by the pid
+HISTORY_KEY = re.compile(r"[a-z_][a-z0-9_]*")  # history keys are report keys: identifiers
+RUN = {"help": "A run's id, the first part of one, or @last-run.", "positional": True}
+
+type Report = dict[str, Any]
+type Row = dict[str, Any]
+
+
+def _limit(default: int) -> Any:
+    return field(default=default, metadata={"help": f"At most this many (default {default})."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class ListParams(Params):
+    operation: str | None = field(
+        default=None,
+        metadata={
+            "help": "Only runs of this operation, or of those it starts: storage.",
+            "positional": True,
+        },
+    )
+    status: RunStatus | None = field(default=None, metadata={"help": "Only runs with this status."})
+    failed: bool = field(default=False, metadata={"help": "Only failed runs (--status failed)."})
+    since: str | None = field(
+        default=None,
+        metadata={"help": "Only runs started within an age (1h, 2d) or after an ISO time."},
+    )
+    all: bool = field(default=False, metadata={"help": "Child runs too."})
+    where: str | None = field(
+        default=None,
+        metadata={
+            "help": "KEY=VALUE: only runs whose history kept VALUE under KEY (compared as text; "
+            "true or false match a yes/no value), e.g. dry_run=true."
+        },
+    )
+    limit: int = _limit(50)
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunParams(Params):
+    run_id: str = field(metadata={**RUN, "complete": "run"})
+
+
+@dataclass(frozen=True, kw_only=True)
+class RecentParams(Params):
+    limit: int = _limit(10)
+    top_level: bool = field(default=False, metadata={"help": "Leave child runs out."})
+
+
+def _invalid(message: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", message, hint)
+
+
+def _check_limit(limit: int) -> None:
+    if limit < 1:
+        raise _invalid("`limit` is below 1", "Pass 1 or more, e.g. --limit 20.")
+
+
+# A history value is compared as text, but SQLite reads a JSON true or false as 1 or 0, so a
+# yes/no value is matched by `true` or `false` (in any case) instead.
+WHERE_SQL = (
+    "CASE json_type(result_json, ?)"
+    " WHEN 'true' THEN lower(?) = 'true'"
+    " WHEN 'false' THEN lower(?) = 'false'"
+    " ELSE CAST(json_extract(result_json, ?) AS TEXT) = ? END"
+)
+
+
+def _where(text: str) -> tuple[str, str]:
+    """`KEY=VALUE` as (key, value). The key goes into a JSON path, so only an identifier."""
+    key, eq, value = text.partition("=")
+    if not eq or not HISTORY_KEY.fullmatch(key):
+        raise _invalid(
+            "`where` is not KEY=VALUE with a key run history keeps",
+            "Pass KEY=VALUE, KEY a report key run history keeps (toft runs show ID lists "
+            "them under result.report), e.g. --where dry_run=true.",
+        )
+    return key, value
+
+
+def _since(text: str) -> str:
+    with suppress(HandlerError):
+        return iso(datetime.now(UTC) - parse_age(text, "since"))
+    try:
+        return iso(datetime.fromisoformat(text))  # no zone: local time
+    except ValueError:
+        raise _invalid(
+            "`since` is neither an age nor a time",
+            "Use an age like 1h or 2d, or an ISO time like 2026-12-01 or 2026-12-01T09:30.",
+        ) from None
+
+
+def _duration(row: Row, status: str) -> str | None:
+    if status == "interrupted":
+        return None
+    end = datetime.fromisoformat(row["finished_at"]) if row["finished_at"] else datetime.now(UTC)
+    s = (end - datetime.fromisoformat(row["started_at"])).total_seconds()
+    if s < 1:
+        return f"{s * 1000:.0f}ms"
+    if s < 60:
+        return f"{s:.2f}s" if s < 10 else f"{s:.0f}s"
+    if s < 3600:
+        return f"{int(s // 60)}m{int(s % 60):02d}s"
+    return f"{int(s // 3600)}h{int(s % 3600 // 60):02d}m"
+
+
+def _local(stamp: str) -> str:
+    return datetime.fromisoformat(stamp).astimezone().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _line(row: Row) -> Report:
+    status = status_of(row)
+    return {
+        "run_id": row["id"],
+        "operation": row["operation"],
+        "status": status,
+        "started": _local(row["started_at"]),
+        "duration": _duration(row, status),
+    }
+
+
+def find(cat: RunCatalog | None, run_id: str) -> Row:
+    """A run by its id or a unique first part of it (ids are upper case)."""
+    key = run_id.strip().upper()
+    if not key:
+        raise _invalid("`run_id` is empty", "Pass a run id (toft runs list) or @last-run.")
+    if cat is not None:
+        if row := cat.one("SELECT * FROM runs WHERE id = ?", (key,)):
+            return row
+        rows = cat.query(
+            "SELECT * FROM runs WHERE substr(id, 1, ?) = ? ORDER BY id DESC LIMIT 6",
+            (len(key), key),
+        )
+        if len(rows) == 1:
+            return rows[0]
+        if rows:
+            shown = ", ".join(r["id"] for r in rows[:5]) + (", ..." if len(rows) > 5 else "")
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "RUN_ID_AMBIGUOUS",
+                f"several runs start with {key}: {shown}",
+                "Type more of the id, enough to name one of them.",
+            )
+    raise HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "RUN_NOT_FOUND",
+        f"no run {key} in this tenant",
+        "See the recent runs: toft runs list (or name the last one: @last-run).",
+    )
+
+
+class _Runs(Handler):
+    module = "runs"
+    safety_tier = "S0"
+    recorded = False
+
+    def on_handle(self, request: Request) -> Outcome:
+        cat = RunCatalog.existing(self.context.tenant)
+        if cat is None:  # nothing recorded yet: nothing to read, and nothing is made
+            return Outcome(report=self.run(None, request.params))
+        with cat:
+            return Outcome(report=self.run(cat, request.params))
+
+    def run(self, cat: RunCatalog | None, p: Any) -> Report:
+        raise NotImplementedError
+
+
+class ListRuns(_Runs):
+    """List runs, newest first, with status and duration."""
+
+    name = "runs.list"
+    params_cls = ListParams
+
+    def run(self, cat: RunCatalog | None, p: ListParams) -> Report:
+        _check_limit(p.limit)
+        if p.failed and p.status not in (None, "failed"):
+            raise _invalid(
+                f"--failed and --status {p.status} ask for different runs",
+                "Pass one of them: --failed is --status failed.",
+            )
+        status = "failed" if p.failed else p.status
+        where, args = self._filters(p, status)
+        if cat is None:
+            return {"runs": []}
+        sql = (
+            "SELECT *, (SELECT count(*) FROM runs c WHERE c.parent_run_id = runs.id) AS children"
+            " FROM runs" + (" WHERE " + " AND ".join(where) if where else "")
+        )
+        sql += " ORDER BY id DESC"  # ids are time-ordered
+        if status not in LIVE:  # live rows are told apart below, so fetch them all
+            sql += " LIMIT ?"
+            args.append(p.limit)
+        lines = [
+            {**_line(r), "children": r["children"], "parent": r["parent_run_id"]}
+            for r in cat.query(sql, args)
+        ]
+        if status:
+            lines = [x for x in lines if x["status"] == status]
+        return {"runs": lines[: p.limit]}
+
+    def _filters(self, p: ListParams, status: str | None) -> tuple[list[str], list[Any]]:
+        """The WHERE clauses and their values; a bad `since` or `where` refused first."""
+        where: list[str] = []
+        args: list[Any] = []
+        if not p.all:
+            where.append("parent_run_id IS NULL")
+        if p.operation:
+            where.append("substr(operation, 1, ?) = ?")
+            args += [len(p.operation), p.operation]
+        if status:
+            where.append("status = ?")
+            args.append("running" if status in LIVE else status)
+        if p.since:
+            where.append("started_at >= ?")
+            args.append(_since(p.since))
+        if p.where is not None:
+            key, value = _where(p.where)  # a run still running has no result yet: no match
+            where.append(WHERE_SQL)
+            path = f"$.report.{key}"
+            args += [path, value, value, path, value]
+        return where, args
+
+
+class Show(_Runs):
+    """Show one run: its params, result, artifacts and child runs as a tree."""
+
+    name = "runs.show"
+    params_cls = RunParams
+
+    def run(self, cat: RunCatalog | None, p: RunParams) -> Report:
+        row = find(cat, p.run_id)
+        assert cat is not None  # find raised RUN_NOT_FOUND without one
+        status = status_of(row)
+        kids = cat.query(
+            "WITH RECURSIVE t(id, depth, path) AS ("
+            " SELECT id, 1, id FROM runs WHERE parent_run_id = ?"
+            " UNION ALL SELECT r.id, t.depth + 1, t.path || '/' || r.id"
+            " FROM runs r JOIN t ON r.parent_run_id = t.id WHERE t.depth < 20)"
+            " SELECT runs.*, t.depth FROM t JOIN runs ON runs.id = t.id ORDER BY t.path",
+            (row["id"],),
+        )  # path sorts depth-first: ids are fixed-width and time-ordered
+        children = []
+        for k in kids:
+            line = _line(k)
+            line["operation"] = "  " * (k["depth"] - 1) + line["operation"]  # the tree
+            children.append(line)
+        return {
+            "run_id": row["id"],
+            "operation": row["operation"],
+            "status": status,
+            "module": row["module"],
+            "caller": row["caller"],
+            "parent_run_id": row["parent_run_id"],
+            "tenant": row["tenant"],
+            "environment": row["environment"],
+            "session_id": row["session_id"],
+            "started_at": row["started_at"],
+            "finished_at": row["finished_at"],
+            "duration": _duration(row, status),
+            "params": json.loads(row["params_json"]),
+            "result": json.loads(row["result_json"]) if row["result_json"] else None,
+            "artifacts": json.loads(row["artifacts_json"]),
+            "children": children,
+        }
+
+
+class Recent(_Runs):
+    """The latest runs with the artifacts they touched (what @last-run names)."""
+
+    name = "runs.recent"
+    params_cls = RecentParams
+
+    def run(self, cat: RunCatalog | None, p: RecentParams) -> Report:
+        _check_limit(p.limit)
+        if cat is None:
+            return {"runs": []}
+        top = " WHERE parent_run_id IS NULL" if p.top_level else ""
+        rows = cat.query(f"SELECT * FROM runs{top} ORDER BY id DESC LIMIT ?", (p.limit,))
+        return {
+            "runs": [
+                {
+                    "run_id": r["id"],
+                    "operation": r["operation"],
+                    "status": status_of(r),
+                    "started_at": r["started_at"],
+                    "parent_run_id": r["parent_run_id"],
+                    "artifacts": json.loads(r["artifacts_json"]),
+                }
+                for r in rows
+            ]
+        }
+
+
+class Log(_Runs):
+    """Print what a run wrote to stderr: its log, redacted, the end kept."""
+
+    name = "runs.log"
+    params_cls = RunParams
+
+    def run(self, cat: RunCatalog | None, p: RunParams) -> Report:
+        row = find(cat, p.run_id)
+        assert cat is not None  # find raised RUN_NOT_FOUND without one
+        config: RunsConfig = self.context.config  # type: ignore[assignment]
+        report: Report = {"run_id": row["id"], "operation": row["operation"]}
+        cutoff = log_cutoff(datetime.now(UTC), config.keep_log_days)
+        kept = cat.one(
+            "SELECT text, written, cut FROM logs WHERE run_id = ? AND kept_at >= ?",
+            (row["id"], cutoff),
+        )
+        if kept is not None:
+            report |= {"written": kept["written"], "cut": kept["cut"]}
+            if kept["cut"]:
+                report["note"] = (
+                    f"the first {kept['cut']} bytes were cut: a log keeps the end of what a "
+                    f"call wrote, at most {config.max_log_bytes} bytes (RunsConfig.max_log_bytes)"
+                )
+            return {**report, "log": kept["text"]}
+        return {**report, "log": None, "note": self._none(cat, row, config)}
+
+    def _none(self, cat: RunCatalog, row: Row, config: RunsConfig) -> str:
+        """Why a run has no log to show."""
+        written = row["log_written"]
+        if written:
+            return (
+                f"its log was pruned: logs are kept {config.keep_log_days} days "
+                "(RunsConfig.keep_log_days); the run itself stays: toft runs show "
+                f"{row['id']}"
+            )
+        if written == 0:
+            return "it wrote nothing to stderr"
+        if row["parent_run_id"]:
+            top = _top_level(cat, row["id"])
+            return (
+                "a child run keeps no log of its own: what it wrote is in the log of the "
+                f"call it was part of: toft runs log {top}"
+            )
+        status = status_of(row)
+        if status == "running":
+            return "it is still running: its log is kept when it ends"
+        if status == "interrupted":
+            return "its process ended before it finished, so no log was kept"
+        return "no log was kept for it (RunsConfig.max_log_bytes was 0)"
+
+
+def _top_level(cat: RunCatalog, run_id: str) -> str:
+    """The outermost recorded run above `run_id`."""
+    found = cat.one(
+        "WITH RECURSIVE up(id, parent, depth) AS ("
+        " SELECT id, parent_run_id, 0 FROM runs WHERE id = ?"
+        " UNION ALL SELECT r.id, r.parent_run_id, up.depth + 1"
+        " FROM runs r JOIN up ON r.id = up.parent WHERE up.depth < 20)"
+        " SELECT id FROM up ORDER BY depth DESC LIMIT 1",
+        (run_id,),
+    )
+    return str(found["id"]) if found else run_id
+
+
+HANDLERS: tuple[type[Handler], ...] = (ListRuns, Show, Recent, Log)

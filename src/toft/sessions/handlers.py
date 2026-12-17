@@ -34,6 +34,7 @@ class _Bookkeeping(Handler):
     safety_tier = "S0"
     hidden = True
     child_only = True
+    recorded = False  # it runs around every call: part of the call, never a run of its own
 
     def on_handle(self, request: Request) -> Outcome:
         if request.caller != SESSION_CALLER:

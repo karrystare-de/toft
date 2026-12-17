@@ -175,6 +175,11 @@ class Handler(ABC):
     child_only: ClassVar[bool] = False
     # False only for the tenant commands, which run on a Dispatcher without a tenant
     needs_tenant: ClassVar[bool] = True
+    # False: run history never records it (the session's own bookkeeping, reads of history)
+    recorded: ClassVar[bool] = True
+    # the report keys run history keeps of each call, when their values are short text,
+    # numbers or yes/no; nothing else of the report is ever stored
+    history_keys: ClassVar[tuple[str, ...]] = ()
 
     def __init__(self) -> None:
         self.state = HandlerState.CREATED

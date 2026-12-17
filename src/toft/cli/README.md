@@ -54,7 +54,8 @@ toft --help                    # every command group and its operations
 ## Output and exit codes
 
 Plain output is a short table (a report that is one list of records) or `key: value` lines,
-never a raw dict: `None` is `-`, a bool is `yes`/`no`, a long cell is cut. Control
+never a raw dict: `None` is `-`, a bool is `yes`/`no`, a long cell is cut, and text of
+several lines (a run's log) is `key:` with its lines indented below. Control
 characters in a value show as escapes, so a value cannot break the table or recolor the
 terminal; a character the output's code page lacks (a Windows pipe) shows as its escape:
 `☃` as `\u2603`.
@@ -128,8 +129,9 @@ command line stays in the shell's history.
 
 A field marked `complete` takes `@last` (and a run field `@last-run`): the newest name of its
 type, found at the call's own level. The artifacts module fills `@last` (ticket 13) and runs
-`@last-run` (ticket 09), through `ModuleSpec.shortcuts`. Until then they are
-`NOT_AVAILABLE`, whose hint says to pass the name itself. The same words work in Python
+fills `@last-run`, the tenant's latest top-level run (`toft runs show @last-run`), through
+`ModuleSpec.shortcuts`. Until a module fills one it is `NOT_AVAILABLE`, whose hint says to
+pass the name itself. The same words work in Python
 (`s.<module>.<operation>(name="@last")`).
 
 ## Shell completion
