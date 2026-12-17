@@ -93,6 +93,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `NO_PROFILE` | 2 | The AWS profile does not exist. | Check S3_PROFILE against ~/.aws/config. |
 | `TLS_FAILED` | 2 | The TLS connection failed. | Check S3_ENDPOINT (http or https) and S3_CA. |
 | `UNREACHABLE` | 1 | S3 did not answer. | Check S3_ENDPOINT, and whether a firewall, proxy or VPN blocks the connection. |
+| `FILE_NOT_FOUND` | 2 | S3_CA names a file that does not exist. | Check the path in S3_CA. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |
 | `UNEXPECTED` | 1 | an error no rule knows | the message has the error type |

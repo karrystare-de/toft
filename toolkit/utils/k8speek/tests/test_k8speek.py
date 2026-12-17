@@ -271,3 +271,8 @@ def test_an_empty_kubeconfig_is_no_config(capsys, tmp_path):
     path.write_text("", encoding="utf-8")
     code, data, _ = run_util(kp, [], {"K8SPEEK_KUBECONFIG": str(path)}, capsys)
     assert (code, data["error"]["code"]) == (2, "NO_CONFIG")
+
+
+def test_a_kubeconfig_that_is_not_there(capsys, tmp_path):
+    code, data, _ = run_util(kp, [], {"K8SPEEK_KUBECONFIG": str(tmp_path / "config")}, capsys)
+    assert (code, data["error"]["code"]) == (2, "FILE_NOT_FOUND")

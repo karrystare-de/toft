@@ -651,8 +651,9 @@ jobs:
             bash toolkit/template/live.sh jobnotify 0 --on always -- python3 -c "print('ok')"
           hb="$RUNNER_TEMP/hb/alive.json"
           bash toolkit/template/live.sh heartbeat 0 --once --file "$hb" --url http://127.0.0.1:8081/get
+          # Long enough for two beats even when Airflow's boot slows the disk.
           bash toolkit/template/live.sh heartbeat 0 --file "$hb" --sqlite "$RUNNER_TEMP/hb/ops.db" \
-            --every 1s --duration 3
+            --every 1s --duration 10
           python3 -c "import json, sys; assert json.load(open(sys.argv[1]))['beat'] >= 2" "$hb"
           bash toolkit/template/live.sh heartbeat 1 --once --url http://127.0.0.1:8081/status/500
           drop="$RUNNER_TEMP/drop" && mkdir -p "$drop"

@@ -610,6 +610,8 @@ def run(
 # --- kit util: end ---
 
 import fnmatch  # noqa: E402
+import logging  # noqa: E402
+from collections.abc import Iterator  # noqa: E402
 
 # --- kafka block: begin (from template/blocks/kafka.py; do not edit) ---
 KAFKA_PREFIX = SCRIPT_NAME.upper()  # of the carrier's settings: KAFKATAIL_BOOTSTRAP, ...
@@ -628,9 +630,11 @@ KAFKA_RULES = (
      network_hint(f"{KAFKA_PREFIX}_BOOTSTRAP", f"{KAFKA_PREFIX}_SECURITY")),
 )  # fmt: skip
 # The block's rows for the carrier's ERRORS table: ERRORS = (..., *KAFKA_ERRORS).
-KAFKA_ERRORS = tuple(
-    (code, exit_code, f"{meaning}.", hint) for _, code, exit_code, meaning, hint in KAFKA_RULES
-)
+KAFKA_ERRORS = (
+    *((code, exit_code, f"{meaning}.", hint) for _, code, exit_code, meaning, hint in KAFKA_RULES),
+    ("FILE_NOT_FOUND", 2, "A CA, certificate or key file the settings name does not exist.",
+     f"Check {KAFKA_PREFIX}_CA, {KAFKA_PREFIX}_CLIENT_CERT and {KAFKA_PREFIX}_CLIENT_KEY."),
+)  # fmt: skip
 
 
 def kafka_config(env: Env, timeout: float) -> dict[str, Any]:
@@ -678,6 +682,33 @@ def kafka_config(env: Env, timeout: float) -> dict[str, Any]:
                 "ssl.endpoint.identification.algorithm": "none",
             }
     return config
+
+
+class BrokerErrors:
+    """librdkafka tells a refused login only to the client's error_cb (the call that failed
+    says just that no broker answered) and writes its own log lines to stderr. Made on a
+    client's settings, this keeps the first and silences the second; inside talking(), a
+    failed call stops with both, so the rules see the real reason."""
+
+    def __init__(self, config: dict[str, Any]) -> None:
+        self.seen: list[str] = []
+        config["error_cb"] = self.record
+        quiet = logging.getLogger(f"kit.{SCRIPT_NAME}")
+        quiet.addHandler(logging.NullHandler())
+        quiet.propagate = False
+        config["logger"] = quiet
+
+    def record(self, error: Any) -> None:
+        self.seen.append(f"{error.name()}: {error.str()}" if hasattr(error, "name") else str(error))
+
+    @contextlib.contextmanager
+    def talking(self, client: Any) -> Iterator[None]:
+        try:
+            yield
+        except need("confluent_kafka").KafkaException as exc:
+            with contextlib.suppress(Exception):
+                client.poll(0.2)  # error_cb runs only while the client polls
+            raise RuntimeError("; ".join([*dict.fromkeys(self.seen)][:5] + [str(exc)])) from None
 
 
 def kafka_admin() -> Any:
@@ -769,8 +800,11 @@ def work(ctx: Ctx) -> None:
     timeout = env.seconds("KAFKATOPICS_TIMEOUT", 15.0)
     pattern = args.pattern or env.text("KAFKATOPICS_PATTERN") or None
     internal = args.internal or env.boolean("KAFKATOPICS_INTERNAL", False)
-    admin = make_admin(kafka_config(env, timeout))
-    metadata = admin.list_topics(timeout=timeout)
+    config = kafka_config(env, timeout)
+    errors = BrokerErrors(config)
+    admin = make_admin(config)
+    with errors.talking(admin):
+        metadata = admin.list_topics(timeout=timeout)
     names = selected(metadata, pattern, internal)
     if not names:
         raise bad_input(

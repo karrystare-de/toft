@@ -189,6 +189,14 @@ BREAKS = [
         'raise bad_input("NO_WORD", "No word was given.", "Give at least one word.")',
         "raises NO_WORD, which ERRORS does not list",
     ),
+    (
+        UTILITY,
+        "gizmo.py",
+        'times = ctx.env.integer("GIZMO_TIMES", 1, 1, 10)',
+        'times = ctx.env.integer("GIZMO_TIMES", 1, 1, 10)\n'
+        '    ctx.env.path("GIZMO_TIMES", must_exist=True)',
+        "reads a path setting that must exist, so ERRORS lists FILE_NOT_FOUND",
+    ),
 ]
 
 

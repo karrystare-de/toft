@@ -87,6 +87,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `TLS_FAILED` | 2 | The API server's certificate was not trusted. | Check the kubeconfig's CA data. |
 | `API_ERROR` | 1 | The API server answered with an error. | Run again; check its health. |
 | `BAD_INPUT` | 2 | --since is not an age. | e.g. --since 30m, 2h or 1d |
+| `FILE_NOT_FOUND` | 2 | K8SPEEK_KUBECONFIG names a file that does not exist. | Check the path in K8SPEEK_KUBECONFIG. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |
 | `UNEXPECTED` | 1 | an error no rule knows | the message has the error type |

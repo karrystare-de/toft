@@ -34,8 +34,9 @@ S3_RULES = (
      "UNREACHABLE", EXIT_FAILED, "S3 did not answer.", network_hint("S3_ENDPOINT")),
 )  # fmt: skip
 # The block's rows for the carrier's ERRORS table: ERRORS = (..., *S3_ERRORS).
-S3_ERRORS = tuple(
-    (code, exit_code, meaning, hint) for _, code, exit_code, meaning, hint in S3_RULES
+S3_ERRORS = (
+    *((code, exit_code, meaning, hint) for _, code, exit_code, meaning, hint in S3_RULES),
+    ("FILE_NOT_FOUND", 2, "S3_CA names a file that does not exist.", "Check the path in S3_CA."),
 )
 UNITS = {"": 1, "B": 1, "K": 1024, "KB": 1024, "M": 1024**2, "MB": 1024**2, "G": 1024**3,
          "GB": 1024**3, "T": 1024**4, "TB": 1024**4}  # fmt: skip

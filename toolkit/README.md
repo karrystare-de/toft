@@ -340,6 +340,14 @@ when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
 | `kafkaproduce` | Send test messages from a file or the command line, with keys, headers and partition, confirmed by the brokers. | check |
 | `kafkatail` | Print messages from a Kafka topic from an offset, a time or the last N, filtered, with JSON and Schema Registry Avro decoded. Read-only. | check |
 | `kafkatopics` | Topic partitions, replication, retention and key configs, with offline, under-replicated and leader-skew checks. Read-only. | check |
+| `kerberoscheck` | Find the realm's KDCs, try port 88, kinit with a keytab into a private cache, show ticket expiry and look up SPNs. | check |
+| `keystore` | Inspect and convert PEM, DER, PFX/P12 and Java JKS keystores: list aliases and expiry, convert between formats, and build a truststore from a chain. | oneshot |
+| `limits` | ulimits, open files per process against their limit, and inotify, file handle and ephemeral port limits with how much is in use. | oneshot |
+| `linkcheck` | Crawls a site to a set depth and lists broken links (with the page they are on) and slow pages, staying on the start host and honouring robots.txt. | check |
+| `listener` | Answer telnet, nc, UDP and HTTP calls on chosen ports and log who connected. | server |
+| `llmping` | Checks an LLM API endpoint and key (OpenAI-compatible, Anthropic or Azure OpenAI): reachability, the model list, and one tiny call, with plain reasons for 401, 403, 404 and 429. | check |
+| `loadtable` | Bulk loads a CSV, Parquet or JSON lines file into a table on Oracle, PostgreSQL, MySQL, SQL Server or SQLite, in batches inside one transaction, creating the table from the file's types if asked. | check |
+| `loggrep` | Filters big logs by time window, level and regex, gzip, bz2 and xz included, keeping stack traces with the line they belong to. | oneshot |
 
 ## Adding a kit
 

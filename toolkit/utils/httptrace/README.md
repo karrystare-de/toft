@@ -94,6 +94,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `TIMEOUT` | 1 | A step took longer than HTTPTRACE_TIMEOUT. | The timings show which step. |
 | `TOO_MANY_REDIRECTS` | 1 | The redirects did not end. | Raise HTTPTRACE_REDIRECTS or fix the loop. |
 | `HTTP_ERROR` | 1 | The final answer is a 4xx or 5xx status. | See the status and body size. |
+| `FILE_NOT_FOUND` | 2 | HTTPTRACE_CA names a file that does not exist. | Check the path in HTTPTRACE_CA. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |
 | `UNEXPECTED` | 1 | an error no rule knows | the message has the error type |

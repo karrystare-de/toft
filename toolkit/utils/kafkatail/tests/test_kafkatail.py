@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from kafka_checks import kafka_refusal_case
+from kafka_checks import kafka_refusal_case, silent_refusal_case
 from registry_checks import fake_registry
 from tool_harness import load_util, run_util
 
@@ -264,7 +264,7 @@ def test_kafka_settings_refused(broker, capsys, tmp_path, env, error):
     assert "KAFKATAIL_" in data["error"]["message"] + data["error"]["hint"]
 
 
-@pytest.mark.parametrize("code", ["LOGIN_FAILED", "DENIED", "CANNOT_CONNECT"])
+@pytest.mark.parametrize("code", ["LOGIN_FAILED", "DENIED", "CANNOT_CONNECT", "FILE_NOT_FOUND"])
 def test_refusals_by_the_broker(code, monkeypatch, capsys):
     kafka_refusal_case(
         kt, "make_consumer", code, monkeypatch, capsys, argv=[], KAFKATAIL_TOPIC="orders"
@@ -274,3 +274,7 @@ def test_refusals_by_the_broker(code, monkeypatch, capsys):
 def test_a_partition_the_topic_lacks(broker, capsys):
     code, data, _ = run_util(kt, ["--partitions", "0,5"], ENV, capsys)
     assert (code, data["error"]["code"]) == (2, "NO_PARTITION")
+
+
+def test_a_login_refused_only_through_error_cb(monkeypatch, capsys):
+    silent_refusal_case(kt, "make_consumer", monkeypatch, capsys, argv=[], KAFKATAIL_TOPIC="orders")

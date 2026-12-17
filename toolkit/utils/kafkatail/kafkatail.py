@@ -619,6 +619,7 @@ import urllib.error  # noqa: E402
 import urllib.parse  # noqa: E402
 import urllib.request  # noqa: E402
 import uuid  # noqa: E402
+from collections.abc import Iterator  # noqa: E402
 from datetime import UTC, datetime, timedelta  # noqa: E402
 
 # --- kafka block: begin (from template/blocks/kafka.py; do not edit) ---
@@ -638,9 +639,11 @@ KAFKA_RULES = (
      network_hint(f"{KAFKA_PREFIX}_BOOTSTRAP", f"{KAFKA_PREFIX}_SECURITY")),
 )  # fmt: skip
 # The block's rows for the carrier's ERRORS table: ERRORS = (..., *KAFKA_ERRORS).
-KAFKA_ERRORS = tuple(
-    (code, exit_code, f"{meaning}.", hint) for _, code, exit_code, meaning, hint in KAFKA_RULES
-)
+KAFKA_ERRORS = (
+    *((code, exit_code, f"{meaning}.", hint) for _, code, exit_code, meaning, hint in KAFKA_RULES),
+    ("FILE_NOT_FOUND", 2, "A CA, certificate or key file the settings name does not exist.",
+     f"Check {KAFKA_PREFIX}_CA, {KAFKA_PREFIX}_CLIENT_CERT and {KAFKA_PREFIX}_CLIENT_KEY."),
+)  # fmt: skip
 
 
 def kafka_config(env: Env, timeout: float) -> dict[str, Any]:
@@ -690,6 +693,33 @@ def kafka_config(env: Env, timeout: float) -> dict[str, Any]:
     return config
 
 
+class BrokerErrors:
+    """librdkafka tells a refused login only to the client's error_cb (the call that failed
+    says just that no broker answered) and writes its own log lines to stderr. Made on a
+    client's settings, this keeps the first and silences the second; inside talking(), a
+    failed call stops with both, so the rules see the real reason."""
+
+    def __init__(self, config: dict[str, Any]) -> None:
+        self.seen: list[str] = []
+        config["error_cb"] = self.record
+        quiet = logging.getLogger(f"kit.{SCRIPT_NAME}")
+        quiet.addHandler(logging.NullHandler())
+        quiet.propagate = False
+        config["logger"] = quiet
+
+    def record(self, error: Any) -> None:
+        self.seen.append(f"{error.name()}: {error.str()}" if hasattr(error, "name") else str(error))
+
+    @contextlib.contextmanager
+    def talking(self, client: Any) -> Iterator[None]:
+        try:
+            yield
+        except need("confluent_kafka").KafkaException as exc:
+            with contextlib.suppress(Exception):
+                client.poll(0.2)  # error_cb runs only while the client polls
+            raise RuntimeError("; ".join([*dict.fromkeys(self.seen)][:5] + [str(exc)])) from None
+
+
 def kafka_admin() -> Any:
     """confluent_kafka.admin (a submodule the package does not import on its own)."""
     need("confluent_kafka")
@@ -715,6 +745,8 @@ REGISTRY_ERRORS = (
     ("NO_SCHEMA_ID", 2, "The registry has no schema with this id.",
      "Is this the registry the producer used?"),
     ("REGISTRY_ERROR", 1, "The registry answered with an error.", "Check its health."),
+    ("FILE_NOT_FOUND", 2, "The registry's CA file does not exist.",
+     "Check the path in the registry's CA setting."),
 )  # fmt: skip
 
 
@@ -1019,22 +1051,11 @@ def work(ctx: Ctx) -> None:
     config = consumer_config(env, timeout)
     decoder = Decoder(registry_from(env, timeout, "KAFKATAIL_REGISTRY"), report)
 
-    errors: list[str] = []  # librdkafka reports login failures here, not in the exception
-    config["error_cb"] = lambda error: errors.append(
-        f"{error.name()}: {error.str()}" if hasattr(error, "name") else str(error)
-    )
-    logger = logging.getLogger("kit.kafkatail")  # librdkafka logs go here, not to stderr
-    logger.addHandler(logging.NullHandler())
-    logger.propagate = False
-    config["logger"] = logger
+    errors = BrokerErrors(config)
     consumer = make_consumer(config)
     ctx.stack.callback(consumer.close)
-    try:
+    with errors.talking(consumer):
         metadata = consumer.list_topics(topic, timeout=timeout).topics.get(topic)
-    except need("confluent_kafka").KafkaException as exc:
-        with contextlib.suppress(Exception):
-            consumer.poll(0.2)  # error_cb only runs while polling
-        raise RuntimeError("; ".join([*list(dict.fromkeys(errors))[:5], str(exc)])) from None
     if metadata is None or metadata.error is not None:
         detail = metadata.error.str() if metadata is not None else "missing"
         if "authoriz" in detail.lower():

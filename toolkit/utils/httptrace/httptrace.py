@@ -658,6 +658,12 @@ ERRORS = (
         "Raise HTTPTRACE_REDIRECTS or fix the loop.",
     ),
     ("HTTP_ERROR", 1, "The final answer is a 4xx or 5xx status.", "See the status and body size."),
+    (
+        "FILE_NOT_FOUND",
+        2,
+        "HTTPTRACE_CA names a file that does not exist.",
+        "Check the path in HTTPTRACE_CA.",
+    ),
 )
 
 

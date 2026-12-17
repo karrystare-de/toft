@@ -36,6 +36,7 @@ utils = [
     "openpyxl>=3.1,<4",
     "oracledb>=3.4,<27",
     "pillow>=11.0,<13",
+    "psutil>=6,<8",
     "psycopg[binary]>=3.2,<4",
     "pyarrow>=17,<27",
     "pyjwt[crypto]>=2.9,<3",

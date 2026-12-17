@@ -210,3 +210,9 @@ def test_a_server_that_never_answers_times_out(capsys):
     finally:
         silent.close()
     assert (code, data["error"]["code"]) == (1, "TIMEOUT")
+
+
+def test_a_ca_file_that_is_not_there(capsys, tmp_path):
+    env = {"HTTPTRACE_CA": str(tmp_path / "ca.pem")}
+    code, data, _ = run_util(ht, ["https://example.invalid/"], env, capsys=capsys)
+    assert (code, data["error"]["code"]) == (2, "FILE_NOT_FOUND")

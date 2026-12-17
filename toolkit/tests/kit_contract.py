@@ -298,18 +298,25 @@ NAMED_BLOCK = re.compile(
 )
 
 
+PATH_SETTING = re.compile(r"\.path\([^()]*must_exist=True")
+
+
 def unlisted_code_problems(script: Path) -> list[str]:
     """Each code a utility raises is in its ERRORS table, so its README lists it. The kit util
     block is covered by the common rows; a named block brings its rows as <NAME>_ERRORS
     (DB_ERRORS, S3_ERRORS...), which ERRORS must hold."""
     text = script.read_text(encoding="utf-8")
-    own = NAMED_BLOCK.sub("", text.partition("# --- kit util: end ---")[2] or text)
+    carried = text.partition("# --- kit util: end ---")[2] or text
+    own = NAMED_BLOCK.sub("", carried)
     module = load_path(f"kit_contract_{script.stem}", script)
     listed = {row[0] for row in getattr(module, "ERRORS", ())}
     found = [
         f"raises {code}, which ERRORS does not list"
         for code in sorted(raised_codes(own) - listed - COMMON_UTIL_CODES)
     ]
+    # Env.path(..., must_exist=True) stops with FILE_NOT_FOUND, in the utility or a block.
+    if PATH_SETTING.search(carried) and "FILE_NOT_FOUND" not in listed:
+        found.append("reads a path setting that must exist, so ERRORS lists FILE_NOT_FOUND")
     for name, rows in sorted(vars(module).items()):
         if name.endswith("_ERRORS") and name != "ERRORS" and isinstance(rows, tuple):
             found += [

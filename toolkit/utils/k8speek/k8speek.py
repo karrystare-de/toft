@@ -630,6 +630,12 @@ ERRORS = (
     ),
     ("API_ERROR", 1, "The API server answered with an error.", "Run again; check its health."),
     ("BAD_INPUT", 2, "--since is not an age.", "e.g. --since 30m, 2h or 1d"),
+    (
+        "FILE_NOT_FOUND",
+        2,
+        "K8SPEEK_KUBECONFIG names a file that does not exist.",
+        "Check the path in K8SPEEK_KUBECONFIG.",
+    ),
 )
 BAD_WAITING = {"CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "CreateContainerConfigError",
                "CreateContainerError", "InvalidImageName", "RunContainerError"}  # fmt: skip

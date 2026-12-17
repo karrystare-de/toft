@@ -642,6 +642,12 @@ ERRORS = (
     ("UNHEALTHY", 1, "A component is unhealthy.", "See the health line."),
     ("IMPORT_ERRORS", 1, "DAG files fail to import.", "Fix the files listed."),
     ("FAILED_RUNS", 1, "DAG runs failed in the window.", "See the failed tasks."),
+    (
+        "FILE_NOT_FOUND",
+        2,
+        "AIRFLOW_CA names a file that does not exist.",
+        "Check the path in AIRFLOW_CA.",
+    ),
 )
 
 

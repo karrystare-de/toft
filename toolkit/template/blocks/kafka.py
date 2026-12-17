@@ -3,12 +3,15 @@
 _CLIENT_KEY and _CLIENT_KEY_PASSWORD; the rules that turn a broker's error into a code; and the
 admin client. The Kafka utilities carry it.
 
-A carrier imports importlib for it.
+A carrier imports logging and collections.abc.Iterator for it (importlib comes with the kit util).
 """
 
 from __future__ import annotations
 
+import contextlib
 import importlib
+import logging
+from collections.abc import Iterator
 from typing import Any
 
 from kit_util import EXIT_FAILED, EXIT_REFUSED, SCRIPT_NAME, Env, bad_input, need, network_hint
@@ -30,9 +33,11 @@ KAFKA_RULES = (
      network_hint(f"{KAFKA_PREFIX}_BOOTSTRAP", f"{KAFKA_PREFIX}_SECURITY")),
 )  # fmt: skip
 # The block's rows for the carrier's ERRORS table: ERRORS = (..., *KAFKA_ERRORS).
-KAFKA_ERRORS = tuple(
-    (code, exit_code, f"{meaning}.", hint) for _, code, exit_code, meaning, hint in KAFKA_RULES
-)
+KAFKA_ERRORS = (
+    *((code, exit_code, f"{meaning}.", hint) for _, code, exit_code, meaning, hint in KAFKA_RULES),
+    ("FILE_NOT_FOUND", 2, "A CA, certificate or key file the settings name does not exist.",
+     f"Check {KAFKA_PREFIX}_CA, {KAFKA_PREFIX}_CLIENT_CERT and {KAFKA_PREFIX}_CLIENT_KEY."),
+)  # fmt: skip
 
 
 def kafka_config(env: Env, timeout: float) -> dict[str, Any]:
@@ -80,6 +85,33 @@ def kafka_config(env: Env, timeout: float) -> dict[str, Any]:
                 "ssl.endpoint.identification.algorithm": "none",
             }
     return config
+
+
+class BrokerErrors:
+    """librdkafka tells a refused login only to the client's error_cb (the call that failed
+    says just that no broker answered) and writes its own log lines to stderr. Made on a
+    client's settings, this keeps the first and silences the second; inside talking(), a
+    failed call stops with both, so the rules see the real reason."""
+
+    def __init__(self, config: dict[str, Any]) -> None:
+        self.seen: list[str] = []
+        config["error_cb"] = self.record
+        quiet = logging.getLogger(f"kit.{SCRIPT_NAME}")
+        quiet.addHandler(logging.NullHandler())
+        quiet.propagate = False
+        config["logger"] = quiet
+
+    def record(self, error: Any) -> None:
+        self.seen.append(f"{error.name()}: {error.str()}" if hasattr(error, "name") else str(error))
+
+    @contextlib.contextmanager
+    def talking(self, client: Any) -> Iterator[None]:
+        try:
+            yield
+        except need("confluent_kafka").KafkaException as exc:
+            with contextlib.suppress(Exception):
+                client.poll(0.2)  # error_cb runs only while the client polls
+            raise RuntimeError("; ".join([*dict.fromkeys(self.seen)][:5] + [str(exc)])) from None
 
 
 def kafka_admin() -> Any:

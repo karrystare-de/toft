@@ -629,6 +629,8 @@ REGISTRY_ERRORS = (
     ("NO_SCHEMA_ID", 2, "The registry has no schema with this id.",
      "Is this the registry the producer used?"),
     ("REGISTRY_ERROR", 1, "The registry answered with an error.", "Check its health."),
+    ("FILE_NOT_FOUND", 2, "The registry's CA file does not exist.",
+     "Check the path in the registry's CA setting."),
 )  # fmt: skip
 
 

@@ -4,7 +4,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from kafka_checks import kafka_refusal_case
+from kafka_checks import kafka_refusal_case, silent_refusal_case
 from tool_harness import load_util, run_util
 
 kp = load_util("kafkaproduce")
@@ -166,7 +166,7 @@ def test_write_denied_on_delivery(monkeypatch, capsys):
     assert code == 3 and data["error"]["code"] == "DENIED"
 
 
-@pytest.mark.parametrize("code", ["LOGIN_FAILED", "DENIED", "CANNOT_CONNECT"])
+@pytest.mark.parametrize("code", ["LOGIN_FAILED", "DENIED", "CANNOT_CONNECT", "FILE_NOT_FOUND"])
 def test_refusals_by_the_broker(code, monkeypatch, capsys):
     kafka_refusal_case(
         kp,
@@ -183,3 +183,9 @@ def test_a_topic_without_a_leader_is_a_topic_error(monkeypatch, capsys):
     broken = FakeProducer(topics={"orders": NS(error=Error("LEADER_NOT_AVAILABLE"))})
     producer, code, data = run(monkeypatch, capsys, ["--value", "x"], broken)
     assert (code, data["error"]["code"]) == (1, "TOPIC_ERROR") and producer.sent == []
+
+
+def test_a_login_refused_only_through_error_cb(monkeypatch, capsys):
+    silent_refusal_case(
+        kp, "make_producer", monkeypatch, capsys, argv=["--value", "x"], KAFKAPRODUCE_TOPIC="orders"
+    )

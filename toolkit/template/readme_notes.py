@@ -901,4 +901,82 @@ UTIL_NOTES: dict[str, list[str]] = {
         "**Configs:** a `*` marks a value set on the topic rather than inherited. Reading configs "
         "needs DescribeConfigs; without it the configs are skipped with a warning.",
     ],
+    "kerberoscheck": [
+        "**Your own tickets are safe:** kinit writes to a temporary cache that is deleted at the "
+        "end, never to the default one.",
+        "**Preauthentication failed with a keytab** usually means the account's password changed "
+        "after the keytab was made: the kvno in `klist -k` no longer matches.",
+        "**Clock skew too great:** run `ntpcheck.py` against a domain controller; Kerberos "
+        "allows five minutes.",
+    ],
+    "keystore": [
+        "**Passwords** come from KEYSTORE_PASSWORD (to read) and KEYSTORE_OUT_PASSWORD (to "
+        "write), never from the command line, so they stay out of shell history.",
+        "**PEM keys are written unencrypted** unless KEYSTORE_OUT_PASSWORD is set, because "
+        "nginx and most servers need them that way; the file is made readable by you only.",
+        "**JKS** is read and written without Java (key and trusted entries). JCEKS is refused; "
+        "convert it with `keytool -importkeystore -deststoretype pkcs12`.",
+        "**A PFX holds one key.** When a JKS has several, pick one with `--alias`.",
+    ],
+    "limits": [
+        "**Open files:** each process's count is compared with its own soft `nofile` limit "
+        "(Linux), which may differ from your shell's `ulimit -n` when a service sets its own.",
+        "**Without admin rights** other users' processes cannot be read; they are counted in "
+        "a warning. Run with `sudo` for the full list.",
+        "**Windows:** no ulimits; it lists handle counts and the dynamic port range from "
+        "`netsh`. Ephemeral ports in use count local ports in that range, not listeners.",
+    ],
+    "linkcheck": [
+        "**Depth:** the start page is depth 0. Pages up to `--depth` links away are fetched "
+        "and their links are checked; links on the deepest pages are checked with HEAD but "
+        "not followed.",
+        "**Politeness:** it honours `robots.txt`, sends `User-Agent: toft-kit-linkcheck`, uses "
+        "4 parallel requests and stops at `LINKCHECK_MAX_PAGES`. Use `--ignore-robots` only "
+        "on your own site.",
+        "**HEAD refused:** servers that answer 403, 405 or 501 to HEAD are asked again with "
+        "GET before a link is called broken.",
+    ],
+    "listener": [
+        "**The usual test:** run it on the target machine (`./run.sh --tcp 1521`), then from the "
+        "source machine `telnet <target> 1521`, `nc -vz <target> 1521` or, on Windows, "
+        "`Test-NetConnection <target> -Port 1521`. A banner or `TcpTestSucceeded: True` means the "
+        "path is open; the listener's log shows the caller's address as the target sees it (NAT "
+        "and proxies show up here).",
+        "**Nothing arrives?** Check the host firewall on the listener's side first: Windows asks "
+        "once to allow Python or uv through the firewall; on Linux check `firewall-cmd` or "
+        "`iptables`. A cloud security group or a network firewall can drop it too.",
+        "**Testing the real port while the service is down:** stop the service first, because "
+        "two programs cannot hold one port (`PORT_IN_USE`). Ports below 1024 need admin rights.",
+        "**UDP has no handshake:** a UDP test only proves something if the listener logs the "
+        "datagram, or the sender gets the banner back. `nc -u <target> 514` then type a line.",
+        "**TLS:** `LISTEN_TLS=1` makes a throwaway self-signed certificate for the machine's "
+        "names and addresses; use `curl -k` or `openssl s_client -connect <target>:8443` to test.",
+    ],
+    "llmping": [
+        "**Providers:** `openai` covers OpenAI and compatible servers (vLLM, Ollama, LiteLLM, "
+        "LM Studio: set `LLMPING_BASE_URL` to their `/v1`), `anthropic` the Anthropic API, "
+        "`azure` Azure OpenAI (the model is the deployment name).",
+        "**Cost:** the tiny call asks for at most 16 tokens and is billed like any request; "
+        "`--no-call` only lists models and spends nothing.",
+        "**Reasons:** 401 means a wrong or revoked key, 403 no access to that model or "
+        "region, 404 a wrong address, model or deployment, 429 a rate limit or an empty "
+        "quota or credit balance.",
+    ],
+    "loadtable": [
+        "Batches go in one transaction: a refused batch rolls everything back and names the"
+        " rows. A table made by `--create` stays, because most databases commit DDL at once.",
+        "`--create` sizes text columns at twice the longest value in the file (at least 50), so"
+        " check the CREATE statement with `--dry-run` before loading real volumes.",
+    ],
+    "loggrep": [
+        "**Records, not lines:** a line that starts with a timestamp starts a record; lines "
+        "without one (stack traces, wrapped messages) belong to it, so filters see and print "
+        "the whole record.",
+        "**Timestamps:** ISO 8601 and log4j (`2026-12-06 01:05:00,123`), Apache and nginx "
+        "(`[06/Dec/2026:01:05:00 +0000]`), syslog (`Dec  6 01:05:00`, this year) and JSON lines "
+        "(`time`, `ts`, `@timestamp`, epoch seconds or millis). Times without a zone are in "
+        "`LOGGREP_TZ`, or this computer's zone.",
+        "**Files:** plain, `.gz`, `.bz2` and `.xz`; folders and globs expand; `-` reads "
+        "stdin. Exit 1 when nothing matched.",
+    ],
 }

@@ -265,3 +265,10 @@ def test_a_bad_since_exits_2(monkeypatch, capsys):
     monkeypatch.setattr(af, "open_url", fake)
     code, data, _ = run_util(af, ["--since", "yesterday-ish"], ENV, capsys)
     assert (code, data["error"]["code"]) == (2, "BAD_INPUT")
+
+
+def test_a_ca_file_that_is_not_there(capsys, tmp_path):
+    env = {**ENV, "AIRFLOW_URL": "https://airflow:8443", "AIRFLOW_CA": str(tmp_path / "ca.pem")}
+    code, data, out = run_util(af, [], env, capsys)
+    assert (code, data["error"]["code"]) == (2, "FILE_NOT_FOUND")
+    assert PASSWORD not in out

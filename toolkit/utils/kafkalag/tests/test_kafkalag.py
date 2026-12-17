@@ -5,7 +5,7 @@ from types import SimpleNamespace as NS
 import pytest
 from confluent_kafka import KafkaException, TopicPartition
 
-from kafka_checks import kafka_refusal_case
+from kafka_checks import kafka_refusal_case, silent_refusal_case
 from tool_harness import load_util, run_util
 
 kl = load_util("kafkalag")
@@ -135,6 +135,10 @@ def test_missing_bootstrap(capsys):
     assert code == 2 and data["error"]["code"] == "MISSING_SETTING"
 
 
-@pytest.mark.parametrize("code", ["LOGIN_FAILED", "DENIED", "CANNOT_CONNECT"])
+@pytest.mark.parametrize("code", ["LOGIN_FAILED", "DENIED", "CANNOT_CONNECT", "FILE_NOT_FOUND"])
 def test_refusals_by_the_broker(code, monkeypatch, capsys):
     kafka_refusal_case(kl, "make_admin", code, monkeypatch, capsys, argv=["billing"])
+
+
+def test_a_login_refused_only_through_error_cb(monkeypatch, capsys):
+    silent_refusal_case(kl, "make_admin", monkeypatch, capsys, argv=[])

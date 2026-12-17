@@ -143,6 +143,13 @@ def test_refusals_by_s3(code, monkeypatch, capsys):
     assert SECRET_KEY not in json.dumps(result) + err
 
 
+def test_a_ca_file_that_is_not_there(capsys, tmp_path):
+    env = {**S3_ENV, "S3_CA": str(tmp_path / "no-such-ca.pem")}
+    got, result, err = run_util(ba, ["--all"], env, capsys)
+    assert (got, result["error"]["code"]) == (2, "FILE_NOT_FOUND")
+    assert SECRET_KEY not in json.dumps(result) + err
+
+
 def test_refused_credentials_stop_the_audit_of_a_named_bucket(monkeypatch, capsys):
     """A wrong key on a named bucket is a refused login, not an unknown row per check."""
 
