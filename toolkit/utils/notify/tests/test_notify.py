@@ -138,9 +138,9 @@ def test_smtp_ssl_port_and_no_login(capsys, smtp):
     assert code == 0 and smtp[0] == ("connect", "m", 465, "ssl") and smtp[1][0] == "send"
 
 
-def test_check_lists_channels(capsys):
+def test_list_names_the_channels_set_up(capsys):
     env = {"NOTIFY_WEBHOOK_URL": "https://ok", "NOTIFY_TELEGRAM_TOKEN": TOKEN}
-    code, data, _ = run_util(nt, ["--check"], env, capsys)
+    code, data, _ = run_util(nt, ["--list"], env, capsys)
     assert code == 0 and data["result"]["channels"] == ["webhook"]
 
 

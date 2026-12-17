@@ -2,8 +2,8 @@
 
 Shows what a database is busy with right now: the active sessions, longest first, with user,
 client machine, program, run time, what each waits on, and the start of its SQL; which
-sessions block others, and who waits on them. It fails the check when a session is blocked or
-a query runs longer than ``--long`` seconds, so it can page someone. Passwords in SQL text
+sessions block others, and who waits on them. It exits 1 when a session is blocked or a query
+runs longer than ``--long`` seconds, so it can page someone. Passwords in SQL text
 (``IDENTIFIED BY``, ``PASSWORD '...'``) are masked. Oracle needs ``SELECT_CATALOG_ROLE`` (for
 ``V$SESSION``), SQL Server ``VIEW SERVER STATE``. Read only.
 

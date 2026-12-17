@@ -32,7 +32,7 @@ It is one of toft's instant toolkit's utilities: a folder with this README, `.en
 uv run notify.py "Nightly load finished"        # to every channel that is set up
 uv run notify.py "Load failed" --text "see the log" --level fail --to slack,email  # only Slack and email, marked FAILED
 tail -n 20 load.log | uv run notify.py "Load failed" --stdin  # the text from stdin
-uv run notify.py --check                        # which channels are set up, without sending
+uv run notify.py --list                         # which channels are set up, without sending
 ```
 
 ## Settings (.env)

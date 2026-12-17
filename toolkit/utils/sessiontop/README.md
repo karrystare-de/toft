@@ -6,7 +6,7 @@ Active sessions, blockers and waiters, and the longest-running queries of a data
 
 ## What it is
 
-Shows what a database is busy with right now: the active sessions, longest first, with user, client machine, program, run time, what each waits on, and the start of its SQL; which sessions block others, and who waits on them. It fails the check when a session is blocked or a query runs longer than `--long` seconds, so it can page someone. Passwords in SQL text (`IDENTIFIED BY`, `PASSWORD '...'`) are masked. Oracle needs `SELECT_CATALOG_ROLE` (for `V$SESSION`), SQL Server `VIEW SERVER STATE`. Read only.
+Shows what a database is busy with right now: the active sessions, longest first, with user, client machine, program, run time, what each waits on, and the start of its SQL; which sessions block others, and who waits on them. It exits 1 when a session is blocked or a query runs longer than `--long` seconds, so it can page someone. Passwords in SQL text (`IDENTIFIED BY`, `PASSWORD '...'`) are masked. Oracle needs `SELECT_CATALOG_ROLE` (for `V$SESSION`), SQL Server `VIEW SERVER STATE`. Read only.
 
 **Shape:** check. It connects to what you name, reports what it finds and exits.
 
@@ -40,7 +40,7 @@ uv run sessiontop.py --long 0 --json            # never fail on run time
 |---|---|
 | `SESSIONTOP_URL` | The database as a URL without the password, e.g. oracle://user@host:1521/service, postgresql://user@host:5432/db, mysql://user@host:3306/db or mssql://user@host:1433/db. |
 | `SESSIONTOP_PASSWORD` | see `SESSIONTOP_URL` above |
-| `SESSIONTOP_LONG` | Seconds a query may run before the check fails; 0 turns it off. Empty: 300. |
+| `SESSIONTOP_LONG` | Seconds a query may run before the run fails (exit 1); 0 turns it off. Empty: 300. |
 | `SESSIONTOP_TIMEOUT` | Seconds to wait when connecting. Empty: 15. |
 
 - Empty means the default. A value like `<host>` is a placeholder and stops the run with exit 2 until you replace it.

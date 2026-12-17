@@ -90,7 +90,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 ## Notes and FAQ
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
-- **Five minutes** is Kerberos' default limit: past it, Active Directory, Hadoop and Oracle Kerberos logins fail with confusing errors. The check fails at NTPCHECK_MAX (300 s) and warns from NTPCHECK_WARN (1 s).
+- **Five minutes** is Kerberos' default limit: past it, Active Directory, Hadoop and Oracle Kerberos logins fail with confusing errors. The probe fails at NTPCHECK_MAX (300 s) and warns from NTPCHECK_WARN (1 s).
 - **In a Windows domain** ask the domain controllers (`ntpcheck.py dc1.corp.local`); `w32tm /query /source` shows which one Windows uses.
 - **No answer** usually means UDP 123 is blocked on the way, not that the server is down.
 <!-- notes: end -->

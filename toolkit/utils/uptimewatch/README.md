@@ -106,6 +106,6 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
 - **Targets:** `https://host/path`, with `=301` for an exact status or `~text` for a word the page must contain, and `host:port` for a TCP connect. Plain URLs are up on any 2xx or 3xx (redirects are followed).
-- **Alerts:** one message when a target has failed `--fails` checks in a row, one when it is back (with how long it was down). Nothing in between.
-- **`--once`** checks once, alerts on anything down and exits 1, for cron or a scheduler.
+- **Alerts:** one message when a target has failed `--fails` probes in a row, one when it is back (with how long it was down). Nothing in between.
+- **`--once`** probes once, alerts on anything down and exits 1, for cron or a scheduler.
 <!-- notes: end -->

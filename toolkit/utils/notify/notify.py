@@ -980,7 +980,7 @@ EXAMPLES = (
     ('uv run notify.py "Load failed" --text "see the log" --level fail --to slack,email',
      "only Slack and email, marked FAILED"),
     ('tail -n 20 load.log | uv run notify.py "Load failed" --stdin', "the text from stdin"),
-    ("uv run notify.py --check", "which channels are set up, without sending"),
+    ("uv run notify.py --list", "which channels are set up, without sending"),
 )  # fmt: skip
 ERRORS = (
     ("MISSING_SETTING", 2, "A channel named with --to is not set up.",
@@ -995,7 +995,7 @@ MAX_STDIN = 64 * 1024
 def work(ctx: Ctx) -> None:
     env, args, report = ctx.env, ctx.args, ctx.report
     channels = pick_channels(env, args.to)
-    if args.check:
+    if args.list:
         report.say(f"set up: {', '.join(channels)}")
         report.result["channels"] = channels
         return
@@ -1028,7 +1028,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--to", default="", help="channels, e.g. slack,email (default: all set up)")
     parser.add_argument(
-        "--check", action="store_true", help="list the channels set up; send nothing"
+        "--list", action="store_true", help="list the channels set up; send nothing"
     )
 
 
