@@ -1,8 +1,8 @@
-# core: errors, params and configs
+# core: errors, params, configs and catalogs
 
 `toft.core` is one of the three core packages (with `toft.dispatch` and `toft.contracts`): the
 only toft code a module or plugin may import. This README covers the parts every operation
-uses to take its input and to fail well:
+uses to take its input and to fail well, and the catalog a module keeps its records in:
 
 | File | What it gives |
 |---|---|
@@ -13,6 +13,7 @@ uses to take its input and to fail well:
 | `names.py` | The scope segment rule: `validate_segment`, `is_reserved`, `slug`. |
 | `sizes.py` | `human_size` (`3.4 GiB`) and `Progress`, a long copy's progress lines. |
 | `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`. |
+| `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps. |
 
 ## Errors
 
@@ -242,6 +243,97 @@ class OracleConfig(ConnectorConfig):
 
 print(OracleConfig.from_dict({"service": "ERP"}).port)  # 1521
 ```
+
+## Catalogs
+
+A catalog is a module's own record store: one SQLite file that only that module opens. A
+module subclasses `Catalog`, names itself in `NAME` and adds its tables as `MIGRATIONS`, a
+tuple of SQL scripts. The base catalog has no tables of its own.
+
+```python
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+from toft.core.catalog import Catalog
+
+
+class NotesCatalog(Catalog):
+    NAME = "notes"
+    MIGRATIONS = (
+        "CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL UNIQUE)",
+        "ALTER TABLE notes ADD COLUMN done INTEGER NOT NULL DEFAULT 0",
+    )
+
+
+@dataclass(frozen=True)
+class Note:
+    id: int
+    title: str
+    done: int
+
+
+path = Path(tempfile.mkdtemp()) / "notes.sqlite"
+with NotesCatalog(path, NotesCatalog.MIGRATIONS) as cat:
+    with cat.transaction():
+        cat.execute("INSERT INTO notes (title) VALUES (?)", ("read the design",))
+        cat.execute("INSERT INTO notes (title) VALUES (?)", ("port the catalog",))
+    print(cat.query("SELECT title FROM notes ORDER BY id"))
+    print(cat.one("SELECT * FROM notes WHERE id = ?", (2,), row=Note))
+    print(cat.execute("UPDATE notes SET done = 1 WHERE id = ? RETURNING id", (1,)))
+```
+
+```text
+[{'title': 'read the design'}, {'title': 'port the catalog'}]
+Note(id=2, title='port the catalog', done=0)
+[{'id': 1}]
+```
+
+In toft a module opens its catalog with `NotesCatalog.for_tenant(tenant)`, which places it at
+the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
+
+- **Opening.** The first use opens the file (`open()` does it early; a `with` block opens and
+  closes it). A new catalog's folder is made at mode 0700 and its file at 0600, on Linux and
+  macOS. It opens in WAL mode, with a 5-second busy timeout and foreign keys on.
+- **Migrations.** `PRAGMA user_version` counts the migrations a file has. Each missing one
+  runs in its own `BEGIN IMMEDIATE`, so two processes opening a new file at once apply each
+  step exactly once. A migration is never edited or removed once it is out: change a table
+  with a new migration at the end. A migration holds no `BEGIN` or `COMMIT` of its own.
+- **Transactions.** `transaction()` commits every write inside it, or none when the block
+  raises. It does not nest. A write outside it is a transaction of its own.
+- **Rows.** `query` gives every row, `one` the first or None, and `execute` the rows a
+  `RETURNING` clause gives (none without one). Rows are dicts, or `row(**columns)` when a
+  row type is given: a dataclass, a `NamedTuple` or a `Config`. Values are bound with `?`,
+  never formatted into the SQL.
+- **Reads never wait.** In WAL mode a read goes ahead while another process writes; a write
+  waits up to 5 seconds for the lock.
+- **Windows.** A catalog's connection belongs to the thread that opened it. Close it (leave
+  its `with` block) before deleting or moving its file: Windows refuses to delete an open file.
+- **Tests skip fsync.** The root `conftest.py` sets `toft.core.catalog.SYNCHRONOUS` to `OFF`
+  for the test process; toft itself and every process it starts keep `FULL`, which survives
+  a power cut.
+
+| Code | Category | When | Hint |
+|---|---|---|---|
+| `CATALOG_TOO_NEW` | `UNSUPPORTED` | A newer toft migrated the file. | Upgrade toft. |
+| `CATALOG_MIGRATION_FAILED` | `INTERNAL` | A migration failed; it was rolled back and the file kept its version. | Report the bug. |
+| `CATALOG_BUSY` | `RESOURCE` | Another process held the lock past the busy timeout. | Try again in a moment. |
+| `CATALOG_CORRUPT` | `RESOURCE` | SQLite cannot read the file. | Move it aside and restore a backup. |
+| `CATALOG_UNAVAILABLE` | `RESOURCE` | The file cannot be opened: a full disk, no permission. | Check space and permissions. |
+| `NESTED_TRANSACTION` | `INTERNAL` | A transaction started inside another. | Use the open one. |
+| `CATALOG_NAME_MISSING` | `INTERNAL` | `for_tenant` on a subclass with no `NAME`. | Set `NAME`. |
+
+No catalog error quotes a bound value: once a catalog is open, its errors name the file and
+never repeat SQLite's text. Any other SQLite error, such as `sqlite3.IntegrityError` for a
+duplicate key, reaches the caller as it is, to turn into its own error (`TENANT_EXISTS`).
+
+## Contracts
+
+`toft.contracts` holds the shapes toft writes down and reads back, such as `ExecutionResult`
+(see [its README](../contracts/README.md)). Every contract has a schema version, and its
+reader follows one rule: it ignores a field it does not know and refuses any other schema
+version. Adding a field with a default keeps the version; removing a field or changing what
+one holds needs a new version.
 
 ## The small helpers
 

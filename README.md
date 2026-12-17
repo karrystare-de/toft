@@ -10,8 +10,10 @@ The name: a toft is the plot a house and its yard stand on. This one is the owne
 ## Status
 
 Early build. The plan builds toft ticket by ticket; so far there is the repository skeleton
-with its lint, tests and CI, `toft --version`, and the errors, params and configs every
-operation will use ([src/toft/core/README.md](src/toft/core/README.md)). toft rebuilds
+with its lint, tests and CI, `toft --version`, the errors, params and configs every
+operation will use and the catalogs modules keep their records in
+([src/toft/core/README.md](src/toft/core/README.md)), and the versioned result contracts
+([src/toft/contracts/README.md](src/toft/contracts/README.md)). toft rebuilds
 [debox](https://github.com/karrystare-de/debox) to a new design, porting debox's code where the
 design keeps it.
 

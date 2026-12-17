@@ -8,7 +8,7 @@ and changed only inside transactions.
 
 **Blocked by:** 02 Errors, params and configs
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "`toft.contracts`", "`toft.core`", "`TOFT_HOME`"
 
@@ -18,27 +18,27 @@ and changed only inside transactions.
 
 ## Acceptance criteria
 
-- [ ] The result contract (`ExecutionResult`: schema version, run id, operation, `Status`
+- [x] The result contract (`ExecutionResult`: schema version, run id, operation, `Status`
       `success`, `partial` or `failed`, report, warnings, errors, metrics and artifacts) and
       `Issue` (code, message, hint, category) round-trip through `to_dict` and `from_dict`;
       `ErrorCategory` is exported with them.
-- [ ] A reader ignores a field it does not know and refuses another schema version with
+- [x] A reader ignores a field it does not know and refuses another schema version with
       `UNSUPPORTED_SCHEMA_VERSION`, whose hint names the version this toft reads.
-- [ ] `Catalog(path, migrations)` creates its folder at mode 0700 and its file at 0600 (POSIX),
+- [x] `Catalog(path, migrations)` creates its folder at mode 0700 and its file at 0600 (POSIX),
       and opens with WAL, a busy timeout and foreign keys on.
-- [ ] Each numbered migration runs inside `BEGIN IMMEDIATE` and is recorded in `PRAGMA
+- [x] Each numbered migration runs inside `BEGIN IMMEDIATE` and is recorded in `PRAGMA
       user_version`; two processes opening a new catalog at once apply each migration exactly
       once.
-- [ ] A file migrated by a newer toft is refused with `CATALOG_TOO_NEW`; a migration that fails
+- [x] A file migrated by a newer toft is refused with `CATALOG_TOO_NEW`; a migration that fails
       rolls back and leaves the file at its earlier version (`CATALOG_MIGRATION_FAILED`); a
       catalog still locked after the busy timeout is `CATALOG_BUSY` and a damaged file
       `CATALOG_CORRUPT`, each with a hint.
-- [ ] `transaction()` commits all its writes or none (a test raises inside it and finds no
+- [x] `transaction()` commits all its writes or none (a test raises inside it and finds no
       row); a nested transaction is refused; the `query` and `execute` helpers return typed
       rows.
-- [ ] The base catalog holds no domain tables; a subclass adds its tables as migrations and
+- [x] The base catalog holds no domain tables; a subclass adds its tables as migrations and
       lives at the tenant's `catalogs/<module>.sqlite`.
-- [ ] No catalog error quotes a bound value: a test binds a marker secret into a failing
+- [x] No catalog error quotes a bound value: a test binds a marker secret into a failing
       statement and finds it in no error.
-- [ ] The core README describes the catalog helper and the contracts' versioning rule; the plan
+- [x] The core README describes the catalog helper and the contracts' versioning rule; the plan
       marks ticket 03 done.
