@@ -332,7 +332,7 @@ def test_a_run_with_no_folder_left_off_warns_nothing(d, project, uv, spawned, mo
 
 
 def hostile(monkeypatch, tmp_path) -> dict[str, str]:
-    """Main's environment at its worst: toft's own variables, toft's venv first on PATH, a
+    """Main's variables at their worst: toft's own variables, toft's venv first on PATH, a
     folder holding a `toft` command, and a cloud secret. Returns what was set."""
     other = tmp_path / "other-bin"
     tools = tmp_path / "tools-bin"

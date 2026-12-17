@@ -12,11 +12,11 @@ from enum import StrEnum
 from toft.core.classification import Classification
 from toft.core.config import Config, ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.storage.scopes import lone_surrogate
 
 ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,99}$")
 TASK_NAME = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 PYTHON = re.compile(r"^3\.\d{1,2}$")
-_SURROGATE = re.compile("[\ud800-\udfff]")
 # The system variables a run toft starts in a project keeps from main's (in any case:
 # http_proxy too); every other one is dropped, and TEMP, TMP and TMPDIR are then set to the
 # project's own temp folder. A project can't set any of them.
@@ -122,7 +122,7 @@ class ProjectConfig(Config):
                 )
         texts = (self.purpose or "", *self.dependencies, *self.tasks.values())
         texts += (*self.env.values(), *self.secrets.values())
-        if any(_SURROGATE.search(t) for t in texts):
+        if any(lone_surrogate(t) for t in texts):
             raise _invalid("text must be valid Unicode (no lone surrogate)", "Fix the text.")
         for name, command in self.tasks.items():
             check_task(name, command)

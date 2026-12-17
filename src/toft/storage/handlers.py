@@ -6,16 +6,16 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Literal
 
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_segment
 from toft.core.params import Params
-from toft.core.personal import personal_read_only
-from toft.core.tenant import TenantContext
-from toft.dispatch import Handler, Outcome, Request, tenant_archived
+from toft.dispatch import Outcome, Request
 from toft.storage import projects, scopes
+from toft.storage.base import StorageHandler
 from toft.storage.catalog import Kind, Status, StorageCatalog, read_catalog
 from toft.storage.configs import ProjectConfig
 from toft.storage.trash import trash
@@ -139,28 +139,7 @@ class PathParams(Params):
     )
 
 
-class _Storage(Handler):
-    module = "storage"
-    safety_tier = "S1"
-
-    @property
-    def tenant(self) -> TenantContext:
-        return self.context.tenant
-
-    def requester(self, request: Request) -> scopes.Requester:
-        """Who asks: the calling module; every module's own scope name -> the module
-        (`ModuleSpec.owns_scope`); and each module's operations that change things (S1 and
-        S2), which a refusal names."""
-        specs = self.context.dispatcher.modules()
-        reserved = {spec.scope: spec.name for spec in specs if spec.owns_scope}
-        operations = {
-            spec.name: tuple(sorted(h.name for h in spec.handlers if h.safety_tier != "S0"))
-            for spec in specs
-        }
-        return scopes.Requester(request.caller, reserved, operations)
-
-
-class Create(_Storage):
+class Create(StorageHandler):
     """Create a scope: a folder (the default), a project or a lake, under the tenant's files.
     A project gets the connected project template and a first git commit."""
 
@@ -174,7 +153,9 @@ class Create(_Storage):
             config = projects.project_config(p.project)
             purpose = purpose if purpose is not None else config.purpose
             classification = classification or config.classification
-            setup = projects.scaffolder(self.tenant, config, projects.tools())
+            setup = partial(
+                projects.scaffold, tenant=self.tenant, config=config, found=projects.tools()
+            )
         elif p.project is not None:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
@@ -191,7 +172,7 @@ class Create(_Storage):
         return Outcome(report=report)
 
 
-class Show(_Storage):
+class Show(StorageHandler):
     """Show a scope: its kind, status, classification, purpose, owner and folder."""
 
     name = "storage.show"
@@ -204,7 +185,7 @@ class Show(_Storage):
             return Outcome(report=scopes.show(cat, self.tenant, p.scope, p.size))
 
 
-class ListScopes(_Storage):
+class ListScopes(StorageHandler):
     """List the scopes, by kind, status or group, with when each last changed."""
 
     name = "storage.list"
@@ -217,7 +198,7 @@ class ListScopes(_Storage):
             return Outcome(report={"scopes": scopes.list_scopes(cat, p.kind, p.status, p.under)})
 
 
-class Mark(_Storage):
+class Mark(StorageHandler):
     """Set a scope's status, classification or purpose, or a lake's alias."""
 
     name = "storage.mark"
@@ -255,7 +236,7 @@ def _changes(p: MarkParams) -> Mapping[str, Any]:
     return changes
 
 
-class Rename(_Storage):
+class Rename(StorageHandler):
     """Rename a scope's last segment: its folder moves with it."""
 
     name = "storage.rename"
@@ -274,7 +255,7 @@ class Rename(_Storage):
         return Outcome(report=report)
 
 
-class Move(_Storage):
+class Move(StorageHandler):
     """Move a scope into another group (or the top level), keeping its last segment."""
 
     name = "storage.move"
@@ -293,7 +274,7 @@ class Move(_Storage):
         return Outcome(report=report)
 
 
-class Trash(_Storage):
+class Trash(StorageHandler):
     """Move a scope, or a file or folder in one, to the trash."""
 
     name = "storage.trash"
@@ -313,7 +294,7 @@ class Trash(_Storage):
         return Outcome(report=report, warnings=(left,) if left else ())
 
 
-class ResolvePath(_Storage):
+class ResolvePath(StorageHandler):
     """Give a scoped path inside a scope: to read, or (`--write`) to write for its owner."""
 
     name = "storage.path"
@@ -323,10 +304,8 @@ class ResolvePath(_Storage):
     def on_handle(self, request: Request) -> Outcome:
         p: PathParams = request.params
         scope = scopes.validate_scope_name(p.scope)
-        if p.write and self.tenant.read_only:
-            raise personal_read_only(self.tenant.name, f"{self.name} --write")
-        if p.write and self.tenant.archived:
-            raise tenant_archived(self.tenant.name, f"{self.name} --write")
+        if p.write:
+            self.refuse_changes(f"{self.name} --write")
         who = self.requester(request)
         module = who.reserved.get(scope)
         if p.write and module is not None and module == request.caller:

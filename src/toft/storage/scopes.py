@@ -45,9 +45,19 @@ RESERVED_ALIASES = frozenset(
     {"main", "memory", "temp", "scratch", "system", "information_schema", "pg_catalog"}
 )
 _SURROGATE = re.compile("[\ud800-\udfff]")
-# What fills a new scope's folder before its row is committed (a project's template): it
-# gives what it adds to the report, and how to undo it.
-type Setup = Callable[[ScopeRow], tuple[dict[str, Any], Callable[[], None]]]
+
+
+@dataclass(frozen=True)
+class Filled:
+    """What a setup put in a new scope's folder: what it adds to the report, and how to undo
+    it."""
+
+    report: dict[str, Any]
+    undo: Callable[[], None]
+
+
+# What fills a new scope's folder before its row is committed (a project's template).
+type Setup = Callable[[ScopeRow], Filled]
 
 
 @dataclass(frozen=True)
@@ -92,9 +102,14 @@ def validate_scope_name(name: object) -> str:
     return name
 
 
+def lone_surrogate(text: str) -> bool:
+    """Whether `text` holds a lone surrogate: text no catalog or file can keep."""
+    return _SURROGATE.search(text) is not None
+
+
 def validate_text(value: str | None, field: str) -> None:
     """INVALID_PARAMS for text no catalog can keep (a lone surrogate)."""
-    if value and _SURROGATE.search(value):
+    if value and lone_surrogate(value):
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "INVALID_PARAMS",
@@ -477,8 +492,7 @@ def create(
     validate_text(purpose, "purpose")
     files = tenant.files_root
     made: list[Path] = []
-    added: dict[str, Any] = {}
-    undo: Callable[[], None] | None = None
+    filled: Filled | None = None
     try:
         with cat.transaction():
             if cat.scope(name) is not None:
@@ -512,12 +526,13 @@ def create(
             if kind == "lake":
                 write_lake_toml(tenant, row)
             if setup is not None:
-                added, undo = setup(row)
+                filled = setup(row)
     except BaseException:  # the row was rolled back: what was made for it goes too
-        if undo is not None:
-            undo()
+        if filled is not None:
+            filled.undo()
         undo_folders(made)
         raise
+    added = filled.report if filled is not None else {}
     report = {**describe(tenant, row), **added}
     if adopted:
         note = "the folder already existed; what it holds now belongs to this scope"

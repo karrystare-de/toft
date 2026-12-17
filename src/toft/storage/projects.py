@@ -1,8 +1,8 @@
 """Projects: a scope of kind `project` holds the owner's own code and venv, worked on in VS
 Code. Storage writes its template and first commit (`scaffold`) and runs what it needs (its
 tasks, lint, format, test and git), each with a clean set of variables
-(`clean_variables`): no `TOFT_*`, toft not on the path, nothing of main's environment but
-the system variables uv and git need. Nothing in the project can reach toft.
+(`clean_variables`): no `TOFT_*`, toft not on the path, none of main's variables but the
+system variables uv and git need. Nothing in the project can reach toft.
 
 The boundary prevents mistakes, not hostile code: project code runs as the same OS user,
 unsandboxed. Every process toft starts in a project starts in `spawn`, from an argv list,
@@ -27,7 +27,6 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.core.personal import personal_read_only
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import (
     HOME_VARIABLE,
@@ -36,8 +35,9 @@ from toft.core.tenant import (
     read_tenants,
     toft_home,
 )
-from toft.dispatch import Handler, Outcome, Request, tenant_archived
+from toft.dispatch import Outcome, Request
 from toft.storage import scopes, template
+from toft.storage.base import StorageHandler
 from toft.storage.catalog import ScopeRow, read_catalog
 from toft.storage.configs import (
     ENV_ALLOW,
@@ -158,7 +158,7 @@ def buttons_template(tenant: TenantContext, row: ScopeRow, config: ProjectConfig
 def clean_variables(temp: Path) -> dict[str, str]:
     """The variables every run toft starts in a project gets: main's system variables in
     `ENV_ALLOW` and nothing else (no `TOFT_*`, no `VIRTUAL_ENV`, no `PYTHONPATH`, no
-    session token), toft's environment and every folder holding a `toft` command taken off
+    session token), toft's venv and every folder holding a `toft` command taken off
     `PATH`, `TEMP`, `TMP` and `TMPDIR` set to `temp`, and `UV_NO_CONFIG=1`, so no user's
     `uv.toml` moves the project's installs."""
     env = {
@@ -454,27 +454,13 @@ def project_config(value: ProjectConfig | Mapping[str, Any] | None) -> ProjectCo
     return ProjectConfig.from_dict(value or {})
 
 
-type Undo = Callable[[], None]
-
-
-def scaffolder(
-    tenant: TenantContext, config: ProjectConfig, found: Tools
-) -> Callable[[ScopeRow], tuple[dict[str, Any], Undo]]:
-    """What `scopes.create` runs once a project's row and folder are made: `scaffold`."""
-
-    def run(row: ScopeRow) -> tuple[dict[str, Any], Undo]:
-        return scaffold(tenant, row, config, found)
-
-    return run
-
-
 def scaffold(
-    tenant: TenantContext, row: ScopeRow, config: ProjectConfig, found: Tools
-) -> tuple[dict[str, Any], Undo]:
+    row: ScopeRow, *, tenant: TenantContext, config: ProjectConfig, found: Tools
+) -> scopes.Filled:
     """Write the template's files that are not there yet, then `git init` and one first
-    commit of them. Returns what it did and an undo that removes what it made; when it fails,
-    it undoes itself before it raises. A folder that already holds a git repository keeps it,
-    and gets no commit."""
+    commit of them: `scopes.create`'s setup for a project. Returns what it did and an undo
+    that removes what it made; when it fails, it undoes itself before it raises. A folder
+    that already holds a git repository keeps it, and gets no commit."""
     root = scopes.checked_folder(tenant, row.name)
     made = buttons_template(tenant, row, config)
     written: list[ScopedPath] = []
@@ -530,7 +516,7 @@ def scaffold(
     except BaseException:
         undo()
         raise
-    return report, undo
+    return scopes.Filled(report, undo)
 
 
 def _missing_folders(path: ScopedPath) -> list[ScopedPath]:
@@ -742,16 +728,10 @@ class ScopeParams(Params):
     scope: str = field(metadata=_PROJECT)
 
 
-class _Project(Handler):
+class _Project(StorageHandler):
     """What every project operation shares: the project's row, the refusals, and running a
-    process in it."""
-
-    module = "storage"
-    safety_tier = "S1"
-
-    @property
-    def tenant(self) -> TenantContext:
-        return self.context.tenant
+    process in it. A run in a project changes it (its venv, its caches), lint and test
+    included, so each refuses changes where the tenant takes none."""
 
     def project(self, scope: str) -> ScopeRow:
         """Scope `scope`'s row, when it is a project: NOT_A_PROJECT otherwise (a runtime
@@ -767,14 +747,6 @@ class _Project(Handler):
                 NEW_PROJECT,
             )
         return row
-
-    def refuse_changes(self) -> None:
-        """A run in a project changes it (its venv, its caches), lint and test included: not
-        in personal read from a tenant session, nor in an archived tenant."""
-        if self.tenant.read_only:
-            raise personal_read_only(self.tenant.name, self.name)
-        if self.tenant.archived:
-            raise tenant_archived(self.tenant.name, self.name)
 
     def settings(self, row: ScopeRow) -> Settings:
         return read_settings(scopes.scoped(self.tenant, row, PYPROJECT, writable=False))

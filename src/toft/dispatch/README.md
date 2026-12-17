@@ -112,7 +112,7 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`:
 | `connector_configs` | Platform to `ConnectorConfig` class; the plugin that holds a platform owns its feature. |
 | `run_store` | Set by the module that keeps run history (`runs`): its tenant and its config to its `RunStore`. |
 | `executor` | Set by the one module that runs runtime operations (`runtimes`): its context to the `Executor`. |
-| `names` | `complete` type to `NameSource(operation, key, field="name", where={})`: the operation, run with no params, whose report lists that type's names under `key` (each record's `field`, only those matching `where`). The CLI's completion and prompts dispatch it. |
+| `names` | `complete` type to `NameSource(operation, key, field="name", where={}, given=())`: the operation whose report lists that type's names under `key` (each record's `field`, only those matching `where`). It runs with no params, or with the values of its `given` fields already typed for the command being completed (a project's tasks: `given=("scope",)`); with one of them not typed yet there are no names. The CLI's completion and prompts dispatch it. |
 | `shortcuts` | Shortcut word (`@last`, `@last-run`: `SHORTCUT_WORDS`) to `Shortcut(types, find)`: in a field whose `complete` type is in `types`, the word stands for `find(dispatch, complete)`, which dispatches at the level of the call it serves. The module that keeps what the word names fills it (artifacts `@last`, runs `@last-run`). |
 
 `dispatcher.modules()` gives the registered specs, in the order they were registered. That is

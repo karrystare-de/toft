@@ -122,6 +122,17 @@ def test_a_module_names_the_complete_types_it_lists():
         spec.names["other"] = listed  # read-only, like connector_configs
 
 
+def test_a_name_source_runs_with_no_params_unless_it_names_the_fields_it_needs():
+    assert NameSource("a.echo", key="x").given == ()
+    tasks = NameSource("a.tasks", key="tasks", given=("scope",))
+    d = Dispatcher(None, {}, NullRunStore())
+    d.register(ModuleSpec("a", ModuleConfig, (Echo,), names={"task": tasks}))
+    (spec,) = d.modules()
+    assert spec.names["task"].given == ("scope",)
+    with pytest.raises(AttributeError):
+        tasks.given = ()  # type: ignore[misc]  # frozen
+
+
 def test_a_second_module_naming_one_complete_type_is_refused():
     d = Dispatcher(None, {}, NullRunStore())
     source = NameSource("a.echo", key="x")
