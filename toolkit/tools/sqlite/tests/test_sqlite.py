@@ -5,6 +5,7 @@ import sqlite3
 
 import pytest
 
+from tool_checks import untried_codes
 from tool_harness import load_script
 
 sq = load_script("sqlite")
@@ -58,14 +59,18 @@ def test_sqlite_folder_and_non_database(db, tmp_path, capsys):
     assert code == 2 and data["error"]["code"] == "NOT_A_DATABASE"
 
 
+RULE_CASES = [
+    ("database is locked", "LOCKED", 1),
+    ("file is not a database", "NOT_A_DATABASE", 2),
+    ("unable to open database file", "CANNOT_OPEN", 2),
+    ("disk I/O error", "IO_ERROR", 1),
+    ("attempt to write a readonly database", "READ_ONLY", 3),
+]
+
+
 @pytest.mark.parametrize(
     ("text", "code", "exit_code"),
-    [
-        ("database is locked", "LOCKED", 1),
-        ("file is not a database", "NOT_A_DATABASE", 2),
-        ("unable to open database file", "CANNOT_OPEN", 2),
-        ("disk I/O error", "IO_ERROR", 1),
-    ],
+    RULE_CASES,
 )
 def test_sqlite_rules(db, text, code, exit_code, capsys):
     class Driver:
@@ -78,3 +83,7 @@ def test_sqlite_rules(db, text, code, exit_code, capsys):
     exit_ = sq.main(["--json"], driver=Driver, environ={"SQLITE_PATH": str(db)})
     data = json.loads(capsys.readouterr().out)
     assert (exit_, data["error"]["code"]) == (exit_code, code)
+
+
+def test_every_rule_code_is_tried():
+    assert untried_codes(sq, RULE_CASES) == []

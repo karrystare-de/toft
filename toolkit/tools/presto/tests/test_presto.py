@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tool_checks import SECRET, engine_driver
+from tool_checks import SECRET, engine_driver, untried_codes
 from tool_harness import isolate, load_script, run_json
 
 presto = load_script("presto")
@@ -30,3 +30,42 @@ def test_presto_has_no_jwt(monkeypatch, tmp_path):
     isolate(monkeypatch, presto, tmp_path)
     env = {"PRESTO_HOST": "h", "PRESTO_USER": "u", "PRESTO_AUTH": "jwt"}
     assert run_json(presto, env, engine_driver())[1]["error"]["code"] == "BAD_SETTING"
+
+
+RULE_CASES = [
+    ("HTTP error 401: Unauthorized", "AUTH_FAILED", 3),
+    ("Access Denied: Cannot access catalog x", "ACCESS_DENIED", 3),
+    (
+        "PrestoUserError(type=USER_ERROR, name=CATALOG_NOT_FOUND, message=\"Catalog 'x' does "
+        'not exist")',
+        "NO_CATALOG",
+        2,
+    ),
+    (
+        "PrestoUserError(type=USER_ERROR, name=SCHEMA_NOT_FOUND, message=\"Schema 'x' does "
+        'not exist")',
+        "NO_SCHEMA",
+        2,
+    ),
+    ("error 400: Authentication over HTTP is not enabled", "NEEDS_HTTPS", 2),
+    (
+        "HTTPSConnectionPool(host='h', port=8443): Max retries exceeded (Caused by "
+        "SSLError(SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED]')))",
+        "TLS_FAILED",
+        2,
+    ),
+    ("error 503: SERVER_STARTING_UP", "NOT_READY", 1),
+    ("HTTPConnectionPool(host='h', port=8080): Max retries exceeded", "CANNOT_CONNECT", 1),
+]
+
+
+@pytest.mark.parametrize(("text", "code", "exit_code"), RULE_CASES)
+def test_presto_rules(text, code, exit_code, monkeypatch, tmp_path):
+    isolate(monkeypatch, presto, tmp_path)
+    env = {"PRESTO_HOST": "h", "PRESTO_USER": "u"}
+    got, data = run_json(presto, env, engine_driver(error=RuntimeError(text)))
+    assert (data["error"]["code"], got) == (code, exit_code) and data["error"]["hint"]
+
+
+def test_every_rule_code_is_tried():
+    assert untried_codes(presto, RULE_CASES) == []

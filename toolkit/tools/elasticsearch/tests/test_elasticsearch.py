@@ -6,7 +6,7 @@ import base64
 
 import pytest
 
-from tool_checks import SECRET
+from tool_checks import SECRET, untried_codes
 from tool_harness import FakeRequests, FakeResponse, isolate, load_script, run_json
 
 es = load_script("elasticsearch")
@@ -95,8 +95,29 @@ def test_elasticsearch_bad_settings(env, code, monkeypatch, tmp_path):
     assert (got, data["error"]["code"]) == (2, code)
 
 
-def test_elasticsearch_network_rule(monkeypatch, tmp_path):
+RULE_CASES = [
+    ("HTTPSConnectionPool: Max retries exceeded (NewConnectionError)", "CANNOT_CONNECT", 1),
+    (
+        "HTTPSConnectionPool(host='es.example', port=9200): Max retries exceeded (Caused by "
+        "SSLError(SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED]')))",
+        "TLS_FAILED",
+        2,
+    ),
+    (
+        "('Connection aborted.', RemoteDisconnected('Remote end closed connection without "
+        "response'))",
+        "NOT_HTTP",
+        2,
+    ),
+]
+
+
+@pytest.mark.parametrize(("text", "code", "exit_code"), RULE_CASES)
+def test_elasticsearch_network_rules(text, code, exit_code, monkeypatch, tmp_path):
     isolate(monkeypatch, es, tmp_path)
-    error = RuntimeError("HTTPSConnectionPool: Max retries exceeded (NewConnectionError)")
-    got, data = run_json(es, ES_ENV, FakeRequests({}, error))
-    assert (got, data["error"]["code"]) == (1, "CANNOT_CONNECT")
+    got, data = run_json(es, ES_ENV, FakeRequests({}, RuntimeError(text)))
+    assert (got, data["error"]["code"]) == (exit_code, code) and data["error"]["hint"]
+
+
+def test_every_rule_code_is_tried():
+    assert untried_codes(es, RULE_CASES) == []

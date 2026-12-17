@@ -935,19 +935,20 @@ def run(
 
 
 RULES: tuple[Rule, ...] = (
-    (
-        r"Unauthorized|authentication failure|AuthError|incorrect authentication",
-        "AUTH_FAILED",
-        EXIT_AUTH,
-        "Wrong user name, password or token.",
-        "Check NEO4J_USER and NEO4J_PASSWORD (or NEO4J_TOKEN).",
-    ),
+    # Before AUTH_FAILED: the rate-limit message also says "incorrect authentication".
     (
         r"AuthenticationRateLimit|too many failed authentication",
         "LOCKED_OUT",
         EXIT_AUTH,
         "Too many failed logins; the server is refusing logins for a while.",
         "Wait a few seconds and check NEO4J_PASSWORD before trying again.",
+    ),
+    (
+        r"Unauthorized|authentication failure|AuthError|incorrect authentication",
+        "AUTH_FAILED",
+        EXIT_AUTH,
+        "Wrong user name, password or token.",
+        "Check NEO4J_USER and NEO4J_PASSWORD (or NEO4J_TOKEN).",
     ),
     (
         r"CredentialsExpired|credentials have expired|change the password",

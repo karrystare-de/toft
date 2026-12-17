@@ -6,6 +6,7 @@ import types
 
 import pytest
 
+from tool_checks import untried_codes
 from tool_harness import FakeConnection, load_script
 
 dk = load_script("duckdb")
@@ -55,26 +56,45 @@ def test_duckdb_settings_errors_exit_2(env, change, code, capsys):
     assert json.loads(capsys.readouterr().out)["error"]["code"] == code
 
 
+RULE_CASES = [
+    ('IO Error: Could not set lock on file "x": Conflicting lock is held', "LOCKED", 1),
+    (
+        'IO Error: The file "x" exists, but it is not a valid DuckDB database file!',
+        "NOT_A_DATABASE",
+        2,
+    ),
+    (
+        "Serialization Error: Failed to deserialize: storage version 65 is not supported",
+        "STORAGE_VERSION",
+        4,
+    ),
+    ("IO Error: Cannot open file: Permission denied", "NO_ACCESS", 3),
+    (
+        'HTTP Error: Failed to download extension "motherduck" at URL '
+        '"http://extensions.duckdb.org/v1.1.0/linux_amd64/motherduck.duckdb_extension.gz"',
+        "EXTENSION",
+        1,
+    ),
+    (
+        "IO Error: Initialization of the MotherDuck extension failed: Unauthenticated: invalid "
+        "token",
+        "MOTHERDUCK_AUTH",
+        3,
+    ),
+]
+
+
 @pytest.mark.parametrize(
     ("text", "code", "exit_code"),
-    [
-        ('IO Error: Could not set lock on file "x": Conflicting lock is held', "LOCKED", 1),
-        (
-            'IO Error: The file "x" exists, but it is not a valid DuckDB database file!',
-            "NOT_A_DATABASE",
-            2,
-        ),
-        (
-            "Serialization Error: Failed to deserialize: storage version 65 is not supported",
-            "STORAGE_VERSION",
-            4,
-        ),
-        ("IO Error: Cannot open file: Permission denied", "NO_ACCESS", 3),
-    ],
+    RULE_CASES,
 )
 def test_duckdb_rules(env, text, code, exit_code, capsys):
     assert dk.main(["--json"], driver=Driver(error=RuntimeError(text)), environ=env) == exit_code
     assert json.loads(capsys.readouterr().out)["error"]["code"] == code
+
+
+def test_every_rule_code_is_tried():
+    assert untried_codes(dk, RULE_CASES) == []
 
 
 def test_duckdb_failed_probe_not_fatal(env, capsys):

@@ -6,7 +6,7 @@ import types
 
 import pytest
 
-from tool_checks import SECRET, error_rule_case
+from tool_checks import SECRET, error_rule_case, untried_codes
 from tool_harness import isolate, load_script, run_json
 
 neo = load_script("neo4j")
@@ -99,14 +99,39 @@ def test_neo4j_bad_settings(env, code, monkeypatch, tmp_path):
     assert (got, data["error"]["code"]) == (2, code)
 
 
+RULE_CASES = [
+    ("AuthError: {neo4j_code: Neo.ClientError.Security.Unauthorized}", "AUTH_FAILED", 3),
+    ("Neo.ClientError.Security.CredentialsExpired", "PASSWORD_EXPIRED", 3),
+    ("ServiceUnavailable: Couldn't connect to g1:7687", "CANNOT_CONNECT", 1),
+    ("Neo.ClientError.Database.DatabaseNotFound", "NO_DATABASE", 2),
+    (
+        "{code: Neo.ClientError.Security.AuthenticationRateLimit} {message: The client has "
+        "provided incorrect authentication details too many times in a row.}",
+        "LOCKED_OUT",
+        3,
+    ),
+    (
+        "{code: Neo.ClientError.Security.Forbidden} {message: Read operations are not allowed "
+        "for user 'app' with roles [PUBLIC].}",
+        "ACCESS_DENIED",
+        3,
+    ),
+    (
+        "ServiceUnavailable: Couldn't connect to h:7687: SSLCertVerificationError(1, '[SSL: "
+        "CERTIFICATE_VERIFY_FAILED] certificate verify failed')",
+        "TLS_FAILED",
+        2,
+    ),
+]
+
+
 @pytest.mark.parametrize(
     ("text", "code", "exit_code"),
-    [
-        ("AuthError: {neo4j_code: Neo.ClientError.Security.Unauthorized}", "AUTH_FAILED", 3),
-        ("Neo.ClientError.Security.CredentialsExpired", "PASSWORD_EXPIRED", 3),
-        ("ServiceUnavailable: Couldn't connect to g1:7687", "CANNOT_CONNECT", 1),
-        ("Neo.ClientError.Database.DatabaseNotFound", "NO_DATABASE", 2),
-    ],
+    RULE_CASES,
 )
 def test_neo4j_rules(text, code, exit_code, monkeypatch, tmp_path):
     error_rule_case(neo, NEO_ENV, neo_driver, text, code, exit_code, monkeypatch, tmp_path)
+
+
+def test_every_rule_code_is_tried():
+    assert untried_codes(neo, RULE_CASES) == []

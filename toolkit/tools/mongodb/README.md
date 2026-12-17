@@ -124,8 +124,8 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 |---|---|---|---|
 | `AUTH_FAILED` | 3 | Wrong user name, password or authentication database. | Check MONGO_USER, MONGO_PASSWORD and MONGO_AUTH_SOURCE (users usually live in admin). |
 | `NOT_AUTHORIZED` | 3 | The server refused the command: not logged in or not allowed. | Set MONGO_USER and MONGO_PASSWORD, or ask for a role that allows it. |
-| `BAD_URI` | 2 | The connection settings are not valid. | Check MONGO_URI or MONGO_HOST and the options. |
 | `SRV_LOOKUP_FAILED` | 2 | The mongodb+srv host has no SRV record. | Check the cluster host name in MONGO_URI (copy it again from the Atlas Connect dialog). |
+| `BAD_URI` | 2 | The connection settings are not valid. | Check MONGO_URI or MONGO_HOST and the options. |
 | `TLS_FAILED` | 2 | The TLS connection failed. | Check MONGO_TLS and MONGO_CA, or whether the server expects TLS at all. |
 | `NO_PRIMARY` | 1 | No suitable replica set member answered. | Check MONGO_REPLICA_SET, or set MONGO_DIRECT=1 to talk to this one node. |
 | `CANNOT_CONNECT` | 1 | Could not reach a MongoDB server. | Check MONGO_URI (or MONGO_HOST and MONGO_PORT), and whether a firewall, proxy or VPN blocks the connection. |

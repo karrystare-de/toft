@@ -6,7 +6,7 @@ import types
 
 import pytest
 
-from tool_checks import SECRET, error_rule_case
+from tool_checks import SECRET, error_rule_case, untried_codes
 from tool_harness import isolate, load_script, run_json
 
 cosmos = load_script("cosmosdb")
@@ -105,23 +105,36 @@ def test_cosmosdb_bad_settings(env, code, monkeypatch, tmp_path):
     assert (got, data["error"]["code"]) == (2, code)
 
 
+RULE_CASES = [
+    ("(Unauthorized) The input authorization token can't serve the request", "AUTH_FAILED", 3),
+    (
+        "Request originated from IP 1.2.3.4 through public internet. This is blocked by your "
+        "Cosmos DB account firewall settings.",
+        "FIREWALL",
+        3,
+    ),
+    (
+        "(Forbidden) Status code: 403 does not have required RBAC permissions",
+        "ACCESS_DENIED",
+        3,
+    ),
+    ("ServiceRequestError: Failed to establish a new connection", "CANNOT_CONNECT", 1),
+    (
+        "ClientAuthenticationError: AADSTS7000215: Invalid client secret provided.",
+        "ENTRA_LOGIN_FAILED",
+        3,
+    ),
+    ("(NotFound) Status code: 404 Resource Not Found", "NOT_FOUND", 2),
+]
+
+
 @pytest.mark.parametrize(
     ("text", "code", "exit_code"),
-    [
-        ("(Unauthorized) The input authorization token can't serve the request", "AUTH_FAILED", 3),
-        (
-            "Request originated from IP 1.2.3.4 through public internet. This is blocked by your "
-            "Cosmos DB account firewall settings.",
-            "FIREWALL",
-            3,
-        ),
-        (
-            "(Forbidden) Status code: 403 does not have required RBAC permissions",
-            "ACCESS_DENIED",
-            3,
-        ),
-        ("ServiceRequestError: Failed to establish a new connection", "CANNOT_CONNECT", 1),
-    ],
+    RULE_CASES,
 )
 def test_cosmosdb_rules(text, code, exit_code, monkeypatch, tmp_path):
     error_rule_case(cosmos, COSMOS_ENV, cosmos_driver, text, code, exit_code, monkeypatch, tmp_path)
+
+
+def test_every_rule_code_is_tried():
+    assert untried_codes(cosmos, RULE_CASES) == []

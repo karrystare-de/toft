@@ -6,6 +6,7 @@ import types
 
 import pytest
 
+from tool_checks import untried_codes
 from tool_harness import FakeConnection, load_script, no_network
 
 my = load_script("mysql")
@@ -67,35 +68,49 @@ def test_mysql_ok_exit_0_and_verify_settings(env, tmp_path, capsys):
     assert "pw#1 x" not in capsys.readouterr().out
 
 
+RULE_CASES = [
+    (
+        "(1045, \"Access denied for user 'u'@'1.2.3.4' (using password: YES)\")",
+        "AUTH_FAILED",
+        3,
+    ),
+    ("(3118, \"Access denied for user 'u'@'h'. Account is locked.\")", "ACCOUNT_LOCKED", 3),
+    ("(1862, 'Your password has expired.')", "PASSWORD_EXPIRED", 3),
+    ("(1044, \"Access denied for user 'u'@'%' to database 'app'\")", "NO_DB_ACCESS", 3),
+    (
+        "(1130, \"Host '1.2.3.4' is not allowed to connect to this MySQL server\")",
+        "HOST_NOT_ALLOWED",
+        3,
+    ),
+    ("(1049, \"Unknown database 'app'\")", "NO_DATABASE", 2),
+    ("(3159, 'Connections using insecure transport are prohibited')", "NEEDS_TLS", 2),
+    ("(2059, \"Authentication plugin 'x' cannot be loaded\")", "AUTH_PLUGIN", 4),
+    ("'cryptography' package is required for sha256_password", "NEEDS_CRYPTO", 4),
+    ("(1040, 'Too many connections')", "TOO_MANY", 1),
+    ("(2003, \"Can't connect to MySQL server on 'db' (timed out)\")", "CANNOT_CONNECT", 1),
+    ("(2013, 'Lost connection to MySQL server during query')", "CONNECTION_LOST", 1),
+    (
+        "(1129, \"Host '1.2.3.4' is blocked because of many connection errors; unblock with "
+        "'mysqladmin flush-hosts'\")",
+        "HOST_BLOCKED",
+        1,
+    ),
+    ("(2005, \"Unknown MySQL server host 'nohost' (11001)\")", "DNS_FAILED", 1),
+]
+
+
 @pytest.mark.parametrize(
     ("text", "code", "exit_code"),
-    [
-        (
-            "(1045, \"Access denied for user 'u'@'1.2.3.4' (using password: YES)\")",
-            "AUTH_FAILED",
-            3,
-        ),
-        ("(3118, \"Access denied for user 'u'@'h'. Account is locked.\")", "ACCOUNT_LOCKED", 3),
-        ("(1862, 'Your password has expired.')", "PASSWORD_EXPIRED", 3),
-        ("(1044, \"Access denied for user 'u'@'%' to database 'app'\")", "NO_DB_ACCESS", 3),
-        (
-            "(1130, \"Host '1.2.3.4' is not allowed to connect to this MySQL server\")",
-            "HOST_NOT_ALLOWED",
-            3,
-        ),
-        ("(1049, \"Unknown database 'app'\")", "NO_DATABASE", 2),
-        ("(3159, 'Connections using insecure transport are prohibited')", "NEEDS_TLS", 2),
-        ("(2059, \"Authentication plugin 'x' cannot be loaded\")", "AUTH_PLUGIN", 4),
-        ("'cryptography' package is required for sha256_password", "NEEDS_CRYPTO", 4),
-        ("(1040, 'Too many connections')", "TOO_MANY", 1),
-        ("(2003, \"Can't connect to MySQL server on 'db' (timed out)\")", "CANNOT_CONNECT", 1),
-        ("(2013, 'Lost connection to MySQL server during query')", "CONNECTION_LOST", 1),
-    ],
+    RULE_CASES,
 )
 def test_mysql_rules(env, text, code, exit_code, capsys):
     assert my.main(["--json"], driver=Driver(error=RuntimeError(text)), environ=env) == exit_code
     data = json.loads(capsys.readouterr().out)
     assert data["error"]["code"] == code and data["error"]["hint"]
+
+
+def test_every_rule_code_is_tried():
+    assert untried_codes(my, RULE_CASES) == []
 
 
 def test_mysql_secret_scrubbed(env, capsys):

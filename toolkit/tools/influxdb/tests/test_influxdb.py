@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tool_checks import SECRET
+from tool_checks import SECRET, untried_codes
 from tool_harness import FakeRequests, FakeResponse, isolate, load_script, run_json
 
 influx = load_script("influxdb")
@@ -87,3 +87,38 @@ def test_influxdb_auth_failure(monkeypatch, tmp_path):
     env = {"INFLUX_URL": "https://i", "INFLUX_TOKEN": SECRET}
     code, data = run_json(influx, env, driver)
     assert (code, data["error"]["code"]) == (3, "AUTH_FAILED")
+
+
+RULE_CASES = [
+    (
+        "HTTPSConnectionPool(host='i', port=443): Max retries exceeded (Caused by "
+        "NewConnectionError('Failed to establish a new connection'))",
+        "CANNOT_CONNECT",
+        1,
+    ),
+    (
+        "HTTPSConnectionPool(host='i', port=443): Max retries exceeded (Caused by "
+        "SSLError(SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED]')))",
+        "TLS_FAILED",
+        2,
+    ),
+    (
+        "('Connection aborted.', RemoteDisconnected('Remote end closed connection without "
+        "response'))",
+        "NOT_HTTP",
+        2,
+    ),
+]
+
+
+@pytest.mark.parametrize(("text", "code", "exit_code"), RULE_CASES)
+def test_influxdb_network_rules(text, code, exit_code, monkeypatch, tmp_path):
+    isolate(monkeypatch, influx, tmp_path)
+    env = {"INFLUX_URL": "https://i", "INFLUX_TOKEN": SECRET}
+    got, data = run_json(influx, env, FakeRequests({}, RuntimeError(text)))
+    assert (got, data["error"]["code"]) == (exit_code, code) and data["error"]["hint"]
+    assert SECRET not in str(data)
+
+
+def test_every_rule_code_is_tried():
+    assert untried_codes(influx, RULE_CASES) == []

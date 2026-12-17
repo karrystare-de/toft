@@ -6,7 +6,7 @@ import types
 
 import pytest
 
-from tool_checks import SECRET, error_rule_case
+from tool_checks import SECRET, error_rule_case, untried_codes
 from tool_harness import isolate, load_script, run_json
 
 ddb = load_script("dynamodb")
@@ -104,28 +104,43 @@ def test_dynamodb_bad_settings(env, code, monkeypatch, tmp_path):
     assert (got, data["error"]["code"]) == (2, code)
 
 
+RULE_CASES = [
+    (
+        "An error occurred (UnrecognizedClientException): The security token included in the "
+        "request is invalid.",
+        "AUTH_FAILED",
+        3,
+    ),
+    (
+        "An error occurred (ExpiredTokenException): The security token has expired",
+        "TOKEN_EXPIRED",
+        3,
+    ),
+    (
+        "(AccessDeniedException): not authorized to perform: dynamodb:ListTables",
+        "ACCESS_DENIED",
+        3,
+    ),
+    ("NoCredentialsError: Unable to locate credentials", "NO_CREDENTIALS", 2),
+    ("EndpointConnectionError: Could not connect to the endpoint URL", "CANNOT_CONNECT", 1),
+    (
+        "An error occurred (ResourceNotFoundException) when calling the DescribeTable operation: "
+        "Requested resource not found",
+        "NO_TABLE",
+        2,
+    ),
+    ("ProfileNotFound: The config profile (dev) could not be found", "NO_PROFILE", 2),
+    ("NoRegionError: You must specify a region.", "NO_REGION", 2),
+]
+
+
 @pytest.mark.parametrize(
     ("text", "code", "exit_code"),
-    [
-        (
-            "An error occurred (UnrecognizedClientException): The security token included in the "
-            "request is invalid.",
-            "AUTH_FAILED",
-            3,
-        ),
-        (
-            "An error occurred (ExpiredTokenException): The security token has expired",
-            "TOKEN_EXPIRED",
-            3,
-        ),
-        (
-            "(AccessDeniedException): not authorized to perform: dynamodb:ListTables",
-            "ACCESS_DENIED",
-            3,
-        ),
-        ("NoCredentialsError: Unable to locate credentials", "NO_CREDENTIALS", 2),
-        ("EndpointConnectionError: Could not connect to the endpoint URL", "CANNOT_CONNECT", 1),
-    ],
+    RULE_CASES,
 )
 def test_dynamodb_rules(text, code, exit_code, monkeypatch, tmp_path):
     error_rule_case(ddb, DDB_ENV, ddb_driver, text, code, exit_code, monkeypatch, tmp_path)
+
+
+def test_every_rule_code_is_tried():
+    assert untried_codes(ddb, RULE_CASES) == []

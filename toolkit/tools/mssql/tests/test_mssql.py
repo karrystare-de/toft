@@ -6,6 +6,7 @@ import types
 
 import pytest
 
+from tool_checks import untried_codes
 from tool_harness import FakeConnection, load_script, no_network
 
 ms = load_script("mssql")
@@ -73,33 +74,50 @@ def test_mssql_named_instance_uses_sql_browser(env, monkeypatch):
     assert driver.calls[0]["read_only"] is True
 
 
+RULE_CASES = [
+    (18456, "Login failed for user 'u'.", "AUTH_FAILED", 3),
+    (
+        18488,
+        "Login failed for user 'u'. Reason: The password of the account must be changed.",
+        "PASSWORD_EXPIRED",
+        3,
+    ),
+    (18452, "Login failed. The login is from an untrusted domain", "UNTRUSTED_DOMAIN", 3),
+    (4060, 'Cannot open database "x" requested by the login.', "NO_DATABASE", 2),
+    (
+        40615,
+        "Cannot open server 's' requested by the login. Client with IP address "
+        "'1.2.3.4' is not allowed to access the server.",
+        "AZURE_FIREWALL",
+        3,
+    ),
+    (
+        20009,
+        "Unable to connect: Adaptive Server is unavailable or does not exist (db)\n",
+        "CANNOT_CONNECT",
+        1,
+    ),
+    (20002, "Adaptive Server connection failed (db)\n", "LOGIN_HANDSHAKE", 1),
+    (
+        18486,
+        "Login failed for user 'u' because the account is currently locked out.",
+        "ACCOUNT_LOCKED",
+        3,
+    ),
+    (20017, "error:0A000410:SSL routines::sslv3 alert handshake failure\n", "ENCRYPTION", 2),
+    (
+        20009,
+        "Unable to connect: Adaptive Server is unavailable or does not exist (nohost)\nNet-Lib "
+        "error during Unknown host (11001)\n",
+        "DNS_FAILED",
+        1,
+    ),
+]
+
+
 @pytest.mark.parametrize(
     ("number", "text", "code", "exit_code"),
-    [
-        (18456, "Login failed for user 'u'.", "AUTH_FAILED", 3),
-        (
-            18488,
-            "Login failed for user 'u'. Reason: The password of the account must be changed.",
-            "PASSWORD_EXPIRED",
-            3,
-        ),
-        (18452, "Login failed. The login is from an untrusted domain", "UNTRUSTED_DOMAIN", 3),
-        (4060, 'Cannot open database "x" requested by the login.', "NO_DATABASE", 2),
-        (
-            40615,
-            "Cannot open server 's' requested by the login. Client with IP address "
-            "'1.2.3.4' is not allowed to access the server.",
-            "AZURE_FIREWALL",
-            3,
-        ),
-        (
-            20009,
-            "Unable to connect: Adaptive Server is unavailable or does not exist (db)\n",
-            "CANNOT_CONNECT",
-            1,
-        ),
-        (20002, "Adaptive Server connection failed (db)\n", "LOGIN_HANDSHAKE", 1),
-    ],
+    RULE_CASES,
 )
 def test_mssql_rules(env, number, text, code, exit_code, capsys):
     driver = Driver(error=pymssql_error(number, text))
@@ -107,6 +125,10 @@ def test_mssql_rules(env, number, text, code, exit_code, capsys):
     data = json.loads(capsys.readouterr().out)
     assert data["error"]["code"] == code and data["error"]["hint"]
     assert "DB-Lib" not in data["error"]["message"]
+
+
+def test_every_rule_code_is_tried():
+    assert untried_codes(ms, [case[1:] for case in RULE_CASES]) == []
 
 
 def test_mssql_auth_failed_with_database_mentions_it(env, capsys):

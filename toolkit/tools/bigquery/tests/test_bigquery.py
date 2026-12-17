@@ -6,6 +6,7 @@ import types
 
 import pytest
 
+from tool_checks import untried_codes
 from tool_harness import isolate, load_script, run_json
 
 bq = load_script("bigquery")
@@ -84,30 +85,55 @@ def test_bigquery_ok_with_permissions(monkeypatch, tmp_path):
     assert "bigquery.datasets.create: no" in perms["project_iam_permissions"]
 
 
+RULE_CASES = [
+    (
+        "DefaultCredentialsError: Could not automatically determine credentials",
+        "NO_CREDENTIALS",
+        2,
+    ),
+    ("RefreshError: ('invalid_grant: Invalid JWT Signature.')", "CREDENTIALS_REJECTED", 3),
+    (
+        "403 Access Denied: Project p: User does not have bigquery.jobs.create permission",
+        "NO_PERMISSION",
+        3,
+    ),
+    (
+        "403 BigQuery API has not been used in project 1 before or it is disabled "
+        "(accessNotConfigured)",
+        "API_DISABLED",
+        2,
+    ),
+    ("404 Not found: Project nope", "NO_PROJECT", 2),
+    (
+        "MalformedError: Service account info was not in the expected format, missing fields "
+        "token_uri.",
+        "BAD_KEY_FILE",
+        2,
+    ),
+    (
+        "403 Billing has not been enabled for this project. Enable billing at "
+        "https://console.cloud.google.com/billing.",
+        "NO_BILLING",
+        2,
+    ),
+    (
+        "TransportError: HTTPSConnectionPool(host='oauth2.googleapis.com', port=443): Max "
+        "retries exceeded",
+        "CANNOT_CONNECT",
+        1,
+    ),
+]
+
+
 @pytest.mark.parametrize(
     ("text", "code", "exit_code"),
-    [
-        (
-            "DefaultCredentialsError: Could not automatically determine credentials",
-            "NO_CREDENTIALS",
-            2,
-        ),
-        ("RefreshError: ('invalid_grant: Invalid JWT Signature.')", "CREDENTIALS_REJECTED", 3),
-        (
-            "403 Access Denied: Project p: User does not have bigquery.jobs.create permission",
-            "NO_PERMISSION",
-            3,
-        ),
-        (
-            "403 BigQuery API has not been used in project 1 before or it is disabled "
-            "(accessNotConfigured)",
-            "API_DISABLED",
-            2,
-        ),
-        ("404 Not found: Project nope", "NO_PROJECT", 2),
-    ],
+    RULE_CASES,
 )
 def test_bigquery_rules(text, code, exit_code, monkeypatch, tmp_path):
     isolate(monkeypatch, bq, tmp_path)
     got, data = run_json(bq, {"BIGQUERY_PROJECT": "p"}, bq_driver(error=RuntimeError(text)))
     assert (data["error"]["code"], got) == (code, exit_code)
+
+
+def test_every_rule_code_is_tried():
+    assert untried_codes(bq, RULE_CASES) == []

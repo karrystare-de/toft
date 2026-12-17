@@ -7,7 +7,7 @@ from collections import namedtuple
 
 import pytest
 
-from tool_checks import SECRET, error_rule_case
+from tool_checks import SECRET, error_rule_case, untried_codes
 from tool_harness import isolate, load_script, run_json
 
 cb = load_script("couchbase")
@@ -107,13 +107,26 @@ def test_couchbase_bad_settings(env, code, monkeypatch, tmp_path):
     assert (got, data["error"]["code"]) == (2, code)
 
 
+RULE_CASES = [
+    ("AuthenticationException(<ec=6, message=Failed to connect>)", "AUTH_FAILED", 3),
+    ("UnAmbiguousTimeoutException(<ec=14>)", "TIMEOUT", 1),
+    ("BucketNotFoundException(<ec=10>)", "NO_BUCKET", 2),
+    (
+        "InvalidArgumentException(<ec=3, message=invalid connection string>)",
+        "BAD_CONNECTION_STRING",
+        2,
+    ),
+    ("NetworkException(<ec=1026, message=tls_handshake_failure>)", "TLS_FAILED", 2),
+]
+
+
 @pytest.mark.parametrize(
     ("text", "code", "exit_code"),
-    [
-        ("AuthenticationException(<ec=6, message=Failed to connect>)", "AUTH_FAILED", 3),
-        ("UnAmbiguousTimeoutException(<ec=14>)", "TIMEOUT", 1),
-        ("BucketNotFoundException(<ec=10>)", "NO_BUCKET", 2),
-    ],
+    RULE_CASES,
 )
 def test_couchbase_rules(text, code, exit_code, monkeypatch, tmp_path):
     error_rule_case(cb, CB_ENV, cb_driver, text, code, exit_code, monkeypatch, tmp_path)
+
+
+def test_every_rule_code_is_tried():
+    assert untried_codes(cb, RULE_CASES) == []

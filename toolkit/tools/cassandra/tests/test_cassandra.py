@@ -7,7 +7,7 @@ from collections import namedtuple
 
 import pytest
 
-from tool_checks import SECRET, error_rule_case
+from tool_checks import SECRET, error_rule_case, untried_codes
 from tool_harness import isolate, load_script, run_json
 
 cass = load_script("cassandra")
@@ -100,19 +100,39 @@ def test_cassandra_bad_settings(env, code, monkeypatch, tmp_path):
     assert (got, data["error"]["code"]) == (2, code)
 
 
+RULE_CASES = [
+    (
+        "NoHostAvailable: {'n1': AuthenticationFailed('Provided username app and/or "
+        "password are incorrect')}",
+        "AUTH_FAILED",
+        3,
+    ),
+    ("AuthenticationFailed('Remote end requires authentication')", "AUTH_REQUIRED", 3),
+    ("InvalidRequest: Keyspace 'x' does not exist", "NO_KEYSPACE", 2),
+    ("NoHostAvailable: ('Unable to connect to any servers', {})", "CANNOT_CONNECT", 1),
+    (
+        'Unauthorized: Error from server: code=2100 [Unauthorized] message="User app has no '
+        'SELECT permission on <table system.local>"',
+        "ACCESS_DENIED",
+        3,
+    ),
+    ("BadZipFile: File is not a zip file (secure connect bundle)", "BAD_BUNDLE", 2),
+    (
+        "NoHostAvailable: ('Unable to connect to any servers', {'h': SSLError(1, '[SSL: "
+        "CERTIFICATE_VERIFY_FAILED] certificate verify failed')})",
+        "TLS_FAILED",
+        2,
+    ),
+]
+
+
 @pytest.mark.parametrize(
     ("text", "code", "exit_code"),
-    [
-        (
-            "NoHostAvailable: {'n1': AuthenticationFailed('Provided username app and/or "
-            "password are incorrect')}",
-            "AUTH_FAILED",
-            3,
-        ),
-        ("AuthenticationFailed('Remote end requires authentication')", "AUTH_REQUIRED", 3),
-        ("InvalidRequest: Keyspace 'x' does not exist", "NO_KEYSPACE", 2),
-        ("NoHostAvailable: ('Unable to connect to any servers', {})", "CANNOT_CONNECT", 1),
-    ],
+    RULE_CASES,
 )
 def test_cassandra_rules(text, code, exit_code, monkeypatch, tmp_path):
     error_rule_case(cass, CASS_ENV, cass_driver, text, code, exit_code, monkeypatch, tmp_path)
+
+
+def test_every_rule_code_is_tried():
+    assert untried_codes(cass, RULE_CASES) == []

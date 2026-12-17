@@ -6,7 +6,7 @@ import types
 
 import pytest
 
-from tool_checks import SECRET, error_rule_case
+from tool_checks import SECRET, error_rule_case, untried_codes
 from tool_harness import isolate, load_script, run_json
 
 mongo = load_script("mongodb")
@@ -100,14 +100,33 @@ def test_mongodb_plain_mechanism_uses_external(monkeypatch, tmp_path):
     assert driver.calls[0][1]["authSource"] == "$external"
 
 
+RULE_CASES = [
+    ("ConfigurationError: Unknown option foo", "BAD_URI", 2),
+    ("OperationFailure: Authentication failed.", "AUTH_FAILED", 3),
+    ("Command buildInfo requires authentication", "NOT_AUTHORIZED", 3),
+    ("ServerSelectionTimeoutError: h1:27017: timed out", "CANNOT_CONNECT", 1),
+    ("SSL handshake failed: certificate verify failed", "TLS_FAILED", 2),
+    (
+        "ConfigurationError: The DNS query name does not exist: "
+        "_mongodb._tcp.cluster0.example.net.",
+        "SRV_LOOKUP_FAILED",
+        2,
+    ),
+    (
+        'ServerSelectionTimeoutError: No replica set members match selector "Primary()"',
+        "NO_PRIMARY",
+        1,
+    ),
+]
+
+
 @pytest.mark.parametrize(
     ("text", "code", "exit_code"),
-    [
-        ("OperationFailure: Authentication failed.", "AUTH_FAILED", 3),
-        ("Command buildInfo requires authentication", "NOT_AUTHORIZED", 3),
-        ("ServerSelectionTimeoutError: h1:27017: timed out", "CANNOT_CONNECT", 1),
-        ("SSL handshake failed: certificate verify failed", "TLS_FAILED", 2),
-    ],
+    RULE_CASES,
 )
 def test_mongodb_rules(text, code, exit_code, monkeypatch, tmp_path):
     error_rule_case(mongo, MONGO_ENV, mongo_driver, text, code, exit_code, monkeypatch, tmp_path)
+
+
+def test_every_rule_code_is_tried():
+    assert untried_codes(mongo, RULE_CASES) == []

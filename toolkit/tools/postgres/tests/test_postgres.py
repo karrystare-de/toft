@@ -5,6 +5,7 @@ import types
 
 import pytest
 
+from tool_checks import untried_codes
 from tool_harness import FakeConnection, load_script, no_network
 
 pg = load_script("postgres")
@@ -80,33 +81,54 @@ def test_bad_dsn_exit_2(env):
     assert pg.main([], driver=Driver(), environ={"PG_DSN": "bad"}) == 2
 
 
+RULE_CASES = [
+    ('FATAL:  password authentication failed for user "u"', "AUTH_FAILED", 3),
+    (
+        'no pg_hba.conf entry for host "1.2.3.4", user "u", database "app", no encryption',
+        "HBA_NEEDS_SSL",
+        2,
+    ),
+    (
+        'no pg_hba.conf entry for host "1.2.3.4", user "u", database "app", SSL encryption',
+        "HBA_REJECTED",
+        3,
+    ),
+    ('FATAL:  database "nope" does not exist', "NO_DATABASE", 2),
+    ('FATAL:  role "x" does not exist', "NO_ROLE", 3),
+    ("server does not support SSL, but SSL was required", "NO_SERVER_SSL", 2),
+    ("FATAL:  sorry, too many clients already 53300", "TOO_MANY", 1),
+    ("FATAL:  the database system is starting up", "NOT_READY", 1),
+    ("GSSAPI authentication not supported by this build", "NEEDS_KERBEROS", 4),
+    ('connection to server at "h", port 5432 failed: Connection refused', "TCP_REFUSED", 1),
+    (
+        'FATAL:  permission denied for database "app"\nDETAIL:  User does not have CONNECT '
+        "privilege.",
+        "NO_CONNECT",
+        3,
+    ),
+    (
+        'root certificate file "/x/root.crt" does not exist\nEither provide the file or change '
+        "sslmode to disable server certificate verification.",
+        "NO_ROOT_CERT",
+        2,
+    ),
+    ("SSL error: certificate verify failed", "TLS_CERT", 2),
+    ('invalid connection option "foo"', "BAD_DSN", 2),
+]
+
+
 @pytest.mark.parametrize(
     ("text", "code", "exit_code"),
-    [
-        ('FATAL:  password authentication failed for user "u"', "AUTH_FAILED", 3),
-        (
-            'no pg_hba.conf entry for host "1.2.3.4", user "u", database "app", no encryption',
-            "HBA_NEEDS_SSL",
-            2,
-        ),
-        (
-            'no pg_hba.conf entry for host "1.2.3.4", user "u", database "app", SSL encryption',
-            "HBA_REJECTED",
-            3,
-        ),
-        ('FATAL:  database "nope" does not exist', "NO_DATABASE", 2),
-        ('FATAL:  role "x" does not exist', "NO_ROLE", 3),
-        ("server does not support SSL, but SSL was required", "NO_SERVER_SSL", 2),
-        ("FATAL:  sorry, too many clients already 53300", "TOO_MANY", 1),
-        ("FATAL:  the database system is starting up", "NOT_READY", 1),
-        ("GSSAPI authentication not supported by this build", "NEEDS_KERBEROS", 4),
-        ('connection to server at "h", port 5432 failed: Connection refused', "TCP_REFUSED", 1),
-    ],
+    RULE_CASES,
 )
 def test_postgres_rules(env, text, code, exit_code, capsys):
     assert pg.main(["--json"], driver=Driver(error=RuntimeError(text)), environ=env) == exit_code
     data = json.loads(capsys.readouterr().out)
     assert data["error"]["code"] == code and data["error"]["hint"]
+
+
+def test_every_rule_code_is_tried():
+    assert untried_codes(pg, RULE_CASES) == []
 
 
 def test_postgres_secret_scrubbed(env, capsys):

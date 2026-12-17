@@ -6,7 +6,7 @@ import types
 
 import pytest
 
-from tool_checks import SECRET
+from tool_checks import SECRET, untried_codes
 from tool_harness import isolate, load_script, run_json
 
 ch = load_script("clickhouse")
@@ -70,32 +70,51 @@ def test_clickhouse_ok_defaults(monkeypatch, tmp_path):
     assert driver.calls[0]["port"] == 8443
 
 
+RULE_CASES = [
+    (
+        "Code: 516. DB::Exception: u: Authentication failed (AUTHENTICATION_FAILED)",
+        "AUTH_FAILED",
+        3,
+    ),
+    (
+        "Code: 81. DB::Exception: Database x does not exist. (UNKNOWN_DATABASE)",
+        "NO_DATABASE",
+        2,
+    ),
+    ("Code: 195. IP_ADDRESS_NOT_ALLOWED", "IP_NOT_ALLOWED", 3),
+    (
+        "('Connection aborted.', RemoteDisconnected('Remote end closed connection'))",
+        "NOT_HTTP",
+        2,
+    ),
+    (f"HTTPConnectionPool: Max retries exceeded {SECRET}", "CANNOT_CONNECT", 1),
+    ("Code: 192. DB::Exception: There is no user `x`. (UNKNOWN_USER)", "UNKNOWN_USER", 3),
+    (
+        "Code: 194. DB::Exception: Password required for user default. (REQUIRED_PASSWORD)",
+        "PASSWORD_REQUIRED",
+        3,
+    ),
+    (
+        "HTTPSConnectionPool: SSLError(SSLCertVerificationError(1, '[SSL: "
+        "CERTIFICATE_VERIFY_FAILED] certificate verify failed'))",
+        "TLS_FAILED",
+        2,
+    ),
+]
+
+
 @pytest.mark.parametrize(
     ("text", "code", "exit_code"),
-    [
-        (
-            "Code: 516. DB::Exception: u: Authentication failed (AUTHENTICATION_FAILED)",
-            "AUTH_FAILED",
-            3,
-        ),
-        (
-            "Code: 81. DB::Exception: Database x does not exist. (UNKNOWN_DATABASE)",
-            "NO_DATABASE",
-            2,
-        ),
-        ("Code: 195. IP_ADDRESS_NOT_ALLOWED", "IP_NOT_ALLOWED", 3),
-        (
-            "('Connection aborted.', RemoteDisconnected('Remote end closed connection'))",
-            "NOT_HTTP",
-            2,
-        ),
-        (f"HTTPConnectionPool: Max retries exceeded {SECRET}", "CANNOT_CONNECT", 1),
-    ],
+    RULE_CASES,
 )
 def test_clickhouse_rules(text, code, exit_code, monkeypatch, tmp_path):
     isolate(monkeypatch, ch, tmp_path)
     got, data = run_json(ch, CH_ENV, ClickDriver(error=RuntimeError(text)))
     assert (data["error"]["code"], got) == (code, exit_code) and SECRET not in str(data)
+
+
+def test_every_rule_code_is_tried():
+    assert untried_codes(ch, RULE_CASES) == []
 
 
 # -- BigQuery --------------------------------------------------------------------------

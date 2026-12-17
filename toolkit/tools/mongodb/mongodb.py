@@ -949,13 +949,7 @@ RULES: tuple[Rule, ...] = (
         "The server refused the command: not logged in or not allowed.",
         "Set MONGO_USER and MONGO_PASSWORD, or ask for a role that allows it.",
     ),
-    (
-        r"InvalidURI|ConfigurationError|Invalid URI|Unknown option",
-        "BAD_URI",
-        EXIT_SETTINGS,
-        "The connection settings are not valid.",
-        "Check MONGO_URI or MONGO_HOST and the options.",
-    ),
+    # Before BAD_URI: pymongo reports a failed SRV lookup as a ConfigurationError.
     (
         r"The DNS query name does not exist|DNS operation timed out|NXDOMAIN|"
         r"No answer.*_mongodb\._tcp",
@@ -963,6 +957,13 @@ RULES: tuple[Rule, ...] = (
         EXIT_SETTINGS,
         "The mongodb+srv host has no SRV record.",
         "Check the cluster host name in MONGO_URI (copy it again from the Atlas Connect dialog).",
+    ),
+    (
+        r"InvalidURI|ConfigurationError|Invalid URI|Unknown option",
+        "BAD_URI",
+        EXIT_SETTINGS,
+        "The connection settings are not valid.",
+        "Check MONGO_URI or MONGO_HOST and the options.",
     ),
     (
         r"SSL handshake failed|CERTIFICATE_VERIFY_FAILED|certificate verify failed",

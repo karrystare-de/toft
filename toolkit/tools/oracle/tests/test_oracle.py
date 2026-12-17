@@ -101,38 +101,57 @@ def test_read_settings_errors_exit_2(env, code):
     assert (e.value.code, e.value.exit_code) == (code, 2)
 
 
-@pytest.mark.parametrize(
-    "text,exit_code,hint_word",
-    [
-        ("ORA-01017: invalid username/password", 3, ".env"),
-        ("ORA-28000: the account is locked", 3, "DBA"),
-        ("ORA-28001: the password has expired", 3, "DBA"),
-        ("ORA-01045: user lacks CREATE SESSION", 3, "CREATE SESSION"),
-        ("ORA-12514: listener does not currently know of service", 2, "ORACLE_SID"),
-        ("DPY-6001: cannot connect to database (CONNECTION_ID=x)", 2, "ORACLE_SID"),
-        ("ORA-12505: listener does not currently know of SID", 2, "ORACLE_SERVICE"),
-        ("DPY-4027: no configuration directory", 2, "ORACLE_CONFIG_DIR"),
-        ("ORA-12541: TNS:no listener", 1, "firewall"),
-        ("DPY-6005: cannot connect to database", 1, "firewall"),
-        ("ORA-12170: TNS:Connect timeout occurred", 1, "firewall"),
-        (
-            "DPY-3010: connections to this database server version are not supported",
-            4,
-            "ORACLE_MODE=thick",
-        ),
-        (
-            "DPY-3001: Native Network Encryption and Data Integrity is only supported in "
-            "python-oracledb thick mode",
-            4,
-            "ORACLE_MODE=thick",
-        ),
-        ("DPY-3015: password verifier type 0x939 is not supported", 4, "ORACLE_MODE=thick"),
-        ("DPI-1047: Cannot locate a 64-bit Oracle Client library", 4, "ORACLE_CLIENT_LIB_DIR"),
-    ],
-)
+KNOWN_CASES = [
+    ("ORA-01017: invalid username/password", 3, ".env"),
+    ("ORA-28000: the account is locked", 3, "DBA"),
+    ("ORA-28001: the password has expired", 3, "DBA"),
+    ("ORA-01045: user lacks CREATE SESSION", 3, "CREATE SESSION"),
+    ("ORA-12514: listener does not currently know of service", 2, "ORACLE_SID"),
+    ("DPY-6001: cannot connect to database (CONNECTION_ID=x)", 2, "ORACLE_SID"),
+    ("ORA-12505: listener does not currently know of SID", 2, "ORACLE_SERVICE"),
+    ("DPY-4027: no configuration directory", 2, "ORACLE_CONFIG_DIR"),
+    ("ORA-12541: TNS:no listener", 1, "firewall"),
+    ("DPY-6005: cannot connect to database", 1, "firewall"),
+    ("ORA-12170: TNS:Connect timeout occurred", 1, "firewall"),
+    (
+        "DPY-3010: connections to this database server version are not supported",
+        4,
+        "ORACLE_MODE=thick",
+    ),
+    (
+        "DPY-3001: Native Network Encryption and Data Integrity is only supported in "
+        "python-oracledb thick mode",
+        4,
+        "ORACLE_MODE=thick",
+    ),
+    ("DPY-3015: password verifier type 0x939 is not supported", 4, "ORACLE_MODE=thick"),
+    ("DPI-1047: Cannot locate a 64-bit Oracle Client library", 4, "ORACLE_CLIENT_LIB_DIR"),
+    (
+        "ORA-12154: TNS:could not resolve the connect identifier specified",
+        2,
+        "ORACLE_CONFIG_DIR",
+    ),
+    (
+        "DPY-4026: file tnsnames.ora not found in /opt/oracle/network/admin",
+        2,
+        "ORACLE_CONFIG_DIR",
+    ),
+    ("DPY-6000: cannot connect to database. Listener refused connection.", 1, "ORACLE_HOST"),
+    ("ORA-12543: TNS:destination host unreachable", 1, "ORACLE_HOST"),
+    ("DPY-4011: the database or network closed the connection", 1, "ORACLE_HOST"),
+]
+
+
+@pytest.mark.parametrize(("text", "exit_code", "hint_word"), KNOWN_CASES)
 def test_classify_known_codes(text, exit_code, hint_word):
     err = oracle.classify(Exception(text), password="pw")
+    assert err.code == text.split(":")[0]
     assert err.exit_code == exit_code and hint_word in err.hint
+
+
+def test_every_known_error_is_tried():
+    codes = {text.split(":")[0] for text, _, _ in KNOWN_CASES}
+    assert sorted(set(oracle.KNOWN_ERRORS) - codes) == []
 
 
 def test_classify_unknown_reports_type_and_first_line():

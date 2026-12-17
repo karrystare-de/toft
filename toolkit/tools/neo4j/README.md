@@ -116,8 +116,8 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
-| `AUTH_FAILED` | 3 | Wrong user name, password or token. | Check NEO4J_USER and NEO4J_PASSWORD (or NEO4J_TOKEN). |
 | `LOCKED_OUT` | 3 | Too many failed logins; the server is refusing logins for a while. | Wait a few seconds and check NEO4J_PASSWORD before trying again. |
+| `AUTH_FAILED` | 3 | Wrong user name, password or token. | Check NEO4J_USER and NEO4J_PASSWORD (or NEO4J_TOKEN). |
 | `PASSWORD_EXPIRED` | 3 | The password has expired and must be changed first. | Change the password of NEO4J_USER in Neo4j Browser or with ALTER CURRENT USER SET PASSWORD, then update NEO4J_PASSWORD. |
 | `NO_DATABASE` | 2 | The database does not exist. | Check NEO4J_DATABASE. |
 | `ACCESS_DENIED` | 3 | The user may not do this. | Ask for a role for NEO4J_USER that allows it, or set NEO4J_DATABASE to one it may use. |

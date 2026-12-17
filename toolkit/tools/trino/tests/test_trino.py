@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tool_checks import SECRET, engine_driver
+from tool_checks import SECRET, engine_driver, untried_codes
 from tool_harness import isolate, load_script, run_json
 
 trino = load_script("trino")
@@ -26,26 +26,46 @@ def test_engine_ok_and_password_needs_https(module, prefix, monkeypatch, tmp_pat
     assert code == 0 and kwargs["auth"] == ("basic", "u") and kwargs["port"] == 443
 
 
+RULE_CASES = [
+    ("HTTP error 401: Unauthorized", "AUTH_FAILED", 3),
+    (
+        "TrinoUserError(type=USER_ERROR, name=CATALOG_NOT_FOUND, message=\"Catalog 'x' "
+        'does not exist")',
+        "NO_CATALOG",
+        2,
+    ),
+    ("Access Denied: Cannot access catalog x", "ACCESS_DENIED", 3),
+    ("HTTPConnectionPool(host='h', port=8080): Max retries exceeded", "CANNOT_CONNECT", 1),
+    ("error 503: SERVER_STARTING_UP", "NOT_READY", 1),
+    (
+        "TrinoUserError(type=USER_ERROR, name=SCHEMA_NOT_FOUND, message=\"Schema 'x' does not "
+        'exist")',
+        "NO_SCHEMA",
+        2,
+    ),
+    ("error 400: Authentication over HTTP is not enabled", "NEEDS_HTTPS", 2),
+    (
+        "HTTPSConnectionPool(host='h', port=8443): Max retries exceeded (Caused by "
+        "SSLError(SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED]')))",
+        "TLS_FAILED",
+        2,
+    ),
+]
+
+
 @pytest.mark.parametrize(
     ("text", "code", "exit_code"),
-    [
-        ("HTTP error 401: Unauthorized", "AUTH_FAILED", 3),
-        (
-            "TrinoUserError(type=USER_ERROR, name=CATALOG_NOT_FOUND, message=\"Catalog 'x' "
-            'does not exist")',
-            "NO_CATALOG",
-            2,
-        ),
-        ("Access Denied: Cannot access catalog x", "ACCESS_DENIED", 3),
-        ("HTTPConnectionPool(host='h', port=8080): Max retries exceeded", "CANNOT_CONNECT", 1),
-        ("error 503: SERVER_STARTING_UP", "NOT_READY", 1),
-    ],
+    RULE_CASES,
 )
 def test_trino_rules(text, code, exit_code, monkeypatch, tmp_path):
     isolate(monkeypatch, trino, tmp_path)
     env = {"TRINO_HOST": "h", "TRINO_USER": "u"}
     got, data = run_json(trino, env, engine_driver(error=RuntimeError(text)))
     assert (data["error"]["code"], got) == (code, exit_code)
+
+
+def test_every_rule_code_is_tried():
+    assert untried_codes(trino, RULE_CASES) == []
 
 
 def test_trino_cert_auth(monkeypatch, tmp_path):
