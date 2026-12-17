@@ -235,6 +235,8 @@ value `sanitize` leaves out) and what a handler marked secret. One pass replaces
   `2026-12-17`;
 - the value after a secret's name: `PGPASSWORD=x`, `DB_PASSWORD: x`, `"client_secret": "x"`,
   `?sig=x`, `Authorization: Bearer x`, and a bearer or basic credential anywhere;
+- a token known by its shape, anywhere: GitHub's (`ghp_...`, `github_pat_...`), Slack's
+  (`xoxb-...`), an AWS access key id (`AKIA...`), a JWT (`eyJ...`) and an `sk-...` API key;
 - a connection string, whole, by `<connection string>`: a URL with user info (to the last `@`
   before the host, so a password holding `@`, `/` or `:` goes too), Oracle's
   `user/password@host`, and `key=value` pairs naming two or more of a connection string's keys
