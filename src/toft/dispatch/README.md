@@ -27,7 +27,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `runs_in` | `"main"` (the default) or `"runtime"`, for anything that touches a driver or a remote system. |
 | `hidden` | `True`: left out of the CLI, completion and the facades. Default `False`. |
 | `child_only` | `True`: only another operation runs it; a top-level call is `CHILD_ONLY`. Default `False`. |
-| `needs_tenant` | `False` only for the tenant commands, which run without a tenant. Default `True`. |
+| `needs_tenant` | `False` only for the tenant commands, which run without a tenant (and refuse a tenant's Dispatcher). Default `True`. |
 
 The docstring's first line is its one-line help. `on_handle(request)` does the work and
 returns an `Outcome`: a status, a report, warnings, errors, metrics, a value, the data's

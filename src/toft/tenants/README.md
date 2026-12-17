@@ -74,8 +74,11 @@ Archiving or unarchiving a tenant that already is changes nothing; the report sa
 `already: True`. An archived tenant still runs its `S0` operations (reads); the Dispatcher
 refuses its `S1` and `S2` ones with `TENANT_ARCHIVED`.
 
-The current tenant in the list is the Dispatcher's own, or, without one, the tenant toft
-takes when none is named (below).
+The current tenant in the list is the tenant toft takes when none is named (below).
+
+The tenant commands are the only operations without a tenant context: they run on a
+Dispatcher with no tenant, as the CLI's `toft tenant ...` does. A session in a tenant cannot
+run them (`TENANT_COMMAND_IN_TENANT`), so it cannot see, archive or make another tenant.
 
 ## Which tenant a call runs in
 
@@ -107,6 +110,7 @@ to a tenant: every tenant may read it. A personal session reaches no tenant's fo
 | `TENANT_NOT_FOUND` | No tenant has that name. | The closest name and every tenant, or `toft tenant create NAME`. |
 | `PERSONAL_NOT_ARCHIVABLE` | `tenant.archive personal`. | Personal is never archived. |
 | `TENANT_REQUIRED` | No tenant named, and not exactly one employer tenant. | The tenants, or `toft tenant create NAME`. |
+| `TENANT_COMMAND_IN_TENANT` | A tenant command on a tenant's Dispatcher (a session in a tenant). | Run it on its own, with no tenant: `toft tenant list`. |
 | `TENANT_LOCKED` | A tenant other than a set `TOFT_TENANT`. | Leave it out, or start a new process. |
 | `OTHER_TENANT_PATH` | A path in another tenant's folder. | Open a session in that tenant. |
 

@@ -1,13 +1,15 @@
-"""The tenant commands. They run without a tenant context (`needs_tenant = False`), on the
-Dispatcher a session opens before it has a tenant, and on any other."""
+"""The tenant commands: the only operations without a tenant context. They run on a
+Dispatcher with no tenant (`needs_tenant = False`) and are refused on a tenant's, so a session
+in one tenant cannot see, archive or make another."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.tenant import toft_home
-from toft.dispatch import Handler, Outcome, Request
+from toft.dispatch import Handler, HandlerContext, Outcome, Request
 from toft.tenants import service
 
 _NAME = {"help": "The tenant's name.", "positional": True, "complete": "tenant"}
@@ -36,6 +38,16 @@ class _TenantHandler(Handler):
     needs_tenant = False
     params_cls = NameParams
 
+    def on_init(self, context: HandlerContext) -> None:
+        if context.tenant is not None:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "TENANT_COMMAND_IN_TENANT",
+                f"{self.name} runs only without a tenant",
+                "The tenant commands work on every tenant, so a session in one cannot run them. "
+                "Run them on their own: toft tenant list (or a Dispatcher opened with no tenant).",
+            )
+
 
 class Create(_TenantHandler):
     """Create a tenant with its folders; the first one also creates personal, your own level."""
@@ -57,8 +69,7 @@ class ListTenants(_TenantHandler):
     safety_tier = "S0"
 
     def on_handle(self, request: Request) -> Outcome:
-        own = self.context.tenant.name if self.context.tenant else None
-        return Outcome(report={"tenants": service.list_tenants(toft_home(), own)})
+        return Outcome(report={"tenants": service.list_tenants(toft_home())})
 
 
 class Show(_TenantHandler):

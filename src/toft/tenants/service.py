@@ -43,11 +43,11 @@ def create(home: Path, name: str, display_name: str | None = None) -> Report:
     return {**_report(home, record), "personal_created": personal_created}
 
 
-def list_tenants(home: Path, own: str | None) -> list[Report]:
-    """Every tenant, personal first. `current` marks `own`, the Dispatcher's tenant, or
-    without one the tenant toft takes when none is named."""
+def list_tenants(home: Path) -> list[Report]:
+    """Every tenant, personal first. `current` marks the tenant toft takes when none is
+    named."""
     records = read_tenants(home)
-    current = own or default_tenant(records)
+    current = default_tenant(records)
     return [{**_report(home, r), "current": r.name == current} for r in records]
 
 

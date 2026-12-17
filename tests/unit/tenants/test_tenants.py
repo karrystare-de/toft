@@ -170,13 +170,6 @@ def test_list_marks_the_tenant_toft_would_take(tenants, monkeypatch):
     assert current(tenants) == ["personal"]
 
 
-def test_list_marks_the_dispatchers_own_tenant_as_current(create):
-    create("acme", "beta")
-    with Dispatcher(TenantContext.at(toft_home(), "beta"), {}, NullRunStore()) as d:
-        d.register(MODULE)
-        assert current(d) == ["beta"]
-
-
 def test_show_gives_one_tenant(tenants):
     home = toft_home()
     ok(tenants.dispatch("tenant.create", name="acme", display_name="Acme Corp"))
@@ -235,17 +228,36 @@ def test_the_tenant_commands_are_a_managing_module():
     assert all(h.__doc__.splitlines()[0].endswith(".") for h in ops.values())  # their help
 
 
-def test_the_tenant_commands_need_no_tenant_and_an_archived_one_does_not_refuse_them(
-    tenants, create
-):
+def test_the_tenant_commands_need_no_tenant(tenants, create):
     assert not any(h.needs_tenant for h in MODULE.handlers)
     create("acme")
-    tenants.dispatch("tenant.archive", name="acme")
-    archived = TenantContext.at(toft_home(), "acme", archived=True)
-    with Dispatcher(archived, {}, NullRunStore()) as d:
+    assert ok(tenants.dispatch("tenant.archive", name="acme"))["status"] == "archived"
+    assert ok(tenants.dispatch("tenant.unarchive", name="acme"))["status"] == "active"
+
+
+OPERATIONS = {
+    "tenant.create": {"name": "gamma"},
+    "tenant.list": {},
+    "tenant.show": {"name": "beta"},
+    "tenant.archive": {"name": "beta"},
+    "tenant.unarchive": {"name": "beta"},
+}
+
+
+@pytest.mark.parametrize("archived", [False, True])
+@pytest.mark.parametrize("operation", OPERATIONS)
+def test_a_tenants_session_runs_no_tenant_command(create, operation, archived):
+    """The tenant commands are the only operations without a tenant context: a session in
+    acme may not show, archive or make another tenant, nor list them."""
+    home = create("acme", "beta")
+    with Dispatcher(TenantContext.at(home, "acme", archived=archived), {}, NullRunStore()) as d:
         d.register(MODULE)
-        assert ok(d.dispatch("tenant.unarchive", name="acme"))["status"] == "active"
-        assert ok(d.dispatch("tenant.create", name="beta"))["name"] == "beta"
+        e = err(d.dispatch(operation, **OPERATIONS[operation]))
+    assert (e.code, e.category) == ("TENANT_COMMAND_IN_TENANT", ErrorCategory.PERMISSION)
+    assert e.message == f"{operation} runs only without a tenant"
+    assert "toft tenant" in e.hint
+    assert [r["name"] for r in stored(home).values() if r["status"] == "archived"] == []
+    assert "gamma" not in stored(home)
 
 
 def test_an_existing_toft_home_keeps_its_mode(tenants):
