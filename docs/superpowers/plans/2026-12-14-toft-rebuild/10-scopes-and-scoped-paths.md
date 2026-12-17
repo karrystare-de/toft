@@ -10,7 +10,7 @@ way.
 
 **Blocked by:** 08 The CLI and the Python facade
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Storage", "Scopes and the storage catalog", "Operations", "Module scopes",
 "Lakes", "`toft.core`", "Import boundary"
