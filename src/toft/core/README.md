@@ -523,7 +523,7 @@ makes or removes a file any other way.
   The runtime can refuse only the write form: a library handed the read form could still
   write by its path. The architecture checker closes that side: in a call that may write
   (`open` in a write mode, `os.remove`, `shutil.*`, `sqlite3.connect`, ...) only the write
-  form counts as a scoped path.
+  form counts as a scoped path (see "What the architecture checker finds" below).
 - **`OutsidePath`**: a path outside `TOFT_HOME`, taken only by the operations that bring
   files in or send them out (`storage.copy_in`'s `source`, `files.fetch_*`'s `outside`,
   `vault.export`, `vault.import`, a backup's `dir`): a params field typed `OutsidePath`, which
@@ -590,6 +590,51 @@ checked again when used). A form handed to a library (`os_path_to_read()`,
 is missing, in an empty folder made a junction between the check and the call, would delete
 the name outside. And a folder moved out of the scope while held is acted in where it went
 (POSIX).
+
+### What the architecture checker finds
+
+`scripts/architecture.py` reads each module's and plugin's code (not storage's or the tenant
+module's, which place folders themselves) and reports a finding under its own rule, `raw
+path` or `outside path`, with the line and the fix. It finds:
+
+- a path built from a value (`Path(...)`, `P(...)` for `Path as P`, `pathlib.Path`,
+  `os.path.join`, `tempfile`), and a ScopedPath or OutsidePath made outside storage;
+- a file call given anything but a form of a scoped path: `open`, `builtins.open`,
+  `io.FileIO`, `gzip`/`bz2`/`lzma`/`tarfile`/`zipfile`, `os.listdir`, `os.remove`,
+  `os.rename`, `os.utime`, `os.chmod`, `shutil.*` (archives too), `sqlite3.connect`, by
+  position or by keyword. Where the call may write (a write mode, a mode that isn't a
+  constant, a removal, a copy's target), only the write form; elsewhere either form. A file
+  a scoped path opened (`with p.open("rb") as fh`) is no path, and goes anywhere;
+- a path derived from a form (`form / "x"`, `form.parent`): a form is given as it is;
+- a program run (`subprocess.*`, `os.system`, `os.exec*`, `os.spawn*`) with any value but a
+  constant or a write form;
+- a file call named without being called (`functools.partial(open, ...)`,
+  `map(os.remove, ...)`), reached with `getattr(os, "remove")`, or code run from text
+  (`exec`, `eval`);
+- a library function, reached through an import, given a path written as text
+  (`pq.read_table("/etc/x")`, `f"{root}/x"`, `root + "/x"`, `C:/...`);
+- a tenant's own folders read (`root`, `files_root`, `temp`, `folders`, `catalog_path`),
+  through `self.context.tenant`, a name bound to it, or a `TenantContext` parameter, and
+  what such a folder lists;
+- a catalog opened at a path (`Catalog(path)`) instead of `XCatalog.for_tenant(tenant)`;
+- an `OutsidePath` field in a params class `OUTSIDE_FIELDS` does not list.
+
+A parameter counts as a scoped path when its annotation says only that (`ScopedPath`,
+`ScopedPath | None`, `list[ScopedPath]`, as text too; `str | ScopedPath` does not). One with
+no annotation counts when its function is called in the same file and every call gives it
+a scoped path; otherwise a finding on it says to annotate it.
+
+What it can't see, so a review must:
+
+- an annotation that lies (`x: ScopedPath = root + "x"`): the checker believes it;
+- a `str` param handed to a library (`pq.write_table(t, p.target)`): a field typed `str` may
+  hold a path, and only text the checker can read (`"/etc/x"`, `f"{root}/x"`) is one;
+- an attribute named like a path field (`target`) of another class in the owner's files:
+  attributes are matched by name, not by type;
+- a method of an object a library made (`frame.to_csv(root + "/x.csv")`): only functions
+  reached through an import are checked for text paths;
+- what a library does with a form it is given: it opens the path again itself (see the race
+  above).
 
 ## Contracts
 

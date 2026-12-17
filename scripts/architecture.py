@@ -1,12 +1,14 @@
-"""Find the imports that break toft's import boundary (AGENTS.md, "Import boundary").
+"""Find the imports and the paths that break toft's rules (AGENTS.md, "Import boundary";
+the core README, "Paths").
 
     uv run python scripts/architecture.py          # this checkout
     uv run python scripts/architecture.py PATH     # the checkout at PATH
 
 It parses every file under `src/toft/` and `plugins/<name>/src/toft_<name>/` with `ast`, lazy
 imports inside functions and `importlib.import_module("...")` with a constant name included,
-and prints one line per violation: the file, the line, what it does and how to fix it. It
-exits 1 when there is one, 2 when PATH is not a checkout.
+and prints one line per violation: the file, the line, what it does and how to fix it, then
+how many it found under each rule. It exits 1 when there is one, 2 when PATH is not a
+checkout.
 
 - A module or plugin imports only itself, `toft.core.*`, `toft.dispatch` and
   `toft.contracts`, and runs other operations with `context.dispatch`, never with the
@@ -19,9 +21,11 @@ exits 1 when there is one, 2 when PATH is not a checkout.
 - A plugin's package is `plugins/<name>/src/toft_<name>/`.
 - A module or plugin opens, lists, makes or removes a file or folder only through a
   `ScopedPath` storage gave it (`storage.path`), or an `OutsidePath` it took as one of the
-  params fields `OUTSIDE_FIELDS` lists; it builds no path itself (`Path(...)`,
-  `os.path.join`, the tenant's own folders) and makes neither kind. Storage and the tenant
-  module place folders themselves.
+  params fields `OUTSIDE_FIELDS` lists. A library gets one of the path's OS forms: in a call
+  that may write, only the write form (`os_path_to_write()`). It builds no path itself
+  (`Path(...)`, `os.path.join`, text such as `f"{root}/x"`), reads none of the tenant's own
+  folders and makes neither kind. Storage and the tenant module place folders themselves.
+  What this can't see is in the core README, "What the architecture checker finds".
 
 Plain Python only: it imports nothing of toft, so it runs before anything is installed. It
 reads toft's core packages and roots (`CORE_PACKAGES`, `ROOTS`) from `src/toft/__init__.py`

@@ -1031,3 +1031,36 @@ def test_a_path_finding_is_reported_under_its_own_rule(tmp_path):
         "2 violations: 1 raw path, 1 cross-module import; the rules: AGENTS.md, Import "
         "boundary; src/toft/core/README.md, Paths"
     ) in result.stderr
+
+
+LIMITS = {
+    # the review's cases the checker can't see; the core README, Paths, lists each
+    "an annotation that lies": "def f(root):\n    x: ScopedPath = root + 'x'\n    x.unlink()\n",
+    "a `str` param handed to a library": (
+        "import pyarrow.parquet as pq\n"
+        "def on_handle(self, request):\n"
+        "    pq.write_table(None, request.params.target)\n"
+    ),
+    "an attribute named like a path field": (
+        "from dataclasses import dataclass\n"
+        "@dataclass\n"
+        "class Q:\n"
+        "    target: ScopedPath\n"
+        "class Other:\n"
+        "    target = None\n"
+        "def f():\n"
+        "    Other.target.unlink()\n"
+    ),
+    "a method of an object a library made": (
+        "import pandas as pd\ndef f(frame, root):\n    frame.to_csv(root + '/x.csv')\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("limit", LIMITS)
+def test_what_the_checker_can_t_see_is_written_down(tmp_path, limit):
+    """Each passes unseen, and the core README says so. If the checker learns to see one,
+    move it to CAUGHT and take it out of the README's list."""
+    assert _probe(tmp_path, LIMITS[limit]) == []
+    readme = (ROOT / "src/toft/core/README.md").read_text(encoding="utf-8")
+    assert limit in readme

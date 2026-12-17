@@ -114,8 +114,10 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
   `toft.console`, `toft.modules`, `toft.worker` and `toft.testing`, import only each module's
   `cli` and `facade` submodules and `MODULE` (a plugin's too).
 - The checker is `scripts/architecture.py`; run it with `uv run python scripts/architecture.py`.
-  It prints each violation with its fix, and CI runs it on every pull request (a change to the
-  toolkit alone skips the main CI's steps).
+  It prints each violation with its fix and counts them by rule, and CI runs it on every pull
+  request (a change to the toolkit alone skips the main CI's steps). It checks paths too
+  (`raw path`, `outside path`); `src/toft/core/README.md`, "What the architecture checker
+  finds", says what it can't see, which a review must.
 
 ## Quality of life is a requirement
 
