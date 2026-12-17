@@ -766,6 +766,9 @@ class ProjectFolder:
         except (ValueError, OSError):  # a NUL, a name the system refuses
             return False
 
+    def matches(self, pattern: str) -> list[str]:
+        return [found.relative_to(self.root).as_posix() for found in self.root.glob(pattern)]
+
 
 class ProjectHandler(StorageHandler):
     """What every project operation shares: the project's row, the refusals, and running a
@@ -813,6 +816,7 @@ class ProjectHandler(StorageHandler):
             f"Fix the project's {UV_TOML}, or delete it: toft's uv reads no config file.",
         )
         uv.refuse_reaching_settings(row.name, pyproject or {}, uv_toml, self.folder(row, root))
+        uv.refuse_outer_workspace(row.name, pyproject or {}, root)
         variables = run_variables(self.tenant, row, [uv_found, *filter(None, [find_git()])])
         return uv.Project(row, root, python, uv_found, variables.env, variables.warnings)
 

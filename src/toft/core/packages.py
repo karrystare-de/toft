@@ -28,9 +28,10 @@ def plain_packages(specs: Iterable[str], *, flag: str) -> tuple[str, ...]:
         spec = " ".join(raw.split())
         name = NAME.match(spec)
         option = any(token.startswith("-") for token in spec.split())
-        if name is None or option or any(c in spec for c in "@/\\"):
+        # `$` and `%`: a variable uv would fill in (`${NAME}`, `$NAME`, `%NAME%`)
+        if name is None or option or any(c in spec for c in "@/\\$%"):
             raise _invalid(
-                f"{flag} #{i} is a URL, a path, an option or not a requirement at all",
+                f"{flag} #{i} is a URL, a path, an option, a variable or not a requirement at all",
                 "Name a package from the index, with an optional version: polars, "
                 "'requests>=2.31'. Paths, URLs and options are not taken.",
             )

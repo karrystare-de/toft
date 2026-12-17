@@ -206,6 +206,11 @@ def _pyproject(t: Template, package: str) -> str:
         "[tool.hatch.build.targets.wheel]",
         f'packages = ["src/{package}"]',
         "",
+        # the project is its own workspace's root, so uv never takes a pyproject.toml above
+        # it as one, and writes its venv and uv.lock nowhere else (uv 0.13.1)
+        "[tool.uv.workspace]",
+        "members = []",
+        "",
         "[tool.ruff]",
         "line-length = 100",
         "",

@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from toft.artifacts import MODULE as ARTIFACTS
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
@@ -30,12 +31,14 @@ pytestmark = [
 
 @pytest.fixture
 def d():
-    """A Dispatcher on tenant acme (made as the owner makes it) with storage."""
+    """A Dispatcher on tenant acme (made as the owner makes it) with storage, and the
+    artifacts module storage registers each scope with."""
     with Dispatcher(None, {}, NullRunStore()) as tenants:
         tenants.register(TENANTS)
         assert tenants.dispatch("tenant.create", name="acme").ok
     with Dispatcher(TenantContext.at(toft_home(), "acme"), {}, NullRunStore()) as d:
         d.register(STORAGE)
+        d.register(ARTIFACTS)
         yield d
 
 
@@ -146,3 +149,22 @@ def test_add_never_writes_main_s_index_into_the_project(d, root, monkeypatch):
     text = (root / "pyproject.toml").read_text("utf-8")
     assert "pypi.org" not in text and "tool.uv.index" not in text
     passes(d.dispatch("storage.sync", scope="p"))
+
+
+OUTER = '[project]\nname = "outer"\nversion = "0"\n\n[tool.uv.workspace]\nmembers = ["p"]\n'
+
+
+def test_a_workspace_above_the_project_never_takes_its_venv_or_lock(d, root):
+    """The template makes the project its own workspace: uv writes nothing above it. One
+    whose pyproject.toml lost that table is refused before uv starts."""
+    above = root.parent
+    (above / "pyproject.toml").write_text(OUTER, encoding="utf-8")
+    passes(d.dispatch("storage.sync", scope="p"))
+    assert (root / ".venv").is_dir() and (root / "uv.lock").is_file()
+    assert not (above / ".venv").exists() and not (above / "uv.lock").exists()
+    pyproject = root / "pyproject.toml"
+    text = pyproject.read_text("utf-8").replace("[tool.uv.workspace]\nmembers = []\n", "")
+    pyproject.write_text(text, encoding="utf-8", newline="\n")
+    result = d.dispatch("storage.sync", scope="p")
+    assert result.errors[0].code == "UV_WORKSPACE_OUTSIDE"
+    assert not (above / ".venv").exists() and not (above / "uv.lock").exists()

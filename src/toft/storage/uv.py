@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import re
+import tomllib
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -173,6 +174,10 @@ KNOWN_OPTIONS = VALUE_OPTIONS | FLAG_OPTIONS | MAYBE_OPTIONS | REFUSED_OPTIONS.k
 UNKNOWN_OPTION = "storage.uv does not pass an option it does not know to uv"
 WILDCARDS = re.compile(r"[*?\[]")
 DRIVE = re.compile(r"^[A-Za-z]:")
+# a variable uv fills in: `${NAME}` and `$NAME` in a path or a requirement, and `%NAME%`,
+# which Windows' own expansion knows; refused everywhere, so a word means the same anywhere
+EXPANSION = re.compile(r"\$\{[^}]*\}|\$[A-Za-z_]|%[A-Za-z_][A-Za-z0-9_]*%")
+EXPANSION_SAID = "${NAME}, $NAME or %NAME%"
 # a requirement from a URL or a path (PEP 508): `name[extras] @ where[ ; marker]`
 DIRECT_REFERENCE = re.compile(
     r"^\s*[A-Za-z0-9][A-Za-z0-9._-]*\s*(?:\[[^\]]*\])?\s*@\s*(?P<target>.*?)\s*(?:\s;.*)?$"
@@ -188,6 +193,10 @@ class Folder(Protocol):
 
     def holds(self, name: str) -> bool:
         """Whether the folder holds an entry `name` (a link too, wherever it leads)."""
+        ...
+
+    def matches(self, pattern: str) -> list[str]:
+        """The entries a glob `pattern` (relative to the folder) matches, as relative paths."""
         ...
 
 
@@ -338,6 +347,12 @@ def _refuse_reaching_value(value: str, option: str | None, folder: Folder, scope
     `--python` that names a file, and a plain word that looks like a path or names an entry
     of the project's folder. Other options' values (`--config-settings-package x:y=z`) are
     no paths."""
+    if EXPANSION.search(value):
+        raise _refusal(
+            f"a word holds a variable ({EXPANSION_SAID}) that uv would fill in from outside "
+            "the project",
+            scope,
+        )
     if "file:" in value.lower():
         raise _refusal("a local file URL would let uv install from anywhere on this machine", scope)
     reference = DIRECT_REFERENCE.match(value)
@@ -423,28 +438,68 @@ def reaching_settings(
     pyproject: Mapping[str, Any], uv_toml: Mapping[str, Any] | None, folder: Folder
 ) -> list[str]:
     """The keys of a project's `pyproject.toml` (and its `uv.toml`) that would take uv beyond
-    the project in `folder`, by name: the settings above; a source (`[tool.uv.sources]`)
-    that is a path outside it or a local git or file URL; a workspace member outside it; and
-    a requirement that is a local file URL. These last ones apply whatever UV_NO_CONFIG
+    the project in `folder`, by name: the settings above; any value holding a variable uv
+    fills in (`${NAME}`); a source (`[tool.uv.sources]`) that is a path outside it or a
+    local git or file URL; a workspace member that climbs out (`..`) or matches an entry
+    outside it; and a requirement from a folder or file of this machine (PEP 508
+    `name @ where`, where is no network URL). These last ones apply whatever UV_NO_CONFIG
     says."""
     tool_uv = _table(_table(pyproject.get("tool")).get("uv"))
     keys = [f"tool.uv.{key}" for key in sorted(REACHING_SETTINGS & tool_uv.keys())]
     pip = _table(tool_uv.get("pip"))
     keys += [f"tool.uv.pip.{key}" for key in sorted(PIP_SETTINGS & pip.keys())]
+    keys += [f"tool.uv.{key}" for key, value in tool_uv.items() if key != "sources"
+             and _expands(value)]  # fmt: skip
     if uv_toml is not None:
         keys += [f"uv.toml {key}" for key in sorted(REACHING_SETTINGS & uv_toml.keys())]
         toml_pip = _table(uv_toml.get("pip")).keys()
         keys += [f"uv.toml pip.{key}" for key in sorted(PIP_SETTINGS & toml_pip)]
+        keys += [f"uv.toml {key}" for key, value in uv_toml.items() if _expands(value)]
     for name, source in _table(tool_uv.get("sources")).items():
-        if any(_source_reaches(each, folder) for each in _listed(source)):
+        if _expands(source) or any(_source_reaches(each, folder) for each in _listed(source)):
             keys.append(f"tool.uv.sources.{name}")
     members = _listed(_table(tool_uv.get("workspace")).get("members"))
-    if any(not isinstance(m, str) or not folder.inside(_fixed_part(m)) for m in members):
+    if any(_member_reaches(member, folder) for member in members):
         keys.append("tool.uv.workspace.members")
     for key, requirements in requirement_lists(pyproject).items():
-        if any(isinstance(r, str) and "file:" in r.lower() for r in _listed(requirements)):
+        if any(_requirement_reaches(r) for r in _listed(requirements)):
             keys.append(key)
-    return keys
+    return list(dict.fromkeys(keys))
+
+
+def _expands(value: Any) -> bool:
+    """Whether a setting, or any text inside it, holds a variable uv fills in."""
+    if isinstance(value, str):
+        return EXPANSION.search(value) is not None
+    if isinstance(value, Mapping):
+        return any(_expands(v) for v in value.values())
+    if isinstance(value, list):
+        return any(_expands(v) for v in value)
+    return False
+
+
+def _requirement_reaches(requirement: Any) -> bool:
+    """Whether a requirement comes from a folder or file of this machine, or a variable."""
+    if not isinstance(requirement, str):
+        return False  # uv refuses such a project itself
+    if "file:" in requirement.lower() or EXPANSION.search(requirement):
+        return True
+    reference = DIRECT_REFERENCE.match(requirement)
+    return reference is not None and not network_url(reference["target"])
+
+
+def _member_reaches(member: Any, folder: Folder) -> bool:
+    """Whether a workspace member's glob leaves the project: it holds a variable or `..`,
+    starts outside, or matches an entry that leads out (a link)."""
+    if not isinstance(member, str) or EXPANSION.search(member):
+        return True
+    if ".." in re.split(r"[\\/]", member) or not folder.inside(_fixed_part(member)):
+        return True
+    try:
+        matched = folder.matches(member)
+    except (ValueError, NotImplementedError, OSError):  # a pattern the system can't follow
+        return True
+    return any(not folder.inside(entry) for entry in matched)
 
 
 def requirement_lists(pyproject: Mapping[str, Any]) -> dict[str, Any]:
@@ -487,6 +542,37 @@ def _source_reaches(source: Any, folder: Folder) -> bool:
         if url is not None and (not isinstance(url, str) or not network_url(url)):
             return True
     return False
+
+
+def refuse_outer_workspace(scope: str, pyproject: Mapping[str, Any], root: Path) -> None:
+    """UV_WORKSPACE_OUTSIDE when uv would take a `pyproject.toml` above the project as its
+    workspace's root, and write its venv and uv.lock there: the project has no
+    `[tool.uv.workspace]` of its own, and a folder above it holds a `pyproject.toml` that
+    has one. Read, never run: uv itself is not asked."""
+    if "workspace" in _table(_table(pyproject.get("tool")).get("uv")):
+        return  # its own workspace's root: uv looks no further up (uv 0.13.1)
+    for above in root.parents:
+        candidate = above / "pyproject.toml"
+        if _declares_workspace(candidate):
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "UV_WORKSPACE_OUTSIDE",
+                f"uv would take a pyproject.toml above {scope} as its workspace, and write the "
+                "venv and uv.lock there",
+                "Make the project its own workspace: add [tool.uv.workspace] with members = [] "
+                "to its pyproject.toml (toft's template has it). Or remove "
+                f"[tool.uv.workspace] from {candidate}.",
+            )
+
+
+def _declares_workspace(path: Path) -> bool:
+    """Whether `path` is a `pyproject.toml` with a `[tool.uv.workspace]`. One toft can't read
+    is none: uv can't take it as a workspace either."""
+    try:
+        meta = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return False
+    return "workspace" in _table(_table(meta.get("tool")).get("uv"))
 
 
 def _fixed_part(glob: str) -> str:

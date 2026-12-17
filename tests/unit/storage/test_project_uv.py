@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import tomllib
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -323,6 +324,30 @@ def test_a_setting_for_one_package_is_no_path(d, project, fake):
     ok(d.dispatch("storage.uv", scope="p", args=("lock", "-C", "editable_mode=compat")))
 
 
+EXPANDING = [
+    ("add", "outpkg @ ${USERPROFILE}/outpkg"),
+    ("add", "outpkg @ $HOME/outpkg"),
+    ("add", "outpkg @ %USERPROFILE%/outpkg"),
+    ("add", "${HOME}/outpkg"),
+    ("pip", "install", "${HOME}/outpkg"),
+    ("pip", "install", "-e", "$HOME/outpkg"),
+    ("build", "--out-dir", "${TEMP}"),
+    ("python", "find", "$PY"),
+    ("python", "pin", "${PY}"),
+    ("lock", "-C", "x=${HOME}"),
+    ("lock", "--", "${HOME}"),
+]
+
+
+@pytest.mark.parametrize("args", EXPANDING)
+def test_a_word_uv_would_fill_in_from_a_variable_is_refused(d, project, fake, args):
+    """uv expands ${NAME} and $NAME in a path (and %NAME% on Windows): it could lead
+    anywhere, so it is refused before anything starts."""
+    venv_python(project)
+    e = err(d.dispatch("storage.uv", scope="p", args=args), "UV_COMMAND_REFUSED")
+    assert "variable" in e.message and not fake.calls
+
+
 def test_a_refused_index_says_where_the_index_comes_from(d, project, fake):
     e = err(
         d.dispatch("storage.uv", scope="p", args=("lock", "--index-url", "https://u:pw@x/s")),
@@ -342,9 +367,30 @@ def test_a_refused_command_starts_nothing(d, home, project, fake):
 # -- a project's own uv settings -------------------------------------------------------------
 
 
+OWN_WORKSPACE = "[tool.uv.workspace]\nmembers = []\n"
+
+
 def add_to_pyproject(root: Path, text: str) -> None:
+    """`text` at the end of the project's pyproject.toml; a [tool.uv.workspace] in it takes
+    the template's place."""
     path = root / "pyproject.toml"
-    path.write_text(path.read_text("utf-8") + "\n" + text, encoding="utf-8", newline="\n")
+    before = path.read_text("utf-8")
+    if "[tool.uv.workspace]" in text:
+        before = drop_own_workspace(before)
+    path.write_text(before + "\n" + text, encoding="utf-8", newline="\n")
+
+
+def drop_own_workspace(text: str) -> str:
+    """A pyproject.toml without the template's own [tool.uv.workspace] table."""
+    assert OWN_WORKSPACE in text
+    return text.replace(OWN_WORKSPACE, "")
+
+
+def set_dependencies(root: Path, *requirements: str) -> None:
+    path = root / "pyproject.toml"
+    listed = ", ".join(json.dumps(r) for r in requirements)
+    text = path.read_text("utf-8").replace("dependencies = []", f"dependencies = [{listed}]")
+    path.write_text(text, encoding="utf-8", newline="\n")
 
 
 REACHING = [
@@ -363,6 +409,15 @@ REACHING = [
     ('[tool.uv.sources]\nlib = { url = "file:///C:/store/lib.whl" }\n', "tool.uv.sources.lib"),
     ('[tool.uv.workspace]\nmembers = ["../*"]\n', "tool.uv.workspace.members"),
     ('[tool.uv]\ndev-dependencies = ["x @ file:///C:/store/x.whl"]\n', "tool.uv.dev-dependencies"),
+    ('[tool.uv]\ndev-dependencies = ["outpkg @ ../outpkg"]\n', "tool.uv.dev-dependencies"),
+    ('[tool.uv.sources]\nlib = { path = "${HOME}/lib" }\n', "tool.uv.sources.lib"),
+    ('[tool.uv.sources]\nlib = { path = "libs/$LIB" }\n', "tool.uv.sources.lib"),
+    ('[tool.uv]\nconstraint-dependencies = ["x==%V%"]\n', "tool.uv.constraint-dependencies"),
+    ('[tool.uv.workspace]\nmembers = ["$HOME/x"]\n', "tool.uv.workspace.members"),
+    ('[tool.uv.workspace]\nmembers = ["lib*/../../../outpkg"]\n', "tool.uv.workspace.members"),
+    ('[tool.uv.workspace]\nmembers = ["libs/../.."]\n', "tool.uv.workspace.members"),
+    ('[project.optional-dependencies]\nextra = ["outpkg @ C:/elsewhere/outpkg"]\n',
+     "project.optional-dependencies.extra"),
 ]  # fmt: skip
 
 
@@ -379,14 +434,70 @@ def test_a_project_setting_that_reaches_beyond_it_is_refused(d, project, fake, t
     assert not fake.calls
 
 
-def test_a_dependency_from_a_local_file_is_refused(d, project, fake):
-    path = project / "pyproject.toml"
-    text = path.read_text("utf-8").replace(
-        "dependencies = []", 'dependencies = ["x @ file:///C:/store/x.whl"]'
-    )
-    path.write_text(text, encoding="utf-8", newline="\n")
+@pytest.mark.parametrize(
+    "requirement",
+    [
+        "x @ file:///C:/store/x.whl",
+        "outpkg @ C:/elsewhere/outpkg",
+        "outpkg @ ../outpkg",
+        "outpkg@../outpkg",
+        "outpkg[extra] @ ./libs/outpkg ; python_version >= '3.12'",
+        "outpkg @ ${HOME}/outpkg",
+        "outpkg @ git+file:///C:/repos/outpkg",
+    ],
+)
+def test_a_dependency_from_a_folder_or_file_of_this_machine_is_refused(
+    d, project, fake, requirement
+):
+    """A direct reference (PEP 508 `name @ where`) that is not on the network: a package of
+    the project's own comes in through [tool.uv.sources], whose path is held to the project."""
+    set_dependencies(project, "six", requirement)
     e = err(d.dispatch("storage.lock", scope="p"), "UV_CONFIG_REFUSED")
     assert "project.dependencies" in e.message and not fake.calls
+
+
+def test_a_dependency_from_the_network_is_kept(d, project, fake):
+    set_dependencies(project, "x @ https://example.com/x-1.0-py3-none-any.whl", "y>=1")
+    ok(d.dispatch("storage.lock", scope="p"))
+
+
+def test_a_workspace_member_through_a_link_out_is_refused(d, project, fake, tmp_path, link):
+    outside = tmp_path / "outside"
+    (outside / "x").mkdir(parents=True)
+    (project / "libs").mkdir()
+    link(project / "libs" / "a", outside / "x")
+    add_to_pyproject(project, '[tool.uv.workspace]\nmembers = ["libs/*"]\n')
+    e = err(d.dispatch("storage.sync", scope="p"), "UV_CONFIG_REFUSED")
+    assert "tool.uv.workspace.members" in e.message and not fake.calls
+
+
+def test_the_template_makes_the_project_its_own_workspace(d, files, project, fake):
+    """uv then never walks up to a pyproject.toml above the project (uv 0.13.1)."""
+    meta = tomllib.loads((project / "pyproject.toml").read_text("utf-8"))
+    assert meta["tool"]["uv"]["workspace"] == {"members": []}
+    outer = files / "pyproject.toml"
+    outer.write_text(OUTER_WORKSPACE, encoding="utf-8")
+    ok(d.dispatch("storage.sync", scope="p"))
+
+
+OUTER_WORKSPACE = (
+    '[project]\nname = "outer"\nversion = "0"\n\n[tool.uv.workspace]\nmembers = ["*"]\n'
+)
+
+
+def test_a_workspace_above_a_project_without_its_own_is_refused(d, files, project, fake):
+    """uv would take it as the project's workspace, and write the venv and uv.lock there."""
+    path = project / "pyproject.toml"
+    path.write_text(drop_own_workspace(path.read_text("utf-8")), encoding="utf-8", newline="\n")
+    outer = files / "pyproject.toml"
+    outer.write_text(OUTER_WORKSPACE, encoding="utf-8")
+    for op, params in [("storage.uv", {"args": ("lock",)}), ("storage.sync", {}),
+                       ("storage.add", {"packages": ("six",)}), ("storage.test", {})]:  # fmt: skip
+        e = err(d.dispatch(op, scope="p", **params), "UV_WORKSPACE_OUTSIDE")
+        assert str(outer) in e.hint and "[tool.uv.workspace]" in e.hint
+    assert not fake.calls
+    outer.write_text('[project]\nname = "outer"\nversion = "0"\n', encoding="utf-8")
+    ok(d.dispatch("storage.sync", scope="p"))  # a pyproject.toml without a workspace: no root
 
 
 def test_a_uv_toml_in_the_project_is_checked_as_tool_uv_is(d, project, fake):
@@ -531,8 +642,10 @@ def test_outdated_needs_the_venv_and_reads_uv_s_answer(d, project, fake):
 
 @pytest.mark.parametrize("op", ["storage.add", "storage.remove", "storage.upgrade"])
 @pytest.mark.parametrize(
-    "package", ["../lib", "C:/lib", "pkg @ https://x/p.whl", "--index-url=x", "toft", "toft-db"]
-)
+    "package",
+    ["../lib", "C:/lib", "pkg @ https://x/p.whl", "--index-url=x", "toft", "toft-db", "x==${V}",
+     "x==$V", "x==%V%"],
+)  # fmt: skip
 def test_a_package_is_a_plain_requirement_from_the_index(d, project, fake, op, package):
     e = err(d.dispatch(op, scope="p", packages=("polars", package)), "INVALID_PARAMS")
     assert e.message.startswith("package #2 is") and not fake.calls

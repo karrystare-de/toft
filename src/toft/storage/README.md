@@ -283,7 +283,8 @@ lives in a package named after the scope's last segment (`work/fx.rates` is `fx_
 name Python can't import, a standard module's or a dev tool's gets `p_` in front). It gets:
 
 - `pyproject.toml`: a build setting (hatchling), so `uv sync` installs `src/<package>/` in
-  editable mode; a `dev` group (ruff, pytest, pytest-cov, ipykernel, debugpy, each with a
+  editable mode; `[tool.uv.workspace]` with `members = []`, so the project is its own uv
+  workspace (see "Packages and uv"); a `dev` group (ruff, pytest, pytest-cov, ipykernel, debugpy, each with a
   lower bound and a cap on the next major); `[tool.ruff]` (line length 100, `E F I B UP
   SIM`); `[tool.pytest.ini_options]` (`tests/`, coverage of the package); and
   `[tool.toft.tasks]` with `lint = "ruff check ."`, `format = "ruff format ."` and
@@ -420,7 +421,8 @@ index's login into a file), `--target`, `--prefix`, `--system`, `--user`, `--act
 `--config-file`, `--keyring-provider`, requirement files (`-r`, `-c`), and any option toft
 does not know. A path (`--project`, `--directory`, `--cache-dir`, `--python`, `-o`, a
 package's path, `-e`) must stay inside the project, links followed; a `file:` URL is
-refused, and a network URL (`git+https://...`) is allowed.
+refused, and a network URL (`git+https://...`) is allowed. A word holding a variable uv
+would fill in (`${HOME}`, `$HOME`, `%USERPROFILE%`) is refused too, as it could lead anywhere.
 
 **The project's own uv settings can't point uv elsewhere either.** Before each uv call, a
 task's sync included, toft reads the project's `pyproject.toml` and `uv.toml` and refuses
@@ -428,10 +430,19 @@ with `UV_CONFIG_REFUSED`, naming the keys (never their values), when one sets an
 (`index-url`, `extra-index-url`, `[[tool.uv.index]]`, `find-links`), `cache-dir`,
 `python-install-dir`, `keyring-provider` or the like in `[tool.uv]`, `[tool.uv.pip]` or
 `uv.toml`; when a `[tool.uv.sources]` entry is a path outside the project or a `file:` git or
-url source; when a workspace member lies outside it; or when a dependency is a `file:` URL.
-uv would skip most of these under `UV_NO_CONFIG=1`, but sources and workspace members still
-apply, and a project that seems to use an index it does not is better refused than
-surprising. `.venv`, `uv.lock` and `dist` must be the project's own, not links out of it.
+url source; when a workspace member climbs out (`..`) or matches a link out of it; when a
+dependency comes from a folder or file of this machine (`outpkg @ ../outpkg`, a `file:` URL:
+a package of the project's own comes in through a `[tool.uv.sources]` path); or when any
+value holds a variable uv would fill in (`${HOME}`). uv would skip most of these under
+`UV_NO_CONFIG=1`, but sources and workspace members still apply, and a project that seems to
+use an index it does not is better refused than surprising. `.venv`, `uv.lock` and `dist`
+must be the project's own, not links out of it.
+
+**Each project is its own uv workspace.** The template writes `[tool.uv.workspace]` with
+`members = []`, so uv never takes a `pyproject.toml` above the project as its workspace (and
+writes the venv and `uv.lock` there). A project without that table, under a folder whose
+`pyproject.toml` has a `[tool.uv.workspace]`, is refused with `UV_WORKSPACE_OUTSIDE`, which
+names that file.
 
 These run from an argv list, never through a shell, and only in a project: any other scope,
 a runtime's included, is `NOT_A_PROJECT`. An archived tenant runs nothing in a project, lint
@@ -500,6 +511,7 @@ the trash and of copies come with the operations that read them.
 | `UV_FAILED` | A uv command exited with an error; the message has its exit code and reason, its full output is above. |
 | `UV_COMMAND_REFUSED` | `storage.uv` was given a command or option that reaches beyond the project; nothing started. The hint names what it may run. |
 | `UV_CONFIG_REFUSED` | The project's `pyproject.toml` or `uv.toml` points uv beyond the project; the message names the keys. |
+| `UV_WORKSPACE_OUTSIDE` | uv would take a `pyproject.toml` above the project as its workspace; the hint names it. Add `[tool.uv.workspace]` with `members = []` to the project. |
 | `VENV_MISSING` | `outdated` or `uv pip` before the project has a venv; `toft storage sync SCOPE` makes it. |
 | `UV_OUTPUT_UNREADABLE` | `outdated` could not read uv's list (a uv older than 0.13?). |
 | `TASK_FAILED`, `GIT_FAILED` | The task or git exited with an error; its output is above. |
