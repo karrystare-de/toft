@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -219,7 +220,7 @@ def live(tmp_path):
     (toolkit / "utils").mkdir()
     runner_temp = tmp_path / "runner"
     runner_temp.mkdir()
-    env = {
+    base_env = {
         **os.environ,
         "RUNNER_TEMP": str(runner_temp),
         # This interpreter, and no download: the sample needs nothing else.
@@ -227,16 +228,16 @@ def live(tmp_path):
         "UV_OFFLINE": "1",
         "UV_NO_CONFIG": "1",
     }
-    env.pop("VIRTUAL_ENV", None)
+    base_env.pop("VIRTUAL_ENV", None)
 
-    def run(*args: str) -> subprocess.CompletedProcess[str]:
+    def run(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         script = (toolkit / "template" / "live.sh").as_posix()
         return subprocess.run(
             [bash, script, *args],
             capture_output=True,
             text=True,
             encoding="utf-8",
-            env=env,
+            env={**base_env, **(env or {})},
             timeout=300,
         )
 
@@ -272,3 +273,16 @@ def test_live_refuses_an_unknown_kit_and_missing_arguments(live):
     assert unknown.returncode == 2 and "::error::no kit named nope" in unknown.stdout
     usage = run("demo")
     assert usage.returncode == 2 and "usage: live.sh KIT EXPECTED_EXIT" in usage.stderr
+
+
+def test_live_waits_for_a_service_that_is_still_starting(live):
+    """LIVE_WAIT=SECONDS retries the run until it exits as expected; the sample exits 2 at
+    once, so a wait for exit 2 passes on the first try and one for exit 0 runs out of time."""
+    run, _, _ = live
+    started = time.monotonic()
+    ready = run("demo", "2", "--json", env={"LIVE_WAIT": "60"})
+    assert ready.returncode == 0, ready.stdout + ready.stderr
+    assert "PLACEHOLDER_SETTING" in ready.stdout and time.monotonic() - started < 50
+    never = run("demo", "0", env={"LIVE_WAIT": "4"})
+    assert never.returncode == 1
+    assert "::error::demo: exit 2, expected 0 (waited up to 4 s)" in never.stdout

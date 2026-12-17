@@ -11,7 +11,8 @@ name: Toolkit live checks
 # it says `needs: changes`, runs only when picked
 # (`if: contains(needs.changes.outputs.live, ' <job> ')`), checks out the repository with plain
 # git like the changes job, sets up uv like the main CI, and runs each kit through
-# `bash toolkit/template/live.sh <kit> <expected exit> [args...]` with its settings in `env`.
+# `bash toolkit/template/live.sh <kit> <expected exit> [args...]` with its settings in `env`;
+# for a service that is still starting, `LIVE_WAIT=<seconds>` before it retries until then.
 on:
   workflow_dispatch:
   push:
@@ -99,7 +100,7 @@ jobs:
         options: >-
           --health-cmd "healthcheck.sh --connect" --health-interval 3s --health-retries 40
       mssql:
-        image: mcr.microsoft.com/mssql/server:2022-latest
+        image: mcr.microsoft.com/mssql/server:2022-CU28-GDR1-ubuntu-22.04
         env:
           ACCEPT_EULA: "Y"
           MSSQL_SA_PASSWORD: "Kit#Mssql pw1"
@@ -157,18 +158,18 @@ jobs:
           MSSQL_PASSWORD: "Kit#Mssql pw1"
         run: |
           # The server takes a while to accept logins after its port opens.
-          for i in $(seq 1 30); do
-            bash toolkit/template/live.sh mssql 0 > /dev/null 2>&1 && break
-            sleep 3
-          done
-          bash toolkit/template/live.sh mssql 0 --all
+          LIVE_WAIT=90 bash toolkit/template/live.sh mssql 0 --all
           MSSQL_ENCRYPT=require bash toolkit/template/live.sh mssql 0
           MSSQL_PASSWORD=wrong bash toolkit/template/live.sh mssql 3
       - name: SQLite and DuckDB
         run: |
           python3 -c "import sqlite3; sqlite3.connect('$RUNNER_TEMP/demo.db').execute('create table t(a)')"
           SQLITE_PATH="$RUNNER_TEMP/demo.db" bash toolkit/template/live.sh sqlite 0 --all
-          (cd "$RUNNER_TEMP" && uv run -q --no-project --with "duckdb>=1.1,<3" python -c \
+          # The demo file is made with the duckdb release the tool itself asks for.
+          duckdb=$(python3 -c 'import sys, tomllib
+          print(tomllib.load(sys.stdin.buffer)["project"]["dependencies"][0])' \
+            < toolkit/tools/duckdb/pyproject.toml)
+          (cd "$RUNNER_TEMP" && uv run -q --no-project --with "$duckdb" python -c \
             "import duckdb; duckdb.connect('demo.duckdb').execute('create table t(a int)')")
           DUCKDB_PATH="$RUNNER_TEMP/demo.duckdb" bash toolkit/template/live.sh duckdb 0 --all
       - name: ClickHouse
@@ -177,11 +178,7 @@ jobs:
           CLICKHOUSE_USER: kit
           CLICKHOUSE_PASSWORD: "kit#Ch pw1"
         run: |
-          for i in $(seq 1 30); do
-            bash toolkit/template/live.sh clickhouse 0 > /dev/null 2>&1 && break
-            sleep 2
-          done
-          bash toolkit/template/live.sh clickhouse 0 --all
+          LIVE_WAIT=60 bash toolkit/template/live.sh clickhouse 0 --all
           CLICKHOUSE_PASSWORD=wrong bash toolkit/template/live.sh clickhouse 3
       - name: Trino
         env:
@@ -191,11 +188,7 @@ jobs:
         run: |
           # The server takes a while to start; it runs with no authentication, so there is no
           # wrong password to try.
-          for i in $(seq 1 60); do
-            bash toolkit/template/live.sh trino 0 > /dev/null 2>&1 && break
-            sleep 3
-          done
-          bash toolkit/template/live.sh trino 0 --all
+          LIVE_WAIT=180 bash toolkit/template/live.sh trino 0 --all
 
   nosql:
     name: Toolkit live checks (NoSQL)
@@ -227,7 +220,7 @@ jobs:
           NEO4J_AUTH: "neo4j/kitNeo pw1"
         ports: ["7687:7687"]
       dynamodb:
-        image: amazon/dynamodb-local
+        image: amazon/dynamodb-local:3.3.2
         ports: ["8000:8000"]
       influxdb:
         image: influxdb:2.7
@@ -264,11 +257,7 @@ jobs:
           MONGO_USER: root
           MONGO_PASSWORD: "kit#Mo pw1"
         run: |
-          for i in $(seq 1 30); do
-            bash toolkit/template/live.sh mongodb 0 > /dev/null 2>&1 && break
-            sleep 2
-          done
-          bash toolkit/template/live.sh mongodb 0 --all
+          LIVE_WAIT=60 bash toolkit/template/live.sh mongodb 0 --all
           MONGO_PASSWORD=wrong bash toolkit/template/live.sh mongodb 3
       - name: Elasticsearch
         env:
@@ -276,11 +265,7 @@ jobs:
           ES_USER: elastic
           ES_PASSWORD: "kitEs pw1"
         run: |
-          for i in $(seq 1 60); do
-            bash toolkit/template/live.sh elasticsearch 0 > /dev/null 2>&1 && break
-            sleep 3
-          done
-          bash toolkit/template/live.sh elasticsearch 0 --all
+          LIVE_WAIT=180 bash toolkit/template/live.sh elasticsearch 0 --all
           ES_PASSWORD=wrong bash toolkit/template/live.sh elasticsearch 3
       - name: Neo4j
         env:
@@ -288,11 +273,7 @@ jobs:
           NEO4J_USER: neo4j
           NEO4J_PASSWORD: "kitNeo pw1"
         run: |
-          for i in $(seq 1 40); do
-            bash toolkit/template/live.sh neo4j 0 > /dev/null 2>&1 && break
-            sleep 3
-          done
-          bash toolkit/template/live.sh neo4j 0 --all
+          LIVE_WAIT=120 bash toolkit/template/live.sh neo4j 0 --all
           NEO4J_PASSWORD=wrong bash toolkit/template/live.sh neo4j 3
       - name: DynamoDB Local
         env:
@@ -311,19 +292,11 @@ jobs:
           INFLUX_TOKEN: "kit-token-123"
           INFLUX_DATABASE: metrics
         run: |
-          for i in $(seq 1 30); do
-            bash toolkit/template/live.sh influxdb 0 > /dev/null 2>&1 && break
-            sleep 2
-          done
-          bash toolkit/template/live.sh influxdb 0 --all
+          LIVE_WAIT=60 bash toolkit/template/live.sh influxdb 0 --all
           INFLUX_TOKEN=wrong bash toolkit/template/live.sh influxdb 3
       - name: Cassandra
         env:
           CASSANDRA_HOST: 127.0.0.1
         run: |
           # The image allows every login, so there is no wrong password to try.
-          for i in $(seq 1 60); do
-            bash toolkit/template/live.sh cassandra 0 > /dev/null 2>&1 && break
-            sleep 3
-          done
-          bash toolkit/template/live.sh cassandra 0 --all
+          LIVE_WAIT=180 bash toolkit/template/live.sh cassandra 0 --all
