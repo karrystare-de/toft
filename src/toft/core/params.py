@@ -62,14 +62,14 @@ GLOBAL_FLAG_NAMES = ("json", "tenant", "environment", "help", "version")
 class Params:
     """Frozen base for operation params. Field metadata keys: help, secret (never recorded),
     unrecorded (run history keeps how many items the field holds, never the items: a batch's
-    names), complete (what the shell completes: "profile", "scope", "operation"), internal
-    (child dispatch only), positional, ask (the CLI asks for the optional field in a terminal
-    when it is not given, hidden when it is secret; Enter leaves it out), confirm (a terminal
-    asks for the value twice and compares, as for a passphrase whose typo can't be undone),
-    params_of (the field holds the params of the operation another field names), outside
-    (an `OutsidePath` field's `Outside`: a folder or a file, written or only read) and rest
-    (a positional list of the words an operation passes on to a tool, kept as given: the CLI
-    gives it every word after `--`, options too)."""
+    names, or a text's length), complete (what the shell completes: "profile", "scope",
+    "operation"), internal (child dispatch only), positional, ask (the CLI asks for the
+    optional field in a terminal when it is not given, hidden when it is secret; Enter leaves
+    it out), confirm (a terminal asks for the value twice and compares, as for a passphrase
+    whose typo can't be undone), params_of (the field holds the params of the operation
+    another field names), outside (an `OutsidePath` field's `Outside`: a folder or a file,
+    written or only read) and rest (a positional list of the words an operation passes on to
+    a tool, kept as given: the CLI gives it every word after `--`, options too)."""
 
 
 @dataclass(frozen=True, kw_only=True)

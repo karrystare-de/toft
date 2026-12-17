@@ -1,0 +1,54 @@
+"""The artifacts module: the catalog of what each module made (artifacts), the links between
+them, saved views, `toft artifacts ...` and `@last` (see README.md)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from toft.artifacts.catalog import ArtifactCatalog
+from toft.artifacts.changes import HANDLERS as _CHANGES
+from toft.artifacts.doctor import Doctor
+from toft.artifacts.owners import HANDLERS as _OWNERS
+from toft.artifacts.reads import HANDLERS as _READS
+from toft.artifacts.views import Views
+from toft.contracts import ExecutionResult
+from toft.core.config import ModuleConfig
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.dispatch import ModuleSpec, NameSource, Shortcut
+
+HANDLERS = (*_OWNERS, *_READS, *_CHANGES, Views, Doctor)
+
+# the field types @last fills: `artifact` (any artifact, by id), `scope` (a scope, project or
+# lake, by name) and `project` (a project, by name); `artifacts.recent --of` reads which
+# artifact types a field type takes from the module that lists its names
+LAST = frozenset({"artifact", "scope", "project"})
+
+
+def last_artifact(dispatch: Callable[..., ExecutionResult], complete: str) -> str:
+    """`@last`: the last artifact of the field's type this level's runs touched, archived
+    ones too (the operation refuses what it can't take), by id in an artifact field, by name
+    in another; NO_ARTIFACTS when none did."""
+    found = dispatch("artifacts.recent", limit=1, of=complete).raise_for_error()
+    rows = found.report["artifacts"]
+    if not rows:
+        raise HandlerError(
+            ErrorCategory.NOT_FOUND,
+            "NO_ARTIFACTS",
+            f"@last names no {complete}: no run here touched one yet",
+            "Pass its name, or find it first: toft artifacts find",
+        )
+    return str(rows[0]["id" if complete == "artifact" else "name"])
+
+
+MODULE = ModuleSpec(
+    "artifacts",
+    ModuleConfig,
+    HANDLERS,
+    names={
+        "artifact": NameSource("artifacts.names", key="artifacts"),
+        "artifact_type": NameSource("artifacts.types", key="types", field="type"),
+    },
+    shortcuts={"@last": Shortcut(LAST, last_artifact)},
+)
+
+__all__ = ["MODULE", "ArtifactCatalog", "last_artifact"]

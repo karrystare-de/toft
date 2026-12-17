@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from toft.dispatch import ModuleSpec, NameSource
 from toft.storage import handlers, projects
+from toft.storage.catalog import ARTIFACT_TYPES
 from toft.storage.configs import StorageConfig
 
 HANDLERS = handlers.HANDLERS + projects.HANDLERS
@@ -16,4 +17,10 @@ NAMES = {
     "task": NameSource("storage.tasks", key="tasks", given=("scope",)),
 }
 
-MODULE = ModuleSpec("storage", StorageConfig, HANDLERS, names=NAMES)
+MODULE = ModuleSpec(
+    "storage",
+    StorageConfig,
+    HANDLERS,
+    artifact_types=tuple(ARTIFACT_TYPES.values()),  # each scope a person makes is an artifact
+    names=NAMES,
+)
