@@ -15,7 +15,7 @@ tenant a call runs in:
 | `sizes.py` | `human_size` (`3.4 GiB`) and `Progress`, a long copy's progress lines. |
 | `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`. |
 | `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps. |
-| `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant`, `refuse_other_tenant` and `personal_read_only`. |
+| `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant`, `locked_out`, `refuse_other_tenant` and `personal_read_only`. |
 | `paths.py` | `TOFT_HOME`'s layout names, `ReadOnlyPath`, and `locate`: where a path lies under `TOFT_HOME`, by file identity. |
 
 ## Errors
@@ -427,7 +427,8 @@ files temp
 - **`resolve_tenant(home, requested=None)`** gives the context a session runs in: the
   tenant named, then `TOFT_TENANT`, then the only employer tenant that is not archived
   (personal is not counted). It refuses `TENANT_REQUIRED` (none chosen), `TENANT_NOT_FOUND` (with the close name) and
-  `TENANT_LOCKED` (a tenant other than a set `TOFT_TENANT`). On a home with no tenant:
+  `TENANT_LOCKED` (a tenant other than a set `TOFT_TENANT`; `locked_out(locked, fix)`
+  builds it, for the tenant commands too). On a home with no tenant:
 
 ```python
 from toft.core.errors import HandlerError

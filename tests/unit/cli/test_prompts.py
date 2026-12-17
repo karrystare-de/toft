@@ -8,9 +8,12 @@ import builtins
 import getpass
 import io
 import json
+import os
 import sys
 
 import pytest
+
+from toft.cli.prompts import is_terminal
 
 from .conftest import MARKER
 
@@ -163,6 +166,58 @@ def test_a_second_secret_from_the_same_pipe_is_refused(acme, run, no_tty, monkey
     code, out, err = run("demo", "login", "--password", "-", "--code", "-")
     assert code == 2 and "error STDIN_USED: `--code`: stdin already gave another secret" in err
     assert "hint: " in err and MARKER not in out + err
+
+
+def piped(data: bytes) -> io.TextIOWrapper:
+    """stdin as a Windows pipe has it: the locale's code page (cp1252), whatever the bytes."""
+    return io.TextIOWrapper(io.BytesIO(data), encoding="cp1252")
+
+
+def test_a_piped_secret_is_read_as_utf_8_whatever_stdin_s_code_page(acme, run, no_tty, monkeypatch):
+    monkeypatch.setattr(sys, "stdin", piped("p\u00e4\u2603\n".encode()))
+    code, out, err = run("demo", "login", "--password", "-")
+    assert code == 0, err
+    assert "length: 3" in out  # cp1252 would make 6 characters of it, or fail
+
+
+def test_a_piped_secret_with_a_utf_8_bom_loses_the_bom(acme, run, no_tty, monkeypatch):
+    monkeypatch.setattr(sys, "stdin", piped(b"\xef\xbb\xbfabc\r\n"))
+    code, out, err = run("demo", "login", "--password", "-")
+    assert code == 0 and "length: 3" in out, err
+
+
+def test_a_piped_secret_that_is_not_utf_8_is_refused_never_shown(acme, run, no_tty, monkeypatch):
+    monkeypatch.setattr(sys, "stdin", piped("S3CRET-\u00e9t\u00e9\n".encode("latin-1")))
+    code, out, err = run("demo", "login", "--password", "-", "--json")
+    error = json.loads(out)["errors"][0]
+    assert code == 2 and error["code"] == "STDIN_NOT_UTF8" and "`--password`" in error["message"]
+    assert "UTF-8" in error["hint"] and "S3CRET" not in out + err
+
+
+def test_the_null_device_on_stdin_is_no_terminal(acme, run, monkeypatch):
+    """Windows calls NUL a tty; only a console is a terminal there, so nothing is asked."""
+
+    def asked(prompt=""):
+        raise AssertionError(f"asked: {prompt}")
+
+    monkeypatch.setattr(getpass, "getpass", asked)
+    monkeypatch.setattr(builtins, "input", asked)
+    with open(os.devnull, encoding="utf-8") as null:
+        monkeypatch.setattr(sys, "stdin", null)
+        assert not is_terminal(null)
+        code, _, err = run("demo", "login", "--password", "-")
+        assert code == 2 and "error STDIN_EMPTY" in err
+        monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+        code, _, err = run("demo", "count")  # --n missing, and no terminal to ask in
+        assert code == 2 and "error INVALID_PARAMS" in err and "`--n`" in err
+
+
+def test_a_stream_with_no_handle_is_a_terminal_when_it_says_so(monkeypatch):
+    stream = io.StringIO()
+    monkeypatch.setattr(stream, "isatty", lambda: True)
+    assert is_terminal(stream)
+    monkeypatch.setattr(stream, "isatty", lambda: False)
+    assert not is_terminal(stream)
 
 
 def test_no_secret_appears_in_output_errors_or_prompts(acme, run, tty, monkeypatch, capsys):

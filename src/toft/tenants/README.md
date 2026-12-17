@@ -95,8 +95,12 @@ in:
 
 With two or more active employer tenants and none named, the call is `TENANT_REQUIRED` and its
 hint lists them, the archived marked. When every employer tenant is archived, the hint says
-`toft tenant unarchive NAME`; naming one still opens it, to read. While `TOFT_TENANT` is set, naming any other tenant is `TENANT_LOCKED`: a process
-started for one tenant stays in it.
+`toft tenant unarchive NAME`; naming one still opens it, to read. While `TOFT_TENANT` is set,
+naming any other tenant is `TENANT_LOCKED`: a process started for one tenant stays in it.
+The tenant commands hold to it too: they reach only that tenant and personal (`tenant list`
+shows those two; showing, archiving or creating any other is `TENANT_LOCKED`, before it is
+looked up, so not even whether it exists comes out). Unset `TOFT_TENANT` to work with the
+others.
 
 A path you give toft (a file to copy in, say) is refused with `OTHER_TENANT_PATH` when it lies
 in another tenant's folder, whatever its spelling: on Windows and macOS `TENANTS\Acme` is
@@ -115,7 +119,7 @@ to a tenant: every tenant may read it. A personal session reaches no tenant's fo
 | `PERSONAL_NOT_ARCHIVABLE` | `tenant.archive personal`. | Personal is never archived. |
 | `TENANT_REQUIRED` | No tenant named, and not exactly one active employer tenant. | The tenants, `toft tenant unarchive NAME` when all are archived, or `toft tenant create NAME`. |
 | `TENANT_COMMAND_IN_TENANT` | A tenant command on a tenant's Dispatcher (a session in a tenant). | Run it on its own, with no tenant: `toft tenant list`. |
-| `TENANT_LOCKED` | A tenant other than a set `TOFT_TENANT`. | Leave it out, or start a new process. |
+| `TENANT_LOCKED` | A tenant other than a set `TOFT_TENANT` (and, for the tenant commands, personal). | Leave it out, or start a new process; for the tenant commands, unset `TOFT_TENANT`. |
 | `OTHER_TENANT_PATH` | A path in another tenant's folder. | Open a session in that tenant. |
 
 ## Tests

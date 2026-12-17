@@ -9,38 +9,41 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import difflib
-import getpass
 import io
 import re
 import signal
 import sys
 import threading
-from collections.abc import Callable, Sequence
-from typing import NoReturn
+import traceback
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+from typing import Any, NoReturn
 
 import toft
 from toft import modules
 from toft.api import command_groups
-from toft.cli.complete import (
-    COMPLETION,
-    SCRIPTS,
-    SHELLS,
-    LazyRunner,
-    NameFinder,
-    Runner,
-    complete,
-    values,
+from toft.cli.complete import COMPLETION, SCRIPTS, SHELLS, LazyRunner, NameFinder, Runner, complete
+from toft.cli.flags import (
+    GLOBALS,
+    HELP,
+    JSON,
+    TOP_FLAGS,
+    VERSION,
+    GlobalFlag,
+    flag,
+    globals_of,
+    is_bool,
+    operation_flags,
 )
-from toft.cli.flags import GLOBALS, TOP_FLAGS, flag, is_bool, operation_flags
-from toft.cli.render import EXIT_INTERRUPTED, render
+from toft.cli.prompts import ask_missing, interactive, read_secrets
+from toft.cli.render import EXIT_INTERRUPTED, EXIT_OTHER, EXIT_TERMINATED, render
 from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.params import FieldInfo, cli_mismatch, describe, list_type, pairs_type
-from toft.dispatch import OperationInfo, failed_result
+from toft.core.params import FieldInfo, describe, list_type, pairs_type
+from toft.dispatch import OperationInfo, cancelled_run, failed_result
 from toft.session import Session, TenantCommands, operations
 
 PREFIX = "p_"  # argparse dest of a field, so fields never clash with the global flags
-CONFIRM_TRIES = 3  # pairs a `confirm` field may be typed in before the command gives up
 
 
 class ArgError(Exception):
@@ -49,8 +52,31 @@ class ArgError(Exception):
         self.message, self.hint = message, hint
 
 
+class Terminated(BaseException):
+    """SIGTERM, raised on the main thread so the command's session closes as on Ctrl-C."""
+
+
+class _Formatter(argparse.HelpFormatter):
+    """Shows a required positional bare in usage (`TEXT`, `NAME [NAME ...]`): it parses as
+    optional (`nargs="?"`, `"*"`) only so that a terminal can ask for it when it is left out."""
+
+    def _format_args(self, action: argparse.Action, default_metavar: str) -> str:
+        if not getattr(action, "toft_required", False):
+            return super()._format_args(action, default_metavar)
+        name = str(action.metavar or default_metavar)
+        return name if action.nargs == argparse.OPTIONAL else f"{name} [{name} ...]"
+
+
 class Parser(argparse.ArgumentParser):
-    def error(self, message: str) -> NoReturn:  # argparse prints usage; this says the fix
+    """argparse's parser, which never takes an abbreviated flag (`--colo` is no `--color`:
+    a typo must not run a command) and says how to fix an error instead of printing usage."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        kwargs.setdefault("allow_abbrev", False)
+        kwargs.setdefault("formatter_class", _Formatter)
+        super().__init__(*args, **kwargs)
+
+    def error(self, message: str) -> NoReturn:
         hint = f"Run: {self.prog} --help"
         m = re.search(r"invalid choice: '([^']*)' \(choose from (.*)\)", message)
         if m and not message.startswith("argument -"):  # a sub-command: its name is no value
@@ -67,7 +93,6 @@ def _without_values(message: str) -> str:
     if ignored:  # `--dry-run/--no-dry-run` -> the long flag, `--dry-run`
         names = ignored[1].split("/")
         return f"`{next((n for n in names if n.startswith('--')), names[0])}` takes no value"
-    message = re.sub(r"(ambiguous option: [^=\s]+)=\S*", r"\1", message)
     return re.sub(r"^(argument -[^:]*: invalid choice):? '[^']*'", r"\1", message)
 
 
@@ -75,24 +100,29 @@ def _invalid_args(message: str, hint: str) -> HandlerError:
     return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_ARGS", message, hint)
 
 
-def _unknown_args(args: argparse.Namespace, extra: list[str]) -> None:
-    """Words the parser did not take: the operation's closest flag (`--dry_run` ->
+def _unknown_args(
+    args: argparse.Namespace, extra: list[str], ops: Sequence[OperationInfo]
+) -> NoReturn:
+    """Words the parser did not take: the closest flag the command takes (`--dry_run` ->
     `--dry-run`), never a word typed (it may be a value)."""
     info: OperationInfo | None = getattr(args, "info", None)
     where = " ".join(x for x in ("toft", args.command, getattr(args, "op", None)) if x)
-    raise ArgError(*_unrecognized(extra, info, where))
+    group = command_groups(ops).get(args.command) if args.command else None
+    if info is not None:
+        valid = operation_flags(info, describe(info.params_cls))
+    elif group is not None:
+        valid = [*(g.spelled for g in globals_of(group.values())), HELP]
+    else:
+        valid = list(TOP_FLAGS)
+    raise ArgError(*_unrecognized(extra, info, where, valid))
 
 
-def _valid_flags(info: OperationInfo | None) -> list[str]:
-    if info is None:
-        return list(TOP_FLAGS)
-    return [*operation_flags(info, describe(info.params_cls)), *TOP_FLAGS]
-
-
-def _unrecognized(extra: list[str], info: OperationInfo | None, where: str) -> tuple[str, str]:
+def _unrecognized(
+    extra: list[str], info: OperationInfo | None, where: str, valid: Sequence[str]
+) -> tuple[str, str]:
     """The message and hint for words the parser did not take. Any of them may be a value (a
     password), so only the first unknown `--flag` is named (before its `=`), with the close
-    flag; a word after it, a bare word and a `-x` word are counted, never shown."""
+    flag of `valid`; a word after it, a bare word and a `-x` word are counted, never shown."""
     first = next((x for x in extra if x.startswith("-")), "")
     shown = first.split("=", 1)[0] if first.startswith("--") else ""
     hidden = len(extra) - (1 if shown else 0)
@@ -102,9 +132,11 @@ def _unrecognized(extra: list[str], info: OperationInfo | None, where: str) -> t
     else:
         may = "they may be values" if hidden != 1 else "it may be a value"
         message = f"{words} it does not take (not shown: {may})"
+    if shown == VERSION and where != "toft":
+        return message, f"`{VERSION}` goes right after toft: toft {VERSION}"
     near = []
     if shown:
-        near = difflib.get_close_matches(shown.replace("_", "-"), _valid_flags(info), n=1)
+        near = difflib.get_close_matches(shown.replace("_", "-"), valid, n=1)
     hint = f"Run: {where} --help"
     if not shown and all(not x.startswith("-") for x in extra) and _takes_words(info):
         hint = f"Positional words go together, before the flags. {hint}"
@@ -117,20 +149,26 @@ def _takes_words(info: OperationInfo | None) -> bool:
     return any(f.positional and list_type(f.type) is not None for f in fields)
 
 
-def _globals(parser: argparse.ArgumentParser, *, top: bool) -> None:
-    """The global flags (`flags.GLOBALS`), which every command takes before or after it."""
+def _globals(
+    parser: argparse.ArgumentParser, *, top: bool, shown: Iterable[GlobalFlag] = GLOBALS
+) -> None:
+    """The global flags (`flags.GLOBALS`), which every command takes before or after it. Only
+    those `shown` are in its help: a tenant command takes --tenant and --environment only to
+    warn that they do nothing there (TENANT_FLAG_IGNORED)."""
+    shown = list(shown)
     for g in GLOBALS:
         # below the top level, SUPPRESS keeps a subcommand from resetting the top-level value
         default = (None if g.takes_value else False) if top else argparse.SUPPRESS
         action = "store" if g.takes_value else "store_true"
-        parser.add_argument(g.spelled, action=action, default=default, help=g.help)
+        help_ = g.help if g in shown else argparse.SUPPRESS
+        parser.add_argument(g.spelled, action=action, default=default, help=help_)
 
 
 def _field_help(f: FieldInfo) -> str:
     text = f.help or ""
     if f.secret:
         text += " (secret: pass - to type it hidden)"
-    if f.required and not f.positional:
+    if f.required:
         text += " (required)"
     elif not f.required and f.default not in (None, (), [], {}):  # empty says nothing
         text += f" (default: {f.default})"
@@ -155,7 +193,10 @@ def _add_field(p: argparse.ArgumentParser, f: FieldInfo) -> None:
     many = list_type(f.type) is not None or _takes_pairs(f)
     if f.positional:
         nargs = "*" if many else "?"
-        p.add_argument(dest, nargs=nargs, default=argparse.SUPPRESS, metavar=flag(f), help=help_)
+        action = p.add_argument(
+            dest, nargs=nargs, default=argparse.SUPPRESS, metavar=flag(f), help=help_
+        )
+        action.toft_required = f.required  # type: ignore[attr-defined]  # usage shows it bare
     elif is_bool(f):
         p.add_argument(
             flag(f),
@@ -181,129 +222,24 @@ def _add_field(p: argparse.ArgumentParser, f: FieldInfo) -> None:
 
 def build_parser(ops: list[OperationInfo]) -> Parser:
     parser = Parser(prog="toft", description="toft: a personal data engineering workbench.")
-    parser.add_argument("--version", action="store_true", help="print toft's version and exit")
+    parser.add_argument(VERSION, action="store_true", help="print toft's version and exit")
     _globals(parser, top=True)
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
     for group, members in sorted(command_groups(ops).items()):
         gp = sub.add_parser(group, help=", ".join(sorted(members)))
         gp.set_defaults(group_parser=gp)
-        _globals(gp, top=False)
+        _globals(gp, top=False, shown=globals_of(members.values()))
         opsub = gp.add_subparsers(dest="op", metavar="OPERATION")
         for name, info in sorted(members.items()):
             dashed = [name.replace("_", "-")] if "_" in name else []  # `fetch-many` works too
             op = opsub.add_parser(name, aliases=dashed, help=info.help, description=info.help)
             op.set_defaults(info=info)
-            _globals(op, top=False)
+            _globals(op, top=False, shown=globals_of([info]))
             for f in describe(info.params_cls):
                 _add_field(op, f)
     comp = sub.add_parser(COMPLETION, help="print a shell completion script")
     comp.add_argument("shell", choices=SHELLS)
     return parser
-
-
-# -- what a terminal asks for ------------------------------------------------------------------
-
-
-def _interactive() -> bool:
-    return sys.stdin.isatty() and sys.stdout.isatty()
-
-
-def _prompt(f: FieldInfo, finder: NameFinder) -> str | None:
-    """Ask for one missing value until it fits (twice for a `confirm` field); choices and
-    known names are numbered. Enter (or end of input) skips: the operation then reports a
-    required value missing, and an optional one (`ask`) is left out. A secret is typed
-    hidden and never shown back."""
-    options = values(f, finder)
-    for i, o in enumerate(options, 1):
-        print(f"  {i}) {o}")
-    label = f.name + (f" ({f.help.rstrip('.')})" if f.help else "")
-    label += ("" if f.required else " [Enter for none]") + ": "
-
-    def ask() -> str | None:
-        while True:
-            try:
-                answer = _read(f, label)
-            except EOFError:
-                return None
-            if not answer:
-                return None
-            if options and answer.isdigit() and 1 <= int(answer) <= len(options):
-                return options[int(answer) - 1]
-            if f.choices and answer not in options:
-                print(f"  pick 1-{len(options)} or one of: {', '.join(options)}")
-                continue
-            problem = None if f.secret else cli_mismatch(answer, f.type)
-            if problem is None:
-                return answer
-            print(f"  {problem}, got {answer!r}; try again")  # never for a secret
-
-    return _confirmed(f, ask)
-
-
-def _read(f: FieldInfo, label: str) -> str:
-    """One answer from the terminal: hidden for a secret."""
-    return getpass.getpass(label) if f.secret else input(label).strip()
-
-
-def _confirmed(f: FieldInfo, ask: Callable[[], str | None]) -> str | None:
-    """`ask()`'s answer; for a `confirm` field, typed again and compared (a typo in a
-    passphrase that seals an export can't be undone). A mismatch asks for both again, at
-    most CONFIRM_TRIES times, then CONFIRM_MISMATCH. No answer (Enter) needs no second."""
-    for _ in range(CONFIRM_TRIES):
-        answer = ask()
-        if not f.confirm or not answer:
-            return answer
-        try:
-            again = _read(f, f"{f.name} (again): ")
-        except EOFError:
-            again = None
-        if again == answer:
-            return answer
-        print(f"  the two {f.name}s did not match; type it again")  # never the values
-    raise HandlerError(
-        ErrorCategory.INVALID_INPUT,
-        "CONFIRM_MISMATCH",
-        f"`{f.name}` and its second typing differed {CONFIRM_TRIES} times",
-        f"Run the command again and type the same {f.name} twice; nothing was done.",
-    )
-
-
-def _read_secrets(raw: dict, fields: list[FieldInfo]) -> dict:
-    """`--password -`: type the secret hidden (a terminal) or read one line from stdin."""
-    used = False
-    for f in fields:
-        if not (f.secret and raw.get(f.name) == "-"):
-            continue
-        if sys.stdin.isatty():  # a pipe gives one line: only a terminal is asked twice
-            raw[f.name] = _confirmed(f, lambda f=f: getpass.getpass(f"{f.name}: "))
-            continue
-        if used:
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "STDIN_USED",
-                f"`{flag(f)}`: stdin already gave another secret",
-                "Read only one secret from stdin; type the others in a terminal.",
-            )
-        used = True
-        line = sys.stdin.readline()
-        if not line:
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "STDIN_EMPTY",
-                f"`{flag(f)}`: nothing to read on stdin",
-                f"Pipe the secret in, e.g. `... {flag(f)} - < file`.",
-            )
-        raw[f.name] = line.rstrip("\r\n")
-    return raw
-
-
-def _ask_missing(raw: dict, fields: list[FieldInfo], finder: NameFinder) -> None:
-    """Ask for each required field not given, and each optional one marked `ask`."""
-    for f in fields:
-        if (f.required or f.ask) and f.name not in raw:
-            answer = _prompt(f, finder)
-            if answer is not None:
-                raw[f.name] = answer
 
 
 # -- running a command -----------------------------------------------------------------------
@@ -326,8 +262,49 @@ def _escape_what_cannot_be_shown() -> None:
             stream.reconfigure(errors="backslashreplace")
 
 
-def _raise_on_sigterm(signum: int, frame: object) -> None:
-    raise SystemExit(128 + signum)
+def _unix_lines() -> None:
+    """Lines end in `\\n` alone, on Windows too: what a shell reads (Git Bash would keep a
+    `\\r` in each completion, and in each line of a script it evaluates)."""
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(newline="\n")
+
+
+def _raise_on_sigterm(signum: int, frame: object) -> NoReturn:
+    raise Terminated
+
+
+def _wants_json(argv: Sequence[str]) -> bool:
+    """Whether --json is among `argv` as the parser reads the global flags (never a value
+    that spells it, a word after `--`, or `--js`): for an error found before a command's own
+    flags are read."""
+    pre = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
+    for g in GLOBALS:
+        pre.add_argument(g.spelled, action="store" if g.takes_value else "store_true")
+    try:
+        return bool(getattr(pre.parse_known_args(list(argv))[0], JSON.name))
+    except argparse.ArgumentError:
+        return False
+
+
+def _stopped(exc: KeyboardInterrupt | Terminated, operation: str, *, as_json: bool) -> int:
+    """Ctrl-C (exit 130) or SIGTERM (exit 143): `interrupted` or `terminated` on stderr, or
+    with --json the result contract of the run it stopped (or of none: a prompt, say)."""
+    terminated = isinstance(exc, Terminated)
+    code = EXIT_TERMINATED if terminated else EXIT_INTERRUPTED
+    if not as_json:
+        print("terminated" if terminated else "interrupted", file=sys.stderr)
+        return code
+    run_id = cancelled_run(exc)
+    error = HandlerError(
+        ErrorCategory.EXTERNAL,
+        "INTERRUPTED",
+        f"stopped by {'SIGTERM' if terminated else 'Ctrl-C'} before it finished",
+        "The run was cancelled part way: run the command again."
+        if run_id
+        else "Nothing ran: run the command again.",
+    )
+    render(failed_result(operation, error, run_id=run_id), as_json=True)
+    return code
 
 
 def _flags_ignored(args: argparse.Namespace) -> Issue | None:
@@ -358,7 +335,7 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
     finder: NameFinder | None = None
     try:
         try:
-            raw = _read_secrets(raw, fields)
+            raw = read_secrets(raw, fields)
             runner = _runner(info, args)
             # the command's own runner lists names too; a tenant command has no session
             own = LazyRunner(given=runner)
@@ -366,8 +343,8 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
                 finder = NameFinder(modules.MODULES, ops, in_tenant=own)
             else:
                 finder = NameFinder(modules.MODULES, ops, in_tenant=LazyRunner(), tenantless=own)
-            if not args.json and _interactive():
-                _ask_missing(raw, fields, finder)
+            if not args.json and interactive():
+                ask_missing(raw, fields, finder)
         except HandlerError as exc:
             return render(failed_result(info.name, exc), as_json=args.json, fields=fields)
         result = runner.dispatch(info.name, from_cli=True, **raw)
@@ -385,52 +362,67 @@ def _with_warning(result: ExecutionResult, warning: Issue) -> ExecutionResult:
     return dataclasses.replace(result, warnings=(warning, *result.warnings))
 
 
+def _complete(words: list[str]) -> int:
+    """`toft _complete WORDS...`: one candidate a line. A module that breaks a rule offers
+    nothing (the command itself says why); a bug is one line on stderr, which the scripts
+    drop, naming where it happened but never its message (it may hold what was typed)."""
+    _unix_lines()
+    words = [w if w != '""' else "" for w in words]  # PowerShell passes '' as ""
+    try:
+        offered = complete(words, operations(), modules.MODULES)
+    except HandlerError:
+        offered = []
+    except Exception as exc:  # the boundary: Tab must never print a traceback
+        frame = traceback.extract_tb(exc.__traceback__)[-1]
+        where = f"{Path(frame.filename).name}:{frame.lineno}"
+        print(f"toft _complete: {type(exc).__name__} at {where}", file=sys.stderr)
+        return EXIT_OTHER
+    print("\n".join(offered))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     _escape_what_cannot_be_shown()
     if argv[:1] == ["_complete"]:
-        words = [w if w != '""' else "" for w in argv[1:]]  # PowerShell passes '' as ""
-        try:
-            offered = complete(words, operations(), modules.MODULES)
-        except HandlerError:  # a broken module: Tab offers nothing, the command says why
-            offered = []
-        print("\n".join(offered))
-        return 0
-    as_json = "--json" in argv
+        return _complete(argv[1:])
+    as_json, operation = _wants_json(argv), "toft"
     on_main = threading.current_thread() is threading.main_thread()  # signal needs it
     previous = signal.signal(signal.SIGTERM, _raise_on_sigterm) if on_main else None
     try:
         try:
             ops = operations()
         except HandlerError as exc:  # a module that breaks a rule: its fix, not a traceback
-            return render(failed_result("toft", exc), as_json=as_json, fields=[])
+            return render(failed_result("toft", exc), as_json=as_json)
         parser = build_parser(ops)
         try:
             args, extra = parser.parse_known_args(argv)
             if extra:
-                _unknown_args(args, extra)
+                _unknown_args(args, extra, ops)
         except ArgError as exc:
             error = _invalid_args(exc.message, exc.hint)
-            return render(failed_result("toft", error), as_json=as_json, fields=[])
+            return render(failed_result("toft", error), as_json=as_json)
+        as_json = args.json
         if args.version:
             print(f"toft {toft.__version__}")
             return 0
         if args.command is None:
-            if args.json:
+            if as_json:
                 return _usage("toft", "Run: toft --help", as_json=True, help_of=parser)
             parser.print_help()
             return 0
         if args.command == COMPLETION:
+            _unix_lines()
             print(SCRIPTS[args.shell], end="")
             return 0
         info: OperationInfo | None = getattr(args, "info", None)
         if info is None:
             hint = f"Run: toft {args.command} --help"
-            return _usage(args.command, hint, as_json=args.json, help_of=args.group_parser)
+            return _usage(args.command, hint, as_json=as_json, help_of=args.group_parser)
+        operation = info.name
         return _run(args, info, ops)
-    except KeyboardInterrupt:
-        print("interrupted", file=sys.stderr)
-        return EXIT_INTERRUPTED
+    except (KeyboardInterrupt, Terminated) as exc:
+        return _stopped(exc, operation, as_json=as_json)
     finally:
         if on_main:
             signal.signal(signal.SIGTERM, previous)

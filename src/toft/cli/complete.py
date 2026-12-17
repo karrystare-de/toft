@@ -1,12 +1,13 @@
 """Shell completion: `toft completion SHELL` prints a script that calls the hidden
 `toft _complete WORDS...` (the words after `toft`, the last one being completed). Names come
 from the operation each `complete` type's module lists them with (`ModuleSpec.names`),
-dispatched with no run recorded."""
+dispatched with no run recorded. A name list that cannot run (no tenant, say) offers no
+names."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from toft.api import command_groups
@@ -72,7 +73,7 @@ class LazyRunner:
 
     open: Callable[[], Runner] | None = None
     given: Runner | None = None
-    _opened: Runner | None = None
+    _opened: Runner | None = field(default=None, init=False, repr=False)
 
     def get(self) -> Runner | None:
         if self.given is not None:
@@ -157,16 +158,14 @@ def _join_equals(words: list[str]) -> list[str]:
 
 
 def candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) -> list[str]:
-    """What Tab offers for the last of `words`. Never raises: a failure offers nothing."""
+    """What Tab offers for the last of `words`. A name list that cannot run offers no names;
+    anything else is a bug, which `toft _complete` reports in one quiet line."""
     words = _join_equals(words)
     cur = words[-1] if words else ""
     if cur.startswith("--") and "=" in cur:  # zsh / PowerShell keep `--mode=lo` whole
         name, _, part = cur.partition("=")
         return [f"{name}={c}" for c in candidates([*words[:-1], name, part], ops, finder)]
-    try:
-        return [c for c in _candidates(words, ops, finder) if c.startswith(cur)]
-    except Exception:  # Tab must never print a traceback
-        return []
+    return [c for c in _candidates(words, ops, finder) if c.startswith(cur)]
 
 
 def typed_tenant(words: list[str]) -> str | None:

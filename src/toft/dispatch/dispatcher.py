@@ -32,6 +32,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import logging
 import re
@@ -350,6 +351,9 @@ class Dispatcher:
         except BaseException as exc:  # Ctrl-C, SIGTERM: the run did not finish
             reason = type(exc).__name__
             self._record("cancelled", lambda: self._store.cancelled(run_id, reason))
+            # each level names its run on the way out, so the outermost run's id is left
+            with contextlib.suppress(AttributeError):
+                exc.toft_run_id = run_id  # type: ignore[attr-defined]
             raise
         finally:
             self._runs.reset(token)
@@ -689,10 +693,18 @@ def _unexpected(run_id: str, operation: str, exc: BaseException) -> Issue:
     )
 
 
-def failed_result(operation: str, error: HandlerError) -> ExecutionResult:
+def failed_result(
+    operation: str, error: HandlerError, *, run_id: str | None = None
+) -> ExecutionResult:
     """The result of a call refused before it ran: failed with `error`, under a new run id
-    (nothing was recorded under it)."""
-    return _failed(new_id(), operation, error)
+    (nothing was recorded under it), or the `run_id` of a run that was stopped."""
+    return _failed(run_id or new_id(), operation, error)
+
+
+def cancelled_run(exc: BaseException) -> str | None:
+    """The id of the outermost run `exc` (Ctrl-C, SIGTERM) stopped, as recorded `cancelled`;
+    None when it stopped no run (it came before one started)."""
+    return getattr(exc, "toft_run_id", None)
 
 
 def _failed(run_id: str, operation: str, exc: HandlerError) -> ExecutionResult:

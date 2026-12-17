@@ -9,7 +9,9 @@ toft [--tenant T] [--environment E] [--json] <module> <operation> [--field value
 
 | File | What it does |
 |---|---|
-| `main.py` | `main()`: builds the parser from `Dispatcher.operations()`, asks for what is missing, runs the command, closes its session. |
+| `main.py` | `main()`: builds the parser from `Dispatcher.operations()`, runs the command, closes its session, and reports Ctrl-C and SIGTERM. |
+| `flags.py` | How the CLI spells things: the global flags (one table the parser, the hints and completion read), a field as `--flag` or `NAME`, and the flags each operation takes. |
+| `prompts.py` | What a terminal asks for, a secret given as `-`, and whether stdin is a terminal at all. |
 | `render.py` | What is printed: a short table or `key: value` lines, the result contract with `--json`, each warning and error with its hint, and the exit code. |
 | `complete.py` | `toft completion SHELL` and the hidden `toft _complete WORDS...`. |
 
@@ -28,30 +30,38 @@ toft --help                    # every command group and its operations
   works as well as the operation's own (`fetch-many`, `fetch_many`). Hidden and child-only
   operations are not offered.
 - **Fields.** A field is `--name value` (`display_name` is `--display-name`); a positional
-  one is a bare word (`NAME`). A `bool` field is `--dry-run` / `--no-dry-run`. A `Literal`
-  field lists its choices in `--help` and completes them on Tab.
+  one is a bare word (`NAME`; usage shows a required one bare, an optional one as `[NAME]`,
+  and `--help` marks each required field `(required)`). A `bool` field is `--dry-run` /
+  `--no-dry-run`. A `Literal` field lists its choices in `--help` and completes them on Tab.
+  A flag is typed whole: `--colo` is no `--color` (a typo must not run a command), and gets
+  "Did you mean `--color`?".
 - **Several values.** A tuple or list field takes one word each when it is positional, a
   repeated flag (`--kit a --kit b`), or one JSON list (`--kit '["a", "b"]'`). A mapping
   field with text keys takes `--settings KEY=VALUE` once per key, each VALUE read as JSON
   only when it reads back the same (`1521`, `true` and `[1,2]` do; `3.10`, `01` and `True`
   stay text), or one JSON object (`--settings '{"host": "db1"}'`).
 - **Global flags** go anywhere: `--tenant` (default: `TOFT_TENANT`, else the only employer
-  tenant), `--environment` and `--json`. The tenant commands need no tenant: `--tenant` and
-  `--environment` have no effect there, and a `TENANT_FLAG_IGNORED` warning says so.
+  tenant), `--environment` and `--json`. The tenant commands need no tenant: their help and
+  completion leave `--tenant` and `--environment` out, and given anyway they have no effect
+  there, which a `TENANT_FLAG_IGNORED` warning says. `--version` goes right after `toft`.
+- **`TOFT_TENANT`** holds the tenant commands to its tenant and personal: `toft tenant list`
+  shows those two, and naming another is `TENANT_LOCKED` (unset `TOFT_TENANT` for the rest).
 - **One short session per command.** Each command runs in a session of its own that records
   nothing of itself (no token, never resumed, not in `toft sessions list`), and closes it
-  when it ends, on Ctrl-C (exit 130) and SIGTERM too. The tenant commands run on a
-  Dispatcher with no tenant.
+  when it ends, on Ctrl-C (exit 130) and SIGTERM (exit 143) too. The tenant commands run on
+  a Dispatcher with no tenant.
 
 ## Output and exit codes
 
 Plain output is a short table (a report that is one list of records) or `key: value` lines,
 never a raw dict: `None` is `-`, a bool is `yes`/`no`, a long cell is cut. Control
 characters in a value show as escapes, so a value cannot break the table or recolor the
-terminal; a character the output's code page lacks (a Windows pipe) shows as `☃`.
+terminal; a character the output's code page lacks (a Windows pipe) shows as its escape:
+`☃` as `\u2603`.
 
 `--json` prints the result contract (`ExecutionResult.to_dict()`) and nothing else on
-stdout, for scripts:
+stdout, for scripts. A params error names the flags there too (`--n`, not `n`), as the plain
+output does:
 
 ```sh
 toft --json tenant show acme
@@ -73,6 +83,11 @@ hint: Tenants: acme, personal.
 | 5 | A partial result (its report and warnings are printed), or findings. |
 | 1 | Anything else. |
 | 130 | Interrupted (Ctrl-C). |
+| 143 | Terminated (SIGTERM). |
+
+Stopped by Ctrl-C or SIGTERM, `toft` prints `interrupted` or `terminated` on stderr; with
+`--json` it prints the result contract of the stopped run instead (its run id, failed with
+`INTERRUPTED`), or of none when nothing had started (Ctrl-C at a prompt).
 
 An unknown command gets "Did you mean" with the closest name. An unknown flag gets the
 closest valid flag; nothing typed after a flag is ever shown back, since it may be a
@@ -86,7 +101,8 @@ hint: Did you mean `--display-name`? Run: toft tenant create --help
 
 ## Asked for in a terminal
 
-When stdin and stdout are a terminal and `--json` is not given, `toft` asks for:
+When stdin and stdout are a terminal and `--json` is not given, `toft` asks for what follows.
+On Windows a terminal is a console: `< NUL` is none, though Python calls it a tty.
 
 - each required param left out. A `Literal`'s choices and the known names of a field's
   `complete` type (`toft tenant show` lists the tenants) are numbered: type the number or
@@ -103,8 +119,10 @@ flag (`Pass `--n` (int).`).
 
 A secret can also be given as `-`: in a terminal it is then typed hidden (twice for a
 `confirm` field), from a pipe it is the first line of stdin (`... --password - < file`).
-A pipe gives one secret only (`STDIN_USED`); an empty one is `STDIN_EMPTY`. Pass a secret
-that way, never as its value: a value on the command line stays in the shell's history.
+A pipe gives one secret only (`STDIN_USED`); an empty one is `STDIN_EMPTY`. The line is read
+as UTF-8 whatever the console's code page (a UTF-8 BOM is dropped); bytes that are no UTF-8
+are `STDIN_NOT_UTF8`, never shown. Pass a secret that way, never as its value: a value on the
+command line stays in the shell's history.
 
 ## `@last`
 
@@ -115,6 +133,10 @@ type, found at the call's own level. The artifacts module fills `@last` (ticket 
 (`s.<module>.<operation>(name="@last")`).
 
 ## Shell completion
+
+The script calls `toft` by name, so `toft` must be on `PATH`: activate the project's
+environment first (`source .venv/bin/activate`; `source .venv/Scripts/activate` in Git Bash;
+`.venv\Scripts\Activate.ps1` in PowerShell).
 
 ```sh
 eval "$(toft completion bash)"                          # in ~/.bashrc
@@ -127,7 +149,10 @@ of each field's `complete` type (`--tenant` offers the active tenants), and offe
 where it is filled. A module lists the names of a type with `ModuleSpec.names`
 (`NameSource("tenant.list", key="tenants")`, see the dispatch README); completion dispatches
 that operation in a session that records no run and nothing of itself, and opens one only
-when a name list needs a tenant. Completion never prints an error: a failure offers nothing.
+when a name list needs a tenant. A name list that cannot run (no tenant yet, say) offers no
+names. Completion never prints a traceback: a bug is one line on stderr, `toft _complete:
+RuntimeError at complete.py:212`, which the scripts drop, and exit 1. Its lines end in `\n`
+alone on every OS, so Git Bash keeps no `\r` in a candidate.
 
 ## Errors of its own
 
@@ -137,4 +162,6 @@ when a name list needs a tenant. Completion never prints an error: a failure off
 | `CONFIRM_MISMATCH` | A `confirm` field typed differently three times; nothing was done. |
 | `STDIN_USED` | A second secret given as `-` from a pipe. |
 | `STDIN_EMPTY` | A secret given as `-` from an empty pipe. |
+| `STDIN_NOT_UTF8` | A secret given as `-` from a pipe whose line is not UTF-8. |
+| `INTERRUPTED` | (`--json` only) The command was stopped by Ctrl-C or SIGTERM. |
 | `TENANT_FLAG_IGNORED` | (warning) `--tenant` or `--environment` given to a tenant command. |

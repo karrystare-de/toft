@@ -24,7 +24,8 @@ EXIT = {
 }
 EXIT_PARTIAL = 5  # a partial result, or findings
 EXIT_OTHER = 1
-EXIT_INTERRUPTED = 130  # Ctrl-C, as a shell says it
+EXIT_INTERRUPTED = 130  # Ctrl-C, as a shell says it (128 + SIGINT)
+EXIT_TERMINATED = 143  # SIGTERM: 128 + 15
 
 
 def exit_code(result: ExecutionResult) -> int:

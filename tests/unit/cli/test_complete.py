@@ -4,14 +4,17 @@ known names, records no run and sweeps nothing."""
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
 from toft import modules
 from toft.core.config import ModuleConfig
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import ModuleSpec, Shortcut
 
 from .conftest import DEMO, fill_shortcut
@@ -52,6 +55,13 @@ def test_an_operation_offers_its_flags_and_a_literal_s_choices(complete):
     assert complete("demo", "say", "hi", "--color", "r") == ["red"]
     assert complete("demo", "install", "--dry") == ["--dry-run"]
     assert complete("demo", "install", "--no-") == ["--no-dry-run"]
+
+
+def test_a_tenant_command_offers_no_tenant_flags(complete):
+    flags = complete("tenant", "show", "--")
+    assert "--json" in flags and "--help" in flags
+    assert "--tenant" not in flags and "--environment" not in flags
+    assert "--tenant" in complete("demo", "rows", "--")
 
 
 def test_a_flag_typed_with_equals_completes_as_each_shell_sends_it(complete):
@@ -106,14 +116,40 @@ def test_completion_records_no_run_and_writes_nothing(acme, complete, monkeypatc
     assert sorted(p.relative_to(home).as_posix() for p in home.rglob("*")) == before
 
 
-def test_completion_never_prints_a_traceback(complete, monkeypatch):
+def test_a_name_list_that_cannot_run_offers_nothing(acme, complete, monkeypatch):
+    from toft.cli import complete as completion
+
+    def no_tenant(*args, **kwargs):
+        raise HandlerError(ErrorCategory.NOT_FOUND, "TENANT_NOT_FOUND", "no tenant", "Make one.")
+
+    monkeypatch.setattr(completion, "Session", no_tenant)
+    assert complete("demo", "say", "--table", "") == []
+
+
+def test_a_bug_in_completion_is_one_quiet_line_never_a_traceback(run, monkeypatch):
     from toft.cli import complete as completion
 
     def broken(*args, **kwargs):
-        raise RuntimeError("boom")
+        raise RuntimeError("boom S3CRET")
 
     monkeypatch.setattr(completion, "_candidates", broken)
-    assert complete("demo", "") == []
+    code, out, err = run("_complete", "demo", "")
+    assert code == 1 and out == "" and "Traceback" not in err
+    assert err.startswith("toft _complete: RuntimeError at ") and "S3CRET" not in err
+    assert len(err.splitlines()) == 1  # the scripts send it to /dev/null
+
+
+def cli_output(*argv: str) -> bytes:
+    """What `toft ARGV...` prints, as bytes: the CLI run in a new process."""
+    cli = "import sys; from toft.cli import main; sys.exit(main())"
+    done = subprocess.run([sys.executable, "-c", cli, *argv], capture_output=True, check=True)
+    return done.stdout
+
+
+def test_completion_prints_unix_line_ends_on_every_os():
+    assert cli_output("_complete", "tenant", "") == b"archive\ncreate\nlist\nshow\nunarchive\n"
+    for shell in ("bash", "zsh"):
+        assert b"\r" not in cli_output("completion", shell)
 
 
 @pytest.mark.parametrize(
@@ -134,8 +170,26 @@ def test_an_unknown_shell_names_the_ones_there_are(run):
     assert code == 2 and "bash" in err and "powershell" in err
 
 
-# Windows "bash" is the WSL launcher, not a POSIX bash for the completion script.
-@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash"), reason="needs POSIX bash")
+def posix_bash() -> str | None:
+    """A POSIX bash: on Windows, Git's (`bash` in System32 is the WSL launcher)."""
+    found = shutil.which("bash")
+    if sys.platform != "win32":
+        return found
+    if found and "system32" not in found.lower():
+        return found
+    git = shutil.which("git")
+    for root in Path(git).parents if git else ():
+        for bash in (root / "bin" / "bash.exe", root / "usr" / "bin" / "bash.exe"):
+            if bash.is_file():
+                return str(bash)
+    return None
+
+
+BASH = posix_bash()
+needs_bash = pytest.mark.skipif(BASH is None, reason="needs a POSIX bash (Git's, on Windows)")
+
+
+@needs_bash
 def test_the_bash_script_passes_each_word(run):
     script = run("completion", "bash")[1]
     probe = (
@@ -143,5 +197,23 @@ def test_the_bash_script_passes_each_word(run):
         + 'toft() { shift; for w in "$@"; do echo "[$w]"; done; }\n'
         + 'COMP_WORDS=(toft tenant ""); COMP_CWORD=2; _toft; printf "%s|" "${COMPREPLY[@]}"\n'
     )
-    out = subprocess.run(["bash", "-c", probe], capture_output=True, text=True).stdout
+    out = subprocess.run([BASH, "-c", probe], capture_output=True, text=True).stdout
     assert out == "[tenant]|[]|"
+
+
+@needs_bash
+def test_the_bash_script_completes_through_the_real_cli(run):
+    """The script, the CLI and the shell together: each candidate arrives whole (no `\\r`)."""
+    script = run("completion", "bash")[1]
+    probe = (
+        script
+        + 'toft() { "$TOFT_PY" -c "$TOFT_CLI" "$@"; }\n'
+        + 'COMP_WORDS=(toft tenant ""); COMP_CWORD=2; _toft; printf "[%s]" "${COMPREPLY[@]}"\n'
+    )
+    env = {
+        **os.environ,
+        "TOFT_PY": Path(sys.executable).as_posix(),
+        "TOFT_CLI": "import sys; from toft.cli import main; sys.exit(main())",
+    }
+    out = subprocess.run([BASH, "-c", probe], capture_output=True, env=env).stdout
+    assert out == b"[archive][create][list][show][unarchive]"

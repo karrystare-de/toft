@@ -9,6 +9,7 @@ from toft.dispatch.dispatcher import (
     Dispatcher,
     NullRunStore,
     RunStore,
+    cancelled_run,
     failed_result,
     tenant_archived,
 )
@@ -53,6 +54,7 @@ __all__ = [
     "Shortcut",
     "Tenant",
     "call_of",
+    "cancelled_run",
     "failed_result",
     "platform_owners",
     "tenant_archived",

@@ -38,7 +38,7 @@ def test_an_operation_s_help_shows_every_field_s_help(capsys):
     assert e.value.code == 0
     out = " ".join(capsys.readouterr().out.split())
     assert "Echo text back." in out
-    for word in ("TEXT", "Text to echo.", "--color {red,blue}", "Ink color. (required)"):
+    for word in ("TEXT", "Text to echo. (required)", "--color {red,blue}", "Ink color. (required)"):
         assert word in out
     assert "How often. (default: 1)" in out and "--display-name" in out and "Shown name." in out
     assert "--text" not in out  # positional
@@ -57,6 +57,29 @@ def test_toft_help_lists_every_group_and_operation(capsys):
         main(["tenant", "--help"])
     out = " ".join(capsys.readouterr().out.split())
     assert "create Create a tenant with its folders" in out and "unarchive" in out
+
+
+def test_a_required_positional_shows_bare_in_usage_an_optional_one_in_brackets(capsys):
+    with pytest.raises(SystemExit):
+        main(["demo", "say", "--help"])
+    usage = " ".join(capsys.readouterr().out.split("\n\n")[0].split())
+    assert " TEXT" in usage and "[TEXT]" not in usage
+    with pytest.raises(SystemExit):
+        main(["demo", "install", "--help"])
+    usage = " ".join(capsys.readouterr().out.split("\n\n")[0].split())
+    assert " NAME" in usage and "[NAME]" not in usage and "[FEATURES ...]" in usage
+
+
+def test_the_tenant_commands_help_leaves_the_tenant_flags_out(capsys):
+    for argv in (["tenant", "list", "--help"], ["tenant", "--help"]):
+        with pytest.raises(SystemExit):
+            main(argv)
+        out = capsys.readouterr().out
+        assert "--json" in out and "--tenant" not in out and "--environment" not in out
+    with pytest.raises(SystemExit):
+        main(["demo", "say", "--help"])
+    out = capsys.readouterr().out
+    assert "--tenant" in out and "--environment" in out
 
 
 def test_toft_alone_prints_its_help(run):
@@ -116,10 +139,19 @@ def test_a_tenant_command_ignores_the_tenant_and_environment_flags_and_says_so(a
     assert "warning TENANT_FLAG_IGNORED: --tenant and --environment have no effect" in err
 
 
-def test_a_tenant_command_ignores_a_tenant_set_in_toft_tenant(monkeypatch, run):
-    monkeypatch.setenv("TOFT_TENANT", "demo")
-    code, _, err = run("tenant", "create", "demo")
-    assert code == 0, err
+def test_toft_tenant_holds_the_tenant_commands_to_that_tenant_and_personal(acme, run, monkeypatch):
+    run("tenant", "create", "beta")
+    monkeypatch.setenv("TOFT_TENANT", "acme")
+    code, out, _ = run("tenant", "list", "--json")
+    names = [t["name"] for t in json.loads(out)["report"]["tenants"]]
+    assert code == 0 and names == ["personal", "acme"]
+    assert run("tenant", "show", "acme")[0] == 0 and run("tenant", "show", "personal")[0] == 0
+    for argv in (["show", "beta"], ["archive", "beta"], ["create", "gamma"], ["show", "nope"]):
+        code, out, err = run("tenant", *argv)
+        assert code == 4 and "error TENANT_LOCKED" in err, argv
+        assert "unset TOFT_TENANT" in err and "beta" not in err.replace(argv[-1], "")
+    code, _, err = run("tenant", "create", "acme")  # the tenant it names is no other
+    assert code == 1 and "TENANT_EXISTS" in err
 
 
 def test_tenant_required_and_not_found_say_which_tenants_there_are(acme, run):
@@ -204,6 +236,16 @@ def test_a_params_error_names_flags_not_field_names(acme, run, no_tty):
     assert "--color" in err and "TEXT" in err and "`color`" not in err
 
 
+def test_json_names_flags_as_the_plain_output_does(acme, run, no_tty):
+    code, out, _ = run("demo", "count", "--json")
+    error = json.loads(out)["errors"][0]
+    said = error["message"] + error["hint"]
+    assert code == 2 and error["code"] == "INVALID_PARAMS" and "`--n`" in said
+    code, out, _ = run("demo", "say", "--json")
+    said = json.dumps(json.loads(out)["errors"])
+    assert "--color" in said and "TEXT" in said and "`color`" not in said
+
+
 def test_json_without_a_command_is_invalid_args_with_how_to_get_help(run):
     for argv in (["--json"], ["--json", "tenant"]):
         code, out, _ = run(*argv)
@@ -226,6 +268,32 @@ def test_an_unknown_module_or_operation_gets_did_you_mean(run):
     assert code == 2 and json.loads(out)["errors"][0]["category"] == "INVALID_INPUT"
     code, _, err = run("tenant", "lst")
     assert code == 2 and "Did you mean `list`?" in err
+
+
+def test_a_flag_is_never_abbreviated(acme, run):
+    code, _, err = run("demo", "say", "hi", "--colo", "red")
+    assert code == 2 and "unknown flag `--colo`" in err and "Did you mean `--color`?" in err
+    code, out, err = run("--js", "demo", "rows")
+    assert code == 2 and out == "" and "unknown flag `--js`" in err  # no JSON either
+    code, out, err = run("demo", "rows", "--js")
+    assert code == 2 and out == "" and "unknown flag `--js`" in err
+
+
+def test_json_is_the_flag_parsed_not_a_word_that_spells_it(acme, run):
+    code, out, err = run("demo", "say", "--bogus", "--", "--json")
+    assert code == 2 and out == "" and "unknown flag `--bogus`" in err
+
+
+def test_version_after_a_command_says_where_it_goes(acme, run):
+    for argv in (["tenant", "list"], ["demo", "rows"]):
+        code, _, err = run(*argv, "--version")
+        assert code == 2 and "unknown flag `--version`" in err
+        assert "Did you mean `--version`?" not in err and "toft --version" in err
+
+
+def test_a_tenant_command_suggests_no_tenant_flag(run):
+    code, _, err = run("tenant", "list", "--tenat", "x")
+    assert code == 2 and "--tenant`?" not in err
 
 
 def test_an_unknown_flag_gets_the_closest_valid_flag(acme, run):
@@ -347,6 +415,38 @@ def test_ctrl_c_while_a_call_runs_closes_the_session_and_exits_130(acme, run, in
         code, _, err = run("demo", "say", "hi", "--color", "red")
     assert code == 130 and "interrupted" in err
     assert any(d.tenant is not None for d in interrupted)
+
+
+def test_ctrl_c_with_json_prints_the_result_of_the_cancelled_run(acme, run, interrupted):
+    from .conftest import Say
+
+    def stop(self, request):
+        raise KeyboardInterrupt
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Say, "on_handle", stop)
+        code, out, err = run("demo", "say", "hi", "--color", "red", "--json")
+    data = json.loads(out)
+    assert code == 130 and data["status"] == "failed" and data["operation"] == "demo.say"
+    error = data["errors"][0]
+    assert error["code"] == "INTERRUPTED" and "Ctrl-C" in error["message"]
+    assert "cancelled" in error["hint"] and data["run_id"]
+
+
+def test_sigterm_while_a_call_runs_closes_the_session_and_exits_143(acme, run, interrupted):
+    from .conftest import Say
+
+    def terminate(self, request):  # what the signal does, on the main thread
+        signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Say, "on_handle", terminate)
+        code, _, err = run("demo", "say", "hi", "--color", "red")
+        assert code == 143 and "terminated" in err
+        assert any(d.tenant is not None for d in interrupted)
+        code, out, _ = run("demo", "say", "hi", "--color", "red", "--json")
+    error = json.loads(out)["errors"][0]
+    assert code == 143 and error["code"] == "INTERRUPTED" and "SIGTERM" in error["message"]
 
 
 def test_ctrl_c_at_a_prompt_closes_the_session_and_exits_130(

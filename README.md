@@ -31,7 +31,13 @@ uv run toft tenant list
 uv run toft sessions list                   # the open notebook and script sessions
 uv run toft --json tenant show acme         # the result contract, for scripts
 uv run toft tenant show --help              # every field, with its help
-eval "$(uv run toft completion bash)"       # Tab completion (zsh and PowerShell too)
+```
+
+Tab completion calls `toft` by name, so activate the environment first:
+
+```sh
+source .venv/bin/activate                   # Git Bash on Windows: source .venv/Scripts/activate
+eval "$(toft completion bash)"              # zsh and PowerShell too: see the CLI's README
 ```
 
 In a terminal `toft` asks for what is missing (a secret typed hidden); each error prints its
