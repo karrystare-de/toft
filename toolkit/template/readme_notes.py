@@ -1482,4 +1482,60 @@ UTIL_NOTES: dict[str, list[str]] = {
         "**`--wait`** waits for the first message the server pushes, for feeds that send "
         "without being asked.",
     ],
+    "oauthtoken": [
+        "**403 from the API but a token is issued?** Compare `aud` and `roles` / `scp` in the "
+        "claims with what the API expects; a wrong scope gives a valid token for another API.",
+        "**Azure AD:** OAUTHTOKEN_ISSUER=https://login.microsoftonline.com/<tenant-id>/v2.0 and "
+        "OAUTHTOKEN_SCOPE=api://<app-id>/.default for client credentials.",
+        "**The token stays hidden** unless you ask for it with `--show-token`; then treat the "
+        "output like a password.",
+    ],
+    "openapitry": [
+        "**Specs:** OpenAPI 3 and Swagger 2, JSON or YAML, from a file or an address. Local "
+        "`$ref`s to shared parameters are followed; the base address comes from the first "
+        "`servers` entry (or `host` and `basePath`), or `--base`.",
+        "**Parameters:** `-p name=value` goes into the path, a header or the query, as the "
+        "spec says; names the spec does not know go into the query. Path parameters are "
+        "always required.",
+        "**Token:** `OPENAPITRY_TOKEN` is sent as a Bearer header, or as-is in "
+        "`OPENAPITRY_AUTH_HEADER` (for example `X-API-Key`). It never appears in the output.",
+    ],
+    "queuedepth": [
+        "**Brokers:** RabbitMQ through the management API (the login needs the `monitoring` "
+        "tag), ActiveMQ Classic and Artemis through the web console's Jolokia endpoint (port "
+        "8161), Amazon SQS through the AWS API with the usual credential chain.",
+        "**Columns:** waiting is ready to deliver; in flight is delivered but not yet "
+        "acknowledged (SQS: not visible). SQS cannot count consumers, so it shows `-`.",
+        "**In a scheduler:** `--warn 1000` exits 1 when a queue has 1000 or more waiting; "
+        "`--require-consumers` exits 1 when a queue has messages and no consumer.",
+    ],
+    "registrycheck": [
+        "**What it checks:** the tag (or digest) exists, which platforms it is built for, the "
+        "size and build date of the chosen platform (default `linux/amd64`), and that the "
+        "first layer can really be fetched, so `docker pull` will work. `--tags` lists the "
+        "repository's tags in natural order.",
+        "**Login:** `REGISTRYCHECK_USER` and `_PASSWORD`, or the entry for that registry in "
+        "`~/.docker/config.json`. Credential helpers (`credsStore`) are not run; you get a "
+        "warning and an anonymous check. Docker Hub, GHCR, ECR, ACR, GAR, Harbor and "
+        "`registry:2` all use the same token flow.",
+        "**Plain HTTP:** only for `localhost` and `127.0.0.1`, or with "
+        "`REGISTRYCHECK_PLAIN_HTTP=1`.",
+    ],
+    "schemaregistry": [
+        "**Before you register:** `--check new.avsc` asks the registry itself whether the "
+        "schema is compatible with the latest version under the subject's rule (BACKWARD, "
+        "FULL, ...), and prints its reasons when it is not. Nothing is registered.",
+        "**Works with** Confluent Platform and Cloud, Redpanda, Karapace and other registries "
+        "that speak the Confluent API. `.proto` and `.json` files are sent as Protobuf and "
+        "JSON Schema.",
+    ],
+    "soapcall": [
+        "**WSDL 1.1** with SOAP 1.1 or 1.2 bindings, document or RPC style. The input's "
+        "fields come from the schema in the WSDL's `types` (one level); imported XSD files "
+        "are not followed, so use `--body` for deep or imported structures.",
+        "**Skeleton:** `--skeleton` prints the envelope it would send, so you can copy it into "
+        "a file, fill the nested parts and send it with `--body @file.xml`.",
+        "**Faults:** a SOAP fault exits 1 and shows its code and text, whatever the HTTP "
+        "status. `SOAPCALL_PASSWORD` is sent with HTTP Basic and never printed.",
+    ],
 }

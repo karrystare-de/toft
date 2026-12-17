@@ -881,6 +881,29 @@ jobs:
           bash "$live" uptimewatch 0 --once http://127.0.0.1:8081/get \
             "http://127.0.0.1:8081/html~Moby" 127.0.0.1:3025
           bash "$live" uptimewatch 1 --once http://127.0.0.1:8081/status/500 127.0.0.1:3025
+      - name: registrycheck (a registry with a login)
+        run: |
+          live=toolkit/template/live.sh
+          mkdir -p "$RUNNER_TEMP/auth"
+          docker run --rm --entrypoint htpasswd httpd:2.4.62 -Bbn kit "kitReg-pw1" \
+            > "$RUNNER_TEMP/auth/htpasswd"
+          docker run -d -p 5000:5000 --name registry -v "$RUNNER_TEMP/auth:/auth" \
+            -e REGISTRY_AUTH=htpasswd -e REGISTRY_AUTH_HTPASSWD_REALM=kit \
+            -e REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd registry:2.8.3
+          curl -s -o /dev/null --retry 30 --retry-delay 1 --retry-connrefused \
+            http://127.0.0.1:5000/v2/
+          echo "kitReg-pw1" | docker login localhost:5000 -u kit --password-stdin
+          docker pull -q busybox:1.37
+          docker tag busybox:1.37 localhost:5000/kit/busybox:1.37
+          docker push -q localhost:5000/kit/busybox:1.37
+          docker logout localhost:5000
+          export REGISTRYCHECK_USER=kit REGISTRYCHECK_PASSWORD="kitReg-pw1"
+          LIVE_WAIT=30 bash "$live" registrycheck 0 localhost:5000/kit/busybox:1.37 --tags
+          bash "$live" registrycheck 2 localhost:5000/kit/busybox:9.9
+          REGISTRYCHECK_PASSWORD=wrong bash "$live" registrycheck 3 localhost:5000/kit/busybox:1.37
+          REGISTRYCHECK_USER= REGISTRYCHECK_PASSWORD= bash "$live" registrycheck 0 alpine:3.20 \
+            --platform linux/arm64
+          docker rm -f registry > /dev/null
       - name: airflowstatus (Airflow 3)
         env:
           AIRFLOW_URL: http://127.0.0.1:8088
@@ -1000,7 +1023,7 @@ jobs:
           KAFKA_USER=admin KAFKA_PASSWORD="kitAdmin-pw1" KAFKA_TOPIC=never-made \
             bash toolkit/template/live.sh kafka 2
           KAFKA_SECURITY=sasl_ssl KAFKA_TIMEOUT=5 bash toolkit/template/live.sh kafka 2
-      - name: Kafka utilities (avrodecode, kafkaproduce, kafkalag, kafkatopics, kafkatail)
+      - name: Kafka utilities (avrodecode, schemaregistry, kafkaproduce, kafkalag, kafkatopics, kafkatail)
         env:
           BOOT: 127.0.0.1:9094
           ADMIN_PW: "kitAdmin-pw1"
@@ -1037,6 +1060,22 @@ jobs:
           bash toolkit/template/live.sh avrodecode 2 "$RUNNER_TEMP/msg.bin"
           AVRODECODE_REGISTRY_URL=http://127.0.0.1:1 \
             bash toolkit/template/live.sh avrodecode 1 "$RUNNER_TEMP/msg.bin"
+          # The registered subject; a schema that adds an optional field and one that adds a
+          # required field, tested against it under the default BACKWARD rule.
+          sr() { SCHEMAREGISTRY_URL=$REGISTRY bash toolkit/template/live.sh schemaregistry "$@"; }
+          sr 0
+          sr 0 orders-value
+          sr 2 ghost-value
+          python3 - "$v1" "$RUNNER_TEMP" <<'PY'
+          import json, sys
+          schema = json.loads(sys.argv[1])
+          for name, field in (("ok", {"name": "note", "type": ["null", "string"], "default": None}),
+                              ("bad", {"name": "total", "type": "double"})):
+              with open(f"{sys.argv[2]}/order_{name}.avsc", "w", encoding="utf-8") as handle:
+                  json.dump({**schema, "fields": [*schema["fields"], field]}, handle)
+          PY
+          sr 0 orders-value --check "$RUNNER_TEMP/order_ok.avsc"
+          sr 1 orders-value --check "$RUNNER_TEMP/order_bad.avsc"
           for prefix in KAFKAPRODUCE KAFKALAG KAFKATOPICS KAFKATAIL; do
             export "${prefix}_BOOTSTRAP=$BOOT" "${prefix}_SECURITY=sasl_plaintext"
             export "${prefix}_USER=admin" "${prefix}_PASSWORD=$ADMIN_PW"
@@ -1100,6 +1139,27 @@ jobs:
           RABBITMQ_VHOST=nope bash toolkit/template/live.sh rabbitmq 3
           RABBITMQ_USER=kit RABBITMQ_PASSWORD="kitKit pw1" RABBITMQ_WRITE_TEST=1 \
             bash toolkit/template/live.sh rabbitmq 3
+      - name: queuedepth (RabbitMQ)
+        env:
+          QUEUEDEPTH_TYPE: rabbitmq
+          QUEUEDEPTH_URL: http://127.0.0.1:15672
+          QUEUEDEPTH_USER: admin
+          QUEUEDEPTH_PASSWORD: "kitRabbit pw1"
+        run: |
+          api=http://127.0.0.1:15672/api
+          auth=(-u "admin:kitRabbit pw1" -H 'content-type: application/json')
+          # RabbitMQ 4 refuses transient non-exclusive queues, so the queue is durable.
+          curl -sSf "${auth[@]}" -X PUT "$api/queues/%2F/kit.depth" -d '{"durable":true}'
+          for n in 1 2 3; do
+            curl -sSf "${auth[@]}" -X POST "$api/exchanges/%2F/amq.default/publish" \
+              -d '{"properties":{},"routing_key":"kit.depth","payload":"x","payload_encoding":"string"}'
+          done
+          # The management API counts every few seconds: wait until it sees all three.
+          LIVE_WAIT=30 bash toolkit/template/live.sh queuedepth 1 "kit.*" --warn 3
+          bash toolkit/template/live.sh queuedepth 0 "kit.*"
+          bash toolkit/template/live.sh queuedepth 1 "kit.*" --require-consumers
+          QUEUEDEPTH_VHOST=nope bash toolkit/template/live.sh queuedepth 2
+          QUEUEDEPTH_PASSWORD=wrong bash toolkit/template/live.sh queuedepth 3
       - name: MQTT
         env:
           MQTT_HOST: 127.0.0.1
@@ -1142,6 +1202,15 @@ jobs:
           ACTIVEMQ_WRITE_TEST=1 ACTIVEMQ_DESTINATION=/queue/kit.test \
             bash toolkit/template/live.sh activemq 0
           ACTIVEMQ_PASSWORD=wrong bash toolkit/template/live.sh activemq 3
+      - name: queuedepth (Artemis, Jolokia)
+        env:
+          QUEUEDEPTH_TYPE: artemis
+          QUEUEDEPTH_URL: http://127.0.0.1:8161
+          QUEUEDEPTH_USER: kit
+          QUEUEDEPTH_PASSWORD: "kitAmq-pw1"
+        run: |
+          bash toolkit/template/live.sh queuedepth 0
+          QUEUEDEPTH_PASSWORD=wrong bash toolkit/template/live.sh queuedepth 3
       - name: Pulsar
         env:
           PULSAR_URL: pulsar://127.0.0.1:6650

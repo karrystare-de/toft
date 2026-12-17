@@ -355,7 +355,9 @@ when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
 | `notify` | Sends one message to Slack, Teams, Telegram, email or a webhook from a shell script or a scheduler; one failing channel does not stop the others. | oneshot |
 | `ntpcheck` | Clock skew of this box against NTP servers; warns before Kerberos and TLS start failing. | check |
 | `numwords` | Reads numbers out in Vietnamese words for invoices and contracts (một triệu hai trăm nghìn đồng), with lẻ or linh, nghìn or ngàn, decimals and negative numbers. | oneshot |
+| `oauthtoken` | Get a token by client credentials, password or device flow and show its claims and expiry (never the token unless asked). | check |
 | `objectfind` | Finds objects under a bucket prefix by name pattern, date range, size and storage class. Read-only. | check |
+| `openapitry` | Lists the endpoints in an OpenAPI or Swagger spec (file or URL, JSON or YAML) and calls one with your token, path and query values and a body. | check |
 | `oracleunwrap` | Turn wrapped PL/SQL (10g and later) back into source, from files or ALL_SOURCE. | oneshot |
 | `parquetmeta` | Row groups, column stats, codecs and encodings of Parquet files; flags tiny files, skew and missing stats. | oneshot |
 | `passgen` | Passwords, passphrases, API keys or hex secrets with chosen rules, from the system's secure random source. | oneshot |
@@ -369,7 +371,9 @@ when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
 | `proxycheck` | Show which proxy a URL takes (HTTP_PROXY, NO_PROXY), try it direct and through the proxy, and print the egress IP of each path. | check |
 | `pythoncheck` | Pythons on the machine, pip and uv index and certificate settings, and whether each Python's certifi bundle trusts your corporate CA. | oneshot |
 | `qr` | Makes QR codes from text, a URL, Wi-Fi details or a contact card, as PNG, SVG or in the terminal. | oneshot |
+| `queuedepth` | Messages waiting, in flight and consumers per queue on RabbitMQ, ActiveMQ Classic, Artemis or Amazon SQS, with thresholds to fail on. Read-only. | check |
 | `regextest` | Tests a regular expression against sample lines and shows each match with its numbered and named groups, positions, and an optional replacement preview. | oneshot |
+| `registrycheck` | An image's digest, platforms, size and tags in a container registry (Docker Hub, GHCR, ECR, ACR, Harbor ...), and whether you can pull it. Read-only. | check |
 | `render` | Renders a Jinja template with values from a .env file, --set or a CSV (one output file per row), in a sandbox that fails on missing values. | oneshot |
 | `retry` | Reruns a command with exponential backoff and jitter until it succeeds, a limit of attempts or time is hit, or it fails in a way you said not to retry. | oneshot |
 | `rowcountcompare` | Row counts per table between a source and a target database, with the difference. | check |
@@ -379,10 +383,12 @@ when interrupted), and secret scrubbing. `kit list --kind utility` lists them.
 | `sample` | Random or stratified sample of a big CSV, Parquet, JSON or Excel file, repeatable with a seed. | oneshot |
 | `schemadiff` | Compare two database schemas: missing tables and columns, type and nullability differences. | check |
 | `schemainfer` | CREATE TABLE for Oracle, PostgreSQL, SQL Server, MySQL or Spark from a sample CSV, Parquet, JSON or Excel file. | oneshot |
+| `schemaregistry` | Subjects, versions and ids in a Confluent-compatible Schema Registry, and a compatibility check before you register. Read-only. | check |
 | `secretscan` | Find keys, passwords and tokens in a folder or its git history, masked in the report. | oneshot |
 | `seqcheck` | Sequences, identity and auto-increment columns close to their maximum value. | check |
 | `sessiontop` | Active sessions, blockers and waiters, and the longest-running queries of a database. | check |
 | `snapshot` | Collect host facts, network probes, environment variables (secrets hidden) and log tails into one scrubbed zip to attach to a ticket. | oneshot |
+| `soapcall` | Lists the operations in a WSDL (services, endpoints, SOAP actions and inputs) and calls one with a generated or hand-written body, showing faults clearly. | check |
 | `sparklog` | Summarises a Spark event log: slowest stages, skewed tasks, spill, shuffle sizes and failures. | oneshot |
 | `splitfile` | Split a big CSV by rows, size or a column value, with the header in every part. | oneshot |
 | `sqlformat` | Format and lint SQL files for any dialect: SELECT *, UPDATE or DELETE without WHERE, comma joins. | oneshot |

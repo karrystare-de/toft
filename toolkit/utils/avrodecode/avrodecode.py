@@ -725,20 +725,29 @@ import urllib.request  # noqa: E402
 
 # --- schema registry block: begin (from template/blocks/schema_registry.py; do not edit) ---
 REGISTRY_PREFIX = f"{SCRIPT_NAME.upper()}_REGISTRY"  # of the carrier's settings
-# The block's rows for the carrier's ERRORS table: ERRORS = (..., *REGISTRY_ERRORS).
-REGISTRY_ERRORS = (
-    ("LOGIN_FAILED", EXIT_REFUSED, "The registry refused the login.",
-     f"Check {REGISTRY_PREFIX}_USER and {REGISTRY_PREFIX}_PASSWORD."),
-    ("DENIED", EXIT_REFUSED, "The login may not read the schema.",
-     "Ask for read access to its subject."),
-    ("UNREACHABLE", EXIT_FAILED, "The registry did not answer.",
-     network_hint(f"{REGISTRY_PREFIX}_URL")),
-    ("NO_SCHEMA_ID", EXIT_INPUT, "The registry has no schema with this id.",
-     "Is this the registry the producer used?"),
-    ("REGISTRY_ERROR", EXIT_FAILED, "The registry answered with an error.", "Check its health."),
-    ("FILE_NOT_FOUND", EXIT_INPUT, "The registry's CA file does not exist.",
-     f"Check {REGISTRY_PREFIX}_CA."),
-)  # fmt: skip
+
+
+def registry_errors(prefix: str = REGISTRY_PREFIX) -> tuple[tuple[str, int, str, str], ...]:
+    """The block's rows for the carrier's ERRORS table, their hints naming the settings that
+    start with ``prefix``: ERRORS = (..., *REGISTRY_ERRORS), or *registry_errors("X") for a
+    carrier whose settings are X_URL, X_USER..."""
+    return (
+        ("LOGIN_FAILED", EXIT_REFUSED, "The registry refused the login.",
+         f"Check {prefix}_USER and {prefix}_PASSWORD."),
+        ("DENIED", EXIT_REFUSED, "The login may not read the schema.",
+         "Ask for read access to its subject."),
+        ("UNREACHABLE", EXIT_FAILED, "The registry did not answer.",
+         network_hint(f"{prefix}_URL")),
+        ("NO_SCHEMA_ID", EXIT_INPUT, "The registry has no schema with this id.",
+         "Is this the registry the producer used?"),
+        ("REGISTRY_ERROR", EXIT_FAILED, "The registry answered with an error.",
+         "Check its health and logs."),
+        ("FILE_NOT_FOUND", EXIT_INPUT, "The registry's CA file does not exist.",
+         f"Check {prefix}_CA."),
+    )  # fmt: skip
+
+
+REGISTRY_ERRORS = registry_errors()
 
 
 class RegistryError(Exception):
