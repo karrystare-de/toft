@@ -86,7 +86,9 @@ def test_a_facade_lists_its_operations_and_raises_a_failure_with_its_code_and_hi
     s = toft.init()
     assert dir(s.probe) == ["change", "drop", "look", "reach"]
     assert "look" in repr(s.probe) and "Report what this handler sees" in repr(s.probe)
-    assert "probe" in dir(s) and "sessions" in dir(toft)
+    assert "probe" in dir(s) and "sessions" in dir(toft) and "session" not in dir(toft)
+    assert "acme" in repr(s) and s.token in repr(s) and "sessions" in repr(s)
+    assert "read-only" in repr(s.personal) and "probe" in dir(s.personal)
     e = refused(lambda: s.probe.look(nope=1), "INVALID_PARAMS")
     assert "nope" in e.message
     result = s.dispatch("probe.look", nope=1)  # dispatch gives the failure instead

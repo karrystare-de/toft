@@ -9,7 +9,7 @@ personal session reaches no tenant.
 
 **Blocked by:** 06 Tenants and the personal level
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Sessions", "Personal, tenant and global", "Levels"
 
@@ -20,31 +20,117 @@ module and the personal rules are new in toft.
 
 ## Acceptance criteria
 
-- [ ] `toft.init()` opens a session, makes it the process's current one and returns it;
+- [x] `toft.init()` opens a session, makes it the process's current one and returns it;
       `toft.<group>` and the returned `Session` reach the same facades. Calling `toft.<group>`
       before `toft.init()` fails with `NO_SESSION` and the hint `toft.init()`. There is no
       `toft.session()`.
-- [ ] `with toft.init() as s:` closes the session at the end of the block, also when the block
+- [x] `with toft.init() as s:` closes the session at the end of the block, also when the block
       raises: the Dispatcher's handlers are shut down and the session is recorded as closed.
-- [ ] The tenant is chosen as in ticket 06. `toft.use(tenant=...)` switches it before the
+- [x] The tenant is chosen as in ticket 06. `toft.use(tenant=...)` switches it before the
       session's first call; after that call it is `TENANT_LOCKED` with the hint to restart the
       kernel, and while `TOFT_TENANT` is set any other tenant is `TENANT_LOCKED`.
-- [ ] `toft.use(environment="prod")` changes the environment at any time; a name that breaks
+- [x] `toft.use(environment="prod")` changes the environment at any time; a name that breaks
       the tenant name rule is `INVALID_NAME`.
-- [ ] `toft.init(**module_configs)` takes a typed config per module; a config of the wrong
+- [x] `toft.init(**module_configs)` takes a typed config per module; a config of the wrong
       class, or for a module that is not registered, is refused with `INVALID_CONFIG` and the
       close name.
-- [ ] Every notebook and script session gets a token, its id (a ULID). The `sessions` module
+- [x] Every notebook and script session gets a token, its id (a ULID). The `sessions` module
       records it in the tenant's `sessions` catalog with the tenant, the environment, the
       notebook that opened it when the kernel can tell (JupyterLab's or VS Code's variables),
       the process id, when it opened, its last call (updated on each call) and when it expires.
-- [ ] `toft.current()` returns the tenant, environment, token, expiry and running jobs (none
+- [x] `toft.current()` returns the tenant, environment, token, expiry and running jobs (none
       until ticket 30); `sessions.list` shows each open session with its notebook, tenant,
       environment and expiry (`toft sessions list` once ticket 08 lands).
-- [ ] From a tenant session, an S0 operation at the personal level runs and an S1 or S2 one is
+- [x] From a tenant session, an S0 operation at the personal level runs and an S1 or S2 one is
       refused with `PERSONAL_READ_ONLY` (hint: open a personal session, or promote). How a
       session reaches personal is chosen A/B and recorded in the pull request.
-- [ ] A personal session (`toft.init(tenant="personal")`) reaches no tenant: a test dispatches
+- [x] A personal session (`toft.init(tenant="personal")`) reaches no tenant: a test dispatches
       every way it can and gets no tenant's row or file.
-- [ ] The session README shows the notebook and script examples, the tenant rules and
+- [x] The session README shows the notebook and script examples, the tenant rules and
       `toft.current()`; ticket 07 is `Status: done`, criteria ticked.
+
+## Comments
+
+- 2026-12-17, when it was built: how a tenant session reaches personal, chosen A/B (AGENTS.md,
+  "Choosing between approaches").
+  - **A: a read-only personal Dispatcher beside the tenant's.** The session holds a second
+    Dispatcher on `TenantContext(personal, read_only=True)`, made on first use and reached as
+    `s.personal.<group>` (and `toft.personal`). The Dispatcher's `refuse_by_tenant` refuses
+    its S1 and S2 operations with `PERSONAL_READ_ONLY`, a child's and a planned call's too.
+    Handlers stay as they are: each one sees one level.
+  - **B: one Dispatcher, the level per call.** Handlers get a second, read-only context of
+    personal, and a call names its level (`level="personal"`, or the `personal:` prefix);
+    the Dispatcher refuses S1 and S2 at personal, and each handler opens personal's catalogs
+    itself for the calls that name it.
+  - Compared: *fit with the rules*: A keeps "one Dispatcher bound to one tenant" and needs
+    no handler to know two levels; B makes every handler carry and choose between two. *Safety*:
+    under A a handler bound to personal cannot reach the tenant's catalogs and the tenant's
+    handlers cannot reach personal's, and the refusal is one preflight check; under B both
+    levels sit in every handler's context and read-only holds only where each handler gets it
+    right. *Simplicity and testability*: A is one flag on `TenantContext`, one check and a
+    second Dispatcher (about 30 lines), tested once at the Dispatcher; B touches every module.
+    *Cost to change later*: A leaves resolving `personal:` names to the modules that keep
+    them (artifacts, docs), which read personal through the session's reader or the console's
+    personal session; B would have to be undone handler by handler. **Chose A**, the design's
+    own example. No spike was needed: B's cost shows in its shape.
+  - A's runs go to the tenant session's run store, never personal's, so nothing a tenant
+    session typed reaches personal's history; a test holds it with a fake run store.
+- 2026-12-17, calls made while building:
+  - `toft.session` (`src/toft/session.py`, a root) holds `Session`, `init`, `use`, `current`
+    and a minimal `Facade` (methods return the `ExecutionResult`, a failure raises its
+    error); ticket 08 gives the facades real signatures, `Rows` and `Item`. The `toft`
+    module's class resolves `toft.<group>` to the current session's group ahead of a package
+    of the same name (`toft.sessions` is the facade, not the package), and hides
+    `toft.session` with an AttributeError naming `toft.init()`. `NO_SESSION` is also an
+    `AttributeError`, so `hasattr` and Tab completion stay quiet. A command group named like
+    toft's own or a session's own (`use`, `current`, `personal`, `core`, ...) is
+    `FACADE_NAME_CLASH` (INTERNAL), as debox refused one that hid a session attribute.
+  - `Dispatcher` gains `session_id` (the token; an id of its own when not given) and
+    `session_call` (caller `session`, child-only operations only, else `NOT_CHILD_ONLY`), as
+    debox had them; ticket 04 had left both to ticket 11, which can now use them.
+    `TenantContext` and the `Tenant` protocol gain `read_only`.
+  - The session records itself at `toft.init()` (`sessions.open`), on each call
+    (`sessions.touch`, before the call) and when it closes (`sessions.close`). These are
+    hidden, child-only, `SESSION_ONLY` and S0 (only the session's own record changes, so an
+    archived tenant's sessions record themselves; ticket 11's temp operations made the same
+    call), and refuse a read-only context. A failed touch never fails the call: the result
+    gets a `SESSION_NOT_RECORDED` warning.
+  - "The first call" is any call through the session, a read of personal included; the
+    session's own bookkeeping does not count. `toft.use(tenant=...)` before it closes the
+    session in the old tenant and opens one in the new, with a new token, so no token links
+    two tenants' catalogs. `toft.init()` again closes the current session; in another tenant
+    than the current session's, once that one made a call, it is `TENANT_LOCKED` (the same
+    reason as `use`). Sessions opened as `Session(...)` (the console's) are never current and
+    take no part in that rule.
+  - Changing the environment starts the session's handlers again (a new Dispatcher, the same
+    token), so a handler never keeps what it opened for the old environment.
+  - A config of the wrong class is refused by the Dispatcher's existing `INVALID_CONFIG`;
+    the session adds the one for a module that is not registered, with the close name.
+    `toft.init(tenant=...)` names the tenant, so the `tenant` module's config can't be passed.
+  - `sessions.list` reads an existing catalog only, so reading makes no file (personal's
+    `catalogs/` stays as it was when a tenant session lists it).
+  - Expiry is 12 hours after the last call (or the opening), a constant in
+    `toft.sessions.catalog` (`IDLE`): the design fixes it, and no one asked for a setting.
+  - The notebook: VS Code's `__vsc_ipynb_file__` in the kernel's namespace, else
+    JupyterLab's `JPY_SESSION_NAME`; `None` for a script.
+  - The root `conftest.py` closes the current session after every test.
+- 2026-12-17, for later tickets:
+  - 08: a CLI command's session has no token and must not be recorded: give `Session` a way
+    to open without `sessions.open`/`touch`/`close` (debox's `record=False`). Replace the
+    minimal facade; keep `toft.<group>` resolving groups ahead of packages.
+  - 09: `sessions.open`, `touch` and `close` run on every call: mark them unrecorded
+    (`recorded = False`), as ticket 11's temp operations. A run from `s.personal` lands in the
+    tenant's history; a `level` field may be worth adding.
+  - 11: the sweep at open and close goes through `session_call`; it must not count as the
+    session's first call. The personal reader shares the session's `session_id`: its temp
+    scopes should live in the tenant's temp, never personal's.
+  - 13, 51 and others: an S0 read at personal opens personal's catalogs; open only an
+    existing catalog on a read (as `sessions.list` does), so a tenant session leaves
+    personal's folders as they were.
+  - 15: `notebook.start` sets `TOFT_TENANT` (already `TENANT_LOCKED` for any other tenant);
+    the notebook-folder rule (`TENANT_MISMATCH`) is yours; the kernel's environment needs a
+    variable (`TOFT_ENVIRONMENT`?) that `toft.init()` does not read yet.
+  - 29: `toft.init(token)` and `"@last"`, `sessions.finish`, `SESSION_EXPIRED`, and a status
+    for finished sessions (the `status` column has no CHECK, so a new status needs no
+    migration). `sessions.touch` today revives an expired open session; decide whether a call
+    after expiry is refused.

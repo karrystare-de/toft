@@ -15,7 +15,7 @@ tenant a call runs in:
 | `sizes.py` | `human_size` (`3.4 GiB`) and `Progress`, a long copy's progress lines. |
 | `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`. |
 | `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps. |
-| `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant` and `refuse_other_tenant`. |
+| `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant`, `refuse_other_tenant` and `personal_read_only`. |
 | `paths.py` | `TOFT_HOME`'s layout names, and `locate`: where a path lies under `TOFT_HOME`, by file identity. |
 
 ## Errors
@@ -366,8 +366,11 @@ no value bound with `?` reaches an error, a result or run history.
 
 Every operation but the tenant commands runs in a tenant, or in personal, your own level,
 which toft keeps like a tenant (see [the tenants module](../tenants/README.md)). A call sees
-its tenant as a `TenantContext(name, root, environment, archived)`: frozen, and the
-`toft.dispatch.Tenant` the Dispatcher runs for. It says where each module finds its things:
+its tenant as a `TenantContext(name, root, environment, archived, read_only=False)`: frozen,
+and the `toft.dispatch.Tenant` the Dispatcher runs for. `read_only` marks personal as a tenant
+session reads it: the Dispatcher refuses its S1 and S2 operations with `PERSONAL_READ_ONLY`
+(`personal_read_only(name, operation)` builds that error). It says where each module finds its
+things:
 
 ```python
 from toft.core.tenant import TenantContext, resolve_tenant, toft_home
