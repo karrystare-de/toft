@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import re
 import threading
 from collections.abc import Mapping
 from contextvars import ContextVar
@@ -45,6 +46,11 @@ MAX_DEPTH = 8  # child dispatch nesting; deeper means a cycle
 SAFETY_TIERS = ("S0", "S1", "S2")
 RUNS_IN = ("main", "runtime")
 SESSION_CALLER = "session"  # the caller of what a session runs for itself (its temp sweep)
+# what `dispatch` and `context.dispatch` take themselves: a param of these names could never
+# be passed
+DISPATCH_KEYWORDS = ("value", "check", "from_cli")
+OPERATION_RULE = "lower-case letters, digits and `_`, starting with a letter"
+_OPERATION = re.compile(r"[a-z][a-z0-9_]*")
 
 
 class RunStore(Protocol):
@@ -520,6 +526,7 @@ def _check_handler(h: type[Handler], module: str) -> None:
             f"handler {h.__name__} has module {getattr(h, 'module', None)!r}",
             f"Set `module = {module!r}` on {h.__name__}.",
         )
+    _check_name(h, module)
     if getattr(h, "safety_tier", None) not in SAFETY_TIERS:
         raise _internal(
             "INVALID_SAFETY_TIER",
@@ -531,6 +538,15 @@ def _check_handler(h: type[Handler], module: str) -> None:
             "INVALID_RUNS_IN",
             f"handler {h.__name__} has runs_in {getattr(h, 'runs_in', None)!r}",
             f"Set `runs_in` to one of: {', '.join(RUNS_IN)}.",
+        )
+    taken = [f.name for f in dataclasses.fields(h.params_cls) if f.name in DISPATCH_KEYWORDS]
+    if taken:
+        raise _internal(
+            "PARAM_NAME_RESERVED",
+            f"{h.name} has a param `{taken[0]}`, which dispatch takes as its own keyword",
+            f"Rename `{taken[0]}` in {h.params_cls.__name__} (e.g. `{taken[0]}_name`): "
+            f"{', '.join(DISPATCH_KEYWORDS)} are dispatch's own keywords, so a param of one "
+            "of these names could never be passed.",
         )
     clash = global_flag_clashes(h.params_cls)
     if clash:
@@ -544,3 +560,19 @@ def _check_handler(h: type[Handler], module: str) -> None:
             + "; only an option block (a Config field) may share one of these names, and the "
             "CLI shows it as --<name>-opts.",
         )
+
+
+def _check_name(h: type[Handler], module: str) -> None:
+    """Refuse a name that is not `<module>.<operation>`, the operation following the rule."""
+    name = getattr(h, "name", None)
+    operation = name.partition(".")[2] if isinstance(name, str) else ""
+    if name == f"{module}.{operation}" and _OPERATION.fullmatch(operation):
+        return
+    what = f"is named {name!r}" if isinstance(name, str) else "has no name"
+    fix = f"{module}.{operation}" if _OPERATION.fullmatch(operation) else f"{module}.<operation>"
+    raise _internal(
+        "HANDLER_NAME_INVALID",
+        f"handler {h.__name__} {what}",
+        f"Name it `{fix}`: the module, a dot, then the operation in {OPERATION_RULE} (e.g. "
+        f"`{module}.fetch_all`).",
+    )

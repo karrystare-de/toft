@@ -93,9 +93,10 @@ def test_a_second_operation_of_one_name_is_refused():
     twice = ModuleSpec("a", ModuleConfig, (Echo, handler("a.echo", "a")))
     e = refused(twice, "OPERATION_EXISTS")
     assert "a.echo" in e.message
+    # another module can't take the name: its own name must start with its module
     d = Dispatcher(None, {}, NullRunStore())
     d.register(ModuleSpec("a", ModuleConfig, (Echo,)))
-    refused(ModuleSpec("b", ModuleConfig, (handler("a.echo", "b"),)), "OPERATION_EXISTS", d)
+    refused(ModuleSpec("b", ModuleConfig, (handler("a.echo", "b"),)), "HANDLER_NAME_INVALID", d)
 
 
 def test_a_refused_module_registers_nothing():
@@ -158,3 +159,77 @@ def test_a_config_of_another_class_is_refused():
     d = Dispatcher(None, {"a": ModuleConfig()}, NullRunStore())
     e = refused(ModuleSpec("a", AConfig, (Echo,)), "INVALID_CONFIG", d)
     assert "AConfig" in e.hint
+
+
+@dataclass(frozen=True, kw_only=True)
+class ValueParams(Params):
+    value: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class CheckParams(Params):
+    check: bool = False
+
+
+@dataclass(frozen=True, kw_only=True)
+class FromCliParams(Params):
+    from_cli: str = ""
+
+
+@dataclass(frozen=True, kw_only=True)
+class InternalValueParams(Params):
+    value: str = field(default="", metadata={"internal": True})  # a child can't pass it either
+
+
+@pytest.mark.parametrize(
+    ("params_cls", "name"),
+    [
+        (ValueParams, "value"),
+        (CheckParams, "check"),
+        (FromCliParams, "from_cli"),
+        (InternalValueParams, "value"),
+    ],
+)
+def test_a_param_named_like_a_keyword_of_dispatch_is_refused(params_cls, name):
+    """`dispatch(op, value=..., from_cli=...)` and `context.dispatch(op, value=..., check=...)`
+    take these themselves: such a param could never be passed."""
+    e = refused(
+        ModuleSpec("y", ModuleConfig, (handler(params_cls=params_cls),)), "PARAM_NAME_RESERVED"
+    )
+    assert f"`{name}`" in e.message and "Rename" in e.hint
+    assert "value, check, from_cli" in e.hint
+
+
+@pytest.mark.parametrize(
+    ("name", "said"),
+    [
+        ("b.x", "`y.x`"),  # another module's prefix: the fix keeps the operation
+        ("nodot", "`y.<operation>`"),
+        ("y.", "`y.<operation>`"),
+        ("y.x.z", "`y.<operation>`"),
+        ("y.Fetch-All", "`y.<operation>`"),
+        (5, "`y.<operation>`"),
+    ],
+)
+def test_a_name_that_is_not_module_dot_operation_is_refused(name, said):
+    e = refused(ModuleSpec("y", ModuleConfig, (handler(name=name),)), "HANDLER_NAME_INVALID")
+    assert said in e.hint and "lower-case letters, digits and `_`" in e.hint
+
+
+def test_a_handler_without_a_name_is_refused():
+    class Nameless(Handler):
+        """x"""
+
+        module = "y"
+        safety_tier = "S0"
+
+        def on_handle(self, request: Request) -> Outcome:
+            return Outcome()
+
+    e = refused(ModuleSpec("y", ModuleConfig, (Nameless,)), "HANDLER_NAME_INVALID")
+    assert "Nameless has no name" in e.message
+
+
+def test_a_good_name_takes_digits_and_underscores():
+    d = Dispatcher(None, {}, NullRunStore())
+    d.register(ModuleSpec("y", ModuleConfig, (handler(name="y.fetch_all2"),)))

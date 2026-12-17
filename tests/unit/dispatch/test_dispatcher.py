@@ -532,7 +532,7 @@ class Child(Handler):
 @dataclass(frozen=True, kw_only=True)
 class ParentParams(Params):
     child_name: str = "ok"
-    check: bool = True
+    check_child: bool = True
 
 
 CAUGHT: list[HandlerError] = []
@@ -551,7 +551,7 @@ class Parent(Handler):
         p = request.params
         try:
             res = self.context.dispatch(
-                "b.child", value="v", check=p.check, name=p.child_name, token="internal-ok"
+                "b.child", value="v", check=p.check_child, name=p.child_name, token="internal-ok"
             )
         except HandlerError as exc:
             CAUGHT.append(exc)
@@ -639,7 +639,7 @@ def test_a_failed_child_raises_in_its_parent_unless_check_is_false():
         ErrorCategory.CONFLICT,
     )
     assert CAUGHT[-1].code == "CHILD_BROKE"
-    res = family().dispatch("a.parent", child_name="fail", check=False)
+    res = family().dispatch("a.parent", child_name="fail", check_child=False)
     assert res.ok and dict(res.report) == {"child_status": "failed"}
 
 

@@ -112,9 +112,10 @@ says how to fix it:
 | `INVALID_RUNS_IN` | A handler's `runs_in` is not `main` or `runtime`. |
 | `INVALID_SAFETY_TIER` | A handler's `safety_tier` is not `S0`, `S1` or `S2`. |
 | `HANDLER_MODULE_MISMATCH` | A handler's `module` is not its spec's `name`. |
+| `HANDLER_NAME_INVALID` | A handler has no `name`, or it is not `<module>.<operation>` with the operation in lower-case letters, digits and `_`, starting with a letter. |
 | `MODULE_EXISTS`, `OPERATION_EXISTS` | A module or an operation of that name is registered already. |
 | `MODULE_NAME_RESERVED` | The module is named `session`: that is the caller of what a session runs for itself. |
-| `PARAM_NAME_RESERVED` | A param is named like a global CLI flag (`json`, `tenant`, `environment`, `help`, `version`), and is not an option block (a `Config` field). |
+| `PARAM_NAME_RESERVED` | A param is named `value`, `check` or `from_cli`, which `dispatch` and `context.dispatch` take themselves; or like a global CLI flag (`json`, `tenant`, `environment`, `help`, `version`) without being an option block (a `Config` field). |
 | `EXECUTOR_EXISTS` | A second module sets `executor`. |
 | `INVALID_CONFIG` | The config given for the module is not its `config_cls`. |
 
