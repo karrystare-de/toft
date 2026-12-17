@@ -16,7 +16,7 @@ from toft.artifacts.catalog import (
     LinkRow,
     Stage,
 )
-from toft.artifacts.levels import PREFIX, RUN, UNREAD, Found, Levels, as_seen
+from toft.artifacts.levels import PREFIX, RUN, UNREAD, Found, Levels, as_seen, is_run
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Request
@@ -298,7 +298,10 @@ class Related(Read):
 
     def end(self, levels: Levels, target: str) -> tuple[str, str, str]:
         """The type, name and status of a link's other end: an artifact's, `run`, or `-` when
-        it is gone (`missing`)."""
+        it is gone (`missing`). Personal's run, from a tenant, is `run` and `unread`: the
+        tenant's run history does not hold it."""
+        if is_run(target) and not target.startswith(RUN):
+            return "run", "", UNREAD
         if target.startswith(RUN):
             result = self.context.dispatch("runs.show", run_id=target[len(RUN) :], check=False)
             if not result.ok:

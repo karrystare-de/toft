@@ -65,9 +65,16 @@ class Narrow:
     level: Level | None = None
 
     @classmethod
-    def of(cls, p: FilterParams, types: Collection[str]) -> Narrow:
+    def of(cls, p: FilterParams, types: Collection[str], from_tenant: bool) -> Narrow:
         """`p` checked: INVALID_PARAMS for a type no module declares (with the closest), a
-        tag off its rules, or a date that is neither an age nor a time."""
+        tag off its rules, a date that is neither an age nor a time, or the tenant level
+        asked in a personal session (`from_tenant` False), which has none."""
+        if p.level == "tenant" and not from_tenant:
+            raise fields.invalid(
+                "a personal session has no tenant level: it reads only personal's artifacts",
+                "Leave out --level, or pass --level personal; a tenant's artifacts are read "
+                "in its own session (toft --tenant NAME ...).",
+            )
         if p.type is not None and p.type not in types:
             raise fields.invalid(
                 f"no module registers the artifact type {fields.shown(p.type)}",

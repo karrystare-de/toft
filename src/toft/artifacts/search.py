@@ -88,7 +88,7 @@ class Search(Read):
     def run(self, levels: Levels, p: SearchParams, r: Request) -> Report:
         query = fts_query(p.text)
         fields.check_limit(p.limit)
-        narrow = Narrow.of(p, known_types(self.context.dispatcher))
+        narrow = Narrow.of(p, known_types(self.context.dispatcher), levels.from_tenant)
         found: list[tuple[SearchHit, Found]] = []
         for at in levels.readable(narrow.level):
             kept = 0

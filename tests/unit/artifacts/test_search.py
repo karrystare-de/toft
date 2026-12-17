@@ -314,7 +314,7 @@ def test_from_personal_search_opens_no_tenant_at_all(personal_plum, home, monkey
     with Session("personal") as p:
         found = list(ok(p.dispatch("artifacts.search", text="plum"))["artifacts"])
         assert [(r["id"], r["level"]) for r in found] == [(personal_plum, "personal")]
-        assert ok(p.dispatch("artifacts.search", text="plum", level="tenant"))["artifacts"] == []
+        err(p.dispatch("artifacts.search", text="plum", level="tenant"), "INVALID_PARAMS")
     assert any("personal" in path for path in seen)  # the spy saw personal's own catalogs
     assert [path for path in seen if "acme" in path or "beta" in path] == []
 

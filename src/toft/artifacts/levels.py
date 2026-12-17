@@ -38,10 +38,16 @@ def personal_part(ref: str) -> str | None:
 
 
 def as_seen(end: str, personal: bool) -> str:
-    """A link's end, kept in personal's catalog when `personal`, as a tenant names it: an
-    artifact's id with `personal:` before it; a run as it is."""
-    plain = not end.startswith((RUN, PREFIX))
-    return f"{PREFIX}{end}" if personal and plain else end
+    """A link's end, kept in personal's catalog when `personal`, as a tenant names it, with
+    `personal:` before it: an artifact's id, or a run's (`personal:run:<id>`), which is in
+    personal's run history, not the tenant's."""
+    return f"{PREFIX}{end}" if personal and not end.startswith(PREFIX) else end
+
+
+def is_run(ref: str) -> bool:
+    """Whether a link's end names a run (`run:<id>`), the call's own or, from a tenant,
+    personal's (`personal:run:<id>`): never a node of the graph."""
+    return ref.startswith((RUN, PREFIX + RUN))
 
 
 @dataclass(frozen=True)

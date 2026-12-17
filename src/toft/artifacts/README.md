@@ -135,7 +135,7 @@ toft --tenant acme artifacts search numbers --level personal --limit 5
 | `--type TYPE` | That type (`toft artifacts types`); another is `INVALID_PARAMS` with the closest. |
 | `--kind KIND` | That kind, in any case. |
 | `--tags TAG ...` | Those with every tag given, in any case; a nested tag counts for its parent, so `--tags oracle` keeps `oracle/performance`. |
-| `--level tenant\|personal` | One level. From a tenant both are searched; from personal, only personal. |
+| `--level tenant\|personal` | One level. From a tenant both are searched; from personal, only personal, so `--level tenant` there is `INVALID_PARAMS`. |
 | `--stage STAGE` | That stage; another is `INVALID_PARAMS` with the closest. |
 | `--since`, `--before` | Those changed since or before an age (`2d`, `12h`) or a time (`2026-12-01`, `2026-12-01T09:30`, local unless it names a zone); with `--date created`, made since or before. |
 
@@ -227,7 +227,10 @@ links = g.links.to_arrow()  # g.to_arrow() is RESULT_HAS_TABLES: take one of the
 A run is never a node: a link to one keeps `run:RUN_ID` as its target. A link whose target
 artifact is gone is left out (`toft artifacts doctor` lists it). From a tenant, personal's
 artifacts and links are in the graph too, read-only, their ids and names after `personal:`
-(`personal:<id>`, and a personal link's id too); from personal, no tenant is ever read.
+(`personal:<id>`, and a personal link's id too); a personal link to a run keeps
+`personal:run:RUN_ID`, a run in personal's history, which `related` shows as `unread`
+(`toft --tenant personal runs show RUN_ID` shows it). From personal, no tenant is ever read,
+so `--level tenant` is `INVALID_PARAMS`, as in `search`.
 More nodes than `--limit` (500) keeps are cut, with the warning `GRAPH_CUT`.
 
 ## Stages

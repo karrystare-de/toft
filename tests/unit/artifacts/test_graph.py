@@ -226,9 +226,30 @@ def test_from_personal_the_graph_opens_no_tenant_at_all(personal_pair, home, mon
             (source, "personal"),
         }
         assert node_ids(ok(p.dispatch("artifacts.graph", id=orders, depth=5))) == {orders, source}
-        assert ok(p.dispatch("artifacts.graph", level="tenant"))["nodes"] == []
+        for op, args in (("artifacts.graph", {}), ("artifacts.search", {"text": "orders"})):
+            e = err(p.dispatch(op, level="tenant", **args), "INVALID_PARAMS")
+            assert "no tenant level" in e.message and "--level personal" in e.hint
     assert any("personal" in path for path in seen)
     assert [path for path in seen if "acme" in path or "beta" in path] == []
+
+
+def test_a_personal_link_to_a_run_is_personal_s_run_from_a_tenant(home):
+    """A tenant shows its own runs: one of personal's is `personal:run:<id>`, never a node,
+    and `related` says it can't read it."""
+    with Session("personal") as p:
+        args = {"type": "note", "name": "orders"}
+        x = str(ok(p.dispatch("maker.call", op="artifacts.register", args=args))["id"])
+        run_id = p.dispatch("artifacts.find").run_id
+        ok(p.dispatch("artifacts.link", source=x, type="produced_by", target=f"run:{run_id}"))
+        assert link_ends(ok(p.dispatch("artifacts.graph"))) == {(x, "produced_by", f"run:{run_id}")}
+    with Session("acme") as s:
+        theirs = f"personal:run:{run_id}"
+        for args in ({}, {"id": "personal:orders"}):
+            found = graph(s, **args)
+            assert link_ends(found) == {(f"personal:{x}", "produced_by", theirs)}
+            assert node_ids(found) == {f"personal:{x}"}
+        (line,) = ok(s.dispatch("artifacts.related", id="personal:orders"))["links"]
+        assert (line["id"], line["end_type"], line["status"]) == (theirs, "run", "unread")
 
 
 # -- criterion 7 -------------------------------------------------------------------------------

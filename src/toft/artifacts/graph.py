@@ -14,7 +14,7 @@ from toft.artifacts import fields
 from toft.artifacts.base import ID, WARNINGS, Report
 from toft.artifacts.catalog import LinkRow
 from toft.artifacts.filters import FilterParams, Narrow, known_types
-from toft.artifacts.levels import PREFIX, RUN, Found, Levels, as_seen
+from toft.artifacts.levels import PREFIX, Found, Levels, as_seen, is_run
 from toft.artifacts.reads import DEPTH_MAX, Read, check_depth, link_ref, links_of
 from toft.contracts import Issue
 from toft.dispatch import Request
@@ -80,7 +80,7 @@ class Graph(Read):
                 "Pass the artifact whose neighbours to show: toft artifacts graph ID --depth 2",
             )
         check_depth(p.depth)
-        narrow = Narrow.of(p, known_types(self.context.dispatcher))
+        narrow = Narrow.of(p, known_types(self.context.dispatcher), levels.from_tenant)
         if p.id is None:
             nodes, links = self.level(levels, narrow)
         else:
@@ -133,7 +133,7 @@ class Graph(Read):
                     ends = (ref, other) if seen.arrow == "->" else (other, ref)
                     if other not in reached and step == depth:
                         continue  # beyond the depth: only links between those reached
-                    if not other.startswith(RUN) and other not in reached:
+                    if not is_run(other) and other not in reached:
                         found = levels.find(other)
                         if found is None:
                             continue  # a broken link: nothing to draw it to
@@ -164,7 +164,7 @@ class Graph(Read):
 
 def drawn_end(target: str, drawn: set[str]) -> bool:
     """Whether a link's target is drawn: a node, or a run (kept as the link's target)."""
-    return target in drawn or target.startswith(RUN)
+    return target in drawn or is_run(target)
 
 
 HANDLERS = (Graph,)
