@@ -5,6 +5,7 @@ from __future__ import annotations
 from sql_checks import (  # noqa: F401 (pytest collects the shared checks here)
     driver_kwargs,
     test_denied_probe_is_not_visible,
+    test_every_rule_code_is_tried,
     test_missing_and_placeholder_settings_exit_2,
     test_missing_driver_exit_4,
     test_ok_with_all_probes,
@@ -44,6 +45,23 @@ SPEC = {
         ('SQL30081N A communication error has been detected. ... "110"', "TIMEOUT", 1),
         ("SQL30081N A communication error has been detected.", "COMM_ERROR", 1),
         ('SQL1060N User "U" does not have the CONNECT privilege.', "NO_CONNECT", 3),
+        (
+            'SQL30082N Security processing failed with reason "15" ("PROCESSING FAILURE").',
+            "SECURITY_FAILED",
+            3,
+        ),
+        (
+            "SQL30081N A communication error has been detected. Communication protocol being "
+            'used: "SSL". Protocol specific error code(s): "414"',
+            "TLS_FAILED",
+            2,
+        ),
+        ("SQL1032N No start database manager command was issued.", "NOT_STARTED", 1),
+        (
+            "SQL1040N The maximum number of applications is already connected to the database.",
+            "TOO_MANY",
+            1,
+        ),
     ],
     "probe": ("syscat.roleauth", 'SQL0551N "U" does not have the required authorization'),
 }

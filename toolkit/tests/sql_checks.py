@@ -13,7 +13,7 @@ import sys
 
 import pytest
 
-from tool_checks import SECRET
+from tool_checks import SECRET, untried_codes
 from tool_harness import Recorder, isolate, load_script, run_json
 
 
@@ -86,3 +86,8 @@ def driver_kwargs(module, env, *argv):
     code, data = run_json(module, env, driver, *argv)
     assert code == 0, data["error"]
     return driver.calls[0]
+
+
+def test_every_rule_code_is_tried(tool):
+    _, module, spec = tool
+    assert untried_codes(module, spec["rules"]) == []

@@ -5,6 +5,7 @@ from __future__ import annotations
 from sql_checks import (  # noqa: F401 (pytest collects the shared checks here)
     driver_kwargs,
     test_denied_probe_is_not_visible,
+    test_every_rule_code_is_tried,
     test_missing_and_placeholder_settings_exit_2,
     test_missing_driver_exit_4,
     test_ok_with_all_probes,
@@ -35,6 +36,10 @@ SPEC = {
             "CANNOT_CONNECT",
             1,
         ),
+        ("Severity: FATAL, Message: The user u is locked", "ACCOUNT_LOCKED", 3),
+        ("Severity: FATAL, Message: Your password has expired", "PASSWORD_EXPIRED", 3),
+        ("Unsupported authentication method: 9", "AUTH_METHOD", 4),
+        ("SSL: CERTIFICATE_VERIFY_FAILED certificate verify failed", "TLS_FAILED", 2),
     ],
     "probe": ("v_catalog.grants", "Permission denied for relation grants"),
 }

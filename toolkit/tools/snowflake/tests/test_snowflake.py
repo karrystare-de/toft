@@ -7,6 +7,7 @@ import pytest
 from sql_checks import (  # noqa: F401 (pytest collects the shared checks here)
     driver_kwargs,
     test_denied_probe_is_not_visible,
+    test_every_rule_code_is_tried,
     test_missing_and_placeholder_settings_exit_2,
     test_missing_driver_exit_4,
     test_ok_with_all_probes,
@@ -44,6 +45,30 @@ SPEC = {
             "CANNOT_CONNECT",
             1,
         ),
+        (
+            "250001 (08001): Failed to connect to DB: 390144 (08004): JWT token is invalid.",
+            "KEYPAIR_REJECTED",
+            3,
+        ),
+        (
+            "250001 (08001): Failed to connect to DB: 390303 (08004): Invalid OAuth access token.",
+            "TOKEN_REJECTED",
+            3,
+        ),
+        ("390202 (08004): Warehouse 'X' does not exist or not authorized.", "BAD_WAREHOUSE", 2),
+        (
+            "250001 (08001): Failed to connect to DB: 390112 (08004): Your user account has been "
+            "temporarily locked.",
+            "ACCOUNT_LOCKED",
+            3,
+        ),
+        (
+            "250001 (08001): Failed to connect to DB: org-acct.snowflakecomputing.com:443. HTTP "
+            "403: Forbidden",
+            "BAD_ACCOUNT",
+            2,
+        ),
+        ("Could not deserialize key data. The data may be in an incorrect format.", "BAD_KEY", 2),
     ],
     "probe": ("current_secondary_roles", "003001 (42501): Insufficient privileges"),
 }

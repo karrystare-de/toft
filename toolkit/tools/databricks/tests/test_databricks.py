@@ -5,6 +5,7 @@ from __future__ import annotations
 from sql_checks import (  # noqa: F401 (pytest collects the shared checks here)
     driver_kwargs,
     test_denied_probe_is_not_visible,
+    test_every_rule_code_is_tried,
     test_missing_and_placeholder_settings_exit_2,
     test_missing_driver_exit_4,
     test_ok_with_all_probes,
@@ -26,6 +27,18 @@ SPEC = {
         ("Error during request to server: : Invalid access token. 403", "AUTH_FAILED", 3),
         ("PERMISSION_DENIED: User does not have CAN_USE on warehouse", "NO_PERMISSION", 3),
         ("RESOURCE_DOES_NOT_EXIST: warehouse does not exist", "BAD_HTTP_PATH", 2),
+        ("invalid_client: Client authentication failed", "OAUTH_CLIENT", 3),
+        ("[NO_SUCH_CATALOG_EXCEPTION] Catalog 'x' does not exist.", "NO_CATALOG", 2),
+        ("[SCHEMA_NOT_FOUND] The schema `main`.`x` cannot be found.", "NO_SCHEMA", 2),
+        ("Source IP address 1.2.3.4 is blocked by the workspace IP access list", "IP_BLOCKED", 3),
+        ("TEMPORARILY_UNAVAILABLE: The SQL warehouse is starting", "NOT_READY", 1),
+        (
+            "HTTPSConnectionPool(host='adb-1.azuredatabricks.net', port=443): Max retries "
+            "exceeded with url: / (Caused by NewConnectionError('Failed to establish a new "
+            "connection'))",
+            "CANNOT_CONNECT",
+            1,
+        ),
     ],
     "probe": ("SHOW CATALOGS", "PERMISSION_DENIED: no USE CATALOG"),
 }

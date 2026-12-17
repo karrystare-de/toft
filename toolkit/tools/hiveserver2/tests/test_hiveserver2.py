@@ -7,6 +7,7 @@ import pytest
 from sql_checks import (  # noqa: F401 (pytest collects the shared checks here)
     driver_kwargs,
     test_denied_probe_is_not_visible,
+    test_every_rule_code_is_tried,
     test_missing_and_placeholder_settings_exit_2,
     test_missing_driver_exit_4,
     test_ok_with_all_probes,
@@ -24,6 +25,29 @@ SPEC = {
         ("Error validating the login", "AUTH_FAILED", 3),
         ("TSocket read 0 bytes", "TRANSPORT_MISMATCH", 2),
         ("Could not connect to any of [('h', 10000)]", "CANNOT_CONNECT", 1),
+        ("No module named 'gssapi'", "NO_KERBEROS_LIBS", 4),
+        (
+            "Major (851968): Unspecified GSS failure. Minor (2529639053): No Kerberos "
+            "credentials available",
+            "NO_TICKET",
+            3,
+        ),
+        (
+            "Error while compiling statement: FAILED: SemanticException [Error 10072]: Database "
+            "does not exist: x",
+            "NO_DATABASE",
+            2,
+        ),
+        (
+            "AuthorizationException: User u does not have privileges for SWITCHDATABASE",
+            "NO_PERMISSION",
+            3,
+        ),
+        (
+            "ssl.SSLError: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed",
+            "TLS_FAILED",
+            2,
+        ),
     ],
     "probe": ("SHOW CURRENT ROLES", "Error: AuthorizationException: not have privileges"),
 }

@@ -36,6 +36,18 @@ def expect(got, data, code, exit_code):
     assert (data["error"]["code"], got) == (code, exit_code), data
 
 
+def rule_codes(module) -> set[str]:
+    """Every code of a tool's error table: ``RULES`` rows, or ``KNOWN_ERRORS`` keys."""
+    codes = {row[1] for row in getattr(module, "RULES", ())}
+    return codes | set(getattr(module, "KNOWN_ERRORS", {}))
+
+
+def untried_codes(module, cases) -> list[str]:
+    """The codes of the tool's error table that no case ``(text, code, ...)`` tries, so a
+    test can show that its cases cover every one."""
+    return sorted(rule_codes(module) - {case[1] for case in cases})
+
+
 def rule_case(module, env, driver, code, exit_code, monkeypatch, tmp_path):
     isolate(monkeypatch, module, tmp_path)
     got, data = run_json(module, env, driver)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from sql_checks import (  # noqa: F401 (pytest collects the shared checks here)
     driver_kwargs,
     test_denied_probe_is_not_visible,
+    test_every_rule_code_is_tried,
     test_missing_and_placeholder_settings_exit_2,
     test_missing_driver_exit_4,
     test_ok_with_all_probes,
@@ -27,6 +28,14 @@ SPEC = {
             1,
         ),
         ("only secure connections are allowed", "NEEDS_TLS", 2),
+        ("(663, 'user password expired')", "PASSWORD_EXPIRED", 3),
+        ("(1033, 'unknown database name X')", "NO_DATABASE", 2),
+        (
+            "(-10709, 'Connection failed (RTE:[300010] Cannot create SSL context: SSL trust "
+            "store cannot be found)')",
+            "TLS_FAILED",
+            2,
+        ),
     ],
     "probe": ("granted_roles", "(258, 'insufficient privilege: Not authorized')"),
 }

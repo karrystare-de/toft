@@ -5,6 +5,7 @@ from __future__ import annotations
 from sql_checks import (  # noqa: F401 (pytest collects the shared checks here)
     driver_kwargs,
     test_denied_probe_is_not_visible,
+    test_every_rule_code_is_tried,
     test_missing_and_placeholder_settings_exit_2,
     test_missing_driver_exit_4,
     test_ok_with_all_probes,
@@ -30,6 +31,37 @@ SPEC = {
             2,
         ),
         ("InterfaceError: communication error: timed out", "CANNOT_CONNECT", 1),
+        ("NoCredentialsError: Unable to locate credentials", "NO_AWS_CREDENTIALS", 2),
+        (
+            "An error occurred (AccessDenied) when calling the GetClusterCredentials operation: "
+            "User is not authorized to perform: redshift:GetClusterCredentials",
+            "IAM_DENIED",
+            3,
+        ),
+        (
+            "An error occurred (InvalidClientTokenId) when calling the DescribeClusters "
+            "operation: The security token included in the request is invalid.",
+            "AWS_KEYS_REJECTED",
+            3,
+        ),
+        (
+            "An error occurred (ClusterNotFound) when calling the DescribeClusters operation: "
+            "Cluster x not found.",
+            "NO_CLUSTER",
+            2,
+        ),
+        (
+            "{'S': 'FATAL', 'C': '28000', 'M': 'no pg_hba.conf entry for host "
+            '"1.2.3.4", user "u", database "d", SSL off\'}',
+            "HBA_REJECTED",
+            3,
+        ),
+        (
+            "InterfaceError: ('communication error', SSLError(1, '[SSL: "
+            "CERTIFICATE_VERIFY_FAILED] certificate verify failed'))",
+            "TLS_FAILED",
+            2,
+        ),
     ],
     "probe": ("svv_user_grants", "permission denied for relation svv_user_grants"),
 }
