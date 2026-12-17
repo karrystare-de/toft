@@ -167,3 +167,41 @@ def test_list_says_each_scope_s_artifact_type(d, home):
     rows = ok(d.dispatch("storage.list"))["scopes"]
     assert {r["name"]: r["artifact_type"] for r in rows} == {"f": "scope", "p": "project",
                                                              "l": "lake"}  # fmt: skip
+
+
+class _NoDispatch:
+    """A handler's context through which nothing may be dispatched."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def dispatch(self, operation: str, /, **params: object) -> None:
+        self.calls.append(operation)
+        raise AssertionError(f"{operation} dispatched for a scope that is no artifact")
+
+
+@pytest.mark.parametrize("kind", ["runtime", "store"])
+def test_a_scope_of_a_kind_with_no_artifact_type_registers_nothing(d, home, kind):
+    """toft's own scopes (a runtime, its store) are no artifacts: making, changing or
+    trashing one never reaches the artifacts module, and nothing is undone."""
+    from toft.core.ids import new_id
+    from toft.storage import registration, scopes
+    from toft.storage.catalog import ScopeRow, now
+
+    tenant = TenantContext.at(home, "acme")
+    at = now()
+    row = ScopeRow(
+        id=new_id(), name=f"runtimes/{kind}", kind=kind, status="open", alias=None,
+        classification=None, purpose=None, owner="runtimes", created_at=at, updated_at=at,
+    )  # fmt: skip
+    context = _NoDispatch()
+    with StorageCatalog.for_tenant(tenant) as cat:
+        cat.add(row)  # the catalog takes the kind; no operation makes one yet
+        assert row.artifact_type is None
+        assert registration.created(context, cat, tenant, row, scopes.Made()) == ()
+        assert registration.module_scope_made(context, row) == ()
+        assert registration.changed(context, row, {"name": "runtimes/other"}) == ()
+        assert registration.trashed(context, row) == ()
+        assert cat.scope(row.name) is not None  # kept: nothing failed, nothing undone
+    assert context.calls == []
+    assert ok(d.dispatch("artifacts.find", status="all"))["artifacts"] == []

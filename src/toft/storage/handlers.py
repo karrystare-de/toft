@@ -180,7 +180,8 @@ class Create(StorageHandler):
             )  # fmt: skip
             row = scopes.find_scope(cat, report["name"])
             warnings = registration.created(self.context, cat, self.tenant, row, made)
-        return Outcome(report=report, warnings=warnings, artifacts=() if warnings else (row.id,))
+        made_one = row.artifact_type is not None and not warnings
+        return Outcome(report=report, warnings=warnings, artifacts=(row.id,) if made_one else ())
 
 
 class Show(StorageHandler):

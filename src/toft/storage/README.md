@@ -150,8 +150,9 @@ the scope's own id, so `toft artifacts find`, tags, links and `@last` reach it
 write, `rename` and `move` rename it, `mark` sets its classification and its description
 (the purpose), and trashing the whole scope archives it (because it is `gone`: doctor makes
 it active again if the scope comes back). `storage list` shows each scope's `id` and its
-`artifact_type` (none for toft's own scopes: a runtime, a store, temp); the kind-to-type map
-is `ARTIFACT_TYPES` in `catalog.py`, the one place it is kept.
+`artifact_type` (none for toft's own scopes: a runtime, a store, temp, which storage never
+registers); the kind-to-type map is `ARTIFACT_TYPES` in `catalog.py`, the one place it is
+kept.
 
 The scope is written first, its artifact second. When registering a new scope fails, the
 scope is undone (its row, its `lake.toml`, the folders it made) and the call fails with the

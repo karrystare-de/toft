@@ -2,7 +2,8 @@
 artifact, of the type its kind gives (`ScopeRow.artifact_type`), under the scope's own id.
 Storage keeps it in step through child dispatch to the artifacts module: it registers it,
 renames it, keeps its classification and purpose (as its description), and archives it when
-the scope goes to the trash.
+the scope goes to the trash. toft's own scopes (a runtime, a store, a temp scope) have no
+artifact type: each function here leaves them alone.
 
 The scope is written first and its artifact second (the design, "Steps that touch several
 catalogs"). When registering a new scope fails, the scope is undone (its row, its lake.toml,
@@ -70,6 +71,8 @@ def module_scope_made(context: HandlerContext, row: ScopeRow) -> tuple[Issue, ..
 def register(context: HandlerContext, row: ScopeRow) -> None:
     """Register `row`'s artifact. A name an orphaned artifact holds (its scope gone, while it
     stayed active: a crash between the two steps) is taken over: that one is archived."""
+    if row.artifact_type is None:
+        return
     params: dict[str, Any] = {
         "id": row.id,
         "type": row.artifact_type,
@@ -102,6 +105,8 @@ def take_over(context: HandlerContext, row: ScopeRow) -> bool:
 def changed(context: HandlerContext, row: ScopeRow, changes: dict[str, Any]) -> tuple[Issue, ...]:
     """After a scope's change committed, bring its artifact in step. A failure can't be
     undone here: it is a warning that doctor fixes."""
+    if row.artifact_type is None:
+        return ()
     try:
         follow(context, row, changes)
     except HandlerError as exc:
@@ -124,6 +129,8 @@ def follow(context: HandlerContext, row: ScopeRow, changes: dict[str, Any]) -> N
 def trashed(context: HandlerContext, row: ScopeRow) -> tuple[Issue, ...]:
     """Archive the artifact of scope `row`, which went to the trash; it frees the name. A
     scope with no artifact has nothing to archive."""
+    if row.artifact_type is None:
+        return ()
     try:
         archive(context, row.id)
     except HandlerError as exc:
