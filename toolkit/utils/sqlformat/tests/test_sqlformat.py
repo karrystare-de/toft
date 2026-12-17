@@ -101,3 +101,12 @@ def test_write_leaves_no_staging_file(tmp_path, capsys):
     assert run_util(sf, [str(path), "--write"], {}, capsys)[0] == 0
     assert path.read_text(encoding="utf-8").startswith("SELECT\n")
     assert [p.name for p in tmp_path.iterdir()] == [path.name]
+
+
+def test_a_file_that_is_not_utf8_is_refused_with_a_hint(tmp_path, capsys):
+    path = tmp_path / "q.sql"
+    path.write_bytes("select 'café' from dual;\n".encode("cp1252"))
+    code, data, _ = run_util(sf, [str(path)], {}, capsys)
+    assert (code, data["error"]["code"]) == (2, "NOT_UTF8")
+    assert "q.sql is not UTF-8" in data["error"]["message"]
+    assert "UTF-8" in data["error"]["hint"]

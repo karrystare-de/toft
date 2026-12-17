@@ -76,6 +76,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
 | `BAD_INPUT` | 2 | No template, a file is missing, or --csv was given without --name. | Give the template path; with --csv also give --name. |
+| `NOT_UTF8` | 2 | The template, a values file or the CSV is not UTF-8. | Save it as UTF-8 (in Notepad: Save as, Encoding: UTF-8). |
 | `TEMPLATE_ERROR` | 2 | The template has a syntax error. | Fix the line it names. |
 | `MISSING_VALUE` | 1 | The template uses a value that was not given. | Add it with --set, --values or a CSV column. |
 | `UNSAFE` | 1 | The template tried something the sandbox refuses. | Templates can read values, not Python objects. |

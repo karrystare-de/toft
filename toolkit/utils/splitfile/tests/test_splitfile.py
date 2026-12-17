@@ -104,3 +104,13 @@ def test_no_file_or_a_missing_one_exits_2(tmp_path, capsys):
     assert "SPLITFILE_FILE" in data["error"]["hint"]
     code, data, _ = run_util(sf, [str(tmp_path / "nope.csv"), "--rows", "2"], {}, capsys)
     assert code == 2 and data["error"]["code"] == "FILE_NOT_FOUND"
+
+
+def test_a_field_longer_than_the_csv_module_default_is_kept(tmp_path, capsys):
+    """Python's csv module stops at a 128 KiB field; a long text or JSON cell is data."""
+    path = tmp_path / "wide.csv"
+    long = "x" * 300_000
+    path.write_text(f"id,note\n1,{long}\n2,short\n", encoding="utf-8")
+    code, data, _ = run_util(sf, [str(path), "--rows", "1"], {}, capsys)
+    assert code == 0, data
+    assert read(tmp_path / "wide_parts" / "wide_0001.csv")[1] == ["1", long]

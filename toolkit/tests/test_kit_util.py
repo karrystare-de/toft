@@ -628,3 +628,23 @@ def test_a_failure_without_a_hint_takes_the_hint_of_its_code_in_errors(
     assert "hint: Pass --word." in capsys.readouterr().err
     assert _run(bare) == 2
     assert "hint: Give a word." in capsys.readouterr().err
+
+
+def test_read_utf8_reads_as_read_text_does_and_refuses_another_encoding(tmp_path):
+    path = tmp_path / "q.sql"
+    path.write_bytes(b"\xef\xbb\xbfselect 1;\r\nselect 'c\xc3\xa0';\r")
+    assert ku.read_utf8(path) == path.read_text(encoding="utf-8-sig") == "select 1;\nselect 'cà';\n"
+    path.write_bytes("a\nselect 'café';\n".encode("cp1252"))
+    with pytest.raises(ku.UtilError) as refused:
+        ku.read_utf8(path, "DEMO_ENCODING")
+    assert (refused.value.code, refused.value.exit_code) == ("NOT_UTF8", 2)
+    assert refused.value.message.startswith("q.sql is not UTF-8: byte 0xe9 on line 2")
+    assert "DEMO_ENCODING" in refused.value.hint
+
+
+def test_a_settings_file_that_is_not_utf8_is_refused(capsys, tmp_path):
+    settings = tmp_path / "demo.env"
+    settings.write_bytes("DEMO_NAME=café\n".encode("cp1252"))
+    assert _run(lambda ctx: None, ["--json", "--env", str(settings)]) == 2
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert error["code"] == "NOT_UTF8" and error["message"].startswith("demo.env is not UTF-8")

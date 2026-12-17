@@ -108,7 +108,7 @@ def load_env(path: Path, environ: MutableMapping[str, str], *, required: bool = 
             raise bad_input("ENV_NOT_FOUND", f"Settings file {path.name} does not exist.")
         return
     values: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
+    for line in read_utf8(path).splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
@@ -409,6 +409,25 @@ def read_url(request: Any, timeout: float) -> tuple[int, bytes]:
             return response.status, response.read()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read()
+
+
+def read_utf8(path: Path, setting: str = "") -> str:
+    """A text file's text, read as UTF-8 with a BOM dropped and every line ending made \n, as
+    Path.read_text reads it. A file saved in another encoding stops with NOT_UTF8 (the carrier
+    lists it in ERRORS), saying where the first byte that is not UTF-8 is; ``setting`` names
+    the carrier's setting for another encoding, if it has one."""
+    data = path.read_bytes()
+    try:
+        return data.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+    except UnicodeDecodeError as exc:
+        line = data.count(b"\n", 0, exc.start) + 1
+        other = f", or name its encoding in {setting}" if setting else ""
+        raise bad_input(
+            "NOT_UTF8",
+            f"{path.name} is not UTF-8: byte 0x{data[exc.start]:02x} on line {line} is not "
+            "(a Windows code page such as cp1252 is likely).",
+            f"Save it as UTF-8 (in Notepad: Save as, Encoding: UTF-8){other}.",
+        ) from None
 
 
 @contextlib.contextmanager

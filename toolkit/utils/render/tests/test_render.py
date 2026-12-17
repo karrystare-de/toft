@@ -97,3 +97,26 @@ def test_syntax_error_names_the_line(tmp_path, capsys):
     template = write(tmp_path / "x.j2", "ok\n{% if %}\n")
     code, data, _ = run_util(rd, [template], {}, capsys)
     assert data["error"]["code"] == "TEMPLATE_ERROR" and "line 2" in data["error"]["message"]
+
+
+@pytest.mark.parametrize("which", ["template", "values", "csv"])
+def test_a_file_that_is_not_utf8_is_refused_with_a_hint(which, tmp_path, capsys):
+    files = {
+        "template": tmp_path / "g.sql.j2",
+        "values": tmp_path / "v.env",
+        "csv": tmp_path / "t.csv",
+    }
+    texts = {"template": GRANT, "values": "schema=SALES\n", "csv": "table,user\nA,u1\n"}
+    for name, path in files.items():
+        text = texts[name] + ("-- café\n" if name == "template" else "")
+        path.write_bytes(text.encode("cp1252" if name == which else "utf-8"))
+    if which == "values":
+        files["values"].write_bytes("schema=café\n".encode("cp1252"))
+    if which == "csv":
+        files["csv"].write_bytes("table,user\ncafé,u1\n".encode("cp1252"))
+    argv = [str(files["template"]), "--values", str(files["values"]), "--csv", str(files["csv"])]
+    argv += ["--name", "{{ table }}.sql", "--set", "user=u", "--out", str(tmp_path / "out")]
+    code, data, _ = run_util(rd, argv, {}, capsys)
+    assert (code, data["error"]["code"]) == (2, "NOT_UTF8")
+    assert f"{files[which].name} is not UTF-8" in data["error"]["message"]
+    assert data["error"]["hint"]

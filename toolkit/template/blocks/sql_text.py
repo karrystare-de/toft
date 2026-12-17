@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from kit_util import EXIT_INPUT, SCRIPT_NAME, bad_input, need
+from kit_util import EXIT_INPUT, SCRIPT_NAME, bad_input, need, read_utf8
 
 # --- sql text block: begin (from template/blocks/sql_text.py; do not edit) ---
 
@@ -23,6 +23,8 @@ def sql_text_errors(
     ERRORS = (..., *sql_text_errors("SQLFORMAT_FILES", "SQLFORMAT_DIALECT"))."""
     return (
         ("FILE_NOT_FOUND", EXIT_INPUT, "A SQL file does not exist.", f"Check the path in {files}."),
+        ("NOT_UTF8", EXIT_INPUT, "A SQL file is not UTF-8.",
+         "Save it as UTF-8 (in Notepad: Save as, Encoding: UTF-8)."),
         ("BAD_DIALECT", EXIT_INPUT, "Unknown dialect.",
          f"Set {dialects} to one the message lists."),
         ("BAD_SQL", EXIT_INPUT, "A statement cannot be parsed.",
@@ -66,7 +68,7 @@ def read_sql(path: Path, setting: str) -> str:
         raise bad_input(
             "FILE_NOT_FOUND", f"{path} does not exist.", f"Check the path in {setting}."
         )
-    return path.read_text(encoding="utf-8-sig")
+    return read_utf8(path)
 
 
 # --- sql text block: end ---

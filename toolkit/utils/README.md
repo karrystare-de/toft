@@ -47,6 +47,10 @@ Names are unique across `tools/` and `utils/`: `kit` refuses a name used in both
      reader never sees half of it; `parse_duration`, `short_duration` and `human_size` read
      and print durations and sizes the same way everywhere; `open_url` and `read_url` are the
      only way to the network over HTTP, so a test can stand in for it;
+   - read a text file with `read_utf8(path)`: a file in another encoding stops with
+     `NOT_UTF8` (list it in `ERRORS`) instead of a `UnicodeDecodeError`; read CSV with the
+     `csv` module only after `wide_csv_fields()` (the csv fields block), or a field over
+     128 KiB fails the file. The kit contract checks both;
    - servers call `serve(report, ctx.args.duration)` and log with `report.event(...)`;
    - `check_offline(report)` for `--self-test`: prove the dependencies work, no network;
    - a helper another utility already has lives in `template/kit_util.py` (every utility) or

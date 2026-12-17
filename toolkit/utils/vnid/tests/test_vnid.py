@@ -97,3 +97,10 @@ def test_bad_input(tmp_path, argv, capsys):
     argv = [str(source) if a == "SELF" else a for a in argv]
     code, data, _ = run_util(vi, argv, {}, capsys)
     assert code == 2 and data["error"]["code"] == "BAD_INPUT"
+
+
+def test_a_field_longer_than_the_csv_module_default_is_read(tmp_path, capsys):
+    source = tmp_path / "c.csv"
+    source.write_text(f"cccd,note\n079090001234,{'x' * 300_000}\n", encoding="utf-8")
+    code, data, _ = run_util(vi, ["--file", str(source), "--column", "cccd"], {}, capsys)
+    assert code == 0, data

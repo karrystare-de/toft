@@ -80,6 +80,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 |---|---|---|---|
 | `MISSING_INPUT` | 2 | No file, --from or --to given. | Give them, or set SQLTRANSLATE_FILE, SQLTRANSLATE_FROM and SQLTRANSLATE_TO. |
 | `FILE_NOT_FOUND` | 2 | A SQL file does not exist. | Check the path in SQLTRANSLATE_FILE. |
+| `NOT_UTF8` | 2 | A SQL file is not UTF-8. | Save it as UTF-8 (in Notepad: Save as, Encoding: UTF-8). |
 | `BAD_DIALECT` | 2 | Unknown dialect. | Set SQLTRANSLATE_FROM or SQLTRANSLATE_TO to one the message lists. |
 | `BAD_SQL` | 2 | A statement cannot be parsed. | The message has the line and column; fix it, or set the right SQLTRANSLATE_FROM. |
 | `OUTPUT_EXISTS` | 2 | The output already exists, or is the input. | Add --force to replace it, or set another SQLTRANSLATE_OUT. |

@@ -77,3 +77,11 @@ def test_stops_name_the_settings(tmp_path, capsys):
     data = run_util(st, [str(path), "--from", "oracle", "--to", "cobol"], {}, capsys)[1]
     assert "SQLTRANSLATE_TO" in data["error"]["hint"]
     assert "SQLTRANSLATE_FROM" in run_util(st, [str(path)], {}, capsys)[1]["error"]["hint"]
+
+
+def test_a_file_that_is_not_utf8_is_refused_with_a_hint(tmp_path, capsys):
+    path = tmp_path / "q.sql"
+    path.write_bytes("select 'café' from dual;\n".encode("cp1252"))
+    code, data, _ = run_util(st, [str(path), "--from", "oracle", "--to", "postgres"], {}, capsys)
+    assert (code, data["error"]["code"]) == (2, "NOT_UTF8")
+    assert "q.sql is not UTF-8" in data["error"]["message"] and data["error"]["hint"]

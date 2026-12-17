@@ -215,6 +215,20 @@ BREAKS = [
         '    ctx.env.path("GIZMO_TIMES", must_exist=True)',
         "reads a path setting that must exist, so ERRORS lists FILE_NOT_FOUND",
     ),
+    (
+        UTILITY,
+        "gizmo.py",
+        'times = ctx.env.integer("GIZMO_TIMES", 1, 1, 10)',
+        'times = ctx.env.integer("GIZMO_TIMES", 1, 1, 10)\n    read_utf8(Path("words.txt"))',
+        "reads a file with read_utf8, so ERRORS lists NOT_UTF8",
+    ),
+    (
+        UTILITY,
+        "gizmo.py",
+        'times = ctx.env.integer("GIZMO_TIMES", 1, 1, 10)',
+        'times = ctx.env.integer("GIZMO_TIMES", 1, 1, 10)\n    rows = csv.reader([])',
+        "reads CSV with the csv module, so it calls wide_csv_fields() first",
+    ),
 ]
 
 

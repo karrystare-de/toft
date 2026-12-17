@@ -78,6 +78,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 |---|---|---|---|
 | `MISSING_INPUT` | 2 | No SQL file given. | uv run sqlformat.py <file.sql>, or set SQLFORMAT_FILES. |
 | `FILE_NOT_FOUND` | 2 | A SQL file does not exist. | Check the path in SQLFORMAT_FILES. |
+| `NOT_UTF8` | 2 | A SQL file is not UTF-8. | Save it as UTF-8 (in Notepad: Save as, Encoding: UTF-8). |
 | `BAD_DIALECT` | 2 | Unknown dialect. | Set SQLFORMAT_DIALECT to one the message lists. |
 | `BAD_SQL` | 2 | A statement cannot be parsed. | The message has the line and column; fix it, or set the right SQLFORMAT_DIALECT. |
 | `BAD_SETTING` | 2 | --check and --write together. | Pick one. |
