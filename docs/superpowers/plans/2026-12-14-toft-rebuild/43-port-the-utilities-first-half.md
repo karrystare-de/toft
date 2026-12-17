@@ -10,7 +10,7 @@ comes in ticket 77.
 
 **Blocked by:** 40 The toolkit project, 42 Port the other tools
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Toolkit and kits", "What stays", "Special file handling is a kit"
 
