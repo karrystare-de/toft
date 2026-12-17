@@ -47,6 +47,8 @@ from toft.dispatch.handler import Handler, HandlerContext
 from toft.dispatch.wire import FOLDER_WRITE, fields_to_json, to_json
 
 PROFILE = "profile"  # the `complete` metadata of a param that names a profile
+# the vault's read that gives a profile's secret: S0, so only this name keeps `ask` from it
+SECRET_OPERATION = "vault.secret"
 
 
 def call_of(caller: str, operation: str, params: Params) -> Call:
@@ -266,16 +268,26 @@ class Planner:
         platform = report.get("platform")
         for spec in platform_owners(self.context.dispatcher.modules(), platform, name):
             self.feature(f"{spec.name}[{platform}]")
-        if not self.explain:  # the planner's own read, whatever tier the vault gives it
-            _, parsed = self._parse("vault.secret", {"name": name}, main_side="ask")
-            self._answer("vault.secret", {"name": name}, parsed)
+        if not self.explain:  # the planner's own read: `ask` refuses it
+            _, parsed = self._parse(SECRET_OPERATION, {"name": name}, main_side="ask")
+            self._answer(SECRET_OPERATION, {"name": name}, parsed)
         self._state.profiles[name] = report
         return report
 
     def ask(self, operation: str, /, **params: Any) -> Mapping[str, Any]:
         """Run the read-only (S0) main-side `operation` now, as this module, and keep its
         report for the job, which gets it without asking main again. Returns the report as
-        the job will see it (JSON values). A write is planned with `defer`, never asked."""
+        the job will see it (JSON values). A write is planned with `defer`, never asked, and a
+        secret with `profile`."""
+        if operation == SECRET_OPERATION:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "ASK_SECRET",
+                f"`ask` never fetches a secret ({SECRET_OPERATION})",
+                "Plan the profile with planner.profile(name): it fetches the secret for the "
+                "job, never in explain, and adds the feature of the plugin that owns its "
+                "platform.",
+            )
         cls, parsed = self._parse(operation, params, main_side="ask")
         if cls.safety_tier != "S0":
             raise HandlerError(

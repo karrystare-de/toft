@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from importlib import metadata
 from pathlib import PurePosixPath
+from typing import ClassVar
 
 import pytest
 
@@ -32,7 +33,6 @@ from toft.dispatch import (
 from toft.dispatch import planner as planner_module
 
 SEEN: list[tuple[str, str | None]] = []  # (operation, the caller it saw)
-SECRET = "s3cr3t-planner-marker"
 # each profile's platform, as the fake vault resolves it
 PLATFORMS = {"prod": "oracle", "other": "oracle", "lab": "mystery", "typo": "oracel"}
 
@@ -43,6 +43,13 @@ def _reset():
 
 
 # -- a fake vault --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class Holds(ModuleConfig):
+    """The fake vault's and storage's config: the secret they give back (conftest's marker)."""
+
+    secret: str = ""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -70,16 +77,16 @@ class Secret(Handler):
     name = "vault.secret"
     module = "vault"
     params_cls = NameParams
-    safety_tier = "S2"  # not S0: only the planner's own `profile` may fetch it
+    safety_tier = "S0"  # as the design's vault has it: hidden and child-only, but S0
     hidden = True
     child_only = True
 
     def on_handle(self, request: Request) -> Outcome:
         SEEN.append((self.name, request.caller))
-        return Outcome(report={"secret": SECRET})
+        return Outcome(report={"secret": self.context.config.secret})
 
 
-VAULT = ModuleSpec("vault", ModuleConfig, (Resolve, Secret))
+VAULT = ModuleSpec("vault", Holds, (Resolve, Secret))
 
 # -- a fake storage ------------------------------------------------------------------------
 
@@ -112,7 +119,7 @@ class Raw(Handler):
 
     def on_handle(self, request: Request) -> Outcome:
         SEEN.append((self.name, request.caller))
-        return Outcome(report={"head": SECRET.encode()})
+        return Outcome(report={"head": self.context.config.secret.encode()})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -152,7 +159,7 @@ class Keep(Handler):
         return Outcome()
 
 
-STORAGE = ModuleSpec("storage", ModuleConfig, (PathOp, Raw, WriteFile, Keep))
+STORAGE = ModuleSpec("storage", Holds, (PathOp, Raw, WriteFile, Keep))
 
 # -- a plugin with runtime operations ------------------------------------------------------
 
@@ -163,11 +170,9 @@ class QueryParams(Params):
     sql: str = "select 1"
 
 
-class Bare(Handler):
-    """A runtime operation with a profile param and no plan() hook."""
+class RuntimeOp(Handler):
+    """The base of every fake runtime operation here: planned, never run."""
 
-    name = "fake.bare"
-    module = "fake"
     params_cls = QueryParams
     safety_tier = "S0"
     runs_in = "runtime"
@@ -176,20 +181,29 @@ class Bare(Handler):
         raise AssertionError("planned, never run here")
 
 
-class Query(Bare):
+class Bare(RuntimeOp):
+    """A runtime operation with a profile param and no plan() hook."""
+
+    name = "fake.bare"
+    module = "fake"
+
+
+class Query(RuntimeOp):
     """Asks storage for a path while it is planned."""
 
     name = "fake.query"
+    module = "fake"
 
     @classmethod
     def plan(cls, params: Params, planner: Planner) -> None:
         planner.ask("storage.path", tags=("b", "a"))
 
 
-class Outer(Bare):
+class Outer(RuntimeOp):
     """Plans a child and a feature of its own."""
 
     name = "fake.outer"
+    module = "fake"
 
     @classmethod
     def plan(cls, params: Params, planner: Planner) -> None:
@@ -249,11 +263,19 @@ class Acts(Handler):
 EXEC = ModuleSpec("exec", ModuleConfig, (Acts,), executor=lambda context: None)
 
 
-def make(tenant, store=None) -> Dispatcher:
-    d = Dispatcher(replace(tenant, environment="dev"), {}, store or NullRunStore())
+def make(tenant, marker: str, store=None) -> Dispatcher:
+    """A Dispatcher for `tenant` (in environment dev) with the fakes, whose vault and storage
+    give back `marker` as the secret."""
+    configs = {"vault": Holds(secret=marker), "storage": Holds(secret=marker)}
+    d = Dispatcher(replace(tenant, environment="dev"), configs, store or NullRunStore())
     for spec in (FAKE, VAULT, STORAGE, EXEC):
         d.register(spec)
     return d
+
+
+@pytest.fixture
+def d(tenant, marker) -> Dispatcher:
+    return make(tenant, marker)
 
 
 def planner(d: Dispatcher, module: str = "fake", **kw) -> Planner:
@@ -274,21 +296,21 @@ def error_of(call) -> HandlerError:
 # -- the base feature and profile params ---------------------------------------------------
 
 
-def test_a_runtime_operation_without_a_hook_gets_its_base_feature_and_its_profiles(tenant):
-    plan = planner(make(tenant)).plan(Bare, QueryParams(conn="prod"))
+def test_a_runtime_operation_without_a_hook_gets_its_base_feature_and_its_profiles(d):
+    plan = planner(d).plan(Bare, QueryParams(conn="prod"))
     assert plan.features == ("fake", "fake[oracle]")
     assert ops(plan) == ["vault.resolve", "vault.secret"]
     assert plan.children == () and plan.deferred == ()
 
 
-def test_a_hook_runs_after_the_base_feature_and_the_profiles(tenant):
-    plan = planner(make(tenant)).plan(Query, QueryParams(conn="prod"))
+def test_a_hook_runs_after_the_base_feature_and_the_profiles(d):
+    plan = planner(d).plan(Query, QueryParams(conn="prod"))
     assert plan.features == ("fake", "fake[oracle]")
     assert ops(plan) == ["vault.resolve", "vault.secret", "storage.path"]
 
 
-def test_a_profile_param_left_out_plans_no_profile(tenant):
-    plan = planner(make(tenant)).plan(Bare, QueryParams())
+def test_a_profile_param_left_out_plans_no_profile(d):
+    plan = planner(d).plan(Bare, QueryParams())
     assert plan.features == ("fake",) and plan.answers == ()
     assert SEEN == []
 
@@ -296,8 +318,8 @@ def test_a_profile_param_left_out_plans_no_profile(tenant):
 # -- profile -------------------------------------------------------------------------------
 
 
-def test_profile_adds_the_owners_engine_feature_and_keeps_two_answers(tenant):
-    p = planner(make(tenant))
+def test_profile_adds_the_owners_engine_feature_and_keeps_two_answers(d, marker):
+    p = planner(d)
     report = p.profile("prod")
     assert report == {"platform": "oracle", "settings": {"host": "h"}}  # never the secret
     plan = p.finish()
@@ -306,12 +328,12 @@ def test_profile_adds_the_owners_engine_feature_and_keeps_two_answers(tenant):
         ("fake", "vault.resolve", {"name": "prod"}),
         ("fake", "vault.secret", {"name": "prod"}),
     ]
-    assert dict(plan.answers[1].report) == {"secret": SECRET}  # the job gets it from the ticket
+    assert dict(plan.answers[1].report) == {"secret": marker}  # the job gets it from the ticket
     assert SEEN == [("vault.resolve", "fake"), ("vault.secret", "fake")]
 
 
-def test_a_platform_no_plugin_owns_is_refused_before_the_secret_is_fetched(tenant):
-    p = planner(make(tenant))
+def test_a_platform_no_plugin_owns_is_refused_before_the_secret_is_fetched(d):
+    p = planner(d)
     e = error_of(lambda: p.profile("lab"))
     assert (e.code, e.category) == ("PROFILE_PLATFORM_UNOWNED", ErrorCategory.INVALID_INPUT)
     assert "'lab'" in e.message and "'mystery'" in e.message
@@ -321,8 +343,8 @@ def test_a_platform_no_plugin_owns_is_refused_before_the_secret_is_fetched(tenan
     assert "vault.secret" not in ops(p.finish())
 
 
-def test_a_profile_planned_twice_is_fetched_once(tenant):
-    p = planner(make(tenant))
+def test_a_profile_planned_twice_is_fetched_once(d):
+    p = planner(d)
     assert p.profile("prod") == p.profile("prod")
     assert [op for op, _ in SEEN] == ["vault.resolve", "vault.secret"]
     assert ops(p.finish()) == ["vault.resolve", "vault.secret"]
@@ -331,8 +353,8 @@ def test_a_profile_planned_twice_is_fetched_once(tenant):
 # -- ask -----------------------------------------------------------------------------------
 
 
-def test_ask_runs_a_read_now_as_the_plugins_module_and_keeps_its_report(tenant):
-    plan = planner(make(tenant)).plan(Query, QueryParams())
+def test_ask_runs_a_read_now_as_the_plugins_module_and_keeps_its_report(d):
+    plan = planner(d).plan(Query, QueryParams())
     assert SEEN == [("storage.path", "fake")]
     (answer,) = plan.answers
     assert answer.call.to_dict() == {
@@ -344,12 +366,11 @@ def test_ask_runs_a_read_now_as_the_plugins_module_and_keeps_its_report(tenant):
     assert answer.to_dict()["report"] == {"path": "/lake/t", "kinds": ["a", "b"]}
 
 
-def test_ask_returns_the_report_as_the_runtime_will_see_it(tenant):
-    assert planner(make(tenant)).ask("storage.path") == {"path": "/lake/t", "kinds": ["a", "b"]}
+def test_ask_returns_the_report_as_the_runtime_will_see_it(d):
+    assert planner(d).ask("storage.path") == {"path": "/lake/t", "kinds": ["a", "b"]}
 
 
-def test_ask_refuses_an_operation_that_may_write(tenant):
-    d = make(tenant)
+def test_ask_refuses_an_operation_that_may_write(d):
     for p in (planner(d), planner(d, dry_run=True), Planner.for_explain(d._context("fake"))):
         e = error_of(lambda p=p: p.ask("storage.write_file", path="x"))
         assert (e.code, e.category) == ("ASK_NOT_READ_ONLY", ErrorCategory.INVALID_INPUT)
@@ -357,13 +378,34 @@ def test_ask_refuses_an_operation_that_may_write(tenant):
         assert "planner.defer('storage.write_file'" in e.hint
         assert p.finish().answers == ()
     assert SEEN == []  # it never ran
-    assert error_of(lambda: planner(d).ask("vault.secret", name="prod")).code == (
-        "ASK_NOT_READ_ONLY"  # a plugin cannot ask for a secret: only `profile` fetches it
-    )
 
 
-def test_ask_and_defer_refuse_a_runtime_operation(tenant):
-    for p in (planner(make(tenant)), planner(make(tenant), dry_run=True)):
+class Peek(RuntimeOp):
+    """A plan hook that asks for a profile's secret itself."""
+
+    name = "fake.peek"
+    module = "fake"
+
+    @classmethod
+    def plan(cls, params: Params, planner: Planner) -> None:
+        planner.ask("vault.secret", name="prod")
+
+
+def test_ask_never_fetches_a_secret_only_profile_does(d, marker):
+    """The design's `vault.secret` is S0, so its tier alone would let `ask` run it, in
+    explain too."""
+    explain = Planner.for_explain(d._context("fake"))
+    for p in (planner(d), planner(d, dry_run=True), explain):
+        e = error_of(lambda p=p: p.ask("vault.secret", name="prod"))
+        assert (e.code, e.category) == ("ASK_SECRET", ErrorCategory.PERMISSION)
+        assert "planner.profile(name)" in e.hint
+        assert error_of(lambda p=p: p.plan(Peek, QueryParams())).code == "ASK_SECRET"
+        assert marker not in repr([dict(a.report) for a in p.finish().answers])
+    assert SEEN == []  # it never ran
+
+
+def test_ask_and_defer_refuse_a_runtime_operation(d):
+    for p in (planner(d), planner(d, dry_run=True)):
         for verb in (p.ask, p.defer):
             e = error_of(lambda verb=verb: verb("fake.query"))
             assert e.code == "NOT_A_MAIN_OPERATION"
@@ -371,15 +413,15 @@ def test_ask_and_defer_refuse_a_runtime_operation(tenant):
         assert p.finish().answers == () and p.finish().deferred == ()
 
 
-def test_an_answer_json_cannot_carry_is_not_json_naming_its_type_never_its_value(tenant):
-    e = error_of(lambda: planner(make(tenant)).ask("storage.raw"))
+def test_an_answer_json_cannot_carry_is_not_json_naming_its_type_never_its_value(d, marker):
+    e = error_of(lambda: planner(d).ask("storage.raw"))
     assert (e.code, e.category) == ("NOT_JSON", ErrorCategory.INVALID_INPUT)
     assert e.message == "the report of storage.raw holds a bytes, which JSON cannot carry"
-    assert SECRET not in f"{e.message} {e.hint}"
+    assert marker not in f"{e.message} {e.hint}"
 
 
-def test_planned_calls_raise_the_dispatchers_own_errors(tenant):
-    p = planner(make(tenant))
+def test_planned_calls_raise_the_dispatchers_own_errors(d):
+    p = planner(d)
     unknown = error_of(lambda: p.child("fake.qeury"))
     assert unknown.code == "UNKNOWN_OPERATION" and "fake.query" in unknown.hint
     assert error_of(lambda: p.ask("storage.path", bogus=1)).code == "INVALID_PARAMS"
@@ -389,8 +431,8 @@ def test_planned_calls_raise_the_dispatchers_own_errors(tenant):
 # -- child ---------------------------------------------------------------------------------
 
 
-def test_a_child_is_planned_too_and_its_features_and_answers_merged(tenant):
-    plan = planner(make(tenant)).plan(Outer, QueryParams())
+def test_a_child_is_planned_too_and_its_features_and_answers_merged(d):
+    plan = planner(d).plan(Outer, QueryParams())
     assert plan.features == ("fake", "fake[oracle]", "extra")
     assert [c.to_dict() for c in plan.children] == [
         {
@@ -402,10 +444,8 @@ def test_a_child_is_planned_too_and_its_features_and_answers_merged(tenant):
     assert ops(plan) == ["vault.resolve", "vault.secret", "storage.path"]
 
 
-def test_a_child_in_another_module_asks_as_that_module(tenant):
-    d = make(tenant)
-
-    class Hand(Bare):
+def test_a_child_in_another_module_asks_as_that_module(d):
+    class Hand(RuntimeOp):
         """Hands its work to the fake plugin."""
 
         name = "other.hand"
@@ -423,87 +463,79 @@ def test_a_child_in_another_module_asks_as_that_module(tenant):
     assert SEEN == [("storage.path", "fake")]
 
 
-def test_child_refuses_an_operation_that_runs_in_main(tenant):
-    e = error_of(lambda: planner(make(tenant)).child("fake.mainop"))
+def test_child_refuses_an_operation_that_runs_in_main(d):
+    e = error_of(lambda: planner(d).child("fake.mainop"))
     assert (e.code, e.category) == ("NOT_A_RUNTIME_OPERATION", ErrorCategory.INVALID_INPUT)
     assert "`ask`" in e.hint and "`defer`" in e.hint
 
 
-class _Loop(Bare):
+class Cyc(RuntimeOp):
+    """A runtime operation of the `cyc` module that plans the children it names."""
+
+    module = "cyc"
+    plans: ClassVar[tuple[str, ...]] = ()  # the children it plans, in order
+
+    @classmethod
+    def plan(cls, params: Params, planner: Planner) -> None:
+        for operation in cls.plans:
+            planner.child(operation)
+
+
+class _Loop(Cyc):
     """Plans itself as its child."""
 
     name = "cyc.loop"
-    module = "cyc"
-
-    @classmethod
-    def plan(cls, params: Params, planner: Planner) -> None:
-        planner.child("cyc.loop")
+    plans = ("cyc.loop",)
 
 
-class _Ping(Bare):
+class _Ping(Cyc):
     """Plans pong."""
 
     name = "cyc.ping"
-    module = "cyc"
-
-    @classmethod
-    def plan(cls, params: Params, planner: Planner) -> None:
-        planner.child("cyc.pong")
+    plans = ("cyc.pong",)
 
 
-class _Pong(_Ping):
+class _Pong(Cyc):
     """Plans ping."""
 
     name = "cyc.pong"
-
-    @classmethod
-    def plan(cls, params: Params, planner: Planner) -> None:
-        planner.child("cyc.ping")
+    plans = ("cyc.ping",)
 
 
-class _Twice(Bare):
+class _Twice(Cyc):
     """Plans two children that each plan the same leaf."""
 
     name = "cyc.twice"
-    module = "cyc"
-
-    @classmethod
-    def plan(cls, params: Params, planner: Planner) -> None:
-        planner.child("cyc.left")
-        planner.child("cyc.right")
+    plans = ("cyc.left", "cyc.right")
 
 
-class _Left(_Twice):
+class _Left(Cyc):
     """Plans the leaf."""
 
     name = "cyc.left"
-
-    @classmethod
-    def plan(cls, params: Params, planner: Planner) -> None:
-        planner.child("cyc.leaf")
+    plans = ("cyc.leaf",)
 
 
-class _Right(_Left):
+class _Right(Cyc):
     """Plans the leaf too."""
 
     name = "cyc.right"
+    plans = ("cyc.leaf",)
 
 
-class _Leaf(_Twice):
+class _Leaf(Cyc):
     """Plans nothing."""
 
     name = "cyc.leaf"
-    plan = Handler.plan
 
 
-def cycles(tenant) -> Dispatcher:
-    d = make(tenant)
+def cycles(d: Dispatcher) -> Dispatcher:
     d.register(ModuleSpec("cyc", ModuleConfig, (_Loop, _Ping, _Pong, _Twice, _Left, _Right, _Leaf)))
     return d
 
 
-def test_a_child_that_loops_back_is_a_plan_cycle(tenant):
-    d = cycles(tenant)
+def test_a_child_that_loops_back_is_a_plan_cycle(d):
+    d = cycles(d)
     e = error_of(lambda: planner(d, "cyc").plan(_Loop, QueryParams()))
     assert (e.code, e.category) == ("PLAN_CYCLE", ErrorCategory.INVALID_INPUT)
     assert "cyc.loop → cyc.loop" in e.hint
@@ -511,8 +543,8 @@ def test_a_child_that_loops_back_is_a_plan_cycle(tenant):
     assert e.code == "PLAN_CYCLE" and "cyc.ping → cyc.pong → cyc.ping" in e.hint
 
 
-def test_the_same_child_planned_by_two_siblings_is_fine(tenant):
-    plan = planner(cycles(tenant), "cyc").plan(_Twice, QueryParams())
+def test_the_same_child_planned_by_two_siblings_is_fine(d):
+    plan = planner(cycles(d), "cyc").plan(_Twice, QueryParams())
     # in planning order, depth first; the leaf they both plan is listed once
     assert [c.operation for c in plan.children] == ["cyc.left", "cyc.leaf", "cyc.right"]
 
@@ -520,8 +552,8 @@ def test_the_same_child_planned_by_two_siblings_is_fine(tenant):
 # -- defer ---------------------------------------------------------------------------------
 
 
-def test_each_defer_grants_one_write_and_allocates_new_ids(tenant):
-    p = planner(make(tenant))
+def test_each_defer_grants_one_write_and_allocates_new_ids(d):
+    p = planner(d)
     assert p.defer("storage.write_file", path_under="out", path="out") == {}
     first = p.defer("storage.keep", name="a", allocate=("id",))
     second = p.defer("storage.keep", name="a", allocate=("id",))
@@ -538,8 +570,8 @@ def test_each_defer_grants_one_write_and_allocates_new_ids(tenant):
     assert SEEN == []  # nothing ran: main runs it after the call
 
 
-def test_defer_refuses_an_allocate_name_that_is_not_a_free_param(tenant):
-    for p in (planner(make(tenant)), planner(make(tenant), dry_run=True)):
+def test_defer_refuses_an_allocate_name_that_is_not_a_free_param(d):
+    for p in (planner(d), planner(d, dry_run=True)):
         e = error_of(lambda p=p: p.defer("storage.keep", name="a", allocate=("idd",)))
         assert (e.code, e.category) == ("INVALID_ALLOCATE", ErrorCategory.INVALID_INPUT)
         assert "`idd`" in e.message
@@ -550,8 +582,8 @@ def test_defer_refuses_an_allocate_name_that_is_not_a_free_param(tenant):
         assert p.finish().deferred == ()
 
 
-def test_path_under_grants_a_folder_for_storage_write_file_only(tenant):
-    for p in (planner(make(tenant)), planner(make(tenant), dry_run=True)):
+def test_path_under_grants_a_folder_for_storage_write_file_only(d):
+    for p in (planner(d), planner(d, dry_run=True)):
         e = error_of(lambda p=p: p.defer("storage.keep", path_under="out", name="a"))
         assert (e.code, e.category) == ("PATH_UNDER_NOT_SUPPORTED", ErrorCategory.INVALID_INPUT)
         assert "storage.write_file" in e.hint
@@ -561,8 +593,8 @@ def test_path_under_grants_a_folder_for_storage_write_file_only(tenant):
 # -- dry run and explain -------------------------------------------------------------------
 
 
-def test_a_dry_run_plan_holds_no_deferred_write_and_refuses_a_write_ask(tenant):
-    p = planner(make(tenant), dry_run=True)
+def test_a_dry_run_plan_holds_no_deferred_write_and_refuses_a_write_ask(d):
+    p = planner(d, dry_run=True)
     ids = p.defer("storage.keep", name="a", allocate=("id",))
     assert set(ids) == {"id"} and ids["id"]  # its ids still, for a plan hook that needs them
     e = error_of(lambda: p.ask("storage.path", write=True))
@@ -573,8 +605,8 @@ def test_a_dry_run_plan_holds_no_deferred_write_and_refuses_a_write_ask(tenant):
     assert ("storage.keep", "fake") not in SEEN
 
 
-def test_explain_plans_the_same_way_and_never_fetches_the_secret(tenant):
-    p = Planner.for_explain(make(tenant)._context("fake"))
+def test_explain_plans_the_same_way_and_never_fetches_the_secret(d):
+    p = Planner.for_explain(d._context("fake"))
     assert p.profile("prod")["platform"] == "oracle"  # the profile is still resolved
     assert p.defer("storage.keep", name="a", allocate=("id",))["id"]
     assert error_of(lambda: p.ask("storage.path", write=True)).code == "PLAN_WRITE_IN_DRY_RUN"
@@ -588,8 +620,8 @@ def test_explain_plans_the_same_way_and_never_fetches_the_secret(tenant):
 # -- use_runtime ---------------------------------------------------------------------------
 
 
-def test_use_runtime_names_the_runtime_the_call_must_run_in(tenant):
-    p = planner(make(tenant), temp_scope="t1")
+def test_use_runtime_names_the_runtime_the_call_must_run_in(d):
+    p = planner(d, temp_scope="t1")
     assert p.finish().runtime is None
     p.use_runtime("pipe-orders", made_for="01PIPELINE")
     plan = p.finish()
@@ -600,8 +632,7 @@ def test_use_runtime_names_the_runtime_the_call_must_run_in(tenant):
 # -- the ticket ----------------------------------------------------------------------------
 
 
-def test_a_plan_builds_a_ticket_with_what_it_planned(tenant):
-    d = make(tenant)
+def test_a_plan_builds_a_ticket_with_what_it_planned(d):
     p = planner(d, temp_scope="t1")
     p.defer("storage.keep", name="a", allocate=("id",))
     plan = p.plan(Outer, QueryParams())
@@ -631,12 +662,12 @@ def test_a_plan_builds_a_ticket_with_what_it_planned(tenant):
     assert Ticket.from_bytes(t.to_bytes()).to_dict() == t.to_dict()  # it crosses as it is
 
 
-def test_the_plan_time_is_mains_local_time_when_planning_started(tenant, monkeypatch):
+def test_the_plan_time_is_mains_local_time_when_planning_started(d, monkeypatch):
     zone = timezone(timedelta(hours=-5))
     start = datetime(2020, 1, 1, 23, 59, 58, tzinfo=zone)
     clock = (start + timedelta(seconds=i) for i in range(100))  # it ticks past midnight
     monkeypatch.setattr(planner_module, "_local_now", lambda: next(clock))
-    p = planner(make(tenant), temp_scope="t1")
+    p = planner(d, temp_scope="t1")
     assert p.planned_at == start
     plan = p.plan(Outer, QueryParams())  # its child is planned at the same time
     assert plan.planned_at == start
@@ -644,14 +675,14 @@ def test_the_plan_time_is_mains_local_time_when_planning_started(tenant, monkeyp
     assert t.to_dict()["planned_at"] == "2020-01-01T23:59:58-05:00"  # main's offset, not UTC
 
 
-def test_the_plan_time_has_mains_own_offset_by_default(tenant):
-    when = planner(make(tenant)).planned_at
+def test_the_plan_time_has_mains_own_offset_by_default(d):
+    when = planner(d).planned_at
     assert when.utcoffset() is not None
     assert when.utcoffset() == datetime.now().astimezone().utcoffset()
 
 
-def test_a_ticket_names_mains_version_of_each_plugin_its_calls_name(tenant):
-    plan = planner(make(tenant), temp_scope="t1").plan(Outer, QueryParams())
+def test_a_ticket_names_mains_version_of_each_plugin_its_calls_name(d):
+    plan = planner(d, temp_scope="t1").plan(Outer, QueryParams())
     t = plan.ticket(operation="echo.say", params={}, configs={})
     # `echo` is a plugin; fake, vault and storage have no `toft-<name>` distribution
     assert dict(t.plugin_versions) == {"echo": metadata.version("toft-echo")}
@@ -679,8 +710,7 @@ def test_call_of_names_every_param_defaults_too_as_json():
 # -- dispatch_for --------------------------------------------------------------------------
 
 
-def test_dispatch_for_is_the_executors_module_only(tenant):
-    d = make(tenant)
+def test_dispatch_for_is_the_executors_module_only(d):
     refused = d.dispatch("fake.refuse")
     assert refused.status is Status.FAILED
     e = refused.errors[0]
@@ -700,8 +730,7 @@ def test_not_executor_names_no_executor_when_there_is_none(tenant):
     assert e.code == "NOT_EXECUTOR" and e.hint and "executor is" not in e.hint
 
 
-def test_dispatch_for_takes_only_a_context_the_dispatcher_gave(tenant):
-    d = make(tenant)
+def test_dispatch_for_takes_only_a_context_the_dispatcher_gave(d):
     forged = HandlerContext(d.tenant, ModuleConfig(), "exec", d)  # claims the executor's module
     res = forged.dispatch_for("fake", "storage.path", check=False)
     assert res.errors[0].code == "NOT_A_HANDLER_CONTEXT"
@@ -711,8 +740,7 @@ def test_dispatch_for_takes_only_a_context_the_dispatcher_gave(tenant):
 # -- the planner's contexts ----------------------------------------------------------------
 
 
-def test_each_module_has_one_context_however_many_calls_are_planned(tenant):
-    d = make(tenant)
+def test_each_module_has_one_context_however_many_calls_are_planned(d):
     assert d._context("fake") is d._context("fake")
     e = error_of(lambda: d._context("fkae"))
     assert (e.code, e.category) == ("UNKNOWN_MODULE", ErrorCategory.NOT_FOUND)
@@ -722,7 +750,7 @@ def test_each_module_has_one_context_however_many_calls_are_planned(tenant):
 # -- an archived tenant --------------------------------------------------------------------
 
 
-class Changes(Bare):
+class Changes(RuntimeOp):
     """Changes something, in a runtime."""
 
     name = "chg.change"
@@ -730,8 +758,8 @@ class Changes(Bare):
     safety_tier = "S1"
 
 
-def test_an_archived_tenant_plans_no_child_or_deferred_write_that_could_change_it(tenant):
-    d = make(replace(tenant, archived=True))
+def test_an_archived_tenant_plans_no_child_or_deferred_write_that_could_change_it(tenant, marker):
+    d = make(replace(tenant, archived=True), marker)
     d.register(ModuleSpec("chg", ModuleConfig, (Changes,)))
     p = planner(d)
     for refused in (
@@ -741,27 +769,30 @@ def test_an_archived_tenant_plans_no_child_or_deferred_write_that_could_change_i
         e = error_of(refused)
         assert (e.code, e.category) == ("TENANT_ARCHIVED", ErrorCategory.PERMISSION)
         assert e.hint == "toft tenant unarchive acme"
-    p.child("fake.query")  # an S0 child is still planned
-    assert [c.operation for c in p.finish().children] == ["fake.query"]
+    p.child("fake.query")  # an S0 child is still planned, and a profile (S0 reads)
+    p.profile("prod")
+    plan = p.finish()
+    assert [c.operation for c in plan.children] == ["fake.query"]
+    assert ops(plan) == ["storage.path", "vault.resolve", "vault.secret"]
 
 
 # -- secrets -------------------------------------------------------------------------------
 
 
-def test_no_secret_reaches_a_plan_its_repr_its_errors_or_run_history(tenant, store):
-    d = make(tenant, store)
+def test_no_secret_reaches_a_plan_its_repr_its_errors_or_run_history(tenant, store, marker):
+    d = make(tenant, marker, store)
     p = planner(d, temp_scope="t1")
     plan = p.plan(Query, QueryParams(conn="prod"))
     ticket = plan.ticket(operation="fake.query", params={"conn": "prod"}, configs={})
-    assert SECRET in ticket.to_bytes().decode()  # the job's answer: the ticket carries it
+    assert marker in ticket.to_bytes().decode()  # the job's answer: the ticket carries it
     shown = [repr(plan), repr(p), repr(ticket), repr(plan.answers), repr(plan.children)]
-    assert not any(SECRET in text for text in shown)
+    assert not any(marker in text for text in shown)
     assert "answers=3" in repr(plan)
-    assert SECRET not in repr(store.started_runs)  # what run history keeps of the questions
+    assert marker not in repr(store.started_runs)  # what run history keeps of the questions
     assert [(r["operation"], r["caller"]) for r in store.started_runs] == [
         ("vault.resolve", "fake"),
         ("vault.secret", "fake"),
         ("storage.path", "fake"),
     ]
     e = error_of(lambda: p.ask("storage.raw"))
-    assert SECRET not in f"{e} {e.hint} {e!r}"
+    assert marker not in f"{e} {e.hint} {e!r}"
