@@ -564,6 +564,19 @@ def first_commit(git: str, root: Path, env: Mapping[str, str], files: Sequence[s
     return (git_output(git, root, env, "rev-parse", "HEAD") or "").strip()
 
 
+def discard_temp(tenant: TenantContext, row: ScopeRow) -> Issue | None:
+    """Remove project `row`'s temp folder (caches, the tools folder), as its scope goes to
+    the trash: a restore makes a new one. A PROJECT_TEMP_LEFT warning when it would not go."""
+    folder = tenant.temp / "projects" / row.id
+    if not os.path.lexists(folder) or remove_tree(folder):
+        return None
+    return Issue(
+        "PROJECT_TEMP_LEFT",
+        f"{folder} could not be removed: a program may hold a file in it",
+        "Remove it by hand once nothing holds its files; it holds only caches.",
+    )
+
+
 def remove_tree(path: Path) -> bool:
     """Remove `path` and everything under it (a missing one is fine): git writes its object
     files read-only, and Windows deletes a read-only file only once it is made writable.

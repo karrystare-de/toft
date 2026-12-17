@@ -261,6 +261,10 @@ a runtime's included, is `NOT_A_PROJECT`. An archived tenant runs nothing in a p
 and test included, as they change its venv and caches. The shell completes project names and
 each project's tasks, and `@last` names the newest project once a module fills it.
 
+Trashing a whole project also discards `temp/projects/<scope id>/`: it holds only caches
+and the tools folder, and a restore makes a new one. One that will not go (a program holds a
+file in it) is a `PROJECT_TEMP_LEFT` warning; the trash is still done.
+
 The boundary prevents mistakes, not hostile code: a project's code runs as you, without a
 sandbox.
 
@@ -296,6 +300,7 @@ the trash and of copies come with the operations that read them.
 | `TASK_REQUIRED`, `TASK_NOT_FOUND` | No task given, or one the project lacks; the hint names its tasks. |
 | `SYNC_FAILED` | toft's `uv sync` could not make or sync the project's venv; uv's output is above, and no task ran. |
 | `TASK_FAILED`, `GIT_FAILED` | The task or git exited with an error; its output is above. |
+| `PROJECT_TEMP_LEFT` (warning) | `trash` of a project could not remove its `temp/projects/<scope id>/`; remove it by hand. |
 | `PATH_FOLDER_DROPPED` (warning) | A folder of your `PATH` holds a `toft` command, so runs in a project don't get it; uv and git still reach them. |
 | `GIT_CONFIG_RUNS_COMMAND` | The project's own git config sets a key that runs a command, or includes a file from outside the project; the hint names the keys. |
 | `SECRET_NOT_APPROVED` | The project asks for secrets that are not approved yet. |

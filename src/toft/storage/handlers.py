@@ -302,10 +302,15 @@ class Trash(_Storage):
     def on_handle(self, request: Request) -> Outcome:
         p: TrashParams = request.params
         with StorageCatalog.for_tenant(self.tenant) as cat:
+            name = scopes.validate_scope_name(p.scope)
+            whole = scopes.find_scope(cat, name) if p.path is None else None
             report = trash(
                 cat, self.tenant, p.scope, p.path, dry_run=p.dry_run, who=self.requester(request)
             )
-        return Outcome(report=report)
+        left = None
+        if whole is not None and whole.kind == "project" and not p.dry_run:
+            left = projects.discard_temp(self.tenant, whole)  # caches: a restore makes new ones
+        return Outcome(report=report, warnings=(left,) if left else ())
 
 
 class ResolvePath(_Storage):

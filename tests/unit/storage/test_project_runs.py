@@ -785,3 +785,31 @@ def test_a_toft_on_a_plain_python_keeps_its_prefix_on_path(monkeypatch, tmp_path
     assert projects.clean_variables(tmp_path)["PATH"] == str(usr / "bin")
     monkeypatch.setattr(sys, "base_prefix", str(tmp_path / "base"))  # a venv at usr
     assert projects.clean_variables(tmp_path)["PATH"] == ""
+
+
+# -- trash -------------------------------------------------------------------------------------
+
+
+def test_trashing_a_project_discards_its_temp(d, home, project, spawned):
+    """temp/projects/<id> holds caches and the tools folder: restore makes a new one."""
+    ok(d.dispatch("storage.test", scope="p"))
+    (temp,) = (home / "tenants/acme/temp/projects").iterdir()
+    (temp / "cache.bin").write_bytes(b"x")
+    ok(d.dispatch("storage.trash", scope="p", path="README.md"))  # a file in it: temp stays
+    ok(d.dispatch("storage.trash", scope="p", dry_run=True))
+    assert (temp / "cache.bin").is_file()
+    result = d.dispatch("storage.trash", scope="p")
+    ok(result)
+    assert not temp.exists() and result.warnings == ()
+
+
+def test_a_project_temp_that_will_not_go_is_a_warning_the_trash_still_done(
+    d, home, project, monkeypatch
+):
+    (temp,) = (home / "tenants/acme/temp/projects").iterdir()
+    monkeypatch.setattr(projects, "remove_tree", lambda path: False)
+    result = d.dispatch("storage.trash", scope="p")
+    ok(result)
+    (warning,) = result.warnings
+    assert warning.code == "PROJECT_TEMP_LEFT" and str(temp) in warning.message
+    assert not project.exists()
