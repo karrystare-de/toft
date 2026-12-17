@@ -219,7 +219,9 @@ toft --tenant acme artifacts graph work/q3 --depth 2 --json
 
 ```python
 g = s.artifacts.graph(id="work/q3", depth=2)
-print(len(g.nodes), len(g.links))  # g.to_arrow() is one row: the nodes and the links
+print(len(g.nodes), len(g.links))
+nodes = g.nodes.to_arrow()  # each a table of its own, typed even when empty
+links = g.links.to_arrow()  # g.to_arrow() is RESULT_HAS_TABLES: take one of the two
 ```
 
 A run is never a node: a link to one keeps `run:RUN_ID` as its target. A link whose target

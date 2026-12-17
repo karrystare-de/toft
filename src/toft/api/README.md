@@ -63,12 +63,24 @@ says to pass the name itself.
 - **`Rows`** is a sequence of records: `rows[0]` is a dict, `rows[1:]` is `Rows`.
 
 Both show as a plain table in a terminal (`repr`) and as an HTML table in a notebook
-(`_repr_html_`, at most 50 rows, then how many more); an `Item`'s value that is a list of
-records (a graph's `nodes` and `links`) shows below it as a table of its own. Every key and value in the HTML is
+(`_repr_html_`, at most 50 rows, then how many more). Every key and value in the HTML is
 escaped, so a value can never be markup; control characters in a value show as escapes
 (`\n`, `\x1b`), so a value cannot break a table or recolor a terminal. `to_arrow()` gives a
 `pyarrow.Table` (an `Item` is one row), and `to_pandas()` a `pandas.DataFrame`; without
 pandas it is `NOT_INSTALLED`, with the hint to use `to_arrow()` or install it.
+
+An operation declares the tables its report holds, with each column's type
+(`Handler.tables`): `artifacts.graph` declares `nodes` and `links`. In an `Item`, each
+declared table is `Rows` of its own (`g.nodes`, `g.links`), shown below the item's other
+keys, and its `to_arrow()` has those columns and types even with no row, or no value in a
+column. Such an item makes no single row, so its own `to_arrow()` and `to_pandas()` are
+`RESULT_HAS_TABLES`, whose hint names each table's (`.nodes.to_arrow()`).
+
+```python
+g = s.artifacts.graph()
+g.nodes.to_arrow()  # id, type, kind, name, level, stage, status: all text, typed when empty
+g.links.to_arrow()  # id, source, type, target, written_by
+```
 
 ## Errors
 

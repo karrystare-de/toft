@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import sqlite3
 
+import pyarrow as pa
 import pytest
 
+from toft.core.errors import HandlerError
 from toft.session import Session, operations
 
 from .conftest import as_, err, ok, reg
@@ -242,5 +244,13 @@ def test_graph_is_s0_and_the_facade_gives_html_and_arrow(s):
     html = got._repr_html_()
     assert "<i>x" not in html and "&lt;i&gt;" in html
     assert html.count("<table>") == 2 and "<p>nodes</p>" in html  # each list a table
-    table = got.to_arrow()
-    assert table.num_rows == 1 and {"nodes", "links"} <= set(table.column_names)
+    nodes, links = got.nodes.to_arrow(), got.links.to_arrow()
+    assert nodes.column_names == ["id", "type", "kind", "name", "level", "stage", "status"]
+    assert nodes.num_rows == 2 and nodes.schema.field("kind").type == pa.string()  # all None
+    assert links.column_names == ["id", "source", "type", "target", "written_by"]
+    with pytest.raises(HandlerError) as caught:
+        got.to_arrow()  # two tables are no one row: it names them
+    assert caught.value.code == "RESULT_HAS_TABLES" and ".nodes" in (caught.value.hint or "")
+    empty = s.artifacts.graph(type="note")  # typed columns with no row at all
+    assert empty.nodes.to_arrow().schema == nodes.schema
+    assert empty.links.to_arrow().schema == links.schema

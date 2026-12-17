@@ -83,6 +83,7 @@ class Search(Read):
 
     name = "artifacts.search"
     params_cls = SearchParams
+    tables = {"artifacts": dict.fromkeys(("id", "type", "name", "level", "status", "snippet"), str)}
 
     def run(self, levels: Levels, p: SearchParams, r: Request) -> Report:
         query = fts_query(p.text)

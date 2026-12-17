@@ -358,3 +358,5 @@ def test_the_facade_gives_rows_with_html_and_arrow(s):
     assert "<b>report" not in rows._repr_html_() and "&lt;b&gt;" in rows._repr_html_()
     table = rows.to_arrow()
     assert table.num_rows == 1 and "snippet" in table.column_names
+    none = s.artifacts.search(text="nothing").to_arrow()  # no match: the same typed columns
+    assert none.num_rows == 0 and none.schema == table.schema

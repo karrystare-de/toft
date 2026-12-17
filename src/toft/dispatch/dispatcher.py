@@ -958,6 +958,7 @@ def _operation_info(handler: type[Handler]) -> OperationInfo:
         child_only=handler.child_only,
         runs_in=handler.runs_in,
         dry_run=any(f.name == "dry_run" for f in dataclasses.fields(handler.params_cls)),
+        tables={name: dict(columns) for name, columns in handler.tables.items()},
     )
 
 

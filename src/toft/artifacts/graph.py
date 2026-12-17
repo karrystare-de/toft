@@ -67,6 +67,10 @@ class Graph(Read):
 
     name = "artifacts.graph"
     params_cls = GraphParams
+    tables = {
+        "nodes": dict.fromkeys(("id", "type", "kind", "name", "level", "stage", "status"), str),
+        "links": dict.fromkeys(("id", "source", "type", "target", "written_by"), str),
+    }
 
     def run(self, levels: Levels, p: GraphParams, r: Request) -> Report:
         fields.check_limit(p.limit)

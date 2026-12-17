@@ -186,6 +186,9 @@ class Handler(ABC):
     # the report keys run history keeps of each call, when their values are short text,
     # numbers or yes/no; nothing else of the report is ever stored
     history_keys: ClassVar[tuple[str, ...]] = ()
+    # the report's lists of records, each with its columns' types (str, int, float, bool),
+    # so a facade gives each as a table whose Arrow columns are typed even with no row
+    tables: ClassVar[Mapping[str, Mapping[str, type]]] = MappingProxyType({})
 
     def __init__(self) -> None:
         self.state = HandlerState.CREATED
@@ -243,8 +246,8 @@ class Handler(ABC):
 class OperationInfo:
     """What one operation declares, as the CLI's help, shell completion and the facades read
     it: its name and module, its tier, its one-line help (the docstring's first line), its
-    params, where it runs, whether it needs a tenant, is hidden or child-only, and whether
-    its params take `dry_run`."""
+    params, where it runs, whether it needs a tenant, is hidden or child-only, whether its
+    params take `dry_run`, and its report's tables (`Handler.tables`)."""
 
     name: str
     module: str
@@ -256,3 +259,4 @@ class OperationInfo:
     child_only: bool
     runs_in: RunsIn
     dry_run: bool
+    tables: Mapping[str, Mapping[str, type]] = field(default_factory=dict, hash=False)
