@@ -656,7 +656,9 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`, with:
 - `executor`: set by the one module that runs runtime operations (`runtimes`). A second module
   that sets it is refused with `EXECUTOR_EXISTS`.
 
-No module may be named `session` (`MODULE_NAME_RESERVED`).
+A module's doctor is its operation named `<module>.doctor`; no field names it (see
+"Doctor"). No module may be named `session`, nor like a command of toft's own beside the
+command groups, `completion` or `doctor` (`MODULE_NAME_RESERVED`).
 
 ### The Dispatcher
 
@@ -5356,8 +5358,12 @@ Modules that keep records also have their own doctor operation: `artifacts.docto
 links, and missing registrations, which it re-registers), `dataset.doctor` (a lake folder's
 entries, catalog and artifact drift, `CONTRACT_ORPHAN`), `docs.doctor` (`mentions` links out
 of step with the text, library files without their file) and `toolkit.doctor`.
-`toft doctor` runs each with no params, so every doctor it runs stays in main and offline:
-`dataset.doctor` opens a Delta table only with `deep=True`, in a runtime (see "Settled when it
+`toft doctor` finds a module's doctor by its name, `<module>.doctor`, and runs each with no
+params, so every doctor it runs stays in main and offline. Registering refuses a doctor it
+could not run so: not S0, not in main, hidden or child-only, or a param with no default
+(`DOCTOR_INVALID`). A doctor only reads unless a param asks it to fix (`--repair`, with
+`dry_run`), and `toft doctor` passes none. So `dataset.doctor` opens a Delta table only with
+`deep=True`, in a runtime (see "Settled when it
 was built (Task 21b)").
 
 ## Tests

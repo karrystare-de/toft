@@ -11,52 +11,13 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from toft.api import command_groups
-from toft.cli.doctor import DOCTOR
-from toft.cli.flags import GLOBALS, HELP, TOP_FLAGS, flag, is_bool, operation_flags
+from toft.cli.commands import TOP_COMMANDS, top_command
+from toft.cli.flags import GLOBALS, TOP_FLAGS, flag, is_bool, operation_flags
 from toft.contracts import ExecutionResult
 from toft.core.errors import HandlerError
 from toft.core.params import FieldInfo, describe, list_type
 from toft.dispatch import SHORTCUT_WORDS, ModuleSpec, NameSource, OperationInfo
 from toft.session import Session, TenantCommands, filling, shortcuts_of
-
-COMPLETION = "completion"  # the command that prints a shell's script
-SHELLS = ("bash", "zsh", "powershell")
-
-SCRIPTS = {
-    "bash": """\
-# toft completion for bash: add `eval "$(toft completion bash)"` to ~/.bashrc
-_toft() {
-    # copy the words before changing IFS: bash 3.2 joins a quoted array slice with IFS
-    local words=("${COMP_WORDS[@]:1:COMP_CWORD}")
-    local IFS=$'\\n'
-    COMPREPLY=($(toft _complete "${words[@]}" 2>/dev/null))
-}
-complete -o default -F _toft toft
-""",
-    "zsh": """\
-# toft completion for zsh: add `eval "$(toft completion zsh)"` to ~/.zshrc (after compinit)
-(( $+functions[compdef] )) || { autoload -U compinit && compinit; }
-_toft() {
-    local -a c
-    c=("${(@f)$(toft _complete "${(@)words[2,CURRENT]}" 2>/dev/null)}")
-    compadd -a c
-}
-compdef _toft toft
-""",
-    "powershell": """\
-# toft completion for PowerShell: add this line to your $PROFILE:
-#   toft completion powershell | Out-String | Invoke-Expression
-Register-ArgumentCompleter -Native -CommandName toft -ScriptBlock {
-    param($wordToComplete, $commandAst, $cursorPosition)
-    $words = @($commandAst.CommandElements | Select-Object -Skip 1 |
-        ForEach-Object { $_.ToString() })
-    if ($wordToComplete -eq '') { $words += '""' }
-    toft _complete @words 2>$null | ForEach-Object {
-        [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
-    }
-}
-""",
-}
 
 
 class Runner(Protocol):
@@ -195,11 +156,9 @@ def _candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) 
             rest.append(w)
     tree = command_groups(ops)
     if not rest:
-        return [*sorted(tree), COMPLETION, DOCTOR, *TOP_FLAGS]
-    if rest[0] == COMPLETION:
-        return list(SHELLS) if len(rest) == 1 else []
-    if rest[0] == DOCTOR:  # it takes the global flags alone
-        return [*(g.spelled for g in GLOBALS), HELP]
+        return [*sorted(tree), *(c.name for c in TOP_COMMANDS), *TOP_FLAGS]
+    if (command := top_command(rest[0])) is not None:
+        return command.offered(rest[1:])
     if rest[0] not in tree:
         return []
     if len(rest) == 1:  # `fetch-many` is an alias of `fetch_many`: offered once a dash is typed

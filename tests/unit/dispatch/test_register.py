@@ -9,6 +9,7 @@ import pytest
 from toft.core.config import Config, ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import (
+    CLI_COMMANDS,
     Dispatcher,
     Handler,
     HandlerError,
@@ -18,6 +19,7 @@ from toft.dispatch import (
     Outcome,
     Request,
     Shortcut,
+    is_doctor,
 )
 
 
@@ -168,6 +170,15 @@ def test_no_module_may_be_named_session():
     assert "session" in e.message
 
 
+@pytest.mark.parametrize("name", CLI_COMMANDS)
+def test_no_module_may_take_the_name_of_a_command_of_toft_s_own(name):
+    """`toft completion` and `toft doctor` sit beside the modules' command groups: a module of
+    that name would make every command fail to parse."""
+    e = refused(ModuleSpec(name, ModuleConfig, ()), "MODULE_NAME_RESERVED")
+    assert f"toft {name}" in e.message and "another name" in e.hint
+    assert set(CLI_COMMANDS) == {"completion", "doctor"}
+
+
 @dataclass(frozen=True, kw_only=True)
 class Opts(Config):
     pretty: bool = False
@@ -301,18 +312,13 @@ class NeedsParams(Params):
     name: str = field(metadata={"help": "A name."})
 
 
-def test_a_module_names_its_doctor():
+def test_a_modules_doctor_is_its_operation_named_doctor():
+    """Nothing names it: `toft doctor` runs every `<module>.doctor`."""
     doc = handler("a.doctor", "a", params_cls=DoctorParams)
     d = Dispatcher(None, {}, NullRunStore())
-    d.register(ModuleSpec("a", ModuleConfig, (Echo, doc), doctor="a.doctor"))
-    (spec,) = d.modules()
-    assert spec.doctor == "a.doctor"
-    assert ModuleSpec("b", ModuleConfig, ()).doctor is None  # most modules have none
-
-
-def test_a_doctor_that_is_not_one_of_the_modules_operations_is_refused():
-    e = refused(ModuleSpec("a", ModuleConfig, (Echo,), doctor="a.doctor"), "DOCTOR_UNKNOWN")
-    assert "'a.doctor'" in e.message and "a.echo" in e.hint
+    d.register(ModuleSpec("a", ModuleConfig, (Echo, doc)))
+    assert [o.name for o in d.operations() if is_doctor(o)] == ["a.doctor"]
+    assert not hasattr(ModuleSpec("b", ModuleConfig, ()), "doctor")
 
 
 @pytest.mark.parametrize(
@@ -330,6 +336,8 @@ def test_a_doctor_toft_doctor_could_not_run_as_is_is_refused(attrs, why):
     tenant too: a doctor is S0, runs in main, is on the CLI, and every param has a default."""
     doc = handler("a.doctor", "a", **attrs)
     d = Dispatcher(None, {}, NullRunStore())
-    e = refused(ModuleSpec("a", ModuleConfig, (doc,), doctor="a.doctor"), "DOCTOR_INVALID", d)
-    assert "a.doctor" in e.message and why in e.message
+    e = refused(ModuleSpec("a", ModuleConfig, (doc,)), "DOCTOR_INVALID", d)
+    assert "a.doctor" in e.message and why in e.message and "--repair" in e.hint
     assert d.modules() == []
+    # an operation named doctor of another module's name is no doctor of this one
+    d.register(ModuleSpec("b", ModuleConfig, (handler("b.doctors", "b", **attrs),)))

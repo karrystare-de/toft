@@ -49,9 +49,9 @@ terminal switch, `TENANT_MISMATCH` and the drift finding are new in toft.
 
 ## Comments
 
-- 2026-12-17, from ticket 11: `toft doctor` runs the operation a module names in
-  `ModuleSpec(..., doctor="notebook.doctor")`: S0, in main, on the CLI, every param with a
-  default (`DOCTOR_UNKNOWN`, `DOCTOR_INVALID` otherwise). Each drifted package is a warning
+- 2026-12-17, from ticket 11: `toft doctor` runs every module's operation named
+  `<module>.doctor` (no `ModuleSpec` field names it): S0, in main, on the CLI, every param
+  with a default (`DOCTOR_INVALID` otherwise). Each drifted package is a warning
   whose hint is the `uv sync` command. The missing `code` command is a note, not a finding:
   put it in the report as `report["notes"] = [{"code": ..., "message": ..., "hint": ...}]`;
   `toft doctor` prints notes below the doctor and never counts them. Main's packages need

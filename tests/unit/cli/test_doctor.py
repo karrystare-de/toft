@@ -62,8 +62,8 @@ class Checkup(Handler):
         return Outcome(report={"tenant": self.context.tenant.name})
 
 
-SETUP = ModuleSpec("setup", ModuleConfig, (Setup,), doctor="setup.doctor")
-CHECKUP = ModuleSpec("checkup", ModuleConfig, (Checkup,), doctor="checkup.doctor")
+SETUP = ModuleSpec("setup", ModuleConfig, (Setup,))
+CHECKUP = ModuleSpec("checkup", ModuleConfig, (Checkup,))
 
 
 @pytest.fixture(autouse=True)

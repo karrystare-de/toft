@@ -1,38 +1,36 @@
-"""`toft doctor`: every module's doctor (`ModuleSpec.doctor`) in one summary, each finding
-with its fix. A doctor runs with no params, in main and offline; the tenant's doctors run in
-one session (which sweeps the tenant's temp scopes as every session does), the doctors that
-need no tenant on a Dispatcher with none. It exits 5 when any doctor finds something and 0
-when all are clean; with no tenant chosen it skips the tenant's doctors and says how to
-choose one."""
+"""`toft doctor`: every module's doctor (its operation `<module>.doctor`) in one summary,
+each finding with its fix. A doctor runs with no params, in main and offline; the tenant's
+doctors run in one session (which sweeps the tenant's temp scopes as every session does), the
+doctors that need no tenant on a Dispatcher with none. It exits 5 when any doctor finds
+something and 0 when all are clean; with no tenant chosen it skips the tenant's doctors and
+says how to choose one."""
 
 from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 
-from toft import modules
 from toft.cli.render import EXIT_PARTIAL, issue_lines, render
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import HandlerError
 from toft.core.ids import new_id
-from toft.dispatch import ModuleSpec, OperationInfo, failed_result
+from toft.dispatch import OperationInfo, failed_result, is_doctor
 from toft.session import Session, TenantCommands
 
-DOCTOR = "doctor"  # the top-level command
+DOCTOR = "doctor"  # the command
 SKIPPED = "SKIPPED_NO_TENANT"
 
 
-def doctors(specs: Iterable[ModuleSpec], ops: Sequence[OperationInfo]) -> list[OperationInfo]:
-    """The operations the modules name as their doctors, by name."""
-    named = {spec.doctor for spec in specs if spec.doctor}
-    return sorted((o for o in ops if o.name in named), key=lambda o: o.name)
+def doctors(ops: Sequence[OperationInfo]) -> list[OperationInfo]:
+    """Every module's doctor, by name."""
+    return sorted((o for o in ops if is_doctor(o)), key=lambda o: o.name)
 
 
 def doctor(args: argparse.Namespace, ops: Sequence[OperationInfo]) -> int:
     """Run every module's doctor; print one line per doctor, its findings with their fixes,
     and a summary (or every doctor's result with --json). Exit 5 when any found something."""
-    found = doctors(modules.MODULES, ops)
+    found = doctors(ops)
     results: list[ExecutionResult] = []
     tenantless = [o.name for o in found if not o.needs_tenant]
     in_tenant = [o.name for o in found if o.needs_tenant]

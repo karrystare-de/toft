@@ -13,7 +13,9 @@ toft [--tenant T] [--environment E] [--json] <module> <operation> [--field value
 | `flags.py` | How the CLI spells things: the global flags (one table the parser, the hints and completion read), a field as `--flag` or `NAME`, and the flags each operation takes. |
 | `prompts.py` | What a terminal asks for, a secret given as `-`, and whether stdin is a terminal at all. |
 | `render.py` | What is printed: a short table or `key: value` lines, the result contract with `--json`, each warning and error with its hint, and the exit code. |
-| `complete.py` | `toft completion SHELL` and the hidden `toft _complete WORDS...`. |
+| `commands.py` | toft's own commands beside the command groups (`completion`, `doctor`): one table the parser, completion and the unknown-flag hint read. No module may take their names (`MODULE_NAME_RESERVED`). |
+| `complete.py` | The hidden `toft _complete WORDS...`: what Tab offers. |
+| `scripts.py` | The scripts `toft completion SHELL` prints. |
 | `doctor.py` | `toft doctor`: every module's doctor in one summary. |
 
 ## Commands
@@ -55,9 +57,9 @@ toft --help                    # every command group and its operations
 
 ## `toft doctor`
 
-`toft doctor` runs every module's doctor (the operation a module names in
-`ModuleSpec.doctor`) with no params, in main and offline, and prints one line per doctor,
-each finding with its fix, and a summary:
+`toft doctor` runs every module's doctor (its operation `<module>.doctor`) with no params,
+in main and offline, and prints one line per doctor, each finding with its fix, and a
+summary:
 
 ```text
 $ toft doctor

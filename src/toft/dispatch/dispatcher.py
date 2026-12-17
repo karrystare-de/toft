@@ -70,6 +70,7 @@ from toft.core.params import (
 from toft.core.personal import PERSONAL, personal_read_only
 from toft.core.redact import Scrubber, redact
 from toft.core.tenant import tenant_required, toft_home
+from toft.dispatch.doctor import refuse_unrunnable_doctor
 from toft.dispatch.executor import Executor, RuntimeCall
 from toft.dispatch.handler import (
     Handler,
@@ -91,6 +92,9 @@ MAX_DEPTH = 8  # child dispatch nesting; deeper means a cycle
 SAFETY_TIERS: tuple[str, ...] = get_args(SafetyTier)
 RUNS_IN: tuple[str, ...] = get_args(RunsIn)
 SESSION_CALLER = "session"  # the caller of what a session runs for itself (its temp sweep)
+# toft's own commands beside the modules' command groups (`toft completion`, `toft doctor`):
+# a module of one of these names would make every command fail to parse
+CLI_COMMANDS = ("completion", "doctor")
 # what `dispatch` and `context.dispatch` take themselves: a param of these names could never
 # be passed
 DISPATCH_KEYWORDS = ("value", "check", "from_cli")
@@ -222,7 +226,7 @@ class Dispatcher:
                         "Give each handler a unique `<module>.<operation>` name.",
                     )
                 names.add(h.name)
-            _check_doctor(spec)  # once its handlers passed: it reads what they declare
+            refuse_unrunnable_doctor(spec)  # once its handlers passed: it reads them
             self._specs[spec.name] = spec
             self._ops.update({h.name: h for h in spec.handlers})
 
@@ -233,6 +237,13 @@ class Dispatcher:
                 f"no module may be named {SESSION_CALLER!r}",
                 f"`{SESSION_CALLER}` is the caller of what a session runs for itself (its temp "
                 "sweep); give the module another name.",
+            )
+        if spec.name in CLI_COMMANDS:
+            raise _internal(
+                "MODULE_NAME_RESERVED",
+                f"no module may be named {spec.name!r}: `toft {spec.name}` is a command of "
+                "toft's own",
+                "Its command group would hide toft's own command: give the module another name.",
             )
         if spec.name in self._specs:
             raise _internal(
@@ -973,45 +984,6 @@ def _not_a_handler_context(module: str) -> HandlerError:
         "Dispatch a child call (or plan one) from a handler, through its own context: "
         "self.context.dispatch(operation, ...).",
     )
-
-
-def _check_doctor(spec: ModuleSpec) -> None:
-    """DOCTOR_UNKNOWN or DOCTOR_INVALID for a doctor `toft doctor` could not run as it runs
-    every doctor: with no params, in main and offline, in an archived tenant too, and as the
-    command the CLI shows."""
-    if spec.doctor is None:
-        return
-    handlers = {h.name: h for h in spec.handlers}
-    doctor = handlers.get(spec.doctor)
-    if doctor is None:
-        raise _internal(
-            "DOCTOR_UNKNOWN",
-            f"module {spec.name!r} names its doctor {spec.doctor!r}, which is none of its "
-            "operations",
-            f"Name one of its own operations ({', '.join(sorted(handlers)) or 'none yet'}), "
-            "or leave `doctor` out.",
-        )
-    required = [
-        f.name
-        for f in dataclasses.fields(doctor.params_cls)
-        if f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING
-    ]
-    why = [
-        *([f"it is {doctor.safety_tier}, not S0"] if doctor.safety_tier != "S0" else []),
-        *([f"it runs in a {doctor.runs_in}, not in main"] if doctor.runs_in != "main" else []),
-        *(["it is child-only"] if doctor.child_only else []),
-        *(["it is hidden"] if doctor.hidden else []),
-        *([f"`{name}` has no default" for name in required]),
-    ]
-    if why:
-        raise _internal(
-            "DOCTOR_INVALID",
-            f"{spec.doctor} can't be run by toft doctor: {'; '.join(why)}",
-            "toft doctor runs every doctor with no params, in main and offline, in an archived "
-            "tenant too: make it S0 and runs_in='main', shown on the CLI, with a default for "
-            "every param (a fix is asked for with one, such as `repair`, which it refuses "
-            "itself where it may not write).",
-        )
 
 
 def _check_handler(h: type[Handler], module: str) -> None:

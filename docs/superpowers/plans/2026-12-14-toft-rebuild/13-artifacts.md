@@ -73,10 +73,9 @@ and `personal:` targets are new in toft.
   second module filling one word (`SHORTCUT_EXISTS`). Until it is filled the word is
   `NOT_AVAILABLE`, and Tab offers it only once it is.
 
-- 2026-12-17, from ticket 11: `toft doctor` runs the operation a module names in
-  `ModuleSpec(..., doctor="artifacts.doctor")`. Registering refuses a name that is none of
-  the module's operations (`DOCTOR_UNKNOWN`) and a doctor `toft doctor` could not run as it
-  runs every one: with no params, in main (S0, `runs_in="main"`, neither hidden nor
+- 2026-12-17, from ticket 11: `toft doctor` runs every module's operation named
+  `<module>.doctor`; no `ModuleSpec` field names it, so `artifacts.doctor` needs only its
+  name. Registering refuses a doctor `toft doctor` could not run as it runs every one: with no params, in main (S0, `runs_in="main"`, neither hidden nor
   child-only, every param with a default; `DOCTOR_INVALID`). So `--repair` is a param with a
   default (`repair: bool = False`, with `dry_run`), and the handler refuses it itself in an
   archived tenant (`tenant_archived`), since S0 lets the doctor run there. Each finding is a

@@ -15,22 +15,22 @@ import signal
 import sys
 import threading
 import traceback
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, NoReturn
 
 import toft
 from toft import modules
 from toft.api import command_groups
-from toft.cli.complete import COMPLETION, SCRIPTS, SHELLS, LazyRunner, NameFinder, Runner, complete
-from toft.cli.doctor import DOCTOR, doctor
+from toft.cli.commands import TOP_COMMANDS, top_command
+from toft.cli.complete import LazyRunner, NameFinder, Runner, complete
 from toft.cli.flags import (
     GLOBALS,
     HELP,
     JSON,
     TOP_FLAGS,
     VERSION,
-    GlobalFlag,
+    add_globals,
     flag,
     globals_of,
     is_bool,
@@ -38,6 +38,7 @@ from toft.cli.flags import (
 )
 from toft.cli.prompts import ask_missing, interactive, read_secrets
 from toft.cli.render import EXIT_INTERRUPTED, EXIT_OTHER, EXIT_TERMINATED, render
+from toft.cli.scripts import unix_lines
 from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import FieldInfo, describe, list_type, pairs_type
@@ -113,8 +114,8 @@ def _unknown_args(
         valid = operation_flags(info, describe(info.params_cls))
     elif group is not None:
         valid = [*(g.spelled for g in globals_of(group.values())), HELP]
-    elif args.command == DOCTOR:
-        valid = [*(g.spelled for g in GLOBALS), HELP]
+    elif (command := top_command(args.command)) is not None:
+        valid = list(command.flags)
     else:
         valid = list(TOP_FLAGS)
     raise ArgError(*_unrecognized(extra, info, where, valid))
@@ -150,21 +151,6 @@ def _takes_words(info: OperationInfo | None) -> bool:
     """Whether the operation has a positional field that takes several words."""
     fields = describe(info.params_cls) if info is not None else ()
     return any(f.positional and list_type(f.type) is not None for f in fields)
-
-
-def _globals(
-    parser: argparse.ArgumentParser, *, top: bool, shown: Iterable[GlobalFlag] = GLOBALS
-) -> None:
-    """The global flags (`flags.GLOBALS`), which every command takes before or after it. Only
-    those `shown` are in its help: a tenant command takes --tenant and --environment only to
-    warn that they do nothing there (TENANT_FLAG_IGNORED)."""
-    shown = list(shown)
-    for g in GLOBALS:
-        # below the top level, SUPPRESS keeps a subcommand from resetting the top-level value
-        default = (None if g.takes_value else False) if top else argparse.SUPPRESS
-        action = "store" if g.takes_value else "store_true"
-        help_ = g.help if g in shown else argparse.SUPPRESS
-        parser.add_argument(g.spelled, action=action, default=default, help=help_)
 
 
 def _field_help(f: FieldInfo) -> str:
@@ -226,28 +212,23 @@ def _add_field(p: argparse.ArgumentParser, f: FieldInfo) -> None:
 def build_parser(ops: list[OperationInfo]) -> Parser:
     parser = Parser(prog="toft", description="toft: a personal data engineering workbench.")
     parser.add_argument(VERSION, action="store_true", help="print toft's version and exit")
-    _globals(parser, top=True)
+    add_globals(parser, top=True)
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
     for group, members in sorted(command_groups(ops).items()):
         gp = sub.add_parser(group, help=", ".join(sorted(members)))
         gp.set_defaults(group_parser=gp)
-        _globals(gp, top=False, shown=globals_of(members.values()))
+        add_globals(gp, top=False, shown=globals_of(members.values()))
         opsub = gp.add_subparsers(dest="op", metavar="OPERATION")
         for name, info in sorted(members.items()):
             dashed = [name.replace("_", "-")] if "_" in name else []  # `fetch-many` works too
             op = opsub.add_parser(name, aliases=dashed, help=info.help, description=info.help)
             op.set_defaults(info=info)
-            _globals(op, top=False, shown=globals_of([info]))
+            add_globals(op, top=False, shown=globals_of([info]))
             for f in describe(info.params_cls):
                 _add_field(op, f)
-    comp = sub.add_parser(COMPLETION, help="print a shell completion script")
-    comp.add_argument("shell", choices=SHELLS)
-    about = (
-        "run every module's doctor and print each finding with its fix; exits 5 when any "
-        "doctor finds something, 0 when all are clean"
-    )
-    doc = sub.add_parser(DOCTOR, help=about, description=about)
-    _globals(doc, top=False)
+    for command in TOP_COMMANDS:
+        command.add_arguments(sub.add_parser(command.name, help=command.help,
+                                             description=command.help))  # fmt: skip
     return parser
 
 
@@ -269,13 +250,6 @@ def _escape_what_cannot_be_shown() -> None:
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(errors="backslashreplace")
-
-
-def _unix_lines() -> None:
-    """Lines end in `\\n` alone, on Windows too: what a shell reads (Git Bash would keep a
-    `\\r` in each completion, and in each line of a script it evaluates)."""
-    if isinstance(sys.stdout, io.TextIOWrapper):
-        sys.stdout.reconfigure(newline="\n")
 
 
 def _raise_on_sigterm(signum: int, frame: object) -> NoReturn:
@@ -375,7 +349,7 @@ def _complete(words: list[str]) -> int:
     """`toft _complete WORDS...`: one candidate a line. A module that breaks a rule offers
     nothing (the command itself says why); a bug is one line on stderr, which the scripts
     drop, naming where it happened but never its message (it may hold what was typed)."""
-    _unix_lines()
+    unix_lines()
     words = [w if w != '""' else "" for w in words]  # PowerShell passes '' as ""
     try:
         offered = complete(words, operations(), modules.MODULES)
@@ -420,13 +394,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return _usage("toft", "Run: toft --help", as_json=True, help_of=parser)
             parser.print_help()
             return 0
-        if args.command == COMPLETION:
-            _unix_lines()
-            print(SCRIPTS[args.shell], end="")
-            return 0
-        if args.command == DOCTOR:
-            operation = DOCTOR
-            return doctor(args, ops)
+        if (command := top_command(args.command)) is not None:
+            operation = command.name
+            return command.run(args, ops)
         info: OperationInfo | None = getattr(args, "info", None)
         if info is None:
             hint = f"Run: toft {args.command} --help"

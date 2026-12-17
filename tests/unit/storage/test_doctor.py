@@ -26,7 +26,6 @@ def doctor(d: Dispatcher):
 
 
 def test_storage_names_its_doctor_and_toft_doctor_can_run_it(d):
-    assert STORAGE.doctor == "storage.doctor"
     (info,) = [o for o in d.operations() if o.name == "storage.doctor"]
     assert (info.safety_tier, info.runs_in, info.hidden, info.child_only) == (
         "S0",

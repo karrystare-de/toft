@@ -4,6 +4,7 @@ the hints and completion read it), a field as a flag (`--display-name`) or a pos
 
 from __future__ import annotations
 
+import argparse
 import typing
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -43,6 +44,21 @@ GLOBALS = (TENANT, ENVIRONMENT, JSON)
 # every global flag and --help and --version: the names no field may take
 # (`toft.core.params.GLOBAL_FLAG_NAMES`, which a test holds to this table)
 TOP_FLAGS = [*(g.spelled for g in GLOBALS), HELP, VERSION]
+
+
+def add_globals(
+    parser: argparse.ArgumentParser, *, top: bool, shown: Iterable[GlobalFlag] = GLOBALS
+) -> None:
+    """The global flags, which every command takes before or after it. Only those `shown` are
+    in its help: a tenant command takes --tenant and --environment only to warn that they do
+    nothing there (TENANT_FLAG_IGNORED)."""
+    shown = list(shown)
+    for g in GLOBALS:
+        # below the top level, SUPPRESS keeps a subcommand from resetting the top-level value
+        default = (None if g.takes_value else False) if top else argparse.SUPPRESS
+        action = "store" if g.takes_value else "store_true"
+        help_ = g.help if g in shown else argparse.SUPPRESS
+        parser.add_argument(g.spelled, action=action, default=default, help=help_)
 
 
 def globals_of(ops: Iterable[OperationInfo]) -> list[GlobalFlag]:
