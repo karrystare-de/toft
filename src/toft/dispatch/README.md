@@ -228,7 +228,7 @@ hook may use:
 | `planner.profile(name)` | Resolves the profile (`vault.resolve`) and fetches its secret (`vault.secret`) now, keeping both answers for the job, and adds the feature of the plugin whose `connector_configs` holds the profile's platform: `db[oracle]` for an `oracle` profile. Returns the resolved profile, never the secret. A profile planned twice is fetched once. |
 | `planner.ask(operation, **params)` | Runs a main-side read now and keeps its report for the job, which gets it without asking main again. Only S0 operations: a write is planned with `defer`. Returns the report as the job sees it, in JSON values (a path as text, a set as a sorted list). |
 | `planner.child(operation, **params)` | The job may run this runtime operation itself, in the same runtime. It is planned too: its features, profiles, questions and writes join the plan. |
-| `planner.defer(operation, allocate=(), path_under=None, **params)` | The job may ask main to run this main-side write once it finishes. Each `defer` grants one write. `allocate` names params main fills now with a new id each; `defer` returns them, and the job leaves them out. `path_under` grants a folder instead of one path, for `storage.write_file` only. |
+| `planner.defer(operation, allocate=(), path_under=None, **params)` | The job may ask main to run this main-side write once it finishes. Each `defer` grants one write. `allocate` names params main fills now with a new id each; `defer` returns them, and the job leaves them out. `path_under` grants a folder instead of one path, for `storage.write_file` only: a relative folder such as `orders/2026` (`""` is the scope itself) whose names Windows takes as they are. |
 | `planner.use_runtime(name, made_for=None)` | The call must run in this runtime (a pipeline's own). |
 
 `planner.dry_run` is true in a dry run and in explain. Then `defer` grants nothing (it still
@@ -376,6 +376,15 @@ defaults too, as JSON, so a call matches whether a param was given or left to it
 An answer can hold a secret (a profile's), so the ticket carries it, and no `repr` of a plan,
 a planner or a ticket shows params, answers or reports.
 
+A job runs in a tenant and works in its call's temp scope, so `ticket` refuses a plan with
+no tenant (`TENANT_REQUIRED`, whose hint says how to choose or make one) or no temp scope
+(`TEMP_REQUIRED`, a bug in the executor: an explain plan has none and is never a ticket).
+`plan.tenant` and `plan.temp` are `None` then.
+
+A profile planned by two modules (a plan and its child in another plugin) is fetched once
+and answered under each module: the job's calls are granted by module, operation and
+params.
+
 ### When planning is refused
 
 Every refusal raises a `HandlerError` whose hint says how to fix it, and the call fails
@@ -394,6 +403,9 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 | `PLAN_WRITE_IN_DRY_RUN` | `ask` was given `write=True` in a dry run or explain. |
 | `INVALID_ALLOCATE` | `allocate` names a param the deferred operation does not have (with a close name and its params), or one the call also gives. |
 | `PATH_UNDER_NOT_SUPPORTED` | `path_under` was given for an operation other than `storage.write_file`. |
+| `INVALID_PARAMS` | `path_under` is a folder no file could match: `..`, a backslash, a drive or a leading `/` (or not text). |
+| `INVALID_NAME` | A folder name in `path_under` breaks Windows' name rule (`core.names.WINDOWS_NAME_RULE`: a forbidden character, a dot or a space at the end, a device name, more than 255 bytes). The message names the folder by its place, never by its text. |
+| `UNEXPECTED_ERROR` | A `plan()` hook raised something other than a `HandlerError`. The message names the exception's type and the operation only, never the exception's text, which could hold a secret. |
 | `TENANT_ARCHIVED` | In an archived tenant, a planned child or deferred write is not S0. |
 
 ## Tests

@@ -14,6 +14,7 @@ from typing import ClassVar
 import pytest
 
 from toft.contracts import Call, ErrorCategory, Status, Ticket
+from toft.core import names
 from toft.core.config import ConnectorConfig, ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import (
@@ -663,6 +664,44 @@ def test_path_under_grants_a_folder_for_storage_write_file_only(d):
         assert (e.code, e.category) == ("PATH_UNDER_NOT_SUPPORTED", ErrorCategory.INVALID_INPUT)
         assert "storage.write_file" in e.hint
         assert p.finish().deferred == ()
+
+
+@pytest.mark.parametrize("folder", ["", "orders", "orders/2026", "Orders 2026/a.b"])
+def test_path_under_grants_a_relative_folder(d, folder):
+    p = planner(d)
+    p.defer("storage.write_file", path="x", path_under=folder)
+    assert [g.path_under for g in p.finish().deferred] == [folder]
+
+
+@pytest.mark.parametrize(
+    "folder", ["../..", "a/../b", "/abs", "C:\\x", "C:x", "a\\b", "//server/share"]
+)
+def test_path_under_no_folder_grant_could_match_is_invalid_params(d, folder):
+    p = planner(d)
+    e = error_of(lambda: p.defer("storage.write_file", path="x", path_under=folder))
+    assert (e.code, e.category) == ("INVALID_PARAMS", ErrorCategory.INVALID_INPUT)
+    assert "path_under='orders/2026'" in e.hint and "no `..`" in e.hint
+    assert folder not in f"{e.message} {e.hint}"
+    assert p.finish().deferred == ()
+
+
+@pytest.mark.parametrize(
+    ("folder", "where"),
+    [("out/con", "2"), ("out./a", "1"), ("a/b /c", "2"), ("a/b?c", "2"), ("x" * 256, "1")],
+)
+def test_path_under_holding_a_name_windows_would_change_is_invalid_name(d, folder, where):
+    p = planner(d)
+    e = error_of(lambda: p.defer("storage.write_file", path="x", path_under=folder))
+    assert (e.code, e.category) == ("INVALID_NAME", ErrorCategory.INVALID_INPUT)
+    assert e.message.startswith(f"folder name {where} in path_under ")
+    assert names.WINDOWS_NAME_RULE in e.hint
+    assert folder.split("/")[int(where) - 1] not in e.message
+    assert p.finish().deferred == ()
+
+
+def test_path_under_that_is_not_text_is_invalid_params(d):
+    e = error_of(lambda: planner(d).defer("storage.write_file", path="x", path_under=3))
+    assert e.code == "INVALID_PARAMS" and "(int)" in e.message
 
 
 # -- dry run and explain -------------------------------------------------------------------

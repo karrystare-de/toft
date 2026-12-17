@@ -36,11 +36,13 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from importlib.metadata import PackageNotFoundError, version
+from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any
 
 from toft.contracts import Answer, Call, DeferredGrant, Ticket
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
+from toft.core.names import WINDOWS_NAME_RULE, name_problem
 from toft.core.params import Params, parse
 from toft.dispatch.connectors import platform_owners
 from toft.dispatch.handler import Handler, HandlerContext
@@ -402,7 +404,9 @@ class Planner:
         write per `defer` (defer twice for two). `allocate` names params of `operation` that
         main fills now, each with a new id, which the job gets back from the write's stand-in
         (it leaves them out). Returns those ids, in a dry run too, where nothing is granted.
-        `path_under` grants a folder instead of one path, for `storage.write_file` only."""
+        `path_under` grants a folder instead of one path, for `storage.write_file` only: a
+        relative folder (`orders/2026`, or "" for the scope itself) whose names Windows takes
+        as they are."""
         ids = self._allocate(operation, allocate, params)
         cls, parsed = self._parse(operation, {**params, **ids}, main_side="defer")
         self.context.dispatcher.refuse_by_tenant(cls)
@@ -414,6 +418,8 @@ class Planner:
                 f"A folder grant allows only {FOLDER_WRITE}. Defer {operation} with its exact "
                 f"params, or defer {FOLDER_WRITE} with path_under= for files named at run time.",
             )
+        if path_under is not None:
+            _refuse_folder(path_under)
         grant = DeferredGrant(call_of(self.context.module, operation, parsed), path_under, ids)
         if not self.dry_run:
             self._state.deferred.append(grant)
@@ -470,3 +476,36 @@ class Planner:
                 f"Use `planner.child({operation!r}, ...)` to let the job run it itself.",
             )
         return cls, parse(cls.params_cls, raw, caller=self.context.module)
+
+
+def _refuse_folder(folder: Any) -> None:
+    """Refuse a folder grant (`path_under`) that no file could ever match, INVALID_PARAMS: a
+    backslash (POSIX keeps it in one name), a drive, a leading `/` or a `..`; or one with a
+    name Windows would refuse or change, INVALID_NAME: folder names are never rewritten
+    silently. Neither error holds the folder: a name is named by its place."""
+    example = "e.g. path_under='orders/2026'"
+    if not isinstance(folder, str):
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            f"path_under is not text ({type(folder).__name__})",
+            f"Give the folder as text with `/` between names, {example}.",
+        )
+    path = PurePosixPath(folder)
+    if "\\" in folder or PureWindowsPath(folder).drive or path.is_absolute() or ".." in path.parts:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            "path_under is not a folder inside a scope, so no file could match the grant",
+            "Use a relative folder with `/` between names: no `..`, no backslash, no drive or "
+            f"leading `/`, {example}.",
+        )
+    for place, name in enumerate(path.parts, start=1):
+        why = name_problem(name)
+        if why is not None:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_NAME",
+                f"folder name {place} in path_under {why}",
+                f"Rename the folder: {WINDOWS_NAME_RULE}; {example}.",
+            )

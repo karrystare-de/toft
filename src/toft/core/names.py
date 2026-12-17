@@ -1,4 +1,5 @@
-"""Shared name rules: a scope segment, and so a runtime's name, follows them."""
+"""Shared name rules: a scope segment, and so a runtime's name, follows them; a file or
+folder name follows Windows' rule (`name_problem`, `WINDOWS_NAME_RULE`)."""
 
 from __future__ import annotations
 
@@ -28,6 +29,15 @@ WINDOWS_RESERVED = frozenset(
 )
 # what a hint says the list is
 RESERVED_TEXT = "con, prn, aux, nul, com0-9, com¹-³, lpt0-9, lpt¹-³, conin$, conout$ and clock$"
+MAX_NAME_BYTES = 255  # file systems limit a name's bytes, not its characters
+# what no file or folder name may hold: what Windows forbids, both separators, control
+# characters, and a lone surrogate (no file system's text)
+_FORBIDDEN = re.compile(r'[\\/<>:"|?*\x00-\x1f\x7f\ud800-\udfff]')
+# Windows' rule for a file or folder name, in the one wording every hint gives it
+WINDOWS_NAME_RULE = (
+    'no / \\ < > : " | ? * or control characters, no dot or space at the end, none of '
+    f"{RESERVED_TEXT} (in any case, with any extension), and at most {MAX_NAME_BYTES} bytes"
+)
 SEGMENT_HINT = (
     f"Names match {SEGMENT_RULE} (lower-case letters, digits, `_`, `.` and `-`, starting with a "
     "letter or digit, at most 100 characters), don't end in a dot, and are not a Windows "
@@ -39,6 +49,23 @@ def is_reserved(segment: str) -> bool:
     """Whether Windows refuses `segment` as a name: a device name before its first dot
     (spaces before the dot are dropped, so `con .txt` is `con`), in any case."""
     return segment.split(".", 1)[0].rstrip().lower() in WINDOWS_RESERVED
+
+
+def name_problem(name: str) -> str | None:
+    """Why `name` cannot be a file or folder name as it is on every platform (Windows would
+    refuse it, or change it: a trailing dot or space is dropped), or None when it can. The
+    reason never holds the name: what was typed may be anything."""
+    if name in ("", ".", ".."):
+        return "is empty" if not name else "is `.` or `..`"
+    if _FORBIDDEN.search(name):
+        return "holds a character no file name may hold"
+    if name[-1] in ". ":
+        return "ends in a dot or a space, which Windows drops"
+    if is_reserved(name):
+        return "is a Windows reserved name"
+    if len(name.encode("utf-8")) > MAX_NAME_BYTES:
+        return f"is longer than {MAX_NAME_BYTES} bytes"
+    return None
 
 
 def validate_segment(segment: str, what: str = "scope segment") -> str:

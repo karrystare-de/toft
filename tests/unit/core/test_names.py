@@ -1,5 +1,6 @@
-"""toft.core.names: the rule a scope segment (and so a runtime's name) follows. Storage and
-the runtimes module both validate names with it, so there is one rule."""
+"""toft.core.names: the rule a scope segment (and so a runtime's name) follows, and Windows'
+rule for a file or folder name. Storage, the runtimes module and the planner validate names
+with them, so there is one rule of each."""
 
 from __future__ import annotations
 
@@ -102,3 +103,41 @@ def test_slug_of_nothing_usable_is_empty():
 
 def test_the_rule_text_is_the_pattern():
     assert names.SEGMENT.pattern == names.SEGMENT_RULE
+
+
+# -- a file or folder name -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("ok", ["orders", "Orders 2026", "b.csv", "x" * 255, "é" * 127, "com10"])
+def test_a_file_or_folder_name_windows_takes_has_no_problem(ok):
+    assert names.name_problem(ok) is None
+
+
+@pytest.mark.parametrize(
+    ("bad", "why"),
+    [
+        ("", "is empty"),
+        (".", "is `.` or `..`"),
+        ("..", "is `.` or `..`"),
+        ("b.csv:stream", "holds a character no file name may hold"),
+        ("b?.csv", "holds a character no file name may hold"),
+        ("a\\b", "holds a character no file name may hold"),
+        ("a/b", "holds a character no file name may hold"),
+        ("nul\x00", "holds a character no file name may hold"),
+        ("\udc80", "holds a character no file name may hold"),
+        ("b.csv ", "ends in a dot or a space, which Windows drops"),
+        ("b.", "ends in a dot or a space, which Windows drops"),
+        ("NUL.txt", "is a Windows reserved name"),
+        ("com¹", "is a Windows reserved name"),
+        ("x" * 256, "is longer than 255 bytes"),
+        ("é" * 128, "is longer than 255 bytes"),  # bytes, not characters
+    ],
+)
+def test_a_name_windows_would_refuse_or_change_says_why_never_echoing_it(bad, why):
+    assert names.name_problem(bad) == why
+
+
+def test_the_windows_name_rule_states_the_whole_rule():
+    rule = names.WINDOWS_NAME_RULE
+    assert names.RESERVED_TEXT in rule and "255 bytes" in rule
+    assert "dot or space at the end" in rule and '\\ < > : " | ? *' in rule
