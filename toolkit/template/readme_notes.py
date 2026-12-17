@@ -8,6 +8,18 @@ from __future__ import annotations
 
 # Notes for tools in toolkit/tools, by tool name.
 NOTES: dict[str, list[str]] = {
+    "azureblob": [
+        "**Which login wins?** A connection string first, then account key, then SAS, then Entra "
+        "ID (client secret, or the default credential chain: Azure CLI, managed identity...).",
+        "**SAS tokens** must allow `list` (container) or `list` on the service to list "
+        "containers; a SAS scoped to one container cannot list the account.",
+        "**ADLS Gen2:** use the `blob.core.windows.net` endpoint, not `dfs.core.windows.net`.",
+        "**Azurite:** set `AZBLOB_CONNECTION_STRING=UseDevelopmentStorage=true` or the full "
+        "emulator string.",
+        "**Firewall:** a storage account with selected networks answers 403 "
+        "`AuthorizationFailure` even with a valid key; the fix is on the account's networking "
+        "page.",
+    ],
     "bigquery": [
         "**Cost:** `SELECT 1` processes no bytes, so the probe is free. Listing datasets and "
         "`testIamPermissions` are free metadata calls.",
@@ -86,6 +98,22 @@ NOTES: dict[str, list[str]] = {
         "never printed.",
         "**403 on `_security/user/_has_privileges`:** shown as not visible; the login still "
         "passed.",
+    ],
+    "ftp": [
+        "**Default is explicit FTPS** (`AUTH TLS` on port 21). Implicit FTPS uses port 990.",
+        "**Plain FTP with a password is refused** unless `FTP_ALLOW_PLAIN=1`, because the "
+        "password crosses the network in clear.",
+        "**Listing hangs or fails after login:** the data connection is blocked. Passive mode "
+        "(default) needs the server's passive port range open; try `FTP_PASSIVE=0` only on a "
+        "LAN.",
+        "**`522 Data connections must be encrypted`** means the server wants protected data "
+        "channels; the tool already sends `PROT P` with TLS.",
+    ],
+    "gcs": [
+        "**Credentials:** a service account key (`GCS_KEY_FILE`) or Application Default "
+        "Credentials.",
+        "**Uniform bucket-level access** hides object ACLs; permissions come from IAM only.",
+        "**fake-gcs-server:** set `GCS_ENDPOINT=http://localhost:4443` and any project.",
     ],
     "hana": [
         "**HANA Cloud** needs `HANA_ENCRYPT=1` and port 443.",
@@ -177,6 +205,34 @@ NOTES: dict[str, list[str]] = {
         "rule for this client.",
         "**Serverless:** use the workgroup endpoint as host.",
     ],
+    "s3": [
+        "**Credentials order:** keys in `.env`, then `S3_PROFILE`, then the AWS default chain.",
+        "**S3-compatible stores** (MinIO, Ceph, R2, Wasabi): set `S3_ENDPOINT` and usually "
+        "`S3_PATH_STYLE=1`.",
+        "**403 on listing but object reads work:** the policy allows `s3:GetObject` but not "
+        "`s3:ListBucket` on the bucket ARN (without `/*`).",
+        "**Write test** uploads and deletes `<prefix>.toft-kit-<time>.tmp`. On a versioned "
+        "bucket a delete marker and the old version remain; a refused delete is reported with "
+        "the object name.",
+    ],
+    "sftp": [
+        "**Host keys are checked** against `~/.ssh/known_hosts`, `SFTP_KNOWN_HOSTS` or "
+        "`SFTP_FINGERPRINT`. `accept-new` trusts a first-seen key for this run only.",
+        "**Key files:** OpenSSH and PEM keys work; PuTTY `.ppk` files must be converted "
+        "(`puttygen key.ppk -O private-openssh -o key`).",
+        "**Keyboard-interactive** (common with MFA-less corporate servers) is tried after a "
+        "password is refused.",
+        "**Chrooted accounts** may not see `/`; set `SFTP_PATH` to their folder.",
+    ],
+    "smb": [
+        "**SMB 2 and 3 only;** SMB 1 is not supported (and should be off on the server).",
+        "**Kerberos:** with `SMB_AUTH=kerberos` and an empty user, Windows uses your logon; "
+        "elsewhere run `kinit` first.",
+        "**Azure Files:** port 445 must be open outbound (many ISPs block it); user "
+        "`localhost\\\\<account>` or `AZURE\\\\<account>`, the storage key as password, and "
+        "`SMB_ENCRYPT=1`.",
+        "**Write test** writes and deletes a small file; a refused delete is reported.",
+    ],
     "snowflake": [
         "**Account identifier:** `orgname-accountname` (or the legacy locator with region), "
         "without `.snowflakecomputing.com`.",
@@ -209,6 +265,15 @@ NOTES: dict[str, list[str]] = {
         "**Connection load balancing** may move the session to another node; that node must be "
         "reachable too.",
         "**Error 28000** is an authentication failure (wrong password or client auth rules).",
+    ],
+    "webhdfs": [
+        "**HA NameNodes:** list both URLs; the probe finds the active one and warns about the "
+        "standby.",
+        "**Writes go to DataNodes:** the write test follows the redirect to a DataNode, so "
+        "DataNode ports (9864) must be reachable too. Through HttpFS or Knox they are not "
+        "needed.",
+        "**Security:** `simple` sends the user name; Kerberos (`SPNEGO`) needs `kinit`. "
+        "Delegation tokens in URLs are scrubbed from output.",
     ],
 }
 

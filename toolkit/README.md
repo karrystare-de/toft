@@ -161,8 +161,10 @@ uv run <tool>.py --version  # how this copy was built
 account may not run print "not visible" and do not fail the run. Passwords and tokens are never
 printed, and are scrubbed from driver errors, URLs and connection strings. Relative paths in
 `.env` are relative to the script's folder. Probes are read-only by default: a tool that can
-test writing does it only when you set its `*_WRITE_TEST=1` or `*_SEND_TEST=1` key, and deletes
-what it wrote.
+test writing (a file, a message, a key) does it only when you set its `*_WRITE_TEST=1` or
+`*_SEND_TEST=1` key, and deletes what it wrote; a failed delete is reported with the name of
+what was left. Tools that would send a password unencrypted (plain SMTP, IMAP, LDAP or FTP)
+refuse with `PLAIN_PASSWORD` unless you set their `*_ALLOW_PLAIN=1`.
 
 The network pre-check honours `HTTPS_PROXY` and `NO_PROXY` for HTTP-based tools, and for HTTPS
 it warns when the server's certificate expires within 30 days. `--json` output carries
@@ -212,6 +214,18 @@ Also covers columns):
 | `dynamodb` | AWS keys, profile or default chain, `ListTables`, identity, table, limits | DynamoDB Local |
 | `cosmosdb` | account key or Entra ID, databases, `SELECT VALUE 1` on a container, account facts | NoSQL API (use `mongodb` or `cassandra` for those APIs) |
 | `influxdb` | ping, login, organizations, buckets or databases, `SELECT 1` on 3.x | InfluxDB 1.x, 2.x, Cloud, 3.x Core / Enterprise |
+
+### Files
+
+| Tool | Probes | Also covers |
+|---|---|---|
+| `sftp` | host key (known_hosts or fingerprint), password, key file or keyboard-interactive login, folder listing, optional write test | |
+| `ftp` | explicit or implicit FTPS (or plain FTP), login, data-connection listing, features, optional write test | |
+| `smb` | SMB 2/3 login (NTLM, Kerberos), share and folder listing, dialect, signing, encryption, optional write test | Samba, NAS, Azure Files |
+| `s3` | keys, profile or default chain, bucket open and listing (or buckets), region, versioning, optional write test | MinIO, Ceph RGW, Cloudflare R2, Wasabi, SeaweedFS |
+| `azureblob` | connection string, key, SAS or Entra ID, container listing (or containers), account facts, optional write test | ADLS Gen2, Azurite |
+| `gcs` | service account key or ADC, bucket listing (or buckets), object permissions, optional write test | fake-gcs-server |
+| `webhdfs` | active NameNode, home folder, status and listing, access rights (`CHECKACCESS`), optional write test through the DataNodes | HttpFS, Apache Knox |
 
 ## Utilities
 

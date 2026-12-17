@@ -80,6 +80,15 @@ def error_rule_case(module, env, driver_factory, text, code, exit_code, monkeypa
               tmp_path)  # fmt: skip
 
 
+def leak_case(module, env, driver_factory, text, monkeypatch, tmp_path, secret: str = SECRET):
+    """A driver built to fail with ``text``, which echoes ``secret`` (see leaky_errors), must
+    fail without any form of the secret in the report."""
+    isolate(monkeypatch, module, tmp_path)
+    got, data = run_json(module, env, driver_factory(RuntimeError(text)))
+    assert got != 0, data
+    assert_scrubbed(data, secret)
+
+
 class Auth(types.SimpleNamespace):
     def __init__(self):
         super().__init__(

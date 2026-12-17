@@ -300,3 +300,129 @@ jobs:
         run: |
           # The image allows every login, so there is no wrong password to try.
           LIVE_WAIT=180 bash toolkit/template/live.sh cassandra 0 --all
+
+  files:
+    name: Toolkit live runs (files)
+    needs: changes
+    if: contains(needs.changes.outputs.live, ' files ')
+    runs-on: ubuntu-latest
+    # Throwaway passwords for disposable service containers only.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # See the changes job: actions/checkout cannot fetch a SHA-256 repository.
+      - name: Checkout (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth=1 --no-tags origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Start the servers
+        run: |
+          # These take arguments or files, which `services:` cannot pass, so they run here.
+          # atmoz/sftp and dperson/samba publish no version tags: they are pinned by digest.
+          mkdir -p "$RUNNER_TEMP/s3cfg"
+          cat > "$RUNNER_TEMP/s3cfg/s3.json" <<'JSON'
+          {"identities": [{"name": "kit", "actions": ["Admin", "Read", "List", "Write"],
+            "credentials": [{"accessKey": "kitadmin", "secretKey": "kitS3 pw1"}]}]}
+          JSON
+          docker run -d -p 2222:22 \
+            atmoz/sftp@sha256:0960390462a4441dbb63698d7c185b76a41ffcee7b78ff4adf275f3e66f9c475 \
+            "kit:kitSftp-pw1:1001::upload"
+          docker run -d -p 2121:21 -p 30000-30009:30000-30009 -e PUBLICHOST=127.0.0.1 \
+            -e FTP_USER_NAME=kit -e FTP_USER_PASS=kitFtp-pw1 -e FTP_USER_HOME=/home/kit \
+            -e ADDED_FLAGS=--tls=1 -e TLS_CN=localhost -e TLS_ORG=kit -e TLS_C=US \
+            -e TLS_USE_DSAPRAM=true stilliard/pure-ftpd:bookworm-1.0.50
+          docker run -d -p 4445:445 \
+            dperson/samba@sha256:66088b78a19810dd1457a8f39340e95e663c728083efa5fe7dc0d40b2478e869 \
+            -u "kit;kitSmb-pw1" -s "data;/share;yes;no;no;kit"
+          docker run -d -p 8333:8333 -v "$RUNNER_TEMP/s3cfg:/cfg" chrislusf/seaweedfs:4.58 \
+            server -s3 -s3.config=/cfg/s3.json
+          docker run -d -p 10000:10000 mcr.microsoft.com/azure-storage/azurite:3.38.0 \
+            azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
+          docker run -d -p 4443:4443 fsouza/fake-gcs-server:1.56.1 -scheme http \
+            -public-host 127.0.0.1:4443
+      - name: SFTP
+        env:
+          SFTP_HOST: 127.0.0.1
+          SFTP_PORT: "2222"
+          SFTP_USER: kit
+          SFTP_PASSWORD: "kitSftp-pw1"
+          SFTP_HOST_KEY_POLICY: accept-new
+        run: |
+          SFTP_PATH=upload SFTP_WRITE_TEST=1 LIVE_WAIT=60 bash toolkit/template/live.sh sftp 0 --all
+          SFTP_PASSWORD=wrong bash toolkit/template/live.sh sftp 3
+          SFTP_HOST_KEY_POLICY=strict SFTP_KNOWN_HOSTS="$RUNNER_TEMP/none" \
+            bash toolkit/template/live.sh sftp 2
+      - name: FTPS
+        env:
+          FTP_HOST: 127.0.0.1
+          FTP_PORT: "2121"
+          FTP_USER: kit
+          FTP_PASSWORD: "kitFtp-pw1"
+          FTP_VERIFY: "0"
+        run: |
+          FTP_WRITE_TEST=1 LIVE_WAIT=60 bash toolkit/template/live.sh ftp 0 --all
+          FTP_PASSWORD=wrong bash toolkit/template/live.sh ftp 3
+          # Plain FTP would send the password unencrypted: refused unless allowed.
+          FTP_TLS=none bash toolkit/template/live.sh ftp 2
+      - name: SMB
+        env:
+          SMB_HOST: 127.0.0.1
+          SMB_PORT: "4445"
+          SMB_USER: kit
+          SMB_PASSWORD: "kitSmb-pw1"
+          SMB_SHARE: data
+        run: |
+          LIVE_WAIT=60 bash toolkit/template/live.sh smb 0 --all
+          SMB_PASSWORD=wrong bash toolkit/template/live.sh smb 3
+          SMB_SHARE=missing bash toolkit/template/live.sh smb 2
+      - name: S3 (SeaweedFS)
+        env:
+          S3_ENDPOINT: http://127.0.0.1:8333
+          S3_REGION: us-east-1
+          S3_ACCESS_KEY_ID: kitadmin
+          S3_SECRET_ACCESS_KEY: "kitS3 pw1"
+        run: |
+          # Without a bucket the tool lists the buckets: that waits for the server.
+          LIVE_WAIT=60 bash toolkit/template/live.sh s3 0
+          # The demo bucket is made with the boto3 release the tool itself asks for.
+          boto3=$(python3 -c 'import sys, tomllib
+          print(tomllib.load(sys.stdin.buffer)["project"]["dependencies"][0])' \
+            < toolkit/tools/s3/pyproject.toml)
+          (cd "$RUNNER_TEMP" && uv run -q --no-project --with "$boto3" python -c \
+            "import os, boto3; boto3.client('s3', endpoint_url=os.environ['S3_ENDPOINT'],
+          aws_access_key_id=os.environ['S3_ACCESS_KEY_ID'], region_name=os.environ['S3_REGION'],
+          aws_secret_access_key=os.environ['S3_SECRET_ACCESS_KEY']).create_bucket(Bucket='demo')")
+          S3_BUCKET=demo S3_WRITE_TEST=1 bash toolkit/template/live.sh s3 0 --all
+          S3_BUCKET=demo S3_SECRET_ACCESS_KEY=wrong bash toolkit/template/live.sh s3 3
+          S3_BUCKET=missing bash toolkit/template/live.sh s3 2
+      - name: Azure Blob (Azurite)
+        env:
+          # Azurite's published, well-known development account key.
+          AZBLOB_ACCOUNT_URL: http://127.0.0.1:10000/devstoreaccount1
+          AZBLOB_KEY: "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw=="
+        run: |
+          LIVE_WAIT=60 bash toolkit/template/live.sh azureblob 0 --all
+          AZBLOB_KEY=d3Jvbmcga2V5 bash toolkit/template/live.sh azureblob 3
+          AZBLOB_CONTAINER=missing bash toolkit/template/live.sh azureblob 2
+      - name: GCS (fake-gcs-server)
+        env:
+          GCS_ENDPOINT: http://127.0.0.1:4443
+        run: |
+          # The emulator takes no credentials, so there is no wrong password to try. Listing
+          # the buckets waits for it.
+          GCS_PROJECT=demo LIVE_WAIT=60 bash toolkit/template/live.sh gcs 0
+          curl -sf -X POST -H 'Content-Type: application/json' -d '{"name":"demo"}' \
+            http://127.0.0.1:4443/storage/v1/b
+          GCS_BUCKET=demo GCS_WRITE_TEST=1 bash toolkit/template/live.sh gcs 0 --all
+          GCS_BUCKET=missing bash toolkit/template/live.sh gcs 2
