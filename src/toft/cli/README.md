@@ -40,10 +40,16 @@ toft --help                    # every command group and its operations
   field with text keys takes `--settings KEY=VALUE` once per key, each VALUE read as JSON
   only when it reads back the same (`1521`, `true` and `[1,2]` do; `3.10`, `01` and `True`
   stay text), or one JSON object (`--settings '{"host": "db1"}'`).
-- **Global flags** go anywhere: `--tenant` (default: `TOFT_TENANT`, else the only employer
-  tenant), `--environment` and `--json`. The tenant commands need no tenant: their help and
+- **Global flags** go anywhere before `--`: `--tenant` (default: `TOFT_TENANT`, else the only
+  employer tenant), `--environment` and `--json`. The tenant commands need no tenant: their help and
   completion leave `--tenant` and `--environment` out, and given anyway they have no effect
   there, which a `TENANT_FLAG_IGNORED` warning says. `--version` goes right after `toft`.
+- **`--` passes words on.** An operation that passes words on to a tool (a `rest` field:
+  `storage test`, `run`, `lint`, `git`) gives it every word after the first `--`, options
+  too, and toft reads none of them: `toft storage test SCOPE --json -- -k name`. Plain words
+  before `--` go to the tool too (`toft storage git SCOPE status`); an option there is
+  toft's, and one toft lacks is `INVALID_ARGS`, whose hint says to put it after `--`. For
+  any other command, `--` means what it means to argparse.
 - **`TOFT_TENANT`** holds the tenant commands to its tenant and personal: `toft tenant list`
   shows those two, and naming another is `TENANT_LOCKED` (unset `TOFT_TENANT` for the rest).
 - **One short session per command.** Each command runs in a session of its own that records

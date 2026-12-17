@@ -58,3 +58,13 @@ built) has `project_update` and the Doctor finding.
 - [ ] The storage README (stating that anything able to run toft in main can approve
   secrets), the help text of each new operation and the ticket's status are updated
   (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-17, from ticket 37: the project template makes VS Code buttons only for the
+  operations there are (`template.BUTTONS`: lint, format, test), and `launch.json` only
+  debugs the current test file. With `storage.debug`, add a "debug a task" button (a
+  `promptString` input for the task) and launch.json's "Attach to a debug run toft started"
+  (`debugpy`, `attach`, `127.0.0.1`, the port debug waits on), and a test that each button's
+  operation exists. The SECRET_NOT_APPROVED hint already names
+  `toft storage approve_secrets SCOPE`.

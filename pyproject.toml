@@ -39,6 +39,7 @@ markers = [
     "oracle: needs the disposable Oracle database",
     "postgres: needs the disposable PostgreSQL database",
     "sftp: needs the disposable SFTP server",
+    "uv: runs the real uv, which needs the package index (network)",
 ]
 
 [tool.ruff]
