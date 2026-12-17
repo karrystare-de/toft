@@ -2,6 +2,12 @@ version = 1
 revision = 5
 requires-python = "==3.12.*"
 
+[manifest]
+members = [
+    "toft",
+    "toft-echo",
+]
+
 [[package]]
 name = "colorama"
 version = "0.4.6"
@@ -156,6 +162,18 @@ dev = [
     { name = "pytest-xdist", specifier = ">=3.6,<4" },
     { name = "ruff", specifier = ">=0.17,<0.18" },
 ]
+
+[[package]]
+name = "toft-echo"
+version = "0.1.0"
+source = { editable = "plugins/echo" }
+dependencies = [
+    { name = "toft" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "toft", editable = "." }]
+provides-extras = ["run"]
 
 [[package]]
 name = "tzdata"
