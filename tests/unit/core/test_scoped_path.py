@@ -351,6 +351,32 @@ def test_a_path_given_to_read_refuses_every_write(work):
     assert (work / "raw/a.csv").read_bytes() == b"id\n1\n"
 
 
+@pytest.mark.parametrize(
+    "name", ["writable", "read_only", "scope", "relative", "note", "_folder", "_root", "_parts"]
+)
+def test_a_scoped_path_never_changes_once_made(work, name):
+    """What storage gave is what the holder keeps: no flag turns a path to read into one to
+    write, or moves it to another scope."""
+    reader = scoped(work, "raw/a.csv", writable=False)
+    before = repr(reader), reader.writable, reader.read_only, reader.scope, reader.relative
+    refused("PATH_FIXED", setattr, reader, name, True)
+    refused("PATH_FIXED", delattr, reader, name)
+    child = reader.parent / "b.csv"  # one made from it is fixed too
+    refused("PATH_FIXED", setattr, child, name, True)
+    assert (repr(reader), reader.writable, reader.read_only, reader.scope, reader.relative) == (
+        before
+    )
+    refused("PATH_READ_ONLY", reader.write_bytes, b"x")
+    assert (work / "raw/a.csv").read_bytes() == b"id\n1\n"
+
+
+def test_a_copy_of_a_scoped_path_is_the_path_itself(work):
+    import copy
+
+    reader = scoped(work, "raw/a.csv", writable=False)
+    assert copy.copy(reader) is reader and copy.deepcopy(reader) is reader
+
+
 def test_a_library_gets_one_form_to_read_and_one_to_write_only_where_it_may(work):
     real = Path(os.path.realpath(work / "raw/a.csv"))
     writer = scoped(work, "raw/a.csv")
