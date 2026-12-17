@@ -320,7 +320,7 @@ class Session(_Facades):
 
     `record=False` opens a session that never records itself in the `sessions` catalog, so it
     has no token and is never resumed: a CLI command's. `runs=False` records none of its
-    runs either: shell completion's, as a Tab press is no run."""
+    runs either and sweeps nothing: shell completion's, as a Tab press is no run."""
 
     def __init__(
         self,

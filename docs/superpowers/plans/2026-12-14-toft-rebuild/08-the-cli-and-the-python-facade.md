@@ -10,7 +10,7 @@ show as HTML tables and turn into Arrow.
 
 **Blocked by:** 07 Sessions
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "The CLI", "Quality of life", "Settled when it was built (Task 14)", "Settled when
 it was built (Task 17a)", "Settled when it was built (Task 17b)"
@@ -22,43 +22,43 @@ rulings of debox Tasks 14 and 17; debox `src/debox/cli/` (`main`, `render`, `com
 
 ## Acceptance criteria
 
-- [ ] `toft [--tenant T] [--environment E] [--json] <module> <operation> [--field value ...]`
+- [x] `toft [--tenant T] [--environment E] [--json] <module> <operation> [--field value ...]`
       is generated from every registered operation's `params_cls`, and a dashed name works as
       well as the operation's own (`fetch-many`, `fetch_many`). Hidden, child-only operations
       are not offered. Each command opens one short session with no token and always closes
       it, on Ctrl-C too. `toft tenant create acme`, `list`, `show`, `archive` and `unarchive`
       work.
-- [ ] Plain output is a short table or `key: value` lines, never a raw dict; `--json` prints
+- [x] Plain output is a short table or `key: value` lines, never a raw dict; `--json` prints
       the result contract. An error prints `error CODE: message` and then `hint: ...`. Exit
       codes: 0 success, 2 invalid input, 3 not found, 4 permission, 5 partial or findings,
       1 anything else.
-- [ ] In a terminal, a missing required param is asked for, with the choices of a `Literal`
+- [x] In a terminal, a missing required param is asked for, with the choices of a `Literal`
       listed; an optional field marked `ask` is asked for and Enter leaves it out; a secret is
       typed hidden; a field marked `confirm` is typed twice, and after three mismatches the
       command fails with `CONFIRM_MISMATCH` having done nothing. Off a terminal, a missing
       param is `INVALID_PARAMS` with a hint naming its flag.
-- [ ] A tuple or list param takes a positional with one word each, a repeated flag, or one JSON
+- [x] A tuple or list param takes a positional with one word each, a repeated flag, or one JSON
       list. A mapping param with text keys takes a repeated `--settings KEY=VALUE`, each VALUE
       read as JSON only when it reads back the same (`1521`, `true` and `[1,2]` do; `3.10`,
       `01` and `True` stay text), or one JSON object.
-- [ ] An unknown flag gets the closest valid flag in its hint, and nothing typed after a flag
+- [x] An unknown flag gets the closest valid flag in its hint, and nothing typed after a flag
       is echoed (it may be a password); an unknown module or operation gets "Did you mean".
-- [ ] `toft completion bash|zsh|powershell` prints a completion script. The hidden
+- [x] `toft completion bash|zsh|powershell` prints a completion script. The hidden
       `toft _complete` offers modules, operations, flags, `Literal` choices and names through
       each field's `complete` type, records no run and sweeps nothing.
-- [ ] A field marked `complete` accepts `@last` in the CLI and the facade, resolved through a
+- [x] A field marked `complete` accepts `@last` in the CLI and the facade, resolved through a
       hook the artifacts module fills (ticket 13); until then `@last` fails with
       `NOT_AVAILABLE` and a hint.
-- [ ] `s.<module>.<operation>(...)` has a real keyword-only signature and the fields' help as
+- [x] `s.<module>.<operation>(...)` has a real keyword-only signature and the fields' help as
       its docstring, so Jupyter's `?` and Tab work. An operation named like a Python keyword
       gets a trailing underscore (`s.vault.import_`) while the CLI keeps `import`. A failure
       raises an error that carries the code, message and hint.
-- [ ] Facade results (`Rows`, `Item`) have `_repr_html_`, which escapes HTML (a test puts
+- [x] Facade results (`Rows`, `Item`) have `_repr_html_`, which escapes HTML (a test puts
       `<script>` in a value), `to_arrow()`, and `to_pandas()` when pandas is installed (an
       error with the install hint when it is not).
-- [ ] No secret field's value appears in the CLI's output, its errors or its prompts' echo: a
+- [x] No secret field's value appears in the CLI's output, its errors or its prompts' echo: a
       test passes a marker secret through a secret field and finds it nowhere.
-- [ ] `toft --help` and each operation's `--help` show every field's help; the README's CLI
+- [x] `toft --help` and each operation's `--help` show every field's help; the README's CLI
       and notebook sections use commands that really run; ticket 08 is `Status: done`, criteria ticked.
 
 ## Comments
@@ -78,3 +78,37 @@ rulings of debox Tasks 14 and 17; debox `src/debox/cli/` (`main`, `render`, `com
   bookkeeping operations) says to see the open sessions with `toft.sessions.list()`, the form
   that works before this ticket. When the CLI has `toft sessions list`, give that form too.
   Ticket 07's Comments list what else it leaves to this ticket.
+- 2026-12-17, calls made while building:
+  - `Dispatcher.operations()` gives `OperationInfo` (`toft.dispatch`, `handler.py`) with the
+    fields ticket 04's comment names; the cursor, preview and value fields wait for the
+    tickets that add them. CLI words become values in `toft.core.params` (`cli_value`,
+    `check_cli`, `list_type`, `pairs_type`), next to `parse`.
+  - A new root, `toft.api`, holds `Facade`, `Item`, `Rows` and `OperationError`; it replaces
+    ticket 07's minimal facade. Facade methods and `s.run()` return `Item` or `Rows` (each
+    keeps the `ExecutionResult` as `.result`) and turn the call's warnings into Python
+    warnings at the caller's line; `s.dispatch()` still returns the `ExecutionResult`. The
+    tenant group has no facade: `s.tenant` and `toft.tenant` say to run it in a terminal.
+  - `Session(record=False)` records nothing of itself (no token): a CLI command's.
+    `runs=False` also records no run: completion's. `toft.session.TenantCommands` runs the
+    tenant commands on a Dispatcher with no tenant.
+  - `@last`: `toft.session.SHORTCUTS` maps a word to a `Shortcut(types, find)`; a word with
+    none, or a field type it does not name, is `NOT_AVAILABLE` (NOT_FOUND, exit 3), and Tab
+    offers a word only where it is filled. Ticket 13 fills `@last`, ticket 09 `@last-run`.
+  - Names for Tab and the prompts: `ModuleSpec.names` maps a `complete` type to
+    `Names(operation, key, field, where)`, the operation that lists them (a second module
+    listing one type is `NAMES_EXIST`). The tenants module lists `tenant` and
+    `active-tenant` (`--tenant`).
+  - `toft` alone prints its help and exits 0 (ticket 01's test); `--json` with no command is
+    `INVALID_ARGS`. `TENANT_FLAG_IGNORED` (debox's code) covers `--environment` too. A
+    character the output's code page lacks is printed as an escape, not a crash.
+  - `toft.use()` keeps no way back to no environment: `toft.init()` opens a fresh session
+    in the same tenant with none, and `environment=""` would break the name rule ticket 07
+    tests. The vault's ticket may revisit it if untagged profiles need it mid-kernel.
+  - Not ported, each left to the ticket that brings its feature: `toft doctor`, debox's
+    `_tenant` (run scripts), `params_of` nesting, `-- ARGS`, the `DIR/NAME` split, cursors,
+    `value_required`, previews, `ASK_AFTER`, `RENAMED_FLAGS` and `moved_hint`.
+- 2026-12-17, for later tickets:
+  - 09: in a tenant's command, the name list a prompt shows (a vault command asking which
+    profile) is a run of the command's session; mark list operations unrecorded if that
+    is noise. Completion's lists record no run.
+  - 11: completion's session (`runs=False`) must not sweep temp scopes.

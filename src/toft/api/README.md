@@ -40,6 +40,11 @@ s.close()
 
 A name that is no operation gets the closest one and the full list (`AttributeError`).
 
+A field marked `complete` takes `@last` (and a run field `@last-run`), as the CLI does: the
+newest name of its type at the call's own level, once the artifacts and runs modules fill
+`toft.session.SHORTCUTS` (tickets 13 and 09). Until then the call raises `NOT_AVAILABLE`,
+whose hint says to pass the name itself.
+
 ## Results
 
 `wrap(result)` gives `Rows` for a report that is one list of records
