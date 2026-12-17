@@ -1,0 +1,211 @@
+"""Grants: what one ticket allows inside a runtime. A runtime child, an answered read or a
+deferred write runs only as the ticket says; anything else is NOT_GRANTED. Each deferred grant
+allows one write, and a folder grant one per file inside its folder."""
+
+from __future__ import annotations
+
+import contextlib
+import sys
+import threading
+
+import pytest
+
+from toft.contracts import Answer, Call, DeferredGrant
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.dispatch.grants import Grants
+
+WRITE = "storage.write_file"
+
+
+def write(path: str, **more) -> dict:
+    """The params of a `storage.write_file` call, as `call_of` gives them (every field)."""
+    return {"scope": "in", "path": path, "staged": None, "if_exists": "fail", **more}
+
+
+def folder_grant(folder: str = "out") -> DeferredGrant:
+    return DeferredGrant(Call("dl", WRITE, write(folder)), path_under=folder)
+
+
+def refused(grants: Grants, caller: str, operation: str, params: dict) -> HandlerError:
+    with pytest.raises(HandlerError) as e:
+        grants.use(caller, operation, params)
+    assert (e.value.code, e.value.category) == ("NOT_GRANTED", ErrorCategory.PERMISSION)
+    return e.value
+
+
+def test_a_call_is_granted_as_a_child_an_answer_or_a_deferred_write(make_ticket):
+    child = Call("echo", "echo.say", {"text": "hi"})
+    answer = Answer(Call("echo", "storage.path", {"scope": "work"}), {"path": "/p"})
+    deferred = DeferredGrant(Call("echo", "artifacts.register", {"type": "echo", "name": "a"}))
+    grants = Grants.from_ticket(
+        make_ticket("echo.nested", children=(child,), answers=(answer,), deferred=(deferred,))
+    )
+    assert grants.find("echo", "echo.say", {"text": "hi"}) == ("child", child)
+    assert grants.find("echo", "storage.path", {"scope": "work"}) == ("answer", answer)
+    assert grants.match("echo", "artifacts.register", {"name": "a", "type": "echo"}) == "deferred"
+    assert grants.names("echo", "storage.path") and not grants.names("other", "storage.path")
+    assert grants.module == "echo"
+
+
+def test_a_call_the_ticket_does_not_name_is_not_granted_and_says_which_plan_declares_it(
+    make_ticket,
+):
+    answer = Answer(Call("echo", "storage.path", {"scope": "work"}), {"path": "/p"})
+    grants = Grants.from_ticket(make_ticket("echo.ask_path", answers=(answer,)))
+    for caller, operation, params in (
+        ("echo", "storage.path", {"scope": "elsewhere"}),  # planned, with other params
+        ("echo", "storage.list", {}),
+        ("other", "storage.path", {"scope": "work"}),  # another module's call
+    ):
+        with pytest.raises(HandlerError) as e:
+            grants.match(caller, operation, params)
+        assert e.value.code == "NOT_GRANTED", (caller, operation)
+        assert f"`{operation}`" in e.value.hint and f"`{caller}`'s plan()" in e.value.hint
+        assert "a param left out matches its default" in e.value.hint
+
+
+def test_each_deferred_grant_allows_one_write_and_two_defers_allow_two(make_ticket):
+    params = {"type": "echo", "name": "a"}
+    one = DeferredGrant(Call("echo", "artifacts.register", params))
+    grants = Grants.from_ticket(make_ticket("echo.register", deferred=(one,)))
+    assert grants.match("echo", "artifacts.register", params) == "deferred"  # a look, no use
+    assert grants.use("echo", "artifacts.register", params) is one
+    for again in (grants.match, grants.use):
+        with pytest.raises(HandlerError) as e:
+            again("echo", "artifacts.register", params)
+        assert e.value.code == "NOT_GRANTED" and "already used" in e.value.hint
+        assert "one defer per write" in e.value.hint
+
+    twice = Grants.from_ticket(make_ticket("echo.register", deferred=(one, one)))
+    twice.use("echo", "artifacts.register", params)
+    twice.use("echo", "artifacts.register", params)  # the plan deferred it twice
+    refused(twice, "echo", "artifacts.register", params)
+
+
+def test_a_grant_is_taken_by_one_thread_only(make_ticket, monkeypatch):
+    """Two threads take the one grant at once (a plugin dispatching from threads): one gets
+    it, the other is refused. `use` holds a lock from its look to its mark."""
+    params = {"type": "echo", "name": "a"}
+    one = DeferredGrant(Call("echo", "artifacts.register", params))
+    grants = Grants.from_ticket(make_ticket("echo.register", deferred=(one,)))
+    meet = threading.Barrier(2, timeout=0.5)  # without the lock, both looks pass here
+    look = Grants._free
+
+    def slow_look(self, *args):
+        slot = look(self, *args)
+        with contextlib.suppress(threading.BrokenBarrierError):
+            meet.wait()
+        return slot
+
+    monkeypatch.setattr(Grants, "_free", slow_look)
+    got: list[str] = []
+
+    def take() -> None:
+        try:
+            grants.use("echo", "artifacts.register", params)
+            got.append("used")
+        except HandlerError as exc:
+            got.append(exc.code)
+
+    threads = [threading.Thread(target=take) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert sorted(got) == ["NOT_GRANTED", "used"]
+
+
+def test_allocated_params_are_mains_whatever_the_runtime_passes(make_ticket):
+    planned = {"type": "echo", "name": "a", "id": "ID-MAIN"}
+    grant = DeferredGrant(Call("echo", "artifacts.register", planned), ids={"id": "ID-MAIN"})
+    grants = Grants.from_ticket(make_ticket("echo.register", deferred=(grant,)))
+    assert grants.match("echo", "artifacts.register", {**planned, "id": None}) == "deferred"
+    assert grants.match("echo", "artifacts.register", {**planned, "id": "MINE"}) == "deferred"
+    refused(grants, "echo", "artifacts.register", {**planned, "name": "b"})  # the rest must match
+
+
+def test_a_folder_grant_matches_only_a_file_inside_its_folder(make_ticket):
+    grants = Grants.from_ticket(make_ticket("dl.get", deferred=(folder_grant(),)))
+    for ok in ("out/a.csv", "out/sub/b.csv", "out/./c.csv"):
+        assert grants.match("dl", WRITE, write(ok)) == "deferred", ok
+    for path in (
+        "out/../x",
+        "out/..\\x",
+        "out\\a.csv",  # POSIX storage writes `out\a.csv` beside the folder, not in it
+        "out/sub\\a.csv",
+        "other/a.csv",
+        "/out/a.csv",
+        "C:/out/a.csv",
+        "out",  # the folder itself is no file inside it
+        "outer/a.csv",
+    ):
+        with pytest.raises(HandlerError) as e:
+            grants.match("dl", WRITE, write(path))
+        assert e.value.code == "NOT_GRANTED", path
+    with pytest.raises(HandlerError):  # every other param must match the plan
+        grants.match("dl", WRITE, write("out/a.csv", if_exists="overwrite"))
+    with pytest.raises(HandlerError):  # another module's write
+        grants.match("other", WRITE, write("out/a.csv"))
+    whole = Grants.from_ticket(make_ticket("dl.get", deferred=(folder_grant(""),)))
+    assert whole.match("dl", WRITE, write("a.csv")) == "deferred"  # "" is the scope itself
+
+
+def test_a_folder_grant_allows_only_storage_write_file(make_ticket):
+    other = DeferredGrant(Call("dl", "storage.mkdir", write("out")), path_under="out")
+    grants = Grants.from_ticket(make_ticket("dl.get", deferred=(other,)))
+    with pytest.raises(HandlerError) as e:
+        grants.match("dl", "storage.mkdir", write("out/a"))
+    assert e.value.code == "NOT_GRANTED"
+
+
+def test_a_folder_grant_allows_one_write_per_file(make_ticket):
+    grants = Grants.from_ticket(make_ticket("dl.get", deferred=(folder_grant(),)))
+    grants.use("dl", WRITE, write("out/a.csv"))
+    grants.use("dl", WRITE, write("out/b.csv"))
+    for same in ("out/a.csv", "out/./a.csv", "out//a.csv"):
+        error = refused(grants, "dl", WRITE, write(same))
+        assert "already used" in error.hint, same
+
+
+def test_a_folder_grant_counts_names_differing_in_case_once_where_case_is_ignored(make_ticket):
+    grants = Grants.from_ticket(make_ticket("dl.get", deferred=(folder_grant(),)))
+    grants.use("dl", WRITE, write("out/Report.csv"))
+    if sys.platform in ("win32", "darwin"):  # the volume would write one file for both
+        assert "already used" in refused(grants, "dl", WRITE, write("out/report.CSV")).hint
+    else:  # two names on a case-sensitive volume are two files
+        grants.use("dl", WRITE, write("out/report.CSV"))
+
+
+def test_a_folder_grant_takes_only_a_file_staged_in_the_calls_temp(make_ticket, tmp_path):
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    staged = temp / "a.csv"
+    staged.write_bytes(b"x")
+    outside = tmp_path / "secret.txt"
+    outside.write_bytes(b"x")
+    grants = Grants.from_ticket(make_ticket("dl.get", temp=temp, deferred=(folder_grant(),)))
+    assert grants.match("dl", WRITE, write("out/a.csv", staged=str(staged))) == "deferred"
+    for source in (str(outside), "a.csv", str(temp), str(temp / "a\x00.csv")):
+        with pytest.raises(HandlerError) as e:
+            grants.match("dl", WRITE, write("out/a.csv", staged=source))
+        assert e.value.code == "NOT_GRANTED", source
+
+
+def test_the_tickets_own_call_runs_once_and_only_as_a_runtime_operation(make_ticket):
+    grants = Grants.from_ticket(make_ticket("echo.say", {"text": "hi"}))
+    with pytest.raises(HandlerError) as main_side:
+        grants.take_ticket_call("echo.say", "main")
+    assert main_side.value.code == "NOT_GRANTED"
+    with pytest.raises(HandlerError) as other:
+        grants.take_ticket_call("echo.nested", "runtime")
+    assert other.value.code == "NOT_GRANTED" and "`echo`'s plan()" in other.value.hint
+    grants.take_ticket_call("echo.say", "runtime")
+    with pytest.raises(HandlerError) as again:
+        grants.take_ticket_call("echo.say", "runtime")
+    assert again.value.code == "NOT_GRANTED" and "runs once" in again.value.message
+
+
+def test_grants_never_show_an_answer(make_ticket, marker):
+    answer = Answer(Call("echo", "vault.secret", {"name": "prod"}), {"secret": marker})
+    grants = Grants.from_ticket(make_ticket("echo.secret", answers=(answer,)))
+    assert marker not in repr(grants) and marker not in str(grants)

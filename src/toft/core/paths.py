@@ -110,6 +110,14 @@ def case_insensitive(folder: Path) -> bool:
     return swapped.exists() and _same(swapped, folder)
 
 
+def same_name_key(name: str) -> str:
+    """`name` as the file system compares it where case does not matter (Windows, macOS),
+    else unchanged: a key for "is this the same file" when no volume is at hand to probe,
+    such as a folder grant's one write per file. Storage itself asks the volume
+    (`case_insensitive`)."""
+    return name.casefold() if sys.platform in ("win32", "darwin") else name
+
+
 def _disk_name(parent: Path, name: str, cache: Listing) -> str:
     """`name`'s spelling on disk inside `parent` (it exists); asked only on a
     case-insensitive volume, where the given spelling may differ."""

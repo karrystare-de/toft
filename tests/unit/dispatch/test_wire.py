@@ -5,15 +5,18 @@ own NOT_JSON, so a planned answer and the ticket that carries it refuse alike.""
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import PurePosixPath, PureWindowsPath
+from typing import Any
 
 import pytest
 
-from toft.contracts import ExecutionResult, RuntimeResult, Status
+from toft.contracts import Call, ExecutionResult, RuntimeResult, Status
 from toft.core.config import Config
 from toft.core.errors import HandlerError
-from toft.dispatch.wire import fields_to_json, to_json
+from toft.core.params import Params, parse
+from toft.core.scoped_paths import OutsidePath
+from toft.dispatch.wire import fields_from_json, fields_to_json, to_json
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -67,3 +70,47 @@ def test_to_json_refuses_what_json_cannot_carry_as_a_contract_does(bad):
     )
     assert got.code == "NOT_JSON"
     assert got.__cause__ is None and got.__suppress_context__  # no RecursionError behind it
+
+
+# -- back from JSON, and an outside path as it was given ------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class Rack(Config):
+    rows: int = 1
+    tags: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, kw_only=True)
+class Shelves(Params):
+    rack: Rack | None = None
+    names: tuple[str, ...] = ()
+    source: OutsidePath | None = None
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+def test_an_outside_path_crosses_as_the_text_it_was_given(tmp_path):
+    given = str(tmp_path / "in.csv")
+    bound = OutsidePath(given).bound(tmp_path / "home", "acme", "source")
+    assert to_json({"source": bound}) == {"source": given}
+    assert fields_to_json(Shelves(source=OutsidePath(given)))["source"] == given
+
+
+def test_fields_from_json_gives_back_the_shapes_the_params_declare(tmp_path):
+    """What a ticket or an effect carries (JSON values, read-only once in a contract) comes
+    back as the params' own shapes: a nested config, a tuple, an outside path to bind again.
+    A key the params lack passes through, for `parse` to refuse."""
+    params = Shelves(
+        rack=Rack(rows=2, tags=("b", "a")),
+        names=("a", "b"),
+        source=OutsidePath(str(tmp_path / "in.csv")),
+        extra={"k": [1, 2]},
+    )
+    sent = Call("m", "m.op", fields_to_json(params))  # frozen, as in a ticket
+    back = fields_from_json(Shelves, {**sent.params, "nope": 1})
+    assert back["rack"] == Rack(rows=2, tags=("b", "a"))
+    assert back["names"] == ("a", "b") and back["extra"] == {"k": [1, 2]}
+    assert isinstance(back["source"], OutsidePath) and back["source"].given == params.source.given
+    assert back["nope"] == 1
+    parsed = parse(Shelves, {k: v for k, v in back.items() if k != "nope"})
+    assert fields_to_json(parsed) == dict(fields_to_json(params))

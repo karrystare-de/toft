@@ -282,3 +282,38 @@ def test_another_tenant_is_found_by_file_identity_not_spelling(seed):
         assert refuse_other_tenant(home, "acme", home / "TENANTS/ACME/files", "x").area == "files"
     else:
         assert refuse_other_tenant(home, "acme", spelled, "x.csv").area == "home"
+
+
+# -- a runtime's tenant ------------------------------------------------------------------------
+
+
+def test_a_runtimes_tenant_has_its_name_environment_and_the_calls_temp_folder_only(tmp_path):
+    """Inside a ticket, the tenant is its name, its environment and the call's temp folder:
+    catalogs and files stay in main, so reaching them is NOT_GRANTED, and nothing is made."""
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    t = TenantContext.for_runtime("acme", "dev", temp)
+    assert (t.name, t.environment, t.archived, t.read_only) == ("acme", "dev", False, False)
+    assert t.temp == temp and t.root == temp
+
+    class Notes(Catalog):
+        NAME = "notes"
+
+    reaches = {
+        "catalog_path": lambda: t.catalog_path("runs"),
+        "files_root": lambda: t.files_root,
+        "folders": lambda: t.folders,
+        "a catalog": lambda: Notes.for_tenant(t),
+    }
+    for what, reach in reaches.items():
+        with pytest.raises(HandlerError) as e:
+            reach()
+        assert (e.value.code, e.value.category) == ("NOT_GRANTED", ErrorCategory.PERMISSION), what
+        assert "plan()" in e.value.hint, what
+    assert list(temp.iterdir()) == []
+
+
+def test_a_runtimes_tenant_checks_its_names(tmp_path):
+    with pytest.raises(HandlerError) as e:
+        TenantContext.for_runtime("Acme", None, tmp_path)
+    assert e.value.code == "INVALID_NAME"

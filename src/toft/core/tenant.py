@@ -96,6 +96,41 @@ class TenantContext:
             TEMP: self.temp,
         }
 
+    @classmethod
+    def for_runtime(cls, name: str, environment: str | None, temp: Path) -> TenantContext:
+        """The tenant as a job in a runtime sees it: its name, its environment and the call's
+        temp folder. Its catalogs and files stay in main: reaching them is NOT_GRANTED."""
+        return RuntimeTenantContext(name, temp, environment, False)
+
+
+@dataclass(frozen=True)
+class RuntimeTenantContext(TenantContext):
+    """A runtime's tenant: `root` and `temp` are the call's temp folder, which is all a job
+    holds of the tenant. Main checked `archived` when it planned the call."""
+
+    def catalog_path(self, module: str) -> Path:
+        raise _not_in_a_runtime(
+            f"a job cannot open the {module} catalog: catalogs stay in main",
+            "Declare what the call needs in its plugin's plan(): planner.ask for a read, "
+            "planner.defer for a write.",
+        )
+
+    @property
+    def files_root(self) -> Path:
+        raise _not_in_a_runtime(
+            "a job cannot reach the tenant's files: they stay in main",
+            "Ask main for a path in the plugin's plan() (planner.ask('storage.path', ...)), "
+            "or write through a deferred storage.write_file.",
+        )
+
+    @property
+    def temp(self) -> Path:
+        return self.root
+
+
+def _not_in_a_runtime(message: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.PERMISSION, "NOT_GRANTED", message, hint)
+
 
 class TenantStatus(StrEnum):
     ACTIVE = "active"
