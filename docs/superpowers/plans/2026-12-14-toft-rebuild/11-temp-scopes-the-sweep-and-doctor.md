@@ -60,3 +60,14 @@ handlers in `src/debox/storage/handlers.py`, and `src/debox/cli/doctor.py` at 12
   and a `PROJECT_TEMP_LEFT` warning says when it would not go. Add to the sweep a folder in
   `temp/projects/` whose id names no live project scope (no row, or a row of another kind),
   so one a trash could not remove, or a crash left, goes too.
+- 2026-12-17, from ticket 11, answering 37: done. The sweep removes anything in
+  `temp/projects/` that names no project scope (no row, or a row of another kind), through
+  the same guarded delete as temp scopes, and `storage.doctor` lists what it could not
+  remove (`TEMP_LEFTOVER`) or a `temp/projects/` that is a link (`TEMP_LINKED`). It reads
+  the projects under the catalog's write lock, because `storage.create` makes the folder
+  (the first commit) before the project's row is committed. `projects.discard_temp` and
+  `projects.project_temp` still act by plain path (`shutil.rmtree`, `mkdir(parents=True)`),
+  so a link at `temp/` or `temp/projects/` leads them elsewhere; a later ticket could move
+  them onto `storage.tree` and `temp_folders.made`.
+- Known limit (ticket 11): on POSIX, deleting a live session's lock file lets another process
+  lock a new file at that path. Windows refuses the delete.

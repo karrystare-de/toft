@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from toft.contracts import Status
+from toft.core.ids import new_id
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
@@ -25,6 +26,8 @@ from .test_temp import (
     dispatcher,
     insert_temp_row,
     make,
+    make_project,
+    projects_folder,
     refusing,
     sweep,
 )
@@ -241,3 +244,43 @@ def test_a_sweep_that_ran_out_of_time_is_a_finding_until_one_finishes(d, home, m
     assert ok(sweep(d, closing=True))["backlog"] is False  # no limit when it closes
     found = doctor(d)
     assert not found.warnings and found.report["temp_backlog"] is None
+
+
+def test_a_project_s_temp_folder_the_sweep_left_is_a_finding(d, home, monkeypatch):
+    live = make_project(d, home, monkeypatch)
+    gone = projects_folder(home) / new_id()  # its project is gone
+    gone.mkdir()
+    (gone / "held.bin").write_bytes(b"x")
+    with monkeypatch.context() as m:
+        m.setattr(ScopedPath, "unlink", refusing(32))  # a file in it is still open
+        swept = sweep(d)
+    assert [w.code for w in swept.warnings] == ["TEMP_NOT_REMOVED"] and gone.is_dir()
+    found = doctor(d)
+    assert found.report["temp_leftovers"] == [str(gone)]
+    (finding,) = found.warnings
+    assert finding.code == "TEMP_LEFTOVER" and f"temp/projects/{gone.name}" in finding.message
+    assert "no project" in finding.message and str(gone) in finding.hint
+    sweep(d)  # free now: the next sweep removes it
+    assert not doctor(d).warnings and not gone.exists() and live.is_dir()
+
+
+def test_a_link_at_temp_projects_is_a_finding_and_nothing_goes_through_it(
+    d, home, link, link_kind, tmp_path
+):
+    outside = tmp_path / "outside" / new_id()  # no project's: the sweep would remove it
+    outside.mkdir(parents=True)
+    (outside / "keep.txt").write_text("x", encoding="utf-8")
+    at = projects_folder(home)
+    at.parent.mkdir(exist_ok=True)
+    link(at, outside.parent, link_kind)
+    ok(d.dispatch("storage.create", scope="work"))  # a catalog: the doctor reads it
+    swept = sweep(d)
+    assert [w.code for w in swept.warnings] == ["TEMP_NOT_REMOVED"]
+    assert (outside / "keep.txt").is_file()
+    found = doctor(d)
+    assert found.report["temp_linked"] == [str(at)] and found.report["temp_leftovers"] == []
+    (finding,) = found.warnings
+    assert (
+        finding.code == "TEMP_LINKED" and f"Remove the link (or junction) at {at}" in finding.hint
+    )
+    assert str(outside) not in finding.hint and str(outside) not in swept.warnings[0].hint

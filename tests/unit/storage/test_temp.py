@@ -26,7 +26,8 @@ from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
 from toft.storage import MODULE as STORAGE
-from toft.storage import temp_folders, temp_locks, temp_problems, temp_sweep, tree
+from toft.storage import projects, temp_folders, temp_locks, temp_problems, temp_sweep, tree
+from toft.storage.catalog import ScopeRow, StorageCatalog, now
 
 from .conftest import CallParams, err, ok
 
@@ -960,3 +961,78 @@ def test_the_sweep_when_a_session_opens_stops_after_about_a_second(d, home, monk
     assert catalog_rows(home) == rows  # its row as it was: not marked, the next sweep goes on
     swept = ok(sweep(d, closing=True))  # no limit when it closes
     assert swept["backlog"] is False and not os.path.lexists(folder)
+
+
+# -- project runs' temp folders ---------------------------------------------------------------
+
+
+def projects_folder(home: Path) -> Path:
+    return home / "tenants" / "acme" / "temp" / "projects"
+
+
+def make_project(d: Dispatcher, home: Path, monkeypatch, scope: str = "p") -> Path:
+    """Project `scope`, made with a stand-in uv that never runs (git is real): its runs' temp
+    folder, `temp/projects/<scope id>`, which its first commit made."""
+    exe = home.parent / "uv-bin" / ("uv.exe" if os.name == "nt" else "uv")
+    exe.parent.mkdir(exist_ok=True)
+    exe.write_bytes(b"")
+    monkeypatch.setattr(projects, "find_uv", lambda: str(exe))
+    made = ok(d.dispatch("storage.create", scope=scope, kind="project"))
+    folder = projects_folder(home) / made["id"]
+    assert folder.is_dir()
+    return folder
+
+
+def test_the_sweep_removes_a_project_s_temp_folder_once_its_project_is_gone(
+    d, home, monkeypatch, link, link_kind, outside
+):
+    """Project runs keep a temp folder, temp/projects/<scope id>, and the trash removes it;
+    one the trash could not remove (a program held a file in it) stays until the sweep
+    removes it, as it removes anything there that no project's row names (a link as a
+    link; the id of a scope of another kind). A live project's stays, whatever it holds."""
+    live = make_project(d, home, monkeypatch)
+    (live / "cache.bin").write_bytes(b"x")
+    trashed = make_project(d, home, monkeypatch, "q")
+    with monkeypatch.context() as m:
+        m.setattr(projects, "remove_tree", lambda path: False)
+        warned = d.dispatch("storage.trash", scope="q").warnings
+    assert [w.code for w in warned] == ["PROJECT_TEMP_LEFT"] and trashed.is_dir()
+    folder_id = ok(d.dispatch("storage.create", scope="work"))["id"]  # a scope, no project
+    for name in ("junk", new_id(), folder_id):
+        stray = projects_folder(home) / name
+        (stray / "sub").mkdir(parents=True)
+        (stray / "sub" / "f").write_text("x", encoding="utf-8")
+    link(projects_folder(home) / "elsewhere", outside, link_kind)
+    swept = sweep(d)
+    assert swept.status is Status.SUCCESS and not swept.warnings, swept.warnings
+    assert os.listdir(projects_folder(home)) == [live.name] and (live / "cache.bin").is_file()
+    assert survived(outside)
+
+
+def test_a_project_being_made_keeps_its_temp_folder_while_a_sweep_runs(d, home):
+    """`storage.create` makes a project's temp folder (for its first commit) before its row
+    is committed: the sweep reads the projects under the catalog's write lock, so it waits
+    for that commit and sees the row, never removing the folder of a project being made."""
+    moment = now()
+    row = ScopeRow(
+        id=new_id(), name="p", kind="project", status="open", alias=None, classification=None,
+        purpose=None, owner=None, created_at=moment, updated_at=moment,
+    )  # fmt: skip
+    folder = projects_folder(home) / row.id
+    swept: list[ExecutionResult] = []
+    sweeper = threading.Thread(target=lambda: swept.append(sweep(d)))
+    with StorageCatalog.for_tenant(TenantContext.at(home, "acme")) as cat, cat.transaction():
+        cat.add(row)  # in another process: storage.create, not committed yet
+        folder.mkdir(parents=True)  # its first commit's temp
+        sweeper.start()
+        sweeper.join(1.0)
+    sweeper.join()
+    assert ok(swept[0]) is not None and folder.is_dir()
+
+
+def test_a_tenant_whose_temp_folder_is_gone_has_no_findings(d, home):
+    """A user may delete the tenant's temp folder to free space: nothing is wrong."""
+    ok(d.dispatch("storage.create", scope="work"))
+    shutil.rmtree(home / "tenants" / "acme" / "temp", ignore_errors=False)
+    found = d.dispatch("storage.doctor")
+    assert found.status is Status.SUCCESS and not found.warnings, found.errors

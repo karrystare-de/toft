@@ -3,6 +3,8 @@ checked to lie where its name says (a link on the way that leads elsewhere is re
 
 - `temp/scopes/<id>/`: the temp scopes, each named by its id in lower case;
 - `temp/sessions/<session>.lock`: each session's lock (`temp_locks`);
+- `temp/projects/<scope id>/`: what a project's runs keep (`projects.project_temp`),
+  removed by the sweep once no project's row names it;
 - `temp/inline/`: where earlier versions kept a call's files, removed by the sweep;
 - `temp/backlog`: when the last sweep ran out of time, while it has more to remove."""
 
@@ -21,6 +23,7 @@ from toft.core.tenant import TenantContext, toft_home
 
 SCOPES = "scopes"
 SESSIONS = "sessions"
+PROJECTS = "projects"
 INLINE = "inline"
 BACKLOG = "backlog"  # temp/backlog: when the last sweep ran out of time, if it did
 SESSION = re.compile(r"^[0-9A-Za-z]{1,64}$")  # a session id is a name, never a path
@@ -107,9 +110,9 @@ def folder_of(tenant: TenantContext, name: str) -> Path | None:
 
 
 def unowned(listed: Iterable[str], rows: Iterable[str]) -> list[str]:
-    """The names `listed` in `temp/scopes/` that no temp scope's row names: any name, a
-    link's or a file's too. A row owns its folder by its name in any case (one folder on a
-    file system that ignores case)."""
+    """The names `listed` in `temp/scopes/` (or `temp/projects/`) that no row names: any
+    name, a link's or a file's too. A row owns its folder by its name in any case (one folder
+    on a file system that ignores case)."""
     owned = {name.casefold() for name in rows}
     return [name for name in listed if name.casefold() not in owned]
 

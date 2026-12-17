@@ -163,7 +163,8 @@ every session whose lock nobody holds (it ended or crashed), and its own when it
 once the calls it still runs on other threads have ended (never in the middle of a call). A
 lock another process holds is a session that is open there, so its temp scopes stay. The
 sweep also removes what no row owns: anything in `temp/scopes/` with no row, whatever its
-name (a link as a link), and the `temp/inline/` folder of earlier versions.
+name (a link as a link); anything in `temp/projects/` that names no project (one a trash
+could not remove, or a crash left); and the `temp/inline/` folder of earlier versions.
 
 The sweep when a session opens stops after about a second (`OPEN_BUDGET_S`), between two
 deletions, so a big temp scope never holds up a session's start: the rest waits, its rows
@@ -206,11 +207,13 @@ names what is in `temp/` and checks each path; `temp_locks.py` holds the session
 a warning whose hint is its fix:
 
 - each temp scope that stayed, with its problem (above) and its fix;
-- what no row owns in `temp/scopes/`, and `temp/inline/`, that the sweep could not remove
-  (`TEMP_LEFTOVER`), with the fix for it (a link: remove the link itself);
+- what no row owns in `temp/scopes/` or `temp/projects/`, and `temp/inline/`, that the
+  sweep could not remove (`TEMP_LEFTOVER`), with the fix for it (a link: remove the link
+  itself);
 - a sweep that ran out of time when a session opened (`TEMP_BACKLOG`), until one finishes:
   nothing to do, since a session's sweep when it closes has no limit;
-- `temp/`, `temp/scopes/` or `temp/sessions/` when it is a link that leads elsewhere
+- `temp/`, `temp/scopes/`, `temp/sessions/` or `temp/projects/` when it is a link that
+  leads elsewhere
   (`TEMP_LINKED`): toft makes and sweeps nothing through it, and the fix names the link to
   remove;
 - each lake whose `lake.toml` is missing, unreadable, or says another alias, classification
@@ -348,7 +351,8 @@ each project's tasks, and `@last` names the newest project once a module fills i
 
 Trashing a whole project also discards `temp/projects/<scope id>/`: it holds only caches
 and the tools folder, and a restore makes a new one. One that will not go (a program holds a
-file in it) is a `PROJECT_TEMP_LEFT` warning; the trash is still done.
+file in it) is a `PROJECT_TEMP_LEFT` warning; the trash is still done, and the sweep removes
+the folder once it is free (see "Temp scopes and the sweep").
 
 The boundary prevents mistakes, not hostile code: a project's code runs as you, without a
 sandbox.
@@ -388,7 +392,7 @@ the trash and of copies come with the operations that read them.
 | `TEMP_LINKED` | A doctor finding: a folder of `temp/` is a link that leads elsewhere. |
 | `TEMP_BACKLOG` | A doctor finding: the sweep when a session opened ran out of time; the rest waits for the next sweep. |
 | `TEMP_BACKLOG_NOT_NOTED` | A sweep's warning: it could not write or remove `temp/backlog`. |
-| `TEMP_LEFTOVER` | A doctor finding: something no temp scope's row owns is still in `temp/scopes/` (or `temp/inline/` is). |
+| `TEMP_LEFTOVER` | A doctor finding: something no row owns is still in `temp/scopes/` or `temp/projects/` (or `temp/inline/` is). |
 | `LAKE_TOML_DRIFT` | A doctor finding: a lake's `lake.toml` is missing or out of step. |
 | `LAKE_TOML_LINKED` | A doctor finding: a lake's `lake.toml` leads out of the lake through a link. |
 | `NOT_A_PROJECT` | A project operation on a scope of another kind, a runtime's included. |

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -31,7 +31,7 @@ from toft.core.tenant import TenantContext
 from toft.storage import temp_folders, temp_locks, tree
 from toft.storage.catalog import StorageCatalog, TempRow, now
 from toft.storage.temp import discard
-from toft.storage.temp_folders import BACKLOG, INLINE, SCOPES, SESSION, SESSIONS
+from toft.storage.temp_folders import BACKLOG, INLINE, PROJECTS, SCOPES, SESSION, SESSIONS
 from toft.storage.temp_problems import NOT_REMOVED, leftover_not_removed, not_removed, problem_of
 
 OPEN_BUDGET_S = 1.0  # how long the sweep when a session opens may take
@@ -159,38 +159,62 @@ def _remove_free_locks(tenant: TenantContext, known: set[str]) -> None:
 
 
 def _remove_leftovers(tenant: TenantContext, deadline: tree.Deadline) -> list[Issue]:
-    """What no row owns: anything in `temp/scopes/` without a row, and `temp/inline/`. The
-    rows are read after the folder is listed: a row is written before its folder and deleted
-    after it, so what is listed first and then found without a row is nobody's."""
+    """What no row owns: anything in `temp/scopes/` that no temp scope's row names, anything
+    in `temp/projects/` that no project's row names, and `temp/inline/`."""
     issues: list[Issue] = []
-    try:
-        root = temp_folders.folder(tenant, SCOPES)
-    except HandlerError as exc:  # it leads elsewhere: nothing is removed through it
-        root = None
-        link = temp_folders.link_on_the_way(tenant, SCOPES)
-        message = f"nothing in temp/{SCOPES} was removed ({exc.code}): {exc.message}"
-        hint = exc.hint if link is None else temp_folders.remove_link(link)
-        issues.append(Issue(NOT_REMOVED, message, hint))
-    if root is not None:
-        for name in _unowned(tenant, root):
-            issues += _removed_or_issue(root, name, f"{SCOPES}/{name}", deadline)
+    for name, owners in ((SCOPES, _temp_scopes), (PROJECTS, _projects)):
+        issues += _remove_unowned(tenant, name, owners, deadline)
     top = temp_folders.folder(tenant)
     if top is not None and os.path.lexists(tenant.temp / INLINE):
         issues += _removed_or_issue(top, INLINE, INLINE, deadline)
     return issues
 
 
-def _unowned(tenant: TenantContext, root: ScopedPath) -> list[str]:
-    """What is in `temp/scopes/` that no row owns, by any name, listed before the rows are
-    read."""
+def _remove_unowned(
+    tenant: TenantContext,
+    name: str,
+    owners: Callable[[TenantContext], list[str]],
+    deadline: tree.Deadline,
+) -> list[Issue]:
+    """Remove what is in `temp/<name>/` that no row owns, by any name. The rows are read
+    after the folder is listed: a row is there before its folder and goes after it, so what
+    is listed first and then found without a row is nobody's."""
+    try:
+        root = temp_folders.folder(tenant, name)
+    except HandlerError as exc:  # it leads elsewhere: nothing is removed through it
+        link = temp_folders.link_on_the_way(tenant, name)
+        message = f"nothing in temp/{name} was removed ({exc.code}): {exc.message}"
+        hint = exc.hint if link is None else temp_folders.remove_link(link)
+        return [Issue(NOT_REMOVED, message, hint)]
+    if root is None:
+        return []
     listed = sorted(os.listdir(root.os_path_to_read()))
     if not listed:
         return []
+    issues: list[Issue] = []
+    for entry in temp_folders.unowned(listed, owners(tenant)):
+        issues += _removed_or_issue(root, entry, f"{name}/{entry}", deadline)
+    return issues
+
+
+def _temp_scopes(tenant: TenantContext) -> list[str]:
+    """The temp scopes' names: each row is committed before its folder is made."""
     catalog = StorageCatalog.existing(tenant)
     if catalog is None:
-        return listed
+        return []
     with catalog as cat:
-        return temp_folders.unowned(listed, (row.name for row in cat.temps()))
+        return [row.name for row in cat.temps()]
+
+
+def _projects(tenant: TenantContext) -> list[str]:
+    """The projects' ids. `storage.create` makes a project's temp folder (its first commit)
+    before its row is committed, so they are read under the catalog's write lock: a project
+    being made is waited for, and its row seen."""
+    catalog = StorageCatalog.existing(tenant)
+    if catalog is None:
+        return []
+    with catalog as cat, cat.transaction():
+        return [row.id for row in cat.scopes(kind="project")]
 
 
 def _removed_or_issue(

@@ -15,11 +15,13 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
 from toft.core.paths import TEMP, held_open
+from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.storage import temp_folders
 from toft.storage.catalog import StorageCatalog, TempRow
 from toft.storage.temp_folders import (
     INLINE,
+    PROJECTS,
     SCOPES,
     SESSIONS,
     checked,
@@ -150,13 +152,15 @@ def leftover_not_removed(where: str, problem: str) -> Issue:
 
 def linked(tenant: TenantContext) -> tuple[list[str], list[Issue]]:
     """The folders of `temp/` that are links leading elsewhere (`temp/` itself, or its
-    `scopes/` and `sessions/`), and a finding for each: toft makes and deletes nothing
-    through one, so the sweep can't work until it goes. A link at `temp/` is the only one."""
+    `scopes/`, `sessions/` and `projects/`), and a finding for each: toft makes and deletes
+    nothing through one, so the sweep can't work until it goes. A link at `temp/` is the
+    only one."""
     top = link_on_the_way(tenant)
     if top is not None:
         found = [top]
     else:
-        found = [p for n in (SCOPES, SESSIONS) if (p := link_on_the_way(tenant, n)) is not None]
+        names = (SCOPES, SESSIONS, PROJECTS)
+        found = [p for n in names if (p := link_on_the_way(tenant, n)) is not None]
     findings = [
         Issue(
             LINKED,
@@ -170,26 +174,36 @@ def linked(tenant: TenantContext) -> tuple[list[str], list[Issue]]:
 
 
 def leftovers(cat: StorageCatalog, tenant: TenantContext) -> tuple[list[str], list[Issue]]:
-    """What no row owns in `temp/scopes/`, and `temp/inline/`, that the sweep left (it could
-    not remove it), and a finding for each. Through a `temp/` or `temp/scopes/` that leads
-    elsewhere nothing is listed: `linked` reports that."""
-    found: list[Path] = []
-    try:
-        root = temp_folders.folder(tenant, SCOPES)
+    """What no row owns in `temp/scopes/` and `temp/projects/`, and `temp/inline/`, that the
+    sweep left (it could not remove it), and a finding for each. Nothing is listed through a
+    folder of `temp/` that leads elsewhere: `linked` reports that."""
+    owners = (
+        (SCOPES, "temp scope", [row.name for row in cat.temps()]),
+        (PROJECTS, "project", [row.id for row in cat.scopes(kind="project")]),
+    )
+    found: list[tuple[Path, str]] = []
+    for name, owner, rows in owners:
+        root = _unlinked(tenant, name)
         if root is not None:
             listed = sorted(os.listdir(root.os_path_to_read()))
-            names = temp_folders.unowned(listed, (row.name for row in cat.temps()))
-            found += [tenant.temp / SCOPES / name for name in names]
-        if temp_folders.folder(tenant) is not None and os.path.lexists(tenant.temp / INLINE):
-            found.append(tenant.temp / INLINE)
-    except HandlerError:
-        return [], []
+            found += [(tenant.temp / name / n, owner) for n in temp_folders.unowned(listed, rows)]
+    if _unlinked(tenant) is not None and os.path.lexists(tenant.temp / INLINE):
+        found.append((tenant.temp / INLINE, "temp scope"))
     findings = [
-        Issue(LEFTOVER, f"{_in_temp(tenant, path)} belongs to no temp scope and is still there",
+        Issue(LEFTOVER, f"{_in_temp(tenant, path)} belongs to no {owner} and is still there",
               _leftover_fix(path))
-        for path in found
+        for path, owner in found
     ]  # fmt: skip
-    return [str(path) for path in found], findings
+    return [str(path) for path, _ in found], findings
+
+
+def _unlinked(tenant: TenantContext, *names: str) -> ScopedPath | None:
+    """`temp/<names>`, or None when it is not there or leads elsewhere (`linked` reports
+    that one: nothing is listed through it)."""
+    try:
+        return temp_folders.folder(tenant, *names)
+    except HandlerError:
+        return None
 
 
 def backlog(tenant: TenantContext) -> tuple[str | None, list[Issue]]:
@@ -199,6 +213,8 @@ def backlog(tenant: TenantContext) -> tuple[str | None, list[Issue]]:
         top = temp_folders.folder(tenant)
         at = None if top is None else top.joinpath(temp_folders.BACKLOG).read_text("utf-8")
     except (OSError, HandlerError):  # none, or temp/ leads elsewhere: `linked` says so
+        return None, []
+    if at is None:
         return None, []
     at = at.strip()
     return at, [

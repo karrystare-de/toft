@@ -1190,8 +1190,13 @@ after it.
     leaves its temp scopes to the next session's sweep.
   - The sweep also removes what no row owns: anything in `temp/scopes/` without a row,
     whatever its name (a row is written before its folder and deleted after it, and toft
-    puts nothing else there). A link there is removed as a link, never followed. What it
-    can't remove, `storage.doctor` lists (`TEMP_LEFTOVER`).
+    puts nothing else there), and anything in `temp/projects/` that names no project (a
+    project's runs keep their temporary files in `temp/projects/<scope id>/`; one a trash
+    could not remove, or a crash left, goes here). A project's folder is made before its
+    row is committed (its first commit runs in `storage.create`), so the sweep reads the
+    projects under the catalog's write lock, waiting for a project being made *(call)*. A
+    link there is removed as a link, never followed. What it can't remove, `storage.doctor`
+    lists (`TEMP_LEFTOVER`).
   - The executor asks storage for a call's temp scope, as it asks storage for everything else.
     A crashed session's leftovers go at the next session's sweep.
 - **Windows.** A value file that is still memory-mapped can't be deleted. A failed discard
