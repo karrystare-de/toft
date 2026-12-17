@@ -38,6 +38,7 @@ utils = [
     "kubernetes>=31,<38",
     "openpyxl>=3.1,<4",
     "oracledb>=3.4,<27",
+    "paramiko>=3.4,<6",
     "pdfplumber>=0.11,<1",
     "pillow>=11.0,<13",
     "psutil>=6,<8",
@@ -46,6 +47,7 @@ utils = [
     "pyjwt[crypto]>=2.9,<3",
     "pymssql>=2.3,<3",
     "pymysql>=1.1,<2",
+    "pyopenssl>=24,<27",
     "pypdf>=5.0,<7",
     "pyyaml>=6,<7",
     "requests>=2.31,<3",
@@ -53,6 +55,7 @@ utils = [
     "sqlglot>=30,<31",
     "tomli-w>=1,<2",
     "tzdata>=2024.1,<2100",
+    "websockets>=16,<17",
     "zstandard>=0.22,<1",
 ]
 

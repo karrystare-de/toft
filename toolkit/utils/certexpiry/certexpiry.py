@@ -762,7 +762,15 @@ def load_file(path: Path, password: str | None) -> list[Any]:
     return [x509.load_der_x509_certificate(data)]
 
 
+# --- tunnel block: begin (from template/blocks/tunnel.py; do not edit) ---
+
+
+class ProxyRefused(OSError):
+    """The proxy answered CONNECT with something other than 200."""
+
+
 def proxy_for(host: str, port: int) -> tuple[str, int] | None:
+    """The HTTPS proxy for host:443, or None: other ports and bypassed hosts go direct."""
     if port != 443:
         return None
     proxy = urllib.request.getproxies().get("https")
@@ -775,8 +783,8 @@ def proxy_for(host: str, port: int) -> tuple[str, int] | None:
     return (parts.hostname, parts.port or 8080) if parts.hostname else None
 
 
-def open_tcp(host: str, port: int, timeout: float) -> socket.socket:
-    proxy = proxy_for(host, port)
+def open_tcp(host: str, port: int, timeout: float, proxy: tuple[str, int] | None) -> socket.socket:
+    """A connection to host:port, direct or through ``proxy`` with CONNECT."""
     if proxy is None:
         return socket.create_connection((host, port), timeout=timeout)
     sock = socket.create_connection(proxy, timeout=timeout)
@@ -790,15 +798,18 @@ def open_tcp(host: str, port: int, timeout: float) -> socket.socket:
     status = reply.split(b"\r\n", 1)[0].decode("latin-1")
     if " 200" not in status:
         sock.close()
-        raise OSError(f"the proxy answered {status or 'nothing'}")
+        raise ProxyRefused(f"the proxy answered {status or 'nothing'}")
     return sock
+
+
+# --- tunnel block: end ---
 
 
 def fetch(host: str, port: int, timeout: float) -> Any:
     """The certificate the endpoint serves; trust is not checked (tlsinspect does that)."""
     context = tls_context(verify=False)
     with (
-        open_tcp(host, port, timeout) as raw,
+        open_tcp(host, port, timeout, proxy_for(host, port)) as raw,
         context.wrap_socket(raw, server_hostname=host) as tls,
     ):
         der = tls.getpeercert(binary_form=True)

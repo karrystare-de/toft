@@ -1416,4 +1416,70 @@ UTIL_NOTES: dict[str, list[str]] = {
         "input and a timeout of `WHICHALL_TIMEOUT` seconds. Use `--no-version` to run nothing.",
         "**Exit code:** 1 when any command is not on PATH at all, so scripts can test for it.",
     ],
+    "netpath": [
+        "**When ping is blocked** (common between data centres), add `--port` with a port the "
+        "target listens on: TCP connect times show the latency and jitter instead.",
+        "**Path MTU below 1500** usually means a VPN or tunnel; large packets that hang (TLS "
+        "handshakes, big queries) while small ones work point there.",
+        "**No admin rights needed:** it runs the system's ping and tracepath, traceroute or "
+        "tracert, whichever is installed.",
+    ],
+    "ntpcheck": [
+        "**Five minutes** is Kerberos' default limit: past it, Active Directory, Hadoop and "
+        "Oracle Kerberos logins fail with confusing errors. The probe fails at NTPCHECK_MAX "
+        "(300 s) and warns from NTPCHECK_WARN (1 s).",
+        "**In a Windows domain** ask the domain controllers (`ntpcheck.py dc1.corp.local`); "
+        "`w32tm /query /source` shows which one Windows uses.",
+        "**No answer** usually means UDP 123 is blocked on the way, not that the server is down.",
+    ],
+    "portscan": [
+        "**Open, refused, filtered:** open means something accepted the connection; refused "
+        "means the host answered but nothing listens on that port (the firewall is fine); "
+        "filtered means no answer before the timeout, almost always a firewall dropping it.",
+        "**Proving a firewall request:** put the rows of the request in a file, run "
+        "`./run.sh --file request.txt --json > result.json` from the source machine and attach "
+        "the result to the ticket.",
+        "**Only TCP connects** are made and nothing is sent, so it is safe against databases "
+        "and production services. For UDP use the listener on the far side.",
+    ],
+    "proxycheck": [
+        "**Which path, and why:** the line under the settings says whether the URL goes through "
+        "the proxy or direct, and names the NO_PROXY entry that sent it direct. The `*` marks "
+        "the path programs on this box really use.",
+        "**Both paths are tried,** so when only the other one works the fix is in HTTP_PROXY or "
+        "NO_PROXY, not in the firewall.",
+        "**Egress IPs** come from PROXYCHECK_ECHO_URL (api.ipify.org by default): give those to "
+        "the partner who has to allow-list you. `--no-egress` skips the call.",
+    ],
+    "sshcheck": [
+        "**Compare the fingerprint** with the one the server's admin sends (`ssh-keygen -lf "
+        "/etc/ssh/ssh_host_ed25519_key.pub` on the server) and put it in SSHCHECK_FINGERPRINT "
+        "so later runs fail if it ever changes.",
+        "**Login methods** come from the server before any password is sent. A partner SFTP "
+        "that offers only `publickey` will never accept a password, whatever it is.",
+        "**Old algorithms** are listed as a warning: some clients (new OpenSSH, Java) refuse "
+        "them, which shows up as a handshake failure on one side only.",
+    ],
+    "tlsinspect": [
+        "**Browser happy, Java or Python not?** Look for `missing_intermediate`: browsers fetch "
+        "a missing intermediate certificate themselves, other clients do not. The fix is on the "
+        "server: serve the full chain (leaf, then intermediates).",
+        "**Private CA:** `--ca corp-root.pem` (or `TLSINSPECT_CA`) trusts your company root "
+        "instead of this machine's store; that is what `trusted` then means.",
+        "**Old protocols:** `not testable here` means this machine's OpenSSL will not even try "
+        'TLS 1.0/1.1, so the answer is unknown, not "refused".',
+        "**Behind a proxy:** port 443 goes through `HTTPS_PROXY` with CONNECT unless "
+        "`NO_PROXY` covers the host or `TLSINSPECT_DIRECT=1`. Other ports always connect directly.",
+        "**Database and LDAP ports** (Oracle TCPS 2484, LDAPS 636, Kafka 9093) speak TLS from "
+        "the first byte and work. Protocols that start in plain text and upgrade (SMTP "
+        "STARTTLS, Postgres) show `NO_TLS`.",
+    ],
+    "wsprobe": [
+        "**HTTP 101** means the upgrade worked. A 200, 404 or 502 instead usually means a proxy "
+        "or load balancer in front does not pass WebSockets on that path.",
+        "**Tokens:** put them in WSPROBE_HEADERS (`Authorization: Bearer <token>`); the value "
+        "is never printed.",
+        "**`--wait`** waits for the first message the server pushes, for feeds that send "
+        "without being asked.",
+    ],
 }

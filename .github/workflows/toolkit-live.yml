@@ -554,6 +554,15 @@ jobs:
           SFTP_PASSWORD=wrong bash toolkit/template/live.sh sftp 3
           SFTP_HOST_KEY_POLICY=strict SFTP_KNOWN_HOSTS="$RUNNER_TEMP/none" \
             bash toolkit/template/live.sh sftp 2
+      - name: sshcheck (OpenSSH, the SFTP server)
+        env:
+          SSHCHECK_HOST: "127.0.0.1:2222"
+          SSHCHECK_USER: kit
+        run: |
+          LIVE_WAIT=60 bash toolkit/template/live.sh sshcheck 0
+          SSHCHECK_PASSWORD="kitSftp-pw1" bash toolkit/template/live.sh sshcheck 0
+          SSHCHECK_PASSWORD=wrong bash toolkit/template/live.sh sshcheck 3
+          SSHCHECK_FINGERPRINT="SHA256:AAAA" bash toolkit/template/live.sh sshcheck 1
       - name: FTPS
         env:
           FTP_HOST: 127.0.0.1

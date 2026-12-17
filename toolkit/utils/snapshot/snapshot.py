@@ -844,28 +844,43 @@ def facts() -> dict[str, Any]:
     return info
 
 
+# --- tcp probe block: begin (from template/blocks/tcp_probe.py; do not edit) ---
+
+
+def tcp_connect(address: tuple[str, int], timeout: float) -> socket.socket:
+    """Open a TCP connection; a test stands in for this module's copy, never for socket's."""
+    return socket.create_connection(address, timeout=timeout)
+
+
+def tcp_probe(host: str, port: int, timeout: float) -> tuple[str, int]:
+    """How ``host:port`` answers and how long it took in ms: open, refused (the host said no),
+    filtered (nothing answered in time, or no route) or unresolved (no such name)."""
+    started = time.monotonic()
+    try:
+        socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except (socket.gaierror, UnicodeError):
+        status = "unresolved"
+    else:
+        try:
+            tcp_connect((host, port), timeout).close()
+            status = "open"
+        except ConnectionRefusedError:
+            status = "refused"
+        except OSError:  # timeout, host or network unreachable: nothing answered
+            status = "filtered"
+    return status, int((time.monotonic() - started) * 1000)
+
+
+# --- tcp probe block: end ---
+
+
 def probe(target: str, timeout: float) -> dict[str, Any]:
     match = re.fullmatch(r"\[([^\]]+)\]:(\d+)|([^:\s]+):(\d+)", target)
     if not match:
         raise bad_input("BAD_TARGET", f"Cannot read probe target {target!r}; use host:port.")
     host, port = match.group(1) or match.group(3), int(match.group(2) or match.group(4))
-    started = time.monotonic()
-    try:
-        socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-        socket.create_connection((host, port), timeout=timeout).close()
-        status = "open"
-    except socket.gaierror:
-        status = "unresolved"
-    except ConnectionRefusedError:
-        status = "refused"
-    except OSError:
-        status = "filtered"
-    return {
-        "host": host,
-        "port": port,
-        "status": status,
-        "ms": int((time.monotonic() - started) * 1000),
-    }
+    status, ms = tcp_probe(host, port, timeout)
+    return {"host": host, "port": port, "status": status, "ms": ms}
 
 
 def tail(path: Path, lines: int) -> list[str]:

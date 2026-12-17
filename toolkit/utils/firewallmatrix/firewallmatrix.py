@@ -820,7 +820,17 @@ def read_rows(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
-def probe(host: str, port: int, timeout: float) -> tuple[str, int]:
+# --- tcp probe block: begin (from template/blocks/tcp_probe.py; do not edit) ---
+
+
+def tcp_connect(address: tuple[str, int], timeout: float) -> socket.socket:
+    """Open a TCP connection; a test stands in for this module's copy, never for socket's."""
+    return socket.create_connection(address, timeout=timeout)
+
+
+def tcp_probe(host: str, port: int, timeout: float) -> tuple[str, int]:
+    """How ``host:port`` answers and how long it took in ms: open, refused (the host said no),
+    filtered (nothing answered in time, or no route) or unresolved (no such name)."""
     started = time.monotonic()
     try:
         socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
@@ -828,13 +838,16 @@ def probe(host: str, port: int, timeout: float) -> tuple[str, int]:
         status = "unresolved"
     else:
         try:
-            socket.create_connection((host, port), timeout=timeout).close()
+            tcp_connect((host, port), timeout).close()
             status = "open"
         except ConnectionRefusedError:
             status = "refused"
-        except OSError:
+        except OSError:  # timeout, host or network unreachable: nothing answered
             status = "filtered"
     return status, int((time.monotonic() - started) * 1000)
+
+
+# --- tcp probe block: end ---
 
 
 def source_ip() -> str:
@@ -874,7 +887,7 @@ def work(ctx: Ctx) -> None:
     source = {"source_host": socket.gethostname(), "source_ip": source_ip()}
     stamp = datetime.now(UTC).isoformat(timespec="seconds")
     with ThreadPoolExecutor(max_workers=min(workers, len(rows))) as pool:
-        outcomes = list(pool.map(lambda r: probe(r["host"], r["port"], timeout), rows))
+        outcomes = list(pool.map(lambda r: tcp_probe(r["host"], r["port"], timeout), rows))
     results = []
     for row, (status, ms) in zip(rows, outcomes, strict=True):
         passed = (status == "open") == (row["expect"] == "open")
