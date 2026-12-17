@@ -215,8 +215,12 @@ and can never ask main for more. So before it runs, main plans it with a `Planne
 3. It runs the handler's own `plan(params, planner)` classmethod, if it has one.
 
 Every question runs now, through the Dispatcher, as the plugin's own module: owner checks see
-the plugin, not main, and run history records the question. The executor plans each call
-(you never build a `Planner` outside a unit test). A `plan()` hook may use:
+the plugin, not main, and run history records the question. So only the executor plans a
+call: `dispatcher.planner_for(context, module, run_id=..., temp_scope=..., dry_run=False,
+explain=False)` takes the executor's own context (the one its `ModuleSpec.executor` was
+given) and gives a planner that asks as `module`. Any other module's context is
+`NOT_EXECUTOR`, and one the Dispatcher did not give is `NOT_A_HANDLER_CONTEXT`. A `plan()`
+hook may use:
 
 | Verb | What it does |
 |---|---|
@@ -228,22 +232,41 @@ the plugin, not main, and run history records the question. The executor plans e
 | `planner.use_runtime(name, made_for=None)` | The call must run in this runtime (a pipeline's own). |
 
 `planner.dry_run` is true in a dry run and in explain. Then `defer` grants nothing (it still
-returns the ids) and an `ask` with `write=True` is refused, so the plan cannot write.
-`Planner.for_explain` plans the same way and never fetches a secret: `profile` still
-resolves the profile, so the features are right.
+returns the ids) and an `ask` with `write=True` is refused, so the plan cannot write. A child
+planned for it keeps the dry run, so the child's writes are not granted either. An explain
+planner (`explain=True`, the design's `Planner.for_explain`) plans the same way and never
+fetches a secret: `profile` still resolves the profile, so the features are right.
+
+Here a stand-in executor plans each runtime call and gives back the plan instead of running
+it:
 
 ```python
 from dataclasses import dataclass, field
 
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
-from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Planner, Request
+from toft.dispatch import (
+    Dispatcher,
+    Handler,
+    HandlerContext,
+    ModuleSpec,
+    NullRunStore,
+    Outcome,
+    Planner,
+    Request,
+    RuntimeCall,
+)
 
 
 @dataclass(frozen=True, kw_only=True)
 class TableParams(Params):
     table: str = field(metadata={"help": "The table.", "positional": True})
     id: str | None = field(default=None, metadata={"internal": True})
+
+
+@dataclass(frozen=True, kw_only=True)
+class FetchParams(TableParams):
+    dry_run: bool = field(default=False, metadata={"help": "Plan it, write nothing."})
 
 
 class Where(Handler):
@@ -275,12 +298,12 @@ class Fetch(Handler):
 
     name = "hello.fetch"
     module = "hello"
-    params_cls = TableParams
+    params_cls = FetchParams
     safety_tier = "S0"
     runs_in = "runtime"
 
     @classmethod
-    def plan(cls, params: TableParams, planner: Planner) -> None:
+    def plan(cls, params: FetchParams, planner: Planner) -> None:
         planner.feature("hello[fast]")
         where = planner.ask("hello.where", table=params.table)  # runs now, in main
         if where["schema"] == "sales":
@@ -290,18 +313,38 @@ class Fetch(Handler):
         raise NotImplementedError  # runs in a runtime, from the ticket
 
 
+class PlanOnly:
+    """A stand-in executor: it plans each runtime call, as the real one does first, and
+    gives back the plan instead of running the call."""
+
+    def __init__(self, context: HandlerContext) -> None:
+        self.context = context  # the executor's module's own context
+
+    def execute(self, call: RuntimeCall) -> Outcome:
+        params = call.request.params
+        planner = self.context.dispatcher.planner_for(
+            self.context,
+            call.handler.module,
+            run_id=call.request.run_id,
+            temp_scope="t1",
+            dry_run=params.dry_run,
+        )
+        return Outcome(value=planner.plan(call.handler, params))
+
+    def close(self) -> None:
+        pass
+
+
 dispatcher = Dispatcher(None, {}, NullRunStore())
 dispatcher.register(ModuleSpec("hello", ModuleConfig, (Where, Keep, Fetch)))
+dispatcher.register(ModuleSpec("runner", ModuleConfig, (), executor=PlanOnly))
 
-# what the executor does before a runtime call; a unit test of a plan hook does the same
-planner = Planner(dispatcher._context("hello"), run_id="R1", temp_scope=None)
-plan = planner.plan(Fetch, TableParams(table="orders"))
+plan = dispatcher.dispatch("hello.fetch", table="orders").value
 print(plan)
 print([(a.call.operation, dict(a.report)) for a in plan.answers])
 print([(d.call.operation, sorted(d.ids)) for d in plan.deferred])
-
-dry = Planner(dispatcher._context("hello"), run_id="R2", temp_scope=None, dry_run=True)
-print(dry.plan(Fetch, TableParams(table="orders")).deferred)
+print(dispatcher.dispatch("hello.fetch", table="orders", dry_run=True).value.deferred)
+dispatcher.close()
 ```
 
 ```text
@@ -310,6 +353,9 @@ Plan(features=('hello', 'hello[fast]'), answers=1, children=0, deferred=1, runti
 [('hello.keep', ['id'])]
 ()
 ```
+
+A unit test of a plan hook does the same: it registers a stand-in executor, or a handler of
+the executor's module that gives back its own context to plan with.
 
 ### The plan and its ticket
 
@@ -338,7 +384,8 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 
 | Code | When |
 |---|---|
-| `ASK_NOT_READ_ONLY` | `ask` was given an operation that is not S0. Plan the write with `defer`. (`profile` fetches `vault.secret` itself, whatever its tier.) |
+| `ASK_NOT_READ_ONLY` | `ask` was given an operation that is not S0. Plan the write with `defer`. |
+| `ASK_SECRET` | `ask` was given `vault.secret`. Only `profile` fetches a secret, and never in explain. |
 | `NOT_A_MAIN_OPERATION` | `ask` or `defer` was given a runtime operation: use `child`. |
 | `NOT_A_RUNTIME_OPERATION` | `child` was given an operation that runs in main: use `ask` or `defer`. |
 | `NOT_JSON` | An `ask` answer holds a value JSON cannot carry (bytes, a date, a decimal). The message names its type, never the value. |

@@ -13,14 +13,17 @@ from toft.dispatch.module import ModuleSpec
 
 def platform_owners(modules: Sequence[ModuleSpec], platform: Any, profile: str) -> list[ModuleSpec]:
     """The modules whose connector configs hold `platform`, the platform of profile `profile`;
-    PROFILE_PLATFORM_UNOWNED, naming the owned platforms (a close one first), when none does."""
+    PROFILE_PLATFORM_UNOWNED, naming the owned platforms (a close one first), when none does.
+    A platform that is not text is named by its type only."""
+    owned = sorted({p for spec in modules for p in spec.connector_configs})
     if isinstance(platform, str):
         owners = [spec for spec in modules if platform in spec.connector_configs]
         if owners:
             return owners
-    owned = sorted({p for spec in modules for p in spec.connector_configs})
-    near = did_you_mean(platform, owned) if isinstance(platform, str) else ""
-    shown = repr(platform) if isinstance(platform, str) else "none"
+        found = f"platform {platform!r}, which no installed plugin provides"
+        near = did_you_mean(platform, owned)
+    else:
+        found, near = f"a platform that is not text ({type(platform).__name__})", ""
     hint = (
         f"{near} Install the plugin that provides this platform, or fix the profile's platform "
         f"(toft vault edit {profile})." + (f" Platforms here: {', '.join(owned)}." if owned else "")
@@ -28,6 +31,6 @@ def platform_owners(modules: Sequence[ModuleSpec], platform: Any, profile: str) 
     raise HandlerError(
         ErrorCategory.INVALID_INPUT,
         "PROFILE_PLATFORM_UNOWNED",
-        f"profile {profile!r} has platform {shown}, which no installed plugin provides",
+        f"profile {profile!r} has {found}",
         hint,
     )

@@ -34,7 +34,7 @@ from toft.dispatch import planner as planner_module
 
 SEEN: list[tuple[str, str | None]] = []  # (operation, the caller it saw)
 # each profile's platform, as the fake vault resolves it
-PLATFORMS = {"prod": "oracle", "other": "oracle", "lab": "mystery", "typo": "oracel"}
+PLATFORMS = {"prod": "oracle", "other": "oracle", "lab": "mystery", "typo": "oracel", "num": 3}
 
 
 @pytest.fixture(autouse=True)
@@ -234,6 +234,20 @@ class Refuser(Handler):
         return Outcome()
 
 
+class Lend(Handler):
+    """Give back this module's own context (a test plans with it as an executor would)."""
+
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(value=self.context)
+
+
+class FakeLend(Lend):
+    name = "fake.lend"
+    module = "fake"
+
+
 class OracleConfig(ConnectorConfig):
     pass
 
@@ -241,7 +255,7 @@ class OracleConfig(ConnectorConfig):
 FAKE = ModuleSpec(
     "fake",
     ModuleConfig,
-    (Bare, Query, Outer, MainOp, Refuser),
+    (Bare, Query, Outer, MainOp, Refuser, FakeLend),
     connector_configs={"oracle": OracleConfig},
 )
 
@@ -260,7 +274,12 @@ class Acts(Handler):
         return Outcome(report={"path": str(done.report["path"])})
 
 
-EXEC = ModuleSpec("exec", ModuleConfig, (Acts,), executor=lambda context: None)
+class ExecLend(Lend):
+    name = "exec.lend"
+    module = "exec"
+
+
+EXEC = ModuleSpec("exec", ModuleConfig, (Acts, ExecLend), executor=lambda context: None)
 
 
 def make(tenant, marker: str, store=None) -> Dispatcher:
@@ -278,8 +297,19 @@ def d(tenant, marker) -> Dispatcher:
     return make(tenant, marker)
 
 
+def executor_context(d: Dispatcher) -> HandlerContext:
+    """The executor's module's own context: the only one that may plan a call."""
+    return d.dispatch("exec.lend").value
+
+
 def planner(d: Dispatcher, module: str = "fake", **kw) -> Planner:
-    return Planner(d._context(module), run_id="R1", temp_scope=kw.pop("temp_scope", None), **kw)
+    """A planner for a call of `module`'s, as the executor makes one."""
+    temp = kw.pop("temp_scope", None)
+    return d.planner_for(executor_context(d), module, run_id="R1", temp_scope=temp, **kw)
+
+
+def explainer(d: Dispatcher, module: str = "fake") -> Planner:
+    return d.planner_for(executor_context(d), module, explain=True)
 
 
 def ops(plan: Plan) -> list[str]:
@@ -339,6 +369,8 @@ def test_a_platform_no_plugin_owns_is_refused_before_the_secret_is_fetched(d):
     assert "'lab'" in e.message and "'mystery'" in e.message
     assert "oracle" in e.hint
     assert "Did you mean `oracle`?" in error_of(lambda: p.profile("typo")).hint
+    e = error_of(lambda: p.profile("num"))
+    assert e.message == "profile 'num' has a platform that is not text (int)"
     assert ("vault.secret", "fake") not in SEEN
     assert "vault.secret" not in ops(p.finish())
 
@@ -371,7 +403,7 @@ def test_ask_returns_the_report_as_the_runtime_will_see_it(d):
 
 
 def test_ask_refuses_an_operation_that_may_write(d):
-    for p in (planner(d), planner(d, dry_run=True), Planner.for_explain(d._context("fake"))):
+    for p in (planner(d), planner(d, dry_run=True), explainer(d)):
         e = error_of(lambda p=p: p.ask("storage.write_file", path="x"))
         assert (e.code, e.category) == ("ASK_NOT_READ_ONLY", ErrorCategory.INVALID_INPUT)
         assert "S1" in e.message
@@ -394,7 +426,7 @@ class Peek(RuntimeOp):
 def test_ask_never_fetches_a_secret_only_profile_does(d, marker):
     """The design's `vault.secret` is S0, so its tier alone would let `ask` run it, in
     explain too."""
-    explain = Planner.for_explain(d._context("fake"))
+    explain = explainer(d)
     for p in (planner(d), planner(d, dry_run=True), explain):
         e = error_of(lambda p=p: p.ask("vault.secret", name="prod"))
         assert (e.code, e.category) == ("ASK_SECRET", ErrorCategory.PERMISSION)
@@ -606,7 +638,7 @@ def test_a_dry_run_plan_holds_no_deferred_write_and_refuses_a_write_ask(d):
 
 
 def test_explain_plans_the_same_way_and_never_fetches_the_secret(d):
-    p = Planner.for_explain(d._context("fake"))
+    p = explainer(d)
     assert p.profile("prod")["platform"] == "oracle"  # the profile is still resolved
     assert p.defer("storage.keep", name="a", allocate=("id",))["id"]
     assert error_of(lambda: p.ask("storage.path", write=True)).code == "PLAN_WRITE_IN_DRY_RUN"
@@ -737,14 +769,26 @@ def test_dispatch_for_takes_only_a_context_the_dispatcher_gave(d):
     assert SEEN == []
 
 
-# -- the planner's contexts ----------------------------------------------------------------
+# -- who may plan --------------------------------------------------------------------------
 
 
-def test_each_module_has_one_context_however_many_calls_are_planned(d):
-    assert d._context("fake") is d._context("fake")
-    e = error_of(lambda: d._context("fkae"))
-    assert (e.code, e.category) == ("UNKNOWN_MODULE", ErrorCategory.NOT_FOUND)
-    assert "Did you mean `fake`?" in e.hint
+def test_only_the_executors_module_gets_a_planner(d):
+    """Planning asks main's questions as the plugin, so only the executor may plan a call."""
+    refused = error_of(lambda: d.planner_for(d.dispatch("fake.lend").value, "fake"))
+    assert (refused.code, refused.category) == ("NOT_EXECUTOR", ErrorCategory.PERMISSION)
+    assert "`exec`" in refused.hint
+    forged = HandlerContext(d.tenant, ModuleConfig(), "exec", d)
+    assert error_of(lambda: d.planner_for(forged, "fake")).code == "NOT_A_HANDLER_CONTEXT"
+    unknown = error_of(lambda: d.planner_for(executor_context(d), "fkae"))
+    assert (unknown.code, unknown.category) == ("UNKNOWN_MODULE", ErrorCategory.NOT_FOUND)
+    assert "Did you mean `fake`?" in unknown.hint
+
+
+def test_a_planner_asks_as_the_planned_modules_own_context(d):
+    first, second = planner(d), planner(d)
+    assert first.context.module == "fake"
+    assert first.context is second.context  # one per module, however many calls are planned
+    assert first.context is d.dispatch("fake.lend").value  # its handlers' own
 
 
 # -- an archived tenant --------------------------------------------------------------------
@@ -789,7 +833,8 @@ def test_no_secret_reaches_a_plan_its_repr_its_errors_or_run_history(tenant, sto
     assert not any(marker in text for text in shown)
     assert "answers=3" in repr(plan)
     assert marker not in repr(store.started_runs)  # what run history keeps of the questions
-    assert [(r["operation"], r["caller"]) for r in store.started_runs] == [
+    asked = [r for r in store.started_runs if r["operation"] != "exec.lend"]  # the questions
+    assert [(r["operation"], r["caller"]) for r in asked] == [
         ("vault.resolve", "fake"),
         ("vault.secret", "fake"),
         ("storage.path", "fake"),

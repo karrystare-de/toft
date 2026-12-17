@@ -16,9 +16,10 @@ Each question runs through the Dispatcher now, as the plugin's own module, so ow
 see the plugin, not main, and run history records it. `Plan.ticket(...)` turns the result
 into the single-use `Ticket` handed to the runtime.
 
-A dry run (`dry_run=True`) plans no write: it defers nothing and refuses an ask that would
-write. Explain (`Planner.for_explain`) plans the same way and never fetches a secret, so
-neither changes anything.
+Only the executor's module gets a planner (`Dispatcher.planner_for`): planning asks main's
+questions in the plugin's name. A dry run (`dry_run=True`) plans no write: it defers nothing
+and refuses an ask that would write. Explain (`explain=True`) plans the same way and never
+fetches a secret, so neither changes anything.
 
 A plan has one time, `planned_at`: main's local time with its UTC offset, fixed when planning
 starts, so the runtime fills `{date}` and `{time}` as main would have, after midnight too.
@@ -31,7 +32,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from importlib.metadata import PackageNotFoundError, version
@@ -42,7 +43,6 @@ from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.params import Params, parse
 from toft.dispatch.connectors import platform_owners
-from toft.dispatch.dispatcher import tenant_archived
 from toft.dispatch.handler import Handler, HandlerContext
 from toft.dispatch.wire import FOLDER_WRITE, fields_to_json, to_json
 
@@ -166,13 +166,15 @@ class _State:
 
 
 class Planner:
-    """Collects what one call needs. `context` is the planned module's own context (the
-    Dispatcher gives it): every question is asked as that module."""
+    """Collects what one call needs. Get one from `Dispatcher.planner_for`. `context` is the
+    planned module's own context: every question is asked as that module, and `contexts`
+    gives a child's module its own."""
 
     def __init__(
         self,
         context: HandlerContext,
         *,
+        contexts: Callable[[str], HandlerContext],
         run_id: str,
         temp_scope: str | None,
         dry_run: bool = False,
@@ -183,12 +185,8 @@ class Planner:
         self.temp_scope = temp_scope
         self.dry_run = dry_run or explain  # explaining must not change anything either
         self.explain = explain
+        self._contexts = contexts
         self._state = _State(planned_at=_local_now())
-
-    @classmethod
-    def for_explain(cls, context: HandlerContext) -> Planner:
-        """A planner that explains a call: it plans like a dry run and fetches no secret."""
-        return cls(context, run_id="", temp_scope=None, explain=True)
 
     def __repr__(self) -> str:
         return f"Planner(module={self.context.module!r}, run_id={self.run_id!r})"
@@ -247,7 +245,7 @@ class Planner:
     def _for_module(self, module: str) -> Planner:
         """A planner that asks as `module` (a child's) and adds to this plan."""
         planner = copy.copy(self)  # the same state: what the child needs is the call's too
-        planner.context = self.context.dispatcher._context(module)
+        planner.context = self._contexts(module)
         return planner
 
     # -- what a plan() hook may do --------------------------------------------------------
@@ -321,7 +319,7 @@ class Planner:
         """The job may run the runtime operation `operation` itself, in the same runtime.
         It is planned too (its features, profiles, questions and writes join this plan)."""
         cls, parsed = self._parse(operation, params)
-        self._check_archived(cls)
+        self.context.dispatcher.refuse_by_tenant(cls)
         if cls.runs_in != "runtime":
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
@@ -350,7 +348,7 @@ class Planner:
         `path_under` grants a folder instead of one path, for `storage.write_file` only."""
         ids = self._allocate(operation, allocate, params)
         cls, parsed = self._parse(operation, {**params, **ids}, main_side="defer")
-        self._check_archived(cls)
+        self.context.dispatcher.refuse_by_tenant(cls)
         if path_under is not None and operation != FOLDER_WRITE:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
@@ -396,14 +394,6 @@ class Planner:
                     f"Leave `{name}` out of the params: allocate= fills it with a new id.",
                 )
         return {name: new_id() for name in names}
-
-    def _check_archived(self, cls: type[Handler]) -> None:
-        """A planned child or deferred write carries its own tier: in an archived tenant, one
-        that is not S0 is refused now, as the Dispatcher refuses a call, so a read never
-        reaches a runtime that would change the tenant."""
-        tenant = self.context.tenant
-        if tenant is not None and tenant.archived and cls.safety_tier != "S0":
-            raise tenant_archived(tenant.name, cls.name)
 
     def _handler(self, operation: str) -> type[Handler]:
         return self.context.dispatcher.handler_for(operation)
