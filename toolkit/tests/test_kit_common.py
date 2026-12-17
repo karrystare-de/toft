@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import socket
+from urllib.parse import quote, quote_plus
 
 import pytest
 
@@ -269,12 +270,22 @@ def test_require_driver_missing_exit_4():
         ("host=h port=1 password=pw1234 dbname=x", "pw1234"),
         ("DefaultEndpointsProtocol=https;AccountName=a;AccountKey=k3y==;", "k3y=="),
         ("https://acct.blob.core.windows.net/c?sv=2022&sig=s1gn%2B", "s1gn+"),
+        # A query string without a scheme, as in a MotherDuck path.
+        ("md:shop?motherduck_token=eyJhbGci.TOKEN", "eyJhbGci.TOKEN"),
+        # A + in a URL's user info is a space to drivers that decode it as a form value.
+        ("mongodb://u:pa+ss%2Bword@h/", "pa ss+word"),
     ],
 )
 def test_embedded_secrets_found(value, secret):
     env = kc.Env({"X_URL": value})
     env.get("X_URL")
     assert any(secret == s for s in env.secrets)
+
+
+@pytest.mark.parametrize("secret", ["pa ss+word", "s3cret#pw x", "a/b?c=d&e"])
+def test_scrub_covers_every_url_encoding_of_a_secret(secret):
+    text = f"{secret} | {quote(secret, safe='')} | {quote_plus(secret)}"
+    assert kc.scrub(text, [secret]) == "*** | *** | ***"
 
 
 def test_embedded_secrets_leave_ordinary_values():

@@ -26,7 +26,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import parse_qsl, quote, unquote, urlsplit
+from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, urlsplit
 
 EXIT_OK, EXIT_FAILED, EXIT_SETTINGS, EXIT_AUTH, EXIT_DRIVER = 0, 1, 2, 3, 4
 EXIT_INTERRUPTED = 130
@@ -80,7 +80,9 @@ _SENSITIVE_NAMES = frozenset(
         "sessiontoken",
     }
 )
-_PAIR = re.compile(r"""(?:^|[;\s&])([A-Za-z][\w.\- ]*?)\s*=\s*('[^']*'|"[^"]*"|[^;\s&]+)""")
+# key=value pairs in a connection string or a query string; a query may follow a path
+# with no scheme, as in md:shop?motherduck_token=...
+_PAIR = re.compile(r"""(?:^|[;\s&?])([A-Za-z][\w.\- ]*?)\s*=\s*('[^']*'|"[^"]*"|[^;\s&]+)""")
 
 # (regex searched in "<ExceptionType>: <message>", code, exit code, message, hint)
 Rule = tuple[str, str, int, str, str]
@@ -165,7 +167,12 @@ def embedded_secrets(value: str) -> list[str]:
             with contextlib.suppress(ValueError):
                 parts = urlsplit(part.strip())
                 if parts.password:
-                    found += [parts.password, unquote(parts.password)]
+                    # Drivers decode user info with unquote or unquote_plus (+ is a space).
+                    found += [
+                        parts.password,
+                        unquote(parts.password),
+                        unquote_plus(parts.password),
+                    ]
                 for name, val in parse_qsl(parts.query, keep_blank_values=False):
                     if _sensitive_name(name):
                         found.append(val)
@@ -427,9 +434,9 @@ def tls_facts(host: str, port: int, timeout: float, report: Report, *, ca: str |
 def scrub(text: str, secrets: Sequence[str]) -> str:
     for secret in sorted(secrets, key=len, reverse=True):
         if secret and len(secret) >= MIN_SCRUB_LENGTH:
-            text = text.replace(secret, "***")
-            if quote(secret, safe="") != secret:
-                text = text.replace(quote(secret, safe=""), "***")
+            # The secret as typed, and as a URL path (%20) or a query string (+) carries it.
+            for form in dict.fromkeys((secret, quote(secret, safe=""), quote_plus(secret))):
+                text = text.replace(form, "***")
     return text
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import types
-from urllib.parse import quote
+from urllib.parse import quote, quote_plus
 
 from tool_harness import Recorder, isolate, run_json
 
@@ -39,18 +39,20 @@ def expect(got, data, code, exit_code):
 
 def leaky_errors(secret: str = SECRET) -> list[str]:
     """Driver errors that echo ``secret`` inside a URL (percent-encoded, as in a URL's
-    user:password@) and inside a key=value connection string, as drivers do when a connection
-    fails."""
+    user:password@), inside a query string (form-encoded: a space is +) and inside a key=value
+    connection string, as drivers do when a connection fails."""
     return [
         f"could not reach scheme://app:{quote(secret, safe='')}@db.example:1/x",
+        f"retrying db.example/x?user=app&password={quote_plus(secret)}",
         f"bad connection string: Server=db.example;User Id=app;Password={secret};",
     ]
 
 
 def assert_scrubbed(data, secret: str = SECRET) -> None:
-    """Neither ``secret`` nor its percent-encoded form is anywhere in ``data``."""
+    """Neither ``secret`` nor a URL encoding of it is anywhere in ``data``."""
     text = data if isinstance(data, str) else json.dumps(data)
-    assert secret not in text and quote(secret, safe="") not in text, text
+    for form in (secret, quote(secret, safe=""), quote_plus(secret)):
+        assert form not in text, text
 
 
 def rule_codes(module) -> set[str]:

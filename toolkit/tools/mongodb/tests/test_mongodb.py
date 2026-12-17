@@ -138,3 +138,12 @@ def test_a_secret_in_a_url_or_connection_string_is_scrubbed(text, monkeypatch, t
     got, data = run_json(mongo, MONGO_ENV, mongo_driver(error=RuntimeError(text)))
     assert got != 0
     assert_scrubbed(data)
+
+
+def test_a_plus_encoded_password_inside_mongo_uri_is_scrubbed(monkeypatch, tmp_path):
+    isolate(monkeypatch, mongo, tmp_path)
+    error = RuntimeError("bad auth for user u with password 'pa ss+word': Authentication failed")
+    env = {"MONGO_URI": "mongodb://u:pa+ss%2Bword@h/"}
+    got, data = run_json(mongo, env, mongo_driver(error=error))
+    assert got == 3
+    assert_scrubbed(data, "pa ss+word")

@@ -114,3 +114,10 @@ def test_a_token_in_a_url_or_connection_string_is_scrubbed(text, capsys):
     env = {"DUCKDB_PATH": "md:prod", "DUCKDB_MOTHERDUCK_TOKEN": "tok-123456"}
     assert dk.main(["--json"], driver=Driver(error=RuntimeError(text)), environ=env) != 0
     assert_scrubbed(capsys.readouterr().out, "tok-123456")
+
+
+def test_a_token_inside_duckdb_path_is_scrubbed(capsys):
+    path = "md:shop?motherduck_token=eyJhbGciOiJIUzI1NiJ9.TOKEN"
+    error = RuntimeError(f'IO Error: Failed to attach database "{path}": connection refused')
+    assert dk.main(["--json"], driver=Driver(error=error), environ={"DUCKDB_PATH": path}) != 0
+    assert_scrubbed(capsys.readouterr().out, "eyJhbGciOiJIUzI1NiJ9.TOKEN")

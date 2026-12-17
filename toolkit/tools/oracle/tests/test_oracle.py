@@ -441,3 +441,21 @@ def test_the_wallet_password_is_scrubbed(fake_driver, env, capsys):
     fake_driver.connect_error = Exception("DPY-4011: wallet wallet-Secret#2 was refused")
     assert oracle.main(["--json"], driver=fake_driver, environ=env) == 1
     assert_scrubbed(capsys.readouterr().out, "wallet-Secret#2")
+
+
+def test_ask_without_a_terminal_stops_with_no_terminal(fake_driver, env, monkeypatch, capsys):
+    monkeypatch.setattr(oracle.sys.stdin, "isatty", lambda: False, raising=False)
+    del env["ORACLE_PASSWORD"]
+    assert oracle.main(["--json", "--ask"], driver=fake_driver, environ=env) == 2
+    assert json.loads(capsys.readouterr().out)["error"]["code"] == "NO_TERMINAL"
+    assert fake_driver.connect_calls == 0
+
+
+def test_ask_prompts_for_an_empty_password(fake_driver, env, monkeypatch, capsys):
+    monkeypatch.setattr(oracle.sys.stdin, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr(oracle.getpass, "getpass", lambda prompt: "typed-Secret#9")
+    del env["ORACLE_PASSWORD"]
+    fake_driver.connect_error = Exception("ORA-01017: invalid password typed-Secret#9")
+    assert oracle.main(["--json", "--ask"], driver=fake_driver, environ=env) == 3
+    assert fake_driver.connect_kwargs["password"] == "typed-Secret#9"
+    assert_scrubbed(capsys.readouterr().out, "typed-Secret#9")
