@@ -6,6 +6,7 @@ import json
 import types
 from urllib.parse import quote, quote_plus
 
+from toft_kit.errortable import error_rows
 from tool_harness import Recorder, isolate, run_json
 
 SECRET = "s3cret#pw x"
@@ -56,9 +57,8 @@ def assert_scrubbed(data, secret: str = SECRET) -> None:
 
 
 def rule_codes(module) -> set[str]:
-    """Every code of a tool's error table: ``RULES`` rows, or ``KNOWN_ERRORS`` keys."""
-    codes = {row[1] for row in getattr(module, "RULES", ())}
-    return codes | set(getattr(module, "KNOWN_ERRORS", {}))
+    """Every code of a tool's error table."""
+    return {row.code for row in error_rows(module)}
 
 
 def untried_codes(module, cases) -> list[str]:

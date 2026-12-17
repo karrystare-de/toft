@@ -257,6 +257,21 @@ def test_require_driver_missing_exit_4():
     assert err.value.exit_code == 4 and "uv run x.py" in err.value.hint
 
 
+@pytest.mark.parametrize(
+    ("settings", "names"),
+    [
+        (("COSMOS_URL",), "COSMOS_URL"),
+        (("PG_HOST", "PG_PORT"), "PG_HOST and PG_PORT"),
+        (("A_HOST", "A_PORT", "A_PROXY"), "A_HOST, A_PORT and A_PROXY"),
+    ],
+)
+def test_network_hint_names_the_settings(settings, names):
+    assert kc.network_hint(*settings) == (
+        f"Check {names}, and whether a firewall, proxy or VPN blocks the connection."
+    )
+    assert kc.network_hint("the host and port") == kc.NETWORK_HINT
+
+
 # -- secrets inside other settings ----------------------------------------------------
 
 

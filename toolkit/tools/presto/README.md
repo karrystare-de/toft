@@ -120,11 +120,11 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
-| `AUTH_FAILED` | 3 | The coordinator rejected the login. | Check PRESTO_USER and PRESTO_PASSWORD (or PRESTO_TOKEN / PRESTO_CERT). |
+| `AUTH_FAILED` | 3 | The coordinator rejected the login. | Check PRESTO_USER and PRESTO_PASSWORD. |
 | `ACCESS_DENIED` | 3 | Access denied by the access control rules. | Ask the admin for access for PRESTO_USER to the catalog, or leave PRESTO_CATALOG empty. |
 | `NO_CATALOG` | 2 | The catalog does not exist. | Check PRESTO_CATALOG, or leave it empty. |
 | `NO_SCHEMA` | 2 | The schema does not exist. | Check PRESTO_SCHEMA, or leave it empty. |
-| `NEEDS_HTTPS` | 2 | Passwords and tokens can only be sent over HTTPS. | Set PRESTO_HTTPS=1. |
+| `NEEDS_HTTPS` | 2 | Passwords can only be sent over HTTPS. | Set PRESTO_HTTPS=1. |
 | `TLS_FAILED` | 2 | The TLS connection failed. | Check PRESTO_HTTPS, PRESTO_PORT and PRESTO_CA. |
 | `NOT_READY` | 1 | The coordinator is not ready (starting up, or no workers). | Try again in a minute, or check PRESTO_HOST and PRESTO_PORT. |
 | `CANNOT_CONNECT` | 1 | Could not connect to the coordinator. | Check PRESTO_HOST and PRESTO_PORT, and whether a firewall, proxy or VPN blocks the connection. |

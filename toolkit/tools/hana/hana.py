@@ -43,9 +43,16 @@ from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, ur
 EXIT_OK, EXIT_FAILED, EXIT_SETTINGS, EXIT_AUTH, EXIT_DRIVER = 0, 1, 2, 3, 4
 EXIT_INTERRUPTED = 130
 REPORT_SCHEMA_VERSION = 1
-NETWORK_HINT = (
-    "Check the host and port, and whether a firewall, proxy or VPN blocks the connection."
-)
+
+
+def network_hint(*settings: str) -> str:
+    """The hint for a connection that cannot get through, naming what to check:
+    ``network_hint("PG_HOST", "PG_PORT")``."""
+    names = settings[0] if len(settings) == 1 else f"{', '.join(settings[:-1])} and {settings[-1]}"
+    return f"Check {names}, and whether a firewall, proxy or VPN blocks the connection."
+
+
+NETWORK_HINT = network_hint("the host and port")
 TLS_HINT = "Point the CA setting at the CA bundle that signed the server certificate."
 SCRIPT_DIR = Path(__file__).resolve().parent
 SCRIPT_NAME = Path(__file__).stem
@@ -988,8 +995,8 @@ RULES: tuple[Rule, ...] = (
         EXIT_FAILED,
         "Could not connect to the server.",
         (
-            "Check HANA_HOST and HANA_PORT, and whether a firewall, proxy or VPN blocks the "
-            "connection. Tenant SQL ports are 3<instance>15 (30015) or 30041 and up."
+            network_hint("HANA_HOST", "HANA_PORT")
+            + " Tenant SQL ports are 3<instance>15 (30015) or 30041 and up."
         ),
     ),
 )

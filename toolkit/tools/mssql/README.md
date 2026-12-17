@@ -127,7 +127,7 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 | `AUTH_FAILED` | 3 | Login failed: wrong user name or password, or the login is disabled. | Check MSSQL_USER and MSSQL_PASSWORD; Windows logins are DOMAIN\user. |
 | `ENCRYPTION` | 2 | The client and server disagree on encryption. | Set MSSQL_ENCRYPT=require (Azure SQL needs it), or request. |
 | `DNS_FAILED` | 1 | The host name could not be resolved. | Check MSSQL_HOST. |
-| `CANNOT_CONNECT` | 1 | Could not connect to the server. | Check the host and port, and whether a firewall, proxy or VPN blocks the connection. For a named instance, SQL Browser (UDP 1434) must answer, or set MSSQL_PORT to the instance's port. |
+| `CANNOT_CONNECT` | 1 | Could not connect to the server. | Check MSSQL_HOST and MSSQL_PORT, and whether a firewall, proxy or VPN blocks the connection. For a named instance, SQL Browser (UDP 1434) must answer, or set MSSQL_PORT to the instance's port. |
 | `LOGIN_HANDSHAKE` | 1 | The server closed the connection during login. | Check MSSQL_ENCRYPT and MSSQL_TDS_VERSION (7.4 for 2012+, 7.3 for 2008). |
 
 Network, TLS and setup errors every tool shares:

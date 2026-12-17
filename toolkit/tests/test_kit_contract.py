@@ -129,6 +129,13 @@ BREAKS = [
         '"Check the host."',
         "the hint of RULES code UNKNOWN_DATABASE names no .env key",
     ),
+    (
+        TOOL,
+        "demo.py",
+        '"Check DEMO_HOST."',
+        '"Check DEMO_HOST and DEMO_SERVICE."',
+        "the hint of RULES code UNKNOWN_DATABASE names DEMO_SERVICE, which .env does not have",
+    ),
     (TOOL, ".env", "DEMO_USER=<user>", "DEMO_USER=scott", ".env sets DEMO_USER"),
     (TOOL, ".env", "DEMO_PORT=", "OTHER_PORT=", ".env keys must share one prefix"),
     (TOOL, ".env", "SHOW_PERMISSIONS=", "", ".env needs SHOW_INFO and SHOW_PERMISSIONS"),

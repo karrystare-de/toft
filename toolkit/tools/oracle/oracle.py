@@ -42,9 +42,16 @@ from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, ur
 EXIT_OK, EXIT_FAILED, EXIT_SETTINGS, EXIT_AUTH, EXIT_DRIVER = 0, 1, 2, 3, 4
 EXIT_INTERRUPTED = 130
 REPORT_SCHEMA_VERSION = 1
-NETWORK_HINT = (
-    "Check the host and port, and whether a firewall, proxy or VPN blocks the connection."
-)
+
+
+def network_hint(*settings: str) -> str:
+    """The hint for a connection that cannot get through, naming what to check:
+    ``network_hint("PG_HOST", "PG_PORT")``."""
+    names = settings[0] if len(settings) == 1 else f"{', '.join(settings[:-1])} and {settings[-1]}"
+    return f"Check {names}, and whether a firewall, proxy or VPN blocks the connection."
+
+
+NETWORK_HINT = network_hint("the host and port")
 TLS_HINT = "Point the CA setting at the CA bundle that signed the server certificate."
 SCRIPT_DIR = Path(__file__).resolve().parent
 SCRIPT_NAME = Path(__file__).stem
@@ -946,6 +953,8 @@ _CODE = re.compile(r"\b(ORA|DPY|DPI|TNS)-(\d+)")
 THICK_HINT = "Set ORACLE_MODE=thick and install Oracle Instant Client (ORACLE_CLIENT_LIB_DIR)."
 
 # code -> (exit code, message, hint)
+# The hint of every error that means the listener cannot be reached.
+NETWORK = network_hint("ORACLE_HOST", "ORACLE_PORT (or ORACLE_DSN)")
 KNOWN_ERRORS: dict[str, tuple[int, str, str]] = {
     "ORA-01017": (
         3,
@@ -999,63 +1008,32 @@ KNOWN_ERRORS: dict[str, tuple[int, str, str]] = {
     "ORA-12541": (
         1,
         "No listener at this host and port.",
-        (
-            "Check ORACLE_HOST and ORACLE_PORT "
-            "(or ORACLE_DSN), and whether a "
-            "firewall, proxy or VPN blocks the "
-            "connection."
-        ),
+        NETWORK,
     ),
     "DPY-6005": (
         1,
         "Could not connect to the database.",
-        (
-            "Check ORACLE_HOST and ORACLE_PORT "
-            "(or ORACLE_DSN), and whether a "
-            "firewall, proxy or VPN blocks the "
-            "connection."
-        ),
+        NETWORK,
     ),
     "DPY-6000": (
         1,
         "The listener refused the connection.",
-        (
-            "Check ORACLE_HOST and ORACLE_PORT "
-            "(or ORACLE_DSN), and whether a "
-            "firewall, proxy or VPN blocks the "
-            "connection."
-        ),
+        NETWORK,
     ),
     "ORA-12170": (
         1,
         "The connection timed out.",
-        (
-            "Check ORACLE_HOST and ORACLE_PORT (or "
-            "ORACLE_DSN), and whether a firewall, proxy "
-            "or VPN blocks the connection."
-        ),
+        NETWORK,
     ),
     "ORA-12543": (
         1,
         "The destination host is unreachable.",
-        (
-            "Check ORACLE_HOST and "
-            "ORACLE_PORT (or ORACLE_DSN), and "
-            "whether a firewall, proxy or VPN "
-            "blocks the connection."
-        ),
+        NETWORK,
     ),
     "DPY-4011": (
         1,
         "The database or network closed the connection.",
-        (
-            "Check ORACLE_HOST and "
-            "ORACLE_PORT (or "
-            "ORACLE_DSN), and "
-            "whether a firewall, "
-            "proxy or VPN blocks the "
-            "connection."
-        ),
+        NETWORK,
     ),
     "DPY-3010": (4, "This database version is too old for thin mode (needs 12.1+).", THICK_HINT),
     "DPY-3001": (

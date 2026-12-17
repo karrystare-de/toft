@@ -123,7 +123,7 @@ Errors this tool recognises (the code is printed as `error: CODE: ...`):
 | `PASSWORD_EXPIRED` | 3 | The password has expired. | Ask the DBA to reset the password of MYSQL_USER, then update MYSQL_PASSWORD. |
 | `NO_DB_ACCESS` | 3 | The user may not use this database. | Check MYSQL_DATABASE, or ask for a grant on it. |
 | `AUTH_FAILED` | 3 | Wrong user name or password (or the user is not allowed from this host). | Check MYSQL_USER and MYSQL_PASSWORD (quote the password if it has # or spaces). |
-| `HOST_NOT_ALLOWED` | 3 | The server does not allow this user from this client host. | Ask the DBA for an account 'MYSQL_USER'@'this-host' (or '%'). |
+| `HOST_NOT_ALLOWED` | 3 | The server does not allow this user from this client host. | Ask the DBA for an account for the MYSQL_USER user on this host (or on any host, '%'). |
 | `NO_DATABASE` | 2 | The database does not exist. | Check MYSQL_DATABASE, or leave it empty. |
 | `NEEDS_TLS` | 2 | The server accepts only TLS connections. | Set MYSQL_SSL=on (or verify with MYSQL_SSL_CA). |
 | `AUTH_PLUGIN` | 4 | The server uses an authentication plugin this driver lacks. | Ask the DBA to give MYSQL_USER mysql_native_password or caching_sha2_password; for caching_sha2_password over a plain connection, set MYSQL_SSL=on. |

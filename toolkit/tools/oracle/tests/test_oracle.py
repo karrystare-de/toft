@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tool_checks import assert_scrubbed, leaky_errors
+from tool_checks import assert_scrubbed, leaky_errors, untried_codes
 
 TOOLS_DIR = Path(__file__).resolve().parents[2]
 
@@ -152,8 +152,8 @@ def test_classify_known_codes(text, exit_code, hint_word):
 
 
 def test_every_known_error_is_tried():
-    codes = {text.split(":")[0] for text, _, _ in KNOWN_CASES}
-    assert sorted(set(oracle.KNOWN_ERRORS) - codes) == []
+    tried = [(text, text.split(":")[0]) for text, _, _ in KNOWN_CASES]
+    assert untried_codes(oracle, tried) == []
 
 
 def test_classify_unknown_reports_type_and_first_line():

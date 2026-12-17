@@ -43,9 +43,16 @@ from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, ur
 EXIT_OK, EXIT_FAILED, EXIT_SETTINGS, EXIT_AUTH, EXIT_DRIVER = 0, 1, 2, 3, 4
 EXIT_INTERRUPTED = 130
 REPORT_SCHEMA_VERSION = 1
-NETWORK_HINT = (
-    "Check the host and port, and whether a firewall, proxy or VPN blocks the connection."
-)
+
+
+def network_hint(*settings: str) -> str:
+    """The hint for a connection that cannot get through, naming what to check:
+    ``network_hint("PG_HOST", "PG_PORT")``."""
+    names = settings[0] if len(settings) == 1 else f"{', '.join(settings[:-1])} and {settings[-1]}"
+    return f"Check {names}, and whether a firewall, proxy or VPN blocks the connection."
+
+
+NETWORK_HINT = network_hint("the host and port")
 TLS_HINT = "Point the CA setting at the CA bundle that signed the server certificate."
 SCRIPT_DIR = Path(__file__).resolve().parent
 SCRIPT_NAME = Path(__file__).stem
@@ -949,7 +956,7 @@ RULES: tuple[Rule, ...] = (
         "AUTH_FAILED",
         EXIT_AUTH,
         "The coordinator rejected the login.",
-        f"Check {PREFIX}_USER and {PREFIX}_PASSWORD (or {PREFIX}_TOKEN / {PREFIX}_CERT).",
+        f"Check {PREFIX}_USER and {PREFIX}_PASSWORD.",
     ),
     (
         r"Access Denied",
@@ -976,7 +983,7 @@ RULES: tuple[Rule, ...] = (
         r"(authentication|password).*(HTTP|insecure)|over HTTP",
         "NEEDS_HTTPS",
         EXIT_SETTINGS,
-        "Passwords and tokens can only be sent over HTTPS.",
+        "Passwords can only be sent over HTTPS.",
         f"Set {PREFIX}_HTTPS=1.",
     ),
     (
@@ -998,10 +1005,7 @@ RULES: tuple[Rule, ...] = (
         "CANNOT_CONNECT",
         EXIT_FAILED,
         "Could not connect to the coordinator.",
-        (
-            "Check PRESTO_HOST and PRESTO_PORT, and whether a firewall, proxy or VPN blocks the "
-            "connection."
-        ),
+        (network_hint("PRESTO_HOST", "PRESTO_PORT")),
     ),
 )
 DENIED = (r"Access Denied", r"PERMISSION_DENIED", r"not found", r"does not exist")
@@ -1026,16 +1030,10 @@ def read_settings(env: Env) -> dict[str, Any]:
     if auth == "password":
         env.require(f"{PREFIX}_PASSWORD")
         settings["password"] = env.secret(f"{PREFIX}_PASSWORD")
-    elif auth == "jwt":
-        env.require(f"{PREFIX}_TOKEN")
-        settings["token"] = env.secret(f"{PREFIX}_TOKEN")
-    elif auth == "cert":
-        env.require(f"{PREFIX}_CERT", f"{PREFIX}_KEY")
-        settings["cert"], settings["key"] = env.path(f"{PREFIX}_CERT"), env.path(f"{PREFIX}_KEY")
-    if auth in ("password", "jwt") and not https:
+    if auth == "password" and not https:
         raise bad_setting(
             "NEEDS_HTTPS",
-            "Passwords and tokens are only sent over HTTPS.",
+            "Passwords are only sent over HTTPS.",
             f"Set {PREFIX}_HTTPS=1.",
         )
     return settings
@@ -1063,13 +1061,7 @@ def connect(s: Mapping[str, Any], dbapi: Any, auth_module: Any) -> Any:
         params["schema"] = s["schema"]
     if s["auth"] == "password":
         params["auth"] = auth_module.BasicAuthentication(s["user"], s["password"])
-    elif s["auth"] == "jwt":
-        params["auth"] = auth_module.JWTAuthentication(s["token"])
-    elif s["auth"] == "cert":
-        params["auth"] = auth_module.CertificateAuthentication(s["cert"], s["key"])
-    if s["http_scheme"] == "https" and PACKAGE == "trino":
-        params["verify"] = s["verify"]
-    elif s["http_scheme"] == "https" and isinstance(s["verify"], str):
+    if s["http_scheme"] == "https" and isinstance(s["verify"], str):
         os.environ["REQUESTS_CA_BUNDLE"] = s["verify"]  # this process only
     return dbapi.connect(**params)
 

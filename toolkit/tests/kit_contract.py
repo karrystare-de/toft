@@ -18,6 +18,7 @@ from pathlib import Path
 
 from toft_kit.catalog import SHAPES
 from toft_kit.envfile import read_env
+from toft_kit.errortable import error_rows
 from toft_kit.kinds import Kind
 from tool_harness import TOOLKIT_DIR, load_path
 
@@ -194,25 +195,22 @@ def run_problems(script: Path, kind: Kind) -> list[str]:
     return found
 
 
-def rule_hints(module: object) -> list[tuple[str, str]]:
-    """(code, hint) of each row of a tool's error table: ``RULES`` rows are
-    ``(regex, code, exit, message, hint)``, ``KNOWN_ERRORS`` maps a code to
-    ``(exit, message, hint)``."""
-    rows = [(row[1], row[4]) for row in getattr(module, "RULES", ())]
-    rows += [(code, row[2]) for code, row in getattr(module, "KNOWN_ERRORS", {}).items()]
-    return rows
-
-
 def hint_problems(script: Path, env_file: Path) -> list[str]:
     """Each error-table hint names a setting of the tool's .env, so the person reading it
-    knows which key to change."""
+    knows which key to change, and every setting it names with the tool's prefix is one."""
     keys = [entry.key for entry in read_env(env_file).entries]
+    prefixes = {key.split("_", 1)[0] for key in keys if key not in TOOL_SWITCHES}
     module = load_path(f"kit_contract_{script.stem}", script)
-    return [
-        f"the hint of RULES code {code} names no .env key"
-        for code, hint in rule_hints(module)
-        if not any(re.search(rf"\b{re.escape(key)}\b", hint) for key in keys)
-    ]
+    found = []
+    for row in error_rows(module):
+        if not any(re.search(rf"\b{re.escape(key)}\b", row.hint) for key in keys):
+            found.append(f"the hint of RULES code {row.code} names no .env key")
+        for word in re.findall(r"\b([A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9])\b", row.hint):
+            if word.split("_", 1)[0] in prefixes and word not in keys:
+                found.append(
+                    f"the hint of RULES code {row.code} names {word}, which .env does not have"
+                )
+    return found
 
 
 def error_table_problems(script: Path) -> list[str]:
