@@ -7,10 +7,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Self
 
 from toft.contracts.issue import Issue
 from toft.contracts.schema import enum_of, field_of, refuse_other_version
+from toft.core.errors import ErrorCategory, HandlerError
 
 RESULT_SCHEMA_VERSION = 1
 
@@ -30,7 +31,8 @@ class ExecutionResult:
     """What one call returned: its run, its status, a report, its warnings and errors, its
     metrics, the classification of the data it gave (None when it gave none) and the ids of
     the artifacts it touched. Mappings are read-only copies, so a result never changes after
-    the fact (and is not hashable)."""
+    the fact (and is not hashable). `value` is in-process data, such as an Arrow table: it is
+    never written down, compared or shown."""
 
     run_id: str
     operation: str
@@ -42,11 +44,31 @@ class ExecutionResult:
     classification: str | None = None
     artifacts: tuple[str, ...] = ()
     schema_version: int = RESULT_SCHEMA_VERSION
+    value: Any = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "status", Status(self.status))
         object.__setattr__(self, "report", MappingProxyType(dict(self.report)))
         object.__setattr__(self, "metrics", MappingProxyType(dict(self.metrics)))
+
+    @property
+    def ok(self) -> bool:
+        """Whether the call did not fail (a partial result is ok)."""
+        return self.status is not Status.FAILED
+
+    def raise_for_error(self) -> Self:
+        """The result itself, or its first error raised as a HandlerError when it failed."""
+        if self.status is not Status.FAILED:
+            return self
+        if not self.errors:
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "FAILED_WITHOUT_ERROR",
+                f"{self.operation} failed without saying why",
+                f"This is a bug in toft; report it with run id {self.run_id}.",
+            )
+        e = self.errors[0]
+        raise HandlerError(e.category or ErrorCategory.INTERNAL, e.code, e.message, e.hint)
 
     def to_dict(self) -> dict[str, Any]:
         return {

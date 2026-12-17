@@ -2,20 +2,36 @@
 
 - Modules register their handlers through a ModuleSpec; `register` refuses a spec that breaks
   a rule, and then registers nothing of it.
+- Params are built from the call into the handler's `params_cls` before `on_handle`.
+- A handler starts on its first call (`on_init`, once) and stops when the Dispatcher closes
+  (`on_shutdown`, newest first, also after an `on_init` that failed part way).
+- A refusal before a handler runs (an unknown operation, bad params) comes back as a failed
+  result and is not recorded: nothing ran.
+- Runs are recorded through the injected RunStore; a failing store never fails the run, it
+  adds a RUN_NOT_RECORDED warning.
+- An unexpected exception becomes UNEXPECTED_ERROR naming its type only: a driver's message
+  can hold a connection string or a bound value.
+- `dispatch` never raises a HandlerError: every failure is in the result.
 """
 
 from __future__ import annotations
 
+import dataclasses
+import logging
 import threading
 from collections.abc import Mapping
+from contextvars import ContextVar
 from typing import Any, Protocol
 
-from toft.contracts import ExecutionResult
+from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.config import ModuleConfig
-from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.params import GLOBAL_FLAG_NAMES, global_flag_clashes
-from toft.dispatch.handler import Handler, Tenant
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.ids import new_id
+from toft.core.params import GLOBAL_FLAG_NAMES, global_flag_clashes, parse, sanitize
+from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request, Tenant
 from toft.dispatch.module import ModuleSpec
+
+log = logging.getLogger("toft.dispatch")
 
 SAFETY_TIERS = ("S0", "S1", "S2")
 RUNS_IN = ("main", "runtime")
@@ -75,6 +91,12 @@ class Dispatcher:
         self._lock = threading.RLock()
         self._specs: dict[str, ModuleSpec] = {}
         self._ops: dict[str, type[Handler]] = {}
+        self._ready: dict[str, Handler] = {}
+        self._started: list[Handler] = []  # every handler whose init ran, in start order
+        self._failed: dict[str, Handler] = {}  # the last failed init of each operation
+        # the runs this thread is inside, outermost first: a child's parent is the last one
+        self._runs: ContextVar[tuple[str, ...]] = ContextVar(f"toft-runs-{id(self)}", default=())
+        self._closed = False
 
     # -- registry ---------------------------------------------------------------------
 
@@ -137,6 +159,256 @@ class Dispatcher:
         """The name of the module whose spec provides the executor, if any."""
         with self._lock:
             return next((s.name for s in self._specs.values() if s.executor is not None), None)
+
+    # -- dispatch ---------------------------------------------------------------------
+
+    def dispatch(
+        self, operation: str, /, value: Any = None, *, from_cli: bool = False, **raw: Any
+    ) -> ExecutionResult:
+        """Run `operation` with keyword params. `value` is in-process input (an Arrow table)
+        that is never recorded; `from_cli` takes text for numbers and yes/no. A top-level
+        call has no caller: only child dispatch (`HandlerContext.dispatch`) sets one, so no
+        caller can be forged from outside a handler."""
+        return self._dispatch(operation, value, None, None, from_cli, raw)
+
+    def _dispatch(
+        self,
+        operation: str,
+        value: Any,
+        caller: str | None,
+        parent_run_id: str | None,
+        from_cli: bool,
+        raw: dict[str, Any],
+    ) -> ExecutionResult:
+        run_id = new_id()
+        runs = self._runs.get()
+        try:
+            cls = self._preflight(operation)
+            params = parse(cls.params_cls, raw, from_cli=from_cli, caller=caller)
+        except HandlerError as exc:
+            return _failed(run_id, operation, exc)
+        request = Request(run_id, operation, params, value, caller, parent_run_id)
+        note = self._record(
+            "started",
+            run_id=run_id,
+            operation=operation,
+            module=cls.module,
+            safety_tier=cls.safety_tier,
+            caller=caller,
+            parent_run_id=parent_run_id,
+            environment=self.tenant.environment if self.tenant else None,
+            params=sanitize(params),
+        )
+        token = self._runs.set((*runs, run_id))
+        try:
+            result = _result(run_id, operation, self._outcome(cls, request))
+            note = self._finish(result) or note
+            if note:
+                result = dataclasses.replace(result, warnings=(*result.warnings, note))
+            return result
+        except BaseException as exc:  # Ctrl-C, SIGTERM: the run did not finish
+            self._record("cancelled", run_id, type(exc).__name__)
+            raise
+        finally:
+            self._runs.reset(token)
+
+    def _outcome(self, cls: type[Handler], request: Request) -> Outcome:
+        """What running the request gave, a failure included."""
+        try:
+            outcome = self._run(cls, request)
+            if not isinstance(outcome, Outcome):
+                raise TypeError("on_handle must return an Outcome")
+            return outcome
+        except HandlerError as exc:
+            return Outcome(Status.FAILED, errors=(Issue.from_error(exc),))
+        except Exception as exc:  # a bug in a handler: report the type only
+            return Outcome(
+                Status.FAILED, errors=(unexpected(exc, request.operation, request.run_id),)
+            )
+
+    def _run(self, cls: type[Handler], request: Request) -> Outcome:
+        return self._acquire(cls).handle(request)
+
+    def _check_open(self) -> None:
+        if self._closed:
+            raise _internal(
+                "DISPATCHER_CLOSED",
+                "this Dispatcher has been closed",
+                "Open a new session: toft.init().",
+            )
+
+    def _preflight(self, operation: str) -> type[Handler]:
+        """The handler class of `operation`, once nothing refuses the call before it runs."""
+        self._check_open()
+        cls = self._ops.get(operation)
+        if cls is None:
+            raise self._unknown(operation)
+        return cls
+
+    def _unknown(self, operation: str) -> HandlerError:
+        module = operation.split(".")[0]
+        names = sorted(self._ops)
+        ops = [n for n in names if n.split(".")[0] == module]
+        # within the module first, then over every full name (`echo` finds `a.echo`)
+        near = did_you_mean(operation, ops) or did_you_mean(operation, names)
+        modules = sorted({n.split(".")[0] for n in names} | set(self._specs))
+        listing = (
+            f"Operations in `{module}`: {', '.join(ops)}."
+            if ops
+            else f"Modules: {', '.join(modules) or '(none registered)'}."
+        )
+        return HandlerError(
+            ErrorCategory.NOT_FOUND,
+            "UNKNOWN_OPERATION",
+            f"unknown operation {operation!r}",
+            f"{near} {listing}".lstrip(),
+        )
+
+    def _acquire(self, cls: type[Handler]) -> Handler:
+        """The handler of `cls`, started on its first call. A failed init is retried on the
+        next call with a new handler, after the failed one is shut down."""
+        # One lock is held during on_init, so a slow init holds up other threads' calls.
+        with self._lock:
+            self._check_open()  # close() may have run since the preflight
+            handler = self._ready.get(cls.name)
+            if handler is not None:
+                return handler
+            failed = self._failed.pop(cls.name, None)
+            if failed is not None:
+                self._started.remove(failed)
+                _shutdown_quietly(failed)
+            config = self._configs.get(cls.module)
+            if config is None:
+                config = self._specs[cls.module].config_cls()
+            handler = cls()
+            self._started.append(handler)
+            try:
+                handler.init(HandlerContext(self.tenant, config, cls.module, self))
+            except HandlerError:
+                self._failed[cls.name] = handler
+                raise
+            except Exception as exc:  # its message may hold what it failed to open
+                self._failed[cls.name] = handler
+                raise _internal(
+                    "HANDLER_INIT_FAILED",
+                    f"{type(exc).__name__} while starting {cls.name}",
+                    "Check the module's config and drivers (toft doctor), then try again.",
+                ) from None
+            self._ready[cls.name] = handler
+            return handler
+
+    def _record(self, event: str, *args: Any, **kwargs: Any) -> Issue | None:
+        """Write one run event; a failure becomes a note on the result, never an error."""
+        try:
+            getattr(self._store, event)(*args, **kwargs)
+            return None
+        except Exception as exc:  # run history must never break the run itself
+            why = exc.code if isinstance(exc, HandlerError) else type(exc).__name__
+            log.warning("run history: %s failed (%s)", event, why)
+            hint = (
+                "Another toft process is writing the run history; later runs are recorded "
+                "once it is free (see them with: toft runs list)."
+                if why == "CATALOG_BUSY"
+                else "Check the free disk space and the permissions of the tenant's catalogs "
+                "folder; toft doctor checks the run history."
+            )
+            return Issue(
+                "RUN_NOT_RECORDED",
+                f"the operation ran, but its run history was not saved ({why})",
+                hint,
+            )
+
+    def _finish(self, result: ExecutionResult) -> Issue | None:
+        failed = self._record("finished", result)
+        if failed:  # once more: a short lock should not leave the run `running`
+            failed = self._record("finished", result)
+        return failed
+
+    # -- shutdown ---------------------------------------------------------------------
+
+    def close(self) -> list[Issue]:
+        """Shut down every started handler, newest first. Idempotent; returns problems."""
+        with self._lock:
+            self._closed = True
+            handlers, self._started = self._started[::-1], []
+            self._ready.clear()
+            self._failed.clear()
+        problems: list[Issue] = []
+        interrupted: BaseException | None = None
+        for h in handlers:
+            try:
+                h.shutdown()
+            except Exception as exc:
+                problems.append(
+                    Issue(
+                        "SHUTDOWN_FAILED",
+                        f"{h.name}: {type(exc).__name__} during shutdown",
+                        "Resources may still be open; restart the process if files stay locked.",
+                        ErrorCategory.INTERNAL,
+                    )
+                )
+            except BaseException as exc:  # Ctrl-C: still shut down the rest, then re-raise
+                interrupted = interrupted or exc
+        if interrupted is not None:
+            raise interrupted
+        return problems
+
+    def __enter__(self) -> Dispatcher:
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        for issue in self.close():
+            log.warning("%s: %s", issue.code, issue.message)
+
+
+def unexpected(exc: BaseException, operation: str, run_id: str) -> Issue:
+    """A bug's error, safe to keep: the exception's type only (a driver's message can hold a
+    connection string or a bound value)."""
+    return Issue(
+        "UNEXPECTED_ERROR",
+        f"{type(exc).__name__} in {operation}",
+        f"This is a bug in toft or its plugin; report it with run id {run_id}.",
+        ErrorCategory.INTERNAL,
+    )
+
+
+def _failed(run_id: str, operation: str, exc: HandlerError) -> ExecutionResult:
+    return ExecutionResult(
+        run_id=run_id, operation=operation, status=Status.FAILED, errors=(Issue.from_error(exc),)
+    )
+
+
+def _result(run_id: str, operation: str, o: Outcome) -> ExecutionResult:
+    errors = o.errors
+    if o.status is Status.FAILED and not errors:
+        errors = (
+            Issue(
+                "FAILED_WITHOUT_ERROR",
+                f"{operation} failed without saying why",
+                f"This is a bug in toft or its plugin; report it with run id {run_id}.",
+                ErrorCategory.INTERNAL,
+            ),
+        )
+    return ExecutionResult(
+        run_id=run_id,
+        operation=operation,
+        status=o.status,
+        report=o.report,
+        warnings=o.warnings,
+        errors=errors,
+        metrics=o.metrics,
+        classification=o.classification,
+        artifacts=o.artifacts,
+        value=o.value,
+    )
+
+
+def _shutdown_quietly(handler: Handler) -> None:
+    """Shut down a handler whose init failed, before its retry: nobody is left to tell."""
+    try:
+        handler.shutdown()
+    except Exception as exc:
+        log.warning("shutdown of failed %s: %s", handler.name, type(exc).__name__)
 
 
 def _check_handler(h: type[Handler], module: str) -> None:
