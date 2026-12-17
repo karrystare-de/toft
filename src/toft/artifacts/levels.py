@@ -18,7 +18,7 @@ from toft.artifacts.fields import invalid, name_key, shown
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.personal import PERSONAL, personal_read_only
 from toft.core.tenant import TenantContext, toft_home
-from toft.dispatch import Tenant
+from toft.dispatch import Level, Tenant
 
 PREFIX = "personal:"
 RUN = "run:"
@@ -27,6 +27,13 @@ RUN = "run:"
 def personal_part(ref: str) -> str | None:
     """What follows `personal:` in `ref`, or None when it names no personal artifact."""
     return ref[len(PREFIX) :] if ref.startswith(PREFIX) else None
+
+
+def as_seen(end: str, personal: bool) -> str:
+    """A link's end, kept in personal's catalog when `personal`, as a tenant names it: an
+    artifact's id with `personal:` before it; a run as it is."""
+    plain = not end.startswith((RUN, PREFIX))
+    return f"{PREFIX}{end}" if personal and plain else end
 
 
 @dataclass(frozen=True)
@@ -88,6 +95,23 @@ class Levels:
     def from_tenant(self) -> bool:
         """Whether the call runs in a tenant, from which `personal:` reaches personal."""
         return self.tenant.name != PERSONAL
+
+    def level_of(self, found: Found) -> Level:
+        """The level `found` belongs to: personal (read from a tenant, or in a personal
+        session), or tenant."""
+        return "personal" if found.personal or not self.from_tenant else "tenant"
+
+    def readable(self, level: Level | None = None) -> list[tuple[ArtifactCatalog, bool]]:
+        """Each catalog a call reads (of `level`, or of both), that exists yet, with whether
+        it is personal's read from a tenant: the call's own level's, then, from a tenant,
+        personal's. A personal session's is its own: no tenant is ever opened."""
+        own: Level = "tenant" if self.from_tenant else "personal"
+        found = [(self.own, False)] if self.own is not None and level in (None, own) else []
+        if self.from_tenant and level in (None, "personal"):
+            personal = self.personal()
+            if personal is not None:
+                found.append((personal, True))
+        return found
 
     def personal(self) -> ArtifactCatalog | None:
         """Personal's catalog, read-only (None when it has none yet); its own at personal."""

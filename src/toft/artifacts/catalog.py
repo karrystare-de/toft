@@ -1,7 +1,7 @@
 """The artifacts catalog (`catalogs/artifacts.sqlite`): one row per artifact, the typed links
-between artifacts (and from an artifact to a run or a personal artifact), and the saved views,
-pins and recent artifacts of the level it belongs to. Every statement on its tables is a
-method here.
+between artifacts (and from an artifact to a run or a personal artifact), the saved views,
+pins and recent artifacts of the level it belongs to, and the search index over the
+artifacts' names, descriptions and tags. Every statement on its tables is a method here.
 
 A name is kept in NFC, and compared by `name_key` (its NFC form, casefolded): `Report` and
 `report` are one name, unique per type among active artifacts."""
@@ -36,6 +36,27 @@ STAGES: tuple[str, ...] = get_args(Stage)
 LINK_TYPES: tuple[str, ...] = get_args(LinkType)
 OWNER = "owner"  # a link's `written_by` when the owner wrote it, not a module
 MAIN = "main"  # `made_in` for what was made in main, not in a project
+
+# The search index (migration 2) is an FTS5 table of each artifact's name, description, tags
+# (as text: `a, b/c`, JSON's escapes read) and name_key, under the artifact's rowid, kept in
+# step by triggers: every write to a row writes the index in the same statement, so no crash
+# can fall between the two. It keeps its own copy of the text (an external-content table
+# would read the tags through json_each, which FTS5 may not run), so a snippet needs nothing
+# else. name_key is indexed too, so a name matches casefolded (STRASSE finds Straße), as
+# `find` compares names; unicode61 folds a description's or tag's case letter by letter, so
+# there ß and ss stay apart. Only a VACUUM could renumber the rowids, and toft never runs one
+# on a catalog.
+_TAGS = "(SELECT group_concat(value, ', ') FROM json_each({0}.tags))"
+# How much a match counts in each indexed column (bm25), in the index's order: the name most,
+# then a tag, then the description. name_key counts as the name, as each name is in both.
+WEIGHTS = {"name": 4.0, "description": 1.0, "tags": 2.0, "name_key": 4.0}
+_INDEXED = ", ".join(WEIGHTS)
+
+
+def _indexed(row: str) -> str:
+    """The indexed values of `row` (`new`, `old`, or a table), in `_INDEXED`'s order."""
+    return f"{row}.name, {row}.description, {_TAGS.format(row)}, {row}.name_key"
+
 
 MIGRATIONS = (
     f"""
@@ -90,22 +111,49 @@ MIGRATIONS = (
     CREATE UNIQUE INDEX views_name ON views (name) WHERE kind = 'view';
     CREATE UNIQUE INDEX views_artifact ON views (kind, artifact) WHERE kind != 'view'
     """,
+    # 2: an artifact's kind (a document's note or design), and the search index
+    f"""
+    ALTER TABLE artifacts ADD COLUMN kind TEXT;
+    CREATE VIRTUAL TABLE artifacts_search USING fts5(
+        {_INDEXED}, tokenize = 'unicode61 remove_diacritics 2'
+    );
+    CREATE TRIGGER artifacts_search_add AFTER INSERT ON artifacts BEGIN
+        INSERT INTO artifacts_search (rowid, {_INDEXED}) VALUES (new.rowid, {_indexed("new")});
+    END;
+    CREATE TRIGGER artifacts_search_drop AFTER DELETE ON artifacts BEGIN
+        DELETE FROM artifacts_search WHERE rowid = old.rowid;
+    END;
+    CREATE TRIGGER artifacts_search_change
+        AFTER UPDATE OF name, name_key, description, tags ON artifacts BEGIN
+        DELETE FROM artifacts_search WHERE rowid = old.rowid;
+        INSERT INTO artifacts_search (rowid, {_INDEXED}) VALUES (new.rowid, {_indexed("new")});
+    END;
+    INSERT INTO artifacts_search (rowid, {_INDEXED})
+        SELECT rowid, {_indexed("artifacts")} FROM artifacts
+    """,
 )
 
 
+def stamp(moment: datetime) -> str:
+    """A time as a row records it: in UTC, to the millisecond, so times compare as text."""
+    return moment.astimezone(UTC).isoformat(timespec="milliseconds")
+
+
 def now() -> str:
-    """The time a row records, in UTC, to the millisecond: `find` sorts on it."""
-    return datetime.now(UTC).isoformat(timespec="milliseconds")
+    """The time a row records now: `find` sorts on it."""
+    return stamp(datetime.now(UTC))
 
 
 @dataclass(frozen=True)
 class ArtifactRow:
     """An artifact, as its row holds it: `tags` read from their JSON, `unsorted` as yes/no.
+    `kind` is what its module calls it within its type (a document's `design`), if anything;
     `made_in` is `main` or the id of the project it was made in; `prior_stage` is the stage
     it had before it was archived, where leaving `archived` returns it."""
 
     id: str
     type: str
+    kind: str | None
     module: str
     name: str
     name_key: str
@@ -189,6 +237,25 @@ class Filter:
 _SELECT = f"SELECT {', '.join(COLUMNS)} FROM artifacts"
 _NEWEST = "ORDER BY updated_at DESC, id DESC"
 
+# What a search hit's text marks: the start and the end of a matched word, and text cut out.
+# The marks are control characters, which no name or tag holds, so a caller tells a match
+# from the text (a description given them shows them as marks).
+MATCH_START, MATCH_END, CUT = "\x02", "\x03", "\u2026"
+SNIPPET_WORDS = 12  # a snippet holds about this many words around the match
+
+
+@dataclass(frozen=True)
+class SearchHit:
+    """An artifact a search matched: its row, its rank (lower is better), and its name,
+    description and tags with each matched word marked (`MATCH_START`, `MATCH_END`); the
+    description and the tags cut to about `SNIPPET_WORDS` words around the match (`CUT`)."""
+
+    row: ArtifactRow
+    rank: float
+    name: str
+    description: str | None
+    tags: str | None
+
 
 class ArtifactCatalog(Catalog):
     NAME = "artifacts"
@@ -231,6 +298,33 @@ class ArtifactCatalog(Catalog):
             (f.type, f.type, f.name_key, f.name_key, f.status, f.status, f.stage, f.stage,
              unsorted, unsorted),
         )  # fmt: skip
+
+    def matching(self, query: str) -> list[SearchHit]:
+        """The artifacts an FTS5 `query` matches, the best first (then the newest change)."""
+        weights = ", ".join(str(w) for w in WEIGHTS.values())
+        marks = (MATCH_START, MATCH_END)
+        cut = (*marks, CUT, SNIPPET_WORDS)
+        rows = self.query(
+            f"SELECT {', '.join(f'a.{c}' for c in COLUMNS)}, "
+            f"bm25(artifacts_search, {weights}) AS search_rank, "
+            "highlight(artifacts_search, 0, ?, ?) AS search_name, "
+            "snippet(artifacts_search, 1, ?, ?, ?, ?) AS search_description, "
+            "snippet(artifacts_search, 2, ?, ?, ?, ?) AS search_tags "
+            "FROM artifacts_search JOIN artifacts AS a ON a.rowid = artifacts_search.rowid "
+            "WHERE artifacts_search MATCH ? "
+            "ORDER BY search_rank, a.updated_at DESC, a.id DESC",
+            (*marks, *cut, *cut, query),
+        )
+        return [
+            SearchHit(
+                ArtifactRow(**{c: r[c] for c in COLUMNS}),
+                r["search_rank"],
+                r["search_name"],
+                r["search_description"],
+                r["search_tags"],
+            )
+            for r in rows
+        ]
 
     def of_module(self, module: str) -> list[ArtifactRow]:
         return self._rows("module = ?", (module,))

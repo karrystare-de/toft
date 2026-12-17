@@ -17,7 +17,7 @@ from toft.artifacts.catalog import (
     LinkRow,
     Stage,
 )
-from toft.artifacts.levels import PREFIX, RUN, Found, Levels
+from toft.artifacts.levels import RUN, Found, Levels, as_seen
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Request
@@ -299,16 +299,11 @@ def edges(levels: Levels, ref: str, direction: str) -> list[tuple[str, LinkRow, 
     at = levels.where(ref)
     if at.catalog is None:
         return []
-
-    def other(end: str) -> str:  # personal's own ids, as the tenant names them
-        plain = not end.startswith((RUN, PREFIX))
-        return f"{PREFIX}{end}" if at.personal and plain else end
-
     found: list[tuple[str, LinkRow, str]] = []
     if direction in ("out", "both"):
-        found += [("->", x, other(x.target)) for x in at.catalog.links_from(at.key)]
+        found += [("->", x, as_seen(x.target, at.personal)) for x in at.catalog.links_from(at.key)]
     if direction in ("in", "both"):
-        found += [("<-", x, other(x.source_id)) for x in at.catalog.links_to(at.key)]
+        found += [("<-", x, as_seen(x.source_id, at.personal)) for x in at.catalog.links_to(at.key)]
         if at.personal and levels.own is not None:  # the tenant's own links to it
             found += [("<-", x, x.source_id) for x in levels.own.links_to(ref)]
     return found

@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from toft.core.ages import parse_age
+from toft.core.ages import parse_age, parse_moment
 from toft.core.errors import ErrorCategory, HandlerError
 
 
@@ -42,3 +42,27 @@ def test_the_refusal_never_echoes_what_was_given():
     with pytest.raises(HandlerError) as e:
         parse_age("s3cret", "since")
     assert "s3cret" not in e.value.message + e.value.hint
+
+
+# -- a moment: an age back from now, or a time ------------------------------------------------
+
+
+def test_a_moment_is_an_age_back_from_now_or_an_iso_time():
+    before = datetime.now(UTC)
+    moment = parse_moment("2d", "since")
+    assert before - timedelta(days=2, seconds=5) < moment <= datetime.now(UTC) - timedelta(days=2)
+    assert parse_moment("2026-12-01T09:30+00:00", "before") == datetime(
+        2026, 12, 1, 9, 30, tzinfo=UTC
+    )
+    local = parse_moment("2026-12-01", "since")  # no zone: local time
+    assert local == datetime(2026, 12, 1).astimezone()
+    assert moment.tzinfo is not None and local.tzinfo is not None
+
+
+@pytest.mark.parametrize("text", ["", "  ", "yesterday", "2026-13-45", "s3cret", "1 d"])
+def test_anything_else_is_no_moment(text):
+    with pytest.raises(HandlerError) as e:
+        parse_moment(text, "before")
+    assert e.value.code == "INVALID_PARAMS"
+    assert "`before`" in e.value.message and "2d" in e.value.hint and "2026-12-01" in e.value.hint
+    assert text.strip() == "" or text not in e.value.message + e.value.hint

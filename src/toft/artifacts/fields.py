@@ -20,6 +20,7 @@ from toft.core.redact import Scrubber, is_secret_name
 
 NAME_MAX = 200
 TAG_MAX = 100
+KIND_MAX = 50
 DESCRIPTION_MAX = 2000
 SHOWN_MAX = 100  # a reference a message repeats is at most this long
 SECRET_MIN = 8  # a value after a secret's name shorter than this is no secret
@@ -105,6 +106,11 @@ def name(value: str) -> str:
 def name_key(value: str) -> str:
     """What a name is compared by: in NFC and casefolded (`Straße` is `STRASSE`)."""
     return unicodedata.normalize("NFC", unicodedata.normalize("NFC", value).strip().casefold())
+
+
+def kind(value: str | None) -> str | None:
+    """A kind, as its module names it within a type (a document's `design`), or None."""
+    return None if value is None else one_line(value, "kind", KIND_MAX)
 
 
 def description(value: str | None) -> str | None:

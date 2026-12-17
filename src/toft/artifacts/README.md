@@ -4,7 +4,8 @@ An **artifact** is something a module made and keeps: a scope, a project, a lake
 the other modules come, a query, a notebook, a document. Each module keeps the artifact
 itself; this module, `artifacts`, keeps one catalog of them per level
 (`TOFT_HOME/tenants/<tenant>/catalogs/artifacts.sqlite`, and personal's own), so you can find,
-tag, describe and link them in one place, and name the last one with `@last`.
+tag, describe, search and link them in one place, draw how they connect, and name the last
+one with `@last`.
 
 ```sh
 toft --tenant acme storage create work/q3 --purpose "Q3 numbers"   # a scope: an artifact
@@ -15,6 +16,8 @@ toft --tenant acme artifacts get work/q3
 toft --tenant acme storage create work/q4
 toft --tenant acme artifacts link work/q4 derived_from work/q3
 toft --tenant acme artifacts related work/q3
+toft --tenant acme artifacts search "q3 numbers"                    # best match first
+toft --tenant acme artifacts graph work/q3 --depth 2                # its neighbourhood
 toft --tenant acme artifacts doctor
 ```
 
@@ -23,6 +26,7 @@ import toft
 
 s = toft.init(tenant="acme")
 print(s.artifacts.find(tags=["finance"]))  # a table in a notebook; .to_arrow() too
+print(s.artifacts.search(text="numbers", type="scope"))  # each with its snippet
 q3 = s.artifacts.get(id="work/q3")
 print(q3.id, q3.stage, q3.tags)
 s.artifacts.link(source="work/q4", type="derived_from", target=q3.id)  # linked once only
@@ -30,7 +34,7 @@ s.close()
 ```
 
 Every command takes `--json`, and the shell completes artifact names (Tab after
-`toft artifacts get`), artifact types (after `--type`) and link types.
+`toft artifacts get`), artifact types (after `--type`), stages, levels and link types.
 
 ## What an artifact holds
 
@@ -38,6 +42,7 @@ Every command takes `--json`, and the shell completes artifact names (Tab after
 |---|---|
 | `id` | A ULID. A scope's artifact has its scope's id. |
 | `type` | One of the types its module declares (`ModuleSpec.artifact_types`); `toft artifacts types` lists them. Storage's are `scope`, `project` and `lake`. |
+| `kind` | What its module calls it within its type, if anything: a document's `note` or `design`. Only its module sets it, when it registers it. |
 | `module` | The module that registered it: its owner. |
 | `name` | Unique per type among active artifacts, in any case and Unicode form: kept in NFC and compared casefolded, so `Report` and `report` are one name, and so are `Straße` and `STRASSE`. An archived one frees its name. |
 | `made_in` | `main`, or the project scope it was made in: kept by the project's id and shown by its name now, so renaming the project never leaves it stale. |
@@ -95,6 +100,50 @@ touches nothing, so it never moves `@last`. Each tenant has its own. `recent --o
 show them that way. From a tenant they are read-only (`PERSONAL_READ_ONLY`): change them in a
 personal session. A personal session reads no tenant's artifacts.
 
+## Searching
+
+`search TEXT` finds artifacts by the words of their name, description and tags, the best
+match first: a word in the name counts most, then one in a tag, then one in the
+description. Every word must match, in any case and with or without its accents (`cafe`
+finds `Café`). Each result has its id, type, name, level, status and a **snippet**: the part
+of the description (or else the tags, or else the name) that holds the words, each matched
+word between `**`, cut with `…` around them.
+
+```sh
+toft --tenant acme artifacts search "q3 numbers"
+toft --tenant acme artifacts search numbers --type scope --tags finance
+toft --tenant acme artifacts search numbers --stage researching --since 7d
+toft --tenant acme artifacts search numbers --since 2026-12-01 --date created
+toft --tenant acme artifacts search numbers --level personal --limit 5
+```
+
+| Filter | Keeps |
+|---|---|
+| `--type TYPE` | That type (`toft artifacts types`); another is `INVALID_PARAMS` with the closest. |
+| `--kind KIND` | That kind, in any case. |
+| `--tags TAG ...` | Those with every tag given, in any case; a nested tag counts for its parent, so `--tags oracle` keeps `oracle/performance`. |
+| `--level tenant\|personal` | One level. From a tenant both are searched; from personal, only personal. |
+| `--stage STAGE` | That stage; another is `INVALID_PARAMS` with the closest. |
+| `--since`, `--before` | Those changed since or before an age (`2d`, `12h`) or a time (`2026-12-01`, `2026-12-01T09:30`, local unless it names a zone); with `--date created`, made since or before. |
+
+Filters combine, and every status is searched (the result says which). `--limit` keeps the
+first 20 unless you say otherwise. Empty text is `INVALID_PARAMS`, with an example.
+
+The text is only ever words. Each one is searched as it is, so FTS5's own syntax (`"`, `*`,
+`-`, `NEAR`, `AND`, `name:`) is plain text and never a syntax error: `-draft` finds `draft`,
+`NEAR` finds the word near. A name matches in any case and Unicode form, as names compare:
+`STRASSE` finds an artifact named `Straße`. In a description or a tag, case is folded one
+letter at a time (SQLite's `unicode61` tokenizer), so there `STRASSE` does not find `Straße`.
+
+The index lives in the catalog beside the rows, and each change to an artifact rewrites its
+entry in the same statement, so the two never disagree. A catalog made before search came
+gains the index, built from its rows, the first time its own level opens it; until a personal
+session has opened personal's, a tenant's search stops with `CATALOG_OUTDATED`, whose hint
+says so. Search is a read
+(S0): it works in an archived tenant and on personal from a tenant, and moves no `@last`.
+Run history keeps the search text and the tags filter as their length only, and never a
+snippet.
+
 ## Links
 
 `link SOURCE TYPE TARGET` says how one artifact relates to another, to a run
@@ -126,6 +175,32 @@ links both ways (`--direction out|in`, `--depth 1-5`), each with its link id, wh
 one (`LINK_NOT_FOUND`). `set_status ID superseded --superseded-by NEW` and the `supersedes`
 link are one: each sets the other, `set_status ID active` drops the link, and unlinking it
 makes the artifact it superseded active again.
+
+## The graph
+
+`graph` gives the **nodes** (id, type, kind, name, level, stage, status) and **links** (id,
+source, type, target, written_by) that a picture of the work draws: the console's graph
+reads it. With no artifact, it is every artifact of the level the filters keep (the same
+filters as search, every status), and the links between them. With an artifact, it is that
+artifact (first) and its neighbours in both directions, `--depth` steps out (1 to 5); the
+filters narrow the neighbours shown, never the one asked for.
+
+```sh
+toft --tenant acme artifacts graph                          # the whole level
+toft --tenant acme artifacts graph --type scope --tags finance
+toft --tenant acme artifacts graph work/q3 --depth 2 --json
+```
+
+```python
+g = s.artifacts.graph(id="work/q3", depth=2)
+print(len(g.nodes), len(g.links))  # g.to_arrow() is one row: the nodes and the links
+```
+
+A run is never a node: a link to one keeps `run:RUN_ID` as its target. A link whose target
+artifact is gone is left out (`toft artifacts doctor` lists it). From a tenant, personal's
+artifacts and links are in the graph too, read-only, their ids and names after `personal:`
+(`personal:<id>`, and a personal link's id too); from personal, no tenant is ever read.
+More nodes than `--limit` (500) keeps are cut, with the warning `GRAPH_CUT`.
 
 ## Stages
 
@@ -200,3 +275,5 @@ archived tenant (`TENANT_ARCHIVED`) and on personal read from a tenant
 | `VIEW_NOT_FOUND` | `views delete` or `unpin` of what is not there. |
 | `PERSONAL_READ_ONLY`, `TENANT_ARCHIVED` | A change to personal from a tenant, or in an archived tenant. |
 | `INVALID_PARAMS` | A type, stage, status, tag, column or filter it does not take; the hint has the closest. A name, tag or description with a character that shows nothing (a zero-width space). |
+| `GRAPH_CUT` | A warning: `graph` found more artifacts than `--limit` keeps. |
+| `CATALOG_OUTDATED` | Search or the graph from a tenant, while personal's catalog still waits for a personal session to bring it up to date. |
