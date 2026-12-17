@@ -132,11 +132,13 @@ def test_a_tenant_lists_only_its_own_sessions(create):
     ok(session(home, "acme").session_call("sessions.open", notebook="acme-secret.ipynb"))
     beta = session(home, "beta", token="01JSESSI0N0000000000000002")
     assert ok(beta.dispatch("sessions.list"))["sessions"] == []
-    assert (
-        not (home / "tenants" / "beta" / "catalogs" / "sessions.sqlite")
-        .read_bytes()
-        .count(b"acme-secret")
-    )
+    # a read makes no catalog: beta holds no file acme's row could be in
+    path = home / "tenants" / "beta" / "catalogs" / "sessions.sqlite"
+    assert not path.exists()
+    ok(beta.session_call("sessions.open"))
+    listed = ok(beta.dispatch("sessions.list"))["sessions"]
+    assert [s["token"] for s in listed] == ["01JSESSI0N0000000000000002"]
+    assert b"acme-secret" not in path.read_bytes()
 
 
 def test_the_bookkeeping_runs_in_an_archived_tenant(create):

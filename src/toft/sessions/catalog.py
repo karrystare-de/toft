@@ -6,8 +6,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from typing import Self
 
-from toft.core.catalog import Catalog
+from toft.core.catalog import Catalog, CatalogPaths
 
 # A session expires after this long without a call (the design, "Sessions": owner).
 IDLE = timedelta(hours=12)
@@ -71,6 +72,13 @@ class SessionsCatalog(Catalog):
         "token, tenant, environment, notebook, pid, opened_at, last_call_at, expires_at, "
         "status, closed_at"
     )
+
+    @classmethod
+    def existing(cls, tenant: CatalogPaths) -> Self | None:
+        """The tenant's sessions catalog, or None when it has none yet: reading makes
+        nothing, so a read of personal from a tenant session leaves personal as it was."""
+        catalog = cls.for_tenant(tenant)
+        return catalog if catalog.path.exists() else None
 
     def record(self, token: str) -> SessionRecord | None:
         return self.one(

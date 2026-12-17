@@ -108,8 +108,12 @@ class ListSessions(Handler):
     safety_tier = "S0"
 
     def on_handle(self, request: Request) -> Outcome:
-        with SessionsCatalog.for_tenant(self.context.tenant) as catalog:
-            records = catalog.open_sessions()
+        catalog = SessionsCatalog.existing(self.context.tenant)
+        if catalog is None:
+            records = []
+        else:
+            with catalog:
+                records = catalog.open_sessions()
         moment, mine = now(), self.context.dispatcher.session_id
         return Outcome(
             report={
