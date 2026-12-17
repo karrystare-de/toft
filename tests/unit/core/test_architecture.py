@@ -96,6 +96,14 @@ def test_a_file_that_does_not_parse_is_a_violation(tmp_path):
     assert v.startswith("src/toft/a/x.py:2: does not parse")
 
 
+def test_a_file_with_a_byte_order_mark_is_read_as_python_reads_it(tmp_path):
+    path = tmp_path / "src" / "toft" / "a" / "x.py"
+    path.parent.mkdir(parents=True)
+    path.write_bytes("\ufefffrom toft.b import c\n".encode())
+    (v,) = _check(tmp_path)
+    assert v.startswith("src/toft/a/x.py:1: imports toft.b")
+
+
 # -- cross-module imports --------------------------------------------------------------------
 
 

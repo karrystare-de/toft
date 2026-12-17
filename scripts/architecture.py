@@ -231,7 +231,7 @@ def violations(source: Source, tree: ast.AST, top_level: frozenset[str]) -> list
     """`<line>: <what> (fix: <how>)` for each import of `source` that breaks a rule."""
     found: list[tuple[int, str]] = []
     for imp in imports(tree, source.package):
-        if not imp.target:
+        if imp.relative:
             fix = f"a relative import climbs out of {source.package[0]}; import it absolutely"
             found.append((imp.line, f"imports {imp.relative} (fix: {fix})"))
         elif imp.target.split(".")[0] in DRIVERS:
@@ -251,7 +251,8 @@ def check(repo: Path) -> list[str]:
     out: list[str] = []
     for source in sources(repo):
         try:
-            tree = ast.parse(source.path.read_text(encoding="utf-8"), filename=source.shown)
+            # bytes: Python reads the file's encoding (a BOM, a coding line) as when it runs it
+            tree = ast.parse(source.path.read_bytes(), filename=source.shown)
         except SyntaxError as exc:
             out.append(f"{source.shown}:{exc.lineno}: does not parse (fix: {exc.msg})")
             continue

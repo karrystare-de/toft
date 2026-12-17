@@ -29,19 +29,37 @@ toft needs [uv](https://docs.astral.sh/uv/); uv brings Python 3.12 if it is miss
 uv sync --all-packages --all-extras    # install main, every plugin and the dev tools
 uv run toft --version                  # prints toft's version
 uv run ruff check . && uv run ruff format --check .
+uv run python scripts/architecture.py                 # the import boundary (AGENTS.md)
+uv run python scripts/gen_plugin_readmes.py --check   # every plugin's README is current
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal
 ```
 
+While you work, run only the tests your change can affect:
+
+```sh
+sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
+  uv run pytest -m "not integration and not e2e" -n logical --dist worksteal $sel
+```
+
+- `scripts/affected_tests.py` compares your branch, with its uncommitted and untracked files,
+  with where it left `main`, and prints the test folders to run: a module's own tests, every
+  test for a change to a core package, nothing for a change to the docs only.
+- `scripts/architecture.py` prints one line for each import that breaks the boundary, with
+  its fix.
+- `scripts/gen_plugin_readmes.py` rewrites each plugin's README above its notes markers from
+  the plugin's files; `--check` names each README that is out of date and changes nothing.
 - `ruff format` also formats the Python blocks in Markdown files such as this one.
 - pytest refuses a marker the project hasn't declared. The markers are `integration` (needs a
   disposable database or an installed driver), `e2e` (builds a real runtime), and the engine
   markers `oracle`, `postgres` and `sftp`.
 - Every test gets its own temporary `TOFT_HOME`, and `TOFT_TENANT` is unset, so a test never
   touches your own `TOFT_HOME` and no test sees another's state.
-- CI runs the same lint and tests on Linux, macOS and Windows for every pull request. For a
-  change that touches only the toolkit, those steps skip (`.github/scripts/ci_changes.py`
-  decides); the toolkit's own workflow (`.github/workflows/toolkit.yml`) lints, tests and
-  bundles it on Linux and Windows. The toolkit's checks: `toolkit/README.md`.
+- CI runs the same lint, checks and tests on Linux, macOS and Windows for every pull request,
+  and a `light main` job that installs main with no plugin extras and imports every plugin
+  with the drivers refused. For a change that touches only the toolkit, those steps skip
+  (`.github/scripts/ci_changes.py` decides); the toolkit's own workflow
+  (`.github/workflows/toolkit.yml`) lints, tests and bundles it on Linux and Windows. The
+  toolkit's checks: `toolkit/README.md`.
 
 ## Read
 

@@ -31,11 +31,14 @@ plugins/<name>/
 
 Everything outside `types/` is the light part. It imports with only `toft` installed, because
 main imports every plugin's `MODULE`, `cli` and `facade` to build the CLI, completion and help.
-Never import a driver there.
+Never import a driver there. `tests/unit/core/test_light_main.py` imports every plugin's light
+part with the drivers refused; CI runs it in its `light main` job, where main is installed
+with no plugin extras.
 
 - A plugin imports only itself, `toft.core.*`, `toft.dispatch` and `toft.contracts`. It
   reaches another module through child dispatch, `self.context.dispatch(...)` (see
-  [the dispatch README](../src/toft/dispatch/README.md)).
+  [the dispatch README](../src/toft/dispatch/README.md)). The import rules here are checked
+  by `uv run python scripts/architecture.py`, which CI runs on every pull request.
 - Drivers (`oracledb`, `psycopg`, `paramiko`, `exchangelib`, `deltalake`, `duckdb`) are
   imported only in `types/<engine>/`, lazily: inside `on_init` or `on_handle`, never at the
   top of a module. `deltalake` and `duckdb` belong to the `dataset` and `pipeline` plugins
@@ -48,6 +51,19 @@ Never import a driver there.
   `pyproject.toml`'s `main` extra, its `[tool.uv.sources]` (`{ workspace = true }`), and
   `toft.modules.FIRST_PARTY`. `toft.modules.MODULES` imports `toft_<name>` when it is first
   read, never when `toft.modules` is imported.
+
+## The README
+
+A plugin's README is generated above its notes markers from `[tool.toft]` (title, summary,
+module, tags and features) and its `MODULE`'s operations, in a table of each operation's
+name, where it runs, its tier and its help (the first line of the handler's docstring). Write
+your own text between the notes markers at the end; it is kept. After you change
+`pyproject.toml` or an operation, regenerate it:
+
+```sh
+uv run python scripts/gen_plugin_readmes.py           # rewrite the READMEs that differ
+uv run python scripts/gen_plugin_readmes.py --check   # name them and change nothing (CI)
+```
 
 ## Features
 

@@ -9,7 +9,7 @@ CI fails when one is out of date.
 
 **Blocked by:** 04 The Dispatcher and the handler lifecycle
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Import boundary", "Tests", "Rules every plugin follows"
 
@@ -20,34 +20,34 @@ CI fails when one is out of date.
 
 ## Acceptance criteria
 
-- [ ] `uv run python scripts/architecture.py` exits 0 on the real tree, and a unit test runs
+- [x] `uv run python scripts/architecture.py` exits 0 on the real tree, and a unit test runs
       it; on a tree with violations it exits non-zero and prints one line per violation,
       naming the file and the import.
-- [ ] A cross-module import fails: in a fixture tree, module `a` importing `toft.b`, or plugin
+- [x] A cross-module import fails: in a fixture tree, module `a` importing `toft.b`, or plugin
       `toft_a` importing `toft_b`, gives one violation naming both. Imports of `toft.core.*`,
       `toft.dispatch` and `toft.contracts` pass.
-- [ ] A driver outside its engine fails: `oracledb`, `psycopg`, `paramiko`, `exchangelib`,
+- [x] A driver outside its engine fails: `oracledb`, `psycopg`, `paramiko`, `exchangelib`,
       `keyring`, `deltalake` or `duckdb` imported outside `<module>/types/<engine>/` (a
       plugin's `toft_<name>/types/<engine>/`); `keyring` anywhere but the vault's engine; and
       `deltalake` or `duckdb` outside `dataset` and `pipeline`.
-- [ ] `toft.cli`, `toft.api`, `toft.session`, `toft.console` and `toft.modules` importing
+- [x] `toft.cli`, `toft.api`, `toft.session`, `toft.console` and `toft.modules` importing
       anything of a module or plugin but its `cli`, its `facade` or its `MODULE` is a
       violation.
-- [ ] With an import hook that refuses every driver name, every plugin's `MODULE` under
+- [x] With an import hook that refuses every driver name, every plugin's `MODULE` under
       `plugins/` imports; a CI job installs main with no plugin extras and runs that test.
-- [ ] `affected(changed)` selects: a file under a module's source or its unit tests, that
+- [x] `affected(changed)` selects: a file under a module's source or its unit tests, that
       module's test folder; `plugins/<name>/...`, `plugins/<name>/tests`; a change to
       `core`, `dispatch` or `contracts`, every unit test and every plugin's tests; a change to
       `runtimes` or `storage`, the end-to-end tests too; `pyproject.toml`, `uv.lock` or the
       root `conftest.py`, everything; docs only, nothing. Each rule has a unit test.
-- [ ] `uv run python scripts/affected_tests.py` diffs against the branch's base,
+- [x] `uv run python scripts/affected_tests.py` diffs against the branch's base,
       includes untracked files, and prints the selection space-separated, or nothing when it is empty.
-- [ ] `uv run python scripts/gen_plugin_readmes.py` writes each plugin's README above the notes
+- [x] `uv run python scripts/gen_plugin_readmes.py` writes each plugin's README above the notes
       markers from `[tool.toft]` (title, summary, tags, features) and its `MODULE`'s
       operations, in a table with the columns operation, runs in, tier and help, and keeps the
       text below the markers. `--check` exits non-zero naming the plugin whose README is out of
       date (a test edits the echo plugin's README).
-- [ ] CI runs `architecture.py`, `gen_plugin_readmes.py --check` and the no-driver job for
+- [x] CI runs `architecture.py`, `gen_plugin_readmes.py --check` and the no-driver job for
       every pull request.
-- [ ] `AGENTS.md` and `README.md` show how to run the affected tests and both scripts; the echo
+- [x] `AGENTS.md` and `README.md` show how to run the affected tests and both scripts; the echo
       plugin's README is generated; ticket 05 is `Status: done`, criteria ticked.

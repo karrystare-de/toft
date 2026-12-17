@@ -99,14 +99,18 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
 - A module or plugin imports only itself, `toft.core.*`, `toft.dispatch` and
   `toft.contracts`. Another module is reached through child dispatch (`context.dispatch`),
   never by import. A plugin's light part (everything outside `types/`) imports with only
-  `toft` installed.
+  `toft` installed (`tests/unit/core/test_light_main.py`, which CI runs with no plugin extras).
 - Drivers (`oracledb psycopg paramiko exchangelib keyring deltalake duckdb`) are imported only
   in `<module>/types/<engine>/` (in a plugin: `plugins/<name>/src/toft_<name>/types/<engine>/`).
   `keyring` only in `vault`; `deltalake` and `duckdb` only in `dataset` and `pipeline`. Import
   drivers lazily.
-- `toft.cli`, `toft.api` and `toft.console` import only each module's `cli` and `facade`
-  submodules and `MODULE` (a plugin's too, through `toft.modules`).
+- `toft.core` imports only `toft.core.*`; `toft.dispatch` and `toft.contracts` import only
+  the core packages.
+- The roots, `toft.cli`, `toft.api`, `toft.session`, `toft.console`, `toft.modules` and the
+  `toft` package itself, import only each module's `cli` and `facade` submodules and `MODULE`
+  (a plugin's too).
 - The checker is `scripts/architecture.py`; run it with `uv run python scripts/architecture.py`.
+  It prints each violation with its fix, and CI runs it on every pull request.
 
 ## Quality of life is a requirement
 
@@ -169,9 +173,10 @@ QoL as a finding.**
 - Never skip, delete, loosen or `xfail` a test to get green. Fix the cause.
 - **Run only the tests your change can affect.** A change inside one module runs that
   module's tests; inside a plugin, that plugin's tests; to a core package, every unit test and
-  every plugin's tests; to tests only, the tests you changed.
-  `uv run python scripts/affected_tests.py` prints this selection once it exists. CI runs the
-  full suite on every pull request.
+  every plugin's tests; to `runtimes` or `storage`, the end-to-end tests too; to
+  `pyproject.toml`, `uv.lock` or the root `conftest.py`, everything; to tests only, the tests
+  you changed. `uv run python scripts/affected_tests.py` prints this selection (see Checks).
+  CI runs the full suite on every pull request.
 - Larger runs go in parallel with pytest-xdist: `-n logical --dist worksteal`. Each test has
   its own `tmp_path` and `TOFT_HOME`, so a test must not rely on another test's files or on a
   fixed port.
@@ -254,7 +259,10 @@ QoL as a finding.**
 ```sh
 uv sync --all-packages --all-extras                                            # main plus every plugin
 uv run ruff check . && uv run ruff format --check .
-uv run pytest -m "not integration and not e2e" -n logical --dist worksteal     # the unit tests
+uv run python scripts/architecture.py && uv run python scripts/gen_plugin_readmes.py --check
+sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
+  uv run pytest -m "not integration and not e2e" -n logical --dist worksteal $sel  # while you work
+uv run pytest -m "not integration and not e2e" -n logical --dist worksteal     # every unit test
 uv run toft --version
 # toolkit changes, from toolkit/ (all its tests, or only the kits you changed):
 uv sync --locked
@@ -265,5 +273,4 @@ uv run pytest -m "not integration" -n logical --dist worksteal
 uv run pytest -m "not integration" -n logical --dist worksteal tests/test_kit_contract.py tools/<name>/tests
 ```
 
-Tickets add their commands here as they build them: the architecture checker, affected tests
-and plugin READMEs (05), and the end-to-end test (28).
+Tickets add their commands here as they build them: the end-to-end test (28).
