@@ -685,20 +685,32 @@ No module may be named `session` (`MODULE_NAME_RESERVED`).
 ## Import boundary
 
 `tests/unit/core/test_architecture.py` runs the checker, `scripts/architecture.py` (run it with
-`uv run python scripts/architecture.py`). It parses every file under `src/toft/` and
-`plugins/*/src/` with `ast`, and fails the build in these cases:
-- **A cross-module import:** a module or plugin (any top-level package except `core`,
-  `runtime`, `contracts`, `cli` and `api`) imports toft code other than itself, `toft.core.*`,
-  `toft.dispatch` or `toft.contracts`. Another module is reached through child dispatch
-  (`context.dispatch`), never by import.
+`uv run python scripts/architecture.py`; CI runs it on every pull request). It parses every
+file under `src/toft/` and `plugins/<name>/src/toft_<name>/` with `ast` (imports inside
+functions, and `importlib.import_module("...")` or `__import__("...")` with a constant name,
+included), and fails the build in these cases:
+- **A cross-module import:** a module or plugin imports toft code other than itself,
+  `toft.core.*`, `toft.dispatch` or `toft.contracts`, the **core packages**. Another module is
+  reached through child dispatch (`context.dispatch`), never by import. `import toft` counts
+  as reaching a root.
+- **A core package reaching out:** `toft.core` imports only `toft.core.*`; `toft.dispatch`
+  and `toft.contracts` import only the core packages.
 - **A driver outside its engine:** a driver package (`oracledb`, `psycopg`, `paramiko`,
-  `exchangelib`, `keyring`, `deltalake`, `duckdb`) imported outside `<module>/types/<engine>/`
-  (in a plugin: `plugins/<name>/src/toft_<name>/types/<engine>/`). `keyring` is allowed only
-  in `vault`, in main. `deltalake` and `duckdb` are allowed only in `dataset` and `pipeline`.
-  Drivers are imported lazily. The main package imports no driver except keyring.
-- **The CLI or facade roots reaching into handlers:** `toft.cli`, `toft.api`,
-  `toft.session`, `toft.console` and `toft.modules` may import only each module's and
-  plugin's `cli` and `facade` submodules and `MODULE`.
+  `exchangelib`, `keyring`, `deltalake`, `duckdb`) imported outside
+  `plugins/<name>/src/toft_<name>/types/<engine>/`. The main package imports no driver except
+  keyring, and only in `src/toft/vault/types/<engine>/`; no plugin imports keyring.
+  `deltalake` and `duckdb` are allowed only in the `dataset` and `pipeline` plugins. Drivers
+  are imported lazily.
+- **A root reaching into handlers:** the roots (the `toft` package's own `__init__`,
+  `toft.cli`, `toft.api`, `toft.session`, `toft.console`, `toft.modules`, `toft.worker` and
+  `toft.testing`) may import only each module's and plugin's `cli` and `facade` submodules and
+  `MODULE`, and the core packages and each other.
+- **A call around the Dispatcher:** a module or plugin that calls its context's Dispatcher
+  (`self.context.dispatcher.dispatch(...)`, anything but `modules()` and `session_id`) or
+  builds a `Dispatcher`. A call made that way has no caller, so it would run as a top-level
+  call; run another operation with `context.dispatch(...)`.
+- **A plugin laid out another way:** a plugin whose package is not
+  `plugins/<name>/src/toft_<name>/`, or Python outside it and its `tests/`.
 - **A path that is not a scoped path *(owner)*:** outside storage, a handler that opens,
   lists, creates or removes a file or folder from a value it did not get as a
   `ScopedPath` resolved by storage (see `toft.core.paths`).
@@ -2401,13 +2413,14 @@ plugins/<name>/
 - **The light part** is everything outside `types/`. It imports with only `toft` installed.
   This is what main installs and imports *(owner: an importable catalog interface plus
   config)*.
-  - A CI job installs main without any plugin extras, imports every plugin's `MODULE`, and
+  - A CI job installs main with no extras at all, imports every plugin's `MODULE`, and
     builds the CLI and completion from it (`test_plugins_import_without_drivers`).
 - **The README is generated** from `[tool.toft]` and the `MODULE`'s operations. Its table has
   a "runs in" column. The generator is ported from `toolkit/template/gen_readmes.py`, and
   `--check` runs in CI (`uv run python scripts/gen_plugin_readmes.py --check`) *(call)*.
-- **Import rules:** see "Import boundary". `toft.cli`, `toft.api`, `toft.session` and
-  `toft.modules` may import a plugin's `MODULE`, `cli` and `facade`, as they do for modules.
+- **Import rules:** see "Import boundary". The roots (`toft.cli`, `toft.api`,
+  `toft.session`, `toft.modules`, `toft.worker` and the others listed there) may import a
+  plugin's `MODULE`, `cli` and `facade`, as they do for modules.
 
 #### Features
 
@@ -3561,7 +3574,8 @@ The expression language and the rule engine in `toft.core`.
   `load_rules(rules)` only validates (no I/O); a `relationship`'s `to` may not name a version.
 - **Ages take seconds** (`90s`), so an old `max_age = "90s"` still loads.
 - **Core imports only `toft.core.*`.** `scripts/architecture.py` refuses any other toft
-  import in a file under `src/toft/core/`.
+  import in a file under `src/toft/core/`, and `toft.dispatch` and `toft.contracts` import
+  only the core packages (see "Import boundary").
 
 ### Settled when it was built (Task 20b)
 
@@ -5368,18 +5382,21 @@ was built (Task 21b)").
   response holds a secret; copy without showing never returns the value.
 - **Promote.** The scan finds each kind of finding; nothing is copied while one is open;
   the copy holds no tenant name, id or link.
-- **`scripts/affected_tests.py`** reads `git diff --name-only <base>`:
+- **`scripts/affected_tests.py`** reads the change from the branch's base (the same reading
+  as CI's `.github/scripts/ci_changes.py`, untracked files included):
   - a file in `src/toft/<module>/` or `tests/unit/<module>/` selects that module's test
     folder;
-  - `plugins/<name>/...` selects `plugins/<name>/tests`;
-  - a file in `core`, `runtime` or `contracts` selects every unit test and every plugin's
-    tests;
+  - `plugins/<name>/...` selects `plugins/<name>/tests`, and the tests that import every
+    plugin (`tests/unit/test_modules.py`, `test_light_main.py`, `test_plugin_readmes.py`);
+  - a file in `core`, `dispatch` or `contracts` (the core packages) selects every unit test
+    and every plugin's tests;
   - a `runtimes` or `storage` change also selects the end-to-end test;
-  - docs only selects none.
-- **`scripts/architecture.py`** also walks `plugins/*/src/` and checks the plugin rules (see
-  "Import boundary").
-- **CI runs the full suite on every PR**, the end-to-end job included. Locally, run only the
-  affected tests (`-m "not integration and not e2e"`); `pytest -m e2e` runs on its own.
+  - docs only (Markdown) selects none.
+- **`scripts/architecture.py`** also walks `plugins/<name>/src/toft_<name>/` and finds the
+  plugin rules' violations (see "Import boundary").
+- **CI runs the full suite on every PR**, the end-to-end job included; a change to the
+  toolkit alone skips the main CI's steps (the toolkit's workflow tests it). Locally, run only
+  the affected tests (`-m "not integration and not e2e"`); `pytest -m e2e` runs on its own.
 
 ## Settled while writing the tickets *(owner, 2026-12-17)*
 
