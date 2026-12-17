@@ -33,7 +33,8 @@ Plugin `toft-echo` (import `toft_echo`), module `echo`.
 - Every echo operation runs in a runtime, so a Dispatcher needs an executor to run it. Its
   tests run them through `toft.testing.inline_session`, which runs each call's whole ticket
   path in the test's process.
-- `echo.register` defers `artifacts.register` and `echo.secret` plans its profile through
-  the vault, so a test of either registers an `artifacts` or a `vault` module beside echo
-  (a fake one until toft has its own): see `tests/unit/dispatch/test_inline.py`.
+- `echo.register` defers `artifacts.register`, which `inline_session` registers with
+  toft's other managing modules, so it runs on toft's own artifacts module. `echo.secret`
+  plans its profile through the vault, so a test of it registers a `vault` module beside
+  echo (a fake one until toft has its own): see `tests/unit/dispatch/test_inline.py`.
 <!-- notes: end -->

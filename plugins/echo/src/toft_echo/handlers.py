@@ -5,7 +5,7 @@ one part of a runtime call: routing (`say`), answered reads (`ask_path`), deferr
 from __future__ import annotations
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.dispatch import Handler, Outcome, Request
+from toft.dispatch import Handler, Outcome, Planner, Request
 from toft_echo.params import NameParams, OperationParams, ProfileParams, SayParams, ScopeParams
 
 
@@ -32,7 +32,7 @@ class AskPath(_Echo):
     params_cls = ScopeParams
 
     @classmethod
-    def plan(cls, params, planner):
+    def plan(cls, params: ScopeParams, planner: Planner) -> None:
         planner.ask("storage.path", scope=params.scope)
 
     def on_handle(self, request: Request) -> Outcome:
@@ -48,7 +48,7 @@ class Register(_Echo):
     safety_tier = "S1"
 
     @classmethod
-    def plan(cls, params, planner):
+    def plan(cls, params: NameParams, planner: Planner) -> None:
         planner.defer("artifacts.register", type="echo", name=params.name)
 
     def on_handle(self, request: Request) -> Outcome:
@@ -73,7 +73,7 @@ class Nested(_Echo):
     name = "echo.nested"
 
     @classmethod
-    def plan(cls, params, planner):
+    def plan(cls, params: SayParams, planner: Planner) -> None:
         planner.child("echo.say", text=params.text)
 
     def on_handle(self, request: Request) -> Outcome:
