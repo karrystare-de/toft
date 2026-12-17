@@ -9,7 +9,7 @@ when they are made. The small shared helpers (ids, names, sizes and ages) come w
 
 **Blocked by:** 01 Repository skeleton and checks
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "`toft.core`", "Handlers", "Quality of life"
 

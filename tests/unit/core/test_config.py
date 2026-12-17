@@ -1,0 +1,169 @@
+"""toft.core.config: frozen, keyword-only configs, checked when they are made."""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+import pytest
+
+from toft.core.config import Config, ConnectorConfig, ModuleConfig, check_type
+from toft.core.errors import ErrorCategory, HandlerError
+
+
+@dataclass(frozen=True, kw_only=True)
+class Inner(Config):
+    port: int = 1
+
+
+@dataclass(frozen=True, kw_only=True)
+class Outer(Config):
+    name: str = "x"
+    mode: Literal["a", "b"] = "a"
+    tags: tuple[str, ...] = ()
+    inner: Inner = Inner()
+    opt: str | None = None
+
+
+def refused(make) -> HandlerError:
+    with pytest.raises(HandlerError) as e:
+        make()
+    assert e.value.code == "INVALID_CONFIG"
+    assert e.value.category is ErrorCategory.INVALID_INPUT
+    return e.value
+
+
+def test_a_config_is_frozen_and_keyword_only():
+    config = Outer()
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        config.name = "y"  # type: ignore[misc]
+    with pytest.raises(TypeError):
+        Inner(2)  # type: ignore[misc]
+
+
+def test_a_wrongly_typed_field_names_the_class_field_and_expected_type():
+    e = refused(lambda: Outer(name=3))
+    assert "Outer.name: expected str, got int" in e.message
+    assert e.hint == "Set `name` to a value of type str."
+
+
+def test_a_bool_is_not_an_int():
+    refused(lambda: Inner(port=True))
+    assert not check_type(True, int)
+    assert not check_type(True, float)
+    assert check_type(True, bool)
+
+
+def test_a_nested_config_is_checked():
+    refused(lambda: Outer(inner={"port": 1}))
+    refused(lambda: Outer(mode="c"))
+    assert Outer(tags=("a",), opt=None).to_dict()["inner"] == {"port": 1}
+
+
+def test_replace_checks_again():
+    config = Outer()
+    assert config.replace(name="y").name == "y"
+    refused(lambda: config.replace(name=1))
+
+
+def test_module_config_adds_scope_and_catalog():
+    assert ModuleConfig().scope is None and ModuleConfig().catalog is None
+    assert ModuleConfig(scope="notebooks", catalog="notebook").scope == "notebooks"
+    e = refused(lambda: ModuleConfig(catalog=1))
+    assert "ModuleConfig.catalog: expected str | None, got int" in e.message
+
+
+def test_connector_config_is_the_base_for_engine_configs():
+    @dataclass(frozen=True, kw_only=True)
+    class OracleConfig(ConnectorConfig):
+        service: str
+        port: int = 1521
+
+    assert issubclass(ConnectorConfig, Config)
+    assert OracleConfig.from_dict({"service": "ERP"}) == OracleConfig(service="ERP")
+    assert "OracleConfig.port" in refused(lambda: OracleConfig(service="ERP", port="x")).message
+
+
+def test_a_literal_hint_lists_the_choices_and_suggests_the_closest():
+    e = refused(lambda: Outer(mode="aa"))
+    assert e.hint == "Set `mode` to one of: a, b. Did you mean `a`?"
+    assert "aa" not in e.hint and "aa" not in e.message
+
+
+def test_from_dict_and_replace_refuse_an_unknown_key_with_the_close_name():
+    assert Outer.from_dict({"name": "z"}).name == "z"
+    e = refused(lambda: Outer.from_dict({"nmae": "z"}))
+    assert e.message == "Outer: unknown field `nmae`"
+    assert e.hint == "Did you mean `name`? Valid fields: name, mode, tags, inner, opt."
+    e = refused(lambda: Outer().replace(nmae="z"))
+    assert "Did you mean `name`?" in e.hint
+    e = refused(lambda: Outer.from_dict({"zzz": "z"}))
+    assert e.hint == "Valid fields: name, mode, tags, inner, opt."
+
+
+def test_bare_mapping_and_sequence_take_any_items():
+    assert check_type({"a": 1}, Mapping) and check_type([1], Sequence)
+    assert not check_type("s", Sequence)
+
+
+def test_unresolved_annotations_are_an_internal_error():
+    @dataclass(frozen=True, kw_only=True)
+    class Bad(Config):
+        x: Missing = 1  # noqa: F821
+
+    with pytest.raises(HandlerError) as e:
+        Bad()
+    assert e.value.code == "CONFIG_TYPES_UNRESOLVED"
+    assert e.value.category is ErrorCategory.INTERNAL
+
+
+def test_from_dict_takes_a_json_list_for_a_tuple_field():
+    assert Outer.from_dict({"tags": ["a", "b"]}).tags == ("a", "b")
+    e = refused(lambda: Outer.from_dict({"name": ["a"]}))  # only where the field is a tuple
+    assert "Outer.name" in e.message
+    refused(lambda: Outer.from_dict({"tags": ["a", 1]}))  # the items are still checked
+
+
+def test_a_list_is_taken_for_a_tuple_field_however_the_config_is_built():
+    """Built in Python (`CsvOptions(null_values=["", "NA"])`) or replaced, as from JSON: a
+    list where the field is a tuple is taken as the tuple, so the config stays hashable."""
+    assert Outer(tags=["a", "b"]).tags == ("a", "b")
+    assert Outer().replace(tags=["c"]).tags == ("c",)
+    assert hash(Outer(tags=["a"])) == hash(Outer(tags=("a",)))
+
+
+def test_a_list_of_wrong_items_for_a_tuple_field_is_refused_naming_its_shape():
+    e = refused(lambda: Outer(tags=["a", 1]))
+    assert "Outer.tags: expected tuple[str, ...], got list of int, str" in e.message
+    assert e.hint == 'Set `tags` to a list or tuple of str, e.g. `tags=["id"]`.'
+
+
+@dataclass(frozen=True, kw_only=True)
+class Needs(Config):
+    service: str
+    port: int = 1521
+
+
+def test_from_dict_names_a_missing_required_field():
+    """A connector config may have fields without a default: a mapping without them is
+    INVALID_CONFIG naming each, not a bare TypeError."""
+    assert Needs.from_dict({"service": "ERP"}).port == 1521
+    e = refused(lambda: Needs.from_dict({"port": 1}))
+    assert e.message == "Needs: missing `service`"
+    assert e.hint == "Set `service` (str)."
+
+
+@dataclass(frozen=True, kw_only=True)
+class Shapes(Config):
+    names: frozenset[str] = frozenset()
+    one: tuple[str] = ("a",)
+
+
+def test_a_list_example_is_offered_only_where_a_list_is_taken():
+    e = refused(lambda: Shapes(names=["id"]))  # a list is no set
+    assert e.message == "Shapes.names: expected frozenset[str], got list of str"
+    assert e.hint == "Set `names` to a value of type frozenset[str]."
+    e = refused(lambda: Shapes(one=["a", "b"]))
+    assert e.hint == 'Set `one` to a list or tuple of 1 value (str), e.g. `one=["id"]`.'

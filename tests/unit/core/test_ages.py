@@ -1,0 +1,44 @@
+"""toft.core.ages: ages such as `2d` for gc, search and run-history filters."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+import pytest
+
+from toft.core.ages import parse_age
+from toft.core.errors import ErrorCategory, HandlerError
+
+
+@pytest.mark.parametrize(
+    ("text", "age"),
+    [
+        ("1h", timedelta(hours=1)),
+        ("2d", timedelta(days=2)),
+        ("90d", timedelta(days=90)),
+        ("12h", timedelta(hours=12)),
+        ("30m", timedelta(minutes=30)),
+        ("90s", timedelta(seconds=90)),  # rule freshness takes seconds
+        ("99999d", timedelta(days=99999)),
+    ],
+)
+def test_ages(text, age):
+    assert parse_age(text, "since") == age
+
+
+@pytest.mark.parametrize(
+    "text", ["", "7", "d", "7w", "-1d", "123456s", "1.5h", "1 d", "2D", "2d\n", "\u0661d"]
+)
+def test_anything_else_is_refused_with_an_example(text):
+    with pytest.raises(HandlerError) as e:
+        parse_age(text, "since")
+    assert e.value.code == "INVALID_PARAMS"
+    assert e.value.category is ErrorCategory.INVALID_INPUT
+    assert "`since`" in e.value.message
+    assert "90s" in e.value.hint and "2d" in e.value.hint
+
+
+def test_the_refusal_never_echoes_what_was_given():
+    with pytest.raises(HandlerError) as e:
+        parse_age("s3cret", "since")
+    assert "s3cret" not in e.value.message + e.value.hint

@@ -1,0 +1,454 @@
+"""toft.core.params: typed, keyword-only operation params, and what run history keeps."""
+
+from __future__ import annotations
+
+import dataclasses
+import typing
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+from typing import Any, Literal
+
+import pytest
+
+from toft.core.config import Config
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import FieldInfo, Params, describe, parse, sanitize
+
+
+@dataclass(frozen=True, kw_only=True)
+class P(Params):
+    table: str = field(metadata={"help": "Table name", "complete": "table", "positional": True})
+    limit: int = 10
+    ratio: float = 1.0
+    dry: bool = False
+    mode: Literal["a", "b"] = "a"
+    opts: Mapping[str, int] = field(default_factory=dict)
+    tags: list[str] | None = None
+    token: str = field(default="", metadata={"secret": True})
+    binds: tuple = ()
+    ids: tuple[int, ...] = ()
+    classification: str | None = field(default=None, metadata={"internal": True})
+
+
+def err(raw, cls=P, **kw) -> HandlerError:
+    with pytest.raises(HandlerError) as e:
+        parse(cls, raw, **kw)
+    assert e.value.code == "INVALID_PARAMS"
+    assert e.value.category is ErrorCategory.INVALID_INPUT
+    return e.value
+
+
+def test_params_are_frozen_and_keyword_only():
+    params = parse(P, {"table": "t"})
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        params.table = "u"  # type: ignore[misc]
+    with pytest.raises(TypeError):
+        P("t")  # type: ignore[misc]
+
+
+def test_an_unknown_key_names_the_closest_field():
+    e = err({"table": "t", "tabel": 1})
+    assert e.message == "P: unknown parameter `tabel`"
+    assert e.hint.startswith("Did you mean `table`?")
+    assert err({"table": "t", "zzz": 1}).hint.startswith("Remove `zzz`.")
+
+
+def test_a_missing_required_key_is_refused():
+    e = err({})
+    assert e.message == "P: missing required parameter `table`"
+    assert e.hint.startswith("Pass `table` (str).")
+
+
+def test_every_problem_is_reported_at_once_without_echoing_values():
+    e = err({"limit": "s3cret", "bogus": 1, "mode": "c"})
+    assert all(s in e.message for s in ("limit", "bogus", "table", "mode"))
+    assert "s3cret" not in e.message + e.hint
+    assert e.hint.endswith(
+        "Valid parameters: table, limit, ratio, dry, mode, opts, tags, token, binds, ids."
+    )
+
+
+def test_a_bool_is_never_taken_for_an_int():
+    e = err({"table": "t", "limit": True})
+    assert "`limit`: expected int, got bool" in e.message
+    err({"table": "t", "ratio": False})
+    assert parse(P, {"table": "t", "ratio": 2}).ratio == 2  # an int is a fine float
+
+
+def test_cli_text_becomes_int_float_bool_none_or_a_choice():
+    p = parse(
+        P,
+        {"table": "t", "limit": "5", "ratio": "2.5", "dry": "yes", "tags": "none", "mode": "b"},
+        from_cli=True,
+    )
+    assert (p.limit, p.ratio, p.dry, p.tags, p.mode) == (5, 2.5, True, None, "b")
+    for word, value in [("true", True), ("1", True), ("False", False), ("no", False)]:
+        assert parse(P, {"table": "t", "dry": word}, from_cli=True).dry is value
+
+
+def test_text_is_never_turned_into_a_number_outside_the_cli():
+    e = err({"table": "t", "limit": "5", "ratio": "2.5", "dry": "yes"})
+    assert "`limit`: expected int, got str" in e.message
+    assert "`ratio`: expected float, got str" in e.message
+    assert "`dry`: expected bool, got str" in e.message
+
+
+def test_cli_text_that_is_not_the_type_is_refused_with_a_cli_hint():
+    e = err({"table": "t", "dry": "maybe"}, from_cli=True)
+    assert "Set `dry` to one of: true/false/yes/no/1/0." in e.hint
+    e = err({"table": "t", "ratio": "nan"}, from_cli=True)
+    assert "Set `ratio` to a finite number (not nan or inf)." in e.hint
+    err({"table": "t", "ratio": "inf"}, from_cli=True)
+    e = err({"table": "t", "limit": "five"}, from_cli=True)
+    assert "Set `limit` to a value of type int." in e.hint
+
+
+def test_an_optional_str_keeps_the_word_none():
+    @dataclass(frozen=True, kw_only=True)
+    class Q(Params):
+        s: str | None = None
+        n: int | None = 1
+
+    assert parse(Q, {"s": "none", "n": "null"}, from_cli=True) == Q(s="none", n=None)
+
+
+def test_a_literal_is_named_in_the_error_with_its_choices():
+    e = err({"table": "t", "mode": "aa"})
+    assert "`mode`: expected one of a|b, got str" in e.message
+    assert "Set `mode` to one of: a, b. Did you mean `a`?" in e.hint
+
+
+def test_an_internal_field_is_refused_at_the_top_and_taken_from_a_child_call():
+    e = err({"table": "t", "classification": "public"})
+    assert e.message == "P: `classification` is internal and cannot be set directly"
+    assert "classification" not in e.hint.partition("Valid parameters:")[2]
+    child = parse(P, {"table": "t", "classification": "public"}, caller="storage")
+    assert child.classification == "public"
+
+
+def test_an_internal_field_is_not_suggested_to_a_top_level_caller():
+    e = err({"table": "t", "classificaton": "public"})
+    assert "Did you mean" not in e.hint
+
+
+@dataclass(frozen=True, kw_only=True)
+class Described(Params):
+    table: str = field(metadata={"help": "Table name", "complete": "table", "positional": True})
+    limit: int = 10
+    mode: Literal["a", "b"] = "a"
+    opts: Mapping[str, int] = field(default_factory=dict)
+    passphrase: str | None = field(
+        default=None,
+        metadata={"help": "Pass phrase.", "secret": True, "ask": True, "confirm": True},
+    )
+    classification: str | None = field(default=None, metadata={"internal": True})
+
+
+def test_describe_gives_every_public_field_in_order():
+    info = describe(Described)
+    assert [f.name for f in info] == ["table", "limit", "mode", "opts", "passphrase"]
+    assert info[0] == FieldInfo(
+        name="table",
+        type=str,
+        required=True,
+        default=None,
+        help="Table name",
+        choices=None,
+        secret=False,
+        complete="table",
+        ask=False,
+        confirm=False,
+        positional=True,
+    )
+    limit, mode, opts, passphrase = info[1:]
+    assert (limit.required, limit.default, limit.help, limit.type) == (False, 10, "", int)
+    assert mode.choices == ("a", "b")
+    assert opts.default == {}
+    assert passphrase == FieldInfo(
+        name="passphrase",
+        type=str | None,
+        required=False,
+        default=None,
+        help="Pass phrase.",
+        choices=None,
+        secret=True,
+        complete=None,
+        ask=True,
+        confirm=True,
+        positional=False,
+    )
+
+
+def test_an_optional_literal_has_its_choices_in_describe():
+    """`Literal[...] | None` lists its choices as a bare Literal does; a union with another
+    type has none to list."""
+
+    @dataclass(frozen=True, kw_only=True)
+    class Optional(Params):
+        when: Literal["skip", "rename"] | None = None
+        level: typing.Optional[Literal["low", "high"]] = None  # noqa: UP045 (the old spelling)
+        mixed: Literal["x"] | int | None = None
+
+    info = {f.name: f for f in describe(Optional)}
+    assert info["when"].choices == ("skip", "rename")
+    assert info["level"].choices == ("low", "high")
+    assert info["mixed"].choices is None
+
+
+@dataclass(frozen=True, kw_only=True)
+class Options(Config):
+    delimiter: str = ","
+
+
+@dataclass(frozen=True, kw_only=True)
+class Allowed(Params):
+    text: str = ""
+    count: int = 0
+    share: float = 0.0
+    flag: bool = False
+    nothing: None = None
+    choice: Literal["a", 1, True, None] = "a"
+    names: Sequence[str] = ()
+    ids: tuple[int, ...] = ()
+    pair: tuple[str, int] | None = None
+    words: list[str] = field(default_factory=list)
+    settings: Mapping[str, str | int | float | bool] = field(default_factory=dict)
+    rules: list[dict[str, Any]] | None = None
+    options: Options | dict[str, Any] = field(default_factory=Options)
+    many: tuple[Options, ...] = ()
+    loose: tuple = ()
+
+
+def test_every_allowed_field_type_is_taken():
+    assert [f.name for f in describe(Allowed)] == [f.name for f in dataclasses.fields(Allowed)]
+    given = parse(Allowed, {"options": {"delimiter": ";"}, "many": [Options()], "pair": ["a", 1]})
+    assert given.many == (Options(),) and given.pair == ("a", 1)
+
+
+@pytest.mark.parametrize(
+    ("annotation", "shown"),
+    [
+        (Path, "Path"),
+        (date, "date"),
+        (bytes, "bytes"),
+        (Any, "Any"),
+        (frozenset[str], "frozenset[str]"),
+        (set[int], "set[int]"),
+        (list[bytes], "list[bytes]"),
+        (Mapping[str, Path], "Mapping[str, Path]"),
+        (str | Path, "str | Path"),
+    ],
+)
+def test_any_other_field_type_is_refused_by_parse_and_describe(annotation, shown):
+    bad = dataclasses.make_dataclass(
+        "Bad", [("x", annotation, dataclasses.field(default=None))], bases=(Params,), frozen=True
+    )
+    for use in (lambda: parse(bad, {}), lambda: describe(bad)):
+        with pytest.raises(HandlerError) as e:
+            use()
+        assert e.value.code == "PARAMS_TYPE_UNSUPPORTED"
+        assert e.value.category is ErrorCategory.INTERNAL
+        assert e.value.message == f"Bad.x: {shown} is not a params type"
+        assert "str, int, float, bool, None, a Literal" in e.value.hint
+
+
+def test_sanitize_drops_secret_fields_and_binds():
+    out = sanitize(parse(P, {"table": "t", "token": "pw", "binds": (1, 2)}))
+    assert out["token"] == "<redacted>" and out["binds"] == "<redacted>"
+    assert out["table"] == "t" and "pw" not in str(out)
+
+
+def test_sanitize_drops_bind_values():
+    @dataclass(frozen=True, kw_only=True)
+    class Insert(Params):
+        sql: str
+        values: tuple = ()
+
+    out = sanitize(parse(Insert, {"sql": "insert", "values": ("s3cret",)}))
+    assert out == {"sql": "insert", "values": "<redacted>"}
+
+
+@dataclass(frozen=True, kw_only=True)
+class Batch(Params):
+    names: tuple[str, ...] | list[str] = field(metadata={"help": "Paths.", "unrecorded": True})
+    scope: str = "work"
+
+
+def test_sanitize_counts_an_unrecorded_field():
+    """A batch's names (storage.write_files: one per file) are kept as how many, never the
+    names: 10,000 paths would make one run's row large and say little."""
+    out = sanitize(parse(Batch, {"names": ["a.csv", "d/b.csv"]}))
+    assert out == {"names": "<2 not recorded>", "scope": "work"}
+    assert "a.csv" not in str(out)
+
+
+@dataclass(frozen=True, kw_only=True)
+class MaybeBatch(Params):
+    names: tuple[str, ...] | None = field(
+        default=None, metadata={"help": "Paths.", "unrecorded": True}
+    )
+
+
+def test_sanitize_keeps_an_unrecorded_field_that_is_none():
+    """An optional batch left out is recorded as None, not counted (None has no length)."""
+    assert sanitize(parse(MaybeBatch, {})) == {"names": None}
+    assert sanitize(parse(MaybeBatch, {"names": ["a"]})) == {"names": "<1 not recorded>"}
+
+
+@dataclass(frozen=True, kw_only=True)
+class Pairs(Params):
+    settings: Mapping[str, str | int | float | bool] = field(default_factory=dict)
+    anything: Mapping[str, Any] | None = None
+
+
+def test_sanitize_redacts_secret_looking_keys_of_a_mapping():
+    """Run history keeps no value under a key that looks like a secret, even one an operation
+    refuses (the vault's SECRET_IN_SETTINGS): the call is recorded before it fails."""
+    raw = {"settings": {"host": "db1", "Password": "pw1", "secret_key": "pw2", "pwd": "pw3"}}
+    out = sanitize(parse(Pairs, raw))
+    assert out["settings"] == {
+        "host": "db1",
+        "Password": "<redacted>",
+        "secret_key": "<redacted>",
+        "pwd": "<redacted>",
+    }
+    assert sanitize(parse(Pairs, {})) == {"settings": {}, "anything": None}
+
+
+SECRET_NAMES = [
+    "password",
+    "PASSWORD",
+    "passwd",
+    "pwd",
+    "secret",
+    "Secret",
+    "secret_key",
+    "secrets",
+    "passphrase",
+    "token",
+    "Token",
+    "access_token",
+    "REFRESH_TOKEN",
+    "api_key",
+    "apikey",
+    "APIKEY",
+    "private_key",
+    "privatekey",
+    "credential",
+    "credentials",
+    "Credentials",
+]
+
+
+@pytest.mark.parametrize("key", SECRET_NAMES)
+def test_sanitize_redacts_every_secret_name_at_any_depth(key):
+    out = sanitize(parse(Pairs, {"anything": {"deep": [{key: "pw9", "token_url": "u"}]}}))
+    assert out["anything"] == {"deep": [{key: "<redacted>", "token_url": "u"}]}
+
+
+@pytest.mark.parametrize(
+    "key", ["token_url", "keyspace", "tokens", "monkey", "api", "credit", "my_password_hint"]
+)
+def test_sanitize_keeps_names_that_only_look_like_a_secret(key):
+    assert sanitize(parse(Pairs, {"settings": {key: "v"}}))["settings"] == {key: "v"}
+
+
+def test_sanitize_redacts_secret_keys_in_nested_mappings_lists_and_tuples():
+    raw = {
+        "anything": {
+            "settings": {"host": "db1", "password": "pw1"},
+            "logins": [{"user": "a", "pwd": "pw2"}, ({"Secret": "pw3"},), "plain"],
+        }
+    }
+    out = sanitize(parse(Pairs, raw))
+    assert out["anything"] == {
+        "settings": {"host": "db1", "password": "<redacted>"},
+        "logins": [{"user": "a", "pwd": "<redacted>"}, ({"Secret": "<redacted>"},), "plain"],
+    }
+    assert all(v not in str(out) for v in ("pw1", "pw2", "pw3"))
+    pair = NamedPair("a", {"pwd": "pw4"})  # a NamedTuple too: walked, never rebuilt as one
+    assert sanitize(parse(Pairs, {"anything": {"p": pair}}))["anything"] == {
+        "p": ("a", {"pwd": "<redacted>"})
+    }
+
+
+class NamedPair(typing.NamedTuple):
+    name: str
+    extra: dict
+
+
+def test_a_wrong_type_for_a_list_field_shows_the_list_form():
+    @dataclass(frozen=True, kw_only=True)
+    class Q(Params):
+        keys: typing.Sequence[str]
+        ids: tuple[int, ...] = ()
+
+    e = err({"keys": "id"}, cls=Q)
+    assert 'Set `keys` to a list or tuple of str, e.g. `keys=["id"]`' in e.hint
+    e = err({"keys": ["id"], "ids": "7"}, cls=Q)
+    assert "Set `ids` to a list or tuple of int, e.g. `ids=[1]`" in e.hint
+
+
+@dataclass(frozen=True, kw_only=True)
+class Tuples(Params):
+    columns: tuple[str, ...] | None = None
+    ids: tuple[int, ...] = ()
+    pair: tuple[str, int] | None = None
+
+
+def test_a_list_is_taken_for_a_tuple_field_and_stored_as_the_tuple():
+    """A Python caller passes a list where the field is a tuple (a notebook's
+    `columns=["id"]`); it is taken as the tuple, so the params stay hashable."""
+    got = parse(Tuples, {"columns": ["id"], "ids": [1, 2], "pair": ["a", 1]})
+    assert (got.columns, got.ids, got.pair) == (("id",), (1, 2), ("a", 1))
+    assert hash(got) == hash(Tuples(columns=("id",), ids=(1, 2), pair=("a", 1)))
+    assert parse(Tuples, {"ids": []}).ids == ()
+
+
+@pytest.mark.parametrize(
+    ("raw", "message", "hint"),
+    [
+        (
+            {"ids": ["s3cret"]},
+            "`ids`: expected tuple[int, ...], got list of str",
+            "Set `ids` to a list or tuple of int, e.g. `ids=[1]`.",
+        ),
+        (
+            {"columns": [1, "s3cret"]},
+            "`columns`: expected tuple[str, ...] | None, got list of int, str",
+            'Set `columns` to a list or tuple of str, e.g. `columns=["id"]`.',
+        ),
+        (
+            {"pair": ["s3cret"]},
+            "`pair`: expected tuple[str, int] | None, got list of str",
+            'Set `pair` to a list or tuple of 2 values (str, int), e.g. `pair=["id", 1]`.',
+        ),
+        (
+            {"ids": "s3cret"},
+            "`ids`: expected tuple[int, ...], got str",
+            "Set `ids` to a list or tuple of int, e.g. `ids=[1]`.",
+        ),
+    ],
+)
+def test_a_wrong_value_for_a_tuple_field_is_refused_naming_its_shape(raw, message, hint):
+    """A list is right for a tuple field, so its refusal names what the items must be: never
+    "expected tuple, got list" with a hint to pass a list. No value is echoed."""
+    e = err(raw, cls=Tuples)
+    assert message in e.message
+    assert e.hint.startswith(hint)
+    assert "s3cret" not in e.message + e.hint
+
+
+def test_a_list_field_of_mappings_or_other_things_does_not_show_a_string_example():
+    @dataclass(frozen=True, kw_only=True)
+    class Q(Params):
+        rules: list[dict[str, typing.Any]]
+        tags: list[typing.Any] = field(default_factory=list)
+
+    e = err({"rules": "id"}, cls=Q)
+    assert 'Set `rules` to a list of dict[str, Any], e.g. `rules=[{"key": "value"}]`' in e.hint
+    assert '["id"]' not in e.hint
+    e = err({"rules": [{"a": 1}], "tags": "x"}, cls=Q)
+    assert e.hint.startswith("Set `tags` to a list of values.")
