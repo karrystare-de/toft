@@ -15,8 +15,9 @@ from toft.core.params import Params
 from toft.core.personal import personal_read_only
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, Outcome, Request, tenant_archived
-from toft.storage import scopes
+from toft.storage import projects, scopes
 from toft.storage.catalog import Kind, Status, StorageCatalog, read_catalog
+from toft.storage.configs import ProjectConfig
 from toft.storage.trash import trash
 
 type Report = dict[str, Any]
@@ -45,6 +46,14 @@ class CreateParams(Params):
         default=None, metadata={"help": "How sensitive its data is."}
     )
     purpose: str | None = field(default=None, metadata={"help": "What the scope is for."})
+    project: ProjectConfig | dict[str, Any] | None = field(
+        default=None,
+        metadata={
+            "help": "A project's settings, as JSON: python, dependencies, tasks, env, secrets, "
+            "purpose, classification and kind (library, component, prototype, experiment, "
+            'benchmark or script), e.g. {"kind": "script", "dependencies": ["httpx>=0.27"]}.'
+        },
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -152,17 +161,32 @@ class _Storage(Handler):
 
 
 class Create(_Storage):
-    """Create a scope: a folder (the default), a project or a lake, under the tenant's files."""
+    """Create a scope: a folder (the default), a project or a lake, under the tenant's files.
+    A project gets the connected project template and a first git commit."""
 
     name = "storage.create"
     params_cls = CreateParams
 
     def on_handle(self, request: Request) -> Outcome:
         p: CreateParams = request.params
+        purpose, classification, setup = p.purpose, p.classification, None
+        if p.kind == "project":
+            config = projects.project_config(p.project)
+            purpose = purpose if purpose is not None else config.purpose
+            classification = classification or config.classification
+            setup = projects.scaffolder(self.tenant, config, projects.tools())
+        elif p.project is not None:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                f"`project` is only for a project, not a {p.kind}",
+                "Add --kind project, or drop --project.",
+            )
         with StorageCatalog.for_tenant(self.tenant) as cat:
             report = scopes.create(
                 cat, self.tenant, p.scope, p.kind, alias=p.alias,
-                classification=p.classification, purpose=p.purpose, who=self.requester(request),
+                classification=classification, purpose=purpose, who=self.requester(request),
+                setup=setup,
             )  # fmt: skip
         return Outcome(report=report)
 
