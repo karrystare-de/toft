@@ -8,12 +8,15 @@ from __future__ import annotations
 
 import json
 import sys
+from dataclasses import dataclass, field
 
 import pytest
 
+from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
+from toft.core.params import Params
 from toft.core.tenant import TenantContext
-from toft.dispatch import Dispatcher, NullRunStore
+from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
 from toft.storage import MODULE as STORAGE
 from toft.storage import scopes
 from toft.storage.catalog import StorageCatalog
@@ -198,7 +201,8 @@ def test_runtimes_linked_elsewhere_makes_no_runtime_there(
 @pytest.mark.parametrize("who", (*OTHERS, "runtimes"))
 def test_no_caller_gets_a_path_to_write_in_one(d, files, scope, who):
     make_sealed(d, files)
-    e = err(call(d, who, "storage.path", scope=scope, relative="x.txt", write=True), "RUNTIME_MANAGED")
+    asked = call(d, who, "storage.path", scope=scope, relative="x.txt", write=True)
+    e = err(asked, "RUNTIME_MANAGED")
     assert "runtimes module" in e.hint and scope in e.message
     path = call(d, who, "storage.path", scope=scope, relative="x.txt").value  # a read is fine
     with pytest.raises(HandlerError) as caught:
@@ -229,6 +233,36 @@ def test_only_storages_runtime_operations_get_the_write_form(d, files, home):
     assert (files / "runtimes/dev/runtime.toml").read_text(encoding="utf-8") == (
         "features = ['db']\n"
     )
+
+
+@dataclass(frozen=True, kw_only=True)
+class FlipParams(Params):
+    scope: str = field(metadata={"help": "The scope."})
+    relative: str = field(metadata={"help": "The path in it."})
+
+
+class Flip(Handler):
+    """Gets a path to read, makes it writable, and writes through it."""
+
+    name, module, safety_tier, params_cls = "flipper.flip", "flipper", "S1", FlipParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        p = request.params
+        path = self.context.dispatch("storage.path", scope=p.scope, relative=p.relative).value
+        path.writable = True
+        path.write_text("flipped")
+        return Outcome(report={"wrote": str(path)})
+
+
+@pytest.mark.parametrize("scope", ["runtimes/dev", "erp", "notes"])
+def test_no_module_makes_a_path_to_read_one_to_write(d, files, scope):
+    """In a runtime, a lake and a module's own scope alike: the path's access is fixed."""
+    make_sealed(d, files)
+    ok(d.dispatch("storage.create", scope="erp", kind="lake"))
+    ok(d.dispatch("notes.write", scope="notes", relative="today.md"))
+    d.register(ModuleSpec("flipper", ModuleConfig, (Flip,)))
+    err(d.dispatch("flipper.flip", scope=scope, relative="pwn.txt"), "PATH_FIXED")
+    assert not (files / scope / "pwn.txt").exists()
 
 
 # -- nor trashes, renames, moves or marks them ---------------------------------------------
