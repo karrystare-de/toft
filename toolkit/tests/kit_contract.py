@@ -293,26 +293,21 @@ def raised_codes(source: str) -> set[str]:
     return found
 
 
-NAMED_BLOCK = re.compile(
-    r"^# --- ([a-z0-9 ]+) block: begin\b.*?^# --- \1 block: end ---$", re.MULTILINE | re.DOTALL
-)
-
-
 PATH_SETTING = re.compile(r"\.path\([^()]*must_exist=True")
 
 
 def unlisted_code_problems(script: Path) -> list[str]:
-    """Each code a utility raises is in its ERRORS table, so its README lists it. The kit util
-    block is covered by the common rows; a named block brings its rows as <NAME>_ERRORS
-    (DB_ERRORS, S3_ERRORS...), which ERRORS must hold."""
+    """Each code a utility raises, in its own code or a named block it carries, is in its
+    ERRORS table, so its README lists it. The kit util block is covered by the common rows; a
+    named block brings its rows as <NAME>_ERRORS (DB_ERRORS, S3_ERRORS...), which ERRORS must
+    hold."""
     text = script.read_text(encoding="utf-8")
     carried = text.partition("# --- kit util: end ---")[2] or text
-    own = NAMED_BLOCK.sub("", carried)
     module = load_path(f"kit_contract_{script.stem}", script)
     listed = {row[0] for row in getattr(module, "ERRORS", ())}
     found = [
         f"raises {code}, which ERRORS does not list"
-        for code in sorted(raised_codes(own) - listed - COMMON_UTIL_CODES)
+        for code in sorted(raised_codes(carried) - listed - COMMON_UTIL_CODES)
     ]
     # Env.path(..., must_exist=True) stops with FILE_NOT_FOUND, in the utility or a block.
     if PATH_SETTING.search(carried) and "FILE_NOT_FOUND" not in listed:

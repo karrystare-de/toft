@@ -1,6 +1,6 @@
 """The excel block: open and save .xlsx workbooks the same way in every Excel utility
 (excelcompare, excelmerge). A missing or unreadable workbook is BAD_INPUT with a hint, and a
-save never leaves half a file behind. The carrier lists BAD_INPUT in its ERRORS.
+save never leaves half a file behind.
 
 A carrier needs nothing beyond the kit util.
 """
@@ -10,10 +10,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from kit_util import bad_input, need, write_atomic
+from kit_util import EXIT_INPUT, bad_input, need, write_atomic
 
 # --- excel block: begin (from template/blocks/excel.py; do not edit) ---
 # Opens and saves .xlsx workbooks the same way in every Excel utility.
+# The block's rows for the carrier's ERRORS table: ERRORS = (..., *EXCEL_ERRORS).
+EXCEL_ERRORS = (
+    ("BAD_INPUT", EXIT_INPUT, "A workbook is missing or unreadable, or the output exists.",
+     "Give .xlsx files; add --force to overwrite the output."),
+)  # fmt: skip
 
 
 def open_workbook(path: Path, *, read_only: bool = False, data_only: bool = False) -> Any:

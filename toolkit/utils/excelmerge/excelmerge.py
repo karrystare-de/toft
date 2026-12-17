@@ -718,25 +718,13 @@ def run(
 
 import csv  # noqa: E402
 
-SHEET_BAD = re.compile(r"[\[\]:*?/\\]")
-FILE_BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
-MAX_PARTS = 500
-EXAMPLES = (
-    ("uv run excelmerge.py merge jan.xlsx feb.xlsx -o both.xlsx", "each sheet kept as a sheet"),
-    ("uv run excelmerge.py merge a.xlsx b.csv --stack --source-column -o all.xlsx",
-     "all rows in one sheet"),
-    ("uv run excelmerge.py split all.xlsx --column Region -o by-region.xlsx",
-     "one sheet per value"),
-    ("uv run excelmerge.py split book.xlsx --sheets -o sheets/", "one workbook per sheet"),
-)  # fmt: skip
-ERRORS = (
-    ("BAD_INPUT", 2, "No action, a missing or unreadable file, an unknown sheet or column, or "
-     "the output exists.", "Give merge or split, the files and -o; --force overwrites."),
-)  # fmt: skip
-
-
 # --- excel block: begin (from template/blocks/excel.py; do not edit) ---
 # Opens and saves .xlsx workbooks the same way in every Excel utility.
+# The block's rows for the carrier's ERRORS table: ERRORS = (..., *EXCEL_ERRORS).
+EXCEL_ERRORS = (
+    ("BAD_INPUT", EXIT_INPUT, "A workbook is missing or unreadable, or the output exists.",
+     "Give .xlsx files; add --force to overwrite the output."),
+)  # fmt: skip
 
 
 def open_workbook(path: Path, *, read_only: bool = False, data_only: bool = False) -> Any:
@@ -763,6 +751,24 @@ def save_workbook(book: Any, path: Path, force: bool) -> None:
 
 
 # --- excel block: end ---
+
+
+SHEET_BAD = re.compile(r"[\[\]:*?/\\]")
+FILE_BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+MAX_PARTS = 500
+EXAMPLES = (
+    ("uv run excelmerge.py merge jan.xlsx feb.xlsx -o both.xlsx", "each sheet kept as a sheet"),
+    ("uv run excelmerge.py merge a.xlsx b.csv --stack --source-column -o all.xlsx",
+     "all rows in one sheet"),
+    ("uv run excelmerge.py split all.xlsx --column Region -o by-region.xlsx",
+     "one sheet per value"),
+    ("uv run excelmerge.py split book.xlsx --sheets -o sheets/", "one workbook per sheet"),
+)  # fmt: skip
+ERRORS = (
+    ("BAD_INPUT", 2, "No action or output, an unknown sheet or column, or a file where a "
+     "folder goes.", "Give merge or split, the workbooks and -o."),
+    *EXCEL_ERRORS,
+)  # fmt: skip
 
 
 @dataclass

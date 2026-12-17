@@ -93,8 +93,8 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `NO_RULE` | 2 | Neither --by nor --stale was given. | Give one or both. |
 | `BAD_INPUT` | 2 | No pattern or folder, or --by, --stale or --every cannot be read. | e.g. uv run filewatch.py "/data/in/*.csv" --by 06:30 --stale 30m |
 | `LATE` | 1 | With --once: the file is late or the folder is stale. | Read the lines above. |
-| `BAD_CHANNEL` | 2 | A channel name is not known. | Use slack, teams, telegram, email or webhook. |
-| `NO_CHANNEL` | 2 | No channel is set up. | Fill in FILEWATCH_SLACK_WEBHOOK, FILEWATCH_TEAMS_WEBHOOK, FILEWATCH_TELEGRAM_TOKEN, FILEWATCH_SMTP_HOST or FILEWATCH_WEBHOOK_URL. |
+| `BAD_CHANNEL` | 2 | A channel name is not known. | Use one of slack, teams, telegram, email, webhook. |
+| `NO_CHANNEL` | 2 | No channel is set up. | Fill in one of FILEWATCH_SLACK_WEBHOOK, FILEWATCH_TEAMS_WEBHOOK, FILEWATCH_TELEGRAM_TOKEN, FILEWATCH_SMTP_HOST, FILEWATCH_WEBHOOK_URL. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |
 | `UNEXPECTED` | 1 | an error no rule knows | the message has the error type |

@@ -856,7 +856,6 @@ def work(ctx: Ctx) -> None:
     name = args.name or env.get("HEARTBEAT_NAME") or socket.gethostname()
     duration = getattr(args, "duration", None)
     deadline = time.monotonic() + duration if duration else None
-    stop = threading.Event()
     beats = good = 0
     report.event("start", f"beating as {name!r} every {interval:g} s to {', '.join(found)}",
                  name=name, every=interval, targets=list(found))  # fmt: skip
@@ -874,8 +873,7 @@ def work(ctx: Ctx) -> None:
             report.event(kind, text, beat=beats, **outcome)
             if args.once or (deadline is not None and time.monotonic() + interval > deadline):
                 break
-            if stop.wait(interval):
-                break
+            time.sleep(interval)
     except KeyboardInterrupt:
         report.event("stop", "interrupted")
     report.result.update({"name": name, "beats": beats, "good_beats": good, "targets": list(found)})

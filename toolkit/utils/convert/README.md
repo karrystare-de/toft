@@ -79,13 +79,14 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
 | `MISSING_INPUT` | 2 | The input or the output is missing. | uv run convert.py in.csv out.parquet |
-| `FILE_NOT_FOUND` | 2 | The input matches nothing. | Check the path; quote globs. |
-| `UNREADABLE` | 2 | The input could not be parsed. | Try --format or --encoding. |
 | `UNSUPPORTED_FORMAT` | 2 | That output extension is not known. | Use csv, parquet, json, jsonl, xlsx or arrow. |
-| `NO_SHEET` | 2 | No sheet with that name. | The message lists the sheets. |
+| `UNSUPPORTED_FORMAT` | 2 | Avro, ORC and .xls inputs are not read. | Convert the file first. |
 | `BAD_SETTING` | 2 | A setting cannot be used. | Check the options. |
 | `OUTPUT_EXISTS` | 2 | The output already exists. | Add --force to replace it. |
 | `TOO_MANY_ROWS` | 2 | More rows than Excel can hold. | Write CSV or Parquet instead. |
+| `FILE_NOT_FOUND` | 2 | The input (or glob) matches nothing. | Check the path; quote globs. |
+| `UNREADABLE` | 2 | The input could not be parsed. | Try --format, --encoding or --delimiter. |
+| `NO_SHEET` | 2 | The workbook has no sheet with that name. | The message lists its sheets. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |
 | `UNEXPECTED` | 1 | an error no rule knows | the message has the error type |

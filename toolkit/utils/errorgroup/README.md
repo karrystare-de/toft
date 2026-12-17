@@ -75,9 +75,9 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
-| `NO_FILE` | 2 | A path matches no file. | Check the path or glob. |
-| `BAD_TIME` | 2 | --since or --until is not a time. | Use 2026-12-06 02:00 or 24h. |
 | `NO_MATCH` | 1 | No error lines were found. | Try --level warn or --all. |
+| `NO_FILE` | 2 | A path matches no file. | Check the path or glob. |
+| `BAD_TIME` | 2 | --since or --until is not a time. | Use 2026-12-06 02:00, or 2h for two hours ago. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |
 | `UNEXPECTED` | 1 | an error no rule knows | the message has the error type |

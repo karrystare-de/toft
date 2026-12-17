@@ -79,11 +79,11 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
 | `MISSING_INPUT` | 2 | No file given. | uv run dataprofile.py <file> |
-| `FILE_NOT_FOUND` | 2 | The file (or glob) matches nothing. | Check the path; quote globs. |
-| `UNREADABLE` | 2 | The file could not be parsed. | Try --format or --encoding. |
-| `UNSUPPORTED_FORMAT` | 2 | Avro, ORC and .xls are not read. | Convert the file first. |
-| `NO_SHEET` | 2 | No sheet with that name. | The message lists the sheets. |
 | `BAD_SETTING` | 2 | A setting cannot be used. | Check --columns, --top and --encoding. |
+| `FILE_NOT_FOUND` | 2 | The input (or glob) matches nothing. | Check the path; quote globs. |
+| `UNREADABLE` | 2 | The input could not be parsed. | Try --format, --encoding or --delimiter. |
+| `UNSUPPORTED_FORMAT` | 2 | Avro, ORC and .xls inputs are not read. | Convert the file first. |
+| `NO_SHEET` | 2 | The workbook has no sheet with that name. | The message lists its sheets. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |
 | `UNEXPECTED` | 1 | an error no rule knows | the message has the error type |

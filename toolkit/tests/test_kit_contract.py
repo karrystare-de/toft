@@ -192,6 +192,17 @@ BREAKS = [
     (
         UTILITY,
         "gizmo.py",
+        "def work(ctx: Ctx) -> None:\n",
+        "# --- gadget block: begin (from template/blocks/gadget.py; do not edit) ---\n"
+        "def gadget() -> None:\n"
+        '    raise bad_input("NO_GADGET", "No gadget.")\n'
+        "# --- gadget block: end ---\n\n\n"
+        "def work(ctx: Ctx) -> None:\n",
+        "raises NO_GADGET, which ERRORS does not list",
+    ),
+    (
+        UTILITY,
+        "gizmo.py",
         'times = ctx.env.integer("GIZMO_TIMES", 1, 1, 10)',
         'times = ctx.env.integer("GIZMO_TIMES", 1, 1, 10)\n'
         '    ctx.env.path("GIZMO_TIMES", must_exist=True)',

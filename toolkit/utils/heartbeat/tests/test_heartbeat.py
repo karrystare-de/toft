@@ -57,13 +57,7 @@ def test_url_ping_post_and_secret(capsys, monkeypatch):
 
 def test_beats_until_duration(capsys, tmp_path, monkeypatch):
     waits = []
-
-    class Event:
-        def wait(self, seconds):
-            waits.append(seconds)
-            return False
-
-    monkeypatch.setattr(hb.threading, "Event", Event)
+    monkeypatch.setattr(hb.time, "sleep", waits.append)
     clock = iter(range(0, 1000, 30))
     monkeypatch.setattr(hb.time, "monotonic", lambda: next(clock))
     code, data, _ = run_util(

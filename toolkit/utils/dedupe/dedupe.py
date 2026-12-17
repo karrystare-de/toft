@@ -724,6 +724,17 @@ import unicodedata  # noqa: E402
 
 # --- data reader block: begin (from template/blocks/data_reader.py; do not edit) ---
 # Reads CSV, Parquet, JSON and Excel into DuckDB the same way in every data utility.
+# The block's rows for the carrier's ERRORS table: ERRORS = (..., *READER_ERRORS).
+READER_ERRORS = (
+    ("FILE_NOT_FOUND", EXIT_INPUT, "The input (or glob) matches nothing.",
+     "Check the path; quote globs."),
+    ("UNREADABLE", EXIT_INPUT, "The input could not be parsed.",
+     "Try --format, --encoding or --delimiter."),
+    ("UNSUPPORTED_FORMAT", EXIT_INPUT, "Avro, ORC and .xls inputs are not read.",
+     "Convert the file first."),
+    ("NO_SHEET", EXIT_INPUT, "The workbook has no sheet with that name.",
+     "The message lists its sheets."),
+)  # fmt: skip
 CSV_SUFFIXES = (".csv", ".tsv", ".txt", ".psv", ".dat")
 JSON_SUFFIXES = (".json", ".jsonl", ".ndjson")
 EXCEL_SUFFIXES = (".xlsx", ".xlsm")
@@ -894,13 +905,10 @@ EXAMPLES = (
 
 ERRORS = (
     ("MISSING_INPUT", 2, "No file, or neither --key nor --fuzzy.", "See the examples."),
-    ("FILE_NOT_FOUND", 2, "The file (or glob) matches nothing.", "Check the path; quote globs."),
-    ("UNREADABLE", 2, "The file could not be parsed.", "Try --format or --encoding."),
-    ("UNSUPPORTED_FORMAT", 2, "Avro, ORC and .xls are not read.", "Convert the file first."),
-    ("NO_SHEET", 2, "No sheet with that name.", "The message lists the sheets."),
     ("NO_COLUMN", 2, "A named column is not in the file.", "The message lists the columns."),
     ("BAD_SETTING", 2, "A setting cannot be used.", "--threshold is between 0 and 1."),
     ("OUTPUT_EXISTS", 2, "keep.csv or drop.csv already exists.", "Add --force to replace them."),
+    *READER_ERRORS,
 )
 
 

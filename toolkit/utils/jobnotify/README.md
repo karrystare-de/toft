@@ -90,8 +90,8 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `COMMAND_FAILED` | 1 | The command failed or timed out. | The message has its output tail. |
 | `NO_COMMAND` | 2 | No command was given, or it was not found. | Put it after --. |
 | `BAD_INPUT` | 2 | --timeout is not a time. | e.g. --timeout 90s, 30m or 2h |
-| `BAD_CHANNEL` | 2 | A channel name is not known. | Use slack, teams, telegram, email or webhook. |
-| `NO_CHANNEL` | 2 | No channel is set up. | Fill in JOBNOTIFY_SLACK_WEBHOOK, JOBNOTIFY_TEAMS_WEBHOOK, JOBNOTIFY_TELEGRAM_TOKEN, JOBNOTIFY_SMTP_HOST or JOBNOTIFY_WEBHOOK_URL. |
+| `BAD_CHANNEL` | 2 | A channel name is not known. | Use one of slack, teams, telegram, email, webhook. |
+| `NO_CHANNEL` | 2 | No channel is set up. | Fill in one of JOBNOTIFY_SLACK_WEBHOOK, JOBNOTIFY_TEAMS_WEBHOOK, JOBNOTIFY_TELEGRAM_TOKEN, JOBNOTIFY_SMTP_HOST, JOBNOTIFY_WEBHOOK_URL. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |
 | `UNEXPECTED` | 1 | an error no rule knows | the message has the error type |

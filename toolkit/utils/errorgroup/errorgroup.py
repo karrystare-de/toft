@@ -724,7 +724,12 @@ import zoneinfo  # noqa: E402
 # --- log block: begin (from template/blocks/log.py; do not edit) ---
 # Reads plain, .gz, .bz2 and .xz logs (or - for stdin), finds each line's timestamp and level,
 # and joins continuation lines (stack traces) to the record they belong to.
-
+# The block's rows for the carrier's ERRORS table: ERRORS = (..., *LOG_ERRORS).
+LOG_ERRORS = (
+    ("NO_FILE", EXIT_INPUT, "A path matches no file.", "Check the path or glob."),
+    ("BAD_TIME", EXIT_INPUT, "--since or --until is not a time.",
+     "Use 2026-12-06 02:00, or 2h for two hours ago."),
+)  # fmt: skip
 MONTHS = {
     m: i
     for i, m in enumerate(
@@ -922,9 +927,8 @@ EXAMPLES = (
     ("uv run errorgroup.py app.log --all -e Timeout", "every line matching Timeout, grouped"),
 )
 ERRORS = (
-    ("NO_FILE", 2, "A path matches no file.", "Check the path or glob."),
-    ("BAD_TIME", 2, "--since or --until is not a time.", "Use 2026-12-06 02:00 or 24h."),
     ("NO_MATCH", 1, "No error lines were found.", "Try --level warn or --all."),
+    *LOG_ERRORS,
 )
 LEVEL_NAMES = ("trace", "debug", "info", "warn", "error", "fatal")
 # Order matters: the specific shapes first, plain numbers last.

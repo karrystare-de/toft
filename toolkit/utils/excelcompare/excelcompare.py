@@ -715,22 +715,13 @@ def run(
 
 import datetime as dt  # noqa: E402
 
-FILLS = {"changed": "FFF2CC", "added": "D9EAD3", "removed": "F4CCCC"}
-SHOW_LIMIT = 200
-EXAMPLES = (
-    ("uv run excelcompare.py budget-v1.xlsx budget-v2.xlsx", "list the differences"),
-    ("uv run excelcompare.py old.xlsx new.xlsx -o changes.xlsx", "a highlighted copy"),
-    ("uv run excelcompare.py old.xlsx new.xlsx --values", "compare results, not formulas"),
-)  # fmt: skip
-ERRORS = (
-    ("BAD_INPUT", 2, "A workbook is missing or unreadable, a sheet is unknown, or the output "
-     "exists.", "Give two .xlsx files; add --force to overwrite the output."),
-    ("DIFFERENT", 1, "The workbooks differ.", "The list, or the highlighted copy, shows where."),
-)  # fmt: skip
-
-
 # --- excel block: begin (from template/blocks/excel.py; do not edit) ---
 # Opens and saves .xlsx workbooks the same way in every Excel utility.
+# The block's rows for the carrier's ERRORS table: ERRORS = (..., *EXCEL_ERRORS).
+EXCEL_ERRORS = (
+    ("BAD_INPUT", EXIT_INPUT, "A workbook is missing or unreadable, or the output exists.",
+     "Give .xlsx files; add --force to overwrite the output."),
+)  # fmt: skip
 
 
 def open_workbook(path: Path, *, read_only: bool = False, data_only: bool = False) -> Any:
@@ -757,6 +748,21 @@ def save_workbook(book: Any, path: Path, force: bool) -> None:
 
 
 # --- excel block: end ---
+
+
+FILLS = {"changed": "FFF2CC", "added": "D9EAD3", "removed": "F4CCCC"}
+SHOW_LIMIT = 200
+EXAMPLES = (
+    ("uv run excelcompare.py budget-v1.xlsx budget-v2.xlsx", "list the differences"),
+    ("uv run excelcompare.py old.xlsx new.xlsx -o changes.xlsx", "a highlighted copy"),
+    ("uv run excelcompare.py old.xlsx new.xlsx --values", "compare results, not formulas"),
+)  # fmt: skip
+ERRORS = (
+    ("BAD_INPUT", 2, "Not two workbooks, a tolerance that is not a number, or a sheet that is "
+     "not there.", "Give old.xlsx and new.xlsx; the message names the sheet."),
+    ("DIFFERENT", 1, "The workbooks differ.", "The list, or the highlighted copy, shows where."),
+    *EXCEL_ERRORS,
+)  # fmt: skip
 
 
 def normal(value: Any, ignore_case: bool, trim: bool) -> Any:

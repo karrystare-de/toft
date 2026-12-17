@@ -76,7 +76,8 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
-| `BAD_INPUT` | 2 | No action, a missing or unreadable file, an unknown sheet or column, or the output exists. | Give merge or split, the files and -o; --force overwrites. |
+| `BAD_INPUT` | 2 | No action or output, an unknown sheet or column, or a file where a folder goes. | Give merge or split, the workbooks and -o. |
+| `BAD_INPUT` | 2 | A workbook is missing or unreadable, or the output exists. | Give .xlsx files; add --force to overwrite the output. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |
 | `UNEXPECTED` | 1 | an error no rule knows | the message has the error type |

@@ -10,7 +10,9 @@ from pathlib import Path
 
 import pytest
 
+from kit_contract import COMMON_UTIL_CODES, raised_codes
 from kit_samples import sync_common, write_sample_toolkit
+from tool_harness import load_path
 
 TOOL = Path("tools", "demo", "demo.py")
 UTILITY = Path("utils", "gizmo", "gizmo.py")
@@ -143,15 +145,32 @@ def test_a_named_block_without_its_end_marker_is_refused(tmp_path):
     assert result.returncode == 2 and "no widget block markers" in result.stderr
 
 
-def test_named_blocks_lists_each_template_and_the_utilities_carrying_it(tmp_path):
+def test_named_blocks_lists_each_template_and_a_script_names_the_blocks_it_carries(tmp_path):
     toolkit = write_sample_toolkit(tmp_path / "toolkit")
     _carry_widget(toolkit)
     blocks = sync_common.named_blocks(toolkit / "template" / "blocks")
     widget = next(b for b in blocks if b.name == "widget")
     assert widget.template == toolkit / "template" / "blocks" / "widget.py"
-    assert sync_common.carriers(widget, toolkit / "utils") == [toolkit / UTILITY]
-    others = [b for b in blocks if b.name != "widget"]
-    assert all(sync_common.carriers(b, toolkit / "utils") == [] for b in others)
+    assert sync_common.carried_blocks((toolkit / UTILITY).read_text(encoding="utf-8")) == ["widget"]
+    assert sync_common.carried_blocks((toolkit / TOOL).read_text(encoding="utf-8")) == []
+
+
+@pytest.mark.parametrize("named", sync_common.named_blocks(), ids=lambda b: b.name)
+def test_each_named_block_lists_the_codes_it_raises(named, monkeypatch):
+    """A carrier's README lists a block's codes through the block's one <NAME>_ERRORS table,
+    which the carrier's ERRORS holds; codes every utility has are listed already."""
+    monkeypatch.syspath_prepend(str(named.template.parent.parent))  # for kit_util
+    module = load_path(f"block_{named.template.stem}", named.template)
+    tables = {
+        name: {row[0] for row in rows}
+        for name, rows in vars(module).items()
+        if name.endswith("_ERRORS") and isinstance(rows, tuple)
+    }
+    body = sync_common.block(named.template.read_text(encoding="utf-8"), named.begin, named.end)
+    raised = raised_codes(body) - COMMON_UTIL_CODES
+    assert len(tables) <= 1, sorted(tables)
+    listed = set().union(*tables.values())
+    assert raised <= listed, f"{named.name} block raises {sorted(raised - listed)} unlisted"
 
 
 @pytest.mark.parametrize("named", sync_common.named_blocks(), ids=lambda b: b.name)

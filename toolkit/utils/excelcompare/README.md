@@ -75,7 +75,8 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 
 | Code | Exit | Meaning | What to do |
 |---|---|---|---|
-| `BAD_INPUT` | 2 | A workbook is missing or unreadable, a sheet is unknown, or the output exists. | Give two .xlsx files; add --force to overwrite the output. |
+| `BAD_INPUT` | 2 | Not two workbooks, a tolerance that is not a number, or a sheet that is not there. | Give old.xlsx and new.xlsx; the message names the sheet. |
+| `BAD_INPUT` | 2 | A workbook is missing or unreadable, or the output exists. | Give .xlsx files; add --force to overwrite the output. |
 | `DIFFERENT` | 1 | The workbooks differ. | The list, or the highlighted copy, shows where. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |

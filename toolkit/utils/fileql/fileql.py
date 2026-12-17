@@ -721,6 +721,17 @@ import unicodedata  # noqa: E402
 
 # --- data reader block: begin (from template/blocks/data_reader.py; do not edit) ---
 # Reads CSV, Parquet, JSON and Excel into DuckDB the same way in every data utility.
+# The block's rows for the carrier's ERRORS table: ERRORS = (..., *READER_ERRORS).
+READER_ERRORS = (
+    ("FILE_NOT_FOUND", EXIT_INPUT, "The input (or glob) matches nothing.",
+     "Check the path; quote globs."),
+    ("UNREADABLE", EXIT_INPUT, "The input could not be parsed.",
+     "Try --format, --encoding or --delimiter."),
+    ("UNSUPPORTED_FORMAT", EXIT_INPUT, "Avro, ORC and .xls inputs are not read.",
+     "Convert the file first."),
+    ("NO_SHEET", EXIT_INPUT, "The workbook has no sheet with that name.",
+     "The message lists its sheets."),
+)  # fmt: skip
 CSV_SUFFIXES = (".csv", ".tsv", ".txt", ".psv", ".dat")
 JSON_SUFFIXES = (".json", ".jsonl", ".ndjson")
 EXCEL_SUFFIXES = (".xlsx", ".xlsm")
@@ -903,18 +914,17 @@ EXAMPLES = (
 ERRORS = (
     ("MISSING_INPUT", 2, "No SQL given.", 'uv run fileql.py "SELECT ..." (or FILEQL_SQL)'),
     ("NO_FILES", 2, "The folder has no CSV, Parquet, JSON or Excel files.", "Check --dir."),
-    ("FILE_NOT_FOUND", 2, "A file does not exist.", "Check the path."),
-    ("UNREADABLE", 2, "A file could not be parsed.", "Try --encoding or --delimiter."),
+    ("FILE_NOT_FOUND", 2, "The folder does not exist.", "Check --dir or FILEQL_DIR."),
     (
         "UNSUPPORTED_FORMAT",
         2,
         "That output extension is not known.",
         "Use csv, parquet, json, jsonl or xlsx.",
     ),
-    ("NO_SHEET", 2, "No sheet with that name.", "The message lists the sheets."),
     ("BAD_SQL", 2, "DuckDB refused the SQL.", "Its message says where; the views are listed."),
     ("BAD_SETTING", 2, "A setting cannot be used.", "Check the options."),
     ("OUTPUT_EXISTS", 2, "The output already exists.", "Add --force to replace it."),
+    *READER_ERRORS,
 )
 
 

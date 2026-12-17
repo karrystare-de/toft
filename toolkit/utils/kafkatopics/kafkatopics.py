@@ -740,7 +740,8 @@ KAFKA_RULES = (
 # The block's rows for the carrier's ERRORS table: ERRORS = (..., *KAFKA_ERRORS).
 KAFKA_ERRORS = (
     *((code, exit_code, f"{meaning}.", hint) for _, code, exit_code, meaning, hint in KAFKA_RULES),
-    ("FILE_NOT_FOUND", 2, "A CA, certificate or key file the settings name does not exist.",
+    ("FILE_NOT_FOUND", EXIT_INPUT,
+     "A CA, certificate or key file the settings name does not exist.",
      f"Check {KAFKA_PREFIX}_CA, {KAFKA_PREFIX}_CLIENT_CERT and {KAFKA_PREFIX}_CLIENT_KEY."),
 )  # fmt: skip
 

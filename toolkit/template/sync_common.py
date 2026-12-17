@@ -68,11 +68,9 @@ def named_blocks(blocks_dir: Path = BLOCKS_DIR) -> list[NamedBlock]:
     ]
 
 
-def carriers(named: NamedBlock, utils_dir: Path = UTILS_DIR) -> list[Path]:
-    """The utility scripts that carry ``named``."""
-    if not utils_dir.is_dir():
-        return []
-    return [s for s in scripts(utils_dir) if named.begin in s.read_text(encoding="utf-8")]
+def carried_blocks(text: str) -> list[str]:
+    """The names of the named blocks a script's ``text`` carries, in the order they come."""
+    return list(dict.fromkeys(NAMED_BEGIN.findall(text)))
 
 
 def block_name(begin: str) -> str:
@@ -126,7 +124,7 @@ def _sync_named(utils_dir: Path, blocks_dir: Path, *, check: bool) -> list[Path]
     for script in scripts(utils_dir):
         text = script.read_text(encoding="utf-8")
         where = script.relative_to(utils_dir.parent)
-        for name in dict.fromkeys(NAMED_BEGIN.findall(text)):
+        for name in carried_blocks(text):
             named = blocks.get(name)
             if named is None:
                 stem = name.replace(" ", "_")

@@ -22,12 +22,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from kit_util import Env, bad_input
+from kit_util import EXIT_INPUT, Env, bad_input
 
 # --- log block: begin (from template/blocks/log.py; do not edit) ---
 # Reads plain, .gz, .bz2 and .xz logs (or - for stdin), finds each line's timestamp and level,
 # and joins continuation lines (stack traces) to the record they belong to.
-
+# The block's rows for the carrier's ERRORS table: ERRORS = (..., *LOG_ERRORS).
+LOG_ERRORS = (
+    ("NO_FILE", EXIT_INPUT, "A path matches no file.", "Check the path or glob."),
+    ("BAD_TIME", EXIT_INPUT, "--since or --until is not a time.",
+     "Use 2026-12-06 02:00, or 2h for two hours ago."),
+)  # fmt: skip
 MONTHS = {
     m: i
     for i, m in enumerate(

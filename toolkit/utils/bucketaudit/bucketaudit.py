@@ -739,10 +739,9 @@ S3_RULES = (
 # The block's rows for the carrier's ERRORS table: ERRORS = (..., *S3_ERRORS).
 S3_ERRORS = (
     *((code, exit_code, meaning, hint) for _, code, exit_code, meaning, hint in S3_RULES),
-    ("FILE_NOT_FOUND", 2, "S3_CA names a file that does not exist.", "Check the path in S3_CA."),
-)
-UNITS = {"": 1, "B": 1, "K": 1024, "KB": 1024, "M": 1024**2, "MB": 1024**2, "G": 1024**3,
-         "GB": 1024**3, "T": 1024**4, "TB": 1024**4}  # fmt: skip
+    ("FILE_NOT_FOUND", EXIT_INPUT, "S3_CA names a file that does not exist.",
+     "Check the path in S3_CA."),
+)  # fmt: skip
 
 
 def s3_client(env: Env, prefix: str = "S3") -> Any:
@@ -773,28 +772,6 @@ def s3_client(env: Env, prefix: str = "S3") -> Any:
     session = boto3.Session(**session_args)
     return session.client("s3", endpoint_url=endpoint or None, config=config,
                           verify=str(ca) if ca else None)  # fmt: skip
-
-
-def split_target(text: str) -> tuple[str, str]:
-    """``s3://bucket/some/prefix`` or ``bucket/some/prefix`` -> ("bucket", "some/prefix")."""
-    rest = re.sub(r"^s3a?://", "", text.strip(), flags=re.IGNORECASE)
-    bucket, _, prefix = rest.partition("/")
-    if not bucket:
-        raise bad_input("BAD_INPUT", f"{text!r} names no bucket.", "Use s3://bucket/prefix.")
-    return bucket, prefix
-
-
-def objects(client: Any, bucket: str, prefix: str) -> Any:
-    """Every object under the prefix, one page of 1000 at a time."""
-    for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
-        yield from page.get("Contents") or []
-
-
-def parse_size(text: str) -> int:
-    match = re.fullmatch(r"\s*([0-9]+(?:\.[0-9]+)?)\s*([KMGT]?B?)\s*", text.upper())
-    if not match:
-        raise bad_input("BAD_INPUT", f"{text!r} is not a size like 500, 20MB or 1.5GB.")
-    return int(float(match.group(1)) * UNITS[match.group(2)])
 
 
 # --- s3 block: end ---
