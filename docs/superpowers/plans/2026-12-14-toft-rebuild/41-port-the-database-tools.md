@@ -52,3 +52,25 @@ their steps in the `sql` and `nosql` parts of `.github/workflows/toolkit-live.ym
 - 2026-12-17, from ticket 40: debox's teradata tool depends on `teradatasql>=20.0` with no
   cap, which the kit contract now refuses (every dependency needs a lower bound and a cap on
   its next major). Port it as `teradatasql>=20.0,<21` (or the cap of the version you test).
+- 2026-12-17, after review: fixed on the same branch.
+  - Secrets: a token in a query string with no scheme (`DUCKDB_PATH=md:shop?motherduck_token=...`)
+    and the `+`-decoded form of a URL password (`MONGO_URI=mongodb://u:pa+ss%2Bword@h/`) were
+    printed; the shared block (and kit_util) now finds and scrubs both, and every tool's leak
+    test tries a form-encoded secret. oracle scrubs `ORACLE_WALLET_PASSWORD`, and `--ask` now
+    prompts for `ORACLE_PASSWORD` (or stops with `NO_TERMINAL`) like the other tools.
+  - Hints: presto's `AUTH_FAILED` hint named `PRESTO_TOKEN` and `PRESTO_CERT`, which its `.env`
+    lacks; the dead jwt and cert branches are gone, and the kit contract refuses a hint naming a
+    key with the tool's prefix that `.env` does not have. The network hint is one shared
+    `network_hint(...)` (oracle used to paste it six times), mssql's names its keys, and mysql's
+    `HOST_NOT_ALLOWED` hint no longer reads as an account named `MYSQL_USER`.
+  - Tests and helpers: one `FakeDownloads` fixture in `toolkit/conftest.py`; one error-table
+    reader, `toft_kit.errortable`, for the README generator, the contract and the tests; the
+    contract names any shared SQL check a DB-API tool's tests leave out.
+  - Live runs: `live.sh` waits for a starting service (`LIVE_WAIT=<seconds>`) instead of eight
+    pasted loops, the mssql and dynamodb-local images are pinned, and the DuckDB step reads its
+    duckdb range from the tool. As in debox, trino and cassandra (no authentication) and sqlite
+    and duckdb (local files) have no wrong-password run, and dynamodb-local takes any keys, so
+    a missing table (exit 2) stands in for it.
+  - Names: the tools are "connection probes" (titles, notes, READMEs) and the live jobs are
+    "Toolkit live runs". mysql's `cryptography` is `>=51,<52`, the release `kit bundle` resolves
+    for both targets.
