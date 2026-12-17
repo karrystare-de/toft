@@ -57,9 +57,10 @@ def _kind_class() -> type:
 
 
 Kind = _kind_class()
-# The bundle job deals the selected items over up to three runners per system. A runner's own
-# start (checkout, uv, cache) costs about a minute, about what 20 items take on it.
-BUNDLE_RUNNERS = 3
+# The bundle job deals the selected items over up to six runners per system. A runner's own
+# start (checkout, uv, cache) costs about a minute, about what 20 items take on it; a Windows
+# runner took 266 s for 36 items, so six keep a run of every kit under five minutes.
+BUNDLE_RUNNERS = 6
 ITEMS_PER_BUNDLE_RUNNER = 20
 # The folders kits live in, one per kind.
 FOLDERS = tuple(kind.folder for kind in Kind)

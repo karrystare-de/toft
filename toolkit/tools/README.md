@@ -193,7 +193,7 @@ values could be committed.
   kits whose tests import it. Then it builds a package bundle of each changed kit for Linux
   and Windows and runs it with no network: a tool must stop at `PLACEHOLDER_SETTING` (exit 2)
   and pass `--self-test` (exit 0). Each runner builds and runs four kits at a time, and a
-  large change is dealt over up to three runners per system (one per 20 kits). The main CI
+  large change is dealt over up to six runners per system (one per 20 kits). The main CI
   (`ci.yml`) skips its steps for a change that touches only the toolkit and its workflows;
   `.github/scripts/ci_changes.py` decides, counting a moved file at both its old and new
   path, and a test keeps that list and the workflows' path filters in step.

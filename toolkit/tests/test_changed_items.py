@@ -119,9 +119,10 @@ def test_github_output_lines():
 
 
 @pytest.mark.parametrize(
-    ("count", "runners"), [(0, 1), (1, 1), (20, 1), (21, 2), (40, 2), (41, 3), (183, 3)]
+    ("count", "runners"),
+    [(0, 1), (1, 1), (20, 1), (21, 2), (40, 2), (41, 3), (100, 5), (101, 6), (183, 6)],
 )
-def test_bundles_are_dealt_over_up_to_three_runners(count, runners):
+def test_bundles_are_dealt_over_up_to_six_runners(count, runners):
     names = [f"u{i:03}" for i in range(count)]
     parts = ci.Selection(items=[f"utils/{name}" for name in names]).bundle_parts()
     assert [part["part"] for part in parts] == list(range(1, runners + 1))
