@@ -8,7 +8,7 @@ latest run as `@last-run`.
 
 **Blocked by:** 08 The CLI and the Python facade
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Runs (module `runs`)", "The Dispatcher"
 
