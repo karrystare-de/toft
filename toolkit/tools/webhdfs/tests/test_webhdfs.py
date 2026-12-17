@@ -6,11 +6,13 @@ import pytest
 
 from tool_checks import (
     SECRET,
+    assert_no_part,
     error_rule_case,
     items,
     leak_case,
     leaky_errors,
     steps,
+    straddling,
     untried_codes,
 )
 from tool_harness import FakeRequests, FakeResponse, isolate, load_script, run_json
@@ -213,3 +215,12 @@ def test_every_rule_code_is_tried():
 @pytest.mark.parametrize("text", leaky_errors())
 def test_a_secret_in_a_url_or_connection_string_is_scrubbed(text, monkeypatch, tmp_path):
     leak_case(hdfs, BASIC_ENV, failing, text, monkeypatch, tmp_path)
+
+
+def test_a_remote_error_is_scrubbed_before_it_is_cut(monkeypatch, tmp_path):
+    denied = remote(403, "AccessControlException", straddling(200) + "\n\tat x")
+    fake = FakeRequests({f"{BASE}/?op=GETHOMEDIRECTORY": denied})
+    isolate(monkeypatch, hdfs, tmp_path)
+    got, data = run_json(hdfs, BASIC_ENV, fake)
+    assert got != 0
+    assert_no_part(data)

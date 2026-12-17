@@ -50,7 +50,7 @@ Linux bundles need glibc 2.28 or newer (RHEL 8, Ubuntu 20.04 and later), because
 | `SPARK_CONNECT_TLS` | see `SPARK_CONNECT_TOKEN` above |
 | `SPARK_CONNECT_CA` | CA bundle for TLS, if not a public CA. |
 | `SPARK_CONNECT_USER` | user_id sent to the server, default toft-kit. |
-| `SPARK_CONNECT_HEADERS` | Extra gRPC headers, as "x-name: value; other: value" (some gateways want them). |
+| `SPARK_CONNECT_HEADERS` | Extra gRPC headers, as "x-name: value; other: value" (some gateways want them). Values never print. |
 | `SPARK_CONNECT_CATALOG` | Catalog and database to switch to (and so try), optional. |
 | `SPARK_CONNECT_DATABASE` | see `SPARK_CONNECT_CATALOG` above |
 | `SPARK_CONNECT_TIMEOUT` | Timeout in seconds, default 60. |

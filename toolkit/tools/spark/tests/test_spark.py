@@ -6,12 +6,14 @@ import pytest
 
 from tool_checks import (
     SECRET,
+    assert_no_part,
     error_rule_case,
     items,
     leak_case,
     leaky_errors,
     run_no_sleep,
     steps,
+    straddling,
     untried_codes,
 )
 from tool_harness import FakeRequests, FakeResponse, load_script
@@ -210,3 +212,20 @@ def test_every_rule_code_is_tried():
 )
 def test_a_secret_in_a_url_or_connection_string_is_scrubbed(env, text, monkeypatch, tmp_path):
     leak_case(spark, env, failing, text, monkeypatch, tmp_path)
+
+
+def test_a_session_log_is_scrubbed_before_it_is_cut(monkeypatch, tmp_path):
+    fake = FakeRequests(livy_routes(session_state="dead"))
+    fake.routes["GET /sessions/7"] = FakeResponse(
+        200, {"state": "dead", "log": ["one", straddling(300 - 4)]}
+    )
+    env = {
+        "SPARK_URL": "l",
+        "SPARK_MODE": "livy",
+        "SPARK_SESSION_TEST": "1",
+        "SPARK_AUTH": "bearer",
+        "SPARK_TOKEN": SECRET,
+    }
+    got, data = run_no_sleep(spark, env, fake, monkeypatch, tmp_path)
+    assert data["error"]["code"] == "SESSION_FAILED"
+    assert_no_part(data)

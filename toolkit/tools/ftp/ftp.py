@@ -60,6 +60,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 SCRIPT_NAME = Path(__file__).stem
 DEFAULT_ENV = SCRIPT_DIR / ".env"
 MIN_SCRUB_LENGTH = 3  # shorter "secrets" would blank out ordinary letters
+MAX_DETAIL = 500  # a driver's message is cut to this, after the scrub
 CERT_WARN_DAYS = 30
 
 _ENV_LINE = re.compile(r"^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
@@ -104,6 +105,10 @@ _SENSITIVE_NAMES = frozenset(
 # key=value pairs in a connection string or a query string; a query may follow a path
 # with no scheme, as in md:shop?motherduck_token=...
 _PAIR = re.compile(r"""(?:^|[;\s&?])([A-Za-z][\w.\- ]*?)\s*=\s*('[^']*'|"[^"]*"|[^;\s&]+)""")
+# HTTP auth schemes: in "Authorization: Bearer X" the credential X is a secret on its own.
+_AUTH_SCHEMES = frozenset(
+    {"basic", "bearer", "token", "digest", "negotiate", "ntlm", "apikey", "key", "ssws", "dpop"}
+)
 
 # (regex searched in "<ExceptionType>: <message>", code, exit code, message, hint)
 Rule = tuple[str, str, int, str, str]
@@ -179,29 +184,33 @@ def _sensitive_name(name: str) -> bool:
     )
 
 
+def _decoded(value: str) -> list[str]:
+    """A value as typed and as drivers decode it: unquote, or unquote_plus (+ is a space)."""
+    return [value, unquote(value), unquote_plus(value)]
+
+
 def embedded_secrets(value: str) -> list[str]:
-    """Credentials inside a URL (user:password@, ?token=) or a key=value connection string
-    (password=..., AccountKey=...), so they are scrubbed like any other secret."""
+    """Credentials inside a URL (user:password@, a token as user info, ?token=) or a key=value
+    connection string (password=..., AccountKey=..., sig=...), so they are scrubbed like any
+    other secret."""
     found: list[str] = []
     if "://" in value:
         for part in value.split(","):
             with contextlib.suppress(ValueError):
                 parts = urlsplit(part.strip())
                 if parts.password:
-                    # Drivers decode user info with unquote or unquote_plus (+ is a space).
-                    found += [
-                        parts.password,
-                        unquote(parts.password),
-                        unquote_plus(parts.password),
-                    ]
+                    found += _decoded(parts.password)
+                elif parts.username:  # nats://TOKEN@host: user info alone is a token
+                    found += _decoded(parts.username)
                 for name, val in parse_qsl(parts.query, keep_blank_values=False):
                     if _sensitive_name(name):
                         found.append(val)
     if "=" in value:
         for name, raw in _PAIR.findall(value):
             if _sensitive_name(name.strip()):
-                found.append(raw.strip("'\""))
-    return [s for s in found if s and len(s) >= MIN_SCRUB_LENGTH]
+                found += _decoded(raw.strip("'\""))
+    found = [s for s in found if s and len(s) >= MIN_SCRUB_LENGTH]
+    return list(dict.fromkeys(found))
 
 
 class Env:
@@ -316,6 +325,28 @@ class Env:
         if value and must_exist and not Path(value).exists():
             raise bad_setting("FILE_NOT_FOUND", f"{key} points to a file that does not exist.")
         return value
+
+
+def header_pairs(env: Env, key: str, *, lower: bool = False) -> list[tuple[str, str]]:
+    """Read HTTP headers or gRPC metadata from ``key``: 'name: value; other: value'.
+
+    Every value is a secret, and so is the credential after an auth scheme (Bearer X registers
+    X too): an error may echo one value, or the credential alone. ``lower`` lower-cases the
+    names, as gRPC metadata needs."""
+    pairs: list[tuple[str, str]] = []
+    for part in (env.secret(key) or "").split(";"):
+        if not part.strip():
+            continue
+        name, sep, value = part.partition(":")
+        if not sep or not name.strip():
+            raise bad_setting("BAD_SETTING", f"{key} must look like 'name: value; other: value'.")
+        name, value = name.strip(), value.strip()
+        pairs.append((name.lower() if lower else name, value))
+        env.add_secret(value)
+        scheme, _, credential = value.partition(" ")
+        if scheme.lower() in _AUTH_SCHEMES and credential.strip():
+            env.add_secret(credential.strip())
+    return pairs
 
 
 def parse_endpoints(raw: str, default_port: int) -> list[tuple[str, int]]:
@@ -461,6 +492,18 @@ def scrub(text: str, secrets: Sequence[str]) -> str:
     return text
 
 
+def clip(text: str, secrets: Sequence[str], limit: int = 200) -> str:
+    """The first line of ``text``, scrubbed and then cut to ``limit`` characters. A cut made
+    first could leave part of a secret, which the scrub no longer recognises."""
+    lines = scrub(text, secrets).strip().splitlines()
+    return lines[0][:limit] if lines else ""
+
+
+def failure_reason(exc: BaseException, secrets: Sequence[str] = ()) -> str:
+    """'<Type>: <first line>' of a non-fatal failure, for a warning; scrubbed, then cut."""
+    return clip(f"{type(exc).__name__}: {exc}", secrets)
+
+
 def scrub_value(value: Any, secrets: Sequence[str]) -> Any:
     """``scrub`` through strings, lists, tuples and dicts."""
     if isinstance(value, str):
@@ -538,7 +581,7 @@ def classify_error(exc: BaseException, rules: Sequence[Rule], secrets: Sequence[
     if isinstance(exc, CheckError):
         return exc
     text = scrub(f"{type(exc).__name__}: {exc}".strip(), secrets)
-    first = text.splitlines()[0] if text else type(exc).__name__
+    first = clip(text, (), MAX_DETAIL) or type(exc).__name__
     for pattern, code, exit_code, message, hint in (*rules, *COMMON_RULES):
         if re.search(pattern, text, re.IGNORECASE):
             return CheckError(code, exit_code, f"{message} Driver says: {first}", hint)
@@ -597,6 +640,8 @@ class Report:
     warnings: list[str] = field(default_factory=list)
     error: CheckError | None = None
     show_info: bool = False
+    # The run's Env.secrets (the same list), so a warning is scrubbed before it is cut.
+    secrets: list[str] = field(default_factory=list, repr=False)
     _mark: float = field(default_factory=time.monotonic, repr=False)
 
     def step(self, name: str, detail: str = "", status: str = "ok") -> None:
@@ -635,7 +680,7 @@ def write_then_delete(
     try:
         delete()
     except Exception as exc:  # noqa: BLE001 - reported as a warning
-        reason = f"{type(exc).__name__}: {(str(exc).splitlines() or [''])[0]}"[:200]
+        reason = failure_reason(exc, report.secrets)
         report.warnings.append(
             f"The write test left {name} behind and could not delete it ({reason}). "
             "The account can write but not delete; remove the file by hand."
@@ -863,7 +908,7 @@ def run(
     merged: MutableMapping[str, str] = dict(os.environ if environ is None else environ)
     env = Env(merged)
     env.ask = args.ask
-    report = Report()
+    report = Report(secrets=env.secrets)
     stack = contextlib.ExitStack()
     started = time.monotonic()
     expired = threading.Event()

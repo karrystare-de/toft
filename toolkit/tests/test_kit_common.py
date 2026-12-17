@@ -289,6 +289,12 @@ def test_network_hint_names_the_settings(settings, names):
         ("md:shop?motherduck_token=eyJhbGci.TOKEN", "eyJhbGci.TOKEN"),
         # A + in a URL's user info is a space to drivers that decode it as a form value.
         ("mongodb://u:pa+ss%2Bword@h/", "pa ss+word"),
+        # User info with no password is a token (NATS, Redis).
+        ("nats://Zqtoken99@h:4222", "Zqtoken99"),
+        ("nats://h1:4222,nats://tok%2Fen99@h2:4222", "tok/en99"),
+        # A %-encoded key=value pair (an Azure SAS) is registered decoded too.
+        ("sv=2022-11-02&sig=s1gn%2Fx%2By", "s1gn/x+y"),
+        ("sv=2022-11-02&sig=s1gn%2Fx%2By", "s1gn%2Fx%2By"),
     ],
 )
 def test_embedded_secrets_found(value, secret):
@@ -306,6 +312,81 @@ def test_scrub_covers_every_url_encoding_of_a_secret(secret):
 def test_embedded_secrets_leave_ordinary_values():
     assert kc.embedded_secrets("mongodb://h/db?authSource=admin&replicaSet=rs0") == []
     assert kc.embedded_secrets("https://example.com/path") == []
+    # A user name next to a password is not a secret.
+    assert "alice" not in kc.embedded_secrets("postgresql://alice:pw1234@h/db")
+
+
+def test_a_url_token_never_prints(capsys, tmp_path):
+    def check(ctx):
+        ctx.report.step("settings", ctx.env.get("X_URL"))
+
+    env = {"X_URL": "nats://Zqtoken99@h:4222"}
+    kc.run("demo", check, argv=["--env", str(_empty_env(tmp_path))], environ=env)
+    out = capsys.readouterr().out
+    assert "Zqtoken99" not in out and "nats://***@h:4222" in out
+
+
+# -- headers and gRPC metadata ----------------------------------------------------------
+
+
+def test_header_pairs_register_every_value_and_the_credential_after_a_scheme():
+    env = kc.Env(
+        {"X_HEADERS": "X-Api-Key: hdrSecret-1; Authorization: Bearer tok-2; Y: Basic dXM6cHc="}
+    )
+    pairs = kc.header_pairs(env, "X_HEADERS")
+    assert pairs == [
+        ("X-Api-Key", "hdrSecret-1"),
+        ("Authorization", "Bearer tok-2"),
+        ("Y", "Basic dXM6cHc="),
+    ]
+    for secret in ("hdrSecret-1", "tok-2", "dXM6cHc="):
+        assert kc.scrub(f"said {secret}", env.secrets) == "said ***"
+    assert "Bearer" not in env.secrets and "Authorization" not in env.secrets
+
+
+def test_header_pairs_lower_case_names_and_refuse_a_bad_line():
+    env = kc.Env({"X_METADATA": "X-Tenant: a1; ; x-key: v2"})
+    assert kc.header_pairs(env, "X_METADATA", lower=True) == [("x-tenant", "a1"), ("x-key", "v2")]
+    assert kc.header_pairs(kc.Env({}), "X_METADATA") == []
+    with pytest.raises(kc.CheckError) as err:
+        kc.header_pairs(kc.Env({"X_METADATA": "no colon here"}), "X_METADATA")
+    assert err.value.code == "BAD_SETTING" and "X_METADATA" in err.value.message
+    assert "no colon" not in err.value.message
+
+
+# -- scrub first, then cut --------------------------------------------------------------
+
+LONG_SECRET = "Zq-secret-value-123"
+
+
+def test_clip_scrubs_before_it_cuts():
+    text = "x" * 190 + LONG_SECRET + "\nsecond line"
+    assert kc.clip(text, [LONG_SECRET]) == "x" * 190 + "***"
+    assert kc.clip(text, [LONG_SECRET], limit=192) == "x" * 190 + "**"
+
+
+def test_failure_reason_and_classify_scrub_before_they_cut():
+    exc = RuntimeError("x" * 180 + LONG_SECRET)  # the cut at 200 falls inside the secret
+    reason = kc.failure_reason(exc, [LONG_SECRET])
+    assert reason == "RuntimeError: " + "x" * 180 + "***"
+    message = kc.classify_error(RuntimeError("y" * 480 + LONG_SECRET), (), [LONG_SECRET]).message
+    assert LONG_SECRET[:6] not in message and message.endswith("***")
+    assert len(kc.classify_error(RuntimeError("z" * 900), (), []).message) == kc.MAX_DETAIL
+
+
+def test_a_warning_reason_is_scrubbed_before_it_is_cut(capsys, tmp_path):
+    def check(ctx):
+        ctx.env.secret("X_PASSWORD")
+
+        def refuse():
+            raise PermissionError("y" * 175 + LONG_SECRET)
+
+        ctx.report.step("write test", kc.write_then_delete(ctx.report, "t.tmp", list, refuse))
+
+    env = {"X_PASSWORD": LONG_SECRET}
+    kc.run("demo", check, argv=["--json", "--env", str(_empty_env(tmp_path))], environ=env)
+    warning = json.loads(capsys.readouterr().out)["warnings"][0]
+    assert LONG_SECRET[:6] not in warning and "***" in warning
 
 
 def test_run_scrubs_steps_info_and_error(capsys, tmp_path):

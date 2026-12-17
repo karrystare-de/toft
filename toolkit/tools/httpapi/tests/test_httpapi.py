@@ -9,12 +9,14 @@ import pytest
 
 from tool_checks import (
     SECRET,
+    assert_no_part,
     error_rule_case,
     items,
     leak_case,
     leaky_errors,
     run,
     steps,
+    straddling,
     untried_codes,
 )
 from tool_harness import FakeRequests, FakeResponse, load_script
@@ -267,3 +269,29 @@ def test_every_rule_code_is_tried():
 )
 def test_a_secret_in_a_url_or_connection_string_is_scrubbed(env, text, monkeypatch, tmp_path):
     leak_case(httpapi, env, failing, text, monkeypatch, tmp_path)
+
+
+HEADER_SECRET = "hdrSecret-12345"
+
+
+@pytest.mark.parametrize("text", [*leaky_errors(HEADER_SECRET), f"bad key {HEADER_SECRET}"])
+@pytest.mark.parametrize(
+    "value", [f"X-Api-Key: {HEADER_SECRET}", f"x-a: b; authorization: Bearer {HEADER_SECRET}"]
+)
+def test_every_api_headers_value_is_scrubbed(value, text, monkeypatch, tmp_path):
+    env = API_ENV | {"API_HEADERS": value}
+    leak_case(httpapi, env, failing, text, monkeypatch, tmp_path, HEADER_SECRET)
+
+
+def test_a_token_error_is_scrubbed_before_it_is_cut(monkeypatch, tmp_path):
+    body = {"error": "invalid_client", "error_description": straddling(200)}
+    fake = api_driver({"/token": FakeResponse(400, body)})
+    env = API_ENV | {
+        "API_AUTH": "oauth2",
+        "API_TOKEN_URL": "https://login.example/token",
+        "API_CLIENT_ID": "app",
+        "API_CLIENT_SECRET": SECRET,
+    }
+    got, data = run(httpapi, env, fake, monkeypatch, tmp_path)
+    assert data["error"]["code"] == "TOKEN_REFUSED"
+    assert_no_part(data)

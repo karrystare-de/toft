@@ -49,6 +49,18 @@ def leaky_errors(secret: str = SECRET) -> list[str]:
     ]
 
 
+def straddling(width: int, secret: str = SECRET) -> str:
+    """A server message whose cut at ``width`` characters falls inside ``secret``: a tool that
+    cuts before it scrubs leaves the secret's first letters in the report."""
+    return "y" * (width - 4) + secret
+
+
+def assert_no_part(data, secret: str = SECRET) -> None:
+    """Not even the first four letters of ``secret`` (what a cut can leave) are in ``data``."""
+    text = data if isinstance(data, str) else json.dumps(data)
+    assert secret[:4] not in text, text
+
+
 def assert_scrubbed(data, secret: str = SECRET) -> None:
     """Neither ``secret`` nor a URL encoding of it is anywhere in ``data``."""
     text = data if isinstance(data, str) else json.dumps(data)

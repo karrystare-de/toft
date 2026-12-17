@@ -49,7 +49,7 @@ Linux bundles need glibc 2.17 or newer (RHEL 7 and later). Alpine is not support
 | `API_ALLOW_WRITE` | see `API_METHOD` above |
 | `API_BODY` | Request body for POST / PUT / PATCH, and its type (default application/json). |
 | `API_CONTENT_TYPE` | see `API_BODY` above |
-| `API_HEADERS` | Extra headers: Name: value; Other: value |
+| `API_HEADERS` | Extra headers: Name: value; Other: value. Values never print (nor the token after Bearer). |
 | `API_EXPECT_STATUS` | Status codes that count as success, e.g. 200,204 (default: any 2xx). |
 | `API_FOLLOW_REDIRECTS` | 1 (default) to follow redirects, 0 to report them. |
 | `API_AUTH` | none (default), basic, digest, bearer, apikey, oauth2 (client credentials), oauth2-password, ntlm, kerberos or aws-sigv4. |

@@ -47,7 +47,7 @@ Linux bundles need glibc 2.17 or newer (RHEL 7 and later). Alpine is not support
 | `GRPC_CLIENT_KEY` | see `GRPC_CLIENT_CERT` above |
 | `GRPC_AUTHORITY` | Name to expect in the server certificate, when it differs from the host in GRPC_TARGET. |
 | `GRPC_TOKEN` | Bearer token, sent as "authorization: Bearer <token>". |
-| `GRPC_METADATA` | Other metadata to send, as "key: value; other: value" (e.g. x-api-key: abc). |
+| `GRPC_METADATA` | Other metadata to send, as "key: value; other: value" (e.g. x-api-key: abc). Values never print. |
 | `GRPC_SERVICE` | Service to ask the health service about (package.Service). Empty: the whole server. |
 | `GRPC_TIMEOUT` | Timeout in seconds, default 10. |
 | `SHOW_INFO` | Set to 1 to always print info / permissions (same as --info / --perms). |

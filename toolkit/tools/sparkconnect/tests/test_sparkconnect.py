@@ -198,3 +198,15 @@ def test_every_rule_code_is_tried():
 )
 def test_a_secret_in_a_url_or_connection_string_is_scrubbed(env, text, monkeypatch, tmp_path):
     leak_case(sparkconnect, env, failing, text, monkeypatch, tmp_path)
+
+
+HEADER_SECRET = "hdrSecret-12345"
+
+
+@pytest.mark.parametrize("text", [*leaky_errors(HEADER_SECRET), f"bad key {HEADER_SECRET}"])
+@pytest.mark.parametrize(
+    "value", [f"x-api-key: {HEADER_SECRET}", f"x-a: b; authorization: Bearer {HEADER_SECRET}"]
+)
+def test_every_spark_connect_headers_value_is_scrubbed(value, text, monkeypatch, tmp_path):
+    env = CONNECT_ENV | {"SPARK_CONNECT_HEADERS": value}
+    leak_case(sparkconnect, env, failing, text, monkeypatch, tmp_path, HEADER_SECRET)
