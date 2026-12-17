@@ -102,3 +102,42 @@ def test_slug_of_nothing_usable_is_empty():
 
 def test_the_rule_text_is_the_pattern():
     assert names.SEGMENT.pattern == names.SEGMENT_RULE
+
+
+TENANT_GOOD = ["acme", "a", "7", "acme_2-b", "x" * 100, "personal", "con1", "prod"]
+TENANT_BAD = ["Acme", "a b", "-x", "_x", "", "x" * 101, "../x", "dev.1", "a/b", "é", "acme\n"]
+TENANT_RESERVED = ["con", "nul", "aux", "prn", "com1", "com0", "lpt9"]
+
+
+@pytest.mark.parametrize("name", TENANT_GOOD)
+def test_a_tenant_name_that_follows_the_rule_is_taken(name):
+    assert names.validate_tenant_name(name) == name
+
+
+@pytest.mark.parametrize("name", TENANT_BAD + TENANT_RESERVED)
+def test_a_tenant_name_that_breaks_the_rule_or_is_reserved_is_invalid_name(name):
+    with pytest.raises(HandlerError) as e:
+        names.validate_tenant_name(name)
+    assert (e.value.code, e.value.category) == ("INVALID_NAME", ErrorCategory.INVALID_INPUT)
+    assert e.value.hint == names.TENANT_NAME_HINT
+    assert names.TENANT_NAME_RULE in e.value.hint and names.RESERVED_TEXT in e.value.hint
+    if len(name) > 1:  # what was typed may be anything: it is never repeated
+        assert name not in e.value.message
+
+
+def test_the_tenant_name_rule_is_the_segment_rule_without_the_dot():
+    assert names.TENANT_NAME.pattern == names.TENANT_NAME_RULE
+    assert names.SEGMENT_RULE.replace("_.-", "_-") == names.TENANT_NAME_RULE
+    assert "dot" not in names.TENANT_NAME_HINT
+
+
+def test_a_tenant_name_refusal_says_what_was_named_and_why():
+    with pytest.raises(HandlerError) as e:
+        names.validate_tenant_name("con", "environment name")
+    assert e.value.message == "environment name is a Windows reserved name"
+    with pytest.raises(HandlerError) as e:
+        names.validate_tenant_name("Acme")
+    assert e.value.message == "tenant name breaks the name rule"
+    with pytest.raises(HandlerError) as e:
+        names.validate_tenant_name(7)  # type: ignore[arg-type]
+    assert e.value.message == "tenant name is not text"

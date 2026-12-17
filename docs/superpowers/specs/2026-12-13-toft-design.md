@@ -925,7 +925,7 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   segment ending in a dot, which Windows drops (fix round 3). The one list covers every
   name toft makes a folder or a file of: scope, tenant, dataset table
   (`toft_dataset.refs`), runtime (`runtimes.common.check_name`, a runtime's lock folder
-  included) and environment names (`core.tenant.check_name`), each refused as
+  included) and environment names (`core.names.validate_tenant_name`), each refused as
   `INVALID_NAME`. A name made before the list grew (`com0`) is refused as well, never let
   through (final fix round). **No scope sits inside
   another scope *(owner)*:** a name whose parent path is a scope is refused
