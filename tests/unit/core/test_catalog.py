@@ -22,11 +22,20 @@ from toft.core import catalog as catalog_module
 from toft.core.catalog import Catalog
 from toft.core.errors import ErrorCategory, HandlerError
 
-MIGRATIONS = (
-    "CREATE TABLE a (id INTEGER PRIMARY KEY, v TEXT)",
-    "CREATE TABLE b (id INTEGER PRIMARY KEY, a_id INTEGER NOT NULL REFERENCES a (id))",
-)
 MARKER = "s3cr3t-marker-7f9c"
+
+
+class Probe(Catalog):
+    NAME = "probe"
+    MIGRATIONS = (
+        "CREATE TABLE a (id INTEGER PRIMARY KEY, v TEXT)",
+        "CREATE TABLE b (id INTEGER PRIMARY KEY, a_id INTEGER NOT NULL REFERENCES a (id))",
+    )
+
+
+def with_migrations(*migrations: str) -> type[Catalog]:
+    """A catalog class whose migrations are `migrations`."""
+    return type("Probe", (Catalog,), {"NAME": "probe", "MIGRATIONS": migrations})
 
 
 def home() -> Path:
@@ -47,6 +56,11 @@ def tables(path: Path) -> set[str]:
         return {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     finally:
         con.close()
+
+
+def assert_chained_to_nothing(error: BaseException) -> None:
+    """A catalog error carries no SQLite error with it: SQLite's text can hold a value."""
+    assert error.__cause__ is None and error.__context__ is None
 
 
 @pytest.fixture
@@ -76,7 +90,7 @@ def holding_the_write_lock(path: Path) -> Iterator[None]:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX modes")
 def test_a_new_catalog_makes_its_folder_0700_and_its_files_0600(path):
-    with Catalog(path, MIGRATIONS) as cat:
+    with Probe(path) as cat:
         cat.execute("INSERT INTO a (v) VALUES ('x')")
         modes = {p.name: stat.S_IMODE(p.stat().st_mode) for p in path.parent.iterdir()}
 
@@ -86,22 +100,50 @@ def test_a_new_catalog_makes_its_folder_0700_and_its_files_0600(path):
 
 
 def test_a_catalog_opens_with_wal_a_busy_timeout_and_foreign_keys_on(path):
-    with Catalog(path, MIGRATIONS) as cat:
+    with Probe(path) as cat:
         assert cat.one("PRAGMA journal_mode") == {"journal_mode": "wal"}
         assert cat.one("PRAGMA busy_timeout") == {"timeout": 5000}
         assert cat.one("PRAGMA foreign_keys") == {"foreign_keys": 1}
-        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+        with pytest.raises(HandlerError) as caught:
             cat.execute("INSERT INTO b (a_id) VALUES (42)")
+
+    assert caught.value.code == "CATALOG_CONSTRAINT"
+    assert "SQLITE_CONSTRAINT_FOREIGNKEY" in caught.value.message
+
+
+def test_a_file_system_without_wal_is_refused(path, monkeypatch):
+    class NoWal(sqlite3.Connection):
+        """A connection on a file system without shared memory: SQLite keeps the old mode."""
+
+        def execute(self, sql, *args):
+            if sql == "PRAGMA journal_mode = WAL":
+                sql = "PRAGMA journal_mode"
+            return super().execute(sql, *args)
+
+    connect = sqlite3.connect
+    monkeypatch.setattr(sqlite3, "connect", lambda *a, **k: connect(*a, factory=NoWal, **k))
+
+    with pytest.raises(HandlerError) as caught:
+        Probe(path).open()
+
+    error = caught.value
+    assert error.code == "CATALOG_WAL_UNAVAILABLE"
+    assert error.category is ErrorCategory.UNSUPPORTED
+    assert "probe.sqlite" in error.message and "delete" in error.message
+    assert "local disk" in error.hint
+    path.unlink()  # the refused open left no handle behind
 
 
 def test_each_migration_is_recorded_in_user_version_and_runs_once(path):
-    logged = ("CREATE TABLE applied (step INTEGER); INSERT INTO applied VALUES (1)",)
-    with Catalog(path, logged) as cat:
+    first = "CREATE TABLE applied (step INTEGER); INSERT INTO applied VALUES (1)"
+    with with_migrations(first)(path) as cat:
         assert cat.one("PRAGMA user_version") == {"user_version": 1}
 
-    more = (*logged, "INSERT INTO applied VALUES (2)", "INSERT INTO applied VALUES (3)")
+    more = with_migrations(
+        first, "INSERT INTO applied VALUES (2)", "INSERT INTO applied VALUES (3)"
+    )
     for _ in range(2):  # the second open finds nothing left to do
-        with Catalog(path, more) as cat:
+        with more(path) as cat:
             assert cat.one("PRAGMA user_version") == {"user_version": 3}
             assert cat.query("SELECT step FROM applied ORDER BY rowid") == [
                 {"step": 1},
@@ -110,10 +152,29 @@ def test_each_migration_is_recorded_in_user_version_and_runs_once(path):
             ]
 
 
-def test_an_open_that_cannot_get_the_write_lock_is_busy_and_applies_nothing(path, quick_busy):
+def test_opening_an_up_to_date_catalog_never_waits_for_a_writer(path, quick_busy):
+    with Probe(path) as cat:
+        cat.execute("INSERT INTO a (v) VALUES ('x')")
+
+    with holding_the_write_lock(path), Probe(path) as cat:
+        assert cat.query("SELECT v FROM a") == [{"v": "x"}]
+
+
+def test_an_open_that_must_migrate_waits_for_the_write_lock(path, quick_busy):
+    with with_migrations(*Probe.MIGRATIONS[:1])(path):
+        pass
+
+    with holding_the_write_lock(path), pytest.raises(HandlerError) as caught:
+        Probe(path).open()
+
+    assert caught.value.code == "CATALOG_BUSY"
+    assert user_version(path) == 1 and tables(path) == {"a"}
+
+
+def test_a_new_file_another_connection_holds_is_busy_and_gets_nothing(path, quick_busy):
     path.parent.mkdir(parents=True)
     with holding_the_write_lock(path), pytest.raises(HandlerError) as caught:
-        Catalog(path, MIGRATIONS).open()
+        Probe(path).open()
 
     assert caught.value.code == "CATALOG_BUSY"
     assert user_version(path) == 0 and tables(path) == set()
@@ -125,21 +186,22 @@ from pathlib import Path
 from toft.core.catalog import Catalog
 
 path, folder, migrations = Path(sys.argv[1]), Path(sys.argv[2]), json.loads(sys.argv[3])
+Logged = type("Logged", (Catalog,), {"MIGRATIONS": tuple(migrations)})
 (folder / f"ready-{sys.argv[4]}").touch()
 while not (folder / "go").exists():
     time.sleep(0.001)
-with Catalog(path, migrations) as cat:
+with Logged(path) as cat:
     print(cat.one("PRAGMA user_version")["user_version"])
 """
 # Each migration logs its step. The second one is slow (a 50,000-row insert), so the openers'
 # migrations overlap and any that ran without the write lock would show twice, or fail.
-LOGGED = [
+LOGGED = (
     "CREATE TABLE applied (step INTEGER); INSERT INTO applied VALUES (1)",
     "CREATE TABLE filler (n INTEGER); "
     "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 50000) "
     "INSERT INTO filler SELECT n FROM c; INSERT INTO applied VALUES (2)",
     "INSERT INTO applied VALUES (3)",
-]
+)
 
 
 def test_processes_opening_a_new_catalog_at_once_apply_each_migration_exactly_once(path, tmp_path):
@@ -162,13 +224,13 @@ def test_processes_opening_a_new_catalog_at_once_apply_each_migration_exactly_on
         out, err = opener.communicate(timeout=60)
         assert opener.returncode == 0, err
         assert out.strip() == "3"
-    with Catalog(path, LOGGED) as cat:
+    with with_migrations(*LOGGED)(path) as cat:
         steps = cat.query("SELECT step FROM applied ORDER BY rowid")
     assert steps == [{"step": 1}, {"step": 2}, {"step": 3}]
 
 
 def test_open_is_lazy_and_idempotent_and_a_closed_catalog_reopens(path):
-    cat = Catalog(path, MIGRATIONS)
+    cat = Probe(path)
     assert not path.exists()
 
     assert cat.query("SELECT * FROM a") == []  # opens on first use
@@ -181,7 +243,7 @@ def test_open_is_lazy_and_idempotent_and_a_closed_catalog_reopens(path):
 
 
 def test_a_closed_catalog_holds_no_file_open(path):
-    with Catalog(path, MIGRATIONS) as cat:
+    with Probe(path) as cat:
         cat.execute("INSERT INTO a (v) VALUES ('x')")
 
     shutil.rmtree(path.parent)  # Windows refuses to delete a file still open
@@ -190,7 +252,7 @@ def test_a_closed_catalog_holds_no_file_open(path):
 
 
 def test_the_base_catalog_holds_no_domain_tables(path):
-    with Catalog(path, ()) as cat:
+    with Catalog(path) as cat:
         assert cat.query("SELECT name FROM sqlite_master") == []
         assert cat.one("PRAGMA user_version") == {"user_version": 0}
 
@@ -233,7 +295,7 @@ def test_a_subclass_without_a_name_has_no_tenant_path():
 def test_the_synchronous_setting_is_applied_when_a_catalog_opens(path, monkeypatch):
     for setting, pragma in (("FULL", 2), ("OFF", 0)):
         monkeypatch.setattr(catalog_module, "SYNCHRONOUS", setting)
-        with Catalog(path.with_name(f"{setting}.sqlite"), MIGRATIONS) as cat:
+        with Probe(path.with_name(f"{setting}.sqlite")) as cat:
             assert cat.one("PRAGMA synchronous") == {"synchronous": pragma}
 
 
@@ -241,7 +303,7 @@ def test_outside_the_tests_a_catalog_flushes_every_commit(path):
     """The root conftest.py turns fsync off for the tests; toft itself keeps FULL."""
     script = (
         "import sys; from pathlib import Path; from toft.core.catalog import Catalog\n"
-        "with Catalog(Path(sys.argv[1]), ()) as cat:\n"
+        "with Catalog(Path(sys.argv[1])) as cat:\n"
         "    print(cat.one('PRAGMA synchronous')['synchronous'])\n"
     )
     out = subprocess.run(
@@ -261,7 +323,7 @@ def test_a_file_migrated_by_a_newer_toft_is_refused(path):
     con.close()
 
     with pytest.raises(HandlerError) as caught:
-        Catalog(path, MIGRATIONS).open()
+        Probe(path).open()
 
     error = caught.value
     assert error.code == "CATALOG_TOO_NEW"
@@ -273,23 +335,37 @@ def test_a_file_migrated_by_a_newer_toft_is_refused(path):
 
 
 def test_a_failed_migration_rolls_back_and_leaves_the_file_at_its_earlier_version(path):
-    broken = ("CREATE TABLE a (id INTEGER)", "CREATE TABLE b (id INTEGER); NOT SQL")
+    broken = with_migrations("CREATE TABLE a (id INTEGER)", "CREATE TABLE b (id INTEGER); NOT SQL")
 
     with pytest.raises(HandlerError) as caught:
-        Catalog(path, broken).open()
+        broken(path).open()
 
     error = caught.value
     assert error.code == "CATALOG_MIGRATION_FAILED"
     assert error.category is ErrorCategory.INTERNAL
-    assert "probe.sqlite" in error.message and "migration 2" in error.message
-    assert error.hint
-    assert isinstance(error.__cause__, sqlite3.Error)
+    assert error.message == "probe.sqlite migration 2 failed (SQLITE_ERROR)"
+    assert "sqlite3 shell" in error.hint
+    assert_chained_to_nothing(error)
     assert user_version(path) == 1 and tables(path) == {"a"}
     path.unlink()
 
 
+def test_a_failed_data_migration_quotes_none_of_its_data(path):
+    leaky = with_migrations(
+        f"CREATE TABLE j (x TEXT); INSERT INTO j VALUES ('{MARKER}'); "
+        "SELECT json_extract('{}', (SELECT x FROM j))"
+    )
+
+    with pytest.raises(HandlerError) as caught:
+        leaky(path).open()
+
+    assert caught.value.code == "CATALOG_MIGRATION_FAILED"
+    assert MARKER not in f"{caught.value.message} {caught.value.hint}"
+    assert_chained_to_nothing(caught.value)
+
+
 def test_a_catalog_still_locked_after_the_busy_timeout_is_catalog_busy(path, quick_busy):
-    with Catalog(path, MIGRATIONS) as cat:
+    with Probe(path) as cat:
 
         def begin() -> None:
             with cat.transaction():
@@ -298,7 +374,6 @@ def test_a_catalog_still_locked_after_the_busy_timeout_is_catalog_busy(path, qui
         attempts = {
             "a write": lambda: cat.execute("INSERT INTO a (v) VALUES ('x')"),
             "a transaction": begin,
-            "an open": lambda: Catalog(path, MIGRATIONS).open(),
         }
         with holding_the_write_lock(path):
             for what, attempt in attempts.items():
@@ -308,6 +383,7 @@ def test_a_catalog_still_locked_after_the_busy_timeout_is_catalog_busy(path, qui
                 assert error.code == "CATALOG_BUSY", what
                 assert error.category is ErrorCategory.RESOURCE
                 assert "probe.sqlite" in error.message and error.hint
+                assert_chained_to_nothing(error)
             assert cat.query("SELECT * FROM a") == []  # WAL: a read never waits for a writer
 
         cat.execute("INSERT INTO a (v) VALUES ('x')")  # the lock is gone, so the write goes in
@@ -319,7 +395,7 @@ def test_a_file_that_is_not_a_catalog_is_catalog_corrupt(path):
     path.write_bytes(b"this is not a sqlite database at all" * 100)
 
     with pytest.raises(HandlerError) as caught:
-        Catalog(path, MIGRATIONS).open()
+        Probe(path).open()
 
     error = caught.value
     assert error.code == "CATALOG_CORRUPT"
@@ -338,27 +414,28 @@ def damage_first_table(path: Path) -> None:
 
 
 def test_a_damaged_page_found_by_a_query_is_catalog_corrupt(path):
-    with Catalog(path, MIGRATIONS) as cat:
+    with Probe(path) as cat:
         cat.execute("INSERT INTO a (v) VALUES ('x')")
     damage_first_table(path)
 
-    with Catalog(path, MIGRATIONS) as cat, pytest.raises(HandlerError) as caught:
+    with Probe(path) as cat, pytest.raises(HandlerError) as caught:
         cat.query("SELECT * FROM a")
 
     assert caught.value.code == "CATALOG_CORRUPT" and caught.value.hint
+    assert_chained_to_nothing(caught.value)
     path.unlink()
 
 
 def test_a_resource_error_while_opening_is_catalog_unavailable(path):
-    read_only = ("PRAGMA query_only = 1; CREATE TABLE a (id INTEGER)",)
+    read_only = with_migrations("PRAGMA query_only = 1; CREATE TABLE a (id INTEGER)")
 
     with pytest.raises(HandlerError) as caught:
-        Catalog(path, read_only).open()
+        read_only(path).open()
 
     error = caught.value
     assert error.code == "CATALOG_UNAVAILABLE"
     assert error.category is ErrorCategory.RESOURCE
-    assert "probe.sqlite" in error.message and error.hint
+    assert "probe.sqlite" in error.message and "SQLITE_READONLY" in error.message and error.hint
     path.unlink()
 
 
@@ -370,19 +447,20 @@ def test_a_catalog_that_cannot_be_made_is_catalog_unavailable(tmp_path, blocker)
         (tmp_path / "catalogs" / "probe.sqlite").mkdir(parents=True)
 
     with pytest.raises(HandlerError) as caught:
-        Catalog(tmp_path / "catalogs" / "probe.sqlite", MIGRATIONS).open()
+        Probe(tmp_path / "catalogs" / "probe.sqlite").open()
 
     error = caught.value
     assert error.code == "CATALOG_UNAVAILABLE"
     assert error.category is ErrorCategory.RESOURCE
     assert "probe.sqlite" in error.message and error.hint
+    assert_chained_to_nothing(error)
 
 
 # -- transactions, queries and writes ---------------------------------------------------------
 
 
 def test_a_transaction_commits_all_its_writes(path):
-    with Catalog(path, MIGRATIONS) as cat:
+    with Probe(path) as cat:
         with cat.transaction():
             cat.execute("INSERT INTO a (id, v) VALUES (1, 'x')")
             cat.execute("INSERT INTO b (a_id) VALUES (1)")
@@ -392,7 +470,7 @@ def test_a_transaction_commits_all_its_writes(path):
 
 
 def test_a_transaction_that_raises_writes_nothing(path):
-    with Catalog(path, MIGRATIONS) as cat:
+    with Probe(path) as cat:
         with pytest.raises(ValueError, match="stop"), cat.transaction():
             cat.execute("INSERT INTO a (id, v) VALUES (1, 'x')")
             cat.execute("INSERT INTO b (a_id) VALUES (1)")
@@ -406,7 +484,7 @@ def test_a_transaction_that_raises_writes_nothing(path):
 
 
 def test_a_nested_transaction_is_refused_and_the_outer_one_writes_nothing(path):
-    with Catalog(path, MIGRATIONS) as cat:
+    with Probe(path) as cat:
         with pytest.raises(HandlerError) as caught, cat.transaction():
             cat.execute("INSERT INTO a (v) VALUES ('x')")
             with cat.transaction():
@@ -424,7 +502,7 @@ class ARow:
 
 
 def test_query_and_one_give_dicts_or_the_row_type_asked_for(path):
-    with Catalog(path, MIGRATIONS) as cat:
+    with Probe(path) as cat:
         cat.execute("INSERT INTO a (id, v) VALUES (?, ?)", (1, "x"))
         cat.execute("INSERT INTO a (id, v) VALUES (?, ?)", (2, None))
 
@@ -443,7 +521,7 @@ def test_query_and_one_give_dicts_or_the_row_type_asked_for(path):
 
 
 def test_execute_gives_the_rows_a_write_returns(path):
-    with Catalog(path, MIGRATIONS) as cat:
+    with Probe(path) as cat:
         assert cat.execute("INSERT INTO a (v) VALUES ('x')") == []
         assert cat.execute("INSERT INTO a (v) VALUES (?) RETURNING id, v", ("y",)) == [
             {"id": 2, "v": "y"}
@@ -465,19 +543,48 @@ class Holder:
     __str__ = __repr__
 
 
-STRICT = (
-    *MIGRATIONS,
-    "CREATE TABLE s (n INTEGER NOT NULL CHECK (n > 0), name TEXT UNIQUE) STRICT",
-)
+class Strict(Catalog):
+    NAME = "probe"
+    MIGRATIONS = (
+        *Probe.MIGRATIONS,
+        "CREATE TABLE s (n INTEGER NOT NULL CHECK (n > 0), name TEXT UNIQUE) STRICT",
+        "CREATE VIRTUAL TABLE f USING fts5(body)",
+        "CREATE TABLE guarded (v TEXT); CREATE TRIGGER guard BEFORE INSERT ON guarded "
+        "BEGIN SELECT RAISE(ABORT, 'refused: ' || NEW.v); END",
+    )
+
+
+# What each failing statement binding the marker raises. SQLite's own text quotes the marker in
+# the last four (an FTS5 query, a JSON path, a trigger's RAISE, a value it cannot encode).
 FAILING = {
-    "a duplicate key": ("INSERT INTO a (id, v) VALUES (1, ?)", (MARKER,)),
-    "a unique column": ("INSERT INTO s (n, name) VALUES (1, ?)", (MARKER,)),
-    "a strict type": ("INSERT INTO s (n) VALUES (?)", (MARKER,)),
-    "a check": ("INSERT INTO s (n, name) VALUES (-1, ?)", (MARKER,)),
-    "a foreign key": ("INSERT INTO b (a_id) VALUES (?)", (MARKER,)),
-    "too many values": ("SELECT * FROM a WHERE v = ?", (MARKER, MARKER)),
-    "no such table": ("SELECT * FROM nowhere WHERE v = ?", (MARKER,)),
-    "a value it cannot bind": ("INSERT INTO a (v) VALUES (?)", (Holder(),)),
+    "a duplicate key": ("INSERT INTO a (id, v) VALUES (1, ?)", (MARKER,), "CATALOG_DUPLICATE"),
+    "a unique column": ("INSERT INTO s (n, name) VALUES (1, ?)", (MARKER,), "CATALOG_DUPLICATE"),
+    "a strict type": ("INSERT INTO s (n) VALUES (?)", (MARKER,), "CATALOG_CONSTRAINT"),
+    "a check": ("INSERT INTO s (n, name) VALUES (-1, ?)", (MARKER,), "CATALOG_CONSTRAINT"),
+    "a foreign key": ("INSERT INTO b (a_id) VALUES (?)", (MARKER,), "CATALOG_CONSTRAINT"),
+    "too many values": (
+        "SELECT * FROM a WHERE v = ?",
+        (MARKER, MARKER),
+        "CATALOG_STATEMENT_FAILED",
+    ),
+    "no such table": ("SELECT * FROM nowhere WHERE v = ?", (MARKER,), "CATALOG_STATEMENT_FAILED"),
+    "a value it cannot bind": (
+        "INSERT INTO a (v) VALUES (?)",
+        (Holder(),),
+        "CATALOG_STATEMENT_FAILED",
+    ),
+    "an fts5 query": (
+        "SELECT * FROM f WHERE f MATCH ?",
+        (f"pw-{MARKER}",),
+        "CATALOG_STATEMENT_FAILED",
+    ),
+    "a json path": ("SELECT json_extract('{}', ?)", (MARKER,), "CATALOG_STATEMENT_FAILED"),
+    "a trigger's raise": ("INSERT INTO guarded (v) VALUES (?)", (MARKER,), "CATALOG_CONSTRAINT"),
+    "a lone surrogate": (
+        "INSERT INTO a (v) VALUES (?)",
+        (f"{MARKER}\ud800",),
+        "CATALOG_STATEMENT_FAILED",
+    ),
 }
 
 
@@ -494,22 +601,27 @@ def assert_no_marker(error: BaseException) -> None:
 
 @pytest.mark.parametrize("what", FAILING)
 def test_a_failing_statement_quotes_no_bound_value(path, what):
-    sql, args = FAILING[what]
-    with Catalog(path, STRICT) as cat:
+    sql, args, code = FAILING[what]
+    with Strict(path) as cat:
         cat.execute("INSERT INTO a (id, v) VALUES (1, 'x')")
         cat.execute("INSERT INTO s (n, name) VALUES (1, ?)", (MARKER,))
+        cat.execute("INSERT INTO f (body) VALUES ('some text')")
         for attempt in (lambda: cat.execute(sql, args), lambda: cat.query(sql, args)):
-            with pytest.raises((sqlite3.Error, HandlerError)) as caught:
+            with pytest.raises(HandlerError) as caught:
                 attempt()
+            assert caught.value.code == code
+            assert "probe.sqlite" in caught.value.message and caught.value.hint
             assert_no_marker(caught.value)
-        with pytest.raises((sqlite3.Error, HandlerError)) as caught, cat.transaction():
+            assert_chained_to_nothing(caught.value)
+        with pytest.raises(HandlerError) as caught, cat.transaction():
             cat.execute(sql, args)
+        assert caught.value.code == code
         assert_no_marker(caught.value)
 
 
 def test_a_busy_or_damaged_catalog_quotes_no_bound_value(path, quick_busy):
     with (
-        Catalog(path, MIGRATIONS) as cat,
+        Probe(path) as cat,
         holding_the_write_lock(path),
         pytest.raises(HandlerError) as caught,
     ):
@@ -518,7 +630,7 @@ def test_a_busy_or_damaged_catalog_quotes_no_bound_value(path, quick_busy):
     assert_no_marker(caught.value)
 
     damage_first_table(path)
-    with Catalog(path, MIGRATIONS) as cat, pytest.raises(HandlerError) as caught:
+    with Probe(path) as cat, pytest.raises(HandlerError) as caught:
         cat.query("SELECT * FROM a WHERE v = ?", (MARKER,))
     assert caught.value.code == "CATALOG_CORRUPT"
     assert_no_marker(caught.value)

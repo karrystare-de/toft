@@ -248,7 +248,8 @@ print(OracleConfig.from_dict({"service": "ERP"}).port)  # 1521
 
 A catalog is a module's own record store: one SQLite file that only that module opens. A
 module subclasses `Catalog`, names itself in `NAME` and adds its tables as `MIGRATIONS`, a
-tuple of SQL scripts. The base catalog has no tables of its own.
+tuple of SQL scripts. `Catalog(path)` opens the file at `path` with the class's migrations.
+The base catalog has no tables of its own.
 
 ```python
 import tempfile
@@ -274,7 +275,7 @@ class Note:
 
 
 path = Path(tempfile.mkdtemp()) / "notes.sqlite"
-with NotesCatalog(path, NotesCatalog.MIGRATIONS) as cat:
+with NotesCatalog(path) as cat:
     with cat.transaction():
         cat.execute("INSERT INTO notes (title) VALUES (?)", ("read the design",))
         cat.execute("INSERT INTO notes (title) VALUES (?)", ("port the catalog",))
@@ -295,18 +296,21 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
 - **Opening.** The first use opens the file (`open()` does it early; a `with` block opens and
   closes it). A new catalog's folder is made at mode 0700 and its file at 0600, on Linux and
   macOS. It opens in WAL mode, with a 5-second busy timeout and foreign keys on.
-- **Migrations.** `PRAGMA user_version` counts the migrations a file has. Each missing one
-  runs in its own `BEGIN IMMEDIATE`, so two processes opening a new file at once apply each
-  step exactly once. A migration is never edited or removed once it is out: change a table
-  with a new migration at the end. A migration holds no `BEGIN` or `COMMIT` of its own.
+- **Migrations.** `PRAGMA user_version` counts the migrations a file has. Opening reads it
+  first. When the file is behind, each missing migration runs in its own `BEGIN IMMEDIATE`,
+  which reads the version again under the lock, so two processes opening a new file at once
+  apply each step exactly once. A migration is never edited or removed once it is out:
+  change a table with a new migration at the end. A migration holds no `BEGIN` or `COMMIT`
+  of its own.
 - **Transactions.** `transaction()` commits every write inside it, or none when the block
   raises. It does not nest. A write outside it is a transaction of its own.
 - **Rows.** `query` gives every row, `one` the first or None, and `execute` the rows a
   `RETURNING` clause gives (none without one). Rows are dicts, or `row(**columns)` when a
   row type is given: a dataclass, a `NamedTuple` or a `Config`. Values are bound with `?`,
   never formatted into the SQL.
-- **Reads never wait.** In WAL mode a read goes ahead while another process writes; a write
-  waits up to 5 seconds for the lock.
+- **Reads never wait.** In WAL mode a read goes ahead while another process writes, and
+  opening an up-to-date catalog takes no lock. A write, and an open that must migrate, waits
+  up to 5 seconds for the lock.
 - **Windows.** A catalog's connection belongs to the thread that opened it. Close it (leave
   its `with` block) before deleting or moving its file: Windows refuses to delete an open file.
 - **Tests skip fsync.** The root `conftest.py` sets `toft.core.catalog.SYNCHRONOUS` to `OFF`
@@ -316,16 +320,26 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
 | Code | Category | When | Hint |
 |---|---|---|---|
 | `CATALOG_TOO_NEW` | `UNSUPPORTED` | A newer toft migrated the file. | Upgrade toft. |
+| `CATALOG_WAL_UNAVAILABLE` | `UNSUPPORTED` | SQLite cannot use WAL mode on this file system. | Keep `TOFT_HOME` on a local disk. |
 | `CATALOG_MIGRATION_FAILED` | `INTERNAL` | A migration failed; it was rolled back and the file kept its version. | Report the bug. |
 | `CATALOG_BUSY` | `RESOURCE` | Another process held the lock past the busy timeout. | Try again in a moment. |
 | `CATALOG_CORRUPT` | `RESOURCE` | SQLite cannot read the file. | Move it aside and restore a backup. |
-| `CATALOG_UNAVAILABLE` | `RESOURCE` | The file cannot be opened: a full disk, no permission. | Check space and permissions. |
+| `CATALOG_UNAVAILABLE` | `RESOURCE` | The file cannot be opened or written: a full disk, no permission. | Check space and permissions. |
+| `CATALOG_DUPLICATE` | `CONFLICT` | A write broke a `UNIQUE` or primary key. | Pick another name. |
+| `CATALOG_CONSTRAINT` | `CONFLICT` | A write broke another rule: a foreign key, a `CHECK`, `NOT NULL`, a `STRICT` type, a trigger's `RAISE`. | Check the values given. |
+| `CATALOG_STATEMENT_FAILED` | `INTERNAL` | Any other failure: bad SQL, a value SQLite cannot take. | Run the statement in the sqlite3 shell to see why. |
 | `NESTED_TRANSACTION` | `INTERNAL` | A transaction started inside another. | Use the open one. |
 | `CATALOG_NAME_MISSING` | `INTERNAL` | `for_tenant` on a subclass with no `NAME`. | Set `NAME`. |
 
-No catalog error quotes a bound value: once a catalog is open, its errors name the file and
-never repeat SQLite's text. Any other SQLite error, such as `sqlite3.IntegrityError` for a
-duplicate key, reaches the caller as it is, to turn into its own error (`TENANT_EXISTS`).
+A caller turns the code into its own error: `CATALOG_DUPLICATE` from an insert becomes
+`TENANT_EXISTS`, say.
+
+**No catalog error quotes SQLite's text.** SQLite puts values in some of its messages: an
+FTS5 query, a JSON path and a trigger's `RAISE` all quote what was bound. So every error a
+catalog raises, from SQLite, from the file system or from a value SQLite cannot take, is a
+`HandlerError` whose message names the file and the error's code (`SQLITE_CONSTRAINT_UNIQUE`,
+`SQLITE_ERROR`, `Permission denied`), and the error SQLite raised is not chained to it. So
+no value bound with `?` reaches an error, a result or run history.
 
 ## Contracts
 

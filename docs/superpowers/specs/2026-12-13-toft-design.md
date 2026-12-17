@@ -493,7 +493,7 @@ toft code a module or plugin may import.
 
 ### `toft.core`
 
-- **`toft.core.catalog`:** `Catalog(path, migrations)`.
+- **`toft.core.catalog`:** `Catalog(path)`; a subclass sets `NAME` and `MIGRATIONS`.
   - **Opening:** numbered migrations recorded in `PRAGMA user_version`, each applied inside
     `BEGIN IMMEDIATE`. A file migrated by a newer toft is refused. WAL mode, `busy_timeout`,
     foreign keys on.
