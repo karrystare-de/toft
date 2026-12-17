@@ -13,16 +13,18 @@ import pytest
 
 from kit_contract import forbidden_imports, kit_problems
 from kit_samples import write_sample_toolkit
-from toft_kit.catalog import find_source, list_kits
+from toft_kit.bundle import build
+from toft_kit.catalog import KitSource, find_source, get_kit, list_kits
+from toft_kit.errors import InvalidInput
+from toft_kit.kinds import Kind
 from tool_harness import TOOLKIT_DIR
 
-KINDS = {"tools": "tool", "utils": "utility"}
 TOFT = frozenset({"toft"})
 
 
 def _problems(toolkit: Path, folder: Path) -> list[str]:
     readme = (toolkit / "README.md").read_text(encoding="utf-8")
-    return kit_problems(folder, KINDS[folder.parent.name], toolkit_readme=readme)
+    return kit_problems(folder, Kind.of_folder(folder.parent.name), toolkit_readme=readme)
 
 
 @pytest.fixture(scope="module")
@@ -160,6 +162,30 @@ def test_each_break_of_the_contract_is_refused(kit_copy, item, file, old, new, p
     _edit(kit_copy / item / file, old, new)
     found = _problems(kit_copy, kit_copy / item)
     assert any(problem in p for p in found), found
+
+
+ENV_LINES = [
+    # (a line of the demo tool's .env, what replaces it, how `kit bundle` answers)
+    ("DEMO_PORT=", "DEMO_PORT=  # default 5432", None),
+    ("DEMO_HOST=<host>", 'DEMO_HOST="<host>"', None),
+    ("DEMO_PASSWORD=", "DEMO_PASSWORD hunter2", "ENV_NOT_UNDERSTOOD"),
+    ("DEMO_PORT=", "DEMO_PORT=5432", "ENV_NOT_PLACEHOLDER"),
+]
+
+
+@pytest.mark.parametrize(("old", "new", "refusal"), ENV_LINES, ids=[e[1] for e in ENV_LINES])
+def test_the_contract_reads_env_as_the_bundle_does(kit_copy, tmp_path, old, new, refusal):
+    _edit(kit_copy / TOOL / ".env", old + "\n", new + "\n")
+    said = [p for p in _problems(kit_copy, kit_copy / TOOL) if p.startswith(".env")]
+    kit = get_kit(KitSource(kit_copy / "tools", "override"), "demo")
+    try:
+        build(kit, out_dir=tmp_path / "dist")
+        code = None
+    except InvalidInput as exc:
+        code = exc.code
+    assert code == refusal
+    assert bool(said) == (refusal is not None), said
+    assert "hunter2" not in " ".join(said) and "5432" not in " ".join(said)
 
 
 def test_a_kit_missing_from_the_toolkit_readme_is_refused(kit_copy):

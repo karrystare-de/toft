@@ -16,6 +16,9 @@ import sys
 import tomllib
 from pathlib import Path
 
+from toft_kit.atomic import write_text_atomic
+from toft_kit.kinds import Kind
+
 TEMPLATE = Path(__file__).resolve().with_name("kit_common.py")
 UTIL_TEMPLATE = Path(__file__).resolve().with_name("kit_util.py")
 TOOLKIT_DIR = Path(__file__).resolve().parents[1]
@@ -25,13 +28,20 @@ BEGIN = "# --- kit common: begin"
 END = "# --- kit common: end ---"
 UTIL_BEGIN = "# --- kit util: begin"
 UTIL_END = "# --- kit util: end ---"
+# Each kind's block: its begin and end markers.
+MARKERS = {Kind.TOOL: (BEGIN, END), Kind.UTILITY: (UTIL_BEGIN, UTIL_END)}
+
+
+def block_name(begin: str) -> str:
+    """ "kit common" for ``BEGIN``, "kit util" for ``UTIL_BEGIN``."""
+    return begin.removeprefix("# --- ").removesuffix(": begin")
 
 
 def block(text: str, begin: str = BEGIN, end_marker: str = END) -> str:
     start = text.find(begin)
     end = text.find(end_marker)
     if start < 0 or end < start:
-        raise ValueError(f"no {begin.removeprefix('# --- ').removesuffix(': begin')} markers")
+        raise ValueError(f"no {block_name(begin)} markers")
     return text[start : end + len(end_marker)]
 
 
@@ -60,8 +70,7 @@ def _sync_folder(folder: Path, template: Path, begin: str, end: str, *, check: b
         if current != canonical:
             stale.append(script)
             if not check:
-                # LF on every system, so a sync on Windows leaves Git nothing to change.
-                script.write_text(text.replace(current, canonical), encoding="utf-8", newline="\n")
+                write_text_atomic(script, text.replace(current, canonical))
     return stale
 
 

@@ -4,16 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from toft_kit.catalog import (
-    EnvEntry,
-    KitSource,
-    env_entries,
-    find_source,
-    get_kit,
-    is_placeholder,
-    list_kits,
-)
+from toft_kit.catalog import KitSource, find_source, get_kit, list_kits
+from toft_kit.envfile import read_env
 from toft_kit.errors import InvalidInput
+from toft_kit.kinds import Kind
 
 TOOLKIT_DIR = Path(__file__).resolve().parents[1]
 
@@ -48,34 +42,12 @@ def test_ignored_dirs_do_not_count(make_kit, tmp_path):
     assert len(list_kits(KitSource(tmp_path / "tools", "override"))) == 1
 
 
-def test_env_entries_keep_comments(make_kit, tmp_path):
-    make_kit(files={".env": "# Database user\n# (case-sensitive)\nDB_USER=<user>\nEMPTY=\n"})
-    t = get_kit(KitSource(tmp_path / "tools", "override"), "demo")
-    assert env_entries(t) == [
-        EnvEntry("DB_USER", "<user>", "Database user (case-sensitive)"),
-        EnvEntry("EMPTY", "", ""),
-    ]
-
-
-@pytest.mark.parametrize(
-    "value,ok",
-    [
-        ("", True),
-        ("<user>", True),
-        ("<a b>", True),
-        ("scott", False),
-        ("<a<b>", False),
-        ("tiger>", False),
-    ],
-)
-def test_is_placeholder(value, ok):
-    assert is_placeholder(value) is ok
-
-
 def test_find_source_prefers_override_then_checkout(tmp_path):
     repo = tmp_path / "repo"
     (repo / "toolkit" / "tools").mkdir(parents=True)
-    (repo / "toolkit" / "pyproject.toml").write_text('[project]\nname = "toft-kit"\n')
+    (repo / "toolkit" / "pyproject.toml").write_text(
+        '[project]\nname = "toft-kit"\n', encoding="utf-8"
+    )
     assert find_source(cwd=repo / "toolkit" / "tools").origin == "checkout"
     assert find_source(override=tmp_path, cwd=repo).origin == "override"
 
@@ -98,20 +70,22 @@ def test_find_source_in_this_checkout():
 
 def test_a_folder_named_toolkit_that_is_another_project_is_not_a_checkout(tmp_path):
     (tmp_path / "toolkit" / "tools").mkdir(parents=True)
-    (tmp_path / "toolkit" / "pyproject.toml").write_text('[project]\nname = "other"\n')
+    (tmp_path / "toolkit" / "pyproject.toml").write_text(
+        '[project]\nname = "other"\n', encoding="utf-8"
+    )
     assert find_source(cwd=tmp_path).origin == "installed"
 
 
 def test_committed_kits_have_placeholder_env_only():
     src = find_source(cwd=Path(__file__).parent)
     for kit in list_kits(src):
-        bad = [e.key for e in env_entries(kit) if not is_placeholder(e.value)]
+        bad = read_env(kit.path / ".env").filled
         assert bad == [], f"{kit.name}: real values in .env for {bad}"
 
 
 def test_kit_run_in_place_still_lists(make_kit, tmp_path):
     p = make_kit()
-    (p / "uv.lock").write_text("version = 1\n")  # `uv run` in place creates it
+    (p / "uv.lock").write_text("version = 1\n", encoding="utf-8")  # `uv run` in place creates it
     assert [kit.name for kit in list_kits(KitSource(tmp_path / "tools", "override"))] == ["demo"]
 
 
@@ -133,10 +107,10 @@ def test_glibc_floor_is_read_and_checked(make_kit, tmp_path):
     assert kit.glibc == "2.28"
     folder = tmp_path / "bad"
     folder.mkdir()
-    (folder / ".env").write_text("")
-    (folder / "bad.py").write_text("")
+    (folder / ".env").write_text("", encoding="utf-8")
+    (folder / "bad.py").write_text("", encoding="utf-8")
     (folder / "pyproject.toml").write_text(
-        '[project]\nname = "x"\n[tool.kit]\nscript = "bad.py"\nglibc = "2.x"\n'
+        '[project]\nname = "x"\n[tool.kit]\nscript = "bad.py"\nglibc = "2.x"\n', encoding="utf-8"
     )
     with pytest.raises(InvalidInput):
         get_kit(KitSource(tmp_path, "override"), "bad")
@@ -148,10 +122,11 @@ def _make_util(root: Path, name: str, *, shape: str | None = "oneshot", kind="ut
     extra = f'shape = "{shape}"\n' if shape else ""
     (path / "pyproject.toml").write_text(
         f'[project]\nname = "kit-{name}"\n[tool.kit]\ntitle = "U"\nsummary = "S"\n'
-        f'engine = "dev"\nscript = "{name}.py"\nkind = "{kind}"\n{extra}'
+        f'engine = "dev"\nscript = "{name}.py"\nkind = "{kind}"\n{extra}',
+        encoding="utf-8",
     )
-    (path / ".env").write_text("")
-    (path / f"{name}.py").write_text("")
+    (path / ".env").write_text("", encoding="utf-8")
+    (path / f"{name}.py").write_text("", encoding="utf-8")
     return path
 
 
@@ -160,8 +135,8 @@ def test_utils_folder_is_listed_with_kind_and_shape(make_kit, tmp_path):
     _make_util(tmp_path / "utils", "uuidulid")
     src = KitSource(tmp_path / "tools", "checkout", tmp_path / "utils")
     kits = {kit.name: kit for kit in list_kits(src)}
-    assert (kits["demo"].kind, kits["demo"].shape) == ("tool", None)
-    assert (kits["uuidulid"].kind, kits["uuidulid"].shape) == ("utility", "oneshot")
+    assert (kits["demo"].kind, kits["demo"].shape) == (Kind.TOOL, None)
+    assert (kits["uuidulid"].kind, kits["uuidulid"].shape) == (Kind.UTILITY, "oneshot")
     assert get_kit(src, "uuidulid").path == tmp_path / "utils" / "uuidulid"
 
 
@@ -203,7 +178,9 @@ def test_override_reads_kind_from_pyproject(make_kit, tmp_path):
 def test_checkout_source_includes_utils(tmp_path):
     repo = tmp_path / "repo"
     (repo / "toolkit" / "tools").mkdir(parents=True)
-    (repo / "toolkit" / "pyproject.toml").write_text('[project]\nname = "toft-kit"\n')
+    (repo / "toolkit" / "pyproject.toml").write_text(
+        '[project]\nname = "toft-kit"\n', encoding="utf-8"
+    )
     assert find_source(cwd=repo).utils == repo / "toolkit" / "utils"
 
 
@@ -256,3 +233,25 @@ def test_a_kits_tests_folder_is_allowed_and_not_one_of_its_files(make_kit, tmp_p
     (path / "tests" / "test_demo.py").write_text("def test_x():\n    pass\n", encoding="utf-8")
     (kit,) = list_kits(KitSource(tmp_path / "tools", "override"))
     assert kit.other_files == ("README.md",)
+
+
+@pytest.mark.parametrize(
+    ("asked", "hint"),
+    [
+        ("postgress", "Did you mean `postgres`?"),
+        ("mysq", "Did you mean `mysql`?"),
+        ("p0stgres", "Did you mean `postgres`?"),
+        ("zzz", "Run `kit list` to see the kits."),
+        ("../postgres", "Run `kit list` to see the kits."),
+    ],
+)
+def test_an_unknown_kit_suggests_close_names(make_kit, tmp_path, asked, hint):
+    for name in ("postgres", "mysql", "oracle"):
+        make_kit(name=name)
+    with pytest.raises(InvalidInput) as err:
+        get_kit(KitSource(tmp_path / "tools", "override"), asked)
+    assert (err.value.code, err.value.message, err.value.hint) == (
+        "UNKNOWN_KIT",
+        f"no kit named {asked!r}",
+        hint,
+    )

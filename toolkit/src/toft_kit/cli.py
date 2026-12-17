@@ -7,6 +7,7 @@ Human output by default; ``--json`` prints one JSON document on stdout. Exit cod
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import sys
 from collections.abc import Sequence
@@ -14,46 +15,56 @@ from pathlib import Path
 from typing import Any
 
 from toft_kit import __version__, api
-from toft_kit.catalog import KINDS
+from toft_kit.bundle import MODES, TARGETS
 from toft_kit.errors import InvalidInput, KitError
+from toft_kit.kinds import Kind
+
+JSON_HELP = "print JSON on stdout"
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="kit", description="The instant toolkit's kits.")
     parser.add_argument("--version", action="version", version=f"kit {__version__}")
-    parser.add_argument("--json", action="store_true", help="print JSON on stdout")
+    parser.add_argument("--json", action="store_true", help=JSON_HELP)
     parser.add_argument("--kits-dir", type=Path, help="read kits from this one folder")
+    # --json after the command too (`kit list --json`). SUPPRESS keeps a --json given before
+    # the command when the command's own is not given.
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help=JSON_HELP)
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
+    add = functools.partial(sub.add_parser, parents=[common])
 
-    ls = sub.add_parser("list", help="list the tools and utilities")
+    ls = add("list", help="list the tools and utilities")
     ls.add_argument("--tag", help="only kits with this tag (database, messaging...)")
     ls.add_argument("--engine", help="only kits for this engine")
-    ls.add_argument("--kind", choices=KINDS, help="only connection checks, or only utilities")
+    ls.add_argument("--kind", choices=list(Kind), help="only connection checks, or only utilities")
 
-    show = sub.add_parser("show", help="a kit's details, settings and run commands")
+    show = add("show", help="a kit's details, settings and run commands")
     show.add_argument("name")
     show.add_argument("--file", help="print one of the kit's files")
 
-    bundle = sub.add_parser("bundle", help="write kits' zips to ./dist")
+    bundle = add("bundle", help="write kits' zips to ./dist")
     bundle.add_argument("names", nargs="*", metavar="name")
     bundle.add_argument("--all", action="store_true", help="every tool and utility")
-    bundle.add_argument("--kind", choices=KINDS, help="with --all: only tools, or only utilities")
-    bundle.add_argument("--mode", default="slim", help="slim (default), box or package")
-    bundle.add_argument("--target", help="linux or windows (default: this machine)")
+    bundle.add_argument(
+        "--kind", choices=list(Kind), help="with --all: only tools, or only utilities"
+    )
+    bundle.add_argument("--mode", choices=MODES, default="slim", help="default: slim")
+    bundle.add_argument("--target", choices=TARGETS, help="default: this machine")
     bundle.add_argument("--out", type=Path, help="output folder (default: ./dist)")
     bundle.add_argument("--force", action="store_true", help="replace an existing zip")
     bundle.add_argument(
         "--with-client", action="store_true", help="package mode: add Oracle Instant Client"
     )
 
-    verify = sub.add_parser("verify", help="check a bundled zip: checksum, settings, staleness")
+    verify = add("verify", help="check a bundled zip: checksum, settings, staleness")
     verify.add_argument("zip", type=Path)
 
-    cache = sub.add_parser("cache", help="show or clean the download cache")
+    cache = add("cache", help="show or clean the download cache")
     cache.add_argument("action", nargs="?", choices=("list", "clean"), default="list")
-    cache.add_argument("--what", default="all", help="all, uv, python, wheels or instantclient")
+    cache.add_argument("--what", choices=("all", *api.CACHE_PARTS), default="all")
 
-    doctor = sub.add_parser("doctor", help="check what bundling needs (uv, cache, network)")
+    doctor = add("doctor", help="check what bundling needs (uv, cache, network)")
     doctor.add_argument("--offline", action="store_true", help="skip the network checks")
     return parser
 
@@ -67,6 +78,7 @@ def _print_list(data: dict[str, Any]) -> None:
         print("no kits found")
     for problem in data.get("problems", []):
         print(f"warning: {problem['code']}: {problem['message']}", file=sys.stderr)
+        print(f"  hint: {problem['hint']}", file=sys.stderr)
     print(f"(from {data['source']['path']}, {data['source']['origin']})", file=sys.stderr)
 
 
@@ -110,6 +122,7 @@ def _print_bundle_many(data: dict[str, Any]) -> None:
         _print_bundle(result)
     for error in data["errors"]:
         print(f"kit: error: {error['kit']}: {error['code']}: {error['message']}", file=sys.stderr)
+        print(f"  hint: {error['hint']}", file=sys.stderr)
     print(f"{len(data['results'])} written, {len(data['errors'])} failed")
 
 
@@ -169,7 +182,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             printer, failed = _print_doctor, not data["ok"]
         else:
             if args.kind and not args.all:
-                raise InvalidInput("BAD_KIND", "--kind goes with --all")
+                raise InvalidInput(
+                    "BAD_KIND", "--kind goes with --all", hint="Add --all, or drop --kind."
+                )
             options = {
                 "mode": args.mode,
                 "target": args.target,
@@ -187,15 +202,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                 printer, failed = _print_bundle_many, bool(data["errors"])
     except KitError as exc:
         if args.json:
-            print(json.dumps({"error": {"code": exc.code, "message": exc.message}}))
+            print(json.dumps({"error": exc.to_dict()}))
         else:
             print(f"kit: error: {exc.code}: {exc.message}", file=sys.stderr)
+            print(f"  hint: {exc.hint}", file=sys.stderr)
         return exc.exit_code
     except Exception as exc:  # noqa: BLE001 - never a traceback, never details
+        hint = "This is a bug in kit; report it with the command you ran."
         if args.json:
-            print(json.dumps({"error": {"code": "UNEXPECTED", "message": type(exc).__name__}}))
+            error = {"code": "UNEXPECTED", "message": type(exc).__name__, "hint": hint}
+            print(json.dumps({"error": error}))
         else:
             print(f"kit: error: UNEXPECTED: {type(exc).__name__}", file=sys.stderr)
+            print(f"  hint: {hint}", file=sys.stderr)
         return 1
     if args.json:
         print(json.dumps(data, indent=2))

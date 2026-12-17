@@ -29,9 +29,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from toft_kit import __version__
-from toft_kit.catalog import Kit, env_entries, env_lines_not_understood, is_placeholder
+from toft_kit.atomic import write_text_atomic
+from toft_kit.catalog import Kit
 from toft_kit.downloads import PYTHON_VERSION
-from toft_kit.errors import InvalidInput
+from toft_kit.envfile import read_env
+from toft_kit.errors import InvalidInput, check_choice
 
 if TYPE_CHECKING:
     from toft_kit.downloads import Downloads
@@ -112,6 +114,8 @@ def git_state(path: Path) -> tuple[str | None, bool]:
             text=True,
             timeout=5,
             check=True,
+            encoding="utf-8",
+            errors="replace",
         ).stdout.strip()
         status = subprocess.run(
             [git, "-C", str(path), "status", "--porcelain", "--", "."],
@@ -119,6 +123,8 @@ def git_state(path: Path) -> tuple[str | None, bool]:
             text=True,
             timeout=5,
             check=True,
+            encoding="utf-8",
+            errors="replace",
         ).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return None, False
@@ -330,21 +336,24 @@ def wrapper_cmd(
 def _validate(
     kit: Kit, mode: str, target: str | None, with_client: bool
 ) -> tuple[Mode, Target | None]:
-    if mode not in MODES:
-        raise InvalidInput("BAD_MODE", f"mode must be one of {', '.join(MODES)}")
-    if target is not None and target not in TARGETS:
-        raise InvalidInput("BAD_TARGET", f"target must be one of {', '.join(TARGETS)}")
+    check_choice("BAD_MODE", "mode", mode, MODES)
+    if target is not None:
+        check_choice("BAD_TARGET", "target", target, TARGETS)
     if with_client and (mode != "package" or kit.client != "oracle-instantclient"):
         raise InvalidInput(
             "CLIENT_NOT_ALLOWED",
             "--with-client works only with --mode package and a kit that declares a client",
+            hint="Drop --with-client, or bundle a kit with client = "
+            '"oracle-instantclient" in [tool.kit] with --mode package.',
         )
     if mode == "slim":
         return "slim", None
     resolved = target or default_target()
     if resolved is None:
         raise InvalidInput(
-            "TARGET_REQUIRED", f"{mode} bundles need --target linux or --target windows here"
+            "TARGET_REQUIRED",
+            f"{mode} bundles need a target on this system",
+            hint="Add --target linux or --target windows.",
         )
     return mode, resolved  # type: ignore[return-value]
 
@@ -366,19 +375,21 @@ def sha256_file(path: Path) -> str:
 
 
 def _check_placeholders(kit: Kit) -> None:
-    unreadable = env_lines_not_understood(kit)
-    if unreadable:
+    env = read_env(kit.path / ".env")
+    if unreadable := env.not_understood:
         raise InvalidInput(
             "ENV_NOT_UNDERSTOOD",
             f"{kit.name}/.env lines {', '.join(map(str, unreadable))} are not KEY=VALUE or a "
-            "comment; fix them so the placeholder check can read every value.",
+            "comment",
+            hint="Write each line as KEY=VALUE, or start it with # to make it a comment, so the "
+            "placeholder check can read every value.",
         )
-    filled = [e.key for e in env_entries(kit) if not is_placeholder(e.value)]
-    if filled:
+    if filled := env.filled:
         raise InvalidInput(
             "ENV_NOT_PLACEHOLDER",
             f"{kit.name}/.env has real values for {', '.join(filled)}; only empty values or "
-            "<placeholders> may ship. Test in an unzipped copy, not in the source folder.",
+            "<placeholders> may ship",
+            hint="Empty them in the source .env, and test in an unzipped copy instead.",
         )
 
 
@@ -400,7 +411,7 @@ def build(
         out_dir = Path.cwd() / out_dir
     path = out_dir / zip_name(kit.name, mode, target)
     if path.exists() and not force:
-        raise InvalidInput("EXISTS", f"{path} already exists; use --force to replace it")
+        raise InvalidInput("EXISTS", f"{path} already exists", hint="Add --force to replace it.")
     say = progress or (lambda message: None)
     uv = python = wheels = client = None
     if mode != "slim":
@@ -479,7 +490,7 @@ def build(
         tmp.unlink(missing_ok=True)
     digest = sha256_file(path)
     # Next to the zip, in the format `sha256sum -c` and `Get-FileHash` comparisons expect.
-    path.with_name(path.name + ".sha256").write_text(f"{digest}  {path.name}\n", encoding="utf-8")
+    write_text_atomic(path.with_name(path.name + ".sha256"), f"{digest}  {path.name}\n")
     return BuildResult(
         path=path,
         kit=kit.name,

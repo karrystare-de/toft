@@ -41,7 +41,7 @@ def test_readme_ships_and_shows(make_kit, tmp_path):
 
 def test_zip_has_sha256_file_and_build_stamp(make_kit, tmp_path):
     _, path = _bundle(make_kit, tmp_path)
-    sums = path.with_name(path.name + ".sha256").read_text().split()
+    sums = path.with_name(path.name + ".sha256").read_text(encoding="utf-8").split()
     from toft_kit.bundle import sha256_file
 
     assert sums == [sha256_file(path), path.name]
@@ -61,7 +61,7 @@ def test_bom_cannot_hide_a_real_value(make_kit, tmp_path):
 
 def test_unreadable_env_line_is_refused(make_kit, tmp_path):
     kit = make_kit()
-    (kit / ".env").write_text("DEMO_VALUE=<value>\npassword: hunter2\n")
+    (kit / ".env").write_text("DEMO_VALUE=<value>\npassword: hunter2\n", encoding="utf-8")
     with pytest.raises(InvalidInput) as err:
         api.bundle_kit("demo", kits_dir=kit.parent, out_dir=tmp_path / "d")
     assert err.value.code == "ENV_NOT_UNDERSTOOD" and "2" in err.value.message
@@ -86,7 +86,7 @@ def test_verify_ok_then_stale_then_tampered(make_kit, tmp_path):
     assert data["ok"] and data["checksum_ok"] is True and data["stale"] is False
     assert (data["kit"], data["mode"], data["target"]) == ("demo", "slim", None)
     assert data["kit_version"] == __version__
-    (kit / "demo.py").write_text("print('changed')\n")
+    (kit / "demo.py").write_text("print('changed')\n", encoding="utf-8")
     data = api.verify_zip(path, kits_dir=kit.parent)
     assert not data["ok"] and data["stale"] and data["changed_files"] == ["demo.py"]
     with zipfile.ZipFile(path, "a") as z:
@@ -109,11 +109,23 @@ def test_verify_flags_real_values_and_foreign_zips(tmp_path):
     assert err.value.code == "NOT_A_KIT_ZIP" and "kit bundle" in err.value.message
 
 
+def test_verify_reads_env_as_the_bundle_does(tmp_path):
+    """A quoted placeholder and a trailing comment are fine; a line the script would skip is
+    not, since a value there shipped unchecked."""
+    path = tmp_path / "x.zip"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("t/.env", 'T_HOST="<host>"\nT_PORT=  # default 1\nT_PASSWORD hunter2\n')
+        z.comment = b"kit:t mode=slim target=- commit=- dirty=false kit=0.1.0"
+    data = api.verify_zip(path, kits_dir=tmp_path)
+    assert data["problems"] == [".env line 3 is not KEY=VALUE or a comment"]
+    assert "hunter2" not in str(data)
+
+
 def test_verify_cli_exit_codes(make_kit, tmp_path, capsys):
     kit, path = _bundle(make_kit, tmp_path)
     assert main(["--kits-dir", str(kit.parent), "verify", str(path)]) == 0
     assert "same as the source" in capsys.readouterr().out
-    (kit / "demo.py").write_text("print('changed')\n")
+    (kit / "demo.py").write_text("print('changed')\n", encoding="utf-8")
     assert main(["--kits-dir", str(kit.parent), "verify", str(path)]) == 1
 
 

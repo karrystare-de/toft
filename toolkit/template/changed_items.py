@@ -32,6 +32,7 @@ all run their kits with, changed.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
 import subprocess
@@ -41,11 +42,25 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 TOOLKIT_DIR = Path(__file__).resolve().parents[1]
+
+
+def _kind_class() -> type:
+    """toft_kit.kinds.Kind, read from its file: CI runs this script before anything is
+    installed."""
+    path = TOOLKIT_DIR / "src" / "toft_kit" / "kinds.py"
+    spec = importlib.util.spec_from_file_location("changed_items_kinds", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.Kind
+
+
+Kind = _kind_class()
 # The bundle job deals the selected items over up to three runners per system. A runner's own
 # start (checkout, uv, cache) costs about a minute, about what 20 items take on it.
 BUNDLE_RUNNERS = 3
 ITEMS_PER_BUNDLE_RUNNER = 20
-KINDS = ("tools", "utils")
+# The folders kits live in, one per kind.
+FOLDERS = tuple(kind.folder for kind in Kind)
 # Paths (relative to the repository) whose change means every item must be tested again.
 SHARED = (
     "toolkit/src/",
@@ -63,7 +78,8 @@ OWN_TESTS = (".github/workflows/toolkit-live.yml", ".github/scripts/ci_changes.p
 TEMPLATE_DOCS = (".md",)
 # The kit's own tests that check every committed kit's folder, files and script.
 CONTRACT_TESTS = "tests/test_kit_contract.py"
-BLOCKS = {"toolkit/template/kit_common.py": "tools", "toolkit/template/kit_util.py": "utils"}
+# Each shared block's template, and the folder whose every kit carries a copy.
+BLOCKS = {f"toolkit/template/{kind.block}": kind.folder for kind in Kind}
 LIVE_CALL = re.compile(r"(?:live\.sh\"?|\$live\"?)\s+([a-z0-9_]+)")
 JOB = re.compile(r"^  ([A-Za-z0-9_-]+):\s*$", re.MULTILINE)
 
@@ -105,7 +121,10 @@ class Selection:
     def test_paths(self) -> list[str]:
         if self.everything:
             # A kind folder with no item holds no test; pytest would find nothing there.
-            return ["tests", *(k for k in KINDS if any(i.startswith(f"{k}/") for i in self.items))]
+            return [
+                "tests",
+                *(f for f in FOLDERS if any(i.startswith(f"{f}/") for i in self.items)),
+            ]
         own = ["tests"] if self.framework else [CONTRACT_TESTS] if self.items else []
         return own + [f"{item}/tests" for item in self.items]
 
@@ -124,10 +143,10 @@ class Selection:
 
 def existing_items(toolkit: Path = TOOLKIT_DIR) -> set[str]:
     found = set()
-    for kind in KINDS:
-        if (toolkit / kind).is_dir():
-            items = (toolkit / kind).iterdir()
-            found |= {f"{kind}/{p.name}" for p in items if (p / "pyproject.toml").is_file()}
+    for folder in FOLDERS:
+        if (toolkit / folder).is_dir():
+            items = (toolkit / folder).iterdir()
+            found |= {f"{folder}/{p.name}" for p in items if (p / "pyproject.toml").is_file()}
     return found
 
 
@@ -157,7 +176,7 @@ def select(paths: list[str], existing: set[str], facts: Facts | None = None) -> 
         if path.startswith("toolkit/"):
             selection.kit = True
             parts = path.split("/")
-            if len(parts) > 3 and parts[1] in KINDS and f"{parts[1]}/{parts[2]}" in existing:
+            if len(parts) > 3 and parts[1] in FOLDERS and f"{parts[1]}/{parts[2]}" in existing:
                 chosen.add(f"{parts[1]}/{parts[2]}")
     selection.items = sorted(existing if selection.everything else chosen)
     return selection

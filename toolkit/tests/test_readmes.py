@@ -92,7 +92,9 @@ def test_a_new_readme_gets_its_first_notes_from_readme_notes(tmp_path):
     )
     notes.write_text(text, encoding="utf-8", newline="\n")
     _gen(toolkit)
-    assert f"{gen.NOTES_BEGIN}\n- One.\n{gen.NOTES_END}" in (toolkit / TOOL).read_text("utf-8")
+    assert f"{gen.NOTES_BEGIN}\n- One.\n{gen.NOTES_END}" in (toolkit / TOOL).read_text(
+        encoding="utf-8"
+    )
 
 
 def test_the_committed_readmes_match_the_generator():

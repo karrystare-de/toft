@@ -17,7 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from toft_kit.errors import InvalidInput
+from toft_kit.errors import InvalidInput, did_you_mean
+from toft_kit.kinds import Kind
 
 # Folders that never count as files and are never bundled: what running a kit in place
 # creates, and the kit's own tests (tests/), which stay in the source tree.
@@ -26,11 +27,9 @@ IGNORED_DIRS = frozenset({"__pycache__", ".venv", ".python", ".uv-cache", "tests
 IGNORED_FILES = frozenset({"uv.lock"})
 # Files a kit may have besides its three; bundled when present.
 OPTIONAL_FILES = ("README.md",)
-_PLACEHOLDER = re.compile(r"^<[^<>]+>$")
-_ENV_LINE = re.compile(r"^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
+LAYOUT = "toolkit/template/README.md shows a kit's files"
 
 Origin = Literal["override", "checkout", "installed"]
-KINDS = ("tool", "utility")
 SHAPES = ("check", "oneshot", "server")
 
 
@@ -49,8 +48,8 @@ class Kit:
     other_files: tuple[str, ...] = ()
     # Oldest glibc the Linux package supports, as "2.28"; None means manylinux2014 (2.17).
     glibc: str | None = None
-    # "tool" (a connection check) or "utility"; utilities also have a shape.
-    kind: str = "tool"
+    # Utilities also have a shape.
+    kind: Kind = Kind.TOOL
     shape: str | None = None
 
 
@@ -61,26 +60,14 @@ class KitSource:
     # The utilities folder next to ``path``; None when only one folder is read (--kits-dir).
     utils: Path | None = None
 
-    def folders(self) -> list[tuple[Path, str | None]]:
+    def folders(self) -> list[tuple[Path, Kind | None]]:
         """(folder, the kind it must hold); None means any kind (an override folder)."""
         if self.origin == "override":
             return [(self.path, None)]
-        found: list[tuple[Path, str | None]] = [(self.path, "tool")]
+        found: list[tuple[Path, Kind | None]] = [(self.path, Kind.TOOL)]
         if self.utils is not None:
-            found.append((self.utils, "utility"))
+            found.append((self.utils, Kind.UTILITY))
         return found
-
-
-@dataclass(frozen=True)
-class EnvEntry:
-    key: str
-    value: str
-    comment: str
-
-
-def is_placeholder(value: str) -> bool:
-    """True for an empty value or a ``<...>`` placeholder."""
-    return value == "" or bool(_PLACEHOLDER.match(value))
 
 
 def _is_kit_project(folder: Path) -> bool:
@@ -120,14 +107,26 @@ def find_source(*, override: Path | None = None, cwd: Path | None = None) -> Kit
 def _load_kit(path: Path) -> Kit:
     pyproject = path / "pyproject.toml"
     if not pyproject.is_file():
-        raise InvalidInput("BAD_KIT", f"{path.name}: pyproject.toml is missing")
+        raise InvalidInput(
+            "BAD_KIT",
+            f"{path.name}: pyproject.toml is missing",
+            hint=f"Add one with a [tool.kit] table; {LAYOUT}.",
+        )
     try:
         data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as exc:
-        raise InvalidInput("BAD_KIT", f"{path.name}: pyproject.toml is not valid TOML") from exc
+        raise InvalidInput(
+            "BAD_KIT",
+            f"{path.name}: pyproject.toml is not valid TOML",
+            hint=f"Fix the TOML: {exc}.",
+        ) from None
     table = data.get("tool", {}).get("kit")
     if not isinstance(table, dict) or not table.get("script"):
-        raise InvalidInput("BAD_KIT", f"{path.name}: pyproject.toml has no [tool.kit] script")
+        raise InvalidInput(
+            "BAD_KIT",
+            f"{path.name}: pyproject.toml has no [tool.kit] script",
+            hint=f'Add a [tool.kit] table with script = "{path.name}.py"; {LAYOUT}.',
+        )
     script = str(table["script"])
     data_files = _data_files(path, table, script)
     expected = {".env", script, "pyproject.toml", *data_files}
@@ -152,20 +151,37 @@ def _load_kit(path: Path) -> Kit:
         raise InvalidInput(
             "BAD_KIT",
             f"{path.name}: a kit has exactly .env, {script} and pyproject.toml ({detail})",
+            hint="Keep tests in the kit's tests/ folder, declare shipped data files in "
+            "[tool.kit] data, and add any file that is missing.",
         )
     glibc = str(table["glibc"]) if table.get("glibc") else None
     if glibc is not None and not re.fullmatch(r"2\.\d{2}", glibc):
-        raise InvalidInput("BAD_KIT", f'{path.name}: [tool.kit] glibc must look like "2.28"')
-    kind = str(table.get("kind", "tool"))
-    if kind not in KINDS:
-        raise InvalidInput("BAD_KIT", f"{path.name}: [tool.kit] kind must be tool or utility")
-    shape = str(table["shape"]) if table.get("shape") else None
-    if kind == "utility" and shape not in SHAPES:
         raise InvalidInput(
-            "BAD_KIT", f"{path.name}: a utility needs [tool.kit] shape = check, oneshot or server"
+            "BAD_KIT",
+            f'{path.name}: [tool.kit] glibc must look like "2.28"',
+            hint='Write the oldest glibc the Linux package needs as a string: glibc = "2.28".',
         )
-    if kind == "tool" and shape is not None:
-        raise InvalidInput("BAD_KIT", f"{path.name}: only utilities have a shape")
+    try:
+        kind = Kind(str(table.get("kind", Kind.TOOL)))
+    except ValueError:
+        raise InvalidInput(
+            "BAD_KIT",
+            f"{path.name}: [tool.kit] kind must be one of {', '.join(Kind)}",
+            hint='Set kind = "utility", or leave kind out for a tool.',
+        ) from None
+    shape = str(table["shape"]) if table.get("shape") else None
+    if kind is Kind.UTILITY and shape not in SHAPES:
+        raise InvalidInput(
+            "BAD_KIT",
+            f"{path.name}: a utility needs [tool.kit] shape = check, oneshot or server",
+            hint='Add shape = "check", "oneshot" or "server" to [tool.kit].',
+        )
+    if kind is Kind.TOOL and shape is not None:
+        raise InvalidInput(
+            "BAD_KIT",
+            f"{path.name}: only utilities have a shape",
+            hint='Remove shape from [tool.kit], or set kind = "utility".',
+        )
     return Kit(
         name=path.name,
         path=path,
@@ -187,21 +203,37 @@ def _data_files(path: Path, table: dict, script: str) -> tuple[str, ...]:
     """Files declared in ``[tool.kit] data``: plain names in the folder, shipped with it."""
     declared = table.get("data", [])
     if not isinstance(declared, list) or not all(isinstance(d, str) for d in declared):
-        raise InvalidInput("BAD_KIT", f"{path.name}: [tool.kit] data must be a list of names")
+        raise InvalidInput(
+            "BAD_KIT",
+            f"{path.name}: [tool.kit] data must be a list of names",
+            hint='Write it as a list of file names: data = ["rules.toml"].',
+        )
     reserved = {".env", script, "pyproject.toml", *OPTIONAL_FILES}
     for name in declared:
         if name in reserved or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.\-]*", name):
-            raise InvalidInput("BAD_KIT", f"{path.name}: [tool.kit] data cannot name {name!r}")
+            raise InvalidInput(
+                "BAD_KIT",
+                f"{path.name}: [tool.kit] data cannot name {name!r}",
+                hint="Name a plain file in the kit's folder: not .env, the script, "
+                "pyproject.toml or README.md, which always ship.",
+            )
         if not (path / name).is_file():
-            raise InvalidInput("BAD_KIT", f"{path.name}: data file {name} is missing")
+            raise InvalidInput(
+                "BAD_KIT",
+                f"{path.name}: data file {name} is missing",
+                hint=f"Add {name} to the kit's folder, or remove it from [tool.kit] data.",
+            )
     return tuple(dict.fromkeys(declared))
 
 
-def _load_in(path: Path, expected: str | None) -> Kit:
+def _load_in(path: Path, expected: Kind | None) -> Kit:
     kit = _load_kit(path)
-    if expected is not None and kit.kind != expected:
-        where = "tools/" if expected == "tool" else "utils/"
-        raise InvalidInput("BAD_KIT", f"{path.name}: a {kit.kind} cannot live in {where}")
+    if expected is not None and kit.kind is not expected:
+        raise InvalidInput(
+            "BAD_KIT",
+            f"{path.name}: a {kit.kind} cannot live in {expected.folder}/",
+            hint=f"Move it to {kit.kind.folder}/, or change its [tool.kit] kind.",
+        )
     return kit
 
 
@@ -226,65 +258,39 @@ def list_kits(source: KitSource, *, problems: list[InvalidInput] | None = None) 
                 problem(exc)
                 continue
             if kit.name in kits:
-                problem(
-                    InvalidInput(
-                        "BAD_KIT",
-                        f"{kit.name}: the name is used in both tools/ and utils/; rename one",
-                    )
-                )
+                problem(_used_twice(kit.name))
                 continue
             kits[kit.name] = kit
     return sorted(kits.values(), key=lambda kit: kit.name)
 
 
+def _used_twice(name: str) -> InvalidInput:
+    return InvalidInput(
+        "BAD_KIT",
+        f"{name}: the name is used in both tools/ and utils/",
+        hint="Rename one of the two folders.",
+    )
+
+
+def _kit_names(source: KitSource) -> list[str]:
+    """The names of the folders that may hold kits, valid or not."""
+    return [
+        path.name
+        for folder, _kind in source.folders()
+        if folder.is_dir()
+        for path in folder.iterdir()
+        if path.is_dir() and not path.name.startswith((".", "_"))
+    ]
+
+
 def get_kit(source: KitSource, name: str) -> Kit:
-    if not name or "/" in name or "\\" in name or name.startswith("."):
-        raise InvalidInput("UNKNOWN_KIT", f"no kit named {name!r}")
+    # A path, or a hidden folder, is never a kit's name.
+    plain = bool(name) and "/" not in name and "\\" not in name and not name.startswith(".")
     found = [(folder / name, kind) for folder, kind in source.folders() if (folder / name).is_dir()]
-    if not found:
-        raise InvalidInput("UNKNOWN_KIT", f"no kit named {name!r}")
+    if not plain or not found:
+        otherwise = "Run `kit list` to see the kits."
+        hint = did_you_mean(name, _kit_names(source), otherwise) if plain else otherwise
+        raise InvalidInput("UNKNOWN_KIT", f"no kit named {name!r}", hint=hint)
     if len(found) > 1:
-        raise InvalidInput(
-            "BAD_KIT", f"{name}: the name is used in both tools/ and utils/; rename one"
-        )
+        raise _used_twice(name)
     return _load_in(*found[0])
-
-
-def _unquote(raw: str) -> str:
-    """The same rules as the scripts' .env reader (toolkit/template/kit_common.py)."""
-    raw = raw.strip()
-    if raw.startswith("#"):
-        return ""
-    if raw[:1] in ("'", '"'):
-        end = raw.find(raw[0], 1)
-        if end > 0 and (raw[end + 1 :].strip() == "" or raw[end + 1 :].lstrip().startswith("#")):
-            return raw[1:end]
-    return re.split(r"\s+#", raw, maxsplit=1)[0].strip()
-
-
-def env_lines_not_understood(kit: Kit) -> list[int]:
-    """Line numbers in .env that are neither blank, a comment nor KEY=VALUE. The scripts
-    ignore such lines, so a value there would ship unnoticed: the build refuses them."""
-    bad = []
-    text = (kit.path / ".env").read_text(encoding="utf-8-sig")
-    for number, line in enumerate(text.splitlines(), 1):
-        stripped = line.strip()
-        if stripped and not stripped.startswith("#") and not _ENV_LINE.match(stripped):
-            bad.append(number)
-    return bad
-
-
-def env_entries(kit: Kit) -> list[EnvEntry]:
-    """The keys of the kit's ``.env``, with the comment lines directly above each one."""
-    entries: list[EnvEntry] = []
-    comment: list[str] = []
-    for line in (kit.path / ".env").read_text(encoding="utf-8-sig").splitlines():
-        stripped = line.strip()
-        if not stripped:
-            comment = []
-        elif stripped.startswith("#"):
-            comment.append(stripped.lstrip("#").strip())
-        elif match := _ENV_LINE.match(stripped):
-            entries.append(EnvEntry(match.group(1), _unquote(match.group(2)), " ".join(comment)))
-            comment = []
-    return entries

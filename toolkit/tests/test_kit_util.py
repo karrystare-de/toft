@@ -129,7 +129,7 @@ def test_server_events_are_json_lines(capsys, monkeypatch, tmp_path):
 
 def test_env_file_and_relative_paths(tmp_path, monkeypatch):
     env_file = tmp_path / "x.env"
-    env_file.write_text('DEMO_DIR="out dir" # comment\nDEMO_N=5\n')
+    env_file.write_text('DEMO_DIR="out dir" # comment\nDEMO_N=5\n', encoding="utf-8")
     seen = {}
 
     def work(ctx):

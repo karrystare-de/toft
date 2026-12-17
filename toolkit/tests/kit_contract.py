@@ -16,28 +16,31 @@ import sys
 import tomllib
 from pathlib import Path
 
-from tool_harness import load_path
+from toft_kit.catalog import SHAPES
+from toft_kit.envfile import read_env
+from toft_kit.kinds import Kind
+from tool_harness import TOOLKIT_DIR, load_path
+
+sync_common = load_path("kit_contract_sync_common", TOOLKIT_DIR / "template" / "sync_common.py")
 
 # Python's own modules; a kit's script imports nothing else at its top level, so --help and
 # the settings check run before any dependency is installed.
 STDLIB = frozenset(sys.stdlib_module_names) | {"__future__"}
 # A kit runs on its own: it never imports toft, nor the kit command's package.
 FORBIDDEN = frozenset({"toft", "toft_kit"})
-TOOL_ENV_EXTRAS = frozenset({"SHOW_INFO", "SHOW_PERMISSIONS"})
-SHAPES = ("check", "oneshot", "server")
-TOOL_BLOCK, UTIL_BLOCK = "# --- kit common: begin", "# --- kit util: begin"
+# The switches every tool's .env has, besides its own prefixed keys.
+TOOL_SWITCHES = frozenset({"SHOW_INFO", "SHOW_PERMISSIONS"})
 README_HEADINGS = {
-    "tool": ("## How to use it", "## Settings", "## Troubleshooting", "## Common questions"),
-    "utility": ("## How to use it", "## Settings", "## Troubleshooting", "## Notes and FAQ"),
+    Kind.TOOL: ("## How to use it", "## Settings", "## Troubleshooting", "## Common questions"),
+    Kind.UTILITY: ("## How to use it", "## Settings", "## Troubleshooting", "## Notes and FAQ"),
 }
 _NAME = re.compile(r"[a-z0-9]+")
 _CODE = re.compile(r"[A-Z][A-Z0-9_]*")
-_PLACEHOLDER = re.compile(r"<[^<>]+>")
 
 
-def kit_problems(folder: Path, kind: str, *, toolkit_readme: str) -> list[str]:
-    """Everything ``folder`` (a kit of ``kind``, "tool" or "utility") does against the
-    contract. ``toolkit_readme`` is the text of toolkit/README.md, whose tables list it."""
+def kit_problems(folder: Path, kind: Kind, *, toolkit_readme: str) -> list[str]:
+    """Everything ``folder`` (a kit of ``kind``) does against the contract.
+    ``toolkit_readme`` is the text of toolkit/README.md, whose tables list it."""
     name = folder.name
     script = folder / f"{name}.py"
     found = metadata_problems(folder, kind)
@@ -49,15 +52,15 @@ def kit_problems(folder: Path, kind: str, *, toolkit_readme: str) -> list[str]:
     found += env_problems(folder / ".env", kind)
     found += readme_problems(folder / "README.md", kind)
     if f"| `{name}` |" not in toolkit_readme:
-        table = "tools" if kind == "tool" else "utilities"
+        table = "tools" if kind is Kind.TOOL else "utilities"
         found.append(f"not listed in the {table} table of toolkit/README.md")
     found += run_problems(script, kind)
-    if kind == "utility":
+    if kind is Kind.UTILITY:
         found += error_table_problems(script)
     return found
 
 
-def metadata_problems(folder: Path, kind: str) -> list[str]:
+def metadata_problems(folder: Path, kind: Kind) -> list[str]:
     name = folder.name
     try:
         meta = tomllib.loads((folder / "pyproject.toml").read_text(encoding="utf-8"))
@@ -78,9 +81,9 @@ def metadata_problems(folder: Path, kind: str) -> list[str]:
     missing = [key for key in ("title", "summary", "engine", "tags") if not table.get(key)]
     if missing:
         found.append(f"[tool.kit] needs {', '.join(missing)}")
-    if table.get("kind", "tool") != kind:
+    if table.get("kind", Kind.TOOL) != kind:
         found.append(f'[tool.kit] kind must be "{kind}"')
-    if kind == "utility" and table.get("shape") not in SHAPES:
+    if kind is Kind.UTILITY and table.get("shape") not in SHAPES:
         found.append(f"[tool.kit] shape must be one of {', '.join(SHAPES)}")
     for dependency in project.get("dependencies", []):
         if ">=" not in dependency or "<" not in dependency.replace("<=", ""):
@@ -121,36 +124,33 @@ def forbidden_imports(text: str, forbidden: frozenset[str]) -> list[str]:
     ]
 
 
-def block_problems(text: str, kind: str) -> list[str]:
-    own, other = (TOOL_BLOCK, UTIL_BLOCK) if kind == "tool" else (UTIL_BLOCK, TOOL_BLOCK)
+def block_problems(text: str, kind: Kind) -> list[str]:
     found = []
-    if own not in text:
-        found.append(f"the script has no {own[6:-7]} block; copy it from the template")
-    if other in text:
-        found.append(f"a {kind} does not carry the {other[6:-7]} block")
+    for each, (begin, _end) in sync_common.MARKERS.items():
+        name = sync_common.block_name(begin)
+        if each is kind and begin not in text:
+            found.append(f"the script has no {name} block; copy it from the template")
+        elif each is not kind and begin in text:
+            found.append(f"a {kind} does not carry the {name} block")
     return found
 
 
-def env_problems(path: Path, kind: str) -> list[str]:
-    keys, found = [], []
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = (part.strip() for part in line.split("=", 1))
-        keys.append(key)
-        if value and not _PLACEHOLDER.fullmatch(value):
-            found.append(f".env sets {key}; leave it empty or a <placeholder>")
-    own = [key for key in keys if not (kind == "tool" and key in TOOL_ENV_EXTRAS)]
+def env_problems(path: Path, kind: Kind) -> list[str]:
+    """Read as `kit bundle` reads it (toft_kit.envfile), so the two cannot disagree."""
+    env = read_env(path)
+    found = [f".env line {n} is not KEY=VALUE or a comment" for n in env.not_understood]
+    found += [f".env sets {key}; leave it empty or a <placeholder>" for key in env.filled]
+    keys = [entry.key for entry in env.entries]
+    own = [key for key in keys if not (kind is Kind.TOOL and key in TOOL_SWITCHES)]
     prefixes = sorted({key.split("_", 1)[0] for key in own})
     if len(prefixes) > 1:
         found.append(f".env keys must share one prefix, not {', '.join(prefixes)}")
-    if kind == "tool" and not set(keys) >= TOOL_ENV_EXTRAS:
+    if kind is Kind.TOOL and not set(keys) >= TOOL_SWITCHES:
         found.append(".env needs SHOW_INFO and SHOW_PERMISSIONS")
     return found
 
 
-def readme_problems(path: Path, kind: str) -> list[str]:
+def readme_problems(path: Path, kind: Kind) -> list[str]:
     if not path.is_file():
         return ["README.md is missing; run: uv run python template/gen_readmes.py"]
     text = path.read_text(encoding="utf-8")
@@ -175,15 +175,15 @@ def _run(script: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def run_problems(script: Path, kind: str) -> list[str]:
+def run_problems(script: Path, kind: Kind) -> list[str]:
     found = []
     shown = _run(script, "--help")
-    expected = ("--json", "--perms") if kind == "tool" else ("--json", "--self-test")
+    expected = ("--json", "--perms") if kind is Kind.TOOL else ("--json", "--self-test")
     if shown.returncode != 0:
         found.append(f"--help with plain Python exits {shown.returncode}: {shown.stderr[-300:]}")
     elif not all(flag in shown.stdout for flag in expected):
         found.append(f"--help does not list {' and '.join(expected)}")
-    if kind == "tool":
+    if kind is Kind.TOOL:
         # The shipped .env holds placeholders, so a run stops at the settings with exit 2,
         # before any driver is needed.
         ran = _run(script, "--json")

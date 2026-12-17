@@ -4,9 +4,11 @@ those."""
 from __future__ import annotations
 
 import subprocess
+import sys
 
 import pytest
 
+from toft_kit.kinds import Kind
 from tool_harness import TOOLKIT_DIR, load_path
 
 ci = load_path("changed_items", TOOLKIT_DIR / "template" / "changed_items.py")
@@ -169,10 +171,14 @@ def test_item_dependencies_and_helper_users(tmp_path):
     (item / "tests").mkdir(parents=True)
     (tmp_path / "tools").mkdir()
     (tmp_path / "tests").mkdir()
-    (item / "pyproject.toml").write_text('[project]\ndependencies = ["Boto3>=1.35,<2"]\n')
-    (item / "tests" / "test_s3du.py").write_text("from ports import closed_port\n")
+    (item / "pyproject.toml").write_text(
+        '[project]\ndependencies = ["Boto3>=1.35,<2"]\n', encoding="utf-8"
+    )
+    (item / "tests" / "test_s3du.py").write_text(
+        "from ports import closed_port\n", encoding="utf-8"
+    )
     for name in ("ports.py", "sql_checks.py", "test_cli.py"):
-        (tmp_path / "tests" / name).write_text("")
+        (tmp_path / "tests" / name).write_text("", encoding="utf-8")
     assert ci.item_dependencies(tmp_path) == {"utils/s3du": {"boto3"}}
     assert ci.helper_users(tmp_path) == {"toolkit/tests/ports.py": {"utils/s3du"}}
 
@@ -281,3 +287,25 @@ def test_changed_paths_lists_a_rename_as_both_its_paths(tmp_path, monkeypatch):
     git("commit", "-q", "-m", "two")
     monkeypatch.chdir(tmp_path)
     assert ci.changed_paths(base, "HEAD") == ["tests/helper.py", "tools/helper.py"]
+
+
+def test_the_kinds_and_their_blocks_come_from_kind():
+    assert ci.FOLDERS == tuple(kind.folder for kind in Kind) == ("tools", "utils")
+    assert ci.BLOCKS == {
+        "toolkit/template/kit_common.py": "tools",
+        "toolkit/template/kit_util.py": "utils",
+    }
+
+
+def test_it_runs_with_no_package_installed():
+    """CI runs it with the runner's python3, before uv or toft_kit is installed."""
+    script = TOOLKIT_DIR / "template" / "changed_items.py"
+    ran = subprocess.run(
+        [sys.executable, "-I", "-S", str(script), "--everything"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        cwd=TOOLKIT_DIR.parent,
+    )
+    assert ran.returncode == 0, ran.stderr
+    assert "everything=true" in ran.stdout

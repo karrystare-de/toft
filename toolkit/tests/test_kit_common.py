@@ -27,13 +27,16 @@ JSON_KEYS = {
 
 def _empty_env(tmp_path):
     path = tmp_path / "empty.env"
-    path.write_text("")
+    path.write_text("", encoding="utf-8")
     return path
 
 
 def test_load_env_quoted_value_then_comment(tmp_path):
     p = tmp_path / ".env"
-    p.write_text('A="a #b" # note\nB=\'x y\'#c\nC=plain # note\nD="unterminated\nE=v#notcomment\n')
+    p.write_text(
+        'A="a #b" # note\nB=\'x y\'#c\nC=plain # note\nD="unterminated\nE=v#notcomment\n',
+        encoding="utf-8",
+    )
     env: dict[str, str] = {}
     kc.load_env(p, env)
     assert env == {"A": "a #b", "B": "x y", "C": "plain", "D": '"unterminated', "E": "v#notcomment"}
@@ -41,7 +44,7 @@ def test_load_env_quoted_value_then_comment(tmp_path):
 
 def test_load_env_real_environment_wins_and_later_lines_override(tmp_path):
     p = tmp_path / ".env"
-    p.write_text("A=1\nB=2\nB=3\nexport C=4\n")
+    p.write_text("A=1\nB=2\nB=3\nexport C=4\n", encoding="utf-8")
     env = {"A": "x"}
     kc.load_env(p, env)
     assert env == {"A": "x", "B": "3", "C": "4"}
@@ -92,7 +95,7 @@ def test_env_path_relative_to_script_and_must_exist(tmp_path):
     with pytest.raises(kc.CheckError) as err:
         kc.Env({"F": "missing.pem"}).path("F")
     assert err.value.code == "FILE_NOT_FOUND"
-    (tmp_path / "ca.pem").write_text("x")
+    (tmp_path / "ca.pem").write_text("x", encoding="utf-8")
     assert kc.Env({"F": str(tmp_path / "ca.pem")}).path("F") == str(tmp_path / "ca.pem")
     assert kc.Env({"F": "x.pem"}).path("F", must_exist=False) == str(kc.SCRIPT_DIR / "x.pem")
 
@@ -238,7 +241,9 @@ def test_no_network_helper(monkeypatch):
 
 
 def test_require_driver_skips_the_script_folder(tmp_path, monkeypatch):
-    (tmp_path / "json.py").write_text("raise RuntimeError('imported the script itself')\n")
+    (tmp_path / "json.py").write_text(
+        "raise RuntimeError('imported the script itself')\n", encoding="utf-8"
+    )
     monkeypatch.setattr(kc, "SCRIPT_DIR", tmp_path.resolve())
     monkeypatch.syspath_prepend(str(tmp_path))
     monkeypatch.delitem(__import__("sys").modules, "json")
@@ -310,7 +315,7 @@ def test_missing_env_file_given_explicitly_exits_2(capsys, tmp_path):
 def test_run_does_not_change_the_process_environment(tmp_path, monkeypatch):
     monkeypatch.delenv("DEMO_HOST", raising=False)
     p = tmp_path / "x.env"
-    p.write_text("DEMO_HOST=h\n")
+    p.write_text("DEMO_HOST=h\n", encoding="utf-8")
     assert kc.run("demo", _check_ok, argv=["--env", str(p)], environ=None) == 0
     import os
 

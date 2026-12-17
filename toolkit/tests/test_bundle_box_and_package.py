@@ -38,7 +38,7 @@ class FakeDownloads:
         (real / "bin").mkdir(parents=True, exist_ok=True)
         (real / "bin" / "python3.12").write_bytes(b"py")
         (real / "bin" / "python3.12").chmod(0o755)
-        (d / ".lock").write_text("")
+        (d / ".lock").write_text("", encoding="utf-8")
         (d / ".temp").mkdir(exist_ok=True)
         if self.symlinks and not (real / "bin" / "python3").is_symlink():
             (real / "bin" / "python3").symlink_to("python3.12")
@@ -270,7 +270,7 @@ def test_uncommented_client_block_turns_on_thick_mode(oracle_kit, tmp_path, fake
         "# ORACLE_CLIENT_LIB_DIR=", "ORACLE_CLIENT_LIB_DIR="
     )
     env_file = tmp_path / ".env"
-    env_file.write_text(env_text)
+    env_file.write_text(env_text, encoding="utf-8")
     spec = importlib.util.spec_from_file_location("oracle_tool_b", oracle_kit.path / "oracle.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules["oracle_tool_b"] = module  # dataclasses look the module up while loading
@@ -304,5 +304,5 @@ def test_wrapper_sh_is_valid_shell(tmp_path):
     if not shutil.which("sh"):
         pytest.skip("no sh")
     script = tmp_path / "run.sh"
-    script.write_text(wrapper_sh("a.py", "box", ("x>=1", "it's<2"), "a"))
+    script.write_text(wrapper_sh("a.py", "box", ("x>=1", "it's<2"), "a"), encoding="utf-8")
     assert subprocess.run(["sh", "-n", str(script)], check=False).returncode == 0

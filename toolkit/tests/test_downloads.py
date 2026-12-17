@@ -46,7 +46,9 @@ class FakeFetch:
             digest = hashlib.sha256(_uv_archive(url[: -len(".sha256")])).hexdigest()
             if not self.valid:
                 digest = "0" * 64
-            dest.write_text(f"{digest}  {url.rsplit('/', 1)[-1][: -len('.sha256')]}\n")
+            dest.write_text(
+                f"{digest}  {url.rsplit('/', 1)[-1][: -len('.sha256')]}\n", encoding="utf-8"
+            )
         else:
             dest.write_bytes(_uv_archive(url))
 
@@ -58,11 +60,11 @@ class RecordRun:
     def __call__(self, cmd: list[str]) -> None:
         self.calls.append([str(c) for c in cmd])
         if "compile" in cmd:
-            Path(cmd[cmd.index("-o") + 1]).write_text("oracledb==3.4.0\n")
+            Path(cmd[cmd.index("-o") + 1]).write_text("oracledb==3.4.0\n", encoding="utf-8")
         if "--install-dir" in cmd:
             d = Path(cmd[cmd.index("--install-dir") + 1]) / "cpython-3.12.13-fake"
             d.mkdir(parents=True, exist_ok=True)
-            (d / "python").write_text("fake")
+            (d / "python").write_text("fake", encoding="utf-8")
         if "-d" in cmd:
             d = Path(cmd[cmd.index("-d") + 1])
             d.mkdir(parents=True, exist_ok=True)
@@ -193,7 +195,9 @@ def test_instant_client_keeps_symlinks_and_exec_bits(tmp_path):
         instant_client_sources={"linux": (url, hashlib.sha256(payload).hexdigest())},
     )
     d = rt.instant_client("linux")
-    assert (d / "libclntsh.so").is_symlink() and (d / "libclntsh.so").read_text() == "lib"
+    assert (d / "libclntsh.so").is_symlink() and (d / "libclntsh.so").read_text(
+        encoding="utf-8"
+    ) == "lib"
     assert (d / "libclntsh.so.23.1").stat().st_mode & 0o111
 
 
@@ -221,9 +225,9 @@ def test_failed_python_install_does_not_poison_the_cache(tmp_path, monkeypatch):
     def failing(cmd):
         d = Path(cmd[cmd.index("--install-dir") + 1])
         d.mkdir(parents=True, exist_ok=True)
-        (d / ".lock").write_text("")  # what a failed uv install leaves behind
+        (d / ".lock").write_text("", encoding="utf-8")  # what a failed uv install leaves behind
         (d / ".temp").mkdir()
-        raise ExecutionFailed("COMMAND_FAILED", "uv python install failed")
+        raise ExecutionFailed("COMMAND_FAILED", "uv python install failed", hint="-")
 
     rt = CachedDownloads(tmp_path, fetch=no_fetch, run=failing)
     with pytest.raises(ExecutionFailed):
@@ -247,16 +251,18 @@ class SdistRun:
         self.calls.append(cmd)
         if "compile" in cmd:
             out = Path(cmd[cmd.index("-o") + 1])
-            out.write_text("# via x\noracledb==3.4.0\npurepkg==1.0  # via oracledb\n")
+            out.write_text(
+                "# via x\noracledb==3.4.0\npurepkg==1.0  # via oracledb\n", encoding="utf-8"
+            )
         elif "download" in cmd:
-            reqs = Path(cmd[cmd.index("-r") + 1]).read_text()
+            reqs = Path(cmd[cmd.index("-r") + 1]).read_text(encoding="utf-8")
             if "--no-deps" not in cmd or "purepkg==1.0" in reqs:
-                raise ExecutionFailed("COMMAND_FAILED", "pip download failed")
+                raise ExecutionFailed("COMMAND_FAILED", "pip download failed", hint="-")
             d = Path(cmd[cmd.index("-d") + 1])
             d.mkdir(parents=True, exist_ok=True)
             (d / "oracledb-3.4.0-cp312-cp312-manylinux2014_x86_64.whl").write_bytes(b"w")
         elif "wheel" in cmd:
-            self.built.append(Path(cmd[cmd.index("-r") + 1]).read_text())
+            self.built.append(Path(cmd[cmd.index("-r") + 1]).read_text(encoding="utf-8"))
             d = Path(cmd[cmd.index("-w") + 1])
             d.mkdir(parents=True, exist_ok=True)
             (d / self.built_name).write_bytes(b"w")
@@ -297,7 +303,7 @@ def test_wheels_for_a_kit_without_dependencies_is_an_empty_folder(tmp_path, make
     def run(cmd):
         cmd = [str(c) for c in cmd]
         if "compile" in cmd:
-            Path(cmd[cmd.index("-o") + 1]).write_text("# no dependencies\n")
+            Path(cmd[cmd.index("-o") + 1]).write_text("# no dependencies\n", encoding="utf-8")
         else:
             raise AssertionError(f"unexpected command {cmd}")
 
@@ -317,7 +323,7 @@ def test_wheels_fall_back_to_free_resolution_for_sdist_only_dependencies(
         if "compile" in cmd:
             compiles.append(cmd)
             if "--only-binary" in cmd:
-                raise ExecutionFailed("COMMAND_FAILED", "no wheel for purepkg")
+                raise ExecutionFailed("COMMAND_FAILED", "no wheel for purepkg", hint="-")
         run(cmd)
 
     CachedDownloads(tmp_path, fetch=no_fetch, run=strict_fails).wheels(oracle_kit, "linux")
@@ -339,7 +345,8 @@ def test_requirement_blocks_keep_hashes(tmp_path):
     reqs = tmp_path / "r.txt"
     reqs.write_text(
         "# header\nfoo==1.0 \\\n    --hash=sha256:aa \\\n    --hash=sha256:bb\n"
-        "    # via x\nbar==2.0 ; sys_platform == 'win32' \\\n    --hash=sha256:cc\n"
+        "    # via x\nbar==2.0 ; sys_platform == 'win32' \\\n    --hash=sha256:cc\n",
+        encoding="utf-8",
     )
     blocks = _requirement_blocks(reqs)
     assert [req for req, _ in blocks] == ["foo==1.0", "bar==2.0 ; sys_platform == 'win32'"]

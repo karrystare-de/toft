@@ -86,8 +86,6 @@ def test_bundle_json(oracle_kit, tmp_path, monkeypatch, capsys):
     "argv,code,exit_code",
     [
         (["bundle", "nope"], "UNKNOWN_KIT", 2),
-        (["bundle", "oracle", "--mode", "fat"], "BAD_MODE", 2),
-        (["bundle", "oracle", "--target", "mac"], "BAD_TARGET", 2),
         (["show", "oracle", "--file", "x"], "UNKNOWN_FILE", 2),
         (["bundle", "oracle", "--with-client"], "CLIENT_NOT_ALLOWED", 2),
     ],
@@ -95,13 +93,55 @@ def test_bundle_json(oracle_kit, tmp_path, monkeypatch, capsys):
 def test_errors_map_to_exit_codes(oracle_kit, argv, code, exit_code, capsys, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     assert main(["--json", *_from(oracle_kit), *argv]) == exit_code
-    assert json.loads(capsys.readouterr().out)["error"]["code"] == code
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert error["code"] == code and error["hint"]
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["bundle", "oracle", "--mode", "fat"],
+        ["bundle", "oracle", "--target", "mac"],
+        ["cache", "clean", "--what", "everything"],
+    ],
+)
+def test_options_with_fixed_values_offer_them(oracle_kit, argv, capsys):
+    """argparse refuses the value and lists the choices, and shell completion can offer them."""
+    with pytest.raises(SystemExit) as stop:
+        main([*_from(oracle_kit), *argv])
+    assert stop.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err
 
 
 def test_human_error_on_stderr(oracle_kit, capsys, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     assert main([*_from(oracle_kit), "bundle", "nope"]) == 2
-    assert "kit: error: UNKNOWN_KIT" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "kit: error: UNKNOWN_KIT: no kit named 'nope'" in err
+    assert "hint: Run `kit list` to see the kits." in err
+
+
+def test_an_unknown_kit_suggests_close_names(oracle_kit, capsys):
+    assert main([*_from(oracle_kit), "show", "oracel"]) == 2
+    assert "  hint: Did you mean `oracle`?" in capsys.readouterr().err
+    assert main(["--json", *_from(oracle_kit), "show", "oracel"]) == 2
+    assert json.loads(capsys.readouterr().out)["error"] == {
+        "code": "UNKNOWN_KIT",
+        "message": "no kit named 'oracel'",
+        "hint": "Did you mean `oracle`?",
+    }
+
+
+@pytest.mark.parametrize("argv", [["list"], ["show", "oracle"], ["doctor", "--offline"]])
+def test_json_goes_before_or_after_the_command(oracle_kit, argv, capsys):
+    assert main(["--json", *_from(oracle_kit), *argv]) in (0, 1)
+    before = json.loads(capsys.readouterr().out)
+    assert main([*_from(oracle_kit), *argv, "--json"]) in (0, 1)
+    after = json.loads(capsys.readouterr().out)
+    assert before.keys() == after.keys()
+    assert main([*_from(oracle_kit), *argv]) in (0, 1)
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(capsys.readouterr().out)
 
 
 def test_bundle_twice_without_force_exit_2(oracle_kit, tmp_path, monkeypatch, capsys):

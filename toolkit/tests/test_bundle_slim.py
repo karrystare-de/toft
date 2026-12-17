@@ -61,7 +61,7 @@ def test_zip_comment_records_git_state(oracle_kit, tmp_path):
 
 def test_dirty_tool_warns(make_kit_in_git_repo, tmp_path):
     kit = make_kit_in_git_repo()
-    (kit.path / "demo.py").write_text("# changed\n")
+    (kit.path / "demo.py").write_text("# changed\n", encoding="utf-8")
     r = build(kit, out_dir=tmp_path / "out")
     assert r.commit and r.dirty and any("uncommitted" in w for w in r.warnings)
 

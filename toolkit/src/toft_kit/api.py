@@ -17,20 +17,12 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from toft_kit.bundle import MODES, TARGETS, build, git_state, run_command, sha256_file
-from toft_kit.catalog import (
-    _ENV_LINE,
-    KINDS,
-    Kit,
-    KitSource,
-    _unquote,
-    env_entries,
-    find_source,
-    get_kit,
-    is_placeholder,
-)
+from toft_kit.catalog import Kit, KitSource, find_source, get_kit
 from toft_kit.catalog import list_kits as _list_kits
 from toft_kit.downloads import Downloads, default_cache_dir
-from toft_kit.errors import InvalidInput, KitError
+from toft_kit.envfile import parse_env, read_env
+from toft_kit.errors import InvalidInput, KitError, check_choice, did_you_mean
+from toft_kit.kinds import Kind
 
 
 def _source(kits_dir: Path | None, cwd: Path | None) -> KitSource:
@@ -51,14 +43,14 @@ def _summary(kit: Kit) -> dict[str, Any]:
         "summary": kit.summary,
         "engine": kit.engine,
         "tags": list(kit.tags),
-        "kind": kit.kind,
+        "kind": kit.kind.value,
         "shape": kit.shape,
     }
 
 
 def _check_kind(kind: str | None) -> None:
-    if kind is not None and kind not in KINDS:
-        raise InvalidInput("BAD_KIND", f"kind must be one of {', '.join(KINDS)}")
+    if kind is not None:
+        check_choice("BAD_KIND", "kind", kind, [k.value for k in Kind])
 
 
 def list_kits(
@@ -82,7 +74,7 @@ def list_kits(
     return {
         "source": _source_dict(source),
         "kits": [_summary(kit) for kit in kits],
-        "problems": [{"code": p.code, "message": p.message} for p in problems],
+        "problems": [p.to_dict() for p in problems],
     }
 
 
@@ -106,7 +98,7 @@ def show_kit(
         "dependencies": list(kit.dependencies),
         "files": files,
         # Keys and their comments only: values may be placeholders today and secrets tomorrow.
-        "env": [{"key": e.key, "comment": e.comment} for e in env_entries(kit)],
+        "env": [{"key": e.key, "comment": e.comment} for e in read_env(kit.path / ".env").entries],
         "run": {
             "slim": run_command(kit, "slim", None),
             "box": {target: run_command(kit, "box", target) for target in TARGETS},
@@ -115,7 +107,11 @@ def show_kit(
     }
     if file is not None:
         if file not in files:
-            raise InvalidInput("UNKNOWN_FILE", f"{name} has no file {file!r}; one of {files}")
+            raise InvalidInput(
+                "UNKNOWN_FILE",
+                f"{name} has no file {file!r}",
+                hint=did_you_mean(file, files, f"Use one of: {', '.join(files)}."),
+            )
         data["content"] = (kit.path / file).read_text(encoding="utf-8")
     return data
 
@@ -133,10 +129,9 @@ def bundle_kit(
     downloads: Downloads | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
-    if mode not in MODES:
-        raise InvalidInput("BAD_MODE", f"mode must be one of {', '.join(MODES)}")
-    if target is not None and target not in TARGETS:
-        raise InvalidInput("BAD_TARGET", f"target must be one of {', '.join(TARGETS)}")
+    check_choice("BAD_MODE", "mode", mode, MODES)
+    if target is not None:
+        check_choice("BAD_TARGET", "target", target, TARGETS)
     base = Path(cwd) if cwd is not None else Path.cwd()
     out = Path(out_dir) if out_dir is not None else Path("dist")
     if not out.is_absolute():
@@ -176,7 +171,11 @@ def bundle_kits(
         listed = list_kits(kits_dir=kits_dir, cwd=cwd, kind=kind)
         names = [kit["name"] for kit in listed["kits"]]
     if not names:
-        raise InvalidInput("MISSING_NAME", "name at least one kit, or use --all")
+        raise InvalidInput(
+            "MISSING_NAME",
+            "no kit to bundle",
+            hint="Name kits, as in `kit bundle postgres mysql`, or use --all.",
+        )
     results, errors = [], []
     for name in names:
         if progress:
@@ -186,7 +185,7 @@ def bundle_kits(
                 bundle_kit(name, kits_dir=kits_dir, cwd=cwd, progress=progress, **options)
             )
         except KitError as exc:
-            errors.append({"kit": name, "code": exc.code, "message": exc.message})
+            errors.append({"kit": name, **exc.to_dict()})
     return {"results": results, "errors": errors}
 
 
@@ -211,27 +210,35 @@ def verify_zip(
     whether the kit's source has changed since (a stale zip)."""
     path = Path(path)
     if not path.is_file():
-        raise InvalidInput("NO_ZIP", f"{path} does not exist")
+        raise InvalidInput(
+            "NO_ZIP",
+            f"{path} does not exist",
+            hint="Check the path; `kit bundle` writes to ./dist.",
+        )
     try:
         archive = zipfile.ZipFile(path)
     except zipfile.BadZipFile:
-        raise InvalidInput("BAD_ZIP", f"{path.name} is not a zip file") from None
+        raise InvalidInput(
+            "BAD_ZIP",
+            f"{path.name} is not a zip file",
+            hint="Bundle the kit again with `kit bundle`, or copy the zip again.",
+        ) from None
     problems: list[str] = []
     with archive:
         fields = _comment_fields(archive.comment.decode("utf-8", "replace"))
         kit_name = fields.get("name")
         if not kit_name:
-            raise InvalidInput("NOT_A_KIT_ZIP", f"{path.name} was not written by kit bundle")
+            raise InvalidInput(
+                "NOT_A_KIT_ZIP",
+                f"{path.name} was not written by kit bundle",
+                hint="Verify a zip `kit bundle` wrote: its comment names the kit.",
+            )
         members = {n.split("/", 1)[1]: n for n in archive.namelist() if "/" in n}
         env_text = archive.read(members[".env"]).decode("utf-8-sig") if ".env" in members else ""
-        filled = [
-            m.group(1)
-            for line in env_text.splitlines()
-            if (m := _ENV_LINE.match(line.strip())) and not line.strip().startswith("#")
-            and not is_placeholder(_unquote(m.group(2)))
-        ]  # fmt: skip
-        if filled:
-            problems.append(f".env has real values for {', '.join(filled)}")
+        env = parse_env(env_text)
+        problems += [f".env line {n} is not KEY=VALUE or a comment" for n in env.not_understood]
+        if env.filled:
+            problems.append(f".env has real values for {', '.join(env.filled)}")
         sums = path.with_name(path.name + ".sha256")
         checksum = None
         if sums.is_file():
@@ -302,8 +309,7 @@ def cache_info() -> dict[str, Any]:
 
 
 def cache_clean(what: str = "all") -> dict[str, Any]:
-    if what != "all" and what not in CACHE_PARTS:
-        raise InvalidInput("BAD_CACHE_PART", f"what must be all or one of {', '.join(CACHE_PARTS)}")
+    check_choice("BAD_CACHE_PART", "what", what, ("all", *CACHE_PARTS))
     root = default_cache_dir()
     removed = 0
     for name in CACHE_PARTS if what == "all" else (what,):
@@ -346,7 +352,12 @@ def doctor(
     if uv:
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             version = subprocess.run(
-                [uv, "--version"], capture_output=True, text=True, timeout=10
+                [uv, "--version"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                encoding="utf-8",
+                errors="replace",
             ).stdout.strip()
     add("uv", bool(uv), version or "not on PATH; box and package bundles download their own")
     add("git", bool(shutil.which("git")), "records the commit in each zip")
@@ -354,7 +365,7 @@ def doctor(
     try:
         root.mkdir(parents=True, exist_ok=True)
         probe = root / ".doctor"
-        probe.write_text("ok")
+        probe.write_text("ok", encoding="utf-8")
         probe.unlink()
         add("cache", True, str(root))
     except OSError as exc:
@@ -363,7 +374,7 @@ def doctor(
     add("proxy", True, ", ".join(f"{k}: {_hide_login(v)}" for k, v in proxies.items()) or "none")
     source = _source(kits_dir, cwd)
     listed = list_kits(kits_dir=kits_dir, cwd=cwd)
-    utilities = sum(1 for kit in listed["kits"] if kit["kind"] == "utility")
+    utilities = sum(1 for kit in listed["kits"] if kit["kind"] == Kind.UTILITY)
     add(
         "kits",
         not listed["problems"],

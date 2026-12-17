@@ -97,6 +97,9 @@ def default_cache_dir() -> Path:
     return Path(base) / "toft-kit"
 
 
+CLEAN = "Run `kit cache clean` and try again."
+
+
 def http_fetch(url: str, dest: Path) -> None:
     """Download ``url`` to ``dest``. Honours HTTPS_PROXY and friends."""
     try:
@@ -104,19 +107,29 @@ def http_fetch(url: str, dest: Path) -> None:
             shutil.copyfileobj(response, out)
     except OSError as exc:
         raise ExecutionFailed(
-            "DOWNLOAD_FAILED", f"could not download {url} ({type(exc).__name__})"
+            "DOWNLOAD_FAILED",
+            f"could not download {url} ({type(exc).__name__})",
+            hint="Check the network and the proxy (HTTPS_PROXY); `kit doctor` checks both.",
         ) from None
 
 
 def run_checked(cmd: list[str]) -> None:
     try:
-        subprocess.run(cmd, check=True, capture_output=True, text=True)
+        subprocess.run(
+            cmd, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace"
+        )
     except FileNotFoundError:
-        raise ExecutionFailed("COMMAND_MISSING", f"{cmd[0]} is not installed") from None
+        raise ExecutionFailed(
+            "COMMAND_MISSING",
+            f"{cmd[0]} is not installed",
+            hint=f"Install {Path(cmd[0]).name} and put it on PATH; `kit doctor` checks it.",
+        ) from None
     except subprocess.CalledProcessError as exc:
         tail = (exc.stderr or exc.stdout or "").strip().splitlines()[-3:]
         raise ExecutionFailed(
-            "COMMAND_FAILED", f"{Path(cmd[0]).name} {cmd[1]} failed: {' | '.join(tail)}"
+            "COMMAND_FAILED",
+            f"{Path(cmd[0]).name} {cmd[1]} failed: {' | '.join(tail)}",
+            hint="The message is the command's own; `kit doctor` checks uv and the network.",
         ) from None
 
 
@@ -141,7 +154,11 @@ def extract_zip(archive: Path, dest: Path, *, skip_prefixes: tuple[str, ...] = (
                 continue
             target = (dest / info.filename).resolve()
             if root != target and root not in target.parents:
-                raise ExecutionFailed("UNSAFE_ARCHIVE", f"{archive.name}: entry escapes the folder")
+                raise ExecutionFailed(
+                    "UNSAFE_ARCHIVE",
+                    f"{archive.name}: entry escapes the folder",
+                    hint=f"The download is not what was expected. {CLEAN}",
+                )
             mode = info.external_attr >> 16
             if info.is_dir():
                 target.mkdir(parents=True, exist_ok=True)
@@ -151,7 +168,9 @@ def extract_zip(archive: Path, dest: Path, *, skip_prefixes: tuple[str, ...] = (
                 link = z.read(info).decode()
                 if os.path.isabs(link) or ".." in Path(link).parts:
                     raise ExecutionFailed(
-                        "UNSAFE_ARCHIVE", f"{archive.name}: link {info.filename} escapes"
+                        "UNSAFE_ARCHIVE",
+                        f"{archive.name}: link {info.filename} escapes",
+                        hint=f"The download is not what was expected. {CLEAN}",
                     )
                 target.symlink_to(link)
                 continue
@@ -244,7 +263,11 @@ class CachedDownloads:
         try:
             self._fetch(url, tmp)
             if _sha256(tmp) != sha256.lower():
-                raise ExecutionFailed("CHECKSUM_MISMATCH", f"checksum mismatch for {url}")
+                raise ExecutionFailed(
+                    "CHECKSUM_MISMATCH",
+                    f"checksum mismatch for {url}",
+                    hint="Try again; if it fails again, a proxy or mirror changed the download.",
+                )
             os.replace(tmp, dest)
         finally:
             tmp.unlink(missing_ok=True)
@@ -257,7 +280,11 @@ class CachedDownloads:
 
         host = default_target()
         if host is None:
-            raise ExecutionFailed("UV_MISSING", "uv is not installed on this machine")
+            raise ExecutionFailed(
+                "UV_MISSING",
+                "uv is not installed on this machine",
+                hint="Install uv: https://docs.astral.sh/uv/getting-started/installation/",
+            )
         return str(self.uv_binary(host))
 
     # -- Downloads ---------------------------------------------------------------------
@@ -277,7 +304,7 @@ class CachedDownloads:
             if expected is None:  # a uv version without a pinned checksum
                 sums = Path(scratch) / "sha256"
                 self._fetch(url + ".sha256", sums)
-                expected = sums.read_text().split()[0]
+                expected = sums.read_text(encoding="utf-8").split()[0]
             archive = self._download_verified(url, expected, Path(scratch) / "dl")
             folder.mkdir(parents=True, exist_ok=True)
             data = self._extract_member(archive, exe.name)
@@ -289,7 +316,7 @@ class CachedDownloads:
 
     @staticmethod
     def _extract_member(archive: Path, name: str) -> bytes:
-        missing = ExecutionFailed("BAD_ARCHIVE", f"{archive.name} has no {name}")
+        missing = ExecutionFailed("BAD_ARCHIVE", f"{archive.name} has no {name}", hint=CLEAN)
         if archive.suffix == ".zip":
             with zipfile.ZipFile(archive) as z:
                 member = next((n for n in z.namelist() if n.rsplit("/", 1)[-1] == name), None)
@@ -324,7 +351,11 @@ class CachedDownloads:
                 ]
             )
             if not _has_python(staging):
-                raise ExecutionFailed("PYTHON_MISSING", f"uv installed no Python for {target}")
+                raise ExecutionFailed(
+                    "PYTHON_MISSING",
+                    f"uv installed no Python for {target}",
+                    hint="Run `kit cache clean --what python` and try again.",
+                )
             _relink_top_level(staging)
             shutil.rmtree(folder, ignore_errors=True)
             os.replace(staging, folder)
@@ -436,6 +467,8 @@ class CachedDownloads:
             raise ExecutionFailed(
                 "NO_WHEEL",
                 f"{name} has no wheel for {target} and is not pure Python, so it cannot be bundled",
+                hint="Pin a version that publishes a wheel for it, or use --mode slim or box, "
+                "which install on the target.",
             )
         dest.mkdir(parents=True, exist_ok=True)
         for wheel in wheels:
@@ -447,7 +480,7 @@ class CachedDownloads:
         if not marker.exists():
             self._notice(INSTANT_CLIENT_NOTICE)
             root.mkdir(parents=True, exist_ok=True)
-            marker.write_text("shown\n")
+            marker.write_text("shown\n", encoding="utf-8")
         folder = root / target
         if _filled(folder):
             return folder
