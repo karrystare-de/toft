@@ -18,8 +18,8 @@ from toft.core.tenant import TenantContext
 from toft.storage.catalog import StorageCatalog, TrashKind, TrashRow, now
 from toft.storage.scopes import (
     Requester,
-    checked_folder,
     find_scope,
+    folder_to_change,
     move_error,
     refuse_non_owner,
     refuse_temp,
@@ -47,7 +47,7 @@ def trash(
     refuse_temp(row, "trashing")
     if relative is None:
         refuse_whole(row, who, "trash")
-        src = checked_folder(tenant, scope)
+        src = folder_to_change(tenant, scope, who, "trashing a scope")
         report: dict[str, Any] = {"scope": scope, "kind": TrashKind.SCOPE, "path": None}
         snapshot: str | None = json.dumps(row.report())
     else:
@@ -61,10 +61,10 @@ def trash(
                 f"Leave out the path to trash the whole scope: toft storage trash {scope}",
             )
         # the folder holding it is resolved and checked; the entry itself is not followed:
-        # a link at its name goes, never what it leads to. In a runtime or the store only
-        # their owner, the runtimes module, gets past the refusal above (`runtimes remove`).
+        # a link at its name goes, never what it leads to. In the runtimes folder only the
+        # runtimes module gets a path to write (`runtimes remove`), whoever got past above.
         holder = scoped(
-            tenant, row, "/".join(parts[:-1]), writable=True, env_write=True
+            tenant, row, "/".join(parts[:-1]), writable=True, runtime_writer=who
         ).os_path_to_write()
         src = holder / parts[-1]
         if not os.path.lexists(src):

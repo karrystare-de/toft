@@ -33,13 +33,14 @@ from toft.core.paths import (
 )
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext, toft_home
+from toft.dispatch import RUNTIMES_FOLDER
 from toft.storage.catalog import SEALED_KINDS, Kind, ScopeRow, StorageCatalog, now
 
 MAX_DEPTH = 8
 # made by toft itself, never by the owner's storage.create
 RESERVED_KINDS: tuple[Kind, ...] = ("runtime", "store", "temp")
 RUNTIMES = "runtimes"  # the module that makes runtimes and the store, and owns them
-RUNTIMES_GROUP = "runtimes"  # the plain folder they sit in side by side: no scope
+RUNTIMES_GROUP = RUNTIMES_FOLDER  # the plain folder they sit in side by side: no scope
 STORE = f"{RUNTIMES_GROUP}/store"  # the tenant's one package store
 LAKE_OWNER = "dataset"
 _OWNERS: dict[Kind, str] = {"lake": LAKE_OWNER, "runtime": RUNTIMES, "store": RUNTIMES}
@@ -291,34 +292,122 @@ def refuse_out_of_shape(kind: Kind, name: str) -> None:
     )
 
 
-def refuse_in_runtimes(name: str, kind: Kind) -> None:
-    """SCOPE_RESERVED for a scope at `runtimes` or in it but a runtime or the store:
-    `runtimes/` only groups them, a plain folder that is no scope and holds no other one."""
-    top, _, rest = name.partition("/")
-    if top != RUNTIMES_GROUP or kind in SEALED_KINDS:
-        return
-    free = [f"{n}/{rest}" if rest else n for n in free_names(top, lambda n: n == top)]
-    raise HandlerError(
-        ErrorCategory.CONFLICT,
-        "SCOPE_RESERVED",
-        f"{RUNTIMES_GROUP}/ is a plain folder that holds only the runtimes and the package "
-        f"store, which the {RUNTIMES} module makes; it is no scope and holds no other one",
-        f"Pick another name, such as {', '.join(free)}.",
-    )
+def in_runtimes_folder(name: str) -> bool:
+    """Whether `name` is the runtimes folder or lies in it."""
+    return name.partition("/")[0] == RUNTIMES_GROUP
 
 
-def refuse_reserved_name(name: str, who: Requester) -> None:
-    """SCOPE_RESERVED: a top-level name a module keeps its own scope at is that module's
-    alone."""
-    top, reserved = name.split("/")[0], who.reserved
-    if top in reserved and who.caller != reserved[top]:
-        free = free_names(top, lambda n: n in reserved)
+def _kept_by_other(name: str, who: Requester) -> str | None:
+    """The module that keeps its own scope at `name`'s first segment, unless it is `who`."""
+    module = who.reserved.get(name.partition("/")[0])
+    return None if module is None or module == who.caller else module
+
+
+def refuse_placement(
+    cat: StorageCatalog,
+    files: Path,
+    name: str,
+    who: Requester,
+    *,
+    kind: Kind = "folder",
+    moving: str | None = None,
+) -> None:
+    """The guard every route that places a scope of `kind` at `name` runs first (create,
+    rename and move, a module's own scope, a restore under a new name), whatever is there:
+    - SCOPE_RESERVED at `runtimes` or in it for anything but a runtime or the store: it
+      only groups them, a plain folder that is no scope and holds no other one;
+    - SCOPE_NESTED inside a scope or above one (`moving`, the scope's old name, left out);
+    - SCOPE_RESERVED at a module's own scope's name, for anyone but that module.
+    A hint offers only names this guard takes and nothing is at yet."""
+    if in_runtimes_folder(name) and kind not in SEALED_KINDS:
         raise HandlerError(
             ErrorCategory.CONFLICT,
             "SCOPE_RESERVED",
-            f"{top!r} is the {reserved[top]} module's own scope",
-            f"Pick another name, such as {', '.join(free)}.",
+            f"{RUNTIMES_GROUP}/ is a plain folder that holds only the runtimes and the package "
+            f"store, which the {RUNTIMES} module makes; it is no scope and holds no other one",
+            _such_as(free_places(cat, files, name, who, kind=kind, moving=moving, first=True)),
         )
+    refuse_nested(cat, name, moving)
+    module = _kept_by_other(name, who)
+    if module is not None:
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "SCOPE_RESERVED",
+            f"{name.partition('/')[0]!r} is the {module} module's own scope",
+            _such_as(free_places(cat, files, name, who, kind=kind, moving=moving, first=True)),
+        )
+
+
+def placeable(
+    cat: StorageCatalog,
+    files: Path,
+    name: str,
+    who: Requester,
+    *,
+    kind: Kind = "folder",
+    moving: str | None = None,
+) -> bool:
+    """Whether the placement guard takes `name`, with no scope, folder or file at it yet."""
+    return (
+        not (in_runtimes_folder(name) and kind not in SEALED_KINDS)
+        and cat.nested(name, other_than=moving) is None
+        and _kept_by_other(name, who) is None
+        and not taken(cat, files, name)
+    )
+
+
+def free_places(
+    cat: StorageCatalog,
+    files: Path,
+    name: str,
+    who: Requester,
+    *,
+    kind: Kind = "folder",
+    moving: str | None = None,
+    first: bool = False,
+) -> list[str]:
+    """Up to three names like `name`, numbered (`work/q3-2`; with `first`, its first
+    segment: `work-2/q3`), each one `placeable`."""
+    top, _, rest = name.partition("/") if first else (name, "", "")
+
+    def at(base: str) -> str:
+        return f"{base}/{rest}" if rest else base
+
+    def blocked(base: str) -> bool:
+        return not placeable(cat, files, at(base), who, kind=kind, moving=moving)
+
+    return [at(base) for base in free_names(top, blocked)]
+
+
+def _such_as(free: list[str]) -> str:
+    return f"Pick another name, such as {', '.join(free)}." if free else "Pick another name."
+
+
+def folder_to_change(tenant: TenantContext, name: str, who: Requester, action: str) -> Path:
+    """`checked_folder` for a route that makes, moves or removes scope `name`'s folder, behind
+    the runtimes folder's seal: in `runtimes/` only the runtimes module changes a folder, so a
+    route whose guard let another caller through still changes nothing there."""
+    refuse_runtimes_folder(name, who, action)
+    return checked_folder(tenant, name)
+
+
+def refuse_runtimes_folder(
+    name: str, who: Requester | None, action: str, row: ScopeRow | None = None
+) -> None:
+    """RUNTIME_MANAGED for `action` at `name` in the runtimes folder unless `who` is the
+    runtimes module (None: nobody was named, so nobody passes). `row`, a runtime or the
+    store, words it."""
+    if not in_runtimes_folder(name) or (who is not None and who.caller == RUNTIMES):
+        return
+    if row is not None and row.is_sealed:
+        raise runtime_managed(row, action)
+    raise HandlerError(
+        ErrorCategory.PERMISSION,
+        "RUNTIME_MANAGED",
+        f"{name} is in {RUNTIMES_GROUP}/, which holds the runtimes and the package store: "
+        f"{action} there is for the {RUNTIMES} module alone",
+        f"See what is there: toft storage list --under {RUNTIMES_GROUP}",
+    )
 
 
 # -- owners ----------------------------------------------------------------------------------
@@ -570,14 +659,15 @@ def scoped(
     relative: str = "",
     *,
     writable: bool,
-    env_write: bool = False,
+    runtime_writer: Requester | None = None,
 ) -> ScopedPath:
     """A `ScopedPath` to `relative` in `row`'s scope: the one place storage makes one. A path
-    to write in a runtime or the store is RUNTIME_MANAGED unless `env_write`, which no param
-    sets: only storage's own runtime operations pass it, once they know the caller is the
-    runtimes module. So a write route that forgets its refusal still writes nothing there."""
-    if writable and not env_write:
-        refuse_sealed(row, "writing inside it")
+    to write in the runtimes folder (a runtime, the store) is RUNTIME_MANAGED unless
+    `runtime_writer`, which no param sets and only storage's own runtime operations pass, is
+    the runtimes module. So a write route that forgets its refusal still writes nothing
+    there."""
+    if writable:
+        refuse_runtimes_folder(row.name, runtime_writer, "writing inside it", row)
     folder = checked_folder(tenant, row.name)
     return ScopedPath(scope=row.name, folder=folder, relative=relative, writable=writable)
 
@@ -668,16 +758,15 @@ def create(
     filled: Filled | None = None
     try:
         with cat.transaction():
+            refuse_placement(cat, files, name, who, kind=kind)
             if cat.scope(name) is not None:
-                free = free_names(name, lambda n: taken(cat, files, n))
+                free = free_places(cat, files, name, who, kind=kind)
                 raise exists_error(
                     name,
-                    f"See it: toft storage show {name}, or pick a free name: {', '.join(free)}.",
+                    f"See it: toft storage show {name}"
+                    + (f", or pick a free name: {', '.join(free)}." if free else "."),
                 )
-            refuse_nested(cat, name)
-            refuse_reserved_name(name, who)
-            refuse_in_runtimes(name, kind)
-            folder = checked_folder(tenant, name)
+            folder = folder_to_change(tenant, name, who, "making a scope")
             if kind == "lake":
                 alias = validate_alias(cat, alias or default_alias(name), name)
                 if _holds_anything(folder):
@@ -821,14 +910,11 @@ def relocate(
             f"{name} can't move to where it is, or inside itself",
             "Pick another name, or a group outside the scope.",
         )
-    if cat.scope(new) is not None:
-        raise _relocate_exists(cat, files, name, new, under)
-    refuse_nested(cat, new, moving=name)  # where it is now does not count
-    refuse_reserved_name(new, who)
-    refuse_in_runtimes(new, row.kind)
-    if taken(cat, files, new):  # a folder or file at its place: not this scope's
-        raise _relocate_exists(cat, files, name, new, under)
-    src, dst = checked_folder(tenant, name), checked_folder(tenant, new)
+    refuse_placement(cat, files, new, who, kind=row.kind, moving=name)  # where it is: no count
+    if taken(cat, files, new):  # a scope, or a folder or file at its place: not this scope's
+        raise _relocate_exists(cat, files, name, new, who, row, under)
+    src = folder_to_change(tenant, name, who, "moving a scope")
+    dst = folder_to_change(tenant, new, who, "moving a scope")
     report: dict[str, Any] = {"from": name, "to": new, "path": str(dst)}
     if row.is_lake:
         report["note"] = (
@@ -859,11 +945,20 @@ def relocate(
 
 
 def _relocate_exists(
-    cat: StorageCatalog, files: Path, name: str, new: str, under: str | None
+    cat: StorageCatalog,
+    files: Path,
+    name: str,
+    new: str,
+    who: Requester,
+    row: ScopeRow,
+    under: str | None,
 ) -> HandlerError:
     """SCOPE_EXISTS for a rename or move of `name` to `new`, with free names and the commands
     that take one."""
-    free = [f.rpartition("/")[2] for f in free_names(new, lambda n: taken(cat, files, n))]
+    places = free_places(cat, files, new, who, kind=row.kind, moving=name)
+    free = [f.rpartition("/")[2] for f in places]
+    if not free:
+        return exists_error(new, "Pick a name nothing uses yet.")
     hint = f"Free names: {', '.join(free)}. Run: toft storage rename {name} {free[0]}"
     if under is not None:
         renamed = f"{name.rpartition('/')[0]}/{free[0]}".lstrip("/")
@@ -871,22 +966,26 @@ def _relocate_exists(
     return exists_error(new, hint + ".")
 
 
-def module_scope(cat: StorageCatalog, tenant: TenantContext, module: str, name: str) -> ScopeRow:
-    """Module `module`'s own scope `name`, made on its first use: a folder scope it owns."""
+def module_scope(cat: StorageCatalog, tenant: TenantContext, who: Requester, name: str) -> ScopeRow:
+    """The calling module's own scope `name` (`who.caller`), made on its first use: a folder
+    scope it owns."""
+    module, files = who.caller, tenant.files_root
     with cat.transaction():
         row = cat.scope(name)
         if row is not None and row.owner != module:
-            free = free_names(name, lambda n: taken(cat, tenant.files_root, n))
+            user = Requester(caller=None, reserved=who.reserved, operations=who.operations)
+            free = free_places(cat, files, name, user, kind=row.kind, moving=name)
             raise HandlerError(
                 ErrorCategory.CONFLICT,
                 "SCOPE_EXISTS",
                 f"a {row.kind} scope already uses the name {name!r}, which the {module} "
                 "module keeps its own files under",
-                f"Rename it: toft storage rename {name} {free[0]}",
+                f"Rename it: toft storage rename {name} {free[0]}"
+                if free
+                else f"Rename it: toft storage rename {name} NAME",
             )
         if row is None:
-            refuse_nested(cat, name)
-            refuse_in_runtimes(name, "folder")
+            refuse_placement(cat, files, name, who)
             moment = now()
             row = ScopeRow(
                 id=new_id(), name=name, kind="folder", status="open", alias=None,
@@ -894,5 +993,5 @@ def module_scope(cat: StorageCatalog, tenant: TenantContext, module: str, name: 
                 updated_at=moment,
             )  # fmt: skip
             cat.add(row)
-        make_folders(tenant.files_root, checked_folder(tenant, name))
+        make_folders(files, folder_to_change(tenant, name, who, "making a scope"))
     return row

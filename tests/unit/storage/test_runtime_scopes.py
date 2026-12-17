@@ -7,6 +7,7 @@ lists and shows them and nothing more. `runtimes` here is a stand-in module (con
 from __future__ import annotations
 
 import json
+import re
 import sys
 from dataclasses import dataclass, field
 
@@ -19,7 +20,7 @@ from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
 from toft.storage import MODULE as STORAGE
 from toft.storage import scopes
-from toft.storage.catalog import StorageCatalog
+from toft.storage.catalog import ScopeRow, StorageCatalog, now
 
 from .conftest import as_, err, ok, stand_in
 
@@ -49,6 +50,29 @@ def make_sealed(d, files) -> None:
 
 def names(d, **filters) -> list[str]:
     return [s["name"] for s in ok(d.dispatch("storage.list", **filters))["scopes"]]
+
+
+def requester(caller: str | None) -> scopes.Requester:
+    return scopes.Requester(caller=caller, reserved={"notes": "notes"}, operations={})
+
+
+def offered(hint: str) -> list[str]:
+    """The names a hint offers: `... such as a, b, c.`"""
+    found = re.search(r"such as (.+)\.$", hint)
+    assert found, hint
+    return found.group(1).split(", ")
+
+
+def legacy_folder(home, files, name: str = "runtimes/x") -> None:
+    """A folder scope in runtimes/ as no route makes one any more: straight into the catalog."""
+    with StorageCatalog.for_tenant(TenantContext.at(home, "acme")) as cat, cat.transaction():
+        moment = now()
+        cat.add(ScopeRow(
+            id="01LEGACY", name=name, kind="folder", status="open", alias=None,
+            classification=None, purpose=None, owner=None, created_at=moment, updated_at=moment,
+        ))  # fmt: skip
+    (files / name).mkdir(parents=True)
+    (files / name / "kept.txt").write_bytes(b"kept")
 
 
 def untouched(files) -> None:
@@ -117,13 +141,49 @@ def test_runtimes_is_a_plain_folder_holding_them_side_by_side(d, files):
 
 @pytest.mark.parametrize("parent", SEALED)
 @pytest.mark.parametrize("who", (*OTHERS, "runtimes"))
-def test_a_scope_inside_a_runtime_or_the_store_is_scope_nested(d, files, parent, who):
+def test_no_scope_goes_inside_a_runtime_or_the_store(d, files, parent, who):
+    """The runtimes folder's rule runs first, before the one on scopes inside scopes."""
     make_sealed(d, files)
     for kind in ("folder", "project", "lake"):
-        err(call(d, who, "storage.create", scope=f"{parent}/x", kind=kind), "SCOPE_NESTED")
+        err(call(d, who, "storage.create", scope=f"{parent}/x", kind=kind), "SCOPE_RESERVED")
+    err(call(d, "runtimes", "storage.create", scope=f"{parent}/x", kind="runtime"), "INVALID_NAME")
     ok(d.dispatch("storage.create", scope="work"))
-    err(call(d, who, "storage.move", scope="work", under=parent), "SCOPE_NESTED")
+    err(call(d, who, "storage.move", scope="work", under=parent), "SCOPE_RESERVED")
     untouched(files)
+
+
+@pytest.mark.parametrize("who", (*OTHERS, "runtimes"))
+def test_the_runtimes_folder_is_refused_first_with_a_runtime_in_it(d, files, who):
+    """`runtimes` would hold runtimes/dev (SCOPE_NESTED) and runtimes/dev is a scope
+    (SCOPE_EXISTS), but what is refused is the name: runtimes/ holds no other scope."""
+    make_sealed(d, files)
+    ok(d.dispatch("storage.create", scope="work"))
+    for scope in ("runtimes", *SEALED):
+        err(call(d, who, "storage.create", scope=scope), "SCOPE_RESERVED")
+    err(call(d, None, "storage.rename", scope="work", new="runtimes"), "SCOPE_RESERVED")
+    for under in ("runtimes", *SEALED):
+        err(call(d, None, "storage.move", scope="work", under=under), "SCOPE_RESERVED")
+    assert names(d) == ["runtimes/dev", "runtimes/store", "work"]
+    untouched(files)
+
+
+def test_a_reserved_name_offers_only_names_that_would_pass(d, files):
+    """The review: with a scope runtimes-2, `runtimes/y` offered runtimes-2/y, inside it."""
+    ok(d.dispatch("storage.create", scope="runtimes-2"))
+    ok(d.dispatch("storage.create", scope="runtimes-4/y"))
+    (files / "runtimes-5").mkdir()  # a folder already at its place
+    (files / "runtimes-5/y").write_bytes(b"not a scope's")
+    hint = err(d.dispatch("storage.create", scope="runtimes/y"), "SCOPE_RESERVED").hint
+    assert offered(hint) == ["runtimes-3/y", "runtimes-6/y", "runtimes-7/y"]
+    for name in offered(hint):
+        ok(d.dispatch("storage.create", scope=name))
+    hint = err(d.dispatch("storage.create", scope="runtimes"), "SCOPE_RESERVED").hint
+    assert offered(hint) == ["runtimes-8", "runtimes-9", "runtimes-10"]  # -3 holds -3/y now
+    for name in offered(hint):
+        ok(d.dispatch("storage.create", scope=name))
+    hint = err(d.dispatch("storage.create", scope="notes/a"), "SCOPE_RESERVED").hint
+    for name in offered(hint):
+        ok(d.dispatch("storage.create", scope=f"{name}/a"))
 
 
 @pytest.mark.parametrize("who", (*OTHERS, "runtimes"))
@@ -152,13 +212,22 @@ def test_no_spelling_of_runtimes_gets_past_the_name_rule(d, files, scope):
 
 
 def test_runtimes_is_no_modules_scope_either(home, files):
-    """A module named runtimes that kept a scope would make `runtimes` one on its first write."""
+    """A module named runtimes that kept a scope would make `runtimes` one on its first write:
+    it doesn't register, and storage would refuse that first write anyway."""
     with Dispatcher(TenantContext.at(home, "acme"), {}, NullRunStore()) as d:
         d.register(STORAGE)
-        d.register(stand_in("runtimes", owns_scope=True))
-        e = err(d.dispatch("runtimes.write", scope="runtimes", relative="x.txt"), "SCOPE_RESERVED")
-        assert "plain folder" in e.message
-        assert names(d) == [] and not (files / "runtimes").exists()
+        with pytest.raises(HandlerError) as caught:
+            d.register(stand_in("runtimes", owns_scope=True))
+        assert caught.value.code == "MODULE_SCOPE_RESERVED" and caught.value.hint
+        assert "runtimes.write" not in [h.name for m in d.modules() for h in m.handlers]
+    tenant = TenantContext.at(home, "acme")
+    with StorageCatalog.for_tenant(tenant) as cat:
+        for name in ("runtimes", "runtimes/x"):
+            with pytest.raises(HandlerError) as caught:
+                scopes.module_scope(cat, tenant, requester("runtimes"), name)
+            assert caught.value.code == "SCOPE_RESERVED"
+            assert "plain folder" in caught.value.message
+    assert not (files / "runtimes").exists()
 
 
 def test_a_link_into_runtimes_is_outside_the_scope(d, files, link, link_kind):
@@ -219,20 +288,54 @@ def test_the_runtimes_module_writes_nothing_through_storage_path(d, files):
 
 
 def test_only_storages_runtime_operations_get_the_write_form(d, files, home):
-    """The one way in: a path made with `env_write`, which no param sets and only storage's own
-    runtime operations pass, after they checked the caller is the runtimes module."""
+    """The one way in: a path made for a `runtime_writer`, which no param sets, only storage's
+    own runtime operations pass, and which must be the runtimes module."""
     make_sealed(d, files)
     tenant = TenantContext.at(home, "acme")
     with StorageCatalog.for_tenant(tenant) as cat:
         row = scopes.find_scope(cat, "runtimes/dev")
-    with pytest.raises(HandlerError) as caught:
-        scopes.scoped(tenant, row, "runtime.toml", writable=True)
-    assert caught.value.code == "RUNTIME_MANAGED"
-    path = scopes.scoped(tenant, row, "runtime.toml", writable=True, env_write=True)
+    for writer in (None, requester(None), requester("notes"), requester("dataset")):
+        with pytest.raises(HandlerError) as caught:
+            scopes.scoped(tenant, row, "runtime.toml", writable=True, runtime_writer=writer)
+        assert caught.value.code == "RUNTIME_MANAGED"
+    assert not scopes.scoped(tenant, row, "runtime.toml", writable=False).writable
+    path = scopes.scoped(
+        tenant, row, "runtime.toml", writable=True, runtime_writer=requester("runtimes")
+    )
     path.write_text("features = ['db']\n")
     assert (files / "runtimes/dev/runtime.toml").read_text(encoding="utf-8") == (
         "features = ['db']\n"
     )
+
+
+def test_a_folder_scope_in_runtimes_is_sealed_too(d, files, home):
+    """No route makes one now; one made before (or straight into the catalog) is still no
+    way in: every route that turns its name into a folder to change refuses it."""
+    legacy_folder(home, files)
+    for who in OTHERS:
+        asked = call(d, who, "storage.path", scope="runtimes/x", relative="a.txt", write=True)
+        assert asked.errors[0].code in ("RUNTIME_MANAGED", "SCOPE_OWNED")
+    err(d.dispatch("storage.path", scope="runtimes/x", relative="a.txt", write=True),
+        "RUNTIME_MANAGED")  # fmt: skip
+    err(d.dispatch("storage.trash", scope="runtimes/x"), "RUNTIME_MANAGED")
+    err(d.dispatch("storage.trash", scope="runtimes/x", path="kept.txt"), "RUNTIME_MANAGED")
+    err(d.dispatch("storage.move", scope="runtimes/x", under="work"), "RUNTIME_MANAGED")
+    err(d.dispatch("storage.rename", scope="runtimes/x", new="y"), "SCOPE_RESERVED")
+    tenant = TenantContext.at(home, "acme")
+    with StorageCatalog.for_tenant(tenant) as cat:
+        row = scopes.find_scope(cat, "runtimes/x")
+        with pytest.raises(HandlerError) as caught:
+            scopes.scoped(tenant, row, "a.txt", writable=True, runtime_writer=requester(None))
+        assert caught.value.code == "RUNTIME_MANAGED"
+        for name in ("runtimes/x", "runtimes/y", "runtimes"):
+            with pytest.raises(HandlerError) as caught:
+                scopes.folder_to_change(tenant, name, requester(None), "making it")
+            assert caught.value.code == "RUNTIME_MANAGED"
+        assert scopes.folder_to_change(tenant, "runtimes/x", requester("runtimes"), "x") == (
+            files / "runtimes/x"
+        )
+    assert sorted(p.name for p in (files / "runtimes/x").iterdir()) == ["kept.txt"]
+    assert names(d) == ["runtimes/x"]
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -143,11 +143,15 @@ runtimes install from. Both are **sealed** scopes, owned by the `runtimes` modul
   shape in the hint.
 - **`runtimes/` is no scope.** It is a plain folder that holds the runtimes and the store
   side by side, so no scope sits inside another. `toft storage show runtimes` is
-  `SCOPE_NOT_FOUND`, and nothing else is made, renamed or moved to `runtimes` or into it
-  (`SCOPE_RESERVED`); a scope inside a runtime or the store is `SCOPE_NESTED`.
+  `SCOPE_NOT_FOUND`, and nothing else is made, renamed or moved to `runtimes` or into it,
+  inside a runtime or the store included (`SCOPE_RESERVED`, before any other refusal). No
+  module may keep its own scope there: one that asks is refused when it registers
+  (`MODULE_SCOPE_RESERVED`).
 - **Who writes in them.** Only storage's own runtime operations, for the runtimes module.
   A path to write in one (`storage.path(write=True)`) is `RUNTIME_MANAGED` for every caller, the
-  runtimes module included, and so is every other write storage makes there.
+  runtimes module included, and so is every other write storage makes there. Every route that
+  makes, moves or removes a folder in `runtimes/` refuses anyone but the runtimes module
+  (`RUNTIME_MANAGED`), so a folder scope there from before this rule is no way in either.
 - **What you can do.** List and show them, and read the files in them:
 
   ```sh
@@ -436,11 +440,11 @@ the trash and of copies come with the operations that read them.
 | `SCOPE_NESTED` | A scope would sit inside another, or above one. |
 | `SCOPE_EXISTS` | The name is taken (by a scope, or a file or folder at its place). |
 | `SCOPE_NOT_FOUND` | No scope has the name; the hint has the closest one, says a module's scope is made on its first write, or that `runtimes` is a plain folder. |
-| `SCOPE_RESERVED` | The name is a module's own scope, or `runtimes` or a name in it (only runtimes and the store sit there). |
+| `SCOPE_RESERVED` | The name is a module's own scope, or `runtimes` or a name in it (only runtimes and the store sit there). The hint offers only names that would be taken. |
 | `KIND_RESERVED` | `create` of a `temp` scope, or of a `runtime` or `store` scope by anyone but the runtimes module. |
 | `KIND_FIXED` | `mark --kind`: a scope's kind never changes. |
 | `SCOPE_OWNED` | A write inside a scope, or a rename, move or trash of a module's scope, that is its owner's alone; a trash of a runtime or the store, or of a path in one, by anyone but the runtimes module. |
-| `RUNTIME_MANAGED` | A write in a runtime or the store (`storage.path --write`), or `mark` of one: storage's own runtime operations alone change them. |
+| `RUNTIME_MANAGED` | A write in a runtime or the store (`storage.path --write`), `mark` of one, or a folder in `runtimes/` made, moved or trashed by anyone but the runtimes module: storage's own runtime operations alone change them. |
 | `LAKE_READ_ONLY` | A write inside a lake by anyone but the dataset module. |
 | `ALIAS_TAKEN`, `INVALID_ALIAS`, `NOT_A_LAKE` | A lake's alias is taken, invalid, or given to another kind. |
 | `LAKE_FOLDER_NOT_EMPTY` | A lake created where files already are. |

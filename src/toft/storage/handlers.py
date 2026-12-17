@@ -349,7 +349,7 @@ class ResolvePath(StorageHandler):
             # a module's own scope is made on its first write; a read makes nothing
             with StorageCatalog.for_tenant(self.tenant) as cat:
                 first = cat.scope(scope) is None
-                row = scopes.module_scope(cat, self.tenant, module, scope)
+                row = scopes.module_scope(cat, self.tenant, who, scope)
                 if first:
                     warnings = registration.module_scope_made(self.context, row)
         else:
@@ -361,7 +361,7 @@ class ResolvePath(StorageHandler):
                 return Outcome(report=_where(held.name, "temp", path, folder), value=path)
         if p.write:
             scopes.refuse_write(row, who, "writing")
-            folder = scopes.checked_folder(self.tenant, row.name)
+            folder = scopes.folder_to_change(self.tenant, row.name, who, "writing inside it")
             scopes.make_folders(self.tenant.files_root, folder)
         path = scopes.scoped(self.tenant, row, p.relative, writable=p.write)
         folder = scopes.named_folder(self.tenant.files_root, row.name)
