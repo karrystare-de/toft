@@ -41,6 +41,16 @@ part with the drivers refused, and fails on a plugin laid out another way; CI ru
   itself (`self.context.dispatcher.dispatch(...)`), which would run the call with no caller.
   `uv run python scripts/architecture.py` finds every import that breaks these rules; CI runs
   it on every pull request (a change to the toolkit alone skips it).
+- A plugin opens, lists, makes or removes a file or folder only through a `ScopedPath`
+  storage gave it: `self.context.dispatch("storage.path", scope=..., relative=...).value`,
+  with `write=True` in its own scope. A library that opens a path itself gets the path's
+  read form (`p.os_path_to_read()`) or, where the plugin may write, its write form
+  (`p.os_path_to_write()`), handed on at once. It builds no path itself (`Path(...)`,
+  `os.path.join`, text such as `f"{root}/x"`, the tenant's folders), and only the params
+  classes the checker lists take an `OutsidePath` (see
+  [the core README](../src/toft/core/README.md), Paths). `scripts/architecture.py` finds
+  these too, under the rules `raw path` and `outside path`; the core README, "What the
+  architecture checker finds", says what it can't see, which a review must.
 - Drivers (`oracledb`, `psycopg`, `paramiko`, `exchangelib`, `deltalake`, `duckdb`) are
   imported only in `types/<engine>/`, lazily: inside `on_init` or `on_handle`, never at the
   top of a module. `deltalake` and `duckdb` belong to the `dataset` and `pipeline` plugins

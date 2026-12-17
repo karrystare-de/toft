@@ -1,0 +1,902 @@
+"""The kinds of path a handler holds, each checked again at every use.
+
+- `ScopedPath`: a path inside one scope that can never point outside it. Only storage makes
+  one (`storage.path`).
+- `OutsidePath`: a path outside `TOFT_HOME`, taken only by the operations that bring files in
+  or send them out; the Dispatcher binds it to the call's tenant before the handler runs.
+- `ReadOnlyPath`: a path in a level that is only read (personal, from a tenant session), or
+  one given to read: it refuses every write.
+
+Where a path lies under `TOFT_HOME` is `toft.core.paths`'s to say.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import errno
+import os
+import stat
+import sys
+import unicodedata
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import IO, Any, Self
+
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
+from toft.core.names import WINDOWS_NAME_RULE, name_problem
+from toft.core.paths import make_private_folder, refuse_other_tenant
+from toft.core.personal import PERSONAL, personal_read_only
+
+_WRITING_LETTERS = frozenset("wax+")  # a mode with one may change the file
+READ_ONLY_HINT = (
+    "A tenant session reads personal and never changes it, and storage gives a path to write "
+    "only to its scope's owner (storage.path(scope, relative, write=True)). Change it through "
+    "the operations that own it."
+)
+
+
+def read_only_refusal(action: str) -> HandlerError:
+    """PATH_READ_ONLY: a `ReadOnlyPath` refuses `action` (`writing it`)."""
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "PATH_READ_ONLY",
+        f"this path is only read here; {action} could change it",
+        READ_ONLY_HINT,
+    )
+
+
+class ReadOnlyPath(Path):
+    """A path that is only read: in personal, as a tenant session reads it, or the read form of
+    a scoped or outside path (`os_path_to_read()`). Every path made from one (`/`, `parent`,
+    `with_name`) is one too; a `Catalog` opened at one is read-only, however it was made; and
+    its own writes (`write_text`, `mkdir`, `unlink`, `open("w")`, ...) are PATH_READ_ONLY.
+    `Path(p)` or `str(p)` drops the mark: only toft's own code does that, on purpose."""
+
+    def open(self, mode: str = "r", *args: Any, **kwargs: Any) -> IO[Any]:  # type: ignore[override]
+        if _WRITING_LETTERS.intersection(mode):
+            raise read_only_refusal(f"opening it with mode {mode!r}")
+        return super().open(mode, *args, **kwargs)
+
+    def write_text(self, *args: Any, **kwargs: Any) -> int:
+        raise read_only_refusal("writing it")
+
+    def write_bytes(self, *args: Any, **kwargs: Any) -> int:
+        raise read_only_refusal("writing it")
+
+    def touch(self, *args: Any, **kwargs: Any) -> None:
+        raise read_only_refusal("touching it")
+
+    def mkdir(self, *args: Any, **kwargs: Any) -> None:
+        raise read_only_refusal("making a folder")
+
+    def unlink(self, *args: Any, **kwargs: Any) -> None:
+        raise read_only_refusal("deleting it")
+
+    def rmdir(self) -> None:
+        raise read_only_refusal("deleting it")
+
+    def rename(self, *args: Any, **kwargs: Any) -> Any:
+        raise read_only_refusal("moving it")
+
+    def replace(self, *args: Any, **kwargs: Any) -> Any:
+        raise read_only_refusal("moving it")
+
+    def symlink_to(self, *args: Any, **kwargs: Any) -> None:
+        raise read_only_refusal("making a link")
+
+    def hardlink_to(self, *args: Any, **kwargs: Any) -> None:
+        raise read_only_refusal("making a link")
+
+    def chmod(self, *args: Any, **kwargs: Any) -> None:
+        raise read_only_refusal("changing its mode")
+
+    def lchmod(self, *args: Any, **kwargs: Any) -> None:
+        raise read_only_refusal("changing its mode")
+
+
+# -- scoped and outside paths ------------------------------------------------------------------
+
+OUTSIDE_HINT = (
+    "Give a path inside the scope, relative to its folder (raw/2026/a.csv), without `..`, a "
+    "drive, a root or a link that leads out of it."
+)
+_DRIVE_LETTERS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
+_READ_MODES = frozenset({"r", "rb", "rt"})
+_WRITE_MODES = frozenset({"w", "wb", "wt"})
+
+
+def _outside_scope(message: str, hint: str = OUTSIDE_HINT) -> HandlerError:
+    return HandlerError(ErrorCategory.PERMISSION, "PATH_OUTSIDE_SCOPE", message, hint)
+
+
+def relative_parts(relative: str) -> tuple[str, ...]:
+    """The names of `relative`, a path inside a scope: `/` or `\\` between names, on every
+    platform, and empty names and `.` dropped (`a\\b//./c/` is `a/b/c`). A path that leaves the
+    scope is PATH_OUTSIDE_SCOPE: one that starts at a root (`/x`, UNC `\\\\host\\share`, a device
+    or long form `\\\\?\\C:` or `\\\\.\\CON`), names a drive (`C:\\x`, `C:x`) or holds `..`. A name
+    Windows refuses or changes (`name_problem`: a device name, a trailing dot or space, a
+    stream `a.csv:s`) is INVALID_NAME. Neither error repeats what was given. Each name is
+    kept composed (Unicode NFC): `e` and a combining accent is `é`, so two spellings of one
+    name never both exist."""
+    if not isinstance(relative, str):
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_NAME",
+            "a path inside a scope is not text",
+            "Give the path as text, e.g. raw/2026/a.csv.",
+        )
+    text = relative.replace("\\", "/")
+    if text.startswith("/"):
+        raise _outside_scope("the path starts at a root (an absolute, UNC or device path)")
+    if len(text) >= 2 and text[1] == ":" and text[0] in _DRIVE_LETTERS:
+        raise _outside_scope("the path names a drive")
+    parts = tuple(unicodedata.normalize("NFC", p) for p in text.split("/") if p not in ("", "."))
+    if ".." in parts:
+        raise _outside_scope("the path climbs out with `..`")
+    for part in parts:
+        why = name_problem(part)
+        if why is not None:
+            raise _invalid_name(why)
+    return parts
+
+
+def _invalid_name(why: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "INVALID_NAME",
+        f"a name in the path {why}",
+        f"Rename it: {WINDOWS_NAME_RULE}.",
+    )
+
+
+def unservable(name: str) -> str | None:
+    """Why toft can't give back `name`, found in a folder, as a path, or None when it can: a
+    name Windows refuses (`a:b`, made on POSIX), or one written decomposed (not NFC) by
+    another program, which toft's own spelling of it would not find."""
+    why = name_problem(name)
+    if why is None and unicodedata.normalize("NFC", name) != name:
+        why = "is not in composed form (NFC), the form toft spells every name in"
+    return why
+
+
+def _within(path: str, folder: str) -> bool:
+    """Whether `path` is `folder` or lies under it, both real paths, in the volume's case."""
+    p, f = os.path.normcase(path), os.path.normcase(folder)
+    return p == f or p.startswith(f.rstrip(os.sep) + os.sep)
+
+
+def hard_link_refused(found: os.stat_result, home_device: int | None) -> bool:
+    """Whether a file with these stats is refused as hard-linked: a regular file with other
+    names, which may be in another tenant's folder (identity covers folders, not a file's
+    other names). A hard link can't cross volumes, so a file outside TOFT_HOME is refused only
+    on TOFT_HOME's volume (`home_device`); None refuses it wherever it is (inside a scope)."""
+    if not stat.S_ISREG(found.st_mode) or found.st_nlink <= 1:
+        return False
+    return home_device is None or found.st_dev == home_device
+
+
+def _hard_link_refusal() -> HandlerError:
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "HARD_LINKED_FILE",
+        "the file has other names (it is hard-linked), so toft can't tell whose it is",
+        "Copy it to a plain file (a copy, not a link) and use the copy.",
+    )
+
+
+# -- a folder held while toft acts in it --------------------------------------------------------
+
+# where the system acts relative to a folder handle (POSIX: openat, renameat, unlinkat, mkdirat)
+_BY_HANDLE = all(
+    call in os.supports_dir_fd for call in (os.open, os.rename, os.unlink, os.rmdir, os.mkdir)
+)
+_WINDOWS = sys.platform == "win32"
+_FILE_TRAVERSE = 0x20  # an access that takes part in sharing, unlike FILE_READ_ATTRIBUTES alone
+_SHARE_READ_WRITE = 0x1 | 0x2  # and never FILE_SHARE_DELETE: nobody moves or removes it
+_FILE_FLAG_BACKUP_SEMANTICS = 0x02000000  # what opening a folder takes
+
+
+def _final_path(handle: int) -> str:
+    """The path Windows says an open handle is at now, links resolved: `\\\\?\\` forms made
+    plain (`C:\\x`, `\\\\host\\share\\x`)."""
+    import ctypes
+    from ctypes import wintypes
+
+    get = ctypes.WinDLL("kernel32", use_last_error=True).GetFinalPathNameByHandleW
+    get.argtypes = (wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD)
+    get.restype = wintypes.DWORD
+    size = 512
+    while True:
+        buffer = ctypes.create_unicode_buffer(size)
+        needed = get(handle, buffer, size, 0)
+        if needed == 0:
+            raise ctypes.WinError(ctypes.get_last_error())
+        if needed < size:
+            return _plain(buffer.value)
+        size = needed + 1
+
+
+def _plain(path: str) -> str:
+    """`path` without Windows' long or device prefix (`\\\\?\\C:\\x` is `C:\\x`)."""
+    if path.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + path[8:]
+    return path.removeprefix("\\\\?\\")
+
+
+def _same_path(a: str | Path, b: str | Path) -> bool:
+    return os.path.normcase(_plain(str(a))) == os.path.normcase(_plain(str(b)))
+
+
+def _final_path_of_file(fd: int) -> str:
+    import msvcrt
+
+    return _final_path(msvcrt.get_osfhandle(fd))
+
+
+def _walk(root: str, folder: Path, refuse: HandlerError) -> int:
+    """A handle on real `folder`, reached from `root` one name at a time without following a
+    link, so a link swapped in on the way is `refuse`, never followed. A folder outside the
+    root (the one holding an outside file) is opened by its path."""
+    inside = _within(str(folder), root)
+    handle = os.open(root if inside else folder, os.O_RDONLY | os.O_DIRECTORY)
+    names = Path(os.path.relpath(folder, root)).parts if inside else ()
+    try:
+        for name in (n for n in names if n != os.curdir):
+            try:
+                below = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                                dir_fd=handle)  # fmt: skip
+            except OSError as e:
+                if e.errno in (errno.ELOOP, errno.ENOTDIR):
+                    raise refuse from None
+                raise
+            os.close(handle)
+            handle = below
+    except BaseException:
+        os.close(handle)
+        raise
+    return handle
+
+
+class _Held:
+    """Real folder `folder` held while toft acts in it, so a link swapped in for it, or for a
+    folder above it, can't send what toft does somewhere else (`refuse` when one is there).
+
+    - POSIX: a handle on the folder, reached from the path's root without following a link
+      (`_walk`); toft acts relative to it (`fd`, `at`).
+    - Windows: a handle on the folder that shares no deletion, so neither it nor a folder
+      above it can be moved or removed while it is held; toft acts by path. An empty folder
+      can still be made a junction meanwhile, so what toft makes there is checked by handle
+      (`check_made`) and what it does is checked after (`check_still`).
+    - Elsewhere: by path, checked after."""
+
+    def __init__(self, root: str, folder: Path, refuse: HandlerError) -> None:
+        self.folder, self._refuse = folder, refuse
+        self.fd: int | None = None
+        self._pin: int | None = None
+        if _BY_HANDLE:
+            self.fd = _walk(root, folder, refuse)
+        elif _WINDOWS:
+            import _winapi
+
+            self._pin = _winapi.CreateFile(
+                str(folder), _FILE_TRAVERSE, _SHARE_READ_WRITE, 0, _winapi.OPEN_EXISTING,
+                _FILE_FLAG_BACKUP_SEMANTICS, 0,
+            )  # fmt: skip
+            if not _same_path(_final_path(self._pin), folder):
+                self.close()
+                raise refuse
+
+    def at(self, name: str) -> str | Path:
+        """`name` in the held folder, as the system takes it: next to the handle, or by path."""
+        return name if self.fd is not None else self.folder / name
+
+    def check_made(self, fd: int, name: str) -> None:
+        """Check a file just made as `name` (open as `fd`) is in the held folder; if it is not,
+        close it, drop it where it is, by the path its handle gives, and refuse."""
+        if not _WINDOWS or self.fd is not None:
+            return  # made next to the handle: it can be nowhere else
+        made = _final_path_of_file(fd)
+        if not _same_path(made, self.folder / name):
+            os.close(fd)
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(made)
+            raise self._refuse
+
+    def check_still(self) -> None:
+        """Refuse when the folder no longer lies where it was held: a junction made of it."""
+        if self.fd is None and not _same_path(os.path.realpath(self.folder), self.folder):
+            raise self._refuse
+
+    def close(self) -> None:
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+        if self._pin is not None:
+            import _winapi
+
+            _winapi.CloseHandle(self._pin)
+            self._pin = None
+
+    def __enter__(self) -> _Held:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
+@dataclass(frozen=True)
+class Outside:
+    """What an `OutsidePath` params field gives its handler: a file (the default), or a folder
+    and what is inside it (`folder`); to read (the default), or to write too (`write`). The
+    field declares it in its metadata: `field(metadata={"outside": Outside(folder=True)})`."""
+
+    folder: bool = False
+    write: bool = False
+
+
+class _Guarded:
+    """A path below a root (a scope's folder, or what an outside field was given) that never
+    leaves it, checked again at every use, links followed: what `ScopedPath` and
+    `OutsidePath` share. `_folder` is the root as given, `_root` its real path when the path
+    was made, `_parts` the names below it, and `note` why toft can't serve its name (an entry
+    `iterdir` found), or None. A subclass says how each refusal reads and what it may write.
+
+    A library that opens a path itself gets one of two forms of it, checked now: the read form
+    (`os_path_to_read()`, a `ReadOnlyPath`) and the write form (`os_path_to_write()`, refused
+    unless this path may be written). Writes of its own are atomic: a file is written to a
+    staged file beside it, then moved into place with `os.replace`, so a reader never sees
+    half of it and a hard link is replaced, never written through. Updating a file in place
+    (`a`, `r+`) is WRITE_MODE_UNSUPPORTED."""
+
+    __slots__ = ("_folder", "_parts", "_root", "note")
+    _folder: Path
+    _parts: tuple[str, ...]
+    _root: str
+    note: str | None
+
+    # -- what a subclass says --------------------------------------------------------------
+
+    def _copy(self, parts: tuple[str, ...]) -> Self:
+        """This path's kind, root and rights, at `parts` below the root."""
+        raise NotImplementedError
+
+    def _refuse_place(self, real: str) -> None:
+        """Refuse a real path in a place this kind never reaches."""
+
+    def _left_root(self) -> HandlerError:
+        """The refusal of a root whose real path changed since the path was made."""
+        raise NotImplementedError
+
+    def _led_out(self) -> HandlerError:
+        """The refusal of a path a link leads out of its root."""
+        raise NotImplementedError
+
+    def _may_write(self, action: str) -> None:
+        """Refuse `action`, a write, where this path may not make it."""
+        raise NotImplementedError
+
+    def _home_device(self) -> int | None:
+        """The volume a hard-linked file is refused on (`hard_link_refused`)."""
+        return None
+
+    def _root_entry(self) -> tuple[Path, str]:
+        """The real folder holding the root, and the root's name: what removing it removes."""
+        raise NotImplementedError
+
+    def _below(self, names: tuple[str, ...]) -> Self:
+        """The path `names` below this one."""
+        return self._copy((*self._parts, *names))
+
+    def _above(self) -> Self:
+        """The folder holding this path."""
+        raise NotImplementedError
+
+    # -- checking ----------------------------------------------------------------------------
+
+    def _real(self) -> Path:
+        """The real path now, checked: inside the root, which is still where it was."""
+        if self.note is not None:
+            raise _invalid_name(self.note)
+        now = os.path.realpath(self._folder)
+        real = os.path.realpath(os.path.join(now, *self._parts))
+        self._refuse_place(real)
+        if os.path.normcase(now) != os.path.normcase(self._root):
+            raise self._left_root()
+        if not _within(real, now):
+            raise self._led_out()
+        return Path(real)
+
+    def _parent_real(self) -> tuple[Path, str]:
+        """The real folder holding this path, and its last name: a write or a removal acts on
+        the entry itself, never on where a link at its last name leads."""
+        if not self._parts:
+            return self._root_entry()
+        return self._copy(self._parts[:-1])._real(), self._parts[-1]
+
+    def _refuse_hard_link(self, real: Path) -> None:
+        try:
+            found = os.stat(real)
+        except OSError:
+            return  # opening it says what is wrong
+        if hard_link_refused(found, self._home_device()):
+            raise _hard_link_refusal()
+
+    # -- the path ------------------------------------------------------------------------------
+
+    @property
+    def name(self) -> str:
+        raise NotImplementedError
+
+    @property
+    def parent(self) -> Self:
+        """The folder holding this path."""
+        return self._copy(self._parts[:-1]) if self._parts else self._above()
+
+    def joinpath(self, *names: str) -> Self:
+        """The path `names` below this one, each checked as a path inside a scope is."""
+        return self._below(tuple(p for n in names for p in relative_parts(n)))
+
+    def __truediv__(self, name: str) -> Self:
+        return self.joinpath(name)
+
+    def os_path_to_read(self) -> ReadOnlyPath:
+        """The real path, checked now, for a library that opens a path itself to read it:
+        a `ReadOnlyPath`, whose own writes are refused. Hand it on at once, and only to a call
+        that reads; the architecture checker refuses it in one that may write."""
+        real = self._real()
+        self._refuse_hard_link(real)
+        return ReadOnlyPath(real)
+
+    def os_path_to_write(self) -> Path:
+        """The real path, checked now, for a library that writes a path itself (it writes in
+        place, so a hard-linked file is refused): only where this path may be written, else
+        PATH_READ_ONLY (PERSONAL_READ_ONLY in personal from a tenant session). Hand it on at
+        once."""
+        self._may_write("handing it to a library to write")
+        real = self._real()
+        self._refuse_hard_link(real)
+        return Path(real)
+
+    def exists(self) -> bool:
+        return os.path.exists(self._real())
+
+    def is_file(self) -> bool:
+        return os.path.isfile(self._real())
+
+    def is_dir(self) -> bool:
+        return os.path.isdir(self._real())
+
+    def stat(self) -> os.stat_result:
+        return os.stat(self._real())
+
+    def iterdir(self) -> Iterator[Self]:
+        """The entries of this folder, by name, every one: an entry toft can't serve
+        (`unservable`: `a:b` made on POSIX, a name written decomposed) comes with a `note`
+        saying why, and every use of it is INVALID_NAME, so a listing shows it, never hides
+        it."""
+        for entry in sorted(os.listdir(self._real())):
+            child = self._below((entry,))
+            child.note = unservable(entry)
+            yield child
+
+    def open(self, mode: str = "r", *, encoding: str = "utf-8") -> IO[Any]:
+        """Open the file to read (`r`, `rb`), or to write it whole (`w`, `wb`): written to a
+        staged file that replaces it when closed, and is dropped if the block raises. Text is
+        UTF-8 unless `encoding` says otherwise, whatever the system's locale."""
+        if mode in _READ_MODES:
+            fd = self._open_to_read(self._real())
+            return os.fdopen(fd, mode, encoding=None if "b" in mode else encoding)
+        if mode not in _WRITE_MODES:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "WRITE_MODE_UNSUPPORTED",
+                f"mode {mode!r} updates a file in place, and toft writes a file whole",
+                "Read the file, then write it whole with mode 'w' or 'wb': a reader never sees "
+                "half of it.",
+            )
+        self._may_write("writing it")
+        return _StagedWrite(self, mode, encoding)  # type: ignore[return-value]
+
+    def _open_to_read(self, real: Path) -> int:
+        """`real` opened to read, and checked to be the file meant: on POSIX opened next to a
+        held folder without following a link, on Windows checked by the path its handle
+        gives, so a link swapped in after `_real()` is refused, never read through."""
+        if _BY_HANDLE:
+            with _Held(self._root, real.parent, self._led_out()) as held:
+                try:
+                    fd = os.open(real.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=held.fd)
+                except OSError as e:
+                    if e.errno == errno.ELOOP:
+                        raise self._led_out() from None
+                    raise
+        else:
+            fd = os.open(real, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+            if _WINDOWS and not _same_path(_final_path_of_file(fd), real):
+                os.close(fd)
+                raise self._led_out()
+        try:
+            if hard_link_refused(os.fstat(fd), self._home_device()):
+                raise _hard_link_refusal()
+        except BaseException:
+            os.close(fd)
+            raise
+        return fd
+
+    def read_bytes(self) -> bytes:
+        with self.open("rb") as fh:
+            return fh.read()
+
+    def read_text(self, encoding: str = "utf-8") -> str:
+        return self.read_bytes().decode(encoding)
+
+    def write_bytes(self, data: bytes) -> int:
+        with self.open("wb") as fh:
+            return fh.write(data)
+
+    def write_text(self, text: str, encoding: str = "utf-8") -> int:
+        """Write `text` whole, as given: no newline is changed on any platform."""
+        return self.write_bytes(text.encode(encoding))
+
+    def mkdir(self, *, parents: bool = False, exist_ok: bool = False) -> None:
+        """Make this folder (mode 0700), and with `parents` the folders above it that are
+        missing, up to the root, each checked as it is made."""
+        self._may_write("making a folder")
+        missing: list[Self] = []
+        here = self
+        while not here.exists():
+            missing.insert(0, here)
+            if not parents or not here._parts:
+                break
+            here = here._copy(here._parts[:-1])
+        if not missing:
+            if exist_ok and self.is_dir():
+                return
+            raise FileExistsError(errno.EEXIST, "the folder exists", self.name)
+        for folder in missing:
+            real = folder._real()
+            with _Held(self._root, real.parent, self._led_out()) as held:
+                make_private_folder(held.at(real.name), dir_fd=held.fd)
+                try:
+                    held.check_still()
+                except HandlerError:  # made through a junction: remove it from where it went
+                    with contextlib.suppress(OSError):
+                        os.rmdir(Path(os.path.realpath(held.folder), real.name))
+                    raise
+
+    def unlink(self, *, missing_ok: bool = False) -> None:
+        """Delete this file, or a link at its name (never what the link leads to)."""
+        self._may_write("deleting it")
+        folder, name = self._parent_real()
+        with _Held(self._root, folder, self._led_out()) as held:
+            held.check_still()
+            try:
+                os.unlink(held.at(name), dir_fd=held.fd)
+            except FileNotFoundError:
+                if not missing_ok:
+                    raise
+
+    def rmdir(self) -> None:
+        """Delete this empty folder."""
+        self._may_write("deleting it")
+        folder, name = self._parent_real()
+        with _Held(self._root, folder, self._led_out()) as held:
+            held.check_still()
+            os.rmdir(held.at(name), dir_fd=held.fd)
+
+
+class _StagedWrite:
+    """A file being written whole: a staged file beside the target, which `close()` moves into
+    place with `os.replace` once the target is checked again, and which an error drops. The
+    target's folder is held from first to last (`_Held`), and the staged file is checked to be
+    in it as soon as it is made, so neither a staged file nor the file lands outside the
+    folder checked, and one dropped is dropped where it is."""
+
+    def __init__(self, target: _Guarded, mode: str, encoding: str) -> None:
+        real = target._real()
+        self._target, self._real = target, real
+        # `.<id>.tmp`, never `.NAME.<id>.tmp`: a name near the 255-byte limit leaves no room
+        self._staged = f".{new_id()}.tmp"
+        self._held = _Held(target._root, real.parent, target._led_out())
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            fd = os.open(self._held.at(self._staged), flags | getattr(os, "O_BINARY", 0),
+                         0o600, dir_fd=self._held.fd)  # fmt: skip
+            self._held.check_made(fd, self._staged)
+        except BaseException:
+            self._held.close()
+            raise
+        binary = "b" in mode
+        self._file = os.fdopen(
+            fd, "wb" if binary else "w", encoding=None if binary else encoding,
+            newline=None if binary else "",
+        )  # fmt: skip
+        self._done = False
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._file, name)
+
+    def __enter__(self) -> _StagedWrite:
+        return self
+
+    def __exit__(self, kind: object, *rest: object) -> None:
+        if kind is None:
+            self.close()
+        else:
+            self.discard()
+
+    def write(self, data: Any) -> int:
+        return self._file.write(data)
+
+    def close(self) -> None:
+        """Move the staged file into place, if the target still lies where it was checked."""
+        if self._done:
+            return
+        self._done = True
+        held = self._held
+        try:
+            self._file.close()
+            if not self._unmoved():
+                raise _outside_scope("the path now leads somewhere else through a link")
+            os.replace(held.at(self._staged), held.at(self._real.name),
+                       src_dir_fd=held.fd, dst_dir_fd=held.fd)  # fmt: skip
+        except BaseException:
+            self._drop()
+            raise
+        finally:
+            held.close()
+
+    def _unmoved(self) -> bool:
+        """Whether the target is still where it was checked, and (held open) its folder too."""
+        again = self._target._real()
+        if os.path.normcase(again) != os.path.normcase(self._real):
+            return False
+        if self._held.fd is None:
+            return True
+        held, there = os.fstat(self._held.fd), os.stat(again.parent)
+        return (held.st_dev, held.st_ino) == (there.st_dev, there.st_ino)
+
+    def _drop(self) -> None:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(self._held.at(self._staged), dir_fd=self._held.fd)
+
+    def discard(self) -> None:
+        """Drop the staged file: the target stays as it was."""
+        if self._done:
+            return
+        self._done = True
+        try:
+            self._file.close()
+            self._drop()
+        finally:
+            self._held.close()
+
+
+class ScopedPath(_Guarded):
+    """A path inside one scope (`scope`, and `relative`, the path inside it, `/` between
+    names) that can never point outside it. Only storage makes one, from a scope's name
+    (`storage.path` returns one; the architecture checker refuses one made anywhere else), and
+    every use checks it again: `..`, a drive, a root and a bad name are refused when it is
+    made, and a link or junction that leads out of the scope's folder, whenever it was made,
+    is PATH_OUTSIDE_SCOPE at the use it would redirect.
+
+    `writable` says storage gave it to write (only to its scope's owner). One made from a
+    `ReadOnlyPath` (personal, read from a tenant session) is `read_only`, and refuses every
+    write with PERSONAL_READ_ONLY whatever was asked; one given to read refuses with
+    PATH_READ_ONLY, its write form (`os_path_to_write()`) included. A ScopedPath has no
+    `__fspath__`: `open(scoped)` fails, so no write gets past these checks by accident."""
+
+    __slots__ = ("read_only", "relative", "scope", "writable")
+
+    def __init__(self, *, scope: str, folder: Path, relative: str = "", writable: bool) -> None:
+        """For storage only: `folder` is the scope's folder, which storage has placed."""
+        self._folder = folder
+        self._parts = relative_parts(relative)
+        # the scope's folder as it was when storage placed it: every use compares against it
+        self._root = os.path.realpath(folder)
+        self.scope = scope
+        self.relative = "/".join(self._parts)
+        self.read_only = isinstance(folder, ReadOnlyPath)
+        self.writable = writable and not self.read_only
+        self.note = None
+        self._real()  # refuses now what a use would refuse
+
+    def _copy(self, parts: tuple[str, ...]) -> ScopedPath:
+        child = object.__new__(ScopedPath)
+        child._folder, child._root, child._parts = self._folder, self._root, parts
+        child.scope, child.relative = self.scope, "/".join(parts)
+        child.read_only, child.writable, child.note = self.read_only, self.writable, None
+        return child
+
+    def _left_root(self) -> HandlerError:
+        return _outside_scope(
+            f"scope {self.scope!r}'s folder now leads somewhere else (a link replaced it)",
+            "Put the scope's folder back where it was and remove the link; toft storage "
+            f"show {self.scope} shows where it belongs.",
+        )
+
+    def _led_out(self) -> HandlerError:
+        return _outside_scope(
+            f"a path in scope {self.scope!r} leads out of it through a link or junction",
+            "Remove the link from the scope's folder, or copy what it leads to into the scope.",
+        )
+
+    def _root_entry(self) -> tuple[Path, str]:
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "SCOPE_FOLDER",
+            f"scope {self.scope!r}'s own folder is not removed this way",
+            f"Trash the whole scope: toft storage trash {self.scope}",
+        )
+
+    def _above(self) -> ScopedPath:
+        return self  # the scope's own folder is its own parent
+
+    def _may_write(self, action: str) -> None:
+        if self.read_only:
+            raise personal_read_only(PERSONAL, f"{action} in scope {self.scope!r}")
+        if not self.writable:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "PATH_READ_ONLY",
+                f"scope {self.scope!r} was given to read here; {action} could change it",
+                "Ask storage for a path to write: storage.path(scope, relative, write=True), "
+                "which it gives only to the scope's owner (a module its own scope, you your "
+                "own scopes). Others write with storage.write_file.",
+            )
+
+    @property
+    def name(self) -> str:
+        """The last name of the path; "" for the scope's own folder."""
+        return self._parts[-1] if self._parts else ""
+
+    def __str__(self) -> str:
+        return f"{self.scope}:{self.relative}"
+
+    def __repr__(self) -> str:
+        return f"ScopedPath({self.scope!r}, {self.relative!r}, writable={self.writable})"
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, ScopedPath):
+            return NotImplemented
+        mine = (self.scope, self._parts, self._root, self.writable)
+        return mine == (other.scope, other._parts, other._root, other.writable)
+
+    def __hash__(self) -> int:
+        return hash((self.scope, self._parts, self._root, self.writable))
+
+
+class OutsidePath(_Guarded):
+    """A path outside `TOFT_HOME`, as the caller gave it (`given`): the one other kind of path
+    a handler takes, and only the operations on the architecture checker's list take one (a
+    params field typed `OutsidePath`). The Dispatcher binds it to the call's tenant before the
+    handler runs (`bound`), with what its field declares (`Outside`), and every use checks it
+    again, links followed:
+
+    - it reaches exactly what was given: the file, or, for a field that declares a folder,
+      the folder and what is inside it; `parent` never climbs above it, and a link inside
+      that leads out of it is PATH_OUTSIDE_GIVEN;
+    - it writes (or removes) only where its field declares `write`, else PATH_READ_ONLY;
+    - one in another tenant's folder is OTHER_TENANT_PATH, one anywhere else in TOFT_HOME
+      (personal's folder included) or above it INSIDE_TOFT_HOME, and a hard-linked file on
+      TOFT_HOME's volume HARD_LINKED_FILE.
+
+    Errors name the param (`label`), never the path."""
+
+    __slots__ = ("_home", "_label", "_own", "_use", "given")
+
+    def __init__(self, given: str | os.PathLike[str]) -> None:
+        self.given = os.fspath(given)
+        self._folder, self._root, self._parts = Path(), "", ()
+        self._home: Path | None = None  # None until the Dispatcher binds it
+        self._own, self._label, self._use = "", "the path", Outside()
+        self.note = None
+
+    def bound(self, home: Path, own: str, label: str, use: Outside | None = None) -> OutsidePath:
+        """This path for tenant `own` in `home`, checked now; `label` names it in errors (the
+        param's name) and `use` says what it reaches (`Outside`; a file to read by default).
+        A relative path is taken from the working folder, `~` as the user's."""
+        made = OutsidePath(self.given)
+        made._folder = Path(os.path.abspath(os.path.expanduser(self.given)))
+        made._root = os.path.realpath(made._folder)
+        made._home, made._own, made._label = home, own, label
+        made._use = use or Outside()
+        made._refuse_hard_link(made._real())
+        return made
+
+    def _copy(self, parts: tuple[str, ...]) -> OutsidePath:
+        child = OutsidePath(self.given)
+        child._folder, child._root, child._parts = self._folder, self._root, parts
+        child._home, child._own, child._label, child._use = (
+            self._home, self._own, self._label, self._use
+        )  # fmt: skip
+        return child
+
+    def _real(self) -> Path:
+        if self._home is None:
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "OUTSIDE_PATH_UNBOUND",
+                f"{self._label} was used before the Dispatcher checked it",
+                "Take an outside path as a params field typed OutsidePath: the Dispatcher "
+                "binds it to the call's tenant before the handler runs.",
+            )
+        return super()._real()
+
+    def _refuse_place(self, real: str) -> None:
+        assert self._home is not None  # _real checked it
+        place = refuse_other_tenant(self._home, self._own, Path(real), f"`{self._label}`")
+        # personal is no other tenant to a tenant (every tenant reads it), but it is in
+        # TOFT_HOME, so it is refused here: a session reads it as s.personal
+        if place.area != "outside":
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "INSIDE_TOFT_HOME",
+                f"`{self._label}` is in TOFT_HOME, or holds it: toft's own folders",
+                "Give a path outside TOFT_HOME; a scope's files are reached with storage "
+                "(toft storage path SCOPE PATH), and personal's with s.personal.",
+            )
+
+    def _beyond(self, message: str) -> HandlerError:
+        return HandlerError(
+            ErrorCategory.PERMISSION,
+            "PATH_OUTSIDE_GIVEN",
+            f"`{self._label}` {message}",
+            "Use the path as it was given: a file, or, for a field that takes a folder, what "
+            "is inside that folder.",
+        )
+
+    def _left_root(self) -> HandlerError:
+        return self._beyond("now leads somewhere else than when it was given (a link replaced it)")
+
+    def _led_out(self) -> HandlerError:
+        return self._beyond("leads out of what was given through a link or junction")
+
+    def _below(self, names: tuple[str, ...]) -> OutsidePath:
+        if not self._use.folder:
+            raise self._beyond("was given as a file, so nothing lies below it")
+        return super()._below(names)
+
+    def _above(self) -> OutsidePath:
+        raise self._beyond("reaches above what was given")
+
+    def _root_entry(self) -> tuple[Path, str]:
+        return Path(os.path.realpath(self._folder.parent)), self._folder.name
+
+    def _may_write(self, action: str) -> None:
+        if not self._use.write:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "PATH_READ_ONLY",
+                f"`{self._label}` was given to read; {action} could change it",
+                "Only an outside path whose field declares it written (Outside(write=True)) "
+                "is written; this one is read.",
+            )
+        self._real()
+
+    def _home_device(self) -> int | None:
+        assert self._home is not None
+        try:
+            return os.stat(self._home).st_dev
+        except OSError:
+            return None  # no TOFT_HOME to share a volume with: refuse wherever it is
+
+    @property
+    def name(self) -> str:
+        return self._parts[-1] if self._parts else self._folder.name or Path(self.given).name
+
+    def __str__(self) -> str:
+        return os.path.join(self.given, *self._parts)
+
+    def __repr__(self) -> str:
+        return f"OutsidePath({str(self)!r})"
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, OutsidePath):
+            return NotImplemented
+        mine = (self.given, self._root, self._parts, self._own)
+        return mine == (other.given, other._root, other._parts, other._own)
+
+    def __hash__(self) -> int:
+        return hash((self.given, self._root, self._parts, self._own))

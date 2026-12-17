@@ -44,3 +44,14 @@ plan Task 22 in ticket 12.
       has a hint; viewing the library records no run.
 - [ ] Matches the approved mockup (the existing mockup for screen 12).
 - [ ] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-17, from ticket 10's review: a library file from outside toft is an `OutsidePath`
+  param; add the field to `OUTSIDE_FIELDS` in `scripts/architecture.py`, keyed by module, then
+  by params class (ticket 10 keyed it by class, so a field of another class is refused), and
+  declare what it reaches in its metadata, `field(metadata={"outside": Outside(...)})`
+  (`toft.core.scoped_paths.Outside`: a file to read by default; `folder=True` for a folder and
+  what is inside it; `write=True` only if the operation writes or removes it). `mode="move"`
+  removes the source, so the field declares `Outside(write=True)`, and the handler removes it
+  only when asked to move.

@@ -149,7 +149,8 @@ and triggers.
 - **Profile:** a vault entry for one connection: platform, settings, secret references,
   connector config values, environment and classification.
 - **Classification:** `public`, `internal`, `confidential` or `restricted`, on scopes, profiles
-  and the data that comes from them.
+  and the data that comes from them. In code it is `toft.core.classification.Classification`,
+  a `StrEnum` in that order; a params field of that type takes the member or its text.
 - **Artifact:** a named thing in the artifacts catalog, with a stable id, a type, common metadata and
   typed links. A **run** is one recorded call; runs are link targets, not artifacts.
 - **Plan and planner:** before a runtime operation runs, main plans it: the features it needs,
@@ -574,17 +575,38 @@ toft code a module or plugin may import.
   15a)" and "(Task 16b)". `toft.core.sizes` (Task 22): `human_size` and `Progress`, a long
   copy's throttled progress lines on a terminal's stderr (see "Settled when it was built (Task
   22)").
-- **`toft.core.paths.ScopedPath` *(owner)*:** a scope and a relative path inside it, which
+- **`toft.core.scoped_paths.ScopedPath` *(owner)*:** a scope and a relative path inside it, which
   can never point outside it. Only storage makes one from a name and resolves it to a real
   path (`storage.path` returns one); a handler never builds an OS path from a param. Every
   path a handler takes or gives is one, and the architecture checker enforces it (see
   "Import boundary"). Resolving refuses `..`, a drive or root, a link or junction that
   leads out, and another tenant's folder (`PATH_OUTSIDE_SCOPE`). *(call:)*
+  - **Two OS forms for a library** *(settled in ticket 10's review)*: a library that opens a
+    path itself gets `os_path_to_read()`, a `ReadOnlyPath`, or `os_path_to_write()`, which
+    is refused unless the path may be written (`PATH_READ_ONLY`, `PERSONAL_READ_ONLY`) and
+    refuses a hard-linked file. In a call that may write, the checker counts only the write
+    form as clean. Each use holds the folder it acts in, so a link swapped in meanwhile
+    redirects nothing (see the core README, Paths).
   - **Outside paths** are a second type, `OutsidePath`, taken only by the operations that
     bring files in or send them out: `storage.copy_in`'s source, `files.fetch_*(outside=)`,
     `vault.export` / `vault.import`, backup's `dir`, a file added to the knowledge base or
     captured (`docs`), `.ics` import (`schedule`) and an SQLite profile's database file
-    (`db`) *(owner)*. The checker holds that list.
+    (`db`) *(owner)*. The checker holds that list, `OUTSIDE_FIELDS`, keyed by module, then
+    by params class (one module's other classes can't take one); the docs, schedule and db
+    fields are added by the tickets that build them (51, 53, 59, 65, 70).
+  - **An outside path reaches exactly what was given** *(settled in ticket 10's review)*.
+    Its field declares `Outside(folder=, write=)` in its metadata: a file to read by
+    default; a folder and what is inside it with `folder=True`; written (or removed) only
+    with `write=True`. `parent` never climbs above what was given, and a link that leads out
+    of it is `PATH_OUTSIDE_GIVEN`. One in another tenant's folder is `OTHER_TENANT_PATH`;
+    one anywhere else in `TOFT_HOME`, personal's folder included (a session reads personal
+    as `s.personal`), is `INSIDE_TOFT_HOME`. A hard-linked outside file is
+    `HARD_LINKED_FILE` only on `TOFT_HOME`'s volume: a hard link can't cross volumes, and
+    files uv installs or `git clone --local` makes elsewhere have several names.
+  - **A ticket carries an outside path as it was given** *(settled in ticket 10's review)*:
+    the ticket that runs planned calls on a ticket (18, and the worker, 22) sends
+    `OutsidePath.given` and binds it again on the runtime side, against the same tenant,
+    with the field's `Outside`.
   - **`ScopedPath` stays in main.** It is not a contract type: a ticket still carries the real
     paths storage resolved, as today, so no contract changes. `FileSource` and `FileTarget`
     keep their `scope`, `dir` and `name` params; what changes is that storage returns a
@@ -713,7 +735,7 @@ included), and fails the build in these cases:
   `plugins/<name>/src/toft_<name>/`, or Python outside it and its `tests/`.
 - **A path that is not a scoped path *(owner)*:** outside storage, a handler that opens,
   lists, creates or removes a file or folder from a value it did not get as a
-  `ScopedPath` resolved by storage (see `toft.core.paths`).
+  `ScopedPath` resolved by storage (see `toft.core.scoped_paths`).
 
 A plugin's light part (everything outside `types/`) imports with only `toft` installed (see
 "Rules every plugin follows").
@@ -915,7 +937,7 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   a process in a scope, except the `notebook` module, which starts JupyterLab (or opens VS
   Code) on its own `notebooks` scope.
 - **Scoped paths *(owner)*.** Storage alone turns a name into a path and checks it stays
-  inside its scope (see `toft.core.paths`). A scope belongs to one module, the only one
+  inside its scope (see `toft.core.scoped_paths`). A scope belongs to one module, the only one
   that may change what is inside it.
 
 ### Scopes and the storage catalog
@@ -966,7 +988,8 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   `storage.write_parquet` in debox;
 - `write_files` (hidden, for modules: many staged files in one call; see
   "`storage.write_files`");
-- `path` (resolve for reading; `write=True` only for the owner), `search`;
+- `path` (resolve for reading; `write=True` only for the owner: a module for its own scope,
+  the user for every scope no module owns), `search`;
 - `copy_in` (from another scope or an outside path into a scope; see "Files from outside
   toft");
 - `approve_secrets`, `run`, `uv` and the Makefile operations (see "Projects");
@@ -976,10 +999,16 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
 
 ### Module scopes
 
-- Created by storage on a module's first use, with `owner=<module>`.
-- Writes into an owned scope are refused unless `request.caller == owner` (`SCOPE_OWNED`).
-  Reads are open to everyone.
-- Users cannot rename, trash or re-kind module scopes.
+- Created by storage on a module's first write (`storage.path(..., write=True)` by its
+  owner), as a scope of kind `folder` with `owner=<module>`. A read before that makes
+  nothing: an S0 `storage.path` never writes, and the scope is `SCOPE_NOT_FOUND` with a
+  hint that the module makes it on its first write *(settled in ticket 10's review)*.
+- A module's scope name is its alone: the user can't make a scope by that top-level name
+  (`SCOPE_RESERVED`, with free names to pick instead).
+- Writes into an owned scope are refused unless `request.caller == owner` (`SCOPE_OWNED`,
+  whose hint names the owning module and its operations). Reads are open to everyone.
+- Users cannot rename, trash or re-kind module scopes; they can `mark` one (alias,
+  classification, purpose).
 - The vault owns no scope.
 
 ### Lakes

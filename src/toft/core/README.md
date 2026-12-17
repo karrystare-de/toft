@@ -16,8 +16,10 @@ tenant a call runs in:
 | `sizes.py` | `human_size` (`3.4 GiB`) and `Progress`, a long copy's progress lines. |
 | `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`. |
 | `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps. |
-| `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant`, `locked_out`, `refuse_other_tenant` and `personal_read_only`. |
-| `paths.py` | `TOFT_HOME`'s layout names, `ReadOnlyPath`, and `locate`: where a path lies under `TOFT_HOME`, by file identity. |
+| `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant` and `locked_out`. |
+| `paths.py` | `TOFT_HOME`'s layout names, `locate` (where a path lies under `TOFT_HOME`, by file identity), `refuse_other_tenant`, `make_private_folder`, and `path_too_long` / `held_open` for Windows' errors. |
+| `scoped_paths.py` | The three kinds of path a handler holds (`ScopedPath`, `OutsidePath`, `ReadOnlyPath`) and `relative_parts`. |
+| `personal.py` | `PERSONAL`, the personal level's name, and `personal_read_only`, the error a tenant session gets for changing it. |
 
 ## Errors
 
@@ -106,6 +108,11 @@ INVALID_PARAMS
 FetchParams: unknown parameter `tabel`; `columns`: expected tuple[str, ...], got list of int; missing required parameter `table`
 Did you mean `table`? Set `columns` to a list or tuple of str, e.g. `columns=["id"]`. Pass `table` (str). Valid parameters: table, limit, order, columns, password.
 ```
+
+A field's choices are a `Literal` or a `StrEnum` (`Classification`, from
+`toft.core.classification`): the CLI lists and completes either, and a `StrEnum` field takes
+a member or its text from any caller and holds the member
+(`parse(P, {"level": "internal"}).level is Classification.INTERNAL`).
 
 Text becomes an `int`, `float` or `bool` (`true`, `yes`, `1`; `false`, `no`, `0`) only from
 the CLI, with `from_cli=True`. Numbers are ASCII digits with an optional sign (`-5`, `2.5`,
@@ -361,7 +368,7 @@ In toft a module opens its catalog with `NotesCatalog.for_tenant(tenant)`, which
 the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
 
 - **Read-only.** Open a tenant's catalog with `for_tenant`. Every path of a read-only
-  context (personal, as a tenant session reads it) is a `toft.core.paths.ReadOnlyPath`, and
+  context (personal, as a tenant session reads it) is a `toft.core.scoped_paths.ReadOnlyPath`, and
   a catalog at one is read-only however it is made: `for_tenant`, `Catalog(path)` or a path
   built from the context's `root`. (`Catalog(path, read_only=True)` asks for it outright.)
   It opens the file with SQLite's `mode=ro` (a URI that also reaches a UNC path) and
@@ -430,7 +437,7 @@ which toft keeps like a tenant (see [the tenants module](../tenants/README.md)).
 its tenant as a `TenantContext(name, root, environment, archived, read_only=False)`: frozen,
 and the `toft.dispatch.Tenant` the Dispatcher runs for. `read_only` marks personal as a tenant
 session reads it: the Dispatcher refuses its S1 and S2 operations with `PERSONAL_READ_ONLY`
-(`personal_read_only(name, operation)` builds that error), and its `root`, and so every path
+(`toft.core.personal.personal_read_only(name, operation)` builds that error), and its `root`, and so every path
 made from it, is a `ReadOnlyPath` (see Catalogs). It says where each module finds its things:
 
 ```python
@@ -473,11 +480,166 @@ except HandlerError as e:
     print(e.code, "|", e.hint)  # TENANT_REQUIRED | Run: toft tenant create NAME
 ```
 
-- **Another tenant's folder.** `refuse_other_tenant(home, own, path, label)` says where a
-  path lies for tenant `own`, and refuses another tenant's folder with `OTHER_TENANT_PATH`.
-  Personal's folder is not refused to a tenant: every tenant may read it. It asks
-  `toft.core.paths.locate`, which decides by file identity and on-disk names, links
-  followed: on a case-insensitive volume `TENANTS/Acme` is acme's folder.
+- **Another tenant's folder.** `toft.core.paths.refuse_other_tenant(home, own, path, label)`
+  says where a path lies for tenant `own`, and refuses another tenant's folder with
+  `OTHER_TENANT_PATH`, naming `label`, never the path. Personal's folder is not refused to a
+  tenant: every tenant may read it. It asks `locate`, which decides by file identity and
+  on-disk names, links followed: on a case-insensitive volume `TENANTS/Acme` is acme's
+  folder.
+
+## Paths
+
+A handler holds a file or folder in one of three kinds of path, never as a bare `Path` or
+text: the architecture checker (`scripts/architecture.py`) fails a module that opens, lists,
+makes or removes a file any other way.
+
+- **`ScopedPath`**: a path inside one scope (a named folder in the tenant's `files/`, see
+  [storage](../storage/README.md)). Only storage makes one: `storage.path(scope, relative)`
+  returns it as the call's `value`. It can never point outside its scope:
+  - `..`, a root (`/x`, `\\host\share`, `\\?\C:\x`, `\\.\CON`) and a drive (`C:\x`,
+    `C:x`) are `PATH_OUTSIDE_SCOPE` when it is made; `/` or `\` separate names on every
+    platform;
+  - a name Windows refuses or changes (`CON`, `nul.txt`, a trailing dot or space, a stream
+    `a.csv:s`) is `INVALID_NAME`; a character that only looks like a refused one is a
+    name like any other (`会议记录：2026.docx`, `Q＆A？.txt`), and every name is kept composed
+    (Unicode NFC), so `é` typed as `e` and an accent names the same file;
+  - a link or junction that leads out of the scope's folder, whenever it was made, is
+    `PATH_OUTSIDE_SCOPE` at the use it would redirect: every use resolves the path again;
+  - a hard-linked file is not read (`HARD_LINKED_FILE`): its other name may be in another
+    tenant's folder.
+
+  It reads and writes itself (`open`, `read_bytes`, `read_text`, `write_bytes`,
+  `write_text`, `iterdir`, `mkdir`, `unlink`, `rmdir`, `/`). `iterdir` lists every entry:
+  one toft can't serve (`a:b` made on POSIX, a name another program wrote decomposed) comes
+  with a `note` saying why, and each use of it is `INVALID_NAME`. A write is atomic: staged
+  beside the file, then moved into place with `os.replace`; `open("a")` or `open("r+")` is
+  `WRITE_MODE_UNSUPPORTED`. One given to read refuses every write (`PATH_READ_ONLY`), and one
+  in personal read from a tenant session refuses with `PERSONAL_READ_ONLY`. A `ScopedPath`
+  has no `__fspath__`, so `open(scoped)` fails rather than skip the checks.
+
+  A library that opens a path itself (pyarrow, `zipfile`, `sqlite3`) gets one of two forms of
+  it, checked when asked for; hand it on at once:
+  - `os_path_to_read()`, the read form: a `ReadOnlyPath`, for a call that only reads;
+  - `os_path_to_write()`, the write form: refused with `PATH_READ_ONLY` (or
+    `PERSONAL_READ_ONLY`) unless the path may be written, which storage grants only to the
+    scope's owner, and with `HARD_LINKED_FILE` for a file with other names, since a library
+    writes in place.
+
+  The runtime can refuse only the write form: a library handed the read form could still
+  write by its path. The architecture checker closes that side: in a call that may write
+  (`open` in a write mode, `os.remove`, `shutil.*`, `sqlite3.connect`, ...) only the write
+  form counts as a scoped path (see "What the architecture checker finds" below).
+- **`OutsidePath`**: a path outside `TOFT_HOME`, taken only by the operations that bring
+  files in or send them out (`storage.copy_in`'s `source`, `files.fetch_*`'s `outside`,
+  `vault.export`, `vault.import`, a backup's `dir`): a params field typed `OutsidePath`, which
+  the architecture checker allows only on the params classes it lists. The field declares
+  what it reaches in its metadata, an `Outside`:
+
+  ```python
+  source: OutsidePath = field(metadata={"help": "A file to copy in."})  # a file, read
+  drop: OutsidePath = field(
+      metadata={"help": "A folder to write into.", "outside": Outside(folder=True, write=True)}
+  )
+  ```
+
+  It reaches exactly what was given: the file, or the folder and what is inside it. `parent`
+  never climbs above it, `/` below a file and a link inside that leads out are
+  `PATH_OUTSIDE_GIVEN`, and a write (or a removal) without `write=True` is `PATH_READ_ONLY`.
+  The Dispatcher binds it to the call's tenant before the handler runs, and each use checks
+  it again, links followed: one in another tenant's folder is `OTHER_TENANT_PATH`, one
+  anywhere else in `TOFT_HOME` (personal's folder included, which a session reads as
+  `s.personal`) or a folder holding it `INSIDE_TOFT_HOME`. A hard-linked file is
+  `HARD_LINKED_FILE` only on `TOFT_HOME`'s volume: a hard link can't cross volumes, and files
+  uv installs or `git clone --local` makes elsewhere have several names. Errors name the
+  param, never the path; run history keeps the path as it was given.
+- **`ReadOnlyPath`**: a `Path` that refuses its own writes (`write_text`, `mkdir`,
+  `unlink`, `rename`, `open("w")`, ...) with `PATH_READ_ONLY`. Every path of a read-only
+  tenant context is one (see Tenants).
+
+```python
+from toft.core.errors import HandlerError
+from toft.core.scoped_paths import relative_parts
+
+print(relative_parts("raw\\2026//./a.csv"))  # ('raw', '2026', 'a.csv')
+for bad in ("../acme", "C:\\Windows", "CON"):
+    try:
+        relative_parts(bad)
+    except HandlerError as e:
+        print(e.code)  # PATH_OUTSIDE_SCOPE, PATH_OUTSIDE_SCOPE, INVALID_NAME
+```
+
+A link swapped in while a path is used: a use checks the path, then acts, and another
+program that can write in the scope could swap a folder for a link between the two. So what a
+use does is held to the folder it checked:
+
+- a write holds the file's folder from first to last, and checks the staged file is in it as
+  soon as it is made (on Windows by the path its handle gives); one that is not is dropped
+  where it is, by that path, and the write is refused;
+- a read checks the file it opened is the one meant (on Windows by its handle's path; on
+  POSIX it is opened next to the held folder without following a link);
+- deleting a file or folder and making a folder act in the held folder too.
+
+POSIX holds a folder by a handle reached from the scope's folder one name at a time, without
+following a link, and acts next to it. Windows holds it with a handle that shares no
+deletion, so neither it nor a folder above it can be moved or removed meanwhile, and checks
+what it made. Measured on Windows (`tests/unit/core/test_scoped_path_race.py`, run for
+15 seconds: a second process swapping a folder in the scope for a junction to a folder
+outside, 2,877 times, against 5,815 writes and reads): before, 153 staged files landed
+outside the scope, 772 were left inside it, and 3 reads returned the outside file; after
+(3,672 swaps), none.
+
+What is left: `exists`, `is_file`, `is_dir`, `stat` and `iterdir` go by path, so a swap can
+make one answer about the outside folder (its names, never its contents; each entry is
+checked again when used). A form handed to a library (`os_path_to_read()`,
+`os_path_to_write()`) is opened by the library, by path. On Windows, a delete of a name that
+is missing, in an empty folder made a junction between the check and the call, would delete
+the name outside. And a folder moved out of the scope while held is acted in where it went
+(POSIX).
+
+### What the architecture checker finds
+
+`scripts/architecture.py` reads each module's and plugin's code (not storage's or the tenant
+module's, which place folders themselves) and reports a finding under its own rule, `raw
+path` or `outside path`, with the line and the fix. It finds:
+
+- a path built from a value (`Path(...)`, `P(...)` for `Path as P`, `pathlib.Path`,
+  `os.path.join`, `tempfile`), and a ScopedPath or OutsidePath made outside storage;
+- a file call given anything but a form of a scoped path: `open`, `builtins.open`,
+  `io.FileIO`, `gzip`/`bz2`/`lzma`/`tarfile`/`zipfile`, `os.listdir`, `os.remove`,
+  `os.rename`, `os.utime`, `os.chmod`, `shutil.*` (archives too), `sqlite3.connect`, by
+  position or by keyword. Where the call may write (a write mode, a mode that isn't a
+  constant, a removal, a copy's target), only the write form; elsewhere either form. A file
+  a scoped path opened (`with p.open("rb") as fh`) is no path, and goes anywhere;
+- a path derived from a form (`form / "x"`, `form.parent`): a form is given as it is;
+- a program run (`subprocess.*`, `os.system`, `os.exec*`, `os.spawn*`) with any value but a
+  constant or a write form;
+- a file call named without being called (`functools.partial(open, ...)`,
+  `map(os.remove, ...)`), reached with `getattr(os, "remove")`, or code run from text
+  (`exec`, `eval`);
+- a library function, reached through an import, given a path written as text
+  (`pq.read_table("/etc/x")`, `f"{root}/x"`, `root + "/x"`, `C:/...`);
+- a tenant's own folders read (`root`, `files_root`, `temp`, `folders`, `catalog_path`),
+  through `self.context.tenant`, a name bound to it, or a `TenantContext` parameter, and
+  what such a folder lists;
+- a catalog opened at a path (`Catalog(path)`) instead of `XCatalog.for_tenant(tenant)`;
+- an `OutsidePath` field in a params class `OUTSIDE_FIELDS` does not list.
+
+A parameter counts as a scoped path when its annotation says only that (`ScopedPath`,
+`ScopedPath | None`, `list[ScopedPath]`, as text too; `str | ScopedPath` does not). One with
+no annotation counts when its function is called in the same file and every call gives it
+a scoped path; otherwise a finding on it says to annotate it.
+
+What it can't see, so a review must:
+
+- an annotation that lies (`x: ScopedPath = root + "x"`): the checker believes it;
+- a `str` param handed to a library (`pq.write_table(t, p.target)`): a field typed `str` may
+  hold a path, and only text the checker can read (`"/etc/x"`, `f"{root}/x"`) is one;
+- an attribute named like a path field (`target`) of another class in the owner's files:
+  attributes are matched by name, not by type;
+- a method of an object a library made (`frame.to_csv(root + "/x.csv")`): only functions
+  reached through an import are checked for text paths;
+- what a library does with a form it is given: it opens the path again itself (see the race
+  above).
 
 ## Contracts
 

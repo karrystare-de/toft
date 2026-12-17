@@ -5,13 +5,16 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import os
 import types
 import typing
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Any, Literal, Self
 
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.scoped_paths import OutsidePath
 
 
 def is_union(annotation: Any) -> bool:
@@ -36,6 +39,8 @@ def matches_type(value: Any, annotation: Any) -> bool:
         return any(value == a and type(value) is type(a) for a in args)
     if is_union(annotation):
         return any(matches_type(value, a) for a in args)
+    if is_choice(annotation):
+        return isinstance(value, annotation)  # its member: text is made one by as_declared
     if origin is not None and isinstance(origin, type):
         if issubclass(origin, Mapping):
             return isinstance(value, Mapping) and (
@@ -88,12 +93,25 @@ def field_types(cls: type) -> dict[str, Any]:
         ) from exc
 
 
+def is_choice(annotation: Any) -> bool:
+    """Whether `annotation` is a StrEnum: its members are a field's choices, as a Literal's
+    values are."""
+    return isinstance(annotation, type) and issubclass(annotation, StrEnum)
+
+
+def choices_of(annotation: Any) -> tuple[Any, ...] | None:
+    """A Literal's values or a StrEnum's members; None for any other type."""
+    if typing.get_origin(annotation) is Literal:
+        return typing.get_args(annotation)
+    return tuple(annotation) if is_choice(annotation) else None
+
+
 def type_text(annotation: Any) -> str:
     """A field's type as people read it: `int`, `tuple[str, ...]`, `Mapping[str, Path]`,
     `str | None`, `one of a|b`."""
     origin, args = typing.get_origin(annotation), typing.get_args(annotation)
-    if origin is Literal:
-        return "one of " + "|".join(str(a) for a in args)
+    if (choices := choices_of(annotation)) is not None:
+        return "one of " + "|".join(str(a) for a in choices)
     if is_union(annotation):
         return " | ".join(type_text(a) for a in args)
     if annotation is Ellipsis:
@@ -125,8 +143,8 @@ def _type_names(values: Iterable[Any]) -> str:
 def fix_hint(value: Any, annotation: Any, field: str) -> str:
     """How to set `field` right: its choices (and the closest one), what holds its values,
     or its type. Never the value given."""
-    if typing.get_origin(annotation) is Literal:
-        choices = [str(a) for a in typing.get_args(annotation)]
+    if (listed := choices_of(annotation)) is not None:
+        choices = [str(a) for a in listed]
         hint = f"Set `{field}` to one of: {', '.join(choices)}."
         near = did_you_mean(value, choices) if isinstance(value, str) else ""
         return f"{hint} {near}" if near else hint
@@ -204,6 +222,10 @@ def as_declared(value: Any, annotation: Any, *, configs: bool = False) -> Any:
 def _reshaped(value: Any, annotation: Any, configs: bool) -> Any:
     if configs and isinstance(value, Mapping) and _is_config(annotation):
         return annotation.from_dict(value)
+    if annotation is OutsidePath and isinstance(value, str | os.PathLike):
+        return OutsidePath(value)  # a path as text: the Dispatcher checks it before it is used
+    if is_choice(annotation) and isinstance(value, str) and value in set(annotation):
+        return annotation(value)  # a member's value as text: the member
     origin, args = typing.get_origin(annotation) or annotation, typing.get_args(annotation)
     if isinstance(value, list | tuple) and origin in _HOLDERS:
         if origin is tuple and args and args[-1] is not Ellipsis:  # tuple[str, int]
@@ -297,8 +319,15 @@ class Config:
 class ModuleConfig(Config):
     """Base for a module's config (`ModuleSpec.config_cls`)."""
 
-    scope: str | None = None
-    catalog: str | None = None
+    scope: str | None = dataclasses.field(
+        default=None,
+        metadata={"help": "The module's own scope's name, for one that keeps files (None: "
+                  "ModuleSpec.scope names it)."},
+    )  # fmt: skip
+    catalog: str | None = dataclasses.field(
+        default=None,
+        metadata={"help": "The module's catalog's name (None: its catalog is named after it)."},
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

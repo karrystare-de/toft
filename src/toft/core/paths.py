@@ -1,13 +1,24 @@
 """Where a path lies under `TOFT_HOME`, decided by file identity (`os.path.samefile`) and
 on-disk names, never by spelling: on a case-insensitive volume `TENANTS/Acme` is the same
-folder as `tenants/acme`, and a link is followed to where it leads."""
+folder as `tenants/acme`, and a link is followed to where it leads (`locate`,
+`refuse_other_tenant`). Also `TOFT_HOME`'s layout names, `make_private_folder`,
+`write_atomic`, and
+`path_too_long` / `held_open` for Windows' errors. The kinds of path a handler holds are in
+`toft.core.scoped_paths`."""
 
 from __future__ import annotations
 
+import contextlib
+import errno
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
+
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
+from toft.core.personal import PERSONAL
 
 # TOFT_HOME's layout: the one place its folders' names are spelled.
 # TOFT_HOME/tenants/<tenant>/{catalogs,files,temp}/
@@ -27,11 +38,55 @@ Area = Literal[
 type Listing = dict[Path, frozenset[str]]  # each folder's names, listed once per call
 
 
-class ReadOnlyPath(Path):
-    """A path in a level that is only read: personal, as a tenant session reads it. Every
-    path made from one (`/`, `parent`, `with_name`) is one too, and a `Catalog` opened at
-    one is read-only, however it was made. `Path(p)` or `str(p)` drops the mark: only toft's
-    own code does that, on purpose."""
+MAX_PATH = 260  # Windows' limit on a path, unless long paths are enabled
+LONG_PATHS_HINT = (
+    "Windows limits paths to 260 characters: enable long paths (as administrator: reg add "
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem /v LongPathsEnabled /t REG_DWORD "
+    "/d 1 /f, then sign in again), or set TOFT_HOME to a shorter folder, e.g. C:\\toft."
+)
+WIN_HELD_OPEN = (32, 33)  # Windows' sharing and lock violations; access denied (5) is not one
+# what Windows gives for moving a folder that holds a file another program has open
+WIN_ACCESS_DENIED = 5
+PRIVATE = 0o700  # a folder toft makes: only its owner reads it
+
+
+def path_too_long(exc: OSError, path: str | os.PathLike[str] | None = None) -> bool:
+    """Whether `exc` failed because a path is too long: Windows' "filename or extension is
+    too long" (206), a name too long on POSIX, or Windows' "path not found" (3) for a `path`
+    past MAX_PATH, which is what a deep folder gives while long paths are off."""
+    winerror = getattr(exc, "winerror", None)
+    if winerror == 206 or exc.errno == errno.ENAMETOOLONG:
+        return True
+    return winerror == 3 and path is not None and len(os.fspath(path)) >= MAX_PATH
+
+
+def held_open(exc: BaseException) -> bool:
+    """Whether `exc` is Windows refusing a file another program holds open: a sharing or a
+    lock violation (Excel holds a file it shows with no sharing). Python's open() reports
+    those as errno 13 alone, as it reports access denied, so a PermissionError without its
+    Windows error that names a file asks Windows again, opening the file for reading."""
+    if not isinstance(exc, PermissionError):
+        return False
+    winerror = getattr(exc, "winerror", None)
+    if winerror is None and sys.platform == "win32" and isinstance(exc.filename, str):
+        winerror = _open_error(exc.filename)
+    return winerror in WIN_HELD_OPEN
+
+
+def _open_error(path: str) -> int | None:
+    """The Windows error that opening `path` for reading, sharing it every way, gives now;
+    None when it opens."""
+    import _winapi  # Windows' own CreateFile, which keeps the Windows error
+
+    share_all = 1 | 2 | 4  # FILE_SHARE_READ, FILE_SHARE_WRITE and FILE_SHARE_DELETE
+    try:
+        handle = _winapi.CreateFile(
+            path, _winapi.GENERIC_READ, share_all, 0, _winapi.OPEN_EXISTING, 0, 0
+        )
+    except OSError as exc:
+        return getattr(exc, "winerror", None)
+    _winapi.CloseHandle(handle)
+    return None
 
 
 @dataclass(frozen=True)
@@ -116,3 +171,49 @@ def _interpret(names: list[str], own: str, insensitive: bool) -> Place:
         if rest and _eq(rest[0], area, insensitive):
             return Place(area, own, "/".join(rest[1:]))
     return Place("own", own, "/".join(rest))
+
+
+def refuse_other_tenant(
+    home: Path, own: str, path: Path, label: str, cache: Listing | None = None
+) -> Place:
+    """Where `path` (links followed) lies for tenant `own`; OTHER_TENANT_PATH, naming `label`
+    (never the path), when that is another tenant's folder. Personal's folder is not refused
+    to a tenant: every tenant may read personal, and its place comes back as area `tenant`,
+    tenant `personal`, for the caller to keep to reading. Decided by file identity, so
+    `TENANTS/Beta` on a case-insensitive volume is beta's folder."""
+    place = locate(home, own, path, cache)
+    if place.area == "tenant" and not (place.tenant == PERSONAL and own != PERSONAL):
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "OTHER_TENANT_PATH",
+            f"{label} is in another tenant's folder",
+            "Open a session in that tenant to use it (personal is read with s.personal); this "
+            f"one works in {own!r}.",
+        )
+    return place
+
+
+def make_private_folder(path: str | os.PathLike[str], *, dir_fd: int | None = None) -> None:
+    """Make the folder `path` (relative to folder handle `dir_fd`, if given) with mode 0700
+    (FileExistsError if it is there). `mkdir`'s mode is masked by the umask, so the mode is
+    set again once it is made."""
+    os.mkdir(path, PRIVATE, dir_fd=dir_fd)
+    os.chmod(path, PRIVATE, dir_fd=dir_fd)
+
+
+def write_atomic(path: Path, data: bytes) -> None:
+    """Write `data` to `path` whole, in a folder of toft's own (never a scope's: a
+    `ScopedPath` writes those): to a staged file beside it, moved into place with
+    `os.replace`, so a reader never sees half of it. A write that fails leaves the old file
+    and no staged one."""
+    staged = path.with_name(f".{new_id()}.tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    fd = os.open(staged, flags, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.replace(staged, path)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(staged)
+        raise

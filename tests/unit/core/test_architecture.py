@@ -74,7 +74,7 @@ def test_the_real_tree_has_no_violation():
     assert arch.find_violations(ROOT) == []
     result = _run()
     assert (result.returncode, result.stdout) == (0, ""), result.stdout + result.stderr
-    assert "no import-boundary violations" in result.stderr
+    assert "no violations" in result.stderr
 
 
 def test_a_tree_with_violations_fails_with_one_line_per_violation(tmp_path):
@@ -92,7 +92,10 @@ def test_a_tree_with_violations_fails_with_one_line_per_violation(tmp_path):
         "plugins/p/src/toft_p/handlers.py:1: imports toft_q.MODULE "
         "(fix: module p reaches q with context.dispatch(...), never by import)",
     ]
-    assert "3 import-boundary violations" in result.stderr
+    assert (
+        "3 violations: 1 driver, 2 cross-module import; the rules: AGENTS.md, Import boundary"
+        in result.stderr
+    )
 
 
 def test_a_folder_that_is_not_a_checkout_is_refused_with_a_hint(tmp_path):
@@ -514,3 +517,550 @@ def test_the_plugin_folders_are_every_folder_under_plugins(tmp_path):
     _write(tmp_path, "plugins/README.md", "")
     assert [f.name for f in arch.plugin_folders(tmp_path)] == ["a", "b"]
     assert arch.plugin_package(tmp_path / "plugins" / "a") == tmp_path / "plugins/a/src/toft_a"
+
+
+# -- paths -----------------------------------------------------------------------------------
+
+RAW_PATHS = (
+    "import os\n"  # 1
+    "import shutil\n"
+    "from pathlib import Path\n"
+    "from os import listdir as ls\n"
+    "class H:\n"  # 5
+    "    def on_handle(self, request):\n"
+    "        p = request.params\n"
+    "        open(p.file).read()\n"
+    "        Path(p.folder).iterdir()\n"
+    "        os.makedirs(p.folder)\n"  # 10
+    "        shutil.rmtree(p.folder)\n"
+    "        (self.context.tenant.files_root / 'x').write_text('y')\n"
+    "        ls(self.context.tenant.temp)\n"
+    "        here = self.context.tenant.root / 'sneaked.txt'\n"
+    "        here.open('w')\n"  # 15
+    "        os.remove(os.path.join(p.folder, 'a'))\n"
+    "        p.name.replace('a', 'b')\n"
+)
+RAW_FOUND = [
+    "8: opens a file or folder from a value it did not get as a ScopedPath (open)",
+    "9: builds a path with Path(...)",
+    "9: opens a file or folder from a value it did not get as a ScopedPath (.iterdir)",
+    "10: opens a file or folder from a value it did not get as a ScopedPath (os.makedirs)",
+    "11: opens a file or folder from a value it did not get as a ScopedPath (shutil.rmtree)",
+    "12: opens a file or folder from a value it did not get as a ScopedPath (.write_text)",
+    "12: reads the tenant's own folders (files_root)",
+    "13: opens a file or folder from a value it did not get as a ScopedPath (os.listdir)",
+    "13: reads the tenant's own folders (temp)",
+    "14: reads the tenant's own folders (root)",
+    "15: opens a file or folder from a value it did not get as a ScopedPath (.open)",
+    "16: builds a path with os.path.join(...)",
+    "16: opens a file or folder from a value it did not get as a ScopedPath (os.remove)",
+]
+
+
+def test_a_handler_using_a_path_it_did_not_get_as_a_scoped_path_is_a_violation(tmp_path):
+    _main(tmp_path, "a/handlers.py", RAW_PATHS)
+    _plugin(tmp_path, "p", "handlers.py", RAW_PATHS)
+    found = _find(tmp_path)
+    assert _where(found) == [
+        *(f"src/toft/a/handlers.py:{line}" for line in RAW_FOUND),
+        *(f"plugins/p/src/toft_p/handlers.py:{line}" for line in RAW_FOUND),
+    ]
+    assert all(v.rule is Rule.RAW_PATH and "storage.path" in v.fix for v in found)
+
+
+SCOPED = (
+    "import os\n"
+    "from dataclasses import dataclass\n"
+    "from toft.core.scoped_paths import ScopedPath\n"
+    "class H:\n"
+    "    def on_init(self, context):\n"
+    "        self.home = context.dispatch('storage.path', scope='a').value\n"
+    "    def on_handle(self, request):\n"
+    "        result = self.context.dispatch('storage.path', scope='a', relative='x', write=True)\n"
+    "        path = result.value\n"
+    "        path.read_text()\n"
+    "        (path / 'b').write_text('c')\n"
+    "        path.joinpath('d', 'e').mkdir(parents=True)\n"
+    "        for child in path.parent.iterdir():\n"
+    "            child.unlink()\n"
+    "        open(path.os_path_to_read(), 'rb').close()\n"
+    "        os.listdir(self.home.os_path_to_read())\n"
+    "        (self.home / 'f').touch()\n"
+    "        tidy(path)\n"
+    "        'a b'.replace(' ', '_')\n"
+    "def tidy(target: ScopedPath) -> None:\n"
+    "    target.rmdir()\n"
+    "    kept = [p for p in target.iterdir()]\n"
+    "    kept[0].unlink()\n"
+)
+
+
+def test_a_handler_using_only_scoped_paths_passes(tmp_path):
+    _main(tmp_path, "a/handlers.py", SCOPED)
+    _plugin(tmp_path, "p", "handlers.py", SCOPED)
+    assert _where(_find(tmp_path)) == []
+
+
+@pytest.mark.parametrize("owner", ["storage", "tenants"])
+def test_storage_and_the_tenant_module_place_folders_themselves(tmp_path, owner):
+    _main(tmp_path, f"{owner}/scopes.py", RAW_PATHS)
+    assert _find(tmp_path) == []
+
+
+@pytest.mark.parametrize("place", ["core/paths.py", "session.py", "cli/main.py"])
+def test_the_core_packages_and_the_roots_are_not_handlers(tmp_path, place):
+    _main(tmp_path, place, RAW_PATHS)
+    assert _find(tmp_path) == []
+
+
+MAKES_PATHS = (
+    "from toft.core.scoped_paths import OutsidePath, ScopedPath\n"
+    "def f(folder):\n"
+    "    ScopedPath(scope='a', folder=folder, writable=True)\n"
+    "    OutsidePath('C:/x')\n"
+)
+
+
+def test_only_storage_makes_a_scoped_path(tmp_path):
+    _main(tmp_path, "a/x.py", MAKES_PATHS)
+    _main(tmp_path, "storage/x.py", MAKES_PATHS.replace("    OutsidePath('C:/x')\n", ""))
+    found = _find(tmp_path)
+    assert _where(found) == [
+        "src/toft/a/x.py:3: makes a ScopedPath",
+        "src/toft/a/x.py:4: makes an OutsidePath",
+    ]
+    assert all(v.rule is Rule.RAW_PATH for v in found)
+
+
+def _outside_params(field: str, cls: str = "P") -> str:
+    return (
+        "from dataclasses import dataclass\n"
+        "from toft.core.params import Params\n"
+        "from toft.core.scoped_paths import OutsidePath\n"
+        "@dataclass(frozen=True, kw_only=True)\n"
+        f"class {cls}(Params):\n"
+        f"    {field}: OutsidePath | None = None\n"
+    )
+
+
+LISTED = [
+    ("storage", "CopyInParams", "source"),
+    ("files", "FileSource", "outside"),
+    ("vault", "ExportParams", "path"),
+    ("vault", "ImportParams", "path"),
+    ("backup", "BackupConfig", "dir"),
+]
+
+
+def test_the_list_names_each_params_class_by_its_module():
+    listed = [(o, c, f) for o, classes in arch.OUTSIDE_FIELDS.items() for c, fs in classes.items()
+              for f in fs]  # fmt: skip
+    assert sorted(listed) == sorted(LISTED)
+
+
+@pytest.mark.parametrize(("owner", "cls", "field"), LISTED)
+def test_the_listed_params_classes_take_an_outside_path(tmp_path, owner, cls, field):
+    _plugin(tmp_path, owner, "handlers.py", _outside_params(field, cls))
+    _main(tmp_path, f"{owner}/handlers.py", _outside_params(field, cls))
+    assert _find(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    ("owner", "cls", "field"),
+    [("a", "CopyInParams", "source"), ("storage", "CopyInParams", "target"),
+     ("storage", "MarkParams", "source"), ("files", "OtherParams", "outside")],
+)  # fmt: skip
+def test_no_other_params_class_takes_an_outside_path(tmp_path, owner, cls, field):
+    """The review: listing fields by module let any params class in storage take a `source`."""
+    _main(tmp_path, f"{owner}/handlers.py", _outside_params(field, cls))
+    found = _find(tmp_path)
+    assert _where(found) == [
+        f"src/toft/{owner}/handlers.py:6: takes `{cls}.{field}` as an OutsidePath"
+    ]
+    assert found[0].rule is Rule.OUTSIDE_PATH and "storage.copy_in" in found[0].fix
+
+
+def test_an_outside_path_param_is_used_as_one(tmp_path):
+    text = _outside_params("outside") + (
+        "class H:\n"
+        "    def on_handle(self, request):\n"
+        "        p = request.params\n"
+        "        p.outside.read_bytes()\n"
+        "        open(p.outside.os_path_to_read(), 'rb').close()\n"
+        "        open(p.other).close()\n"
+    )
+    _plugin(tmp_path, "files", "handlers.py", text.replace("class P(", "class FileSource("))
+    assert _where(_find(tmp_path)) == [
+        "plugins/files/src/toft_files/handlers.py:12: opens a file or folder from a value it "
+        "did not get as a ScopedPath (open)"
+    ]
+
+
+# -- paths: the two OS forms, what each call may be given, and the review's probes ----------
+
+PROBE_HEAD = (
+    "import os, io, shutil, builtins, functools, subprocess, sqlite3, gzip, tarfile, zipfile\n"
+    "from pathlib import Path as P, PurePath\n"
+    "from toft.core.scoped_paths import ScopedPath\n"
+)  # 3 lines: a case's first line is line 4
+
+
+def _probe(tmp_path: Path, body: str) -> list[str]:
+    """`<line>: <what>` of each path finding in a plugin file holding PROBE_HEAD + `body`."""
+    _plugin(tmp_path, "p", "handlers.py", PROBE_HEAD + body)
+    found = [v for v in _find(tmp_path) if v.rule in (Rule.RAW_PATH, Rule.OUTSIDE_PATH)]
+    return [f"{v.line}: {v.what}" for v in found]
+
+
+OPENS = "opens a file or folder from a value it did not get as a ScopedPath"
+TENANT_FOLDERS = "reads the tenant's own folders"
+READ_FORM = "    q = ctx.dispatch('storage.path', scope='mine', relative='x').value\n"
+CAUGHT = {
+    # the review's probes (probe_checker.py, probe.py, ro.py): each passed unseen
+    "open, a read form, mode w": (
+        "def f(ctx):\n" + READ_FORM + "    open(q.os_path_to_read(), 'w').write('sneaked')\n",
+        ["6: writes with open through a read form (os_path_to_read)"],
+    ),
+    "os.remove, a read form": (
+        "def f(ctx):\n" + READ_FORM + "    os.remove(q.os_path_to_read())\n",
+        ["6: writes with os.remove through a read form (os_path_to_read)"],
+    ),
+    "shutil.rmtree, a read form": (
+        "def f(ctx):\n" + READ_FORM + "    shutil.rmtree(q.os_path_to_read())\n",
+        ["6: writes with shutil.rmtree through a read form (os_path_to_read)"],
+    ),
+    "shutil.copy into a read form": (
+        "def f(ctx):\n" + READ_FORM + "    shutil.copy(q.os_path_to_read(), q.os_path_to_read())\n",
+        ["6: writes with shutil.copy through a read form (os_path_to_read)"],
+    ),
+    "os.makedirs below a read form": (
+        "def f(ctx):\n" + READ_FORM + "    os.makedirs(q.os_path_to_read() / 'a', exist_ok=True)\n",
+        [f"6: {OPENS} (os.makedirs)"],
+    ),
+    "a folder above a write form, by method": (
+        "def f(ctx):\n" + READ_FORM + "    (q.os_path_to_write().parent / 'x').open('w')\n",
+        [f"6: {OPENS} (.open)"],
+    ),
+    "a ScopedPath itself, given to a call": (
+        "def f(src: ScopedPath):\n    os.remove(src)\n",
+        ["5: gives os.remove a ScopedPath, not one of its OS forms"],
+    ),
+    "a read form, its mode given by keyword": (
+        "def f(ctx):\n" + READ_FORM + "    open(file=q.os_path_to_read(), mode='a')\n",
+        ["6: writes with open through a read form (os_path_to_read)"],
+    ),
+    "builtins.open": (
+        "def f(root):\n    builtins.open(root + '/x', 'w').write('y')\n",
+        [f"5: {OPENS} (builtins.open)"],
+    ),
+    "io.FileIO": (
+        "def f(root):\n    io.FileIO(root + '/x', 'w').write(b'y')\n",
+        [f"5: {OPENS} (io.FileIO)"],
+    ),
+    "os.utime": (
+        "def f(root):\n    os.utime(root + '/x')\n",
+        [f"5: {OPENS} (os.utime)"],
+    ),
+    "sqlite3.connect": (
+        "def f(root):\n    sqlite3.connect(root + '/x.sqlite').execute('create table t(a)')\n",
+        [f"5: {OPENS} (sqlite3.connect)"],
+    ),
+    "shutil's archives": (
+        "def f():\n    shutil.make_archive(P('a'), 'zip')\n    shutil.unpack_archive('a', 'b')\n",
+        [
+            "5: builds a path with Path(...)",
+            f"5: {OPENS} (shutil.make_archive)",
+            f"6: {OPENS} (shutil.unpack_archive)",
+        ],
+    ),
+    "subprocess": (
+        "def f(root):\n"
+        "    subprocess.run(['cmd', '/c', 'del', root + '/x'])\n"
+        "    os.system(f'del {root}')\n",
+        [
+            "5: runs a process with a value that is not a write form (subprocess.run)",
+            "6: runs a process with a value that is not a write form (os.system)",
+        ],
+    ),
+    "Path imported as P": (
+        "def f(root):\n    P(root, 'x').open('w').write('y')\n",
+        [
+            "5: builds a path with Path(...)",
+            f"5: {OPENS} (.open)",
+        ],
+    ),
+    "pathlib imported as pl": (
+        "import pathlib as pl\ndef f(s):\n    pl.Path(s).write_text('x')\n",
+        [
+            "6: builds a path with pathlib.Path(...)",
+            f"6: {OPENS} (.write_text)",
+        ],
+    ),
+    "a str | ScopedPath annotation": (
+        "def helper(p: str | ScopedPath) -> None:\n    open(p, 'w').write('y')\n",
+        [f"5: {OPENS} (open)"],
+    ),
+    "a ScopedPath | str annotation, as text": (
+        "def helper(p: 'ScopedPath | str') -> None:\n    p.unlink()\n",
+        [f"5: {OPENS} (.unlink)"],
+    ),
+    "a tenant bound to a name": (
+        "def f(self):\n"
+        "    t = self.context.tenant\n"
+        "    (t.files_root / 'x').open('w').write('y')\n"
+        "    t.files_root.rename('elsewhere')\n",
+        [
+            f"6: {OPENS} (.open)",
+            f"6: {TENANT_FOLDERS} (files_root)",
+            f"7: {OPENS} (.rename)",
+            f"7: {TENANT_FOLDERS} (files_root)",
+        ],
+    ),
+    "a tenant's folders, only read": (
+        "def f(self, ctx: TenantContext):\n"
+        "    return self.context.tenant.temp, self.context.tenant.catalog_path, ctx.root\n",
+        [
+            f"5: {TENANT_FOLDERS} (catalog_path)",
+            f"5: {TENANT_FOLDERS} (root)",
+            f"5: {TENANT_FOLDERS} (temp)",
+        ],
+    ),
+    "what a tenant's folder lists": (
+        "def f(self):\n"
+        "    t = self.context.tenant\n"
+        "    for x in t.files_root.glob('*'):\n"
+        "        x.open('w')\n",
+        [
+            f"6: {OPENS} (.glob)",
+            f"6: {TENANT_FOLDERS} (files_root)",
+            f"7: {OPENS} (.open)",
+        ],
+    ),
+    "functools.partial(open)": (
+        "def f(root):\n    functools.partial(open, root + '/x', 'w')().write('y')\n",
+        [
+            "5: gives functools.partial a path written as text",
+            "5: passes open on as a value, which opens what it is later given",
+        ],
+    ),
+    "map(os.remove) and shutil.copyfileobj(open)": (
+        "def f(paths, d):\n    list(map(os.remove, paths))\n    shutil.copyfileobj(open, d)\n",
+        [
+            "5: passes os.remove on as a value, which opens what it is later given",
+            "6: passes open on as a value, which opens what it is later given",
+        ],
+    ),
+    "getattr(os, 'remove')": (
+        "def f(root):\n    getattr(os, 'remove')(root + '/x')\n",
+        ["5: reaches os.remove through getattr"],
+    ),
+    "exec": (
+        "def f(root):\n    exec(\"open(root + '/x', 'w').write('y')\")\n",
+        ["5: runs code from text (exec), which the checker can't read"],
+    ),
+    "a library given a path as text": (
+        "import pyarrow.parquet as pq\n"
+        "from pandas import read_csv\n"
+        "def f(root, table):\n"
+        "    pq.read_table('/etc/x')\n"
+        "    pq.write_table(table, f'{root}/x.parquet')\n"
+        "    pq.write_table(table, where=root + '\\\\x.parquet')\n"
+        "    read_csv('C:/Users/x.csv')\n"
+        "    os.path.exists(root + '/' + 'x')\n",
+        [
+            "7: gives pyarrow.parquet.read_table a path written as text",
+            "8: gives pyarrow.parquet.write_table a path written as text",
+            "9: gives pyarrow.parquet.write_table a path written as text",
+            "10: gives pandas.read_csv a path written as text",
+            "11: gives os.path.exists a path written as text",
+        ],
+    ),
+    "a catalog at a path": (
+        "from toft.core.catalog import Catalog\n"
+        "def f(self, src: ScopedPath):\n"
+        "    Catalog(self.context.tenant.catalog_path('other')).open()\n"
+        "    NotesCatalog(path=P('x.sqlite'))\n"
+        "    NotesCatalog(src)\n",
+        [
+            "6: opens a catalog at a path it did not get as a ScopedPath (Catalog)",
+            f"6: {TENANT_FOLDERS} (catalog_path)",
+            "7: builds a path with Path(...)",
+            "7: opens a catalog at a path it did not get as a ScopedPath (NotesCatalog)",
+            "8: opens a catalog at a path it did not get as a ScopedPath (NotesCatalog)",
+        ],
+    ),
+    "an unannotated helper with no caller here": (
+        "def tidy(target):\n    target.unlink()\n    open(target, 'w')\n",
+        [
+            f"5: {OPENS} (.unlink); annotate `target` as a ScopedPath if it is one",
+            f"6: {OPENS} (open); annotate `target` as a ScopedPath if it is one",
+        ],
+    ),
+    "an unannotated helper given a raw path": (
+        "def tidy(target):\n"
+        "    target.unlink()\n"
+        "def f(src: ScopedPath, root):\n"
+        "    tidy(src)\n"
+        "    tidy(P(root))\n",
+        [
+            f"5: {OPENS} (.unlink); annotate `target` as a ScopedPath if it is one",
+            "8: builds a path with Path(...)",
+        ],
+    ),
+    "a raw path given by keyword": (
+        "def f(root):\n    open(file=root + 'x')\n    tarfile.open(name=root + 'x', mode='w')\n",
+        [
+            f"5: {OPENS} (open)",
+            f"6: {OPENS} (tarfile.open)",
+        ],
+    ),
+}
+
+
+@pytest.mark.parametrize(("body", "expected"), CAUGHT.values(), ids=CAUGHT.keys())
+def test_each_way_around_a_scoped_path_is_a_violation(tmp_path, body, expected):
+    found = _probe(tmp_path, body)
+    assert found == expected
+    assert all("storage.path" in v.fix for v in _find(tmp_path))
+
+
+PASSES = {
+    "each form where it may go": (
+        "def f(ctx):\n"
+        "    r = ctx.dispatch('storage.path', scope='notes', relative='a.csv').value\n"
+        "    w = ctx.dispatch('storage.path', scope='mine', relative='b', write=True).value\n"
+        "    open(r.os_path_to_read()).read()\n"
+        "    open(r.os_path_to_read(), 'rb').close()\n"
+        "    os.listdir(r.parent.os_path_to_read())\n"
+        "    zipfile.ZipFile(r.os_path_to_read()).close()\n"
+        "    tarfile.open(r.os_path_to_read(), 'r:gz')\n"
+        "    r.os_path_to_read().read_text()\n"
+        "    open(w.os_path_to_write(), 'w').write('x')\n"
+        "    os.remove(w.os_path_to_write())\n"
+        "    shutil.copy(r.os_path_to_read(), w.os_path_to_write())\n"
+        "    w.os_path_to_write().write_text('x')\n"
+        "    target = w.os_path_to_write()\n"
+        "    with open(target, 'wb') as fh:\n"
+        "        fh.write(b'x')\n"
+    ),
+    "the forms, given to the calls the review added": (
+        "def f(ctx):\n"
+        "    r = ctx.dispatch('storage.path', scope='notes', relative='a.zip').value\n"
+        "    w = ctx.dispatch('storage.path', scope='mine', relative='b', write=True).value\n"
+        "    builtins.open(w.os_path_to_write(), 'w').close()\n"
+        "    io.FileIO(r.os_path_to_read()).close()\n"
+        "    os.utime(w.os_path_to_write())\n"
+        "    sqlite3.connect(w.os_path_to_write())\n"
+        "    shutil.make_archive(w.os_path_to_write(), 'zip', root_dir=r.os_path_to_read())\n"
+        "    shutil.unpack_archive(r.os_path_to_read(), w.os_path_to_write())\n"
+        "    subprocess.run(['tool', '--out', w.os_path_to_write()], check=True)\n"
+    ),
+    "a ScopedPath in each kind of annotation": (
+        "def f(a: ScopedPath | None, b: 'ScopedPath', c: Optional[ScopedPath],\n"
+        "      d: list[ScopedPath], e: Annotated[ScopedPath, 'x'], g: 'Union[None, ScopedPath]'):\n"
+        "    a.unlink(), b.unlink(), c.unlink(), e.unlink(), g.unlink()\n"
+        "    for x in d:\n"
+        "        x.unlink()\n"
+    ),
+    "a tenant's name and level, and its catalog through the class": (
+        "def f(self):\n"
+        "    t = self.context.tenant\n"
+        "    t.name, t.read_only, self.context.tenant.environment\n"
+        "    NotesCatalog.for_tenant(t)\n"
+    ),
+    "a catalog of its own, a catalog in a scope, and text that is no path": (
+        "import re, logging, requests\n"
+        "from toft.core.catalog import Catalog\n"
+        "def f(self, w: ScopedPath, host, n, name):\n"
+        "    NotesCatalog.for_tenant(self.context.tenant)\n"
+        "    Catalog(w.os_path_to_write())\n"
+        "    Catalog(path=w.os_path_to_read())\n"
+        "    requests.get(f'https://{host}/api/x')\n"
+        "    requests.get('/api/x')\n"
+        "    re.compile('/api/(\\\\d+)')\n"
+        "    logging.info(f'{n}/{n} rows')\n"
+        "    'a/b'.replace('/', '_'), name.split('/')\n"
+        "    str(PurePath(name))\n"
+    ),
+    "an unannotated helper every caller here gives a scoped path": (
+        "def tidy(target, keep=None):\n"
+        "    target.unlink()\n"
+        "class H:\n"
+        "    def clean(self, folder):\n"
+        "        for child in folder.iterdir():\n"
+        "            tidy(child)\n"
+        "    def on_handle(self, src: ScopedPath):\n"
+        "        tidy(src / 'a', keep=1)\n"
+        "        tidy(target=src)\n"
+        "        self.clean(src.parent)\n"
+    ),
+    # the review's probe2.py: each was a finding
+    "a read form given by keyword": (
+        "def f(p: ScopedPath) -> None:\n"
+        "    tarfile.open(name=p.os_path_to_read())\n"
+        "    open(file=p.os_path_to_read(), mode='rb').close()\n"
+        "    zipfile.ZipFile(file=p.os_path_to_read()).close()\n"
+    ),
+    "a file a ScopedPath opened, given to a library": (
+        "def f(src: ScopedPath) -> None:\n"
+        "    with src.open('rb') as fh:\n"
+        "        gzip.open(fh).read()\n"
+        "        zipfile.ZipFile(fh).namelist()\n"
+        "        tarfile.open(fileobj=fh)\n"
+        "    out = src.open('wb')\n"
+        "    zipfile.ZipFile(out, 'w').close()\n"
+        "    with open(src.os_path_to_write(), 'wb') as raw, gzip.open(raw, 'wb') as packed:\n"
+        "        packed.write(b'x')\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("body", PASSES.values(), ids=PASSES.keys())
+def test_a_handler_using_the_forms_as_they_are_meant_passes(tmp_path, body):
+    assert _probe(tmp_path, body) == []
+
+
+def test_a_path_finding_is_reported_under_its_own_rule(tmp_path):
+    """The review: main() counted every finding as an import-boundary violation."""
+    _main(tmp_path, "a/handlers.py", "def f(root):\n    open(root + '/x')\n")
+    _main(tmp_path, "b/handlers.py", "from toft.a import x\n")
+    result = _run(str(tmp_path))
+    assert result.returncode == 1
+    assert "import-boundary" not in result.stderr
+    assert (
+        "2 violations: 1 raw path, 1 cross-module import; the rules: AGENTS.md, Import "
+        "boundary; src/toft/core/README.md, Paths"
+    ) in result.stderr
+
+
+LIMITS = {
+    # the review's cases the checker can't see; the core README, Paths, lists each
+    "an annotation that lies": "def f(root):\n    x: ScopedPath = root + 'x'\n    x.unlink()\n",
+    "a `str` param handed to a library": (
+        "import pyarrow.parquet as pq\n"
+        "def on_handle(self, request):\n"
+        "    pq.write_table(None, request.params.target)\n"
+    ),
+    "an attribute named like a path field": (
+        "from dataclasses import dataclass\n"
+        "@dataclass\n"
+        "class Q:\n"
+        "    target: ScopedPath\n"
+        "class Other:\n"
+        "    target = None\n"
+        "def f():\n"
+        "    Other.target.unlink()\n"
+    ),
+    "a method of an object a library made": (
+        "import pandas as pd\ndef f(frame, root):\n    frame.to_csv(root + '/x.csv')\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("limit", LIMITS)
+def test_what_the_checker_can_t_see_is_written_down(tmp_path, limit):
+    """Each passes unseen, and the core README says so. If the checker learns to see one,
+    move it to CAUGHT and take it out of the README's list."""
+    assert _probe(tmp_path, LIMITS[limit]) == []
+    readme = (ROOT / "src/toft/core/README.md").read_text(encoding="utf-8")
+    assert limit in readme

@@ -72,3 +72,16 @@ Doctor
       or error holds a file's content (a test writes a marker and finds it only in the file).
 - [ ] The storage README covers writing, copying in, moving, the size prompt, restore and gc
       with commands that run; each operation's help is complete; ticket 12 is `Status: done`, criteria ticked.
+
+## Comments
+
+- 2026-12-17, from ticket 10's review: `storage.trash` reports its `trash_id` but no restore
+  command, since `toft storage restore` arrives here. Once restore works, add the command to
+  trash's report (`"restore": "toft storage restore <id>"`) and to its README section, with a
+  test that runs the printed command.
+
+- 2026-12-17, from ticket 10's review: `copy_in`'s `source` is an `OutsidePath` field. Declare
+  what it reaches in its metadata: `Outside(folder=True, write=True)`, since it may be a folder
+  and `--mode move` removes it; the handler removes it only when asked to move. Its params
+  class must be the one `OUTSIDE_FIELDS` names in `scripts/architecture.py` (`CopyInParams`):
+  rename the entry there if the class is named otherwise.

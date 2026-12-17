@@ -12,13 +12,16 @@ import types
 import typing
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal
 
 from toft.core.config import (
     Config,
     as_declared,
+    choices_of,
     field_types,
     fix_hint,
+    is_choice,
     is_union,
     matches_type,
     mismatch,
@@ -28,6 +31,7 @@ from toft.core.config import (
 )
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.redact import REDACTED, SECRET_NAME, is_secret_name
+from toft.core.scoped_paths import Outside, OutsidePath
 
 # CLI numbers are ASCII: int() and float() would also take `١`, `1_000` and spaces.
 _INT_TEXT = re.compile(r"[+-]?[0-9]+")
@@ -44,8 +48,10 @@ _BIND_FIELDS = ("binds", "values")
 _SCALARS = (str, int, float, bool, type(None))
 _CONTAINERS = (list, tuple, Sequence, dict, Mapping)
 TYPES_TEXT = (
-    "str, int, float, bool, None, a Literal, a Sequence or Mapping of those (their items may "
-    "be Any), or a Config"
+    "str, int, float, bool, None, a Literal or a StrEnum, a Sequence or Mapping of those "
+    "(their items may "
+    "be Any), a Config, or an OutsidePath (only the operations the architecture checker "
+    "lists take one)"
 )
 # The CLI's global flags (`--json`, `--tenant`, ...). A public field may share one of these
 # names only if it is an option block: the CLI spells it --<name>-opts (FileSource.json).
@@ -59,8 +65,9 @@ class Params:
     names), complete (what the shell completes: "profile", "scope", "operation"), internal
     (child dispatch only), positional, ask (the CLI asks for the optional field in a terminal
     when it is not given, hidden when it is secret; Enter leaves it out), confirm (a terminal
-    asks for the value twice and compares, as for a passphrase whose typo can't be undone)
-    and params_of (the field holds the params of the operation another field names)."""
+    asks for the value twice and compares, as for a passphrase whose typo can't be undone),
+    params_of (the field holds the params of the operation another field names) and outside
+    (an `OutsidePath` field's `Outside`: a folder or a file, written or only read)."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -127,12 +134,12 @@ def _types(cls: type[Params]) -> dict[str, Any]:
 
 
 def _allowed(annotation: Any, *, item: bool = False) -> bool:
-    if annotation in _SCALARS or (item and annotation is Any):
+    if annotation in _SCALARS or annotation is OutsidePath or (item and annotation is Any):
         return True
     if isinstance(annotation, type) and issubclass(annotation, Config):
         return True
     origin, args = typing.get_origin(annotation), typing.get_args(annotation)
-    if origin is Literal:
+    if origin is Literal or is_choice(annotation):
         return True
     if is_union(annotation):
         return all(_allowed(a, item=item) for a in args)
@@ -157,12 +164,10 @@ def global_flag_clashes(cls: type[Params]) -> list[str]:
 
 
 def _choices(annotation: Any) -> tuple[Any, ...] | None:
-    """A Literal's values, also when it is optional (`Literal[...] | None`), so the CLI lists
-    and completes them; None for any other type."""
+    """A Literal's values or a StrEnum's members, also when it is optional (`Literal[...] |
+    None`), so the CLI lists and completes them; None for any other type."""
     kept = [a for a in union_members(annotation) if a is not type(None)]
-    if len(kept) == 1 and typing.get_origin(kept[0]) is Literal:
-        return typing.get_args(kept[0])
-    return None
+    return choices_of(kept[0]) if len(kept) == 1 else None
 
 
 def _coerce(value: str, annotation: Any) -> Any:
@@ -435,6 +440,8 @@ def _walk(value: Any, hide: bool, hidden: set[str], scrub: Callable[[str], str])
     """`value` as history keeps it: '<redacted>' when `hide` (each text or number in it added
     to `hidden`), else with each value under a secret's name hidden the same way, and each
     text kept through `scrub`. A config is walked as a mapping of its fields."""
+    if isinstance(value, OutsidePath):
+        value = value.given  # as the caller gave it: run history keeps text
     if isinstance(value, Config):
         value = {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
     if isinstance(value, Mapping):
@@ -455,3 +462,22 @@ def _walk(value: Any, hide: bool, hidden: set[str], scrub: Callable[[str], str])
     else:
         walked = value
     return REDACTED if hide else walked
+
+
+def bind_outside_paths[P: Params](params: P, home: Path, own: str) -> P:
+    """`params` with each `OutsidePath` field (alone, in a union or in a list) bound to tenant
+    `own` in `home`, reaching what the field declares (its `outside` metadata, an `Outside`: a
+    file to read unless it says otherwise), and checked: OTHER_TENANT_PATH, INSIDE_TOFT_HOME
+    or HARD_LINKED_FILE, naming the field, never the path. The Dispatcher calls it before a
+    handler runs."""
+    changes: dict[str, Any] = {}
+    for f in dataclasses.fields(params):
+        value, use = getattr(params, f.name), f.metadata.get("outside", Outside())
+        if isinstance(value, OutsidePath):
+            changes[f.name] = value.bound(home, own, f.name, use)
+        elif isinstance(value, list | tuple) and any(isinstance(v, OutsidePath) for v in value):
+            bound = [
+                v.bound(home, own, f.name, use) if isinstance(v, OutsidePath) else v for v in value
+            ]
+            changes[f.name] = type(value)(bound)
+    return dataclasses.replace(params, **changes) if changes else params

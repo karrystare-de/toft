@@ -12,8 +12,9 @@ import pytest
 from toft.core.catalog import Catalog
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.paths import ReadOnlyPath, case_insensitive
-from toft.core.tenant import TenantContext, refuse_other_tenant, resolve_tenant, toft_home
+from toft.core.paths import case_insensitive, refuse_other_tenant
+from toft.core.scoped_paths import ReadOnlyPath
+from toft.core.tenant import TenantContext, resolve_tenant, toft_home
 from toft.dispatch import (
     Dispatcher,
     Handler,

@@ -56,3 +56,13 @@ spelled out", "Modules: `ModuleSpec`", "The Dispatcher", "Tests"
   appears in the result, the errors, run history or any file under `TOFT_HOME`.
 - [ ] The dispatch README, the echo plugin's generated README and a testing note on
   `inline_session` are updated, and the plan's ticket status is updated.
+
+## Comments
+
+- 2026-12-17, from ticket 10's review: a ticket carries an `OutsidePath` param as it was given
+  (`OutsidePath.given`, text) and the runtime side binds it again before the handler runs, as
+  the Dispatcher does (`toft.core.params.bind_outside_paths`): against the same tenant, with
+  the field's `Outside` declaration, so the checks (`OTHER_TENANT_PATH`, `INSIDE_TOFT_HOME`,
+  `PATH_OUTSIDE_GIVEN`) run where the file is used. The inline executor builds that path here;
+  the worker (ticket 22) reads the same ticket. Test it with an outside path in another
+  tenant's folder: refused on the runtime side, nothing run.

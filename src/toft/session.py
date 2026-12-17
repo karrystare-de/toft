@@ -51,8 +51,8 @@ from toft.core.errors import ErrorCategory, HandlerError, did_you_mean, with_nam
 from toft.core.ids import new_id
 from toft.core.names import validate_tenant_name
 from toft.core.params import describe
+from toft.core.personal import PERSONAL
 from toft.core.tenant import (
-    PERSONAL,
     TenantContext,
     read_tenants,
     resolve_tenant,

@@ -21,7 +21,7 @@ import pytest
 from toft.core import catalog as catalog_module
 from toft.core.catalog import Catalog, read_only_uri
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.paths import ReadOnlyPath
+from toft.core.scoped_paths import ReadOnlyPath
 
 MARKER = "s3cr3t-marker-7f9c"
 

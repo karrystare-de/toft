@@ -51,7 +51,7 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
 - **Params and configs are typed.** Every operation takes keyword-only `Params` (refused with
   `INVALID_PARAMS` on unknown, missing or mistyped keys). Every module and engine has a frozen
   `kw_only` `Config`. There is no settings file.
-- **Paths are scoped.** A handler takes and gives `toft.core.paths.ScopedPath`; only storage
+- **Paths are scoped.** A handler takes and gives `toft.core.scoped_paths.ScopedPath`; only storage
   makes one and resolves it. Only the operations the design lists take an `OutsidePath`. No
   scope sits inside another scope.
 - **Sessions are explicit.** Work runs in a session (`toft.init()`), which keeps one tenant for
@@ -67,7 +67,8 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
 ## Core packages and modules
 
 - Core packages: `toft.core` (ages, catalog, checkout, classification, config, dsl, errors,
-  ids, jupyter, locks, names, packages, params, paths, redact, rules, shell, sizes, sql, tenant),
+  ids, jupyter, locks, names, packages, params, paths, personal, redact, rules, scoped_paths,
+  shell, sizes, sql, tenant),
   `toft.dispatch` (Handler, Dispatcher, `ModuleSpec`) and `toft.contracts`. They are the only
   toft code a module or plugin may import.
 - The repository is a uv workspace (`[tool.uv.workspace] members = ["plugins/*"]`). The
@@ -113,8 +114,10 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
   `toft.console`, `toft.modules`, `toft.worker` and `toft.testing`, import only each module's
   `cli` and `facade` submodules and `MODULE` (a plugin's too).
 - The checker is `scripts/architecture.py`; run it with `uv run python scripts/architecture.py`.
-  It prints each violation with its fix, and CI runs it on every pull request (a change to the
-  toolkit alone skips the main CI's steps).
+  It prints each violation with its fix and counts them by rule, and CI runs it on every pull
+  request (a change to the toolkit alone skips the main CI's steps). It checks paths too
+  (`raw path`, `outside path`); `src/toft/core/README.md`, "What the architecture checker
+  finds", says what it can't see, which a review must.
 
 ## Quality of life is a requirement
 
