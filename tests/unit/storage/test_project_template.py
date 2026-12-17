@@ -222,6 +222,7 @@ def test_vscode_settings_follow_the_platform(platform, python):
 @pytest.fixture
 def at_default(default_home, create, uv):
     """A Dispatcher on the only tenant, acme, in toft's default home."""
+    from toft.artifacts import MODULE as ARTIFACTS
     from toft.dispatch import Dispatcher, NullRunStore
     from toft.storage import MODULE as STORAGE
 
@@ -229,6 +230,7 @@ def at_default(default_home, create, uv):
     create("acme")
     with Dispatcher(TenantContext.at(home, "acme"), {}, NullRunStore()) as d:
         d.register(STORAGE)
+        d.register(ARTIFACTS)
         yield d, home / "tenants/acme/files"
 
 

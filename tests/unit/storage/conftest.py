@@ -22,6 +22,7 @@ from typing import Any
 
 import pytest
 
+from toft.artifacts import MODULE as ARTIFACTS
 from toft.contracts import ExecutionResult, Status
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
@@ -92,9 +93,10 @@ def files(home) -> Path:
 
 @pytest.fixture
 def d(home) -> Iterator[Dispatcher]:
-    """A Dispatcher on acme with storage, notes and dataset."""
+    """A Dispatcher on acme with storage, artifacts (which storage registers its scopes
+    with), notes and dataset."""
     with Dispatcher(TenantContext.at(home, "acme"), {}, NullRunStore()) as d:
-        for spec in (STORAGE, NOTES, DATASET):
+        for spec in (STORAGE, ARTIFACTS, NOTES, DATASET):
             d.register(spec)
         yield d
 

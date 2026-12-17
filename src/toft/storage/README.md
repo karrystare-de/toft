@@ -141,6 +141,29 @@ Windows (Excel, an editor) is `RESOURCE_BUSY`, and everything stays where it was
 whole scope is refused (`SCOPE_OWNED`); a path in a lake is the dataset module's to drop
 (`LAKE_READ_ONLY`).
 
+## Scopes are artifacts
+
+Each `folder`, `project` and `lake` scope is an artifact (`scope`, `project`, `lake`) under
+the scope's own id, so `toft artifacts find`, tags, links and `@last` reach it
+(`src/toft/artifacts/README.md`). Storage keeps it in step through the artifacts module
+(`registration.py`): `create` registers it, a module's own scope is registered on its first
+write, `rename` and `move` rename it, `mark` sets its classification and its description
+(the purpose), and trashing the whole scope archives it (because it is `gone`: doctor makes
+it active again if the scope comes back). `storage list` shows each scope's `id` and its
+`artifact_type` (none for toft's own scopes: a runtime, a store, temp, which storage never
+registers); the kind-to-type map is `ARTIFACT_TYPES` in `catalog.py`, the one place it is
+kept.
+
+The scope is written first, its artifact second. When registering a new scope fails, the
+scope is undone (its row, its `lake.toml`, the folders it made) and the call fails with the
+reason; when the undo fails too, the scope stays and the call warns `ARTIFACT_MISSING`. A
+rename, mark or trash whose artifact update fails is done all the same, with an
+`ARTIFACT_STALE`, `ARTIFACT_MISSING` or `ARTIFACT_ORPHANED` warning; `toft artifacts doctor
+--repair` fixes each, asking storage to register or update the artifact through the hidden,
+child-only `storage.sync_artifact SCOPE`. A name an orphaned artifact still holds (its scope
+gone while it stayed active) is taken over: storage archives it when `artifacts.doctor` lists
+it as `ARTIFACT_ORPHANED`, the one place that rule is kept.
+
 ## Temp scopes and the sweep
 
 A call that needs scratch space (a runtime call's files, an export staged before it moves)
@@ -413,7 +436,8 @@ surprising. `.venv`, `uv.lock` and `dist` must be the project's own, not links o
 These run from an argv list, never through a shell, and only in a project: any other scope,
 a runtime's included, is `NOT_A_PROJECT`. An archived tenant runs nothing in a project, lint
 and test included, as they change its venv and caches. The shell completes project names and
-each project's tasks, and `@last` names the newest project once a module fills it.
+each project's tasks, and `@last` names the last project the tenant touched (the artifacts
+module fills it).
 
 Trashing a whole project also discards `temp/projects/<scope id>/`: it holds only caches
 and the tools folder, and a restore makes a new one. One that will not go (a program holds a

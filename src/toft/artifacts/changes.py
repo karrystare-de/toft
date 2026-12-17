@@ -1,0 +1,310 @@
+"""The changes open to anyone at the level: tags, a description, status and stage, the inbox,
+and links. An artifact's free text (its description and tags) is kept in run history as its
+length only: it is the owner's text."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from toft.artifacts import fields
+from toft.artifacts.base import ID, ArtifactsHandler, Report, change, move, writer
+from toft.artifacts.catalog import (
+    ArchivedBecause,
+    ArtifactCatalog,
+    ArtifactStatus,
+    LinkRow,
+    LinkType,
+    Stage,
+    now,
+)
+from toft.artifacts.levels import RUN, Levels
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
+from toft.core.params import Params
+from toft.dispatch import Request
+
+TAGS = {
+    "help": "Tags: several words, or comma-separated text (a,b); nest one with / "
+    "(oracle/performance). Kept in any case, each once.",
+    "positional": True,
+    "unrecorded": True,
+}
+
+
+@dataclass(frozen=True, kw_only=True)
+class IdParams(Params):
+    id: str = field(metadata=ID)
+
+
+@dataclass(frozen=True, kw_only=True)
+class TagParams(Params):
+    id: str = field(metadata=ID)
+    tags: list[str] = field(metadata=TAGS)
+
+
+@dataclass(frozen=True, kw_only=True)
+class DescribeParams(Params):
+    id: str = field(metadata=ID)
+    text: str = field(
+        metadata={"help": "The description ('' clears it).", "positional": True, "unrecorded": True}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class StatusParams(Params):
+    id: str = field(metadata=ID)
+    status: ArtifactStatus = field(
+        metadata={
+            "help": "active, archived or superseded (with --superseded-by). Anything but "
+            "superseded drops the supersedes link to it; archived moves a stage to archived, "
+            "and leaving it returns the stage it had.",
+            "positional": True,
+        }
+    )
+    superseded_by: str | None = field(
+        default=None,
+        metadata={"help": "The artifact replacing it (for superseded).", "complete": "artifact"},
+    )
+    because: ArchivedBecause = field(
+        default="chosen",
+        metadata={
+            "help": "Why it is archived: chosen, or gone (its module's thing went: doctor makes "
+            "it active again when that is back).",
+            "internal": True,
+        },
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class StageParams(Params):
+    id: str = field(metadata=ID)
+    stage: Stage = field(
+        metadata={
+            "help": "captured, researching, designed, building, validated, reusable, in_use or "
+            "archived, in any order; archived archives it, and another stage makes an "
+            "archived one active.",
+            "positional": True,
+        }
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class LinkParams(Params):
+    source: str = field(metadata=ID)
+    type: LinkType = field(metadata={"help": "How source relates to target.", "positional": True})
+    target: str = field(
+        metadata={
+            "help": "An artifact (id, first part or name), run:RUN_ID, or, from a tenant, "
+            "personal:NAME.",
+            "positional": True,
+            "complete": "artifact",
+        }
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class UnlinkParams(Params):
+    link_id: str = field(
+        metadata={
+            "help": "The link's id or its first characters (toft artifacts related ID).",
+            "positional": True,
+        }
+    )
+
+
+def self_link(message: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.INVALID_INPUT, "SELF_LINK", message, hint)
+
+
+class Tag(ArtifactsHandler):
+    """Add tags to an artifact."""
+
+    name = "artifacts.tag"
+    params_cls = TagParams
+
+    def run(self, levels: Levels, p: TagParams, r: Request) -> Report:
+        row = self.changeable(levels, p.id).row
+        tags = list(row.tags)
+        have = {t.casefold() for t in tags}
+        tags += [t for t in fields.tags(p.tags) if t.casefold() not in have]
+        change(self.catalog(levels), row, tags=tags)
+        return {"id": row.id, "tags": tags}
+
+
+class Untag(ArtifactsHandler):
+    """Remove tags from an artifact (any case)."""
+
+    name = "artifacts.untag"
+    params_cls = TagParams
+
+    def run(self, levels: Levels, p: TagParams, r: Request) -> Report:
+        row = self.changeable(levels, p.id).row
+        drop = {t.casefold() for t in fields.tags(p.tags)}
+        tags = [t for t in row.tags if t.casefold() not in drop]
+        change(self.catalog(levels), row, tags=tags)
+        return {"id": row.id, "tags": tags}
+
+
+class Describe(ArtifactsHandler):
+    """Set an artifact's description ('' clears it)."""
+
+    name = "artifacts.describe"
+    params_cls = DescribeParams
+
+    def run(self, levels: Levels, p: DescribeParams, r: Request) -> Report:
+        row = self.changeable(levels, p.id).row
+        text = fields.description(p.text)
+        change(self.catalog(levels), row, description=text)
+        return {"id": row.id, "description": text}
+
+
+class SetStatus(ArtifactsHandler):
+    """Archive, supersede or reactivate an artifact; its stage moves with it."""
+
+    name = "artifacts.set_status"
+    params_cls = StatusParams
+
+    def run(self, levels: Levels, p: StatusParams, r: Request) -> Report:
+        row = self.changeable(levels, p.id).row
+        by = None
+        if p.status == "superseded":
+            if not p.superseded_by:
+                raise fields.invalid(
+                    "superseded needs the artifact that replaces it",
+                    f"Pass --superseded-by: toft artifacts set_status {row.id} superseded "
+                    "--superseded-by NEW",
+                )
+            by = self.changeable(levels, p.superseded_by).row.id
+            if by == row.id:
+                raise self_link(
+                    "an artifact can't supersede itself",
+                    "Pass the newer artifact with --superseded-by.",
+                )
+        elif p.superseded_by:
+            raise fields.invalid(
+                f"--superseded-by goes with superseded, not {p.status}",
+                "Leave out --superseded-by.",
+            )
+        cat = self.catalog(levels)
+        with cat.transaction():
+            move(cat, row, writer(r), status=p.status, by=by, because=p.because)
+        moved = cat.artifact(row.id)
+        assert moved is not None  # it was just changed
+        return {"id": row.id, "status": moved.status, "stage": moved.stage, "superseded_by": by}
+
+
+class SetStage(ArtifactsHandler):
+    """Move an artifact to a stage, in any order; its status moves with it."""
+
+    name = "artifacts.set_stage"
+    params_cls = StageParams
+
+    def run(self, levels: Levels, p: StageParams, r: Request) -> Report:
+        row = self.changeable(levels, p.id).row
+        cat = self.catalog(levels)
+        with cat.transaction():
+            move(cat, row, writer(r), stage=p.stage)
+        moved = cat.artifact(row.id)
+        assert moved is not None  # it was just changed
+        return {"id": row.id, "stage": moved.stage, "status": moved.status}
+
+
+class Sort(ArtifactsHandler):
+    """Take an artifact out of the inbox: it is sorted."""
+
+    name = "artifacts.sort"
+    params_cls = IdParams
+
+    def run(self, levels: Levels, p: IdParams, r: Request) -> Report:
+        row = self.changeable(levels, p.id).row
+        if not row.unsorted:
+            return {"id": row.id, "unsorted": False, "note": "already sorted; nothing changed"}
+        change(self.catalog(levels), row, unsorted=False)
+        return {"id": row.id, "unsorted": False}
+
+
+class Link(ArtifactsHandler):
+    """Link an artifact to another one, to a run (run:RUN_ID) or, from a tenant, to a personal
+    artifact (personal:NAME)."""
+
+    name = "artifacts.link"
+    params_cls = LinkParams
+    history_keys = ("id", "link_id")
+
+    def run(self, levels: Levels, p: LinkParams, r: Request) -> Report:
+        source = self.changeable(levels, p.source)
+        target = self.target(levels, p)
+        if target == source.ref:
+            raise self_link(
+                "an artifact can't link to itself", "Pick another target: toft artifacts find"
+            )
+        report: Report = {"id": source.ref, "type": p.type, "target": target}
+        cat = self.catalog(levels)
+        same = cat.link_between(source.row.id, p.type, target)
+        if same is not None:
+            return {**report, "link_id": same.id, "note": "already linked; nothing changed"}
+        if p.type == "supersedes":  # the link and the target's status go together
+            old = levels.resolve(target).row
+            with cat.transaction():
+                link = move(cat, old, writer(r), status="superseded", by=source.row.id)
+        else:
+            link = new_id()
+            cat.add_link(LinkRow(link, source.row.id, p.type, target, now(), writer(r)))
+        return {**report, "link_id": link}
+
+    def target(self, levels: Levels, p: LinkParams) -> str:
+        """The target as the link keeps it: an artifact's id, run:<id> or personal:<id>."""
+        if p.target.startswith(RUN):
+            if p.type == "supersedes":
+                raise fields.invalid(
+                    "a run can't be superseded", "Link supersedes to an artifact instead."
+                )
+            run = self.context.dispatch("runs.show", run_id=p.target[len(RUN) :])
+            return RUN + str(run.report["run_id"])
+        found = levels.resolve(p.target)
+        if p.type == "supersedes":
+            found.refuse_change(f"{self.name} supersedes")  # it would change personal's status
+        return found.ref
+
+
+class Unlink(ArtifactsHandler):
+    """Remove one link (its id: toft artifacts related ID). Removing a supersedes link makes
+    the artifact it superseded active again."""
+
+    name = "artifacts.unlink"
+    params_cls = UnlinkParams
+    history_keys = ("id", "link_id")
+
+    def run(self, levels: Levels, p: UnlinkParams, r: Request) -> Report:
+        cat = self.catalog(levels)
+        link = self.find(cat, p.link_id)
+        with cat.transaction():
+            cat.drop_link(link.id)
+            if link.type == "supersedes":  # the target is no longer superseded
+                row = cat.artifact(link.target)
+                if row is not None and row.superseded_by == link.source_id:
+                    move(cat, row, writer(r), status="active")
+        return {"id": link.source_id, "link_id": link.id}
+
+    @staticmethod
+    def find(cat: ArtifactCatalog, ref: str) -> LinkRow:
+        key = ref.strip().upper()
+        rows = cat.links_starting(key) if key else []
+        if len(rows) == 1:
+            return rows[0]
+        if rows:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "LINK_ID_AMBIGUOUS",
+                f"several links start with {fields.shown(ref)}",
+                f"Type more of the id; it matches {', '.join(x.id for x in rows[:5])}.",
+            )
+        raise HandlerError(
+            ErrorCategory.NOT_FOUND,
+            "LINK_NOT_FOUND",
+            f"no link {fields.shown(ref)} here",
+            "See an artifact's links and their ids: toft artifacts related ID",
+        )
+
+
+HANDLERS = (Tag, Untag, Describe, SetStatus, SetStage, Sort, Link, Unlink)

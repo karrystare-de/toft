@@ -15,13 +15,11 @@ from typing import Any
 
 import pytest
 
-from toft import modules
 from toft.cli import main
 from toft.contracts import ExecutionResult
-from toft.core.config import ModuleConfig
 from toft.core.redact import REDACTED, Scrubber
 from toft.core.tenant import TenantContext
-from toft.dispatch import Dispatcher, ModuleSpec, NullRunStore, RunLog, RunStart, Shortcut
+from toft.dispatch import Dispatcher, NullRunStore, RunLog, RunStart
 from toft.storage import MODULE as STORAGE
 from toft.storage import projects, template
 from toft.storage.catalog import ScopeRow, StorageCatalog, now
@@ -856,17 +854,18 @@ def test_off_a_terminal_a_missing_package_is_invalid_params(cli, fake):
 def test_the_shell_completes_projects_for_each_operation(cli):
     for op in ("uv", "add", "remove", "sync", "lock", "upgrade", "outdated", "python-pin"):
         code, out, err = cli("_complete", "storage", op, "")
-        assert code == 0 and out.split() == ["p"], op  # a folder is no project
+        assert code == 0 and out.split() == ["p", "@last"], op  # a folder is no project
 
 
-def test_at_last_names_the_newest_project(cli, fake, monkeypatch):
-    keeper = ModuleSpec(
-        "keeper", ModuleConfig, (), shortcuts={"@last": Shortcut({"project"}, lambda d, c: "p")}
-    )
-    monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, keeper), raising=False)
-    code, out, err = cli("--json", "storage", "lock", "@last")
+def test_at_last_adds_to_the_last_project_touched(cli, fake):
+    """The artifacts module fills @last in a project field: `q`, made after `p` (and folder
+    `f`, which is no project)."""
+    assert cli("storage", "create", "q", "--kind", "project")[0] == 0
+    code, out, err = cli("--json", "storage", "add", "@last", "six")
     assert code == 0, err
-    assert json.loads(out)["report"]["scope"] == "p"
+    assert json.loads(out)["report"]["scope"] == "q"
+    add = fake.calls[0]
+    assert add.argv[1] == "add" and add.cwd.name == "q" and add.argv[-1] == "six"
 
 
 def test_the_help_of_each_operation_says_what_it_does(cli, capsys):

@@ -63,7 +63,7 @@ PICKS = ModuleSpec("picks", ModuleConfig, (Pick, Recent))
 
 @pytest.fixture
 def picks(monkeypatch) -> ModuleSpec:
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, PROBE, PICKS), raising=False)
+    monkeypatch.setattr(modules, "MODULES", (*MANAGING, PROBE, PICKS), raising=False)
     return PICKS
 
 
