@@ -6,7 +6,7 @@ Flag columns that hold personal data (IDs, phones, e-mails, names, addresses, ac
 
 ## What it is
 
-Looks at every column of a CSV, Parquet, JSON or Excel file and says which ones hold personal data. Every rule lives in piiscan.toml next to the script, one key per locale: the VN key knows e-mails, Vietnamese mobile and landline numbers, CCCD and CMND, tax codes (MST, check digit tested), cards (Luhn tested), passports, BHXH and BHYT numbers, bank accounts, driving licences, license plates, birth dates, full names and addresses, plus column names in Vietnamese (with or without diacritics) and English, including sensitive data such as religion, health or income. Add your own key to the file and pick it with --dict. Examples are masked, so the report can go to a ticket. Use it before sharing an extract or loading it into a less protected environment.
+Looks at every column of a CSV, Parquet, JSON or Excel file and says which ones hold personal data. Every rule lives in piiscan.toml next to the script, one key per locale: the VN key knows e-mails, Vietnamese mobile and landline numbers, CCCD and CMND, tax codes (MST, check digit tested), cards (Luhn tested), passports, BHXH and BHYT numbers, bank accounts, driving licences, license plates, birth dates, full names and addresses, plus column names in Vietnamese (with or without diacritics) and English, including sensitive data such as religion, health or income. Add your own key to the file and pick it with --dict. Examples are masked, so the report can go to a ticket. Use it before sharing an extract or loading it into a less protected system.
 
 **Shape:** oneshot. It reads its input, prints the result and exits.
 

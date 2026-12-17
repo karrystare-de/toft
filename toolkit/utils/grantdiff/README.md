@@ -85,10 +85,10 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `UNSUPPORTED` | 2 | SQLite has no users or grants. | Use another engine. |
 | `NO_CATALOG_RIGHTS` | 3 | This login cannot read the grant views. | Oracle: use a DBA login or grant SELECT ANY DICTIONARY. |
 | `DIFFERENT` | 1 | The grants differ. | See the lists. |
-| `BAD_URL` | 2 | GRANTDIFF_URL cannot be read. | Set GRANTDIFF_URL like postgresql://user@host:5432/db. |
-| `FILE_NOT_FOUND` | 2 | A file does not exist: one given, or the SQLite file in GRANTDIFF_URL. | Check the path; sqlite:///app.db is next to the script. |
-| `LOGIN_FAILED` | 3 | The database refused the login. | Check the user in GRANTDIFF_URL and GRANTDIFF_PASSWORD. |
-| `UNREACHABLE` | 1 | The database did not answer. | Check the host and port in GRANTDIFF_URL, and whether a firewall, proxy or VPN blocks the connection. |
+| `BAD_URL` | 2 | GRANTDIFF_URL or GRANTDIFF_OTHER_URL cannot be read. | Set GRANTDIFF_URL or GRANTDIFF_OTHER_URL like postgresql://user@host:5432/db. |
+| `FILE_NOT_FOUND` | 2 | A file does not exist: one given, or the SQLite file in GRANTDIFF_URL or GRANTDIFF_OTHER_URL. | Check the path; sqlite:///app.db is next to the script. |
+| `LOGIN_FAILED` | 3 | The database refused the login. | Check the user in GRANTDIFF_URL or GRANTDIFF_OTHER_URL and GRANTDIFF_PASSWORD or GRANTDIFF_OTHER_PASSWORD. |
+| `UNREACHABLE` | 1 | The database did not answer. | Check the host and port in GRANTDIFF_URL or GRANTDIFF_OTHER_URL, and whether a firewall, proxy or VPN blocks the connection. |
 | `NO_TABLE` | 2 | A table does not exist, or this login cannot see it. | Check the name (schema.table) and the grants. |
 | `PLACEHOLDER_SETTING`, `BAD_SETTING`, `MISSING_SETTING` | 2 | a `.env` value is a placeholder, malformed or missing | the message names the key |
 | `DRIVER_MISSING`, `DRIVER_LOAD_FAILED` | 4 | a dependency is missing or did not load | run with `uv run`, `run.sh` or `run.cmd`, not `python` |

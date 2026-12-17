@@ -716,6 +716,48 @@ def run(
 
 import csv  # noqa: E402
 
+# --- rows out block: begin (from template/blocks/rows_out.py; do not edit) ---
+
+
+def write_rows(
+    out: Path,
+    rows: Iterator[dict[str, Any]],
+    columns: Sequence[str] = (),
+    cell: Callable[[Any], Any] = lambda value: value,
+) -> tuple[int, list[str]]:
+    """Write ``rows`` to ``out``: JSON lines for .jsonl, else CSV whose header is ``columns``
+    and then each other key in the order the rows bring it, every value through ``cell``.
+    Returns the row count and the header. The rows pass through a scratch file beside
+    ``out``, so a big file never sits in memory; when ``rows`` raises, ``out`` is untouched."""
+    header = dict.fromkeys(columns)
+    count = 0
+    with write_atomic(out) as final:
+        scratch = final.with_name(final.name + ".jsonl")
+        try:
+            with scratch.open("w", encoding="utf-8", newline="\n") as handle:
+                for row in rows:
+                    header.update(dict.fromkeys(row))
+                    handle.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+                    count += 1
+            if out.suffix.lower() == ".jsonl":
+                os.replace(scratch, final)
+            else:
+                with (
+                    scratch.open(encoding="utf-8") as lines,
+                    final.open("w", encoding="utf-8", newline="") as handle,
+                ):
+                    writer = csv.writer(handle)
+                    writer.writerow(header)
+                    for line in lines:
+                        row = json.loads(line)
+                        writer.writerow([cell(row.get(c)) for c in header])
+        finally:
+            scratch.unlink(missing_ok=True)
+    return count, list(header)
+
+
+# --- rows out block: end ---
+
 EXAMPLES = (
     ("uv run jsonflatten.py events.jsonl --out events.csv", "JSON Lines to CSV"),
     ("uv run jsonflatten.py api.json --root data.items --out items.csv", "records under a key"),
@@ -841,43 +883,20 @@ def settings(ctx: Ctx) -> tuple[Path, Path, list[str], list[str], str]:
     return path, out, [p for p in root if p], [p for p in explode if p], sep
 
 
-def stage(out: Path, suffix: str) -> Path:
-    fd, name = tempfile.mkstemp(dir=out.parent, prefix=f".{out.stem}-", suffix=suffix)
-    os.close(fd)
-    return Path(name)
-
-
 def work(ctx: Ctx) -> None:
     report = ctx.report
     path, out, root, explode, sep = settings(ctx)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    flat = stage(out, ".jsonl")
-    ctx.stack.callback(flat.unlink, missing_ok=True)
-    header: dict[str, None] = {}
-    count = sources = 0
-    with flat.open("w", encoding="utf-8", newline="\n") as handle:
+    sources = 0
+
+    def flat_rows() -> Iterator[dict[str, Any]]:
+        nonlocal sources
         for record in records(path, root):
             sources += 1
-            for row in rows_for(record, explode, sep):
-                header.update(dict.fromkeys(row))
-                handle.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
-                count += 1
-    if out.suffix.lower() == ".jsonl":
-        os.replace(flat, out)
-    else:
-        columns = list(header)
-        with (
-            flat.open(encoding="utf-8") as rows,
-            write_atomic(out) as table,
-            table.open("w", encoding="utf-8", newline="") as handle,
-        ):
-            writer = csv.writer(handle)
-            writer.writerow(columns)
-            for line in rows:
-                row = json.loads(line)
-                writer.writerow([cell(row.get(c)) for c in columns])
+            yield from rows_for(record, explode, sep)
+
+    count, header = write_rows(out, flat_rows(), cell=cell)
     report.result.update({"file": str(path), "output": str(out), "records": sources,
-                          "rows": count, "columns": list(header)})  # fmt: skip
+                          "rows": count, "columns": header})  # fmt: skip
     report.say(f"{path} -> {out}: {sources:,} records, {count:,} rows, {len(header)} columns")
 
 

@@ -728,48 +728,61 @@ ENGINES = {
     "sqlite": "sqlite",
 }
 DEFAULT_PORTS = {"oracle": 1521, "postgres": 5432, "mysql": 3306, "mssql": 1433}
-# The settings each carrier reads: CHARSETCHECK_URL and CHARSETCHECK_PASSWORD.
+# The settings a carrier reads unless it names others: CHARSETCHECK_URL, CHARSETCHECK_PASSWORD.
 DB_URL, DB_PASSWORD = f"{SCRIPT_NAME.upper()}_URL", f"{SCRIPT_NAME.upper()}_PASSWORD"
-DB_LOGIN_HINT = f"Check the user in {DB_URL} and {DB_PASSWORD}."
-DB_NETWORK_HINT = network_hint(f"the host and port in {DB_URL}")
 
-DB_RULES = (
-    (
-        r"ORA-01017|ORA-28000|password authentication failed|Access denied for user|"
-        r"Login failed|Authentication failed",
-        "LOGIN_FAILED",
-        EXIT_REFUSED,
-        "The database refused the login",
-        DB_LOGIN_HINT,
-    ),
-    # Before NO_TABLE: pymssql says "TDS server is unavailable or does not exist".
-    (
-        r"DPY-6005|DPY-6000|connection refused|timed out|timeout expired|could not connect|"
-        r"Can't connect|Unable to connect|Adaptive Server is unavailable|TDS server is "
-        r"unavailable|No route to host",
-        "UNREACHABLE",
-        EXIT_FAILED,
-        "The database did not answer",
-        DB_NETWORK_HINT,
-    ),
-    (
-        r"ORA-00942|ORA-04043|does not exist|no such table|Invalid object name|doesn't exist",
-        "NO_TABLE",
-        EXIT_INPUT,
-        "A table does not exist, or this login cannot see it",
-        "Check the name (schema.table) and the grants.",
-    ),
-)
-# The block's rows for the carrier's ERRORS table, so its README lists every code the block
-# can stop with: ERRORS = (..., *DB_ERRORS). MISSING_SETTING is a common row already.
-DB_ERRORS = (
-    ("BAD_URL", EXIT_INPUT, f"{DB_URL} cannot be read.",
-     f"Set {DB_URL} like postgresql://user@host:5432/db."),
-    ("FILE_NOT_FOUND", EXIT_INPUT,
-     f"A file does not exist: one given, or the SQLite file in {DB_URL}.",
-     "Check the path; sqlite:///app.db is next to the script."),
-    *((code, exit_code, f"{meaning}.", hint) for _, code, exit_code, meaning, hint in DB_RULES),
-)  # fmt: skip
+
+def db_rules(url: str = DB_URL, password: str = DB_PASSWORD) -> tuple[Rule, ...]:
+    """What the drivers say, as codes, with hints naming the settings ``url`` and ``password``
+    (a carrier with two databases names both: "SCHEMADIFF_SOURCE or SCHEMADIFF_TARGET")."""
+    return (
+        (
+            r"ORA-01017|ORA-28000|password authentication failed|Access denied for user|"
+            r"Login failed|Authentication failed",
+            "LOGIN_FAILED",
+            EXIT_REFUSED,
+            "The database refused the login",
+            f"Check the user in {url} and {password}.",
+        ),
+        # Before NO_TABLE: pymssql says "TDS server is unavailable or does not exist".
+        (
+            r"DPY-6005|DPY-6000|connection refused|timed out|timeout expired|could not connect|"
+            r"Can't connect|Unable to connect|Adaptive Server is unavailable|TDS server is "
+            r"unavailable|No route to host",
+            "UNREACHABLE",
+            EXIT_FAILED,
+            "The database did not answer",
+            network_hint(f"the host and port in {url}"),
+        ),
+        (
+            r"ORA-00942|ORA-04043|does not exist|no such table|Invalid object name|doesn't exist",
+            "NO_TABLE",
+            EXIT_INPUT,
+            "A table does not exist, or this login cannot see it",
+            "Check the name (schema.table) and the grants.",
+        ),
+    )
+
+
+def db_errors(
+    url: str = DB_URL, password: str = DB_PASSWORD
+) -> tuple[tuple[str, int, str, str], ...]:
+    """The block's rows for the carrier's ERRORS table, so its README lists every code the
+    block can stop with: ERRORS = (..., *DB_ERRORS), or *db_errors(...) with the carrier's
+    settings. MISSING_SETTING is a common row already."""
+    return (
+        ("BAD_URL", EXIT_INPUT, f"{url} cannot be read.",
+         f"Set {url} like postgresql://user@host:5432/db."),
+        ("FILE_NOT_FOUND", EXIT_INPUT,
+         f"A file does not exist: one given, or the SQLite file in {url}.",
+         "Check the path; sqlite:///app.db is next to the script."),
+        *((code, exit_code, f"{meaning}.", hint)
+          for _, code, exit_code, meaning, hint in db_rules(url, password)),
+    )  # fmt: skip
+
+
+DB_RULES = db_rules()
+DB_ERRORS = db_errors()
 
 
 @dataclass(frozen=True)
@@ -781,16 +794,20 @@ class DbTarget:
     user: str
     password: str | None
     path: Path | None = None
+    keys: tuple[str, str] = (DB_URL, DB_PASSWORD)  # the settings that hold the URL and password
 
 
-def db_target(url: str, password: str | None) -> DbTarget:
+def db_target(
+    url: str, password: str | None, keys: tuple[str, str] = (DB_URL, DB_PASSWORD)
+) -> DbTarget:
+    """The database ``url`` names, read from the settings ``keys`` (URL, password)."""
     parts = urlsplit(url)
     engine = ENGINES.get(parts.scheme.lower().split("+")[0])
     if engine is None:
         raise bad_input(
             "BAD_URL",
             f"Unsupported database URL scheme {parts.scheme!r}.",
-            "Use oracle://, postgresql://, mysql://, mssql:// or sqlite:///.",
+            f"Use oracle://, postgresql://, mysql://, mssql:// or sqlite:/// in {keys[0]}.",
         )
     if engine == "sqlite":
         # As in SQLAlchemy: sqlite:///app.db is relative (to this folder), sqlite:////srv/app.db
@@ -798,14 +815,18 @@ def db_target(url: str, password: str | None) -> DbTarget:
         raw = unquote(url.split("://", 1)[1]).removeprefix("/")
         path = Path(raw) if Path(raw).is_absolute() else local_path(raw)
         if not raw or path is None or not path.is_file():
-            raise bad_input("FILE_NOT_FOUND", f"SQLite file {raw or '(none)'} does not exist.")
-        return DbTarget("sqlite", "", 0, "", "", None, path)
+            raise bad_input("FILE_NOT_FOUND", f"SQLite file {raw or '(none)'} does not exist.",
+                            f"Check the path in {keys[0]}; sqlite:///app.db is next to the "
+                            "script.")  # fmt: skip
+        return DbTarget("sqlite", "", 0, "", "", None, path, keys)
     if not parts.hostname:
-        raise bad_input("BAD_URL", f"The {engine} URL has no host.")
+        raise bad_input("BAD_URL", f"The {engine} URL has no host.",
+                        f"Set {keys[0]} like {engine}://user@host/db.")  # fmt: skip
     try:
         port = parts.port or DEFAULT_PORTS[engine]
     except ValueError:
-        raise bad_input("BAD_URL", f"The {engine} URL has an invalid port.") from None
+        raise bad_input("BAD_URL", f"The {engine} URL has an invalid port.",
+                        f"Check the port in {keys[0]}.") from None  # fmt: skip
     return DbTarget(
         engine=engine,
         host=parts.hostname,
@@ -813,6 +834,7 @@ def db_target(url: str, password: str | None) -> DbTarget:
         database=unquote(parts.path.lstrip("/")),
         user=unquote(parts.username or ""),
         password=password if password is not None else unquote(parts.password or "") or None,
+        keys=keys,
     )
 
 
@@ -825,8 +847,9 @@ def db_connect(target: DbTarget, timeout: float, write: bool = False) -> Any:
         return sqlite3.connect(f"{target.path.resolve().as_uri()}?mode=ro", uri=True)
     if target.engine == "oracle":
         if not target.password:  # oracledb says only DPY-4001: no credentials specified
+            url_key, password_key = target.keys
             raise bad_input("MISSING_SETTING", "The Oracle login has no password.",
-                            f"Set {DB_PASSWORD}, or the password in {DB_URL}.")  # fmt: skip
+                            f"Set {password_key}, or the password in {url_key}.")  # fmt: skip
         oracledb = need("oracledb")
         dsn = f"{target.host}:{target.port}/{target.database}"
         return oracledb.connect(
@@ -909,12 +932,25 @@ def db_fetch(con: Any, engine: str, sql: str, params: Sequence[Any] = ()) -> lis
 
 
 def open_database(
-    ctx: Ctx, url: str, password: str | None, timeout: float, write: bool = False
+    ctx: Ctx,
+    url: str,
+    password: str | None,
+    timeout: float,
+    write: bool = False,
+    keys: tuple[str, str] = (DB_URL, DB_PASSWORD),
 ) -> tuple[Any, str]:
-    """Connect to ``url`` (closed when the run ends); returns the connection and the engine."""
-    target = db_target(url, password)
+    """Connect to ``url`` (closed when the run ends); returns the connection and the engine.
+    ``keys`` are the settings that hold the URL and the password, which a refused or
+    unanswered login names."""
+    target = db_target(url, password, keys)
     ctx.report.add_secret(target.password)
-    con = db_connect(target, timeout, write)
+    try:
+        con = db_connect(target, timeout, write)
+    except Exception as exc:  # noqa: BLE001 - told with this database's settings, or raised on
+        error = classify_error(exc, db_rules(*keys), ctx.report.secrets)
+        if error.code == "UNEXPECTED":
+            raise
+        raise error from None
     ctx.stack.callback(con.close)
     return con, target.engine
 

@@ -1161,4 +1161,57 @@ UTIL_NOTES: dict[str, list[str]] = {
         "**Streams the file** and frees each row once written, so large statements fit in "
         "memory. External entities are never fetched.",
     ],
+    "masker": [
+        "Masking is deterministic for one `MASKER_KEY`: the same input always gives the same"
+        " output, so masked keys still join across tables and runs. Keep the key secret; anyone"
+        " with it can test guesses against tokens.",
+        "`--auto` reads column names (email, phone, cccd, ho_ten, dia_chi, ngay_sinh, luong, ...)"
+        " and always shows its plan; check it with `--dry-run`, because a column it does not"
+        " recognise is kept as it is.",
+    ],
+    "oracleunwrap": [
+        "**Your code only.** Wrapping is how vendors protect their packages, and many licences "
+        "forbid reverse engineering. Use this to recover source your team wrote and lost.",
+        "**Which versions?** Code wrapped by Oracle 10g and later (including 19c, 21c and 23ai) "
+        "uses the format this tool decodes. Oracle 9i and older wrapped differently; those files "
+        "are reported as `OLD_FORMAT`.",
+        "**From the database:** `--db` reads `ALL_SOURCE`, so the account must see the object "
+        "(its owner, or `SELECT ANY DICTIONARY`/`DBA` rights for other schemas). `OWNER.*` "
+        "unwraps every wrapped object of a schema.",
+        "**Output:** each object becomes a `CREATE OR REPLACE ... /` script you can run in "
+        "SQL*Plus or SQLcl. Comments inside the original are kept; the original formatting may "
+        "differ where `wrap` normalised it.",
+        "**Encoding:** source is written as UTF-8. Text that is not valid UTF-8 is read as "
+        "Latin-1 rather than failing.",
+    ],
+    "sqlformat": [
+        "**Comments are kept** (written as `/* ... */`). Several statements in one file are "
+        "kept apart with `;`.",
+        "**`--check`** fails when a file would change or has a finding, which suits a pull "
+        "request gate. **`--write`** rewrites files in place, atomically.",
+    ],
+    "sqlrun": [
+        "**Rolled back unless `--commit`:** a plain run is a rehearsal. Oracle and MySQL commit "
+        "DDL on their own, so a warning names those statements before anything runs; PostgreSQL, "
+        "SQL Server and SQLite roll DDL back too.",
+        "**Splitting** follows each engine's own client: `/` after PL/SQL blocks (SQL*Plus lines "
+        "such as `SET DEFINE OFF` and `PROMPT` are skipped), `GO` between T-SQL batches, "
+        "`DELIMITER` for MySQL, `$$` bodies for PostgreSQL. Check it first with `--dry-run`.",
+        "**Errors:** the run stops at the first failing statement, names its number and line and "
+        "rolls back. `--continue` runs the rest and still commits with `--commit`.",
+        "**Results:** `--out` writes one CSV per result set (`003.csv`, or `003_1.csv` and "
+        "`003_2.csv` when a statement returns several), at most `--max-rows` rows each.",
+    ],
+    "sqltranslate": [
+        "**Exit 1 does not mean nothing was written:** the translation is complete; the list "
+        "names what a person must check, statement by statement.",
+        "**Checked by hand on top of sqlglot:** `CONNECT BY`, `ROWNUM`, `(+)` outer joins, "
+        "`seq.NEXTVAL`, and unknown functions copied as they are.",
+    ],
+    "subset": [
+        "Parents of every row come along, up to the top; parents never fan out to their other"
+        " children, so the slice stays small. `--children N` adds child rows down N levels.",
+        "The target's tables must already exist. Rows go in parent-first order in one"
+        " transaction; a foreign key cycle needs the target to defer its checks.",
+    ],
 }

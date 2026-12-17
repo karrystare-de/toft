@@ -716,6 +716,48 @@ def run(
 # --- kit util: end ---
 
 import csv  # noqa: E402
+
+# --- rows out block: begin (from template/blocks/rows_out.py; do not edit) ---
+
+
+def write_rows(
+    out: Path,
+    rows: Iterator[dict[str, Any]],
+    columns: Sequence[str] = (),
+    cell: Callable[[Any], Any] = lambda value: value,
+) -> tuple[int, list[str]]:
+    """Write ``rows`` to ``out``: JSON lines for .jsonl, else CSV whose header is ``columns``
+    and then each other key in the order the rows bring it, every value through ``cell``.
+    Returns the row count and the header. The rows pass through a scratch file beside
+    ``out``, so a big file never sits in memory; when ``rows`` raises, ``out`` is untouched."""
+    header = dict.fromkeys(columns)
+    count = 0
+    with write_atomic(out) as final:
+        scratch = final.with_name(final.name + ".jsonl")
+        try:
+            with scratch.open("w", encoding="utf-8", newline="\n") as handle:
+                for row in rows:
+                    header.update(dict.fromkeys(row))
+                    handle.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+                    count += 1
+            if out.suffix.lower() == ".jsonl":
+                os.replace(scratch, final)
+            else:
+                with (
+                    scratch.open(encoding="utf-8") as lines,
+                    final.open("w", encoding="utf-8", newline="") as handle,
+                ):
+                    writer = csv.writer(handle)
+                    writer.writerow(header)
+                    for line in lines:
+                        row = json.loads(line)
+                        writer.writerow([cell(row.get(c)) for c in header])
+        finally:
+            scratch.unlink(missing_ok=True)
+    return count, list(header)
+
+
+# --- rows out block: end ---
 import xml.etree.ElementTree as ET  # noqa: E402
 
 EXAMPLES = (
@@ -841,45 +883,23 @@ def settings(ctx: Ctx) -> tuple[Path, Path, str, list[tuple[str, str, str | None
     return path, out, local(row.split("/")[-1]), rules
 
 
-def stage(out: Path, suffix: str) -> Path:
-    fd, name = tempfile.mkstemp(dir=out.parent, prefix=f".{out.stem}-", suffix=suffix)
-    os.close(fd)
-    return Path(name)
-
-
 def work(ctx: Ctx) -> None:
     report = ctx.report
     path, out, row_tag, rules = settings(ctx)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    flat = stage(out, ".jsonl")
-    ctx.stack.callback(flat.unlink, missing_ok=True)
-    header: dict[str, None] = dict.fromkeys(r[0] for r in rules)
-    count = 0
-    with flat.open("w", encoding="utf-8", newline="\n") as handle:
+    report.result.update({"file": str(path), "row": row_tag, "rows": 0,
+                          "columns": [r[0] for r in rules], "output": str(out)})  # fmt: skip
+
+    def table_rows() -> Iterator[dict[str, Any]]:
+        found = 0
         for row in rows(path, row_tag):
-            values = by_rules(row, rules) if rules else automatic(row)
-            header.update(dict.fromkeys(values))
-            handle.write(json.dumps(values, ensure_ascii=False) + "\n")
-            count += 1
-    report.result.update({"file": str(path), "row": row_tag, "rows": count,
-                          "columns": list(header), "output": str(out)})  # fmt: skip
-    if not count:
-        raise UtilError("NO_ROWS", EXIT_FAILED, f"No <{row_tag}> element in {path}.",
-                        "Check the element name; namespaces need no prefix.")  # fmt: skip
-    if out.suffix.lower() == ".jsonl":
-        os.replace(flat, out)
-    else:
-        columns = list(header)
-        with (
-            flat.open(encoding="utf-8") as lines,
-            write_atomic(out) as table,
-            table.open("w", encoding="utf-8", newline="") as handle,
-        ):
-            writer = csv.writer(handle)
-            writer.writerow(columns)
-            for line in lines:
-                values = json.loads(line)
-                writer.writerow([values.get(c, "") for c in columns])
+            found += 1
+            yield by_rules(row, rules) if rules else automatic(row)
+        if not found:  # before the output is written, so it is left as it was
+            raise UtilError("NO_ROWS", EXIT_FAILED, f"No <{row_tag}> element in {path}.",
+                            "Check the element name; namespaces need no prefix.")  # fmt: skip
+
+    count, header = write_rows(out, table_rows(), [r[0] for r in rules])
+    report.result.update({"rows": count, "columns": header})
     report.say(f"{path} -> {out}: {count:,} <{row_tag}> rows, {len(header)} columns")
 
 

@@ -6,7 +6,7 @@ Random or stratified sample of a big CSV, Parquet, JSON or Excel file, repeatabl
 
 ## What it is
 
-Takes a random sample of a big CSV, Parquet, JSON or Excel file, by a row count or a percent, for a test environment, a quick look or a reviewer. `--by` makes it stratified: each value of that column (branch, product, month) keeps its share, and even a small group keeps at least one row. The same `--seed` picks the same rows on any machine, so a sample can be made again. Rows keep their order from the file.
+Takes a random sample of a big CSV, Parquet, JSON or Excel file, by a row count or a percent, for a test database, a quick look or a reviewer. `--by` makes it stratified: each value of that column (branch, product, month) keeps its share, and even a small group keeps at least one row. The same `--seed` picks the same rows on any machine, so a sample can be made again. Rows keep their order from the file.
 
 **Shape:** oneshot. It reads its input, prints the result and exits.
 
