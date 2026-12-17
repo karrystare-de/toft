@@ -21,6 +21,7 @@ import sys
 import tomllib
 from pathlib import Path
 
+from toft_kit import errortable
 from toft_kit.atomic import write_text_atomic
 from toft_kit.envfile import read_env
 
@@ -85,13 +86,10 @@ def error_rows(script: Path) -> list[tuple[str, int, str, str]]:
     module = _load(script)
     rows: list[tuple[str, int, str, str]] = []
     seen: set[str] = set()
-    if hasattr(module, "KNOWN_ERRORS"):
-        for code, (exit_code, message, hint) in module.KNOWN_ERRORS.items():
-            rows.append((code, exit_code, message, hint))
-    for _, code, exit_code, message, hint in getattr(module, "RULES", ()):
-        if code not in seen:
-            seen.add(code)
-            rows.append((code, exit_code, message, hint))
+    for row in errortable.error_rows(module):
+        if row.code not in seen:
+            seen.add(row.code)
+            rows.append((row.code, row.exit_code, row.message, row.hint))
     common = []
     for _, code, exit_code, message, hint in module.COMMON_RULES:
         if code not in seen:
@@ -137,7 +135,7 @@ def render(tool: str, notes: str) -> str:
     out += ["## What it is", ""]
     out += [description(script) or table["summary"], ""]
     if checks:
-        out += [f"**Checks:** {checks}.", ""]
+        out += [f"**Probes:** {checks}.", ""]
     if covers:
         out += [f"**Also works with:** {covers}.", ""]
     out += [

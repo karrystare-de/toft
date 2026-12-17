@@ -1,7 +1,7 @@
 """Sample kits built from the template, for the kit's own tests.
 
 The toolkit ships no kit of its own tests' making: these are written into a temporary folder
-(a test's ``tmp_path``) when a test needs one. ``demo`` is a tool, a DB-API connection check
+(a test's ``tmp_path``) when a test needs one. ``demo`` is a tool, a DB-API connection probe
 whose driver (``demodb``) a test passes in as a fake; ``gizmo`` is a utility.
 """
 
@@ -16,7 +16,7 @@ TEMPLATE_DIR = TOOLKIT_DIR / "template"
 sync_common = load_path("kit_samples_sync_common", TEMPLATE_DIR / "sync_common.py")
 
 TOOL_ENV = """\
-# Demo connection check settings. Fill these in after unzipping.
+# Demo connection probe settings. Fill these in after unzipping.
 
 # Host name, or several as h1,h2:5433.
 DEMO_HOST=<host>
@@ -45,7 +45,7 @@ dependencies = []
 package = false
 
 [tool.kit]
-title = "Demo connection check"
+title = "Demo connection probe"
 summary = "Log in to a demo database, select 1, print the user and its grants."
 engine = "demo"
 script = "{name}.py"
@@ -53,7 +53,7 @@ tags = ["database", "connection", "demo"]
 """
 
 TOOL_HEAD = '''\
-"""Demo connection check.
+"""Demo connection probe.
 
 Logs in to a demo database through the DB-API driver ``demodb``, runs ``select 1`` and, on
 request, prints the user and its grants. Run it with::
@@ -125,7 +125,7 @@ def main(
     environ: MutableMapping[str, str] | None = None,
 ) -> int:
     return run(
-        "Demo connection check.", check, argv=argv, environ=environ, rules=RULES, driver=driver
+        "Demo connection probe.", check, argv=argv, environ=environ, rules=RULES, driver=driver
     )
 
 
@@ -215,7 +215,7 @@ TOOLKIT_README = """\
 
 ## Tools
 
-| Tool | Checks | Also covers |
+| Tool | Probes | Also covers |
 |---|---|---|
 | `demo` | login, `select 1`, user and grants | Demo Cloud |
 

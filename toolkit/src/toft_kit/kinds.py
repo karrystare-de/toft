@@ -1,6 +1,6 @@
 """What a kit is, and where each kind lives.
 
-A tool checks a connection to one system; a utility does any other small job (a check, a
+A tool probes a connection to one system; a utility does any other small job (a check, a
 one-shot task or a test server). Tools live in ``toolkit/tools/`` and carry the shared block of
 ``template/kit_common.py``; utilities live in ``toolkit/utils/`` and carry
 ``template/kit_util.py``'s.

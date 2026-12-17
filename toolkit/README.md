@@ -5,7 +5,7 @@ nothing installed. There are two kinds:
 
 - **Tools** (`tools/`) answer one question about one system: "can I reach it, log in, and
   what can my account do?".
-- **Utilities** (`utils/`) are quick fixes that are not connection checks: a port listener, a
+- **Utilities** (`utils/`) are quick fixes that are not connection probes: a port listener, a
   file peek, a JWT decoder.
 
 Each kit is one folder with its settings, its script, its project file and a README:
@@ -119,8 +119,9 @@ toft-kit version), which `<kit>.py --version` prints.
 - ARM Linux and macOS targets are not built.
 - `--with-client` (package mode only) adds Oracle Instant Client to a kit that declares
   `client = "oracle-instantclient"` in `[tool.kit]`, for setups that need the driver's thick
-  mode. Any other kit, or another mode, refuses it. `kit cache clean --what instantclient`
-  removes the cached download.
+  mode. Only the `oracle` tool declares it; [`tools/oracle/README.md`](tools/oracle/README.md)
+  says when you need it, how to turn it on and what Linux needs. Any other kit, or another
+  mode, refuses it. `kit cache clean --what instantclient` removes the cached download.
 
 ### Proxies and mirrors
 
@@ -159,7 +160,7 @@ uv run <tool>.py --version  # how this copy was built
 `SHOW_INFO=1` and `SHOW_PERMISSIONS=1` in `.env` act like `--info` and `--perms`. Probes the
 account may not run print "not visible" and do not fail the run. Passwords and tokens are never
 printed, and are scrubbed from driver errors, URLs and connection strings. Relative paths in
-`.env` are relative to the script's folder. Checks are read-only by default: a tool that can
+`.env` are relative to the script's folder. Probes are read-only by default: a tool that can
 test writing does it only when you set its `*_WRITE_TEST=1` or `*_SEND_TEST=1` key, and deletes
 what it wrote.
 
@@ -178,10 +179,39 @@ worked) next to the steps, info, permissions, warnings and error.
 | 130 | interrupted (Ctrl-C); a `--deadline` that runs out exits 1 with `DEADLINE` |
 
 Each tool's README lists the driver errors it recognises, with the exit code and what to do.
-The tools, one row each (the README generator reads the Checks and Also covers columns):
+The tools, one table per family and one row each (the README generator reads the Probes and
+Also covers columns):
 
-| Tool | Checks | Also covers |
+### Databases
+
+| Tool | Probes | Also covers |
 |---|---|---|
+| `postgres` | login, `select 1`, session info, role attributes, database, schema and table privileges | CockroachDB, YugabyteDB, Greenplum, TimescaleDB, AlloyDB, Aurora |
+| `mysql` | login, `select 1`, account info, `SHOW GRANTS`, visible databases | MariaDB, Percona, TiDB, SingleStore, Aurora MySQL |
+| `mssql` | login, `select 1`, login info, server and database roles, `fn_my_permissions` | Azure SQL, Managed Instance, Synapse, Fabric warehouse |
+| `oracle` | login, `select 1 from dual`, account info, roles and privileges | Autonomous DB (wallet), RAC (multi-host DSN) |
+| `sqlite` | opens the file read-only, `select 1`, pragmas, file access rights | |
+| `duckdb` | opens the file read-only, `select 1`, databases, extensions | MotherDuck (`md:` paths) |
+| `db2` | login, `select 1 from sysibm.sysdummy1`, server and session info, authorities | Db2 LUW, Db2 on Cloud, Db2 Warehouse |
+| `snowflake` | login (password, key pair, OAuth, PAT), `select 1`, session context, role grants | |
+| `clickhouse` | HTTP(S) login, `select 1`, server info, current grants | ClickHouse Cloud |
+| `trino` | login (none, password, JWT), `select 1`, catalog, schema, roles, visible catalogs | Starburst |
+| `presto` | login (none, password), `select 1`, visible catalogs | PrestoDB servers (Ahana, Amazon EMR) |
+| `hana` | login, `select 1 from dummy`, session info, granted roles and privileges | HANA Cloud |
+| `teradata` | login (TD2, LDAP), `select 1`, session info, role and database rights | Vantage |
+| `redshift` | login (password, IAM), `select 1`, session info, database and schema privileges | Redshift Serverless |
+| `databricks` | login (PAT, OAuth M2M), `select 1`, catalog, schema, visible catalogs | Databricks SQL warehouses, clusters |
+| `hiveserver2` | login (NOSASL, NONE, PLAIN, LDAP, Kerberos, JWT), `select 1`, databases | Hive, Impala, Spark Thrift Server, Kyuubi |
+| `bigquery` | service account or ADC login, `select 1`, datasets, IAM permissions on the project | |
+| `vertica` | login, `select 1`, session info, granted roles and privileges | |
+| `mongodb` | login, `ping`, server facts, topology, user roles and privileges, databases | Atlas (`mongodb+srv://`), replica sets, mongos, Cosmos DB for MongoDB, DocumentDB |
+| `cassandra` | CQL login, `system.local`, cluster facts, roles, permissions, keyspaces | ScyllaDB, DSE, Astra (secure connect bundle), Amazon Keyspaces |
+| `elasticsearch` | REST login (basic, API key, bearer), cluster health, user, roles, cluster privileges, indices | OpenSearch, Elastic Cloud (Cloud ID), Amazon OpenSearch (basic auth) |
+| `neo4j` | Bolt login (password, token), `RETURN 1`, components, user, roles, privileges, databases | clusters, Aura |
+| `couchbase` | SDK login, service ping, bucket read, `SELECT 1`, roles, buckets | Capella |
+| `dynamodb` | AWS keys, profile or default chain, `ListTables`, identity, table, limits | DynamoDB Local |
+| `cosmosdb` | account key or Entra ID, databases, `SELECT VALUE 1` on a container, account facts | NoSQL API (use `mongodb` or `cassandra` for those APIs) |
+| `influxdb` | ping, login, organizations, buckets or databases, `SELECT 1` on 3.x | InfluxDB 1.x, 2.x, Cloud, 3.x Core / Enterprise |
 
 ## Utilities
 

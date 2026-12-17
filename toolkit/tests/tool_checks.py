@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import types
+from urllib.parse import quote, quote_plus
 
+from toft_kit.errortable import error_rows
 from tool_harness import Recorder, isolate, run_json
 
 SECRET = "s3cret#pw x"
@@ -34,6 +36,35 @@ def run_no_sleep(module, env, driver, monkeypatch, tmp_path, *argv):
 
 def expect(got, data, code, exit_code):
     assert (data["error"]["code"], got) == (code, exit_code), data
+
+
+def leaky_errors(secret: str = SECRET) -> list[str]:
+    """Driver errors that echo ``secret`` inside a URL (percent-encoded, as in a URL's
+    user:password@), inside a query string (form-encoded: a space is +) and inside a key=value
+    connection string, as drivers do when a connection fails."""
+    return [
+        f"could not reach scheme://app:{quote(secret, safe='')}@db.example:1/x",
+        f"retrying db.example/x?user=app&password={quote_plus(secret)}",
+        f"bad connection string: Server=db.example;User Id=app;Password={secret};",
+    ]
+
+
+def assert_scrubbed(data, secret: str = SECRET) -> None:
+    """Neither ``secret`` nor a URL encoding of it is anywhere in ``data``."""
+    text = data if isinstance(data, str) else json.dumps(data)
+    for form in (secret, quote(secret, safe=""), quote_plus(secret)):
+        assert form not in text, text
+
+
+def rule_codes(module) -> set[str]:
+    """Every code of a tool's error table."""
+    return {row.code for row in error_rows(module)}
+
+
+def untried_codes(module, cases) -> list[str]:
+    """The codes of the tool's error table that no case ``(text, code, ...)`` tries, so a
+    test can show that its cases cover every one."""
+    return sorted(rule_codes(module) - {case[1] for case in cases})
 
 
 def rule_case(module, env, driver, code, exit_code, monkeypatch, tmp_path):

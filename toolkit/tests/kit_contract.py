@@ -18,6 +18,7 @@ from pathlib import Path
 
 from toft_kit.catalog import SHAPES
 from toft_kit.envfile import read_env
+from toft_kit.errortable import error_rows
 from toft_kit.kinds import Kind
 from tool_harness import TOOLKIT_DIR, load_path
 
@@ -57,6 +58,9 @@ def kit_problems(folder: Path, kind: Kind, *, toolkit_readme: str) -> list[str]:
     found += run_problems(script, kind)
     if kind is Kind.UTILITY:
         found += error_table_problems(script)
+    else:
+        found += hint_problems(script, folder / ".env")
+        found += shared_check_problems(folder / "tests")
     return found
 
 
@@ -189,6 +193,48 @@ def run_problems(script: Path, kind: Kind) -> list[str]:
         ran = _run(script, "--json")
         if ran.returncode != 2:
             found.append(f"a run with the shipped .env exits {ran.returncode}, not 2")
+    return found
+
+
+def hint_problems(script: Path, env_file: Path) -> list[str]:
+    """Each error-table hint names a setting of the tool's .env, so the person reading it
+    knows which key to change, and every setting it names with the tool's prefix is one."""
+    keys = [entry.key for entry in read_env(env_file).entries]
+    prefixes = {key.split("_", 1)[0] for key in keys if key not in TOOL_SWITCHES}
+    module = load_path(f"kit_contract_{script.stem}", script)
+    found = []
+    for row in error_rows(module):
+        if not any(re.search(rf"\b{re.escape(key)}\b", row.hint) for key in keys):
+            found.append(f"the hint of RULES code {row.code} names no .env key")
+        for word in re.findall(r"\b([A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9])\b", row.hint):
+            if word.split("_", 1)[0] in prefixes and word not in keys:
+                found.append(
+                    f"the hint of RULES code {row.code} names {word}, which .env does not have"
+                )
+    return found
+
+
+def shared_check_problems(tests: Path) -> list[str]:
+    """A tool whose tests use the shared DB-API checks (tests/sql_checks.py) imports every one
+    of them, since pytest runs only the ones a test file imports: a new shared check then
+    reaches every DB-API tool, or the contract says which tool skips it."""
+    shared_tree = ast.parse((TOOLKIT_DIR / "tests" / "sql_checks.py").read_text(encoding="utf-8"))
+    shared = {
+        node.name
+        for node in shared_tree.body
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+    }
+    found = []
+    for path in sorted(tests.glob("test_*.py")):
+        imported = set()
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom) and node.module == "sql_checks":
+                imported |= {alias.name for alias in node.names}
+        if imported:
+            found += [
+                f"{path.name} imports sql_checks but not {name}"
+                for name in sorted(shared - imported)
+            ]
     return found
 
 

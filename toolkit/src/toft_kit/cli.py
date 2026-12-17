@@ -37,7 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
     ls = add("list", help="list the tools and utilities")
     ls.add_argument("--tag", help="only kits with this tag (database, messaging...)")
     ls.add_argument("--engine", help="only kits for this engine")
-    ls.add_argument("--kind", choices=list(Kind), help="only connection checks, or only utilities")
+    ls.add_argument("--kind", choices=list(Kind), help="only connection probes, or only utilities")
 
     show = add("show", help="a kit's details, settings and run commands")
     show.add_argument("name")

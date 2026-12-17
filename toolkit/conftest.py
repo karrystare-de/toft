@@ -66,7 +66,7 @@ def oracle_kit(tmp_path):
     path.mkdir(parents=True)
     _write(
         path / ".env",
-        "# Oracle connection check settings.\n\n# User to log in as.\nORACLE_USER=<user>\n"
+        "# Oracle connection probe settings.\n\n# User to log in as.\nORACLE_USER=<user>\n"
         "# Password; leave it empty and add --ask.\nORACLE_PASSWORD=\n",
     )
     shutil.copyfile(TEMPLATE, path / "oracle.py")
@@ -75,11 +75,11 @@ def oracle_kit(tmp_path):
         '[project]\nname = "kit-oracle"\nversion = "0.1.0"\n'
         'requires-python = ">=3.12,<3.13"\ndependencies = ["oracledb>=3.4,<4"]\n\n'
         "[tool.uv]\npackage = false\n\n[tool.kit]\n"
-        'title = "Oracle connection check"\nsummary = "Log in to Oracle."\n'
+        'title = "Oracle connection probe"\nsummary = "Log in to Oracle."\n'
         'engine = "oracle"\nscript = "oracle.py"\ntags = ["database"]\n'
         'client = "oracle-instantclient"\n',
     )
-    _write(path / "README.md", "# Oracle connection check\n")
+    _write(path / "README.md", "# Oracle connection probe\n")
     return get_kit(KitSource(path.parent, "override"), "oracle")
 
 
@@ -102,6 +102,62 @@ def make_kit_in_git_repo(tmp_path, make_kit):
         return get_kit(KitSource(path.parent, "override"), path.name)
 
     return make
+
+
+class FakeDownloads:
+    """uv, Python, wheels and Oracle Instant Client made up on disk for `kit bundle`: nothing
+    is downloaded. ``calls`` records what a build asked for."""
+
+    def __init__(self, root: Path, symlinks: bool = False):
+        self.root = root
+        self.symlinks = symlinks
+        self.calls: list[str] = []
+
+    def uv_binary(self, target):
+        self.calls.append("uv")
+        p = self.root / "uv" / target / ("uv.exe" if target == "windows" else "uv")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"uv")
+        return p
+
+    def python_dir(self, target):
+        self.calls.append("python")
+        d = self.root / "python" / target
+        real = d / "cpython-3.12.13-fake"
+        (real / "bin").mkdir(parents=True, exist_ok=True)
+        (real / "bin" / "python3.12").write_bytes(b"py")
+        (real / "bin" / "python3.12").chmod(0o755)
+        (d / ".lock").write_text("", encoding="utf-8")
+        (d / ".temp").mkdir(exist_ok=True)
+        if self.symlinks and not (real / "bin" / "python3").is_symlink():
+            (real / "bin" / "python3").symlink_to("python3.12")
+            (d / "cpython-3.12-fake").symlink_to(real)  # absolute dir link, like uv makes
+            (real / "bin" / "broken").symlink_to("/nowhere/at/all")
+        return d
+
+    def wheels(self, kit, target):
+        self.calls.append("wheels")
+        d = self.root / "wheels" / target
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "oracledb-3.4.0-cp312-cp312-fake.whl").write_bytes(b"whl")
+        return d
+
+    def instant_client(self, target):
+        self.calls.append("client")
+        d = self.root / "ic" / target
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "libclntsh.so.23.1").write_bytes(b"lib")
+        return d
+
+
+@pytest.fixture
+def fake_downloads(tmp_path):
+    return FakeDownloads(tmp_path / "rt")
+
+
+@pytest.fixture
+def fake_downloads_with_symlink(tmp_path):
+    return FakeDownloads(tmp_path / "rt", symlinks=True)
 
 
 @pytest.fixture(autouse=True)
