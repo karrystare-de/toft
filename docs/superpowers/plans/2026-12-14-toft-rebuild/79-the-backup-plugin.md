@@ -1,0 +1,50 @@
+# 79: The backup plugin
+
+**What to build:** The owner backs up one level (a tenant, or personal) to a folder outside
+toft and can restore it: the catalogs are copied safely while open, the secrets come along
+encrypted through the vault's export, and runtimes, the package store and temp scopes are left
+out because they are rebuilt or thrown away. Backups are made, listed, restored and pruned from
+the CLI and from the Storage, Doctor and backups screen (screen 33).
+
+**Blocked by:** 49 The Storage and Doctor screen
+
+**Status:** ready-for-agent
+
+**Design:** "Backup (`toft-backup`)", "Settled when it was built (Task 17b)", "`TOFT_HOME`",
+"Screens", "Console QoL"
+
+**Port from:** debox plan Task 35. Nothing is built at debox 1291f13, and the old backup
+operations the design names as the reference are not at `dc3289409f21` (only a `[backup]`
+setting is there).
+
+## Acceptance criteria
+
+- [ ] The `toft-backup` plugin runs everything in main with `BackupConfig(dir="~/.toft-backups",
+      keep_last=10)`. The folder is an `OutsidePath`; one inside a git worktree is refused with
+      `PATH_IN_SOURCE_TREE` and a hint.
+- [ ] `backup.create(passphrase, dry_run=False)` copies the current level's folder: every
+      catalog through SQLite's backup API (safe while it is open) and its files, skipping
+      runtime scopes, the package store, temp scopes and `temp/`, but keeping each
+      `runtime.toml`. `dry_run=True` lists what it would copy and the size, and writes nothing.
+- [ ] The secrets come through a child `vault.export` without `path`, and the backup keeps the
+      encrypted bytes it returns. The passphrase is a secret param, asked hidden and twice in a
+      terminal; neither it nor the bytes reach a run, log or report.
+- [ ] `backup.list` shows each backup with its level, when it was made and its size, newest
+      first, with `--json`.
+- [ ] `backup.restore(name, passphrase, dry_run=False)` copies the catalogs back (the vault's
+      and the artifacts' included, so each profile and its artifact keep their ids), then
+      passes the export's bytes and the passphrase to a new child-only vault operation. It
+      puts each entry's secret back under its id when an active profile has that id, and
+      reports the entries with no such profile and the profiles left without a secret.
+      `vault.import` is not used.
+- [ ] `backup.restore(..., dry_run=True)` reports what it would restore and writes nothing; a
+      wrong passphrase is `EXPORT_NOT_DECRYPTED` and restores nothing.
+- [ ] A round trip passes: create a backup, change a catalog and delete a secret, restore, and
+      the level is as it was, with its secrets back.
+- [ ] `backup.prune(dry_run=False)` keeps the newest `keep_last` backups and deletes the rest;
+      `dry_run=True` lists what it would delete.
+- [ ] Screen 33 lists the backups and creates, restores (a dry run first, then a confirm) and
+      prunes them, each a recorded run; the passphrase is typed in the form and never shown
+      again or stored.
+- [ ] Matches the approved mockup (ticket 45).
+- [ ] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).

@@ -1,0 +1,51 @@
+# 95: Promote
+
+**What to build:** The owner copies something they wrote in a tenant (a document or design, a
+saved query, a saved pipeline, a preset, or a project's tracked source files) up to personal,
+after a scan for the employer's details. Promote is a dry run by default, listing what would
+be copied and every finding; the copy needs `confirm=True`, happens only when no finding is
+open, and leaves no trace of the tenant. The `tenants` module owns it through a
+`TenantGateway`, and screen 31 is its console page.
+
+**Blocked by:** 13 Artifacts, 37 The connected project template, 51 Documents, 68 Re-run and
+presets, 72 The query plugin and the Queries screen, 82 Pipeline: the catalog, 94 Tenant settings
+and the Tenants screen
+
+**Status:** ready-for-agent
+
+**Design:** "Promote", "Personal, tenant and global", "Tenants", "Tests", "Screens", "Console
+QoL"
+
+**Port from:** Nothing: new in toft.
+
+## Acceptance criteria
+
+- [ ] Only what the owner wrote qualifies: documents (designs included), saved queries, saved
+      pipelines, presets and a project's tracked source files. Promoting a lake table, a file
+      in a scope, a project's `inputs/` or `outputs/`, or a run is refused, with a hint naming
+      what qualifies.
+- [ ] The scan reads the text of everything to be promoted for the tenant's word list,
+      credentials (key and token shapes, `password=`, connection strings), email addresses, IP
+      addresses and hostnames; each finding names what it is in, the line and what matched,
+      and a credential finding names its kind, never the value.
+- [ ] `promote(items)` is a dry run by default, in a terminal and in the console: it lists
+      what would be copied and every finding, and copies nothing.
+- [ ] With `confirm=True` it copies only when no finding is open; while one is, nothing is
+      copied and the hint says to edit the copy or drop it.
+- [ ] The copy is made through personal's own operations, with new ids, no link to a tenant
+      artifact and no tenant name: a test searches personal's catalogs, files and run history
+      afterwards for the tenant's name and ids, and finds none.
+- [ ] A project's tracked source files reach personal without their git history, as a fresh
+      repository with one commit.
+- [ ] The tenant's run history records the promote; personal's records only that the copies
+      were created.
+- [ ] The session gives the `tenants` module a `TenantGateway` that dispatches one operation
+      in another level's session, recorded in both; any other module that uses it is refused
+      with `GATEWAY_OWNED`, and the gateway reads no catalog itself.
+- [ ] A credential planted in a document is found by the scan and appears in no result, run
+      or log.
+- [ ] Screen 31 picks what to promote, shows the dry run's list and findings, edits a copy or
+      drops it and scans again, and offers Confirm only once no finding is open; loading the
+      screen records no run.
+- [ ] Matches the approved mockup (ticket 93).
+- [ ] The tenants README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).

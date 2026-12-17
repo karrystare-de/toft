@@ -455,7 +455,7 @@ TOFT_HOME/
 ### The repository *(call)*
 
 ```
-src/toft/              main package `toft`: core, runtime, contracts, cli, api, session,
+src/toft/              main package `toft`: core, dispatch, contracts, cli, api, session,
                         console (the console's server), the worker, and the managing
                         modules
 plugins/<name>/         one folder per plugin, package `toft-<name>`, import name
@@ -579,7 +579,9 @@ toft code a module or plugin may import.
   leads out, and another tenant's folder (`PATH_OUTSIDE_SCOPE`). *(call:)*
   - **Outside paths** are a second type, `OutsidePath`, taken only by the operations that
     bring files in or send them out: `storage.copy_in`'s source, `files.fetch_*(outside=)`,
-    `vault.export` / `vault.import` and backup's `dir`. The checker holds that list.
+    `vault.export` / `vault.import`, backup's `dir`, a file added to the knowledge base or
+    captured (`docs`), `.ics` import (`schedule`) and an SQLite profile's database file
+    (`db`) *(owner)*. The checker holds that list.
   - **`ScopedPath` stays in main.** It is not a contract type: a ticket still carries the real
     paths storage resolved, as today, so no contract changes. `FileSource` and `FileTarget`
     keep their `scope`, `dir` and `name` params; what changes is that storage returns a
@@ -725,7 +727,8 @@ A plugin's light part (everything outside `types/`) imports with only `toft` ins
     read-only personal session beside the tenant's, say).
   - **A personal session reads no tenant.**
 - **Global:** the view across personal and every tenant, for what is useful to see together.
-  It is read-only and shows metadata only: never a name or any content of a tenant. Global has
+  It is read-only and shows metadata only: each tenant appears by its own name, but never the name or content of anything inside it
+  *(owner)*. Global has
   no knowledge base and no graph, only counts per level.
 
 ### Promote
@@ -740,7 +743,8 @@ Promote copies something the owner wrote from a tenant to personal.
   - credentials (key and token shapes, `password=` and connection strings), email addresses,
     IP addresses and hostnames.
 
-  Each finding names the item, the line and what matched. The owner edits the copy or drops
+  Each finding names the item, the line and what matched; a credential finding names only
+  its kind (a key, a token, a password), never the text *(owner)*. The owner edits the copy or drops
   the item; nothing is copied while a finding is open.
 - **The owner confirms.** `promote(items, dry_run=True)` is the default in a terminal and in
   the console: it lists what would be copied and every finding. The copy needs
@@ -826,7 +830,8 @@ to one tenant, an environment, and the jobs it started.
   notebook, say), and `toft.init("@last")` takes the tenant's most recent one. A plain
   `toft.init()` with nothing to resume opens a fresh session.
 - **Expiry.** A session expires after 12 hours without a call *(owner)*; a running job keeps
-  it alive. An expired session can't be resumed. The next `toft.init()`, the console or
+  it alive. An expired session can't be resumed (`SESSION_EXPIRED` *(owner)*, hint: `toft.init()`
+  opens a fresh one). The next `toft.init()`, the console or
   Doctor finishes it the same way.
 - **Jobs outlive the kernel that started them *(owner)*.** A worker writes its result
   envelope into the job's temp scope as well as to its channel, and runs apart from the
@@ -940,7 +945,7 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   keeps an outside file's own name: nothing is written into a scope from there.
 - `write_file` (bytes, or a staged file; see "`storage.write_file`"; `dry_run=True` checks
   the target and writes nothing). An Arrow table is written by `files.write`, which replaced
-  `storage.write_parquet` (the old name says so: `MOVED_OPERATIONS`);
+  `storage.write_parquet` in debox;
 - `write_files` (hidden, for modules: many staged files in one call; see
   "`storage.write_files`");
 - `path` (resolve for reading; `write=True` only for the owner), `search`;
@@ -1128,8 +1133,7 @@ after it.
     executor's next step, never in the middle of a call. A session dropped without `close()`
     leaves its temp scopes to the next session's sweep.
   - The sweep also removes what no row owns: a folder in `temp/scopes/` without a row (a row
-    is written before its folder and deleted after it) and the `temp/inline/` folder of
-    earlier versions. A link there is removed as a link, never followed.
+    is written before its folder and deleted after it). A link there is removed as a link, never followed.
   - The executor asks storage for a call's temp scope, as it asks storage for everything else.
     A crashed session's leftovers go at the next session's sweep.
 - **Windows.** A value file that is still memory-mapped can't be deleted. A failed discard
@@ -1336,7 +1340,9 @@ plugin's light part, and goes through the normal gates.
 - **Planner errors.** Each one has a hint that says how to fix it:
   - `NOT_EXECUTOR`: a module other than the executor's called `dispatch_for`;
   - `EXECUTOR_EXISTS`: a second module tried to provide the executor;
-  - `NOT_A_RUNTIME_OPERATION`: `child` was given an operation that runs in main;
+  - `NOT_A_RUNTIME_OPERATION`: `child` was given an operation that runs only in main.
+    Dataset's lake reads and writes run in main and are also marked runnable as a job's
+    planned children (ADR 0004), so `child` accepts them *(owner)*;
   - `PLAN_WRITE_IN_DRY_RUN`: `ask` was given `write=True` in a dry run or explain;
   - `ASK_NOT_READ_ONLY`: `ask` was given an operation whose safety tier is not S0. The hint
     says to plan it with `defer`. (`profile` fetches `vault.secret` itself, whatever its
@@ -1495,7 +1501,7 @@ its `env_test` logs (see "Settled when it was built (Task 16a)").
 A runtime is stale when it was built from another checkout (`source` in `runtime.toml`) or
 when one of its plugins' `pyproject.toml` has another SHA-256 than `plugin_hashes` records (its
 dependencies may have changed). `envdef.drift` is the one check: `env_doctor` reports it (with
-the toft and plugin versions the self-test finds), `env_remove` rebuilds a stale runtime
+the toft and plugin versions the doctor run finds), `env_remove` rebuilds a stale runtime
 instead of changing it in place, and `env_test` refuses one. A stale runtime is rebuilt or
 synced before its next use.
 
@@ -1552,7 +1558,7 @@ and is not redacted.
 - **Start.** `storage.env_spawn` starts it with a clean environment: the `ENV_ALLOW` system
   variables, `TEMP`/`TMP`/`TMPDIR` set to the ticket's temp scope, and no `TOFT_*`.
 - **The channel** (`toft.dispatch.channel`). Main and the worker exchange length-prefixed
-  frames on the worker's stdin and stdout: `DBX`, one kind byte (`T` ticket, `Q` request, `B`
+  frames on the worker's stdin and stdout: `TFT`, one kind byte (`T` ticket, `Q` request, `B`
   batch, `R` result), the payload's length (4 bytes, big-endian, at most 64 MiB), then the
   contract's JSON. A larger payload is refused both ways, when it is written and when it is
   read (`FRAME_TOO_LARGE`). The worker checks its result before it sends it: one over the
@@ -1589,7 +1595,7 @@ and is not redacted.
   refusal comes back as a failed result for that ticket, so main learns why. Only a stream
   that never carries a whole ticket ends without one: exit 2, the reason on stderr, and
   `RUNTIME_CRASHED` in main.
-- **`--self-test`** imports toft, every installed plugin (a `toft-<name>` distribution that
+- **`--doctor`** imports toft, every installed plugin (a `toft-<name>` distribution that
   needs toft) and the packages they need that are installed here, and prints a JSON object
   (`toft`, `python`, `packages`: name to version, `failed`: name to the error's type). The
   JSON goes to the saved stdout, as a call's result does: what an import prints goes to
@@ -2218,7 +2224,7 @@ Maintenance operations, list size, recent runs, completion.
   `busy_wait_s`. The dry run locks nothing and lists runtimes and wheels in one table (`kind`,
   `name`, `reason`, `bytes`; a wheel's reason says its age); its store part counts the
   runtimes it would remove as gone.
-- **doctor NAME and test** hold a use lock, as a call does, so no change runs while the self-test or
+- **doctor NAME and test** hold a use lock, as a call does, so no change runs while the doctor run or
   the tests use the runtime. They read the row again under the lock: a runtime removed between
   the first read and the lock is `RUNTIME_NOT_FOUND` with close names, not storage's error, and
   the lock folder the lock made again is deleted at once (`locks.remove`; not making it at all
@@ -2360,9 +2366,8 @@ Maintenance operations, list size, recent runs, completion.
 What follows from it *(call)*:
 - **`storage.write_parquet` moved to `files.write`.** Turning Arrow into a Parquet file is
   processing. Storage keeps `storage.write_file`, which takes bytes or a staged file. The
-  move came with the files plugin (Task 24a): the old name is gone, and the Dispatcher, the
-  CLI and the facade all answer it with "storage.write_parquet moved: use files.write"
-  (`MOVED_OPERATIONS` in `dispatch/dispatcher.py`, read before close names).
+  move came with the files plugin (Task 24a). toft never has the old name, so nothing
+  answers it.
 - **Kits never pick paths.** toft gives a kit its input and output paths, and storage moves
   the outputs into place.
 
@@ -2948,7 +2953,7 @@ person using it.
   `echo` extra (empty) is the feature a profile on the `echo` platform plans (`echo[echo]`).
   `echo.secret` on a profile without a secret is `NO_SECRET` (hint `toft vault edit NAME
   --secret -`).
-- **The export envelope** (`vault/portable.py`): `DBXVAULT` | version 1 | scrypt log2 N, r, p
+- **The export envelope** (`vault/portable.py`): `TFTVAULT` | version 1 | scrypt log2 N, r, p
   (a byte each) | salt (16) | nonce (12) | AES-256-GCM ciphertext and its 16-byte tag. scrypt
   is `hashlib`'s, N = 2^17, r = 8, p = 1, with `maxmem` set from them (128·r·(N+p+2)); the
   passphrase is NFC-normalized and UTF-8 encoded. The whole 40-byte header is the AEAD's
@@ -3076,7 +3081,8 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
 - **Lake reads and writes *(owner, ADR 0004)*.** `fetch_*` and `write` run in main when
   called from main: a notebook reads a lake table into Arrow and saves Arrow back without a
   worker start. deltalake is installed in main for this, and only dataset imports it. In a
-  runtime they are a job's step (see "In a runtime"). This changes what was built.
+  runtime they are a job's step (see "In a runtime"). This changes what was built. `show`
+  and `history` run in main the same way, so the Lakes screen starts no job *(owner)*.
 - `tables(lake=None)`: the lakes' folders that hold a Delta log (`storage.list(kind=lake)`,
   `storage.path`), joined with their `lake_table` artifacts.
 - `annotate(table, note)`: a note kept with the table, shown by `dataset.show`.
@@ -3909,8 +3915,8 @@ Excel and XML came with Task 23b (below).
 
 Excel and XML, each behind its feature: `sources.FEATURES` maps `xlsx` to `excel` and `xml`
 to `xml`, and the read plans `files[excel]` or `files[xml]` (from `format`, the extension or
-the pattern's files), so main never installs openpyxl and a runtime installs what the call
-plans. openpyxl and defusedxml are imported in `types/excel/` and `types/xml/` only, where
+the pattern's files), so a runtime installs what the call plans. (Changed by this design:
+main also installs openpyxl, for `files.write`.) openpyxl and defusedxml are imported in `types/excel/` and `types/xml/` only, where
 they are used. Every XML parse, a workbook's included, goes through defusedxml: a document
 that declares entities or refers to an outside one is `XML_UNSAFE`, never expanded or
 fetched. Shared by the readers in `reading.py`: `chunks`, `column_names`, `INT64`,
@@ -4080,11 +4086,8 @@ fetched. Shared by the readers in `reading.py`: `chunks`, `column_names`, `INT64
   - A CSV is typed from all of its values, so its preview reads the whole file.
 - **The CLI splits `DIR/NAME`** for any params with `scope`, `dir` and `name` (G21), so
   `toft files show raw 2026/a.csv` works.
-- **`storage.write_parquet` is gone.** `MOVED_OPERATIONS = {"storage.write_parquet":
-  "files.write"}` (`dispatch/dispatcher.py`, with `moved_hint`) is read before close names by
-  the Dispatcher's `UNKNOWN_OPERATION`, the facade's `__getattr__` and the CLI's invalid
-  choice, so each says "storage.write_parquet moved: use files.write (s.files.write(table,
-  ...))". With one writer left, storage's `_Write` base folded into `WriteFile`.
+- **No `storage.write_parquet`.** toft never has it, so there is no moved-name answer
+  (debox's `MOVED_OPERATIONS`). Storage has one writer, `WriteFile`.
 
 #### Settled in the final review (PR 7a1)
 
@@ -5018,6 +5021,9 @@ can, otherwise in their own runtime.
   Storage screen (screen 33). Its terminal is off (`ServerApp.terminals_enabled=False`), because a
   terminal in main could install packages and break what toft fixed. The console's Notebooks
   screen embeds it, with the jobs sidebar beside it.
+- **Embedding *(owner)*.** The console starts JupyterLab with a token of its own and serves it
+  through the console's address, so the console's token and Host and Origin validation
+  cover it; only the console may frame it (`frame-ancestors`).
 - **VS Code.** `notebook.open --vscode` (and a console button) opens the tenant's `notebooks`
   scope in VS Code, with main's Python as the kernel and the tenant set. Both editors work on
   the same notebook files.
@@ -5218,7 +5224,7 @@ looked at for a while (by `updated_at`), so the knowledge base stays tidy.
 
 - **A task** has a title, a status (`open`, `in_progress`, `waiting`, `done`, `dropped`), a due
   date, a priority, a repeat rule, one level of subtasks, links, a level and a description. A
-  daily to-do is a task due today: there is one kind of task.
+  task for today is a task due today: there is one kind of task.
 - **An initiative** is a piece of work with a goal (a migration, a report series): a goal,
   status, dates and level. Its page gathers the tasks, documents, designs, projects, lake
   tables and runs linked to it. No milestones, timelines or risk registers in v1. "Project"
@@ -5368,6 +5374,41 @@ was built (Task 21b)").
   "Import boundary").
 - **CI runs the full suite on every PR**, the end-to-end job included. Locally, run only the
   affected tests (`-m "not integration and not e2e"`); `pytest -m e2e` runs on its own.
+
+## Settled while writing the tickets *(owner, 2026-12-17)*
+
+Writing the tickets raised these questions; the owner accepted each answer.
+
+- **Trash and artifacts.** Trashing a document (or any artifact's item) sets the artifact's
+  status to `trashed`: it is hidden, its links stay, and restoring brings it back. When the
+  30 days end, `docs.gc` (run by Doctor and at console start) deletes the document and its
+  artifact; its outgoing links go with it and incoming ones become broken links.
+- **`[[name]]` resolution.** A name is looked up among documents first, then among every other
+  type. When two artifacts of different types share it, the editor offers both and writes the
+  chosen one as `[[type:name]]`. A mention stores the target's id, so renaming the target
+  never breaks it; the text shows the new name the next time the document is opened.
+- **Repeat rules** use the iCalendar `RRULE` subset: daily, weekly on given days, monthly on a
+  day of the month, yearly, each with an optional end. Completing a repeating task creates the
+  next one; the done one stays done.
+- **Statuses.** An initiative is `active`, `paused`, `done` or `dropped`. A decision record is
+  `proposed`, `accepted`, `superseded` or `rejected`.
+- **The review queue.** "Open questions" means a document whose "Open questions" section has
+  an unticked item. "Not looked at for a while" means not opened or changed for
+  `DocsConfig.stale_after_days` (90).
+- **The weekly review.** An open item is a task not `done` or `dropped`, or an unsorted inbox
+  item. It is planned when it has a due date or a schedule entry, or is waiting on a date the
+  owner sets; it is dropped by `dropped` (a task) or by deleting it (an inbox item). Each
+  finished review is kept as a document of kind `review`.
+- **Starting a project from a design** is `docs.start_project`, which child-dispatches
+  `storage.create`, `artifacts.link`, `work` task adds and `storage.context` under one run.
+  The kind defaults from the template (system, data pipeline, API: `component`; data model:
+  `library`; decision record: the owner picks), and the owner can change it.
+- **`.ics` import** parses with `icalendar`, a pure-Python library in the `schedule` plugin's
+  dependencies (not a driver).
+- **Runs** keep debox's `runs.gc` and `runs.doctor`; `gc` also prunes run logs older than
+  `keep_log_days`.
+- **Use here** is its own ticket: copying a personal query, pipeline, preset, template or kit
+  into a tenant, linked `derived_from` the original.
 
 ## Build order *(owner)*
 

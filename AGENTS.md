@@ -20,10 +20,28 @@ request in the conversation conflicts with it, ask, then do what the person says
 - Read the code you will touch and its tests before you change it. Copy the closest existing
   example (a handler, an adapter, a tool) instead of inventing a new shape.
 
+## Agent skills
+
+### Issue tracker
+
+Tickets are markdown files in the repository, one per ticket, next to the plan that indexes
+them. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`,
+`wontfix`), kept in each ticket's `Status` line. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/domain.md`.
+
 ## Architecture rules (never break these)
 
 - **Every call goes through a handler and the Dispatcher** (CLI, console, notebooks, scripts,
-  sessions). Only unit tests may drive a handler or internals directly.
+  sessions). Only unit tests may drive a handler or internals directly. The one exception is
+  the direct pipeline functions, which only shape data the caller already holds (the
+  design's goal 24).
 - **Handlers have a lifecycle.** Subclass `toft.dispatch.Handler`, give it a stable
   `<module>.<operation>` name, a `params_cls`, a `safety_tier`, a `module` and `runs_in`
   (`"main"` by default; `"runtime"` for anything that touches a driver or a remote system;
@@ -160,7 +178,7 @@ QoL as a finding.**
 
 - Every package area and every toolkit folder has a README for the person using it.
 - Update the README, the help text and the design or plan in the same PR as the behaviour
-  change. Mark a ticket done in the plan when it lands.
+  change. When a ticket lands, set its `Status: done` and tick the criteria it met.
 - New features beyond the design: a spec in `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`
   and tickets in the plan before code.
 - Plain English, short sentences, concrete examples and commands that really run.
@@ -226,7 +244,7 @@ QoL as a finding.**
 
 - Behaviour matches the design; every rule in this file holds.
 - New and changed code has tests; the checks below pass locally and in CI.
-- Docs, help text, generated READMEs and the plan's ticket status are updated.
+- Docs, help text, generated READMEs and the ticket's status and criteria are updated.
 - The review-and-fix loop found nothing on its last pass.
 
 ## Checks

@@ -1,0 +1,60 @@
+# 21: File sources and targets
+
+**What to build:** Every module that reads or writes a file names it the same way: a scope, a
+folder inside it and a file name (`FileSource`), or a target scope, folder and name with an
+`if_exists` rule (`FileTarget`), with one frozen option block per format. The planner gains the
+helpers that turn them into grants: a folder grant for a download's writes, a staged copy of an
+outside file, and a `dataset.write` child for `fetch_all(to=)`. Storage resolves every file to a
+scoped path, so no handler builds an OS path from a param.
+
+**Blocked by:** 10 Scopes and scoped paths, 12 Files in scopes, 18 Grants, stand-ins, effects and
+the inline executor
+
+**Status:** ready-for-agent
+
+**Design:** "Files: scope, folder and name", "Reading a file (`FileSource`)", "Writing files
+(`FileTarget`)", "Format options", "The download verb", "Shared params and planning (no
+copies)", "`toft.core`" (`toft.core.paths.ScopedPath`)
+
+**Port from:** debox plan Task 7, with the plan-time fix carried in Task 8; debox
+`src/debox/dispatch/files.py`, `src/debox/dispatch/planner.py` (`stage`, `fetch_targets`,
+`download_targets`) and the CLI's `DIR/NAME` split, with `tests/unit/dispatch/test_files.py`, at
+1291f13.
+
+## Acceptance criteria
+
+- [ ] `FileSource` takes `scope`, `dir=""`, `name` (a file or a pattern), `outside`, `format`,
+  `columns`, the `csv`, `excel`, `json` and `xml` blocks and `add_file_column`. It needs `scope`
+  and `name`, or `outside`, else `INVALID_PARAMS`; the format comes from `format` or the
+  extension, and an option block for another format is `INVALID_PARAMS`.
+- [ ] `FileTarget` takes `to_scope`, `to_dir=""`, `to_name`, `if_exists` (`fail`, `overwrite`,
+  `skip`) and `dry_run`. The option classes have the design's defaults (`XmlOptions.records`
+  required, `ParquetOptions(compression="zstd")`), and a list given for a tuple field comes back
+  as the same tuple from the CLI and across a ticket.
+- [ ] `to_dir` fills `{date}`, `{time}` and `{run_id}` from the plan, and `to_name` also fills
+  `{name}`, `{stem}` and `{ext}` at run time; an unknown placeholder is `INVALID_PARAMS` listing
+  the valid ones. A `{date}` folder planned just before midnight is the one written after it, and
+  filling a name outside a planned call is `NOT_PLANNED`.
+- [ ] A name from outside keeps its last segment and has the characters Windows forbids
+  replaced (`../../etc/passwd` gives `passwd`, `a:b.csv` gives `a_b.csv`); an empty, reserved
+  (`CON.txt`) or too long name is `INVALID_NAME`.
+- [ ] `planner.download_targets` asks `storage.show` for `to_scope` (`SCOPE_NOT_FOUND`, hint
+  `toft storage create`) and defers one `storage.write_file` folder grant under the filled
+  `to_dir`, with the source's classification so storage's own gate rules on it in main. A
+  `to_dir` no grant can match is `INVALID_PARAMS` (`..`, a backslash, a drive, a leading `/`),
+  one `safe_name` would change `INVALID_NAME`; a dry run defers nothing.
+- [ ] `planner.stage(path)` copies an outside file into the call's temp scope through
+  `storage.copy_in` before the call runs, and never in a dry run or explain; with no temp scope
+  it is `STAGE_WITHOUT_TEMP`, with no executor `NO_EXECUTOR`.
+- [ ] `planner.fetch_targets` turns `to=` into a planned `dataset.write` child carrying `mode`,
+  `keys`, `allow_classification` and the rows' level; with no `dataset.write` registered it is
+  `NEEDS_DATASET`.
+- [ ] Every call whose effects wrote files through storage gets `files` in its report, one row
+  per file: `source`, `to_scope`, `to_dir`, `to_name`, `size`, `sha256` and `action`.
+- [ ] Planning resolves each file through storage as a scoped path, so `OTHER_TENANT_PATH` and
+  the scope's own rules are refused while planning, before any runtime starts.
+- [ ] The CLI takes a file as one `dir/name` argument split at the last `/`
+  (`toft files fetch-all landing 2026/12/orders.csv`); the `json` block is `--json-opts`, and
+  registering any other param named like a global flag is `PARAM_NAME_RESERVED`.
+- [ ] The README and help text describe the file params, the name templates and the option
+  blocks, and the plan's ticket status is updated.
