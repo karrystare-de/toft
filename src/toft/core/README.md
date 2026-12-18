@@ -229,6 +229,10 @@ params = parse(FetchParams, {"table": "orders", "password": "pw"})
 print(sanitize(params)["password"])  # <redacted>
 ```
 
+A params object's `repr` shows the same: every params class gets it from `Params` (which
+`@dataclass` keeps), so `repr(params)` in a log, a traceback or a notebook never shows a
+secret.
+
 ### Text: `toft.core.redact`
 
 What a run writes down besides its params (its log, the messages of its errors, the text in

@@ -69,7 +69,21 @@ class Params:
     whose typo can't be undone), params_of (the field holds the params of the operation
     another field names), outside (an `OutsidePath` field's `Outside`: a folder or a file,
     written or only read) and rest (a positional list of the words an operation passes on to
-    a tool, kept as given: the CLI gives it every word after `--`, options too)."""
+    a tool, kept as given: the CLI gives it every word after `--`, options too).
+
+    A params object's repr is what run history keeps of it (`sanitize`): a secret is never
+    shown, in a log, a traceback or a notebook."""
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        # before @dataclass runs on the subclass: it keeps a __repr__ the class already has
+        if "__repr__" not in cls.__dict__:
+            cls.__repr__ = Params.__repr__  # type: ignore[method-assign]
+
+    def __repr__(self) -> str:
+        kept = sanitize(self)
+        shown = ", ".join(f"{f.name}={kept[f.name]!r}" for f in dataclasses.fields(self) if f.repr)
+        return f"{type(self).__qualname__}({shown})"
 
 
 @dataclass(frozen=True, kw_only=True)
