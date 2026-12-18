@@ -15,6 +15,8 @@ import pytest
 from toft.contracts import (
     BatchMessage,
     BatchRequest,
+    Call,
+    Effect,
     ExecutionResult,
     RuntimeResult,
     Status,
@@ -22,7 +24,13 @@ from toft.contracts import (
 )
 from toft.core.errors import HandlerError
 from toft.dispatch import channel as channel_module
-from toft.dispatch.channel import WorkerChannel, read_frame, worker_argv, write_frame
+from toft.dispatch.channel import (
+    WorkerChannel,
+    read_frame,
+    result_payload,
+    worker_argv,
+    write_frame,
+)
 
 CRASH_HINT = "toft runtimes doctor NAME, then toft runtimes reset NAME"
 
@@ -585,3 +593,51 @@ def test_channel_repr_shows_no_ticket():
     channel = WorkerChannel(FakeProcess())
     channel.send_ticket(ticket())
     assert "hi" not in repr(channel) and "T1" in repr(channel)
+
+
+# -- the result the worker sends ---------------------------------------------------------------
+
+
+def big_result(effects: tuple[Effect, ...] = ()) -> RuntimeResult:
+    outcome = ExecutionResult(
+        run_id="R1", operation="echo.say", status=Status.SUCCESS, report={"text": "x" * 3000}
+    )
+    return RuntimeResult(
+        ticket_id="T1",
+        outcome=outcome,
+        value_file="v.arrow",
+        child_runs=({"run_id": "C1", "report": {"text": "y" * 500}},),
+        effects=effects,
+    )
+
+
+def test_a_result_that_fits_is_sent_as_it_is():
+    result = big_result()
+    assert result_payload(result) == result.to_bytes()
+
+
+def test_a_result_over_the_frame_limit_goes_back_failed_with_its_effects(monkeypatch):
+    effects = (Effect(Call("echo", "artifacts.register", {"type": "echo", "name": "r1"})),)
+    monkeypatch.setattr(channel_module, "MAX_FRAME", 2000)
+    payload = result_payload(big_result(effects))
+    assert len(payload) <= 2000
+    sent = RuntimeResult.from_bytes(payload)
+    assert sent.ticket_id == "T1" and sent.outcome.status is Status.FAILED
+    (error,) = sent.outcome.errors
+    assert error.code == "FRAME_TOO_LARGE" and error.hint
+    assert (sent.outcome.run_id, sent.outcome.operation) == ("R1", "echo.say")
+    assert sent.outcome.report == {}  # the report, value and child runs are dropped
+    assert sent.value_file is None and sent.child_runs == ()
+    assert sent.effects == effects  # main still applies what the call asked of it
+
+
+def test_effects_are_dropped_only_when_even_they_do_not_fit(monkeypatch):
+    effects = (Effect(Call("echo", "artifacts.register", {"name": "z" * 3000})),)
+    monkeypatch.setattr(channel_module, "MAX_FRAME", 2000)
+    payload = result_payload(big_result(effects))
+    assert len(payload) <= 2000
+    sent = RuntimeResult.from_bytes(payload)
+    (error,) = sent.outcome.errors
+    assert error.code == "FRAME_TOO_LARGE"
+    assert "1 effect" in error.message and "dropped" in error.message  # said, never silent
+    assert sent.effects == () and sent.child_runs == ()

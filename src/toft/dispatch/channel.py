@@ -28,13 +28,14 @@ it may still be running. Main's ends of the pipes close once nothing reads them
 
 A payload over `MAX_FRAME` is refused both ways, when it is written and when it is read
 (FRAME_TOO_LARGE; a read one is a corrupt length). The worker checks its result first
-(`check_frame_size`): one over the limit goes back as a failed result carrying that error
-instead.
+(`result_payload`): one over the limit goes back as a failed result carrying that error
+instead, with its effects unless even they are over it.
 """
 
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import os
 import struct
 import subprocess
@@ -42,7 +43,16 @@ import threading
 import time
 from typing import IO, Literal, Protocol
 
-from toft.contracts import BatchMessage, BatchRequest, Issue, RuntimeResult, Ticket
+from toft.contracts import (
+    BatchMessage,
+    BatchRequest,
+    Effect,
+    ExecutionResult,
+    Issue,
+    RuntimeResult,
+    Status,
+    Ticket,
+)
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.debug import debugging
 
@@ -357,6 +367,34 @@ def check_frame_size(size: int, kind: FrameKind = "result") -> None:
     if size > MAX_FRAME:
         hint = _TICKET_HINT if kind == "ticket" else _RESULT_HINT
         raise _too_large(size, f"a {kind} frame", hint)
+
+
+def result_payload(result: RuntimeResult) -> bytes:
+    """The payload of the worker's result frame. A result over the frame limit goes back
+    failed with FRAME_TOO_LARGE instead: without its report, value and child runs, and with
+    its effects (what main must still apply for the call) unless even they are over the
+    limit, which the error then says."""
+    payload = result.to_bytes()
+    try:
+        check_frame_size(len(payload))
+    except HandlerError as exc:
+        issue = Issue.from_error(exc)
+    else:
+        return payload
+    kept = _failed_payload(result, issue, result.effects)
+    if len(kept) <= MAX_FRAME:
+        return kept
+    lost = f"; the call's {len(result.effects)} effect(s) are over it too and were dropped"
+    return _failed_payload(result, dataclasses.replace(issue, message=issue.message + lost))
+
+
+def _failed_payload(result: RuntimeResult, issue: Issue, effects: tuple[Effect, ...] = ()) -> bytes:
+    """`result` failed with only `issue`: no report, value or child runs."""
+    outcome = result.outcome
+    failed = ExecutionResult(
+        run_id=outcome.run_id, operation=outcome.operation, status=Status.FAILED, errors=(issue,)
+    )
+    return RuntimeResult(ticket_id=result.ticket_id, outcome=failed, effects=effects).to_bytes()
 
 
 def _too_large(size: int, what: str, hint: str) -> HandlerError:
