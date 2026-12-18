@@ -114,6 +114,32 @@ def test_on_one_disk_a_move_is_a_rename(d, work, drop, monkeypatch):
     assert (work / "drop/raw/empty").is_dir() and not drop.exists()
 
 
+@pytest.mark.skipif(not hasattr(os, "getuid"), reason="only POSIX has file owners to keep")
+@pytest.mark.parametrize("source", ["a.csv", ""], ids=["file", "in-a-folder"])
+def test_on_one_disk_a_file_another_user_owns_is_copied_not_renamed(
+    d, work, drop, monkeypatch, source
+):
+    """A rename keeps a file's owner, who could change it inside TOFT_HOME later: a file
+    another user owns, alone or in a moved folder, is copied in (checked, the cap and the
+    prompt apply), then its original goes."""
+    theirs = os.path.realpath(drop / "a.csv")
+
+    def owner(path: os.PathLike[str] | str, found: os.stat_result) -> int:
+        return os.getuid() + 1 if os.path.realpath(path) == theirs else found.st_uid
+
+    def no_rename(source, dest):
+        raise AssertionError("a file another user owns is never renamed in")
+
+    monkeypatch.setattr(copying, "owner", owner)
+    monkeypatch.setattr(copying, "rename", no_rename)
+    report = ok(move(d, drop / source, dry_run=True))
+    assert report["would_prompt"] is False and report["bytes"] == (10 if source else 30)
+    report = ok(move(d, drop / source))
+    assert (report["files"], report["bytes"]) == ((1, 10) if source else (2, 30))
+    copied = work / ("a.csv" if source else "drop/a.csv")
+    assert copied.read_bytes() == b"a" * 10 and not (drop / "a.csv").exists()
+
+
 def test_a_dry_run_moves_nothing(d, work, drop):
     report = ok(move(d, drop, dry_run=True))
     assert (report["files"], report["bytes"], report["would_prompt"]) == (2, 30, False)

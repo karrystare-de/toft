@@ -231,6 +231,7 @@ class Listing:
     folders: list[str] = field(default_factory=list)
     stamps: dict[str, Stamp] = field(default_factory=dict)
     skipped_links: list[str] = field(default_factory=list)
+    theirs: bool = False  # a file another user owns: a move copies it, never renames it
 
 
 def listing(src: Source, rel: str, *, move: bool) -> Listing:
@@ -242,8 +243,10 @@ def listing(src: Source, rel: str, *, move: bool) -> Listing:
     opened by the name listed."""
     out = Listing()
     if not src.folder:
-        found = os.stat(src.root.os_path_to_read())
+        real = src.root.os_path_to_read()
+        found = os.stat(real)
         out.files.append(Entry("", src.root, found.st_size))
+        out.theirs = another_users(real, found)
         return out
     _walk(src, src.root, "", rel, out, move)
     return out
@@ -281,8 +284,21 @@ def _walk(src: Source, folder: Guarded, here: str, rel: str, out: Listing, move:
             path.os_path_to_read()  # a file another name shares is HARD_LINKED_FILE now
             found = entry.stat(follow_symlinks=False)
             out.files.append(Entry(inner, path, found.st_size))
+            out.theirs = out.theirs or another_users(entry.path, found)
         else:
             raise not_a_file(_named(src.label, inner))
+
+
+def owner(path: os.PathLike[str] | str, found: os.stat_result) -> int:
+    """The user who owns the file at `path`, as `found` says (a seam: a test can't make
+    another user's file without root, so it fakes this)."""
+    return found.st_uid
+
+
+def another_users(path: os.PathLike[str] | str, found: os.stat_result) -> bool:
+    """Whether another user owns the file at `path` (POSIX only): a rename keeps its owner,
+    who could change it inside TOFT_HOME later, so a move copies it instead."""
+    return hasattr(os, "getuid") and owner(path, found) != os.getuid()
 
 
 def _link(path: Guarded, inner: str, out: Listing) -> None:
@@ -859,7 +875,7 @@ class CopyIn(StorageHandler):
             report["skipped_links"] = found.skipped_links
         if override:
             report["classification_override"] = override
-        renames = move and bool(taken.files) and same_disk(src, dest.path)
+        renames = move and bool(taken.files) and not taken.theirs and same_disk(src, dest.path)
         copies = bool(taken.files) and not renames
         if copies:
             refuse_too_large(src, total, config)
@@ -969,7 +985,7 @@ def what_goes(
             files = [e for e in files if e not in kept]
         if src.folder:
             check_merge(dest.path, files)
-    return Listing(files, found.folders if move else []), kept
+    return Listing(files, found.folders if move else [], theirs=found.theirs), kept
 
 
 def planned(src: Source, dest: Target, taken: Listing, total: int, mode: Mode) -> dict[str, Any]:
