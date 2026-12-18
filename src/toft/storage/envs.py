@@ -31,7 +31,7 @@ from toft.core.checkout import feature_text, split_feature
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.packages import normal, plain_packages
-from toft.core.paths import path_too_long
+from toft.core.paths import TEMP, path_too_long
 from toft.core.redact import redact
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
@@ -660,7 +660,7 @@ class EnvOps:
         with StorageCatalog.for_tenant(holder) as cat:
             row = cat.temp(temp_scope)
             if row is None:
-                raise _no_temp_scope(cat, temp_scope)
+                raise _no_temp_scope(cat, temp_scope, holder)
         temp.check_use(row, caller, self.session)
         place = temp_folders.folder(holder, temp_folders.SCOPES, row.name)
         if place is None:
@@ -741,9 +741,19 @@ def _delete(holder: ScopedPath, name: str, scope: str) -> None:
         ) from None
 
 
-def _no_temp_scope(cat: StorageCatalog, name: str) -> HandlerError:
-    """No temp scope `name`: gone (its row too: a sweep), or a name that is no temp scope."""
+def _no_temp_scope(cat: StorageCatalog, name: str, holder: TenantContext) -> HandlerError:
+    """No temp scope `name` here: another tenant's, gone (its row too: a sweep), or a name
+    that is no temp scope."""
     if temp_folders.NAME.fullmatch(name) and cat.scope(name) is None:
+        if _another_tenants(holder, name):
+            return HandlerError(
+                ErrorCategory.PERMISSION,
+                "OTHER_TENANT_TEMP_SCOPE",
+                f"temp scope {name} is not one of tenant {holder.name}'s, so the runtime's "
+                "Python can't start in it",
+                "A call's runtime starts in a temp scope of the session's own tenant: make it "
+                "with storage.temp_create in this session.",
+            )
         return _temp_gone(name, None)
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
@@ -751,6 +761,17 @@ def _no_temp_scope(cat: StorageCatalog, name: str) -> HandlerError:
         f"{temp_folders.shown(name)} is not a temp scope",
         "env_spawn runs a call in the temp scope made for it with storage.temp_create.",
     )
+
+
+def _another_tenants(holder: TenantContext, name: str) -> bool:
+    """Whether another tenant's temp folder holds a temp scope `name` (only whether: nothing
+    of it is read)."""
+    tenants = Path(holder.root).parent
+    try:
+        others = [t for t in tenants.iterdir() if t.name != holder.name]
+    except OSError:
+        return False
+    return any((t / TEMP / temp_folders.SCOPES / name).is_dir() for t in others)
 
 
 def _temp_gone(name: str, scope: str | None) -> HandlerError:

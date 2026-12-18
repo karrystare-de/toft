@@ -843,7 +843,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `ENV_CONFLICT`, `PACKAGES_UNAVAILABLE`, `HASH_MISMATCH`, `UV_FAILED` | Features that can't be installed together; packages the store lacks and the index can't give (the hint names `toft runtimes download` and the proxy and index variables uv reads); a download that does not match its hash (none is kept), or a wheel in the store that changed after it was checked (nothing is installed); any other uv failure. |
 | `RESOURCE_BUSY`, `RESET_FAILED` | `env_reset` could not delete a file in the runtime: one held open (close the session using it, then reset again), or another reason. |
 | `RUNTIME_NOT_BUILT`, `RUNTIME_STALE`, `DOCTOR_FAILED`, `TESTS_FAILED` | A runtime with no `.venv` yet; one that no longer matches the checkout; a worker doctor that gave no answer; a plugin's tests that failed (the hint says where their output is). |
-| `TEMP_SCOPE_GONE`, `NOT_A_TEMP_SCOPE`, `SPAWN_FAILED` | `env_spawn`'s temp scope is gone (run the call again) or is no temp scope; the runtime's Python can't start. |
+| `TEMP_SCOPE_GONE`, `NOT_A_TEMP_SCOPE`, `OTHER_TENANT_TEMP_SCOPE`, `SPAWN_FAILED` | `env_spawn`'s temp scope is gone (run the call again), is no temp scope, or is another tenant's; the runtime's Python can't start. |
 | `LAKE_READ_ONLY` | A write inside a lake by anyone but the dataset module. |
 | `ALIAS_TAKEN`, `INVALID_ALIAS`, `NOT_A_LAKE` | A lake's alias is taken, invalid, or given to another kind. |
 | `LAKE_FOLDER_NOT_EMPTY` | A lake created where files already are. |

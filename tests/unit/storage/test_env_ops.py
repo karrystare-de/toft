@@ -1389,6 +1389,20 @@ def test_env_spawn_refuses_what_is_no_temp_scope_of_this_call(d, uv, main_python
     assert "dataset" in e.message
 
 
+def test_env_spawn_refuses_another_tenants_temp_scope(d, uv, home, runs, main_python):
+    make_envs(d)
+    ok(rt(d, "env_add", scope=DEV, features=["echo"]))
+    with Dispatcher(TenantContext.at(home, "beta"), {}, runs) as beta:
+        for spec in (STORAGE, passing("runtimes")):
+            beta.register(spec)
+        theirs = ok(
+            as_(beta, "runtimes", "storage.temp_create", purpose="x", session=beta.session_id)
+        )
+        res = rt(d, "env_spawn", scope=DEV, argv=["-c", "pass"], temp=theirs["scope"])
+    e = err(res, "OTHER_TENANT_TEMP_SCOPE")
+    assert "acme" in e.message and "beta" not in e.message + e.hint
+
+
 def test_env_spawn_needs_a_python_that_starts(d, uv, root, monkeypatch):
     make_envs(d)
     temp = temp_scope(d)
