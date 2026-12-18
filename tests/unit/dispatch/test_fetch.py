@@ -576,7 +576,8 @@ def ticket_of(create, monkeypatch) -> Iterator[Any]:
     monkeypatch.setattr(Keeping, "tickets", [])
     create("t")
     runtimes = ModuleSpec("runtimes", ModuleConfig, (), executor=lambda c: Keeping(c))
-    specs = (*modules.MODULES, toft_echo.MODULE)
+    # toft's modules with this stand-in in place of its runtimes module
+    specs = (*(m for m in modules.MODULES if m.name != "runtimes"), toft_echo.MODULE)
     with Session("t", specs=(*specs, runtimes)) as s:
 
         def ticket(operation: str, **params: Any) -> tuple[Ticket, tuple[ModuleSpec, ...]]:

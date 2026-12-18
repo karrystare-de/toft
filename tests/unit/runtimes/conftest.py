@@ -1,4 +1,4 @@
-"""What the runtimes module's tests share: a fake storage module whose environment operations
+"""What the runtimes module's tests share: a fake storage module whose runtime operations
 record every call and keep each runtime's definition in memory, and a fake checkout with
 plugins and kits.
 

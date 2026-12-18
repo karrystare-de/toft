@@ -29,6 +29,8 @@ def _executor(context: HandlerContext) -> InlineExecutor:
 
 
 RUNTIMES = ModuleSpec("runtimes", ModuleConfig, (), executor=_executor)
+# toft's modules but its runtimes module, which the stand-in above replaces
+OTHERS = tuple(m for m in MANAGING if m.name != RUNTIMES.name)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -56,7 +58,7 @@ PROBE = ModuleSpec("probe", FetchConfig, Probe.verbs())
 @pytest.fixture(autouse=True)
 def echo(demo, monkeypatch, acme) -> None:
     """toft's modules, echo, the probe and an inline runtime: what these commands see."""
-    monkeypatch.setattr(modules, "MODULES", (*MANAGING, toft_echo.MODULE, PROBE, RUNTIMES))
+    monkeypatch.setattr(modules, "MODULES", (*OTHERS, toft_echo.MODULE, PROBE, RUNTIMES))
 
 
 def answers(monkeypatch, *typed: str) -> list[str]:
@@ -224,7 +226,11 @@ def test_ctrl_c_at_the_prompt_closes_the_cursor_as_closing_early_does(
 ):
     """The run is a success and its effects are applied: Ctrl-C there stops the paging, and
     the command's session closes the cursor on the way out."""
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, toft_echo.MODULE, RUNTIMES))
+    monkeypatch.setattr(
+        modules,
+        "MODULES",
+        (*(m for m in modules.MANAGING if m.name != RUNTIMES.name), toft_echo.MODULE, RUNTIMES),
+    )
 
     def interrupt(prompt: str = "") -> str:
         raise KeyboardInterrupt

@@ -1,6 +1,6 @@
 """The runtimes catalog (`catalogs/runtimes.sqlite`): one row per runtime, what it was made
 for and what it holds. The runtime's folder and its `runtime.toml` belong to storage; this row
-is the module's own record of it, read back from storage after every environment operation."""
+is the module's own record of it, read back from storage after every runtime operation."""
 
 from __future__ import annotations
 

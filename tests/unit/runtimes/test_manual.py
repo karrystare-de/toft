@@ -53,7 +53,7 @@ def test_create_makes_the_store_the_scope_the_row_and_the_artifact(d, storage):
     got = ok(res)
     assert got["name"] == "dev" and got["scope"] == DEV and got["status"] == "ready"
     assert got["features"] == ["db[oracle]"] and got["packages"] == []
-    # the store first, then the runtime's scope, its environment, and what it now holds
+    # the store first, then the runtime's scope, its install, and what it now holds
     assert storage.ops() == [
         "storage.show",
         "storage.create",

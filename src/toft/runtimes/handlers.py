@@ -2,9 +2,10 @@
 catalog, and runtimes made by hand (create, install, uninstall, list, show).
 
 The module never touches a runtime's folder, runs uv or starts a process: every change is one
-of storage's environment operations, dispatched as a child run (the scope `runtimes/<name>`,
-the package store `runtimes/store`). Its own record is a row in the runtimes catalog, which it
-reads back from storage (`storage.env_status`) after each change."""
+of storage's runtime operations (`storage.env_*`), dispatched as a child run (the scope
+`runtimes/<name>`, the package store `runtimes/store`). Its own record is a row in the
+runtimes catalog, which it reads back from storage (`storage.env_status`) after each
+change."""
 
 from __future__ import annotations
 
@@ -44,7 +45,7 @@ from toft.runtimes.names import (
 )
 from toft.runtimes.plugins import normalized, wanted
 
-# Storage refuses these before it changes a runtime's environment, so a runtime that was
+# Storage refuses these before it changes a runtime, so a runtime that was
 # ready stays ready; any other failure may have left it half-changed, so it is broken.
 KEEPS = frozenset(
     {"ENV_CONFLICT", "PACKAGES_UNAVAILABLE", "INVALID_PARAMS", "FEATURE_UNKNOWN", "NOT_IN_RUNTIME"}
@@ -151,7 +152,7 @@ class PluginsParams(Params):
 
 @dataclass(frozen=True)
 class Changed:
-    """What `change` did: the runtime's row now, the environment operation's report, the
+    """What `change` did: the runtime's row now, storage's operation's report, the
     warnings to pass on, and the runtime's artifact (None when it could not be registered)."""
 
     row: RuntimeRow
@@ -185,7 +186,7 @@ class RuntimeChanges:
         artifact_id: str | None = None,
         **params: Any,
     ) -> Changed:
-        """Run storage's environment operation `op` on runtime `row`, then read what the
+        """Run storage's runtime operation `op` on runtime `row`, then read what the
         runtime now holds (`storage.env_status`) into its row, and register its artifact
         when it has none (a create that failed before it could).
 

@@ -16,7 +16,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.shell import word
 from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
-from toft.runtimes.names import ARTIFACT_TYPE, shown, usable
+from toft.runtimes.names import ARTIFACT_TYPE, usable
 from toft.runtimes.plugins import Processors, plugin_catalog
 
 RUNTIME_ARG = {"help": "The runtime's name.", "positional": True, "complete": ARTIFACT_TYPE}
@@ -55,7 +55,7 @@ def not_found(cat: RuntimeCatalog, name: str) -> HandlerError:
     return HandlerError(
         ErrorCategory.NOT_FOUND,
         "RUNTIME_NOT_FOUND",
-        f"no runtime {shown(name)}",
+        f"no runtime is named {name!r}" if usable(name) else "no runtime has that name",
         (f"Did you mean {near[0]}? " if near else "")
         + f"Make it: {make}; see them all: toft runtimes list",
     )

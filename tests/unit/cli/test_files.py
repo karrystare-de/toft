@@ -38,6 +38,8 @@ def _executor(context: HandlerContext) -> InlineExecutor:
 
 
 RUNTIMES = ModuleSpec("runtimes", ModuleConfig, (), executor=_executor)
+# toft's modules but its runtimes module, which the stand-in above replaces
+OTHERS = tuple(m for m in MANAGING if m.name != RUNTIMES.name)
 
 
 class Given(FetchHandler):
@@ -69,7 +71,7 @@ FILES = ModuleSpec("files", FetchConfig, Given.verbs())
 def files(demo, monkeypatch, acme, run) -> None:
     """toft's modules (artifacts too: a scope is one), the files source and an inline
     runtime, and a scope `landing`."""
-    monkeypatch.setattr(modules, "MODULES", (*MANAGING, ARTIFACTS, FILES, RUNTIMES))
+    monkeypatch.setattr(modules, "MODULES", (*OTHERS, ARTIFACTS, FILES, RUNTIMES))
     assert run("storage", "create", "landing")[0] == 0
 
 
@@ -161,7 +163,7 @@ class Shout(Handler):
 
 def test_any_other_param_named_like_a_global_flag_is_param_name_reserved(run, monkeypatch):
     loud = ModuleSpec("loud", ModuleConfig, (Shout,))
-    monkeypatch.setattr(modules, "MODULES", (*MANAGING, ARTIFACTS, FILES, RUNTIMES, loud))
+    monkeypatch.setattr(modules, "MODULES", (*OTHERS, ARTIFACTS, FILES, RUNTIMES, loud))
     code, out, err = run("storage", "list", "--json")
     assert code != 0
     assert "PARAM_NAME_RESERVED" in out + err and "loud.shout" in out + err

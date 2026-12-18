@@ -59,9 +59,3 @@ def check_name(name: str) -> str:
 def scope_of(name: str) -> str:
     """Runtime `name`'s scope: `runtimes/NAME`."""
     return "/".join((RUNTIMES_FOLDER, name))
-
-
-def shown(name: str) -> str:
-    """`name` as a message may repeat it: quoted when it can name a runtime (so it holds
-    nothing but the rule's characters), else as `that name`."""
-    return repr(name) if usable(name) else "that name"

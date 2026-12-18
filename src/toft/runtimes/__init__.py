@@ -1,5 +1,5 @@
-"""The runtimes module: the environments runtime operations run in, kept in a catalog and made
-through storage's environment operations (see README.md)."""
+"""The runtimes module: the managed places jobs run in, kept in a catalog and made through
+storage's runtime operations (see README.md)."""
 
 from __future__ import annotations
 

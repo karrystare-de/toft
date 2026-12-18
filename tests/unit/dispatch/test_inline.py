@@ -817,7 +817,8 @@ class Tampering(InlineExecutor):
 def tampered(create, monkeypatch, marker) -> Iterator[Session]:
     monkeypatch.setattr(Tampering, "last", None)
     create("t")
-    specs = (*modules.MODULES, SINK, LABDB)
+    # toft's modules with the stand-in below in place of its runtimes module
+    specs = (*(m for m in modules.MODULES if m.name != "runtimes"), SINK, LABDB)
     runtimes = ModuleSpec("runtimes", ModuleConfig, (), executor=lambda c: Tampering(c))
     configs = {"vault": VaultConfig(secret_store=MemorySecrets())}
     with Session("t", configs=configs, specs=(*specs, runtimes)) as session:
