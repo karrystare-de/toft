@@ -172,7 +172,9 @@ link. In a copied folder, a link that leads to a file inside the folder is copie
 and every other link (a folder link, a junction, one that leads out) is left out and listed in
 `skipped_links`; `.git`, `.venv`, `node_modules` and `__pycache__` are left out too. Each
 name in the folder is tested as a write's (`INVALID_NAME`, named by its path under the
-target). Data from outside is `internal`; the level check, the gate and the names are those
+target), and so is one another program wrote decomposed (`cafe` and a combining accent):
+toft spells every name composed, so it would copy its composed twin twice or find nothing.
+Both are refused before anything is copied, and a dry run says the same. Data from outside is `internal`; the level check, the gate and the names are those
 of `write_file`, for every file.
 
 Everything is copied into a temp scope of the session first, then moved into place in one

@@ -28,10 +28,9 @@ from typing import Any, Literal
 from toft.contracts import Issue, Status
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.names import name_problem
 from toft.core.params import Params
 from toft.core.paths import held_open
-from toft.core.scoped_paths import Outside, OutsidePath, ScopedPath
+from toft.core.scoped_paths import Outside, OutsidePath, ScopedPath, unservable
 from toft.core.sizes import Progress, human_size
 from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext, Outcome, Request
@@ -220,7 +219,9 @@ def listing(src: Source, rel: str, *, move: bool) -> Listing:
     """Every file the copy takes, and for a move every folder too. A copy leaves out SKIP_DIRS
     and copies a link that leads to a file inside the source as that file; a move takes
     everything and refuses any link (MOVE_SOURCE_HAS_LINKS). Every name is tested as a write
-    of it under `rel` would be (INVALID_NAME), from the folder's own listing."""
+    of it under `rel` would be, from the folder's own listing, and one toft can't spell as
+    listed (`unservable`: written decomposed, or `a:b`) is INVALID_NAME too, so each entry is
+    opened by the name listed."""
     out = Listing()
     if not src.folder:
         found = os.stat(src.root.os_path_to_read())
@@ -241,7 +242,8 @@ def _walk(src: Source, folder: Guarded, here: str, rel: str, out: Listing, move:
         raise source_error(exc, _named(src.label, here)) or exc from exc
     for entry in entries:
         inner = f"{here}/{entry.name}" if here else entry.name
-        if (why := name_problem(entry.name)) is not None:
+        # a name toft would spell otherwise (decomposed) would copy its twin, or nothing
+        if (why := unservable(entry.name)) is not None:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
                 "INVALID_NAME",

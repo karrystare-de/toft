@@ -256,6 +256,29 @@ def test_a_name_in_a_copied_folder_is_tested_and_named_by_its_path(d, work, outs
     assert os.listdir(work) == []
 
 
+NFC, NFD = "caf\u00e9.csv", "cafe\u0301.csv"
+
+
+@pytest.mark.parametrize("mode", ["copy", "move"])
+@pytest.mark.parametrize("names", [(NFC, NFD), (NFD,)], ids=["twins", "alone"])
+def test_a_decomposed_name_in_a_copied_folder_is_refused_before_anything_is_copied(
+    d, work, tmp_path, mode, names
+):
+    """Another program may write a name decomposed (NFD), beside its composed twin or alone:
+    toft spells every name composed, so it would copy the twin twice or find nothing. It is
+    refused, named by its path, before anything is copied, and a dry run says the same."""
+    folder = tmp_path / "outside" / "twins"
+    folder.mkdir(parents=True)
+    for name in names:
+        (folder / name).write_bytes(name.encode())
+    if len(os.listdir(folder)) != len(names):
+        pytest.skip("this file system makes one name of both spellings")
+    for dry_run in (True, False):
+        e = err(copy(d, folder, path="in", mode=mode, dry_run=dry_run), "INVALID_NAME")
+        assert e.message.startswith(f"in/{NFD}: ") and "composed" in e.message
+    assert os.listdir(work) == [] and sorted(os.listdir(folder)) == sorted(names)
+
+
 def test_a_lake_a_modules_scope_and_a_runtime_are_refused(d, work, files, outside):
     ok(d.dispatch("storage.create", scope="erp", kind="lake"))
     err(copy(d, outside / "a.csv", scope="erp"), "LAKE_READ_ONLY")
