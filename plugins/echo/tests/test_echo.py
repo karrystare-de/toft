@@ -23,6 +23,9 @@ def test_echo_registers_and_every_operation_runs_in_a_runtime():
     handlers = {h.name: h for h in spec.handlers}
     assert sorted(handlers) == [
         "echo.ask_path",
+        "echo.fetch_all",
+        "echo.fetch_many",
+        "echo.fetch_one",
         "echo.nested",
         "echo.register",
         "echo.say",

@@ -1,0 +1,422 @@
+"""`Cursor`, what `<module>.fetch_many` returns, and the cursor's one run: through a session,
+with echo's `Rows` source run inline through the whole ticket path."""
+
+from __future__ import annotations
+
+import dataclasses
+import gc
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import time
+import weakref
+from collections.abc import Iterator
+from contextlib import closing
+from typing import Any
+
+import pyarrow as pa
+import pytest
+
+import toft_echo
+from toft.api import Cursor, OperationError
+from toft.contracts import Status
+from toft.core.params import Params
+from toft.core.tenant import toft_home
+from toft.dispatch import FetchConfig, FetchHandler, HandlerContext, ModuleSpec, Planner
+from toft.session import Session
+from toft.testing import inline_session
+
+
+@pytest.fixture
+def s() -> Iterator[Session]:
+    with inline_session(modules=(toft_echo.MODULE, TALLY)) as session:
+        yield session
+
+
+def runs(operation: str | None = None) -> list[dict[str, Any]]:
+    """The runs tenant `t` recorded, oldest first, read with sqlite3 itself."""
+    path = toft_home() / "tenants" / "t" / "catalogs" / "runs.sqlite"
+    with closing(sqlite3.connect(path)) as con:
+        con.row_factory = sqlite3.Row
+        rows = [dict(r) for r in con.execute("SELECT * FROM runs ORDER BY started_at, id")]
+    return [r for r in rows if operation is None or r["operation"] == operation]
+
+
+def run_of(run_id: str) -> dict[str, Any]:
+    (run,) = [r for r in runs() if r["id"] == run_id]
+    return run
+
+
+def stored(run_id: str) -> dict[str, Any]:
+    return json.loads(run_of(run_id)["result_json"])
+
+
+def ids(table: pa.Table) -> list[int]:
+    return table.column("id").to_pylist()
+
+
+def registered(run_id: str) -> list[dict[str, Any]]:
+    """The artifacts.register runs applied as effects of run `run_id`."""
+    return [r for r in runs("artifacts.register") if r["parent_run_id"] == run_id]
+
+
+# -- a source that Ctrl-C stops --------------------------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class TallyParams(Params):
+    n: int
+    stop_at: int = -1  # the batch where Ctrl-C comes
+    register: str = ""
+
+
+class Tally(FetchHandler):
+    """Rows one by one; Ctrl-C at batch `stop_at` (a fixture for an interrupted cursor)."""
+
+    module = "tally"
+    source_cls = TallyParams
+
+    @classmethod
+    def plan(cls, params: Any, planner: Planner) -> None:
+        if params.register:
+            planner.defer("artifacts.register", type="tally", name=params.register)
+        super().plan(params, planner)
+
+    def batches(self, params: TallyParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+        if params.register:
+            context.dispatch("artifacts.register", type="tally", name=params.register)
+        for i in range(params.n):
+            if i == params.stop_at:
+                raise KeyboardInterrupt
+            yield pa.RecordBatch.from_pydict({"id": [i]}, schema=pa.schema([("id", pa.int64())]))
+
+
+TALLY = ModuleSpec("tally", FetchConfig, Tally.verbs(), artifact_types=("tally",))
+
+
+# -- fetching ------------------------------------------------------------------------------------
+
+
+def test_fetch_many_returns_a_cursor_holding_the_first_batch(s):
+    cur = s.echo.fetch_many(n=25, size=10)
+    assert isinstance(cur, Cursor) and not cur.done and not cur.closed
+    assert ids(cur.to_arrow()) == list(range(10))
+    cur.close()
+
+
+def test_the_cursor_continues_with_fetch_many_fetch_one_and_fetch_all(s):
+    cur = s.echo.fetch_many(n=25, size=10)
+    assert ids(cur.fetch_many()) == list(range(10, 20))
+    assert ids(cur.fetch_one()) == [20]
+    assert ids(cur.fetch_many(2)) == [21, 22]
+    assert ids(cur.fetch_all()) == [23, 24]
+    assert cur.done
+    empty = cur.fetch_many()
+    assert empty.num_rows == 0 and empty.column_names == ["id", "name"]
+    assert cur.fetch_one().num_rows == 0 and cur.fetch_all().num_rows == 0
+
+
+def test_the_default_size_is_the_modules_fetch_size():
+    with inline_session(modules=(toft_echo.MODULE,), echo=FetchConfig(fetch_size=4)) as s:
+        cur = s.echo.fetch_many(n=25)
+        assert cur.to_arrow().num_rows == 4 and cur.fetch_many().num_rows == 4
+        cur.close()
+
+
+def test_after_close_fetches_raise_cursor_closed_and_closing_twice_does_nothing(s):
+    cur = s.echo.fetch_many(n=25, size=10)
+    cur.close()
+    cur.close()  # nothing
+    for fetch in (cur.fetch_many, cur.fetch_one, cur.fetch_all):
+        with pytest.raises(OperationError) as e:
+            fetch()
+        assert e.value.code == "CURSOR_CLOSED" and "echo.fetch_many" in e.value.hint
+    assert cur.closed and run_of(cur.run_id)["status"] == "success"
+
+
+def test_a_cursor_whose_first_batch_holds_every_row_is_done_at_once(s):
+    cur = s.echo.fetch_many(n=3, size=10)
+    assert cur.done and ids(cur.to_arrow()) == [0, 1, 2]
+    assert run_of(cur.run_id)["status"] == "success"  # its run finished with the call
+    cur.close()
+
+
+# -- one run -----------------------------------------------------------------------------------
+
+
+def test_a_cursor_is_one_run_running_while_open_and_finished_when_it_closes(s):
+    cur = s.echo.fetch_many(n=25, size=10)
+    assert run_of(cur.run_id)["status"] == "running"
+    cur.fetch_many()
+    cur.fetch_one()
+    assert [r["id"] for r in runs("echo.fetch_many")] == [cur.run_id]  # batches are no runs
+    assert run_of(cur.run_id)["finished_at"] is None
+    cur.close()
+    run = run_of(cur.run_id)
+    assert run["status"] == "success" and run["finished_at"] is not None
+    result = stored(cur.run_id)
+    assert result["metrics"] == {"rows": 21, "batches": 3}
+    assert result["report"] == {"opened": 1, "closed": 1, "yielded": 7}
+
+
+def test_running_out_finishes_the_run_with_every_row_and_batch(s):
+    cur = s.echo.fetch_many(n=25, size=10)
+    cur.fetch_all()
+    assert run_of(cur.run_id)["status"] == "success"
+    assert stored(cur.run_id)["metrics"] == {"rows": 25, "batches": 3}
+    cur.close()  # nothing left to close
+
+
+def test_a_cursors_effects_are_applied_when_it_closes_in_its_run(s):
+    cur = s.echo.fetch_many(n=25, size=10, register="orders")
+    assert registered(cur.run_id) == []  # deferred: nothing applied while it is open
+    cur.close()
+    (register,) = registered(cur.run_id)
+    assert register["status"] == "success" and register["caller"] == "echo"
+    (artifact,) = cur.result.artifacts
+    got = s.dispatch("artifacts.get", id=artifact).raise_for_error().report
+    assert (got["module"], got["name"]) == ("echo", "orders")
+
+
+def test_effects_are_applied_when_the_cursor_runs_out(s):
+    cur = s.echo.fetch_many(n=12, size=10, register="orders")
+    cur.fetch_many()
+    assert cur.done and len(registered(cur.run_id)) == 1
+
+
+# -- refusals ------------------------------------------------------------------------------------
+
+
+def test_a_step_of_an_id_with_no_open_cursor_is_cursor_not_found(s):
+    for res in (s.next_batch("01NOPE"), s.close_cursor("01NOPE")):
+        assert res.status is Status.FAILED
+        assert res.errors[0].code == "CURSOR_NOT_FOUND" and "fetch_many" in res.errors[0].hint
+    cur = s.echo.fetch_many(n=25, size=10)
+    cur.close()
+    assert s.next_batch(cur.run_id).errors[0].code == "CURSOR_NOT_FOUND"
+
+
+@pytest.mark.parametrize("size", [0, -3])
+def test_a_size_under_one_is_invalid_params_and_the_cursor_stays_open(s, size):
+    cur = s.echo.fetch_many(n=25, size=10)
+    with pytest.raises(OperationError) as e:
+        cur.fetch_many(size)
+    assert e.value.code == "INVALID_PARAMS" and "size=1" in e.value.hint
+    assert not cur.done and ids(cur.fetch_many()) == list(range(10, 20))
+    assert s.next_batch(cur.run_id, size).errors[0].code == "INVALID_PARAMS"
+    cur.close()
+    assert stored(cur.run_id)["metrics"]["rows"] == 20
+
+
+# -- a source that fails part way ----------------------------------------------------------------
+
+
+def test_a_source_failing_in_a_later_batch_ends_the_cursor_failed_with_its_effects(s):
+    cur = s.echo.fetch_many(n=25, size=3, batch=3, register="half", fault="fail", fault_at=2)
+    cur.fetch_many()
+    with pytest.raises(OperationError) as e:
+        cur.fetch_many()
+    assert e.value.code == "ECHO_SOURCE_FAILED" and cur.done
+    assert cur.fetch_many().num_rows == 0  # done: the columns, no rows
+    assert run_of(cur.run_id)["status"] == "failed"
+    assert len(registered(cur.run_id)) == 1  # the effects so far are applied
+    cur.close()
+
+
+def test_a_later_batch_cannot_call_what_the_plan_never_granted(s):
+    cur = s.echo.fetch_many(n=25, size=3, fault="sneak", fault_at=1)
+    with pytest.raises(OperationError) as e:
+        cur.fetch_many()
+    assert e.value.code == "NOT_GRANTED"
+    assert run_of(cur.run_id)["status"] == "failed" and runs("echo.say") == []
+
+
+def test_ctrl_c_in_a_batch_records_the_cursor_cancelled_and_drops_its_effects(s):
+    cur = s.tally.fetch_many(n=9, size=2, stop_at=3, register="never")
+    with pytest.raises(KeyboardInterrupt):
+        cur.fetch_many()
+    assert run_of(cur.run_id)["status"] == "cancelled"
+    assert registered(cur.run_id) == []
+    assert s.next_batch(cur.run_id).errors[0].code == "CURSOR_NOT_FOUND"
+    cur.close()  # it is gone: closing does nothing
+
+
+def test_a_with_block_closes_the_cursor_and_its_own_error_is_not_hidden(s):
+    with s.echo.fetch_many(n=25, size=10) as cur:
+        cur.fetch_one()
+    assert cur.closed and run_of(cur.run_id)["status"] == "success"
+    with pytest.raises(ZeroDivisionError), s.echo.fetch_many(n=25, size=10) as other:
+        1 / 0  # noqa: B018
+    assert other.closed and run_of(other.run_id)["status"] == "success"
+
+
+# -- dropped, or left open when the session ends ---------------------------------------------
+
+
+def test_a_dropped_cursor_closes_at_the_sessions_next_call_never_in_the_collector(s):
+    cur = s.echo.fetch_many(n=25, size=10, register="dropped")
+    run_id = cur.run_id
+    del cur
+    gc.collect()
+    assert run_of(run_id)["status"] == "running"  # the collector only queued it
+    s.dispatch("echo.say", text="next").raise_for_error()
+    assert run_of(run_id)["status"] == "success"
+    assert stored(run_id)["report"]["closed"] == 1  # its source was closed
+    assert len(registered(run_id)) == 1
+
+
+def test_a_dropped_cursor_closes_when_the_session_ends():
+    with inline_session(modules=(toft_echo.MODULE,)) as s:
+        run_id = s.echo.fetch_many(n=25, size=10).run_id
+        gc.collect()
+    assert run_of(run_id)["status"] == "success"
+
+
+def test_session_close_closes_every_open_cursor_and_finishes_their_runs():
+    with inline_session(modules=(toft_echo.MODULE,)) as s:
+        first = s.echo.fetch_many(n=25, size=10)
+        second = s.echo.fetch_many(n=25, size=5, register="kept")
+    for cur in (first, second):
+        assert run_of(cur.run_id)["status"] == "success"
+    assert len(registered(second.run_id)) == 1
+    first.close()  # the session closed it: nothing to do
+    with pytest.raises(OperationError) as e:
+        first.fetch_many()
+    assert e.value.code == "CURSOR_CLOSED"
+
+
+def test_a_cursor_released_and_closed_meanwhile_finishes_its_run_once(s):
+    cur = s.echo.fetch_many(n=25, size=10)
+    s.release_cursor(cur.run_id)
+    cur.close()  # the release closes it first: this close finds it gone
+    assert run_of(cur.run_id)["status"] == "success"
+    assert [r["status"] for r in runs("echo.fetch_many")] == ["success"]
+
+
+KERNEL = """
+import os, sys
+from pathlib import Path
+import toft_echo
+from toft.testing import inline_session
+
+s = inline_session(modules=(toft_echo.MODULE,))
+cur = s.echo.fetch_many(n=25, size=10)
+ready = Path(sys.argv[1])
+staged = ready.with_name(ready.name + ".part")
+staged.write_text(f"{s.token} {cur.run_id}", encoding="utf-8")
+os.replace(staged, ready)
+os._exit(9)  # the kernel is killed with the cursor open: nothing is closed or recorded
+"""
+
+
+def test_a_cursor_its_dead_process_left_open_ends_interrupted_with_its_session(tmp_path):
+    with inline_session(modules=(toft_echo.MODULE,)):  # the tenant, made once
+        pass
+    ready = tmp_path / "ready"
+    proc = subprocess.run(
+        [sys.executable, "-c", KERNEL, str(ready)],
+        env={**os.environ, "TOFT_HOME": str(toft_home())},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert proc.returncode == 9, proc.stderr
+    token, run_id = ready.read_text(encoding="utf-8").split()
+    assert run_of(run_id)["status"] == "running"
+    deadline = time.monotonic() + 30
+    with inline_session(modules=(toft_echo.MODULE,)) as s:
+        while True:  # its process is gone; its session's lock goes with it
+            finished = s.dispatch("sessions.finish", token=token)
+            if finished.ok or time.monotonic() > deadline:
+                break
+            time.sleep(0.1)
+        finished.raise_for_error()
+        shown = s.dispatch("runs.show", run_id=run_id).raise_for_error().report
+    assert shown["status"] == "interrupted"
+    assert stored(run_id)["errors"][0]["code"] == "INTERRUPTED"
+
+
+# -- in a notebook -----------------------------------------------------------------------------
+
+
+def test_a_fetch_returns_the_table_itself(s):
+    table = s.echo.fetch_all(n=3)
+    assert isinstance(table, pa.Table) and ids(table) == [0, 1, 2]
+    assert isinstance(s.echo.fetch_one(n=3), pa.Table)
+    assert isinstance(s.run("echo.fetch_all", n=2), pa.Table)
+
+
+def test_a_truncated_fetch_all_warns_and_returns_the_rows(s):
+    with pytest.warns(UserWarning, match="TRUNCATED"):
+        table = s.echo.fetch_all(n=9, max_rows=2)
+    assert table.num_rows == 2
+
+
+def test_the_facades_signatures_say_what_each_verb_returns(s):
+    import inspect
+
+    assert inspect.signature(s.echo.fetch_many).return_annotation is Cursor
+    assert inspect.signature(s.echo.fetch_all).return_annotation == "pyarrow.Table"
+    assert "size" in inspect.signature(s.echo.fetch_many).parameters
+
+
+def test_a_cursor_shows_its_state_and_rows_escaped(s):
+    cur = s.echo.fetch_many(n=60, size=55)
+    text = repr(cur)
+    assert text.startswith("echo.fetch_many cursor, open: 55 rows fetched in 1 batch")
+    assert "row 0" in text and "… 5 more rows" in text
+    page = cur._repr_html_()
+    assert page.startswith("<p>echo.fetch_many cursor, open") and "<table>" in page
+    assert "… 5 more rows" in page
+    cur.close()
+    assert "closed" in repr(cur)
+
+
+def test_html_escapes_every_value():
+    class Markup(FetchHandler):
+        module = "markup"
+
+        def batches(self, params: Params, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+            yield pa.RecordBatch.from_pydict({"<b>": ["<script>x</script>"], "n": [1]})
+            yield pa.RecordBatch.from_pydict({"<b>": ["y"], "n": [2]})
+
+    spec = ModuleSpec("markup", FetchConfig, Markup.verbs())
+    with inline_session(modules=(spec,)) as s:
+        cur = s.markup.fetch_many(size=1)
+        page = cur._repr_html_()
+        cur.close()
+    assert "<script>" not in page and "&lt;script&gt;" in page and "&lt;b&gt;" in page
+
+
+def test_to_pandas_without_pandas_is_not_installed(s, monkeypatch):
+    monkeypatch.setitem(sys.modules, "pandas", None)
+    cur = s.echo.fetch_many(n=5, size=2)
+    with pytest.raises(Exception) as e:
+        cur.to_pandas()
+    assert getattr(e.value, "code", None) == "NOT_INSTALLED"
+    cur.close()
+
+
+def test_a_cursor_opened_at_personal_steps_through_personals_dispatcher(s):
+    cur = s.personal.echo.fetch_many(n=25, size=10)
+    assert ids(cur.fetch_many()) == list(range(10, 20))
+    del cur
+    gc.collect()
+    s.dispatch("echo.say", text="next").raise_for_error()  # a call at the tenant's level
+    (run,) = runs("echo.fetch_many")
+    assert (run["level"], run["status"]) == ("personal", "success")
+
+
+def test_a_cursor_keeps_its_session_alive_until_it_is_dropped():
+    s = inline_session(modules=(toft_echo.MODULE,))
+    session = weakref.ref(s)
+    cur = s.echo.fetch_many(n=25, size=10)
+    del s
+    gc.collect()
+    assert ids(cur.fetch_many()) == list(range(10, 20))  # its session is still there
+    cur.close()
+    alive = session()
+    assert alive is not None
+    alive.close()

@@ -73,6 +73,21 @@ def _html_table(header: Sequence[str], body: Sequence[Sequence[Any]], more: int 
     return "\n".join(out)
 
 
+def pandas() -> Any:
+    """The pandas module; NOT_INSTALLED when it is not installed (toft never needs it)."""
+    try:
+        import pandas
+    except ImportError:
+        raise HandlerError(
+            ErrorCategory.UNSUPPORTED,
+            "NOT_INSTALLED",
+            "pandas is not installed",
+            "Use .to_arrow(), which needs nothing more, or install pandas beside toft: "
+            "uv pip install pandas",
+        ) from None
+    return pandas
+
+
 class _Table:
     """What both results turn into: Arrow and pandas, from their records."""
 
@@ -97,17 +112,7 @@ class _Table:
     def to_pandas(self) -> Any:
         """The records as a `pandas.DataFrame`; NOT_INSTALLED when pandas is not installed."""
         records = self._records()
-        try:
-            import pandas as pd
-        except ImportError:
-            raise HandlerError(
-                ErrorCategory.UNSUPPORTED,
-                "NOT_INSTALLED",
-                "pandas is not installed",
-                "Use .to_arrow(), which needs nothing more, or install pandas beside toft: "
-                "uv pip install pandas",
-            ) from None
-        return pd.DataFrame(records)
+        return pandas().DataFrame(records)
 
 
 class Item(_Table, Mapping[str, Any]):

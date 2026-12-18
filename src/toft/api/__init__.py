@@ -11,6 +11,7 @@ import sys
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
+from toft.api.cursor import Cursor, CursorSteps
 from toft.api.errors import OperationError, raise_or_warn
 from toft.api.rows import Item, Rows, cell, is_table, text_table, visible
 from toft.contracts import ExecutionResult
@@ -19,6 +20,8 @@ from toft.core.params import describe
 from toft.dispatch import OperationInfo
 
 __all__ = [
+    "Cursor",
+    "CursorSteps",
     "Facade",
     "Item",
     "OperationError",
@@ -29,6 +32,7 @@ __all__ = [
     "is_table",
     "method_name",
     "raise_or_warn",
+    "returned",
     "text_table",
     "visible",
     "wrap",
@@ -48,6 +52,19 @@ def wrap(
         ((key, only),) = result.report.items()
         return Rows(only, result, tables.get(key))
     return Item(result.report, result, tables)
+
+
+def returned(
+    result: ExecutionResult, info: OperationInfo | None, steps: CursorSteps
+) -> Item | Rows | Cursor | Any:
+    """What a facade returns for `result`: a fetch's table itself (`pyarrow.Table`), a
+    `Cursor` for a call that opens one (its steps go through `steps`), else the report as
+    `Item` or `Rows` (`wrap`)."""
+    if info is not None and info.opens_cursor:
+        return Cursor(steps, result)
+    if info is not None and info.returns_value:
+        return result.value
+    return wrap(result, info.tables if info is not None else None)
 
 
 def method_name(operation: str) -> str:
@@ -76,14 +93,14 @@ def command_groups(
     return groups
 
 
-def facade_method(info: OperationInfo, run: Run) -> Callable[..., Item | Rows]:
+def facade_method(info: OperationInfo, run: Run) -> Callable[..., Any]:
     """The method that runs `info`'s operation: `run(operation, **params)`. Its signature is
     the params' public fields, keyword-only, with their types and defaults; its docstring is
     the operation's help and each field's."""
     fields = describe(info.params_cls)
     operation = info.name
 
-    def method(**params: Any) -> Item | Rows:
+    def method(**params: Any) -> Any:
         return run(operation, **params)
 
     method.__name__ = method.__qualname__ = method_name(operation)
@@ -97,7 +114,7 @@ def facade_method(info: OperationInfo, run: Run) -> Callable[..., Item | Rows]:
             )
             for f in fields
         ],
-        return_annotation=Item | Rows,
+        return_annotation=_returns(info),
     )
     lines = [
         f"    {f.name}: {f.help or '-'}" + ("" if f.required else f" (default: {f.default!r})")
@@ -106,6 +123,15 @@ def facade_method(info: OperationInfo, run: Run) -> Callable[..., Item | Rows]:
     head = info.help or operation
     method.__doc__ = head + ("\n\nParameters:\n" + "\n".join(lines) if lines else "")
     return method
+
+
+def _returns(info: OperationInfo) -> Any:
+    """What a facade method's signature says it returns."""
+    if info.opens_cursor:
+        return Cursor
+    if info.returns_value:
+        return "pyarrow.Table"  # named, not imported: pyarrow loads with the first fetch
+    return Item | Rows
 
 
 class Facade:

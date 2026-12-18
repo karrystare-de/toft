@@ -1,0 +1,302 @@
+"""The fetch verbs (`toft.dispatch.fetch`) through a session: echo's `Rows` source gives
+`echo.fetch_one`, `fetch_many` and `fetch_all`, run inline through the whole ticket path."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import sqlite3
+from collections.abc import Iterator, Mapping
+from contextlib import closing
+from typing import Any
+
+import pyarrow as pa
+import pytest
+
+import toft_echo
+from toft.contracts import Status
+from toft.core.config import ModuleConfig
+from toft.core.errors import HandlerError
+from toft.core.params import Params, describe
+from toft.core.tenant import toft_home
+from toft.dispatch import (
+    Dispatcher,
+    FetchConfig,
+    FetchHandler,
+    Handler,
+    HandlerContext,
+    ModuleSpec,
+    NullRunStore,
+    Outcome,
+    Request,
+)
+from toft.session import Session
+from toft.testing import inline_session
+
+
+@pytest.fixture
+def s() -> Iterator[Session]:
+    with inline_session(modules=(toft_echo.MODULE,)) as session:
+        yield session
+
+
+def runs(operation: str | None = None) -> list[dict[str, Any]]:
+    """The runs tenant `t` recorded, oldest first, read with sqlite3 itself."""
+    path = toft_home() / "tenants" / "t" / "catalogs" / "runs.sqlite"
+    with closing(sqlite3.connect(path)) as con:
+        con.row_factory = sqlite3.Row
+        rows = [dict(r) for r in con.execute("SELECT * FROM runs ORDER BY started_at, id")]
+    return [r for r in rows if operation is None or r["operation"] == operation]
+
+
+def result_of(run: Mapping[str, Any]) -> dict[str, Any]:
+    return json.loads(run["result_json"])
+
+
+def ids(table: pa.Table) -> list[int]:
+    return table.column("id").to_pylist()
+
+
+# -- FetchConfig ---------------------------------------------------------------------------------
+
+
+def test_fetch_config_defaults_to_a_million_rows_and_batches_of_ten_thousand():
+    config = FetchConfig()
+    assert (config.max_rows, config.fetch_size) == (1_000_000, 10_000)
+    assert isinstance(config, ModuleConfig)
+
+
+@pytest.mark.parametrize("name", ["max_rows", "fetch_size"])
+def test_fetch_config_under_one_is_invalid_config_with_its_default(name):
+    with pytest.raises(HandlerError) as e:
+        FetchConfig(**{name: 0})
+    assert e.value.code == "INVALID_CONFIG" and name in e.value.message
+    assert e.value.hint and "1 or more" in e.value.hint
+
+
+# -- the verbs -----------------------------------------------------------------------------------
+
+
+def test_a_source_gives_three_runtime_operations_at_s0_that_return_a_value():
+    by_name = {h.name: h for h in toft_echo.MODULE.handlers}
+    for verb in ("fetch_one", "fetch_many", "fetch_all"):
+        h = by_name[f"echo.{verb}"]
+        assert (h.module, h.runs_in, h.safety_tier, h.returns_value) == (
+            "echo",
+            "runtime",
+            "S0",
+            True,
+        )
+        fields = {f.name: f for f in describe(h.params_cls)}
+        assert fields["allow_classification"].default is None
+        assert fields["n"].required  # the source's own params come first
+    assert by_name["echo.fetch_many"].opens_cursor
+    assert not by_name["echo.fetch_all"].opens_cursor
+    many = {f.name for f in describe(by_name["echo.fetch_many"].params_cls)}
+    every = {f.name for f in describe(by_name["echo.fetch_all"].params_cls)}
+    assert {"size"} <= many and {"max_rows", "to", "mode", "keys"} <= every
+
+
+def test_operation_info_says_which_operations_return_a_value_or_open_a_cursor():
+    d = Dispatcher(None, {}, NullRunStore())
+    d.register(toft_echo.MODULE)
+    info = {o.name: o for o in d.operations()}
+    assert info["echo.fetch_all"].returns_value and not info["echo.fetch_all"].opens_cursor
+    assert info["echo.fetch_many"].opens_cursor
+    assert not info["echo.say"].returns_value and not info["echo.say"].opens_cursor
+
+
+def test_fetch_all_returns_the_whole_result_as_a_table(s):
+    res = s.dispatch("echo.fetch_all", n=7)
+    assert res.status is Status.SUCCESS, res.errors
+    assert isinstance(res.value, pa.Table) and ids(res.value) == list(range(7))
+    assert res.value.column_names == ["id", "name"]
+    assert res.metrics["rows"] == 7
+    assert (res.report["opened"], res.report["closed"]) == (1, 1)
+
+
+def test_fetch_all_past_max_rows_is_partial_truncated_and_names_fetch_many_and_to(s):
+    res = s.dispatch("echo.fetch_all", n=10, max_rows=4)
+    assert res.status is Status.PARTIAL
+    assert ids(res.value) == [0, 1, 2, 3]
+    (warning,) = res.warnings
+    assert warning.code == "TRUNCATED" and "max_rows=4" in warning.message
+    assert "echo.fetch_many" in warning.hint and "to=" in warning.hint
+    assert res.report["closed"] == 1  # the source was cancelled
+
+
+def test_fetch_all_stops_at_the_modules_max_rows_when_the_call_names_none():
+    with inline_session(modules=(toft_echo.MODULE,), echo=FetchConfig(max_rows=5)) as s:
+        res = s.dispatch("echo.fetch_all", n=6)
+    assert res.status is Status.PARTIAL and res.value.num_rows == 5
+
+
+def test_fetch_all_exactly_at_max_rows_is_whole(s):
+    res = s.dispatch("echo.fetch_all", n=6, max_rows=6)
+    assert res.status is Status.SUCCESS and res.value.num_rows == 6
+
+
+def test_fetch_one_returns_the_first_row_and_closes_the_source(s):
+    res = s.dispatch("echo.fetch_one", n=50)
+    assert res.ok and res.value.to_pylist() == [{"id": 0, "name": "row 0"}]
+    assert (res.report["opened"], res.report["closed"], res.report["yielded"]) == (1, 1, 1)
+
+
+@pytest.mark.parametrize("verb", ["fetch_one", "fetch_all", "fetch_many"])
+def test_no_row_is_an_empty_table_that_keeps_its_columns(s, verb):
+    res = s.dispatch(f"echo.{verb}", n=0)
+    assert res.ok, res.errors
+    assert res.value.num_rows == 0 and res.value.column_names == ["id", "name"]
+    assert res.value.schema.field("id").type == pa.int64()
+
+
+def test_a_fetch_is_one_run_whose_history_keeps_rows_and_the_source_counts(s):
+    res = s.dispatch("echo.fetch_all", n=4)
+    (run,) = runs("echo.fetch_all")
+    assert (run["id"], run["status"]) == (res.run_id, "success")
+    stored = result_of(run)
+    assert stored["metrics"] == {"rows": 4}
+    assert stored["report"] == {"opened": 1, "closed": 1, "yielded": 2}
+    assert "value" not in stored  # the rows are never stored
+
+
+def test_a_source_error_fails_the_fetch_and_still_closes_the_source(s):
+    res = s.dispatch("echo.fetch_all", n=9, fault="fail", fault_at=1)
+    assert res.status is Status.FAILED and res.errors[0].code == "ECHO_SOURCE_FAILED"
+    assert res.report["closed"] == 1 and res.value is None
+
+
+def test_a_bug_in_the_source_names_its_type_only(s):
+    res = s.dispatch("echo.fetch_all", n=9, fault="bug", fault_at=0)
+    assert res.status is Status.FAILED
+    error = res.errors[0]
+    assert error.code == "UNEXPECTED_ERROR" and "RuntimeError" in error.message
+    assert "secret-value" not in json.dumps(res.to_dict())
+    assert "secret-value" not in json.dumps(runs("echo.fetch_all"))
+
+
+def test_a_source_that_fails_to_close_early_warns_source_not_closed_with_the_type(s):
+    res = s.dispatch("echo.fetch_one", n=9, fault="close")
+    assert res.ok and res.value.num_rows == 1
+    (warning,) = res.warnings
+    assert warning.code == "SOURCE_NOT_CLOSED" and "RuntimeError" in warning.message
+    assert "on purpose" not in warning.message
+
+
+@pytest.mark.parametrize(
+    ("params", "word"),
+    [
+        ({"max_rows": 0}, "max_rows"),
+        ({"mode": "merge"}, "mode"),
+        ({"keys": ("id",)}, "keys"),
+    ],
+)
+def test_fetch_all_params_that_cannot_hold_are_invalid_params(s, params, word):
+    res = s.dispatch("echo.fetch_all", n=3, **params)
+    assert res.errors[0].code == "INVALID_PARAMS" and word in res.errors[0].message
+    assert runs("echo.fetch_all")[0]["status"] == "failed"
+
+
+def test_fetch_all_to_a_lake_table_needs_the_dataset_plugin(s):
+    res = s.dispatch("echo.fetch_all", n=3, to="lake.orders")
+    error = res.errors[0]
+    assert error.code == "NEEDS_DATASET"
+    assert "echo.fetch_many" in error.hint and "without" in error.hint
+    res = s.dispatch("echo.fetch_all", n=3, to="lake.orders", max_rows=2)
+    assert res.errors[0].code == "INVALID_PARAMS" and "max_rows" in res.errors[0].message
+
+
+@pytest.mark.parametrize("size", [0, -1])
+def test_fetch_many_with_a_size_under_one_is_invalid_params(s, size):
+    res = s.dispatch("echo.fetch_many", n=3, size=size)
+    assert res.errors[0].code == "INVALID_PARAMS" and "size" in res.errors[0].message
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class VerbParams(Params):
+    verb: str
+
+
+class Reader(Handler):
+    """Read echo rows as a child, with one of the verbs."""
+
+    name = "reader.read"
+    module = "reader"
+    params_cls = VerbParams
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        res = self.context.dispatch(f"echo.{request.params.verb}", n=3)
+        return Outcome(report={"rows": res.value.num_rows})
+
+
+READER = ModuleSpec("reader", ModuleConfig, (Reader,))
+
+
+def test_a_child_call_cannot_open_a_cursor_but_can_fetch_all():
+    with inline_session(modules=(toft_echo.MODULE, READER)) as s:
+        assert s.dispatch("reader.read", verb="fetch_all").report["rows"] == 3
+        res = s.dispatch("reader.read", verb="fetch_many")
+    error = res.errors[0]
+    assert error.code == "CURSOR_IN_CHILD"
+    assert "echo.fetch_all" in error.hint and "echo.fetch_one" in error.hint
+    assert runs("echo.fetch_many") == []  # refused before it ran: no run
+
+
+# -- a module's own source ---------------------------------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class Clashing(Params):
+    size: int = 1
+
+
+class _Plain(FetchHandler):
+    module = "plain"
+
+    def batches(self, params: Params, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+        yield pa.RecordBatch.from_pydict({"x": [1]})
+
+
+def test_a_source_param_named_like_a_verbs_is_fetch_param_clash():
+    class Clash(_Plain):
+        source_cls = Clashing
+
+    with pytest.raises(HandlerError) as e:
+        Clash.verbs()
+    assert e.value.code == "FETCH_PARAM_CLASH" and "size" in e.value.message
+    assert "allow_classification" in e.value.hint
+
+
+def test_a_module_without_a_fetch_config_is_refused_with_how_to_fix_it():
+    plain = ModuleSpec("plain", ModuleConfig, _Plain.verbs())
+    with inline_session(modules=(plain,)) as s:
+        res = s.dispatch("plain.fetch_all")
+    assert res.errors[0].code == "NOT_A_FETCH_CONFIG" and "FetchConfig" in res.errors[0].hint
+
+
+def test_each_verbs_help_starts_with_what_it_does_then_the_sources():
+    class Documented(_Plain):
+        """Plain rows."""
+
+    one, many, every = Documented.verbs()
+    assert one.__doc__.startswith("Fetch the first row") and "Plain rows." in one.__doc__
+    assert many.__doc__.startswith("Open a cursor")
+    assert every.__doc__.startswith("Fetch every row")
+    assert (one.name, many.name, every.name) == (
+        "plain.fetch_one",
+        "plain.fetch_many",
+        "plain.fetch_all",
+    )
+
+
+def test_batches_with_another_schema_fail_the_call_as_schema_changed():
+    class Drifting(_Plain):
+        def batches(self, params: Params, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+            yield pa.RecordBatch.from_pydict({"x": [1]})
+            yield pa.RecordBatch.from_pydict({"y": ["a"]})
+
+    spec = ModuleSpec("plain", FetchConfig, Drifting.verbs())
+    with inline_session(modules=(spec,)) as s:
+        res = s.dispatch("plain.fetch_all")
+    assert res.errors[0].code == "SCHEMA_CHANGED"

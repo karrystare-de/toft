@@ -3,6 +3,13 @@
 One module provides it through `ModuleSpec.executor` (the `runtimes` module). The Dispatcher
 builds it once, on the first runtime call, from that module's context, hands it every
 runtime call as a `RuntimeCall`, and closes it with the Dispatcher.
+
+A call that opens a cursor (fetch_many) stays open where it runs: `execute` returns its first
+batch with `Outcome.cursor` set to the cursor's id (the call's run id), and the Dispatcher
+then asks for each next batch (`next_batch`) and for its close (`close_cursor`). The step
+that closes the cursor returns its final outcome, with `cursor` None; only that one carries
+the cursor's effects, applied by then. Where the cursor lives (this process, or a runtime's
+worker) is the executor's business: these three calls are all the Dispatcher sees.
 """
 
 from __future__ import annotations
@@ -12,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from toft.core.config import ModuleConfig
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.handler import Handler, Outcome, Request
 
 
@@ -29,9 +37,34 @@ class Executor(Protocol):
     """Runs the runtime operations of one Dispatcher, each in a runtime."""
 
     def execute(self, call: RuntimeCall) -> Outcome:
-        """Run the call in a runtime and return its outcome."""
+        """Run the call in a runtime and return its outcome; for a call that opens a cursor,
+        its first batch, with `Outcome.cursor` set while the cursor stays open."""
+        ...
+
+    def next_batch(self, cursor_id: str, size: int | None) -> Outcome:
+        """The next batch of an open cursor: up to `size` rows (None: the cursor's own size)
+        in `value`, `cursor` set while it stays open. The batch in which the source runs out
+        closes the cursor: its outcome is the cursor's final one. CURSOR_NOT_FOUND for an id
+        with no open cursor."""
+        ...
+
+    def close_cursor(self, cursor_id: str) -> Outcome:
+        """Close an open cursor: cancel its source and return its final outcome, its effects
+        applied. CURSOR_NOT_FOUND for an id with no open cursor."""
         ...
 
     def close(self) -> None:
-        """Release everything the executor holds (workers, temp space)."""
+        """Release everything the executor holds (workers, temp space, cursors still open,
+        whose effects are dropped: the Dispatcher closes its cursors first)."""
         ...
+
+
+def cursor_not_found(cursor_id: str) -> HandlerError:
+    """The refusal of a step on an id with no open cursor."""
+    return HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "CURSOR_NOT_FOUND",
+        f"no cursor {cursor_id} is open",
+        "A cursor closes when its rows run out, when it is closed, and when its session "
+        "ends: open a new one with <module>.fetch_many(...).",
+    )
