@@ -8,9 +8,14 @@ hook, which may name:
 - `feature(name)`: a feature the runtime must install (`db[oracle]`);
 - `profile(name)`: a profile's settings and secret, answered now, and its engine feature;
 - `ask(operation, **params)`: a main-side S0 read, run now and answered from the ticket;
-- `child(operation, **params)`: a runtime operation the job may run, planned too;
+- `child(operation, **params)`: a runtime operation the job may run, planned too (or a main
+  one marked `child_in_runtime`, which the runtime runs itself: ADR 0004);
 - `defer(operation, **params)`: a main-side write main runs once the job is done;
-- `use_runtime(name)`: the runtime the call must run in.
+- `use_runtime(name)`: the runtime the call must run in;
+- the file helpers (`toft.dispatch.files`): `resolve_source(params)`, a `FileSource`'s file
+  through storage; `stage(path)`, an outside file copied into the call's temp scope;
+  `download_targets(params, classification=...)`, a `FileTarget`'s folder grant; and
+  `fetch_targets(params)`, `fetch_all(to=)`'s `dataset.write` child.
 
 Each question runs through the Dispatcher now, as the plugin's own module, so owner checks
 see the plugin, not main, and run history records it. `Plan.ticket(...)` turns the result
@@ -32,7 +37,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
-import unicodedata
+import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -41,14 +46,18 @@ from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
 from toft.contracts import Answer, Call, DeferredGrant, Ticket
+from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
-from toft.core.names import WINDOWS_NAME_RULE, name_problem
 from toft.core.params import Params, parse
-from toft.core.scoped_paths import relative_parts
+from toft.core.scoped_paths import OutsidePath, scope_path
 from toft.core.tenant import tenant_required
+from toft.dispatch import files
 from toft.dispatch.connectors import platform_owners
+from toft.dispatch.executor import no_executor
+from toft.dispatch.fetch import LAKE_WRITE, LakeTarget, lake_write_params
 from toft.dispatch.handler import Handler, HandlerContext
+from toft.dispatch.values import temp_scope
 from toft.dispatch.wire import fields_to_json, to_json
 
 PROFILE = "profile"  # the `complete` metadata of a param that names a profile
@@ -331,7 +340,7 @@ class Planner:
             secret = None
             if not self.explain:  # the planner's own read: `ask` refuses it
                 _, parsed = self._parse(_Verb.ASK, SECRET_OPERATION, {"name": name})
-                secret = self._answer(SECRET_OPERATION, {"name": name}, parsed)
+                secret, _ = self._answer(SECRET_OPERATION, {"name": name}, parsed)
             self._state.profiles[name] = _Profile(resolved, secret)
             return resolved
         for operation, report in (
@@ -348,6 +357,11 @@ class Planner:
         report for the job, which gets it without asking main again. Returns the report as
         the job will see it (JSON values). A write is planned with `defer`, never asked, and a
         secret with `profile`."""
+        return self._ask(operation, params)[0]
+
+    def _ask(self, operation: str, params: dict[str, Any]) -> tuple[Mapping[str, Any], Any]:
+        """`ask`, returning the call's value too (storage.path's `ScopedPath`), which stays in
+        main."""
         if operation == SECRET_OPERATION:
             raise HandlerError(
                 ErrorCategory.PERMISSION,
@@ -378,12 +392,15 @@ class Planner:
             )
         return self._answer(operation, params, parsed)
 
-    def _answer(self, operation: str, params: dict[str, Any], parsed: Params) -> Mapping[str, Any]:
-        """Run `operation` now, as this module, and keep its report as an answer."""
+    def _answer(
+        self, operation: str, params: dict[str, Any], parsed: Params
+    ) -> tuple[Mapping[str, Any], Any]:
+        """Run `operation` now, as this module, and keep its report as an answer. Returns the
+        report and the call's value (storage.path's `ScopedPath`), which stays in main."""
         done = self._context.dispatch(operation, **params)
         report = to_json(done.report, f"the report of {operation}")
         self._keep(operation, parsed, report)
-        return report
+        return report, done.value
 
     def _keep(self, operation: str, parsed: Params, report: Mapping[str, Any]) -> None:
         """Keep `report` as this module's answer to `operation` with `parsed` params."""
@@ -393,8 +410,9 @@ class Planner:
         self._state.answers[call.key()] = Answer(call, report, secret=secret)
 
     def child(self, operation: str, /, **params: Any) -> None:
-        """The job may run the runtime operation `operation` itself, in the same runtime.
-        It is planned too (its features, profiles, questions and writes join this plan)."""
+        """The job may run the runtime operation `operation` itself, in the same runtime (or a
+        main one marked `child_in_runtime`: dataset's lake reads and writes, ADR 0004). It is
+        planned too (its features, profiles, questions and writes join this plan)."""
         cls, parsed = self._parse(_Verb.CHILD, operation, params)
         self._context.dispatcher.refuse_by_tenant(cls)
         call = call_of(self._context.module, operation, parsed)
@@ -429,7 +447,7 @@ class Planner:
                 f"params, or defer {FOLDER_WRITE} with path_under= for files named at run time.",
             )
         if path_under is not None:
-            _refuse_folder(path_under)
+            files.check_folder(path_under, "path_under")
         grant = DeferredGrant(call_of(self._context.module, operation, parsed), path_under, ids)
         if not self.dry_run:
             self._state.deferred.append(grant)
@@ -440,6 +458,142 @@ class Planner:
         made for `made_for` (the pipeline's id)."""
         self._state.runtime = name
         self._state.made_for = made_for
+
+    # -- files (toft.dispatch.files) -----------------------------------------------------
+
+    def resolve_source(self, params: files.FileSource) -> Mapping[str, Any] | None:
+        """Check a `FileSource` (`check()`) and resolve its file through storage now, as a
+        scoped path: `ask storage.path(scope, dir/name)`, or `storage.path(scope, dir)` for a
+        pattern, so the scope's rules refuse it before any runtime starts: SCOPE_NOT_FOUND,
+        and storage's PATH_OUTSIDE_SCOPE for a path that leaves the scope (a `..`, or a link
+        into another tenant). Returns storage's answer, which the job reads too; None for an
+        `outside` file, which `stage` copies in."""
+        params.check()
+        if params.outside is not None:
+            return None
+        assert params.scope is not None and params.name is not None  # check() saw to it
+        if params.is_pattern():  # each file is checked as it is read
+            return self.ask("storage.path", scope=params.scope, relative=params.dir)
+        relative = files.path_in_folder(params.dir, params.name)
+        report, path = self._ask("storage.path", {"scope": params.scope, "relative": relative})
+        path.refuse_hard_link()  # as reading it would, before any runtime starts
+        return report
+
+    def stage(self, path: OutsidePath) -> str:
+        """Copy the outside file `path` into the call's temp scope now (`storage.copy_in`, as
+        the executor's module, which made the scope), under `files.staged_name(path)`, its
+        name made safe: storage keeps Windows' name rule on every system. The job finds it
+        with `files.staged_file`. Returns its path in the temp scope. The Dispatcher checked
+        `path` when it bound it (TOFT_HOME, another tenant, links, hard links), and copy_in
+        checks it again; a file whose identity, size or change time differ after the copy
+        is SOURCE_CHANGED, so a torn copy is never read. OUTSIDE_NOT_A_FILE for a folder and
+        FILE_NOT_FOUND for no file, even in a dry run or explain, which copy nothing;
+        STAGE_WITHOUT_TEMP for a call with no temp scope and NO_EXECUTOR with no executor."""
+        if path.is_dir():
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "OUTSIDE_NOT_A_FILE",
+                "`outside` is a folder",
+                "Copy the folder in first (toft storage copy-in SCOPE FOLDER), then read its "
+                "files with a pattern (name='*.csv').",
+            )
+        if not path.is_file():
+            raise _outside_not_found(path.given)
+        name = files.staged_name(path)
+        if self.dry_run:
+            return name
+        if not self.temp_scope:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "STAGE_WITHOUT_TEMP",
+                "cannot stage the outside file: this call has no temp scope",
+                "A file outside toft is read in a runtime call's temp scope: plan the call "
+                "with dispatcher.planner_for(..., temp_scope=...), or copy the file into a "
+                "scope first (toft storage copy-in SCOPE FILE) and read it by scope and name.",
+            )
+        holder = self._context.dispatcher.executor_module()
+        if holder is None:
+            raise no_executor(None)
+        before = path.stat()
+        # the bound, absolute path, so a file named like SCOPE:PATH (raw:a.csv) is never read
+        # in a scope: copy_in takes that form, and `outside` never does
+        done = self._contexts(holder).dispatch(
+            "storage.copy_in",
+            scope=temp_scope(self.temp_scope, writable=False).scope,
+            source=path.absolute,
+            path=name,
+        )
+        if _changed(path, before, done.report.get("bytes")):
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "SOURCE_CHANGED",
+                "`outside` changed while it was copied in, so the copy is not read",
+                "Something wrote to the file, or replaced it, while toft copied it; run the "
+                "call again once it is finished. The file itself is untouched.",
+            )
+        return str(done.report["path"])
+
+    def download_targets(
+        self, params: files.DownloadTarget, *, classification: Classification
+    ) -> str:
+        """Check `to_name` is a plain name (`files.check_name_template`: the caller's own name
+        is refused, never rewritten), `to_dir` a folder a grant can match (`check_folder`),
+        `to_scope` there (`ask storage.show`: SCOPE_NOT_FOUND, hinted with `toft storage
+        create`) and `to_dir` inside it now (`ask storage.path`: PATH_OUTSIDE_SCOPE for a
+        folder already linked out of it). Then grant the job one `storage.write_file` per file
+        anywhere under `to_dir`, filled with the plan's run id and time: a folder grant with
+        the source's `classification` and the call's `allow_classification`, so storage's own
+        gate rules on the level in main. Returns the filled folder (`files.planned_dir` gives
+        the job the same). A dry run (`params.dry_run`, or the planner's) grants nothing."""
+        when = {"run_id": self.run_id, "now": self.planned_at}
+        to_dir = files.fill_dir_template(params.to_dir, **when)
+        if params.to_name is not None:
+            files.check_name_template(params.to_name, **when)
+        files.check_folder(to_dir, "to_dir")
+        try:
+            self.ask("storage.show", scope=params.to_scope)
+        except HandlerError as exc:
+            if exc.code != "SCOPE_NOT_FOUND":
+                raise
+            more = f"To make it: toft storage create {params.to_scope}"
+            raise HandlerError(
+                exc.category, exc.code, exc.message, f"{exc.hint or ''} {more}".strip()
+            ) from None
+        # where the folder is now: one already linked out of the scope (into another
+        # tenant's) is storage's PATH_OUTSIDE_SCOPE before anything is granted
+        self.ask("storage.path", scope=params.to_scope, relative=to_dir)
+        if not params.dry_run:  # the planner's own dry run grants nothing either
+            self.defer(
+                FOLDER_WRITE,
+                path_under=to_dir,
+                scope=params.to_scope,
+                path=to_dir,
+                if_exists=params.if_exists,
+                classification=classification,
+                allow_classification=params.allow_classification,
+            )
+        return to_dir
+
+    def fetch_targets(
+        self, params: LakeTarget, *, classification: Classification | None = None
+    ) -> None:
+        """Plan `fetch_all(to=...)`'s write: a `dataset.write` child the job runs (a main
+        operation a runtime runs as a planned child, ADR 0004), carrying `to`, `mode`, `keys`,
+        `allow_classification` and the rows' level (`classification`, None when the plan
+        knows none), whose own plan checks the table. Nothing without `to`; NEEDS_DATASET
+        when no installed plugin provides `dataset.write`."""
+        if params.to is None:
+            return
+        if not any(o.name == LAKE_WRITE for o in self._context.dispatcher.operations()):
+            raise HandlerError(
+                ErrorCategory.UNSUPPORTED,
+                "NEEDS_DATASET",
+                "`to` writes the rows to a lake table, which needs the dataset plugin",
+                f"No installed plugin provides {LAKE_WRITE}, so no lake table can be written "
+                f"here. Call {self.module}.fetch_all without `to` (and `mode`, `keys`) to get "
+                "the rows back as a table.",
+            )
+        self.child(LAKE_WRITE, **lake_write_params(params, classification))
 
     # -- checks -------------------------------------------------------------------------
 
@@ -477,9 +631,33 @@ class Planner:
         """The handler and parsed params of a call the plan declares through `verb`, parsed
         as a child of this module would be, once the operation runs where `verb` needs it."""
         cls = self._handler(operation)
-        if cls.runs_in != verb.runs_in:
+        if cls.runs_in != verb.runs_in and not (verb is _Verb.CHILD and cls.child_in_runtime):
             raise _runs_elsewhere(verb, operation)
         return cls, parse(cls.params_cls, raw, caller=self._context.module)
+
+
+def _changed(path: OutsidePath, before: os.stat_result, copied: Any) -> bool:
+    """Whether the file `path` is not the one read when its copy began: another file (its
+    identity), or another size or change time; or the copy holds another size."""
+    try:
+        after = path.stat()
+    except OSError:  # gone, or moved away
+        return True
+
+    def stamp(found: os.stat_result) -> tuple[int, int, int, int]:
+        return found.st_dev, found.st_ino, found.st_size, found.st_mtime_ns
+
+    return stamp(after) != stamp(before) or copied != before.st_size
+
+
+def _outside_not_found(given: str) -> HandlerError:
+    """FILE_NOT_FOUND for an outside file. One written like SCOPE:PATH is a scope's file,
+    which `outside` never reads: the hint says how to read it."""
+    if scope_path(given) is not None:
+        hint = "A file in a scope is read by scope and name: toft files fetch-all SCOPE DIR/NAME."
+    else:
+        hint = "Give the path of a file outside toft, e.g. C:/data/a.csv or /data/a.csv."
+    return HandlerError(ErrorCategory.NOT_FOUND, "FILE_NOT_FOUND", "`outside` names no file", hint)
 
 
 def _runs_elsewhere(verb: _Verb, operation: str) -> HandlerError:
@@ -499,47 +677,3 @@ def _runs_elsewhere(verb: _Verb, operation: str) -> HandlerError:
         f"{operation} runs in a runtime, so `{verb}` can never be granted it",
         f"Use `planner.child({operation!r}, ...)` to let the job run it itself.",
     )
-
-
-def _refuse_folder(folder: Any) -> None:
-    """Refuse a folder grant (`path_under`) that no file could ever match, read by storage's
-    own rule (`relative_parts`, which the grant matches files by): INVALID_PARAMS for a
-    folder outside a scope (a drive, a root, a `..`), INVALID_NAME for a name Windows would
-    refuse or change (`name_problem`): folder names are never rewritten silently. Neither
-    error holds the folder: a name is named by its place."""
-    example = "e.g. path_under='orders/2026'"
-    if not isinstance(folder, str):
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "INVALID_PARAMS",
-            f"path_under is not text ({type(folder).__name__})",
-            f"Give the folder as text with `/` between names, {example}.",
-        )
-    try:
-        relative_parts(folder)
-    except HandlerError as exc:
-        if exc.code == "INVALID_NAME":  # storage's own error, should no place be found
-            raise (_folder_name(folder, example) or exc) from None
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "INVALID_PARAMS",
-            "path_under is not a folder inside a scope, so no file could match the grant",
-            "Use a relative folder with `/` between names: no `..`, no drive or leading `/`, "
-            f"{example}.",
-        ) from None
-
-
-def _folder_name(folder: str, example: str) -> HandlerError | None:
-    """The INVALID_NAME of the first name in `folder` storage refuses, by its place among the
-    names storage reads (`/` or `\\` between them, `.` and empty ones dropped)."""
-    names = [n for n in folder.replace("\\", "/").split("/") if n not in ("", ".")]
-    for place, name in enumerate(names, start=1):
-        why = name_problem(unicodedata.normalize("NFC", name))
-        if why is not None:
-            return HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "INVALID_NAME",
-                f"folder name {place} in path_under {why}",
-                f"Rename the folder: {WINDOWS_NAME_RULE}; {example}.",
-            )
-    return None

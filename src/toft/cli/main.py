@@ -53,6 +53,7 @@ from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import FieldInfo, describe, list_type, pairs_type
 from toft.dispatch import OperationInfo, Returns, cancelled_run, failed_result
+from toft.dispatch.files import split_dir_name
 from toft.session import operations
 
 PREFIX = "p_"  # argparse dest of a field, so fields never clash with the global flags
@@ -359,7 +360,7 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
     finder: NameFinder | None = None
     try:
         try:
-            raw = read_secrets(raw, fields)
+            raw = _split_file_name(read_secrets(raw, fields), fields)
             runner = runner_for(info.needs_tenant, args)
             # the command's own runner lists names too; a tenant command has no session
             own = LazyRunner(given=runner)
@@ -383,6 +384,29 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
             finder.close()
         if runner is not None:
             runner.close()
+
+
+FILE_FIELDS = frozenset({"scope", "dir", "name"})  # a file named as FileSource names it
+
+
+def _split_file_name(raw: dict[str, Any], fields: list[FieldInfo]) -> dict[str, Any]:
+    """A file given as one DIR/NAME argument (`toft files fetch-all landing 2026/12/a.csv`),
+    split at its last `/` into `dir` and `name`, for an operation that names a file by scope,
+    folder and name (`FileSource`) when `--dir` was not given. INVALID_ARGS when either part
+    is empty; the message never repeats what was typed."""
+    name = raw.get("name")
+    if not {f.name for f in fields} >= FILE_FIELDS or "dir" in raw:
+        return raw
+    if not isinstance(name, str) or "/" not in name:
+        return raw
+    folder, leaf = split_dir_name(name)
+    if not folder or not leaf:
+        raise _invalid_args(
+            "NAME has an empty folder or file name",
+            "Give the folder and the file name, e.g. 2026/12/orders.csv (no leading or "
+            "trailing /); a file in the scope's top folder is just its name.",
+        )
+    return {**raw, "dir": folder, "name": leaf}
 
 
 def _fetched(

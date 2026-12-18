@@ -83,11 +83,14 @@ class HandlerStateError(RuntimeError):
 @dataclass(frozen=True)
 class Planned:
     """How main planned a runtime call: the run it planned it as (the ticket's, which a
-    child's own `run_id` is not) and when, in main's local time with its UTC offset. A runtime
-    fills `{run_id}`, `{date}` and `{time}` with these, as the plan did."""
+    child's own `run_id` is not), when, in main's local time with its UTC offset, and the
+    folder of the call's temp scope (`temp`, None outside a ticket). A runtime fills
+    `{run_id}`, `{date}` and `{time}` with these, as the plan did, and finds a file main
+    staged with `files.staged_file`."""
 
     run_id: str
     at: datetime
+    temp: str | None = None
 
 
 @dataclass(frozen=True)
@@ -200,6 +203,9 @@ class Handler(ABC):
     # "main": needs only main's own dependencies; "runtime": touches a driver or a remote
     # system, so the Dispatcher hands it to the executor
     runs_in: ClassVar[RunsIn] = "main"
+    # True: a main operation a runtime runs too, as a job's planned child (`planner.child`),
+    # never a stand-in there: dataset's lake reads and writes (ADR 0004)
+    child_in_runtime: ClassVar[bool] = False
     hidden: ClassVar[bool] = False  # left out of the CLI, completion and facades
     # True: only a child dispatch runs it; a top-level call gets CHILD_ONLY
     child_only: ClassVar[bool] = False

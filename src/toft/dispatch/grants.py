@@ -3,7 +3,8 @@
 A Dispatcher asks one object what it allows: `IN_MAIN` in main, where every registered
 operation runs as asked, or a ticket's `Grants` in a runtime (worker mode). `Grants` answers
 one question: may module `caller` run `operation` with these params, and how? A runtime
-operation listed in the ticket's `children` runs in the runtime; a main-side read listed in
+operation listed in the ticket's `children` runs in the runtime, and so does a main operation
+marked `child_in_runtime` (dataset's lake reads and writes, ADR 0004); a main-side read listed in
 `answers` gets the stored report; a main-side write listed in `deferred` becomes an effect
 main applies after the call. Anything else is NOT_GRANTED. Matching is exact on
 `Call.key()`, except that a deferred `storage.write_file` may be granted for a folder
@@ -32,11 +33,19 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.paths import same_name_key
 from toft.core.scoped_paths import relative_parts
-from toft.dispatch.handler import Planned
+from toft.dispatch.handler import Handler, Planned
 from toft.dispatch.planner import FOLDER_WRITE, call_of
 
 GrantKind = Literal["child", "answer", "deferred"]
-_LOOSE = ("path", "from_file", "staged")  # the params a folder grant matches by its own rule
+# the params a folder grant matches by its own rule (the file, its source), or not at all
+# (`source_name`, where the file came from, which only the call's `files` rows show)
+_LOOSE = ("path", "from_file", "staged", "source_name")
+
+
+def runs_here(handler: type[Handler]) -> bool:
+    """Whether a runtime runs `handler` itself, as a planned child: a runtime operation, or a
+    main one marked `child_in_runtime`. Any other main operation is a stand-in there."""
+    return handler.runs_in == "runtime" or handler.child_in_runtime
 
 
 def not_granted(module: str, operation: str) -> HandlerError:
@@ -108,7 +117,9 @@ class CallRules(Protocol):
 
     def take_ticket_call(self, operation: str, runs_in: str) -> None: ...
 
-    def allow(self, runs_in: str, caller: str, operation: str, params: Params | None) -> None:
+    def allow(
+        self, handler: type[Handler], caller: str, operation: str, params: Params | None
+    ) -> None:
         """Refuse a child call (NOT_GRANTED); `params` None: by its name only."""
         ...
 
@@ -128,7 +139,9 @@ class _InMain:
     def take_ticket_call(self, operation: str, runs_in: str) -> None:
         pass  # main has no ticket: never asked, since ticket_call is None
 
-    def allow(self, runs_in: str, caller: str, operation: str, params: Params | None) -> None:
+    def allow(
+        self, handler: type[Handler], caller: str, operation: str, params: Params | None
+    ) -> None:
         pass
 
     def unknown(self, caller: str | None, operation: str) -> HandlerError | None:
@@ -172,7 +185,7 @@ class Grants:
             run_id=ticket.run_id,
             temp=ticket.temp,
             caller=ticket.caller,
-            planned=Planned(ticket.run_id, ticket.planned_at),
+            planned=Planned(ticket.run_id, ticket.planned_at, ticket.temp),
             children={c.key(): c for c in ticket.children},
             answers={a.call.key(): a for a in ticket.answers},
             deferred=tuple(ticket.deferred),
@@ -199,16 +212,19 @@ class Grants:
         NOT_GRANTED too, never UNKNOWN_OPERATION."""
         return not_granted(caller or self.module, operation)
 
-    def allow(self, runs_in: str, caller: str, operation: str, params: Params | None) -> None:
-        """Refuse a child call the ticket does not allow (NOT_GRANTED): a runtime handler
-        runs only as a granted `child`, and a main-side stand-in only as a granted answer or
-        deferred write. Without params (before they are parsed), by its name only."""
+    def allow(
+        self, handler: type[Handler], caller: str, operation: str, params: Params | None
+    ) -> None:
+        """Refuse a child call the ticket does not allow (NOT_GRANTED): a handler that runs
+        here (a runtime operation, or a main one marked `child_in_runtime`) only as a granted
+        `child`, and a main-side stand-in only as a granted answer or deferred write. Without
+        params (before they are parsed), by its name only."""
         if params is None:
             if not self.plans_operation(caller, operation):
                 raise not_granted(caller, operation)
             return
         kind = self.match(call_of(caller, operation, params))
-        if (kind == "child") != (runs_in == "runtime"):
+        if (kind == "child") != runs_here(handler):
             raise not_granted(caller, operation)
 
     def take_ticket_call(self, operation: str, runs_in: str) -> None:
@@ -258,9 +274,32 @@ class Grants:
         for slot in slots:
             if slot.mark not in self._used:
                 return slot
+        for slot in slots:  # a second file of this call with the name of one it wrote
+            if slot.grant.path_under is not None:
+                return self._again(slot, call)
         if slots:
             raise already_used(call.module, call.operation)
         raise not_granted(call.module, call.operation)
+
+    @staticmethod
+    def _again(slot: _Slot, call: Call) -> _Slot:
+        """A folder grant's file written a second time in one call (a fixed `to_name` for two
+        sources, or names that differ only in case where the system ignores it): the planned
+        `if_exists` rules, as it would for a file already there. `overwrite` and `skip` let
+        storage apply it in order (the later file wins, or the first is kept); `fail`
+        refuses it here, FILE_EXISTS."""
+        if slot.grant.call.params.get("if_exists") in ("overwrite", "skip"):
+            return slot
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "FILE_EXISTS",
+            f"{call.operation}: this call already wrote a file named {call.params.get('path')!r}"
+            " in its folder (names that differ only in case count as one on Windows and macOS)",
+            "Give each file its own name, with a to_name template that keeps the source's "
+            "name (to_name='{stem}_out{ext}'), or say what the second file does: "
+            "if_exists='overwrite' (the later file wins) or if_exists='skip' (the first is "
+            "kept).",
+        )
 
     def _slots(self, call: Call) -> list[_Slot]:
         """Every deferred grant that allows the write, used or not, in plan order."""

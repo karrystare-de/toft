@@ -238,6 +238,22 @@ class MainOp(Handler):
         return Outcome()
 
 
+class AlsoChild(Handler):
+    """Runs in main, and a runtime may run it too, as a job's planned child (ADR 0004)."""
+
+    name = "lake.write"
+    module = "lake"
+    safety_tier = "S1"
+    child_in_runtime = True
+
+    @classmethod
+    def plan(cls, params: Params, planner: Planner) -> None:
+        planner.ask("storage.path", tags=("lake",))
+
+    def on_handle(self, request: Request) -> Outcome:  # pragma: no cover - planned only
+        return Outcome()
+
+
 class Refuser(Handler):
     """Tries to act for another module without being the executor's."""
 
@@ -275,6 +291,8 @@ FAKE = ModuleSpec(
     connector_configs={"oracle": OracleConfig},
 )
 
+LAKE = ModuleSpec("lake", ModuleConfig, (AlsoChild,))
+
 # -- the executor's module -----------------------------------------------------------------
 
 
@@ -305,7 +323,7 @@ def make(tenant, marker: str, store=None) -> Dispatcher:
     configs = {"vault": Holds(secret=marker), "storage": Holds(secret=marker)}
     tenant = replace(tenant, environment="dev") if tenant else None
     d = Dispatcher(tenant, configs, store or NullRunStore())
-    for spec in (FAKE, VAULT, STORAGE, EXEC):
+    for spec in (FAKE, VAULT, STORAGE, EXEC, LAKE):
         d.register(spec)
     return d
 
@@ -548,6 +566,17 @@ def test_child_refuses_an_operation_that_runs_in_main(d):
     e = error_of(lambda: planner(d).child("fake.mainop"))
     assert (e.code, e.category) == ("NOT_A_RUNTIME_OPERATION", ErrorCategory.INVALID_INPUT)
     assert "`ask`" in e.hint and "`defer`" in e.hint
+
+
+def test_child_plans_a_main_operation_marked_child_in_runtime(d):
+    """Dataset's lake reads and writes run in main, and a runtime with the dataset feature runs
+    them as a job's planned children (ADR 0004): `child` plans one like a runtime operation."""
+    p = planner(d)
+    p.child("lake.write")
+    plan = p.finish()
+    assert [(c.module, c.operation) for c in plan.children] == [("fake", "lake.write")]
+    assert "lake" in plan.features  # the runtime installs the marked operation's plugin
+    assert [a.call.module for a in plan.answers] == ["lake"]  # its plan asked as its module
 
 
 class Cyc(RuntimeOp):

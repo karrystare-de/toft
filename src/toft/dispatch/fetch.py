@@ -9,7 +9,15 @@ built from it, each returning a value. No module writes its own cursor.
   (`SourceCursor`) stays where the call runs and keeps its place between batches; main asks
   for each next batch through `Dispatcher.next_batch`.
 - `<module>.fetch_all` returns every row up to `max_rows`. At the cap the call is PARTIAL
-  with TRUNCATED, and the source is cancelled.
+  with TRUNCATED, and the source is cancelled. With `to=` it writes every row to that lake
+  table instead, through the `dataset.write` child its plan declares
+  (`Planner.fetch_targets`, with `lake_write_params`): the rows go to it as a
+  `pyarrow.RecordBatchReader`, read as the write asks, never all held at once, with the
+  level the source reports. The call returns that write's report as `written`.
+
+A source that reads a file from outside toft stages it in `stage_source`, the plan's last
+step: after the source's own `plan()` and fetch_all's write, so a call they refuse copies
+nothing.
 
 Closing the generator `batches` returned is how a verb cancels the source, so `batches` must
 release what it opened in a `finally`. pyarrow is imported where it is used: main's CLI
@@ -21,11 +29,12 @@ from __future__ import annotations
 import dataclasses
 import functools
 import inspect
+import itertools
 import logging
 from abc import abstractmethod
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol
 
 from toft.contracts import Issue, Status
 from toft.core.classification import Classification
@@ -42,6 +51,37 @@ if TYPE_CHECKING:
 log = logging.getLogger("toft.fetch")
 
 WriteMode = Literal["append", "overwrite", "merge"]
+LAKE_WRITE = "dataset.write"  # what fetch_all(to=) plans: the dataset plugin's lake write
+
+
+class LakeTarget(Protocol):
+    """What `Planner.fetch_targets` reads of fetch_all's params: `to`, `mode`, `keys` and
+    `allow_classification`."""
+
+    @property
+    def to(self) -> str | None: ...
+
+    @property
+    def mode(self) -> str: ...
+
+    @property
+    def keys(self) -> tuple[str, ...]: ...
+
+    @property
+    def allow_classification(self) -> Classification | None: ...
+
+
+def lake_write_params(params: LakeTarget, classification: Classification | None) -> dict[str, Any]:
+    """The params of fetch_all's `dataset.write` child, with the rows' level: what
+    `Planner.fetch_targets` plans and the job runs, the same on both sides, so the child that
+    runs is the one granted."""
+    return {
+        "table": params.to,
+        "mode": params.mode,
+        "keys": params.keys,
+        "allow_classification": params.allow_classification,
+        "classification": classification,
+    }
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -108,6 +148,15 @@ class BatchReader:
             parts.append(batch)
             wanted -= batch.num_rows
         return pa.Table.from_batches(parts, schema=self.schema)
+
+    def batches(self) -> Iterator[pa.RecordBatch]:
+        """The source's batches as they come, each whole, until it runs out (`done`)."""
+        while not self.done:
+            batch = self._next()
+            if batch is None:
+                self.done = True
+                return
+            yield batch
 
     def look_ahead(self) -> None:
         """Read the next rows now, so `done` is set by the batch in which the source runs
@@ -245,6 +294,12 @@ class FetchHandler(Handler):
         return None
 
     @classmethod
+    def stage_source(cls, params: Params, planner: Planner) -> None:
+        """Optional: copy what the source reads from outside toft into the call's temp scope
+        (`planner.stage(params.outside)`). The verbs plan it last, after the source's own
+        `plan()` and fetch_all's `to=` write, so a call those refuse copies nothing."""
+
+    @classmethod
     def verbs(cls) -> tuple[type[Handler], type[Handler], type[Handler]]:
         """`<module>.fetch_one`, `fetch_many` and `fetch_all`, built from this source."""
         return (_verb(cls, FetchOne), _verb(cls, FetchMany), _verb(cls, FetchAll))
@@ -265,7 +320,13 @@ class _Verb(FetchHandler):
     @classmethod
     def plan(cls, params: Any, planner: Planner) -> None:
         _no_target_level(params, cls.module)
-        super().plan(params, planner)
+        super().plan(params, planner)  # the source's own plan
+        cls._plan_write(params, planner)
+        cls.stage_source(params, planner)
+
+    @classmethod
+    def _plan_write(cls, params: Any, planner: Planner) -> None:
+        """What the verb writes: fetch_all's `to=`."""
 
     def _config(self) -> FetchConfig:
         config = self.context.config
@@ -326,6 +387,24 @@ class _Verb(FetchHandler):
             value=table,
             classification=self.source_classification(params),
         )
+
+
+@dataclass
+class _Sent:
+    """What fetch_all(to=)'s write read of the source: its rows, and the source's own error,
+    should it fail as the write reads it."""
+
+    rows: int = 0
+    failed: HandlerError | None = None
+
+    def counted(self, batches: Iterator[pa.RecordBatch]) -> Iterator[pa.RecordBatch]:
+        try:
+            for batch in batches:
+                self.rows += batch.num_rows
+                yield batch
+        except HandlerError as exc:
+            self.failed = exc
+            raise
 
 
 def _allow_classification_field() -> tuple[str, Any, Any]:
@@ -438,22 +517,46 @@ class FetchAll(_Verb):
                 "Leave out max_rows to write every row to the lake table, or read the first "
                 f"rows with {cls.module}.fetch_many.",
             )
-        if params.to is not None:
-            # A lake write is a dataset.write child of the call, which no module provides yet:
-            # planning it (planner.fetch_targets) comes with the file targets and the lake.
-            raise HandlerError(
-                ErrorCategory.UNSUPPORTED,
-                "NEEDS_DATASET",
-                "`to` writes the rows to a lake table, which needs the dataset plugin",
-                f"No module here writes lake tables yet. Call {cls.module}.fetch_all without "
-                f"`to` (and `mode`, `keys`) to get the table, or read it in batches with "
-                f"{cls.module}.fetch_many.",
-            )
         super().plan(params, planner)
 
+    @classmethod
+    def _plan_write(cls, params: Any, planner: Planner) -> None:
+        planner.fetch_targets(params)
+
     def on_handle(self, request: Request) -> Outcome:
+        if request.params.to is not None:
+            return self._reading(request.params, self._write)
         cap = request.params.max_rows or self._config().max_rows
         return self._reading(request.params, functools.partial(self._all, cap=cap))
+
+    def _write(self, params: Any, reader: BatchReader) -> Outcome:
+        """Every row to the lake table `to`, through the `dataset.write` child the plan
+        declared, with the same params (`lake_write_params`), so it is the one granted. The
+        rows go as a `pyarrow.RecordBatchReader`: the first batch is read now, for the schema
+        and the level the source reports, the rest as the write reads them. A source that
+        fails on the way fails the call with its own error, not the write's."""
+        import pyarrow as pa
+
+        batches = reader.batches()
+        first = next(batches, None)
+        level = self.source_classification(params)
+        sent = _Sent()
+        rows = pa.RecordBatchReader.from_batches(
+            reader.schema, sent.counted(itertools.chain(() if first is None else (first,), batches))
+        )
+        try:
+            done = self.context.dispatch(LAKE_WRITE, rows, **lake_write_params(params, level))
+        except HandlerError:
+            if sent.failed is not None:
+                raise sent.failed from None
+            raise
+        problem = reader.close()
+        return Outcome(
+            report={**self.source_report(), "written": dict(done.report)},
+            warnings=(*((problem,) if problem else ()), *self.source_warnings()),
+            metrics={"rows": sent.rows},
+            classification=level,
+        )
 
     def _all(self, params: Params, reader: BatchReader, *, cap: int) -> Outcome:
         table = reader.take(cap)
@@ -465,7 +568,8 @@ class FetchAll(_Verb):
         truncated = Issue(
             "TRUNCATED",
             f"{self.name} stopped at max_rows={cap:_}: the source has more rows",
-            f"Read it in batches with {self.module}.fetch_many, or pass a larger max_rows.",
+            f"Read it in batches with {self.module}.fetch_many, write every row to a lake "
+            "table with to=<alias.table>, or pass a larger max_rows.",
         )
         return self._outcome(params, table, [truncated, *warnings], Status.PARTIAL)
 

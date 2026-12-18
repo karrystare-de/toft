@@ -44,6 +44,13 @@ toft --help                    # every command group and its operations
   field with text keys takes `--settings KEY=VALUE` once per key, each VALUE read as JSON
   only when it reads back the same (`1521`, `true` and `[1,2]` do; `3.10`, `01` and `True`
   stay text), or one JSON object (`--settings '{"host": "db1"}'`).
+- **A file** (an operation that takes `FileSource`) is one `DIR/NAME` word, split at its
+  last `/` when `--dir` is not given: `toft files fetch-all landing 2026/12/orders.csv` reads
+  `orders.csv` in the folder `2026/12` of the scope `landing`. A bare name is in the scope's
+  own folder; a part left empty (`2026/`, `/orders.csv`) is `INVALID_ARGS`. A format's
+  options are one JSON object (`--csv '{"delimiter": ";"}'`), and the `json` block is
+  `--json-opts`, since `--json` is the global flag (`src/toft/dispatch/README.md`, "Files:
+  sources and targets").
 - **Global flags** go anywhere before `--`: `--tenant` (default: `TOFT_TENANT`, else the only
   employer tenant), `--environment` (default: `TOFT_ENVIRONMENT`, else none) and `--json`. The tenant commands need no tenant: their help and
   completion leave `--tenant` and `--environment` out, and given anyway they have no effect
@@ -214,7 +221,7 @@ alone on every OS, so Git Bash keeps no `\r` in a candidate.
 
 | Code | When |
 |---|---|
-| `INVALID_ARGS` | An unknown command, flag or word, or no operation with `--json`. |
+| `INVALID_ARGS` | An unknown command, flag or word, no operation with `--json`, or a `DIR/NAME` with an empty part. |
 | `CONFIRM_MISMATCH` | A `confirm` field typed differently three times; nothing was done. |
 | `STDIN_USED` | A second secret given as `-` from a pipe. |
 | `STDIN_EMPTY` | A secret given as `-` from an empty pipe. |

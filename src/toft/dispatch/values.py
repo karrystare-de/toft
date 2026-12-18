@@ -33,11 +33,18 @@ _NOT_A_NAME = frozenset("/:\\\x00")  # a path, a drive or a stream, not a name
 
 
 def ticket_temp(ticket: Ticket) -> ScopedPath:
-    """The ticket's temp scope, to write and read in. Storage made it in main for this ticket
-    (`storage.temp_create`), and a runtime has no storage to ask, so it is scoped here from
-    the path the ticket carries, named as storage names it: by its folder."""
-    folder = Path(ticket.temp)
-    return ScopedPath(scope=folder.name, folder=folder, writable=True)
+    """The ticket's temp scope, to write and read in."""
+    return temp_scope(ticket.temp, writable=True)
+
+
+def temp_scope(folder: str, *, writable: bool) -> ScopedPath:
+    """A call's temp scope, from its folder: the one place outside storage that makes a
+    `ScopedPath`. Storage made the scope in main for the call (`storage.temp_create`), and a
+    runtime has no storage to ask, so it is scoped here from the folder the ticket carries,
+    named as storage names it: by its folder. `writable=False` for a handler that only reads
+    what main staged there (`files.staged_file`)."""
+    path = Path(folder)
+    return ScopedPath(scope=path.name, folder=path, writable=writable)
 
 
 def write_value(value: Any, temp: ScopedPath) -> str:
