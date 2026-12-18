@@ -40,10 +40,11 @@ import re
 import sys
 from collections.abc import Iterator, Sequence
 from importlib import metadata
-from typing import IO
+from typing import IO, Any
 
 from toft.contracts import ExecutionResult, Issue, RuntimeResult, Status, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.packages import normal
 from toft.dispatch import ModuleSpec
 from toft.dispatch._ticketrun import TicketRun
 from toft.dispatch.channel import doctor_hint, read_frame, result_payload, write_frame
@@ -57,6 +58,7 @@ EXIT_NO_TICKET = 2  # no whole ticket arrived, so there is nobody to answer
 TOFT = "toft"
 _REQUIREMENT = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)")  # a requirement's name
 _EXTRA = re.compile(r"\bextra\s*==")  # its marker names an extra
+NO_MODULE_SPEC = "NO_MODULE_SPEC"  # in --doctor's `failed`: a plugin whose MODULE is no spec
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -273,10 +275,10 @@ def _spec(name: str, ticket: Ticket) -> ModuleSpec:
         module = importlib.import_module(package)
     except ModuleNotFoundError as exc:
         if exc.name != package:  # the plugin is there, but something it imports is not
-            raise _broken(name, ticket, type(exc).__name__) from None
+            raise _broken(name, ticket, _failure(exc)) from None
         raise _not_installed(name, ticket) from None
     except BaseException as exc:  # its import failed, exited or was interrupted: the type only
-        raise _broken(name, ticket, type(exc).__name__) from None
+        raise _broken(name, ticket, _failure(exc)) from None
     spec = getattr(module, "MODULE", None)
     if not isinstance(spec, ModuleSpec) or spec.name != name:
         raise _broken(name, ticket, f"its MODULE is not the {name!r} module")
@@ -331,44 +333,63 @@ def _field(raw: bytes, key: str) -> str:
 
 
 def _doctor(out: IO[bytes]) -> int:
-    """Import toft, every plugin, and the installed packages they need (a plugin's extras:
-    the features installed here; toft's base only: a runtime installs it without extras),
-    then write the versions as JSON to `out`, the saved stdout (what an import prints goes to
-    stderr). Exit 1 if anything fails to import."""
-    packages: dict[str, str] = {}
-    failed: dict[str, str] = {}
-    imports = _import_names()
-    for dist in _toft_distributions():
-        name = _normal(dist.metadata["Name"])
-        packages[name] = dist.version
-        if name != TOFT:
-            _check_plugin(name, failed)
-        for requirement in dist.requires or ():
-            needed, for_extra = _requirement(requirement)
-            if needed == TOFT or (name == TOFT and for_extra):
-                continue
-            try:
-                packages[needed] = metadata.version(needed)
-            except metadata.PackageNotFoundError:
-                continue  # a feature not installed in this runtime
-            for top in imports.get(needed, [needed.replace("-", "_")]):
-                _try_import(top, needed, failed)
-    report = {
+    """Write the doctor's report (`_doctor_report`) as one JSON object to `out`, the saved
+    stdout (what an import prints goes to stderr). Exit 1 if anything fails to import."""
+    report = _doctor_report()
+    out.write(json.dumps(report, indent=2, sort_keys=True).encode("utf-8") + b"\n")
+    out.close()
+    return 1 if report["failed"] else 0
+
+
+def _doctor_report() -> dict[str, Any]:
+    """toft's and Python's versions, then `_imports_here`."""
+    packages, failed = _imports_here()
+    return {
         "toft": metadata.version(TOFT),
         "python": platform.python_version(),
         "packages": packages,
         "failed": failed,
     }
-    out.write(json.dumps(report, indent=2, sort_keys=True).encode("utf-8") + b"\n")
-    out.close()
-    return 1 if failed else 0
+
+
+def _imports_here() -> tuple[dict[str, str], dict[str, str]]:
+    """Import toft, every plugin, and the installed packages they need (a plugin's extras:
+    the features installed here; toft's base only: a runtime installs it without extras).
+    The versions of all of them, and what failed to import: its name to the error's type."""
+    packages: dict[str, str] = {}
+    failed: dict[str, str] = {}
+    imports = _import_names()
+    for dist in _toft_distributions():
+        name = normal(dist.metadata["Name"])
+        packages[name] = dist.version
+        if name != TOFT and (failure := _plugin_failure(name)) is not None:
+            failed[name] = failure
+        for needed, have in _installed_requirements(dist, name):
+            packages[needed] = have
+            for top in imports.get(needed, [needed.replace("-", "_")]):
+                if (failure := _import_failure(top)) is not None:
+                    failed[needed] = failure
+    return packages, failed
+
+
+def _installed_requirements(dist: metadata.Distribution, name: str) -> Iterator[tuple[str, str]]:
+    """The packages `dist` needs that are installed here, with their versions (toft's own
+    extras left out)."""
+    for requirement in dist.requires or ():
+        needed, for_extra = _requirement(requirement)
+        if needed == TOFT or (name == TOFT and for_extra):
+            continue
+        try:
+            yield needed, metadata.version(needed)
+        except metadata.PackageNotFoundError:
+            continue  # a feature not installed in this runtime
 
 
 def _toft_distributions() -> Iterator[metadata.Distribution]:
     """toft, and every installed plugin: a `toft-<name>` distribution that needs toft."""
     seen: set[str] = set()
     for dist in metadata.distributions():
-        name = _normal(dist.metadata["Name"] or "")
+        name = normal(dist.metadata["Name"] or "")
         if name in seen:
             continue
         needs_toft = any(_requirement(r)[0] == TOFT for r in dist.requires or ())
@@ -377,22 +398,35 @@ def _toft_distributions() -> Iterator[metadata.Distribution]:
             yield dist
 
 
-def _check_plugin(name: str, failed: dict[str, str]) -> None:
+def _plugin_failure(name: str) -> str | None:
+    """What fails when the plugin `name` is imported (`_failure`), or `NO_MODULE_SPEC` when
+    it gives no `ModuleSpec` as its `MODULE`; None when it loads."""
     package = "toft_" + name.removeprefix(f"{TOFT}-").replace("-", "_")
-    try:
-        module = importlib.import_module(package)
-    except Exception as exc:  # reported, not raised: the doctor checks them all
-        failed[name] = type(exc).__name__
-        return
-    if not isinstance(getattr(module, "MODULE", None), ModuleSpec):
-        failed[name] = f"{package} has no MODULE"
+    failure = _import_failure(package)
+    if failure is None and not isinstance(
+        getattr(sys.modules[package], "MODULE", None), ModuleSpec
+    ):
+        return NO_MODULE_SPEC
+    return failure
 
 
-def _try_import(top: str, name: str, failed: dict[str, str]) -> None:
+def _import_failure(top: str) -> str | None:
+    """What fails when `top` is imported (`_failure`), or None. Whatever the import raises,
+    a `sys.exit` or a KeyboardInterrupt included, is reported, never raised: the doctor
+    checks them all."""
     try:
         importlib.import_module(top)
-    except Exception as exc:  # reported, not raised: the doctor checks them all
-        failed[name] = f"{type(exc).__name__} importing {top}"
+    except BaseException as exc:
+        return _failure(exc)
+    return None
+
+
+def _failure(exc: BaseException) -> str:
+    """How a failed import is named: the error's type, never its message. A missing module
+    adds the name of what to install (`ModuleNotFoundError: duckdb`)."""
+    if isinstance(exc, ModuleNotFoundError) and exc.name:
+        return f"{type(exc).__name__}: {exc.name}"
+    return type(exc).__name__
 
 
 def _import_names() -> dict[str, list[str]]:
@@ -402,20 +436,16 @@ def _import_names() -> dict[str, list[str]]:
     found: dict[str, list[str]] = {}
     for top, dists in metadata.packages_distributions().items():
         for dist in dists:
-            found.setdefault(_normal(dist), []).append(top)
+            found.setdefault(normal(dist), []).append(top)
     return {
-        dist: [top for top in tops if _normal(top) == dist] or tops for dist, tops in found.items()
+        dist: [top for top in tops if normal(top) == dist] or tops for dist, tops in found.items()
     }
 
 
 def _requirement(text: str) -> tuple[str, bool]:
     """A requirement's normalized name, and whether it belongs to an extra."""
     match = _REQUIREMENT.match(text)
-    return (_normal(match.group(1)) if match else "", _EXTRA.search(text) is not None)
-
-
-def _normal(name: str) -> str:
-    return re.sub(r"[-_.]+", "-", name).lower()
+    return (normal(match.group(1)) if match else "", _EXTRA.search(text) is not None)
 
 
 def _guarded() -> int:

@@ -144,7 +144,10 @@ def test_a_plugin_that_is_not_installed_is_plugin_not_installed(start_worker, ma
 
 @pytest.mark.parametrize(
     ("plugin", "why"),
-    [("broken", "ModuleNotFoundError"), ("wrongspec", "its MODULE is not")],
+    [
+        ("broken", "(ModuleNotFoundError: toft_package_this_runtime_lacks)"),
+        ("wrongspec", "its MODULE is not"),
+    ],
 )
 def test_a_plugin_that_fails_to_import_is_plugin_broken(start_worker, make_ticket, plugin, why):
     ticket = make_ticket(f"{plugin}.go", {}, runtime="default")
@@ -343,15 +346,25 @@ def test_doctor_prints_what_imports_here(tmp_path):
     assert report["failed"] == {}
 
 
-def test_doctor_output_survives_an_import_that_prints_and_a_failure_exits_1(tmp_path):
-    """toft-noisy prints to stdout and to descriptor 1 while it is imported, then fails."""
+def test_doctor_output_survives_imports_that_print_exit_or_are_interrupted_and_exits_1(tmp_path):
+    """toft-noisy prints to stdout and to descriptor 1 while it is imported, then fails;
+    toft-quits calls sys.exit and toft-stops raises KeyboardInterrupt while imported, each
+    with a message that holds a marker; toft-needs lacks a package; toft-nospec has no
+    MODULE. `failed` names each one's error type (and the missing module), nothing more."""
     done = run_doctor(tmp_path, (FIXTURES / "doctor",))
-    printed = done.stderr.decode(errors="replace")
+    printed = done.stderr.decode("utf-8", errors="replace")
     assert done.returncode == 1, printed
     report = json.loads(done.stdout)  # one JSON object, and nothing else
-    assert report["failed"] == {"toft-noisy": "ImportError"}
-    assert report["packages"]["toft-noisy"] == "0.1.0"
+    assert report["failed"] == {
+        "toft-needs": "ModuleNotFoundError: toft_package_this_runtime_lacks",
+        "toft-noisy": "ImportError",
+        "toft-nospec": "NO_MODULE_SPEC",
+        "toft-quits": "SystemExit",
+        "toft-stops": "KeyboardInterrupt",
+    }
+    assert report["packages"]["toft-noisy"] == report["packages"]["toft-quits"] == "0.1.0"
     assert "noisy import" in printed and "noisy fd 1" in printed
+    assert IMPORT_MARKER.encode() not in done.stdout + done.stderr
 
 
 # -- --debug, the clean environment and secrets ------------------------------------------------

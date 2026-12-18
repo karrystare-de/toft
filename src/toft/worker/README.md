@@ -2,7 +2,7 @@
 
 `python -m toft.worker` runs one job inside a runtime. Main starts it with the runtime's own
 Python, sends it one ticket on its stdin, and reads one result back on its stdout. Then the
-worker exits. You never run it by hand, except to check a runtime with `--doctor`.
+worker exits. You never run it by hand, except to doctor a runtime with `--doctor`.
 
 ## What it does
 
@@ -86,11 +86,15 @@ toft: RuntimeError in probe.leak_bug (run 01MA3R0WHG1VWY7XZ32RS6RDF0)
   D:\...\fixtures\plugins\toft_probe\__init__.py:146 in on_handle
 ```
 
-## Checking a runtime: `--doctor`
+## Doctoring a runtime: `--doctor`
 
 `--doctor` imports toft, every installed plugin and the packages they need, and prints their
-versions as one JSON object on stdout, even when an import prints. It exits 1 when anything
-fails to import, and `failed` says what and why (the exception's type only).
+versions as one JSON object on stdout, even when an import prints, calls `sys.exit` or raises
+`KeyboardInterrupt`. It exits 1 when anything fails to import, and `failed` maps each name to
+the error's type, never its message: `ImportError`; `ModuleNotFoundError: duckdb`, naming the
+module to install; `NO_MODULE_SPEC` for a plugin whose `MODULE` is not a `ModuleSpec`. An
+import that calls `os._exit` ends the process before the report is written, so whoever reads
+the doctor (`storage.env_doctor`) treats anything but one JSON object as a failed doctor.
 
 ```sh
 uv run python -m toft.worker --doctor

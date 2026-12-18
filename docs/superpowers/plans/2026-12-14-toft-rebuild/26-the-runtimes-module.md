@@ -57,3 +57,12 @@ and `tests/unit/runtimes/test_manual.py`, `test_plugin_catalog.py` and `test_con
   checkout are unchanged apart from the module's own catalog.
 - [ ] The runtimes README and help text describe making runtimes by hand, and the plan's ticket
   status is updated.
+
+## Comments
+
+- 2026-12-18, from ticket 22's review: the worker's `--doctor` cannot answer when a plugin's
+  import calls `os._exit`: the process ends before it writes its report. So `runtimes.doctor`
+  (through `storage.env_doctor`, ticket 25) treats a doctor whose stdout is not exactly one
+  JSON object as a failed doctor, whatever its exit code; the design's `env_doctor` line says
+  so. `failed` maps each name to the error's type only (`ModuleNotFoundError: <module>` names
+  what to install; `NO_MODULE_SPEC` for a plugin without a spec).
