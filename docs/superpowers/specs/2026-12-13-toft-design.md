@@ -4965,7 +4965,7 @@ project's venv and variables.
 | `storage.project_reset SCOPE` | S1 | clears caches and rebuilds `.venv` from the lock |
 | `storage.build SCOPE` | S1 | `uv build` into `dist/` |
 | `storage.project_status SCOPE` | S0 | Python, packages, outdated ones, git branch and changes, and the last lint and test results |
-| `storage.command SCOPE ARGV...` | S2 | main's escape hatch: runs one command in the project's folder, recorded |
+| `storage.command SCOPE ARGV...` | S2 | main's escape hatch: runs one command in the project's folder, recorded. uv and git stay on its PATH, so `command -- uv ...` goes around `storage.uv`'s refusals: that is what an escape hatch is for, and why it is S2 and recorded |
 | `storage.open SCOPE` | S0 | opens the project in VS Code |
 | `storage.context SCOPE` | S1 | writes the context package |
 | `storage.project_update SCOPE [--dry-run]` | S1 | adds the template's missing parts to an existing project |

@@ -19,7 +19,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
-from pathlib import Path, PurePath
+from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any
 
 from toft.contracts import Issue, Status
@@ -52,6 +52,7 @@ from toft.storage.projects import (
     run_variables,
 )
 from toft.storage.uv import UV_WRITES, VENV
+from toft.storage.writing import invalid_params
 
 # -- approve_secrets ---------------------------------------------------------------------------
 
@@ -496,9 +497,7 @@ class Command(ProjectHandler):
         p: CommandParams = request.params
         row = self.project(p.scope)
         if not p.args:
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "INVALID_PARAMS",
+            raise invalid_params(
                 "no program given",
                 f"Name the program, then its words: toft storage command {row.name} -- "
                 "python -m pip --version",
@@ -527,6 +526,15 @@ class Command(ProjectHandler):
         project by its path. COMMAND_NOT_FOUND, or COMMAND_REFUSED for a path out of the
         project (toft's own programs among them)."""
         name = program_name(first)
+        named = PureWindowsPath(first)
+        if named.drive and not named.root:  # `C:x`: x in the current folder of drive C:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "COMMAND_REFUSED",
+                f"{first} names a program in the current folder of drive {named.drive}, which "
+                "is main's own, not the project's",
+                ON_PATH,
+            )
         if not any(sep in first for sep in ("/", "\\")):
             found = find_on_path(first, env.get(path_key(env), ""))
             if found is None:
@@ -561,16 +569,25 @@ class Command(ProjectHandler):
         return str(exe.os_path_to_read())
 
 
+UNFILLED = re.compile(r"%[^%]+%")  # a variable nothing filled in: `%TOOLS%`
+
+
 def find_on_path(name: str, path: str) -> str | None:
     """Program `name` in the folders of `path` (a PATH value) alone, with the extensions
     `PATHEXT` names on Windows. Not `shutil.which`, which looks in main's own current folder
-    first there."""
+    first there. An entry that is no folder of its own is skipped: a relative one (`bin`,
+    `.`: main's current folder), one holding a variable nothing filled in (`%TOOLS%`), and
+    on Windows one without a drive (`\\tools`, on the current drive)."""
     endings = [""]
     if os.name == "nt":
         known = [e for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if e]
         if not any(name.lower().endswith(e.lower()) for e in known):
             endings = known
-    for folder in filter(None, path.split(os.pathsep)):
+    for folder in path.split(os.pathsep):
+        if not os.path.isabs(folder) or UNFILLED.search(folder):
+            continue
+        if os.name == "nt" and not PureWindowsPath(folder).drive:
+            continue
         for ending in endings:
             candidate = os.path.join(folder, name + ending)
             if os.path.isfile(candidate) and os.access(candidate, os.X_OK):

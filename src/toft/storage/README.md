@@ -845,7 +845,10 @@ without main's index variables. Its report lists the files it wrote. A project w
 (the clean one: toft's folders are off it, so `toft` is `COMMAND_NOT_FOUND`) or by a path in
 the project (`tools/fix.cmd`; a path out of it is `COMMAND_REFUSED`). It runs in the
 project's folder with the clean variables, and neither the project's `[tool.toft.env]` nor
-its secrets, straight from an argv list (no `uv run`, no shell). Run history keeps the
+its secrets, straight from an argv list (no `uv run`, no shell). A name is looked up only in
+the PATH's own folders: a relative entry, one holding a variable nothing filled in (`%TOOLS%`)
+and a drive-relative name (`C:x`, in main's current folder) never find one. uv stays on its
+PATH, so `command -- uv ...` goes around `storage.uv`'s refusals: that is why it is S2. Run history keeps the
 program's name and exit code, never its words; a program that fails is `COMMAND_FAILED`.
 
 **`open`** runs `code ROOT`, giving VS Code main's variables but toft's own (`TOFT_*`, a

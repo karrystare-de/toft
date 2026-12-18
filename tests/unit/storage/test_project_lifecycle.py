@@ -652,6 +652,41 @@ def test_a_command_and_its_exit_code_are_recorded_but_not_its_words(recorded, sp
     assert "s3cret" not in repr(store.started_runs) + repr(store.results)
 
 
+def test_command_refuses_a_drive_relative_name(d, project, spawned, tmp_path, monkeypatch):
+    """`C:evil2` is evil2 in the current folder of drive C: (main's own, when toft started
+    there): never a program on the run's PATH nor one in the project."""
+    here = tmp_path / "main-cwd"
+    program(here, "evil2")
+    monkeypatch.chdir(here)
+    drive = Path.cwd().drive or "C:"
+    for first in (f"{drive}evil2", f"{drive}evil2.exe", "c:evil2"):
+        e = err(d.dispatch("storage.command", scope="p", args=(first, "x")), "COMMAND_REFUSED")
+        assert "drive" in e.message and "PATH" in e.hint
+    assert not spawned.calls
+
+
+@pytest.mark.parametrize("entry", ["relative", "dot", "variable"])
+def test_command_skips_a_path_entry_that_is_not_a_folder_of_its_own(
+    d, project, spawned, tmp_path, monkeypatch, entry
+):
+    """A relative entry (`bin`, `.`) is relative to main's current folder, and `%TOOLS%` is a
+    variable nothing filled in: a name is never found through either."""
+    here = tmp_path / "main-cwd"
+    folder = {
+        "relative": here / "rel-bin",
+        "dot": here,
+        "variable": tmp_path / "%TOOLS%",
+    }[entry]
+    program(folder, "sneaky")
+    monkeypatch.chdir(here if folder != tmp_path / "%TOOLS%" else tmp_path)
+    shown = {"relative": "rel-bin", "dot": ".", "variable": str(folder)}[entry]
+    monkeypatch.setenv("PATH", f"{shown}{os.pathsep}{os.environ.get('PATH', '')}")
+    if entry == "variable":
+        monkeypatch.chdir(here.parent)
+    e = err(d.dispatch("storage.command", scope="p", args=("sneaky", "x")), "COMMAND_NOT_FOUND")
+    assert "sneaky" in e.message and not spawned.calls
+
+
 def test_command_never_takes_a_program_from_main_s_current_folder(
     d, project, spawned, tmp_path, monkeypatch
 ):
