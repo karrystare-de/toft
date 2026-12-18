@@ -3,8 +3,11 @@ what the ticket says, binds its outside paths again, and runs it once."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from typing import Literal
 
+import pyarrow as pa
 import pytest
 
 from toft.contracts import Status
@@ -12,7 +15,15 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.core.scoped_paths import OutsidePath
-from toft.dispatch import Handler, ModuleSpec, Outcome, Request
+from toft.dispatch import (
+    FetchConfig,
+    FetchHandler,
+    Handler,
+    HandlerContext,
+    ModuleSpec,
+    Outcome,
+    Request,
+)
 from toft.dispatch._ticketrun import TicketRun
 
 opened: list[str] = []
@@ -56,6 +67,30 @@ class Keep(Handler):
 PROBE = ModuleSpec("probe", ModuleConfig, (Read, Keep))
 
 
+@dataclass(frozen=True, kw_only=True)
+class StopParams(Params):
+    escape: Literal["interrupt", "exit"] = field(
+        metadata={"help": "What the source's cleanup raises: KeyboardInterrupt or SystemExit."}
+    )
+
+
+class Stopping(FetchHandler):
+    """Rows 0 to 3, one per batch; its cleanup raises what `escape` names."""
+
+    module = "stop"
+    source_cls = StopParams
+
+    def batches(self, params: StopParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+        try:
+            for row in range(4):
+                yield pa.RecordBatch.from_pydict({"id": [row]})
+        finally:
+            raise KeyboardInterrupt if params.escape == "interrupt" else SystemExit(3)
+
+
+STOP = ModuleSpec("stop", FetchConfig, Stopping.verbs())
+
+
 def test_an_outside_path_is_bound_again_in_the_runtime(make_ticket, tmp_path):
     source = tmp_path / "in.csv"
     source.write_bytes(b"a,b")
@@ -95,3 +130,35 @@ def test_a_ticket_for_anything_but_a_runtime_operation_here_is_not_granted(make_
     (e,) = result.outcome.errors
     assert e.code == "NOT_GRANTED" and "plan()" in e.hint
     assert result.effects == () and result.child_runs == ()
+
+
+@pytest.mark.parametrize(
+    ("operation", "cursor"),
+    [("stop.fetch_many", True), ("stop.fetch_all", False), ("probe.read", False),
+     ("probe.keep", False), ("probe.nope", False)],
+)  # fmt: skip
+def test_a_ticket_run_says_whether_its_call_opens_a_cursor(make_ticket, operation, cursor):
+    """Only a runtime operation that returns a cursor (fetch_many) opens one; a main-side
+    operation, which runs as a stand-in here, or an unknown one opens none."""
+    assert TicketRun(make_ticket(operation), (PROBE, STOP)).opens_cursor is cursor
+
+
+@pytest.mark.parametrize(
+    ("escape", "raised"), [("interrupt", KeyboardInterrupt), ("exit", SystemExit)]
+)
+def test_a_cursor_whose_cleanup_escapes_is_closed_once_with_its_rows_then_raises_it(
+    make_ticket, escape, raised
+):
+    """Not an Exception, so the source's close does not catch it: the cursor is closed all
+    the same, failed naming the type only, with its rows and batches; then it is raised (in
+    main, Ctrl-C stays Ctrl-C), and a second close gives that same envelope."""
+    run = TicketRun(make_ticket("stop.fetch_many", {"size": 1, "escape": escape}), (STOP,))
+    run.batch()
+    run.batch()
+    with pytest.raises(raised):
+        run.close()
+    final = run.close()
+    (error,) = final.outcome.errors
+    assert error.code == "UNEXPECTED_ERROR" and raised.__name__ in error.message
+    assert dict(final.outcome.metrics) == {"rows": 2, "batches": 2}
+    assert run.close() is final

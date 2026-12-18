@@ -61,17 +61,26 @@ class TextParams(Params):
 @dataclass(frozen=True, kw_only=True)
 class DripParams(Params):
     n: int = field(default=6, metadata={"help": "How many rows: ids 0 to n-1, one per batch."})
-    keep: str = field(default="", metadata={"help": "Defer probe.keep(name=keep) on opening."})
-    say: str = field(default="", metadata={"help": "Run the child probe.say(text=say) on opening."})
-    at: int = field(default=-1, metadata={"help": "The row (from 0) where `then` happens."})
+    keep: str | None = field(
+        default=None, metadata={"help": "Defer probe.keep(name=keep) on opening."}
+    )
+    say: str | None = field(
+        default=None, metadata={"help": "Run the child probe.say(text=say) on opening."}
+    )
+    at: int | None = field(
+        default=None, metadata={"help": "The row (from 0) where `then` happens."}
+    )
     mark: bool = field(default=False, metadata={"help": "Mark `say` secret at row `at`, first."})
-    then: Literal["", "sneak", "fail", "interrupt", "wait", "print"] = field(
-        default="",
+    then: (
+        Literal["sneak", "fail", "interrupt", "exit", "wait", "print", "cleanup-interrupt"] | None
+    ) = field(
+        default=None,
         metadata={
-            "help": "What happens at row `at`: 'sneak' defers a write the ticket never granted, "
-            "'fail' raises a source error, 'interrupt' KeyboardInterrupt, 'wait' writes "
-            "`waiting` into the temp folder and waits, 'print' prints to stdout and file "
-            "descriptor 1."
+            "help": "What happens at row `at`: 'sneak' defers a write the ticket never "
+            "granted, 'fail' raises a source error, 'interrupt' KeyboardInterrupt, 'exit' "
+            "calls sys.exit(3), 'wait' writes `waiting` into the temp scope and waits, "
+            "'print' prints to stdout and file descriptor 1. 'cleanup-interrupt' raises "
+            "KeyboardInterrupt when the source is closed instead, after it says so."
         },
     )
 
@@ -277,23 +286,23 @@ class Say(_Runtime):
 
 class Drip(FetchHandler):
     """Rows 0 to n-1, one per batch it yields, with `then` at row `at`; it says on stderr when
-    it is closed (a fixture for a cursor the worker serves)."""
+    it is closed, and when the handler shuts down (a fixture for a cursor the worker serves)."""
 
     module = "probe"
     source_cls = DripParams
 
     def __init__(self) -> None:
         super().__init__()
-        self.said = ""
+        self.said: str | None = None
 
     def batches(self, params: DripParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
         import pyarrow as pa
 
         schema = pa.schema([("id", pa.int64())])
         try:
-            if params.keep:
+            if params.keep is not None:
                 context.dispatch("probe.keep", name=params.keep)
-            if params.say:
+            if params.say is not None:
                 self.said = context.dispatch("probe.say", text=params.say).report["text"]
             if not params.n:  # no rows: one empty batch with the schema
                 yield pa.RecordBatch.from_pylist([], schema=schema)
@@ -303,13 +312,18 @@ class Drip(FetchHandler):
                 yield pa.RecordBatch.from_pydict({"id": [row]}, schema=schema)
         finally:
             print("probe source closed", file=sys.stderr, flush=True)
+            if params.then == "cleanup-interrupt":
+                raise KeyboardInterrupt  # noqa: B012 - the fixture: cleanup that is interrupted
 
     def source_report(self) -> Mapping[str, Any]:
-        return {"said": self.said} if self.said else {}
+        return {} if self.said is None else {"said": self.said}
+
+    def on_shutdown(self) -> None:
+        print("probe shut down", file=sys.stderr, flush=True)
 
 
 def _then(params: DripParams, context: HandlerContext) -> None:
-    if params.mark:
+    if params.mark and params.say is not None:
         context.mark_secret(params.say)
     if params.then == "sneak":
         context.dispatch("probe.keep", name="sneak")  # a write the ticket never granted
@@ -322,6 +336,8 @@ def _then(params: DripParams, context: HandlerContext) -> None:
         )
     elif params.then == "interrupt":
         raise KeyboardInterrupt
+    elif params.then == "exit":
+        sys.exit(3)
     elif params.then == "wait":  # in the middle of a batch, until the test kills the worker
         (context.tenant.temp / "waiting").touch()
         time.sleep(WAIT_S)

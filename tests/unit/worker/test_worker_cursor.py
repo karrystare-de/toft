@@ -38,6 +38,7 @@ WAIT_S = 120
 KEEP = Call("probe", "probe.keep", {"name": "kept"})  # the write the source defers on opening
 SAY = Call("probe", "probe.say", {"text": "hi"})  # the child the source runs on opening
 CLOSED = "probe source closed"  # what the source says on stderr when it is closed
+SHUT_DOWN = "probe shut down"  # what its handler says when the Dispatcher shuts it down
 
 
 def drip(make_ticket, changes: dict | None = None, **params):
@@ -551,6 +552,47 @@ def test_an_interrupt_in_a_later_batch_closes_the_cursor_failed_with_its_effects
     assert worker.process.wait(timeout=WAIT_S) == 0
     worker.close()
     assert worker.stderr().count(CLOSED) == 1
+
+
+def test_an_interrupt_in_the_sources_cleanup_closes_the_cursor_once_with_its_rows(
+    worker, make_ticket
+):
+    """Main closes the cursor and the source's own cleanup is interrupted: the cursor is
+    closed once, the call fails naming the type only, and its rows, batches and effects
+    stand."""
+    ticket = drip(make_ticket, keep="kept", then="cleanup-interrupt")
+    worker.channel.send_ticket(ticket)
+    batch(worker, ticket)
+    worker.channel.request(BatchRequest(size=2))
+    batch(worker, ticket)
+    worker.channel.request(BatchRequest(close=True))
+    result = final(worker)
+    error = failure(result)
+    assert error.code == "UNEXPECTED_ERROR" and "KeyboardInterrupt" in error.message
+    assert dict(result.outcome.metrics) == {"rows": 4, "batches": 2}
+    assert [e.call for e in result.effects] == [KEEP]
+    assert worker.process.wait(timeout=WAIT_S) == 0
+    worker.close()
+    assert worker.stderr().count(CLOSED) == 1
+
+
+def test_a_source_exiting_in_a_later_batch_closes_the_cursor_then_ends_the_worker(
+    worker, make_ticket
+):
+    """sys.exit in a later batch ends the worker, as it does any call (main sees
+    RUNTIME_CRASHED), but only once the cursor is closed: its source and its handlers are
+    shut down first."""
+    ticket = drip(make_ticket, at=3, then="exit")
+    worker.channel.send_ticket(ticket)
+    batch(worker, ticket)
+    worker.channel.request(BatchRequest(size=2))
+    with pytest.raises(HandlerError) as e:
+        worker.channel.receive()
+    assert e.value.code == "RUNTIME_CRASHED"
+    assert worker.process.wait(timeout=WAIT_S) == 3
+    worker.close()
+    said = worker.stderr()
+    assert said.count(CLOSED) == 1 and said.count(SHUT_DOWN) == 1, said
 
 
 def test_a_source_whose_cleanup_fails_warns_source_not_closed_and_its_rows_stand(
