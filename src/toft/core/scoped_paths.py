@@ -508,6 +508,12 @@ class _Guarded:
         if hard_link_refused(found, self._home_device()):
             raise _hard_link_refusal()
 
+    def refuse_hard_link(self) -> None:
+        """Refuse now, as reading it would, a file with other names (HARD_LINKED_FILE): for
+        a plan that checks a source before any runtime reads it. Nothing for a missing
+        path or a folder."""
+        self._refuse_hard_link(self._real())
+
     # -- the path ------------------------------------------------------------------------------
 
     @property
@@ -1063,6 +1069,14 @@ class OutsidePath(_Guarded):
     @property
     def name(self) -> str:
         return self._parts[-1] if self._parts else self._folder.name or Path(self.given).name
+
+    @property
+    def absolute(self) -> str:
+        """The path as the Dispatcher bound it: absolute, `~` expanded, links not followed;
+        for a call that takes an outside path as text and checks it itself
+        (`storage.copy_in`). Unbound, OUTSIDE_PATH_UNBOUND."""
+        self._real()
+        return str(self._folder.joinpath(*self._parts))
 
     def holder_exists(self) -> bool:
         """Whether the folder holding this path is there: a file to make needs one. It names

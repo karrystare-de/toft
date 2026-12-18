@@ -11,18 +11,19 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `module.py` | `ModuleSpec`: what every module and plugin exports as `MODULE`. |
 | `dispatcher.py` | The `Dispatcher`, `RunStore`, `RunStart` and `NullRunStore`. |
 | `runlog.py` | `RunLog` and how a call's log is caught: what it writes to `sys.stderr`, redacted, its end kept. |
-| `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations, with a cursor's steps. |
+| `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations, with a cursor's steps; `no_executor`, the refusal where no module provides one. |
 | `fetch.py` | The fetch verbs: `FetchConfig`, `FetchHandler` and the `fetch_one`, `fetch_many`, `fetch_all` it gives a module. |
+| `files.py` | How a file is named: `FileSource` and `FileTarget`, the format option blocks (`CsvOptions`, `ExcelOptions`, `JsonOptions`, `XmlOptions`, `ParquetOptions`), `safe_name`, the name templates (`check_name_template`), the one folder rule (`check_folder`), `planned_dir` / `planned_name` / `planned_path`, `staged_name` / `staged_file` (an outside file main staged), and `download_report` (a call's `files` rows). |
 | `planner.py` | The `Planner` and its `Plan`: what main works out before a runtime call runs, and the `Ticket` it builds. |
 | `connectors.py` | `platform_owners`: which plugin owns a profile's platform; `connector_schema_handler(module)`, the `<module>.connector_schema` operation every module with `connector_configs` lists, which tests a platform's connector values for the vault; and the register checks that such a module lists it (`CONNECTOR_SCHEMA_MISSING`) and that every `ConnectorConfig` field has a default (`CONNECTOR_FIELD_WITHOUT_DEFAULT`). |
 | `wire.py` | `to_json` and `fields_to_json`: params and reports as the JSON values that cross to a runtime (sets sorted, paths as text, an outside path as the text it was given, configs as their fields); the rest is refused with the contracts' own `refuse_not_json`. `fields_from_json` gives them back in the shapes a params or config class declares. |
 | `grants.py` | `CallRules`, what a Dispatcher asks of the place it runs in: `IN_MAIN` in main, or `Grants`, what one ticket allows inside a runtime (a child, an answer, a deferred write), each deferred grant once. |
-| `_ticketrun.py` | `TicketRun` (private: the worker's and `toft.testing`'s only): one ticket run as a runtime runs it, its main-side operations replaced by stand-ins (`StandIn`); `BufferedRunStore` keeps the runtime's child runs for main. |
+| `_ticketrun.py` | `TicketRun` (private: the worker's and `toft.testing`'s only): one ticket run as a runtime runs it, its main-side operations replaced by stand-ins (`StandIn`) but those marked `child_in_runtime`; `BufferedRunStore` keeps the runtime's child runs for main. |
 | `apply.py` | `apply_result`: what main does with a runtime's result, once (child runs recorded, then effects in order). |
 | `calls.py` | Main's side of a runtime call, for every executor: its temp scope, its plan and its ticket. |
 | `_inline.py` | `InlineExecutor` (private): the whole ticket path in this process, for tests (`toft.testing.inline_session`). |
 | `channel.py` | The frames between main and a worker (`write_frame`, `read_frame`, `MAX_FRAME`), main's end of them (`WorkerChannel`), the worker's result payload (`result_payload`), the command that starts a worker (`worker_argv`), and how a hint names a runtime and doctors it (`runtime_name`, `doctor_command`, `doctor_hint`). See `src/toft/worker/README.md`. |
-| `values.py` | A call's Arrow value as a file in its temp scope, through `ScopedPath`: `write_value`, `write_value_in`, `read_value`, and `ticket_temp`, a ticket's temp scope inside a runtime. |
+| `values.py` | A call's Arrow value as a file in its temp scope, through `ScopedPath`: `write_value`, `write_value_in`, `read_value`, and `temp_scope`, a call's temp scope inside a runtime (`ticket_temp`, `files.staged_file`): the one `ScopedPath` maker outside storage. |
 | `debug.py` | `TOFT_DEBUG`: with it set to `1` (or `debug_on()`, the worker's `--debug`), a bug a call hits prints where it happened on stderr (`print_where`), its type, file and line, never its message. |
 
 `HandlerError` (from `toft.core.errors`) is exported here too.
@@ -38,6 +39,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `params_cls` | Its keyword-only `Params` (see `toft.core.params`). The base `Params` takes none. |
 | `safety_tier` | `S0` reads only; `S1` changes something; `S2` changes something for good. |
 | `runs_in` | `"main"` (the default) or `"runtime"`, for anything that touches a driver or a remote system. A runtime operation may also have a `plan()` hook (see "Planning a runtime call"). |
+| `child_in_runtime` | `True`: a main operation a runtime runs too, as a job's planned child (`planner.child`), never a stand-in there: dataset's lake reads and writes (ADR 0004). Default `False`. |
 | `hidden` | `True`: left out of the CLI, completion and the facades. Default `False`. |
 | `child_only` | `True`: only another operation runs it; a top-level call is `CHILD_ONLY`. Default `False`. |
 | `recorded` | `False`: run history does not keep it (the session's bookkeeping, reads of run history); a recorded child of it hangs under the nearest recorded run. Default `True`. |
@@ -361,9 +363,13 @@ hook may use:
 | `planner.feature(name)` | The runtime must install this feature, e.g. `db[oracle]`. |
 | `planner.profile(name)` | Resolves the profile (`vault.resolve`) and fetches its secret (`vault.secret`) now, keeping both answers for the job, and adds the feature of the plugin whose `connector_configs` holds the profile's platform: `db[oracle]` for an `oracle` profile. Returns the resolved profile, never the secret. A profile planned twice is fetched once. |
 | `planner.ask(operation, **params)` | Runs a main-side read now and keeps its report for the job, which gets it without asking main again. Only S0 operations: a write is planned with `defer`. Returns the report as the job sees it, in JSON values (a path as text, a set as a sorted list). |
-| `planner.child(operation, **params)` | The job may run this runtime operation itself, in the same runtime. It is planned too: its features, profiles, questions and writes join the plan. |
+| `planner.child(operation, **params)` | The job may run this runtime operation itself, in the same runtime (or a main one marked `child_in_runtime`). It is planned too: its features, profiles, questions and writes join the plan. |
 | `planner.defer(operation, allocate=(), path_under=None, **params)` | The job may ask main to run this main-side write once it finishes. Each `defer` grants one write. `allocate` names params main fills now with a new id each; `defer` returns them, and the job leaves them out. `path_under` grants a folder instead of one path, for `storage.write_file` only: a relative folder such as `orders/2026` (`""` is the scope itself) whose names Windows takes as they are. |
 | `planner.use_runtime(name, made_for=None)` | The call must run in this runtime (a pipeline's own). |
+| `planner.resolve_source(params)` | Checks a `FileSource` and asks storage for its file now (`storage.path`), so a scope's rules refuse it before any runtime starts. See "Files: sources and targets". |
+| `planner.stage(path)` | Copies an outside file into the call's temp scope now. |
+| `planner.download_targets(params, classification=...)` | Grants one `storage.write_file` per file under a `FileTarget`'s folder. |
+| `planner.fetch_targets(params)` | Plans `fetch_all(to=)`'s `dataset.write` child. |
 
 Those verbs are all a hook can do. It can read `planner.module` (the module it plans as),
 `planner.dry_run`, `planner.explain`, `planner.run_id` and `planner.planned_at`, but the
@@ -536,7 +542,7 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 | `ASK_NOT_READ_ONLY` | `ask` was given an operation that is not S0. Plan the write with `defer`. |
 | `ASK_SECRET` | `ask` was given `vault.secret`. Only `profile` fetches a secret, and never in explain. |
 | `NOT_A_MAIN_OPERATION` | `ask` or `defer` was given a runtime operation: use `child`. |
-| `NOT_A_RUNTIME_OPERATION` | `child` was given an operation that runs in main: use `ask` or `defer`. |
+| `NOT_A_RUNTIME_OPERATION` | `child` was given an operation that runs in main and is not marked `child_in_runtime`: use `ask` or `defer`. |
 | `NOT_JSON` | An `ask` answer holds a value JSON cannot carry (bytes, a date, a decimal, a NaN), or is nested too deeply. The message names its type, never the value, in the contracts' words: `the report of storage.raw: holds a bytes, which JSON cannot carry`. |
 | `PROFILE_PLATFORM_UNOWNED` | No registered plugin's `connector_configs` holds the profile's platform. Raised before the secret is fetched. |
 | `PLAN_CYCLE` | A `child` loops back to an operation being planned. The hint shows the loop. The same child planned by two siblings is fine. |
@@ -547,6 +553,9 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 | `INVALID_NAME` | A folder name in `path_under` breaks Windows' name rule (`core.names.WINDOWS_NAME_RULE`: a forbidden character, a dot or a space at the end, a device name, more than 255 bytes). The message names the folder by its place, never by its text. |
 | `UNEXPECTED_ERROR` | A `plan()` hook raised something other than a `HandlerError`. The message names the exception's type and the operation only, never the exception's text, which could hold a secret. |
 | `TENANT_ARCHIVED` | In an archived tenant, a planned child or deferred write is not S0. |
+| `STAGE_WITHOUT_TEMP` | `stage` was called on a call that has no temp scope (an explain plan, or a planner made without one). |
+| `NO_EXECUTOR` | `stage` was called and no module provides an executor, so there is no temp scope to stage into. |
+| `NEEDS_DATASET` | `fetch_targets` was given `to=` and no installed plugin provides `dataset.write`: call `fetch_all` without `to` to get the rows back. |
 
 ## Inside a runtime: grants, stand-ins and effects
 
@@ -558,7 +567,8 @@ Dispatcher in worker mode (`Dispatcher(..., grants=Grants.from_ticket(ticket))`)
   parsed them, and each outside path in them is bound again here (a path in another
   tenant's folder is `OTHER_TENANT_PATH` in the runtime too). Main records its run.
 - **A child call** runs in one of three ways, by what the ticket grants the calling module:
-  a runtime operation planned with `child` runs here; a main-side read planned with `ask`
+  a runtime operation planned with `child` runs here, and so does a main one marked
+  `child_in_runtime` (only as a planned child); a main-side read planned with `ask`
   gets the stored report; a main-side write planned with `defer` is recorded as an effect
   and returns `{"deferred": true}` at once, with the ids main allocated. Calls match exactly
   on `call_of(caller, operation, params)`, so a param left out matches its default, and a
@@ -670,8 +680,13 @@ Each is a runtime operation at S0 that returns a value (`Returns.VALUE`, or `CUR
 each takes `allow_classification`, which lets the target `to=` writes take data of a higher
 level: levels are checked only where data is written, so without `to` it is
 `INVALID_PARAMS`. `fetch_all` also takes `to`, `mode` and `keys`, which write every row to a
-lake table: until a module writes lake tables, `to` is refused with `NEEDS_DATASET`. With no
-row, every verb returns an empty table that keeps the columns.
+lake table: its plan declares a `dataset.write` child (`planner.fetch_targets`, which is
+`NEEDS_DATASET` when no installed plugin provides `dataset.write`), and the call runs it in
+the same runtime and returns its report as `written`, with no table. The rows go to it as a
+`pyarrow.RecordBatchReader`, read as the write asks for them, never all held at once, with
+the level the source reports (`classification`); a source that fails on the way fails the
+call with its own error. With no row,
+every verb returns an empty table that keeps the columns.
 
 ```python
 from collections.abc import Iterator
@@ -707,6 +722,9 @@ MODULE = ModuleSpec("shop", FetchConfig, (*Orders.verbs(),))
   warning naming the error's type only: the rows read are complete.
 - Optional: `source_report()` (the call's report, asked once the source is closed),
   `source_warnings()` and `source_classification(params)`.
+- Optional: `stage_source(params, planner)`, a classmethod, for a source that reads a file
+  from outside toft (`planner.stage(params.outside)`). The verbs plan it last, after the
+  source's own `plan()` and `fetch_all`'s `to=` write, so a call those refuse copies nothing.
 
 ### Cursors
 
@@ -743,6 +761,132 @@ batch is still that call's child, under the ticket's grants.
 behind your own lock. In Python, `fetch_many` returns a `toft.api.Cursor`
 (`src/toft/api/README.md`); on the command line, `fetch-many` pages through it
 (`src/toft/cli/README.md`).
+
+## Files: sources and targets
+
+Every operation that reads or writes a file names it the same way, from `toft.dispatch`. A
+module mixes the params into its own, and storage resolves every file to a scoped path, so
+no handler builds a path from a param.
+
+**`FileSource`**, where a file is read from and how it is parsed:
+
+| Param | Default | What it is |
+|---|---|---|
+| `scope` | | the storage scope |
+| `dir` | `""` | the folder inside the scope (`""` is the scope's own) |
+| `name` | | a file name, or a pattern (`orders_*.csv`: `*`, `?`, `[`), read as one table |
+| `outside` | `None` | a file outside toft instead of `scope` and `name` (an `OutsidePath`) |
+| `format` | `None` | `csv`, `json`, `jsonl`, `parquet`, `xlsx` or `xml`; else from the extension |
+| `columns` | `None` | the columns to read (default: all) |
+| `csv`, `excel`, `json`, `xml` | `{}` | the format's option block |
+| `add_file_column` | `None` | a column recording the file each row came from |
+
+`check()` refuses, with `INVALID_PARAMS`, a source that names no file (`scope` and `name`, or
+`outside`), names two, or has a folder in `name` (it belongs in `dir`), and an option block
+another format takes (an `excel` block for a CSV). `source_format()` is `format` or the
+extension (`FORMAT_REQUIRED` when neither says), and `options()` the format's block, its
+defaults when none was given.
+
+**Option blocks** are frozen configs, given per call as a mapping or the class itself:
+
+| Block | Class and defaults |
+|---|---|
+| `csv` | `CsvOptions(delimiter=",", quote='"', header=True, encoding="utf-8", skip_rows=0, null_values=("",))` |
+| `excel` | `ExcelOptions(sheet=None, header_row=1, range=None, skip_rows=0)`: `sheet` a name or a position from 0; `range` like `B2:F100`, its first row the header (not with `header_row`) |
+| `json` | `JsonOptions(records=None)`: the dotted path to the list of records in one document (`data.items`); JSON Lines takes no `records` |
+| `xml` | `XmlOptions(records, types={})`: `records` (required) the repeating element, `orders/order` or `//order`; `types` a column's Arrow type (`int64`, `decimal128(10, 2)`) |
+| writing Parquet | `ParquetOptions(compression="zstd")` |
+
+A value a block can't hold is `INVALID_CONFIG` (an unknown key too, with a close name). A
+list given for a tuple (`null_values`) comes back as the same tuple from the CLI and across
+a ticket.
+
+**`FileTarget`**, where files are written:
+
+| Param | Default | What it is |
+|---|---|---|
+| `to_scope` | | the scope to write into |
+| `to_dir` | `""` | the folder inside it, made if missing; a template |
+| `to_name` | `None` | the file name (default: the source's own); a template |
+| `if_exists` | `"fail"` | `fail`, `overwrite` or `skip`: `storage.write_file`'s own rule |
+| `dry_run` | `False` | say what would be written; write nothing |
+
+**Name templates.** `to_dir` fills `{date}` (`2026-12-07`), `{time}` (`235959`) and `{run_id}`;
+`to_name` fills those and the source's `{name}`, `{stem}` and `{ext}` (with its dot):
+`to_dir="orders/{date}", to_name="{stem}_{run_id}{ext}"`. An unknown placeholder is
+`INVALID_PARAMS`, listing the ones that work there. Main fills them once, with the plan's run
+id and time (`planned_at`, main's local time): in the runtime, `planned_dir(params,
+request)`, `planned_name(params, request, source_name)` and `planned_path(...)` fill them the
+same way from `request.planned`, so a folder planned just before midnight is the one written
+after it. Outside a planned call they are `NOT_PLANNED`.
+
+**Names from a source** (a remote file's, an attachment's) are untrusted: `safe_name(raw)`
+keeps the last segment and replaces what Windows forbids with `_` (`../../etc/passwd` gives
+`passwd`, `a:b.csv` gives `a_b.csv`); an empty, reserved (`CON.txt`) or over 255-byte name is
+`INVALID_NAME`. `planned_name` runs it on the source's name, and fills `to_name`'s `{name}`,
+`{stem}` and `{ext}` from the safe one. **The caller's own `to_name` is never rewritten**:
+`check_name_template` (run by `download_targets` while planning) refuses one that holds a
+folder (`sub/a.csv`: `INVALID_PARAMS`, put it in `to_dir`) or that Windows would refuse or
+change (`a:b.csv`, `CON.csv`, `a.csv.`, an empty name: `INVALID_NAME`), with a hint.
+
+**Planning.** A file plugin's `plan()` uses the planner's file helpers:
+
+- `planner.resolve_source(params)` runs `check()` and asks `storage.path(scope, dir/name)`
+  (`storage.path(scope, dir)` for a pattern) now, so `SCOPE_NOT_FOUND`, `PATH_OUTSIDE_SCOPE`
+  (a path that leaves the scope, a folder linked into another tenant's too) and the scope's
+  own rules refuse the call before any runtime starts, and a hard-linked file is
+  `HARD_LINKED_FILE` (a pattern's files are refused one by one as they are read). It
+  returns storage's answer, or `None` for an `outside` file.
+- `planner.stage(path)` copies an `outside` file into the call's temp scope now
+  (`storage.copy_in`, as the executor's module) under `staged_name(path)`, its name made
+  safe (`in.csv:hidden` is `in.csv_hidden`), and returns its path in the temp scope. The job
+  finds the copy from its own params, with no path of its own: `staged_file(request,
+  params.outside)`, a read-only `ScopedPath`. The Dispatcher already checked the path when it
+  bound it (`INSIDE_TOFT_HOME`, `OTHER_TENANT_PATH`, a link that leads out,
+  `HARD_LINKED_FILE`) and copy_in checks it again. The file's identity, size and change time
+  are compared before and after the copy: a file written to or replaced meanwhile is
+  `SOURCE_CHANGED`, never read torn. A folder is `OUTSIDE_NOT_A_FILE`, no file
+  `FILE_NOT_FOUND`, no executor the Dispatcher's own `NO_EXECUTOR`; a dry run or explain
+  copies nothing. A fetch source stages in `stage_source`.
+- `planner.download_targets(params, classification=...)` checks `to_name`
+  (`check_name_template`), asks `storage.show(to_scope)` (`SCOPE_NOT_FOUND`, hint `toft
+  storage create SCOPE`) and `storage.path(to_scope, to_dir)` (`PATH_OUTSIDE_SCOPE` for a
+  folder already linked out of the scope), and defers one `storage.write_file` folder grant
+  under the filled `to_dir`, with `if_exists`, the source's level and the call's `allow_classification` (its
+  params are a `DownloadTarget`: a `FileTarget` plus `allow_classification`), so storage's
+  own gate rules on the level in main. `to_dir` and a grant's `path_under` follow one rule,
+  storage's (`check_folder`, by `relative_parts`: `/` or `\` between names, each name
+  composed): one that leaves a scope (`..`, a drive, a leading `/`) is `INVALID_PARAMS`, one
+  with a name Windows would refuse or change `INVALID_NAME`. A dry run grants nothing. It
+  returns the folder.
+- `planner.fetch_targets(params)` turns `fetch_all`'s `to=` into a `dataset.write` child
+  with `mode`, `keys`, `allow_classification` and the rows' level.
+
+In the runtime, each file is staged in the temp scope and written with
+`storage.write_file(scope=to_scope, path=planned_path(...), staged=..., if_exists=...,
+classification=..., allow_classification=..., source_name=<the remote name>)`: only `path`,
+`staged` and `source_name` may differ from the grant, so no write can leave the folder or
+change the rule. Two files of one call that land on one name (a fixed `to_name` for two
+sources, or `Report.csv` and `report.csv` on Windows and macOS) follow the planned
+`if_exists`: `fail` is `FILE_EXISTS` for the second, `overwrite` lets the later win, `skip`
+keeps the first. Main applies the writes, and the call's report gets `files`, one row per
+file, its `source` the write's `source_name` (where the file came from, `b:c.csv`, not the
+name it was staged under; `None` when the write named none):
+
+```json
+{"source": "a.csv", "to_scope": "landing", "to_dir": "orders/2026-12-07",
+ "to_name": "a.csv", "size": 1024, "sha256": "…", "action": "written"}
+```
+
+`action` is `written`, `overwritten` or `skipped`.
+
+**On the command line** a file can be one `DIR/NAME` argument, split at its last `/` when
+`--dir` is not given: `toft files fetch-all landing 2026/12/orders.csv` reads `orders.csv`
+in `2026/12`. A part left empty (`2026/`, `/orders.csv`) is `INVALID_ARGS`. Option blocks
+are JSON: `--csv '{"delimiter": ";"}'`. The `json` block is `--json-opts`, because `--json`
+is the global flag; any other param named like a global flag (`json`, `tenant`,
+`environment`, `help`, `version`) is refused when its module registers
+(`PARAM_NAME_RESERVED`).
 
 ## Tests
 

@@ -1,6 +1,7 @@
 """Grants: what one ticket allows inside a runtime. A runtime child, an answered read or a
 deferred write runs only as the ticket says; anything else is NOT_GRANTED. Each deferred grant
-allows one write, and a folder grant one per file inside its folder."""
+allows one write, and a folder grant one per file inside its folder: a file written twice
+follows the planned `if_exists`."""
 
 from __future__ import annotations
 
@@ -22,8 +23,17 @@ def write(path: str, **more) -> dict:
     return {"scope": "in", "path": path, "staged": None, "if_exists": "fail", **more}
 
 
-def folder_grant(folder: str = "out") -> DeferredGrant:
-    return DeferredGrant(Call("dl", WRITE, write(folder)), path_under=folder)
+def folder_grant(folder: str = "out", if_exists: str = "fail") -> DeferredGrant:
+    return DeferredGrant(Call("dl", WRITE, write(folder, if_exists=if_exists)), path_under=folder)
+
+
+def written_twice(grants: Grants, path: str) -> HandlerError:
+    """The refusal of a second write of one file through a folder grant planned to fail."""
+    with pytest.raises(HandlerError) as e:
+        grants.use(Call("dl", WRITE, write(path)))
+    assert (e.value.code, e.value.category) == ("FILE_EXISTS", ErrorCategory.CONFLICT)
+    assert "this call already wrote" in e.value.message and "if_exists=" in e.value.hint
+    return e.value
 
 
 def refused(grants: Grants, caller: str, operation: str, params: dict) -> HandlerError:
@@ -173,23 +183,46 @@ def test_a_folder_grant_allows_only_storage_write_file(make_ticket):
     assert e.value.code == "NOT_GRANTED"
 
 
-def test_a_folder_grant_allows_one_write_per_file(make_ticket):
+def test_a_folder_grant_planned_to_fail_writes_each_file_once(make_ticket):
     grants = Grants.from_ticket(make_ticket("dl.get", deferred=(folder_grant(),)))
     grants.use(Call("dl", WRITE, write("out/a.csv")))
     grants.use(Call("dl", WRITE, write("out/b.csv")))
     grants.use(Call("dl", WRITE, write("out/caf\u00e9.csv")))  # composed (NFC)
     for same in ("out/a.csv", "out/./a.csv", "out//a.csv", "out\\a.csv", "out/cafe\u0301.csv"):
-        error = refused(grants, "dl", WRITE, write(same))
-        assert "already used" in error.hint, same
+        written_twice(grants, same)
     for other in ("out/a.csv.", "out/a.csv "):  # never a second spelling of a.csv: refused
-        assert "already used" not in refused(grants, "dl", WRITE, write(other)).hint
+        assert "already" not in refused(grants, "dl", WRITE, write(other)).message
+
+
+@pytest.mark.parametrize("rule", ["overwrite", "skip"])
+def test_a_folder_grant_lets_storage_apply_overwrite_or_skip_to_a_file_written_twice(
+    make_ticket, rule
+):
+    """Storage applies the rule in order: the later file wins, or the first is kept."""
+    grant = folder_grant(if_exists=rule)
+    grants = Grants.from_ticket(make_ticket("dl.get", deferred=(grant,)))
+    for _ in range(3):
+        assert grants.use(Call("dl", WRITE, write("out/a.csv", if_exists=rule))) == grant
+    # the rule is the planned one: a write can't change it to get a second go
+    with pytest.raises(HandlerError) as e:
+        grants.use(Call("dl", WRITE, write("out/a.csv", if_exists="fail")))
+    assert e.value.code == "NOT_GRANTED"
+
+
+def test_an_exact_grant_with_overwrite_still_allows_one_write(make_ticket):
+    planned = write("out/a.csv", if_exists="overwrite")
+    grants = Grants.from_ticket(
+        make_ticket("dl.get", deferred=(DeferredGrant(Call("dl", WRITE, planned)),))
+    )
+    grants.use(Call("dl", WRITE, planned))
+    assert "already used" in refused(grants, "dl", WRITE, planned).hint
 
 
 def test_a_folder_grant_counts_names_differing_in_case_once_where_case_is_ignored(make_ticket):
     grants = Grants.from_ticket(make_ticket("dl.get", deferred=(folder_grant(),)))
     grants.use(Call("dl", WRITE, write("out/Report.csv")))
     if sys.platform in ("win32", "darwin"):  # the volume would write one file for both
-        assert "already used" in refused(grants, "dl", WRITE, write("out/report.CSV")).hint
+        written_twice(grants, "out/report.CSV")
     else:  # two names on a case-sensitive volume are two files
         grants.use(Call("dl", WRITE, write("out/report.CSV")))
 

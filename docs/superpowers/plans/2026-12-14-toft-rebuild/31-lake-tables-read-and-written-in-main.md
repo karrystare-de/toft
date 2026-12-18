@@ -65,3 +65,21 @@ was built (Task 18b)", "Settled in the final review (PR 7a1)" (A lossless append
   table inside a real runtime.
 - [ ] The plugin's generated README and help text describe lake tables, and the plan's ticket
   status is updated.
+
+## Comments
+
+- 2026-12-18, from ticket 21's review (`fetch_all(to=)` and its `dataset.write` child):
+  - A main operation a runtime runs as a planned child sets `child_in_runtime = True`
+    (`toft.dispatch.Handler`). Set it on `dataset.write` and the `fetch_*` verbs. `planner.child`
+    then plans them, and a runtime runs the real handler, never a stand-in, and only as a
+    granted child (an answer or a deferred grant is `NOT_GRANTED` there). Any other main
+    operation is still `NOT_A_RUNTIME_OPERATION` for `child`.
+  - In the runtime `fetch_all(to=)` hands the write a `pyarrow.RecordBatchReader` (first batch
+    read for the schema, the rest as the write reads), with `classification` set to the level
+    the source reports (`source_classification`, asked once the first batch is read). A source
+    that fails on the way fails the call with its own error, not the write's.
+  - What is left here: `planned_classification` (today `FetchAll` plans the child with
+    `classification=None`, so a source that reports a level gets a child that is not the
+    granted one, `NOT_GRANTED`, and nothing is written), `CLASSIFICATION_NOT_PLANNED` (raise it
+    before the write instead) and `NO_RECORDS`. Pass the stricter of the planned level and the
+    source's, as the design says.

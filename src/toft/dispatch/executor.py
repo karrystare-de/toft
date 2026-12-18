@@ -63,6 +63,18 @@ class Executor(Protocol):
         ...
 
 
+def no_executor(cls: type[Handler] | None) -> HandlerError:
+    """The refusal of a runtime call, or of staging a file for one, where no module provides
+    an executor."""
+    what = f"{cls.name} runs" if cls else "this operation runs"
+    return HandlerError(
+        ErrorCategory.UNSUPPORTED,
+        "NO_EXECUTOR",
+        f"{what} in a runtime, and no module here provides one",
+        "Run it in a session opened with toft.init(): its runtimes module runs it in a runtime.",
+    )
+
+
 def cursor_not_found(cursor_id: str) -> HandlerError:
     """The refusal of a step on an id with no open cursor."""
     return HandlerError(

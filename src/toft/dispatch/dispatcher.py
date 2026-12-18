@@ -95,7 +95,7 @@ from toft.dispatch.connectors import (
 )
 from toft.dispatch.debug import print_where
 from toft.dispatch.doctor import refuse_unrunnable_doctor
-from toft.dispatch.executor import Executor, RuntimeCall, cursor_not_found
+from toft.dispatch.executor import Executor, RuntimeCall, cursor_not_found, no_executor
 from toft.dispatch.grants import IN_MAIN, CallRules, Grants
 from toft.dispatch.handler import (
     Handler,
@@ -532,7 +532,7 @@ class Dispatcher:
                 rules.take_ticket_call(operation, cls.runs_in)
                 caller = ticket.caller  # as main called it, so its params parse the same
             elif caller is not None:
-                rules.allow(cls.runs_in, caller, operation, None)  # by name: a clearer refusal
+                rules.allow(cls, caller, operation, None)  # by name: a clearer refusal
             if cls.child_only and caller is None:
                 raise _child_only(cls)
             if cls.returns is Returns.CURSOR and caller is not None:
@@ -542,7 +542,7 @@ class Dispatcher:
                 params, toft_home(), self.tenant.name if self.tenant else ""
             )
             if not ticket_call and caller is not None:
-                rules.allow(cls.runs_in, caller, operation, params)
+                rules.allow(cls, caller, operation, params)
         except HandlerError as exc:
             return _failed(run_id, operation, exc)
         except Exception as exc:  # a params class's own bug: its message may hold a value
@@ -770,7 +770,7 @@ class Dispatcher:
             if self._executor is None:
                 module = self.executor_module()
                 if module is None:  # the preflight found one; only a racing register gets here
-                    raise _no_executor(None)
+                    raise no_executor(None)
                 self._executor = self._specs[module].executor(self._context(module))
             return self._executor
 
@@ -821,7 +821,7 @@ class Dispatcher:
             )
         here = self._rules.in_runtime
         if cls.runs_in == "runtime" and not here and self.executor_module() is None:
-            raise _no_executor(cls)
+            raise no_executor(cls)
         return cls
 
     def _unknown(self, operation: str) -> HandlerError:
@@ -1258,16 +1258,6 @@ def tenant_archived(name: str, operation: str) -> HandlerError:
         "TENANT_ARCHIVED",
         f"tenant {name!r} is archived; {operation} could change it",
         f"toft tenant unarchive {name}",
-    )
-
-
-def _no_executor(cls: type[Handler] | None) -> HandlerError:
-    what = f"{cls.name} runs" if cls else "this operation runs"
-    return HandlerError(
-        ErrorCategory.UNSUPPORTED,
-        "NO_EXECUTOR",
-        f"{what} in a runtime, and no module here provides one",
-        "Run it in a session opened with toft.init(): its runtimes module runs it in a runtime.",
     )
 
 

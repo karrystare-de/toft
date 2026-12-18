@@ -32,8 +32,9 @@ checkout.
   (`.writable`, `.read_only`, by assignment, `setattr` or `object.__setattr__`): a
   ScopedPath refuses it at run time too (PATH_FIXED).
 - Only storage makes a `ScopedPath`, in a core package, a root or the tenant module too. The
-  one exception (`SCOPED_PATH_MAKERS`) is `toft.dispatch.values.ticket_temp`, the runtime's
-  side of the temp scope storage made for a ticket: a runtime has no storage to ask.
+  one exception (`SCOPED_PATH_MAKERS`) is `toft.dispatch.values.temp_scope`, the runtime's
+  side of the temp scope storage made for a call (`ticket_temp`, and `files.staged_file`
+  for a file main staged there): a runtime has no storage to ask.
 
 Plain Python only: it imports nothing of toft, so it runs before anything is installed. It
 reads toft's core packages and roots (`CORE_PACKAGES`, `ROOTS`) from `src/toft/__init__.py`
@@ -113,10 +114,10 @@ OUTSIDE_FIELDS: dict[str, dict[str, frozenset[str]]] = {
 PATH_TYPES = ("ScopedPath", "OutsidePath")
 # the one place outside storage that makes a ScopedPath, by file and function: the runtime's
 # side of the temp scope storage made for a ticket (a runtime has no storage to ask)
-SCOPED_PATH_MAKERS = frozenset({("src/toft/dispatch/values.py", "ticket_temp")})
+SCOPED_PATH_MAKERS = frozenset({("src/toft/dispatch/values.py", "temp_scope")})
 SCOPED_PATH_FIX = (
-    "only storage makes a ScopedPath (and, in a runtime, toft.dispatch.values.ticket_temp "
-    "for the ticket's temp scope): ask storage for one with "
+    "only storage makes a ScopedPath (and, in a runtime, toft.dispatch.values.temp_scope "
+    "for the call's temp scope; a staged file is files.staged_file): ask storage for one with "
     "context.dispatch('storage.path', scope=..., relative=...).value"
 )
 # calls that build a path from a value: a concrete pathlib path, or os.path's joins
