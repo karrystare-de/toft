@@ -120,7 +120,10 @@ toft storage copy-in work/q3 ./a.csv --path raw/a.csv   # a terminal has no byte
 ```
 
 `staged` is a file inside one of the session's temp scopes (`storage.temp_create`), moved,
-not copied; any other path, a folder or a link is `NOT_STAGED`. `if_exists` is `fail` (the
+not copied; any other path, a folder or a link is `NOT_STAGED`. A calling operation may name
+where the file came from, `source_name` (a remote file's name, `b:c.csv`): storage does
+nothing with it but keep it in the write's params, and the call's `files` rows show it as
+`source` (see the dispatch README, "Files: sources and targets"). `if_exists` is `fail` (the
 default: `FILE_EXISTS`, naming the file and free names), `overwrite` or `skip`; on Windows and
 macOS a name that differs only in case counts as existing. The report has `path`, `scope`,
 `rel_path`, `size`, `sha256` and `action`: `written`, `overwritten` or `skipped` (with the

@@ -69,3 +69,16 @@ was built (Task 23b)", "Settled in the final review (PR 7a1)", "Reading a file
   a lake table through `dataset.write`.
 - [ ] The plugin's generated README (with what changed from the old Excel reader) and help text
   describe the readers and their options, and the plan's ticket status is updated.
+
+## Comments
+
+- 2026-12-18, from ticket 21's review (what `toft.dispatch` gives the readers):
+  - An `outside` file: plan it with `planner.stage(params.outside)`, and in the job read the
+    copy with `files.staged_file(request, params.outside)`, a read-only `ScopedPath` in the
+    call's temp scope, found from the call's own params (never a path of the reader's).
+    It is staged under `files.staged_name` (`in.csv:hidden` is `in.csv_hidden`), and a file
+    changed while it is copied is `SOURCE_CHANGED` while planning.
+  - `planner.resolve_source` refuses a hard-linked single file (`HARD_LINKED_FILE`) while
+    planning. A pattern's files are only known when the job lists the folder, so each one is
+    refused as it is read (`ScopedPath`'s read forms already refuse a hard link): test that a
+    pattern's hard-linked file is `HARD_LINKED_FILE`, naming the file.

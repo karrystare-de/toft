@@ -7,6 +7,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import typing
+import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -14,9 +15,10 @@ import pytest
 
 from toft.contracts import ErrorCategory
 from toft.core.errors import HandlerError
+from toft.core.names import WINDOWS_NAME_RULE
 from toft.core.params import describe, parse
 from toft.core.scoped_paths import OutsidePath
-from toft.dispatch import Planned, Request, call_of
+from toft.dispatch import IF_EXISTS_FIELD, IfExists, Planned, Request, call_of
 from toft.dispatch.files import (
     CsvOptions,
     ExcelOptions,
@@ -27,6 +29,7 @@ from toft.dispatch.files import (
     XmlOptions,
     arrow_type,
     check_folder,
+    check_name_template,
     download_report,
     fill_dir_template,
     fill_name_template,
@@ -486,6 +489,36 @@ def test_an_unknown_placeholder_is_invalid_params_listing_the_valid_ones():
     assert "{run_id}" in e.hint and "{stem}" not in e.hint  # no source: the folder ones only
 
 
+@pytest.mark.parametrize(
+    "to_name", ["a.csv", "{stem}_{date}{ext}", "{name}", "{run_id}-{time}.csv", "é" * 127]
+)
+def test_a_plain_name_or_template_passes_while_planning(to_name):
+    check_name_template(to_name, run_id="R1", now=NOW)
+
+
+@pytest.mark.parametrize("to_name", ["sub/a.csv", "sub\\a.csv", "../a.csv", "{date}/{name}"])
+def test_a_to_name_holding_a_folder_is_invalid_params_and_says_to_dir(to_name):
+    e = refused(lambda: check_name_template(to_name, run_id="R1", now=NOW))
+    assert (e.code, e.category) == ("INVALID_PARAMS", ErrorCategory.INVALID_INPUT)
+    assert "to_dir=" in e.hint and to_name not in f"{e.message} {e.hint}"
+
+
+@pytest.mark.parametrize(
+    "to_name", ["a:b.csv", "CON.csv", "", "a.csv.", "a?.csv", "{stem}:{ext}", "x" * 256]
+)
+def test_a_to_name_windows_would_refuse_or_change_is_invalid_name(to_name):
+    """The caller's own name is refused, never made safe: `safe_name` is for names that come
+    from a source."""
+    e = refused(lambda: check_name_template(to_name, run_id="R1", now=NOW))
+    assert (e.code, e.category) == ("INVALID_NAME", ErrorCategory.INVALID_INPUT)
+    assert WINDOWS_NAME_RULE in e.hint and "to_name" in e.message
+
+
+def test_a_to_name_with_an_unknown_placeholder_is_invalid_params():
+    e = refused(lambda: check_name_template("{stem}_{when}.csv", run_id="R1", now=NOW))
+    assert e.code == "INVALID_PARAMS" and "{when}" in e.message
+
+
 def planned_request(params, at: datetime = datetime(2020, 1, 1, 9, 5, 3, tzinfo=UTC)) -> Request:
     # a child's own run id differs from the plan's: the plan's is what main filled in
     return Request("child-run", "dl.get", params, planned=Planned("R0", at))
@@ -501,8 +534,20 @@ def test_planned_dir_and_name_fill_as_main_planned_them():
 def test_planned_name_defaults_to_the_source_name_made_safe():
     request = planned_request(FileTarget(to_scope="pub"))
     assert planned_name(request.params, request, "dir/a:b.csv") == "a_b.csv"
-    named = FileTarget(to_scope="pub", to_name="../{stem}:{ext}")
-    assert planned_name(named, planned_request(named), "a.csv") == "a_.csv"
+
+
+def test_planned_name_makes_safe_only_what_comes_from_the_source():
+    named = FileTarget(to_scope="pub", to_name="{stem}_{run_id}{ext}")
+    assert planned_name(named, planned_request(named), "in/a:b.csv") == "a_b_R0.csv"
+
+
+@pytest.mark.parametrize("to_name", ["../{stem}.csv", "{stem}:{ext}", "CON.csv", "a.csv."])
+def test_planned_name_never_rewrites_the_callers_own_name(to_name):
+    """The plan refuses such a name (`check_name_template`); one that reaches a runtime
+    anyway is refused there too, never written under another name."""
+    named = FileTarget(to_scope="pub", to_name=to_name)
+    e = refused(lambda: planned_name(named, planned_request(named), "a.csv"))
+    assert e.code in ("INVALID_PARAMS", "INVALID_NAME")
 
 
 def test_planned_path_joins_the_folder_and_the_name_with_one_slash():
@@ -512,7 +557,7 @@ def test_planned_path_joins_the_folder_and_the_name_with_one_slash():
 
     assert path("") == "a.csv"  # no folder: a relative path, never "/a.csv"
     assert path("in/{date}") == "in/2020-01-01/a.csv"
-    assert path("in", "../../x.csv") == "in/x.csv"
+    assert path("in", "../../x.csv") == "in/x.csv"  # a source's name: its last segment
     assert path("", to_name="{stem}_{run_id}{ext}") == "a_R0.csv"
 
 
@@ -531,30 +576,52 @@ def test_filling_a_name_outside_a_planned_call_is_not_planned():
 # -- folders a grant can match ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("bad", ["..", "a/../b", "/abs", "a\\b", "C:/x", "C:\\x", "../x", "C:x"])
+@pytest.mark.parametrize("bad", ["..", "a/../b", "/abs", "a\\..", "C:/x", "C:\\x", "../x", "C:x"])
 def test_a_folder_no_grant_can_match_is_invalid_params(bad):
     e = refused(lambda: check_folder(bad, "to_dir"))
     assert e.code == "INVALID_PARAMS" and "to_dir" in e.message and "orders/2026" in e.hint
 
 
-@pytest.mark.parametrize("bad", ["con/x", "orders/nul.d", "a<b", "a/b?", "a./b", "x/ ", "ab:c"])
+NFD_LONG = unicodedata.normalize("NFD", "\u00e9" * 100)  # 300 bytes, 200 once composed
+NFC_TOO_LONG = unicodedata.normalize("NFD", "\u00e9" * 128)  # 256 bytes even composed
+
+
+@pytest.mark.parametrize(
+    "bad", ["con/x", "orders/nul.d", "a<b", "a/b?", "a./b", "x/ ", "ab:c", NFC_TOO_LONG]
+)
 def test_a_folder_name_safe_name_would_change_is_invalid_name(bad):
     e = refused(lambda: check_folder(bad, "to_dir"))
     assert e.code == "INVALID_NAME" and "folder" in e.message
     assert "to_name" not in e.hint and "to_dir='orders/2026'" in e.hint
 
 
-@pytest.mark.parametrize("good", ["", "orders", "orders/2026-12-07", "a b/c-d.e"])
+@pytest.mark.parametrize(
+    "good", ["", "orders", "orders/2026-12-07", "a b/c-d.e", "a\\b", "./a//b/", NFD_LONG]
+)
 def test_a_plain_folder_passes(good):
+    """Read as storage reads a path in a scope (`relative_parts`): `\\` separates names too,
+    and each name is composed (NFC) before its length counts."""
     check_folder(good, "to_dir")
+
+
+def test_a_folder_that_is_not_text_is_invalid_params():
+    e = refused(lambda: check_folder(3, "path_under"))
+    assert e.code == "INVALID_PARAMS" and "path_under is not text" in e.message
 
 
 # -- the files of a call's report ---------------------------------------------------------------
 
 
-def write(rel: str, *, scope="raw", action="written", staged: str | None = None):
+def write(
+    rel: str,
+    *,
+    scope="raw",
+    action="written",
+    staged: str | None = None,
+    source_name: str | None = None,
+):
     """A storage.write_file effect as main applied it: its params and its report."""
-    params = {"scope": scope, "path": rel, "staged": staged}
+    params = {"scope": scope, "path": rel, "staged": staged, "source_name": source_name}
     report = {
         "path": f"/files/{scope}/{rel}",
         "scope": scope,
@@ -570,17 +637,21 @@ def write(rel: str, *, scope="raw", action="written", staged: str | None = None)
 def test_download_report_is_one_row_per_file_in_order():
     rows = download_report(
         [
-            write("orders/2026-12-07/a.csv", staged=str(Path("/temp/scopes/t1/a.csv"))),
+            write(
+                "orders/2026-12-07/b_c.csv",
+                staged=str(Path("/temp/scopes/t1/b_c.csv")),
+                source_name="b:c.csv",
+            ),
             write("b.csv", action="overwritten"),
             write("c.csv", action="skipped"),
         ]
     )
     assert rows == [
         {
-            "source": "a.csv",
+            "source": "b:c.csv",  # where it came from, not the name it was staged under
             "to_scope": "raw",
             "to_dir": "orders/2026-12-07",
-            "to_name": "a.csv",
+            "to_name": "b_c.csv",
             "size": 5,
             "sha256": "ab" * 32,
             "action": "written",
@@ -597,6 +668,17 @@ def test_download_report_is_one_row_per_file_in_order():
         {**rows[1], "to_name": "c.csv", "action": "skipped"},
     ]
     assert download_report([]) == []
+
+
+def test_a_staged_file_with_no_source_name_has_no_source():
+    (row,) = download_report([write("a.csv", staged=str(Path("/temp/scopes/t1/a.csv")))])
+    assert row["source"] is None
+
+
+def test_if_exists_is_one_rule_from_toft_dispatch():
+    assert typing.get_args(IfExists) == ("fail", "overwrite", "skip")
+    (target,) = [f for f in dataclasses.fields(FileTarget) if f.name == "if_exists"]
+    assert dict(target.metadata) == IF_EXISTS_FIELD
 
 
 def test_a_malformed_write_report_is_a_hinted_error():

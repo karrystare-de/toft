@@ -35,7 +35,7 @@ RESERVED_TEXT = "con, prn, aux, nul, com0-9, com¹-³, lpt0-9, lpt¹-³, conin$,
 MAX_NAME_BYTES = 255  # file systems limit a name's bytes, not its characters
 # what no file or folder name may hold: what Windows forbids, both separators, control
 # characters, and a lone surrogate (no file system's text)
-_FORBIDDEN = re.compile(r'[\\/<>:"|?*\x00-\x1f\x7f\ud800-\udfff]')
+FORBIDDEN = re.compile(r'[\\/<>:"|?*\x00-\x1f\x7f\ud800-\udfff]')
 # Windows' rule for a file or folder name, in the one wording every hint gives it
 WINDOWS_NAME_RULE = (
     'no / \\ < > : " | ? * or control characters, no dot or space at the end, none of '
@@ -70,7 +70,7 @@ def name_problem(name: str) -> str | None:
     reason never holds the name: what was typed may be anything."""
     if name in ("", ".", ".."):
         return "is empty" if not name else "is `.` or `..`"
-    if _FORBIDDEN.search(name):
+    if FORBIDDEN.search(name):
         return "holds a character no file name may hold"
     if name[-1] in ". ":
         return "ends in a dot or a space, which Windows drops"

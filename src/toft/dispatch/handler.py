@@ -83,11 +83,14 @@ class HandlerStateError(RuntimeError):
 @dataclass(frozen=True)
 class Planned:
     """How main planned a runtime call: the run it planned it as (the ticket's, which a
-    child's own `run_id` is not) and when, in main's local time with its UTC offset. A runtime
-    fills `{run_id}`, `{date}` and `{time}` with these, as the plan did."""
+    child's own `run_id` is not), when, in main's local time with its UTC offset, and the
+    folder of the call's temp scope (`temp`, None outside a ticket). A runtime fills
+    `{run_id}`, `{date}` and `{time}` with these, as the plan did, and finds a file main
+    staged with `files.staged_file`."""
 
     run_id: str
     at: datetime
+    temp: str | None = None
 
 
 @dataclass(frozen=True)

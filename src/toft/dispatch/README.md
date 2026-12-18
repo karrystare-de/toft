@@ -11,9 +11,9 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `module.py` | `ModuleSpec`: what every module and plugin exports as `MODULE`. |
 | `dispatcher.py` | The `Dispatcher`, `RunStore`, `RunStart` and `NullRunStore`. |
 | `runlog.py` | `RunLog` and how a call's log is caught: what it writes to `sys.stderr`, redacted, its end kept. |
-| `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations, with a cursor's steps. |
+| `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations, with a cursor's steps; `no_executor`, the refusal where no module provides one. |
 | `fetch.py` | The fetch verbs: `FetchConfig`, `FetchHandler` and the `fetch_one`, `fetch_many`, `fetch_all` it gives a module. |
-| `files.py` | How a file is named: `FileSource` and `FileTarget`, the format option blocks (`CsvOptions`, `ExcelOptions`, `JsonOptions`, `XmlOptions`, `ParquetOptions`), `safe_name`, the name templates and `planned_dir` / `planned_name` / `planned_path`, and `download_report` (a call's `files` rows). |
+| `files.py` | How a file is named: `FileSource` and `FileTarget`, the format option blocks (`CsvOptions`, `ExcelOptions`, `JsonOptions`, `XmlOptions`, `ParquetOptions`), `safe_name`, the name templates (`check_name_template`), the one folder rule (`check_folder`), `planned_dir` / `planned_name` / `planned_path`, `staged_name` / `staged_file` (an outside file main staged), and `download_report` (a call's `files` rows). |
 | `planner.py` | The `Planner` and its `Plan`: what main works out before a runtime call runs, and the `Ticket` it builds. |
 | `connectors.py` | `platform_owners`: which plugin owns a profile's platform; `connector_schema_handler(module)`, the `<module>.connector_schema` operation every module with `connector_configs` lists, which tests a platform's connector values for the vault; and the register checks that such a module lists it (`CONNECTOR_SCHEMA_MISSING`) and that every `ConnectorConfig` field has a default (`CONNECTOR_FIELD_WITHOUT_DEFAULT`). |
 | `wire.py` | `to_json` and `fields_to_json`: params and reports as the JSON values that cross to a runtime (sets sorted, paths as text, an outside path as the text it was given, configs as their fields); the rest is refused with the contracts' own `refuse_not_json`. `fields_from_json` gives them back in the shapes a params or config class declares. |
@@ -23,7 +23,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `calls.py` | Main's side of a runtime call, for every executor: its temp scope, its plan and its ticket. |
 | `_inline.py` | `InlineExecutor` (private): the whole ticket path in this process, for tests (`toft.testing.inline_session`). |
 | `channel.py` | The frames between main and a worker (`write_frame`, `read_frame`, `MAX_FRAME`), main's end of them (`WorkerChannel`), the worker's result payload (`result_payload`), the command that starts a worker (`worker_argv`), and how a hint names a runtime and doctors it (`runtime_name`, `doctor_command`, `doctor_hint`). See `src/toft/worker/README.md`. |
-| `values.py` | A call's Arrow value as a file in its temp scope, through `ScopedPath`: `write_value`, `write_value_in`, `read_value`, and `ticket_temp`, a ticket's temp scope inside a runtime. |
+| `values.py` | A call's Arrow value as a file in its temp scope, through `ScopedPath`: `write_value`, `write_value_in`, `read_value`, and `temp_scope`, a call's temp scope inside a runtime (`ticket_temp`, `files.staged_file`): the one `ScopedPath` maker outside storage. |
 | `debug.py` | `TOFT_DEBUG`: with it set to `1` (or `debug_on()`, the worker's `--debug`), a bug a call hits prints where it happened on stderr (`print_where`), its type, file and line, never its message. |
 
 `HandlerError` (from `toft.core.errors`) is exported here too.
@@ -820,38 +820,58 @@ request)`, `planned_name(params, request, source_name)` and `planned_path(...)` 
 same way from `request.planned`, so a folder planned just before midnight is the one written
 after it. Outside a planned call they are `NOT_PLANNED`.
 
-**Names from outside** (a remote file's, an attachment's) are untrusted: `safe_name(raw)`
+**Names from a source** (a remote file's, an attachment's) are untrusted: `safe_name(raw)`
 keeps the last segment and replaces what Windows forbids with `_` (`../../etc/passwd` gives
 `passwd`, `a:b.csv` gives `a_b.csv`); an empty, reserved (`CON.txt`) or over 255-byte name is
-`INVALID_NAME`. `planned_name` runs it on every name.
+`INVALID_NAME`. `planned_name` runs it on the source's name, and fills `to_name`'s `{name}`,
+`{stem}` and `{ext}` from the safe one. **The caller's own `to_name` is never rewritten**:
+`check_name_template` (run by `download_targets` while planning) refuses one that holds a
+folder (`sub/a.csv`: `INVALID_PARAMS`, put it in `to_dir`) or that Windows would refuse or
+change (`a:b.csv`, `CON.csv`, `a.csv.`, an empty name: `INVALID_NAME`), with a hint.
 
 **Planning.** A file plugin's `plan()` uses the planner's file helpers:
 
 - `planner.resolve_source(params)` runs `check()` and asks `storage.path(scope, dir/name)`
   (`storage.path(scope, dir)` for a pattern) now, so `SCOPE_NOT_FOUND`, `PATH_OUTSIDE_SCOPE`
-  and the scope's own rules refuse the call before any runtime starts. It returns storage's
-  answer, or `None` for an `outside` file.
+  (a path that leaves the scope, a folder linked into another tenant's too) and the scope's
+  own rules refuse the call before any runtime starts, and a hard-linked file is
+  `HARD_LINKED_FILE` (a pattern's files are refused one by one as they are read). It
+  returns storage's answer, or `None` for an `outside` file.
 - `planner.stage(path)` copies an `outside` file into the call's temp scope now
-  (`storage.copy_in`, as the executor's module) under its name made safe (`safe_name`),
-  and returns its path there, where the job finds it. The Dispatcher already checked the path when it bound it
-  (`INSIDE_TOFT_HOME`, `OTHER_TENANT_PATH`, a link that leads out, `HARD_LINKED_FILE`) and
-  copy_in checks it again. A folder is `OUTSIDE_NOT_A_FILE` and no file `FILE_NOT_FOUND`; a
-  dry run or explain copies nothing. A fetch source stages in `stage_source`.
-- `planner.download_targets(params, classification=...)` asks `storage.show(to_scope)`
-  (`SCOPE_NOT_FOUND`, hint `toft storage create SCOPE`) and defers one `storage.write_file`
-  folder grant under the filled `to_dir`, with `if_exists`, the source's level and any
-  `allow_classification`, so storage's own gate rules on the level in main. A `to_dir` no
-  grant can match (`..`, a backslash, a drive, a leading `/`) is `INVALID_PARAMS`, one with a
-  name `safe_name` would change `INVALID_NAME`. A dry run grants nothing. It returns the
-  folder.
+  (`storage.copy_in`, as the executor's module) under `staged_name(path)`, its name made
+  safe (`in.csv:hidden` is `in.csv_hidden`), and returns its path in the temp scope. The job
+  finds the copy from its own params, with no path of its own: `staged_file(request,
+  params.outside)`, a read-only `ScopedPath`. The Dispatcher already checked the path when it
+  bound it (`INSIDE_TOFT_HOME`, `OTHER_TENANT_PATH`, a link that leads out,
+  `HARD_LINKED_FILE`) and copy_in checks it again. The file's identity, size and change time
+  are compared before and after the copy: a file written to or replaced meanwhile is
+  `SOURCE_CHANGED`, never read torn. A folder is `OUTSIDE_NOT_A_FILE`, no file
+  `FILE_NOT_FOUND`, no executor the Dispatcher's own `NO_EXECUTOR`; a dry run or explain
+  copies nothing. A fetch source stages in `stage_source`.
+- `planner.download_targets(params, classification=...)` checks `to_name`
+  (`check_name_template`), asks `storage.show(to_scope)` (`SCOPE_NOT_FOUND`, hint `toft
+  storage create SCOPE`) and `storage.path(to_scope, to_dir)` (`PATH_OUTSIDE_SCOPE` for a
+  folder already linked out of the scope), and defers one `storage.write_file` folder grant
+  under the filled `to_dir`, with `if_exists`, the source's level and the call's `allow_classification` (its
+  params are a `DownloadTarget`: a `FileTarget` plus `allow_classification`), so storage's
+  own gate rules on the level in main. `to_dir` and a grant's `path_under` follow one rule,
+  storage's (`check_folder`, by `relative_parts`: `/` or `\` between names, each name
+  composed): one that leaves a scope (`..`, a drive, a leading `/`) is `INVALID_PARAMS`, one
+  with a name Windows would refuse or change `INVALID_NAME`. A dry run grants nothing. It
+  returns the folder.
 - `planner.fetch_targets(params)` turns `fetch_all`'s `to=` into a `dataset.write` child
   with `mode`, `keys`, `allow_classification` and the rows' level.
 
 In the runtime, each file is staged in the temp scope and written with
 `storage.write_file(scope=to_scope, path=planned_path(...), staged=..., if_exists=...,
-classification=..., allow_classification=...)`: only `path` and `staged` may differ from the
-grant, and each file once, so no write can leave the folder or change the rule. Main applies
-the writes, and the call's report gets `files`, one row per file:
+classification=..., allow_classification=..., source_name=<the remote name>)`: only `path`,
+`staged` and `source_name` may differ from the grant, so no write can leave the folder or
+change the rule. Two files of one call that land on one name (a fixed `to_name` for two
+sources, or `Report.csv` and `report.csv` on Windows and macOS) follow the planned
+`if_exists`: `fail` is `FILE_EXISTS` for the second, `overwrite` lets the later win, `skip`
+keeps the first. Main applies the writes, and the call's report gets `files`, one row per
+file, its `source` the write's `source_name` (where the file came from, `b:c.csv`, not the
+name it was staged under; `None` when the write named none):
 
 ```json
 {"source": "a.csv", "to_scope": "landing", "to_dir": "orders/2026-12-07",

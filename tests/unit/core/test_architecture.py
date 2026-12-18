@@ -673,17 +673,18 @@ def test_only_storage_makes_a_scoped_path(tmp_path):
 MAKES_SCOPED = (
     "from toft.core import scoped_paths\n"
     "from toft.core.scoped_paths import ScopedPath\n"
-    "def ticket_temp(folder):\n"
+    "def temp_scope(folder):\n"
     "    return ScopedPath(scope='a', folder=folder, writable=True)\n"
     "def other(folder):\n"  # 5
     "    return scoped_paths.ScopedPath(scope='a', folder=folder, writable=True)\n"
 )
 
 
-def test_outside_storage_only_values_ticket_temp_makes_a_scoped_path(tmp_path):
-    """A runtime has no storage to ask, so the worker scopes the temp scope storage made for
-    its ticket in `toft.dispatch.values.ticket_temp`: the one place outside storage that
-    makes a ScopedPath, in a core package, a root or the tenant module alike."""
+def test_outside_storage_only_values_temp_scope_makes_a_scoped_path(tmp_path):
+    """A runtime has no storage to ask, so it scopes the temp scope storage made for its call
+    in `toft.dispatch.values.temp_scope` (for `ticket_temp` and `files.staged_file`): the
+    one place outside storage that makes a ScopedPath, in a core package, a root or the
+    tenant module alike."""
     places = ["dispatch/values.py", "dispatch/calls.py", "core/x.py", "worker/__main__.py"]
     for place in [*places, "tenants/x.py", "storage/x.py"]:
         _main(tmp_path, place, MAKES_SCOPED)
@@ -693,14 +694,14 @@ def test_outside_storage_only_values_ticket_temp_makes_a_scoped_path(tmp_path):
         "src/toft/core/x.py:6: makes a ScopedPath",
         "src/toft/dispatch/calls.py:4: makes a ScopedPath",
         "src/toft/dispatch/calls.py:6: makes a ScopedPath",
-        "src/toft/dispatch/values.py:6: makes a ScopedPath",  # outside ticket_temp
+        "src/toft/dispatch/values.py:6: makes a ScopedPath",  # outside temp_scope
         "src/toft/tenants/x.py:4: makes a ScopedPath",
         "src/toft/tenants/x.py:6: makes a ScopedPath",
         "src/toft/worker/__main__.py:4: makes a ScopedPath",
         "src/toft/worker/__main__.py:6: makes a ScopedPath",
     ]
     assert {v.rule for v in found} == {Rule.SCOPED_PATH}
-    assert all("ticket_temp" in v.fix and "storage.path" in v.fix for v in found)
+    assert all("temp_scope" in v.fix and "storage.path" in v.fix for v in found)
 
 
 CHANGES_ACCESS = (

@@ -26,10 +26,13 @@ from toft.dispatch.doctor import DOCTOR, DoctorNote, is_doctor, notes_of
 from toft.dispatch.executor import Executor, RuntimeCall, cursor_not_found
 from toft.dispatch.fetch import FetchConfig, FetchHandler
 from toft.dispatch.files import (
+    IF_EXISTS_FIELD,
     CsvOptions,
+    DownloadTarget,
     ExcelOptions,
     FileSource,
     FileTarget,
+    IfExists,
     JsonOptions,
     ParquetOptions,
     XmlOptions,
@@ -61,6 +64,7 @@ __all__ = [
     "CLI_COMMANDS",
     "DOCTOR",
     "HISTORY_TEXT_MAX",
+    "IF_EXISTS_FIELD",
     "RUNTIMES_FOLDER",
     "SESSIONS_MODULE",
     "SESSION_CALLER",
@@ -68,6 +72,7 @@ __all__ = [
     "CsvOptions",
     "Dispatcher",
     "DoctorNote",
+    "DownloadTarget",
     "ExcelOptions",
     "Executor",
     "FetchConfig",
@@ -80,6 +85,7 @@ __all__ = [
     "HandlerError",
     "HandlerState",
     "HandlerStateError",
+    "IfExists",
     "JsonOptions",
     "Level",
     "ModuleSpec",

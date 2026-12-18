@@ -41,8 +41,9 @@ copies)", "`toft.core`" (`toft.core.paths.ScopedPath`)
 - [x] `planner.download_targets` asks `storage.show` for `to_scope` (`SCOPE_NOT_FOUND`, hint
   `toft storage create`) and defers one `storage.write_file` folder grant under the filled
   `to_dir`, with the source's classification so storage's own gate rules on it in main. A
-  `to_dir` no grant can match is `INVALID_PARAMS` (`..`, a backslash, a drive, a leading `/`),
-  one `safe_name` would change `INVALID_NAME`; a dry run defers nothing.
+  `to_dir` no grant can match is `INVALID_PARAMS` (`..`, a drive, a leading `/`, read as storage
+  reads a path in a scope, where `\` separates names too), one with a name Windows would refuse
+  or change `INVALID_NAME`; a dry run defers nothing. (Corrected in review: see Comments.)
 - [x] `planner.stage(path)` copies an outside file into the call's temp scope through
   `storage.copy_in` before the call runs, and never in a dry run or explain; with no temp scope
   it is `STAGE_WITHOUT_TEMP`, with no executor `NO_EXECUTOR`.
@@ -51,8 +52,10 @@ copies)", "`toft.core`" (`toft.core.paths.ScopedPath`)
   `NEEDS_DATASET`.
 - [x] Every call whose effects wrote files through storage gets `files` in its report, one row
   per file: `source`, `to_scope`, `to_dir`, `to_name`, `size`, `sha256` and `action`.
-- [x] Planning resolves each file through storage as a scoped path, so `OTHER_TENANT_PATH` and
-  the scope's own rules are refused while planning, before any runtime starts.
+- [x] Planning resolves each file through storage as a scoped path, so a path that leaves its
+  scope (`PATH_OUTSIDE_SCOPE`, a scope folder linked into another tenant included) and the
+  scope's own rules are refused while planning, before any runtime starts. (Corrected in
+  review: see Comments.)
 - [x] The CLI takes a file as one `dir/name` argument split at the last `/`
   (`toft files fetch-all landing 2026/12/orders.csv`); the `json` block is `--json-opts`, and
   registering any other param named like a global flag is `PARAM_NAME_RESERVED`.
@@ -70,3 +73,13 @@ copies)", "`toft.core`" (`toft.core.paths.ScopedPath`)
   - The level gate on `to=` is this ticket's: `allow_classification` is refused without
     `to=` (`INVALID_PARAMS`, on all three verbs), and nothing checks a level yet. Pass it on
     to the `dataset.write` child, whose write gate rules on it.
+- 2026-12-18, from ticket 21's review (corrections to two criteria above):
+  - `to_dir` and a folder grant's `path_under` follow one rule, storage's (`check_folder`, by
+    `relative_parts`), as the design's "Planner errors" says. The criterion listed a backslash
+    as `INVALID_PARAMS`, which `path_under` (ticket 17) never refused, so the two disagreed on
+    `a\b` and on a long decomposed name; under the one rule `\` separates names and each name
+    counts composed.
+  - A scope folder linked into another tenant is storage's own `PATH_OUTSIDE_SCOPE` (ticket
+    12's code, kept): storage refuses any path inside a scope whose real place leaves the
+    scope, whoever owns that place. `OTHER_TENANT_PATH` is the code of a path given outside
+    toft (`OutsidePath`), so the criterion named the wrong code.

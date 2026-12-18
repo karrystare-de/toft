@@ -517,8 +517,9 @@ makes or removes a file any other way.
 - **`ScopedPath`**: a path inside one scope (a named folder in the tenant's `files/`, see
   [storage](../storage/README.md)). Only storage makes one: `storage.path(scope, relative)`
   returns it as the call's `value`. The one exception is a runtime's side of the temp scope
-  storage made for its ticket, `toft.dispatch.values.ticket_temp`; the architecture checker
-  refuses any other. It can never point outside its scope:
+  storage made for its call, `toft.dispatch.values.temp_scope` (`ticket_temp`, and
+  `files.staged_file` for a file main staged there); the architecture checker refuses any
+  other. It can never point outside its scope:
   - `..`, a root (`/x`, `\\host\share`, `\\?\C:\x`, `\\.\CON`) and a drive (`C:\x`,
     `C:x`) are `PATH_OUTSIDE_SCOPE` when it is made; `/` or `\` separate names on every
     platform;
@@ -557,6 +558,10 @@ makes or removes a file any other way.
     scope's owner, and with `HARD_LINKED_FILE` for a file with other names, since a library
     writes in place.
 
+  Both refuse a hard-linked file (`HARD_LINKED_FILE`); `refuse_hard_link()` refuses one
+  without handing a form on, for a plan that checks a source before any runtime reads it
+  (`planner.resolve_source`).
+
   The runtime can refuse only the write form: a library handed the read form could still
   write by its path. The architecture checker closes that side: in a call that may write
   (`open` in a write mode, `os.remove`, `shutil.*`, `sqlite3.connect`, ...) only the write
@@ -589,7 +594,10 @@ makes or removes a file any other way.
   `s.personal`) or a folder holding it `INSIDE_TOFT_HOME`. A hard-linked file is
   `HARD_LINKED_FILE` only on `TOFT_HOME`'s volume: a hard link can't cross volumes, and files
   uv installs or `git clone --local` makes elsewhere have several names. Errors name the
-  param, never the path; run history keeps the path as it was given. Two questions look
+  param, never the path; run history keeps the path as it was given. `absolute` is the
+  path as it was bound (absolute, `~` expanded, links not followed), for a call that takes
+  an outside path as text and checks it itself (`planner.stage` hands it to
+  `storage.copy_in`). Two questions look
   above what was given and answer only yes or no, for a file about to be made:
   `holder_exists()` (is the folder that would hold it there) and `in_git_worktree()` (is
   there a `.git` folder or file in that folder or any above it; `vault.export` refuses one,

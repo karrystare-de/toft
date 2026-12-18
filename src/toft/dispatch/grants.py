@@ -37,7 +37,9 @@ from toft.dispatch.handler import Handler, Planned
 from toft.dispatch.planner import FOLDER_WRITE, call_of
 
 GrantKind = Literal["child", "answer", "deferred"]
-_LOOSE = ("path", "from_file", "staged")  # the params a folder grant matches by its own rule
+# the params a folder grant matches by its own rule (the file, its source), or not at all
+# (`source_name`, where the file came from, which only the call's `files` rows show)
+_LOOSE = ("path", "from_file", "staged", "source_name")
 
 
 def runs_here(handler: type[Handler]) -> bool:
@@ -183,7 +185,7 @@ class Grants:
             run_id=ticket.run_id,
             temp=ticket.temp,
             caller=ticket.caller,
-            planned=Planned(ticket.run_id, ticket.planned_at),
+            planned=Planned(ticket.run_id, ticket.planned_at, ticket.temp),
             children={c.key(): c for c in ticket.children},
             answers={a.call.key(): a for a in ticket.answers},
             deferred=tuple(ticket.deferred),
@@ -272,9 +274,32 @@ class Grants:
         for slot in slots:
             if slot.mark not in self._used:
                 return slot
+        for slot in slots:  # a second file of this call with the name of one it wrote
+            if slot.grant.path_under is not None:
+                return self._again(slot, call)
         if slots:
             raise already_used(call.module, call.operation)
         raise not_granted(call.module, call.operation)
+
+    @staticmethod
+    def _again(slot: _Slot, call: Call) -> _Slot:
+        """A folder grant's file written a second time in one call (a fixed `to_name` for two
+        sources, or names that differ only in case where the system ignores it): the planned
+        `if_exists` rules, as it would for a file already there. `overwrite` and `skip` let
+        storage apply it in order (the later file wins, or the first is kept); `fail`
+        refuses it here, FILE_EXISTS."""
+        if slot.grant.call.params.get("if_exists") in ("overwrite", "skip"):
+            return slot
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "FILE_EXISTS",
+            f"{call.operation}: this call already wrote a file named {call.params.get('path')!r}"
+            " in its folder (names that differ only in case count as one on Windows and macOS)",
+            "Give each file its own name, with a to_name template that keeps the source's "
+            "name (to_name='{stem}_out{ext}'), or say what the second file does: "
+            "if_exists='overwrite' (the later file wins) or if_exists='skip' (the first is "
+            "kept).",
+        )
 
     def _slots(self, call: Call) -> list[_Slot]:
         """Every deferred grant that allows the write, used or not, in plan order."""

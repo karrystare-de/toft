@@ -8,6 +8,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sys
+import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -35,7 +37,14 @@ from toft.dispatch import (
     Request,
 )
 from toft.dispatch import planner as planner_module
-from toft.dispatch.files import FileSource, FileTarget, planned_name, planned_path
+from toft.dispatch.files import (
+    FileSource,
+    FileTarget,
+    planned_name,
+    planned_path,
+    staged_file,
+    staged_name,
+)
 from toft.modules import MANAGING
 from toft.session import Session, TenantCommands
 from toft.testing import inline_session
@@ -90,8 +99,8 @@ class Get(Handler):
         p: GetParams = request.params
         if p.dry_run:
             return Outcome(report={"would": [planned_path(p, request, n) for n in p.names]})
-        for name in p.names:
-            staged = self.context.tenant.temp / planned_name(p, request, name)
+        for index, name in enumerate(p.names):  # each staged under a name of its own
+            staged = self.context.tenant.temp / f"{index}_{planned_name(p, request, name)}"
             staged.write_bytes(f"rows of {name}".encode())
             self.context.dispatch(
                 "storage.write_file",
@@ -102,6 +111,7 @@ class Get(Handler):
                     "if_exists": p.if_exists,
                     "classification": p.level,
                     "allow_classification": p.allow_classification,
+                    "source_name": name,  # where it came from, for the call's files rows
                     **p.twist,
                 },
             )
@@ -136,9 +146,9 @@ class Read(Handler):
                 "storage.path", scope=p.scope, relative=f"{p.dir}/{p.name}"
             )
             return Outcome(report={"relative": where.report["relative"]})
-        staged = self.context.tenant.temp / p.outside.name
+        staged = staged_file(request, p.outside)  # found from its own params: no raw path
         text = staged.read_text(encoding="utf-8") if staged.is_file() else None
-        return Outcome(report={"text": text})
+        return Outcome(report={"text": text, "staged": staged.relative})
 
 
 DL = ModuleSpec("dl", ModuleConfig, (Get, Read))
@@ -210,7 +220,7 @@ def outside(tmp_path) -> Path:
     """A file outside TOFT_HOME."""
     (tmp_path / "drop").mkdir()
     path = tmp_path / "drop" / "in.csv"
-    path.write_text("id\n1\n", encoding="utf-8")
+    path.write_bytes(b"id\n1\n")
     return path
 
 
@@ -232,7 +242,7 @@ def test_download_targets_grants_one_write_per_file_under_the_filled_folder(d):
     expected = {"scope": "pub", "if_exists": "overwrite", "classification": "internal"}
     assert expected.items() <= grant.call.params.items()
     assert grant.call.params["allow_classification"] is None
-    assert [a.call.operation for a in plan.answers] == ["storage.show"]
+    assert [a.call.operation for a in plan.answers] == ["storage.show", "storage.path"]
 
 
 def test_the_grant_carries_the_sources_level_and_the_calls_allowance(d):
@@ -247,7 +257,7 @@ def test_a_target_scope_that_does_not_exist_is_scope_not_found_naming_storage_cr
     assert e.code == "SCOPE_NOT_FOUND" and "toft storage create nope" in e.hint
 
 
-@pytest.mark.parametrize("to_dir", ["..", "in/../..", "a\\b", "C:/x", "/abs", "in/{date}/../.."])
+@pytest.mark.parametrize("to_dir", ["..", "in/../..", "a\\..", "C:/x", "/abs", "in/{date}/../.."])
 def test_a_to_dir_no_grant_can_match_is_invalid_params(d, to_dir):
     e = refused(lambda: planner(d).plan(Get, GetParams(to_scope="pub", to_dir=to_dir)))
     assert e.code == "INVALID_PARAMS" and "to_dir" in e.message
@@ -257,6 +267,39 @@ def test_a_to_dir_no_grant_can_match_is_invalid_params(d, to_dir):
 def test_a_to_dir_safe_name_would_change_is_invalid_name(d, to_dir):
     e = refused(lambda: planner(d).plan(Get, GetParams(to_scope="pub", to_dir=to_dir)))
     assert e.code == "INVALID_NAME" and "to_dir" in e.message
+
+
+NFD_LONG = unicodedata.normalize("NFD", "\u00e9" * 100)  # 300 bytes, 200 once composed
+
+
+@pytest.mark.parametrize("folder", [NFD_LONG, "a\\b", "..", "con/x", "ab:c", "./x//y/"])
+def test_a_folder_grant_and_a_to_dir_follow_one_folder_rule(d, folder):
+    """`defer(path_under=)` and `download_targets` read a folder by the one rule: storage's."""
+
+    def code(call) -> str | None:
+        try:
+            call()
+        except HandlerError as exc:
+            return exc.code
+        return None
+
+    grant = code(lambda: planner(d).defer("storage.write_file", scope="pub", path="x",
+                                         path_under=folder))  # fmt: skip
+    target = code(lambda: planner(d).plan(Get, GetParams(to_scope="pub", to_dir=folder)))
+    assert grant == target
+
+
+@pytest.mark.parametrize(
+    ("to_name", "code"),
+    [("sub/a.csv", "INVALID_PARAMS"), ("a:b.csv", "INVALID_NAME"), ("CON.csv", "INVALID_NAME"),
+     ("", "INVALID_NAME"), ("a.csv.", "INVALID_NAME")],
+)  # fmt: skip
+def test_a_callers_to_name_that_is_not_a_plain_name_is_refused_while_planning(d, to_name, code):
+    """Refused with a hint before any job runs, never written under another name."""
+    params = GetParams(to_scope="pub", to_dir="in", to_name=to_name)
+    e = refused(lambda: planner(d).plan(Get, params))
+    assert e.code == code and "to_name" in e.message
+    assert FOLDERS == []  # the plan stopped before it granted anything
 
 
 def test_an_unknown_placeholder_in_to_dir_or_to_name_is_refused_while_planning(d):
@@ -332,6 +375,33 @@ def test_stage_without_a_temp_scope_is_stage_without_temp(d, outside):
     assert (e.code, e.category) == ("STAGE_WITHOUT_TEMP", ErrorCategory.INVALID_INPUT)
 
 
+def test_stage_names_the_file_as_staged_name_does(d, outside):
+    assert planner(d).stage(bound(outside)) == staged_name(bound(outside)) == "in.csv"
+
+
+@pytest.mark.parametrize("change", ["rewritten", "replaced", "grown"])
+def test_a_file_that_changes_while_it_is_staged_is_source_changed(d, outside, monkeypatch, change):
+    """Its identity, size and change time are compared before and after the copy: a torn
+    copy is never read."""
+    real = Dispatcher.dispatch_child
+
+    def meanwhile(self, context, operation, value=None, **params):
+        done = real(self, context, operation, value, **params)
+        if operation == "storage.copy_in":
+            if change == "replaced":
+                outside.unlink()
+            text = "id\n1\n2\n" if change == "grown" else "id\n9\n"
+            outside.write_text(text, encoding="utf-8")
+            later = outside.stat().st_mtime_ns + 5_000_000_000
+            os.utime(outside, ns=(later, later))
+        return done
+
+    monkeypatch.setattr(Dispatcher, "dispatch_child", meanwhile)
+    e = refused(lambda: planner(d).stage(bound(outside)))
+    assert (e.code, e.category) == ("SOURCE_CHANGED", ErrorCategory.CONFLICT)
+    assert str(outside) not in f"{e.message} {e.hint}"
+
+
 def test_stage_with_no_executor_is_no_executor(outside):
     TenantCommands().dispatch("tenant.create", name="acme").raise_for_error()
     bare = Dispatcher(TenantContext.at(toft_home(), "acme"), {}, NullRunStore())
@@ -341,6 +411,8 @@ def test_stage_with_no_executor_is_no_executor(outside):
     lone = Planner(context, contexts=lambda module: context, run_id="R1", temp_scope="t1")
     e = refused(lambda: lone.stage(bound(outside)))
     assert (e.code, e.category) == ("NO_EXECUTOR", ErrorCategory.UNSUPPORTED)
+    # the Dispatcher's own refusal, with its hint: no extra that does not exist
+    assert "toft.init()" in e.hint and "uv sync" not in e.hint
     bare.close()
 
 
@@ -444,6 +516,30 @@ def test_a_scope_folder_linked_into_another_tenant_is_refused_while_planning(d, 
     assert e.code == "PATH_OUTSIDE_SCOPE" and PLANS == []
 
 
+def test_a_hard_linked_scope_file_is_refused_while_planning(d):
+    """A file in a scope with another name in another tenant's folder: refused before any
+    runtime starts, as reading it would be."""
+    TenantCommands().dispatch("tenant.create", name="beta").raise_for_error()
+    theirs = toft_home() / "tenants" / "beta" / "files" / "x.csv"
+    theirs.write_text("beta's", encoding="utf-8")
+    os.link(theirs, toft_home() / "tenants" / "acme" / "files" / "pub" / "x.csv")
+    e = refused(lambda: planner(d).plan(Read, ReadParams(scope="pub", name="x.csv")))
+    assert (e.code, e.category) == ("HARD_LINKED_FILE", ErrorCategory.PERMISSION)
+    assert PLANS == []
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_a_to_dir_already_linked_into_another_tenant_is_refused_while_planning(
+    d, link, link_kind, dry_run
+):
+    TenantCommands().dispatch("tenant.create", name="beta").raise_for_error()
+    theirs = toft_home() / "tenants" / "beta" / "files"
+    link(toft_home() / "tenants" / "acme" / "files" / "pub" / "door", theirs, link_kind)
+    params = GetParams(to_scope="pub", to_dir="door/{date}", dry_run=dry_run)
+    e = refused(lambda: planner(d).plan(Get, params))
+    assert e.code == "PATH_OUTSIDE_SCOPE" and FOLDERS == [] and PLANS == []
+
+
 @pytest.mark.parametrize("name", ["../x.csv", "a/../../x.csv"])
 def test_a_dir_that_leaves_the_scope_is_refused_by_storage_while_planning(d, name):
     folder, _, leaf = name.rpartition("/")
@@ -483,7 +579,7 @@ def test_a_download_writes_each_file_under_the_planned_folder_and_lists_them(s):
             "action": "written",
         },
         {
-            "source": "b_c.csv",  # staged under its safe name
+            "source": "b:c.csv",  # where it came from; staged and written under its safe name
             "to_scope": "pub",
             "to_dir": "in/2026-12-07",
             "to_name": "b_c.csv",
@@ -550,10 +646,46 @@ def test_a_write_can_never_widen_its_folder_grant(s, twist):
     assert not (pub() / "elsewhere").exists() and not (pub() / "in").exists()
 
 
-def test_a_folder_grant_writes_each_file_once(s):
-    res = s.dispatch("dl.get", to_scope="pub", to_dir="in", names=["a.csv", "a.csv"])
-    assert res.status is Status.FAILED and res.errors[0].code == "NOT_GRANTED"
-    assert "already" in res.errors[0].message
+@pytest.mark.parametrize(
+    ("names", "to_name"), [(["a.csv", "b.csv"], "out.csv"), (["out.csv", "out.csv"], None)]
+)
+def test_two_files_of_one_call_with_one_name_fail_by_default(s, names, to_name):
+    res = s.dispatch("dl.get", to_scope="pub", to_dir="in", names=names, to_name=to_name)
+    assert res.status is Status.FAILED
+    (error,) = res.errors
+    assert (error.code, error.category) == ("FILE_EXISTS", ErrorCategory.CONFLICT)
+    assert "this call" in error.message and "to_name=" in error.hint
+    assert "overwrite" in error.hint and "skip" in error.hint
+    assert (pub() / "in/out.csv").read_text(encoding="utf-8") == f"rows of {names[0]}"
+
+
+@pytest.mark.parametrize(("rule", "kept"), [("overwrite", "b.csv"), ("skip", "a.csv")])
+def test_two_files_of_one_call_with_one_name_follow_if_exists(s, rule, kept):
+    """overwrite: the later file wins; skip: the first is kept."""
+    res = s.dispatch(
+        "dl.get", to_scope="pub", to_dir="in", to_name="out.csv", names=["a.csv", "b.csv"],
+        if_exists=rule,
+    )  # fmt: skip
+    assert res.errors == (), res.errors
+    second = "overwritten" if rule == "overwrite" else "skipped"
+    actions = [(r["source"], r["action"]) for r in res.report["files"]]
+    assert actions == [("a.csv", "written"), ("b.csv", second)]
+    assert (pub() / "in/out.csv").read_text(encoding="utf-8") == f"rows of {kept}"
+
+
+@pytest.mark.skipif(sys.platform == "linux", reason="Linux keeps Report.csv and report.csv apart")
+@pytest.mark.parametrize("rule", ["fail", "overwrite", "skip"])
+def test_names_that_differ_only_in_case_are_one_file_handled_by_if_exists(s, rule):
+    res = s.dispatch(
+        "dl.get", to_scope="pub", to_dir="in", names=["Report.csv", "report.csv"], if_exists=rule
+    )
+    if rule == "fail":
+        assert [e.code for e in res.errors] == ["FILE_EXISTS"]
+        return
+    assert res.errors == (), res.errors
+    (only,) = os.listdir(pub() / "in")
+    kept = "report.csv" if rule == "overwrite" else "Report.csv"
+    assert (pub() / "in" / only).read_text(encoding="utf-8") == f"rows of {kept}"
 
 
 def test_a_dry_run_download_writes_nothing(s):
@@ -578,6 +710,17 @@ def test_an_outside_file_is_staged_and_read_in_the_runtime(s, outside):
     res = s.dispatch("dl.read", outside=str(outside))
     assert res.status is Status.SUCCESS, res.errors
     assert res.report["text"] == "id\n1\n"
+
+
+def test_the_job_finds_a_file_staged_under_a_safe_name_from_its_own_params(s, outside):
+    """`in.csv:hidden` (a stream of in.csv on Windows, a plain name elsewhere) is staged as
+    `in.csv_hidden`; the job finds it with `staged_file`, never a path of its own."""
+    hidden = Path(f"{outside}:hidden")
+    with open(hidden, "w", encoding="utf-8") as f:
+        f.write("hidden rows")
+    res = s.dispatch("dl.read", outside=str(hidden))
+    assert res.status is Status.SUCCESS, res.errors
+    assert res.report == {"text": "hidden rows", "staged": "in.csv_hidden"}
 
 
 def test_an_outside_file_is_never_staged_in_a_dry_run(s, outside):

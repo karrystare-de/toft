@@ -3,12 +3,14 @@
 `FileSource` says where a file is read from (a scope, a folder in it and a name or pattern, or
 a path outside toft) and how it is parsed; `FileTarget` says where files are written (a scope,
 a folder and a name, and what `if_exists` does). A module mixes them into its own params. The
-format option blocks are frozen configs passed per call (`csv={...}`). Names from outside are
-made safe with `safe_name`, and `to_dir` / `to_name` may use `{date}`-style placeholders
+format option blocks are frozen configs passed per call (`csv={...}`). Names that come from a
+source are made safe with `safe_name`; a caller's own `to_name` is refused, never rewritten
+(`check_name_template`). `to_dir` / `to_name` may use `{date}`-style placeholders
 (`fill_dir_template`, `fill_name_template`).
 
 The planner's file helpers (`Planner.resolve_source`, `stage` and `download_targets`) use
-what is here: `check_folder` and the templates.
+what is here: `check_folder` (the one folder rule, `path_under`'s too), `check_name_template`
+and the templates.
 `download_report` builds
 the `files` rows main adds to a call's report when it applies `storage.write_file` effects
 (`apply_result`). Paths inside a scope are text with `/` between names, on every system:
@@ -23,17 +25,26 @@ from __future__ import annotations
 
 import codecs
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from pathlib import PurePath, PurePosixPath
-from typing import TYPE_CHECKING, Any, Literal, get_args
+from pathlib import PurePosixPath
+from typing import TYPE_CHECKING, Any, Literal, Protocol, get_args
 
+from toft.core.classification import Classification
 from toft.core.config import Config
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
-from toft.core.names import MAX_NAME_BYTES, RESERVED_TEXT, WINDOWS_NAME_RULE, name_problem
+from toft.core.names import (
+    FORBIDDEN,
+    MAX_NAME_BYTES,
+    RESERVED_TEXT,
+    WINDOWS_NAME_RULE,
+    name_problem,
+)
 from toft.core.params import Params
-from toft.core.scoped_paths import OutsidePath, relative_parts
+from toft.core.scoped_paths import OutsidePath, ScopedPath, relative_parts
+from toft.dispatch.values import temp_scope
 
 if TYPE_CHECKING:
     from toft.dispatch.handler import Planned, Request
@@ -64,12 +75,10 @@ _BLOCK_FORMATS: dict[str, tuple[str, ...]] = {  # option block -> the formats it
     "xml": ("xml",),
 }
 _BLOCK_OF = {f: block for block, formats in _BLOCK_FORMATS.items() for f in formats}
-_DIR_PLACEHOLDERS = ("date", "time", "run_id")
 _PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
 _WILDCARDS = frozenset("*?[")
-# what Windows forbids in a name, but the separators: a name from outside keeps its last
-# segment first (control characters and a lone surrogate too: no file system's text)
-_BAD_CHARS = re.compile(r'[<>:"|?*\x00-\x1f\x7f\ud800-\udfff]')
+# a source's name and its parts, as `check_name_template` stands in for them while planning
+_SOURCE_STAND_IN = "x.y"
 FOLDER_EXAMPLE = "orders/2026"
 
 
@@ -538,7 +547,8 @@ def _is_default(value: Config) -> bool:
 
 
 def _options_of(found: str) -> str:
-    return next((f"{b}={{...}}" for b, formats in _BLOCK_FORMATS.items() if found in formats), "")
+    block = _BLOCK_OF.get(found)
+    return f"{block}={{...}}" if block else ""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -570,15 +580,40 @@ class FileTarget(Params):
     )
 
 
+class DownloadTarget(Protocol):
+    """What `Planner.download_targets` reads: a `FileTarget`'s fields and the call's
+    `allow_classification`, which every operation that writes files through storage declares
+    (storage's own level gate takes it)."""
+
+    @property
+    def to_scope(self) -> str: ...
+
+    @property
+    def to_dir(self) -> str: ...
+
+    @property
+    def to_name(self) -> str | None: ...
+
+    @property
+    def if_exists(self) -> IfExists: ...
+
+    @property
+    def dry_run(self) -> bool: ...
+
+    @property
+    def allow_classification(self) -> Classification | None: ...
+
+
 # -- names and templates ----------------------------------------------------------------------
 
 
 def safe_name(raw: str) -> str:
-    """A file name safe to make anywhere, from a name that came from outside (a remote file's,
-    an attachment's): its last segment, with the characters Windows forbids replaced by `_`
-    and a trailing dot or space dropped (Windows drops them). INVALID_NAME for a name that is
-    empty, a Windows device name or longer than 255 bytes."""
-    name = _BAD_CHARS.sub("_", re.split(r"[\\/]", raw)[-1]).rstrip(" .")
+    """A file name safe to make anywhere, from a name that came from a source (a remote
+    file's, an attachment's): its last segment, with the characters Windows forbids replaced
+    by `_` and a trailing dot or space dropped (Windows drops them). INVALID_NAME for a name
+    that is empty, a Windows device name or longer than 255 bytes. Never for a caller's own
+    name: `check_name_template` refuses one that is not plain."""
+    name = FORBIDDEN.sub("_", re.split(r"[\\/]", raw)[-1]).rstrip(" .")
     why = name_problem(name)
     if why is None:
         return name
@@ -628,6 +663,31 @@ def fill_name_template(to_name: str, *, source_name: str | None, run_id: str, no
     return _fill(to_name, values, "to_name")
 
 
+def check_name_template(to_name: str, *, run_id: str, now: datetime) -> None:
+    """Refuse, while planning, a caller's `to_name` that is not a plain file name once its
+    placeholders are filled (the source's with a stand-in, as the source is named at run
+    time): INVALID_PARAMS for one that holds a folder (it goes in `to_dir`), INVALID_NAME for
+    one Windows would refuse or change, and INVALID_PARAMS for an unknown placeholder. The
+    caller's name is never made safe: `safe_name` is for names that come from a source."""
+    filled = fill_name_template(to_name, source_name=_SOURCE_STAND_IN, run_id=run_id, now=now)
+    _plain_name(filled)
+
+
+def _plain_name(name: str) -> str:
+    """`name` when it is a plain file name storage takes as it is; else the refusal
+    `check_name_template` describes. Neither error repeats the name."""
+    if "/" in name or "\\" in name:
+        raise _invalid(
+            "to_name holds a folder",
+            "Put the folder in to_dir and keep to_name a file name, e.g. to_dir='orders/2026', "
+            "to_name='{stem}_{date}{ext}'.",
+        )
+    why = name_problem(unicodedata.normalize("NFC", name))  # storage composes every name
+    if why is not None:
+        raise _invalid(f"to_name {why}", f"Give another name: {WINDOWS_NAME_RULE}.", "INVALID_NAME")
+    return name
+
+
 def planned_dir(params: FileTarget, request: Request) -> str:
     """The folder `Planner.download_targets` granted this call: `to_dir` filled with the
     plan's run id and time, exactly as main filled it. Write every file under it."""
@@ -636,15 +696,18 @@ def planned_dir(params: FileTarget, request: Request) -> str:
 
 
 def planned_name(params: FileTarget, request: Request, source_name: str) -> str:
-    """The name to write the file `source_name` as: `to_name` filled as `planned_dir` fills
-    the folder (default: the source's own name), made safe with `safe_name`."""
+    """The name to write the file `source_name` as: the source's own name made safe
+    (`safe_name`), or `to_name` filled as `planned_dir` fills the folder, its `{name}`,
+    `{stem}` and `{ext}` taken from that safe name. The caller's own text is never rewritten:
+    one that is not a plain name is refused here as the plan refused it."""
     planned = _planned(request)
+    source = safe_name(source_name)
     if params.to_name is None:
-        return safe_name(source_name)
+        return source
     filled = fill_name_template(
-        params.to_name, source_name=source_name, run_id=planned.run_id, now=planned.at
+        params.to_name, source_name=source, run_id=planned.run_id, now=planned.at
     )
-    return safe_name(filled)
+    return _plain_name(filled)
 
 
 def planned_path(params: FileTarget, request: Request, source_name: str) -> str:
@@ -652,7 +715,31 @@ def planned_path(params: FileTarget, request: Request, source_name: str) -> str:
     `planned_name` joined with `/`, just the name when the folder is empty (the scope itself;
     a leading `/` would leave the scope). Stage the file under `planned_name` too: a name from
     outside is untrusted."""
-    return join(planned_dir(params, request), planned_name(params, request, source_name))
+    folder = planned_dir(params, request)
+    return path_in_folder(folder, planned_name(params, request, source_name))
+
+
+def staged_name(path: OutsidePath) -> str:
+    """The name an outside file has in the call's temp scope once `Planner.stage` copied it:
+    its own name made safe (`safe_name`: `in.csv:hidden` is `in.csv_hidden`)."""
+    return safe_name(path.name)
+
+
+def staged_file(request: Request, path: OutsidePath) -> ScopedPath:
+    """The copy of the outside file `path` that main staged for this call
+    (`Planner.stage`), found from the call's own params, never a path of the handler's: a
+    read-only path in the call's temp scope. NOT_PLANNED outside a planned call."""
+    planned = _planned(request)
+    if planned.temp is None:
+        raise HandlerError(
+            ErrorCategory.INTERNAL,
+            "NOT_PLANNED",
+            f"{request.operation} has no temp scope, so nothing was staged for it",
+            "Run the call through the Dispatcher: main plans it, stages its outside files in "
+            "its temp scope and hands the runtime the ticket (in tests, use "
+            "toft.testing.inline_session).",
+        )
+    return temp_scope(planned.temp, writable=False) / staged_name(path)
 
 
 def _planned(request: Request) -> Planned:
@@ -668,41 +755,48 @@ def _planned(request: Request) -> Planned:
     return request.planned
 
 
-def check_folder(folder: str, what: str) -> None:
-    """Refuse, while planning, a folder (`to_dir`, filled) that no grant could match:
-    INVALID_PARAMS for one that is not a relative folder with `/` between names (`..`, a
-    backslash, a drive, a leading `/`), and INVALID_NAME for a folder name `safe_name` would
-    change or refuse: folder names are never rewritten silently. `what` names the param;
-    neither error repeats the folder."""
+def check_folder(folder: Any, what: str) -> None:
+    """Refuse a folder (`to_dir`, filled, or a grant's `path_under`) that no grant could
+    match, read by storage's own rule (`relative_parts`, which a grant matches files by: `/`
+    or `\\` between names, `.` and empty names dropped, each name composed):
+    INVALID_PARAMS for one that is not text or leaves a scope (a `..`, a drive, a leading
+    `/`), INVALID_NAME for a name Windows would refuse or change: folder names are never
+    rewritten silently. `what` names the param; neither error repeats the folder: a name is
+    named by its place."""
     example = f"e.g. {what}={FOLDER_EXAMPLE!r}"
-    if "\\" in folder or not _inside_a_scope(folder):  # a grant's folder uses `/` only
+    if not isinstance(folder, str):
         raise _invalid(
-            f"{what} is not a folder inside a scope",
-            "Use a relative folder with `/` between names: no `..`, no backslash, no drive "
-            f"or leading `/`, {example}.",
+            f"{what} is not text ({type(folder).__name__})",
+            f"Give the folder as text with `/` between names, {example}.",
         )
-    names = [n for n in folder.split("/") if n not in ("", ".")]
-    for place, name in enumerate(names, start=1):
-        why = name_problem(name)
-        if why is not None:
+    try:
+        relative_parts(folder)
+    except HandlerError as exc:
+        if exc.code != "INVALID_NAME":
             raise _invalid(
+                f"{what} is not a folder inside a scope, so no file could match the grant",
+                "Use a relative folder with `/` between names: no `..`, no drive or leading "
+                f"`/`, {example}.",
+            ) from None
+        raise _folder_name(folder, what, example) or exc from None
+
+
+def _folder_name(folder: str, what: str, example: str) -> HandlerError | None:
+    """The INVALID_NAME of the first name in `folder` storage refuses, by its place among the
+    names storage reads."""
+    names = [n for n in folder.replace("\\", "/").split("/") if n not in ("", ".")]
+    for place, name in enumerate(names, start=1):
+        why = name_problem(unicodedata.normalize("NFC", name))
+        if why is not None:
+            return _invalid(
                 f"folder name {place} in {what} {why}",
                 f"Rename the folder: {WINDOWS_NAME_RULE}; {example}.",
                 "INVALID_NAME",
             )
+    return None
 
 
-def _inside_a_scope(folder: str) -> bool:
-    """Whether storage reads `folder` as a path inside a scope (`relative_parts`): no root,
-    drive or `..`. A name it refuses is still inside; `check_folder` names that one."""
-    try:
-        relative_parts(folder)
-    except HandlerError as exc:
-        return exc.code == "INVALID_NAME"
-    return True
-
-
-def join(folder: str, name: str) -> str:
+def path_in_folder(folder: str, name: str) -> str:
     """A path in a scope: `name` in `folder`, or just `name` when the folder is the scope's
     own (a leading `/` would start at a root, outside the scope)."""
     return f"{folder}/{name}" if folder else name
@@ -714,23 +808,18 @@ def split_dir_name(text: str) -> tuple[str, str]:
     return folder, leaf
 
 
-def temp_scope_name(temp: str) -> str:
-    """The name of the temp scope whose folder is `temp` (a plan's `temp_scope`): storage
-    names a temp scope by its folder."""
-    return PurePath(temp).name
-
-
 # -- the files of a call's report ----------------------------------------------------------------
 
 
 def download_report(
     writes: Iterable[tuple[Mapping[str, Any], Mapping[str, Any]]],
 ) -> list[dict[str, Any]]:
-    """One row per file a call wrote through storage, in order: `source` (the staged file's
-    name, None for bytes), `to_scope`, `to_dir`, `to_name`, `size`, `sha256` and `action`
-    (written, overwritten or skipped). Built from each `storage.write_file` effect main
-    applied: its params and its report. `apply_result` adds them to the call's report as
-    `files`. BAD_EFFECT_REPORT for a report that lacks what a row needs."""
+    """One row per file a call wrote through storage, in order: `source` (where the file came
+    from, as the write named it: `source_name`, a remote file's name; None when it named
+    none), `to_scope`, `to_dir`, `to_name`, `size`, `sha256` and `action` (written,
+    overwritten or skipped). Built from each `storage.write_file` effect main applied: its
+    params and its report. `apply_result` adds them to the call's report as `files`.
+    BAD_EFFECT_REPORT for a report that lacks what a row needs."""
     rows = []
     for params, report in writes:
         missing = [k for k in ("scope", "rel_path", "size", "sha256", "action") if k not in report]
@@ -742,11 +831,10 @@ def download_report(
                 "This is a toft bug: storage.write_file's report carries scope, rel_path, "
                 "size, sha256 and action. Report it with the run id.",
             )
-        folder, _, name = str(report["rel_path"]).rpartition("/")
-        staged = params.get("staged")
+        folder, name = split_dir_name(str(report["rel_path"]))
         rows.append(
             {
-                "source": None if staged is None else PurePath(staged).name,
+                "source": params.get("source_name"),
                 "to_scope": report["scope"],
                 "to_dir": folder,
                 "to_name": name,
@@ -760,6 +848,7 @@ def download_report(
 
 __all__ = [
     "CsvOptions",
+    "DownloadTarget",
     "ExcelOptions",
     "FileFormat",
     "FileSource",
@@ -771,15 +860,17 @@ __all__ = [
     "XmlOptions",
     "arrow_type",
     "check_folder",
+    "check_name_template",
     "download_report",
     "fill_dir_template",
     "fill_name_template",
     "format_of",
-    "join",
+    "path_in_folder",
     "planned_dir",
     "planned_name",
     "planned_path",
     "safe_name",
     "split_dir_name",
-    "temp_scope_name",
+    "staged_file",
+    "staged_name",
 ]
