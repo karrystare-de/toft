@@ -1,0 +1,213 @@
+"""uv for the environment operations (the design, "Environment operations"): `EnvUv`, one
+operation's uv, and what a failure means (`failure`).
+
+Every uv call goes through `toft.storage.uv.run_uv`, the one runner of toft's uv calls: the
+proxy and index values in its variables are hidden from its output, the call's log and run
+history; uv's reason is redacted; and `pyproject.toml` and `uv.lock` are put back if uv wrote
+a login into them (`UV_WROTE_SECRET`). On top, a runtime's uv runs with the store's own uv
+cache, so no tenant installs from another's, and reads no config file: `UV_NO_CONFIG=1`, and
+`PIP_CONFIG_FILE` names the null device for the pip a download runs."""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+from collections import deque
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import IO
+
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.paths import LONG_PATHS_HINT, path_too_long
+from toft.storage import uv
+
+TOO_LONG = re.compile(
+    r"(?i)\(os error 206\)|filename or extension is too long|file name too long|path too long"
+)
+UNAVAILABLE = re.compile(
+    r"(?i)not found in the provided package locations|not found in the cache|"
+    r"not found in the package registry|network was disabled|there is no version of|"
+    r"there are no versions of|"
+    r"failed to fetch|failed to download|error sending request|request failed after|"
+    r"dns error|tcp connect error|connection refused|timed out|could not connect|"
+    r"no matching distribution|could not find a version that satisfies|proxyerror|"
+    r"certificate verify failed|ssl error"
+)
+CONFLICT = re.compile(r"(?i)no solution found|unsatisfiable|are incompatible|conflicting")
+NETWORK_VARIABLES_SAID = (
+    "Behind a proxy or a package mirror, set HTTPS_PROXY (and SSL_CERT_FILE for its "
+    "certificate) and the index uv reads, UV_INDEX_URL, UV_EXTRA_INDEX_URL, UV_INDEX or "
+    "UV_DEFAULT_INDEX, in the shell that starts toft."
+)
+# pip reads the index, its mirror and its certificate from its own variables
+PIP_FROM_UV = (
+    ("PIP_INDEX_URL", ("UV_INDEX_URL", "UV_DEFAULT_INDEX")),
+    ("PIP_EXTRA_INDEX_URL", ("UV_EXTRA_INDEX_URL",)),
+    ("PIP_CERT", ("SSL_CERT_FILE",)),
+)
+
+
+def fetch_hint(features: Sequence[str]) -> str:
+    """PACKAGES_UNAVAILABLE's hint: download them while online, and the variables uv reads."""
+    return (
+        f"Download them while online: toft runtimes download {' '.join(features) or 'FEATURES'}"
+        f". {NETWORK_VARIABLES_SAID}"
+    )
+
+
+@dataclass(frozen=True)
+class Ran:
+    """How a uv run ended: its exit code, uv's reason (redacted) and the end of its output
+    (each line scrubbed as it was shown)."""
+
+    code: int
+    why: str
+    text: str
+
+
+class _Exited(uv.UvFailed):
+    """uv exited with an error: `run_uv` raises it, `EnvUv.run` gives it back as a `Ran`."""
+
+
+def _exited(code: int, why: str) -> uv.UvFailed:
+    return _Exited("UV_FAILED", why, "", code)
+
+
+class _Kept:
+    """The runner `run_uv` starts uv with, keeping the end of what uv said (`text`), which
+    tells what a failure means; a path too long to start it is PATH_TOO_LONG."""
+
+    def __init__(self, runner: uv.Runner) -> None:
+        self.runner = runner
+        self.text = ""
+
+    def spawn_in(
+        self,
+        root: Path,
+        argv: Sequence[str],
+        env: Mapping[str, str],
+        *,
+        tail: deque[str] | None = None,
+        stdout: IO[bytes] | None = None,
+    ) -> int:
+        try:
+            code = self.runner.spawn_in(root, argv, env, tail=tail, stdout=stdout)
+        except OSError as exc:
+            if path_too_long(exc):
+                raise too_long("uv can't start") from None
+            raise HandlerError(
+                ErrorCategory.EXTERNAL,
+                "UV_FAILED",
+                f"uv could not start ({type(exc).__name__})",
+                "Check that uv works (uv --version), then run it again.",
+            ) from None
+        self.text = "".join(tail or ())
+        return code
+
+
+class EnvUv:
+    """uv for one environment operation: `project` is where it acts (a runtime, or the store
+    for a download without one), with the clean variables it runs with (`ENV_ALLOW`, no
+    `TOFT_*`, TEMP in the tenant's `temp/envs/`, the store's own `UV_CACHE_DIR`), and
+    `wheels` the store's folder every install reads offline."""
+
+    def __init__(self, runner: uv.Runner, project: uv.Project, wheels: Path) -> None:
+        self.runner, self.project, self.wheels = runner, project, wheels
+
+    @property
+    def offline(self) -> list[str]:
+        return ["--offline", "--no-index", "--find-links", str(self.wheels)]
+
+    @property
+    def python(self) -> list[str]:
+        """Main's Python 3.12 (uv takes the interpreter it was made from): no download."""
+        return ["--python", sys.executable, "--no-python-downloads"]
+
+    def run(
+        self, words: Sequence[str], *, cwd: Path, index: bool = False, pip: bool = False
+    ) -> Ran:
+        """uv `words` in folder `cwd`; main's index variables only with `index` (a step that
+        may go online), and pip's own variables too with `pip` (a download through pip). It
+        reads no config file (`UV_NO_CONFIG=1`, from the clean variables): a user's uv.toml
+        (prereleases, lowest versions, exclude-newer, an index) would move a runtime away
+        from the lock. A project's own `[tool.uv]` still applies."""
+        project = self.project
+        if pip:
+            project = replace(project, env={**project.env, **pip_variables(project.env, index)})
+        kept = _Kept(self.runner)
+        try:
+            code = uv.run_uv(kept, project, list(words), _exited, index=index, cwd=cwd)
+        except _Exited as exc:
+            return Ran(exc.exit_code, exc.message, kept.text)
+        return Ran(code, "", kept.text)
+
+    def install(self, words: Sequence[str], root: Path) -> Ran:
+        """`uv add|remove|sync` for the runtime's project in `root`, offline from the store."""
+        return self.run([*words, *self.offline, *self.python, "--project", str(root)], cwd=root)
+
+
+def pip_variables(env: Mapping[str, str], index: bool) -> dict[str, str]:
+    """What the pip a download runs reads: the index and certificate main's variables give
+    uv (with `index`), no config file of its own, and no question."""
+    given = {k.upper(): v for k, v in {**env, **(uv.index_variables() if index else {})}.items()}
+    found = {
+        pip: value
+        for pip, names in PIP_FROM_UV
+        if (value := next((given[n] for n in names if given.get(n)), None))
+    }
+    found.update(
+        {"PIP_CONFIG_FILE": os.devnull, "PIP_DISABLE_PIP_VERSION_CHECK": "1", "PIP_NO_INPUT": "1"}
+    )
+    return found
+
+
+def too_long(what: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.RESOURCE,
+        "PATH_TOO_LONG",
+        f"{what}: a path is longer than the system allows",
+        LONG_PATHS_HINT,
+    )
+
+
+def failure(
+    ran: Ran,
+    *,
+    what: str,
+    features: Sequence[str] = (),
+    packages: Sequence[str] = (),
+    runtime: str | None = None,
+) -> HandlerError:
+    """The error a failed uv run means. `what` names the step (`add`, `sync`, ...), the
+    features and packages are the ones being installed."""
+    name = runtime.rsplit("/", 1)[-1] if runtime else "NAME"
+    where = f" in runtime {name}" if runtime else ""
+    why = ran.why or f"exit code {ran.code}"
+    if TOO_LONG.search(ran.text):
+        return too_long(f"uv {what}{where}")
+    if UNAVAILABLE.search(ran.text):
+        return HandlerError(
+            ErrorCategory.EXTERNAL,
+            "PACKAGES_UNAVAILABLE",
+            f"the packages{where} could not be found or downloaded ({what}): {why}",
+            fetch_hint(features),
+        )
+    if CONFLICT.search(ran.text):
+        named = ", ".join([*features, *packages]) or "the runtime's features"
+        return HandlerError(
+            ErrorCategory.CONFLICT,
+            "ENV_CONFLICT",
+            f"{named} can't be installed together{where}: {why}",
+            "Install them in separate runtimes: toft runtimes create NAME, then toft "
+            "runtimes install NAME FEATURE. A call that needs them together gets its own "
+            "auto-* runtime.",
+        )
+    return HandlerError(
+        ErrorCategory.EXTERNAL,
+        "UV_FAILED",
+        f"uv {what} failed{where} (exit code {ran.code}): {why}",
+        f"Check that uv works (uv --version), then rebuild the runtime: toft runtimes reset "
+        f"{name}.",
+    )

@@ -1,0 +1,276 @@
+"""Storage's environment operations (`env_*`, the design, "Environment operations"): hidden
+from the CLI, and for the runtimes module only (`SCOPE_OWNED` for any other caller; storage
+itself may call `env_download`, as the child run its own operations make to fetch what they
+need). Each is recorded in run history. The work is in `toft.storage.envs.EnvOps`."""
+
+from __future__ import annotations
+
+from collections import deque
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import IO, Any, ClassVar
+
+from toft.core.checkout import split_feature
+from toft.core.packages import plain_packages
+from toft.core.params import Params
+from toft.dispatch import Outcome, Request
+from toft.storage import envs, projects, scopes
+from toft.storage.base import StorageHandler
+from toft.storage.envdef import invalid
+
+_RUNTIME = {"help": "The runtime's scope, e.g. runtimes/dev.", "positional": True,
+            "complete": "scope"}  # fmt: skip
+_FEATURES = {"help": "Plugins with their extras, e.g. echo db[oracle]."}
+_PACKAGES = {"help": "Plain libraries from the index, e.g. 'requests>=2.31'."}
+
+
+def _features(features: Sequence[str]) -> tuple[str, ...]:
+    """Each a feature (INVALID_PARAMS otherwise), before the run is recorded."""
+    for text in features:
+        split_feature(text)
+    return tuple(features)
+
+
+@dataclass(frozen=True, kw_only=True)
+class EnvDownloadParams(Params):
+    store: str = field(metadata={"help": f"The package store's scope ({scopes.STORE}).",
+                                 "positional": True, "complete": "scope"})  # fmt: skip
+    features: tuple[str, ...] = field(default=(), metadata=_FEATURES)
+    packages: tuple[str, ...] = field(default=(), metadata=_PACKAGES)
+    runtime: str | None = field(
+        default=None,
+        metadata={
+            "help": "The runtime they are for: store.toml lists it as a user.",
+            "complete": "scope",
+        },
+    )
+    refresh: bool = field(
+        default=False,
+        metadata={
+            "help": "Resolve from the index first (newer releases of packages without an "
+            "exact version), not from the store."
+        },
+    )
+
+    def __post_init__(self) -> None:
+        # before the run is recorded: a URL with a token in it never reaches run history
+        object.__setattr__(self, "features", _features(self.features))
+        object.__setattr__(self, "packages", plain_packages(self.packages, flag="package"))
+
+
+@dataclass(frozen=True, kw_only=True)
+class EnvAddParams(Params):
+    scope: str = field(metadata=_RUNTIME)
+    features: tuple[str, ...] = field(default=(), metadata=_FEATURES)
+    packages: tuple[str, ...] = field(default=(), metadata=_PACKAGES)
+    expires_after_days: int | None = field(
+        default=None,
+        metadata={
+            "help": "Set the runtime's expiry in days (1 or more), from its last build; 0 "
+            "clears it. Default: keep it."
+        },
+    )
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "features", _features(self.features))
+        object.__setattr__(self, "packages", plain_packages(self.packages, flag="package"))
+        days = self.expires_after_days
+        if days is not None and days < 0:
+            raise invalid(
+                f"expires_after_days must be a whole number of days, 0 or more (not {days})",
+                "Give 1 or more: the runtime expires that many days after its last build; 0 "
+                "clears it (no expiry). Leave it out to keep the runtime's expiry (none by "
+                "default).",
+            )
+
+
+@dataclass(frozen=True, kw_only=True)
+class EnvRemoveParams(Params):
+    scope: str = field(metadata=_RUNTIME)
+    features: tuple[str, ...] = field(default=(), metadata=_FEATURES)
+    packages: tuple[str, ...] = field(default=(), metadata=_PACKAGES)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "features", _features(self.features))
+        object.__setattr__(self, "packages", plain_packages(self.packages, flag="package"))
+
+
+@dataclass(frozen=True, kw_only=True)
+class EnvScopeParams(Params):
+    scope: str = field(metadata=_RUNTIME)
+
+
+@dataclass(frozen=True, kw_only=True)
+class EnvResetParams(Params):
+    scope: str = field(metadata=_RUNTIME)
+    dry_run: bool = field(default=False, metadata={"help": "Only show what would be deleted."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class EnvTestParams(Params):
+    scope: str = field(metadata=_RUNTIME)
+    plugin: str = field(metadata={"help": "The plugin whose tests run, e.g. echo."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class EnvSpawnParams(Params):
+    scope: str = field(metadata=_RUNTIME)
+    argv: tuple[str, ...] = field(
+        metadata={"help": 'Arguments for its Python: ["-m", "toft.worker"].'}
+    )
+    temp: str = field(metadata={"help": "The call's temp scope (made for the runtimes module)."})
+
+
+class EnvHandler(StorageHandler):
+    """Runtime environments: hidden, and for the runtimes module only. Each starts uv (and
+    any process) through `spawn_in`, which hides the call's network secrets."""
+
+    hidden = True
+    params_cls = EnvScopeParams
+    callers: ClassVar[tuple[str, ...]] = (scopes.RUNTIMES,)
+
+    def on_handle(self, request: Request) -> Outcome:
+        if request.caller not in self.callers:
+            raise envs.not_for(self.name, request.caller)
+        ops = envs.EnvOps(
+            self.tenant,
+            self,
+            self.context.dispatch,
+            self.context.dispatcher.session_id,
+            self.context.mark_secret,
+        )
+        report, value = self.env(ops, request.params, request)
+        return Outcome(report=report, warnings=tuple(ops.warnings), value=value)
+
+    def env(self, ops: envs.EnvOps, p: Any, request: Request) -> tuple[dict[str, Any], Any]:
+        raise NotImplementedError
+
+    def spawn_in(
+        self,
+        root: Path,
+        argv: Sequence[str],
+        env: Mapping[str, str],
+        *,
+        tail: deque[str] | None = None,
+        stdout: IO[bytes] | None = None,
+    ) -> int:
+        return projects.spawn_hiding(self.context, root, argv, env, tail=tail, stdout=stdout)
+
+
+class EnvDownload(EnvHandler):
+    """Download what runtimes need into the package store: the lock's versions, checked
+    against their hashes. The only operation that downloads packages for runtimes."""
+
+    name = "storage.env_download"
+    params_cls = EnvDownloadParams
+    # storage itself, too: its env_add, env_remove, env_sync, env_reset and env_test fetch
+    # what they need as a child run
+    callers = (scopes.RUNTIMES, "storage")
+    history_keys = ("store", "runtime", "refresh", "wheels", "present", "fetched")
+
+    def env(self, ops, p, request):
+        return ops.download(p.store, p.features, p.packages, p.runtime, p.refresh), None
+
+
+class EnvAdd(EnvHandler):
+    """Install features and packages in a runtime, offline from the package store."""
+
+    name = "storage.env_add"
+    params_cls = EnvAddParams
+    history_keys = ("scope", "fetched", "expires_after_days")
+
+    def env(self, ops, p, request):
+        return ops.add(p.scope, p.features, p.packages, p.expires_after_days), None
+
+
+class EnvRemove(EnvHandler):
+    """Remove features and packages from a runtime."""
+
+    name = "storage.env_remove"
+    params_cls = EnvRemoveParams
+    history_keys = ("scope", "rebuilt")
+
+    def env(self, ops, p, request):
+        return ops.remove(p.scope, p.features, p.packages), None
+
+
+class EnvSync(EnvHandler):
+    """Bring a runtime in line with its runtime.toml and the checkout, offline."""
+
+    name = "storage.env_sync"
+    history_keys = ("scope", "fetched")
+
+    def env(self, ops, p, request):
+        return ops.sync(p.scope), None
+
+
+class EnvReset(EnvHandler):
+    """Delete everything in a runtime but runtime.toml, then rebuild it from that."""
+
+    name = "storage.env_reset"
+    params_cls = EnvResetParams
+    history_keys = ("scope", "dry_run", "fetched")
+
+    def env(self, ops, p, request):
+        return ops.reset(p.scope, p.dry_run), None
+
+
+class EnvStatus(EnvHandler):
+    """What a runtime is, from its files alone: definition, staleness, the versions its lock
+    installs and the hand-added packages the workspace lock does not pin. Starts nothing."""
+
+    name = "storage.env_status"
+    safety_tier = "S0"
+    history_keys = ("scope", "built")
+
+    def env(self, ops, p, request):
+        return ops.status(p.scope), None
+
+
+class EnvDoctor(EnvHandler):
+    """The worker's doctor in a runtime: imports, and versions against main's."""
+
+    name = "storage.env_doctor"
+    safety_tier = "S0"
+    history_keys = ("scope", "ok", "python", "toft")
+
+    def env(self, ops, p, request):
+        return ops.doctor(p.scope), None
+
+
+class EnvTest(EnvHandler):
+    """Run a plugin's tests from the checkout inside a runtime (not integration)."""
+
+    name = "storage.env_test"
+    params_cls = EnvTestParams
+    history_keys = ("scope", "plugin", "exit_code", "passed")
+
+    def env(self, ops, p, request):
+        return ops.test(p.scope, p.plugin), None
+
+
+class EnvSpawn(EnvHandler):
+    """Start the runtime's Python in the call's temp scope; its handle (a subprocess.Popen,
+    stdin, stdout and stderr each a pipe) is the value."""
+
+    name = "storage.env_spawn"
+    params_cls = EnvSpawnParams
+    safety_tier = "S0"
+    history_keys = ("scope", "pid")
+
+    def env(self, ops, p, request):
+        return ops.spawn(p.scope, p.argv, p.temp, request.caller)
+
+
+HANDLERS = (
+    EnvDownload,
+    EnvAdd,
+    EnvRemove,
+    EnvSync,
+    EnvReset,
+    EnvStatus,
+    EnvDoctor,
+    EnvTest,
+    EnvSpawn,
+)
