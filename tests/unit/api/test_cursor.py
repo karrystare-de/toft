@@ -385,6 +385,47 @@ def test_a_bug_in_a_later_batch_names_its_type_only_in_the_result_and_history(s)
     assert run_of(cur.run_id)["status"] == "failed"
 
 
+LATE = "zz-MARKED-LATE-SECRET-zz"
+
+
+class Telling(FetchHandler):
+    """Rows one by one; at batch `stop_at` it marks a secret, then writes it to stderr."""
+
+    module = "telling"
+    source_cls = TallyParams
+
+    def batches(self, params: Any, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+        for i in range(params.n):
+            if i == params.stop_at:
+                context.mark_secret(LATE)
+                print(f"read {i} with {LATE}", file=sys.stderr)
+            yield pa.RecordBatch.from_pydict({"id": [i]}, schema=pa.schema([("id", pa.int64())]))
+
+
+TELLING = ModuleSpec("telling", FetchConfig, Telling.verbs())
+
+
+def log_of(run_id: str) -> str:
+    path = toft_home() / "tenants" / "t" / "catalogs" / "runs.sqlite"
+    with closing(sqlite3.connect(path)) as con:
+        (text,) = con.execute("SELECT text FROM logs WHERE run_id = ?", (run_id,)).fetchone()
+    return text
+
+
+@pytest.mark.parametrize("verb", ["fetch_many", "fetch_all"])
+def test_a_secret_the_source_marks_late_is_kept_out_of_the_runs_log(verb):
+    with inline_session(modules=(TELLING,)) as s:
+        if verb == "fetch_many":
+            cur = s.telling.fetch_many(n=9, size=2, stop_at=5)
+            cur.fetch_all()
+            run_id = cur.run_id
+        else:
+            run_id = s.dispatch("telling.fetch_all", n=9, stop_at=5).raise_for_error().run_id
+    text = log_of(run_id)
+    assert "read 5 with <redacted>" in text and LATE not in text
+    assert LATE not in json.dumps(runs())
+
+
 KERNEL = """
 import os, sys
 from pathlib import Path

@@ -17,9 +17,10 @@ none, and a plugin's tests compare reports whole.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -98,8 +99,15 @@ class InlineExecutor:
         """Hand the ticket to the "runtime" and take its result back: each through its wire
         format, as a worker reads the ticket and main the result. The output value comes
         back as it is."""
-        run = TicketRun(Ticket.from_bytes(ticket.to_bytes()), self.modules(), value)
-        return RuntimeResult.from_bytes(run.result().to_bytes()), run.value
+        run = self.ticket_run(ticket, value)
+        with self._redacting(run):
+            result = run.result()
+        return RuntimeResult.from_bytes(result.to_bytes()), run.value
+
+    def ticket_run(self, ticket: Ticket, value: Any) -> TicketRun:
+        """The "runtime's" side of one ticket main planned, which it reads through its wire
+        format as a worker does. A test may override it to see each ticket."""
+        return TicketRun(Ticket.from_bytes(ticket.to_bytes()), self.modules(), value)
 
     def modules(self) -> tuple[ModuleSpec, ...]:
         """The specs the runtime loads."""
@@ -112,8 +120,9 @@ class InlineExecutor:
 
     def _open(self, ticket: Ticket, value: Any, temp: Temp) -> Outcome:
         """Run a cursor's call up to its first batch; keep it open unless that was all."""
-        run = TicketRun(Ticket.from_bytes(ticket.to_bytes()), self.modules(), value)
-        message = _message(run.batch())
+        run = self.ticket_run(ticket, value)
+        with self._redacting(run):
+            message = _message(run.batch())
         first = run.value
         if message.done:
             return dataclasses.replace(self._finish(ticket, run), value=first)
@@ -129,7 +138,8 @@ class InlineExecutor:
         if request.close:
             return self._close(cursor_id)
         try:
-            message = _message(cursor.run.batch(request.size))
+            with self._redacting(cursor.run):
+                message = _message(cursor.run.batch(request.size))
         except BaseException:  # Ctrl-C or a bug: the cursor is abandoned, its effects too
             self._abandon(cursor_id, discard=True)
             raise
@@ -151,7 +161,9 @@ class InlineExecutor:
     def _finish(self, ticket: Ticket, run: TicketRun) -> Outcome:
         """Close the cursor in its "runtime" and apply its final envelope here."""
         try:
-            result = RuntimeResult.from_bytes(run.close().to_bytes())
+            with self._redacting(run):
+                closed = run.close()
+            result = RuntimeResult.from_bytes(closed.to_bytes())
             return apply_result(self.context, ticket, result)
         except HandlerError as exc:
             return Outcome(Status.FAILED, errors=(Issue.from_error(exc),))
@@ -167,6 +179,17 @@ class InlineExecutor:
             log.warning("abandoned cursor %s not closed: %s", cursor_id, type(exc).__name__)
         if discard:
             _logged(discard_temp(self.context, cursor.temp))
+
+    @contextlib.contextmanager
+    def _redacting(self, run: TicketRun) -> Iterator[None]:
+        """Run a step of `run`, then mark for main's log of the call what the "runtime"
+        marked secret meanwhile: here both write to one stderr, which main's log holds. A
+        real runtime keeps its own log, and its secrets."""
+        try:
+            yield
+        finally:
+            for value in run.marked:
+                self.context.mark_secret(value)
 
 
 def _message(message: BatchMessage) -> BatchMessage:

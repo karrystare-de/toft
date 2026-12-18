@@ -269,6 +269,7 @@ class Dispatcher:
         self._cursors: dict[str, _OpenCursor] = {}  # open cursors (fetch_many), by id
         # cursors their owner dropped, closed at the next safe point (a finalizer only queues)
         self._released: queue.SimpleQueue[str] = queue.SimpleQueue()
+        self._ticket_capture: Capture | None = None  # in a runtime: its ticket's call's
         self._closed = False
 
     # -- registering ------------------------------------------------------------------
@@ -496,7 +497,7 @@ class Dispatcher:
         recorded = outer.recorded if outer else ()
         capture = outer.capture if outer else None
         if ticket_call:  # what the runtime learns is secret, no result it sends back holds
-            capture = Capture(self._store.max_log_bytes)
+            capture = self._ticket_capture = Capture(self._store.max_log_bytes)
         if not cls.recorded or ticket_call:
             frame = _Frame((*runs, run_id), recorded, capture, started=outer and outer.started)
             if capture is not None:
@@ -934,6 +935,14 @@ class Dispatcher:
         if failed:  # once more: a short lock should not leave the run `running`
             failed = self._record("finished", lambda: self._store.finished(result, log=log))
         return failed
+
+    def ticket_secrets(self) -> frozenset[str]:
+        """What the ticket's call marked secret here, in a runtime (worker mode). Only for an
+        executor that runs the runtime in main's own process (the inline one): main's log
+        of the call then holds what the runtime wrote, to redact of these too. A real
+        runtime never sends a secret back."""
+        capture = self._ticket_capture
+        return capture.secrets if capture is not None else frozenset()
 
     # -- cursors ----------------------------------------------------------------------
 

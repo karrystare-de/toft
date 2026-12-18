@@ -167,9 +167,17 @@ class TicketRun:
         self._cursor: SourceCursor | None = None
         self._failure: Issue | None = None
         self._final: RuntimeResult | None = None
+        self._ran: Dispatcher | None = None  # the runtime's Dispatcher, once it is made
 
     def __repr__(self) -> str:
         return f"TicketRun({self.ticket!r})"
+
+    @property
+    def marked(self) -> frozenset[str]:
+        """What the call marked secret in the runtime so far. Only for an executor that runs
+        the runtime in main's process (the inline one), to redact main's log of the call:
+        never part of what the runtime sends back."""
+        return self._ran.ticket_secrets() if self._ran is not None else frozenset()
 
     def result(self) -> RuntimeResult:
         """Run the ticket's call, close the runtime's Dispatcher, and return the envelope."""
@@ -329,7 +337,9 @@ class TicketRun:
     def _dispatcher(self) -> Dispatcher:
         t = self.ticket
         tenant = TenantContext.for_runtime(t.tenant, t.environment, Path(t.temp))
-        dispatcher = Dispatcher(tenant, self._configs(), self._store, grants=self._grants)
+        dispatcher = self._ran = Dispatcher(
+            tenant, self._configs(), self._store, grants=self._grants
+        )
         try:
             for spec in self._modules:
                 dispatcher.register(self._worker_spec(spec))
