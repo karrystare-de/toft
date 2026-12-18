@@ -119,7 +119,10 @@ class ProjectConfig(Config):
     )
     env: Mapping[str, str] = field(
         default_factory=dict,
-        metadata={"help": "Variables every run toft starts in the project gets (no secrets)."},
+        metadata={
+            "help": "Variables the project's tasks get: run, lint, format, test and debug; "
+            "not command, git or uv. No secrets."
+        },
     )
     secrets: Mapping[str, str] = field(
         default_factory=dict,

@@ -101,6 +101,9 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   and tests, `tests/integration/test_project_template.py`).
 - Every test gets its own temporary `TOFT_HOME`, and `TOFT_TENANT` and `TOFT_ENVIRONMENT` are
   unset, so a test never touches your own `TOFT_HOME` and no test sees another's state.
+- No test starts your VS Code: the real `toft.core.jupyter.launch`, or any process whose
+  program is a `code` command, fails the test (the root `conftest.py`). A test that opens VS
+  Code monkeypatches `jupyter.launch` with a fake of its own.
 - CI runs the same lint, checks and tests on Linux, macOS and Windows for every pull request,
   and a `light main` job that installs main with no extras at all and imports every plugin
   with the drivers refused. For a change that touches only the toolkit, those steps skip

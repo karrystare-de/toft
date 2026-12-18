@@ -1267,6 +1267,9 @@ after it.
 - **The boundary prevents mistakes, not hostile code.** Project code runs as the same OS user,
   with a clean environment: no `TOFT_*`, toft not on its path, and only its approved secrets
   in a run toft started. It is not sandboxed.
+- **A run's temp folder lies under `TOFT_HOME`** (`temp/projects/<scope id>`, its `TEMP`), so
+  a task can find toft's catalogs from it: kept, as the boundary stops mistakes, not a search
+  *(ticket 39 review)*.
 - **The project is given no pointer to toft.** No file git keeps names a path of the
   machine: VS Code's buttons call `toft` by name from the owner's own PATH, and name the
   tenant or `TOFT_HOME` only when toft would not take them by default, in a git-ignored
@@ -4968,10 +4971,10 @@ project's venv and variables.
 | `storage.upgrade SCOPE [PKG...]` | S1 | upgrades the lock (all, or the named packages), then syncs |
 | `storage.outdated SCOPE` | S0 | the packages with newer releases |
 | `storage.python_pin SCOPE VERSION` | S1 | pins the project's Python, then syncs |
-| `storage.project_reset SCOPE` | S1 | clears caches and rebuilds `.venv` from the lock |
+| `storage.project_reset SCOPE [--dry-run]` | S1 | clears caches and rebuilds `.venv` from the lock |
 | `storage.build SCOPE` | S1 | `uv build` into `dist/` |
 | `storage.project_status SCOPE` | S0 | Python, packages, outdated ones, git branch and changes, and the last lint and test results |
-| `storage.command SCOPE ARGV...` | S2 | main's escape hatch: runs one command in the project's folder, recorded |
+| `storage.command SCOPE ARGV...` | S2 | main's escape hatch: runs one command in the project's folder, recorded. uv and git stay on its PATH, so `command -- uv ...` goes around `storage.uv`'s refusals: that is what an escape hatch is for, and why it is S2 and recorded |
 | `storage.open SCOPE` | S0 | opens the project in VS Code |
 | `storage.context SCOPE` | S1 | writes the context package |
 | `storage.project_update SCOPE [--dry-run]` | S1 | adds the template's missing parts to an existing project |
@@ -5014,7 +5017,24 @@ project's venv and variables.
 - **Debugging with secrets.** `storage.debug SCOPE TASK` starts the task under debugpy,
   listening on `127.0.0.1` and waiting for a client, with the approved secrets in its
   environment. VS Code's "attach" configuration connects to it.
+- **One debug port per project** *(ticket 39 review)*. Chosen once when the project is made
+  (at random from 20000-29999, so two tenants' projects seldom share one; never one another
+  project of the tenant has), kept in the storage catalog (`project_ports`), written into
+  the project's `launch.json` and used by `debug` (`--port` overrides it). Two projects
+  debug at once, and project B's Attach never joins project A's waiting run with A's
+  secrets. A project made before toft kept one gets one on its first `debug` or
+  `project_update`.
+- **debugpy has no authentication.** While a debug run waits, any process of the owner's can
+  attach to it, and so reach its secrets. That is in line with "prevents mistakes, not
+  hostile code" (see "Project boundary strength"): the port is on `127.0.0.1` only, and the
+  run waits only while the owner debugs.
 - toft never writes a secret into a project's files: no `.env`, no `launch.json` value.
+- **`storage.open` hands VS Code main's variables without main's venv** *(ticket 39
+  review)*: no `TOFT_*`, `VIRTUAL_ENV`, `UV` or `UV_*`, and main's venv off `PATH`, so VS
+  Code's terminals and Python find the project's venv. Its buttons call `toft` by name: when
+  main's venv held the only one (`uv run toft`), `PATH` starts with a folder holding that
+  launcher alone, `temp/projects/<scope id>/launcher` (no python, no pip). With none to give,
+  `open` warns `TOFT_NOT_ON_PATH`.
 
 ### Project QoL
 
@@ -5025,7 +5045,7 @@ project's venv and variables.
   linked designs, tasks and initiative, the README and a read-only file tree, with buttons
   for these operations and "Open in VS Code".
 - `toft doctor` reports projects whose template is missing parts, with the `project_update`
-  command, and a missing `code` command.
+  command, and a missing `code` command (once: `notebook.doctor`'s `VSCODE_NOT_INSTALLED`).
 
 ## Pipeline (`toft-pipeline`)
 
