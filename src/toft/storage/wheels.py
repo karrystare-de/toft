@@ -6,9 +6,10 @@ A fetch takes the exact versions from the checkout's `uv.lock` (`uv export --fro
 resolves them and any plain package for this system (`uv pip compile --generate-hashes`), adds
 what building toft's packages as editables needs, and downloads only what the store lacks.
 The download ports the toolkit's wheel fetch (`toft_kit/runtimes.py`; ported from debox
-1291f13, `debox_kit/runtimes.py`) without importing it: pip downloads every wheel at once, else one by one, and a requirement with no
-wheel is built, which is kept only when the result is pure Python. Nothing reaches the store
-before every wheel matched its hash: the lock's hash for a pinned version."""
+1291f13, `debox_kit/runtimes.py`) without importing it: pip downloads every wheel at once,
+else one by one, and a requirement with no wheel is built, which is kept only when the result
+is pure Python. Nothing reaches the store before every wheel matched its hash: the lock's
+hash for a pinned version."""
 
 from __future__ import annotations
 

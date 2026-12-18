@@ -569,7 +569,7 @@ def test_every_uv_run_reads_no_config_and_uses_the_stores_cache(
         assert call.env["UV_NO_CONFIG"] == "1"
         assert call.env["UV_CACHE_DIR"] == str(store_root / ".uv-cache")
         assert not any(k.upper().startswith("TOFT_") for k in call.env)
-        assert call.env["TEMP"] == str(home / "tenants/acme/temp/envs")
+        assert os.path.samefile(call.env["TEMP"], home / "tenants/acme/temp/envs")
         assert call.env["TMP"] == call.env["TMPDIR"] == call.env["TEMP"]
         # the config folders point at the planted files, which nothing reads
         assert call.env.get("APPDATA", str(user)).startswith(str(user))
@@ -1020,7 +1020,7 @@ def bare_python(tmp_path_factory) -> Iterator[Callable[[str], Path]]:
     """A real venv with no toft: `with_pth(code)` puts a .pth running `code` in it, which
     runs as its Python starts, and gives its Python."""
     folder = tmp_path_factory.mktemp("bare") / "venv"
-    venv.create(folder, with_pip=False)
+    venv.create(folder, with_pip=False, symlinks=os.name != "nt")  # a copy may not start
     python = folder / template.venv_python()
     out = subprocess.run(
         [str(python), "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"],
@@ -1099,7 +1099,7 @@ def test_failed_plugin_tests_say_where_their_output_is(d, uv, home, runs, monkey
     e = err(rt(d, "env_test", scope=DEV, plugin="echo"), "TESTS_FAILED")
     assert "1 failed, 3 passed" in e.message
     log = home / "tenants/acme/temp/envs/test-dev-echo.log"
-    assert str(log) in e.hint and "above" in e.hint
+    assert os.path.realpath(log) in e.hint and "above" in e.hint
     kept = log.read_text(encoding="utf-8")
     assert "test_echo.py::test_x" in kept and "s3cret" not in kept
     assert "s3cret" not in "".join(runs.seen)
@@ -1224,7 +1224,10 @@ def test_env_spawn_starts_the_runtimes_python_isolated_and_clean(
     assert os.path.samefile(seen["cwd"], folder)
     assert seen["flags"] == 1 and seen["probe"] is False  # -I: the temp folder is not on the path
     assert not any(p and os.path.exists(p) and os.path.samefile(p, folder) for p in seen["path"])
-    assert {k.upper() for k in env} <= projects.ENV_ALLOW  # UV_NO_CONFIG is uv's alone
+    # nothing beyond ENV_ALLOW (UV_NO_CONFIG is for toft's own uv runs); macOS adds its text
+    # encoding to every process that loads CoreFoundation, whatever it was started with
+    beyond = {k for k in env if k.upper() not in projects.ENV_ALLOW} - {"__CF_USER_TEXT_ENCODING"}
+    assert beyond == set()
 
 
 def test_env_spawn_of_a_temp_scope_that_is_gone(d, uv, home, main_python):
