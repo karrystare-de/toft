@@ -69,3 +69,12 @@ run history", "Cursors (`fetch_many`)"
   file.
 - [ ] The runtimes README describes selection, the progress lines, locks and cursors, and the
   plan's ticket status is updated.
+
+## Comments
+
+- 2026-12-18, from ticket 22: the bounds on a worker are already built and tested in
+  `toft.dispatch.channel.WorkerChannel`: after its result a worker has `EXIT_WAIT_S` to end its
+  output and exit, or it is killed and the result still counts (`WORKER_NOT_EXITED` in
+  `warnings`); `stop()` kills and reaps it; a drain thread (`_Drain`) reads what follows the
+  result without holding it; and `close_pipes()` closes main's ends once nothing reads them.
+  The executor uses these rather than writing its own.

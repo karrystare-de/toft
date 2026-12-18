@@ -254,3 +254,12 @@ def test_a_failed_result_without_errors_or_category_still_raises_a_handler_error
     with pytest.raises(HandlerError) as e:
         warned.raise_for_error()
     assert (e.value.code, e.value.category) == ("ODD", ErrorCategory.INTERNAL)
+
+
+def test_failed_builds_a_result_failed_with_one_issue_and_nothing_else():
+    issue = Issue("NOT_FOUND", "no such note", "Run: notes list", ErrorCategory.NOT_FOUND)
+    result = ExecutionResult.failed(RUN_ID, "notes.show", issue)
+    assert result == ExecutionResult(
+        run_id=RUN_ID, operation="notes.show", status=Status.FAILED, errors=(issue,)
+    )
+    assert dict(result.report) == {} and result.warnings == () and result.value is None

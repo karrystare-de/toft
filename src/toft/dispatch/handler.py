@@ -18,6 +18,7 @@ import re
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol
@@ -71,9 +72,20 @@ class HandlerStateError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class Planned:
+    """How main planned a runtime call: the run it planned it as (the ticket's, which a
+    child's own `run_id` is not) and when, in main's local time with its UTC offset. A runtime
+    fills `{run_id}`, `{date}` and `{time}` with these, as the plan did."""
+
+    run_id: str
+    at: datetime
+
+
+@dataclass(frozen=True)
 class Request:
     """One call as a handler gets it: its run, its operation, its parsed params, the value
-    it was given, and who called it (None at the top level)."""
+    it was given, who called it (None at the top level), and, inside a runtime, how main
+    planned the call (`planned`; None in main)."""
 
     run_id: str
     operation: str
@@ -82,6 +94,7 @@ class Request:
     value: Any = field(default=None, compare=False, repr=False)
     caller: str | None = None  # the module of the handler that dispatched this child call
     parent_run_id: str | None = None
+    planned: Planned | None = None  # set inside a runtime, from the ticket
 
 
 def _empty() -> Mapping[str, Any]:

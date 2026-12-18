@@ -52,8 +52,10 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
   `INVALID_PARAMS` on unknown, missing or mistyped keys). Every module and engine has a frozen
   `kw_only` `Config`. There is no settings file.
 - **Paths are scoped.** A handler takes and gives `toft.core.scoped_paths.ScopedPath`; only storage
-  makes one and resolves it. Only the operations the design lists take an `OutsidePath`. No
-  scope sits inside another scope.
+  makes one and resolves it. The one exception is the runtime's side of a temp scope storage
+  made for a ticket, scoped in `toft.dispatch.values.ticket_temp` (a runtime has no storage to
+  ask), and nowhere else: `scripts/architecture.py` refuses any other `ScopedPath(`. Only the
+  operations the design lists take an `OutsidePath`. No scope sits inside another scope.
 - **Sessions are explicit.** Work runs in a session (`toft.init()`), which keeps one tenant for
   its life. A tenant reads the personal level read-only; a personal session reads no tenant.
 - **Errors are safe to persist.** No credentials, connection strings or bound values in

@@ -102,6 +102,12 @@ Every handler declares `runs_in`, `"main"` (the default) or `"runtime"`:
 
 `Dispatcher.register` refuses anything else with `INVALID_RUNS_IN`.
 
+**A value is the plugin's own data.** A runtime operation returns its rows as the call's
+value, an Arrow table the worker writes as a file in the call's temp scope. toft scrubs every
+secret the call met from the envelope it sends back to main (the report, its keys, the
+warnings and errors, the child runs, the effects), but never from the tables a plugin builds:
+it can't tell a secret from a row. Never put a secret, or anything made from one, in a value.
+
 ```python
 from toft.dispatch import Handler, Outcome, Request
 from toft_echo.params import SayParams
