@@ -546,8 +546,7 @@ class EnvOps:
         rt = self.runtime(scope)
         py = self.python(rt)
         d = read_runtime_toml(rt.files / RUNTIME_TOML)
-        env = projects.clean_variables(self.scratch())
-        env.pop("UV_NO_CONFIG")  # the worker runs no uv of toft's
+        env = spawn_variables(self.scratch())
         out = self.scratch() / f"doctor-{new_id().lower()}.json"
         tail: deque[str] = deque(maxlen=uvmod.TAIL_LINES)
         try:
