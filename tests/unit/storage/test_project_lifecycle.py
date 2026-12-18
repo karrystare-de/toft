@@ -514,6 +514,20 @@ def test_reset_removes_a_link_named_as_a_cache_and_never_what_it_leads_to(
     assert not os.path.lexists(project / "src/p/__pycache__") and target.is_file()
 
 
+def test_a_cache_a_program_holds_stops_the_reset_with_how_to_free_it(d, project, fake, monkeypatch):
+    from toft.storage import tree
+
+    synced(project)
+
+    def held(holder, name, *args):
+        raise PermissionError(13, "The process cannot access the file", name)
+
+    monkeypatch.setattr(tree, "remove_tree", held)
+    e = err(d.dispatch("storage.project_reset", scope="p"), "RESET_BLOCKED")
+    assert ".venv" in e.message and "toft storage project_reset p" in e.hint
+    assert not fake.calls  # no sync over a venv half removed
+
+
 def test_a_failed_sync_after_a_reset_is_reported_with_its_exit_code(d, project, fake):
     put(project / ".ruff_cache/x")
     fake.exits["sync"] = 2
@@ -636,6 +650,17 @@ def test_a_command_and_its_exit_code_are_recorded_but_not_its_words(recorded, sp
     assert dict(run.report) == {"program": "mytool", "exit_code": 4}
     assert store.started_runs[0].params["args"] == "<3 not recorded>"
     assert "s3cret" not in repr(store.started_runs) + repr(store.results)
+
+
+def test_command_never_takes_a_program_from_main_s_current_folder(
+    d, project, spawned, tmp_path, monkeypatch
+):
+    """shutil.which looks there first on Windows; a run's PATH is all a name is found on."""
+    here = tmp_path / "main-cwd"
+    program(here, "sneaky")
+    monkeypatch.chdir(here)
+    e = err(d.dispatch("storage.command", scope="p", args=("sneaky", "x")), "COMMAND_NOT_FOUND")
+    assert "sneaky" in e.message and not spawned.calls
 
 
 def test_command_finds_no_toft_on_the_run_s_path(d, project, spawned, on_path):

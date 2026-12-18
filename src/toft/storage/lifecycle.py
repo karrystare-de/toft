@@ -16,7 +16,7 @@ import shutil
 import socket
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path, PurePath
@@ -102,7 +102,7 @@ class ApproveSecrets(ProjectHandler):
         }
         return Outcome(report=report)
 
-    def confirmed(self, scope: str, wanted: dict[str, str] | Any) -> None:
+    def confirmed(self, scope: str, wanted: Mapping[str, str]) -> None:
         """Show what the project asks for and ask the person at the terminal: CONFIRM_REQUIRED
         off a terminal, NOT_APPROVED for anything but yes."""
         again = f"{APPROVE.format(scope=scope)} --confirm"
@@ -196,8 +196,13 @@ class Debug(ProjectHandler):
             flush=True,
         )
         code = self.spawn_in(project.root, words, env, secrets=secrets)
-        report = {"scope": row.name, "task": p.task, "command": command, "listen": listen,
-                  "exit_code": code}  # fmt: skip
+        report = {
+            "scope": row.name,
+            "task": p.task,
+            "command": command,
+            "listen": listen,
+            "exit_code": code,
+        }
         if code == 0:
             return Outcome(report=report, warnings=project.warnings)
         failed = Issue(
@@ -389,7 +394,17 @@ class ProjectReset(PackageHandler):
     def act(self, p: ScopeParams, project: uv.Project, first: list[str]) -> dict[str, Any]:
         for path in caches(project.files):
             holder, _, name = path.rpartition("/")
-            tree.remove_tree(project.files / holder if holder else project.files, name)
+            try:
+                tree.remove_tree(project.files / holder if holder else project.files, name)
+            except OSError as e:
+                raise HandlerError(
+                    ErrorCategory.RESOURCE,
+                    "RESET_BLOCKED",
+                    f"{path} of {project.scope} could not be removed: {e.strerror or e}",
+                    "A program holds a file in it (VS Code's Python, a terminal or a kernel "
+                    f"on the venv?): close it, then retry: toft storage project_reset "
+                    f"{project.scope}",
+                ) from None
             first.append(path)
         return {"removed": first, "exit_code": uv.sync(self, project)}
 
@@ -513,7 +528,7 @@ class Command(ProjectHandler):
         project (toft's own programs among them)."""
         name = program_name(first)
         if not any(sep in first for sep in ("/", "\\")):
-            found = shutil.which(first, path=env.get(path_key(env), ""))
+            found = find_on_path(first, env.get(path_key(env), ""))
             if found is None:
                 raise HandlerError(
                     ErrorCategory.NOT_FOUND,
@@ -544,6 +559,23 @@ class Command(ProjectHandler):
                 ON_PATH,
             )
         return str(exe.os_path_to_read())
+
+
+def find_on_path(name: str, path: str) -> str | None:
+    """Program `name` in the folders of `path` (a PATH value) alone, with the extensions
+    `PATHEXT` names on Windows. Not `shutil.which`, which looks in main's own current folder
+    first there."""
+    endings = [""]
+    if os.name == "nt":
+        known = [e for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if e]
+        if not any(name.lower().endswith(e.lower()) for e in known):
+            endings = known
+    for folder in filter(None, path.split(os.pathsep)):
+        for ending in endings:
+            candidate = os.path.join(folder, name + ending)
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+    return None
 
 
 def in_folder(root: Path, path: str) -> str | None:

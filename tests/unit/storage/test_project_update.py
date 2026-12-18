@@ -268,3 +268,23 @@ def test_doctor_notes_a_missing_code_command_and_does_not_count_it(d, home, monk
     assert note["code"] == "CODE_NOT_INSTALLED" and "storage.open" in note["message"]
     assert "Install 'code' command in PATH" in note["hint"]
     assert not result.warnings  # a new project lacks nothing; a note is no finding
+
+
+def test_toft_doctor_shows_the_gaps_and_their_fix_and_exits_5(project, capsys, monkeypatch):
+    from toft import modules
+    from toft.cli import main
+
+    monkeypatch.setattr(modules, "MODULES", (STORAGE, ARTIFACTS), raising=False)
+    monkeypatch.setattr(lifecycle, "find_code", lambda: None)
+    capsys.readouterr()
+    code = main(["doctor"])
+    out = capsys.readouterr().out
+    assert code == 5, out
+    lines = out.splitlines()
+    assert "storage.doctor: found" in lines
+    assert any("warning PROJECT_TEMPLATE_GAPS: project p lacks parts" in ln for ln in lines)
+    assert any("hint: Add them: toft storage project_update p" in ln for ln in lines)
+    assert any("note CODE_NOT_INSTALLED" in ln for ln in lines)  # shown, never counted
+    assert main(["storage", "project-update", "p"]) == 0
+    capsys.readouterr()
+    assert main(["doctor"]) == 0, capsys.readouterr().out  # a note alone finds nothing
