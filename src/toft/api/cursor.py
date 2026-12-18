@@ -19,7 +19,7 @@ import weakref
 from typing import TYPE_CHECKING, Any, Protocol
 
 from toft.api.errors import OperationError, raise_or_warn
-from toft.api.rows import HTML_ROWS, _html_table, pandas, text_table
+from toft.api.rows import HTML_ROWS, html_table, pandas, table_text
 from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory
 
@@ -168,14 +168,11 @@ class Cursor:
         return f"{self.operation} cursor, {state}: {self._rows} rows fetched in {batches}"
 
     def __repr__(self) -> str:
-        rows = self._batch.slice(0, HTML_ROWS).to_pylist()
-        more = self._batch.num_rows - len(rows)
-        tail = f"\n… {more} more rows" if more else ""
-        return self._state() + ("\n" + text_table(rows) + tail if rows else "\n(no rows)")
+        return self._state() + "\n" + table_text(self._batch, HTML_ROWS)
 
     def _repr_html_(self) -> str:
         shown = self._batch.slice(0, HTML_ROWS)
         body = [list(row.values()) for row in shown.to_pylist()]
         more = self._batch.num_rows - shown.num_rows
-        table = _html_table(self._batch.column_names, body, more)
+        table = html_table(self._batch.column_names, body, more)
         return f"<p>{html.escape(self._state())}</p>\n{table}"

@@ -13,7 +13,7 @@ from typing import Any
 
 from toft.api.cursor import Cursor, CursorSteps
 from toft.api.errors import OperationError, raise_or_warn
-from toft.api.rows import Item, Rows, cell, is_table, text_table, visible
+from toft.api.rows import Item, Rows, cell, heading, is_table, table_text, text_table, visible
 from toft.contracts import ExecutionResult
 from toft.core.errors import with_names
 from toft.core.params import describe
@@ -29,10 +29,12 @@ __all__ = [
     "cell",
     "command_groups",
     "facade_method",
+    "heading",
     "is_table",
     "method_name",
     "raise_or_warn",
     "returned",
+    "table_text",
     "text_table",
     "visible",
     "wrap",

@@ -89,6 +89,7 @@ class BatchReader:
         self._source = batches
         self._rest: pa.RecordBatch | None = None
         self._seen = False
+        self._failed: BaseException | None = None  # a look ahead's failure, for the next take
         self.schema: pa.Schema = pa.schema([])  # the first batch's, once one came
         self.done = False  # the source has no more rows (or was closed)
 
@@ -109,7 +110,25 @@ class BatchReader:
             wanted -= batch.num_rows
         return pa.Table.from_batches(parts, schema=self.schema)
 
+    def look_ahead(self) -> None:
+        """Read the next rows now, so `done` is set by the batch in which the source runs
+        out: that batch is the last one. A failure there is raised by the next take, so the
+        rows already taken still go out."""
+        while not self.done and self._rest is None and self._failed is None:
+            try:
+                batch = self._next()
+            except Exception as exc:  # the next take raises it, as if it read it itself
+                self._failed = exc
+                return
+            if batch is None:
+                self.done = True
+            elif batch.num_rows:
+                self._rest = batch
+
     def _next(self) -> pa.RecordBatch | None:
+        if self._failed is not None:
+            failed, self._failed = self._failed, None
+            raise failed
         if self._rest is not None:
             batch, self._rest = self._rest, None
             return batch
@@ -132,7 +151,7 @@ class BatchReader:
     def close(self) -> Issue | None:
         """Close the source: a generator's `finally` runs, so a query is cancelled. A failure
         is a warning naming the error's type only: the rows already read are complete."""
-        self.done, self._rest = True, None
+        self.done, self._rest, self._failed = True, None, None
         close = getattr(self._source, "close", None)
         if close is None:  # a plain iterator holds nothing to release
             return None
@@ -170,8 +189,10 @@ class SourceCursor:
         return self._reader.done
 
     def take(self, size: int | None = None) -> pa.Table:
-        """The next batch: up to `size` rows (default: the cursor's own size)."""
+        """The next batch: up to `size` rows (default: the cursor's own size). The batch in
+        which the source runs out is the last one: `done` is set with it."""
         table = self._reader.take(size or self.size)
+        self._reader.look_ahead()
         self.rows += table.num_rows
         self.batches += int(table.num_rows > 0)
         return table
@@ -342,6 +363,7 @@ class FetchMany(_Verb):
         reader = self._open(request.params)
         try:
             first = reader.take(size)
+            reader.look_ahead()  # a cursor whose first batch holds every row is done at once
             # the cursor's run keeps the level: main reads it from the call when it closes
             level = self.source_classification(request.params)
         except HandlerError as exc:

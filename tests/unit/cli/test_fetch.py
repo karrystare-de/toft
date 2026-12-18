@@ -7,14 +7,17 @@ from __future__ import annotations
 
 import builtins
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
 
+import pyarrow as pa
 import pytest
 
 import toft_echo
 from toft import modules
 from toft.core.config import ModuleConfig
-from toft.dispatch import HandlerContext, ModuleSpec
+from toft.core.params import Params
+from toft.dispatch import FetchConfig, FetchHandler, HandlerContext, ModuleSpec
 from toft.dispatch._inline import InlineExecutor
 
 from .conftest import MANAGING
@@ -27,10 +30,32 @@ def _executor(context: HandlerContext) -> InlineExecutor:
 RUNTIMES = ModuleSpec("runtimes", ModuleConfig, (), executor=_executor)
 
 
+@dataclass(frozen=True, kw_only=True)
+class ProbeParams(Params):
+    col: str = field(default="c", metadata={"help": "The name of the text column."})
+    number: str = field(default="1", metadata={"help": "The number column's value, as text."})
+    n: int = field(default=1, metadata={"help": "How many rows."})
+
+
+class Probe(FetchHandler):
+    """Rows whose column name and number the caller picks."""
+
+    module = "probe"
+    source_cls = ProbeParams
+
+    def batches(self, params: ProbeParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+        rows = {params.col: ["x"] * params.n, "f": [float(params.number)] * params.n}
+        schema = pa.schema([(params.col, pa.string()), ("f", pa.float64())])
+        yield pa.RecordBatch.from_pydict(rows, schema=schema)
+
+
+PROBE = ModuleSpec("probe", FetchConfig, Probe.verbs())
+
+
 @pytest.fixture(autouse=True)
 def echo(demo, monkeypatch, acme) -> None:
-    """toft's modules, echo and an inline runtime: what these commands see."""
-    monkeypatch.setattr(modules, "MODULES", (*MANAGING, toft_echo.MODULE, RUNTIMES))
+    """toft's modules, echo, the probe and an inline runtime: what these commands see."""
+    monkeypatch.setattr(modules, "MODULES", (*MANAGING, toft_echo.MODULE, PROBE, RUNTIMES))
 
 
 def answers(monkeypatch, *typed: str) -> list[str]:
@@ -145,3 +170,33 @@ def test_a_refused_fetch_many_prints_no_cursor_bookkeeping(run: Run, no_tty):
     code, out, err = run("echo", "fetch-many", "--size", "0", "--n", "3")
     assert code == 2 and "INVALID_PARAMS" in err and "--size" in err
     assert "cursor" not in out and "done" not in out
+
+
+ESCAPES = "\x1b[2J\x1b]0;pwned\x07"  # clear the screen, set the window title
+
+
+@pytest.mark.parametrize("verb", ["fetch-all", "fetch-many"])
+def test_a_column_name_cannot_reach_the_terminal_as_escapes(run: Run, no_tty, verb):
+    code, out, err = run("probe", verb, "--col", ESCAPES)
+    assert code == 0, err
+    assert "\x1b" not in out and "\x07" not in out
+    assert out.splitlines()[0].startswith("\\x1b[2J\\x1b]0;pwned\\x07")
+
+
+def test_a_column_name_of_an_empty_table_is_escaped_too(run: Run, no_tty):
+    code, out, _ = run("probe", "fetch-one", "--col", ESCAPES, "--n", "0")
+    assert code == 0 and "\x1b" not in out and out.endswith("f\n(no rows)\n")
+
+
+@pytest.mark.parametrize(("number", "shown"), [("nan", None), ("inf", None), ("-inf", None)])
+def test_json_carries_a_number_json_cannot_hold_as_null(run: Run, number, shown):
+    code, out, _ = run("--json", "probe", "fetch-all", f"--number={number}")
+    data = json.loads(out, parse_constant=lambda word: pytest.fail(f"not JSON: {word}"))
+    assert code == 0 and data["value"] == [{"c": "x", "f": shown}]
+
+
+def test_the_batch_the_rows_run_out_in_is_the_last_page(run: Run, tty, monkeypatch):
+    asked = answers(monkeypatch, "y", "y")
+    code, out, _ = run("echo", "fetch-many", "--n", "8", "--size", "4", "--batch", "4")
+    assert code == 0 and row_ids(out) == list(range(8))
+    assert len(asked) == 1 and "(no rows)" not in out

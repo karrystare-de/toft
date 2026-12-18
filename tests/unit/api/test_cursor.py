@@ -159,7 +159,7 @@ def test_a_cursor_is_one_run_running_while_open_and_finished_when_it_closes(s):
     assert run["status"] == "success" and run["finished_at"] is not None
     result = stored(cur.run_id)
     assert result["metrics"] == {"rows": 21, "batches": 3}
-    assert result["report"] == {"opened": 1, "closed": 1, "yielded": 7}
+    assert result["report"] == {"opened": 1, "closed": 1, "yielded": 8}  # one looked ahead
 
 
 def test_running_out_finishes_the_run_with_every_row_and_batch(s):
@@ -345,7 +345,8 @@ def test_closing_the_session_while_another_thread_reads_a_batch_waits_for_it():
     entered, go = threading.Event(), threading.Event()
 
     class Slow(FetchHandler):
-        """Rows one by one; the second batch waits until the test lets it go."""
+        """Rows one by one; the third waits until the test lets it go (read ahead of the
+        second, which the other thread asks for)."""
 
         module = "slow"
         source_cls = TallyParams
@@ -353,7 +354,7 @@ def test_closing_the_session_while_another_thread_reads_a_batch_waits_for_it():
         def batches(self, params: Any, context: HandlerContext) -> Iterator[pa.RecordBatch]:
             schema = pa.schema([("id", pa.int64())])
             for i in range(params.n):
-                if i == 1:
+                if i == 2:
                     entered.set()
                     assert go.wait(30)
                 yield pa.RecordBatch.from_pydict({"id": [i]}, schema=schema)
@@ -477,6 +478,32 @@ def test_html_escapes_every_value():
         page = cur._repr_html_()
         cur.close()
     assert "<script>" not in page and "&lt;script&gt;" in page and "&lt;b&gt;" in page
+
+
+def test_a_cursor_shows_column_names_with_their_escapes():
+    class Escaping(FetchHandler):
+        module = "escaping"
+
+        def batches(self, params: Params, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+            yield pa.RecordBatch.from_pydict({"\x1b[2J": ["\x1b]0;x\x07"]})
+            yield pa.RecordBatch.from_pydict({"\x1b[2J": ["y"]})
+
+    spec = ModuleSpec("escaping", FetchConfig, Escaping.verbs())
+    with inline_session(modules=(spec,)) as s:
+        cur = s.escaping.fetch_many(size=1)
+        shown = repr(cur)
+        cur.fetch_all()
+        empty = repr(cur.fetch_many()) and repr(cur)  # done: no rows, the columns
+        cur.close()
+    assert "\x1b" not in shown and "\\x1b[2J" in shown
+    assert "\x1b" not in empty and "\\x1b[2J" in empty and "(no rows)" in empty
+
+
+def test_the_batch_in_which_the_source_runs_out_says_done(s):
+    cur = s.echo.fetch_many(n=8, size=4, batch=4)
+    assert ids(cur.fetch_many()) == [4, 5, 6, 7]
+    assert cur.done and run_of(cur.run_id)["status"] == "success"
+    assert stored(cur.run_id)["metrics"] == {"rows": 8, "batches": 2}
 
 
 def test_to_pandas_without_pandas_is_not_installed(s, monkeypatch):
