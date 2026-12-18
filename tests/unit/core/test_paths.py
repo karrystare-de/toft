@@ -8,7 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from toft.core.paths import case_insensitive, locate, same_name_key, write_atomic
+from toft.core.paths import (
+    case_insensitive,
+    home_hidden,
+    locate,
+    same_name_key,
+    shown_home,
+    write_atomic,
+)
 
 
 @pytest.fixture
@@ -111,3 +118,23 @@ def test_write_atomic_that_fails_leaves_the_old_file_and_no_staged_one(tmp_path,
     with pytest.raises(OSError):
         write_atomic(target, b"new")
     assert target.read_bytes() == b"old" and os.listdir(tmp_path) == ["origin.json"]
+
+
+def test_shown_home_writes_the_home_folder_as_a_tilde(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    assert shown_home(tmp_path / "src" / "toft") == str(Path("~", "src", "toft"))
+    assert shown_home(Path("/elsewhere")) == str(Path("/elsewhere"))
+
+
+def test_home_hidden_writes_the_home_folder_as_a_tilde_wherever_text_names_it(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    lock = tmp_path / "toft_home" / "uv.lock"
+    said = f"failed to remove `{lock}`; see {lock.as_uri()} and {lock.as_posix()}"
+    hidden = home_hidden(said)
+    assert str(tmp_path) not in hidden and tmp_path.as_posix() not in hidden
+    assert hidden.count("~") == 3 and "uv.lock" in hidden
+    if sys.platform == "win32":  # Windows names it in any case
+        assert str(tmp_path).upper() not in home_hidden(str(lock).upper())
+    assert home_hidden("nothing of the home folder") == "nothing of the home folder"

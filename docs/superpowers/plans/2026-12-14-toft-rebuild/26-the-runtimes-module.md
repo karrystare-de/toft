@@ -26,7 +26,7 @@ and `tests/unit/runtimes/test_manual.py`, `test_plugin_catalog.py` and `test_con
   (`building|ready|broken|expired`), how it was made (`auto`, `manual` or `pipeline`, with
   `made_for`), features, packages, toft version, `built_at`, `expires_at`, `created_at`,
   `last_used_at` and `last_error_code`.
-- [x] `toft runtimes plugins` lists the plugins (from `[tool.toft]`) and kits (from
+- [ ] `toft runtimes plugins` lists the plugins (from `[tool.toft]`) and kits (from
   `[tool.kit]`) with their features and one-line help; one whose `pyproject.toml` can't be read
   is left out with a `BAD_PROCESSOR` warning, and only installing that one fails.
 - [x] `toft runtimes create NAME [--features F ...] [--expires-after DAYS]` validates the name
@@ -54,7 +54,8 @@ and `tests/unit/runtimes/test_manual.py`, `test_plugin_catalog.py` and `test_con
   a terminal.
 - [x] Nothing in the module starts a process: with `subprocess.Popen`, `os.system` and
   `os.startfile` made to raise, every change still goes through storage, and `TOFT_HOME` and the
-  checkout are unchanged apart from the module's own catalog.
+  checkout are unchanged apart from the module's own catalog and the artifact catalog it
+  registers each runtime in.
 - [x] The runtimes README and help text describe making runtimes by hand, and the plan's ticket
   status is updated.
 
@@ -66,3 +67,24 @@ and `tests/unit/runtimes/test_manual.py`, `test_plugin_catalog.py` and `test_con
   JSON object as a failed doctor, whatever its exit code; the design's `env_doctor` line says
   so. `failed` maps each name to the error's type only (`ModuleNotFoundError: <module>` names
   what to install; `NO_MODULE_SPEC` for a plugin without a spec).
+- 2026-12-18, from this ticket's review: criterion 3 holds for kits and for a plugin uv can
+  still read (one that lacks only `[tool.toft]`): it blocks only itself. It can't hold for a
+  plugin folder whose `pyproject.toml` uv can't read (missing, not TOML, no `[project]` with a
+  name and a version). A runtime installs toft from the checkout, a uv workspace whose members
+  are every plugin, and uv 0.13 reads every member's `pyproject.toml` whatever it installs;
+  only `--no-sources`, which drops the editable installs, avoids it (tried offline with real uv:
+  `uv add`, `uv lock` and `uv sync` all fail with "Failed to parse ... plugins/bad"). main's own
+  `uv sync` and `uv run` fail the same way. So such a plugin stops every change: `create`,
+  `install`, `uninstall`, `reset` and `download` (and storage's `env_*`) refuse with
+  `BAD_PROCESSOR`, naming the file and `git checkout -- FILE`, before anything changes, and a
+  ready runtime stays ready. Tested with real uv in `tests/integration/test_runtimes_uv.py`.
+  The criterion stays unticked until someone decides whether this refusal meets it.
+- 2026-12-18, from this ticket's review: criterion 10 names the artifact catalog
+  (`catalogs/artifacts.sqlite`) as well: each runtime is an artifact of type `runtime`, so
+  making or changing one writes that catalog too.
+- 2026-12-18, from this ticket's review: `runtimes reset NAME [--dry-run]` and `runtimes
+  download [FEATURES...] [--kit ...] [--package ...]` are built here, as thin calls to
+  `storage.env_reset` and `storage.env_download`, so the hints that name them work; ticket 28
+  keeps the rest of its scope. A test (`tests/unit/runtimes/test_hints.py`) parses every
+  `toft ...` command the runtimes module and storage's `env_*` operations can show with the
+  real CLI parser; `runtimes test` is listed there as not built yet (ticket 28).

@@ -17,11 +17,15 @@ worker come with the runtime executor (ticket 27). Until then you make runtimes 
 
 ```sh
 uv run toft runtimes plugins                         # the features and kits a runtime can install
+uv run toft runtimes create dev --features "db[oracle]" --features dataset --dry-run
 uv run toft runtimes create dev --features "db[oracle]" --features dataset
 uv run toft runtimes install dev "db[postgres]" --kit fixedwidth --package "requests>=2.31"
 uv run toft runtimes install dev --expires-after 30  # it expires 30 days after its last build
 uv run toft runtimes install dev --package attrs --dry-run   # what it would add; changes nothing
 uv run toft runtimes uninstall dev "db[oracle]" --package requests
+uv run toft runtimes reset dev --dry-run             # what a rebuild would delete
+uv run toft runtimes reset dev                       # rebuild it from its runtime.toml
+uv run toft runtimes download "db[oracle]" --kit fixedwidth   # fill the store before going offline
 uv run toft runtimes list                            # status, features, packages, when built
 uv run toft runtimes show dev                        # what it holds, installed versions, pins
 uv run toft runtimes show @last --json               # the runtime last made or changed
@@ -42,10 +46,12 @@ A result shows as a table in a notebook and gives `to_arrow()`.
 | Operation | Tier | What it does |
 |---|---|---|
 | `plugins [--kind plugin\|kit] [--internal]` | S0 | The plugins (`[tool.toft]`) and kits (`[tool.kit]`) of the checkout main runs from, one row per feature with its one-line help. `--internal` adds the plugins only tests use (`echo`). |
-| `create NAME [--features F ...] [--expires-after DAYS]` | S1 | Make a runtime: the package store if it is missing, the scope `runtimes/NAME`, its catalog row, its artifact, then installs toft and the features. |
+| `create NAME [--features F ...] [--expires-after DAYS] [--dry-run]` | S1 | Make a runtime: the package store if it is missing, the scope `runtimes/NAME`, its catalog row, its artifact, then installs toft and the features. The dry run says what it would install and its expiry. |
 | `install NAME [FEATURES...] [--kit K ...] [--package P ...] [--expires-after DAYS] [--dry-run]` | S1 | Add features, kits or plain libraries (`storage.env_add`), or set the expiry (`0`: never). |
-| `uninstall NAME [FEATURES...] [--kit K ...] [--package P ...] [--dry-run]` | S1 | Remove them (`storage.env_remove`). Naming extras (`db[oracle]`) removes those extras; the plugin stays. |
-| `list` | S0 | Every runtime from the catalog: status, features, packages, how and for whom it was made, when built, when it expires, when last used, the last error's code. |
+| `uninstall NAME [FEATURES...] [--kit K ...] [--package P ...] [--dry-run]` | S1 | Remove them (`storage.env_remove`). Removing the feature `db[oracle]` keeps `db`; removing `db` removes the plugin. |
+| `reset NAME [--dry-run]` | S1 | Rebuild the runtime from its `runtime.toml` (`storage.env_reset`): everything else in its folder is deleted and made again, with newer releases of packages that have no exact version. Its expiry starts again. The dry run lists what would be deleted. |
+| `download [FEATURES...] [--kit K ...] [--package P ...]` | S1 | Fill the package store ahead of time (`storage.env_download`), e.g. before going offline: the wheels the features, kits and packages need, and toft's own. Makes the store if it is missing. |
+| `list` | S0 | Every runtime from the catalog: status, features and packages (lists in `--json` and `to_arrow()`), how and for whom it was made, when built, when it expires, when last used, the last error's code. |
 | `show NAME` | S0 | The catalog row, then what storage reads from the runtime: its `runtime.toml`, the installed versions, each package `pinned` or `not pinned` by the workspace lock, and what no longer matches the checkout (`RUNTIME_STALE`). |
 
 ### Features, kits and packages
@@ -63,8 +69,18 @@ A result shows as a table in a notebook and gives `to_arrow()`.
   refused (`INVALID_PARAMS`, by position: `--package #2`), and never written anywhere.
 
 An unknown feature or kit is `FEATURE_UNKNOWN` with the closest names. A plugin or kit whose
-`pyproject.toml` can't be read is left out of the catalog with a `BAD_PROCESSOR` warning that
-names the file; every other feature still installs, and only installing that one fails.
+`pyproject.toml` can't be used is left out of the catalog with a `BAD_PROCESSOR` warning that
+names the file and how to restore it.
+
+- A **kit** that is broken, or a plugin whose `pyproject.toml` uv can still read (it lacks
+  only `[tool.toft]`), blocks only itself: every other feature still installs.
+- A **plugin** folder whose `pyproject.toml` uv can't read (missing, not TOML, or no
+  `[project]` with a name and a version) stops every change to every runtime until it is
+  fixed or the folder is gone. A runtime installs toft from the checkout, which is a uv
+  workspace with every plugin as a member, and uv reads every member's `pyproject.toml`
+  whatever it installs. So `create`, `install`, `uninstall`, `reset` and `download` refuse
+  with `BAD_PROCESSOR` before anything changes, and a ready runtime stays ready. `plugins`,
+  `list` and `show` still work. main's own `uv sync` and `uv run` fail the same way.
 
 ### A runtime's status
 
@@ -72,15 +88,17 @@ names the file; every other feature still installs, and only installing that one
 |---|---|
 | `building` | A change is under way. |
 | `ready` | The last change worked. |
-| `broken` | The last change failed part way, or was stopped (Ctrl-C): `last_error_code` says why. Run the install again to finish it, or rebuild it (`toft runtimes reset NAME`, ticket 28). |
+| `broken` | The last change failed part way, or was stopped (Ctrl-C): `last_error_code` says why. Run the install again to finish it, or rebuild it: `toft runtimes reset NAME`. |
 | `expired` | Past its expiry (set by the maintenance operations, ticket 28). |
 
 A change first marks the runtime `building`, runs storage's operation, then reads the runtime
 back (`storage.env_status`) into the catalog. When storage refuses before changing anything
 (`ENV_CONFLICT`, `PACKAGES_UNAVAILABLE`, `INVALID_PARAMS`, `FEATURE_UNKNOWN`,
-`NOT_IN_RUNTIME`), the runtime keeps its status; any other failure marks it `broken`. The
-code goes into `last_error_code` either way. A create that fails keeps the runtime, broken,
-and its hint is the `toft runtimes install` command that finishes it.
+`NOT_IN_RUNTIME`, `BAD_PROCESSOR`), the runtime keeps its status; any other failure marks it
+`broken`. The code goes into `last_error_code` either way. A create that fails keeps the
+runtime, broken, and its hint is the `toft runtimes install` command that finishes it. When
+storage refused that create, the runtime's folder holds no `runtime.toml` yet: `reset` then
+builds it with toft alone, ready to install into.
 
 A create stopped before its catalog row was written leaves `runtimes/NAME` behind: creating
 that name again takes it over (`RUNTIME_ADOPTED`). A runtime artifact left by a runtime whose
@@ -118,12 +136,12 @@ with the range in the hint.
 
 | Code | When |
 |---|---|
-| `INVALID_NAME` | A runtime's name breaks the rule: up to 100 of `a-z 0-9 _ . -`, starting with a letter or digit, not ending in a dot, not `store` and no Windows device name. The hint offers a name to try. |
+| `INVALID_NAME` | A runtime's name breaks storage's segment rule (up to 100 of `a-z 0-9 _ . -`, starting with a letter or digit, not ending in a dot, no Windows reserved name), or is `store`. The hint offers a free name to try. |
 | `RUNTIME_EXISTS` | `create` of a name in use. |
 | `RUNTIME_NOT_FOUND` | No runtime has the name; the hint has the closest one. |
 | `FEATURE_UNKNOWN` | No plugin or kit in the checkout gives the feature. |
 | `KIT_NOT_READY` | A kit, while the checkout has no toolkit plugin. |
-| `BAD_PROCESSOR` | The plugin's or kit's `pyproject.toml` can't be read, or has no `[tool.toft]` / `[tool.kit]` table. A warning in `plugins`, an error when you install it. |
+| `BAD_PROCESSOR` | A plugin's or kit's `pyproject.toml` is missing, can't be read, or lacks `[project]` or its `[tool.toft]` / `[tool.kit]` table. A warning in `plugins`; an error when you install it, and for every change while uv can't read a plugin's (see "Features, kits and packages"). |
 | `NOT_A_CHECKOUT` | main does not run from a source checkout, which runtimes install from. |
 | `NOT_IN_RUNTIME` | `uninstall` (or its dry run) of something the runtime does not hold. |
 | `INVALID_PARAMS` | Nothing to uninstall, a package spec that is no plain requirement, a negative expiry. |
@@ -138,7 +156,7 @@ with storage's hint; see the storage README.
 | File | What it does |
 |---|---|
 | `handlers.py` | The operations above, and `RuntimeChanges`: the one place a runtime is made and changed. |
-| `plugins.py` | The processor catalog: the plugins and kits a runtime can install, and checking the features a person names. |
+| `processors.py` | The processor catalog: the plugins and kits a runtime can install, and checking the features a person names. |
 | `catalog.py` | `catalogs/runtimes.sqlite`: one row per runtime. |
 | `names.py` | A runtime's name rule and its scope. |
 | `configs.py`, `common.py` | The module's config and what its operations share. |

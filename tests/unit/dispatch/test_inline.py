@@ -45,7 +45,13 @@ from toft.dispatch._inline import InlineExecutor
 from toft.dispatch.calls import Temp
 from toft.dispatch.executor import RuntimeCall
 from toft.session import Session
-from toft.testing import MemorySecrets, add_profile, inline_session
+from toft.testing import (
+    EXECUTOR_MODULE,
+    MemorySecrets,
+    add_profile,
+    inline_session,
+    without_runtimes,
+)
 from toft.vault.configs import VaultConfig
 
 done: list[str] = []
@@ -547,6 +553,12 @@ def test_inline_session_refuses_another_module_under_a_listed_name():
         assert s.dispatch("echo.say", text="x").ok
 
 
+def test_without_runtimes_leaves_room_for_a_stand_in():
+    kept = without_runtimes(modules.MODULES)
+    assert [m.name for m in kept] == [m.name for m in modules.MODULES if m.name != "runtimes"]
+    assert "runtimes" in [m.name for m in modules.MODULES] and EXECUTOR_MODULE == "runtimes"
+
+
 def test_each_inline_call_gets_its_own_temp_scope_and_gives_it_back(s):
     first, second = (s.dispatch("sink.where").raise_for_error() for _ in range(2))
     assert first.report["there"] and second.report["there"]
@@ -817,9 +829,8 @@ class Tampering(InlineExecutor):
 def tampered(create, monkeypatch, marker) -> Iterator[Session]:
     monkeypatch.setattr(Tampering, "last", None)
     create("t")
-    # toft's modules with the stand-in below in place of its runtimes module
-    specs = (*(m for m in modules.MODULES if m.name != "runtimes"), SINK, LABDB)
-    runtimes = ModuleSpec("runtimes", ModuleConfig, (), executor=lambda c: Tampering(c))
+    specs = (*without_runtimes(modules.MODULES), SINK, LABDB)  # the stand-in replaces it
+    runtimes = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, (), executor=lambda c: Tampering(c))
     configs = {"vault": VaultConfig(secret_store=MemorySecrets())}
     with Session("t", configs=configs, specs=(*specs, runtimes)) as session:
         add_profile(session, "prod", "lab", secret=marker)

@@ -73,3 +73,11 @@ was built (Task 16b)", "Doctor"
   `toft.storage.wheels.record_users`, the one place that changes its users, and keep
   `index.html` in step with what it records (`wheels.write_index`): an install reads only the
   wheels that page lists.
+- 2026-12-18, from ticket 26's review: `runtimes reset NAME [--dry-run]` and
+  `runtimes download [FEATURES...] [--kit ...] [--package ...]` were built in ticket 26, as
+  thin calls to `storage.env_reset` and `storage.env_download` (reset restarts the expiry;
+  download makes the store if missing, refuses an unknown feature before fetching and records
+  no runtime as a user). They are out of this ticket's scope but for what needs this
+  ticket's parts: download's report saying `gc` deletes those wheels once `keep_unused_days`
+  old, and the use lock of `doctor` and `test`. When `runtimes test` lands, take it out of
+  `NOT_YET` in `tests/unit/runtimes/test_hints.py`; that test fails until you do.

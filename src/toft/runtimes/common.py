@@ -1,5 +1,5 @@
 """What the runtimes module's operations share: the params every runtime operation takes, the
-plugin catalog of main's checkout, and how a runtime is said to a person (a row's summary, a
+processor catalog of main's checkout, and how a runtime is said to a person (a row's summary, a
 failure's code, the command that finishes a change)."""
 
 from __future__ import annotations
@@ -8,19 +8,19 @@ import difflib
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
-from toft.core.checkout import checkout
+from toft.core.checkout import checkout, not_a_checkout
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.shell import word
 from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
 from toft.runtimes.names import ARTIFACT_TYPE, usable
-from toft.runtimes.plugins import Processors, plugin_catalog
+from toft.runtimes.processors import Processors, processors_in
 
 RUNTIME_ARG = {"help": "The runtime's name.", "positional": True, "complete": ARTIFACT_TYPE}
 FEATURES_HELP = "Features to install, e.g. db[oracle] dataset (see toft runtimes plugins)."
+DRY_RUN_HELP = "Only say what would change; change nothing."
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -33,14 +33,6 @@ def timestamp() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def toft_version() -> str:
-    """The version of toft main runs, which a runtime it builds is recorded with."""
-    try:
-        return version("toft")
-    except PackageNotFoundError:  # main always is an installed toft; a bare tree says so
-        return "unknown"
-
-
 def failure_code(exc: BaseException) -> str:
     """The code a runtime's row records for a change that failed with `exc`: the error's own
     code, the one its run records for a bug (UNEXPECTED_ERROR), or INTERRUPTED (Ctrl-C)."""
@@ -50,7 +42,9 @@ def failure_code(exc: BaseException) -> str:
 
 
 def not_found(cat: RuntimeCatalog, name: str) -> HandlerError:
-    near = difflib.get_close_matches(name, cat.names(), n=1)
+    """RUNTIME_NOT_FOUND, with the closest runtime's name (`DEV` finds `dev`). The name given
+    is repeated only when it follows the name rule, so it holds nothing but its characters."""
+    near = difflib.get_close_matches(name.strip().lower(), cat.names(), n=1)
     make = f"toft runtimes create {name if usable(name) else 'NAME'}"
     return HandlerError(
         ErrorCategory.NOT_FOUND,
@@ -74,17 +68,10 @@ def install_command(name: str, features: Sequence[str], days: int | None = None)
     return " ".join(words + ([f"--expires-after {days}"] if days is not None else []))
 
 
-def plugins(*, internal: bool = True) -> Processors:
-    """The checkout's processors; by default internal ones too: a runtime may install any of
-    them. NOT_A_CHECKOUT when main runs from none."""
+def checkout_processors(*, internal: bool = True) -> Processors:
+    """The processors of the checkout main runs from; by default internal ones too: a runtime
+    may install any of them. NOT_A_CHECKOUT when main runs from none."""
     root = checkout()
     if root is None:
-        raise HandlerError(
-            ErrorCategory.UNSUPPORTED,
-            "NOT_A_CHECKOUT",
-            "toft does not run from a source checkout, which runtimes install toft and its "
-            "plugins from",
-            "Clone the repository, run uv sync --all-packages --all-extras in it, and start "
-            "toft from that checkout: uv run toft.",
-        )
-    return plugin_catalog(root, internal=internal)
+        raise not_a_checkout()
+    return processors_in(root, internal=internal)

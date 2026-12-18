@@ -153,3 +153,15 @@ def test_without_pandas_to_pandas_says_how_to_install_it(monkeypatch):
 def test_an_item_turns_into_one_row_of_arrow():
     table = Item({"name": "acme", "n": 1}).to_arrow()
     assert table.to_pylist() == [{"name": "acme", "n": 1}]
+
+
+def test_a_declared_list_column_is_a_list_of_strings_in_arrow():
+    declared = {"runtimes": {"name": str, "features": list}}
+    rows = wrap(
+        result({"runtimes": [{"name": "dev", "features": ["db[oracle]", "dataset"]}]}), declared
+    )
+    table = rows.to_arrow()
+    assert table.schema == pa.schema([("name", pa.string()), ("features", pa.list_(pa.string()))])
+    assert table.column("features").to_pylist() == [["db[oracle]", "dataset"]]
+    empty = wrap(result({"runtimes": []}), declared).to_arrow()
+    assert empty.schema == table.schema and empty.num_rows == 0

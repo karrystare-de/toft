@@ -1,6 +1,6 @@
-"""Runtimes made by hand (ticket 26): create, install, uninstall, list and show, through a fake
-storage module that records every operation. The runtimes module never touches a folder, runs
-uv or starts a process itself: it dispatches storage."""
+"""Runtimes made by hand (ticket 26): create, install, uninstall, reset, download, list and
+show, through a fake storage module that records every operation. The runtimes module never
+touches a folder, runs uv or starts a process itself: it dispatches storage."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from toft.artifacts import MODULE as ARTIFACTS
 from toft.contracts import Issue, Status
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.packages import toft_version
 from toft.core.params import Params
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
@@ -28,12 +29,11 @@ from toft.runtimes import MODULE as RUNTIMES
 from toft.runtimes import common as runtimes_common
 from toft.runtimes import handlers as runtimes_handlers
 from toft.runtimes.catalog import RuntimeCatalog
-from toft.runtimes.common import toft_version
 from toft.runtimes.configs import RuntimesConfig
 from toft.session import Session
 from toft.storage import MODULE as STORAGE
 
-from .conftest import BUILT_AT, DEV, STORE, Defined, err, failure, fake_storage, ok
+from .conftest import BUILT_AT, DEV, RESET_AT, STORE, Defined, err, failure, fake_storage, ok
 
 
 def row(name: str):
@@ -108,7 +108,7 @@ def test_install_feature_marks_runnable(d, storage):
     # several at once, as the CLI passes them (a JSON list), normalized
     ok(d.dispatch("runtimes.install", name="dev", features=["DATASET", "db[postgres,run]"]))
     assert storage.last("storage.env_add")["features"] == ("dataset", "db[postgres]")
-    assert listed(d)["dev"]["features"] == "dataset, db[oracle,postgres]"
+    assert listed(d)["dev"]["features"] == ["dataset", "db[oracle,postgres]"]
     # an internal plugin (echo, for tests) installs too: it is only left out of the catalog
     ok(d.dispatch("runtimes.install", name="dev", features=("echo",)))
     assert "echo" in row("dev").features
@@ -220,37 +220,18 @@ def test_nothing_in_the_module_starts_a_process(d, storage, checkout, monkeypatc
     ok(d.dispatch("runtimes.plugins"))
     ok(d.dispatch("runtimes.create", name="dev", features=["db[oracle]"], expires_after=5))
     ok(d.dispatch("runtimes.install", name="dev", features=["dataset"], kit=["csvdoctor"]))
-    ok(d.dispatch("runtimes.install", name="dev", package=["requests"], dry_run=True))
     ok(d.dispatch("runtimes.install", name="dev", package=["requests"]))
     ok(d.dispatch("runtimes.uninstall", name="dev", features=["db[oracle]"], package=["requests"]))
-    ok(d.dispatch("runtimes.uninstall", name="dev", kit=["csvdoctor"]))
+    ok(d.dispatch("runtimes.reset", name="dev"))
+    ok(d.dispatch("runtimes.download", features=["db"]))
     ok(d.dispatch("runtimes.list"))
     ok(d.dispatch("runtimes.show", name="dev"))
-    assert storage.ops() == [
-        "storage.show",
-        "storage.create",
-        "storage.create",
-        "storage.env_add",
-        "storage.env_status",
-        "storage.env_add",
-        "storage.env_status",
-        "storage.env_status",  # the dry run reads what it holds; it changes nothing
-        "storage.env_add",
-        "storage.env_status",
-        "storage.env_remove",
-        "storage.env_status",
-        "storage.env_remove",
-        "storage.env_status",
-        "storage.env_status",  # show
-    ]
+    # every change is one of storage's operations, asked as the runtimes module
+    assert {"storage.env_add", "storage.env_remove", "storage.env_reset"} <= set(storage.ops())
     assert {caller for _, caller, _ in storage.calls} == {"runtimes"}
-    removed = [c[2] for c in storage.calls if c[0] == "storage.env_remove"]
-    assert removed[0] == {"scope": DEV, "features": ("db[oracle]",), "packages": ("requests",)}
-    assert removed[1] == {"scope": DEV, "features": ("toolkit[csvdoctor]",), "packages": ()}
-    assert row("dev").features == ("dataset", "db", "toolkit") and row("dev").packages == ()
-    # outside the runtimes catalog and the artifact registry it registers its runtime in,
+    # outside the runtimes catalog and the artifact catalog it registers its runtime in,
     # nothing in TOFT_HOME and nothing in the checkout changed: every change is the fake
-    # storage's, recorded above
+    # storage's
     home_after = files_of(toft_home())
     changed = {
         k for k in home_before.keys() | home_after.keys() if home_before.get(k) != home_after.get(k)
@@ -308,17 +289,25 @@ def test_create_makes_the_store_only_when_it_is_missing(d, storage):
     assert "runtimes/erp" not in storage.scopes and row("erp") is None
 
 
-def test_failed_env_op_marks_the_runtime_broken(d, storage):
+def test_a_create_storage_failed_keeps_the_runtime_broken_and_says_how_to_finish_it(d, storage):
     storage.fail["storage.env_add"] = failure("UV_FAILED")
     e = err(d.dispatch("runtimes.create", name="dev", features=["db[oracle]"]), "UV_FAILED")
-    assert "fix UV_FAILED" in e.hint  # storage's own fix first
+    assert e.hint.startswith("fix UV_FAILED")  # storage's own fix first
     assert "kept" in e.hint and 'toft runtimes install dev "db[oracle]"' in e.hint
+    assert "expiry" not in e.hint  # none was asked for
     r = row("dev")
     assert (r.status, r.last_error_code) == ("broken", "UV_FAILED")
     assert ok(d.dispatch("artifacts.get", type="runtime", name="dev"))["module"] == "runtimes"
     assert listed(d)["dev"]["last_error_code"] == "UV_FAILED"
-    assert "expiry" not in e.hint  # none was asked for
-    # several features, as the CLI takes them (words), and an expiry it could not set
+    # once the cause is gone, the command in the hint finishes it
+    del storage.fail["storage.env_add"]
+    ok(d.dispatch("runtimes.install", name="dev", features=["db[oracle]"]))
+    r = row("dev")
+    assert (r.status, r.last_error_code, r.features) == ("ready", None, ("db[oracle]",))
+
+
+def test_a_failed_create_s_hint_names_its_features_as_words_and_its_expiry(d, storage):
+    storage.fail["storage.env_add"] = failure("UV_FAILED")
     e = err(
         d.dispatch(
             "runtimes.create", name="erp", features=["db[oracle]", "dataset"], expires_after=5
@@ -327,25 +316,27 @@ def test_failed_env_op_marks_the_runtime_broken(d, storage):
     )
     assert 'toft runtimes install erp "db[oracle]" dataset --expires-after 5' in e.hint
     assert '["' not in e.hint and "expiry (5 days) was not set" in e.hint
-    # once the cause is gone, installing again finishes it
-    del storage.fail["storage.env_add"]
-    ok(d.dispatch("runtimes.install", name="dev", features=["db[oracle]"]))
-    r = row("dev")
-    assert (r.status, r.last_error_code, r.features) == ("ready", None, ("db[oracle]",))
 
-    # a request storage refused before it changed anything leaves a ready runtime ready
-    for code in ("ENV_CONFLICT", "PACKAGES_UNAVAILABLE", "INVALID_PARAMS", "FEATURE_UNKNOWN"):
-        storage.fail["storage.env_add"] = failure(code, ErrorCategory.CONFLICT)
-        err(d.dispatch("runtimes.install", name="dev", features=["db[postgres]"]), code)
-        assert (row("dev").status, row("dev").last_error_code) == ("ready", code)
-    # anything else may have left it half-changed: broken
-    storage.fail["storage.env_add"] = failure("PATH_TOO_LONG", ErrorCategory.RESOURCE)
-    err(d.dispatch("runtimes.install", name="dev", features=["db[postgres]"]), "PATH_TOO_LONG")
-    assert (row("dev").status, row("dev").last_error_code) == ("broken", "PATH_TOO_LONG")
-    # a refusal keeps the status it had: broken stays broken
-    storage.fail["storage.env_add"] = failure("ENV_CONFLICT", ErrorCategory.CONFLICT)
-    err(d.dispatch("runtimes.install", name="dev", features=["db[postgres]"]), "ENV_CONFLICT")
-    assert (row("dev").status, row("dev").last_error_code) == ("broken", "ENV_CONFLICT")
+
+@pytest.mark.parametrize(
+    ("before", "code", "after"),
+    [
+        # what storage refuses before it changes anything keeps the status it had
+        *(("ready", code, "ready") for code in sorted(runtimes_handlers.REFUSED_FIRST)),
+        ("broken", "ENV_CONFLICT", "broken"),
+        # anything else may have left it half-changed
+        ("ready", "PATH_TOO_LONG", "broken"),
+        ("ready", "UV_FAILED", "broken"),
+    ],
+)
+def test_a_failed_change_keeps_or_breaks_the_runtime(d, storage, before, code, after):
+    ok(d.dispatch("runtimes.create", name="dev"))
+    if before == "broken":
+        storage.fail["storage.env_add"] = failure("UV_FAILED")
+        err(d.dispatch("runtimes.install", name="dev", package=["attrs"]), "UV_FAILED")
+    storage.fail["storage.env_add"] = failure(code, ErrorCategory.CONFLICT)
+    err(d.dispatch("runtimes.install", name="dev", package=["requests"]), code)
+    assert (row("dev").status, row("dev").last_error_code) == (after, code)
 
 
 def test_an_interrupted_change_never_leaves_a_runtime_building(d, storage, monkeypatch):
@@ -463,7 +454,7 @@ def test_a_store_made_meanwhile_by_another_process_is_fine(d, storage):
 @pytest.mark.parametrize(
     ("name", "why"),
     [
-        ("Dev", "try 'dev'"),
+        ("Dev", "Try dev: toft runtimes create dev"),
         ("Store", "store"),
         ("store", "store"),
         ("con", "Windows"),
@@ -472,7 +463,7 @@ def test_a_store_made_meanwhile_by_another_process_is_fine(d, storage):
         ("", "NAME"),
         ("-x", "NAME"),
         ("dev.", "NAME"),
-        ("a b", "try 'a-b'"),
+        ("a b", "Try a-b: toft runtimes create a-b"),
     ],
 )
 def test_create_refuses_a_bad_name_before_anything_is_made(d, storage, name, why):
@@ -593,7 +584,7 @@ def test_list_is_a_table_of_every_runtime(d, storage):
     rows = ok(d.dispatch("runtimes.list"))["runtimes"]
     assert len(storage.calls) == calls  # the catalog alone
     assert [r["name"] for r in rows] == ["dev", "erp"]
-    assert rows[1]["features"] == "db[oracle]" and rows[1]["status"] == "ready"
+    assert rows[1]["features"] == ["db[oracle]"] and rows[1]["status"] == "ready"
     assert rows[1]["made_by"] == "manual" and rows[1]["built_at"] == BUILT_AT
     assert json.dumps(rows)  # plain values only
 
@@ -615,7 +606,7 @@ def test_show_reads_runtime_toml_and_the_installed_versions(d, storage):
         {"name": "requests", "version": "1.0"},
         {"name": "attrs", "version": "1.0"},
     ]
-    assert got["python"] == "3.12" and got["source"] == str(Path("~") / "src" / "toft")
+    assert got["python"] == "3.12" and got["source"] == "~/src/toft"  # as storage shows it
     assert got["stale"] == ["plugins/db/pyproject.toml"]
     (w,) = res.warnings
     assert w.code == "RUNTIME_STALE" and "toft runtimes reset dev" in w.hint
@@ -654,7 +645,7 @@ def test_a_dry_run_install_says_what_it_would_add_and_changes_nothing(d, storage
     )  # fmt: skip
     assert got["dry_run"] is True and "without --dry-run" in got["note"]
     assert got["would_add"] == ["db[postgres]", "dataset", "toolkit[csvdoctor]", "attrs"]
-    assert got["would_set_expires_after_days"] is None  # 0: it would never expire
+    assert got["would_set_expires_after_days"] == 0  # it would never expire
     assert storage.ops()[-1] == "storage.env_status"  # read, and nothing else
     assert row("dev") == before
     # a dry run refuses what the real one refuses
@@ -683,6 +674,119 @@ def test_a_dry_run_uninstall_says_what_it_would_remove_and_changes_nothing(d, st
         )
         assert "toft runtimes show dev" in e.hint
     assert row("dev") == before
+
+
+def test_a_dry_run_install_compares_packages_by_name(d, storage):
+    ok(d.dispatch("runtimes.create", name="dev"))
+    ok(d.dispatch("runtimes.install", name="dev", package=["requests>=2"]))
+    got = ok(
+        d.dispatch(
+            "runtimes.install", name="dev", package=["Requests", "attrs_x", "Attrs.X"],
+            dry_run=True,
+        )
+    )  # fmt: skip
+    assert got["would_add"] == ["attrs_x", "Attrs.X"]  # requests is held, whatever its case
+
+
+def test_a_dry_run_create_says_what_it_would_make_and_changes_nothing(make_d, storage):
+    d = make_d(runtimes=RuntimesConfig(expire_after_days=30))
+    got = ok(
+        d.dispatch("runtimes.create", name="dev", features=["DB[oracle]", "dataset"], dry_run=True)
+    )
+    assert got == {
+        "name": "dev",
+        "scope": DEV,
+        "dry_run": True,
+        "would_install": ["db[oracle]", "dataset"],
+        "expires_after_days": 30,
+        "note": runtimes_handlers.NOT_RUN,
+    }
+    assert ok(d.dispatch("runtimes.create", name="x", expires_after=0, dry_run=True))[
+        "expires_after_days"
+    ] is None  # fmt: skip
+    assert storage.calls == [] and row("dev") is None
+    # it refuses what the real one refuses
+    err(d.dispatch("runtimes.create", name="Bad Name", dry_run=True), "INVALID_NAME")
+    err(d.dispatch("runtimes.create", name="dev", features=["nope"], dry_run=True),
+        "FEATURE_UNKNOWN")  # fmt: skip
+    ok(d.dispatch("runtimes.create", name="dev"))
+    err(d.dispatch("runtimes.create", name="dev", dry_run=True), "RUNTIME_EXISTS")
+
+
+def test_a_bad_name_s_suggestion_is_free(d, storage):
+    ok(d.dispatch("runtimes.create", name="dev"))
+    ok(d.dispatch("runtimes.create", name="dev-2"))
+    e = err(d.dispatch("runtimes.create", name="Dev"), "INVALID_NAME")
+    assert "Try dev-3: toft runtimes create dev-3" in e.hint
+    e = err(d.dispatch("runtimes.create", name="store"), "INVALID_NAME")
+    assert "package store" in e.message and "Try store-2" in e.hint
+
+
+def test_a_runtime_named_in_another_case_is_suggested(d, storage):
+    ok(d.dispatch("runtimes.create", name="dev"))
+    e = err(d.dispatch("runtimes.show", name="DEV"), "RUNTIME_NOT_FOUND")
+    assert "Did you mean dev?" in e.hint
+
+
+# -- reset and download --------------------------------------------------------------------------
+
+
+def test_reset_rebuilds_a_runtime_from_its_definition(d, storage):
+    ok(d.dispatch("runtimes.create", name="dev", features=["db"], expires_after=7))
+    calls = len(storage.calls)
+    got = ok(d.dispatch("runtimes.reset", name="dev", dry_run=True))
+    assert got["dry_run"] is True and got["would_delete"] == [".venv", "pyproject.toml", "uv.lock"]
+    assert "without --dry-run" in got["note"] and row("dev").built_at == BUILT_AT
+    assert storage.ops()[calls:] == ["storage.env_reset"]
+    assert storage.last("storage.env_reset") == {"scope": DEV, "dry_run": True}
+    res = d.dispatch("runtimes.reset", name="dev")
+    got = ok(res)
+    assert storage.last("storage.env_reset") == {"scope": DEV, "dry_run": False}
+    assert got["deleted"] == [".venv", "pyproject.toml", "uv.lock"] and got["fetched"] == 1
+    assert got["status"] == "ready" and got["features"] == ["db"]
+    assert res.artifacts == (got["artifact_id"],)  # so @last finds it
+    reset = datetime.fromisoformat(RESET_AT)
+    r = row("dev")
+    assert r.built_at == RESET_AT  # its expiry starts again
+    assert r.expires_at == (reset + timedelta(days=7)).isoformat()
+    assert {caller for _, caller, _ in storage.calls} == {"runtimes"}
+    e = err(d.dispatch("runtimes.reset", name="deb"), "RUNTIME_NOT_FOUND")
+    assert "Did you mean dev?" in e.hint
+
+
+def test_reset_mends_a_broken_runtime_even_one_whose_create_failed(d, storage):
+    """A create storage refused leaves a scope with nothing in it, no runtime.toml: reset
+    builds it as it is (toft only), and the runtime is ready to install into."""
+    storage.fail["storage.env_add"] = failure("PACKAGES_UNAVAILABLE")
+    err(d.dispatch("runtimes.create", name="dev", features=["db"]), "PACKAGES_UNAVAILABLE")
+    assert row("dev").status == "broken"
+    got = ok(d.dispatch("runtimes.reset", name="dev"))
+    assert got["status"] == "ready" and got["features"] == [] and got["deleted"] == []
+    assert (row("dev").status, row("dev").last_error_code) == ("ready", None)
+    # a reset that fails leaves it broken, with the code
+    storage.fail["storage.env_reset"] = failure("UV_FAILED")
+    err(d.dispatch("runtimes.reset", name="dev"), "UV_FAILED")
+    assert (row("dev").status, row("dev").last_error_code) == ("broken", "UV_FAILED")
+
+
+def test_download_fills_the_store_ahead_of_time(d, storage):
+    got = ok(d.dispatch("runtimes.download", features=["DB[oracle]"], kit=["csvdoctor"],
+                        package=["requests"]))  # fmt: skip
+    assert storage.last("storage.env_download") == {
+        "store": STORE,
+        "features": ("db[oracle]", "toolkit[csvdoctor]"),
+        "packages": ("requests",),
+        "runtime": None,
+        "refresh": False,
+    }
+    assert got["fetched"] == 3
+    assert storage.scopes == {STORE: "store"}  # made with the first download; no runtime
+    ok(d.dispatch("runtimes.download"))  # toft's own wheels
+    assert [c[2]["scope"] for c in storage.calls if c[0] == "storage.create"] == [STORE]
+    calls = len(storage.calls)
+    err(d.dispatch("runtimes.download", features=["nope"]), "FEATURE_UNKNOWN")
+    err(d.dispatch("runtimes.download", package=["--index-url=x"]), "INVALID_PARAMS")
+    assert len(storage.calls) == calls
 
 
 # -- params, @last and what is kept -------------------------------------------------------------

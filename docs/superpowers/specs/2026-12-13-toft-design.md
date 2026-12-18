@@ -2025,7 +2025,7 @@ Everything goes through storage's environment operations, like an automatic inst
 | `runtimes.show NAME` | S0 | `runtime.toml`, installed packages and versions, recent runs (the last 10 whose history records `runtime=NAME`, through `runs.list --where`) |
 | `runtimes.plugins` | S0 | the processor catalog: plugins and kits, their features, one-line help |
 | `runtimes.explain OPERATION [--param value ...]` | S0 | plans a call without running it. Shows the features, the runtime it would use, what it would install, and the profile, scope and operation names it would be allowed. Never values. |
-| `runtimes.create NAME [--features ...] [--expires-after DAYS]` | S1 | a new runtime, made by hand |
+| `runtimes.create NAME [--features ...] [--expires-after DAYS] [--dry-run]` | S1 | a new runtime, made by hand |
 | `runtimes.install NAME [FEATURES...] [--kit KIT ...] [--package PKG ...] [--expires-after DAYS]` | S1 | e.g. `toft runtimes install default db[oracle] dataset --kit fixedwidth`; `--expires-after` sets the expiry (`0`: none) |
 | `runtimes.uninstall NAME [FEATURES...] [--kit ...] [--package ...]` | S1 | |
 | `runtimes.reset NAME [--dry-run]` | S1 | delete and rebuild from `runtime.toml`; the expiry starts again |
@@ -2048,8 +2048,16 @@ The `runtimes` module's catalog, config, plugin catalog and runtimes made by han
   fixedwidth`, and `create NAME --features F --features G`. In Python the fields take a list or
   a tuple, never one string.
 - **Name.** NAME is the last segment of the scope `runtimes/NAME`, so `create` checks it against
-  storage's segment rule (`toft.core.names`: `SEGMENT`, `is_reserved`) and refuses `store`
-  before anything is made (`INVALID_NAME`, with a name to try).
+  storage's segment rule (`toft.core.names.validate_segment`) and refuses `store` before
+  anything is made (`INVALID_NAME`, with a name to try that no runtime has: `Dev` with `dev`
+  taken offers `dev-2`). A name not found suggests the closest one in any case (`DEV` finds
+  `dev`).
+- **Reset and download** *(ticket 26 review)*. `reset NAME [--dry-run]` and `download` are
+  built with the runtimes made by hand, as thin calls to `storage.env_reset` and
+  `env_download`, so the hints that name them work. A create storage refused leaves the
+  runtime's folder with no `runtime.toml`; `env_reset` reads that as an empty definition, so
+  `reset` builds the runtime with toft alone, ready to install into. `create --dry-run` says
+  what it would install and its expiry, and changes nothing.
 - **Order.** `create` checks the name, the expiry and the features first, then makes
   `runtimes/store` through `storage.create` if `storage.show` says it is missing (a store made
   meanwhile by another create, `SCOPE_EXISTS`, is fine), then `runtimes/NAME`, then the catalog
@@ -2063,8 +2071,8 @@ The `runtimes` module's catalog, config, plugin catalog and runtimes made by han
 - **Status.** A runtime is `building` while storage changes it, and its row is read back from
   `storage.env_status` after each change. When storage refuses before it changes anything
   (`ENV_CONFLICT`, `PACKAGES_UNAVAILABLE`, `INVALID_PARAMS`, `FEATURE_UNKNOWN`,
-  `NOT_IN_RUNTIME`), a runtime keeps its status; any other failure marks it `broken`, a run
-  stopped outright (Ctrl-C) too. Either way `last_error_code` records the code: the error's,
+  `NOT_IN_RUNTIME`, `BAD_PROCESSOR`), a runtime keeps its status; any other failure marks it
+  `broken`, a run stopped outright (Ctrl-C) too. Either way `last_error_code` records the code: the error's,
   `UNEXPECTED_ERROR` for a bug (as its run records it) or `INTERRUPTED`. When the change worked
   but the read-back failed, the runtime is `ready` with the features and packages the change
   reported, and a `RUNTIME_UNREAD` warning says why. A failed `create` keeps the runtime
@@ -2073,9 +2081,24 @@ The `runtimes` module's catalog, config, plugin catalog and runtimes made by han
   runtime's change lock (Task 15a, below) goes around this one place where a runtime changes.
 - **Kits.** A kit's feature is `toolkit[<kit>]`. Until the checkout has the toolkit plugin,
   installing one is `KIT_NOT_READY` (the hint says how to run the kit on its own).
-- **A broken plugin or kit.** One whose `pyproject.toml` can't be read or has no `[tool.toft]`
-  / `[tool.kit]` table is left out of the catalog with a `BAD_PROCESSOR` warning (`plugins`,
-  `create` and `install` pass it on); only installing that one fails, with `BAD_PROCESSOR`.
+- **A broken plugin or kit.** One whose `pyproject.toml` is missing, can't be read, or lacks
+  `[project]` or its `[tool.toft]` / `[tool.kit]` table is left out of the catalog with a
+  `BAD_PROCESSOR` warning (`plugins`, `create` and `install` pass it on) that names the file
+  and how to restore it (`git checkout -- FILE`). A kit, or a plugin uv can still read, blocks
+  only itself: only installing that one fails. A plugin whose `pyproject.toml` uv can't read
+  (missing, not TOML, no `[project]` with a name and a version) stops every change to every
+  runtime, *(ticket 26 review)*: a runtime installs toft from the checkout, a uv workspace whose
+  members are every plugin, and uv reads every member's `pyproject.toml` whatever it installs
+  (uv 0.13; only `--no-sources`, which drops the editable installs, avoids it). So `create`,
+  `install`, `uninstall`, `reset` and `download`, and storage's `env_*` operations under them,
+  refuse with `BAD_PROCESSOR` before anything changes; a ready runtime stays ready, and
+  `plugins`, `list` and `show` still work. `BAD_PROCESSOR` is one of the refusals that keep a
+  runtime's status.
+- **Hints and paths** *(ticket 26 review)*. Every command a hint of the runtimes module or of
+  storage's `env_*` operations names parses with the CLI (a test reads them all), with the
+  runtime's own name where it is known. uv names files by their whole path: where its text
+  reaches an error or run history, storage writes the home folder as `~`
+  (`toft.core.paths.home_hidden`), and `env_status` reports `source` that way too.
 - **`show`** reads `storage.env_status` (no process starts). When storage can't answer, it
   shows the catalog row as a `PARTIAL` result with storage's error as the warning.
 

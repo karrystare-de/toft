@@ -20,10 +20,11 @@ MIGRATIONS = (
         scope TEXT NOT NULL UNIQUE,
         status TEXT NOT NULL CHECK (status IN ('building', 'ready', 'broken', 'expired')),
         made_by TEXT NOT NULL CHECK (made_by IN ('auto', 'manual', 'pipeline')),
-        made_for TEXT,
+        -- the pipeline's name: a pipeline's own runtime has one, and no other runtime
+        made_for TEXT CHECK ((made_by = 'pipeline') = (made_for IS NOT NULL)),
         features TEXT NOT NULL DEFAULT '[]',
         packages TEXT NOT NULL DEFAULT '[]',
-        toft_version TEXT NOT NULL,
+        toft_version TEXT,
         built_at TEXT,
         expires_at TEXT,
         created_at TEXT NOT NULL,
@@ -45,7 +46,7 @@ class RuntimeRow:
     made_for: str | None = None  # the pipeline's name, for a pipeline's own runtime
     features: tuple[str, ...] = ()
     packages: tuple[str, ...] = ()
-    toft_version: str
+    toft_version: str | None  # main's, when it last changed the runtime (None: a bare tree)
     built_at: str | None = None
     expires_at: str | None = None
     created_at: str

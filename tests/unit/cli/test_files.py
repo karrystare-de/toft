@@ -29,6 +29,7 @@ from toft.dispatch import (
     Request,
 )
 from toft.dispatch._inline import InlineExecutor
+from toft.testing import EXECUTOR_MODULE, without_runtimes
 
 from .conftest import MANAGING
 
@@ -37,9 +38,8 @@ def _executor(context: HandlerContext) -> InlineExecutor:
     return InlineExecutor(context)
 
 
-RUNTIMES = ModuleSpec("runtimes", ModuleConfig, (), executor=_executor)
-# toft's modules but its runtimes module, which the stand-in above replaces
-OTHERS = tuple(m for m in MANAGING if m.name != RUNTIMES.name)
+RUNTIMES = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, (), executor=_executor)
+OTHERS = without_runtimes(MANAGING)  # the stand-in above replaces it
 
 
 class Given(FetchHandler):

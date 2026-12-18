@@ -7,15 +7,31 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from importlib import metadata
 
 from toft.core.errors import ErrorCategory, HandlerError
 
-NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")  # a requirement's name, at its start
+TOFT = "toft"
 
 
 def normal(name: str) -> str:
     """A project name in its one comparable form (PEP 503)."""
     return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def package_name(spec: str) -> str:
+    """The comparable name (`normal`) of requirement `spec`: `Requests>=2` is `requests`."""
+    found = NAME.match(spec)
+    return normal(found[0] if found else spec)
+
+
+def toft_version() -> str | None:
+    """The version of toft main runs, or None when toft is not installed (a bare tree)."""
+    try:
+        return metadata.version(TOFT)
+    except metadata.PackageNotFoundError:
+        return None
 
 
 def plain_packages(specs: Iterable[str], *, flag: str) -> tuple[str, ...]:

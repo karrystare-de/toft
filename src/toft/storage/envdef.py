@@ -21,9 +21,19 @@ from pathlib import Path
 from typing import Any
 
 from toft.core import checkout as source
-from toft.core.checkout import PYPROJECT, RUN, feature_text, split_feature
+from toft.core.checkout import (
+    PLUGINS,
+    PYPROJECT,
+    RUN,
+    bad_project,
+    feature_text,
+    not_a_checkout,
+    plugin_project,
+    plugin_projects,
+    split_feature,
+)
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.packages import NAME, normal
+from toft.core.packages import package_name
 from toft.core.paths import shown_home
 from toft.core.scoped_paths import ScopedPath
 from toft.storage import template, wheels
@@ -43,15 +53,18 @@ def checkout() -> Path:
     editable path installs. NOT_A_CHECKOUT when main is not installed from one."""
     found = source.checkout()
     if found is None or not (found / "src").is_dir():
-        raise HandlerError(
-            ErrorCategory.UNSUPPORTED,
-            "NOT_A_CHECKOUT",
-            "toft does not run from a source checkout, which runtimes install toft and its "
-            "plugins from",
-            "Clone the repository, run uv sync --all-packages --all-extras in it, and start "
-            "toft from that checkout: uv run toft.",
-        )
+        raise not_a_checkout()
     return found
+
+
+def buildable(ck: Path) -> Path:
+    """`ck`, when uv can build runtimes from it. uv reads every plugin's pyproject.toml (each
+    is a member of the checkout's workspace) to install any of them, toft too, so one it
+    can't read stops every lock and sync: BAD_PROCESSOR, before anything changes."""
+    for found in plugin_projects(ck):
+        if found.stops_uv:
+            raise bad_project(found)
+    return ck
 
 
 # -- runtime.toml ----------------------------------------------------------------------------
@@ -141,9 +154,9 @@ def _bad_runtime_toml(path: ScopedPath, why: str) -> HandlerError:
         ErrorCategory.INVALID_INPUT,
         "BAD_RUNTIME_TOML",
         f"runtime.toml of {path.scope} can't be read: {why}",
-        "runtime.toml is written by toft: undo the change made by hand, or remove the "
-        "runtime and create it again (toft runtimes remove NAME, then toft runtimes "
-        "create NAME).",
+        "runtime.toml is written by toft: undo the change made by hand. Or delete it, which "
+        f"empties the runtime, and rebuild it: toft runtimes reset {short(path.scope)}; then "
+        f"install its features again: toft runtimes install {short(path.scope)} FEATURE",
     )
 
 
@@ -156,9 +169,7 @@ def venv_python(root: Path) -> Path:
 
 
 def plugins(ck: Path) -> list[str]:
-    folder = ck / "plugins"
-    found = folder.iterdir() if folder.is_dir() else ()
-    return sorted(p.name for p in found if (p / PYPROJECT).is_file())
+    return [p.name for p in plugin_projects(ck) if not p.stops_uv]
 
 
 @dataclass(frozen=True)
@@ -187,7 +198,8 @@ class Feature:
 
 def features_of(ck: Path, texts: Iterable[str]) -> dict[str, Feature]:
     """The features named, one per plugin (extras merged, as uv merges them), checked
-    against the checkout's plugins."""
+    against the checkout's plugins, which uv must be able to read (`buildable`)."""
+    buildable(ck)
     wanted: dict[str, set[str]] = {}
     for t in texts:
         plugin, extras = split_feature(t)
@@ -196,11 +208,10 @@ def features_of(ck: Path, texts: Iterable[str]) -> dict[str, Feature]:
 
 
 def _feature(ck: Path, plugin: str, extras: set[str]) -> Feature:
-    path = ck / "plugins" / plugin
-    try:
-        project = tomllib.loads((path / PYPROJECT).read_text(encoding="utf-8"))["project"]
-        declared = tuple(sorted(project.get("optional-dependencies", {})))
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    found = plugin_project(ck, plugin)
+    project = found.project if found is not None else {}
+    optional = project.get("optional-dependencies")
+    if not project or not isinstance(optional, dict | None):
         known = plugins(ck)
         near = difflib.get_close_matches(plugin, known, n=1)
         raise HandlerError(
@@ -208,9 +219,10 @@ def _feature(ck: Path, plugin: str, extras: set[str]) -> Feature:
             "FEATURE_UNKNOWN",
             f"no plugin {plugin!r} in the checkout",
             (f"Did you mean {near[0]}? " if near else "")
-            + f"The features are the plugins in {shown_home(ck / 'plugins')}: "
+            + f"The features are the plugins in {shown_home(ck / PLUGINS)}: "
             f"{', '.join(known) or 'none'}.",
-        ) from None
+        )
+    declared = tuple(sorted(optional or {}))
     unknown = sorted(extras - set(declared))
     if unknown:
         raise HandlerError(
@@ -220,15 +232,10 @@ def _feature(ck: Path, plugin: str, extras: set[str]) -> Feature:
             f"Its extras: {', '.join(declared) or 'none'}. Name one as {plugin}[EXTRA].",
         )
     dist = str(project.get("name") or f"{PLUGIN_PREFIX}{plugin}")
-    return Feature(plugin, tuple(sorted(extras)), dist, path, declared)
+    return Feature(plugin, tuple(sorted(extras)), dist, ck / PLUGINS / plugin, declared)
 
 
 # -- plain packages --------------------------------------------------------------------------
-
-
-def package_name(spec: str) -> str:
-    found = NAME.match(spec)
-    return normal(found[0] if found else spec)
 
 
 def pinned(spec: str) -> bool:
@@ -276,8 +283,23 @@ type Drift = dict[str, Change]  # what differs (`source`, toft, a plugin) -> how
 
 
 def drift_report(stale: Drift) -> dict[str, dict[str, str | None]]:
-    """`stale` as a report gives it: {what: {runtime, main}}."""
-    return {k: {"runtime": c.runtime, "main": c.main} for k, c in stale.items()}
+    """`stale` as a report gives it: {what: {runtime, main}}, a checkout's folder shown with
+    the home folder as `~` (`shown_stale`)."""
+    return {
+        k: {"runtime": shown_stale(k, c.runtime), "main": shown_stale(k, c.main)}
+        for k, c in stale.items()
+    }
+
+
+def shown_stale(key: str, value: str | None) -> str | None:
+    """A stale value as a report or a message shows it: the checkout's folder (`source`)
+    with the home folder as `~`, anything else as it is."""
+    return shown_source(value) if key == "source" else value
+
+
+def shown_source(source: str | None) -> str | None:
+    """The checkout a runtime was built from, with the home folder as `~`."""
+    return shown_home(Path(source)) if source else source
 
 
 def drift(d: RuntimeDef, ck: Path) -> Drift:
@@ -290,7 +312,7 @@ def drift(d: RuntimeDef, ck: Path) -> Drift:
     if d.source and d.source != str(ck):
         stale["source"] = Change(d.source, str(ck))
     for plugin in sorted({split_feature(t)[0] for t in d.features}):
-        path = ck / "plugins" / plugin / PYPROJECT
+        path = ck / PLUGINS / plugin / PYPROJECT
         main = wheels.sha256_file(path) if path.is_file() else None
         had = d.plugin_hashes.get(plugin)
         if had is None or main is None or had.lower() != main:

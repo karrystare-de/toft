@@ -449,7 +449,7 @@ def _build_one(
             "PACKAGES_UNAVAILABLE",
             f"{req.spec} has no wheel for this system, and it is not pure Python",
             "Pick a version that publishes a wheel for this system (toft runtimes install "
-            "NAME --package 'NAME==VERSION'), or leave the package out.",
+            f'RUNTIME --package "{req.name}==VERSION"), or leave the package out.',
         )
     dest.mkdir(parents=True, exist_ok=True)
     for w in built:

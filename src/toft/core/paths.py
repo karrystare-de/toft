@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
+import re
 import sys
 import unicodedata
 from dataclasses import dataclass
@@ -50,13 +51,27 @@ WIN_ACCESS_DENIED = 5
 PRIVATE = 0o700  # a folder toft makes: only its owner reads it
 
 
-def shown_home(path: Path | str) -> str:
-    """`path` with the home folder as `~`: where a file is, without the user's name. Text
-    is taken too: a path a report holds (a runtime's `source`)."""
+def shown_home(path: Path) -> str:
+    """`path` with the home folder as `~`: where a file is, without the user's name."""
     try:
-        return str(Path("~") / Path(path).relative_to(Path.home()))
+        return str(Path("~") / path.relative_to(Path.home()))
     except (ValueError, RuntimeError):  # outside the home folder, or no home folder known
         return str(path)
+
+
+def home_hidden(text: str) -> str:
+    """`text` with the home folder written as `~` wherever it names it: as the OS writes it,
+    with forward slashes (a `file:` URL), and on Windows in any case. A tool's message (uv's)
+    names files by their whole path, and that holds the user's name."""
+    try:
+        home = Path.home()
+    except RuntimeError:  # no home folder known
+        return text
+    if home == Path(home.anchor):  # a home at a drive's root is no folder to hide
+        return text
+    forms = sorted({str(home), home.as_posix()}, key=len, reverse=True)
+    pattern = "|".join(re.escape(f) for f in forms)
+    return re.sub(pattern, "~", text, flags=re.IGNORECASE if os.name == "nt" else 0)
 
 
 def path_too_long(exc: OSError, path: str | os.PathLike[str] | None = None) -> bool:

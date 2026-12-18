@@ -70,3 +70,17 @@ def test_an_unknown_column_is_a_bug(tenant):
         cat.add(ROW)
         with pytest.raises(ValueError, match="no runtimes column"):
             cat.update("pipeline-orders", colour="red")
+
+
+@pytest.mark.parametrize(
+    ("made_by", "made_for"), [("pipeline", None), ("manual", "orders"), ("auto", "orders")]
+)
+def test_only_a_pipeline_s_runtime_names_what_it_was_made_for(tenant, made_by, made_for):
+    with RuntimeCatalog.for_tenant(tenant) as cat, pytest.raises(HandlerError):
+        cat.add(RuntimeRow(**{**ROW.to_dict(), "made_by": made_by, "made_for": made_for}))
+
+
+def test_a_row_made_from_a_bare_tree_has_no_toft_version(tenant):
+    with RuntimeCatalog.for_tenant(tenant) as cat:
+        cat.add(RuntimeRow(**{**ROW.to_dict(), "toft_version": None}))
+        assert cat.get(ROW.name).toft_version is None

@@ -20,6 +20,7 @@ from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import FetchConfig, FetchHandler, HandlerContext, ModuleSpec
 from toft.dispatch._inline import InlineExecutor
+from toft.testing import EXECUTOR_MODULE, without_runtimes
 
 from .conftest import MANAGING
 
@@ -28,9 +29,8 @@ def _executor(context: HandlerContext) -> InlineExecutor:
     return InlineExecutor(context)
 
 
-RUNTIMES = ModuleSpec("runtimes", ModuleConfig, (), executor=_executor)
-# toft's modules but its runtimes module, which the stand-in above replaces
-OTHERS = tuple(m for m in MANAGING if m.name != RUNTIMES.name)
+RUNTIMES = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, (), executor=_executor)
+OTHERS = without_runtimes(MANAGING)  # the stand-in above replaces it
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -229,7 +229,7 @@ def test_ctrl_c_at_the_prompt_closes_the_cursor_as_closing_early_does(
     monkeypatch.setattr(
         modules,
         "MODULES",
-        (*(m for m in modules.MANAGING if m.name != RUNTIMES.name), toft_echo.MODULE, RUNTIMES),
+        (*without_runtimes(modules.MANAGING), toft_echo.MODULE, RUNTIMES),
     )
 
     def interrupt(prompt: str = "") -> str:

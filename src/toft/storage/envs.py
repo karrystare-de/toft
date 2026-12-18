@@ -27,11 +27,11 @@ from pathlib import Path
 from typing import Any
 
 from toft.contracts import Issue
-from toft.core.checkout import LOCK, feature_text, split_feature
+from toft.core.checkout import LOCK, PLUGINS, feature_text, split_feature
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
-from toft.core.packages import normal, plain_packages
-from toft.core.paths import TEMP, path_too_long, shown_home
+from toft.core.packages import normal, package_name, plain_packages, toft_version
+from toft.core.paths import TEMP, home_hidden, path_too_long, shown_home
 from toft.core.redact import redact
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
@@ -49,12 +49,12 @@ from toft.storage.envdef import (
     Drift,
     Feature,
     RuntimeDef,
+    buildable,
     checkout,
     drift,
     drift_report,
     features_of,
     merge_packages,
-    package_name,
     pin_at,
     pinned,
     pinned_names,
@@ -64,6 +64,8 @@ from toft.storage.envdef import (
     read_runtime_toml,
     requirements,
     short,
+    shown_source,
+    shown_stale,
     venv_python,
     write_runtime_toml,
 )
@@ -358,7 +360,7 @@ class EnvOps:
             features=tuple(feature_text(p, x) for p, x in sorted(kept.items())),
             packages=tuple(s for s in old.packages if package_name(s) not in names),
         )
-        ck = checkout()
+        ck = buildable(checkout())  # before uv removes anything
         fewer = any(p in kept and kept[p] != set(x) for p, x in have.items())
         rebuilt = bool(fewer or drift(old, ck))
         if rebuilt:
@@ -526,7 +528,7 @@ class EnvOps:
             "expires_after_days": d.expires_after_days,
             "built_at": d.built_at,
             "python": d.python,
-            "source": d.source,
+            "source": shown_source(d.source),  # where it was built from, as a message shows it
             "stale": drift_report(drift(d, checkout())),
             "installed": installed,
             "not_pinned": loose,
@@ -599,7 +601,7 @@ class EnvOps:
             )
         if d.built_at is None or not venv_python(rt.root).is_file():
             raise _not_built(rt.name)
-        ck = checkout()
+        ck = buildable(checkout())
         if stale := drift(d, ck):
             raise HandlerError(
                 ErrorCategory.CONFLICT,
@@ -607,7 +609,7 @@ class EnvOps:
                 f"runtime {name} does not match main: {_said(stale)}",
                 f"Rebuild it first, then run the tests again: toft runtimes reset {name}",
             )
-        tests = ck / "plugins" / plugin / "tests"
+        tests = ck / PLUGINS / plugin / "tests"
         if not tests.is_dir():
             raise HandlerError(
                 ErrorCategory.NOT_FOUND,
@@ -815,13 +817,6 @@ def _failed(ran: Ran, what: str, d: RuntimeDef, scope: str) -> HandlerError:
     return failure(ran, what=what, features=d.features, packages=d.packages, runtime=scope)
 
 
-def toft_version() -> str | None:
-    try:
-        return metadata.version(TOFT)
-    except metadata.PackageNotFoundError:
-        return None
-
-
 @dataclass(frozen=True)
 class DoctorAnswer:
     """The worker's doctor's answer: toft's and Python's versions, each package's version,
@@ -887,12 +882,9 @@ def _stale(got: DoctorAnswer, d: RuntimeDef, ck: Path) -> Drift:
 
 def _said(stale: Drift) -> str:
     """What is stale, in a message: a checkout's folder with the home folder as `~`."""
-
-    def shown(key: str, value: str | None) -> str | None:
-        return shown_home(Path(value)) if key == "source" and value else value
-
     return ", ".join(
-        f"{k} {shown(k, c.runtime)} (main: {shown(k, c.main)})" for k, c in sorted(stale.items())
+        f"{k} {shown_stale(k, c.runtime)} (main: {shown_stale(k, c.main)})"
+        for k, c in sorted(stale.items())
     )
 
 
@@ -941,7 +933,7 @@ def _not_a_runtime(message: str) -> HandlerError:
 def _doctor_failed(scope: str, said: str, stderr: str) -> HandlerError:
     """DOCTOR_FAILED: what the doctor `said` instead of its answer, and the end of its
     stderr (each line scrubbed as it was shown)."""
-    why = uvmod.reason(stderr)
+    why = home_hidden(uvmod.reason(stderr))
     return HandlerError(
         ErrorCategory.EXTERNAL,
         "DOCTOR_FAILED",

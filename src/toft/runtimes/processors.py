@@ -1,5 +1,5 @@
 """The processor catalog (the design, "The plugin catalog"): what a runtime can install, read
-from the checkout main runs from (`toft.core.checkout.described`). A plugin is `plugins/<name>/`
+from the checkout main runs from (`toft.core.checkout`). A plugin is `plugins/<name>/`
 (`[tool.toft]`); its features are `<name>` and `<name>[<extra>]`. A kit is a folder under
 `toolkit/tools/` or `toolkit/utils/` (`[tool.kit]`); it runs through the toolkit plugin, so its
 feature is `toolkit[<kit>]`."""
@@ -14,13 +14,19 @@ from pathlib import Path
 from typing import Any, Literal
 
 from toft.contracts import Issue
-from toft.core.checkout import RUN, Described, described, feature_text, split_feature
+from toft.core.checkout import (
+    RUN,
+    ProjectFile,
+    bad_project,
+    feature_text,
+    kit_projects,
+    plugin_projects,
+    split_feature,
+)
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.packages import NAME
 
 TOOLKIT = "toolkit"  # the plugin that runs kits
-PLUGINS = "plugins"
-KIT_FOLDERS = ("toolkit/tools", "toolkit/utils")
-PACKAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 KIT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
 PLUGINS_HINT = "See them all: toft runtimes plugins"
 KITS_HINT = "See them all: toft runtimes plugins --kind kit"
@@ -43,55 +49,67 @@ class ProcessorInfo:
 @dataclass(frozen=True)
 class Processors:
     """The processors in a checkout (iterate it), and the ones left out because their
-    pyproject.toml is broken: (kind, name) -> why, as a BAD_PROCESSOR issue."""
+    pyproject.toml can't be used: (kind, name) -> its file, read."""
 
     processors: tuple[ProcessorInfo, ...] = ()
-    broken: Mapping[tuple[ProcessorKind, str], Issue] = field(default_factory=dict)
+    broken: Mapping[tuple[ProcessorKind, str], ProjectFile] = field(default_factory=dict)
 
     def __iter__(self) -> Iterator[ProcessorInfo]:
         return iter(self.processors)
 
     def warnings(self) -> tuple[Issue, ...]:
-        """One warning per broken processor: the rest of the catalog still works."""
-        return tuple(
-            Issue(i.code, f"{i.message}, so it is left out", i.hint) for i in self.broken.values()
-        )
+        """One BAD_PROCESSOR warning per broken processor: the rest of the catalog is
+        listed all the same."""
+        said = (Issue.from_error(bad_project(found)) for found in self.broken.values())
+        return tuple(Issue(i.code, f"{i.message}; it is left out", i.hint) for i in said)
 
     def refuse(self, kind: ProcessorKind, name: str) -> None:
         """Raise why `name` is left out, when it is broken."""
-        if (i := self.broken.get((kind, name))) is not None:
-            raise HandlerError(ErrorCategory.INVALID_INPUT, i.code, i.message, i.hint)
+        if (found := self.broken.get((kind, name))) is not None:
+            raise bad_project(found)
+
+    def refuse_changes(self) -> None:
+        """BAD_PROCESSOR for the first plugin uv can't read: uv reads every plugin's
+        pyproject.toml, so no runtime can be built or changed until it is fixed."""
+        for found in self.broken.values():
+            if found.stops_uv:
+                raise bad_project(found)
 
 
-def plugin_catalog(checkout: Path, *, internal: bool = False) -> Processors:
+def processors_in(checkout: Path, *, internal: bool = False) -> Processors:
     """Every plugin (sorted by name), then every kit, in `checkout`. Plugins only tests use
-    (`[tool.toft] internal = true`) are left out unless `internal`. A plugin or kit whose
-    pyproject.toml is broken is left out too, and named in `broken`: it blocks only itself."""
-    broken: dict[tuple[ProcessorKind, str], Issue] = {}
+    (`[tool.toft] internal = true`) are left out unless `internal`. One whose pyproject.toml
+    can't be used is left out too, and named in `broken`."""
+    broken: dict[tuple[ProcessorKind, str], ProjectFile] = {}
     plugins: list[ProcessorInfo] = []
-    for d in described(PLUGINS, "toft", checkout):
-        if d.problem is not None:
-            broken[("plugin", d.name)] = _bad(d)
-        elif internal or d.tool.get("internal") is not True:
-            plugins.append(_plugin(d))
+    for found in plugin_projects(checkout):
+        if found.problem is not None:
+            broken[("plugin", found.name)] = found
+        elif internal or found.tool.get("internal") is not True:
+            plugins.append(_plugin(found))
     kits: dict[str, ProcessorInfo] = {}
-    for where in KIT_FOLDERS:  # the toolkit's rules keep a tool's and a utility's names apart
-        for d in described(where, "kit", checkout):
-            if d.name in kits or ("kit", d.name) in broken:
-                continue
-            if d.problem is not None:
-                broken[("kit", d.name)] = _bad(d)
-            else:
-                kits[d.name] = _kit(d)
+    for found in kit_projects(checkout):  # the toolkit keeps a tool's and a utility's names apart
+        if found.name in kits or ("kit", found.name) in broken:
+            continue
+        if found.problem is not None:
+            broken[("kit", found.name)] = found
+        else:
+            kits[found.name] = _kit(found)
+    # a kit's feature is the toolkit plugin's extra too: the kit's row says it, once
+    given = {f for k in kits.values() for f in k.features}
+    plugins = [_without(p, given) if p.name == TOOLKIT else p for p in plugins]
     return Processors(tuple(plugins + sorted(kits.values(), key=lambda k: k.name)), broken)
 
 
-def _bad(d: Described) -> Issue:
-    return Issue(
-        "BAD_PROCESSOR",
-        f"{d.file} {d.problem}",
-        "Fix the file, or restore it from git: a plugin describes itself in [tool.toft] "
-        "(plugins/README.md), a kit in [tool.kit] (toolkit/tools/README.md).",
+def _without(plugin: ProcessorInfo, features: set[str]) -> ProcessorInfo:
+    kept = {f: h for f, h in plugin.features.items() if f not in features}
+    return ProcessorInfo(
+        name=plugin.name,
+        kind=plugin.kind,
+        title=plugin.title,
+        summary=plugin.summary,
+        features=kept,
+        tags=plugin.tags,
     )
 
 
@@ -104,35 +122,37 @@ def _tags(value: Any) -> tuple[str, ...]:
 
 
 def _installs(requirements: Any) -> str:
-    names = [m[0] for r in requirements or () if isinstance(r, str) and (m := PACKAGE.match(r))]
+    names = [m[0] for r in requirements or () if isinstance(r, str) and (m := NAME.match(r))]
     return f"installs {', '.join(names)}" if names else "installs nothing beyond toft"
 
 
-def _plugin(d: Described) -> ProcessorInfo:
-    extras = d.project.get("optional-dependencies")
+def _plugin(found: ProjectFile) -> ProcessorInfo:
+    extras = found.project.get("optional-dependencies")
     extras = extras if isinstance(extras, dict) else {}
-    helps = d.tool.get("features") if isinstance(d.tool.get("features"), dict) else {}
-    features = {d.name: _text(helps.get(RUN), _installs(extras.get(RUN)))}
+    helps = found.tool.get("features") if isinstance(found.tool.get("features"), dict) else {}
+    features = {found.name: _text(helps.get(RUN), _installs(extras.get(RUN)))}
     for extra in sorted(e for e in extras if e != RUN):
-        features[feature_text(d.name, [extra])] = _text(helps.get(extra), _installs(extras[extra]))
+        features[feature_text(found.name, [extra])] = _text(
+            helps.get(extra), _installs(extras[extra])
+        )
     return ProcessorInfo(
-        name=d.name,
+        name=found.name,
         kind="plugin",
-        title=_text(d.tool.get("title"), d.name),
-        summary=_text(d.tool.get("summary"), ""),
+        title=_text(found.tool.get("title"), found.name),
+        summary=_text(found.tool.get("summary"), ""),
         features=features,
-        tags=_tags(d.tool.get("tags")),
+        tags=_tags(found.tool.get("tags")),
     )
 
 
-def _kit(d: Described) -> ProcessorInfo:
+def _kit(found: ProjectFile) -> ProcessorInfo:
     return ProcessorInfo(
-        name=d.name,
+        name=found.name,
         kind="kit",
-        title=_text(d.tool.get("title"), d.name),
-        summary=_text(d.tool.get("summary"), ""),
-        features={kit_feature(d.name): _installs(d.project.get("dependencies"))},
-        tags=_tags(d.tool.get("tags")),
+        title=_text(found.tool.get("title"), found.name),
+        summary=_text(found.tool.get("summary"), ""),
+        features={kit_feature(found.name): _installs(found.project.get("dependencies"))},
+        tags=_tags(found.tool.get("tags")),
     )
 
 

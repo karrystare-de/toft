@@ -30,6 +30,7 @@ from toft.storage import handlers as real
 from toft.storage.configs import StorageConfig
 
 BUILT_AT = "2026-12-07T10:00:00+00:00"
+RESET_AT = "2026-12-08T10:00:00+00:00"
 STORE = "runtimes/store"
 DEV = "runtimes/dev"
 
@@ -207,7 +208,7 @@ def fake_storage(state: FakeStorage) -> ModuleSpec:
                 "expires_after_days": d.expires_after_days,
                 "built_at": d.built_at,
                 "python": "3.12",  # what it is, or will be, built with
-                "source": str(Path.home() / "src" / "toft"),
+                "source": "~/src/toft",  # storage shows the home folder as ~
                 "stale": dict(state.stale.get(p.scope, {})),
                 "installed": installed,
                 "not_pinned": loose,
@@ -217,7 +218,31 @@ def fake_storage(state: FakeStorage) -> ModuleSpec:
             warnings = tuple(state.status_warnings.get(p.scope, ()))
             return Outcome(report=report, warnings=warnings)
 
-    handlers = (Show, Create, EnvAdd, EnvRemove, EnvStatus)
+    class EnvReset(_Fake):
+        name = "storage.env_reset"
+        params_cls = real_env.EnvResetParams
+
+        def run(self, p):
+            d = state.runtime(p.scope)
+            report = {"scope": p.scope, "features": list(d.features), "packages": list(d.packages)}
+            doomed = [".venv", "pyproject.toml", "uv.lock"] if d.built_at else []
+            if p.dry_run:
+                return {**report, "dry_run": True, "would_delete": doomed}
+            d.built_at = RESET_AT
+            fetched = len(d.features) + len(d.packages)
+            return {**report, "dry_run": False, "deleted": doomed, "fetched": fetched}
+
+    class EnvDownload(_Fake):
+        name = "storage.env_download"
+        params_cls = real_env.EnvDownloadParams
+
+        def run(self, p):
+            if state.scopes.get(p.store) != "store":
+                raise no_scope(p.store)
+            got = [*p.features, *p.packages]
+            return {"store": p.store, "features": list(p.features), "fetched": len(got)}
+
+    handlers = (Show, Create, EnvAdd, EnvRemove, EnvStatus, EnvReset, EnvDownload)
     return ModuleSpec("storage", StorageConfig, handlers)
 
 
@@ -355,7 +380,7 @@ def tenant(create) -> TenantContext:
 @pytest.fixture(name="make_d")
 def make_d_fixture(storage, checkout, tenant) -> Iterator[Callable[..., Dispatcher]]:
     """make_d(**configs): a Dispatcher for tenant acme with the runtimes module, the fake
-    storage, the real artifacts registry and the runs module (recording nothing)."""
+    storage, the real artifacts module and the runs module (recording nothing)."""
     made: list[Dispatcher] = []
 
     def make(**configs: Any) -> Dispatcher:
