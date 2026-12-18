@@ -11,7 +11,7 @@ projects with template gaps and a missing `code` command.
 **Blocked by:** 11 Temp scopes, the sweep and Doctor, 19 The vault, 38 `storage.uv` and package
 operations
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Storage as the Makefile", "Secrets, debugging and VS Code", "Project boundary
 strength", "Project QoL", "Doctor", "Tests"
