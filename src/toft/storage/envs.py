@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import sys
 from collections import deque
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -110,7 +111,13 @@ class Place:
 
 def start(argv: Sequence[str], *, cwd: Path, env: Mapping[str, str]) -> subprocess.Popen[bytes]:
     """A process with stdin, stdout and stderr as pipes (the worker's channel is on stdin and
-    stdout)."""
+    stdout), outside main's console group: a Ctrl+C in main's terminal reaches main alone,
+    which stops the worker through its channel. Windows: a process group of its own
+    (`CREATE_NEW_PROCESS_GROUP`); elsewhere a session of its own."""
+    if sys.platform == "win32":
+        own_group: dict[str, Any] = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    else:
+        own_group = {"start_new_session": True}
     return subprocess.Popen(
         list(argv),
         cwd=cwd,
@@ -118,6 +125,7 @@ def start(argv: Sequence[str], *, cwd: Path, env: Mapping[str, str]) -> subproce
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        **own_group,
     )
 
 

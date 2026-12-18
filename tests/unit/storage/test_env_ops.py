@@ -1418,6 +1418,45 @@ def test_env_spawn_starts_the_runtimes_python_isolated_and_clean(
     assert beyond == set()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX: a process group of its own")
+def test_env_spawn_starts_the_python_in_a_session_of_its_own(d, uv, main_python):
+    """A Ctrl+C in main's terminal goes to main's process group: the runtime's Python is
+    stopped by main (its channel), never by the terminal's signal."""
+    make_envs(d)
+    ok(rt(d, "env_add", scope=DEV, features=["echo"]))
+    res = rt(
+        d, "env_spawn", scope=DEV, argv=["-c", "import sys; sys.stdin.read()"], temp=temp_scope(d)
+    )
+    proc = ok(res) and res.value
+    try:
+        assert os.getpgid(proc.pid) == proc.pid != os.getpgid(0)
+        assert os.getsid(proc.pid) == proc.pid
+    finally:
+        proc.communicate(b"", timeout=60)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows: the creation flags")
+def test_env_spawn_starts_the_python_in_a_process_group_of_its_own(d, uv, main_python, monkeypatch):
+    """Windows sends a console's Ctrl+C to every process of the console's group: the
+    runtime's Python starts in a group of its own (CREATE_NEW_PROCESS_GROUP)."""
+    make_envs(d)
+    ok(rt(d, "env_add", scope=DEV, features=["echo"]))
+    temp = temp_scope(d)
+    started: list[dict[str, Any]] = []
+    popen = subprocess.Popen
+
+    def recording(*args: Any, **kwargs: Any) -> subprocess.Popen:
+        started.append(kwargs)
+        return popen(*args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", recording)
+    res = rt(d, "env_spawn", scope=DEV, argv=["-c", "pass"], temp=temp)
+    proc = ok(res) and res.value
+    proc.communicate(timeout=60)
+    (kwargs,) = started
+    assert kwargs["creationflags"] & subprocess.CREATE_NEW_PROCESS_GROUP
+
+
 def test_env_spawn_of_a_temp_scope_that_is_gone(d, uv, home, main_python):
     make_envs(d)
     ok(rt(d, "env_add", scope=DEV, features=["echo"]))
