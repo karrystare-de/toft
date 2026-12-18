@@ -7,6 +7,7 @@ dependencies = ["toft"]
 
 [project.optional-dependencies]
 run = []  # the base feature `echo` installs the plugin with this; echo needs nothing more
+echo = []  # the `echo` platform's engine feature: a profile on it plans `echo[echo]`
 
 [tool.uv.sources]
 toft = { workspace = true }
@@ -14,7 +15,7 @@ toft = { workspace = true }
 [tool.toft]
 internal = true  # a test fixture: main never installs it, and toft.modules does not list it
 title = "Echo"
-summary = "Test fixture for runtime calls: routing, answers, deferred writes, refusals, child runs and secrets."
+summary = "Test fixture for runtime calls: routing, answers, deferred writes, refusals, child runs, secrets and the `echo` connector platform."
 module = "echo"
 tags = ["test"]
 

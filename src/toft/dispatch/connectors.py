@@ -1,14 +1,107 @@
-"""Which plugin owns a connector platform: the one whose `ModuleSpec.connector_configs` holds
-it. The planner adds that plugin's engine feature for a profile (`<plugin>[<platform>]`), and
-`platform_owners` is the one lookup that says which plugin it is."""
+"""Connector configs: which plugin owns a connector platform, and `<module>.connector_schema`.
+
+A module that connects to something lists its `ConnectorConfig` classes in
+`ModuleSpec.connector_configs` (platform -> class) and adds `connector_schema_handler(name)` to
+its handlers: one core implementation, never a copy per plugin. The operation checks a
+profile's connector values where the class lives (`from_dict`, with the core's close-name
+hint), so the vault checks them by child dispatch, never by importing a plugin.
+`platform_owners` is the one owner lookup: the planner adds the owner's engine feature for a
+profile (`<plugin>[<platform>]`), and the vault finds the owner's schema and probe with it.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import dataclasses
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
+from toft.core.config import ConnectorConfig, field_types, required, type_text
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.params import Params
+from toft.dispatch.handler import Handler, Outcome, Request
 from toft.dispatch.module import ModuleSpec
+from toft.dispatch.wire import to_json
+
+
+@dataclass(frozen=True, kw_only=True)
+class ConnectorSchemaParams(Params):
+    platform: str = field(
+        metadata={"help": "The platform, e.g. oracle.", "positional": True, "complete": "platform"}
+    )
+    values: Mapping[str, Any] | None = field(
+        default=None,
+        metadata={"help": "Connector values to check (a profile's `connector`); none: only list."},
+    )
+
+
+class ConnectorSchema(Handler):
+    """List a platform's connector fields; with `values`, check them (vault.add, vault.edit)."""
+
+    params_cls = ConnectorSchemaParams
+    safety_tier = "S0"
+    hidden = True  # the vault's child; a person sees the fields in vault errors and docs
+
+    def on_handle(self, request: Request) -> Outcome:
+        p = request.params
+        spec = next((s for s in self.context.dispatcher.modules() if s.name == self.module), None)
+        configs = {} if spec is None else spec.connector_configs
+        cls = configs.get(p.platform)
+        if cls is None:
+            raise _unknown(self.module, p.platform, sorted(configs))
+        if p.values is not None:
+            cls.from_dict(p.values)  # INVALID_CONFIG naming the field, with a close name
+        fields = to_json(describe_config(cls), f"the fields of {cls.__name__}")
+        return Outcome(report={"platform": p.platform, "fields": fields})
+
+
+def connector_schema_handler(module: str) -> type[Handler]:
+    """`<module>.connector_schema`, for a module's `ModuleSpec.handlers`."""
+    attrs = {
+        "__doc__": ConnectorSchema.__doc__,
+        "__module__": __name__,
+        "name": f"{module}.connector_schema",
+        "module": module,
+    }
+    return type(f"ConnectorSchema_{module}", (ConnectorSchema,), attrs)
+
+
+def describe_config(cls: type[ConnectorConfig]) -> list[dict[str, Any]]:
+    """Each field of a connector config: its name, type, default and help (its `help`
+    metadata), in declaration order."""
+    hints = field_types(cls)
+    out = []
+    for f in dataclasses.fields(cls):
+        default = f.default
+        if f.default_factory is not dataclasses.MISSING:
+            default = f.default_factory()
+        out.append(
+            {
+                "name": f.name,
+                "type": type_text(hints[f.name]),
+                "default": None if default is dataclasses.MISSING else default,
+                "help": f.metadata.get("help", ""),
+            }
+        )
+    return out
+
+
+def refuse_connector_without_default(spec: ModuleSpec) -> None:
+    """CONNECTOR_FIELD_WITHOUT_DEFAULT: a profile's `connector` values are tuning knobs it may
+    leave out, so every connector field has a default; connection details (host, service)
+    go in its settings. `Dispatcher.register` asks this of every module."""
+    for platform, cls in spec.connector_configs.items():
+        missing = [f.name for f in dataclasses.fields(cls) if required(f)]
+        if missing:
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "CONNECTOR_FIELD_WITHOUT_DEFAULT",
+                f"module {spec.name!r}, platform {platform!r}: {cls.__name__} has no default "
+                "for " + ", ".join(f"`{m}`" for m in missing),
+                "Give each connector field a default: a profile may leave every connector "
+                "value out. Put connection details (host, service, user) in the profile's "
+                "settings instead.",
+            )
 
 
 def platform_owners(modules: Sequence[ModuleSpec], platform: Any, profile: str) -> list[ModuleSpec]:
@@ -33,4 +126,14 @@ def platform_owners(modules: Sequence[ModuleSpec], platform: Any, profile: str) 
         "PROFILE_PLATFORM_UNOWNED",
         f"profile {profile!r} has {found}",
         hint,
+    )
+
+
+def _unknown(module: str, platform: str, known: list[str]) -> HandlerError:
+    near = did_you_mean(platform, known)
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "UNKNOWN_PLATFORM",
+        f"module {module!r} has no platform {platform!r}",
+        f"{near} Platforms of `{module}`: {', '.join(known) or '(none)'}.".lstrip(),
     )

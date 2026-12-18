@@ -1,11 +1,12 @@
 """Handlers of the echo test plugin (light: no driver at import time). Each is a fixture for
 one part of a runtime call: routing (`say`), answered reads (`ask_path`), deferred writes
-(`register`), refusals (`sneak`), child runs (`nested`) and secrets (`secret`)."""
+(`register`), refusals (`sneak`), child runs (`nested`), secrets (`secret`), and the plugin side
+of `toft vault test` (`probe`) and of the vault's connector checks (`connector_schema`)."""
 
 from __future__ import annotations
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.dispatch import Handler, Outcome, Planner, Request
+from toft.dispatch import Handler, Outcome, Planner, Request, connector_schema_handler
 from toft_echo.params import NameParams, OperationParams, ProfileParams, SayParams, ScopeParams
 
 
@@ -100,4 +101,30 @@ class Secret(_Echo):
         return Outcome(report={"length": len(secret)})
 
 
-HANDLERS: tuple[type[Handler], ...] = (Say, AskPath, Register, Sneak, Nested, Secret)
+class Probe(_Echo):
+    """Check a profile on the echo platform: whether its secret came, never the secret.
+
+    The plugin side of `toft vault test` (a fixture for it): the profile is planned like any
+    profile field, and the runtime reads the vault's answers from its ticket."""
+
+    name = "echo.probe"
+    params_cls = ProfileParams
+    history_keys = ("platform", "ok", "has_secret")
+
+    def on_handle(self, request: Request) -> Outcome:
+        name = request.params.profile
+        platform = self.context.dispatch("vault.resolve", name=name).report["platform"]
+        secret = self.context.dispatch("vault.secret", name=name).report["secret"]
+        return Outcome(report={"platform": platform, "ok": True, "has_secret": secret is not None})
+
+
+HANDLERS: tuple[type[Handler], ...] = (
+    Say,
+    AskPath,
+    Register,
+    Sneak,
+    Nested,
+    Secret,
+    Probe,
+    connector_schema_handler("echo"),
+)
