@@ -1,0 +1,31 @@
+"""The runtimes module: the managed places jobs run in, kept in a catalog and made through
+storage's runtime operations (see README.md)."""
+
+from __future__ import annotations
+
+from toft.dispatch import ModuleSpec, NameSource
+from toft.runtimes.configs import RuntimesConfig
+from toft.runtimes.handlers import HANDLERS
+from toft.runtimes.names import ARTIFACT_TYPE, MODULE_NAME
+
+# runtime names come from the artifacts (a runtime is an artifact of type `runtime`), so a Tab
+# press never walks the runtimes' folders; features and kits from the checkout's catalog
+NAMES = {
+    "runtime": NameSource(
+        "artifacts.find", key="artifacts", params={"type": ARTIFACT_TYPE, "limit": 10_000}
+    ),
+    "feature": NameSource(
+        "runtimes.plugins", key="features", field="feature", params={"kind": "plugin"}
+    ),
+    "kit": NameSource("runtimes.plugins", key="features", field="name", params={"kind": "kit"}),
+}
+
+MODULE = ModuleSpec(
+    MODULE_NAME,
+    RuntimesConfig,
+    HANDLERS,
+    artifact_types=(ARTIFACT_TYPE,),
+    names=NAMES,
+)
+
+__all__ = ["MODULE"]

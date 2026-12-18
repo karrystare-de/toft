@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
+import re
 import sys
 import unicodedata
 from dataclasses import dataclass
@@ -56,6 +57,22 @@ def shown_home(path: Path) -> str:
         return str(Path("~") / path.relative_to(Path.home()))
     except (ValueError, RuntimeError):  # outside the home folder, or no home folder known
         return str(path)
+
+
+def home_hidden(text: str) -> str:
+    """`text` with the home folder written as `~` wherever it names it: as the OS writes it,
+    with forward slashes (a `file:` URL), and on Windows in any case. A tool's message (uv's)
+    names files by their whole path, and that holds the user's name."""
+    try:
+        home = Path.home()
+    except RuntimeError:  # no home folder known
+        return text
+    if home == Path(home.anchor):  # a home at a drive's root is no folder to hide
+        return text
+    forms = sorted({str(home), home.as_posix()}, key=len, reverse=True)
+    # the whole folder, not the start of another one's name (`C:\Users\ann` in `annie`)
+    pattern = "(?:" + "|".join(re.escape(f) for f in forms) + r")(?![\w.-])"
+    return re.sub(pattern, "~", text, flags=re.IGNORECASE if os.name == "nt" else 0)
 
 
 def path_too_long(exc: OSError, path: str | os.PathLike[str] | None = None) -> bool:

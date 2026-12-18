@@ -4,9 +4,21 @@ runtimes module reads."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
-from toft.core.checkout import checkout, feature_text, split_feature
+from toft.core.checkout import (
+    ProjectFile,
+    bad_project,
+    checkout,
+    feature_text,
+    kit_projects,
+    not_a_checkout,
+    plugin_project,
+    plugin_projects,
+    split_feature,
+)
 from toft.core.errors import HandlerError
 
 
@@ -44,3 +56,92 @@ def test_split_feature_refuses_what_is_no_feature(text):
 def test_feature_text_sorts_the_extras():
     assert feature_text("db", {"oracle", "mssql"}) == "db[mssql,oracle]"
     assert feature_text("echo", ()) == "echo"
+
+
+def _write(folder, text: str) -> None:
+    folder.mkdir(parents=True)
+    (folder / "pyproject.toml").write_text(text, encoding="utf-8")
+
+
+DB = '[project]\nname = "toft-db"\nversion = "0.1.0"\n\n[tool.toft]\ntitle = "Db"\n'
+
+
+def test_plugin_projects_reads_each_folders_project_and_tool_tables(tmp_path):
+    _write(tmp_path / "plugins" / "db", DB)
+    _write(tmp_path / "plugins" / "bad", "not [ toml")
+    _write(tmp_path / "plugins" / "plain", '[project]\nname = "toft-plain"\nversion = "1"\n')
+    _write(tmp_path / "plugins" / "odd", "[tool]\ntoft = 3\n")
+    _write(tmp_path / "plugins" / "dyn", '[project]\nname = "toft-dyn"\ndynamic = ["version"]\n')
+    for hidden in (".cache", "_draft"):  # never a plugin
+        _write(tmp_path / "plugins" / hidden, "not [ toml")
+    (tmp_path / "plugins" / "notes").mkdir()  # a folder with no pyproject.toml
+    (tmp_path / "plugins" / "README.md").write_text("plugins\n", encoding="utf-8")
+    found = {p.name: p for p in plugin_projects(tmp_path)}
+    assert list(found) == ["bad", "db", "dyn", "notes", "odd", "plain"]
+    assert found["db"] == ProjectFile(
+        name="db",
+        file=Path("plugins", "db", "pyproject.toml"),  # where it lies, from the checkout
+        project={"name": "toft-db", "version": "0.1.0"},
+        tool={"title": "Db"},
+    )
+    assert found["bad"].problem == "can't be read (TOMLDecodeError)"
+    assert found["notes"].problem == "is missing: the folder has no pyproject.toml"
+    assert found["odd"].problem == "has no [project] table with a name and a version"
+    assert found["plain"].problem == "has no [tool.toft] table"
+    assert found["plain"].project["name"] == "toft-plain"  # read all the same
+    assert found["dyn"].problem == "has no [tool.toft] table"
+    # uv reads every plugin's pyproject.toml (the workspace's members): one it can't read
+    # stops every runtime change; a missing [tool.toft] table does not
+    assert {n for n, p in found.items() if p.stops_uv} == {"bad", "notes", "odd"}
+    assert kit_projects(tmp_path) == []  # no toolkit folder: none
+
+
+def test_kit_projects_reads_tools_then_utilities_and_never_stops_uv(tmp_path):
+    _write(
+        tmp_path / "toolkit" / "tools" / "zed",
+        '[project]\nname = "kit-zed"\nversion = "1"\n\n[tool.kit]\n',
+    )
+    _write(tmp_path / "toolkit" / "utils" / "abc", "not [ toml")
+    (tmp_path / "toolkit" / "tools" / "README.md").write_text("tools\n", encoding="utf-8")
+    found = kit_projects(tmp_path)
+    assert [(k.name, k.file) for k in found] == [
+        ("zed", Path("toolkit", "tools", "zed", "pyproject.toml")),
+        ("abc", Path("toolkit", "utils", "abc", "pyproject.toml")),
+    ]
+    assert found[1].problem == "can't be read (TOMLDecodeError)"
+    assert not any(k.stops_uv for k in found)  # kits are no members of uv's workspace
+
+
+def test_plugin_project_reads_one_plugin(tmp_path):
+    _write(tmp_path / "plugins" / "db", DB)
+    assert plugin_project(tmp_path, "db") == plugin_projects(tmp_path)[0]
+    assert plugin_project(tmp_path, "nope") is None
+    assert plugin_project(tmp_path, "../db") is None  # a name, never a path
+
+
+def test_bad_project_says_which_file_and_how_to_fix_it(tmp_path):
+    _write(tmp_path / "plugins" / "bad", "not [ toml")
+    _write(
+        tmp_path / "toolkit" / "tools" / "nokit", '[project]\nname = "kit-nokit"\nversion = "1"\n'
+    )
+    (bad,), (nokit,) = plugin_projects(tmp_path), kit_projects(tmp_path)
+    e = bad_project(bad)
+    assert e.code == "BAD_PROCESSOR"
+    assert e.message.startswith("plugins/bad/pyproject.toml can't be read")
+    assert "uv reads every plugin's pyproject.toml" in e.message
+    assert "git checkout -- plugins/bad/pyproject.toml" in e.hint and "plugins/README.md" in e.hint
+    e = bad_project(nokit)
+    assert e.message == "toolkit/tools/nokit/pyproject.toml has no [tool.kit] table"
+    assert str(tmp_path) not in e.message + e.hint
+
+
+def test_not_a_checkout_says_where_to_run_from():
+    e = not_a_checkout()
+    assert e.code == "NOT_A_CHECKOUT" and "uv sync --all-packages --all-extras" in e.hint
+
+
+def test_main_own_checkout_has_only_usable_plugins():
+    ck = checkout()
+    assert ck is not None
+    found = plugin_projects(ck)
+    assert "echo" in [p.name for p in found] and all(p.problem is None for p in found)

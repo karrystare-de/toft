@@ -1,0 +1,77 @@
+"""What the runtimes module's operations share: the params every runtime operation takes, the
+processor catalog of main's checkout, and how a runtime is said to a person (a row's summary, a
+failure's code, the command that finishes a change)."""
+
+from __future__ import annotations
+
+import difflib
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+from toft.core.checkout import checkout, not_a_checkout
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import Params
+from toft.core.shell import word
+from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
+from toft.runtimes.names import ARTIFACT_TYPE, usable
+from toft.runtimes.processors import Processors, processors_in
+
+RUNTIME_ARG = {"help": "The runtime's name.", "positional": True, "complete": ARTIFACT_TYPE}
+FEATURES_HELP = "Features to install, e.g. db[oracle] dataset (see toft runtimes plugins)."
+DRY_RUN_HELP = "Only say what would change; change nothing."
+
+
+@dataclass(frozen=True, kw_only=True)
+class NameParams(Params):
+    name: str = field(metadata=RUNTIME_ARG)
+
+
+def timestamp() -> str:
+    """Now, as the catalog records it."""
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def failure_code(exc: BaseException) -> str:
+    """The code a runtime's row records for a change that failed with `exc`: the error's own
+    code, the one its run records for a bug (UNEXPECTED_ERROR), or INTERRUPTED (Ctrl-C)."""
+    if isinstance(exc, HandlerError):
+        return exc.code
+    return "UNEXPECTED_ERROR" if isinstance(exc, Exception) else "INTERRUPTED"
+
+
+def not_found(cat: RuntimeCatalog, name: str) -> HandlerError:
+    """RUNTIME_NOT_FOUND, with the closest runtime's name (`DEV` finds `dev`). The name given
+    is repeated only when it follows the name rule, so it holds nothing but its characters."""
+    near = difflib.get_close_matches(name.strip().lower(), cat.names(), n=1)
+    make = f"toft runtimes create {name if usable(name) else 'NAME'}"
+    return HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "RUNTIME_NOT_FOUND",
+        f"no runtime is named {name!r}" if usable(name) else "no runtime has that name",
+        (f"Did you mean {near[0]}? " if near else "")
+        + f"Make it: {make}; see them all: toft runtimes list",
+    )
+
+
+def summary(row: RuntimeRow) -> dict[str, Any]:
+    """What a change's report says about runtime `row`."""
+    keep = ("name", "scope", "status", "features", "packages", "built_at", "expires_at")
+    return {k: v for k, v in row.to_dict().items() if k in keep}
+
+
+def install_command(name: str, features: Sequence[str], days: int | None = None) -> str:
+    """The command that installs `features` into runtime `name`, as a shell parses it, with
+    the expiry `days` when one is given."""
+    words = ["toft runtimes install", name, *map(word, features)]
+    return " ".join(words + ([f"--expires-after {days}"] if days is not None else []))
+
+
+def checkout_processors(*, internal: bool = True) -> Processors:
+    """The processors of the checkout main runs from; by default internal ones too: a runtime
+    may install any of them. NOT_A_CHECKOUT when main runs from none."""
+    root = checkout()
+    if root is None:
+        raise not_a_checkout()
+    return processors_in(root, internal=internal)

@@ -3,10 +3,12 @@ a URL, an option or toft itself; a refused one is named by its position, never i
 
 from __future__ import annotations
 
+from importlib import metadata
+
 import pytest
 
 from toft.core.errors import HandlerError
-from toft.core.packages import normal, plain_packages
+from toft.core.packages import normal, package_name, plain_packages, toft_version
 
 
 def test_plain_requirements_pass_with_their_spaces_squeezed():
@@ -54,3 +56,26 @@ def test_toft_itself_is_refused(spec):
 
 def test_normal_is_the_one_comparable_form():
     assert normal("Foo_Bar.baz") == "foo-bar-baz"
+
+
+@pytest.mark.parametrize(
+    ("spec", "name"),
+    [
+        ("requests", "requests"),
+        ("Requests>=2.31", "requests"),
+        ("zope.interface[x] ; python_version >= '3.12'", "zope-interface"),
+        ("My_Pkg==1", "my-pkg"),
+    ],
+)
+def test_package_name_is_a_specs_comparable_name(spec, name):
+    assert package_name(spec) == name
+
+
+def test_toft_version_is_main_s_installed_version_or_none(monkeypatch):
+    assert toft_version() == metadata.version("toft")
+
+    def missing(name):
+        raise metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(metadata, "version", missing)
+    assert toft_version() is None

@@ -34,7 +34,7 @@ from toft.dispatch._inline import InlineExecutor
 from toft.dispatch._ticketrun import TicketRun
 from toft.dispatch.fetch import FetchAll
 from toft.session import Session
-from toft.testing import inline_session
+from toft.testing import EXECUTOR_MODULE, inline_session, without_runtimes
 
 
 @pytest.fixture
@@ -575,8 +575,8 @@ def ticket_of(create, monkeypatch) -> Iterator[Any]:
     a runtime loads."""
     monkeypatch.setattr(Keeping, "tickets", [])
     create("t")
-    runtimes = ModuleSpec("runtimes", ModuleConfig, (), executor=lambda c: Keeping(c))
-    specs = (*modules.MODULES, toft_echo.MODULE)
+    runtimes = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, (), executor=lambda c: Keeping(c))
+    specs = (*without_runtimes(modules.MODULES), toft_echo.MODULE)  # the stand-in replaces it
     with Session("t", specs=(*specs, runtimes)) as s:
 
         def ticket(operation: str, **params: Any) -> tuple[Ticket, tuple[ModuleSpec, ...]]:

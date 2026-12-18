@@ -21,7 +21,7 @@ from typing import IO
 from urllib.parse import quote, urlsplit
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.paths import LONG_PATHS_HINT, path_too_long
+from toft.core.paths import LONG_PATHS_HINT, home_hidden, path_too_long
 from toft.storage import uv
 
 TOO_LONG = re.compile(
@@ -165,8 +165,8 @@ class EnvUv:
         kept = _Kept(self.runner)
         try:
             code = uv.run_uv(kept, project, list(words), _Exited, index=index, cwd=cwd)
-        except _Exited as exc:
-            return Ran(exc.code, exc.why, kept.text)
+        except _Exited as exc:  # uv names files by their whole path: no user's name in it
+            return Ran(exc.code, home_hidden(exc.why), kept.text)
         return Ran(code, "", kept.text)
 
     def install(self, words: Sequence[str], root: Path) -> Ran:
@@ -232,8 +232,7 @@ def failure(
 ) -> HandlerError:
     """The error a failed uv run means. `what` names the step (`add`, `sync`, ...), the
     features and packages are the ones being installed."""
-    name = short(runtime) if runtime else "NAME"
-    where = f" in runtime {name}" if runtime else ""
+    where = f" in runtime {short(runtime)}" if runtime else ""
     why = ran.why or f"exit code {ran.code}"
     if TOO_LONG.search(ran.text):
         return too_long(f"uv {what}{where}")
@@ -265,6 +264,10 @@ def failure(
         ErrorCategory.EXTERNAL,
         "UV_FAILED",
         f"uv {what} failed{where} (exit code {ran.code}): {why}",
-        f"Check that uv works (uv --version), then rebuild the runtime: toft runtimes reset "
-        f"{name}.",
+        "Check that uv works (uv --version), then "
+        + (
+            f"rebuild the runtime: toft runtimes reset {short(runtime)}."
+            if runtime
+            else "run it again."
+        ),
     )

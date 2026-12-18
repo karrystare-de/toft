@@ -91,3 +91,11 @@ run history", "Cursors (`fetch_many`)"
   (tested in `tests/unit/storage/test_env_ops.py`). When `procs` replaces `envs.start`, it
   keeps this, so a Ctrl-C in main's terminal reaches main alone and the executor stops the
   worker through its channel.
+- 2026-12-18, from ticket 26's review: a create that storage refused (`PACKAGES_UNAVAILABLE`,
+  say) leaves `runtimes/NAME` with no `runtime.toml`, and its row `broken`. `env_reset` reads a
+  missing `runtime.toml` as an empty definition, so `runtimes reset NAME` (built in ticket 26)
+  builds it with toft alone and it is `ready` (tested with real uv in
+  `tests/integration/test_runtimes_uv.py`). The automatic rebuild of a broken runtime here
+  meets the same scope: rebuilding it empty loses the features its create asked for, so
+  install them after the rebuild (the plan's features), as `runtimes install` would. `reset`
+  goes through `RuntimeChanges.change`, so the change lock this ticket adds covers it too.

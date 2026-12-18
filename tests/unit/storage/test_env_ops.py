@@ -1350,7 +1350,7 @@ def test_env_status_reads_only_files(d, uv, root, monkeypatch):
     assert len(uv.calls) == calls and res.warnings == ()
     assert got["built"] is True and got["features"] == ["echo"]
     assert got["packages"] == ["polars==1.2", "requests>=2"]
-    assert got["stale"] == {} and got["source"] == str(CHECKOUT) and got["python"] == "3.12"
+    assert got["stale"] == {} and got["source"] == shown_home(CHECKOUT) and got["python"] == "3.12"
     assert got["installed"]["pyarrow"] == "26.0.1" and "toft-runtime-dev" not in got["installed"]
     assert got["not_pinned"] == ["requests>=2"]  # polars names one version; pyarrow is pinned
     assert got["pin_now"] == {"requests>=2": "requests==2.32.3"}
@@ -1568,3 +1568,73 @@ def test_uv_failure_text_is_classified():
     assert envuv.failure(ran(LONG_PATH), what="sync").code == "PATH_TOO_LONG"
     other = envuv.failure(ran("error: something else\n"), what="sync", runtime=DEV)
     assert other.code == "UV_FAILED" and "toft runtimes reset dev" in other.hint
+
+
+# -- a plugin uv can't read; paths in what uv says ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        "not [ toml",  # can't be read
+        "[tool.toft]\ntitle = 'x'\n",  # no [project] table
+        None,  # the folder has no pyproject.toml
+    ],
+)
+def test_a_plugin_uv_cant_read_stops_every_change_before_anything_changes(
+    d, uv, root, tmp_path, monkeypatch, broken
+):
+    """uv reads every plugin's pyproject.toml (the checkout's workspace members) to install
+    any of them, so one it can't read would fail every lock and sync: storage refuses first,
+    naming the file, and the runtime is left as it was."""
+    ck = fake_checkout(tmp_path, monkeypatch)
+    make_envs(d)
+    ok(rt(d, "env_add", scope=DEV, features=["echo"]))
+    before, calls = (root / "runtime.toml").read_bytes(), len(uv.calls)
+    (ck / "plugins" / "bad").mkdir()
+    if broken is not None:
+        (ck / "plugins" / "bad" / "pyproject.toml").write_text(broken, encoding="utf-8")
+    for op, args in (
+        ("env_add", {"scope": DEV, "features": ["db"]}),
+        ("env_add", {"scope": DEV, "packages": ["requests"]}),
+        ("env_remove", {"scope": DEV, "features": ["echo"]}),
+        ("env_sync", {"scope": DEV}),
+        ("env_reset", {"scope": DEV}),
+        ("env_download", {"store": STORE, "features": ["echo"]}),
+    ):
+        e = err(rt(d, op, **args), "BAD_PROCESSOR")
+        assert e.message.startswith("plugins/bad/pyproject.toml ")
+        assert "uv reads every plugin's pyproject.toml" in e.message
+        assert "git checkout -- plugins/bad/pyproject.toml" in e.hint
+        assert str(tmp_path) not in e.message + e.hint
+    assert len(uv.calls) == calls and (root / "runtime.toml").read_bytes() == before
+    assert ok(rt(d, "env_status", scope=DEV))["features"] == ["echo"]  # reads still work
+    shutil.rmtree(ck / "plugins" / "bad")
+    ok(rt(d, "env_add", scope=DEV, features=["db"]))
+
+
+def test_no_home_folder_reaches_an_error_or_run_history(d, uv, runs, root, monkeypatch, tmp_path):
+    """uv names files by their whole path, which holds the user's name: storage writes the
+    home folder as `~` in every message it makes from what uv says, so neither the result nor
+    the run history's record of it holds the profile. (The run's log keeps uv's output as the
+    terminal showed it.)"""
+    profile = Path(tmp_path)  # TOFT_HOME lies in it, as it would in a real profile
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: profile))
+    make_envs(d)
+    ok(rt(d, "env_add", scope=DEV, features=["echo"]))
+    lock, url = root / "uv.lock", (root / "uv.lock").as_uri()
+    said = (
+        f"error: failed to remove file `{lock}`: The process cannot access the file\n"
+        f"  Caused by: {url} is held open ({str(lock).upper()})\n"
+    )
+    uv.fail["sync"] = (2, said)
+    res = rt(d, "env_sync", scope=DEV)
+    e = err(res, "UV_FAILED")
+    assert "~" in e.message and "uv.lock" in e.message
+    records = [repr(res.to_dict()), *(s for s in runs.seen if not s.startswith("RunLog("))]
+    assert any("UV_FAILED" in s for s in records[1:])  # the run history's record of it
+    for text in (str(profile), profile.as_posix(), str(profile).upper()):
+        for form in (text, text.replace("\\", "\\\\")):  # as repr writes a backslash
+            assert not any(form.lower() in seen.lower() for seen in records), form
+    status = ok(rt(d, "env_status", scope=DEV))
+    assert status["source"] == shown_home(CHECKOUT)  # the checkout, as a message shows it

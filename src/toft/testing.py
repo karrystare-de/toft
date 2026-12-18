@@ -16,7 +16,7 @@ profile through `vault.add`, as a person would.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Protocol
 
 from toft import modules as known_modules
@@ -30,6 +30,12 @@ from toft.session import Session, TenantCommands
 
 EXECUTOR_MODULE = "runtimes"
 VAULT_MODULE = "vault"
+
+
+def without_runtimes(specs: Iterable[ModuleSpec]) -> tuple[ModuleSpec, ...]:
+    """`specs` but the runtimes module, so a stand-in with an executor of its own (a
+    `ModuleSpec` named EXECUTOR_MODULE) can take its place."""
+    return tuple(m for m in specs if m.name != EXECUTOR_MODULE)
 
 
 class Secrets(Protocol):
@@ -91,7 +97,7 @@ def inline_session(
     if environment is not None:
         validate_tenant_name(environment, "environment name")
     # the stand-in replaces the real runtimes module, which is never registered here
-    managing = tuple(m for m in known_modules.MODULES if m.name != EXECUTOR_MODULE)
+    managing = without_runtimes(known_modules.MODULES)
     specs = _with_modules(managing, modules)  # before the tenant: a refusal leaves none
     configs = _with_memory_store(dict(configs), specs)
     if tenant not in {r.name for r in read_tenants(toft_home())}:

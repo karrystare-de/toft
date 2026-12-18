@@ -17,8 +17,8 @@ if TYPE_CHECKING:
 
 HTML_ROWS = 50  # a notebook shows at most this many rows, and says how many more there are
 TEXT_WIDTH = 40  # a plain table cuts a longer cell
-# a declared column's Python type, as Arrow types it (`Handler.tables`)
-ARROW_TYPES = {str: "string", int: "int64", float: "float64", bool: "bool_"}
+# a declared column's Python type, as Arrow types it (`Handler.tables`); a list is of strings
+ARROW_TYPES = {str: "string", int: "int64", float: "float64", bool: "bool_", list: "list_"}
 
 type Columns = Mapping[str, type]
 
@@ -110,6 +110,11 @@ def pandas() -> Any:
     return pandas
 
 
+def _arrow_type(pa: Any, declared: type) -> Any:
+    made = getattr(pa, ARROW_TYPES[declared])
+    return made(pa.string()) if declared is list else made()
+
+
 class _Table:
     """What both results turn into: Arrow and pandas, from their records."""
 
@@ -128,7 +133,7 @@ class _Table:
         records, columns = self._records(), self._columns()
         if columns is None:
             return pa.Table.from_pylist(records)
-        schema = pa.schema([(name, getattr(pa, ARROW_TYPES[t])()) for name, t in columns.items()])
+        schema = pa.schema([(name, _arrow_type(pa, t)) for name, t in columns.items()])
         return pa.Table.from_pylist(records, schema=schema)
 
     def to_pandas(self) -> Any:

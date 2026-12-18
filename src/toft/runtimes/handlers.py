@@ -1,0 +1,722 @@
+"""The runtimes module's operations (the design, "The `runtimes` module (main)"): the processor
+catalog, runtimes made by hand (create, install, uninstall, reset, list, show), and filling
+the package store ahead of time (download).
+
+The module never touches a runtime's folder, runs uv or starts a process: every change is one
+of storage's runtime operations (`storage.env_*`), dispatched as a child run (the scope
+`runtimes/<name>`, the package store `runtimes/store`). Its own record is a row in the
+runtimes catalog, which it reads back from storage (`storage.env_status`) after each
+change."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Any, Literal, cast
+
+from toft.contracts import Issue, Status
+from toft.core.checkout import feature_text, split_feature
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.packages import package_name, plain_packages, toft_version
+from toft.core.params import Params
+from toft.core.shell import word
+from toft.core.tenant import TenantContext
+from toft.dispatch import Handler, HandlerContext, Outcome, Request
+from toft.runtimes.catalog import MadeBy, RuntimeCatalog, RuntimeRow
+from toft.runtimes.common import (
+    DRY_RUN_HELP,
+    FEATURES_HELP,
+    RUNTIME_ARG,
+    NameParams,
+    checkout_processors,
+    failure_code,
+    install_command,
+    not_found,
+    summary,
+    timestamp,
+)
+from toft.runtimes.configs import RuntimesConfig
+from toft.runtimes.names import ARTIFACT_TYPE, MODULE_NAME, STORE, check_name, scope_of
+from toft.runtimes.processors import normalized, wanted
+
+# What storage refuses before it changes a runtime: a runtime that was ready stays ready. Any
+# other failure may have left it half-changed, so it is broken.
+REFUSED_FIRST = frozenset(
+    {
+        "ENV_CONFLICT",
+        "PACKAGES_UNAVAILABLE",
+        "INVALID_PARAMS",
+        "FEATURE_UNKNOWN",
+        "NOT_IN_RUNTIME",
+        "BAD_PROCESSOR",
+    }
+)
+FEATURE = {"help": FEATURES_HELP, "complete": "feature"}
+NOT_RUN = "a dry run: nothing was changed; run it again without --dry-run to do it"
+
+
+def _invalid(message: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", message, hint)
+
+
+def _expiry(built_at: str | None, days: int | None) -> str | None:
+    if built_at is None or not days:
+        return None
+    return (datetime.fromisoformat(built_at) + timedelta(days=days)).isoformat()
+
+
+def _days(given: int | None, flag: str = "--expires-after") -> int | None:
+    """`given` days, when it is 0 or more (0: the runtime never expires)."""
+    if given is not None and given < 0:
+        raise _invalid(
+            f"a runtime expires 1 or more days after its build, not {given}",
+            f"Give {flag} 1 or more days, or 0: it never expires.",
+        )
+    return given
+
+
+# -- params -----------------------------------------------------------------------------------
+
+
+def _plain(specs: Sequence[str]) -> tuple[str, ...]:
+    # in __post_init__, before the run is recorded: a URL may hold a token
+    return plain_packages(specs, flag="--package")
+
+
+KIT = {"help": "Kits, e.g. fixedwidth (toft runtimes plugins --kind kit).", "complete": "kit"}
+PACKAGE = {
+    "help": 'Plain libraries from the index, e.g. "requests>=2.31". They mark nothing as '
+    "runnable and are not pinned by the lock."
+}
+
+
+@dataclass(frozen=True, kw_only=True)
+class CreateParams(Params):
+    name: str = field(
+        metadata={"help": "A new runtime's name (its folder is runtimes/NAME).", "positional": True}
+    )
+    features: tuple[str, ...] = field(default=(), metadata=FEATURE)
+    expires_after: int | None = field(
+        default=None,
+        metadata={
+            "help": "Days from its last build to its expiry (1 or more; 0: it never expires). "
+            "Default: the expire_after_days config, which is no expiry."
+        },
+    )
+    dry_run: bool = field(default=False, metadata={"help": DRY_RUN_HELP})
+
+    def __post_init__(self) -> None:
+        _days(self.expires_after)
+
+
+@dataclass(frozen=True, kw_only=True)
+class ChangeParams(Params):
+    name: str = field(metadata=RUNTIME_ARG)
+    features: tuple[str, ...] = field(default=(), metadata={**FEATURE, "positional": True})
+    kit: tuple[str, ...] = field(default=(), metadata=KIT)
+    package: tuple[str, ...] = field(default=(), metadata=PACKAGE)
+    dry_run: bool = field(default=False, metadata={"help": DRY_RUN_HELP})
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "package", _plain(self.package))
+
+
+@dataclass(frozen=True, kw_only=True)
+class InstallParams(ChangeParams):
+    expires_after: int | None = field(
+        default=None,
+        metadata={
+            "help": "Set its expiry: days from its last build (1 or more), or 0: it never "
+            "expires. Default: keep the expiry it has."
+        },
+    )
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        _days(self.expires_after)
+
+
+@dataclass(frozen=True, kw_only=True)
+class ResetParams(NameParams):
+    dry_run: bool = field(default=False, metadata={"help": DRY_RUN_HELP})
+
+
+@dataclass(frozen=True, kw_only=True)
+class DownloadParams(Params):
+    features: tuple[str, ...] = field(default=(), metadata={**FEATURE, "positional": True})
+    kit: tuple[str, ...] = field(default=(), metadata=KIT)
+    package: tuple[str, ...] = field(default=(), metadata=PACKAGE)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "package", _plain(self.package))
+
+
+@dataclass(frozen=True, kw_only=True)
+class ProcessorsParams(Params):
+    kind: Literal["plugin", "kit"] | None = field(
+        default=None, metadata={"help": "Only plugins, or only kits."}
+    )
+    internal: bool = field(
+        default=False, metadata={"help": "Also list the plugins only tests use (echo)."}
+    )
+
+
+# -- the one place a runtime changes ----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Changed:
+    """What `change` did: the runtime's row now, the report of storage's operation, the
+    warnings to pass on, and the runtime's artifact (None when it could not be registered)."""
+
+    row: RuntimeRow
+    storage_report: dict[str, Any]
+    warnings: tuple[Issue, ...]
+    artifact_id: str | None
+
+
+@dataclass(frozen=True)
+class Held:
+    """What a runtime holds: its features and its plain packages."""
+
+    features: tuple[str, ...]
+    packages: tuple[str, ...]
+
+    def lacks(self, features: Sequence[str], packages: Sequence[str]) -> list[str]:
+        """Those of `features` and `packages` it does not hold: a feature by its plugin and
+        extras (they merge), a package by its name (`Requests` is `requests`)."""
+        have = dict(map(split_feature, self.features))
+        out = []
+        for text in features:
+            plugin, extras = split_feature(text)
+            if plugin not in have or not extras <= have[plugin]:
+                out.append(feature_text(plugin, extras))
+        names = {package_name(s) for s in self.packages}
+        return out + [s for s in packages if package_name(s) not in names]
+
+
+def runtime_row(cat: RuntimeCatalog, name: str) -> RuntimeRow:
+    """Runtime `name`'s row; RUNTIME_NOT_FOUND with the closest name when it has none."""
+    row = cat.get(name)
+    if row is None:
+        raise not_found(cat, name)
+    return row
+
+
+class RuntimeChanges:
+    """The one place a runtime changes (`change`) and is made (`make`). It needs only
+    `context`: a handler's (and, from ticket 27, the executor's)."""
+
+    context: HandlerContext
+
+    @property
+    def config(self) -> RuntimesConfig:
+        return cast(RuntimesConfig, self.context.config)  # the Dispatcher checked its class
+
+    def change(
+        self,
+        cat: RuntimeCatalog,
+        row: RuntimeRow,
+        op: str,
+        *,
+        artifact_id: str | None = None,
+        **params: Any,
+    ) -> Changed:
+        """Run storage's runtime operation `op` on runtime `row`, then read what the
+        runtime now holds (`storage.env_status`) into its row, and register its artifact
+        when it has none (a create that failed before it could).
+
+        The row is `building` meanwhile. When `op` fails, however it fails (Ctrl-C too), the
+        row keeps its status if storage refused before changing anything (REFUSED_FIRST),
+        else it is `broken`; either way it records the code (`failure_code`). When `op`
+        worked but the read-back fails, the runtime is `ready` with what `op` reported, and
+        a RUNTIME_UNREAD warning says why the rest is not up to date."""
+        cat.update(row.name, status="building")
+        try:
+            got = self.context.dispatch(op, scope=row.scope, **params)
+        except BaseException as exc:
+            code = failure_code(exc)
+            kept = code in REFUSED_FIRST and row.status != "building"
+            cat.update(row.name, status=row.status if kept else "broken", last_error_code=code)
+            raise
+        said = dict(got.report)
+        cat.update(
+            row.name,
+            status="ready",
+            features=said.get("features", row.features),
+            packages=said.get("packages", row.packages),
+            toft_version=toft_version(),
+            last_error_code=None,
+        )
+        warnings = tuple(got.warnings) + self.read_back(cat, row)
+        if artifact_id is None:
+            artifact_id, more = self.artifact(row.name)
+            warnings += more
+        return Changed(runtime_row(cat, row.name), said, warnings, artifact_id)
+
+    def read_back(self, cat: RuntimeCatalog, row: RuntimeRow) -> tuple[Issue, ...]:
+        try:
+            now = self.context.dispatch("storage.env_status", scope=row.scope).report
+        except HandlerError as exc:
+            return (
+                Issue(
+                    "RUNTIME_UNREAD",
+                    f"runtime {row.name} was changed, but reading it back failed "
+                    f"({exc.code}: {exc.message}), so its build time and expiry are not up "
+                    "to date",
+                    exc.hint,
+                ),
+            )
+        cat.update(
+            row.name,
+            features=now["features"],
+            packages=now["packages"],
+            built_at=now["built_at"],
+            expires_at=_expiry(now["built_at"], now["expires_after_days"]),
+        )
+        return ()
+
+    def artifact(self, name: str) -> tuple[str | None, tuple[Issue, ...]]:
+        """The runtime's active artifact, registered now when it has none."""
+        got = self.context.dispatch("artifacts.get", check=False, type=ARTIFACT_TYPE, name=name)
+        if got.ok and got.report["module"] == MODULE_NAME and got.report["status"] == "active":
+            return str(got.report["id"]), ()
+        try:
+            return self.register(name)
+        except HandlerError as exc:
+            missing = Issue(
+                "ARTIFACT_MISSING",
+                f"runtime {name} has no artifact, so @last and completion miss it: {exc.message}",
+                exc.hint,
+            )
+            return None, (missing,)
+
+    def register(self, name: str) -> tuple[str, tuple[Issue, ...]]:
+        """Register the runtime's artifact. An active one left by a runtime whose row is gone
+        (the catalog said there is none) is archived first, with a warning."""
+        art = {"type": ARTIFACT_TYPE, "name": name}
+        try:
+            return str(self.context.dispatch("artifacts.register", **art).report["id"]), ()
+        except HandlerError as exc:
+            if exc.code != "ARTIFACT_EXISTS":
+                raise
+            old = self.context.dispatch("artifacts.get", **art).report
+            if old["module"] != MODULE_NAME or old["status"] != "active":
+                raise
+        self.context.dispatch("artifacts.set_status", id=old["id"], status="archived")
+        new = str(self.context.dispatch("artifacts.register", **art).report["id"])
+        note = Issue(
+            "ARTIFACT_REPLACED",
+            f"the runtime artifact {old['id']} named {name!r} belonged to no runtime, so it "
+            "was archived",
+            f"Nothing to do; it is still there: toft artifacts get {old['id']}",
+        )
+        return new, (note,)
+
+    def expiry_days(self, given: int | None) -> int | None:
+        """A new runtime's expiry: `given` (0: none), else the expire_after_days config
+        (0 or None: none, as on the command line)."""
+        if given is not None:
+            return given
+        return self.config.expire_after_days or None
+
+    def make(
+        self,
+        cat: RuntimeCatalog,
+        name: str,
+        *,
+        made_by: MadeBy,
+        pipeline: str | None = None,
+        features: Sequence[str] = (),
+        days: int | None = None,
+    ) -> tuple[Changed, tuple[Issue, ...]]:
+        """Make runtime `name`, which has no row: the package store if it is missing, its
+        scope, its row (`building`; a pipeline's own runtime names its `pipeline`), its
+        artifact, then `env_add` with `features`. Returns the change and the warnings about
+        what it took over. When it fails, the row stays, broken."""
+        self.make_store()
+        scope = scope_of(name)
+        adopted = self.make_scope(scope)
+        row = RuntimeRow(
+            name=name,
+            scope=scope,
+            status="building",
+            made_by=made_by,
+            made_for=pipeline,
+            toft_version=toft_version(),
+            created_at=timestamp(),
+        )
+        try:
+            cat.add(row)
+        except HandlerError as exc:
+            if exc.code != "CATALOG_DUPLICATE":
+                raise
+            raise _exists(name) from None  # made meanwhile, by another process
+        try:
+            # registered first, so a runtime kept broken is still found (and @last works)
+            artifact_id, replaced = self.register(name)
+            changed = self.change(
+                cat,
+                row,
+                "storage.env_add",
+                artifact_id=artifact_id,
+                features=list(features),
+                packages=[],
+                expires_after_days=days,
+            )
+        except BaseException as exc:  # Ctrl-C too: no row is left building
+            if (left := cat.get(name)) is not None and left.status == "building":
+                cat.update(name, status="broken", last_error_code=failure_code(exc))
+            raise
+        return changed, adopted + replaced
+
+    def make_store(self) -> bool:
+        """The package store, made with the first runtime (or the first download). Whether it
+        was made now."""
+        seen = self.context.dispatch("storage.show", check=False, scope=STORE)
+        if seen.ok:
+            return False
+        if not seen.errors or seen.errors[0].code != "SCOPE_NOT_FOUND":
+            seen.raise_for_error()
+        try:
+            self.context.dispatch("storage.create", scope=STORE, kind="store")
+        except HandlerError as exc:
+            if exc.code != "SCOPE_EXISTS":  # else another create made it meanwhile
+                raise
+            return False
+        return True
+
+    def make_scope(self, scope: str) -> tuple[Issue, ...]:
+        """The runtime's scope. One left by a create that stopped before its catalog row was
+        written (the catalog said there is none) is taken over, with a warning."""
+        try:
+            self.context.dispatch("storage.create", scope=scope, kind=ARTIFACT_TYPE)
+            return ()
+        except HandlerError as exc:
+            if exc.code != "SCOPE_EXISTS":
+                raise
+            seen = self.context.dispatch("storage.show", check=False, scope=scope)
+            if not seen.ok or seen.report.get("kind") != ARTIFACT_TYPE:
+                raise
+        name = scope.rsplit("/", 1)[1]
+        return (
+            Issue(
+                "RUNTIME_ADOPTED",
+                f"{scope} was left by a create that stopped; runtime {name} takes it over, with "
+                "what it already holds",
+                f"Nothing to do. If it misbehaves, rebuild it: toft runtimes reset {name}",
+            ),
+        )
+
+    def held(self, row: RuntimeRow) -> Held:
+        """What runtime `row` holds now, as storage reads it (`storage.env_status`, which
+        starts nothing), or as its row says when storage can't."""
+        got = self.context.dispatch("storage.env_status", check=False, scope=row.scope)
+        if got.ok:
+            return Held(tuple(got.report["features"]), tuple(got.report["packages"]))
+        return Held(row.features, row.packages)
+
+
+def _exists(name: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "RUNTIME_EXISTS",
+        f"runtime {name!r} already exists",
+        f"Install into it: toft runtimes install {name} FEATURE; or pick another name.",
+    )
+
+
+def _finish_hint(hint: str | None, name: str, features: Sequence[str], days: int | None) -> str:
+    """A failed create's hint: storage's fix, then the install command that finishes the
+    runtime kept broken, with the expiry it asked for (which was not set)."""
+    note = f" Its expiry ({days} days) was not set." if days else ""
+    return (
+        f"{hint or ''} Runtime {name} is kept, marked broken.{note} Once that is fixed, "
+        f"finish it with: {install_command(name, features, days)}"
+    ).strip()
+
+
+def outcome(changed: Changed, report: dict[str, Any], warnings: tuple[Issue, ...] = ()) -> Outcome:
+    """A change's outcome: the runtime now, `report`, and its artifact (so @last finds it)."""
+    art = changed.artifact_id
+    return Outcome(
+        report={**summary(changed.row), **report, "artifact_id": art},
+        warnings=warnings + changed.warnings,
+        artifacts=(art,) if art else (),
+    )
+
+
+def _dry_run(row: RuntimeRow, **report: Any) -> dict[str, Any]:
+    return {**summary(row), "dry_run": True, **report, "note": NOT_RUN}
+
+
+# -- handlers ---------------------------------------------------------------------------------
+
+
+class CatalogHandler(Handler):
+    """An operation on the tenant's runtimes catalog: `run(cat, params)`."""
+
+    module = MODULE_NAME
+
+    @property
+    def tenant(self) -> TenantContext:
+        return cast(TenantContext, self.context.tenant)  # every runtimes operation needs one
+
+    def on_handle(self, request: Request) -> Outcome:
+        with RuntimeCatalog.for_tenant(self.tenant) as cat:
+            got = self.run(cat, request.params)
+        return got if isinstance(got, Outcome) else Outcome(report=got)
+
+    def run(self, cat: RuntimeCatalog, p: Any) -> dict[str, Any] | Outcome:
+        raise NotImplementedError
+
+
+class RuntimeChange(RuntimeChanges, CatalogHandler):
+    """An operation that makes or changes runtimes, through storage."""
+
+    safety_tier = "S1"
+
+
+class ProcessorList(Handler):
+    """List the plugins and kits a runtime can install, with their features."""
+
+    name = "runtimes.plugins"
+    module = MODULE_NAME
+    params_cls = ProcessorsParams
+    safety_tier = "S0"
+    tables = {"features": dict.fromkeys(("feature", "kind", "name", "title", "help", "tags"), str)}
+
+    def on_handle(self, request: Request) -> Outcome:
+        p = request.params
+        found = checkout_processors(internal=p.internal)
+        rows = [
+            {
+                "feature": feature,
+                "kind": info.kind,
+                "name": info.name,
+                "title": info.title,
+                "help": help_,
+                "tags": ", ".join(info.tags),
+            }
+            for info in found
+            if p.kind in (None, info.kind)
+            for feature, help_ in info.features.items()
+        ]
+        return Outcome(report={"features": rows}, warnings=found.warnings())
+
+
+class Create(RuntimeChange):
+    """Make a runtime by hand, with the features it should run."""
+
+    name = "runtimes.create"
+    params_cls = CreateParams
+    history_keys = ("name", "status", "artifact_id", "dry_run")
+
+    def run(self, cat: RuntimeCatalog, p: CreateParams) -> Outcome:
+        check_name(p.name, taken=cat.names())
+        days = self.expiry_days(p.expires_after)
+        if cat.get(p.name) is not None:
+            raise _exists(p.name)
+        found = checkout_processors()
+        feats = wanted(found, p.features, ())
+        found.refuse_changes()
+        if p.dry_run:
+            report = {
+                "name": p.name,
+                "scope": scope_of(p.name),
+                "dry_run": True,
+                "would_install": feats,
+                "expires_after_days": days or None,
+                "note": NOT_RUN,
+            }
+            return Outcome(report=report, warnings=found.warnings())
+        try:
+            changed, taken = self.make(cat, p.name, made_by="manual", features=feats, days=days)
+        except HandlerError as exc:
+            if exc.code != "RUNTIME_EXISTS" and cat.get(p.name) is not None:  # kept, broken
+                exc.hint = _finish_hint(exc.hint, p.name, feats, days)
+            raise
+        fetched = {"fetched": changed.storage_report.get("fetched", 0)}
+        return outcome(changed, fetched, found.warnings() + taken)
+
+
+class Install(RuntimeChange):
+    """Install features, kits or plain libraries into a runtime, or set its expiry."""
+
+    name = "runtimes.install"
+    params_cls = InstallParams
+    history_keys = ("name", "status", "fetched", "dry_run")
+
+    def run(self, cat: RuntimeCatalog, p: InstallParams) -> Outcome:
+        row = runtime_row(cat, p.name)
+        found = checkout_processors()
+        feats = wanted(found, p.features, p.kit)
+        found.refuse_changes()
+        if p.dry_run:
+            would = self.held(row).lacks(feats, p.package)
+            report = _dry_run(row, would_add=would)
+            if p.expires_after is not None:  # 0: it would never expire
+                report["would_set_expires_after_days"] = p.expires_after
+            return Outcome(report=report, warnings=found.warnings())
+        changed = self.change(
+            cat,
+            row,
+            "storage.env_add",
+            features=feats,
+            packages=list(p.package),
+            expires_after_days=p.expires_after,
+        )
+        said = changed.storage_report
+        report = {"added": said.get("added", []), "fetched": said.get("fetched", 0)}
+        report |= {"note": said["note"]} if "note" in said else {}
+        return outcome(changed, report, found.warnings())
+
+
+class Uninstall(RuntimeChange):
+    """Uninstall features, kits or plain libraries from a runtime."""
+
+    name = "runtimes.uninstall"
+    params_cls = ChangeParams
+    history_keys = ("name", "status", "dry_run")
+
+    def run(self, cat: RuntimeCatalog, p: ChangeParams) -> Outcome:
+        row = runtime_row(cat, p.name)
+        feats = normalized(p.features, p.kit)
+        pkgs = list(p.package)
+        if not feats and not pkgs:
+            raise _invalid(
+                "nothing to uninstall",
+                f"Name features, kits or packages: toft runtimes uninstall {p.name} "
+                f"{word('db[oracle]')} --kit KIT --package PKG. See what it holds: "
+                f"toft runtimes show {p.name}",
+            )
+        checkout_processors().refuse_changes()
+        if p.dry_run:
+            if self.held(row).lacks(feats, pkgs):
+                raise HandlerError(
+                    ErrorCategory.NOT_FOUND,
+                    "NOT_IN_RUNTIME",
+                    f"runtime {row.name} does not hold one of these",
+                    f"See what it holds: toft runtimes show {row.name}",
+                )
+            return Outcome(report=_dry_run(row, would_remove=[*feats, *pkgs]))
+        changed = self.change(cat, row, "storage.env_remove", features=feats, packages=pkgs)
+        return outcome(changed, {"removed": changed.storage_report.get("removed", [])})
+
+
+class Reset(RuntimeChange):
+    """Rebuild a runtime from its runtime.toml: everything else is deleted and made again,
+    and its expiry starts again."""
+
+    name = "runtimes.reset"
+    params_cls = ResetParams
+    history_keys = ("name", "status", "fetched", "dry_run")
+
+    def run(self, cat: RuntimeCatalog, p: ResetParams) -> Outcome:
+        row = runtime_row(cat, p.name)
+        checkout_processors().refuse_changes()
+        if p.dry_run:
+            said = self.context.dispatch("storage.env_reset", scope=row.scope, dry_run=True)
+            return Outcome(report=_dry_run(row, would_delete=said.report["would_delete"]))
+        changed = self.change(cat, row, "storage.env_reset", dry_run=False)
+        said = changed.storage_report
+        report = {"deleted": said.get("deleted", []), "fetched": said.get("fetched", 0)}
+        return outcome(changed, report)
+
+
+class Download(RuntimeChange):
+    """Fill the package store ahead of time, e.g. before going offline: the wheels the
+    features, kits and libraries named need, and toft's own."""
+
+    name = "runtimes.download"
+    params_cls = DownloadParams
+    history_keys = ("fetched",)
+
+    def run(self, cat: RuntimeCatalog, p: DownloadParams) -> Outcome:
+        found = checkout_processors()
+        feats = wanted(found, p.features, p.kit)
+        found.refuse_changes()
+        self.make_store()
+        said = self.context.dispatch(
+            "storage.env_download", store=STORE, features=feats, packages=list(p.package)
+        )
+        return Outcome(report=dict(said.report), warnings=found.warnings() + said.warnings)
+
+
+class ListRuntimes(CatalogHandler):
+    """List runtimes: status, features, packages, how each was made, when built and used."""
+
+    name = "runtimes.list"
+    safety_tier = "S0"
+    tables = {
+        "runtimes": {
+            "name": str,
+            "status": str,
+            "features": list,
+            "packages": list,
+            "made_by": str,
+            "made_for": str,
+            "built_at": str,
+            "expires_at": str,
+            "last_used_at": str,
+            "last_error_code": str,
+        }
+    }
+
+    def run(self, cat: RuntimeCatalog, p: Params) -> dict[str, Any]:
+        columns = self.tables["runtimes"]
+        rows = [{k: v for k, v in r.to_dict().items() if k in columns} for r in cat.all()]
+        return {"runtimes": rows}
+
+
+class Show(CatalogHandler):
+    """Show a runtime: its row, its definition, its installed versions, unpinned packages."""
+
+    name = "runtimes.show"
+    params_cls = NameParams
+    safety_tier = "S0"
+    history_keys = ("name", "status")
+    tables = {
+        "packages": {"package": str, "lock": str},
+        "installed": {"name": str, "version": str},
+    }
+
+    def run(self, cat: RuntimeCatalog, p: NameParams) -> Outcome:
+        row = runtime_row(cat, p.name)
+        report = row.to_dict()
+        report["packages"] = [{"package": s, "lock": "unknown"} for s in row.packages]
+        report["installed"] = []
+        try:
+            got = self.context.dispatch("storage.env_status", scope=row.scope)
+        except HandlerError as exc:  # the row still says what the module knows
+            return Outcome(Status.PARTIAL, report=report, warnings=(Issue.from_error(exc),))
+        now = got.report
+        loose = set(now["not_pinned"])
+        report.update(
+            built=now["built"],
+            features=now["features"],
+            packages=[
+                {"package": s, "lock": "not pinned" if s in loose else "pinned"}
+                for s in now["packages"]
+            ],
+            installed=[{"name": n, "version": v} for n, v in now["installed"].items()],
+            expires_after_days=now["expires_after_days"],
+            python=now["python"],
+            source=now["source"],  # storage shows the home folder as ~
+            stale=sorted(now["stale"]),
+        )
+        warnings = tuple(got.warnings)
+        if now["stale"]:
+            said = ", ".join(sorted(now["stale"]))
+            warnings += (
+                Issue(
+                    "RUNTIME_STALE",
+                    f"runtime {row.name} does not match the checkout: {said}",
+                    f"Rebuild it: toft runtimes reset {row.name}",
+                ),
+            )
+        return Outcome(report=report, warnings=warnings)
+
+
+HANDLERS = (ProcessorList, Create, Install, Uninstall, Reset, Download, ListRuntimes, Show)

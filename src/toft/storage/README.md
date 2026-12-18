@@ -333,7 +333,7 @@ any other kind of scope with `NOT_A_RUNTIME`; `env_download` takes the store.
 |---|---|
 | `env_download(store, features, packages, runtime, refresh)` | The only operation that downloads packages for runtimes. It resolves the features against the checkout's `uv.lock` (`uv export`, then `uv pip compile --generate-hashes`), from the store first (`refresh=True`: the index first), adds the build backend's wheels, downloads only what the store lacks, and keeps a wheel only once it matches its hash. `store.toml` lists each wheel, its users and when a fetch last needed it (`fetched_at`). Every install finds wheels only through the store's `index.html`, written right before it from the wheels whose bytes still match `store.toml`; uv checks each hash again as it installs. |
 | `env_add(scope, features, packages, expires_after_days)` | `uv add` offline from the store, after a child `env_download`. `expires_after_days`: 1 or more sets the expiry, 0 clears it, none keeps it. With nothing new it builds a runtime whose `.venv` is gone. |
-| `env_remove(scope, features, packages)` | `uv remove` offline. `db[oracle]` removes those extras and keeps the plugin; `db` removes the plugin. Removing extras, or anything from a stale runtime, writes the project again and syncs. |
+| `env_remove(scope, features, packages)` | `uv remove` offline. `db[oracle]` removes those extras and keeps the plugin; `db` removes the plugin. Removing a feature with extras (`db[oracle]`), or anything from a stale runtime, writes the project again and syncs. |
 | `env_sync(scope)` | Writes the project from `runtime.toml` and runs `uv sync` offline. |
 | `env_reset(scope, dry_run)` | Checks `runtime.toml` and fetches first, then deletes everything but `runtime.toml` and rebuilds. A failed check or fetch deletes nothing. |
 | `env_doctor(scope)` | Runs the worker's doctor (`python -I -m toft.worker --doctor`) in the runtime: each feature's imports and versions. Its stdout must be exactly one JSON object of the doctor's shape (`toft`, `python`, `packages`, `failed`), whatever its exit code; anything else is `DOCTOR_FAILED`, saying what came instead (no answer, more than one, text after it, another shape). |
@@ -361,7 +361,13 @@ versions as `constraint-dependencies`; locked for this system only), `uv.lock` a
 Main must run from a source checkout (`NOT_A_CHECKOUT` otherwise). A runtime built from
 another checkout, or whose plugins' `pyproject.toml` changed since, is **stale**:
 `env_doctor` warns `RUNTIME_STALE`, `env_remove` rebuilds it, `env_test` refuses it (the
-hint is `toft runtimes reset NAME`).
+hint is `toft runtimes reset NAME`, with the runtime's name).
+
+uv reads every plugin's `pyproject.toml` whatever a runtime installs (the checkout is a uv
+workspace, every plugin a member). So a plugin folder whose `pyproject.toml` uv can't read
+(missing, not TOML, no `[project]` with a name and a version) stops every runtime:
+`env_add`, `env_remove`, `env_sync`, `env_reset`, `env_download` and `env_test` refuse with
+`BAD_PROCESSOR`, naming the file, before anything changes.
 
 **uv reads no config file, and what it is told stays hidden.** Every uv run gets the clean
 variables (`ENV_ALLOW` only, no `TOFT_*`, `TEMP`, `TMP` and `TMPDIR` in the tenant's
@@ -371,7 +377,8 @@ pip a download runs gets `PIP_CONFIG_FILE` set to the null device. So a `uv.toml
 variables (`UV_INDEX_URL`, `UV_EXTRA_INDEX_URL`, `UV_INDEX`, `UV_DEFAULT_INDEX`) reach only
 the steps that may go online; their values and the proxy's (`HTTPS_PROXY`, `HTTP_PROXY`,
 `ALL_PROXY`), the URL of a `name=URL` index included, are hidden from uv's output, every
-error, report and run history. The pip a download runs searches the same indexes: the
+error, report and run history. uv names files by their whole path: where its text reaches
+an error, your home folder is written `~`. The pip a download runs searches the same indexes: the
 default one as `PIP_INDEX_URL`, `UV_INDEX`'s and `UV_EXTRA_INDEX_URL`'s as
 `PIP_EXTRA_INDEX_URL`, a named index with the login uv reads for it
 (`UV_INDEX_<NAME>_USERNAME` and `_PASSWORD`) in its URL. These go in pip's variables only,
@@ -983,6 +990,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `RUNTIME_MANAGED` | A write in a runtime or the store (`storage.path --write`), `mark` of one, or a folder in `runtimes/` made, moved or trashed by anyone but the runtimes module: storage's own runtime operations alone change them. |
 | `NOT_A_RUNTIME` | A runtime operation given a scope that is no runtime (or, for `env_download`, not the store). |
 | `NOT_A_CHECKOUT` | A runtime operation while main does not run from a source checkout. |
+| `BAD_PROCESSOR` | A plugin's `pyproject.toml` uv can't read: every operation that builds or changes a runtime refuses before anything changes. |
 | `STORE_NOT_FOUND`, `STORE_BUSY`, `BAD_STORE_TOML` | The package store is not made yet; another process fills it; its `store.toml` can't be read. |
 | `BAD_RUNTIME_TOML`, `FEATURE_UNKNOWN`, `NOT_IN_RUNTIME`, `PLUGIN_NOT_INSTALLED` | A runtime's definition can't be read; a feature names no plugin or extra in the checkout (the hint has the closest); what `env_remove` or `env_test` names is not in the runtime. |
 | `ENV_CONFLICT`, `PACKAGES_UNAVAILABLE`, `HASH_MISMATCH`, `UV_FAILED` | Features that can't be installed together; packages the store lacks and the index can't give (the hint names `toft runtimes download` and the proxy and index variables uv reads); a download that does not match its hash (none is kept), or a wheel in the store that changed after it was checked (nothing is installed); any other uv failure. |
