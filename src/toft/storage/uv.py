@@ -439,7 +439,8 @@ REQUIREMENT_LISTS = ("dev-dependencies", "constraint-dependencies", "override-de
                      "build-constraint-dependencies")  # fmt: skip
 # what uv writes in a project: each must be the project's own, never a link out of it
 VENV = ".venv"
-UV_WRITES = (VENV, "uv.lock", "dist")
+DIST = "dist"  # where `uv build` writes a project's distributions
+UV_WRITES = (VENV, "uv.lock", DIST)
 # what a [[tool.uv.index]] table that names main's index may say: uv add writes these
 INDEX_KEYS = frozenset({"name", "url", "default", "explicit"})
 
@@ -1076,8 +1077,13 @@ def _locked(lock: bytes | None) -> dict[str, str | None]:
             "the uv.lock uv wrote could not be read",
             "Look at uv --version: toft reads uv.lock as uv 0.13 writes it, then retry.",
         ) from None
-    packages = [p for p in _listed(meta.get("package")) if isinstance(p, Mapping)]
-    return {p["name"]: p.get("version") for p in packages if isinstance(p.get("name"), str)}
+    return {p["name"]: p.get("version") for p in lock_packages(meta)}
+
+
+def lock_packages(meta: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The packages of a `uv.lock` read as TOML: each `[[package]]` table with a name."""
+    found = _listed(meta.get("package"))
+    return [p for p in found if isinstance(p, Mapping) and isinstance(p.get("name"), str)]
 
 
 def _take_back_credentials(

@@ -4971,7 +4971,7 @@ project's venv and variables.
 | `storage.upgrade SCOPE [PKG...]` | S1 | upgrades the lock (all, or the named packages), then syncs |
 | `storage.outdated SCOPE` | S0 | the packages with newer releases |
 | `storage.python_pin SCOPE VERSION` | S1 | pins the project's Python, then syncs |
-| `storage.project_reset SCOPE` | S1 | clears caches and rebuilds `.venv` from the lock |
+| `storage.project_reset SCOPE [--dry-run]` | S1 | clears caches and rebuilds `.venv` from the lock |
 | `storage.build SCOPE` | S1 | `uv build` into `dist/` |
 | `storage.project_status SCOPE` | S0 | Python, packages, outdated ones, git branch and changes, and the last lint and test results |
 | `storage.command SCOPE ARGV...` | S2 | main's escape hatch: runs one command in the project's folder, recorded. uv and git stay on its PATH, so `command -- uv ...` goes around `storage.uv`'s refusals: that is what an escape hatch is for, and why it is S2 and recorded |

@@ -24,12 +24,13 @@ from typing import Any
 
 from toft.contracts import Issue, Status
 from toft.core import jupyter
+from toft.core.checkout import LOCK
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import Outcome, Request
-from toft.storage import scopes, template, tree, uv
+from toft.storage import scopes, temp_problems, template, tree, uv
 from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
 from toft.storage.configs import split_command
 from toft.storage.copying import ask, interactive
@@ -60,7 +61,7 @@ from toft.storage.projects import (
     run_variables,
     without_own_venv,
 )
-from toft.storage.uv import UV_WRITES, VENV
+from toft.storage.uv import DIST, VENV
 from toft.storage.writing import invalid_params
 
 # -- approve_secrets ---------------------------------------------------------------------------
@@ -270,7 +271,6 @@ def debug_failure(row: ScopeRow, task: str, code: int, port: int, output: str) -
 
 # -- project_status ------------------------------------------------------------------------------
 
-LOCK_FILE = "uv.lock"
 VENV_CONFIG = f"{VENV}/pyvenv.cfg"  # the venv's Python: `version_info` (uv), `version` (venv)
 
 
@@ -289,14 +289,14 @@ def venv_version(text: str) -> str | None:
 
 
 def locked_packages(lock: dict[str, Any]) -> list[dict[str, str]]:
-    """The packages a `uv.lock` holds, name and version, by name: the project's own (a
-    local, editable or virtual source) left out."""
+    """The packages a `uv.lock` holds (`uv.lock_packages`), name and version, by name: the
+    project's own (an editable or virtual source, with no version) left out."""
     found = []
-    for package in lock.get("package", []):
-        if not isinstance(package, dict) or not {"name", "version"} <= package.keys():
-            continue
+    for package in uv.lock_packages(lock):
         source = package.get("source")
-        if isinstance(source, dict) and {"editable", "virtual"} & source.keys():
+        if "version" not in package or (
+            isinstance(source, Mapping) and {"editable", "virtual"} & source.keys()
+        ):
             continue
         found.append({"name": str(package["name"]), "version": str(package["version"])})
     return sorted(found, key=lambda p: p["name"].lower())
@@ -346,7 +346,7 @@ class ProjectStatus(ProjectHandler):
         return {"pinned": pinned, "venv": venv}
 
     def packages(self, row: ScopeRow, problems: list[Issue]) -> list[dict[str, str]] | None:
-        lock = scopes.scoped(self.tenant, row, LOCK_FILE, writable=False)
+        lock = scopes.scoped(self.tenant, row, LOCK, writable=False)
         try:
             found = read_toml(lock, f"Lock it again: toft storage lock {row.name}")
         except HandlerError as e:
@@ -356,7 +356,7 @@ class ProjectStatus(ProjectHandler):
             problems.append(
                 Issue(
                     "NOT_LOCKED",
-                    f"{row.name} has no {LOCK_FILE} yet",
+                    f"{row.name} has no {LOCK} yet",
                     f"Lock its packages: toft storage lock {row.name}",
                     ErrorCategory.NOT_FOUND,
                 )
@@ -425,41 +425,81 @@ def caches(files: ScopedPath) -> list[str]:
     return sorted(found)
 
 
-class ProjectReset(PackageHandler):
+@dataclass(frozen=True, kw_only=True)
+class ResetParams(Params):
+    scope: str = field(metadata=PROJECT_FIELD)
+    dry_run: bool = field(
+        default=False, metadata={"help": "List the caches it would remove, and remove nothing."}
+    )
+
+
+# how a cache toft could not remove goes, by the problem it had (temp_problems.problem_of)
+RESET_FIXES = {
+    temp_problems.BUSY: "A program holds a file in it (VS Code's Python, a terminal or a "
+    "kernel on the venv?): close it",
+    temp_problems.ACCESS_DENIED: "Check that you may delete the files in it (their "
+    "permissions, or a read-only folder)",
+    temp_problems.READ_ONLY_LINK: "A read-only file in it is a hard link, whose mark is the "
+    "other file's too: delete that file by hand (`del /f`)",
+    temp_problems.OUTSIDE: "A link in it led elsewhere, and toft followed none: delete the "
+    "link by hand",
+}
+
+
+def reset_blocked(scope: str, path: str, e: OSError | HandlerError) -> HandlerError:
+    """RESET_BLOCKED: cache `path` (relative to the project) could not be removed; the
+    message says why, the hint how to free it. No full path: the project names it."""
+    problem = temp_problems.problem_of(e)
+    why = temp_problems.PROBLEMS[problem].why if problem in temp_problems.PROBLEMS else ""
+    fix = RESET_FIXES.get(problem, "Close what uses it, or delete it by hand")
+    return HandlerError(
+        ErrorCategory.RESOURCE,
+        "RESET_BLOCKED",
+        f"{path} of {scope} could not be removed: {why or 'deleting it failed'}",
+        f"{fix}, then retry: toft storage project_reset {scope}",
+    )
+
+
+class ProjectReset(ProjectHandler):
     """Clear the project's caches and make its venv again from uv.lock.
 
     The caches: its venv, pytest's, ruff's and each __pycache__. The venv is made again by
-    toft's own sync."""
+    toft's own sync; --dry-run lists the caches and removes nothing."""
 
     name = "storage.project_reset"
-    params_cls = ScopeParams
-    history_keys = ("removed", "exit_code")
+    params_cls = ResetParams
+    history_keys = ("dry_run", "removed", "exit_code")
 
-    def before(self, p: ScopeParams, row: ScopeRow, folder: ProjectFolder) -> list[str]:
-        return []  # what act removes, for the report of a sync that fails
+    def on_handle(self, request: Request) -> Outcome:
+        p: ResetParams = request.params
+        row = self.project(p.scope)
+        root = scopes.checked_folder(self.tenant, row.name)
+        report: dict[str, Any] = {"scope": row.name, "dry_run": p.dry_run}
+        if p.dry_run:
+            files = scopes.scoped(self.tenant, row, writable=False)
+            return Outcome(report={**report, "removed": caches(files)})
+        project = self.prepare(row, root)
+        report["removed"] = self.removed(project)
+        try:
+            report["exit_code"] = uv.sync(self, project)
+        except uv.UvFailed as e:
+            failed = {**report, "exit_code": e.exit_code}
+            return Outcome(
+                status=Status.FAILED, report=failed, errors=(e.issue(),), warnings=project.warnings
+            )
+        return Outcome(report=report, warnings=project.warnings)
 
-    def call_report(self, p: ScopeParams, first: list[str]) -> dict[str, Any]:
-        return {"removed": first}
-
-    def act(self, p: ScopeParams, project: uv.Project, first: list[str]) -> dict[str, Any]:
-        for path in caches(project.files):
+    def removed(self, project: uv.Project) -> list[str]:
+        """Remove each cache of the project: RESET_BLOCKED at the first that stays, before
+        any sync over a venv half removed."""
+        found = caches(project.files)
+        for path in found:
             holder, _, name = path.rpartition("/")
             try:
                 tree.remove_tree(project.files / holder if holder else project.files, name)
             except OSError as e:
-                raise HandlerError(
-                    ErrorCategory.RESOURCE,
-                    "RESET_BLOCKED",
-                    f"{path} of {project.scope} could not be removed: {e.strerror or e}",
-                    "A program holds a file in it (VS Code's Python, a terminal or a kernel "
-                    f"on the venv?): close it, then retry: toft storage project_reset "
-                    f"{project.scope}",
-                ) from None
-            first.append(path)
-        return {"removed": first, "exit_code": uv.sync(self, project)}
-
-
-DIST = UV_WRITES[-1]  # "dist"
+                raise reset_blocked(project.scope, path, e) from None
+        return found
 
 
 class Build(PackageHandler):
@@ -485,19 +525,18 @@ class Build(PackageHandler):
             )
 
     def act(self, p: ScopeParams, project: uv.Project, first: None) -> dict[str, Any]:
-        out = project.root / DIST
-        python = project.root / VENV / template.venv_python()
-        words = [
-            "build", str(project.root), "--python", str(python), "--out-dir", str(out),
-            "--offline", "--no-build-isolation",
-        ]  # fmt: skip
         failed = partial(uv.uv_failed, project.scope, "build")
+
+        def build() -> int:
+            # the venv's own Python, which the sync before this has just made
+            words = [
+                "build", str(project.root), "--python", str(self.venv_python(project)),
+                "--out-dir", str(project.root / DIST), "--offline", "--no-build-isolation",
+            ]  # fmt: skip
+            return uv.run_uv(self, project, words, failed, index=False)
+
         was = written(project.files / DIST)
-        code = uv.sync(
-            self,
-            project,
-            with_backends=lambda: uv.run_uv(self, project, words, failed, index=False),
-        )
+        code = uv.sync(self, project, with_backends=build)
         now = written(project.files / DIST)
         built = sorted(f"{DIST}/{name}" for name, at in now.items() if was.get(name) != at)
         return {"built": built, "exit_code": code}

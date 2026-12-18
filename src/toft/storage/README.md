@@ -834,7 +834,7 @@ sandbox.
 toft storage approve_secrets work/fx            # the secrets its pyproject.toml asks for
 toft storage debug work/fx test -- -k rates     # waits on 127.0.0.1 for VS Code to attach
 toft storage project_status work/fx             # Python, packages, git, last lint and test
-toft storage project_reset work/fx              # caches cleared, venv made again
+toft storage project_reset work/fx              # caches cleared, venv made again (--dry-run)
 toft storage build work/fx                      # sdist and wheel into dist/
 toft storage command work/fx -- python -m pip --version
 toft storage open work/fx                       # VS Code, with its code command
@@ -846,7 +846,7 @@ toft storage project_update work/fx --dry-run   # the template's parts it lacks
 | `approve_secrets SCOPE [--confirm]` | S1 | approves the secrets `[tool.toft.secrets]` asks for |
 | `debug SCOPE TASK [ARGS...]` | S1 | runs a task under debugpy, waiting for VS Code to attach |
 | `project_status SCOPE` | S0 | Python, packages, outdated ones, git branch and changes, the last lint and test |
-| `project_reset SCOPE` | S1 | clears the caches and makes the venv again from `uv.lock` |
+| `project_reset SCOPE [--dry-run]` | S1 | clears the caches and makes the venv again from `uv.lock` |
 | `build SCOPE` | S1 | `uv build` into `dist/` |
 | `command SCOPE ARGV...` | S2 | main's escape hatch: one program in the project's folder, recorded |
 | `open SCOPE` | S0 | opens the project in VS Code |
@@ -905,8 +905,10 @@ project's git config names.
 
 **`project_reset`** removes `.venv`, `.pytest_cache`, `.ruff_cache` and every
 `__pycache__` (a link named as one is removed as itself, never followed), then runs toft's
-own sync, which makes the venv from `uv.lock`. A cache a program holds (VS Code's Python on
-the venv) stops it with `RESET_BLOCKED`, before the sync. **`build`** runs
+own sync, which makes the venv from `uv.lock`; `--dry-run` lists them and removes nothing. A
+cache it can't remove stops it with `RESET_BLOCKED`, before the sync, saying why (a file
+still open, as VS Code's Python on the venv holds one; a file it may not delete) and how to
+free it. **`build`** runs
 `uv build ROOT --out-dir ROOT/dist --offline --no-build-isolation` on the project's venv
 during toft's sync, while the build backends are in it: the project's own code builds
 without main's index variables. Its report lists the files it wrote. A project with no
@@ -1056,7 +1058,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `NOT_AVAILABLE` | A task asks for secrets in a session without the vault. |
 | `SECRET_ENV_INVALID` | The vault answered with a variable outside the project's prefixes (a bug); nothing ran. |
 | `DEBUG_PORT_BUSY` | Something holds the port `debug` waits on (another debug run?), checked before it starts and read from debugpy's output after; wait on another with `--port`. |
-| `RESET_BLOCKED` | `project_reset` could not remove a cache a program holds (VS Code's Python on the venv?); nothing was synced. |
+| `RESET_BLOCKED` | `project_reset` could not remove a cache (a program holds a file in it, or toft may not delete one); the message says which, nothing was synced. |
 | `BUILD_SETTING_MISSING` | `build` of a project with no `[build-system]`; `project_update` adds it. |
 | `COMMAND_NOT_FOUND`, `COMMAND_REFUSED` | `command` was given a program not on the run's PATH or in the project, or a path out of the project. |
 | `COMMAND_FAILED` | The program `command` ran exited with an error; its output is above. |

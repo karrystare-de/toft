@@ -446,7 +446,7 @@ def test_reset_clears_the_caches_and_rebuilds_the_venv(d, project, fake):
         put(project / cache / "kept.bin")
     keep = [put(project / "src/p/mod.py"), put(project / "notes/__pycache__.txt")]
     report = ok(d.dispatch("storage.project_reset", scope="p"))
-    assert report == {"scope": "p", "removed": sorted(caches), "exit_code": 0}
+    assert report == {"scope": "p", "dry_run": False, "removed": sorted(caches), "exit_code": 0}
     assert not any((project / cache).exists() for cache in caches)
     assert all(path.is_file() for path in keep) and (project / ".git").is_dir()
     assert fake.argvs == uv_sync(project)  # the venv again, from uv.lock
@@ -463,17 +463,43 @@ def test_reset_removes_a_link_named_as_a_cache_and_never_what_it_leads_to(
     assert not os.path.lexists(project / "src/p/__pycache__") and target.is_file()
 
 
-def test_a_cache_a_program_holds_stops_the_reset_with_how_to_free_it(d, project, fake, monkeypatch):
+def test_reset_dry_run_lists_the_caches_and_removes_nothing(d, project, fake):
+    synced(project)
+    put(project / "src/p/__pycache__/m.pyc")
+    before = sorted(p.relative_to(project).as_posix() for p in project.rglob("*"))
+    report = ok(d.dispatch("storage.project_reset", scope="p", dry_run=True))
+    assert report == {"scope": "p", "dry_run": True, "removed": [".venv", "src/p/__pycache__"]}
+    assert sorted(p.relative_to(project).as_posix() for p in project.rglob("*")) == before
+    assert not fake.calls
+
+
+def held_open(holder, name, *args):
+    error = PermissionError(13, "The process cannot access the file", name)
+    error.winerror = 32  # what Windows says of a file another program holds open
+    raise error
+
+
+def denied(holder, name, *args):
+    raise PermissionError(13, "Access is denied", str(holder.os_path_to_read()) + "/" + name)
+
+
+@pytest.mark.parametrize(
+    ("remove", "why", "fix"),
+    [
+        (held_open, "a file in it is still open", "close it"),
+        (denied, "toft may not delete a file in it", "permissions"),
+    ],
+)
+def test_a_cache_toft_cannot_remove_stops_the_reset_saying_why(
+    d, project, fake, monkeypatch, remove, why, fix
+):
     from toft.storage import tree
 
     synced(project)
-
-    def held(holder, name, *args):
-        raise PermissionError(13, "The process cannot access the file", name)
-
-    monkeypatch.setattr(tree, "remove_tree", held)
+    monkeypatch.setattr(tree, "remove_tree", remove)
     e = err(d.dispatch("storage.project_reset", scope="p"), "RESET_BLOCKED")
-    assert ".venv" in e.message and "toft storage project_reset p" in e.hint
+    assert ".venv" in e.message and why in e.message and fix in e.hint
+    assert str(project) not in e.message and "toft storage project_reset p" in e.hint
     assert not fake.calls  # no sync over a venv half removed
 
 
@@ -482,7 +508,12 @@ def test_a_failed_sync_after_a_reset_is_reported_with_its_exit_code(d, project, 
     fake.exits["sync"] = 2
     result = d.dispatch("storage.project_reset", scope="p")
     err(result, "SYNC_FAILED")
-    assert result.report == {"scope": "p", "removed": [".ruff_cache"], "exit_code": 2}
+    assert result.report == {
+        "scope": "p",
+        "dry_run": False,
+        "removed": [".ruff_cache"],
+        "exit_code": 2,
+    }
 
 
 def built(*names: str):
@@ -495,8 +526,14 @@ def built(*names: str):
     return build
 
 
+@pytest.fixture
+def syncs(project, fake) -> None:
+    """toft's own sync makes the venv, as uv's does: build runs on its Python."""
+    fake.does["sync"] = lambda call: venv_python(project)
+
+
 def test_build_puts_the_distributions_in_dist_offline_without_the_index_variables(
-    d, project, fake, monkeypatch
+    d, project, fake, syncs, monkeypatch
 ):
     monkeypatch.setenv("UV_INDEX_URL", "https://tok:1ndex-S3cret@mirror.example/simple")
     put(project / "dist/old-0.0.1.tar.gz")
@@ -516,7 +553,7 @@ def test_build_puts_the_distributions_in_dist_offline_without_the_index_variable
     assert "UV_INDEX_URL" not in call.env  # the project's own code runs in a build
 
 
-def test_building_again_lists_what_it_wrote_over(d, project, fake):
+def test_building_again_lists_what_it_wrote_over(d, project, fake, syncs):
     fake.does["build"] = built("p-0.1.0.tar.gz")
     ok(d.dispatch("storage.build", scope="p"))
     assert ok(d.dispatch("storage.build", scope="p"))["built"] == ["dist/p-0.1.0.tar.gz"]
@@ -533,7 +570,7 @@ def test_build_needs_the_build_setting(d, project, fake):
     assert not fake.calls
 
 
-def test_a_failed_build_is_reported_with_its_exit_code(d, project, fake):
+def test_a_failed_build_is_reported_with_its_exit_code(d, project, fake, syncs):
     fake.exits["build"] = 1
     fake.says["build"] = ["error: hatchling could not find the package"]
     result = d.dispatch("storage.build", scope="p")
@@ -883,7 +920,9 @@ def cli(capsys, monkeypatch, made, create, uv, spawned, code):
         assert main(["storage", "create", "p", "--kind", "project"]) == 0
         assert main(["storage", "create", "f"]) == 0
 
-    free_project_port(made.copy("acme-p-f", make))
+    home = made.copy("acme-p-f", make)
+    free_project_port(home)
+    venv_python(home / "tenants/acme/files/p")  # as a sync made it: build runs on it
     capsys.readouterr()
 
     def call(*argv: str) -> tuple[int, str, str]:
