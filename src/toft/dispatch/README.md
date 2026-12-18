@@ -586,9 +586,14 @@ carries the effects and child runs.
 
 **Secrets stay in the runtime.** The planner marks the answer of a profile's secret
 (`vault.secret`) as one (`Answer.secret`). When a job reads it, its stand-in marks each of
-its texts (`mark_secret`), as the vault does in main, so the child runs, the errors, the
-warnings and the outcome's report are scrubbed before the envelope is built: no part of the
-envelope holds the secret. Main scrubs what it records again with the call's own secrets.
+its texts (`mark_secret`), as the vault does in main. Before `TicketRun` returns the
+envelope it scrubs every text the job made in it of the secrets the call met
+(`Dispatcher.ticket_secrets`: its secret params, the secret answers it read, what its
+handlers marked): the outcome's report, keys included, its metrics' names, every warning's
+and error's code, message and hint, the child runs' params and results, and the effects'
+params. A code stays a code (`SAID_REDACTED`), and a scrubbed effect no longer matches its
+grant, so main refuses it rather than receive the secret. No part of the envelope holds the
+secret. Main scrubs what it records again with the call's own secrets.
 
 Back in main, `apply_result(context, ticket, result)` takes the envelope against the ticket
 main planned, and trusts nothing else:

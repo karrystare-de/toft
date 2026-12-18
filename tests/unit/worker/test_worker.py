@@ -32,7 +32,7 @@ from toft.worker import __main__ as worker_main
 FIXTURES = Path(__file__).parent / "fixtures"
 PLUGINS = FIXTURES / "plugins"
 WAIT_S = 120
-SECRET = "TICKET-SECRET-9c4e"
+SECRET = "TICKET_SECRET_9C4E"  # fits in an error code, as a plugin may put it there
 CRASH_HINT = "toft runtimes doctor NAME, then toft runtimes reset NAME"
 KEEP = Call("probe", "probe.keep", {"name": "kept"})  # the write probe.table defers
 
@@ -402,27 +402,50 @@ def test_a_clean_environment_has_no_toft_variable(worker, make_ticket):
 
 @pytest.mark.parametrize(
     ("operation", "code"),
-    [("probe.leak", None), ("probe.leak_error", "LEAKED"), ("probe.leak_bug", "UNEXPECTED_ERROR")],
+    [
+        ("probe.leak", None),
+        ("probe.leak_error", "LEAKED_REDACTED"),
+        ("probe.leak_bug", "UNEXPECTED_ERROR"),
+    ],
 )
 def test_no_secret_of_the_ticket_is_written_anywhere(
     start_worker, make_ticket, tmp_path, operation, code
 ):
-    """The job reads a secret answer and puts it in its report, a warning, an error or a
-    bug's message: none of it leaves the worker (stdout, stderr, the value file) or lands in
-    a file under TOFT_HOME or the test's temp folder."""
+    """The job reads a secret answer and puts it everywhere it can: a report's value and
+    key, a metric's name, a warning's or an error's code, message and hint, a child run, a
+    deferred write's params, a bug's message. None of it leaves the worker (stdout, stderr,
+    the value file) or lands in a file under TOFT_HOME or the test's temp folder."""
     w = start_worker(args=("-m", "toft.worker", "--debug"))
-    write_frame(w.process.stdin, "ticket", make_ticket(operation, {}, answers=(LEAK,)).to_bytes())
+    ticket = make_ticket(
+        operation,
+        {},
+        answers=(LEAK,),
+        children=(Call("probe", "probe.leak_child", {}),),
+        deferred=(DeferredGrant(Call("probe", "probe.keep", {"name": SECRET})),),
+    )
+    write_frame(w.process.stdin, "ticket", ticket.to_bytes())
     w.process.stdin.close()
     sent = w.process.stdout.read()  # every byte the worker wrote on its stdout
     assert w.process.wait(timeout=WAIT_S) == 0
     assert SECRET.encode() not in sent
     kind, payload = read_frame(io.BytesIO(sent))
-    outcome = RuntimeResult.from_bytes(payload).outcome
+    result = RuntimeResult.from_bytes(payload)
+    outcome = result.outcome
     assert kind == "result"
-    if code is None:  # it ran, and what it said of the secret is redacted
+    if code is None:  # it ran, and every text it made of the secret is redacted
         assert outcome.status is Status.SUCCESS, outcome.errors
-        assert outcome.report["said"] == "the secret is <redacted>"
-        assert outcome.warnings[0].message == "the secret is <redacted>"
+        assert dict(outcome.report) == {
+            "said": "the secret is <redacted>",
+            "<redacted>": "as a key",
+        }
+        assert dict(outcome.metrics) == {"<redacted>": 1}
+        (said,) = outcome.warnings
+        assert (said.code, said.message) == ("SAID_REDACTED", "the secret is <redacted>")
+        (child,) = result.child_runs
+        assert child["operation"] == "probe.leak_child"
+        assert child["result"]["metrics"] == {"<redacted>": 1}
+        assert child["result"]["warnings"][0]["code"] == "SAW_REDACTED"
+        assert [e.call.params for e in result.effects] == [{"name": "<redacted>"}]
     else:
         assert outcome.errors[0].code == code
     w.close()  # flush and release the stderr file, so it is checked too

@@ -243,6 +243,7 @@ class Dispatcher:
         # frame of its own, and takes its module's latest
         self._calls: dict[str, list[_Frame]] = {}
         self._closed = False
+        self._ticket_capture: Capture | None = None  # in a runtime: its secrets (see below)
 
     # -- registering ------------------------------------------------------------------
 
@@ -465,14 +466,14 @@ class Dispatcher:
         recorded = outer.recorded if outer else ()
         capture = outer.capture if outer else None
         if ticket_call:  # what the runtime learns is secret, no result it sends back holds
-            capture = Capture(self._store.max_log_bytes)
+            capture = self._ticket_capture = Capture(self._store.max_log_bytes)
         if not cls.recorded or ticket_call:
             frame = _Frame((*runs, run_id), recorded, capture, started=outer and outer.started)
             if capture is not None:
                 capture.add_secrets(secret_values(params))
             with self._in(cls.module, frame):
                 result = self._outcome(cls, request)
-            return _scrubbed(result, capture.secrets) if ticket_call and capture else result
+            return result
         # the outermost recorded run keeps the call's log; each run adds its secrets to it
         call = Capture(self._store.max_log_bytes) if capture is None else capture
         call.add_secrets(secret_values(params))
@@ -902,6 +903,13 @@ class Dispatcher:
             failed = self._record("finished", lambda: self._store.finished(result, log=log))
         return failed
 
+    def ticket_secrets(self) -> frozenset[str]:
+        """Inside a runtime, every secret the ticket's own call has met: its secret params,
+        the secret answers it read, what its handlers marked. `TicketRun` scrubs them from
+        everything it sends back to main. None before the call."""
+        capture = self._ticket_capture
+        return frozenset() if capture is None else capture.secrets
+
     # -- shutdown ---------------------------------------------------------------------
 
     def close(self) -> list[Issue]:
@@ -1177,18 +1185,6 @@ def _plain(value: Any, scrub: Callable[[str], str] | None = None) -> Any:
     if isinstance(value, list | tuple):
         return [_plain(v, scrub) for v in value]
     return value
-
-
-def _scrubbed(result: ExecutionResult, secrets: Collection[str]) -> ExecutionResult:
-    """`result` with every text of its report, warnings and errors scrubbed of `secrets`:
-    a runtime's own call, before its result leaves the runtime."""
-    report = _plain(result.report, Scrubber(secrets).scrub)
-    return dataclasses.replace(
-        result,
-        report=report,
-        warnings=tuple(_redacted(w, secrets) for w in result.warnings),
-        errors=tuple(_redacted(e, secrets) for e in result.errors),
-    )
 
 
 def _now() -> datetime:

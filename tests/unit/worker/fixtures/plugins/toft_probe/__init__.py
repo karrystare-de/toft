@@ -118,19 +118,34 @@ class Inner(_Runtime):
 
 
 class Leak(_Runtime):
-    """Read a secret, then put it everywhere a result has room for it."""
+    """Run a child that leaks, read a secret, then put it everywhere a result has room for
+    it: a report's value and key, a metric's name, a warning's code, message and hint, and a
+    deferred write's params."""
 
     name = "probe.leak"
 
     def on_handle(self, request: Request) -> Outcome:
         import pyarrow as pa
 
+        self.context.dispatch("probe.leak_child")
         secret = self.context.dispatch("probe.secret").report["secret"]
+        self.context.dispatch("probe.keep", name=secret)
         return Outcome(
-            report={"said": f"the secret is {secret}"},
-            warnings=(Issue("SAID", f"the secret is {secret}", f"hint {secret}"),),
+            report={"said": f"the secret is {secret}", secret: "as a key"},
+            metrics={secret: 1},
+            warnings=(Issue(f"SAID_{secret}", f"the secret is {secret}", f"hint {secret}"),),
             value=pa.table({"length": [len(secret)]}),
         )
+
+
+class LeakChild(_Runtime):
+    """Read a secret, then put it in a metric's name and a warning's code."""
+
+    name = "probe.leak_child"
+
+    def on_handle(self, request: Request) -> Outcome:
+        secret = self.context.dispatch("probe.secret").report["secret"]
+        return Outcome(metrics={secret: 1}, warnings=(Issue(f"SAW_{secret}", "saw it"),))
 
 
 class LeakError(_Runtime):
@@ -141,7 +156,7 @@ class LeakError(_Runtime):
     def on_handle(self, request: Request) -> Outcome:
         secret = self.context.dispatch("probe.secret").report["secret"]
         raise HandlerError(
-            ErrorCategory.EXTERNAL, "LEAKED", f"failed with {secret}", f"hint {secret}"
+            ErrorCategory.EXTERNAL, f"LEAKED_{secret}", f"failed with {secret}", f"hint {secret}"
         )
 
 
@@ -248,7 +263,7 @@ MODULE = ModuleSpec(
     "probe",
     ModuleConfig,
     (
-        *(Table, NotArrow, Big, Count, When, Inner, Leak, LeakError, LeakBug),
+        *(Table, NotArrow, Big, Count, When, Inner, Leak, LeakChild, LeakError, LeakBug),
         *(Exit, ExitSaying, Escape, Noisy, Keep, Secret),
     ),
 )
