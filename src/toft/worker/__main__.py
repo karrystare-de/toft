@@ -1,0 +1,470 @@
+"""`python -m toft.worker`: run one ticket in this runtime and send its result back.
+
+1. Take the protocol's own copies of stdin and stdout, then point file descriptor 0 at the
+   null device and descriptor 1 at stderr (`sys.stdout` too). A plugin, a driver or a child
+   process that prints or reads cannot touch the channel; what it prints reaches the
+   owner's terminal on stderr, which main copies to its own.
+2. Read exactly one ticket frame, then close stdin.
+3. Check the ticket's schema version (`TICKET_VERSION`) and that this runtime has main's toft
+   and plugin versions (`RUNTIME_STALE`).
+4. Register the modules the ticket names (its operation, children, answers and deferred
+   writes): managing modules from `toft.modules.MANAGING`, a plugin by importing
+   `toft_<name>` and reading its `MODULE` (a runtime has only the plugins its features
+   install). A module that is neither is `PLUGIN_NOT_INSTALLED`; a plugin that does not
+   import, or whose `MODULE` is not its spec, is `PLUGIN_BROKEN`.
+5. Run the ticket with `TicketRun`, write its value into the ticket's temp scope as an Arrow
+   IPC file (`toft.dispatch.values`), send the result frame and exit 0. A result over the
+   frame limit goes back failed with `FRAME_TOO_LARGE`, keeping what main must still do:
+   the call's effects (`result_payload`).
+
+A ticket that is refused still gets a failed result, so main learns why. Only a stream that
+never carries a whole ticket (or a ticket id) ends without one: exit 2, and the reason on
+stderr. The ticket is never written anywhere: it lives in this process's memory only.
+
+`serve(channel_in, channel_out)` is steps 2 to 5 over any pair of streams; `main` sets up the
+process first. stderr is UTF-8. `--debug` prints where a bug happened, file and line only
+(main passes it when it runs with TOFT_DEBUG=1: the worker starts with a clean set of
+variables, with no TOFT_* among them). `--doctor` reports what imports here instead
+(`storage.env_doctor` runs it).
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import importlib
+import io
+import json
+import os
+import platform
+import re
+import sys
+from collections.abc import Iterator, Sequence
+from importlib import metadata
+from typing import IO, Any
+
+from toft.contracts import ExecutionResult, Issue, RuntimeResult, Status, Ticket
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.packages import normal
+from toft.dispatch import ModuleSpec
+from toft.dispatch._ticketrun import TicketRun
+from toft.dispatch.channel import (
+    doctor_hint,
+    read_frame,
+    result_payload,
+    runtime_name,
+    write_frame,
+)
+from toft.dispatch.debug import debug_on, where_it_happened
+from toft.dispatch.dispatcher import unexpected_error
+from toft.dispatch.values import read_value, ticket_temp, write_value
+
+EXIT_OK = 0
+EXIT_NOT_SENT = 1  # no result was sent (main is gone, or something escaped): RUNTIME_CRASHED
+EXIT_NO_TICKET = 2  # no whole ticket arrived, so there is nobody to answer
+TOFT = "toft"
+_REQUIREMENT = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)")  # a requirement's name
+_EXTRA = re.compile(r"\bextra\s*==")  # its marker names an extra
+NO_MODULE_SPEC = "NO_MODULE_SPEC"  # in --doctor's `failed`: a plugin whose MODULE is no spec
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    _utf8_stderr()
+    if args.debug:
+        debug_on()
+    if args.doctor:
+        return _doctor(_take_stdout())
+    channel_in, channel_out = _take_std_streams()
+    return serve(channel_in, channel_out)
+
+
+def serve(channel_in: IO[bytes], channel_out: IO[bytes]) -> int:
+    """Answer the one ticket that arrives on `channel_in` on `channel_out` (the worker loop,
+    without the process set-up); the exit code."""
+    try:
+        raw = _read_ticket(channel_in)
+    except EOFError:
+        _say("NO_TICKET", "no whole ticket arrived on stdin", _START_HINT)
+        return EXIT_NO_TICKET
+    except HandlerError as exc:
+        _say(exc.code, exc.message, exc.hint)
+        return EXIT_NO_TICKET
+    channel_in.close()  # one ticket per worker: nothing more is read
+    result = _answer(raw)
+    if result is None:
+        return EXIT_NO_TICKET
+    try:
+        write_frame(channel_out, "result", result_payload(result))
+        channel_out.close()
+    except OSError:  # main is gone: nobody is left to answer
+        return EXIT_NOT_SENT
+    return EXIT_OK
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python -m toft.worker",
+        description="Run one toft ticket, read from stdin; the result goes to stdout. "
+        "Main starts this inside a runtime: run it by hand only with --doctor.",
+    )
+    parser.add_argument(
+        "--doctor",
+        action="store_true",
+        help="import toft, every installed plugin and the packages they need, print their "
+        "versions as JSON, and exit 1 if one fails to import",
+    )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="print where a bug happened (file and line, never its message) on stderr; main "
+        "passes it when it runs with TOFT_DEBUG=1",
+    )
+    return parser
+
+
+def _utf8_stderr() -> None:
+    """stderr in UTF-8 whatever the console's code page: main decodes what it copies as
+    UTF-8 (a character that cannot be encoded is escaped, never an error)."""
+    if isinstance(sys.stderr, io.TextIOWrapper):
+        sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
+
+
+# -- the channel ----------------------------------------------------------------------------
+
+_START_HINT = (
+    "The worker runs a ticket main sends it; start it through toft (a runtime call), or run "
+    "python -m toft.worker --doctor to doctor this runtime."
+)
+
+
+def _take_std_streams() -> tuple[IO[bytes], IO[bytes]]:
+    """The channel's own stdin and stdout. Afterwards descriptor 0 reads the null device and
+    descriptor 1 writes to stderr, for this process and the processes it starts."""
+    channel_in = os.fdopen(_binary(os.dup(0)), "rb")
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, 0)
+    os.close(null)
+    return channel_in, _take_stdout()
+
+
+def _take_stdout() -> IO[bytes]:
+    """A copy of stdout that only toft writes to. Afterwards descriptor 1 and `sys.stdout`
+    write to stderr, so what a plugin, a driver or a child process prints ends up there."""
+    sys.stdout.flush()
+    saved = os.fdopen(_binary(os.dup(1)), "wb")
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
+    return saved
+
+
+def _binary(fd: int) -> int:
+    if sys.platform == "win32":  # no newline translation on the channel's descriptors
+        import msvcrt
+
+        msvcrt.setmode(fd, os.O_BINARY)
+    return fd
+
+
+def _read_ticket(channel_in: IO[bytes]) -> bytes:
+    kind, payload = read_frame(channel_in)
+    if kind != "ticket":
+        raise HandlerError(
+            ErrorCategory.INTERNAL,
+            "NO_TICKET",
+            f"the worker's first frame is a {kind}, not a ticket",
+            _START_HINT,
+        )
+    return payload
+
+
+def _say(code: str, message: str, hint: str | None) -> None:
+    """A reason on stderr, for an exit without a result (never the ticket's contents)."""
+    print(f"toft worker: {code}: {message}", file=sys.stderr, flush=True)
+    if hint:
+        print(f"  hint: {hint}", file=sys.stderr, flush=True)
+
+
+# -- one ticket ----------------------------------------------------------------------------
+
+
+def _answer(raw: bytes) -> RuntimeResult | None:
+    """The result for the ticket in `raw`: its run's, or a failed one saying why it was
+    refused. None when `raw` names no ticket to answer."""
+    try:
+        return _run(Ticket.from_bytes(raw))
+    except HandlerError as exc:
+        issue = Issue.from_error(exc)
+    except SystemExit:  # a plugin ended the process: main sees RUNTIME_CRASHED (the design)
+        raise
+    except BaseException as exc:  # a bug, or a BaseException: its type only (no secrets)
+        operation = _field(raw, "operation") or "the worker"
+        issue = unexpected_error(_field(raw, "run_id"), operation, exc)
+    return _refusal(raw, issue)
+
+
+def _run(ticket: Ticket) -> RuntimeResult:
+    _check_versions(ticket)
+    specs = _specs(ticket)
+    temp = ticket_temp(ticket)
+    value_in = None if ticket.value_in is None else read_value(temp, ticket.value_in)
+    run = TicketRun(ticket, specs, value_in)
+    try:
+        result = run.result()
+    except SystemExit:
+        raise
+    except BaseException as exc:  # not an Exception, so nothing caught it: effects still go
+        return run.escaped(exc)
+    if run.value is None:
+        return result
+    try:
+        name = write_value(run.value, temp)
+    except HandlerError as exc:  # the call ran: its effects and child runs still go back
+        return _failed(result, Issue.from_error(exc))
+    return dataclasses.replace(result, value_file=name)
+
+
+def _failed(result: RuntimeResult, issue: Issue) -> RuntimeResult:
+    """The result with its call failed by `issue` (its value could not be sent back); its
+    report, effects and child runs still go back, so main applies and records them."""
+    outcome = result.outcome
+    failed = dataclasses.replace(outcome, status=Status.FAILED, errors=(*outcome.errors, issue))
+    return dataclasses.replace(result, outcome=failed)
+
+
+def _check_versions(ticket: Ticket) -> None:
+    mine = metadata.version(TOFT)
+    if ticket.toft_version != mine:
+        raise _stale(ticket, f"this runtime has toft {mine}, and main runs {ticket.toft_version}")
+    for name, wanted in sorted(ticket.plugin_versions.items()):
+        try:
+            have = metadata.version(f"toft-{name}")
+        except metadata.PackageNotFoundError:
+            continue  # not here at all: `_spec` says PLUGIN_NOT_INSTALLED, fixed by an install
+        if have != wanted:
+            raise _stale(ticket, f"this runtime has toft-{name} {have}, and main runs {wanted}")
+
+
+def _stale(ticket: Ticket, message: str) -> HandlerError:
+    name = runtime_name(ticket.runtime)
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "RUNTIME_STALE",
+        message,
+        "Main syncs a stale runtime before it uses it. If this repeats, rebuild it: "
+        f"toft runtimes reset {name}",
+    )
+
+
+def _specs(ticket: Ticket) -> tuple[ModuleSpec, ...]:
+    """The specs of every module the ticket names, each once."""
+    operations = [
+        ticket.operation,
+        *(c.operation for c in ticket.children),
+        *(a.call.operation for a in ticket.answers),
+        *(d.call.operation for d in ticket.deferred),
+    ]
+    names = dict.fromkeys(op.split(".")[0] for op in operations)
+    return tuple(_spec(name, ticket) for name in names)
+
+
+def _spec(name: str, ticket: Ticket) -> ModuleSpec:
+    """A managing module's spec, or a plugin's `MODULE` from `toft_<name>`."""
+    from toft.modules import MANAGING
+
+    for spec in MANAGING:
+        if spec.name == name:
+            return spec
+    package = f"toft_{name}"
+    if not name.isidentifier():
+        raise _not_installed(name, ticket)
+    try:
+        module = importlib.import_module(package)
+    except ModuleNotFoundError as exc:
+        if exc.name != package:  # the plugin is there, but something it imports is not
+            raise _broken(name, ticket, _failure(exc)) from None
+        raise _not_installed(name, ticket) from None
+    except BaseException as exc:  # its import failed, exited or was interrupted: the type only
+        raise _broken(name, ticket, _failure(exc)) from None
+    spec = getattr(module, "MODULE", None)
+    if not isinstance(spec, ModuleSpec) or spec.name != name:
+        raise _broken(name, ticket, f"its MODULE is not the {name!r} module")
+    return spec
+
+
+def _not_installed(name: str, ticket: Ticket) -> HandlerError:
+    runtime = runtime_name(ticket.runtime)
+    return HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "PLUGIN_NOT_INSTALLED",
+        f"the module {name!r} is not in this runtime: no toft module and no plugin toft-{name}",
+        f"Install the plugin into the runtime: toft runtimes install {runtime} {name}. "
+        f"If it is installed, rebuild the runtime: toft runtimes reset {runtime}",
+    )
+
+
+def _broken(name: str, ticket: Ticket, why: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.INTERNAL,
+        "PLUGIN_BROKEN",
+        f"the plugin toft-{name} does not load in this runtime ({why})",
+        doctor_hint(ticket.runtime),
+    )
+
+
+def _refusal(raw: bytes, issue: Issue) -> RuntimeResult | None:
+    """A failed result for a ticket that did not run; None if `raw` names no ticket."""
+    ticket_id = _field(raw, "ticket_id")
+    if not ticket_id:
+        _say(issue.code, issue.message, issue.hint)
+        return None
+    refused = ExecutionResult.failed(_field(raw, "run_id"), _field(raw, "operation"), issue)
+    return RuntimeResult(ticket_id=ticket_id, outcome=refused)
+
+
+def _field(raw: bytes, key: str) -> str:
+    """A text field of the ticket's JSON, read without trusting the rest ("" if missing)."""
+    try:
+        value = json.loads(raw.decode("utf-8")).get(key)
+    except (UnicodeDecodeError, ValueError, AttributeError, RecursionError):
+        return ""
+    return value if isinstance(value, str) else ""
+
+
+# -- --doctor ------------------------------------------------------------------------------
+
+
+def _doctor(out: IO[bytes]) -> int:
+    """Write the doctor's report (`_doctor_report`) as one JSON object to `out`, the saved
+    stdout (what an import prints goes to stderr). Exit 1 if anything fails to import."""
+    report = _doctor_report()
+    out.write(json.dumps(report, indent=2, sort_keys=True).encode("utf-8") + b"\n")
+    out.close()
+    return 1 if report["failed"] else 0
+
+
+def _doctor_report() -> dict[str, Any]:
+    """toft's and Python's versions, then `_imports_here`."""
+    packages, failed = _imports_here()
+    return {
+        "toft": metadata.version(TOFT),
+        "python": platform.python_version(),
+        "packages": packages,
+        "failed": failed,
+    }
+
+
+def _imports_here() -> tuple[dict[str, str], dict[str, str]]:
+    """Import toft, every plugin, and the installed packages they need (a plugin's extras:
+    the features installed here; toft's base only: a runtime installs it without extras).
+    The versions of all of them, and what failed to import: its name to the error's type."""
+    packages: dict[str, str] = {}
+    failed: dict[str, str] = {}
+    imports = _import_names()
+    for dist in _toft_distributions():
+        name = normal(dist.metadata["Name"])
+        packages[name] = dist.version
+        if name != TOFT and (failure := _plugin_failure(name)) is not None:
+            failed[name] = failure
+        for needed, have in _installed_requirements(dist, name):
+            packages[needed] = have
+            for top in imports.get(needed, [needed.replace("-", "_")]):
+                if (failure := _import_failure(top)) is not None:
+                    failed[needed] = failure
+    return packages, failed
+
+
+def _installed_requirements(dist: metadata.Distribution, name: str) -> Iterator[tuple[str, str]]:
+    """The packages `dist` needs that are installed here, with their versions (toft's own
+    extras left out)."""
+    for requirement in dist.requires or ():
+        needed, for_extra = _requirement(requirement)
+        if needed == TOFT or (name == TOFT and for_extra):
+            continue
+        try:
+            yield needed, metadata.version(needed)
+        except metadata.PackageNotFoundError:
+            continue  # a feature not installed in this runtime
+
+
+def _toft_distributions() -> Iterator[metadata.Distribution]:
+    """toft, and every installed plugin: a `toft-<name>` distribution that needs toft."""
+    seen: set[str] = set()
+    for dist in metadata.distributions():
+        name = normal(dist.metadata["Name"] or "")
+        if name in seen:
+            continue
+        needs_toft = any(_requirement(r)[0] == TOFT for r in dist.requires or ())
+        if name == TOFT or (name.startswith(f"{TOFT}-") and needs_toft):
+            seen.add(name)
+            yield dist
+
+
+def _plugin_failure(name: str) -> str | None:
+    """What fails when the plugin `name` is imported (`_failure`), or `NO_MODULE_SPEC` when
+    it gives no `ModuleSpec` as its `MODULE`; None when it loads."""
+    package = "toft_" + name.removeprefix(f"{TOFT}-").replace("-", "_")
+    failure = _import_failure(package)
+    if failure is None and not isinstance(
+        getattr(sys.modules[package], "MODULE", None), ModuleSpec
+    ):
+        return NO_MODULE_SPEC
+    return failure
+
+
+def _import_failure(top: str) -> str | None:
+    """What fails when `top` is imported (`_failure`), or None. Whatever the import raises,
+    a `sys.exit` or a KeyboardInterrupt included, is reported, never raised: the doctor
+    checks them all."""
+    try:
+        importlib.import_module(top)
+    except BaseException as exc:
+        return _failure(exc)
+    return None
+
+
+def _failure(exc: BaseException) -> str:
+    """How a failed import is named: the error's type, never its message. A missing module
+    adds the name of what to install (`ModuleNotFoundError: duckdb`)."""
+    if isinstance(exc, ModuleNotFoundError) and exc.name:
+        return f"{type(exc).__name__}: {exc.name}"
+    return type(exc).__name__
+
+
+def _import_names() -> dict[str, list[str]]:
+    """Normalized distribution name -> the top-level names to import for it: the one that
+    matches the distribution's name when there is one (duckdb's wheel also ships
+    `adbc_driver_duckdb`, which needs a package duckdb does not require), else all it installs."""
+    found: dict[str, list[str]] = {}
+    for top, dists in metadata.packages_distributions().items():
+        for dist in dists:
+            found.setdefault(normal(dist), []).append(top)
+    return {
+        dist: [top for top in tops if normal(top) == dist] or tops for dist, tops in found.items()
+    }
+
+
+def _requirement(text: str) -> tuple[str, bool]:
+    """A requirement's normalized name, and whether it belongs to an extra."""
+    match = _REQUIREMENT.match(text)
+    return (normal(match.group(1)) if match else "", _EXTRA.search(text) is not None)
+
+
+def _guarded() -> int:
+    """`main`, with nothing escaping it but an exit code. A `sys.exit` with a number keeps
+    it. Anything else that escapes (a `sys.exit` with a message, an error setting up the
+    channel) prints its type and where it happened, never its message (it can hold a
+    secret), and exits 1: main sees RUNTIME_CRASHED."""
+    try:
+        return main()
+    except SystemExit as exc:
+        if exc.code is None or isinstance(exc.code, int):
+            raise
+        print(where_it_happened(exc, "the worker"), file=sys.stderr, flush=True)
+    except BaseException as exc:
+        print(where_it_happened(exc, "the worker"), file=sys.stderr, flush=True)
+    return EXIT_NOT_SENT
+
+
+if __name__ == "__main__":
+    sys.exit(_guarded())
