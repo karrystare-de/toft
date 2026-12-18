@@ -610,7 +610,10 @@ toft code a module or plugin may import.
   - **`ScopedPath` stays in main.** It is not a contract type: a ticket still carries the real
     paths storage resolved, as today, so no contract changes. `FileSource` and `FileTarget`
     keep their `scope`, `dir` and `name` params; what changes is that storage returns a
-    `ScopedPath` and handlers stop building paths from answers.
+    `ScopedPath` and handlers stop building paths from answers. The one exception *(settled
+    in ticket 22's review)*: the runtime's side of the temp scope storage made for a ticket is
+    scoped in `toft.dispatch.values.ticket_temp`, since a runtime has no storage to ask, and
+    nowhere else; `scripts/architecture.py` refuses any other `ScopedPath(` outside storage.
 
 ### `toft.contracts`
 
@@ -1589,7 +1592,7 @@ exception: storage itself may call `env_download`, as the child run its own `env
 | `storage.env_add(scope, features=(), packages=(), expires_after_days=None)` / `env_remove(scope, features=(), packages=())` | `uv add` / `uv remove` offline (`--no-index --find-links <store>/wheels`). It fetches what's missing first through `env_download`, as a child call. A plugin is one requirement with all its extras, as uv merges them; removing some of its extras rewrites the project and syncs, and so does removing anything from a stale runtime (see "Stale runtimes"), since `uv remove` would keep the old checkout's project. `env_add` with nothing new builds a runtime whose venv is gone (a reset that failed mid-sync). `expires_after_days` sets the expiry (1 or more days), `0` clears it and `None` (the default) keeps it; a negative one is `INVALID_PARAMS`. A package is a plain requirement: a path, a URL or an option (a token starting with `-`) is `INVALID_PARAMS`. |
 | `storage.env_sync(scope)` | `uv sync` offline from the store. |
 | `storage.env_reset(scope, dry_run=False)` | Checks `runtime.toml` and fetches what it needs first, then deletes `.venv`, `pyproject.toml` and `uv.lock` and rebuilds from `runtime.toml`. A failed check or fetch deletes nothing. A file it can't delete leaves the runtime half-deleted until a reset succeeds: a busy one (`RESOURCE_BUSY`) says to close the session using the runtime, then reset it again; anything else is `RESET_FAILED`. |
-| `storage.env_doctor(scope)` | The worker's own doctor run in that runtime. Every installed feature's drivers import, and the versions match main. It reports what is stale (see "Stale runtimes") with a `RUNTIME_STALE` warning. A Python whose path is too long to start is `PATH_TOO_LONG`. |
+| `storage.env_doctor(scope)` | The worker's own doctor run in that runtime. Every installed feature's drivers import, and the versions match main. A doctor whose stdout is not exactly one JSON object (an import called `os._exit`) has failed, whatever its exit code. It reports what is stale (see "Stale runtimes") with a `RUNTIME_STALE` warning. A Python whose path is too long to start is `PATH_TOO_LONG`. |
 | `storage.env_status(scope)` | What `runtimes show` reads, from the runtime's files alone (no process starts): `runtime.toml`'s definition, whether the venv is built, what makes it stale (`envdef.drift`), the versions its `uv.lock` installs (without the runtime's own project), `not_pinned`: the packages added by hand that the generated project's `constraint-dependencies` (the workspace lock's pins) don't name and that name no one exact version (`requests==2.32.3` is pinned), and `pin_now`: each of those as the exact spec of the version installed now, extras and marker kept (`envdef.pin_at`), which `runtimes doctor` offers as its fix. A lock it can't read warns `LOCK_UNREADABLE` (the hint names `toft runtimes reset NAME`). |
 | `storage.env_test(scope, plugin)` | Runs that plugin's tests from the checkout inside the runtime (`pytest -m "not integration"`), with the lock's pytest in a `uv run --with` overlay, so pytest is never installed in the runtime. A stale runtime is refused (`RUNTIME_STALE`, the hint names `toft runtimes reset NAME`). When the store lacks pytest and it can't be fetched, the hint says to run the tests once while online, which fetches it. On a failure, `TESTS_FAILED` says where pytest's output is: above, in a terminal; otherwise (a notebook) its redacted end is kept in the tenant's `temp/envs/` and named in the hint. |
 | `storage.env_gc_store(dry_run=False, gone=(), keep_days=30)` | Deletes the store's wheels that no runtime that exists uses (`store.toml`'s users are read against the runtime scopes there are), and wheel files `store.toml` does not record (a fetch that died), once they were fetched `keep_days` or more days ago (`runtimes gc` passes `keep_unused_days`). The age counts from `store.toml`'s `fetched_at`, the last fetch that needed the wheel; a file it does not record counts from the file's time; a record with no time (written before it was kept) counts as fetched now, and a real run records now for it. The report lists what goes (`wheels`: size, `age_days`, reason) and what stays (`kept`, with why); `gone`, for a dry run only, counts runtime scopes as removed already (what `runtimes gc --dry-run` would remove first). A wheel that can't be deleted keeps its record (`WHEEL_NOT_REMOVED`). `runtimes gc` calls it. |
@@ -1701,7 +1704,11 @@ Known limits, where code that is not toft's still runs with the variables *(call
   and child runs, and with its effects unless even they are over the limit (the error then
   says they were dropped). Bytes that are not a frame are `CHANNEL_CORRUPT`. Values never
   travel in frames: they are Arrow IPC files in the temp scope (`toft.dispatch.values`). Main's
-  end is `WorkerChannel(process)`: `send_ticket`, `request` and `receive`.
+  end is `WorkerChannel(process)`: `send_ticket`, `request` and `receive`. Its other refusals
+  *(settled in ticket 22's review)*: a second ticket on one channel is `TICKET_USED` (a worker
+  runs one ticket); a request or a receive after the final result is `CHANNEL_CLOSED`; a
+  process started without a stdin or stdout pipe is `NO_WORKER_PIPE`; writing a frame of a
+  kind that is none of the four is `UNKNOWN_FRAME_KIND`.
 - **Keeping the protocol channel clean.** First, it takes its own copies of stdin and stdout
   for the channel. Then it points file descriptor 0 at the null device, and descriptor 1 (and
   `sys.stdout`) at stderr, so a driver, a plugin or a process it starts that prints or reads
@@ -1723,18 +1730,31 @@ Known limits, where code that is not toft's still runs with the variables *(call
   - a buffering `RunStore` whose records go back in the result.
 - **Running.** It dispatches the ticket's operation with its params and the input value. It
   writes output values as Arrow IPC files in the ticket's temp scope (`VALUE_NOT_ARROW` for
-  anything else, `VALUE_NOT_WRITTEN` when the folder is gone or full; the call fails, its
-  effects still go back), and the result envelope to the saved stdout. Then it exits 0,
-  unless the call opened a cursor (see "Cursors").
+  anything else, `VALUE_NOT_WRITTEN` when the temp scope is gone or its drive is full; the
+  call fails, its effects still go back), and the result envelope to the saved stdout. Then
+  it exits 0, unless the call opened a cursor (see "Cursors").
 - **A refused ticket still gets a result.** A wrong version, a missing plugin or any other
   refusal comes back as a failed result for that ticket, so main learns why. Only a stream
   that never carries a whole ticket ends without one: exit 2, the reason on stderr, and
   `RUNTIME_CRASHED` in main.
+- **What is not an `Exception`** *(settled in ticket 22's review)*. A `KeyboardInterrupt`, or a
+  plugin's own `BaseException`, raised in the call fails it with `UNEXPECTED_ERROR`, naming
+  its type only; the effects it already asked for and its child runs still go back. A
+  `sys.exit` in the call ends the worker (`RUNTIME_CRASHED` with its code); one while a plugin
+  is imported, or a `KeyboardInterrupt` then, is `PLUGIN_BROKEN`. A last guard around the
+  worker prints the type and file:line of anything that still escapes (a `sys.exit` with a
+  message included), never its message, and exits 1.
 - **`--doctor`** imports toft, every installed plugin (a `toft-<name>` distribution that
   needs toft) and the packages they need that are installed here, and prints a JSON object
-  (`toft`, `python`, `packages`: name to version, `failed`: name to the error's type). The
-  JSON goes to the saved stdout, as a call's result does: what an import prints goes to
-  stderr. It exits 1 if anything fails to import. `storage.env_doctor` runs it.
+  (`toft`, `python`, `packages`: name to version, `failed`: name to the error's type, never
+  its message; a `ModuleNotFoundError` adds the missing module's name from `exc.name`,
+  `ModuleNotFoundError: duckdb`, so the owner knows what to install, and a plugin whose
+  `MODULE` is not a `ModuleSpec` is `NO_MODULE_SPEC`). The JSON goes to the saved stdout, as
+  a call's result does: what an import prints goes to stderr. An import that calls
+  `sys.exit` or raises `KeyboardInterrupt` is a failure like any other. It exits 1 if
+  anything fails to import. `storage.env_doctor` runs it, and treats a doctor whose stdout is
+  not exactly one JSON object as failed *(settled in ticket 22's review)*: an import that
+  calls `os._exit` ends the process before it can write one.
 
 ### Child calls inside a runtime
 

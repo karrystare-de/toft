@@ -31,6 +31,9 @@ checkout.
 - No module or plugin, storage included, changes a path's access once storage made it
   (`.writable`, `.read_only`, by assignment, `setattr` or `object.__setattr__`): a
   ScopedPath refuses it at run time too (PATH_FIXED).
+- Only storage makes a `ScopedPath`, in a core package, a root or the tenant module too. The
+  one exception (`SCOPED_PATH_MAKERS`) is `toft.dispatch.values.ticket_temp`, the runtime's
+  side of the temp scope storage made for a ticket: a runtime has no storage to ask.
 
 Plain Python only: it imports nothing of toft, so it runs before anything is installed. It
 reads toft's core packages and roots (`CORE_PACKAGES`, `ROOTS`) from `src/toft/__init__.py`
@@ -108,6 +111,14 @@ OUTSIDE_FIELDS: dict[str, dict[str, frozenset[str]]] = {
     "backup": {"BackupConfig": frozenset({"dir"})},
 }
 PATH_TYPES = ("ScopedPath", "OutsidePath")
+# the one place outside storage that makes a ScopedPath, by file and function: the runtime's
+# side of the temp scope storage made for a ticket (a runtime has no storage to ask)
+SCOPED_PATH_MAKERS = frozenset({("src/toft/dispatch/values.py", "ticket_temp")})
+SCOPED_PATH_FIX = (
+    "only storage makes a ScopedPath (and, in a runtime, toft.dispatch.values.ticket_temp "
+    "for the ticket's temp scope): ask storage for one with "
+    "context.dispatch('storage.path', scope=..., relative=...).value"
+)
 # calls that build a path from a value: a concrete pathlib path, or os.path's joins
 BUILDERS = frozenset(
     {
@@ -269,6 +280,7 @@ class Rule(StrEnum):
     DRIVER = "driver"
     DISPATCH = "dispatch bypass"
     RAW_PATH = "raw path"
+    SCOPED_PATH = "scoped path made"
     OUTSIDE_PATH = "outside path"
     PATH_ACCESS = "path access"
 
@@ -277,6 +289,7 @@ class Rule(StrEnum):
 RULES_TEXT = {
     Rule.LAYOUT: "plugins/README.md, Layout",
     Rule.RAW_PATH: "src/toft/core/README.md, Paths",
+    Rule.SCOPED_PATH: "AGENTS.md, Paths are scoped",
     Rule.OUTSIDE_PATH: "src/toft/core/README.md, Paths",
     Rule.PATH_ACCESS: "src/toft/core/README.md, Paths",
 }
@@ -1242,14 +1255,17 @@ def violations(
             for reach in reaches(imp, top_level):
                 if fix := fix_for(source, reach):
                     add(imp.line, rule, f"imports {reach.dotted}", fix)
+    owner_places = not source.plugin and source.owner in PATH_OWNERS
+    if source.kind is not Kind.MODULE or (owner_places and source.owner != "storage"):
+        for line in _scoped_paths_made(source, tree):  # a module's are raw paths, below
+            add(line, Rule.SCOPED_PATH, "makes a ScopedPath", SCOPED_PATH_FIX)
     if source.kind is Kind.MODULE:
         fix = "run another operation with context.dispatch(...), which records the caller"
         for line, what in _dispatch_bypasses(tree):
             add(line, Rule.DISPATCH, what, fix)
         for line, what in _access_changes(tree):  # storage too: it never changes one either
             add(line, Rule.PATH_ACCESS, what, ACCESS_FIX)
-        exempt = not source.plugin and source.owner in PATH_OWNERS
-        for line, what in [] if exempt else _Paths(tree, fields).uses():
+        for line, what in [] if owner_places else _Paths(tree, fields).uses():
             add(line, Rule.RAW_PATH, what, RAW_PATH_FIX)
         fix = (
             "only the params classes OUTSIDE_FIELDS lists take an OutsidePath (storage.copy_in's "
@@ -1259,6 +1275,21 @@ def violations(
         for line, field in _outside_fields(source, tree):
             add(line, Rule.OUTSIDE_PATH, f"takes `{field}` as an OutsidePath", fix)
     return sorted(found, key=lambda v: v.line or 0)
+
+
+def _scoped_paths_made(source: Source, tree: ast.AST) -> Iterator[int]:
+    """The lines that make a ScopedPath (`ScopedPath(...)`, `scoped_paths.ScopedPath(...)`),
+    but in a function `SCOPED_PATH_MAKERS` allows."""
+    allowed = {name for file, name in SCOPED_PATH_MAKERS if file == source.file}
+    spans = [
+        (node.lineno, node.end_lineno or node.lineno)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name in allowed
+    ]
+    for node in ast.walk(tree):
+        made = isinstance(node, ast.Call) and _last(node.func) == "ScopedPath"
+        if made and not any(start <= node.lineno <= end for start, end in spans):
+            yield node.lineno
 
 
 def _parsed(source: Source) -> ast.AST | Violation:

@@ -17,11 +17,13 @@ Plugin `toft-echo` (import `toft_echo`), module `echo`.
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
 | `echo.ask_path` | runtime | S0 | Report main's storage.path answer for a scope (a fixture for answered reads). |
+| `echo.env` | runtime | S0 | List the names of the environment variables the call sees, never their values. |
 | `echo.nested` | runtime | S0 | Say the text through a child echo.say (a fixture for child runs). |
 | `echo.register` | runtime | S1 | Register an echo artifact after the call (a fixture for deferred writes). |
 | `echo.say` | runtime | S0 | Say the text back (a fixture for runtime routing). |
 | `echo.secret` | runtime | S0 | Report the length of a profile's secret, never the secret (a fixture for secrets). |
 | `echo.sneak` | runtime | S0 | Call an operation the plan never declared (a fixture for NOT_GRANTED). |
+| `echo.stdin` | runtime | S0 | Report what input() and sys.stdin.read() give (a fixture for the worker's stdin). |
 
 ## Tests
 

@@ -79,6 +79,8 @@ from toft.core.params import (
 from toft.core.personal import PERSONAL, personal_read_only
 from toft.core.redact import Scrubber, redact
 from toft.core.tenant import tenant_required, toft_home
+from toft.dispatch.channel import doctor_hint
+from toft.dispatch.debug import print_where
 from toft.dispatch.doctor import refuse_unrunnable_doctor
 from toft.dispatch.executor import Executor, RuntimeCall
 from toft.dispatch.grants import IN_MAIN, CallRules, Grants
@@ -242,6 +244,7 @@ class Dispatcher:
         # frame of its own, and takes its module's latest
         self._calls: dict[str, list[_Frame]] = {}
         self._closed = False
+        self._ticket_capture: Capture | None = None  # in a runtime: its secrets (see below)
 
     # -- registering ------------------------------------------------------------------
 
@@ -459,19 +462,21 @@ class Dispatcher:
         except HandlerError as exc:
             return _failed(run_id, operation, exc)
         except Exception as exc:  # a params class's own bug: its message may hold a value
-            return _failed_with(run_id, operation, _unexpected(run_id, operation, exc))
-        request = Request(run_id, operation, params, value, caller, parent_run_id)
+            return ExecutionResult.failed(
+                run_id, operation, unexpected_error(run_id, operation, exc)
+            )
+        request = Request(run_id, operation, params, value, caller, parent_run_id, rules.planned)
         recorded = outer.recorded if outer else ()
         capture = outer.capture if outer else None
         if ticket_call:  # what the runtime learns is secret, no result it sends back holds
-            capture = Capture(self._store.max_log_bytes)
+            capture = self._ticket_capture = Capture(self._store.max_log_bytes)
         if not cls.recorded or ticket_call:
             frame = _Frame((*runs, run_id), recorded, capture, started=outer and outer.started)
             if capture is not None:
                 capture.add_secrets(secret_values(params))
             with self._in(cls.module, frame):
                 result = self._outcome(cls, request)
-            return _scrubbed(result, capture.secrets) if ticket_call and capture else result
+            return result
         # the outermost recorded run keeps the call's log; each run adds its secrets to it
         call = Capture(self._store.max_log_bytes) if capture is None else capture
         call.add_secrets(secret_values(params))
@@ -642,7 +647,9 @@ class Dispatcher:
         except HandlerError as exc:
             result = _failed(run_id, operation, exc)
         except Exception as exc:  # a bug in a handler: report the type only
-            result = _failed_with(run_id, operation, _unexpected(run_id, operation, exc))
+            result = ExecutionResult.failed(
+                run_id, operation, unexpected_error(run_id, operation, exc)
+            )
         if notes:
             result = dataclasses.replace(result, warnings=(*result.warnings, *notes))
         return result
@@ -759,6 +766,7 @@ class Dispatcher:
                 raise
             except Exception as exc:  # its message may hold what it failed to open
                 self._failed_inits[cls.name] = handler
+                print_where(exc, f"{cls.name} (starting it)")
                 raise _internal(
                     "HANDLER_INIT_FAILED",
                     f"{type(exc).__name__} while starting {cls.name}",
@@ -900,6 +908,13 @@ class Dispatcher:
             failed = self._record("finished", lambda: self._store.finished(result, log=log))
         return failed
 
+    def ticket_secrets(self) -> frozenset[str]:
+        """Inside a runtime, every secret the ticket's own call has met: its secret params,
+        the secret answers it read, what its handlers marked. `TicketRun` scrubs them from
+        everything it sends back to main. None before the call."""
+        capture = self._ticket_capture
+        return frozenset() if capture is None else capture.secrets
+
     # -- shutdown ---------------------------------------------------------------------
 
     def close(self) -> list[Issue]:
@@ -992,9 +1007,11 @@ def _child_only(cls: type[Handler]) -> HandlerError:
     )
 
 
-def _unexpected(run_id: str, operation: str, exc: BaseException) -> Issue:
+def unexpected_error(run_id: str, operation: str, exc: BaseException) -> Issue:
     """A bug's error, safe to keep: the exception's type only (a driver's message can hold a
-    connection string or a bound value)."""
+    connection string or a bound value). Where it happened goes to stderr when debugging.
+    The worker gives one too, for what escapes a call or the worker itself."""
+    print_where(exc, f"{operation} (run {run_id})")
     return Issue(
         "UNEXPECTED_ERROR",
         f"{type(exc).__name__} in {operation}",
@@ -1054,19 +1071,13 @@ def _caught(frame: _Frame | None, *, joined: bool = False) -> Iterator[None]:
 
 
 def _failed(run_id: str, operation: str, exc: HandlerError) -> ExecutionResult:
-    return _failed_with(run_id, operation, Issue.from_error(exc))
-
-
-def _failed_with(run_id: str, operation: str, error: Issue) -> ExecutionResult:
-    return ExecutionResult(
-        run_id=run_id, operation=operation, status=Status.FAILED, errors=(error,)
-    )
+    return ExecutionResult.failed(run_id, operation, Issue.from_error(exc))
 
 
 def _result(run_id: str, operation: str, o: Outcome) -> ExecutionResult:
     bad = _not_a_metric(o.metrics)
     if bad is not None:
-        return _failed_with(run_id, operation, _invalid_metric(run_id, operation, bad))
+        return ExecutionResult.failed(run_id, operation, _invalid_metric(run_id, operation, bad))
     errors = o.errors
     if o.status is Status.FAILED and not errors:
         errors = (failed_without_error(operation, run_id),)
@@ -1175,18 +1186,6 @@ def _plain(value: Any, scrub: Callable[[str], str] | None = None) -> Any:
     return value
 
 
-def _scrubbed(result: ExecutionResult, secrets: Collection[str]) -> ExecutionResult:
-    """`result` with every text of its report, warnings and errors scrubbed of `secrets`:
-    a runtime's own call, before its result leaves the runtime."""
-    report = _plain(result.report, Scrubber(secrets).scrub)
-    return dataclasses.replace(
-        result,
-        report=report,
-        warnings=tuple(_redacted(w, secrets) for w in result.warnings),
-        errors=tuple(_redacted(e, secrets) for e in result.errors),
-    )
-
-
 def _now() -> datetime:
     return datetime.now(UTC)
 
@@ -1266,8 +1265,7 @@ def _record_invalid(why: str) -> HandlerError:
         ErrorCategory.PERMISSION,
         "RUN_RECORD_INVALID",
         f"a run the runtime sent back was not recorded: {why}",
-        "The runtime is not running toft's worker as it should: toft runtimes doctor NAME, "
-        "then toft runtimes reset NAME.",
+        f"The runtime is not running toft's worker as it should: {doctor_hint(None)}.",
     )
 
 

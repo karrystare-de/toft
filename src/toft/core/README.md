@@ -511,7 +511,9 @@ makes or removes a file any other way.
 
 - **`ScopedPath`**: a path inside one scope (a named folder in the tenant's `files/`, see
   [storage](../storage/README.md)). Only storage makes one: `storage.path(scope, relative)`
-  returns it as the call's `value`. It can never point outside its scope:
+  returns it as the call's `value`. The one exception is a runtime's side of the temp scope
+  storage made for its ticket, `toft.dispatch.values.ticket_temp`; the architecture checker
+  refuses any other. It can never point outside its scope:
   - `..`, a root (`/x`, `\\host\share`, `\\?\C:\x`, `\\.\CON`) and a drive (`C:\x`,
     `C:x`) are `PATH_OUTSIDE_SCOPE` when it is made; `/` or `\` separate names on every
     platform;

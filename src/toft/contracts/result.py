@@ -51,6 +51,11 @@ class ExecutionResult:
         object.__setattr__(self, "report", MappingProxyType(dict(self.report)))
         object.__setattr__(self, "metrics", MappingProxyType(dict(self.metrics)))
 
+    @classmethod
+    def failed(cls, run_id: str, operation: str, error: Issue) -> Self:
+        """A call that failed with `error` alone: no report, warnings, metrics or value."""
+        return cls(run_id=run_id, operation=operation, status=Status.FAILED, errors=(error,))
+
     @property
     def ok(self) -> bool:
         """Whether the call did not fail (a partial result is ok)."""
