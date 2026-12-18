@@ -190,10 +190,11 @@ QoL as a finding.**
   its own `tmp_path` and `TOFT_HOME`, so a test must not rely on another test's files or on a
   fixed port.
 - CI runs the Windows unit tests in three parts, on three runners at once. `--part I/N` (the
-  root `conftest.py`) runs only the whole test files dealt to part I of N by their stored times
-  in `tests/durations.json`, so a test must not rely on another test file running in the same
-  run. A new test file goes to a part picked by its path; refresh the times when the parts
-  drift apart (README.md, "Set up, lint and test"). To run one part as CI does, see Checks.
+  root `conftest.py`) runs only the test files dealt to part I of N by their stored times in
+  `tests/durations.json` (a file longer than a part's share has its tests dealt one by one), so
+  a test must not rely on another test running in the same run. A new test file goes to a part
+  picked by its path; refresh the times when the parts drift apart (README.md, "Set up, lint
+  and test"). To run one part as CI does, see Checks.
 
 ## Docs
 

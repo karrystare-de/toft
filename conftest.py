@@ -60,10 +60,11 @@ def _no_current_session() -> Iterator[None]:
         session.reset_process()  # a test is a process of its own
 
 
-# The CI split: `--part I/N` runs only the whole test files of part I, so N runners share one
-# run (.github/workflows/ci.yml). A file's part depends on its path alone (and the committed
+# The CI split: `--part I/N` runs only the test files of part I, so N runners share one run
+# (.github/workflows/ci.yml). A file's part depends on its path alone (and the committed
 # DURATIONS), never on what else a run collects, so every part, and every xdist worker in it,
-# puts each file in the same one part.
+# puts each file in the same one part. A file longer than a part's share is SPREAD: its tests
+# are dealt one by one, each by its id, over every part.
 
 _SPLIT = pytest.StashKey[tuple[int, int, dict[str, int]]]()
 
@@ -74,7 +75,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "--part",
         type=_part,
         metavar="I/N",
-        help="run only part I of N: whole test files dealt over N parts by their stored times "
+        help="run only part I of N: test files dealt whole over N parts by their stored times "
         f"({DURATIONS}), for example --part 2/3",
     )
     group.addoption(
@@ -101,29 +102,44 @@ def read_durations(root: Path) -> dict[str, float]:
     return {str(f): float(s) for f, s in json.loads(path.read_text(encoding="utf-8")).items()}
 
 
+# The part of a file whose tests are dealt one by one over every part.
+SPREAD = 0
+
+
 def deal(seconds: Mapping[str, float], count: int) -> dict[str, int]:
     """The part, 1 to `count`, of each file with a stored time, so the parts take about as
-    long: the longest file first, each to the part with the least time so far."""
-    parts: dict[str, int] = {}
-    totals = [0.0] * count
-    for f in sorted(seconds, key=lambda f: (-seconds[f], f)):
+    long: the longest file first, each to the part with the least time so far. A file longer
+    than a part's share (the total over `count`) is SPREAD instead, since no part holding it
+    whole could take less, and every part starts with its share of those files."""
+    share = sum(seconds.values()) / count
+    spread = {f for f, s in seconds.items() if count > 1 and s > share}
+    parts = dict.fromkeys(spread, SPREAD)
+    totals = [sum(seconds[f] for f in spread) / count] * count
+    for f in sorted(seconds.keys() - spread, key=lambda f: (-seconds[f], f)):
         lightest = totals.index(min(totals))
         parts[f] = lightest + 1
         totals[lightest] += seconds[f]
     return parts
 
 
+def _hashed(text: str, count: int) -> int:
+    return zlib.crc32(text.encode()) % count + 1
+
+
 def part_of(file: str, dealt: Mapping[str, int], count: int) -> int:
-    """A file's part: dealt by its stored time or, for a file without one (a new file), picked
-    by a hash of its path, which every part computes the same."""
-    return dealt.get(file) or zlib.crc32(file.encode()) % count + 1
+    """A file's part (or SPREAD): dealt by its stored time or, for a file without one (a new
+    file), picked by a hash of its path, which every part computes the same."""
+    return dealt[file] if file in dealt else _hashed(file, count)
 
 
-def _theirs(config: pytest.Config, file: str) -> bool:
-    if _SPLIT not in config.stash:
-        return False
-    index, count, dealt = config.stash[_SPLIT]
-    return part_of(file, dealt, count) != index
+def part_of_test(nodeid: str, dealt: Mapping[str, int], count: int) -> int:
+    """A test's part: its file's, or for a SPREAD file one picked by a hash of the test's id."""
+    part = part_of(nodeid.split("::", 1)[0], dealt, count)
+    return _hashed(nodeid, count) if part == SPREAD else part
+
+
+def _split(config: pytest.Config) -> tuple[int, int, dict[str, int]] | None:
+    return config.stash.get(_SPLIT, None)
 
 
 def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
@@ -131,20 +147,27 @@ def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool 
     collecting its own."""
     if collection_path.suffix != ".py" or collection_path.name in {"__init__.py", "conftest.py"}:
         return None
+    if (split := _split(config)) is None:
+        return None
     try:
         file = collection_path.relative_to(config.rootpath).as_posix()
     except ValueError:
         return None
-    return True if _theirs(config, file) else None  # None: no opinion, collect as usual
+    index, count, dealt = split
+    # None: no opinion, collect as usual (a SPREAD file has tests in every part)
+    return True if part_of(file, dealt, count) not in {index, SPREAD} else None
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Drops another part's tests that got collected anyway: a file named on the command line
-    is collected without asking pytest_ignore_collect."""
+    """Drops another part's tests: a SPREAD file's, and those collected anyway (a file named
+    on the command line is collected without asking pytest_ignore_collect)."""
+    if (split := _split(config)) is None:
+        return
+    index, count, dealt = split
     mine: list[pytest.Item] = []
     others: list[pytest.Item] = []
     for item in items:
-        (others if _theirs(config, item.nodeid.split("::", 1)[0]) else mine).append(item)
+        (mine if part_of_test(item.nodeid, dealt, count) == index else others).append(item)
     if others:
         config.hook.pytest_deselected(items=others)
         items[:] = mine

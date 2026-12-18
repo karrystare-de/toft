@@ -1,6 +1,7 @@
-"""The CI split: `pytest --part I/N` runs only the whole test files of part I of N, dealt by
-their stored times (`tests/durations.json`), so CI can spread one run over N runners. The
-parts must cover the suite exactly once. Ported from debox (1291f13: conftest.py and
+"""The CI split: `pytest --part I/N` runs only the test files of part I of N, dealt whole by
+their stored times (`tests/durations.json`), so CI can spread one run over N runners; a file
+longer than a part's share has its tests dealt one by one over every part. The parts must
+cover the suite exactly once. Ported from debox (1291f13: conftest.py and
 tests/unit/core/test_ci_split.py)."""
 
 from __future__ import annotations
@@ -17,7 +18,8 @@ NEW = "tests/unit/brand_new/test_brand_new.py"
 _spec = importlib.util.spec_from_file_location("root_conftest", ROOT / "conftest.py")
 root_conftest = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(root_conftest)
-deal, part_of = root_conftest.deal, root_conftest.part_of
+deal, part_of, part_of_test = root_conftest.deal, root_conftest.part_of, root_conftest.part_of_test
+SPREAD = root_conftest.SPREAD
 
 
 def _repo_test_files() -> list[str]:
@@ -33,9 +35,11 @@ def _stored() -> dict[str, float]:
 
 
 def _totals(seconds: dict[str, float], count: int) -> list[float]:
+    """Each part's stored time; a spread file gives every part its share."""
     totals = [0.0] * count
     for f, part in deal(seconds, count).items():
-        totals[part - 1] += seconds[f]
+        for index in range(count) if part == SPREAD else [part - 1]:
+            totals[index] += seconds[f] / count if part == SPREAD else seconds[f]
     return totals
 
 
@@ -50,8 +54,8 @@ def test_the_stored_times_name_test_files_by_their_path_from_the_root():
 def test_every_test_file_of_the_repo_gets_one_part_and_every_part_gets_files(count):
     dealt = deal(_stored(), count)
     parts = [part_of(f, dealt, count) for f in _repo_test_files()]
-    assert all(1 <= part <= count for part in parts)
-    assert set(parts) == set(range(1, count + 1))
+    assert all(1 <= part <= count or part == SPREAD for part in parts)
+    assert set(range(1, count + 1)) <= set(parts)
 
 
 def test_the_deal_is_the_same_every_time():
@@ -88,6 +92,33 @@ def test_longest_files_go_first_to_the_lightest_part():
 
 def test_files_of_the_same_time_are_dealt_by_name():
     assert deal({"b": 1.0, "a": 1.0, "c": 1.0}, 2) == {"a": 1, "b": 2, "c": 1}
+
+
+def test_a_file_longer_than_a_parts_share_is_spread_over_every_part():
+    """No part could take less than such a file: its tests are dealt one by one instead, and
+    each part starts the other files with its share of them."""
+    seconds = {"big": 10.0, "a": 2.0, "b": 2.0, "c": 2.0}  # a part's share: 16 / 2 = 8
+    assert deal(seconds, 2) == {"big": SPREAD, "a": 1, "b": 2, "c": 1}
+    assert _totals(seconds, 2) == [9.0, 7.0]
+
+
+def test_a_file_as_long_as_a_parts_share_stays_whole():
+    assert deal({"big": 8.0, "a": 4.0, "b": 4.0}, 2) == {"big": 1, "a": 2, "b": 2}
+
+
+def test_one_part_spreads_nothing():
+    assert deal({"big": 10.0, "a": 1.0}, 1) == {"big": 1, "a": 1}
+
+
+def test_a_spread_files_tests_are_dealt_by_their_id_and_a_whole_files_go_together():
+    dealt = {"tests/big.py": SPREAD, "tests/whole.py": 2}
+    big = [f"tests/big.py::test_{i}" for i in range(30)]
+    parts = [part_of_test(test, dealt, 3) for test in big]
+    assert set(parts) == {1, 2, 3}
+    assert parts == [part_of_test(test, dealt, 3) for test in big]  # the same every time
+    assert {part_of_test(f"tests/whole.py::test_{i}", dealt, 3) for i in range(30)} == {2}
+    new = {part_of_test(f"tests/new.py::test_{i}", dealt, 3) for i in range(30)}
+    assert new == {part_of("tests/new.py", dealt, 3)}
 
 
 @pytest.mark.parametrize("count", [2, 3, 4])
@@ -138,6 +169,23 @@ def test_the_files_without_a_stored_time_still_run(pytester):
     ran = [_collected(pytester, "--part", f"{i}/2") for i in (1, 2)]
     new = {"test_f4.py", "test_f5.py"}
     assert new <= {test.split("::")[0] for part in ran for test in part}
+
+
+def test_a_long_files_tests_are_shared_by_the_parts_exactly_once(pytester):
+    _suite(pytester)
+    many = "\n\n".join(f"def test_{i}():\n    pass\n" for i in range(30))
+    pytester.makepyfile(test_long=many)
+    times = {f: 1.0 for f in FILES[:4]} | {"test_long.py": 100.0}
+    (pytester.path / "tests" / "durations.json").write_text(json.dumps(times), encoding="utf-8")
+    everything = _collected(pytester)
+    parts = [_collected(pytester, "--part", f"{i}/3") for i in (1, 2, 3)]
+    assert sorted(test for part in parts for test in part) == sorted(everything)
+    assert all(any(test.startswith("test_long.py::") for test in part) for part in parts)
+    for part in parts:  # every other file stays whole
+        files = {test.split("::")[0] for test in part} - {"test_long.py"}
+        assert {t for t in part if t.split("::")[0] in files} == {
+            f"{f}::{t}" for f in files for t in ("test_a", "test_b")
+        }
 
 
 def test_a_part_keeps_whole_files(pytester):
