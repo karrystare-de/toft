@@ -113,8 +113,8 @@ CI runs the Windows unit tests in four parts, on four runners at once
 passes once every part has passed. `--part I/N` (the root `conftest.py`) runs only the test
 files dealt to part I of N, whole, by their stored times in `tests/durations.json`: the
 longest file first, each to the part with the least time so far. A file longer than a part's
-share (the stored total over N, as `tests/unit/storage/test_project_uv.py` is) could not fit
-in any part, so its tests are dealt one by one over every part, each by a hash of its id. A
+share (the stored total over N) could not fit in any part, so its tests are dealt one by one
+over every part, each by a hash of its id; no file is that long today. A
 file with no stored time, a new one, goes to a part picked by a hash of its path. Every test
 runs in exactly one part. To run one part as CI does:
 

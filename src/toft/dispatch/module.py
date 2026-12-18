@@ -22,18 +22,20 @@ class NameSource:
     """Where the names of a `complete` type are listed, for the CLI's completion and prompts:
     `operation` reports a list of records under `key`; each record's `field` is a name. Only
     the records whose fields hold the values in `where` count (`{"status": "active"}`). It
-    runs with no params, or with the values of the `given` fields already typed for the
-    command being completed (a project's tasks need its `scope`); with one of them not
-    typed yet, there are no names."""
+    runs with `params` (none by default: `{"type": "profile"}` lists one artifact type), and
+    the values of the `given` fields already typed for the command being completed (a
+    project's tasks need its `scope`); with one of them not typed yet, there are no names."""
 
     operation: str
     key: str
     field: str = "name"
     where: Mapping[str, Any] = MappingProxyType({})
     given: tuple[str, ...] = ()
+    params: Mapping[str, Any] = MappingProxyType({})
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "where", MappingProxyType(dict(self.where)))
+        object.__setattr__(self, "params", MappingProxyType(dict(self.params)))
 
 
 # the shortcut words a field marked `complete` takes, in the CLI and the facades

@@ -17,11 +17,13 @@ Plugin `toft-echo` (import `toft_echo`), module `echo`.
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
 | `echo.ask_path` | runtime | S0 | Report main's storage.path answer for a scope (a fixture for answered reads). |
+| `echo.connector_schema` | main | S0 | List a platform's connector fields; with `values`, test them (vault.add, vault.edit). |
 | `echo.env` | runtime | S0 | List the names of the environment variables the call sees, never their values. |
 | `echo.fetch_all` | runtime | S0 | Fetch every row as one table, up to `max_rows`. |
 | `echo.fetch_many` | runtime | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
 | `echo.fetch_one` | runtime | S0 | Fetch the first row as a one-row table, then close the source. |
 | `echo.nested` | runtime | S0 | Say the text through a child echo.say (a fixture for child runs). |
+| `echo.probe` | runtime | S0 | Test a profile on the echo platform: whether its secret came, never the secret. |
 | `echo.register` | runtime | S1 | Register an echo artifact after the call (a fixture for deferred writes). |
 | `echo.say` | runtime | S0 | Say the text back (a fixture for runtime routing). |
 | `echo.secret` | runtime | S0 | Report the length of a profile's secret, never the secret (a fixture for secrets). |
@@ -40,6 +42,11 @@ Plugin `toft-echo` (import `toft_echo`), module `echo`.
   path in the test's process.
 - `echo.register` defers `artifacts.register`, which `inline_session` registers with
   toft's other managing modules, so it runs on toft's own artifacts module. `echo.secret`
-  plans its profile through the vault, so a test of it registers a `vault` module beside
-  echo (a fake one until toft has its own): see `tests/unit/dispatch/test_inline.py`.
+  and `echo.probe` plan their profile through toft's own vault, which `inline_session` gives
+  a memory store (`toft.testing.MemorySecrets`): add a profile on the `echo` platform first
+  (`toft.testing.add_profile(s, "erp", "echo", secret=...)`).
+- Echo owns the connector platform `echo` (`EchoConnector`: `greeting` and `retries`, each
+  with a default), so the vault's tests have a real owner: `echo.connector_schema` tests a
+  profile's connector values, `echo.probe` is what `toft vault test` runs, and the empty
+  feature `echo` is the one a profile on the platform plans (`echo[echo]`).
 <!-- notes: end -->

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from toft.core.errors import HandlerError
 from toft.dispatch.apply import apply_result
-from toft.dispatch.connectors import platform_owners
+from toft.dispatch.connectors import connector_schema_handler, platform_owners
 from toft.dispatch.dispatcher import (
     CLI_COMMANDS,
     HISTORY_TEXT_MAX,
@@ -105,6 +105,7 @@ __all__ = [
     "apply_result",
     "call_of",
     "cancelled_run",
+    "connector_schema_handler",
     "cursor_not_found",
     "failed_result",
     "is_doctor",

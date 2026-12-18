@@ -21,6 +21,7 @@ from toft.dispatch import (
     Request,
     RuntimeCall,
     Tenant,
+    connector_schema_handler,
 )
 
 
@@ -197,7 +198,7 @@ def test_modules_gives_every_registered_spec_with_what_other_modules_read(tenant
     db = ModuleSpec(
         "db",
         ModuleConfig,
-        (),
+        (connector_schema_handler("db"),),
         artifact_types=("query",),
         connector_configs={"postgres": PgConnector},
     )

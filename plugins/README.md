@@ -89,6 +89,25 @@ uv run python scripts/gen_plugin_readmes.py --check   # name them and change not
   workspace (`[tool.uv.sources] toft = { workspace = true }`), so it always gets the toft
   beside it.
 
+## Platforms and profiles
+
+A plugin that provides a platform (its `ModuleSpec.connector_configs` holds it) has three
+duties, so the vault can keep profiles on it (see [the vault README](../src/toft/vault/README.md)):
+
+- **List `connector_schema_handler(name)`** (from `toft.dispatch`) in its `handlers`: the
+  vault tests a profile's `connector` values through `<module>.connector_schema`, by child
+  dispatch. `Dispatcher.register` refuses a module with connector configs and without it
+  (`CONNECTOR_SCHEMA_MISSING`).
+- **Give every connector field a default.** A profile's connector values are tuning knobs it
+  may leave out; connection details (host, service, user) are its settings, and its
+  credentials are its secret. `Dispatcher.register` refuses a field without one
+  (`CONNECTOR_FIELD_WITHOUT_DEFAULT`).
+- **Offer a `<module>.probe`** for `toft vault test`: a `runs_in="runtime"` operation whose
+  params take the profile (`profile`, `complete: "profile"`), which connects with it and
+  reports `ok` (true or false) and what it learned, never the secret. Without `ok`,
+  `vault test` is `PROBE_REPORT_INVALID`; without a probe, `PROBE_MISSING`. `echo.probe` is
+  the example.
+
 ## `runs_in`
 
 Every handler declares `runs_in`, `"main"` (the default) or `"runtime"`:

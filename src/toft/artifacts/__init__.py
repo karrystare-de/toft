@@ -21,9 +21,10 @@ from toft.dispatch import ModuleSpec, NameSource, Shortcut
 HANDLERS = (*_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, Views, Doctor)
 
 # the field types @last fills: `artifact` (any artifact, by id), `scope` (a scope, project or
-# lake, by name) and `project` (a project, by name); `artifacts.recent --of` reads which
-# artifact types a field type takes from the module that lists its names
-LAST = frozenset({"artifact", "scope", "project"})
+# lake, by name), `project` (a project, by name) and `profile` (a vault profile, by name);
+# `artifacts.recent --of` reads which artifact types a field type takes from the module that
+# lists its names
+LAST = frozenset({"artifact", "scope", "project", "profile"})
 
 
 def last_artifact(dispatch: Callable[..., ExecutionResult], complete: str) -> str:
