@@ -1,13 +1,16 @@
 """The main CI (.github/workflows/ci.yml): its `test (<os>)` jobs are required checks, so they
 run on every pull request; for a change that touches only the toolkit, which has its own
 workflow (toolkit.yml), they and the `light main` job skip their steps.
-.github/scripts/ci_changes.py decides, with real git here."""
+.github/scripts/ci_changes.py decides, with real git here. Windows runs the unit tests in
+parts (`pytest --part I/N`, tests/unit/core/test_ci_split.py), and one job that needs them all
+reports `test (windows-latest)`."""
 
 from __future__ import annotations
 
 import importlib.util
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -26,34 +29,66 @@ ci_changes = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ci_changes)
 
 
-def _written_jobs(text: str) -> dict[str, list[str]]:
-    """Each job's steps as written (an alias is its `- *name` line), by the job's id."""
+def _job_texts(text: str) -> dict[str, str]:
+    """Each job's text, from its `<id>:` line to the next job's, by the job's id."""
     body = text.split("\njobs:\n", 1)[1]
     heads = list(re.finditer(r"^  ([\w-]+):$", body, re.M))
+    return {
+        head[1]: body[head.end() : after.start() if after else len(body)]
+        for head, after in zip(heads, [*heads[1:], None], strict=True)
+    }
+
+
+def _written_jobs(text: str) -> dict[str, list[str]]:
+    """Each job's steps as written (an alias is its `- *name` line), by the job's id; a job
+    whose steps are an alias, `steps: *name`, has that one line."""
     jobs = {}
-    for head, after in zip(heads, [*heads[1:], None], strict=True):
-        job = body[head.end() : after.start() if after else len(body)]
-        steps = job.split("\n    steps:\n", 1)[1]
+    for name, job in _job_texts(text).items():
+        steps = re.search(r"^    steps:( [&*][\w-]+)?$", job, re.M)
+        if steps[1] and steps[1][1] == "*":
+            jobs[name] = [steps[0]]
+            continue
         # Each step starts at its "- "; comment lines before it end the previous chunk.
-        chunks = re.split(r"\n(?=      - )", steps.strip("\n"))
-        jobs[head[1]] = [s for s in chunks if s.startswith("      - ")]
+        chunks = re.split(r"\n(?=      - )", job[steps.end() :].strip("\n"))
+        jobs[name] = [s for s in chunks if s.startswith("      - ")]
     return jobs
 
 
 def _jobs(text: str) -> dict[str, list[str]]:
     """Each job's steps, each as its text, by the job's id; a `- *name` alias is the text of
-    the step anchored `- &name`, as YAML (and GitHub Actions) reads it."""
-    jobs = _written_jobs(text)
+    the step anchored `- &name`, and `steps: *name` the steps anchored `steps: &name`, as YAML
+    (and GitHub Actions) reads them."""
+    written = _written_jobs(text)
     anchors = {}
-    for steps in jobs.values():
+    for steps in written.values():
         for step in steps:
             if anchor := re.match(r"      - &([\w-]+)\n", step):
                 anchors[anchor[1]] = step
     alias = re.compile(r"      - \*([\w-]+)")
-    return {
+    jobs = {
         job: [anchors[a[1]] if (a := alias.fullmatch(s)) else s for s in steps]
-        for job, steps in jobs.items()
+        for job, steps in written.items()
     }
+    lists = {
+        anchor[1]: jobs[job]
+        for job, text_ in _job_texts(text).items()
+        if (anchor := re.search(r"^    steps: &([\w-]+)$", text_, re.M))
+    }
+    for job, steps in written.items():
+        if steps and (a := re.fullmatch(r"    steps: \*([\w-]+)", steps[0])):
+            jobs[job] = lists[a[1]]
+    return jobs
+
+
+def _matrix(job: str) -> dict[str, str]:
+    """A job's matrix, each key's value as written."""
+    block = _job_texts(CI)[job].split("\n      matrix:\n", 1)[1]
+    return dict(re.findall(r"^        (\w+): (.+)$", block.split("\n    defaults:", 1)[0], re.M))
+
+
+def _step(job: str, name: str) -> str:
+    (step,) = [s for s in _jobs(CI)[job] if f"name: {name}" in s]
+    return step
 
 
 def _run_lines(step: str) -> list[str]:
@@ -65,14 +100,90 @@ def _run_lines(step: str) -> list[str]:
 
 
 def test_the_required_jobs_keep_their_names_and_always_run():
-    assert re.search(r"^    name: test \(\$\{\{ matrix\.os \}\}\)$", CI, re.M)
-    assert "os: [ubuntu-latest, macos-latest, windows-latest]" in CI
-    # A path filter or a job-level `if` would leave a required check pending.
+    """Branch protection requires `test (ubuntu-latest)`, `test (macos-latest)`,
+    `test (windows-latest)` and `light main`."""
+    jobs = _job_texts(CI)
+    assert re.search(r"^    name: test \(\$\{\{ matrix\.os \}\}\)$", jobs["test"], re.M)
+    assert _matrix("test")["os"] == "[ubuntu-latest, macos-latest]"
+    assert re.search(r"^    name: test \(windows-latest\)$", jobs["windows"], re.M)
+    assert re.search(r"^    name: light main$", jobs["light-main"], re.M)
+    # A path filter or a job-level `if` would leave a required check pending; the one `if`
+    # makes the Windows check run whatever its parts did.
     assert "paths" not in CI.split("\njobs:\n")[0]
-    assert not re.search(r"^    if:", CI, re.M)
+    assert re.findall(r"^    if: .*$", CI, re.M) == ["    if: always()"]
+    assert "    if: always()" in jobs["windows"]
 
 
-@pytest.mark.parametrize("job", ["test", "light-main"])
+def test_the_windows_parts_have_names_of_their_own():
+    """A part's check must not be named like the required one it stands behind."""
+    name = "test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})"
+    assert f"    name: {name}\n" in _job_texts(CI)["windows-parts"]
+    assert _matrix("windows-parts")["os"] == "[windows-latest]"
+
+
+def test_windows_passes_only_when_every_part_passed():
+    """`needs.<job>.result` is `success` only when every part of the matrix succeeded; it is
+    `failure`, `cancelled` or `skipped` otherwise, and each of those fails the check."""
+    jobs = _job_texts(CI)
+    assert "    needs: windows-parts\n" in jobs["windows"]
+    (step,) = _jobs(CI)["windows"]
+    assert "RESULT: ${{ needs.windows-parts.result }}" in step
+    assert '[ "$RESULT" = success ]' in _run_lines(step)
+    assert "steps.scope" not in step  # it runs for toolkit-only changes too, and passes then
+
+
+@pytest.mark.parametrize("result", ["success", "failure", "cancelled", "skipped"])
+def test_the_windows_check_reads_the_parts_result(result, tmp_path):
+    (step,) = _jobs(CI)["windows"]
+    script = tmp_path / "check.sh"
+    script.write_text("\n".join(_run_lines(step)) + "\n", encoding="utf-8", newline="\n")
+    bash = _bash()
+    done = subprocess.run(
+        [bash, str(script)], env={**os.environ, "RESULT": result}, capture_output=True, check=False
+    )
+    assert (done.returncode == 0) == (result == "success")
+
+
+def _bash() -> str:
+    """The bash CI runs steps with (Git Bash on Windows, never WSL's launcher)."""
+    if sys.platform == "win32":
+        git = shutil.which("git")
+        assert git, "git is needed"
+        for candidate in (Path(git).parents[1] / "bin" / "bash.exe", Path(git).parent / "bash.exe"):
+            if candidate.is_file():
+                return str(candidate)
+        pytest.skip("Git Bash not found next to git")
+    found = shutil.which("bash")
+    assert found
+    return found
+
+
+def test_windows_runs_every_part_with_the_test_jobs_steps():
+    matrix = _matrix("windows-parts")
+    count = int(matrix["parts"].strip("[]"))
+    assert matrix["part"] == str(list(range(1, count + 1))) and count > 1
+    assert _written_jobs(CI)["windows-parts"] == ["    steps: *test-steps"]
+    assert _jobs(CI)["windows-parts"] == _jobs(CI)["test"]
+    # Linux and macOS run the whole suite: part 1 of 1.
+    assert (_matrix("test")["part"], _matrix("test")["parts"]) == ("[1]", "[1]")
+
+
+def test_each_part_runs_its_own_tests_and_checks_its_own_state():
+    tests = _step("test", "Unit tests")
+    assert "PART: ${{ matrix.part }}/${{ matrix.parts }}" in tests
+    assert " ".join(_run_lines(tests)) == (
+        'uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part "$PART"'
+    )
+    assert "matrix.part == 1" not in tests
+    assert "matrix.part == 1" not in _step("test", "No state written into the repository")
+
+
+@pytest.mark.parametrize("name", ["Lint", "Import boundary and plugin READMEs", "CLI smoke test"])
+def test_the_checks_that_are_not_tests_run_once_per_system(name):
+    assert "matrix.part == 1" in _step("test", name)
+
+
+@pytest.mark.parametrize("job", ["test", "windows-parts", "light-main"])
 def test_every_step_after_the_scope_check_skips_for_toolkit_only_changes(job):
     steps = _jobs(CI)[job]
     scope = next(i for i, step in enumerate(steps) if "id: scope" in step)
@@ -86,12 +197,12 @@ def test_every_step_after_the_scope_check_skips_for_toolkit_only_changes(job):
 
 
 def test_the_jobs_are_the_tests_and_light_main():
-    assert list(_jobs(CI)) == ["test", "light-main"]
+    assert list(_jobs(CI)) == ["test", "windows-parts", "windows", "light-main"]
     assert re.search(r"^    name: light main$", CI, re.M)
 
 
 def test_every_pull_request_checks_the_import_boundary_and_the_plugin_readmes():
-    (step,) = [s for s in _jobs(CI)["test"] if "name: Import boundary and plugin READMEs" in s]
+    step = _step("test", "Import boundary and plugin READMEs")
     assert _run_lines(step) == [
         "uv run python scripts/architecture.py",
         "uv run python scripts/gen_plugin_readmes.py --check",
