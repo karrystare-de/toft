@@ -87,6 +87,11 @@ BREAKS = [
      ".env has SAMPLE_FILE, which no Config field or Params field marked env reads"),
     ('(("MISSING_INPUT", 2, "No file given.", "Name the file, or set SAMPLE_FILE."),)', "()",
      "Params field file is required, so ERRORS lists MISSING_INPUT"),
+    ('    return {"file"', '    print("working")\n    return {"file"', "process uses print"),
+    ('    return {"file"', '    sys.exit(1)\n    return {"file"', "process uses exit"),
+    ('    return {"file"', '    os.environ.get("X")\n    return {"file"', "process uses environ"),
+    ('    return {"file"', '    sys.argv[1:]\n    return {"file"', "process uses argv"),
+    ('    return {"file"', '    getpass.getpass()\n    return {"file"', "process uses getpass"),
 ]  # fmt: skip
 
 

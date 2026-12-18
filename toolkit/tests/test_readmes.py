@@ -65,6 +65,23 @@ def test_a_utility_readme_comes_from_its_files(tmp_path):
     assert "| `GIZMO_TIMES` | How many times to repeat each word, default 1. |" in text
 
 
+def test_a_converted_utility_readme_lists_its_interface(tmp_path):
+    text = gen.render_utility("filecrypt", "")
+    assert "## Use it from Python" in text
+    assert "`process(config, params)`" in text
+    assert "| `passphrase` | `str` | `''` | `FILECRYPT_PASSPHRASE`, secret |" in text
+    assert "| `file` | `Path` | required | `<file>` | input |" in text
+    assert "| `out` | `Path \\| None` | `None` | `--out` | output |" in text
+    fields = gen.render_utility("csvdoctor", "")
+    assert "| `file` | `Path` | required | `<file>`, or `CSVDOCTOR_FILE` | input |" in fields
+    assert "| `out` | `Path \\| None` | `None` | `--out` | output_dir |" in fields
+    assert "`Config` has no fields." in gen.render_utility("regextest", "")
+    # gizmo is not converted: no interface to show.
+    assert "## Use it from Python" not in (_generated(tmp_path) / UTILITY).read_text(
+        encoding="utf-8"
+    )
+
+
 def test_a_code_listed_twice_shows_each_of_its_rows_once(tmp_path):
     # A carrier and its blocks (*DB_ERRORS) may list one code for different settings: each
     # row's hint names its own, so every distinct row shows, together, and a repeat once.

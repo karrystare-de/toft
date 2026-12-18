@@ -75,6 +75,22 @@ Every utility takes these, besides its own arguments (`--help` lists them all):
 
 Passwords, tokens and keys it reads are replaced by `***` everywhere in the output.
 
+## Use it from Python
+
+`netpath.py` defines `Config`, `Params` and `process(config, params)`: a program can import the script and call `process` with no `.env`, no command line and nothing printed. `process` returns the `result` that `--json` shows, with its `warnings`, or raises `UtilError` with a code from Troubleshooting. Run by hand, `run_standalone` fills `Config` from `.env` and `Params` from the command line.
+
+| `Config` field | Type | Default | `.env` key |
+|---|---|---|---|
+| `timeout` | `float` | `2.0` | `NETPATH_TIMEOUT` |
+
+| `Params` field | Type | Default | Command line | File |
+|---|---|---|---|---|
+| `target` | `str` | required | `<target>`, or `NETPATH_TARGET` | - |
+| `port` | `int` | `0` | `--port`, or `NETPATH_PORT` | - |
+| `count` | `int` | `5` | `--count`, or `NETPATH_COUNT` | - |
+| `no_trace` | `bool` | `False` | `--no-trace` | - |
+| `no_mtu` | `bool` | `False` | `--no-mtu` | - |
+
 ## Troubleshooting
 
 | Code | Exit | Meaning | What to do |

@@ -378,6 +378,26 @@ def error_table_problems(script: Path) -> list[str]:
     return found
 
 
+# What process must leave to run_standalone (and prepare): printing, the terminal, .env, the
+# command line and the exit. A tripwire on process's own body, not on the helpers it calls.
+NOT_IN_PROCESS = frozenset({"print", "input", "getpass", "stdin", "exit", "environ", "argv",
+                            "Env", "Ctx", "ctx", "parse_command_line", "say", "event"})  # fmt: skip
+
+
+def _process_problems(script: Path) -> list[str]:
+    tree = ast.parse(script.read_text(encoding="utf-8"))
+    body = next(node for node in tree.body
+                if isinstance(node, ast.FunctionDef) and node.name == "process")  # fmt: skip
+    used = set()
+    for node in ast.walk(body):
+        if isinstance(node, ast.Name) and node.id in NOT_IN_PROCESS:
+            used.add(node.id)
+        elif isinstance(node, ast.Attribute) and node.attr in NOT_IN_PROCESS:
+            used.add(node.attr)
+    return [f"process uses {name}: it only does the work, run_standalone does the rest"
+            for name in sorted(used)]  # fmt: skip
+
+
 def _frozen_kw_only(cls: object) -> bool:
     params = getattr(cls, "__dataclass_params__", None)
     return bool(params and params.frozen and params.kw_only)
@@ -388,7 +408,8 @@ def interface_problems(script: Path, env_file: Path) -> list[str]:
     are frozen, kw_only dataclasses; each file marker is input, output or output_dir and sits
     on a Params field; .env holds exactly the keys run_standalone reads (each Config field,
     and each Params field marked env, as <PREFIX>_<FIELD>); and a required Params field,
-    which a run can leave out, has MISSING_INPUT in ERRORS."""
+    which a run can leave out, has MISSING_INPUT in ERRORS. ``process`` itself never
+    prints, prompts, reads the environment or the command line, or exits."""
     module = load_path(f"kit_contract_{script.stem}", script)
     if not callable(getattr(module, "process", None)):
         return []
@@ -397,7 +418,8 @@ def interface_problems(script: Path, env_file: Path) -> list[str]:
         for name in ("Config", "Params")
         if not _frozen_kw_only(getattr(module, name, None))
     ]
-    if found:
+    found += _process_problems(script)
+    if not all(_frozen_kw_only(getattr(module, name, None)) for name in ("Config", "Params")):
         return found
     config, params = dataclasses.fields(module.Config), dataclasses.fields(module.Params)
     for item in params:

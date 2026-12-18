@@ -1280,6 +1280,8 @@ def process(config: Config, params: Params) -> dict[str, Any]:
 
 
 def render(params: Params, result: dict[str, Any]) -> list[str]:
+    if not result["rows"]:  # NO_ROWS stopped the run: its message says it all
+        return []
     return [f"{result['file']} -> {result['output']}: {result['rows']:,} <{result['row']}> rows, "
             f"{len(result['columns'])} columns"]  # fmt: skip
 

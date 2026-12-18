@@ -74,6 +74,25 @@ Every utility takes these, besides its own arguments (`--help` lists them all):
 
 Passwords, tokens and keys it reads are replaced by `***` everywhere in the output.
 
+## Use it from Python
+
+`pdftools.py` defines `Config`, `Params` and `process(config, params)`: a program can import the script and call `process` with no `.env`, no command line and nothing printed. `process` returns the `result` that `--json` shows, with its `warnings`, or raises `UtilError` with a code from Troubleshooting. Run by hand, `run_standalone` fills `Config` from `.env` and `Params` from the command line.
+
+| `Config` field | Type | Default | `.env` key |
+|---|---|---|---|
+| `password` | `str` | `''` | `PDFTOOLS_PASSWORD`, secret |
+
+| `Params` field | Type | Default | Command line | File |
+|---|---|---|---|---|
+| `action` | `str` | `''` | `<action>` | - |
+| `inputs` | `tuple[Path, ...]` | `()` | `<inputs>` | input |
+| `output` | `Path \| None` | `None` | `--output` | output |
+| `pages` | `str \| None` | `None` | `--pages` | - |
+| `every` | `int \| None` | `None` | `--every` | - |
+| `ranges` | `str \| None` | `None` | `--ranges` | - |
+| `angle` | `int` | `90` | `--angle` | - |
+| `force` | `bool` | `False` | `--force` | - |
+
 ## Troubleshooting
 
 | Code | Exit | Meaning | What to do |

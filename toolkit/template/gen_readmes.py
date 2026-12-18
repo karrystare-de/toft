@@ -6,8 +6,8 @@
 
 The generated part comes from the kit's ``pyproject.toml`` ([tool.kit]), the script's
 docstring, ``.env`` (keys and their comments), the script's error table (a tool's ``RULES``
-or ``KNOWN_ERRORS``, a utility's ``ERRORS`` and ``EXAMPLES``) and the tools table in
-``toolkit/README.md``. The part between the ``notes`` markers is hand-written and kept; a new
+or ``KNOWN_ERRORS``, a utility's ``ERRORS`` and ``EXAMPLES``), a converted utility's
+``Config`` and ``Params`` fields, and the tools table in ``toolkit/README.md``. The part between the ``notes`` markers is hand-written and kept; a new
 README gets its first notes from ``readme_notes.py``.
 """
 
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import dataclasses
 import importlib.util
 import re
 import sys
@@ -373,6 +374,55 @@ SHAPE_TEXT = {
 }
 
 
+def _default(item: dataclasses.Field) -> str:
+    if item.default is not dataclasses.MISSING:
+        return f"`{item.default!r}`"
+    if item.default_factory is not dataclasses.MISSING:
+        return f"`{item.default_factory()!r}`"
+    return "required"
+
+
+def interface_section(script: Path, module) -> list[str]:
+    """For a converted utility, what its Config and Params hold; nothing for the others."""
+    if not callable(getattr(module, "process", None)):
+        return []
+    out = [
+        "## Use it from Python",
+        "",
+        f"`{script.name}` defines `Config`, `Params` and `process(config, params)`: a program "
+        "can import the script and call `process` with no `.env`, no command line and nothing "
+        "printed. `process` returns the `result` that `--json` shows, with its `warnings`, or "
+        "raises `UtilError` with a code from Troubleshooting. Run by hand, `run_standalone` "
+        "fills `Config` from `.env` and `Params` from the command line.",
+        "",
+    ]
+    config = dataclasses.fields(module.Config)
+    if config:
+        out += ["| `Config` field | Type | Default | `.env` key |", "|---|---|---|---|"]
+        for item in config:
+            key = f"`{module.setting_key(item.name)}`"
+            key += ", secret" if item.metadata.get("secret") else ""
+            out.append(f"| `{item.name}` | `{_cell(item.type)}` | {_default(item)} | {key} |")
+    else:
+        out += ["`Config` has no fields."]
+    out += [
+        "",
+        "| `Params` field | Type | Default | Command line | File |",
+        "|---|---|---|---|---|",
+    ]
+    for item in dataclasses.fields(module.Params):
+        line = (
+            f"`<{item.name}>`"
+            if item.metadata.get("positional")
+            else f"`{module._flags(item)[-1]}`"
+        )
+        if item.metadata.get("env"):
+            line += f", or `{module.setting_key(item.name)}`"
+        kind = item.metadata.get("file") or "-"
+        out.append(f"| `{item.name}` | `{_cell(item.type)}` | {_default(item)} | {line} | {kind} |")
+    return [*out, ""]
+
+
 def render_utility(name: str, notes: str) -> str:
     """README for a utility in toolkit/utils."""
     folder = UTILS_DIR / name
@@ -471,6 +521,7 @@ def render_utility(name: str, notes: str) -> str:
         "Passwords, tokens and keys it reads are replaced by `***` everywhere in the output.",
         "",
     ]
+    out += interface_section(script, module)
     out += ["## Troubleshooting", ""]
     if errors:
         out += [

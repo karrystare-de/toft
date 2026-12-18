@@ -22,6 +22,71 @@ generated `README.md` and its `tests/`, and nothing else. To *use* a utility, re
 
 Names are unique across `tools/` and `utils/`: `kit` refuses a name used in both.
 
+## Config, Params and process
+
+A converted utility splits what it does from how a person runs it, so a program can import
+its script and call it. It defines three things:
+
+- `Config`: a frozen, `kw_only` dataclass of the settings that have no command-line twin,
+  each read from `.env` as `<PREFIX>_<FIELD>`. A secret field is marked
+  `field(metadata={"secret": True})`.
+- `Params`: a frozen, `kw_only` dataclass of what one run is given. A file it reads or writes
+  is marked `field(metadata={"file": "input"})`, `"output"` or `"output_dir"`. Other keys say
+  how the command line shows it: `positional`, `flags`, `help`, and `env` for an argument
+  that falls back to its `.env` key.
+- `process(config, params) -> dict`: the work only. It never reads `.env`, parses arguments,
+  prints or picks where files go. It returns the findings (the `result` of `--json`), with
+  a `warnings` list, and raises `UtilError` or `bad_input(...)`; a failure found after some
+  findings passes them as `result=`.
+
+`main` hands the three to `run_standalone`, from the shared block. It builds `Config` from
+`.env` and `Params` from the command line (local paths as given), calls `process`, then
+prints the report and exits as `run` does. Two optional hooks stay out of `process`:
+`prepare(config, params, report)` does what only a person at a terminal needs (an output
+beside the input, a passphrase prompt, text piped in), and `render(params, result)` turns the
+findings into the lines a person reads. `csvdoctor` is the example:
+
+```python
+@dataclass(frozen=True, kw_only=True)
+class Config:
+    fallback: str = "cp1252"  # CSVDOCTOR_FALLBACK
+    show: int = 20  # CSVDOCTOR_SHOW
+
+
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    file: Path = field(metadata={"file": "input", "positional": True, "env": True})
+    fix: bool = False
+    out: Path | None = field(default=None, metadata={"file": "output_dir"})
+
+
+def process(config: Config, params: Params) -> dict[str, Any]: ...
+
+
+def main(argv=None, environ=None) -> int:
+    return run_standalone(
+        Config,
+        Params,
+        process,
+        argv,
+        environ,
+        description="CSV doctor: ...",
+        prepare=prepare,
+        render=render,
+    )
+```
+
+Called from Python, it needs no `.env` and prints nothing:
+
+```python
+config, params, process = load_interface(Path("utils/csvdoctor/csvdoctor.py"))
+found = process(config(), params(file=Path("in.csv"), fix=True, out=Path(".")))
+```
+
+The converted utilities are csvdoctor, filecrypt, fixedwidth, jsonflatten, netpath, pdftools,
+regextest, splitfile and xmltable; their READMEs list each field under "Use it from Python".
+The rest still use `work(ctx)` (step 3 below) until they are converted.
+
 ## Adding a utility
 
 1. **Name it** like a tool: lower case letters and digits. Pick one `.env` prefix.
@@ -60,7 +125,9 @@ Names are unique across `tools/` and `utils/`: `kit` refuses a name used in both
      in a named block in `template/blocks/` (some utilities): add its markers,
      `# --- <name> block: begin (from template/blocks/<stem>.py; do not edit) ---` and
      `# --- <name> block: end ---`, and `sync_common.py` fills it. Never copy it by hand;
-   - `main(argv=None, environ=None)` calls `run(...)` with the shape.
+   - `main(argv=None, environ=None)` calls `run(...)` with the shape. A new utility defines
+     `Config`, `Params` and `process` instead of `work(ctx)`, and `main` calls
+     `run_standalone(...)` (see "Config, Params and process" above).
 
    The sample utility in `toolkit/tests/kit_samples.py` shows all of these.
 4. **Write `.env`** with a comment above each key and empty values.
@@ -70,7 +137,11 @@ Names are unique across `tools/` and `utils/`: `kit` refuses a name used in both
 7. **Write tests** in `<name>/tests/test_<name>.py` with real inputs: call
    `module.main(["--json", ...], environ)` (or `run_util` from `tool_harness.py`) and read the
    JSON. Cover the happy path, each error code, no input, and that no secret is printed.
-   `tests/test_kit_contract.py` checks the contract for every kit: among other things, each
+   A converted utility also calls `process` directly, with no `.env` and nothing printed;
+   `load_interface(path)` in `tool_harness.py` gives its `Config`, `Params` and `process`
+   without running it. `tests/test_kit_contract.py` checks the contract for every kit
+   (for a converted one: frozen `kw_only` `Config` and `Params`, known file markers, and
+   `.env` keys that match the fields): among other things, each
    `ERRORS` code must be named in the tests and have a hint, and a hint may name only keys
    in `.env`. A failure raised with no hint takes the first hint `ERRORS` gives its code
    (`table_hint`), so give one at the raise site only when it knows the cause better. The

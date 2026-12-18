@@ -71,6 +71,21 @@ Every utility takes these, besides its own arguments (`--help` lists them all):
 
 Passwords, tokens and keys it reads are replaced by `***` everywhere in the output.
 
+## Use it from Python
+
+`filecrypt.py` defines `Config`, `Params` and `process(config, params)`: a program can import the script and call `process` with no `.env`, no command line and nothing printed. `process` returns the `result` that `--json` shows, with its `warnings`, or raises `UtilError` with a code from Troubleshooting. Run by hand, `run_standalone` fills `Config` from `.env` and `Params` from the command line.
+
+| `Config` field | Type | Default | `.env` key |
+|---|---|---|---|
+| `passphrase` | `str` | `''` | `FILECRYPT_PASSPHRASE`, secret |
+
+| `Params` field | Type | Default | Command line | File |
+|---|---|---|---|---|
+| `mode` | `Literal['encrypt', 'decrypt']` | required | `<mode>` | - |
+| `file` | `Path` | required | `<file>` | input |
+| `out` | `Path \| None` | `None` | `--out` | output |
+| `force` | `bool` | `False` | `--force` | - |
+
 ## Troubleshooting
 
 | Code | Exit | Meaning | What to do |

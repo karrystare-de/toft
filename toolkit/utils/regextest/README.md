@@ -70,6 +70,27 @@ Every utility takes these, besides its own arguments (`--help` lists them all):
 
 Passwords, tokens and keys it reads are replaced by `***` everywhere in the output.
 
+## Use it from Python
+
+`regextest.py` defines `Config`, `Params` and `process(config, params)`: a program can import the script and call `process` with no `.env`, no command line and nothing printed. `process` returns the `result` that `--json` shows, with its `warnings`, or raises `UtilError` with a code from Troubleshooting. Run by hand, `run_standalone` fills `Config` from `.env` and `Params` from the command line.
+
+`Config` has no fields.
+
+| `Params` field | Type | Default | Command line | File |
+|---|---|---|---|---|
+| `pattern` | `str` | `''` | `<pattern>` | - |
+| `lines` | `tuple[str, ...]` | `()` | `<lines>` | - |
+| `file` | `Path \| None` | `None` | `--file` | input |
+| `all` | `bool` | `False` | `--all` | - |
+| `sub` | `str \| None` | `None` | `--sub` | - |
+| `matching` | `bool` | `False` | `--matching` | - |
+| `expect` | `bool` | `False` | `--expect` | - |
+| `limit` | `int` | `1000` | `--limit` | - |
+| `ignore_case` | `bool` | `False` | `--ignore-case` | - |
+| `multiline` | `bool` | `False` | `--multiline` | - |
+| `dotall` | `bool` | `False` | `--dotall` | - |
+| `verbose` | `bool` | `False` | `--verbose` | - |
+
 ## Troubleshooting
 
 | Code | Exit | Meaning | What to do |

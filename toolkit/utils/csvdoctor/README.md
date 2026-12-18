@@ -76,6 +76,25 @@ Every utility takes these, besides its own arguments (`--help` lists them all):
 
 Passwords, tokens and keys it reads are replaced by `***` everywhere in the output.
 
+## Use it from Python
+
+`csvdoctor.py` defines `Config`, `Params` and `process(config, params)`: a program can import the script and call `process` with no `.env`, no command line and nothing printed. `process` returns the `result` that `--json` shows, with its `warnings`, or raises `UtilError` with a code from Troubleshooting. Run by hand, `run_standalone` fills `Config` from `.env` and `Params` from the command line.
+
+| `Config` field | Type | Default | `.env` key |
+|---|---|---|---|
+| `fallback` | `str` | `'cp1252'` | `CSVDOCTOR_FALLBACK` |
+| `show` | `int` | `20` | `CSVDOCTOR_SHOW` |
+
+| `Params` field | Type | Default | Command line | File |
+|---|---|---|---|---|
+| `file` | `Path` | required | `<file>`, or `CSVDOCTOR_FILE` | input |
+| `encoding` | `str \| None` | `None` | `--encoding`, or `CSVDOCTOR_ENCODING` | - |
+| `delimiter` | `str \| None` | `None` | `--delimiter`, or `CSVDOCTOR_DELIMITER` | - |
+| `fix` | `bool` | `False` | `--fix` | - |
+| `out` | `Path \| None` | `None` | `--out` | output_dir |
+| `bom` | `bool` | `False` | `--bom` | - |
+| `force` | `bool` | `False` | `--force` | - |
+
 ## Troubleshooting
 
 | Code | Exit | Meaning | What to do |
