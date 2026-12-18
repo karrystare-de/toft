@@ -136,6 +136,14 @@ def test_a_name_source_runs_with_no_params_unless_it_names_the_fields_it_needs()
         tasks.given = ()  # type: ignore[misc]  # frozen
 
 
+def test_a_name_source_passes_the_params_it_names_read_only():
+    profiles = NameSource("a.find", key="found", params={"type": "profile"})
+    assert NameSource("a.echo", key="x").params == {}
+    assert dict(profiles.params) == {"type": "profile"}
+    with pytest.raises(TypeError):
+        profiles.params["type"] = "other"  # type: ignore[index]  # read-only, like where
+
+
 def test_a_second_module_naming_one_complete_type_is_refused():
     d = Dispatcher(None, {}, NullRunStore())
     source = NameSource("a.echo", key="x")

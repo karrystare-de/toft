@@ -203,6 +203,14 @@ def test_a_value_is_redacted_as_typed_percent_encoded_plus_encoded_and_decoded()
     assert redact("x p@ss y", {"p%40ss"}) == "x <redacted> y"  # given encoded, printed decoded
 
 
+def test_a_value_that_is_not_text_is_redacted_and_never_raises():
+    """A lone surrogate (a broken paste, bytes that are no UTF-8) can't be percent-encoded as
+    UTF-8: the value is still redacted as typed, and redacting never fails on it."""
+    odd = "pw\udcff-hunter"
+    assert redact(f"x {odd} y", {odd}) == "x <redacted> y"
+    assert Scrubber([odd]).scrub(f"a {odd}") == "a <redacted>"
+
+
 def test_a_known_secret_inside_a_named_value_goes_whole():
     assert redact("password=hunter22x next", {"hunter22"}) == "password=<redacted> next"
 

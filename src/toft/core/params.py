@@ -30,7 +30,7 @@ from toft.core.config import (
     union_members,
 )
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
-from toft.core.redact import REDACTED, SECRET_NAME, is_secret_name
+from toft.core.redact import REDACTED, SECRET_NAME, is_secret_name, redact
 from toft.core.scoped_paths import Outside, OutsidePath, scope_path
 
 # CLI numbers are ASCII: int() and float() would also take `١`, `1_000` and spaces.
@@ -66,12 +66,28 @@ class Params:
     "operation"), internal (child dispatch only), positional, ask (the CLI asks for the
     optional field in a terminal when it is not given, hidden when it is secret; Enter leaves
     it out), confirm (a terminal asks for the value twice and compares, as for a passphrase
-    whose typo can't be undone), params_of (the field holds the params of the operation
+    whose typo can't be undone), names_only (a mapping whose names run history keeps, never
+    its values, and only what looks like a name: a profile's settings, which a person types
+    and may put a secret in by mistake), params_of (the field holds the params of the operation
     another field names), outside (an `OutsidePath` field's `Outside`: a folder or a file,
     written or only read), rest (a positional list of the words an operation passes on to
     a tool, kept as given: the CLI gives it every word after `--`, options too) and was (a
     flag the field replaced, or that people expect, and what to type now:
-    `{"--overwrite": "--if-exists overwrite"}`, which the CLI names when it is given)."""
+    `{"--overwrite": "--if-exists overwrite"}`, which the CLI names when it is given).
+
+    A params object's repr is what run history keeps of it (`sanitize`): a secret is never
+    shown, in a log, a traceback or a notebook."""
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        # before @dataclass runs on the subclass: it keeps a __repr__ the class already has
+        if "__repr__" not in cls.__dict__:
+            cls.__repr__ = Params.__repr__  # type: ignore[method-assign]
+
+    def __repr__(self) -> str:
+        kept = sanitize(self)
+        shown = ", ".join(f"{f.name}={kept[f.name]!r}" for f in dataclasses.fields(self) if f.repr)
+        return f"{type(self).__qualname__}({shown})"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -439,10 +455,24 @@ def _walked(params: Params, scrub: Callable[[str], str]) -> tuple[dict[str, Any]
         value = getattr(params, f.name)
         if f.metadata.get("unrecorded") and value is not None:
             kept[f.name] = f"<{len(value)} not recorded>"
+        elif f.metadata.get("names_only") and isinstance(value, Mapping):
+            kept[f.name] = sorted(_name_only(k) for k in value)
         else:
             secret = bool(f.metadata.get("secret")) or f.name in _BIND_FIELDS
             kept[f.name] = _walk(value, secret, hidden, scrub)
     return kept, hidden
+
+
+# what a names_only field keeps of a key: a name as a setting or a config field is one
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
+
+
+def _name_only(key: Any) -> str:
+    """A key of a `names_only` mapping as history keeps it: a name, or `<redacted>` for
+    anything no name looks like (`S3CRET-pw!`, a value typed where a name goes) and for a
+    token core knows by its shape (`ghp_...`)."""
+    plain = isinstance(key, str) and _NAME.fullmatch(key) and redact(key) == key
+    return key if plain else REDACTED
 
 
 def _walk(value: Any, hide: bool, hidden: set[str], scrub: Callable[[str], str]) -> Any:

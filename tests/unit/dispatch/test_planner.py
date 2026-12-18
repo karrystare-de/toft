@@ -29,6 +29,7 @@ from toft.dispatch import (
     Planner,
     Request,
     call_of,
+    connector_schema_handler,
     ticket_params,
 )
 from toft.dispatch import planner as planner_module
@@ -270,7 +271,7 @@ class OracleConfig(ConnectorConfig):
 FAKE = ModuleSpec(
     "fake",
     ModuleConfig,
-    (Bare, Query, Outer, MainOp, Refuser, FakeLend, WritesToo),
+    (Bare, Query, Outer, MainOp, Refuser, FakeLend, WritesToo, connector_schema_handler("fake")),
     connector_configs={"oracle": OracleConfig},
 )
 

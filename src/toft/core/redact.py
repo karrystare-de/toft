@@ -123,8 +123,16 @@ def is_secret_name(name: str) -> bool:
 
 
 def forms(value: str) -> set[str]:
-    """`value` as typed, as a URL carries it (`%40`, `+` for a space) and decoded."""
-    found = {value, quote(value, safe=""), quote_plus(value), unquote(value), unquote_plus(value)}
+    """`value` as typed, as a URL carries it (`%40`, `+` for a space) and decoded. A value
+    that is not text (a lone surrogate) is encoded as it is, never refused: redacting must not
+    fail on what it hides."""
+    found = {
+        value,
+        quote(value, safe="", errors="surrogatepass"),
+        quote_plus(value, errors="surrogatepass"),
+        unquote(value),
+        unquote_plus(value),
+    }
     return {f for f in found if f}
 
 

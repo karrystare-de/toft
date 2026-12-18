@@ -29,11 +29,19 @@ class Note(Handler):
     safety_tier = "S0"
     hidden = True
     child_only = True
+    session_runs = True
 
     def on_handle(self, request: Request) -> Outcome:
         return Outcome(
             report={"caller": request.caller, "session": self.context.dispatcher.session_id}
         )
+
+
+class Answer(Note):
+    """What a module asks (a secret, say): child-only, and never the session's own."""
+
+    name = "s.answer"
+    session_runs = False
 
 
 class Look(Handler):
@@ -79,7 +87,7 @@ class ReadsThenChanges(Look):
         return Outcome(report={"child": child.errors[0].code if child.errors else "ran"})
 
 
-SPEC = ModuleSpec("s", ModuleConfig, (Note, Look, Change, Drop, Setup, ReadsThenChanges))
+SPEC = ModuleSpec("s", ModuleConfig, (Note, Answer, Look, Change, Drop, Setup, ReadsThenChanges))
 
 
 def dispatcher(tenant, store=None, **kwargs) -> Dispatcher:
@@ -104,6 +112,17 @@ def test_a_session_call_runs_a_child_only_operation_as_the_session(tenant, store
     assert store.started_runs[0]["caller"] == SESSION_CALLER
     assert store.started_runs[0]["parent_run_id"] is None
     assert d.dispatch("s.note").errors[0].code == "CHILD_ONLY"  # only the session runs it
+
+
+def test_a_session_call_refuses_a_child_only_operation_the_session_does_not_run(tenant, store):
+    """`session_call` has no parent call: only what the session runs for itself
+    (`session_runs`) runs there. Any other child-only operation (the vault's secret, say)
+    needs a module's handler as its caller, whichever way a notebook reaches the Dispatcher."""
+    d = dispatcher(tenant, store)
+    (e,) = d.session_call("s.answer").errors
+    assert (e.code, e.category) == ("CHILD_ONLY", ErrorCategory.PERMISSION)
+    assert "s.answer" in e.message and e.hint
+    assert store.events == []  # refused before anything ran: not recorded
 
 
 def test_a_session_call_refuses_what_is_not_child_only_and_never_raises(tenant, store):
