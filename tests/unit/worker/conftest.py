@@ -1,13 +1,15 @@
 """What the worker's tests share: a real worker process started as a runtime starts one (no
-TOFT_* variable, its temp variables pointing at the ticket's temp scope), and tickets made by
-hand, as main would hand them to it.
+TOFT_* variable, its temp variables pointing at the ticket's temp scope), the worker loop run
+in this process (`serve_here`), and tickets made by hand, as main would hand them to it.
 
 The worker finds the test plugins (`fixtures/plugins`: probe, broken, wrongspec) through its
-PYTHONPATH: they are never installed."""
+PYTHONPATH, and this process through `probe_here`: they are never installed. A test module
+cannot import this file, so what both test modules use is a fixture."""
 
 from __future__ import annotations
 
 import contextlib
+import io
 import os
 import subprocess
 import sys
@@ -16,12 +18,14 @@ from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime
 from importlib.metadata import version
 from pathlib import Path
+from typing import IO
 
 import pytest
 
-from toft.contracts import RuntimeResult, Ticket
+from toft.contracts import Call, RuntimeResult, Ticket
 from toft.core.ids import new_id
 from toft.dispatch.channel import WorkerChannel
+from toft.worker import __main__ as worker_main
 
 FIXTURES = Path(__file__).parent / "fixtures"
 PLUGINS = FIXTURES / "plugins"
@@ -41,13 +45,13 @@ def clean_variables(temp: Path, paths: Sequence[Path] = ()) -> dict[str, str]:
 
 class Worker:
     """A worker started as a runtime starts one, with main's end of its channel. Its stderr
-    goes to a file, `stderr()`."""
+    goes to a file, `stderr()`. It imports the test plugins, and from the paths in `also`."""
 
     def __init__(
         self,
         tmp_path: Path,
         args: Sequence[str] = ("-m", "toft.worker"),
-        paths: Sequence[Path] = (PLUGINS,),
+        also: Sequence[Path] = (),
         runtime: str | None = None,
     ) -> None:
         temp = tmp_path / "temp"
@@ -59,7 +63,7 @@ class Worker:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=self._err,
-            env=clean_variables(temp, paths),
+            env=clean_variables(temp, (PLUGINS, *also)),
             cwd=tmp_path,
         )
         self._timer = threading.Timer(TIMEOUT_S, self.process.kill)
@@ -71,6 +75,11 @@ class Worker:
         result = self.channel.receive()
         assert isinstance(result, RuntimeResult)
         return result
+
+    def exit_code(self) -> int:
+        """Wait for the worker to exit; its exit code. One still running after `TIMEOUT_S`
+        fails the test."""
+        return self.process.wait(timeout=TIMEOUT_S)
 
     def stderr(self) -> str:
         if not self._err.closed:
@@ -91,8 +100,8 @@ class Worker:
 
 @pytest.fixture
 def start_worker(tmp_path) -> Iterator[Callable[..., Worker]]:
-    """`start_worker(args=("-m", "toft.worker"), paths=(PLUGINS,), runtime=None)`: a worker
-    process, closed after the test."""
+    """`start_worker(args=("-m", "toft.worker"), also=(), runtime=None)`: a worker process,
+    closed after the test."""
     started: list[Worker] = []
 
     def start(**kwargs) -> Worker:
@@ -108,6 +117,45 @@ def start_worker(tmp_path) -> Iterator[Callable[..., Worker]]:
 @pytest.fixture
 def worker(start_worker) -> Worker:
     return start_worker()
+
+
+@pytest.fixture
+def wait_s() -> int:
+    """How long a test waits for a process it started itself before it fails (`TIMEOUT_S`)."""
+    return TIMEOUT_S
+
+
+@pytest.fixture
+def keep() -> Call:
+    """`probe.keep(name="kept")`: the main-side write the probe's calls defer (probe.table's,
+    and a Drip source's with `keep="kept"`)."""
+    return Call("probe", "probe.keep", {"name": "kept"})
+
+
+@pytest.fixture
+def probe_here(monkeypatch) -> Iterator[None]:
+    """The test plugins importable in this process, for the worker loop run here. The probe is
+    forgotten after the test, so no later test imports this copy."""
+    monkeypatch.syspath_prepend(str(PLUGINS))
+    yield
+    sys.modules.pop("toft_probe", None)
+
+
+class _Kept(io.BytesIO):
+    def close(self) -> None:  # the worker closes its end: keep the bytes readable
+        self.flush()
+
+
+@pytest.fixture
+def serve_here() -> Callable[[IO[bytes]], tuple[int, bytes]]:
+    """`serve_here(channel_in)`: the worker loop (`serve`, without the process set-up) run in
+    this process on what `channel_in` holds; its exit code, and every byte it sent."""
+
+    def serve(channel_in: IO[bytes]) -> tuple[int, bytes]:
+        out = _Kept()
+        return worker_main.serve(channel_in, out), out.getvalue()
+
+    return serve
 
 
 @pytest.fixture
