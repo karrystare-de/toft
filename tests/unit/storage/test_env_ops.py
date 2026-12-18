@@ -940,6 +940,20 @@ def test_env_remove_of_some_extras_rewrites_and_syncs(d, uv, root, tmp_path, mon
     assert project["project"]["dependencies"] == ["toft", "toft-db[run,oracle]"]
 
 
+def test_env_remove_of_every_extra_named_keeps_the_plugin(d, uv, root, tmp_path, monkeypatch):
+    """`db[oracle]` names extras: removing them keeps db itself; `db` removes the plugin."""
+    fake_checkout(tmp_path, monkeypatch)
+    make_envs(d)
+    ok(rt(d, "env_add", scope=DEV, features=["db[oracle]", "echo"]))
+    got = ok(rt(d, "env_remove", scope=DEV, features=["db[oracle]"]))
+    assert got["features"] == ["db", "echo"] and got["removed"] == ["db[oracle]"]
+    assert got["rebuilt"] is True and runtime_def(root).features == ("db", "echo")
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    assert "toft-db[run]" in project["project"]["dependencies"]
+    got = ok(rt(d, "env_remove", scope=DEV, features=["db"]))
+    assert got["features"] == ["echo"] and uv.last("remove").argv[1] == "toft-db"
+
+
 def test_env_remove_of_what_is_not_there_is_not_in_runtime(d, uv):
     make_envs(d)
     ok(rt(d, "env_add", scope=DEV, features=["echo"]))

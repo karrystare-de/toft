@@ -325,7 +325,7 @@ class EnvOps:
             plugin, extras = split_feature(text)
             if plugin not in kept or not extras <= kept[plugin]:
                 raise _not_in(rt.name, old, feature_text(plugin, extras))
-            if extras and extras != kept[plugin]:
+            if extras:  # the extras named go; the plugin stays, with any others it has
                 kept[plugin] -= extras
             else:
                 del kept[plugin]
