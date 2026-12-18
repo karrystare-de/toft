@@ -413,6 +413,18 @@ def test_a_cursor_ticket_refused_gets_its_result_first(worker, make_ticket):
     assert worker.process.wait(timeout=WAIT_S) == 0
 
 
+@pytest.mark.parametrize("verb", ["fetch_all", "fetch_many"])
+def test_a_ticket_refused_while_its_dispatcher_is_built_says_why(make_ticket, verb):
+    """A config main sent that this runtime refuses: the call never ran, and its error, not a
+    bug's, comes back, cursor or not."""
+    ticket = make_ticket(f"echo.{verb}", {"n": 6}, configs={"echo": {"fetch_size": 0}})
+    _, frames = serve(ticket)
+    ((kind, payload),) = frames
+    error = failure(RuntimeResult.from_bytes(payload))
+    assert (kind, error.code) == ("result", "INVALID_CONFIG")
+    assert "fetch_size" in error.message and error.hint
+
+
 def test_a_cursor_whose_call_fails_before_its_source_opens_gets_its_result_first(
     worker, make_ticket
 ):

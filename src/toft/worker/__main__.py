@@ -234,8 +234,8 @@ def _run(ticket: Ticket, channel_in: IO[bytes], channel_out: IO[bytes]) -> Runti
         return _serve_cursor(run, temp, channel_in, channel_out)
     try:
         result = run.result()
-    except SystemExit:
-        raise
+    except (HandlerError, SystemExit):  # refused before the call ran (`_answer` says why), or
+        raise  # a plugin ended the process: main sees RUNTIME_CRASHED (the design)
     except BaseException as exc:  # not an Exception, so nothing caught it: effects still go
         return run.escaped(exc)
     if run.value is None:
@@ -278,7 +278,7 @@ def _serve_cursor(
     before its source opened sends no batch: its result says why."""
     try:
         message = run.batch()
-    except SystemExit:  # a plugin ended the process: main sees RUNTIME_CRASHED (the design)
+    except (HandlerError, SystemExit):  # refused before the call ran, or the process ended
         raise
     except BaseException as exc:  # not an Exception, so nothing caught it: effects still go
         return run.escaped(exc)
