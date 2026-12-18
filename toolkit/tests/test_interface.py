@@ -126,6 +126,17 @@ def _converted() -> list[str]:
     return found
 
 
+FIRST_BATCH = ("csvdoctor", "filecrypt", "fixedwidth", "pdftools", "xmltable", "jsonflatten",
+               "splitfile", "regextest", "netpath")  # fmt: skip
+
+
+def test_the_first_batch_is_converted():
+    assert set(FIRST_BATCH) <= set(_converted())
+    for name in FIRST_BATCH:
+        config, params, process = load_interface(UTILS_DIR / name / f"{name}.py")
+        assert callable(process) and config.__name__ == "Config" and params.__name__ == "Params"
+
+
 # Imports the script by path, then lists the modules it brought that Python does not ship.
 IMPORT_ONLY = """
 import importlib.util, json, sys

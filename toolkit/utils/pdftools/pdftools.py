@@ -992,6 +992,8 @@ def _report_findings(
     for warning in result.pop("warnings", None) or ():
         report.warn(str(warning))
     report.result.update(result)
+    if not result:  # a failure with warnings only: nothing to show
+        return
     for line in render(params, result) if render else result_lines(result):
         report.say(line)
 
@@ -1078,7 +1080,38 @@ def page_list(spec: str, count: int) -> list[int]:
     return indexes
 
 
-def open_pdf(ctx: Ctx, path: Path) -> Any:
+@dataclass(frozen=True, kw_only=True)
+class Config:
+    """The settings, from .env: PDFTOOLS_PASSWORD, never shown."""
+
+    password: str = field(default="", metadata={"secret": True})
+
+
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    """One action on one or more PDFs, and where its result goes."""
+
+    action: str = field(default="", metadata={"positional": True, "help": " | ".join(ACTIONS)})
+    inputs: tuple[Path, ...] = field(
+        default=(), metadata={"file": "input", "positional": True, "help": "PDF file(s)"}
+    )
+    output: Path | None = field(
+        default=None,
+        metadata={"file": "output", "flags": ("-o", "--output"),
+                  "help": "output PDF, text file, folder or .xlsx"},
+    )  # fmt: skip
+    pages: str | None = field(
+        default=None, metadata={"help": "pages such as 1-3,5,8- (1 is the first page)"}
+    )
+    every: int | None = field(default=None, metadata={"help": "split: pages per part (default 1)"})
+    ranges: str | None = field(
+        default=None, metadata={"help": "split: one part per range, such as 1-3,4-"}
+    )
+    angle: int = field(default=90, metadata={"help": "rotate: 90, 180, 270 or -90"})
+    force: bool = field(default=False, metadata={"help": "overwrite outputs"})
+
+
+def open_pdf(config: Config, path: Path) -> Any:
     pypdf = need("pypdf")
     if not path.is_file():
         raise bad_input("BAD_INPUT", f"{path} not found.")
@@ -1087,9 +1120,8 @@ def open_pdf(ctx: Ctx, path: Path) -> Any:
     except (pypdf.errors.PdfReadError, OSError, ValueError):
         raise bad_input("BAD_PDF", f"{path.name} is not a readable PDF.") from None
     if reader.is_encrypted:
-        password = ctx.env.secret("PDFTOOLS_PASSWORD") or ""
         try:
-            ok = reader.decrypt(password)
+            ok = reader.decrypt(config.password)
         except (pypdf.errors.PdfReadError, NotImplementedError, ValueError):
             ok = 0
         if not ok:
@@ -1116,46 +1148,41 @@ def write_text(text: str, path: Path, force: bool) -> None:
         staged.write_text(text, encoding="utf-8")
 
 
-def one_input(args: argparse.Namespace) -> Path:
-    if len(args.inputs) != 1:
-        raise bad_input("BAD_INPUT", f"{args.action} takes exactly one PDF.")
-    return Path(args.inputs[0]).expanduser()
+def one_input(params: Params) -> Path:
+    if len(params.inputs) != 1:
+        raise bad_input("BAD_INPUT", f"{params.action} takes exactly one PDF.")
+    return params.inputs[0]
 
 
-def need_output(args: argparse.Namespace) -> Path:
-    if not args.output:
-        raise bad_input("BAD_INPUT", f"{args.action} needs -o.")
-    return Path(args.output).expanduser()
+def need_output(params: Params) -> Path:
+    if params.output is None:
+        raise bad_input("BAD_INPUT", f"{params.action} needs -o.")
+    return params.output
 
 
-def do_merge(ctx: Ctx) -> None:
-    args = ctx.args
-    paths = [Path(p).expanduser() for p in args.inputs]
-    if len(paths) < 2:
+def do_merge(config: Config, params: Params) -> dict[str, Any]:
+    if len(params.inputs) < 2:
         raise bad_input("BAD_INPUT", "merge needs two or more PDFs.")
-    out = need_output(args)
+    out = need_output(params)
     writer = need("pypdf").PdfWriter()
-    total = 0
-    for path in paths:
-        reader = open_pdf(ctx, path)
+    files = []
+    for path in params.inputs:
+        reader = open_pdf(config, path)
         for page in reader.pages:
             writer.add_page(page)
-        total += len(reader.pages)
-        ctx.report.say(f"  {path.name}: {len(reader.pages)} page(s)")
-    write_pdf(writer, out, args.force)
-    ctx.report.say(f"wrote {out}, {total} page(s)")
-    ctx.report.result.update({"output": str(out), "pages": total})
+        files.append({"file": str(path), "pages": len(reader.pages)})
+    write_pdf(writer, out, params.force)
+    return {"output": str(out), "pages": sum(f["pages"] for f in files), "files": files}
 
 
-def do_split(ctx: Ctx) -> None:
-    args = ctx.args
-    path, out = one_input(args), need_output(args)
-    reader = open_pdf(ctx, path)
+def do_split(config: Config, params: Params) -> dict[str, Any]:
+    path, out = one_input(params), need_output(params)
+    reader = open_pdf(config, path)
     count = len(reader.pages)
-    if args.ranges:
-        groups = [page_list(part, count) for part in args.ranges.split(",")]
+    if params.ranges:
+        groups = [page_list(part, count) for part in params.ranges.split(",")]
     else:
-        every = args.every or 1
+        every = params.every or 1
         if every < 1:
             raise bad_input("BAD_INPUT", "--every is 1 or more.")
         groups = [list(range(i, min(i + every, count))) for i in range(0, count, every)]
@@ -1167,7 +1194,7 @@ def do_split(ctx: Ctx) -> None:
         first, last = group[0] + 1, group[-1] + 1
         label = f"{first:0{width}d}" if first == last else f"{first:0{width}d}-{last:0{width}d}"
         target = out / f"{path.stem}_p{label}.pdf"
-        if target.exists() and not args.force:
+        if target.exists() and not params.force:
             raise bad_input("BAD_INPUT", f"{target} exists.", "Add --force to overwrite.")
         targets.append((target, group))
     pypdf = need("pypdf")
@@ -1176,89 +1203,79 @@ def do_split(ctx: Ctx) -> None:
         for index in group:
             writer.add_page(reader.pages[index])
         write_pdf(writer, target, True)
-        ctx.report.say(f"  {target.name}: {len(group)} page(s)")
-    ctx.report.result["files"] = [{"file": str(t), "pages": [i + 1 for i in g]}
-                                  for t, g in targets]  # fmt: skip
+    return {"files": [{"file": str(t), "pages": [i + 1 for i in g]} for t, g in targets]}
 
 
-def do_pages(ctx: Ctx) -> None:
-    args = ctx.args
-    path, out = one_input(args), need_output(args)
-    if not args.pages:
+def do_pages(config: Config, params: Params) -> dict[str, Any]:
+    path, out = one_input(params), need_output(params)
+    if not params.pages:
         raise bad_input("BAD_INPUT", "pages needs --pages, such as 3,1-2.")
-    reader = open_pdf(ctx, path)
-    chosen = page_list(args.pages, len(reader.pages))
+    reader = open_pdf(config, path)
+    chosen = page_list(params.pages, len(reader.pages))
     writer = need("pypdf").PdfWriter()
     for index in chosen:
         writer.add_page(reader.pages[index])
-    write_pdf(writer, out, args.force)
-    ctx.report.say(f"wrote {out}, {len(chosen)} page(s)")
-    ctx.report.result.update({"output": str(out), "pages": [i + 1 for i in chosen]})
+    write_pdf(writer, out, params.force)
+    return {"output": str(out), "pages": [i + 1 for i in chosen]}
 
 
-def do_rotate(ctx: Ctx) -> None:
-    args = ctx.args
-    path, out = one_input(args), need_output(args)
-    if args.angle not in (90, 180, 270, -90):
+def do_rotate(config: Config, params: Params) -> dict[str, Any]:
+    path, out = one_input(params), need_output(params)
+    if params.angle not in (90, 180, 270, -90):
         raise bad_input("BAD_INPUT", "--angle is 90, 180, 270 or -90 (clockwise).")
-    reader = open_pdf(ctx, path)
-    chosen = set(page_list(args.pages, len(reader.pages)) if args.pages else
-                 range(len(reader.pages)))  # fmt: skip
+    reader = open_pdf(config, path)
+    count = len(reader.pages)
+    chosen = set(page_list(params.pages, count) if params.pages else range(count))
     writer = need("pypdf").PdfWriter()
     for index, page in enumerate(reader.pages):
         added = writer.add_page(page)
         if index in chosen:
-            added.rotate(args.angle % 360)
-    write_pdf(writer, out, args.force)
-    ctx.report.say(f"wrote {out}, {len(chosen)} page(s) turned {args.angle} degrees")
-    ctx.report.result.update({"output": str(out), "rotated": sorted(i + 1 for i in chosen)})
+            added.rotate(params.angle % 360)
+    write_pdf(writer, out, params.force)
+    return {"output": str(out), "rotated": sorted(i + 1 for i in chosen)}
 
 
-def do_text(ctx: Ctx) -> None:
-    args, report = ctx.args, ctx.report
-    path = one_input(args)
-    reader = open_pdf(ctx, path)
-    chosen = page_list(args.pages, len(reader.pages)) if args.pages else range(len(reader.pages))
+def do_text(config: Config, params: Params) -> dict[str, Any]:
+    reader = open_pdf(config, one_input(params))
+    count = len(reader.pages)
+    chosen = page_list(params.pages, count) if params.pages else range(count)
     parts, empty = [], 0
     for index in chosen:
         text = (reader.pages[index].extract_text() or "").strip()
         empty += not text
         parts.append(text)
     joined = "\n\f\n".join(parts) + "\n"
+    warnings = []
     if empty == len(parts):
-        report.warn("No text found; the PDF is probably scanned images, which need OCR.")
+        warnings.append("No text found; the PDF is probably scanned images, which need OCR.")
     elif empty:
-        report.warn(f"{empty} page(s) have no text (scanned images?).")
-    report.result.update({"pages": len(parts), "empty_pages": empty, "characters": len(joined)})
-    if args.output:
-        out = Path(args.output).expanduser()
-        write_text(joined, out, args.force)
-        report.say(f"wrote {out}, {len(parts)} page(s)")
-        report.result["output"] = str(out)
+        warnings.append(f"{empty} page(s) have no text (scanned images?).")
+    found: dict[str, Any] = {"pages": len(parts), "empty_pages": empty,
+                             "characters": len(joined), "warnings": warnings}  # fmt: skip
+    if params.output is None:
+        found["text"] = joined
     else:
-        report.result["text"] = joined
-        report.say(joined.rstrip("\n"))
+        write_text(joined, params.output, params.force)
+        found["output"] = str(params.output)
+    return found
 
 
-def do_tables(ctx: Ctx) -> None:
-    args, report = ctx.args, ctx.report
-    path, out = one_input(args), need_output(args)
-    open_pdf(ctx, path)  # checks it opens and the password, before pdfplumber
+def do_tables(config: Config, params: Params) -> dict[str, Any]:
+    path, out = one_input(params), need_output(params)
+    open_pdf(config, path)  # checks it opens and the password, before pdfplumber
     plumber = need("pdfplumber")
-    password = ctx.env.secret("PDFTOOLS_PASSWORD") or None
     tables = []
-    with plumber.open(path, password=password) as pdf:
+    with plumber.open(path, password=config.password or None) as pdf:
         count = len(pdf.pages)
-        chosen = page_list(args.pages, count) if args.pages else range(count)
+        chosen = page_list(params.pages, count) if params.pages else range(count)
         for index in chosen:
             for number, rows in enumerate(pdf.pages[index].extract_tables(), start=1):
                 clean = [["" if c is None else str(c) for c in row] for row in rows if row]
                 if clean:
                     tables.append((f"p{index + 1}_t{number}", clean))
-    if not tables:
-        report.warn("No tables found. Tables drawn without lines are often missed.")
+    warnings = [] if tables else ["No tables found. Tables drawn without lines are often missed."]
     if out.suffix.lower() == ".xlsx":
-        if out.exists() and not args.force:
+        if out.exists() and not params.force:
             raise bad_input("BAD_INPUT", f"{out} exists.", "Add --force to overwrite.")
         book = need("openpyxl").Workbook(write_only=True)
         for name, rows in tables or [("none", [["No tables found"]])]:
@@ -1273,27 +1290,23 @@ def do_tables(ctx: Ctx) -> None:
         out.mkdir(parents=True, exist_ok=True)
         for name, rows in tables:
             target = out / f"{path.stem}_{name}.csv"
-            if target.exists() and not args.force:
+            if target.exists() and not params.force:
                 raise bad_input("BAD_INPUT", f"{target} exists.", "Add --force to overwrite.")
             with (
                 write_atomic(target) as staged,
                 staged.open("w", encoding="utf-8-sig", newline="") as handle,
             ):
                 csv.writer(handle).writerows(rows)
-    for name, rows in tables:
-        report.say(f"  {name}: {len(rows)} row(s) x {max(len(r) for r in rows)} column(s)")
-    report.say(f"wrote {out}")
-    report.result.update({"output": str(out), "tables": [{"name": n, "rows": len(r)}
-                                                         for n, r in tables]})  # fmt: skip
+    return {"output": str(out), "tables": [{"name": n, "rows": len(r)} for n, r in tables],
+            "warnings": warnings}  # fmt: skip
 
 
-def do_info(ctx: Ctx) -> None:
-    args, report = ctx.args, ctx.report
-    path = one_input(args)
-    reader = open_pdf(ctx, path)
+def do_info(config: Config, params: Params) -> dict[str, Any]:
+    path = one_input(params)
+    reader = open_pdf(config, path)
     meta = {k.lstrip("/"): str(v) for k, v in (reader.metadata or {}).items()}
     first = reader.pages[0].mediabox if reader.pages else None
-    info = {
+    return {
         "file": str(path),
         "bytes": path.stat().st_size,
         "pages": len(reader.pages),
@@ -1301,46 +1314,55 @@ def do_info(ctx: Ctx) -> None:
         "metadata": meta,
         "page_size_pt": [round(float(first.width)), round(float(first.height))] if first else None,
     }
-    report.result.update(info)
-    report.say(f"{path.name}: {info['pages']} page(s), {info['bytes']} bytes, "
-               f"{'protected' if info['encrypted'] else 'not protected'}")  # fmt: skip
-    if info["page_size_pt"]:
-        report.say(f"  first page {info['page_size_pt'][0]} x {info['page_size_pt'][1]} pt")
-    for key, value in meta.items():
-        report.say(f"  {key}: {value}")
 
 
-def work(ctx: Ctx) -> None:
-    action = ctx.args.action
-    if action not in ACTIONS:
+def process(config: Config, params: Params) -> dict[str, Any]:
+    """Run ``params.action`` on ``params.inputs``, writing to ``params.output``."""
+    if params.action not in ACTIONS:
         raise bad_input("BAD_INPUT", "Say what to do first: " + ", ".join(ACTIONS) + ".",
                         "e.g. pdftools.py merge a.pdf b.pdf -o all.pdf")  # fmt: skip
-    if not ctx.args.inputs:
+    if not params.inputs:
         raise bad_input("BAD_INPUT", "Give the PDF file(s).")
-    handlers = {"merge": do_merge, "split": do_split, "pages": do_pages, "rotate": do_rotate,
-                "text": do_text, "tables": do_tables, "info": do_info}  # fmt: skip
-    handlers[action](ctx)
+    actions = {"merge": do_merge, "split": do_split, "pages": do_pages, "rotate": do_rotate,
+               "text": do_text, "tables": do_tables, "info": do_info}  # fmt: skip
+    return actions[params.action](config, params)
 
 
-def add_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("action", nargs="?", help=" | ".join(ACTIONS))
-    parser.add_argument("inputs", nargs="*", help="PDF file(s)")
-    parser.add_argument("-o", "--output", help="output PDF, text file, folder or .xlsx")
-    parser.add_argument("--pages", help="pages such as 1-3,5,8- (1 is the first page)")
-    parser.add_argument("--every", type=int, help="split: pages per part (default 1)")
-    parser.add_argument("--ranges", help="split: one part per range, such as 1-3,4-")
-    parser.add_argument("--angle", type=int, default=90, help="rotate: 90, 180, 270 or -90")
-    parser.add_argument("--force", action="store_true", help="overwrite outputs")
+def render(params: Params, result: dict[str, Any]) -> list[str]:
+    """What each action did, as a person reads it."""
+    action = params.action
+    if action == "info":
+        lines = [f"{Path(result['file']).name}: {result['pages']} page(s), {result['bytes']} "
+                 f"bytes, {'protected' if result['encrypted'] else 'not protected'}"]  # fmt: skip
+        if result["page_size_pt"]:
+            width, height = result["page_size_pt"]
+            lines.append(f"  first page {width} x {height} pt")
+        return lines + [f"  {key}: {value}" for key, value in result["metadata"].items()]
+    if action == "text" and "text" in result:
+        return [result["text"].rstrip("\n")]
+    if action == "split":
+        return [f"  {Path(f['file']).name}: {len(f['pages'])} page(s)" for f in result["files"]]
+    if action == "tables":
+        lines = [f"  {table['name']}: {table['rows']} row(s)" for table in result["tables"]]
+        return [*lines, f"wrote {result['output']}"]
+    if action == "rotate":
+        turned = len(result["rotated"])
+        return [f"wrote {result['output']}, {turned} page(s) turned {params.angle} degrees"]
+    lines = [f"  {Path(f['file']).name}: {f['pages']} page(s)" for f in result.get("files", ())]
+    pages = result["pages"]
+    count = len(pages) if isinstance(pages, list) else pages
+    return [*lines, f"wrote {result['output']}, {count} page(s)"]
 
 
 def main(argv: list[str] | None = None, environ: MutableMapping[str, str] | None = None) -> int:
-    return run(
-        "PDF tools: merge, split, pick, rotate, and extract text or tables.",
-        work,
-        argv=argv,
-        environ=environ,
-        shape="oneshot",
-        add_arguments=add_arguments,
+    return run_standalone(
+        Config,
+        Params,
+        process,
+        argv,
+        environ,
+        description="PDF tools: merge, split, pick, rotate, and extract text or tables.",
+        render=render,
     )
 
 

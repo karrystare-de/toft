@@ -88,3 +88,17 @@ def test_an_input_that_is_not_there(tmp_path, capsys):
     code, data, _ = run_util(jf, argv, {}, capsys)
     assert (code, data["error"]["code"]) == (2, "FILE_NOT_FOUND")
     assert not (tmp_path / "x.csv").exists()
+
+
+def test_process_called_directly(tmp_path, capsys):
+    """The importable interface: the caller names the output; nothing is printed."""
+    src = tmp_path / "o.json"
+    src.write_text('{"data": [{"a": {"b": 1}}, {"a": {"b": 2}}]}', encoding="utf-8")
+    out = tmp_path / "o.csv"
+    found = jf.process(jf.Config(), jf.Params(file=src, out=out, root="data", sep="_"))
+    assert (found["records"], found["rows"], found["columns"]) == (2, 2, ["a_b"])
+    assert read_csv(out) == [{"a_b": "1"}, {"a_b": "2"}]
+    with pytest.raises(jf.UtilError) as failed:
+        jf.process(jf.Config(), jf.Params(file=src, out=out))
+    assert failed.value.code == "OUTPUT_EXISTS"
+    assert capsys.readouterr() == ("", "")

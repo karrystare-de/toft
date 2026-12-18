@@ -924,3 +924,15 @@ def test_an_unexpected_failure_in_process_reports_its_type_only(demo, capsys):
     assert _standalone(process, ["in.csv"]) == 1
     err = capsys.readouterr().err
     assert "UNEXPECTED: ValueError" in err and "secret detail" not in err
+
+
+def test_a_failure_with_only_warnings_shows_no_findings(demo, capsys):
+    def process(config, params):
+        raise ku.bad_input("BAD_PATTERN", "It does not compile.", result={"warnings": ["odd"]})
+
+    def render(params, result):
+        return [result["pattern"]]  # a full result only
+
+    assert _standalone(process, ["in.csv"], render=render) == 2
+    out, err = capsys.readouterr()
+    assert out == "" and "warning: odd" in err and "error: BAD_PATTERN" in err

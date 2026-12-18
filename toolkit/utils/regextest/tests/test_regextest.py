@@ -63,3 +63,17 @@ def test_no_pattern_or_no_lines_exits_2(argv, capsys, monkeypatch):
     monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
     code, data, _ = run_util(rt, argv, {}, capsys)
     assert code == 2 and data["error"]["code"] == "BAD_INPUT"
+
+
+def test_process_called_directly(tmp_path, capsys):
+    """The importable interface: the sample lines come as Params, never from stdin, and
+    nothing is printed."""
+    found = rt.process(rt.Config(), rt.Params(pattern=r"(\d+)", lines=("a 42", "b"), sub="#"))
+    assert found["matched"] == 1 and found["results"][0]["replaced"] == "a #"
+    with pytest.raises(rt.UtilError) as failed:
+        rt.process(rt.Config(), rt.Params(pattern="x"))
+    assert failed.value.code == "BAD_INPUT"
+    with pytest.raises(rt.UtilError) as failed:
+        rt.process(rt.Config(), rt.Params(pattern="x", lines=("y",), expect=True))
+    assert failed.value.code == "NO_MATCH" and failed.value.result["lines"] == 1
+    assert capsys.readouterr() == ("", "")

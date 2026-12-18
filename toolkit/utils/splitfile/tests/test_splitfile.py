@@ -114,3 +114,17 @@ def test_a_field_longer_than_the_csv_module_default_is_kept(tmp_path, capsys):
     code, data, _ = run_util(sf, [str(path), "--rows", "1"], {}, capsys)
     assert code == 0, data
     assert read(tmp_path / "wide_parts" / "wide_0001.csv")[1] == ["1", long]
+
+
+def test_process_called_directly(tmp_path, capsys):
+    """The importable interface: the caller names the folder for the parts; nothing is
+    printed."""
+    path = make(tmp_path, rows=5)
+    out = tmp_path / "parts"
+    found = sf.process(sf.Config(), sf.Params(file=path, rows=2, out_dir=out))
+    assert [p["rows"] for p in found["parts"]] == [2, 2, 1] and found["out_dir"] == str(out)
+    assert sorted(p.name for p in out.iterdir()) == ["big_0001.csv", "big_0002.csv", "big_0003.csv"]
+    with pytest.raises(sf.UtilError) as failed:
+        sf.process(sf.Config(), sf.Params(file=path, rows=2))
+    assert failed.value.code == "MISSING_INPUT"
+    assert capsys.readouterr() == ("", "")

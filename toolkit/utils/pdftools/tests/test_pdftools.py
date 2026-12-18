@@ -172,3 +172,22 @@ def test_bad_input(tmp_path, capsys):
         code, data, _ = go(args, capsys)
         assert code == 2 and data["error"]["code"] == err, args
     assert taken.read_bytes() == b"keep"
+
+
+def test_process_called_directly(tmp_path, capsys):
+    """The importable interface: the password comes in Config and the caller names the
+    output; text without an output comes back in the result. Nothing is printed."""
+    a = text_pdf(tmp_path / "a.pdf", ["One"])
+    b = text_pdf(tmp_path / "b.pdf", ["Two"])
+    out = tmp_path / "ab.pdf"
+    found = pt.process(pt.Config(), pt.Params(action="merge", inputs=(a, b), output=out))
+    assert found["pages"] == 2 and texts(out) == ["One", "Two"]
+    assert "One" in pt.process(pt.Config(), pt.Params(action="text", inputs=(out,)))["text"]
+    password = "pw-" + "pdf2"
+    locked = text_pdf(tmp_path / "s.pdf", ["Hidden"], password=password)
+    with pytest.raises(pt.UtilError) as failed:
+        pt.process(pt.Config(), pt.Params(action="info", inputs=(locked,)))
+    assert failed.value.code == "PASSWORD"
+    found = pt.process(pt.Config(password=password), pt.Params(action="info", inputs=(locked,)))
+    assert found["encrypted"] is True and found["pages"] == 1
+    assert capsys.readouterr() == ("", "")

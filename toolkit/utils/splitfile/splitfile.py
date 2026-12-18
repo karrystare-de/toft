@@ -990,6 +990,8 @@ def _report_findings(
     for warning in result.pop("warnings", None) or ():
         report.warn(str(warning))
     report.result.update(result)
+    if not result:  # a failure with warnings only: nothing to show
+        return
     for line in render(params, result) if render else result_lines(result):
         report.say(line)
 
@@ -1163,87 +1165,115 @@ def split(reader: Any, parts: Parts, mode: str, amount: float, column: int) -> N
         used += cost
 
 
-def settings(ctx: Ctx) -> tuple[Path, Path, str, float, str | None]:
-    env, args = ctx.env, ctx.args
-    source = args.file or env.text("SPLITFILE_FILE")
-    if not source:
-        raise bad_input("MISSING_INPUT", "Name the CSV file.",
-                        "uv run splitfile.py <file> --rows N, or set SPLITFILE_FILE.")  # fmt: skip
-    path = Path(source).expanduser()
-    if not path.is_file():
-        raise bad_input("FILE_NOT_FOUND", f"{path} does not exist.",
+@dataclass(frozen=True, kw_only=True)
+class Config:
+    """splitfile has no settings of its own: each .env key stands in for an argument."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    """The CSV, one way to split it (rows, size or by), and the folder for the parts."""
+
+    file: Path = field(
+        metadata={"file": "input", "positional": True, "env": True,
+                  "help": "the CSV file (SPLITFILE_FILE)"}
+    )  # fmt: skip
+    rows: int = field(default=0, metadata={"env": True, "help": "rows per part"})
+    size: float = field(default=0.0, metadata={"env": True, "help": "megabytes per part (about)"})
+    by: str = field(default="", metadata={"env": True, "help": "one part per value of this column"})
+    out_dir: Path | None = field(
+        default=None,
+        metadata={"file": "output_dir", "env": True,
+                  "help": "folder for the parts (default <name>_parts)"},
+    )  # fmt: skip
+    delimiter: str = field(
+        default=",", metadata={"help": "field separator: , ; | or tab (default ,)"}
+    )
+    encoding: str = field(
+        default="utf-8-sig",
+        metadata={"env": True, "help": "file encoding, e.g. cp1258 (default utf-8)"},
+    )
+    max_files: int = field(
+        default=200, metadata={"env": True, "help": "most parts --by may make (200)"}
+    )
+    force: bool = field(default=False, metadata={"help": "write into a folder with files"})
+
+
+def check_params(params: Params) -> tuple[Path, str, float, str]:
+    """The folder, the mode and its amount, and the encoding to write, once each is known to
+    work."""
+    if not params.file.is_file():
+        raise bad_input("FILE_NOT_FOUND", f"{params.file} does not exist.",
                         "Check the path, or SPLITFILE_FILE.")  # fmt: skip
-    rows = args.rows or env.integer("SPLITFILE_ROWS", 0, 0, 2**31)
-    try:
-        size = args.size or float(env.text("SPLITFILE_SIZE") or 0)
-    except ValueError:
-        raise bad_input("BAD_SETTING", "SPLITFILE_SIZE must be a number.") from None
-    by = args.by or env.text("SPLITFILE_BY") or None
+    rows, size, by = params.rows, params.size, params.by
     chosen = [m for m, v in (("rows", rows), ("size", size), ("by", by)) if v]
     if len(chosen) != 1 or (rows and rows < 1) or (size and size <= 0):
         raise bad_input("BAD_SETTING", "Give exactly one of --rows, --size and --by, above zero.")
-    folder = args.out_dir or env.text("SPLITFILE_OUT_DIR")
-    out = Path(folder) if folder else path.with_name(f"{path.stem}_parts")
-    if out.exists() and any(out.iterdir()) and not args.force:
+    out = params.out_dir
+    if out is None:
+        raise bad_input("MISSING_INPUT", "Name the folder for the parts.", "Give --out-dir.")
+    if out.exists() and any(out.iterdir()) and not params.force:
         raise bad_input("OUTPUT_EXISTS", f"{out} already has files.", "Add --force.")
-    mode = chosen[0]
-    return path, out.expanduser(), mode, float(rows or size), by
-
-
-def work(ctx: Ctx) -> None:
-    args, report = ctx.args, ctx.report
-    path, out, mode, amount, by = settings(ctx)
-    encoding = args.encoding or ctx.env.text("SPLITFILE_ENCODING") or "utf-8-sig"
     try:
-        write_encoding = "utf-8" if codecs.lookup(encoding).name == "utf-8-sig" else encoding
+        utf8 = codecs.lookup(params.encoding).name == "utf-8-sig"
     except LookupError:
-        raise bad_input("BAD_SETTING", f"Unknown encoding {encoding!r}.") from None
-    delimiter = {"tab": "\t", "\\t": "\t"}.get(args.delimiter or "", args.delimiter or ",")
+        raise bad_input("BAD_SETTING", f"Unknown encoding {params.encoding!r}.") from None
+    if not 1 <= params.max_files <= 5000:
+        raise bad_input("BAD_SETTING", "SPLITFILE_MAX_FILES must be a whole number from 1 to 5000.")
+    return out, chosen[0], float(rows or size), "utf-8" if utf8 else params.encoding
+
+
+def process(config: Config, params: Params) -> dict[str, Any]:
+    """Split ``params.file`` into parts in ``params.out_dir``, which appear only when the
+    whole split worked."""
+    out, mode, amount, write_encoding = check_params(params)
+    path, by = params.file, params.by
+    delimiter = {"tab": "\t", "\\t": "\t"}.get(params.delimiter, params.delimiter or ",")
     dialect = {"delimiter": delimiter, "lineterminator": "\n"}
-    limit = args.max_files or ctx.env.integer("SPLITFILE_MAX_FILES", 200, 1, 5000)
     out.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(dir=out.parent, prefix=f".{out.name}-"))
-    ctx.stack.callback(shutil.rmtree, staging, ignore_errors=True)
-    with path.open(encoding=encoding, errors="replace", newline="") as handle:
-        wide_csv_fields()
-        reader = csv.reader(handle, delimiter=delimiter)
-        header = next(reader, None) or []
-        column = 0
-        if by:
-            if by not in header:
-                raise bad_input("NO_COLUMN", f"No column {by!r}. Columns: {', '.join(header)}.")
-            column = header.index(by)
-        parts = Parts(staging, path.stem, header, dialect, write_encoding, limit)
-        try:
-            split(reader, parts, mode, amount, column)
-        finally:
-            parts.close()
-    out.mkdir(parents=True, exist_ok=True)
-    made = []
-    for name, rows in parts.rows.items():
-        file = f"{path.stem}_{name}.csv"
-        os.replace(staging / file, out / file)
-        made.append({"file": file, "rows": rows})
+    try:
+        with path.open(encoding=params.encoding, errors="replace", newline="") as handle:
+            wide_csv_fields()
+            reader = csv.reader(handle, delimiter=delimiter)
+            header = next(reader, None) or []
+            column = 0
+            if by:
+                if by not in header:
+                    raise bad_input("NO_COLUMN", f"No column {by!r}. Columns: {', '.join(header)}.")
+                column = header.index(by)
+            parts = Parts(staging, path.stem, header, dialect, write_encoding, params.max_files)
+            try:
+                split(reader, parts, mode, amount, column)
+            finally:
+                parts.close()
+        out.mkdir(parents=True, exist_ok=True)
+        made = []
+        for name, rows in parts.rows.items():
+            file = f"{path.stem}_{name}.csv"
+            os.replace(staging / file, out / file)
+            made.append({"file": file, "rows": rows})
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
     total = sum(p["rows"] for p in made)
-    report.result.update({"file": str(path), "out_dir": str(out), "mode": mode,
-                          "rows": total, "parts": made})  # fmt: skip
-    report.say(f"{path}: {total:,} rows into {len(made)} parts in {out}")
-    for part in made[:30]:
-        report.say(f"  {part['file']}: {part['rows']:,} rows")
-    if len(made) > 30:
-        report.say(f"  ... and {len(made) - 30} more")
+    return {"file": str(path), "out_dir": str(out), "mode": mode, "rows": total, "parts": made,
+            "warnings": []}  # fmt: skip
 
 
-def add_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("file", nargs="?", help="the CSV file (SPLITFILE_FILE)")
-    parser.add_argument("--rows", type=int, help="rows per part")
-    parser.add_argument("--size", type=float, help="megabytes per part (about)")
-    parser.add_argument("--by", help="one part per value of this column")
-    parser.add_argument("--out-dir", help="folder for the parts (default <name>_parts)")
-    parser.add_argument("--delimiter", help="field separator: , ; | or tab (default ,)")
-    parser.add_argument("--encoding", help="file encoding, e.g. cp1258 (default utf-8)")
-    parser.add_argument("--max-files", type=int, help="most parts --by may make (200)")
-    parser.add_argument("--force", action="store_true", help="write into a folder with files")
+def prepare(config: Config, params: Params, report: Report) -> tuple[Config, Params]:
+    """Run by hand, the parts go to <name>_parts beside the file unless --out-dir says."""
+    out = params.out_dir or params.file.with_name(f"{params.file.stem}_parts")
+    return config, dataclasses.replace(params, out_dir=out)
+
+
+def render(params: Params, result: dict[str, Any]) -> list[str]:
+    parts = result["parts"]
+    lines = [f"{result['file']}: {result['rows']:,} rows into {len(parts)} parts in "
+             f"{result['out_dir']}"]  # fmt: skip
+    lines += [f"  {part['file']}: {part['rows']:,} rows" for part in parts[:30]]
+    if len(parts) > 30:
+        lines.append(f"  ... and {len(parts) - 30} more")
+    return lines
 
 
 def check_offline(report: Report) -> None:
@@ -1252,13 +1282,15 @@ def check_offline(report: Report) -> None:
 
 
 def main(argv: list[str] | None = None, environ: MutableMapping[str, str] | None = None) -> int:
-    return run(
-        "Split file: a big CSV into parts, header in each.",
-        work,
-        argv=argv,
-        environ=environ,
-        shape="oneshot",
-        add_arguments=add_arguments,
+    return run_standalone(
+        Config,
+        Params,
+        process,
+        argv,
+        environ,
+        description="Split file: a big CSV into parts, header in each.",
+        prepare=prepare,
+        render=render,
         self_check=check_offline,
     )
 

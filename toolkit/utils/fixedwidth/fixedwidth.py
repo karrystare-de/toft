@@ -991,6 +991,8 @@ def _report_findings(
     for warning in result.pop("warnings", None) or ():
         report.warn(str(warning))
     report.result.update(result)
+    if not result:  # a failure with warnings only: nothing to show
+        return
     for line in render(params, result) if render else result_lines(result):
         report.say(line)
 
@@ -1214,87 +1216,119 @@ def to_parquet(fields: list[Column], csv_path: Path, out: Path) -> None:
         con.close()
 
 
-def settings(ctx: Ctx) -> tuple[Path, Path, Path, Path, str]:
-    env, args = ctx.env, ctx.args
-    data = args.file or env.text("FIXEDWIDTH_FILE")
-    layout = args.layout or env.text("FIXEDWIDTH_LAYOUT")
-    target = args.out or env.text("FIXEDWIDTH_OUT")
-    if not data or not layout or not target:
-        raise bad_input("MISSING_INPUT", "Name the data file, --layout and --out.",
-                        "uv run fixedwidth.py DATA --layout layout.csv --out data.csv")  # fmt: skip
-    out = Path(target).expanduser()
-    if out.suffix.lower() not in (".csv", ".parquet"):
+@dataclass(frozen=True, kw_only=True)
+class Config:
+    """fixedwidth has no settings of its own: each .env key stands in for an argument."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    """The extract, its layout, and where the rows and the rejected lines go."""
+
+    file: Path = field(
+        metadata={"file": "input", "positional": True, "env": True,
+                  "help": "the fixed-width file (FIXEDWIDTH_FILE)"}
+    )  # fmt: skip
+    layout: Path = field(
+        metadata={"file": "input", "env": True,
+                  "help": "layout CSV: name,start,length|end,type,scale,format"}
+    )  # fmt: skip
+    out: Path = field(
+        metadata={"file": "output", "env": True, "help": "output .csv or .parquet (FIXEDWIDTH_OUT)"}
+    )
+    rejects: Path | None = field(
+        default=None,
+        metadata={"file": "output", "env": True,
+                  "help": "rejects file (default: <out>.rejects.txt)"},
+    )  # fmt: skip
+    encoding: str = field(
+        default="utf-8",
+        metadata={"env": True, "help": "input encoding, e.g. cp1258 (default utf-8)"},
+    )
+    skip: int = field(default=0, metadata={"env": True, "help": "header lines to skip"})
+    pad: bool = field(default=False, metadata={"help": "accept short lines, padded"})
+    force: bool = field(default=False, metadata={"help": "replace existing outputs"})
+
+
+def check_params(params: Params) -> Path:
+    """Refuse what cannot work before anything is read or written; the rejects file."""
+    if params.out.suffix.lower() not in (".csv", ".parquet"):
         raise bad_input("BAD_SETTING", "--out must end in .csv or .parquet.")
-    rejects = Path(args.rejects or env.text("FIXEDWIDTH_REJECTS") or f"{out}.rejects.txt")
-    encoding = args.encoding or env.text("FIXEDWIDTH_ENCODING") or "utf-8"
+    rejects = params.rejects
+    if rejects is None:
+        raise bad_input("MISSING_INPUT", "Name the rejects file.", "Give --rejects.")
     try:
-        codecs.lookup(encoding)
+        codecs.lookup(params.encoding)
     except LookupError:
-        raise bad_input("BAD_SETTING", f"Unknown encoding {encoding!r}.") from None
-    source = Path(data).expanduser()
-    if not source.is_file():
-        raise bad_input("FILE_NOT_FOUND", f"{source} does not exist.")
-    for path in (out, rejects):
-        if path.exists() and not args.force:
+        raise bad_input("BAD_SETTING", f"Unknown encoding {params.encoding!r}.") from None
+    if not 0 <= params.skip <= 1000:
+        raise bad_input("BAD_SETTING", "FIXEDWIDTH_SKIP must be a whole number from 0 to 1000.")
+    if not params.file.is_file():
+        raise bad_input("FILE_NOT_FOUND", f"{params.file} does not exist.")
+    for path in (params.out, rejects):
+        if path.exists() and not params.force:
             raise bad_input("OUTPUT_EXISTS", f"{path} already exists.", "Add --force.")
-    return source, Path(layout).expanduser(), out, rejects, encoding
+    return rejects
 
 
-def work(ctx: Ctx) -> None:
-    args, report = ctx.args, ctx.report
-    source, layout, out, rejects, encoding = settings(ctx)
-    fields = read_layout(layout)
+def process(config: Config, params: Params) -> dict[str, Any]:
+    """Convert ``params.file`` into ``params.out``; lines that do not fit go to
+    ``params.rejects``, and then the run stops with SOME_REJECTED, carrying the counts."""
+    rejects = check_params(params)
+    source, out = params.file, params.out
+    fields = read_layout(params.layout)
     width = max(f.end for f in fields)
-    skip = args.skip or ctx.env.integer("FIXEDWIDTH_SKIP", 0, 0, 1000)
     out.parent.mkdir(parents=True, exist_ok=True)
     rows_path = stage(out.with_suffix(".csv"))
-    ctx.stack.callback(rows_path.unlink, missing_ok=True)
     rejects_path = stage(rejects)
-    ctx.stack.callback(rejects_path.unlink, missing_ok=True)
     good = bad = 0
-    with (
-        source.open(encoding=encoding, errors="replace", newline="") as lines,
-        rows_path.open("w", encoding="utf-8", newline="") as rows_file,
-        rejects_path.open("w", encoding="utf-8", newline="") as rejects_file,
-    ):
-        writer = csv.writer(rows_file)
-        writer.writerow([f.name for f in fields])
-        for number, raw in enumerate(lines, 1):
-            line = raw.rstrip("\r\n")
-            if number <= skip or not line.strip():
-                continue
-            try:
-                writer.writerow(parse_line(fields, line, width, args.pad))
-                good += 1
-            except ValueError as exc:
-                bad += 1
-                rejects_file.write(f"{number}\t{exc}\t{line}\n")
-    if out.suffix.lower() == ".parquet":
-        with write_atomic(out) as staged:
-            to_parquet(fields, rows_path, staged)
-    else:
-        os.replace(rows_path, out)
-    if bad:
-        os.replace(rejects_path, rejects)
-    report.result.update({"file": str(source), "output": str(out), "columns": len(fields),
-                          "rows": good, "rejected": bad,
-                          "rejects": str(rejects) if bad else None})  # fmt: skip
-    report.say(f"{source} -> {out}: {good:,} rows, {len(fields)} columns")
+    try:
+        with (
+            source.open(encoding=params.encoding, errors="replace", newline="") as lines,
+            rows_path.open("w", encoding="utf-8", newline="") as rows_file,
+            rejects_path.open("w", encoding="utf-8", newline="") as rejects_file,
+        ):
+            writer = csv.writer(rows_file)
+            writer.writerow([f.name for f in fields])
+            for number, raw in enumerate(lines, 1):
+                line = raw.rstrip("\r\n")
+                if number <= params.skip or not line.strip():
+                    continue
+                try:
+                    writer.writerow(parse_line(fields, line, width, params.pad))
+                    good += 1
+                except ValueError as exc:
+                    bad += 1
+                    rejects_file.write(f"{number}\t{exc}\t{line}\n")
+        if out.suffix.lower() == ".parquet":
+            with write_atomic(out) as staged:
+                to_parquet(fields, rows_path, staged)
+        else:
+            os.replace(rows_path, out)
+        if bad:
+            os.replace(rejects_path, rejects)
+    finally:
+        rows_path.unlink(missing_ok=True)
+        rejects_path.unlink(missing_ok=True)
+    found = {"file": str(source), "output": str(out), "columns": len(fields), "rows": good,
+             "rejected": bad, "rejects": str(rejects) if bad else None, "warnings": []}  # fmt: skip
     if bad:
         raise UtilError("SOME_REJECTED", EXIT_FAILED,
                         f"{bad:,} lines rejected, written to {rejects}.",
-                        "Each line there starts with its line number and the reason.")  # fmt: skip
+                        "Each line there starts with its line number and the reason.",
+                        result=found)  # fmt: skip
+    return found
 
 
-def add_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("file", nargs="?", help="the fixed-width file (FIXEDWIDTH_FILE)")
-    parser.add_argument("--layout", help="layout CSV: name,start,length|end,type,scale,format")
-    parser.add_argument("--out", help="output .csv or .parquet (FIXEDWIDTH_OUT)")
-    parser.add_argument("--rejects", help="rejects file (default: <out>.rejects.txt)")
-    parser.add_argument("--encoding", help="input encoding, e.g. cp1258 (default utf-8)")
-    parser.add_argument("--skip", type=int, help="header lines to skip")
-    parser.add_argument("--pad", action="store_true", help="accept short lines, padded")
-    parser.add_argument("--force", action="store_true", help="replace existing outputs")
+def prepare(config: Config, params: Params, report: Report) -> tuple[Config, Params]:
+    """Run by hand, the rejected lines go to <out>.rejects.txt unless --rejects says."""
+    rejects = params.rejects or Path(f"{params.out}.rejects.txt")
+    return config, dataclasses.replace(params, rejects=rejects)
+
+
+def render(params: Params, result: dict[str, Any]) -> list[str]:
+    return [f"{result['file']} -> {result['output']}: {result['rows']:,} rows, "
+            f"{result['columns']} columns"]  # fmt: skip
 
 
 def check_offline(report: Report) -> None:
@@ -1305,13 +1339,15 @@ def check_offline(report: Report) -> None:
 
 
 def main(argv: list[str] | None = None, environ: MutableMapping[str, str] | None = None) -> int:
-    return run(
-        "Fixed-width: a fixed-width extract to CSV or Parquet.",
-        work,
-        argv=argv,
-        environ=environ,
-        shape="oneshot",
-        add_arguments=add_arguments,
+    return run_standalone(
+        Config,
+        Params,
+        process,
+        argv,
+        environ,
+        description="Fixed-width: a fixed-width extract to CSV or Parquet.",
+        prepare=prepare,
+        render=render,
         self_check=check_offline,
     )
 

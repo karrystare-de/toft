@@ -242,3 +242,19 @@ def test_run_command_returns_output_and_stops_at_its_timeout():
     started = time.monotonic()
     out = np.run_command([sys.executable, "-c", script + "; time.sleep(30)"], 1)
     assert "out" in out and time.monotonic() - started < 10
+
+
+def test_process_called_directly(monkeypatch, listening, capsys):
+    """The importable interface: the target and port come as Params, the timeout as
+    Config; the findings come back, nothing is printed."""
+    monkeypatch.setattr(np, "SYSTEM", "posix")
+    fake_commands(monkeypatch, {"ping": LINUX_PING})
+    params = np.Params(target="127.0.0.1", port=listening, count=4, no_trace=True, no_mtu=True)
+    found = np.process(np.Config(timeout=1.0), params)
+    assert found["ping"]["received"] == 3 and found["tcp"]["received"] == 4
+    assert any("25.0%" in w for w in found["warnings"])
+    fake_commands(monkeypatch, {"ping": ""})
+    with pytest.raises(np.UtilError) as failed:
+        np.process(np.Config(), np.Params(target="127.0.0.1", no_trace=True))
+    assert failed.value.code == "UNREACHABLE" and failed.value.result["ping"]["received"] == 0
+    assert capsys.readouterr() == ("", "")

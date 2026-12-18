@@ -990,6 +990,8 @@ def _report_findings(
     for warning in result.pop("warnings", None) or ():
         report.warn(str(warning))
     report.result.update(result)
+    if not result:  # a failure with warnings only: nothing to show
+        return
     for line in render(params, result) if render else result_lines(result):
         report.say(line)
 
@@ -1191,28 +1193,47 @@ def cell(value: Any) -> Any:
     return value
 
 
-def settings(ctx: Ctx) -> tuple[Path, Path, list[str], list[str], str]:
-    env, args = ctx.env, ctx.args
-    source = args.file or env.text("JSONFLATTEN_FILE")
-    target = args.out or env.text("JSONFLATTEN_OUT")
-    if not source or not target:
-        raise bad_input("MISSING_INPUT", "Name the input and --out.")
-    path, out = Path(source).expanduser(), Path(target).expanduser()
+@dataclass(frozen=True, kw_only=True)
+class Config:
+    """jsonflatten has no settings of its own: each .env key stands in for an argument."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    """The JSON to flatten, how, and the output."""
+
+    file: Path = field(
+        metadata={"file": "input", "positional": True, "env": True,
+                  "help": "JSON or JSON Lines file (JSONFLATTEN_FILE)"}
+    )  # fmt: skip
+    out: Path = field(
+        metadata={"file": "output", "env": True, "help": "output .csv or .jsonl (JSONFLATTEN_OUT)"}
+    )
+    root: str = field(
+        default="",
+        metadata={"env": True, "help": "dotted path to the list of records, e.g. data.items"},
+    )
+    explode: str = field(
+        default="", metadata={"env": True, "help": "dotted path of an array to turn into rows"}
+    )
+    sep: str = field(
+        default=".", metadata={"env": True, "help": "separator for nested names (default .)"}
+    )
+    force: bool = field(default=False, metadata={"help": "replace an existing output"})
+
+
+def process(config: Config, params: Params) -> dict[str, Any]:
+    """Flatten the records of ``params.file`` into ``params.out``."""
+    path, out = params.file, params.out
     if not path.is_file():
         raise bad_input("FILE_NOT_FOUND", f"{path} does not exist.")
     if out.suffix.lower() not in (".csv", ".jsonl"):
         raise bad_input("BAD_SETTING", "--out must end in .csv or .jsonl.")
-    if out.exists() and not args.force:
+    if out.exists() and not params.force:
         raise bad_input("OUTPUT_EXISTS", f"{out} already exists.", "Add --force to replace it.")
-    sep = args.sep or env.text("JSONFLATTEN_SEP") or "."
-    root = (args.root or env.text("JSONFLATTEN_ROOT")).split(".")
-    explode = (args.explode or env.text("JSONFLATTEN_EXPLODE")).split(".")
-    return path, out, [p for p in root if p], [p for p in explode if p], sep
-
-
-def work(ctx: Ctx) -> None:
-    report = ctx.report
-    path, out, root, explode, sep = settings(ctx)
+    sep = params.sep or "."
+    root = [p for p in params.root.split(".") if p]
+    explode = [p for p in params.explode.split(".") if p]
     sources = 0
 
     def flat_rows() -> Iterator[dict[str, Any]]:
@@ -1222,18 +1243,13 @@ def work(ctx: Ctx) -> None:
             yield from rows_for(record, explode, sep)
 
     count, header = write_rows(out, flat_rows(), cell=cell)
-    report.result.update({"file": str(path), "output": str(out), "records": sources,
-                          "rows": count, "columns": header})  # fmt: skip
-    report.say(f"{path} -> {out}: {sources:,} records, {count:,} rows, {len(header)} columns")
+    return {"file": str(path), "output": str(out), "records": sources, "rows": count,
+            "columns": header, "warnings": []}  # fmt: skip
 
 
-def add_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("file", nargs="?", help="JSON or JSON Lines file (JSONFLATTEN_FILE)")
-    parser.add_argument("--out", help="output .csv or .jsonl (JSONFLATTEN_OUT)")
-    parser.add_argument("--root", help="dotted path to the list of records, e.g. data.items")
-    parser.add_argument("--explode", help="dotted path of an array to turn into rows")
-    parser.add_argument("--sep", help="separator for nested names (default .)")
-    parser.add_argument("--force", action="store_true", help="replace an existing output")
+def render(params: Params, result: dict[str, Any]) -> list[str]:
+    return [f"{result['file']} -> {result['output']}: {result['records']:,} records, "
+            f"{result['rows']:,} rows, {len(result['columns'])} columns"]  # fmt: skip
 
 
 def check_offline(report: Report) -> None:
@@ -1243,13 +1259,14 @@ def check_offline(report: Report) -> None:
 
 
 def main(argv: list[str] | None = None, environ: MutableMapping[str, str] | None = None) -> int:
-    return run(
-        "JSON flatten: nested JSON or JSON Lines to a flat table.",
-        work,
-        argv=argv,
-        environ=environ,
-        shape="oneshot",
-        add_arguments=add_arguments,
+    return run_standalone(
+        Config,
+        Params,
+        process,
+        argv,
+        environ,
+        description="JSON flatten: nested JSON or JSON Lines to a flat table.",
+        render=render,
         self_check=check_offline,
     )
 

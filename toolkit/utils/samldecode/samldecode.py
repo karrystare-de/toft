@@ -991,6 +991,8 @@ def _report_findings(
     for warning in result.pop("warnings", None) or ():
         report.warn(str(warning))
     report.result.update(result)
+    if not result:  # a failure with warnings only: nothing to show
+        return
     for line in render(params, result) if render else result_lines(result):
         report.say(line)
 

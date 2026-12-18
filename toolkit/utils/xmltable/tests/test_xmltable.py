@@ -113,3 +113,15 @@ def test_settings_errors(tmp_path, capsys):
     code, data, _ = run_util(xt, [str(src), "--row", "Ntry", "--out", str(out)], {}, capsys)
     assert code == 2 and data["error"]["code"] == "OUTPUT_EXISTS"
     assert out.read_text(encoding="utf-8") == "keep"
+
+
+def test_process_called_directly(tmp_path, capsys):
+    """The importable interface: rules and output come as Params; nothing is printed."""
+    src, out = write(tmp_path), tmp_path / "e.jsonl"
+    found = xt.process(xt.Config(), xt.Params(file=src, row="Ntry", out=out, cols=("ref=@ref",)))
+    assert found["rows"] == 2 and found["columns"] == ["ref"] and found["warnings"] == []
+    assert out.read_text(encoding="utf-8").splitlines() == ['{"ref": "1"}', '{"ref": "2"}']
+    with pytest.raises(xt.UtilError) as failed:
+        xt.process(xt.Config(), xt.Params(file=src, row="Nope", out=tmp_path / "n.csv"))
+    assert failed.value.code == "NO_ROWS" and failed.value.result["rows"] == 0
+    assert capsys.readouterr() == ("", "")

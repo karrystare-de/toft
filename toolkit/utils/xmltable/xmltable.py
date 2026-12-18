@@ -991,6 +991,8 @@ def _report_findings(
     for warning in result.pop("warnings", None) or ():
         report.warn(str(warning))
     report.result.update(result)
+    if not result:  # a failure with warnings only: nothing to show
+        return
     for line in render(params, result) if render else result_lines(result):
         report.say(line)
 
@@ -1205,61 +1207,81 @@ def rows(path: Path, row_tag: str) -> Iterator[ET.Element]:
         raise bad_input("BAD_XML", f"Line {line}, column {column + 1}: not well-formed.") from None
 
 
-def settings(ctx: Ctx) -> Job:
-    env, args = ctx.env, ctx.args
-    source = args.file or env.text("XMLTABLE_FILE")
-    target = args.out or env.text("XMLTABLE_OUT")
-    row = (args.row or env.text("XMLTABLE_ROW")).strip().strip("/")
-    if not source or not target or not row:
-        raise bad_input(
-            "MISSING_INPUT",
-            "Name the file, --row and --out.",
-            "Give them, or set XMLTABLE_FILE, XMLTABLE_ROW and XMLTABLE_OUT.",
-        )
-    path, out = Path(source).expanduser(), Path(target).expanduser()
+@dataclass(frozen=True, kw_only=True)
+class Config:
+    """xmltable has no settings of its own: each .env key stands in for an argument."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    """The XML file, the element that makes a row, its column rules and the output."""
+
+    file: Path = field(
+        metadata={"file": "input", "positional": True, "env": True,
+                  "help": "the XML file (XMLTABLE_FILE)"}
+    )  # fmt: skip
+    row: str = field(
+        metadata={"env": True, "help": "element that makes one row, e.g. Ntry (XMLTABLE_ROW)"}
+    )
+    cols: tuple[str, ...] = field(
+        default=(),
+        metadata={"flags": ("--col",), "env": True,
+                  "help": "name=path rule; repeat for each column"},
+    )  # fmt: skip
+    out: Path = field(
+        metadata={"file": "output", "env": True, "help": "output .csv or .jsonl (XMLTABLE_OUT)"}
+    )
+    force: bool = field(default=False, metadata={"help": "replace an existing output"})
+
+
+def job(params: Params) -> Job:
+    """What to read and write, once each part is known to work."""
+    path, out = params.file, params.out
+    row = params.row.strip().strip("/")
+    if not row:
+        raise bad_input("MISSING_INPUT", "Name the element that makes one row.",
+                        "Give --row, or set XMLTABLE_ROW.")  # fmt: skip
     if not path.is_file():
         raise bad_input("FILE_NOT_FOUND", f"{path} does not exist.",
                         "Check the path, or XMLTABLE_FILE.")  # fmt: skip
     if out.suffix.lower() not in (".csv", ".jsonl"):
         raise bad_input("BAD_SETTING", "--out must end in .csv or .jsonl.")
-    if out.exists() and not args.force:
+    if out.exists() and not params.force:
         raise bad_input("OUTPUT_EXISTS", f"{out} already exists.", "Add --force to replace it.")
-    raw_rules = args.col or env.items("XMLTABLE_COLS")
-    rules = [parse_rule(r) for r in raw_rules]
+    rules = [parse_rule(r) for r in params.cols]
     names = [r.name for r in rules]
     if len(set(names)) != len(names):
         raise bad_input("BAD_RULE", "Column names in --col repeat.")
     return Job(path, out, local(row.split("/")[-1]), rules)
 
 
-def work(ctx: Ctx) -> None:
-    report = ctx.report
-    job = settings(ctx)
-    path, out, row_tag, rules = job.source, job.out, job.row_tag, job.rules
+def process(config: Config, params: Params) -> dict[str, Any]:
+    """One row per ``params.row`` element of ``params.file``, written to ``params.out``. No
+    such element stops with NO_ROWS, and the output is left as it was."""
+    work = job(params)
+    path, out, row_tag, rules = work.source, work.out, work.row_tag, work.rules
     names = [r.name for r in rules]
-    report.result.update({"file": str(path), "row": row_tag, "rows": 0,
-                          "columns": names, "output": str(out)})  # fmt: skip
+    found: dict[str, Any] = {"file": str(path), "row": row_tag, "rows": 0, "columns": names,
+                             "output": str(out), "warnings": []}  # fmt: skip
 
     def table_rows() -> Iterator[dict[str, Any]]:
-        found = 0
+        count = 0
         for row in rows(path, row_tag):
-            found += 1
+            count += 1
             yield by_rules(row, rules) if rules else automatic(row)
-        if not found:  # before the output is written, so it is left as it was
+        if not count:  # before the output is written, so it is left as it was
             raise UtilError("NO_ROWS", EXIT_FAILED, f"No <{row_tag}> element in {path}.",
-                            "Check the element name; namespaces need no prefix.")  # fmt: skip
+                            "Check the element name; namespaces need no prefix.",
+                            result=found)  # fmt: skip
 
     count, header = write_rows(out, table_rows(), names)
-    report.result.update({"rows": count, "columns": header})
-    report.say(f"{path} -> {out}: {count:,} <{row_tag}> rows, {len(header)} columns")
+    found.update({"rows": count, "columns": header})
+    return found
 
 
-def add_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("file", nargs="?", help="the XML file (XMLTABLE_FILE)")
-    parser.add_argument("--row", help="element that makes one row, e.g. Ntry (XMLTABLE_ROW)")
-    parser.add_argument("--col", action="append", help="name=path rule; repeat for each column")
-    parser.add_argument("--out", help="output .csv or .jsonl (XMLTABLE_OUT)")
-    parser.add_argument("--force", action="store_true", help="replace an existing output")
+def render(params: Params, result: dict[str, Any]) -> list[str]:
+    return [f"{result['file']} -> {result['output']}: {result['rows']:,} <{result['row']}> rows, "
+            f"{len(result['columns'])} columns"]  # fmt: skip
 
 
 def check_offline(report: Report) -> None:
@@ -1269,13 +1291,14 @@ def check_offline(report: Report) -> None:
 
 
 def main(argv: list[str] | None = None, environ: MutableMapping[str, str] | None = None) -> int:
-    return run(
-        "XML table: repeating XML elements to CSV rows.",
-        work,
-        argv=argv,
-        environ=environ,
-        shape="oneshot",
-        add_arguments=add_arguments,
+    return run_standalone(
+        Config,
+        Params,
+        process,
+        argv,
+        environ,
+        description="XML table: repeating XML elements to CSV rows.",
+        render=render,
         self_check=check_offline,
     )
 

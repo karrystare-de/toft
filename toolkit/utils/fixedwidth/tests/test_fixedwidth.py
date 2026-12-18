@@ -137,3 +137,21 @@ def test_missing_and_bad_settings(tmp_path, capsys):
         "BAD_SETTING"  # fmt: skip
     bad = args(tmp_path, data, "out.csv", "--encoding", "nope")
     assert run_util(fw, bad, {}, capsys)[1]["error"]["code"] == "BAD_SETTING"
+
+
+def test_process_called_directly(tmp_path, capsys):
+    """The importable interface: the caller names both outputs; nothing is printed."""
+    data = write(tmp_path, [line("1", "An", "00012345", "20241231"), "   2short"])
+    params = fw.Params(file=data, layout=tmp_path / "layout.csv", out=tmp_path / "o.csv",
+                       rejects=tmp_path / "bad.txt")  # fmt: skip
+    with pytest.raises(fw.UtilError) as failed:
+        fw.process(fw.Config(), params)
+    assert failed.value.code == "SOME_REJECTED"
+    assert failed.value.result["rows"] == 1 and failed.value.result["rejected"] == 1
+    assert read_rows(tmp_path / "o.csv")[1] == ["1", "An", "123.45", "2024-12-31"]
+    assert (tmp_path / "bad.txt").read_text(encoding="utf-8").startswith("2\t")
+    with pytest.raises(fw.UtilError) as failed:
+        fw.process(fw.Config(), fw.Params(file=data, layout=tmp_path / "layout.csv",
+                                          out=tmp_path / "p.csv"))  # fmt: skip
+    assert failed.value.code == "MISSING_INPUT"
+    assert capsys.readouterr() == ("", "")

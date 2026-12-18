@@ -990,6 +990,8 @@ def _report_findings(
     for warning in result.pop("warnings", None) or ():
         report.warn(str(warning))
     report.result.update(result)
+    if not result:  # a failure with warnings only: nothing to show
+        return
     for line in render(params, result) if render else result_lines(result):
         report.say(line)
 
@@ -1040,6 +1042,8 @@ def run_standalone(
 
 
 # --- kit util: end ---
+import warnings  # noqa: E402
+
 EXAMPLES = (
     ('uv run regextest.py "(\\d+)-(\\d+)" "10-20" "x"', "groups for each line"),
     ('uv run regextest.py "ERROR (?<code>\\w+)" --file app.log --matching', "only matching lines"),
@@ -1070,10 +1074,49 @@ def translate(pattern: str) -> tuple[str, list[str]]:
     return fixed, notes
 
 
-def flags_of(args: argparse.Namespace) -> int:
+@dataclass(frozen=True, kw_only=True)
+class Config:
+    """regextest has no settings."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    """The pattern, its flags, the sample lines (or a file of them) and what to show."""
+
+    pattern: str = field(
+        default="", metadata={"positional": True, "help": "Python regular expression"}
+    )
+    lines: tuple[str, ...] = field(
+        default=(), metadata={"positional": True, "help": "sample lines (or --file, or stdin)"}
+    )
+    file: Path | None = field(
+        default=None, metadata={"file": "input", "help": "read sample lines from this file"}
+    )
+    all: bool = field(default=False, metadata={"help": "every match in a line, not the first"})
+    sub: str | None = field(
+        default=None, metadata={"help": "replacement to preview (\\1 or \\g<name> for groups)"}
+    )
+    matching: bool = field(default=False, metadata={"help": "show only lines that match"})
+    expect: bool = field(default=False, metadata={"help": "exit 1 when nothing matches"})
+    limit: int = field(default=1000, metadata={"help": "most lines to test (1000)"})
+    ignore_case: bool = field(
+        default=False, metadata={"flags": ("-i", "--ignore-case"), "help": "ignore case"}
+    )
+    multiline: bool = field(
+        default=False, metadata={"flags": ("-m", "--multiline"), "help": "^ and $ at each line"}
+    )
+    dotall: bool = field(
+        default=False, metadata={"flags": ("-s", "--dotall"), "help": ". matches newlines"}
+    )
+    verbose: bool = field(
+        default=False, metadata={"flags": ("-x", "--verbose"), "help": "allow spaces and comments"}
+    )
+
+
+def flags_of(params: Params) -> int:
     value = 0
-    for flag, on in ((re.IGNORECASE, args.ignore_case), (re.MULTILINE, args.multiline),
-                     (re.DOTALL, args.dotall), (re.VERBOSE, args.verbose)):  # fmt: skip
+    for flag, on in ((re.IGNORECASE, params.ignore_case), (re.MULTILINE, params.multiline),
+                     (re.DOTALL, params.dotall), (re.VERBOSE, params.verbose)):  # fmt: skip
         if on:
             value |= flag
     return value
@@ -1089,97 +1132,94 @@ def describe(match: re.Match[str]) -> dict[str, Any]:
     }
 
 
-def sample_lines(args: argparse.Namespace) -> list[str]:
-    if args.file:
+def sample_lines(params: Params) -> list[str]:
+    if params.file is not None:
         try:
-            return (
-                Path(args.file)
-                .expanduser()
-                .read_text(encoding="utf-8-sig", errors="replace")
-                .splitlines()
-            )
+            return params.file.read_text(encoding="utf-8-sig", errors="replace").splitlines()
         except OSError as exc:
             raise bad_input(
-                "BAD_INPUT", f"Cannot read {args.file}: {type(exc).__name__}."
+                "BAD_INPUT", f"Cannot read {params.file}: {type(exc).__name__}."
             ) from None
-    if args.lines:
-        return list(args.lines)
-    if not sys.stdin.isatty():
-        return sys.stdin.read().splitlines()
+    if params.lines:
+        return list(params.lines)
     raise bad_input("BAD_INPUT", "Give sample lines, --file, or pipe text in.")
 
 
-def work(ctx: Ctx) -> None:
-    args, report = ctx.args, ctx.report
-    if not args.pattern:
+def process(config: Config, params: Params) -> dict[str, Any]:
+    """Try ``params.pattern`` on each sample line. With ``expect``, no match at all stops
+    with NO_MATCH, which carries the results."""
+    if not params.pattern:
         raise bad_input("BAD_INPUT", "Give a pattern.", 'e.g. regextest.py "(\\d+)" "abc 42"')
-    source, notes = translate(args.pattern)
-    for note in notes:
-        report.warn(note)
+    source, notes = translate(params.pattern)
     try:
-        pattern = re.compile(source, flags_of(args))
+        pattern = re.compile(source, flags_of(params))
     except re.error as exc:
         where = f" at position {exc.pos}" if exc.pos is not None else ""
-        raise bad_input("BAD_PATTERN", f"The pattern does not compile{where}: {exc.msg}.") \
-            from None  # fmt: skip
-    lines = sample_lines(args)[: args.limit]
+        raise bad_input("BAD_PATTERN", f"The pattern does not compile{where}: {exc.msg}.",
+                        result={"warnings": notes}) from None  # fmt: skip
+    lines = sample_lines(params)[: params.limit]
     results, matched = [], 0
     for number, line in enumerate(lines, 1):
         found = (
-            list(pattern.finditer(line)) if args.all else [m for m in [pattern.search(line)] if m]
+            list(pattern.finditer(line)) if params.all else [m for m in [pattern.search(line)] if m]
         )
         if found:
             matched += 1
-        elif args.matching:
+        elif params.matching:
             continue
         entry: dict[str, Any] = {
             "line": number,
             "text": line,
             "matches": [describe(m) for m in found],
         }
-        if args.sub is not None:
-            entry["replaced"] = (
-                pattern.sub(args.sub, line) if args.all else pattern.sub(args.sub, line, count=1)
-            )
+        if params.sub is not None:
+            count = 0 if params.all else 1
+            entry["replaced"] = pattern.sub(params.sub, line, count=count)
         results.append(entry)
-        report.say(f"{'✓' if found else '✗'} {number}: {line[:200]}")
+    report = {"pattern": source, "flags": flags_of(params), "lines": len(lines),
+              "matched": matched, "results": results, "warnings": notes}  # fmt: skip
+    if params.expect and not matched:
+        raise UtilError("NO_MATCH", EXIT_FAILED, "No line matched.", "Check the pattern.",
+                        result=report)  # fmt: skip
+    return report
+
+
+def prepare(config: Config, params: Params, report: Report) -> tuple[Config, Params]:
+    """Run by hand with no lines and no --file, the lines are what was piped in."""
+    if params.lines or params.file is not None or sys.stdin.isatty():
+        return config, params
+    return config, dataclasses.replace(params, lines=tuple(sys.stdin.read().splitlines()))
+
+
+def render(params: Params, result: dict[str, Any]) -> list[str]:
+    """Each line with its matches and groups, the groups by number and name."""
+    with warnings.catch_warnings():  # process has shown them already
+        warnings.simplefilter("ignore")
+        pattern = re.compile(result["pattern"], result["flags"])
+    names = {v: k for k, v in pattern.groupindex.items()}
+    out = []
+    for entry in result["results"]:
+        out.append(f"{'✓' if entry['matches'] else '✗'} {entry['line']}: {entry['text'][:200]}")
         for item in entry["matches"]:
-            report.say(f"    match {item['span'][0]}-{item['span'][1]}: {item['match']!r}")
+            out.append(f"    match {item['span'][0]}-{item['span'][1]}: {item['match']!r}")
             for index, group in enumerate(item["groups"], 1):
-                name = next((k for k, v in pattern.groupindex.items() if v == index), "")
-                report.say(f"      {index}{' (' + name + ')' if name else ''}: {group!r}")
+                name = f" ({names[index]})" if index in names else ""
+                out.append(f"      {index}{name}: {group!r}")
         if "replaced" in entry:
-            report.say(f"    -> {entry['replaced']}")
-    report.say(f"{matched} of {len(lines)} lines matched.")
-    report.result.update({"pattern": source, "flags": flags_of(args), "lines": len(lines),
-                          "matched": matched, "results": results})  # fmt: skip
-    if args.expect and not matched:
-        raise UtilError("NO_MATCH", EXIT_FAILED, "No line matched.", "Check the pattern.")
-
-
-def add_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("pattern", nargs="?", help="Python regular expression")
-    parser.add_argument("lines", nargs="*", help="sample lines (or --file, or stdin)")
-    parser.add_argument("--file", help="read sample lines from this file")
-    parser.add_argument("--all", action="store_true", help="every match in a line, not the first")
-    parser.add_argument("--sub", help="replacement to preview (\\1 or \\g<name> for groups)")
-    parser.add_argument("--matching", action="store_true", help="show only lines that match")
-    parser.add_argument("--expect", action="store_true", help="exit 1 when nothing matches")
-    parser.add_argument("--limit", type=int, default=1000, help="most lines to test (1000)")
-    parser.add_argument("-i", "--ignore-case", action="store_true", help="ignore case")
-    parser.add_argument("-m", "--multiline", action="store_true", help="^ and $ at each line")
-    parser.add_argument("-s", "--dotall", action="store_true", help=". matches newlines")
-    parser.add_argument("-x", "--verbose", action="store_true", help="allow spaces and comments")
+            out.append(f"    -> {entry['replaced']}")
+    return [*out, f"{result['matched']} of {result['lines']} lines matched."]
 
 
 def main(argv: list[str] | None = None, environ: MutableMapping[str, str] | None = None) -> int:
-    return run(
-        "Regex test: try a pattern on sample lines and see matches and groups.",
-        work,
-        argv=argv,
-        environ=environ,
-        shape="oneshot",
-        add_arguments=add_arguments,
+    return run_standalone(
+        Config,
+        Params,
+        process,
+        argv,
+        environ,
+        description="Regex test: try a pattern on sample lines and see matches and groups.",
+        prepare=prepare,
+        render=render,
     )
 
 

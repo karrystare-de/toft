@@ -988,6 +988,8 @@ def _report_findings(
     for warning in result.pop("warnings", None) or ():
         report.warn(str(warning))
     report.result.update(result)
+    if not result:  # a failure with warnings only: nothing to show
+        return
     for line in render(params, result) if render else result_lines(result):
         report.say(line)
 
@@ -1335,43 +1337,61 @@ def shown_target(item: str) -> str:
 # --- host port block: end ---
 
 
-def work(ctx: Ctx) -> None:
-    env, args, report = ctx.env, ctx.args, ctx.report
-    host = args.target or env.text("NETPATH_TARGET")
-    if not host:
-        raise bad_input("MISSING_INPUT", "Name a target.", "uv run netpath.py host")
-    port = args.port if args.port is not None else env.integer("NETPATH_PORT", 0, 0, 65535)
+@dataclass(frozen=True, kw_only=True)
+class Config:
+    """The settings, from .env: NETPATH_TIMEOUT."""
+
+    timeout: float = 2.0
+
+
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    """The target, a TCP port to time, how many tries, and which steps to skip."""
+
+    target: str = field(
+        metadata={"positional": True, "env": True, "help": "host name or IP (NETPATH_TARGET)"}
+    )
+    port: int = field(
+        default=0, metadata={"env": True, "help": "also time TCP connects to this port"}
+    )
+    count: int = field(default=5, metadata={"env": True, "help": "pings and connects (default 5)"})
+    no_trace: bool = field(default=False, metadata={"help": "skip the route"})
+    no_mtu: bool = field(default=False, metadata={"help": "skip the path MTU search"})
+
+
+def process(config: Config, params: Params) -> dict[str, Any]:
+    """Ping, TCP connect times, the route and the path MTU to ``params.target``. When
+    nothing answers it stops with UNREACHABLE, carrying what it measured."""
+    host, port, count, timeout = params.target, params.port, params.count, config.timeout
     if not 0 <= port < 65536:
         raise bad_input("BAD_SETTING", "--port must be from 1 to 65535.")
-    count = args.count or env.integer("NETPATH_COUNT", 5, 1, 1000)
-    timeout = env.seconds("NETPATH_TIMEOUT", 2.0)
+    if not 1 <= count <= 1000:
+        raise bad_input("BAD_SETTING", "NETPATH_COUNT must be a whole number from 1 to 1000.")
+    if not timeout > 0:
+        raise bad_input("BAD_SETTING", "NETPATH_TIMEOUT must be a number of seconds above 0.")
     system = SYSTEM
-    for secret in target_secrets(host):
-        report.add_secret(secret)
-    report.result["target"] = shown_target(host)
+    found: dict[str, Any] = {"target": shown_target(host), "warnings": []}
     output = run_command(ping_command(host, count, timeout, system), count * (timeout + 1) + 5)
     if output is None:
-        report.warn("The ping command is not installed; only TCP is measured.")
+        found["warnings"].append("The ping command is not installed; only TCP is measured.")
         ping = {"sent": 0, "received": 0}
     else:
         ping = summarize(parse_ping(output), count)
-        report.result["ping"] = ping
-        report.say(f"ping     {_line(ping)}")
+        found["ping"] = ping
     tcp = None
     if port:
         times, error = tcp_times(host, port, count, timeout)
         tcp = summarize(times, count) | ({"error": error} if error else {})
-        report.result["tcp"] = {"port": port, **tcp}
-        report.say(f"tcp/{port:<5}{_line(tcp)}" + (f"  ({error})" if error and not times else ""))
+        found["tcp"] = {"port": port, **tcp}
     mtu = None
-    if not args.no_trace:
-        mtu = trace(host, timeout, system, report)
-    if mtu is None and ping["received"] and not args.no_mtu and ":" not in host:
+    if not params.no_trace:
+        mtu = trace(host, timeout, system, found)
+    if mtu is None and ping["received"] and not params.no_mtu and ":" not in host:
         mtu = path_mtu(host, timeout, system)
     if mtu:
-        report.result["path_mtu"] = mtu
-        report.say(f"path MTU {mtu}" + ("" if mtu >= 1500 else "  (below 1500: a tunnel or VPN)"))
-    verdict(ping, tcp, port, report)
+        found["path_mtu"] = mtu
+    verdict(ping, tcp, port, found)
+    return found
 
 
 def _line(row: dict[str, Any]) -> str:
@@ -1384,35 +1404,37 @@ def _line(row: dict[str, Any]) -> str:
     return text
 
 
-def trace(host: str, timeout: float, system: str, report: Report) -> int | None:
+def trace(host: str, timeout: float, system: str, found: dict[str, Any]) -> int | None:
+    """The route by the first trace command installed, into ``found``; its path MTU."""
     for argv in trace_commands(host, timeout, system):
         output = run_command(argv, 20 * (timeout + 1) + 10)
         if output is None:
             continue
         hops, mtu = parse_trace(output)
-        report.result["trace"] = {"command": argv[0], "hops": hops}
-        report.say("")
-        report.say(f"route ({argv[0]})")
-        for hop in hops:
-            ms = f"{hop['ms']} ms" if hop["ms"] is not None else ""
-            report.say(f"  {hop['hop']:>2}  {hop['address'] or '*':<40} {ms}")
-        report.say("")
+        found["trace"] = {"command": argv[0], "hops": hops}
         return mtu
-    report.warn("No trace command found (tracepath, traceroute or tracert); route skipped.")
+    found["warnings"].append(
+        "No trace command found (tracepath, traceroute or tracert); route skipped."
+    )
     return None
 
 
-def verdict(ping: dict[str, Any], tcp: dict[str, Any] | None, port: int, report: Report) -> None:
+def verdict(
+    ping: dict[str, Any], tcp: dict[str, Any] | None, port: int, found: dict[str, Any]
+) -> None:
+    warnings = found["warnings"]
     tcp_ok = bool(tcp and tcp["received"])
     if ping["sent"] and not ping["received"] and tcp_ok:
-        report.warn("Ping got no answer but the TCP port did: ICMP is blocked on the way.")
+        warnings.append("Ping got no answer but the TCP port did: ICMP is blocked on the way.")
     elif ping["received"] and ping["received"] < ping["sent"]:
-        report.warn(f"Ping lost {ping['loss_pct']}% of packets.")
+        warnings.append(f"Ping lost {ping['loss_pct']}% of packets.")
     if tcp and tcp["received"] and tcp["received"] < tcp["sent"]:
-        report.warn(f"{tcp['sent'] - tcp['received']} TCP connects to port {port} failed.")
+        warnings.append(f"{tcp['sent'] - tcp['received']} TCP connects to port {port} failed.")
     if not ping["sent"] and not port:
         raise bad_input(
-            "MISSING_PORTS", "Nothing to measure: ping is not installed and no --port was given."
+            "MISSING_PORTS",
+            "Nothing to measure: ping is not installed and no --port was given.",
+            result=found,
         )
     if not ping["received"] and not tcp_ok:
         raise UtilError(
@@ -1422,15 +1444,37 @@ def verdict(ping: dict[str, Any], tcp: dict[str, Any] | None, port: int, report:
             "ICMP is often blocked: add --port with a port the target listens on."
             if not port
             else "Check the name, the route and the firewall.",
+            result=found,
         )
 
 
-def add_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("target", nargs="?", help="host name or IP (NETPATH_TARGET)")
-    parser.add_argument("--port", type=int, help="also time TCP connects to this port")
-    parser.add_argument("--count", type=int, help="pings and connects (default 5)")
-    parser.add_argument("--no-trace", action="store_true", help="skip the route")
-    parser.add_argument("--no-mtu", action="store_true", help="skip the path MTU search")
+def prepare(config: Config, params: Params, report: Report) -> tuple[Config, Params]:
+    """The target's credential-shaped path segments are scrubbed wherever a message repeats
+    them."""
+    for secret in target_secrets(params.target):
+        report.add_secret(secret)
+    return config, params
+
+
+def render(params: Params, result: dict[str, Any]) -> list[str]:
+    """Each measurement as it came: ping, TCP, the route, then the path MTU."""
+    lines = []
+    if "ping" in result:
+        lines.append(f"ping     {_line(result['ping'])}")
+    if "tcp" in result:
+        tcp = result["tcp"]
+        error = f"  ({tcp['error']})" if tcp.get("error") and not tcp["received"] else ""
+        lines.append(f"tcp/{tcp['port']:<5}{_line(tcp)}{error}")
+    if "trace" in result:
+        lines += ["", f"route ({result['trace']['command']})"]
+        for hop in result["trace"]["hops"]:
+            ms = f"{hop['ms']} ms" if hop["ms"] is not None else ""
+            lines.append(f"  {hop['hop']:>2}  {hop['address'] or '*':<40} {ms}")
+        lines.append("")
+    if "path_mtu" in result:
+        mtu = result["path_mtu"]
+        lines.append(f"path MTU {mtu}" + ("" if mtu >= 1500 else "  (below 1500: a tunnel or VPN)"))
+    return lines
 
 
 def check_offline(report: Report) -> None:
@@ -1441,13 +1485,18 @@ def check_offline(report: Report) -> None:
 
 
 def main(argv: list[str] | None = None, environ: MutableMapping[str, str] | None = None) -> int:
-    return run(
-        "Network path: ping, route, path MTU, jitter and TCP connect times to a target.",
-        work,
-        argv=argv,
-        environ=environ,
+    return run_standalone(
+        Config,
+        Params,
+        process,
+        argv,
+        environ,
+        description=(
+            "Network path: ping, route, path MTU, jitter and TCP connect times to a target."
+        ),
         shape="check",
-        add_arguments=add_arguments,
+        prepare=prepare,
+        render=render,
         self_check=check_offline,
     )
 
