@@ -15,6 +15,7 @@ import os
 import socket
 import subprocess
 import sys
+import sysconfig
 import threading
 import time
 from collections.abc import Iterator
@@ -29,7 +30,7 @@ from toft.contracts import ExecutionResult, Status
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore, RunLog, RunStart
 from toft.storage import MODULE as STORAGE
-from toft.storage import projects, template
+from toft.storage import lifecycle, projects, template
 
 from .conftest import err, ok
 from .test_project_runs import SYNC_STEPS, Recorder, add_runtime_row, task_words
@@ -752,48 +753,128 @@ def test_a_real_command_gets_nothing_of_toft(d, project, monkeypatch):
 
 @dataclass
 class Code:
-    """VS Code's `code` command: what it was asked to open, and with which variables."""
+    """VS Code's `code` command (`jupyter.launch`): each launch's argv, folder and variables;
+    `fails` is what launching raises instead."""
 
-    opened: list[tuple[str, Path, dict[str, str]]] = field(default_factory=list)
+    launches: list[dict[str, object]] = field(default_factory=list)
     exit_code: int = 0
+    fails: BaseException | None = None
 
-    def __call__(self, code: str, root: Path, env: dict[str, str]) -> int:
-        self.opened.append((code, root, env))
+    def __call__(self, argv: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> int:
+        self.launches.append({"argv": argv, "cwd": cwd, "env": env})
+        if self.fails is not None:
+            raise self.fails
         return self.exit_code
+
+
+CODE = "C:/VS Code/bin/code.cmd"
+SCRIPTS = Path(sysconfig.get_path("scripts"))  # main's venv's: where `uv run toft` finds toft
 
 
 @pytest.fixture
 def code(monkeypatch) -> Code:
-    from toft.storage import lifecycle
+    from toft.core import jupyter
 
     launched = Code()
-    monkeypatch.setattr(lifecycle, "find_code", lambda: "C:/VS Code/bin/code.cmd")
-    monkeypatch.setattr(lifecycle, "launch_code", launched)
+    monkeypatch.setattr(jupyter, "find_code", lambda: CODE)
+    monkeypatch.setattr(jupyter, "launch", launched)
     return launched
 
 
-def test_open_opens_the_project_in_vs_code(d, project, code, monkeypatch):
+@pytest.fixture
+def under_uv_run(monkeypatch, tmp_path) -> Path:
+    """Main as `uv run toft` starts it: its venv as VIRTUAL_ENV and first on PATH, and uv's
+    own variables; the system's folder after it. Returns that folder."""
+    system = tmp_path / "system"
+    system.mkdir()
+    monkeypatch.setenv("VIRTUAL_ENV", sys.prefix)
+    monkeypatch.setenv("UV", "C:/uv/uv.exe")
+    monkeypatch.setenv("UV_RUN_RECURSION_DEPTH", "1")
+    monkeypatch.setenv("PATH", os.pathsep.join([str(SCRIPTS), str(system)]))
+    return system
+
+
+def test_open_opens_the_project_folder_in_vs_code(d, project, code, monkeypatch):
     monkeypatch.setenv("TOFT_SESSION_TOKEN", "not-for-vs-code")
     report = ok(d.dispatch("storage.open", scope="p"))
-    ((command, root, env),) = code.opened
-    assert (command, root) == ("C:/VS Code/bin/code.cmd", project)
-    assert not [name for name in env if name.upper().startswith("TOFT_")]
+    (launch,) = code.launches
+    # one constant argument and the folder as cwd: `code` is a batch file on Windows, where a
+    # path in its arguments could be read as commands
+    assert launch["argv"] == [CODE, "."] and launch["cwd"] == project
+    assert not [name for name in launch["env"] if name.upper().startswith("TOFT_")]
     assert report == {"scope": "p", "path": str(project)}
 
 
-def test_without_code_open_is_not_installed_and_the_rest_still_works(d, project, monkeypatch):
-    from toft.storage import lifecycle
+def test_open_hands_vs_code_no_part_of_main_s_venv(d, project, code, under_uv_run):
+    """VS Code's terminals and Python find the project's venv, not main's: no VIRTUAL_ENV,
+    no uv variable, main's venv off PATH. Its buttons still find `toft` by name, in a folder
+    holding that launcher alone (no python, no pip)."""
+    ok(d.dispatch("storage.open", scope="p"))
+    (launch,) = code.launches
+    env = launch["env"]
+    assert not [n for n in env if n.upper() in ("VIRTUAL_ENV", "UV") or n.upper()[:3] == "UV_"]
+    folders = env[projects.path_key(env)].split(os.pathsep)
+    assert os.path.normcase(SCRIPTS) not in map(os.path.normcase, folders)
+    launcher = lifecycle.find_on_path("toft", env[projects.path_key(env)])
+    assert launcher is not None
+    held = os.listdir(os.path.dirname(launcher))
+    assert [Path(n).stem.lower() for n in held] == ["toft"], held
+    assert str(under_uv_run) in folders
 
-    monkeypatch.setattr(lifecycle, "find_code", lambda: None)
+
+def test_open_keeps_a_toft_the_owner_put_on_path(
+    d, project, code, under_uv_run, tmp_path, monkeypatch
+):
+    """A `toft` of the owner's own (a uv tool install) is what the buttons find: no launcher
+    folder is made."""
+    tools = tmp_path / "tools"
+    program(tools, "toft")
+    monkeypatch.setenv("PATH", os.environ["PATH"] + os.pathsep + str(tools))
+    ok(d.dispatch("storage.open", scope="p"))
+    env = code.launches[0]["env"]
+    found = lifecycle.find_on_path("toft", env[projects.path_key(env)])
+    assert found is not None and os.path.dirname(found) == str(tools)
+
+
+def test_open_warns_when_its_buttons_would_find_no_toft(
+    d, project, code, under_uv_run, monkeypatch
+):
+    monkeypatch.setattr(lifecycle, "main_toft", lambda: None)  # main runs from `python -m`
+    result = d.dispatch("storage.open", scope="p")
+    (warning,) = result.warnings
+    assert warning.code == "TOFT_NOT_ON_PATH" and "uv sync" in warning.hint
+    assert code.launches  # VS Code still opens: only its buttons need toft
+
+
+def test_without_code_open_is_not_installed_and_the_rest_still_works(d, project, monkeypatch):
+    from toft.core import jupyter
+
+    monkeypatch.setattr(jupyter, "find_code", lambda: None)
     e = err(d.dispatch("storage.open", scope="p"), "NOT_INSTALLED")
-    assert "code" in e.message and "Install 'code' command in PATH" in e.hint
+    assert "code" in e.message and "PATH" in e.hint and "toft storage path p" in e.hint
     ok(d.dispatch("storage.project_status", scope="p"))
 
 
 def test_open_says_when_code_fails(d, project, code):
     code.exit_code = 1
     e = err(d.dispatch("storage.open", scope="p"), "OPEN_FAILED")
-    assert "toft storage path p" in e.hint
+    assert "exit code 1" in e.message and "toft storage path p" in e.hint
+
+
+def test_open_says_when_code_does_not_end(d, project, code):
+    """A `code` that never returns is no success: VS Code may not have the folder."""
+    code.fails = subprocess.TimeoutExpired(CODE, 120)
+    e = err(d.dispatch("storage.open", scope="p"), "OPEN_FAILED")
+    assert "did not end" in e.message and "120" in e.message
+    assert "code ." in e.hint
+
+
+def test_open_says_when_code_cannot_start(d, project, code):
+    """A `code` that can't start is its own failure, not an exit code."""
+    code.fails = PermissionError(13, "Access is denied")
+    e = err(d.dispatch("storage.open", scope="p"), "OPEN_FAILED")
+    assert "could not start" in e.message and "Access is denied" in e.message
+    assert "exit code" not in e.message and "code --version" in e.hint
 
 
 # -- every lifecycle operation -------------------------------------------------------------------
@@ -818,7 +899,7 @@ def test_every_lifecycle_operation_refuses_a_scope_that_is_not_a_project(
         e = err(d.dispatch(operation, scope=scope, **params), "NOT_A_PROJECT")
         assert scope in e.message and "toft storage create NAME --kind project" in e.hint
     err(d.dispatch(operation, scope="nope", **params), "SCOPE_NOT_FOUND")
-    assert not spawned.calls and not code.opened
+    assert not spawned.calls and not code.launches
 
 
 def test_the_lifecycle_tiers_are_the_designs():

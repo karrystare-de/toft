@@ -19,7 +19,7 @@ from toft.artifacts import MODULE as ARTIFACTS
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
-from toft.storage import lifecycle, projects, template
+from toft.storage import projects, template
 
 from .conftest import err, ok
 from .test_project_lifecycle import uv  # noqa: F401  (the stand-in uv, a fixture)
@@ -244,8 +244,7 @@ def test_update_is_s1():
 # -- storage.doctor ------------------------------------------------------------------------------
 
 
-def test_doctor_lists_a_project_with_template_gaps_and_its_fix(d, project, monkeypatch):
-    monkeypatch.setattr(lifecycle, "find_code", lambda: "code")
+def test_doctor_lists_a_project_with_template_gaps_and_its_fix(d, project):
     before = snapshot(project)
     result = d.dispatch("storage.doctor")
     gaps = result.report["project_gaps"]
@@ -254,28 +253,31 @@ def test_doctor_lists_a_project_with_template_gaps_and_its_fix(d, project, monke
         "tests", "VS Code", "agent files"]}]  # fmt: skip
     (found,) = [w for w in result.warnings if w.code == "PROJECT_TEMPLATE_GAPS"]
     assert "p" in found.message and "toft storage project_update p" in found.hint
-    assert result.report["notes"] == []
     assert snapshot(project) == before  # it only reads
     ok(d.dispatch("storage.project_update", scope="p"))
     fixed = d.dispatch("storage.doctor")
     assert fixed.report["project_gaps"] == [] and not fixed.warnings
 
 
-def test_doctor_notes_a_missing_code_command_and_does_not_count_it(d, home, monkeypatch):
-    monkeypatch.setattr(lifecycle, "find_code", lambda: None)
-    result = d.dispatch("storage.doctor")
-    (note,) = result.report["notes"]
-    assert note["code"] == "CODE_NOT_INSTALLED" and "storage.open" in note["message"]
-    assert "Install 'code' command in PATH" in note["hint"]
-    assert not result.warnings  # a new project lacks nothing; a note is no finding
+def test_storage_doctor_leaves_a_missing_code_command_to_notebook_s_note(d, project):
+    """`notebook.doctor`'s VSCODE_NOT_INSTALLED says it once for `toft doctor`."""
+    from toft.core import jupyter
+
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(jupyter, "find_code", lambda: None)
+        result = d.dispatch("storage.doctor")
+    assert "notes" not in result.report
+    assert not [w for w in result.warnings if "CODE" in w.code]
 
 
-def test_toft_doctor_shows_the_gaps_and_their_fix_and_exits_5(project, capsys, monkeypatch):
-    from toft import modules
+def test_toft_doctor_shows_the_gaps_and_one_vs_code_note_and_exits_5(
+    project, capsys, monkeypatch, notebook_machine
+):
     from toft.cli import main
+    from toft.core import jupyter
 
-    monkeypatch.setattr(modules, "MODULES", (STORAGE, ARTIFACTS), raising=False)
-    monkeypatch.setattr(lifecycle, "find_code", lambda: None)
+    monkeypatch.setattr(jupyter, "find_code", lambda: None)
+    notebook_machine.code.path = None
     capsys.readouterr()
     code = main(["doctor"])
     out = capsys.readouterr().out
@@ -284,7 +286,8 @@ def test_toft_doctor_shows_the_gaps_and_their_fix_and_exits_5(project, capsys, m
     assert "storage.doctor: found" in lines
     assert any("warning PROJECT_TEMPLATE_GAPS: project p lacks parts" in ln for ln in lines)
     assert any("hint: Add them: toft storage project_update p" in ln for ln in lines)
-    assert any("note CODE_NOT_INSTALLED" in ln for ln in lines)  # shown, never counted
+    vs_code = [ln for ln in lines if "note" in ln and "CODE_NOT_INSTALLED" in ln]
+    assert len(vs_code) == 1 and "VSCODE_NOT_INSTALLED" in vs_code[0], out  # never counted
     assert main(["storage", "project-update", "p"]) == 0
     capsys.readouterr()
     assert main(["doctor"]) == 0, capsys.readouterr().out  # a note alone finds nothing

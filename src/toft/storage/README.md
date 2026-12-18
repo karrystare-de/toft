@@ -561,9 +561,9 @@ a warning whose hint is its fix:
   `project_gaps` naming them), fixed by `toft storage project_update SCOPE` (see "A project's
   life").
 
-When the tenant has a project and VS Code's `code` command is missing, the report's `notes`
-say so (`CODE_NOT_INSTALLED`): `toft doctor` shows it and does not count it, as only
-`storage.open` needs `code`.
+A missing VS Code `code` command is `notebook.doctor`'s note (`VSCODE_NOT_INSTALLED`), which
+`toft doctor` shows once and does not count: only `storage.open` and `notebook open --vscode`
+need `code`.
 
 ```sh
 toft doctor              # every module's doctor; exit 5 when any finds something
@@ -913,10 +913,15 @@ and a drive-relative name (`C:x`, in main's current folder) never find one. uv s
 PATH, so `command -- uv ...` goes around `storage.uv`'s refusals: that is why it is S2. Run history keeps the
 program's name and exit code, never its words; a program that fails is `COMMAND_FAILED`.
 
-**`open`** runs `code ROOT`, giving VS Code main's variables but toft's own (`TOFT_*`, a
-session's token among them): VS Code is your tool, and its buttons call your toft. Without
-`code` it is `NOT_INSTALLED`, with how to put it on PATH; every other operation works
-without it.
+**`open`** runs `code .` in the project's folder, giving VS Code main's variables but toft's
+own (`TOFT_*`, a session's token among them) and main's venv (`VIRTUAL_ENV`, `UV` and `UV_*`,
+and its folders on `PATH`), so VS Code's terminals and Python find the project's venv, not
+main's. VS Code is your tool, and its buttons call your `toft` by name: when main's venv held
+the only one on `PATH` (as under `uv run toft`), `PATH` starts with a folder holding that
+launcher alone, `temp/projects/<scope id>/launcher` (no python, no pip). With no `toft` to
+give, VS Code still opens, with a `TOFT_NOT_ON_PATH` warning. Without `code` it is
+`NOT_INSTALLED`, with how to put it on PATH; every other operation works without it. A `code`
+that can't start, does not end within 120 seconds, or fails is `OPEN_FAILED`, saying which.
 
 **`project_update`** adds only what is missing: the build setting, the `dev` group, the
 ruff and pytest settings, the default tasks, `tests/` (its first test only when
@@ -1041,8 +1046,8 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `BUILD_SETTING_MISSING` | `build` of a project with no `[build-system]`; `project_update` adds it. |
 | `COMMAND_NOT_FOUND`, `COMMAND_REFUSED` | `command` was given a program not on the run's PATH or in the project, or a path out of the project. |
 | `COMMAND_FAILED` | The program `command` ran exited with an error; its output is above. |
-| `OPEN_FAILED` | VS Code's `code` command failed; open the folder from VS Code. |
+| `OPEN_FAILED` | VS Code's `code` command could not start, did not end, or failed; open the folder from VS Code. |
+| `TOFT_NOT_ON_PATH` (warning) | `open` found no `toft` for VS Code's buttons: run `uv sync` in toft's checkout. |
 | `NOT_LOCKED` (warning) | `project_status` of a project with no `uv.lock`. |
 | `UPDATE_BY_HAND` (warning) | `project_update` could not add a part without changing a line; add it by hand. |
 | `PROJECT_TEMPLATE_GAPS` | A doctor finding: a project lacks parts of the template; `project_update` adds them. |
-| `CODE_NOT_INSTALLED` (note) | The doctor's note: VS Code's `code` is missing, which only `open` needs. |

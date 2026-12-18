@@ -59,7 +59,6 @@ def test_a_clean_tenant_has_no_findings(d, files):
         "lake_toml_drift": [],
         "lake_toml_linked": [],
         "project_gaps": [],
-        "notes": [],
     }
     assert not clean.warnings
     ok(d.dispatch("storage.create", scope="erp", kind="lake"))

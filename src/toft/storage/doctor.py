@@ -15,8 +15,7 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
 from toft.core.tenant import TenantContext
-from toft.dispatch import DoctorNote
-from toft.storage import lifecycle, temp_problems, updating
+from toft.storage import temp_problems, updating
 from toft.storage.catalog import ScopeRow, StorageCatalog
 from toft.storage.scopes import LAKE_TOML, checked_folder, named_folder, scoped
 
@@ -35,7 +34,7 @@ def examine(
     if cat is None:
         empty = ("temp_kept", "temp_leftovers", "lake_toml_drift", "lake_toml_linked")
         report = {**{key: [] for key in empty}, "temp_linked": linked, "temp_backlog": None}
-        return {**report, "project_gaps": [], "notes": []}, findings
+        return {**report, "project_gaps": []}, findings
     kept, found = temp_problems.kept(cat, tenant)
     left, leftover = temp_problems.leftovers(cat, tenant)
     behind, backlog = temp_problems.backlog(tenant)
@@ -68,7 +67,6 @@ def examine(
         "lake_toml_drift": [{"scope": row.name, "alias": row.alias} for row in drifted],
         "lake_toml_linked": [{"scope": row.name, "alias": row.alias} for row in led_out],
         "project_gaps": gaps,
-        "notes": code_notes(projects),
     }
     return report, findings
 
@@ -98,21 +96,6 @@ def project_gaps(
                 )
             )
     return gaps, findings
-
-
-def code_notes(projects: list[ScopeRow]) -> list[DoctorNote]:
-    """A note when the tenant has a project and VS Code's `code` command is missing."""
-    if not projects or lifecycle.find_code() is not None:
-        return []
-    hint = lifecycle.CODE_HINT.replace("SCOPE", projects[0].name)
-    return [
-        DoctorNote(
-            code="CODE_NOT_INSTALLED",
-            message="VS Code's code command is not installed: storage.open needs it, and "
-            "nothing else does",
-            hint=hint,
-        )
-    ]
 
 
 def _lake_toml(tenant: TenantContext, row: ScopeRow) -> str | None:

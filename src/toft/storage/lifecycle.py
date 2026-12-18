@@ -12,10 +12,10 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import socket
 import subprocess
 import sys
+import sysconfig
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
@@ -23,9 +23,11 @@ from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any
 
 from toft.contracts import Issue, Status
+from toft.core import jupyter
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.scoped_paths import ScopedPath
+from toft.core.tenant import TenantContext
 from toft.dispatch import Outcome, Request
 from toft.storage import scopes, template, tree, uv
 from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
@@ -41,15 +43,20 @@ from toft.storage.projects import (
     ProjectHandler,
     RunParams,
     ScopeParams,
+    Variables,
     find_uv,
     git_command,
     git_output,
     git_variables,
+    launcher_folder,
+    link_tool,
+    not_installed,
     path_key,
     read_toml,
     refuse_config_commands,
     rest_field,
     run_variables,
+    without_own_venv,
 )
 from toft.storage.uv import UV_WRITES, VENV
 from toft.storage.writing import invalid_params
@@ -620,38 +627,54 @@ CODE_HINT = (
     "Install VS Code (https://code.visualstudio.com/), then put its `code` command on PATH: in "
     "VS Code, run Shell Command: Install 'code' command in PATH from the Command Palette (on "
     "Windows its installer does it). Every other project operation works without it; the "
-    "project's folder is toft storage path SCOPE."
+    "project's folder is toft storage path {scope}."
 )
-CODE_TIMEOUT = 60  # seconds: `code` hands the folder to VS Code and returns
+TOFT = "toft"
+NOT_FOR_CODE = ("VIRTUAL_ENV", "UV")  # with every TOFT_* and UV_*: main's, not VS Code's
 
 
-def find_code() -> str | None:
-    return shutil.which("code")
+def main_toft() -> str | None:
+    """Main's own venv's `toft` command, or None (a toft run from no venv, or without it)."""
+    if sys.prefix == sys.base_prefix:
+        return None
+    return find_on_path(TOFT, sysconfig.get_path("scripts"))
 
 
-def launch_code(code: str, root: Path, env: dict[str, str]) -> int:
-    """`code ROOT`: VS Code opens the folder; its exit code."""
-    try:
-        done = subprocess.run(
-            [code, str(root)],
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=CODE_TIMEOUT,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        return 0  # still handing over: VS Code has the folder
-    except OSError:
-        return 1
-    return done.returncode
+def code_variables(tenant: TenantContext, row: ScopeRow) -> Variables:
+    """What VS Code gets: main's variables but toft's own (a session's token among them) and
+    main's venv (`VIRTUAL_ENV`, uv's, its folders on PATH), so its terminals and Python find
+    the project's venv. Its buttons call `toft` by name: when main's venv held the only one,
+    PATH starts with a folder holding that launcher alone (`projects.launcher_folder`)."""
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if not name.upper().startswith(("TOFT_", "UV_")) and name.upper() not in NOT_FOR_CODE
+    }
+    key = path_key(env)
+    path = without_own_venv(env.get(key, ""))
+    if find_on_path(TOFT, path) is None:
+        launcher = main_toft()
+        if launcher is None:
+            return Variables({**env, key: path}, (no_toft(row),))
+        folder = launcher_folder(tenant, row)
+        link_tool(Path(launcher), folder)
+        path = os.pathsep.join(filter(None, (str(folder), path)))
+    return Variables({**env, key: path})
+
+
+def no_toft(row: ScopeRow) -> Issue:
+    return Issue(
+        "TOFT_NOT_ON_PATH",
+        "VS Code's buttons call toft by name, and its PATH holds no toft command",
+        "Install toft's command into main's venv (uv sync in toft's checkout), then open "
+        f"the project again: toft storage open {row.name}.",
+    )
 
 
 class Open(ProjectHandler):
     """Open the project in VS Code, with its `code` command.
 
-    VS Code gets main's variables but toft's own."""
+    VS Code gets main's variables but toft's own and main's venv (`code_variables`)."""
 
     name = "storage.open"
     params_cls = ScopeParams
@@ -661,27 +684,43 @@ class Open(ProjectHandler):
         p: ScopeParams = request.params
         row = self.project(p.scope)
         root = scopes.checked_folder(self.tenant, row.name)
-        code = find_code()
+        code = jupyter.find_code()
         if code is None:
-            raise HandlerError(
-                ErrorCategory.UNSUPPORTED,
-                "NOT_INSTALLED",
-                "VS Code's code command is not installed",
-                CODE_HINT.replace("SCOPE", row.name),
-            )
-        # VS Code is the owner's own tool, whose buttons run the owner's toft: it gets main's
-        # variables but toft's own (a session's token among them)
-        env = {k: v for k, v in os.environ.items() if not k.upper().startswith("TOFT_")}
-        exit_code = launch_code(code, root, env)
-        if exit_code != 0:
-            raise HandlerError(
-                ErrorCategory.EXTERNAL,
-                "OPEN_FAILED",
-                f"VS Code's code command exited with code {exit_code}",
-                f"Open the folder from VS Code (File > Open Folder): toft storage path "
-                f"{row.name} gives it.",
-            )
-        return Outcome(report={"scope": row.name, "path": str(root)})
+            raise not_installed("VS Code's `code` command", CODE_HINT.format(scope=row.name))
+        variables = code_variables(self.tenant, row)
+        launch_code(code, root, variables.env, row)
+        return Outcome(report={"scope": row.name, "path": str(root)}, warnings=variables.warnings)
+
+
+def launch_code(code: str, root: Path, env: dict[str, str], row: ScopeRow) -> None:
+    """`code .` in the project's folder: one constant argument, the folder as cwd, since
+    `code` is a batch file on Windows, where a path in its arguments could be read as
+    commands. OPEN_FAILED when it can't start, does not end, or ends with an error."""
+    path = f"toft storage path {row.name} gives it"
+    try:
+        exit_code = jupyter.launch([code, "."], cwd=root, env=env)
+    except subprocess.TimeoutExpired:
+        raise open_failed(
+            f"VS Code's `code` command did not end within {jupyter.LAUNCH_TIMEOUT} seconds",
+            f"If no VS Code window shows the project, run `code .` in its folder to see why "
+            f"({path}).",
+        ) from None
+    except OSError as e:
+        raise open_failed(
+            f"VS Code's `code` command could not start: {e.strerror or e}",
+            f"Check that `code --version` runs; reinstall its shell command if it does not. "
+            f"Or open the folder from VS Code (File > Open Folder): {path}.",
+        ) from None
+    if exit_code != 0:
+        raise open_failed(
+            f"VS Code's `code` command ended with exit code {exit_code}",
+            f"Run `code .` in the project's folder to see why, or open it from VS Code "
+            f"(File > Open Folder): {path}.",
+        )
+
+
+def open_failed(message: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.EXTERNAL, "OPEN_FAILED", message, hint)
 
 
 HANDLERS = (ApproveSecrets, Debug, ProjectStatus, ProjectReset, Build, Command, Open)

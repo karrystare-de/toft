@@ -58,6 +58,7 @@ from toft.storage.template import Template
 
 TEMP_VARIABLES = ("TEMP", "TMP", "TMPDIR")
 TOFT_COMMANDS = ("toft", "toft.exe", "toft.cmd", "toft.bat")
+LAUNCHER = "launcher"  # a project temp's folder holding main's `toft` command alone
 # The repository's own config could name commands git runs (fsmonitor, hooks): never them.
 GIT_SAFE = ("-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}")
 # The first commit is toft's, made the same on every machine: toft's name, no signing, and
@@ -198,14 +199,10 @@ def split_path(path: str) -> tuple[list[str], list[str]]:
     they hold a `toft` command, toft's own venv aside (nothing of the owner's is there). A
     toft run from a Python that is no venv has no venv of its own to drop: its prefix may be
     `/usr`, which every program needs."""
-    own = _normal(sys.prefix) if sys.prefix != sys.base_prefix else None
     kept: list[str] = []
     dropped: list[str] = []
-    for entry in path.split(os.pathsep):
-        if not entry:
-            continue
-        full = _normal(entry)
-        if own is not None and (full == own or full.startswith(own.rstrip(os.sep) + os.sep)):
+    for entry in filter(None, path.split(os.pathsep)):
+        if in_own_venv(entry):
             continue
         if any(os.path.isfile(os.path.join(entry, name)) for name in TOFT_COMMANDS):
             dropped.append(entry)
@@ -216,6 +213,21 @@ def split_path(path: str) -> tuple[list[str], list[str]]:
 
 def _normal(path: str) -> str:
     return os.path.normcase(os.path.abspath(path))
+
+
+def in_own_venv(entry: str) -> bool:
+    """Whether folder `entry` lies in main's own venv. A toft run from a Python that is no
+    venv has none: its prefix may be `/usr`, which every program needs."""
+    if sys.prefix == sys.base_prefix:
+        return False
+    own, full = _normal(sys.prefix), _normal(entry)
+    return full == own or full.startswith(own.rstrip(os.sep) + os.sep)
+
+
+def without_own_venv(path: str) -> str:
+    """`path` (a PATH value) without main's own venv's folders, the owner's other folders
+    kept: what VS Code gets (`storage.open`)."""
+    return os.pathsep.join(e for e in path.split(os.pathsep) if e and not in_own_venv(e))
 
 
 @dataclass(frozen=True)
@@ -281,6 +293,12 @@ def _same_tool(target: Path, tool: Path) -> bool:
         return True
     a, b = target.stat(), tool.stat()
     return (a.st_size, a.st_mtime_ns) == (b.st_size, b.st_mtime_ns)
+
+
+def launcher_folder(tenant: TenantContext, row: ScopeRow) -> Path:
+    """Where VS Code finds main's `toft` command, alone, when main's venv held the only one
+    on PATH: `temp/projects/<scope id>/launcher`, made on first use."""
+    return _temp_folder(tenant, row.id, LAUNCHER)
 
 
 def project_temp(tenant: TenantContext, row: ScopeRow) -> Path:

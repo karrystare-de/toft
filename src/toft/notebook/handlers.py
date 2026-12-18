@@ -360,7 +360,7 @@ class Doctor(_OnMachine):
                 DoctorNote(
                     code="VSCODE_NOT_INSTALLED",
                     message="VS Code's `code` command is not on PATH: notebook open --vscode "
-                    "needs it (JupyterLab does not)",
+                    "and storage open need it (JupyterLab and every other operation do not)",
                     hint=CODE_HINT,
                 )
             )

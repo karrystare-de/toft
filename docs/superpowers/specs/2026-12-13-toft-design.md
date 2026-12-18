@@ -5015,6 +5015,12 @@ project's venv and variables.
   listening on `127.0.0.1` and waiting for a client, with the approved secrets in its
   environment. VS Code's "attach" configuration connects to it.
 - toft never writes a secret into a project's files: no `.env`, no `launch.json` value.
+- **`storage.open` hands VS Code main's variables without main's venv** *(ticket 39
+  review)*: no `TOFT_*`, `VIRTUAL_ENV`, `UV` or `UV_*`, and main's venv off `PATH`, so VS
+  Code's terminals and Python find the project's venv. Its buttons call `toft` by name: when
+  main's venv held the only one (`uv run toft`), `PATH` starts with a folder holding that
+  launcher alone, `temp/projects/<scope id>/launcher` (no python, no pip). With none to give,
+  `open` warns `TOFT_NOT_ON_PATH`.
 
 ### Project QoL
 
@@ -5025,7 +5031,7 @@ project's venv and variables.
   linked designs, tasks and initiative, the README and a read-only file tree, with buttons
   for these operations and "Open in VS Code".
 - `toft doctor` reports projects whose template is missing parts, with the `project_update`
-  command, and a missing `code` command.
+  command, and a missing `code` command (once: `notebook.doctor`'s `VSCODE_NOT_INSTALLED`).
 
 ## Pipeline (`toft-pipeline`)
 
