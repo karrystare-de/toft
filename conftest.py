@@ -35,10 +35,14 @@ def _sweeps_finish() -> Iterator[None]:
 def _toft_env(tmp_path, monkeypatch):
     """Every test gets its own TOFT_HOME and no inherited tenant or environment (a test run
     from a notebook's kernel has both), so no test reads or writes the owner's real home,
-    and no test sees another's state."""
+    and no test sees another's state; and keyring's fail backend, so none reaches the OS
+    keyring."""
     monkeypatch.setenv("TOFT_HOME", str(tmp_path / "toft_home"))
     monkeypatch.delenv("TOFT_TENANT", raising=False)
     monkeypatch.delenv("TOFT_ENVIRONMENT", raising=False)
+    # keyring's fail backend: a test that reaches the OS keyring by mistake fails, never
+    # reading or writing the owner's real secrets (a test gives the vault a MemorySecrets)
+    monkeypatch.setenv("PYTHON_KEYRING_BACKEND", "keyring.backends.fail.Keyring")
 
 
 @pytest.fixture(autouse=True)

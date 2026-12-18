@@ -1008,6 +1008,21 @@ class OutsidePath(_Guarded):
     def name(self) -> str:
         return self._parts[-1] if self._parts else self._folder.name or Path(self.given).name
 
+    def holder_exists(self) -> bool:
+        """Whether the folder holding this path is there: a file to make needs one. It names
+        no folder above what was given, only says yes or no."""
+        self._real()
+        folder, _ = self._parent_real()
+        return folder.is_dir()
+
+    def in_git_worktree(self) -> bool:
+        """Whether this path lies in a git worktree: a `.git` folder or file in the folder
+        holding it or any folder above that, links followed. Something that holds secrets
+        (a vault export) is refused there, since git holds source only."""
+        self._real()
+        folder, _ = self._parent_real()
+        return any(os.path.lexists(f / ".git") for f in (folder, *folder.parents))
+
     def __str__(self) -> str:
         return os.path.join(self.given, *self._parts)
 
