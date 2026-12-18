@@ -70,9 +70,11 @@ def _pairs(approvals: dict[str, str], names: set[str] | list[str]) -> list[dict[
 
 
 class ApproveSecrets(ProjectHandler):
-    """Approve the secrets the project's pyproject.toml asks for, by variable prefix and
-    vault profile: from then on its tasks, tests and debug runs get them. A terminal shows
-    them and asks; elsewhere pass --confirm."""
+    """Approve the secrets the project's pyproject.toml asks for; its runs then get them.
+
+    By variable prefix and vault profile: from then on its tasks, tests and debug runs get
+    them, until its pyproject.toml asks for others. A terminal shows them and asks; elsewhere
+    pass --confirm."""
 
     name = "storage.approve_secrets"
     params_cls = ApproveParams
@@ -169,8 +171,10 @@ def refuse_busy_port(port: int) -> None:
 
 
 class Debug(ProjectHandler):
-    """Run a project task under debugpy, waiting on 127.0.0.1 for VS Code to attach (its
-    "Attach to a debug run toft started"), with the project's approved secrets."""
+    """Run a project task under debugpy, waiting on 127.0.0.1 for VS Code to attach.
+
+    VS Code's "Attach to a debug run toft started" connects to it. The run gets the
+    project's approved secrets, as a task does."""
 
     name = "storage.debug"
     params_cls = DebugParams
@@ -244,9 +248,11 @@ def locked_packages(lock: dict[str, Any]) -> list[dict[str, str]]:
 
 
 class ProjectStatus(ProjectHandler):
-    """Show where the project stands: its Python, its locked packages and the outdated ones,
-    its git branch and changes, and how the last lint and test toft ran ended. It reads the
-    project's own files each time, so a package added from VS Code's terminal shows."""
+    """Show where the project stands: Python, packages, outdated ones, git, last lint and test.
+
+    Its Python, its locked packages and the outdated ones, its git branch and changes, and
+    how the last lint and test toft ran ended. It reads the project's own files each time, so
+    a package added from VS Code's terminal shows."""
 
     name = "storage.project_status"
     params_cls = ScopeParams
@@ -365,8 +371,10 @@ def caches(files: ScopedPath) -> list[str]:
 
 
 class ProjectReset(PackageHandler):
-    """Clear the project's caches (its venv, pytest's, ruff's, each __pycache__) and make
-    its venv again from uv.lock, as toft's own sync does."""
+    """Clear the project's caches and make its venv again from uv.lock.
+
+    The caches: its venv, pytest's, ruff's and each __pycache__. The venv is made again by
+    toft's own sync."""
 
     name = "storage.project_reset"
     params_cls = ScopeParams
@@ -390,9 +398,10 @@ DIST = UV_WRITES[-1]  # "dist"
 
 
 class Build(PackageHandler):
-    """Build the project's distributions (an sdist and a wheel) into its dist/ folder:
-    offline and without main's index variables, with the build backend toft's sync puts in
-    its venv, as its own code builds there."""
+    """Build the project's distributions into dist/, offline, without main's index variables.
+
+    An sdist and a wheel, with the build backend toft's sync puts in its venv, as the
+    project's own code builds there."""
 
     name = "storage.build"
     params_cls = ScopeParams
@@ -458,9 +467,10 @@ ON_PATH = (
 
 
 class Command(ProjectHandler):
-    """Run one program in the project's folder, with the clean variables and none of the
-    project's secrets: main's escape hatch. The run and its exit code are recorded, its
-    words are not."""
+    """Run one program in the project's folder with the clean variables: main's escape hatch.
+
+    None of the project's secrets. The run and its exit code are recorded, its words are
+    not."""
 
     name = "storage.command"
     params_cls = CommandParams
@@ -590,7 +600,9 @@ def launch_code(code: str, root: Path, env: dict[str, str]) -> int:
 
 
 class Open(ProjectHandler):
-    """Open the project in VS Code (its `code` command), without toft's own variables."""
+    """Open the project in VS Code, with its `code` command.
+
+    VS Code gets main's variables but toft's own."""
 
     name = "storage.open"
     params_cls = ScopeParams

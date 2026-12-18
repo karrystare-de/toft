@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 from toft.artifacts import MODULE as ARTIFACTS
+from toft.cli.main import main
 from toft.contracts import ExecutionResult, Status
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore, RunLog, RunStart
@@ -248,6 +249,16 @@ def listening(pid: int) -> list[tuple[str, int]]:
     return found
 
 
+def taken(port: int) -> bool:
+    """Whether something holds 127.0.0.1:`port`: it can't be bound there."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError:
+            return True
+    return False
+
+
 def answers(address: str, port: int) -> bool:
     """Whether something accepts a connection at `address`:`port`."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
@@ -295,16 +306,20 @@ def test_debugpy_waits_for_a_client_on_127_0_0_1_and_no_other_address(
     )
     thread.start()
     try:
-        # its sockets, as the system lists them: connecting to 127.0.0.1 would be a client
-        # attaching, and debugpy ends when that client goes
+        # never a connection to 127.0.0.1: that would be a client attaching, and debugpy
+        # ends when it goes. The port is taken there, and the sockets the system lists for
+        # the process and its children (debugpy's adapter is one on Windows, not on POSIX)
+        # are loopback's.
         deadline = time.monotonic() + 90
         seen: list[tuple[str, int]] = []
-        while time.monotonic() < deadline and not any(p == port for _, p in seen):
+        while time.monotonic() < deadline and not taken(port):
+            if any(p == port for _, p in seen):
+                break
             time.sleep(0.2)
             if "process" in real_debugpy:
                 seen = listening(real_debugpy["process"].pid)
-        assert ("127.0.0.1", port) in seen, seen  # it waits for VS Code to attach
-        assert {ip for ip, _ in seen} == {"127.0.0.1"}, seen  # and listens nowhere else
+        assert {ip for ip, _ in seen} <= {"127.0.0.1"}, seen  # it listens nowhere else
+        assert taken(port)  # it waits on 127.0.0.1 for VS Code to attach
         for address in other_addresses():  # no other address of the machine answers
             assert not answers(address, port), address
         assert results == []  # still waiting for a client
@@ -763,3 +778,88 @@ def test_each_lifecycle_operation_has_help(d):
     shown = {info.name: info for info in d.operations()}
     for operation, _ in LIFECYCLE:
         assert shown[operation].help, operation
+
+
+# -- in a terminal -------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def cli(capsys, monkeypatch, made, create, uv, spawned, code, port):
+    """`cli(*argv)`: the CLI's exit code, stdout and stderr in tenant acme, which holds
+    project `p` and folder `f` (a copy); nothing is a terminal."""
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+
+    def make() -> None:
+        create("acme")
+        assert main(["storage", "create", "p", "--kind", "project"]) == 0
+        assert main(["storage", "create", "f"]) == 0
+
+    made.copy("acme-p-f", make)
+    capsys.readouterr()
+
+    def call(*argv: str) -> tuple[int, str, str]:
+        code = main(list(argv))
+        out, err = capsys.readouterr()
+        return code, out, err
+
+    return call
+
+
+COMMANDS = [
+    ("storage", "approve-secrets", "p", "--confirm"),
+    ("storage", "debug", "p", "test", "--", "-k", "name"),
+    ("storage", "project-status", "p"),
+    ("storage", "project-reset", "p"),
+    ("storage", "build", "p"),
+    ("storage", "command", "p", "--", "git", "status"),
+    ("storage", "open", "p"),
+    ("storage", "project-update", "p", "--dry-run"),
+]
+
+
+@pytest.mark.parametrize("argv", COMMANDS, ids=[argv[1] for argv in COMMANDS])
+def test_every_lifecycle_command_prints_its_result_as_json(cli, argv):
+    code, out, err = cli("--json", *argv)
+    assert code == 0, (out, err)
+    result = json.loads(out)
+    assert result["operation"] == "storage." + argv[1].replace("-", "_")
+    assert result["status"] == "success" and result["report"]["scope"] == "p"
+
+
+def test_the_shell_completes_projects_and_the_task_to_debug(cli):
+    def offered(*words: str) -> list[str]:
+        code, out, err = cli("_complete", *words)
+        assert code == 0 and err == ""
+        return out.split()
+
+    for argv in COMMANDS:
+        assert offered("storage", argv[1], "") == ["p", "@last"], argv[1]  # no folder
+    assert offered("storage", "debug", "p", "") == ["format", "lint", "test"]
+    assert offered("storage", "debug", "p", "t") == ["test"]
+
+
+def test_at_last_names_the_newest_project(cli):
+    for op in ("project-status", "project-update"):
+        code, out, err = cli("--json", "storage", op, "@last")
+        assert code == 0, err
+        assert json.loads(out)["report"]["scope"] == "p"
+
+
+def test_the_help_of_each_lifecycle_operation_says_what_it_does(cli, capsys):
+    def help_of(op: str) -> str:
+        with pytest.raises(SystemExit) as e:
+            main(["storage", op, "--help"])
+        assert e.value.code == 0
+        return " ".join(capsys.readouterr().out.split())
+
+    assert "Approve the secrets the project's pyproject.toml asks for" in help_of("approve-secrets")
+    assert "--confirm" in help_of("approve-secrets")
+    assert "waiting on 127.0.0.1 for VS Code to attach" in help_of("debug")
+    assert "Show where the project stands" in help_of("project-status")
+    assert "Clear the project's caches" in help_of("project-reset")
+    assert "Build the project's distributions" in help_of("build")
+    command = help_of("command")
+    assert "main's escape hatch" in command and "a path in the project" in command
+    assert "Open the project in VS Code" in help_of("open")
+    update = help_of("project-update")
+    assert "never changing a line it has" in update and "--dry-run" in update
