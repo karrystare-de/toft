@@ -2,18 +2,23 @@
 and the parts each project lacks, which `storage.doctor` lists (`template_gaps`).
 
 It adds only what is missing, and never changes a line the project has: a table or key is
-added after the last line of its table, or as a new table at the end of `pyproject.toml`, and
-a file only where there is none. Each addition to `pyproject.toml` is read back: when the
-file is laid out so that a part can't be added without changing a line (a table written
-inline, or with dotted keys), the part is left for the owner to add by hand. Nothing is
-committed: the owner reviews the change with `storage.git SCOPE -- diff`."""
+added after the last line of its table, or as a new table at the end of `pyproject.toml`; an
+entry of VS Code's `launch.json` or `tasks.json` after the last of its array; and a file only
+where there is none. What it adds is the template's own text (`template.project_files`). Each
+addition is read back: when a file is laid out so that a part can't be added without
+changing a line (a table written inline, or with dotted keys), the part is left for the
+owner to add by hand. A VS Code file toft can't read (VS Code allows comments) is refused.
+Nothing is committed: the owner reviews the change with `storage.git SCOPE -- diff`."""
 
 from __future__ import annotations
 
+import copy
+import json
 import re
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any
 
 from toft.contracts import Issue
@@ -34,18 +39,30 @@ from toft.storage.projects import (
     buttons_template,
     known_debug_port,
     project_debug_port,
+    read_toml,
 )
-from toft.storage.scopes import toml_str
 
-DEV_GROUP = "dev group"
-BUILD = "build setting"
-RUFF = "ruff settings"
-PYTEST = "pytest settings"
-TASKS = "default tasks"
+
+class Part(StrEnum):
+    """A part of the template a project may lack, by the name the doctor lists."""
+
+    DEV_GROUP = "dev group"
+    BUILD = "build setting"
+    RUFF = "ruff settings"
+    PYTEST = "pytest settings"
+    TASKS = "default tasks"
+    TESTS = "tests"
+    VSCODE = "VS Code"
+    AGENTS = "agent files"
+
+
 TESTS = "tests"
-VSCODE = "VS Code"
-AGENTS = "agent files"
 GITIGNORE = ".gitignore"
+# what an update adds to a VS Code file there is: each array's entries by the key naming one
+MERGED = {
+    ".vscode/launch.json": (("configurations", "name"),),
+    ".vscode/tasks.json": (("tasks", "label"), ("inputs", "id")),
+}
 AGENT_FILES = ("AGENTS.md", "CLAUDE.md")
 COVERAGE = "pytest-cov"  # what `--cov` in pytest's settings needs in the dev group
 
@@ -54,7 +71,7 @@ COVERAGE = "pytest-cov"  # what `--cov` in pytest's settings needs in the dev gr
 class Addition:
     """One part the template has and the project lacks, and the file it goes in."""
 
-    part: str
+    part: Part
     file: str
 
     def report(self) -> dict[str, str]:
@@ -63,15 +80,18 @@ class Addition:
 
 @dataclass
 class Plan:
-    """What an update adds (`added`), the new text of each file it writes (`texts`), and the
-    parts it leaves for the owner to add by hand (`by_hand`)."""
+    """What an update adds (`added`), the new text of each file it writes (`texts`), the
+    parts it leaves for the owner to add by hand (`by_hand`), and the VS Code files it can't
+    read (`unreadable`), which refuse the update."""
 
     added: list[Addition] = field(default_factory=list)
     texts: dict[str, str] = field(default_factory=dict)
     by_hand: list[Addition] = field(default_factory=list)
+    unreadable: list[Addition] = field(default_factory=list)
 
     def parts(self) -> list[str]:
-        return list(dict.fromkeys(a.part for a in [*self.added, *self.by_hand]))
+        every = [*self.added, *self.by_hand, *self.unreadable]
+        return list(dict.fromkeys(str(a.part) for a in every))
 
 
 # -- what is missing ---------------------------------------------------------------------------
@@ -84,18 +104,21 @@ def plan_update(tenant: TenantContext, row: ScopeRow, debug_port: int | None = N
     port the catalog keeps, if any, or the first a project may get."""
     files = scopes.scoped(tenant, row, writable=False)
     port = debug_port or known_debug_port(tenant, row) or DEBUG_PORTS.start
-    t = buttons_template(tenant, row, _config(files), port)
+    t = buttons_template(tenant, row, _config(files, row.name), port)
     made = template.project_files(t)
     package = template.package_name(row.name)
     has_package = (files / f"src/{package}/__init__.py").is_file()
     plan = Plan()
-    _pyproject(plan, files / PYPROJECT, row.name, package, has_package)
+    _pyproject(plan, files / PYPROJECT, row.name, made[PYPROJECT], has_package)
     if not (files / TESTS).lexists():
         tests = ["tests/conftest.py"] + ([f"tests/test_{package}.py"] if has_package else [])
-        _add_files(plan, files, TESTS, tests, made)
-    vscode = sorted(rel for rel in made if rel.startswith(".vscode/"))
-    _add_files(plan, files, VSCODE, vscode, made)
-    _add_files(plan, files, AGENTS, list(AGENT_FILES), made)
+        _add_files(plan, files, Part.TESTS, tests, made)
+    for rel in sorted(rel for rel in made if rel.startswith(".vscode/")):
+        if rel in MERGED and (files / rel).lexists():
+            _merge_json(plan, files / rel, made[rel], MERGED[rel])
+        else:
+            _add_files(plan, files, Part.VSCODE, [rel], made)
+    _add_files(plan, files, Part.AGENTS, list(AGENT_FILES), made)
     local = template.local_files(t)
     if any(a.file in local for a in plan.added):
         _ignore(plan, files / GITIGNORE, sorted(local))
@@ -107,23 +130,23 @@ def template_gaps(tenant: TenantContext, row: ScopeRow) -> list[str]:
     return plan_update(tenant, row).parts()
 
 
-def _config(files: ScopedPath) -> ProjectConfig:
+def _config(files: ScopedPath, scope: str) -> ProjectConfig:
     """What the project's template parts are made from: its kind and Python, as its files
-    say (the defaults where they say nothing a template could use)."""
-    try:
-        meta = tomllib.loads(_read(files / PYPROJECT) or "")
-    except tomllib.TOMLDecodeError:
-        meta = {}
-    toft = meta.get("tool", {}).get("toft", {}) if isinstance(meta.get("tool"), dict) else {}
-    kind = toft.get("kind") if isinstance(toft, dict) else None
+    say (`ProjectConfig`'s defaults where they say nothing a template could use)."""
+    meta = read_toml(files / PYPROJECT, _fix_toml(scope)) or {}
+    kind = _table(_table(meta, "tool"), "toft").get("kind")
     python = (_read(files / PYTHON_FILE) or "").strip()
     try:
         return ProjectConfig(
             kind=ProjectKind(kind) if kind in set(ProjectKind) else ProjectKind.LIBRARY,
-            python=python or "3.12",
+            **({"python": python} if python else {}),
         )
     except HandlerError:  # a .python-version a config refuses: the parts don't name it
         return ProjectConfig()
+
+
+def _fix_toml(scope: str) -> str:
+    return f"Fix it, then retry: toft storage project_update {scope} --dry-run."
 
 
 def _read(path: ScopedPath) -> str | None:
@@ -134,7 +157,7 @@ def _read(path: ScopedPath) -> str | None:
 
 
 def _add_files(
-    plan: Plan, files: ScopedPath, part: str, rels: Sequence[str], made: Mapping[str, str]
+    plan: Plan, files: ScopedPath, part: Part, rels: Sequence[str], made: Mapping[str, str]
 ) -> None:
     for rel in rels:
         if not (files / rel).lexists():
@@ -155,33 +178,26 @@ def _ignore(plan: Plan, gitignore: ScopedPath, rels: Sequence[str]) -> None:
     text += "".join(
         f"# this machine's own: it names the tenant or TOFT_HOME{eol}{rel}{eol}" for rel in missing
     )
-    plan.added.append(Addition(VSCODE, GITIGNORE))
+    plan.added.append(Addition(Part.VSCODE, GITIGNORE))
     plan.texts[GITIGNORE] = text
 
 
 # -- pyproject.toml ------------------------------------------------------------------------------
 
 
-def _pyproject(plan: Plan, path: ScopedPath, scope: str, package: str, has_package: bool) -> None:
+def _pyproject(plan: Plan, path: ScopedPath, scope: str, made: str, has_package: bool) -> None:
+    """The parts of the template's `pyproject.toml` (`made`) the project's lacks."""
+    meta = read_toml(path, _fix_toml(scope))
     text = _read(path)
-    if text is None:
+    if meta is None or text is None:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "BAD_PROJECT",
             f"{scope} has no {PYPROJECT}",
             f"Put it back from git (toft storage git {scope} -- restore {PYPROJECT}), then retry.",
         )
-    try:
-        meta = tomllib.loads(text)
-    except tomllib.TOMLDecodeError:
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "BAD_PROJECT",
-            f"the project's {PYPROJECT} is not valid TOML",
-            f"Fix it, then retry: toft storage project_update {scope} --dry-run.",
-        ) from None
     before = text
-    for part, additions in _pyproject_parts(meta, package, has_package):
+    for part, additions in _pyproject_parts(meta, template_tables(made), has_package):
         changed = _added(text, additions)
         if changed is None:
             plan.by_hand.append(Addition(part, PYPROJECT))
@@ -193,57 +209,56 @@ def _pyproject(plan: Plan, path: ScopedPath, scope: str, package: str, has_packa
 
 
 Table = tuple[tuple[str, ...], list[str]]  # a table's keys, and the lines to add to it
+WHEEL = ("tool", "hatch", "build", "targets", "wheel")
+PYTEST_OPTIONS = ("tool", "pytest", "ini_options")
+TOFT_TASKS = ("tool", "toft", "tasks")
+
+
+def template_tables(text: str) -> dict[tuple[str, ...], list[str]]:
+    """The lines of each table of the template's `pyproject.toml`, by its keys."""
+    tables: dict[tuple[str, ...], list[str]] = {}
+    current: list[str] | None = None
+    for row in text.splitlines():
+        keys = _header(row)
+        if keys is not None:
+            current = tables.setdefault(keys, [])
+        elif current is not None and row.strip():
+            current.append(row)
+    return tables
 
 
 def _pyproject_parts(
-    meta: Mapping[str, Any], package: str, has_package: bool
-) -> list[tuple[str, list[Table]]]:
-    """The template's parts of `pyproject.toml` that `meta` lacks, each as the lines to add
-    to each of its tables."""
+    meta: Mapping[str, Any], tables: Mapping[tuple[str, ...], list[str]], has_package: bool
+) -> list[tuple[Part, list[Table]]]:
+    """The template's parts of `pyproject.toml` (its `tables`) that `meta` lacks, each as the
+    lines to add to each of its tables."""
+
+    def lines(keys: tuple[str, ...], keep: Callable[[str], bool] = lambda key: True) -> Table:
+        return keys, [line for line in tables[keys] if keep(line.split("=", 1)[0].strip())]
+
     tool = _table(meta, "tool")
-    parts: list[tuple[str, list[Table]]] = []
+    parts: list[tuple[Part, list[Table]]] = []
     groups = meta.get("dependency-groups")
     dev = groups.get("dev") if isinstance(groups, dict) else None
     if dev is None:
-        lines = ["dev = [", *(f"    {toml_str(r)}," for r in template.DEV_GROUP), "]"]
-        parts.append((DEV_GROUP, [(("dependency-groups",), lines)]))
+        parts.append((Part.DEV_GROUP, [lines(("dependency-groups",))]))
     if "build-system" not in meta:
-        tables: list[Table] = [
-            (
-                ("build-system",),
-                [
-                    f"requires = [{toml_str(template.BUILD_BACKEND)}]",
-                    'build-backend = "hatchling.build"',
-                ],
-            )  # fmt: skip
-        ]
+        build = [lines(("build-system",))]
         if "hatch" not in tool and has_package:
-            wheel = ("tool", "hatch", "build", "targets", "wheel")
-            tables.append((wheel, [f'packages = ["src/{package}"]']))
-        parts.append((BUILD, tables))
+            build.append(lines(WHEEL))
+        parts.append((Part.BUILD, build))
     if "ruff" not in tool:
-        rules = ", ".join(toml_str(r) for r in template.RUFF_RULES)
-        parts.append(
-            (
-                RUFF,
-                [
-                    (("tool", "ruff"), ["line-length = 100"]),
-                    (("tool", "ruff", "lint"), [f"select = [{rules}]"]),
-                ],
-            )  # fmt: skip
-        )
+        parts.append((Part.RUFF, [lines(("tool", "ruff")), lines(("tool", "ruff", "lint"))]))
     if "pytest" not in tool:
-        lines = ['testpaths = ["tests"]']
         dev_group = template.DEV_GROUP if dev is None else dev
-        covered = any(str(r).lower().startswith(COVERAGE) for r in dev_group or ())
-        if covered and has_package:
-            lines.append(f'addopts = "--cov={package} --cov-report=term-missing"')
-        parts.append((PYTEST, [(("tool", "pytest", "ini_options"), lines)]))
+        covered = has_package and any(str(r).lower().startswith(COVERAGE) for r in dev_group or ())
+        parts.append(
+            (Part.PYTEST, [lines(PYTEST_OPTIONS, lambda key: covered or key != "addopts")])
+        )
     tasks = _table(_table(tool, "toft"), "tasks")
-    missing = {name: cmd for name, cmd in template.DEFAULT_TASKS.items() if name not in tasks}
-    if missing:
-        lines = [f"{name} = {toml_str(cmd)}" for name, cmd in missing.items()]
-        parts.append((TASKS, [(("tool", "toft", "tasks"), lines)]))
+    missing = lines(TOFT_TASKS, lambda key: key not in tasks)
+    if missing[1]:
+        parts.append((Part.TASKS, [missing]))
     return parts
 
 
@@ -302,6 +317,119 @@ def _merge(into: dict[str, Any], keys: tuple[str, ...], values: Mapping[str, Any
     into.update(values)
 
 
+# -- VS Code's launch.json and tasks.json -------------------------------------------------------
+
+
+def _merge_json(plan: Plan, path: ScopedPath, made: str, arrays: Sequence[tuple[str, str]]) -> None:
+    """The entries of the template's file (`made`) that the project's lacks, by the key that
+    names one in each of its `arrays`, added after the last entry of each: every entry it has
+    stays as it is. A file toft can't read as plain JSON is `unreadable`; one whose layout
+    hides where an entry goes is left by hand."""
+    text = _read(path) or ""
+    try:
+        have = json.loads(text)
+    except ValueError:
+        have = None
+    if not isinstance(have, dict):
+        plan.unreadable.append(Addition(Part.VSCODE, path.relative))
+        return
+    want = json.loads(made)
+    expected, new = copy.deepcopy(have), text
+    for array, key in arrays:
+        there = have.get(array, [])
+        if not isinstance(there, list):
+            plan.by_hand.append(Addition(Part.VSCODE, path.relative))
+            return
+        names = {e.get(key) for e in there if isinstance(e, dict)}
+        missing = [e for e in want.get(array, []) if e.get(key) not in names]
+        if not missing:
+            continue
+        expected[array] = [*there, *missing]
+        new = _appended(new, array, missing) if array in have else _member(new, array, missing)
+    if new == text:
+        return
+    try:
+        same = json.loads(new) == expected
+    except ValueError:
+        same = False
+    if not same:
+        plan.by_hand.append(Addition(Part.VSCODE, path.relative))
+        return
+    plan.added.append(Addition(Part.VSCODE, path.relative))
+    plan.texts[path.relative] = new
+
+
+WHITESPACE = " \t\r\n"
+
+
+def _skip(text: str, i: int) -> int:
+    while i < len(text) and text[i] in WHITESPACE:
+        i += 1
+    return i
+
+
+def _value_span(text: str, name: str) -> tuple[int, int]:
+    """Where the value of top-level member `name` of the JSON object `text` lies (plain JSON
+    that holds it, as `json.loads` read it)."""
+    decoder = json.JSONDecoder()
+    i = _skip(text, _skip(text, 0) + 1)
+    while True:
+        key, i = decoder.raw_decode(text, i)
+        start = _skip(text, _skip(text, i) + 1)  # past the colon
+        _, end = decoder.raw_decode(text, start)
+        if key == name:
+            return start, end
+        i = _skip(text, _skip(text, end) + 1)  # past the comma
+
+
+def _indent_of(text: str, i: int) -> str:
+    """The whitespace that starts the line holding `text[i]`."""
+    line = text.rfind("\n", 0, i) + 1
+    return text[line : _skip_spaces(text, line)]
+
+
+def _skip_spaces(text: str, i: int) -> int:
+    while i < len(text) and text[i] in " \t":
+        i += 1
+    return i
+
+
+def _dumped(value: Any, indent: str, unit: str, eol: str) -> str:
+    return json.dumps(value, indent=unit, ensure_ascii=False).replace("\n", eol + indent)
+
+
+def _eol(text: str) -> str:
+    return "\r\n" if "\r\n" in text else "\n"
+
+
+def _appended(text: str, array: str, entries: Sequence[Any]) -> str:
+    """`text` with `entries` after the last entry of its top-level array `array`, each on
+    lines of its own, indented as the entries there are."""
+    start, end = _value_span(text, array)
+    eol, outer = _eol(text), _indent_of(text, start)
+    inner = text[start + 1 : end - 1]
+    body = inner.rstrip()
+    if body.strip():
+        indent = _indent_of(text, start + 1 + len(inner) - len(inner.lstrip()))
+        tail, comma = inner[len(body) :], ","
+    else:
+        indent, tail, comma, body = outer + "  ", eol + outer, "", ""
+    unit = indent[len(outer) :] if indent.startswith(outer) and indent != outer else "  "
+    added = ",".join(eol + indent + _dumped(e, indent, unit, eol) for e in entries)
+    return text[: start + 1] + body + comma + added + tail + text[end - 1 :]
+
+
+def _member(text: str, array: str, entries: Sequence[Any]) -> str:
+    """`text` with a new top-level member `array` holding `entries`, after its last one."""
+    close = text.rstrip().rfind("}")
+    body = text[:close].rstrip()
+    eol = _eol(text)
+    indent = _indent_of(text, _skip(text, _skip(text, 0) + 1)) or "  "
+    value = _dumped(list(entries), indent, indent, eol)
+    comma = "" if body.endswith("{") else ","  # an object with no member yet takes none
+    return f"{body}{comma}{eol}{indent}{json.dumps(array)}: {value}{eol}{text[close:]}"
+
+
 # -- the operation -------------------------------------------------------------------------------
 
 
@@ -310,6 +438,20 @@ class UpdateParams(Params):
     scope: str = field(metadata=PROJECT_FIELD)
     dry_run: bool = field(
         default=False, metadata={"help": "List what it would add, and write nothing."}
+    )
+
+
+def unreadable(scope: str, rel: str) -> HandlerError:
+    """BAD_PROJECT: toft reads VS Code's `rel` as plain JSON, and it is not."""
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "BAD_PROJECT",
+        f"the project's {rel} is not plain JSON, so toft can't add to it",
+        "VS Code allows comments and trailing commas there; toft does not. Remove them, or "
+        f'add by hand what the template has: the "{template.ATTACH}" configuration in '
+        'launch.json, the "toft: debug" button and its "task" input in tasks.json (toft '
+        "storage create NAME --kind project makes a project to copy them from). Then retry: "
+        f"toft storage project_update {scope}.",
     )
 
 
@@ -332,6 +474,8 @@ class ProjectUpdate(ProjectHandler):
         plan = plan_update(
             self.tenant, row, None if p.dry_run else project_debug_port(self.tenant, row)
         )
+        if plan.unreadable:
+            raise unreadable(row.name, plan.unreadable[0].file)
         if not p.dry_run:
             files = scopes.scoped(self.tenant, row, writable=True)
             for rel, text in plan.texts.items():

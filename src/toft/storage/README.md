@@ -932,13 +932,18 @@ that can't start, does not end within 120 seconds, or fails is `OPEN_FAILED`, sa
 **`project_update`** adds only what is missing: the build setting, the `dev` group, the
 ruff and pytest settings, the default tasks, `tests/` (its first test only when
 `src/<package>/` is there), each missing `.vscode/` file, `AGENTS.md` and `CLAUDE.md`, and the
-`.gitignore` line of a `tasks.json` that names this machine. It never changes a line the
-project has: a key goes at the end of its table, a table at the end of the file, in the
-file's own line ends, and a file only where there is none (an existing `launch.json` keeps
-its own configurations). Each addition is read back: a part that can't be added without
-changing a line (its table written inline or with dotted keys) is listed under `by_hand`,
-with an `UPDATE_BY_HAND` warning. It commits nothing; review it with
-`toft storage git SCOPE -- diff`. `--dry-run` lists what it would add and writes nothing.
+`.gitignore` line of a `tasks.json` that names this machine. What it adds is the template's
+own text. It never changes a line the project has: a key goes at the end of its table, a
+table at the end of the file, in the file's own line ends, and a file only where there is
+none. An existing `launch.json` or `tasks.json` gets the template's entries it lacks (the
+"Attach" configuration, the "toft: debug" button and its `task` input, found by name) after
+its last entry, in its own indentation; your own entries and edits stay as they are. Each
+addition is read back: a part that can't be added without changing a line (its table written
+inline or with dotted keys) is listed under `by_hand`, with an `UPDATE_BY_HAND` warning. VS
+Code allows comments in its files; toft reads plain JSON, so a `launch.json` or `tasks.json`
+with comments is `BAD_PROJECT`, with what to add by hand (the doctor lists it as a gap). It
+commits nothing; review it with `toft storage git SCOPE -- diff`. `--dry-run` lists what it
+would add and writes nothing.
 
 ## Config
 
@@ -1026,7 +1031,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `NOT_A_PROJECT` | A project operation on a scope of another kind, a runtime's included. |
 | `NOT_INSTALLED` | git, uv or (for `open`) VS Code's `code` is not on PATH; the hint says where to get it. |
 | `INVALID_CONFIG` | A `ProjectConfig` breaks a rule: a reserved `env` or `secrets` name, a bad task. |
-| `BAD_PROJECT` | The project's `pyproject.toml` breaks a rule of `[tool.toft]`, or its `.python-version` is missing or holds no single version. |
+| `BAD_PROJECT` | The project's `pyproject.toml` breaks a rule of `[tool.toft]`, its `.python-version` is missing or holds no single version, or (`project_update`) its `launch.json` or `tasks.json` is not plain JSON. |
 | `TASK_REQUIRED`, `TASK_NOT_FOUND` | No task given, or one the project lacks; the hint names its tasks. |
 | `SYNC_FAILED` | toft's `uv sync` could not make or sync the project's venv; the message has uv's exit code and reason, its full output is above, and no task ran. |
 | `PYTHON_NOT_FOUND` | `python_pin` was given a version no Python answers, installed or to download; nothing changed. `toft storage uv SCOPE -- python list` lists them. |

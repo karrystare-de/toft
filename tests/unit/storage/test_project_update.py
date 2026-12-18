@@ -8,6 +8,8 @@ template, its tests, VS Code files and agent files removed, and that committed."
 
 from __future__ import annotations
 
+import difflib
+import json
 import subprocess
 import tomllib
 from collections.abc import Iterator
@@ -227,6 +229,88 @@ def test_a_missing_task_names_project_update(d, project, monkeypatch):
     monkeypatch.setattr(projects, "spawn", Recorder())
     e = err(d.dispatch("storage.lint", scope="p"), "TASK_NOT_FOUND")
     assert "toft storage project_update p" in e.hint
+
+
+def older_vscode(root: Path) -> tuple[str, str]:
+    """The project's launch.json and tasks.json as a project made before toft's debug run
+    has them, with the owner's own entries and edits, in their own layout (4 spaces): no
+    "Attach" configuration, no "toft: debug" button nor the input it asks with. Committed;
+    their texts."""
+    vscode = root / ".vscode"
+    launch = json.loads((vscode / "launch.json").read_text("utf-8"))
+    launch["configurations"] = [c for c in launch["configurations"] if c["request"] != "attach"]
+    launch["configurations"].append({"name": "Mine", "type": "debugpy", "request": "launch"})
+    tasks = json.loads((vscode / "tasks.json").read_text("utf-8"))
+    tasks["tasks"] = [t for t in tasks["tasks"] if t["label"] != "toft: debug"]
+    tasks["tasks"][0]["presentation"] = {"reveal": "silent"}  # the owner's edit
+    tasks["tasks"].append({"label": "mine", "type": "shell", "command": "echo"})
+    tasks["inputs"] = [i for i in tasks["inputs"] if i["id"] != "task"]
+    texts = (json.dumps(launch, indent=4) + "\n", json.dumps(tasks, indent=4) + "\n")
+    for name, text in zip(("launch.json", "tasks.json"), texts, strict=True):
+        (vscode / name).write_bytes(text.encode())
+    commit_all(root)
+    return texts
+
+
+def only_added(before: str, after: str) -> bool:
+    """Whether `after` is `before` with lines added: a line before it may gain a comma."""
+    removed = [ln[2:] for ln in difflib.ndiff(before.splitlines(), after.splitlines())
+               if ln.startswith("- ")]  # fmt: skip
+    gained = {ln.rstrip(",") for ln in after.splitlines()}
+    return all(ln in gained and ln + "," in after.splitlines() for ln in removed)
+
+
+def test_an_older_launch_and_tasks_json_get_the_debug_entries_and_keep_their_own(d, home):
+    root = home / "tenants/acme/files/p"
+    launch_before, tasks_before = older_vscode(root)
+    gaps = ok(d.dispatch("storage.doctor"))["project_gaps"]
+    assert gaps == [{"scope": "p", "parts": ["VS Code"]}]
+    report = ok(d.dispatch("storage.project_update", scope="p"))
+    assert added(report) == [("VS Code", ".vscode/launch.json"), ("VS Code", ".vscode/tasks.json")]
+    launch_after = (root / ".vscode/launch.json").read_text("utf-8")
+    tasks_after = (root / ".vscode/tasks.json").read_text("utf-8")
+    assert only_added(launch_before, launch_after) and only_added(tasks_before, tasks_after)
+    launch, tasks = json.loads(launch_after), json.loads(tasks_after)
+    names = [c["name"] for c in launch["configurations"]]
+    assert names == ["Debug the current test file", "Mine", template.ATTACH]
+    labels = [t["label"] for t in tasks["tasks"]]
+    assert labels[-2:] == ["mine", "toft: debug"]
+    assert tasks["tasks"][0]["presentation"] == {"reveal": "silent"}
+    assert [i["id"] for i in tasks["inputs"]] == ["package", "task"]
+    assert ok(d.dispatch("storage.doctor"))["project_gaps"] == []
+    again = ok(d.dispatch("storage.project_update", scope="p"))
+    assert again["added"] == []
+
+
+def test_a_tasks_json_without_inputs_gets_them(d, home):
+    root = home / "tenants/acme/files/p"
+    older_vscode(root)
+    path = root / ".vscode/tasks.json"
+    tasks = json.loads(path.read_text("utf-8"))
+    del tasks["inputs"]
+    before = json.dumps(tasks, indent=4) + "\n"
+    path.write_bytes(before.encode())
+    ok(d.dispatch("storage.project_update", scope="p"))
+    after = path.read_text("utf-8")
+    assert only_added(before, after)
+    assert [i["id"] for i in json.loads(after)["inputs"]] == ["package", "task"]
+
+
+@pytest.mark.parametrize("name", ["launch.json", "tasks.json"])
+def test_a_vscode_file_toft_cannot_read_is_refused_and_the_doctor_lists_it(d, home, name):
+    """VS Code allows comments in its files; toft reads plain JSON."""
+    root = home / "tenants/acme/files/p"
+    older_vscode(root)
+    path = root / ".vscode" / name
+    path.write_bytes(b"// the owner's note\n" + path.read_bytes())
+    before = snapshot(root)
+    for dry_run in (True, False):
+        result = d.dispatch("storage.project_update", scope="p", dry_run=dry_run)
+        e = err(result, "BAD_PROJECT")
+        assert name in e.message and "comments" in e.hint and template.ATTACH in e.hint
+    assert snapshot(root) == before
+    (gap,) = ok(d.dispatch("storage.doctor"))["project_gaps"]
+    assert gap == {"scope": "p", "parts": ["VS Code"]}
 
 
 def test_update_refuses_a_scope_that_is_not_a_project(d, home):
