@@ -275,7 +275,8 @@ class VaultHandler(Handler):
         except HandlerError as exc:  # the name was taken meanwhile, by another process
             if exc.code != "CATALOG_DUPLICATE":
                 raise
-            raise exists(row.name) from None
+            held = cat.active(row.name)
+            raise exists(row.name, row.name if held is None else held.name) from None
         return self.keep(cat, row, secret)
 
     def keep(self, cat: VaultCatalog, row: ProfileRow, secret: str | None) -> str:
@@ -417,12 +418,22 @@ def add_hint(exc: BaseException, more: str) -> None:
         exc.hint = f"{exc.hint or ''} {more}".strip()
 
 
-def exists(name: str) -> HandlerError:
+def exists(name: str, held: str) -> HandlerError:
+    """PROFILE_EXISTS for `name`, which the active profile `held` has (in another case, it
+    may be: names are compared without case)."""
+    if name == held:
+        return HandlerError(
+            ErrorCategory.CONFLICT,
+            "PROFILE_EXISTS",
+            f"profile `{name}` already exists",
+            f"Change it: toft vault edit {name} ...; or archive it first: toft vault archive "
+            f"{name}",
+        )
     return HandlerError(
         ErrorCategory.CONFLICT,
         "PROFILE_EXISTS",
-        f"profile {name!r} already exists",
-        f"Change it: toft vault edit {name} ...; or archive it first: toft vault archive {name}",
+        f"profile `{name}` is taken by `{held}`: profile names are compared without case",
+        f"Choose another name, or change the one here: toft vault edit {held} ...",
     )
 
 
@@ -438,8 +449,9 @@ class Add(VaultHandler):
     history_keys = ("name", "platform", "environment", "artifact_id")
 
     def run(self, cat: VaultCatalog, p: AddParams) -> Outcome:
-        if cat.active(p.name) is not None:  # first: the rest can't help a taken name
-            raise exists(p.name)
+        held = cat.active(p.name)
+        if held is not None:  # first: the rest can't help a taken name
+            raise exists(p.name, held.name)
         tag, settings = self.check_new(
             name=p.name,
             platform=p.platform,

@@ -66,6 +66,17 @@ def test_a_profile_without_a_secret_says_how_to_give_one(s):
     assert "toft vault edit plain --secret -" in rep["note"]
 
 
+def test_names_that_differ_only_in_case_are_one_name(s):
+    """As artifacts compare names: `Erp` is taken while `erp` is active, and the error names
+    the one here, with no hint that would archive it for a name it does not have."""
+    add_profile(s, "erp", "echo")
+    e = failed(s.dispatch("vault.add", name="Erp", platform="echo"), "PROFILE_EXISTS")
+    assert "`erp`" in e.message and "`Erp`" in e.message
+    assert "vault edit erp" in e.hint and "archive" not in e.hint
+    assert ok(s.dispatch("vault.show", name="ERP"))["name"] == "erp"  # any case finds it
+    assert [p["name"] for p in ok(s.dispatch("vault.list"))["profiles"]] == ["erp"]
+
+
 def test_add_refuses_a_taken_name_and_a_bad_one(s):
     add_profile(s, "erp", "echo")
     e = failed(s.dispatch("vault.add", name="erp", platform="echo"), "PROFILE_EXISTS")

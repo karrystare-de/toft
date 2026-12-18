@@ -371,6 +371,25 @@ def test_conflicts_without_on_conflict_write_nothing(tmp_path):
         no_leak(res, s)
 
 
+@pytest.mark.parametrize("on_conflict", [None, "skip", "rename", "replace"])
+def test_a_name_that_differs_only_in_case_is_a_conflict(tmp_path, on_conflict):
+    """`ERP` in the file and `erp` here are one name: the dry run reports the conflict, and
+    --on-conflict applies to it."""
+    with session() as s:
+        add_profile(s, "erp", "echo", settings={"host": "old"})
+        path = export(tmp_path, entry("ERP", settings={"host": "new"}))
+        dry = import_(s, path, dry_run=True, on_conflict=on_conflict)
+        assert dry.report["conflicts"] == ["ERP"]
+        res = import_(s, path, on_conflict=on_conflict)
+        if on_conflict is None:
+            failed(res, "PROFILE_EXISTS")
+        names = [p["name"] for p in ok(s.dispatch("vault.list"))["profiles"]]
+        expected = {None: ["erp"], "skip": ["erp"], "rename": ["ERP-2", "erp"]}
+        assert names == expected.get(on_conflict, ["ERP"])
+        kept = ok(s.dispatch("vault.show", name="erp"))["settings"]["host"]
+        assert kept == ("new" if on_conflict == "replace" else "old")
+
+
 def test_on_conflict_skip(tmp_path):
     with session() as s:
         path = _conflicted(tmp_path, s)

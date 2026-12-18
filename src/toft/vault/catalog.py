@@ -30,7 +30,7 @@ MIGRATIONS = (
         updated_at TEXT NOT NULL,
         archived_at TEXT
     );
-    CREATE UNIQUE INDEX profiles_active_name ON profiles (name) WHERE archived_at IS NULL
+    CREATE UNIQUE INDEX profiles_active_name ON profiles (lower(name)) WHERE archived_at IS NULL
     """,
 )
 
@@ -71,17 +71,21 @@ class VaultCatalog(Catalog):
     NAME = "vault"
     MIGRATIONS = MIGRATIONS
 
+    # Names are compared without case, as artifacts compare theirs: `Erp` is `erp`. A profile's
+    # name is ASCII (`profiles.PROFILE_NAME`), so SQLite's lower() is enough.
+
     def active(self, name: str) -> ProfileRow | None:
+        """The active profile whose name is `name` in any case."""
         return self.one(
-            "SELECT * FROM profiles WHERE name = ? AND archived_at IS NULL",
+            "SELECT * FROM profiles WHERE lower(name) = lower(?) AND archived_at IS NULL",
             (name,),
             row=ProfileRow.from_db,
         )
 
     def archived(self, name: str) -> ProfileRow | None:
-        """The newest archived profile named `name`."""
+        """The newest archived profile named `name`, in any case."""
         return self.one(
-            "SELECT * FROM profiles WHERE name = ? AND archived_at IS NOT NULL"
+            "SELECT * FROM profiles WHERE lower(name) = lower(?) AND archived_at IS NOT NULL"
             " ORDER BY archived_at DESC, id DESC LIMIT 1",
             (name,),
             row=ProfileRow.from_db,

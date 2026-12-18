@@ -256,8 +256,8 @@ class Import(VaultHandler):
             except HandlerError as exc:
                 refused[entry.name] = exc
         with VaultCatalog.for_tenant(self.tenant) as cat:
-            taken = set(cat.names())
-            conflicts = [e.name for e in ready if e.name in taken]
+            taken = {n.lower() for n in cat.names()}  # names are compared without case
+            conflicts = [e.name for e in ready if e.name.lower() in taken]
             if conflicts and p.on_conflict is None and not p.dry_run:
                 raise _conflict(conflicts, "nothing was imported")
             steps = [self.carrying(cat, s) for s in _plan(ready, taken, p.on_conflict, refused)]
@@ -446,11 +446,12 @@ def _plan(
     refused: dict[str, HandlerError],
 ) -> list[_Step]:
     """What to do with each checked profile. A rename takes the first free `<name>-N`, free
-    of the profiles here, of the file's and of the other renames."""
-    used = taken | {e.name for e in ready}
+    of the profiles here, of the file's and of the other renames. `taken` holds the names
+    here in lower case: names are compared without case."""
+    used = taken | {e.name.lower() for e in ready}
     steps: list[_Step] = []
     for e in ready:
-        if e.name not in taken:
+        if e.name.lower() not in taken:
             steps.append(_Step(e, "add", e.name))
         elif on_conflict == "rename":
             new = _free_name(e.name, used)
@@ -459,7 +460,7 @@ def _plan(
             except HandlerError as exc:  # NAME-2 is longer than a name may be
                 refused[e.name] = exc
                 continue
-            used.add(new)
+            used.add(new.lower())
             steps.append(_Step(e, "rename", new))
         else:
             steps.append(_Step(e, on_conflict or "conflict", e.name))
@@ -468,7 +469,7 @@ def _plan(
 
 def _free_name(name: str, used: set[str]) -> str:
     n = 2
-    while f"{name}-{n}" in used:
+    while f"{name}-{n}".lower() in used:
         n += 1
     return f"{name}-{n}"
 
