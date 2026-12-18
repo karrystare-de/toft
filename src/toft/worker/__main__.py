@@ -80,7 +80,8 @@ def serve(channel_in: IO[bytes], channel_out: IO[bytes]) -> int:
     except HandlerError as exc:
         _say(exc.code, exc.message, exc.hint)
         return EXIT_NO_TICKET
-    result = _answer(raw, channel_in)
+    channel_in.close()  # one ticket per worker: nothing more is read
+    result = _answer(raw)
     if result is None:
         return EXIT_NO_TICKET
     try:
@@ -177,11 +178,11 @@ def _say(code: str, message: str, hint: str | None) -> None:
 # -- one ticket ----------------------------------------------------------------------------
 
 
-def _answer(raw: bytes, channel_in: IO[bytes]) -> RuntimeResult | None:
+def _answer(raw: bytes) -> RuntimeResult | None:
     """The result for the ticket in `raw`: its run's, or a failed one saying why it was
     refused. None when `raw` names no ticket to answer."""
     try:
-        return _run(Ticket.from_bytes(raw), channel_in)
+        return _run(Ticket.from_bytes(raw))
     except HandlerError as exc:
         issue = Issue.from_error(exc)
     except Exception as exc:  # a bug: its type only, since messages can carry secrets
@@ -196,10 +197,9 @@ def _answer(raw: bytes, channel_in: IO[bytes]) -> RuntimeResult | None:
     return _refusal(raw, issue)
 
 
-def _run(ticket: Ticket, channel_in: IO[bytes]) -> RuntimeResult:
+def _run(ticket: Ticket) -> RuntimeResult:
     _check_versions(ticket)
     specs = _specs(ticket)
-    channel_in.close()  # one ticket per worker: nothing more is read
     temp = ticket_temp(ticket)
     value_in = None if ticket.value_in is None else read_value(temp, ticket.value_in)
     run = TicketRun(ticket, specs, value_in)

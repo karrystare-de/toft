@@ -25,7 +25,7 @@ from toft.contracts import Answer, BatchRequest, Call, DeferredGrant, RuntimeRes
 from toft.core.errors import HandlerError
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import channel as channel_module
-from toft.dispatch.channel import WorkerChannel, read_frame, worker_argv, write_frame
+from toft.dispatch.channel import read_frame, worker_argv, write_frame
 from toft.dispatch.values import read_value, write_value_in
 from toft.worker import __main__ as worker_main
 
@@ -240,12 +240,10 @@ def test_a_worker_that_exits_without_a_result_is_runtime_crashed(worker, make_ti
 
 
 def test_a_worker_that_dies_names_its_runtime(start_worker, make_ticket):
-    w = start_worker(args=("-c", "import sys; sys.stdin.buffer.read(); sys.exit(3)"))
-    channel = WorkerChannel(w.process, runtime="default")
-    channel.send_ticket(make_ticket())
-    w.process.stdin.close()  # the stand-in reads to the end, then dies
+    w = start_worker(runtime="default")
+    w.channel.send_ticket(make_ticket("probe.exit", {"code": 3}, runtime="default"))
     with pytest.raises(HandlerError) as e:
-        channel.receive()
+        w.channel.receive()
     assert e.value.code == "RUNTIME_CRASHED" and "exited with code 3" in e.value.message
     assert e.value.hint == "toft runtimes doctor default, then toft runtimes reset default"
 
