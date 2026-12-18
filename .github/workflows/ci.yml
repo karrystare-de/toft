@@ -80,16 +80,13 @@ jobs:
         run: |
           uv run python scripts/architecture.py
           uv run python scripts/gen_plugin_readmes.py --check
-      # One worker per CPU thread (-n logical; not auto, which counts only physical cores). On
-      # Windows the tests mostly wait on the disk, so two workers per vCPU are faster (debox
-      # be96e5b: on 4 vCPUs, 148 s with 4 workers, 84-109 s with 8); more starve the timing
-      # tests. `--part I/N` (conftest.py) runs only the test files dealt to part I of N by their
-      # stored times (tests/durations.json); every test lands in exactly one part.
+      # One worker per CPU thread (-n logical; not auto, which counts only physical cores).
+      # `--part I/N` (conftest.py) runs only the whole test files dealt to part I of N by their
+      # stored times (tests/durations.json); every file lands in exactly one part.
       - name: Unit tests (part ${{ matrix.part }} of ${{ matrix.parts }})
         if: steps.scope.outputs.skip != 'true'
         env:
           PART: ${{ matrix.part }}/${{ matrix.parts }}
-          PYTEST_XDIST_AUTO_NUM_WORKERS: ${{ matrix.os == 'windows-latest' && '8' || '' }}
         run: >-
           uv run pytest -m "not integration and not e2e" -n logical --dist worksteal
           --part "$PART"
