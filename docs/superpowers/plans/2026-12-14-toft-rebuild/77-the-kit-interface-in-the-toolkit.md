@@ -43,3 +43,21 @@ like a module", "Special file handling is a kit", "The main notebook's kits"
       the converted kits' READMEs are regenerated.
 - [x] The toolkit's READMEs explain the interface with a converted kit as the example, and this
       ticket's status is updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-18, after review: two calls accepted and recorded in the design ("Settled when it
+  was built (Task 32, ticket 77)"). A `.env` key that is an argument's default is a `Params`
+  field falling back to `.env`, and `Config` holds only settings with no command-line twin
+  (five kits have an empty `Config`). `.env` paths are relative to the kit's folder, as
+  every README said, so a relative `CSVDOCTOR_FILE` run from another folder is now
+  `FILE_NOT_FOUND`.
+- 2026-12-18, after review: the kits print and exit as on main again (each difference the
+  review found is a test against main's output). `process` takes an optional `progress`
+  callback for lines shown as it works (netpath, regextest, pdftools' merge); `carrying`
+  keeps the findings on a failure or Ctrl-C; field metadata (`range`, `seconds`,
+  `placeholder_ok`, `by_hand`, `choices`, `command_line`) replaces the hand-written checks
+  and output defaults, so `process` gets concrete paths; pdftools' split and CSV tables
+  write into `folder` (marked `output_dir`), filled from `-o`. The interface contract runs
+  for tools too. Left as it is: `netpath --port 0` with `NETPATH_PORT` set takes the
+  setting (main took 0, so no TCP timing).

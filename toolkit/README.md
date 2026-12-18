@@ -278,9 +278,9 @@ Utilities ship the same way (`kit bundle <name>`). Each has a shape: **oneshot**
 result out), **check** (connect and report) or **server** (runs until Ctrl-C or
 `--duration S`). They share `--json`, `--quiet`, `--env`, `--self-test` and `--version`, the
 exit codes 0 ok, 1 failure, 2 invalid settings or input, 3 refused, 4 dependency problem (130
-when interrupted), and secret scrubbing. `kit list --kind utility` lists them. A converted
-utility also defines `Config`, `Params` and `process(config, params)`, so a program can import
-its script and call it with no `.env`, no command line and nothing printed: see
+when interrupted), and secret scrubbing. `kit list --kind utility` lists them. A kit can
+also define `Config`, `Params` and `process(config, params)`, so a program can import its
+script and call it with no `.env`, no command line and nothing printed: see
 [`utils/README.md`](utils/README.md#config-params-and-process).
 
 | Utility | What it does | Shape |

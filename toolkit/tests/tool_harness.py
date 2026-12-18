@@ -42,12 +42,12 @@ def load_util_template() -> types.ModuleType:
 
 def load_interface(path: Path) -> tuple[type, type, Any]:
     """A kit's ``Config``, ``Params`` and ``process``, from its script at ``path``, without
-    running it: the script is imported, its ``main`` is never called. A kit that is not
-    converted yet raises LookupError."""
+    running it: the script is imported, its ``main`` is never called. A kit without them
+    raises LookupError."""
     module = load_path(f"kit_interface_{path.stem}", path)
     missing = [name for name in ("Config", "Params", "process") if not hasattr(module, name)]
     if missing:
-        raise LookupError(f"{path.name} has no {', '.join(missing)}: it is not converted yet")
+        raise LookupError(f"{path.name} has no {', '.join(missing)}: it has no interface yet")
     return module.Config, module.Params, module.process
 
 

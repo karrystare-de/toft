@@ -1,4 +1,4 @@
-"""The kit interface: a converted kit's Config, Params and process, the contract that checks
+"""The kit interface: a kit's Config, Params and process, the contract that checks
 their shape, and the harness that loads them without running the kit."""
 
 from __future__ import annotations
@@ -114,12 +114,12 @@ def test_load_interface_returns_config_params_and_process_without_running_the_ki
     assert capsys.readouterr().out == ""  # main never ran
 
 
-def test_load_interface_refuses_a_kit_that_is_not_converted(tmp_path):
+def test_load_interface_refuses_a_kit_without_process(tmp_path):
     with pytest.raises(LookupError, match="process"):
         load_interface(_sample(tmp_path, "def process(", "def work("))
 
 
-def _converted() -> list[str]:
+def _with_process() -> list[str]:
     """Every utility whose script defines process."""
     found = []
     for script in sorted(UTILS_DIR.glob("*/*.py")):
@@ -135,8 +135,8 @@ FIRST_BATCH = ("csvdoctor", "filecrypt", "fixedwidth", "pdftools", "xmltable", "
                "splitfile", "regextest", "netpath")  # fmt: skip
 
 
-def test_the_first_batch_is_converted():
-    assert set(FIRST_BATCH) <= set(_converted())
+def test_the_first_batch_has_the_interface():
+    assert set(FIRST_BATCH) <= set(_with_process())
     for name in FIRST_BATCH:
         config, params, process = load_interface(UTILS_DIR / name / f"{name}.py")
         assert callable(process) and config.__name__ == "Config" and params.__name__ == "Params"
@@ -155,8 +155,8 @@ print(json.dumps(sorted(m for m in set(sys.modules) - before
 """
 
 
-@pytest.mark.parametrize("name", _converted())
-def test_importing_a_converted_kit_loads_none_of_its_dependencies(name):
+@pytest.mark.parametrize("name", _with_process())
+def test_importing_a_kit_loads_none_of_its_dependencies(name):
     """Its drivers come through need() when process uses them: importing the script, as
     toft does to read its Config and Params, stays cheap."""
     script = UTILS_DIR / name / f"{name}.py"
@@ -165,3 +165,26 @@ def test_importing_a_converted_kit_loads_none_of_its_dependencies(name):
         capture_output=True, text=True, encoding="utf-8", timeout=60, check=True,
     )  # fmt: skip
     assert json.loads(done.stdout) == []
+
+
+def _python_example(readme: Path, heading: str) -> str:
+    """The first ```python block after ``heading`` in ``readme``."""
+    text = readme.read_text(encoding="utf-8")
+    after = text[text.index(heading) :]
+    start = after.index("```python\n") + len("```python\n")
+    return after[start : after.index("```", start)]
+
+
+def test_the_readme_example_runs_with_only_the_kit_file(tmp_path):
+    """utils/README.md shows how a program calls a kit: with csvdoctor.py alone in a folder
+    (none of the toolkit's tests or harness), the example runs and prints no report."""
+    example = _python_example(UTILS_DIR / "README.md", "it needs only the kit's script")
+    (tmp_path / "csvdoctor.py").write_bytes((UTILS_DIR / "csvdoctor" / "csvdoctor.py").read_bytes())
+    (tmp_path / "in.csv").write_text("id,name\n1,An\n2,Binh\n", encoding="utf-8")
+    (tmp_path / "example.py").write_text(example, encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, "-I", "example.py"],
+        cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=60, check=False,
+    )  # fmt: skip
+    assert (done.returncode, done.stderr) == (0, ""), done.stderr
+    assert done.stdout == "2 rows, 0 broken\n"
