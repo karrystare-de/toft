@@ -32,6 +32,7 @@ from toft.dispatch import (
 )
 from toft.dispatch._inline import InlineExecutor
 from toft.dispatch._ticketrun import TicketRun
+from toft.dispatch.fetch import FetchAll
 from toft.session import Session
 from toft.testing import inline_session
 
@@ -193,7 +194,8 @@ def test_fetch_all_to_a_lake_table_with_no_dataset_write_is_needs_dataset(s):
     res = s.dispatch("echo.fetch_all", n=3, to="lake.orders")
     error = res.errors[0]
     assert (error.code, error.category) == ("NEEDS_DATASET", ErrorCategory.UNSUPPORTED)
-    assert "echo.fetch_all without `to`" in error.hint and "uv sync --extra main" in error.hint
+    assert "no installed plugin provides dataset.write" in error.hint.lower()
+    assert "echo.fetch_all without `to`" in error.hint and "uv sync" not in error.hint
     res = s.dispatch("echo.fetch_all", n=3, to="lake.orders", max_rows=2)
     assert res.errors[0].code == "INVALID_PARAMS" and "max_rows" in res.errors[0].message
 
@@ -201,6 +203,7 @@ def test_fetch_all_to_a_lake_table_with_no_dataset_write_is_needs_dataset(s):
 # -- fetch_all(to=): a dataset.write child -------------------------------------------------------
 
 WRITES: list[dict[str, Any]] = []  # what each dataset.write was given: its params and rows
+MADE: list[int] = []  # one entry per batch the counted source made, as it made it
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -217,13 +220,15 @@ class LakeWriteParams(Params):
 
 
 class LakeWrite(Handler):
-    """A stand-in for dataset.write: it keeps what it was given."""
+    """A stand-in for dataset.write, which runs in main and, in a runtime, as a job's planned
+    child (ADR 0004). It keeps what it was given, and how many batches the source had made
+    when it read each one."""
 
     name = "dataset.write"
     module = "dataset"
     params_cls = LakeWriteParams
     safety_tier = "S1"
-    runs_in = "runtime"
+    child_in_runtime = True
 
     @classmethod
     def plan(cls, params: LakeWriteParams, planner) -> None:
@@ -233,17 +238,50 @@ class LakeWrite(Handler):
             )
 
     def on_handle(self, request: Request) -> Outcome:
-        WRITES.append({**dataclasses.asdict(request.params), "rows": request.value.num_rows})
-        return Outcome(report={"table": request.params.table, "rows": request.value.num_rows})
+        made, rows = [], 0
+        for batch in request.value:  # as dataset.write reads it: one batch at a time
+            made.append(len(MADE))
+            rows += batch.num_rows
+        given = dataclasses.asdict(request.params)
+        WRITES.append({**given, "rows": rows, "value": type(request.value), "made": made})
+        return Outcome(report={"table": request.params.table, "rows": rows})
 
 
 LAKE = ModuleSpec("dataset", ModuleConfig, (LakeWrite,))
 
 
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class CountedParams(Params):
+    batches: int = dataclasses.field(default=4, metadata={"help": "Batches of one row."})
+    level: Classification | None = dataclasses.field(
+        default=None, metadata={"help": "The level the source reports."}
+    )
+
+
+class Counted(FetchHandler):
+    """Batches of one row each, counted in MADE as they are made; its rows' level is `level`."""
+
+    module = "count"
+    source_cls = CountedParams
+
+    def batches(self, params: CountedParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+        schema = pa.schema([("id", pa.int64())])
+        for i in range(params.batches):
+            MADE.append(i)
+            yield pa.RecordBatch.from_pydict({"id": [i]}, schema=schema)
+
+    def source_classification(self, params: CountedParams) -> Classification | None:
+        return params.level
+
+
+COUNT = ModuleSpec("count", FetchConfig, Counted.verbs())
+
+
 @pytest.fixture
 def lake() -> Iterator[Session]:
     WRITES.clear()
-    with inline_session(modules=(toft_echo.MODULE, LAKE)) as session:
+    MADE.clear()
+    with inline_session(modules=(toft_echo.MODULE, COUNT, LAKE)) as session:
         yield session
 
 
@@ -258,18 +296,58 @@ def test_fetch_all_to_writes_every_row_through_a_planned_dataset_write_child(lak
     )
     assert res.status is Status.SUCCESS, res.errors
     assert res.value is None and res.report["written"] == {"table": "sales.orders", "rows": 7}
-    assert WRITES == [
-        {
-            "table": "sales.orders",
-            "mode": "merge",
-            "keys": ("id",),
-            "allow_classification": Classification.CONFIDENTIAL,
-            "classification": None,
-            "rows": 7,
-        }
-    ]
+    (write,) = WRITES
+    assert {k: write[k] for k in ("table", "mode", "keys", "allow_classification", "rows")} == {
+        "table": "sales.orders",
+        "mode": "merge",
+        "keys": ("id",),
+        "allow_classification": Classification.CONFIDENTIAL,
+        "rows": 7,
+    }
+    assert write["classification"] is None  # echo's rows have no level
     (child,) = stored_runs("dataset.write")
     assert child["parent_run_id"] == res.run_id  # a child of the call, in its runtime
+
+
+def test_fetch_all_to_streams_the_rows_to_the_write_never_holding_them_all(lake):
+    res = lake.dispatch("count.fetch_all", batches=4, to="sales.orders")
+    assert res.ok, res.errors
+    (write,) = WRITES
+    assert write["value"] is pa.RecordBatchReader and write["rows"] == 4
+    # the write read batch k when the source had made k: the first was read for the schema,
+    # each next one as the write asked for it
+    assert write["made"] == [1, 2, 3, 4]
+    assert res.metrics == {"rows": 4}
+
+
+def test_the_rows_level_reaches_the_write_as_the_plan_planned_it(lake, monkeypatch):
+    """The write gets the level the source reports, and so does the call. A grant matches
+    every param, so the plan must hold the level too: ticket 31's planned_classification
+    plans it; here the plan is given it as that hook will."""
+
+    def plans_the_level(cls, params, planner) -> None:
+        planner.fetch_targets(params, classification=Classification.CONFIDENTIAL)
+
+    monkeypatch.setattr(FetchAll, "_plan_write", classmethod(plans_the_level))
+    res = lake.dispatch("count.fetch_all", level="confidential", to="sales.orders")
+    assert res.ok, res.errors
+    assert WRITES[0]["classification"] == Classification.CONFIDENTIAL
+    assert res.classification == "confidential"
+
+
+def test_a_level_the_plan_never_saw_writes_nothing(lake):
+    """The source reports a level nothing planned: the write is not the one granted, so it
+    never runs (ticket 31 names this CLASSIFICATION_NOT_PLANNED, before the write)."""
+    res = lake.dispatch("count.fetch_all", level="confidential", to="sales.orders")
+    assert res.status is Status.FAILED and res.errors[0].code == "NOT_GRANTED"
+    assert WRITES == []
+
+
+def test_a_source_that_fails_mid_stream_fails_the_call_with_its_own_error(lake):
+    res = lake.dispatch("echo.fetch_all", n=4, batch=1, fault="fail", fault_at=2, to="t.o")
+    assert res.status is Status.FAILED
+    assert [e.code for e in res.errors] == ["ECHO_SOURCE_FAILED"]
+    assert res.report["closed"] == 1 and WRITES == []
 
 
 def test_fetch_all_to_a_table_the_write_refuses_is_refused_while_planning(lake):

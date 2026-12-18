@@ -200,6 +200,9 @@ class Handler(ABC):
     # "main": needs only main's own dependencies; "runtime": touches a driver or a remote
     # system, so the Dispatcher hands it to the executor
     runs_in: ClassVar[RunsIn] = "main"
+    # True: a main operation a runtime runs too, as a job's planned child (`planner.child`),
+    # never a stand-in there: dataset's lake reads and writes (ADR 0004)
+    child_in_runtime: ClassVar[bool] = False
     hidden: ClassVar[bool] = False  # left out of the CLI, completion and facades
     # True: only a child dispatch runs it; a top-level call gets CHILD_ONLY
     child_only: ClassVar[bool] = False

@@ -7,8 +7,8 @@ format option blocks are frozen configs passed per call (`csv={...}`). Names fro
 made safe with `safe_name`, and `to_dir` / `to_name` may use `{date}`-style placeholders
 (`fill_dir_template`, `fill_name_template`).
 
-The planner's file helpers (`Planner.resolve_source`, `stage`, `download_targets` and
-`fetch_targets`) use what is here: `check_folder`, the templates and `lake_write_params`.
+The planner's file helpers (`Planner.resolve_source`, `stage` and `download_targets`) use
+what is here: `check_folder` and the templates.
 `download_report` builds
 the `files` rows main adds to a call's report when it applies `storage.write_file` effects
 (`apply_result`). Paths inside a scope are text with `/` between names, on every system:
@@ -27,9 +27,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import PurePath, PurePosixPath
-from typing import TYPE_CHECKING, Any, Literal, Protocol, get_args
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
-from toft.core.classification import Classification
 from toft.core.config import Config
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import MAX_NAME_BYTES, RESERVED_TEXT, WINDOWS_NAME_RULE, name_problem
@@ -715,41 +714,6 @@ def split_dir_name(text: str) -> tuple[str, str]:
     return folder, leaf
 
 
-# -- the planner's helpers -------------------------------------------------------------------
-
-
-class LakeTarget(Protocol):
-    """What `Planner.fetch_targets` reads: fetch_all's `to`, `mode`, `keys` and
-    `allow_classification`."""
-
-    @property
-    def to(self) -> str | None: ...
-
-    @property
-    def mode(self) -> str: ...
-
-    @property
-    def keys(self) -> tuple[str, ...]: ...
-
-    @property
-    def allow_classification(self) -> Classification | None: ...
-
-
-LAKE_WRITE = "dataset.write"  # what fetch_all(to=) plans: the dataset plugin's lake write
-
-
-def lake_write_params(params: LakeTarget, classification: Classification | None) -> dict[str, Any]:
-    """The params of fetch_all's `dataset.write` child: what `Planner.fetch_targets` plans and
-    the job runs, the same on both sides, so the planned child is the one granted."""
-    return {
-        "table": params.to,
-        "mode": params.mode,
-        "keys": params.keys,
-        "allow_classification": params.allow_classification,
-        "classification": classification,
-    }
-
-
 def temp_scope_name(temp: str) -> str:
     """The name of the temp scope whose folder is `temp` (a plan's `temp_scope`): storage
     names a temp scope by its folder."""
@@ -803,8 +767,6 @@ __all__ = [
     "IF_EXISTS_FIELD",
     "IfExists",
     "JsonOptions",
-    "LAKE_WRITE",
-    "LakeTarget",
     "ParquetOptions",
     "XmlOptions",
     "arrow_type",
@@ -814,7 +776,6 @@ __all__ = [
     "fill_name_template",
     "format_of",
     "join",
-    "lake_write_params",
     "planned_dir",
     "planned_name",
     "planned_path",

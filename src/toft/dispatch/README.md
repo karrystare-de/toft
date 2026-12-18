@@ -18,7 +18,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `connectors.py` | `platform_owners`: which plugin owns a profile's platform; `connector_schema_handler(module)`, the `<module>.connector_schema` operation every module with `connector_configs` lists, which tests a platform's connector values for the vault; and the register checks that such a module lists it (`CONNECTOR_SCHEMA_MISSING`) and that every `ConnectorConfig` field has a default (`CONNECTOR_FIELD_WITHOUT_DEFAULT`). |
 | `wire.py` | `to_json` and `fields_to_json`: params and reports as the JSON values that cross to a runtime (sets sorted, paths as text, an outside path as the text it was given, configs as their fields); the rest is refused with the contracts' own `refuse_not_json`. `fields_from_json` gives them back in the shapes a params or config class declares. |
 | `grants.py` | `CallRules`, what a Dispatcher asks of the place it runs in: `IN_MAIN` in main, or `Grants`, what one ticket allows inside a runtime (a child, an answer, a deferred write), each deferred grant once. |
-| `_ticketrun.py` | `TicketRun` (private: the worker's and `toft.testing`'s only): one ticket run as a runtime runs it, its main-side operations replaced by stand-ins (`StandIn`); `BufferedRunStore` keeps the runtime's child runs for main. |
+| `_ticketrun.py` | `TicketRun` (private: the worker's and `toft.testing`'s only): one ticket run as a runtime runs it, its main-side operations replaced by stand-ins (`StandIn`) but those marked `child_in_runtime`; `BufferedRunStore` keeps the runtime's child runs for main. |
 | `apply.py` | `apply_result`: what main does with a runtime's result, once (child runs recorded, then effects in order). |
 | `calls.py` | Main's side of a runtime call, for every executor: its temp scope, its plan and its ticket. |
 | `_inline.py` | `InlineExecutor` (private): the whole ticket path in this process, for tests (`toft.testing.inline_session`). |
@@ -39,6 +39,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `params_cls` | Its keyword-only `Params` (see `toft.core.params`). The base `Params` takes none. |
 | `safety_tier` | `S0` reads only; `S1` changes something; `S2` changes something for good. |
 | `runs_in` | `"main"` (the default) or `"runtime"`, for anything that touches a driver or a remote system. A runtime operation may also have a `plan()` hook (see "Planning a runtime call"). |
+| `child_in_runtime` | `True`: a main operation a runtime runs too, as a job's planned child (`planner.child`), never a stand-in there: dataset's lake reads and writes (ADR 0004). Default `False`. |
 | `hidden` | `True`: left out of the CLI, completion and the facades. Default `False`. |
 | `child_only` | `True`: only another operation runs it; a top-level call is `CHILD_ONLY`. Default `False`. |
 | `recorded` | `False`: run history does not keep it (the session's bookkeeping, reads of run history); a recorded child of it hangs under the nearest recorded run. Default `True`. |
@@ -362,7 +363,7 @@ hook may use:
 | `planner.feature(name)` | The runtime must install this feature, e.g. `db[oracle]`. |
 | `planner.profile(name)` | Resolves the profile (`vault.resolve`) and fetches its secret (`vault.secret`) now, keeping both answers for the job, and adds the feature of the plugin whose `connector_configs` holds the profile's platform: `db[oracle]` for an `oracle` profile. Returns the resolved profile, never the secret. A profile planned twice is fetched once. |
 | `planner.ask(operation, **params)` | Runs a main-side read now and keeps its report for the job, which gets it without asking main again. Only S0 operations: a write is planned with `defer`. Returns the report as the job sees it, in JSON values (a path as text, a set as a sorted list). |
-| `planner.child(operation, **params)` | The job may run this runtime operation itself, in the same runtime. It is planned too: its features, profiles, questions and writes join the plan. |
+| `planner.child(operation, **params)` | The job may run this runtime operation itself, in the same runtime (or a main one marked `child_in_runtime`). It is planned too: its features, profiles, questions and writes join the plan. |
 | `planner.defer(operation, allocate=(), path_under=None, **params)` | The job may ask main to run this main-side write once it finishes. Each `defer` grants one write. `allocate` names params main fills now with a new id each; `defer` returns them, and the job leaves them out. `path_under` grants a folder instead of one path, for `storage.write_file` only: a relative folder such as `orders/2026` (`""` is the scope itself) whose names Windows takes as they are. |
 | `planner.use_runtime(name, made_for=None)` | The call must run in this runtime (a pipeline's own). |
 | `planner.resolve_source(params)` | Checks a `FileSource` and asks storage for its file now (`storage.path`), so a scope's rules refuse it before any runtime starts. See "Files: sources and targets". |
@@ -541,7 +542,7 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 | `ASK_NOT_READ_ONLY` | `ask` was given an operation that is not S0. Plan the write with `defer`. |
 | `ASK_SECRET` | `ask` was given `vault.secret`. Only `profile` fetches a secret, and never in explain. |
 | `NOT_A_MAIN_OPERATION` | `ask` or `defer` was given a runtime operation: use `child`. |
-| `NOT_A_RUNTIME_OPERATION` | `child` was given an operation that runs in main: use `ask` or `defer`. |
+| `NOT_A_RUNTIME_OPERATION` | `child` was given an operation that runs in main and is not marked `child_in_runtime`: use `ask` or `defer`. |
 | `NOT_JSON` | An `ask` answer holds a value JSON cannot carry (bytes, a date, a decimal, a NaN), or is nested too deeply. The message names its type, never the value, in the contracts' words: `the report of storage.raw: holds a bytes, which JSON cannot carry`. |
 | `PROFILE_PLATFORM_UNOWNED` | No registered plugin's `connector_configs` holds the profile's platform. Raised before the secret is fetched. |
 | `PLAN_CYCLE` | A `child` loops back to an operation being planned. The hint shows the loop. The same child planned by two siblings is fine. |
@@ -554,7 +555,7 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 | `TENANT_ARCHIVED` | In an archived tenant, a planned child or deferred write is not S0. |
 | `STAGE_WITHOUT_TEMP` | `stage` was called on a call that has no temp scope (an explain plan, or a planner made without one). |
 | `NO_EXECUTOR` | `stage` was called and no module provides an executor, so there is no temp scope to stage into. |
-| `NEEDS_DATASET` | `fetch_targets` was given `to=` and no `dataset.write` is registered. |
+| `NEEDS_DATASET` | `fetch_targets` was given `to=` and no installed plugin provides `dataset.write`: call `fetch_all` without `to` to get the rows back. |
 
 ## Inside a runtime: grants, stand-ins and effects
 
@@ -566,7 +567,8 @@ Dispatcher in worker mode (`Dispatcher(..., grants=Grants.from_ticket(ticket))`)
   parsed them, and each outside path in them is bound again here (a path in another
   tenant's folder is `OTHER_TENANT_PATH` in the runtime too). Main records its run.
 - **A child call** runs in one of three ways, by what the ticket grants the calling module:
-  a runtime operation planned with `child` runs here; a main-side read planned with `ask`
+  a runtime operation planned with `child` runs here, and so does a main one marked
+  `child_in_runtime` (only as a planned child); a main-side read planned with `ask`
   gets the stored report; a main-side write planned with `defer` is recorded as an effect
   and returns `{"deferred": true}` at once, with the ids main allocated. Calls match exactly
   on `call_of(caller, operation, params)`, so a param left out matches its default, and a
@@ -679,8 +681,11 @@ each takes `allow_classification`, which lets the target `to=` writes take data 
 level: levels are checked only where data is written, so without `to` it is
 `INVALID_PARAMS`. `fetch_all` also takes `to`, `mode` and `keys`, which write every row to a
 lake table: its plan declares a `dataset.write` child (`planner.fetch_targets`, which is
-`NEEDS_DATASET` when no `dataset.write` is registered), and the call runs it in the same
-runtime with every row and returns its report as `written`, with no table. With no row,
+`NEEDS_DATASET` when no installed plugin provides `dataset.write`), and the call runs it in
+the same runtime and returns its report as `written`, with no table. The rows go to it as a
+`pyarrow.RecordBatchReader`, read as the write asks for them, never all held at once, with
+the level the source reports (`classification`); a source that fails on the way fails the
+call with its own error. With no row,
 every verb returns an empty table that keeps the columns.
 
 ```python

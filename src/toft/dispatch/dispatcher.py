@@ -532,7 +532,7 @@ class Dispatcher:
                 rules.take_ticket_call(operation, cls.runs_in)
                 caller = ticket.caller  # as main called it, so its params parse the same
             elif caller is not None:
-                rules.allow(cls.runs_in, caller, operation, None)  # by name: a clearer refusal
+                rules.allow(cls, caller, operation, None)  # by name: a clearer refusal
             if cls.child_only and caller is None:
                 raise _child_only(cls)
             if cls.returns is Returns.CURSOR and caller is not None:
@@ -542,7 +542,7 @@ class Dispatcher:
                 params, toft_home(), self.tenant.name if self.tenant else ""
             )
             if not ticket_call and caller is not None:
-                rules.allow(cls.runs_in, caller, operation, params)
+                rules.allow(cls, caller, operation, params)
         except HandlerError as exc:
             return _failed(run_id, operation, exc)
         except Exception as exc:  # a params class's own bug: its message may hold a value

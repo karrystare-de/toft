@@ -700,7 +700,11 @@ command groups, `completion` or `doctor` (`MODULE_NAME_RESERVED`).
     step (an Oracle read whose rows a dataset write puts into a lake): linking a source to
     a lake always needs a runtime. *(Call on how: the handlers are `runs_in="main"`, and a
     runtime with the `dataset` feature runs them as planned children.)* This changes what
-    was built: dataset's handlers ran only in a runtime.
+    was built: dataset's handlers ran only in a runtime. *(Settled in ticket 21: the handler
+    sets `child_in_runtime = True`. `planner.child` plans such a main operation like a
+    runtime one, and a runtime registers the real handler, never a stand-in, and runs it only
+    as a granted child: an answer or a deferred grant is no grant to run it. Every other main
+    operation is refused by `child` as before.)*
   - **`files.write`** runs in main for Parquet, CSV, JSON, XML and Excel (see "files").
   - **A pipeline** runs in main when every step can, otherwise as one job (see
     "Pipeline").
@@ -1444,7 +1448,8 @@ plugin's light part, and goes through the normal gates.
   - `EXECUTOR_EXISTS`: a second module tried to provide the executor;
   - `NOT_A_RUNTIME_OPERATION`: `child` was given an operation that runs only in main.
     Dataset's lake reads and writes run in main and are also marked runnable as a job's
-    planned children (ADR 0004), so `child` accepts them *(owner)*;
+    planned children (ADR 0004: `child_in_runtime = True` on the handler), so `child`
+    accepts them *(owner)*;
   - `PLAN_WRITE_IN_DRY_RUN`: `ask` was given `write=True` in a dry run or explain;
   - `ASK_NOT_READ_ONLY`: `ask` was given an operation whose safety tier is not S0. The hint
     says to plan it with `defer`. (`profile` fetches `vault.secret` itself, whatever its
@@ -1464,8 +1469,9 @@ plugin's light part, and goes through the normal gates.
   - `NO_EXECUTOR`: `planner.stage` was called and no module provides an executor, so there is
     no temp scope to stage into. A runtime operation dispatched with no executor fails with
     it too;
-  - `NEEDS_DATASET`: `planner.fetch_targets` was given `to=` and no `dataset.write` is
-    registered;
+  - `NEEDS_DATASET`: `planner.fetch_targets` was given `to=` and no installed plugin
+    provides `dataset.write`. The hint says so, and to call `fetch_all` without `to` to get
+    the rows back;
   - `INVALID_PARAMS`: `defer` was given a `path_under`, or `planner.download_targets` a
     `to_dir`, that no folder grant can match (`..`, a drive or a leading `/`, read as storage
     reads a path in a scope: `relative_parts`, where `\` separates names too), or

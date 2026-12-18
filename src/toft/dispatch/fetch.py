@@ -11,7 +11,9 @@ built from it, each returning a value. No module writes its own cursor.
 - `<module>.fetch_all` returns every row up to `max_rows`. At the cap the call is PARTIAL
   with TRUNCATED, and the source is cancelled. With `to=` it writes every row to that lake
   table instead, through the `dataset.write` child its plan declares
-  (`Planner.fetch_targets`), and returns that write's report as `written`.
+  (`Planner.fetch_targets`, with `lake_write_params`): the rows go to it as a
+  `pyarrow.RecordBatchReader`, read as the write asks, never all held at once, with the
+  level the source reports. The call returns that write's report as `written`.
 
 A source that reads a file from outside toft stages it in `stage_source`, the plan's last
 step: after the source's own `plan()` and fetch_all's write, so a call they refuse copies
@@ -27,19 +29,18 @@ from __future__ import annotations
 import dataclasses
 import functools
 import inspect
+import itertools
 import logging
-import sys
 from abc import abstractmethod
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol
 
 from toft.contracts import Issue, Status
 from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.dispatch.files import LAKE_WRITE, lake_write_params
 from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request, Returns
 
 if TYPE_CHECKING:
@@ -50,6 +51,37 @@ if TYPE_CHECKING:
 log = logging.getLogger("toft.fetch")
 
 WriteMode = Literal["append", "overwrite", "merge"]
+LAKE_WRITE = "dataset.write"  # what fetch_all(to=) plans: the dataset plugin's lake write
+
+
+class LakeTarget(Protocol):
+    """What `Planner.fetch_targets` reads of fetch_all's params: `to`, `mode`, `keys` and
+    `allow_classification`."""
+
+    @property
+    def to(self) -> str | None: ...
+
+    @property
+    def mode(self) -> str: ...
+
+    @property
+    def keys(self) -> tuple[str, ...]: ...
+
+    @property
+    def allow_classification(self) -> Classification | None: ...
+
+
+def lake_write_params(params: LakeTarget, classification: Classification | None) -> dict[str, Any]:
+    """The params of fetch_all's `dataset.write` child, with the rows' level: what
+    `Planner.fetch_targets` plans and the job runs, the same on both sides, so the child that
+    runs is the one granted."""
+    return {
+        "table": params.to,
+        "mode": params.mode,
+        "keys": params.keys,
+        "allow_classification": params.allow_classification,
+        "classification": classification,
+    }
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -116,6 +148,15 @@ class BatchReader:
             parts.append(batch)
             wanted -= batch.num_rows
         return pa.Table.from_batches(parts, schema=self.schema)
+
+    def batches(self) -> Iterator[pa.RecordBatch]:
+        """The source's batches as they come, each whole, until it runs out (`done`)."""
+        while not self.done:
+            batch = self._next()
+            if batch is None:
+                self.done = True
+                return
+            yield batch
 
     def look_ahead(self) -> None:
         """Read the next rows now, so `done` is set by the batch in which the source runs
@@ -348,6 +389,24 @@ class _Verb(FetchHandler):
         )
 
 
+@dataclass
+class _Sent:
+    """What fetch_all(to=)'s write read of the source: its rows, and the source's own error,
+    should it fail as the write reads it."""
+
+    rows: int = 0
+    failed: HandlerError | None = None
+
+    def counted(self, batches: Iterator[pa.RecordBatch]) -> Iterator[pa.RecordBatch]:
+        try:
+            for batch in batches:
+                self.rows += batch.num_rows
+                yield batch
+        except HandlerError as exc:
+            self.failed = exc
+            raise
+
+
 def _allow_classification_field() -> tuple[str, Any, Any]:
     text = (
         "Let the target `to=` writes take data up to this level, for this call. Not without `to`."
@@ -472,15 +531,31 @@ class FetchAll(_Verb):
 
     def _write(self, params: Any, reader: BatchReader) -> Outcome:
         """Every row to the lake table `to`, through the `dataset.write` child the plan
-        declared, with the same params (`lake_write_params`), so it is the one granted."""
-        table = reader.take(sys.maxsize)
+        declared, with the same params (`lake_write_params`), so it is the one granted. The
+        rows go as a `pyarrow.RecordBatchReader`: the first batch is read now, for the schema
+        and the level the source reports, the rest as the write reads them. A source that
+        fails on the way fails the call with its own error, not the write's."""
+        import pyarrow as pa
+
+        batches = reader.batches()
+        first = next(batches, None)
+        level = self.source_classification(params)
+        sent = _Sent()
+        rows = pa.RecordBatchReader.from_batches(
+            reader.schema, sent.counted(itertools.chain(() if first is None else (first,), batches))
+        )
+        try:
+            done = self.context.dispatch(LAKE_WRITE, rows, **lake_write_params(params, level))
+        except HandlerError:
+            if sent.failed is not None:
+                raise sent.failed from None
+            raise
         problem = reader.close()
-        done = self.context.dispatch(LAKE_WRITE, table, **lake_write_params(params, None))
         return Outcome(
             report={**self.source_report(), "written": dict(done.report)},
             warnings=(*((problem,) if problem else ()), *self.source_warnings()),
-            metrics={"rows": table.num_rows},
-            classification=self.source_classification(params),
+            metrics={"rows": sent.rows},
+            classification=level,
         )
 
     def _all(self, params: Params, reader: BatchReader, *, cap: int) -> Outcome:

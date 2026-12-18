@@ -8,7 +8,8 @@ hook, which may name:
 - `feature(name)`: a feature the runtime must install (`db[oracle]`);
 - `profile(name)`: a profile's settings and secret, answered now, and its engine feature;
 - `ask(operation, **params)`: a main-side S0 read, run now and answered from the ticket;
-- `child(operation, **params)`: a runtime operation the job may run, planned too;
+- `child(operation, **params)`: a runtime operation the job may run, planned too (or a main
+  one marked `child_in_runtime`, which the runtime runs itself: ADR 0004);
 - `defer(operation, **params)`: a main-side write main runs once the job is done;
 - `use_runtime(name)`: the runtime the call must run in;
 - the file helpers (`toft.dispatch.files`): `resolve_source(params)`, a `FileSource`'s file
@@ -55,6 +56,7 @@ from toft.core.scoped_paths import OutsidePath, relative_parts, scope_path
 from toft.core.tenant import tenant_required
 from toft.dispatch import files
 from toft.dispatch.connectors import platform_owners
+from toft.dispatch.fetch import LAKE_WRITE, LakeTarget, lake_write_params
 from toft.dispatch.handler import Handler, HandlerContext
 from toft.dispatch.wire import fields_to_json, to_json
 
@@ -400,8 +402,9 @@ class Planner:
         self._state.answers[call.key()] = Answer(call, report, secret=secret)
 
     def child(self, operation: str, /, **params: Any) -> None:
-        """The job may run the runtime operation `operation` itself, in the same runtime.
-        It is planned too (its features, profiles, questions and writes join this plan)."""
+        """The job may run the runtime operation `operation` itself, in the same runtime (or a
+        main one marked `child_in_runtime`: dataset's lake reads and writes, ADR 0004). It is
+        planned too (its features, profiles, questions and writes join this plan)."""
         cls, parsed = self._parse(_Verb.CHILD, operation, params)
         self._context.dispatcher.refuse_by_tenant(cls)
         call = call_of(self._context.module, operation, parsed)
@@ -545,24 +548,25 @@ class Planner:
         return to_dir
 
     def fetch_targets(
-        self, params: files.LakeTarget, *, classification: Classification | None = None
+        self, params: LakeTarget, *, classification: Classification | None = None
     ) -> None:
-        """Plan `fetch_all(to=...)`'s write: a `dataset.write` child the job runs, carrying
-        `to`, `mode`, `keys`, `allow_classification` and the rows' level (`classification`,
-        None when the source names none), whose own plan checks the table. Nothing without
-        `to`; NEEDS_DATASET when no `dataset.write` is registered."""
+        """Plan `fetch_all(to=...)`'s write: a `dataset.write` child the job runs (a main
+        operation a runtime runs as a planned child, ADR 0004), carrying `to`, `mode`, `keys`,
+        `allow_classification` and the rows' level (`classification`, None when the plan
+        knows none), whose own plan checks the table. Nothing without `to`; NEEDS_DATASET
+        when no installed plugin provides `dataset.write`."""
         if params.to is None:
             return
-        if not any(o.name == files.LAKE_WRITE for o in self._context.dispatcher.operations()):
+        if not any(o.name == LAKE_WRITE for o in self._context.dispatcher.operations()):
             raise HandlerError(
                 ErrorCategory.UNSUPPORTED,
                 "NEEDS_DATASET",
                 "`to` writes the rows to a lake table, which needs the dataset plugin",
-                "Main gets the dataset plugin with its `main` extra (uv sync --extra main); or "
-                f"call {self.module}.fetch_all without `to` (and `mode`, `keys`) to get the "
-                "table.",
+                f"No installed plugin provides {LAKE_WRITE}, so no lake table can be written "
+                f"here. Call {self.module}.fetch_all without `to` (and `mode`, `keys`) to get "
+                "the rows back as a table.",
             )
-        self.child(files.LAKE_WRITE, **files.lake_write_params(params, classification))
+        self.child(LAKE_WRITE, **lake_write_params(params, classification))
 
     # -- checks -------------------------------------------------------------------------
 
@@ -600,7 +604,7 @@ class Planner:
         """The handler and parsed params of a call the plan declares through `verb`, parsed
         as a child of this module would be, once the operation runs where `verb` needs it."""
         cls = self._handler(operation)
-        if cls.runs_in != verb.runs_in:
+        if cls.runs_in != verb.runs_in and not (verb is _Verb.CHILD and cls.child_in_runtime):
             raise _runs_elsewhere(verb, operation)
         return cls, parse(cls.params_cls, raw, caller=self._context.module)
 

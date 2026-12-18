@@ -357,13 +357,13 @@ class LakeWriteParams(Params):
 
 
 class LakeWrite(Handler):
-    """A stand-in for the dataset plugin's lake write."""
+    """A stand-in for the dataset plugin's lake write: main's, and a job's planned child."""
 
     name = "dataset.write"
     module = "dataset"
     params_cls = LakeWriteParams
     safety_tier = "S1"
-    runs_in = "runtime"
+    child_in_runtime = True
 
     def on_handle(self, request: Request) -> Outcome:
         return Outcome()
