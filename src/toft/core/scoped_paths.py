@@ -633,6 +633,24 @@ class _Guarded:
                         os.rmdir(Path(os.path.realpath(held.folder), real.name))
                     raise
 
+    def replace_from(self, source: str | os.PathLike[str]) -> None:
+        """Move `source`, a file or folder toft staged on this volume (a temp scope's), to
+        this path with `os.replace`: a file at this name is replaced, a link at it as the
+        link. The folder holding it is held while it moves, as a staged write's is, so a link
+        swapped in for it meanwhile sends nothing out of the root: what went through a
+        junction made of it is moved back to `source`, and refused."""
+        self._may_write("moving a file into it")
+        folder, name = self._parent_real()
+        with _Held(self._root, folder, self._led_out()) as held:
+            held.check_still()
+            os.replace(source, held.at(name), dst_dir_fd=held.fd)
+            try:
+                held.check_still()
+            except HandlerError:
+                with contextlib.suppress(OSError):
+                    os.replace(Path(os.path.realpath(held.folder), name), source)
+                raise
+
     def unlink(self, *, missing_ok: bool = False, read_only_too: bool = False) -> None:
         """Delete this file, or a link at its name (never what the link leads to). Windows
         refuses to delete a read-only file; with `read_only_too` it is deleted as it is, its

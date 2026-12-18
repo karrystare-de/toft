@@ -308,6 +308,28 @@ def test_mkdir_iterdir_unlink_and_rmdir_stay_in_the_scope(work):
     refused("SCOPE_FOLDER", scoped(work).rmdir)
 
 
+def test_replace_from_moves_a_staged_file_or_folder_into_place(work, tmp_path):
+    staged = tmp_path / "staged.csv"
+    staged.write_bytes(b"new")
+    scoped(work, "raw/a.csv").replace_from(staged)  # replaces what is there
+    assert (work / "raw/a.csv").read_bytes() == b"new" and not staged.exists()
+    folder = tmp_path / "folder"
+    (folder / "in").mkdir(parents=True)
+    scoped(work, "copied").replace_from(folder)
+    assert (work / "copied/in").is_dir() and not folder.exists()
+
+
+def test_replace_from_never_moves_out_of_the_scope_or_into_a_path_given_to_read(
+    work, outside, tmp_path, link, link_kind
+):
+    link(work / "out", outside, link_kind)
+    staged = tmp_path / "staged.csv"
+    staged.write_bytes(b"new")
+    refused("PATH_OUTSIDE_SCOPE", (scoped(work) / "out/x.csv").replace_from, staged)
+    refused("PATH_READ_ONLY", scoped(work, "raw/b.csv", writable=False).replace_from, staged)
+    assert staged.exists() and sorted(os.listdir(outside)) == ["secret.txt"]
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows' read-only attribute")
 def test_unlink_read_only_too_deletes_a_read_only_file_as_it_is(work, outside):
     """Windows refuses to delete a read-only file, and its read-only mark is one for every
