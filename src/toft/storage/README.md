@@ -320,6 +320,68 @@ runtimes install from. Both are **sealed** scopes, owned by the `runtimes` modul
   path in one (`SCOPE_OWNED`): only the runtimes module trashes them, when
   `toft runtimes remove NAME` removes a runtime.
 
+### Runtime operations
+
+Storage builds, inspects and starts runtimes with its `env_*` operations. They are hidden
+(no CLI command, no help text, no completion), recorded in run history like any other call,
+and `SCOPE_OWNED` for every caller but the runtimes module: you reach them through
+`toft runtimes`. Storage may call `env_download` itself, as the child run its other
+operations make to fetch what they need. Each takes a runtime (`runtimes/NAME`) and refuses
+any other kind of scope with `NOT_A_RUNTIME`; `env_download` takes the store.
+
+| Operation | What it does |
+|---|---|
+| `env_download(store, features, packages, runtime, refresh)` | The only operation that downloads packages for runtimes. It resolves the features against the checkout's `uv.lock` (`uv export`, then `uv pip compile --generate-hashes`), from the store first (`refresh=True`: the index first), adds the build backend's wheels, downloads only what the store lacks, and keeps a wheel only once it matches its hash. `store.toml` lists each wheel, its users and when a fetch last needed it (`fetched_at`). Every install finds wheels only through the store's `index.html`, written right before it from the wheels whose bytes still match `store.toml`; uv checks each hash again as it installs. |
+| `env_add(scope, features, packages, expires_after_days)` | `uv add` offline from the store, after a child `env_download`. `expires_after_days`: 1 or more sets the expiry, 0 clears it, none keeps it. With nothing new it builds a runtime whose `.venv` is gone. |
+| `env_remove(scope, features, packages)` | `uv remove` offline. `db[oracle]` removes those extras and keeps the plugin; `db` removes the plugin. Removing extras, or anything from a stale runtime, writes the project again and syncs. |
+| `env_sync(scope)` | Writes the project from `runtime.toml` and runs `uv sync` offline. |
+| `env_reset(scope, dry_run)` | Checks `runtime.toml` and fetches first, then deletes everything but `runtime.toml` and rebuilds. A failed check or fetch deletes nothing. |
+| `env_doctor(scope)` | Runs the worker's doctor (`python -I -m toft.worker --doctor`) in the runtime: each feature's imports and versions. Its stdout must be exactly one JSON object of the doctor's shape (`toft`, `python`, `packages`, `failed`), whatever its exit code; anything else is `DOCTOR_FAILED`, saying what came instead (no answer, more than one, text after it, another shape). |
+| `env_status(scope)` | Reads the runtime's files only, starting nothing: its definition, whether `.venv` is built, what makes it stale, the versions its lock installs, `not_pinned` and `pin_now`. |
+| `env_test(scope, plugin)` | Runs the plugin's tests from the checkout in the runtime, with the lock's pytest as a `uv run --with` overlay, never installed. |
+| `env_spawn(scope, argv, temp)` | Starts the runtime's Python, isolated (`-I`), in the call's temp scope, with pipes for stdin, stdout and stderr, outside main's console group (a process group of its own on Windows, a session of its own elsewhere), so a Ctrl+C in main's terminal reaches main alone. Its handle is the value. |
+
+A runtime holds `runtime.toml`, its whole definition:
+
+```toml
+features = ["db[oracle]", "echo"]   # plugins, with their extras
+packages = ["requests>=2.31"]       # plain libraries added by hand
+expires_after_days = 7              # left out: it never expires
+built_at = "2026-12-18T10:00:00+00:00"
+python = "3.12"
+source = "/home/you/toft"           # the checkout it was built from
+
+[plugin_hashes]                     # each plugin's pyproject.toml when it was built
+"echo" = "3f0c..."
+```
+
+and the files generated from it: `pyproject.toml` (`package = false`; `toft` without main's
+extras and each plugin as editable path installs from the checkout main runs from; the lock's
+versions as `constraint-dependencies`; locked for this system only), `uv.lock` and `.venv/`.
+Main must run from a source checkout (`NOT_A_CHECKOUT` otherwise). A runtime built from
+another checkout, or whose plugins' `pyproject.toml` changed since, is **stale**:
+`env_doctor` warns `RUNTIME_STALE`, `env_remove` rebuilds it, `env_test` refuses it (the
+hint is `toft runtimes reset NAME`).
+
+**uv reads no config file, and what it is told stays hidden.** Every uv run gets the clean
+variables (`ENV_ALLOW` only, no `TOFT_*`, `TEMP`, `TMP` and `TMPDIR` in the tenant's
+`temp/envs/`), `UV_NO_CONFIG=1` and the store's own cache (`runtimes/store/.uv-cache`); the
+pip a download runs gets `PIP_CONFIG_FILE` set to the null device. So a `uv.toml` or a
+`pip.conf` in your user folders never moves a runtime away from the lock. Main's index
+variables (`UV_INDEX_URL`, `UV_EXTRA_INDEX_URL`, `UV_INDEX`, `UV_DEFAULT_INDEX`) reach only
+the steps that may go online; their values and the proxy's (`HTTPS_PROXY`, `HTTP_PROXY`,
+`ALL_PROXY`), the URL of a `name=URL` index included, are hidden from uv's output, every
+error, report and run history. The pip a download runs searches the same indexes: the
+default one as `PIP_INDEX_URL`, `UV_INDEX`'s and `UV_EXTRA_INDEX_URL`'s as
+`PIP_EXTRA_INDEX_URL`, a named index with the login uv reads for it
+(`UV_INDEX_<NAME>_USERNAME` and `_PASSWORD`) in its URL. These go in pip's variables only,
+never in an argument, and are hidden the same way.
+
+`env_spawn` starts the runtime's Python with the same clean variables, `TEMP`, `TMP` and
+`TMPDIR` set to the call's temp scope (also its working folder), and nothing in that folder
+on its path. `env_test` keeps the redacted end of a failed run's output in
+`temp/envs/test-<runtime>-<plugin>.log`.
+
 ## Trash
 
 `toft storage trash SCOPE [PATH]` moves a scope, or a file or folder in it, to the tenant's
@@ -485,10 +547,10 @@ a warning whose hint is its fix:
   itself);
 - a sweep that ran out of time when a session opened (`TEMP_BACKLOG`), until one finishes:
   nothing to do, since a session's sweep when it closes has no limit;
-- `temp/`, `temp/scopes/`, `temp/sessions/` or `temp/projects/` when it is a link that
-  leads elsewhere
-  (`TEMP_LINKED`): toft makes and sweeps nothing through it, and the fix names the link to
-  remove;
+- `temp/`, `temp/scopes/`, `temp/sessions/`, `temp/projects/` or `temp/envs/` (uv's temp
+  folder for runtimes) when it is a link that leads elsewhere (`TEMP_LINKED`): toft makes and
+  sweeps nothing through it, and builds no runtime through `temp/envs/`; the fix names the
+  link to remove;
 - each lake whose `lake.toml` is missing, unreadable, or says another alias, classification
   or purpose than its scope (`LAKE_TOML_DRIFT`), fixed by
   `toft storage mark SCOPE --alias ALIAS`. A lake whose folder is gone is not listed;
@@ -898,6 +960,14 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `KIND_FIXED` | `mark --kind`: a scope's kind never changes. |
 | `SCOPE_OWNED` | A write inside a scope, or a rename, move or trash of a module's scope, that is its owner's alone; a trash of a runtime or the store, or of a path in one, by anyone but the runtimes module. |
 | `RUNTIME_MANAGED` | A write in a runtime or the store (`storage.path --write`), `mark` of one, or a folder in `runtimes/` made, moved or trashed by anyone but the runtimes module: storage's own runtime operations alone change them. |
+| `NOT_A_RUNTIME` | A runtime operation given a scope that is no runtime (or, for `env_download`, not the store). |
+| `NOT_A_CHECKOUT` | A runtime operation while main does not run from a source checkout. |
+| `STORE_NOT_FOUND`, `STORE_BUSY`, `BAD_STORE_TOML` | The package store is not made yet; another process fills it; its `store.toml` can't be read. |
+| `BAD_RUNTIME_TOML`, `FEATURE_UNKNOWN`, `NOT_IN_RUNTIME`, `PLUGIN_NOT_INSTALLED` | A runtime's definition can't be read; a feature names no plugin or extra in the checkout (the hint has the closest); what `env_remove` or `env_test` names is not in the runtime. |
+| `ENV_CONFLICT`, `PACKAGES_UNAVAILABLE`, `HASH_MISMATCH`, `UV_FAILED` | Features that can't be installed together; packages the store lacks and the index can't give (the hint names `toft runtimes download` and the proxy and index variables uv reads); a download that does not match its hash (none is kept), or a wheel in the store that changed after it was checked (nothing is installed); any other uv failure. |
+| `RESOURCE_BUSY`, `RESET_FAILED` | `env_reset` could not delete a file in the runtime: one held open (close the session using it, then reset again), or another reason. |
+| `RUNTIME_NOT_BUILT`, `RUNTIME_STALE`, `DOCTOR_FAILED`, `TESTS_FAILED` | A runtime with no `.venv` yet; one that no longer matches the checkout; a worker doctor that gave no answer; a plugin's tests that failed (the hint says where their output is). |
+| `TEMP_SCOPE_GONE`, `NOT_A_TEMP_SCOPE`, `OTHER_TENANT_TEMP_SCOPE`, `SPAWN_FAILED` | `env_spawn`'s temp scope is gone (run the call again), is no temp scope, or is another tenant's; the runtime's Python can't start. |
 | `LAKE_READ_ONLY` | A write inside a lake by anyone but the dataset module. |
 | `ALIAS_TAKEN`, `INVALID_ALIAS`, `NOT_A_LAKE` | A lake's alias is taken, invalid, or given to another kind. |
 | `LAKE_FOLDER_NOT_EMPTY` | A lake created where files already are. |

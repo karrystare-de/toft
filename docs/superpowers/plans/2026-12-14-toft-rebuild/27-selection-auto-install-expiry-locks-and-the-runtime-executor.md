@@ -86,3 +86,8 @@ run history", "Cursors (`fetch_many`)"
   kill-on-close holding the worker; on POSIX, a parent-death signal (Linux
   `PR_SET_PDEATHSIG`) or a process group. Ticket 25 starts the worker outside main's console group, so a
   console Ctrl-C does not reach it; this ticket covers main dying without warning.
+- 2026-12-18, from ticket 25: `storage.envs.start` starts the runtime's Python outside main's
+  console group: `CREATE_NEW_PROCESS_GROUP` on Windows, `start_new_session=True` on POSIX
+  (tested in `tests/unit/storage/test_env_ops.py`). When `procs` replaces `envs.start`, it
+  keeps this, so a Ctrl-C in main's terminal reaches main alone and the executor stops the
+  worker through its channel.

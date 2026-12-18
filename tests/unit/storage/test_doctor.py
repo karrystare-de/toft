@@ -266,6 +266,23 @@ def test_a_project_s_temp_folder_the_sweep_left_is_a_finding(d, home, monkeypatc
     assert not doctor(d).warnings and not gone.exists() and live.is_dir()
 
 
+def test_a_link_at_temp_envs_is_a_finding(d, home, link, link_kind, tmp_path):
+    """temp/envs is uv's temp folder for runtimes, and env_test's logs: a link there is
+    named, as one at temp/scopes is."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    at = home / "tenants" / "acme" / "temp" / "envs"
+    at.parent.mkdir(exist_ok=True)
+    link(at, outside, link_kind)
+    ok(d.dispatch("storage.create", scope="work"))  # a catalog: the doctor reads it
+    found = doctor(d)
+    assert found.report["temp_linked"] == [str(at)]
+    (finding,) = found.warnings
+    assert finding.code == "TEMP_LINKED" and "temp/envs" in finding.message.replace("\\", "/")
+    assert "runtimes" in finding.message
+    assert f"Remove the link (or junction) at {at}" in finding.hint
+
+
 def test_a_link_at_temp_projects_is_a_finding_and_nothing_goes_through_it(
     d, home, link, link_kind, tmp_path
 ):

@@ -6,6 +6,7 @@ from __future__ import annotations
 from toft.dispatch import ModuleSpec, NameSource
 from toft.storage import (
     copying,
+    envhandlers,
     handlers,
     lifecycle,
     packages,
@@ -24,6 +25,7 @@ HANDLERS = (
     + copying.HANDLERS
     + projects.HANDLERS
     + packages.HANDLERS
+    + envhandlers.HANDLERS
     + lifecycle.HANDLERS
     + updating.HANDLERS
 )

@@ -40,7 +40,7 @@ from toft.core.tenant import (
     read_tenants,
     toft_home,
 )
-from toft.dispatch import Outcome, Request
+from toft.dispatch import HandlerContext, Outcome, Request
 from toft.storage import scopes, temp_folders, temp_problems, template, tree, uv
 from toft.storage.base import StorageHandler
 from toft.storage.catalog import ScopeRow, StorageCatalog, TaskResult, now, read_catalog
@@ -364,6 +364,25 @@ def spawn(
             process.kill()
             raise
         return process.wait()
+
+
+def spawn_hiding(
+    context: HandlerContext,
+    cwd: Path,
+    argv: Sequence[str],
+    env: Mapping[str, str],
+    *,
+    tail: deque[str] | None = None,
+    stdout: IO[bytes] | None = None,
+    secrets: Sequence[str] = (),
+) -> int:
+    """`spawn` for a handler's call: its output hides the values of the index and proxy
+    variables in `env` and the `secrets` it was given, and so do the call's log and run
+    history (each is marked secret)."""
+    hide = (*uv.network_secrets(env), *secrets)
+    for text in hide:
+        context.mark_secret(text)
+    return spawn(argv, cwd=cwd, env=env, hide=hide, tail=tail, stdout=stdout)
 
 
 def git_variables(tenant: TenantContext, row: ScopeRow, root: Path) -> dict[str, str]:
@@ -901,13 +920,11 @@ class ProjectHandler(StorageHandler):
         stdout: IO[bytes] | None = None,
         secrets: Sequence[str] = (),
     ) -> int:
-        """Run `argv` in the project's folder `root` with exactly `env`: its output hides
-        the values of the index and proxy variables in `env` and the `secrets` it was given,
-        and so do the call's log and run history (each is marked secret)."""
-        hide = (*uv.network_secrets(env), *secrets)
-        for text in hide:
-            self.context.mark_secret(text)
-        return spawn(argv, cwd=root, env=env, hide=hide, tail=tail, stdout=stdout)
+        """Run `argv` in the project's folder `root` with exactly `env` (`spawn_hiding`),
+        hiding the `secrets` it was given too."""
+        return spawn_hiding(
+            self.context, root, argv, env, tail=tail, stdout=stdout, secrets=secrets
+        )
 
     def approved_secrets(self, row: ScopeRow, settings: Settings) -> dict[str, str]:
         """What project `row` asks for under `[tool.toft.secrets]` (variable prefix -> vault

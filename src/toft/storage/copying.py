@@ -21,14 +21,13 @@ import stat
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, Literal
 
 from toft.contracts import Issue, Status
 from toft.core.classification import DEFAULT_LEVEL, Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.core.paths import held_open
+from toft.core.paths import held_open, shown_home
 from toft.core.scoped_paths import Outside, OutsidePath, ScopedPath, scope_path, unservable
 from toft.core.sizes import Progress, human_size
 from toft.core.tenant import TenantContext
@@ -781,7 +780,7 @@ def delete_moved(src: Source, taken: Listing, where: str) -> tuple[Issue | None,
             src.root.rmdir()
     if not src.root.lexists():
         return None, None
-    shown = _shown(src.root.os_path_itself())
+    shown = shown_home(src.root.os_path_itself())
     if kept_changed:
         named = ", ".join(kept_changed[:3]) + (
             f" and {len(kept_changed) - 3} more" if kept_changed[3:] else ""
@@ -812,14 +811,6 @@ def delete_moved(src: Source, taken: Listing, where: str) -> tuple[Issue | None,
             "delete the original yourself once it is free."
         )
     return Issue("ORIGINAL_KEPT", message, hint, ErrorCategory.CONFLICT), shown
-
-
-def _shown(path: Path) -> str:
-    """`path` with the home folder as `~`: where a file is, without the user's name."""
-    try:
-        return str(Path("~") / path.relative_to(Path.home()))
-    except (ValueError, RuntimeError):  # outside the home folder, or no home folder known
-        return str(path)
 
 
 # -- the operation ---------------------------------------------------------------------------

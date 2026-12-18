@@ -20,6 +20,7 @@ from toft.core.tenant import TenantContext
 from toft.storage import temp_folders, tree
 from toft.storage.catalog import StorageCatalog, TempRow
 from toft.storage.temp_folders import (
+    ENVS,
     INLINE,
     PROJECTS,
     SCOPES,
@@ -166,27 +167,35 @@ def leftover_not_removed(where: str, problem: str) -> Issue:
     )
 
 
+# what toft does not do while a folder of temp/ is a link that leads elsewhere
+LINK_STOPS = {
+    SCOPES: "temp scopes are neither made nor swept there",
+    SESSIONS: "temp scopes are neither made nor swept there",
+    PROJECTS: "temp scopes are neither made nor swept there",
+    ENVS: "runtimes are neither built nor tested while it is there (it is uv's temp folder "
+    "for them)",
+}
+
+
 def linked(tenant: TenantContext) -> tuple[list[str], list[Issue]]:
     """The folders of `temp/` that are links leading elsewhere (`temp/` itself, or its
-    `scopes/`, `sessions/` and `projects/`), and a finding for each: toft makes and deletes
-    nothing through one, so the sweep can't work until it goes. A link at `temp/` is the
-    only one."""
+    `scopes/`, `sessions/`, `projects/` and `envs/`), and a finding for each: toft makes and
+    deletes nothing through one, so the sweep, or a runtime's uv, can't work until it goes.
+    A link at `temp/` is the only one."""
     top = link_on_the_way(tenant)
     if top is not None:
-        found = [top]
+        found = [(top, LINK_STOPS[SCOPES])]
     else:
-        names = (SCOPES, SESSIONS, PROJECTS)
-        found = [p for n in names if (p := link_on_the_way(tenant, n)) is not None]
+        found = [(p, stops) for n, stops in LINK_STOPS.items() if (p := link_on_the_way(tenant, n))]
     findings = [
         Issue(
             LINKED,
-            f"{_in_temp(tenant, path)} is a link that leads elsewhere: temp scopes are neither "
-            "made nor swept there",
+            f"{_in_temp(tenant, path)} is a link that leads elsewhere: {stops}",
             remove_link(path),
         )
-        for path in found
+        for path, stops in found
     ]
-    return [str(path) for path in found], findings
+    return [str(path) for path, _ in found], findings
 
 
 def leftovers(cat: StorageCatalog, tenant: TenantContext) -> tuple[list[str], list[Issue]]:

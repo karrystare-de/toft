@@ -932,7 +932,7 @@ def sync_failed(scope: str, exit_code: int, why: str) -> UvFailed:
     )
 
 
-Failed = Callable[[int, str], UvFailed]
+Failed = Callable[[int, str], Exception]  # what run_uv raises when uv fails
 
 
 def run_uv(
@@ -943,16 +943,21 @@ def run_uv(
     *,
     stdout: IO[bytes] | None = None,
     index: bool = True,
+    cwd: Path | None = None,
 ) -> int:
-    """uv with `words` in the project: toft's own uv call, so it alone gets main's index
-    variables (none with `index=False`). Its exit code, or `failed(code, reason)` raised,
-    with uv's reason (`reason`, redacted)."""
+    """uv with `words` in the project (or in folder `cwd`, a runtime's call that reads the
+    checkout or works in the package store): toft's own uv call, so it alone gets main's
+    index variables (none with `index=False`). Its exit code, or `failed(code, reason)`
+    raised, with uv's reason (`reason`, redacted). With `cwd` too, the credential take-back
+    still watches the project's own files (`project.files`): what uv writes in `cwd` is
+    not watched."""
     given = index_variables() if index else {}
     refuse_index_tokens(given)
     env = {**project.env, **given}
     tail: deque[str] = deque(maxlen=TAIL_LINES)
     kept = {name: _read(project.files / name) for name in WATCHED}
-    code = runner.spawn_in(project.root, [project.uv, *words], env, tail=tail, stdout=stdout)
+    where = project.root if cwd is None else cwd
+    code = runner.spawn_in(where, [project.uv, *words], env, tail=tail, stdout=stdout)
     _take_back_credentials(project, kept, index_credentials(env), code)
     if code != 0:
         raise failed(code, redact(reason("".join(tail)), network_secrets(env)))
