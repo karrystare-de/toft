@@ -113,3 +113,41 @@ def test_settings_errors(tmp_path, capsys):
     code, data, _ = run_util(xt, [str(src), "--row", "Ntry", "--out", str(out)], {}, capsys)
     assert code == 2 and data["error"]["code"] == "OUTPUT_EXISTS"
     assert out.read_text(encoding="utf-8") == "keep"
+
+
+def test_process_called_directly(tmp_path, capsys):
+    """The importable interface: rules and output come as Params; nothing is printed."""
+    src, out = write(tmp_path), tmp_path / "e.jsonl"
+    found = xt.process(xt.Config(), xt.Params(file=src, row="Ntry", out=out, cols=("ref=@ref",)))
+    assert found["rows"] == 2 and found["columns"] == ["ref"] and found["warnings"] == []
+    assert out.read_text(encoding="utf-8").splitlines() == ['{"ref": "1"}', '{"ref": "2"}']
+    with pytest.raises(xt.UtilError) as failed:
+        xt.process(xt.Config(), xt.Params(file=src, row="Nope", out=tmp_path / "n.csv"))
+    assert failed.value.code == "NO_ROWS" and failed.value.result["rows"] == 0
+    assert capsys.readouterr() == ("", "")
+
+
+# What main printed for the same runs (the review's comparison cases): the kit interface keeps it.
+NO_INPUT = (
+    "error: MISSING_INPUT: Name the file, --row and --out.\n"
+    "hint: Give them, or set XMLTABLE_FILE, XMLTABLE_ROW and XMLTABLE_OUT.\n"
+)
+
+
+def test_a_missing_input_says_what_it_always_said(tmp_path, capsys):
+    src, out = str(write(tmp_path)), str(tmp_path / "e.csv")
+    for argv in ([], [src, "--out", out], [src, "--row", "/", "--out", out]):
+        assert xt.main(argv, {}) == 2
+        assert capsys.readouterr().err == NO_INPUT
+
+
+@pytest.mark.parametrize("xml", ["<a><b></a>", "<r>" + "<i n='1'/>" * 5 + "<oops></r>"])
+def test_xml_that_cannot_be_read_keeps_what_the_run_had(tmp_path, capsys, xml):
+    src = tmp_path / "bad.xml"
+    src.write_text(xml, encoding="utf-8")
+    row = "b" if xml.startswith("<a>") else "i"
+    out = tmp_path / "e.csv"
+    code, data, _ = run_util(xt, [str(src), "--row", row, "--out", str(out)], {}, capsys)
+    assert (code, data["error"]["code"]) == (2, "BAD_XML")
+    assert data["result"] == {"file": str(src), "row": row, "rows": 0, "columns": [],
+                              "output": str(out)}  # fmt: skip

@@ -20,6 +20,7 @@ from __future__ import annotations
 # `uv run python toolkit/template/sync_common.py` to copy it into each script.
 import argparse
 import contextlib
+import dataclasses
 import importlib
 import json
 import math
@@ -31,8 +32,10 @@ import tempfile
 import threading
 import time
 import tomllib
+import typing
 from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
+from inspect import signature
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, urlsplit
@@ -76,19 +79,32 @@ Rule = tuple[str, str, int, str, str]
 
 
 class UtilError(Exception):
-    """A failure with a code, an exit code and a hint. Never contains a secret."""
+    """A failure with a code, an exit code and a hint. Never contains a secret. A failure
+    found after the work had findings (broken rows, lines rejected) carries them in
+    ``result``, so the report still shows them."""
 
-    def __init__(self, code: str, exit_code: int, message: str, hint: str = "") -> None:
+    def __init__(
+        self,
+        code: str,
+        exit_code: int,
+        message: str,
+        hint: str = "",
+        *,
+        result: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.exit_code = exit_code
         self.message = message
-        self.hint = hint
+        self.hint = hint or table_hint(code)  # so process says how to fix it from Python too
+        self.result = result
 
 
-def bad_input(code: str, message: str, hint: str = "") -> UtilError:
+def bad_input(
+    code: str, message: str, hint: str = "", *, result: dict[str, Any] | None = None
+) -> UtilError:
     """Invalid settings or input: exit 2."""
-    return UtilError(code, EXIT_INPUT, message, hint)
+    return UtilError(code, EXIT_INPUT, message, hint, result=result)
 
 
 def _unquote(raw: str) -> str:
@@ -802,7 +818,326 @@ def run(
     return exit_code
 
 
+# The importable interface. A kit defines Config (its .env settings), Params (what one run is
+# given) and process(config, params) -> dict: the work only. It returns the findings (--json's
+# result), with "warnings" among them when there are any, and raises UtilError. A process that
+# also takes ``progress`` gets a callable for the lines it measures as it goes, which
+# run_standalone prints at once; called from Python it gets none, or the caller's own.
+# run_standalone is the script around it. Field metadata it reads:
+#   both: "secret" (scrubbed everywhere), "placeholder_ok" (a <placeholder> counts as unset:
+#     a setting only some inputs need), "range" ((low, high) of a whole number read from
+#     .env), "seconds" (a number of seconds above 0).
+#   Params: "file" ("input", "output" or "output_dir"), "positional", "flags", "help", "env"
+#     (left out, it takes its .env setting; given, even as 0, "" or false, it wins),
+#     "choices" (False: a Literal takes any text, and process refuses it in its own words),
+#     "command_line" (False: no argument), "by_hand" (a function of the other values that
+#     gives the value a run by hand takes when none is given, such as a folder beside the
+#     input; its docstring says which).
+_AS_TYPED: dict[Path, str] = {}
+
+
+def setting_key(name: str) -> str:
+    """The .env key of a Config field, or of a Params field marked env: <PREFIX>_<FIELD>."""
+    return f"{SCRIPT_NAME.upper()}_{name.upper()}"
+
+
+def argument_name(item: dataclasses.Field[Any]) -> str:
+    """How the command line takes a Params field: <name>, or its last flag."""
+    if item.metadata.get("positional"):
+        return f"<{item.name}>"
+    return (item.metadata.get("flags") or (f"--{item.name.replace('_', '-')}",))[-1]
+
+
+def given_as(params_cls: type, name: str) -> str:
+    """A Params field for a hint, by its name and its argument: `out` (--out)."""
+    item = next(f for f in dataclasses.fields(params_cls) if f.name == name)
+    return f"`{name}` ({argument_name(item)})"
+
+
+def as_typed(path: Path) -> str:
+    """A path as it was typed on the command line (sub/in.csv stays sub/in.csv on Windows),
+    else as Python writes it."""
+    return _AS_TYPED.get(path, str(path))
+
+
+def _optional(kind: Any) -> Any:
+    """``X`` for ``X | None``, else ``kind`` itself."""
+    args = typing.get_args(kind)
+    if type(None) in args and typing.get_origin(kind) is not typing.Literal:
+        return next(arg for arg in args if arg is not type(None))
+    return kind
+
+
+def _item_type(kind: Any) -> Any:
+    """What one value of a field holds: ``X`` for ``tuple[X, ...]``."""
+    return typing.get_args(kind)[0] if typing.get_origin(kind) is tuple else kind
+
+
+def _setting(env: Env, key: str, kind: Any, meta: Mapping[str, Any]) -> Any:
+    """A setting that is not empty, read with Env's reader for ``kind``."""
+    if typing.get_origin(kind) is tuple:
+        one = _item_type(kind)
+        return tuple(local_path(part) if one is Path else part for part in env.items(key))
+    if typing.get_origin(kind) is typing.Literal:
+        return env.choice(key, [str(choice) for choice in typing.get_args(kind)], "")
+    if kind is bool:
+        return env.boolean(key, False)
+    if kind is int:
+        return env.integer(key, 0, *meta.get("range", (0, 2**31)))
+    if kind is float and meta.get("seconds"):
+        return env.seconds(key, 0.0)
+    if kind is float:
+        try:
+            value = float(env.text(key))
+        except ValueError:
+            value = math.nan
+        if not math.isfinite(value):
+            raise bad_input("BAD_SETTING", f"{key} must be a number.")
+        return value
+    return env.path(key) if kind is Path else env.text(key)
+
+
+def _from_env(item: dataclasses.Field[Any], kind: Any, env: Env) -> Any:
+    """A field's .env setting, or None when it is empty. One that cannot be read says how to
+    fix that key."""
+    key, meta = setting_key(item.name), item.metadata
+    try:
+        raw = env.secret(key) if meta.get("secret") else env.text(key)
+        if not raw:
+            return None
+        return raw if meta.get("secret") else _setting(env, key, kind, meta)
+    except UtilError as exc:
+        if exc.code == "PLACEHOLDER_SETTING" and meta.get("placeholder_ok"):
+            return None
+        if exc.code == "BAD_SETTING":
+            exc.hint = f"Fix {key} in .env, or leave it empty for the default."
+        raise
+
+
+def _required(item: dataclasses.Field[Any]) -> bool:
+    return item.default is dataclasses.MISSING and item.default_factory is dataclasses.MISSING
+
+
+def interface_arguments(params_cls: type) -> Callable[[argparse.ArgumentParser], None]:
+    """The command line of ``params_cls``: a field marked positional is an argument (``*``
+    for a tuple, else optional, so a missing one is reported, not refused by argparse), a
+    bool is a switch, a tuple an option to repeat, and a Literal takes only its values. The
+    help of a field marked env names its .env key."""
+
+    def add(parser: argparse.ArgumentParser) -> None:
+        hints = typing.get_type_hints(params_cls)
+        for item in dataclasses.fields(params_cls):
+            if item.metadata.get("command_line", True) is False:
+                continue
+            kind = _optional(hints[item.name])
+            one = _item_type(kind)
+            text = item.metadata.get("help")
+            if item.metadata.get("env"):
+                text = f"{text} ({setting_key(item.name)})" if text else setting_key(item.name)
+            options: dict[str, Any] = {"help": text, "default": None}
+            if typing.get_origin(one) is typing.Literal:
+                if item.metadata.get("choices", True) is not False:
+                    options["choices"] = typing.get_args(one)
+            elif one in (int, float):
+                options["type"] = one
+            elif one is Path:
+                options["type"] = _command_path
+            many = typing.get_origin(kind) is tuple
+            flags = item.metadata.get("flags") or (f"--{item.name.replace('_', '-')}",)
+            if item.metadata.get("positional"):
+                parser.add_argument(item.name, nargs="*" if many else "?", **options)
+            elif kind is bool:
+                parser.add_argument(*flags, dest=item.name, action="store_true", default=None,
+                                    help=text)  # fmt: skip
+            else:
+                metavar = None if "choices" in options else (
+                    flags[-1].lstrip("-").replace("-", "_").upper())  # fmt: skip
+                parser.add_argument(*flags, dest=item.name, metavar=metavar,
+                                    action="append" if many else "store", **options)  # fmt: skip
+
+    return add
+
+
+def _command_path(text: str) -> Path:
+    path = Path(text).expanduser()
+    _AS_TYPED[path] = text
+    return path
+
+
+def _and(names: Sequence[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def _missing_input(
+    missing: Sequence[dataclasses.Field[Any]], wording: tuple[str, str] | None
+) -> UtilError:
+    if wording:
+        return bad_input("MISSING_INPUT", *wording)
+    shown_names = [argument_name(f) for f in missing]
+    keys = [setting_key(f.name) for f in missing if f.metadata.get("env")]
+    where = f", or set {_and(keys)} in .env" if keys else " on the command line"
+    return bad_input(
+        "MISSING_INPUT",
+        f"Missing input: {_and(shown_names)}.",
+        f"Give {_and(shown_names)}{where}.",
+    )
+
+
+def _inputs(values: Mapping[str, Any], params_cls: type) -> list[Path]:
+    paths: list[Path] = []
+    for item in dataclasses.fields(params_cls):
+        value = values.get(item.name)
+        if item.metadata.get("file") == "input" and value is not None:
+            paths += list(value) if isinstance(value, tuple) else [value]
+    return paths
+
+
+def read_interface(
+    config_cls: type,
+    params_cls: type,
+    args: argparse.Namespace,
+    env: Env,
+    missing: tuple[str, str] | None = None,
+) -> tuple[Any, Any]:
+    """``config_cls`` from .env and ``params_cls`` from the command line, in the kits' order:
+    a missing input (MISSING_INPUT, in the kit's ``missing`` wording when it has one), then
+    an input file that does not exist when a setting cannot be read, then that setting. A
+    field marked by_hand that is not given takes its by-hand value."""
+    late: list[UtilError] = []
+
+    def setting(item: dataclasses.Field[Any], kind: Any) -> Any:
+        try:
+            return _from_env(item, kind, env)
+        except UtilError as exc:
+            if exc.code != "BAD_SETTING":
+                raise
+            late.append(exc)
+            return None
+
+    hints = typing.get_type_hints(params_cls)
+    values: dict[str, Any] = {}
+    for item in dataclasses.fields(params_cls):
+        kind = _optional(hints[item.name])
+        value = getattr(args, item.name, None)
+        value = tuple(value) if isinstance(value, list) else value
+        # Given, even as 0, "" or false, an argument beats its setting; a positional list
+        # left out comes as [] from argparse, so an empty one is left out too.
+        if item.metadata.get("env") and (value is None or value == ()):
+            value = setting(item, kind)
+        if value is not None and value != ():
+            values[item.name] = value
+    lacking = [
+        item
+        for item in dataclasses.fields(params_cls)
+        if item.name not in values and _required(item) and "by_hand" not in item.metadata
+    ]
+    if lacking:
+        raise _missing_input(lacking, missing)
+    config_hints = typing.get_type_hints(config_cls)
+    settings: dict[str, Any] = {}
+    for item in dataclasses.fields(config_cls):
+        value = setting(item, _optional(config_hints[item.name]))
+        if value is not None:
+            settings[item.name] = value
+        elif _required(item) and not late:
+            env.require(setting_key(item.name))
+    if late:
+        for path in _inputs(values, params_cls):
+            if not path.is_file():
+                raise bad_input("FILE_NOT_FOUND", f"{as_typed(path)} does not exist.")
+        raise late[0]
+    for item in dataclasses.fields(params_cls):
+        if item.name not in values and "by_hand" in item.metadata:
+            values[item.name] = item.metadata["by_hand"](values)
+    return config_cls(**settings), params_cls(**values)
+
+
+@contextlib.contextmanager
+def carrying(found: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """``found``, the findings so far, travels with a failure raised inside (a UtilError
+    that carries none of its own) or with Ctrl-C, so the report still shows them."""
+    try:
+        yield found
+    except UtilError as exc:
+        if exc.result is None:
+            exc.result = found
+        raise
+    except KeyboardInterrupt as exc:
+        exc.result = found  # type: ignore[attr-defined]
+        raise
+
+
+def _report_findings(
+    report: Report,
+    params: Any,
+    found: Mapping[str, Any],
+    render: Callable[[Any, dict[str, Any]], list[str]] | None,
+) -> None:
+    result = dict(found)
+    for warning in result.pop("warnings", None) or ():
+        report.warn(str(warning))
+    report.result.update(result)
+    if result and render is not None:  # a failure with warnings only has nothing to show
+        for line in render(params, result):
+            report.say(line)
+
+
+def run_standalone(
+    config_cls: type,
+    params_cls: type,
+    process: Callable[..., dict[str, Any]],
+    argv: Sequence[str] | None = None,
+    environ: MutableMapping[str, str] | None = None,
+    *,
+    description: str = "",
+    shape: str = "oneshot",
+    missing: tuple[str, str] | None = None,
+    prepare: Callable[[Any, Any, Report], tuple[Any, Any]] | None = None,
+    render: Callable[[Any, dict[str, Any]], list[str]] | None = None,
+    self_check: Callable[[Report], None] | None = None,
+) -> int:
+    """A kit's script: .env to ``config_cls``, the command line to ``params_cls`` (local
+    paths as given; ``missing`` is the kit's (message, hint) for a missing input), ``prepare``
+    for what only a person at a terminal gives (a prompt, text piped in), then ``process``
+    (given ``progress=`` a function that prints each line at once, when it takes one), then
+    the report printed (``render`` makes its lines; without one, the progress lines said it
+    all) and the exit code, as ``run`` does. Findings carried by a failure or Ctrl-C are
+    reported too."""
+    takes_progress = "progress" in signature(process).parameters
+
+    def call_process(ctx: Ctx) -> None:
+        config, params = read_interface(config_cls, params_cls, ctx.args, ctx.env, missing)
+        if prepare is not None:
+            config, params = prepare(config, params, ctx.report)
+        for item in dataclasses.fields(config_cls):
+            if item.metadata.get("secret"):
+                ctx.report.add_secret(getattr(config, item.name))
+        try:
+            if takes_progress:
+                found = process(config, params, progress=ctx.report.say)
+            else:
+                found = process(config, params)
+        except (UtilError, KeyboardInterrupt) as exc:
+            carried = getattr(exc, "result", None)
+            if carried is not None:
+                _report_findings(ctx.report, params, carried, render)
+            raise
+        _report_findings(ctx.report, params, found, render)
+
+    return run(
+        description,
+        call_process,
+        argv=argv,
+        environ=environ,
+        shape=shape,
+        add_arguments=interface_arguments(params_cls),
+        self_check=self_check,
+    )
+
+
 # --- kit util: end ---
+import warnings  # noqa: E402
+
 EXAMPLES = (
     ('uv run regextest.py "(\\d+)-(\\d+)" "10-20" "x"', "groups for each line"),
     ('uv run regextest.py "ERROR (?<code>\\w+)" --file app.log --matching', "only matching lines"),
@@ -833,10 +1168,49 @@ def translate(pattern: str) -> tuple[str, list[str]]:
     return fixed, notes
 
 
-def flags_of(args: argparse.Namespace) -> int:
+@dataclass(frozen=True, kw_only=True)
+class Config:
+    """regextest has no settings."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    """The pattern, its flags, the sample lines (or a file of them) and what to show."""
+
+    pattern: str = field(
+        default="", metadata={"positional": True, "help": "Python regular expression"}
+    )
+    lines: tuple[str, ...] | None = field(
+        default=None, metadata={"positional": True, "help": "sample lines (or --file, or stdin)"}
+    )
+    file: Path | None = field(
+        default=None, metadata={"file": "input", "help": "read sample lines from this file"}
+    )
+    all: bool = field(default=False, metadata={"help": "every match in a line, not the first"})
+    sub: str | None = field(
+        default=None, metadata={"help": "replacement to preview (\\1 or \\g<name> for groups)"}
+    )
+    matching: bool = field(default=False, metadata={"help": "show only lines that match"})
+    expect: bool = field(default=False, metadata={"help": "exit 1 when nothing matches"})
+    limit: int = field(default=1000, metadata={"help": "most lines to test (1000)"})
+    ignore_case: bool = field(
+        default=False, metadata={"flags": ("-i", "--ignore-case"), "help": "ignore case"}
+    )
+    multiline: bool = field(
+        default=False, metadata={"flags": ("-m", "--multiline"), "help": "^ and $ at each line"}
+    )
+    dotall: bool = field(
+        default=False, metadata={"flags": ("-s", "--dotall"), "help": ". matches newlines"}
+    )
+    verbose: bool = field(
+        default=False, metadata={"flags": ("-x", "--verbose"), "help": "allow spaces and comments"}
+    )
+
+
+def flags_of(params: Params) -> int:
     value = 0
-    for flag, on in ((re.IGNORECASE, args.ignore_case), (re.MULTILINE, args.multiline),
-                     (re.DOTALL, args.dotall), (re.VERBOSE, args.verbose)):  # fmt: skip
+    for flag, on in ((re.IGNORECASE, params.ignore_case), (re.MULTILINE, params.multiline),
+                     (re.DOTALL, params.dotall), (re.VERBOSE, params.verbose)):  # fmt: skip
         if on:
             value |= flag
     return value
@@ -852,97 +1226,103 @@ def describe(match: re.Match[str]) -> dict[str, Any]:
     }
 
 
-def sample_lines(args: argparse.Namespace) -> list[str]:
-    if args.file:
+def sample_lines(params: Params) -> list[str]:
+    if params.file is not None:
         try:
-            return (
-                Path(args.file)
-                .expanduser()
-                .read_text(encoding="utf-8-sig", errors="replace")
-                .splitlines()
-            )
+            return params.file.read_text(encoding="utf-8-sig", errors="replace").splitlines()
         except OSError as exc:
             raise bad_input(
-                "BAD_INPUT", f"Cannot read {args.file}: {type(exc).__name__}."
+                "BAD_INPUT", f"Cannot read {params.file}: {type(exc).__name__}."
             ) from None
-    if args.lines:
-        return list(args.lines)
-    if not sys.stdin.isatty():
-        return sys.stdin.read().splitlines()
+    if params.lines is not None:
+        return list(params.lines)
     raise bad_input("BAD_INPUT", "Give sample lines, --file, or pipe text in.")
 
 
-def work(ctx: Ctx) -> None:
-    args, report = ctx.args, ctx.report
-    if not args.pattern:
+def compiled(params: Params) -> tuple[re.Pattern[str], list[str]]:
+    """The pattern and what to warn about it: foreign syntax read as Python's, and what
+    Python itself warns (a nested set, say)."""
+    source, notes = translate(params.pattern)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            pattern = re.compile(source, flags_of(params))
+        except re.error as exc:
+            where = f" at position {exc.pos}" if exc.pos is not None else ""
+            raise bad_input("BAD_PATTERN", f"The pattern does not compile{where}: {exc.msg}.",
+                            result={"warnings": notes}) from None  # fmt: skip
+    return pattern, notes + [str(w.message) for w in caught]
+
+
+def lines_for(entry: dict[str, Any], names: Mapping[int, str]) -> Iterator[str]:
+    """One tried line, its matches and their groups (by number and name), as a person reads
+    them."""
+    yield f"{'✓' if entry['matches'] else '✗'} {entry['line']}: {entry['text'][:200]}"
+    for item in entry["matches"]:
+        yield f"    match {item['span'][0]}-{item['span'][1]}: {item['match']!r}"
+        for index, group in enumerate(item["groups"], 1):
+            name = f" ({names[index]})" if index in names else ""
+            yield f"      {index}{name}: {group!r}"
+    if "replaced" in entry:
+        yield f"    -> {entry['replaced']}"
+
+
+def process(
+    config: Config, params: Params, progress: Callable[[str], None] | None = None
+) -> dict[str, Any]:
+    """Try ``params.pattern`` on each sample line, saying each through ``progress`` as it is
+    tried. With ``expect``, no match at all stops with NO_MATCH, which carries the results."""
+    if not params.pattern:
         raise bad_input("BAD_INPUT", "Give a pattern.", 'e.g. regextest.py "(\\d+)" "abc 42"')
-    source, notes = translate(args.pattern)
-    for note in notes:
-        report.warn(note)
-    try:
-        pattern = re.compile(source, flags_of(args))
-    except re.error as exc:
-        where = f" at position {exc.pos}" if exc.pos is not None else ""
-        raise bad_input("BAD_PATTERN", f"The pattern does not compile{where}: {exc.msg}.") \
-            from None  # fmt: skip
-    lines = sample_lines(args)[: args.limit]
+    tell = progress or (lambda line: None)
+    pattern, notes = compiled(params)
+    names = {index: name for name, index in pattern.groupindex.items()}
+    lines = sample_lines(params)[: params.limit]
     results, matched = [], 0
     for number, line in enumerate(lines, 1):
         found = (
-            list(pattern.finditer(line)) if args.all else [m for m in [pattern.search(line)] if m]
+            list(pattern.finditer(line)) if params.all else [m for m in [pattern.search(line)] if m]
         )
         if found:
             matched += 1
-        elif args.matching:
+        elif params.matching:
             continue
         entry: dict[str, Any] = {
             "line": number,
             "text": line,
             "matches": [describe(m) for m in found],
         }
-        if args.sub is not None:
-            entry["replaced"] = (
-                pattern.sub(args.sub, line) if args.all else pattern.sub(args.sub, line, count=1)
-            )
+        if params.sub is not None:
+            count = 0 if params.all else 1
+            entry["replaced"] = pattern.sub(params.sub, line, count=count)
         results.append(entry)
-        report.say(f"{'✓' if found else '✗'} {number}: {line[:200]}")
-        for item in entry["matches"]:
-            report.say(f"    match {item['span'][0]}-{item['span'][1]}: {item['match']!r}")
-            for index, group in enumerate(item["groups"], 1):
-                name = next((k for k, v in pattern.groupindex.items() if v == index), "")
-                report.say(f"      {index}{' (' + name + ')' if name else ''}: {group!r}")
-        if "replaced" in entry:
-            report.say(f"    -> {entry['replaced']}")
-    report.say(f"{matched} of {len(lines)} lines matched.")
-    report.result.update({"pattern": source, "flags": flags_of(args), "lines": len(lines),
-                          "matched": matched, "results": results})  # fmt: skip
-    if args.expect and not matched:
-        raise UtilError("NO_MATCH", EXIT_FAILED, "No line matched.", "Check the pattern.")
+        for text in lines_for(entry, names):
+            tell(text)
+    tell(f"{matched} of {len(lines)} lines matched.")
+    outcome = {"pattern": pattern.pattern, "flags": flags_of(params), "lines": len(lines),
+               "matched": matched, "results": results, "warnings": notes}  # fmt: skip
+    if params.expect and not matched:
+        raise UtilError("NO_MATCH", EXIT_FAILED, "No line matched.", "Check the pattern.",
+                        result=outcome)  # fmt: skip
+    return outcome
 
 
-def add_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("pattern", nargs="?", help="Python regular expression")
-    parser.add_argument("lines", nargs="*", help="sample lines (or --file, or stdin)")
-    parser.add_argument("--file", help="read sample lines from this file")
-    parser.add_argument("--all", action="store_true", help="every match in a line, not the first")
-    parser.add_argument("--sub", help="replacement to preview (\\1 or \\g<name> for groups)")
-    parser.add_argument("--matching", action="store_true", help="show only lines that match")
-    parser.add_argument("--expect", action="store_true", help="exit 1 when nothing matches")
-    parser.add_argument("--limit", type=int, default=1000, help="most lines to test (1000)")
-    parser.add_argument("-i", "--ignore-case", action="store_true", help="ignore case")
-    parser.add_argument("-m", "--multiline", action="store_true", help="^ and $ at each line")
-    parser.add_argument("-s", "--dotall", action="store_true", help=". matches newlines")
-    parser.add_argument("-x", "--verbose", action="store_true", help="allow spaces and comments")
+def prepare(config: Config, params: Params, report: Report) -> tuple[Config, Params]:
+    """Run by hand with no lines and no --file, the lines are what was piped in."""
+    if params.lines is not None or params.file is not None or sys.stdin.isatty():
+        return config, params
+    return config, dataclasses.replace(params, lines=tuple(sys.stdin.read().splitlines()))
 
 
 def main(argv: list[str] | None = None, environ: MutableMapping[str, str] | None = None) -> int:
-    return run(
-        "Regex test: try a pattern on sample lines and see matches and groups.",
-        work,
-        argv=argv,
-        environ=environ,
-        shape="oneshot",
-        add_arguments=add_arguments,
+    return run_standalone(
+        Config,
+        Params,
+        process,
+        argv,
+        environ,
+        description="Regex test: try a pattern on sample lines and see matches and groups.",
+        prepare=prepare,
     )
 
 
