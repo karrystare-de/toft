@@ -11,9 +11,7 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import sys
-import tempfile
 import tomllib
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -38,68 +36,6 @@ from .conftest import DATASET, NOTES, err, ok
 
 PY = "3.12"
 PYTHONS = b'[{"key": "cpython-3.13.1-windows-x86_64-none", "version": "3.13.1", "path": null}]'
-
-
-@dataclass
-class Made:
-    """The homes made once for the worker, by name: each test that asks for one gets a copy
-    of it as its own TOFT_HOME, so no test sees another's changes."""
-
-    root: Path
-    homes: dict[str, Path] = field(default_factory=dict)
-    # the files of each home that name it (VS Code's buttons): a copy names itself instead
-    naming: dict[str, list[Path]] = field(default_factory=dict)
-
-    def copy(self, name: str, make: Callable[[], object]) -> Path:
-        """This test's TOFT_HOME, a copy of home `name`; `make()` makes it the first time,
-        run with TOFT_HOME set to a folder of its own."""
-        if name not in self.homes:  # in a new folder each time: a failed try leaves its own
-            made = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=self.root)) / "toft_home"
-            try:
-                with pytest.MonkeyPatch.context() as mp:
-                    mp.setenv("TOFT_HOME", str(made))
-                    make()
-            finally:
-                leave_no_session()  # as a test leaves none for the next (root conftest.py)
-            self.homes[name] = made
-            self.naming[name] = files_naming(made)
-        made, home = self.homes[name], toft_home()
-        shutil.copytree(made, home, symlinks=True)
-        for relative in self.naming[name]:
-            text = (home / relative).read_bytes()
-            for spelled, respelled in zip(spellings(made), spellings(home), strict=True):
-                text = text.replace(spelled, respelled)
-            (home / relative).write_bytes(text)
-        return home
-
-
-def spellings(home: Path) -> list[bytes]:
-    """How a file names `home`: as it is, and inside a JSON string (backslashes doubled)."""
-    plain = str(home)
-    return [plain.encode(), json.dumps(plain, ensure_ascii=False)[1:-1].encode()]
-
-
-def files_naming(home: Path) -> list[Path]:
-    """The files under `home` that name it, from it. Only text: a catalog that named its
-    home could not be copied by rewriting its bytes."""
-    naming = [
-        path.relative_to(home)
-        for path in home.rglob("*")
-        if path.is_file() and any(s in path.read_bytes() for s in spellings(home))
-    ]
-    assert not [p for p in naming if p.suffix == ".sqlite"], naming
-    return naming
-
-
-def leave_no_session() -> None:
-    session = sys.modules.get("toft.session")  # never imported: no session was opened
-    if session is not None:
-        session.reset_process()
-
-
-@pytest.fixture(scope="session")
-def made(tmp_path_factory) -> Made:
-    return Made(tmp_path_factory.mktemp("made"))
 
 
 @pytest.fixture

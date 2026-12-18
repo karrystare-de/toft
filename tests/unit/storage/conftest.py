@@ -8,14 +8,21 @@ makes them, and a Dispatcher on acme with storage and two stand-in modules regis
   `dataset.write` do the same as notes'.
 
 `ok(result)` gives a success's report; `err(result, code)` a failure's first error, which
-must have a hint."""
+must have a hint.
+
+`made` keeps homes made once for the worker (`Made.copy`): making a project runs git and
+writes the template's files, about three seconds on Windows, where a copy takes a tenth of
+that."""
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import stat
-from collections.abc import Iterator
+import sys
+import tempfile
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -26,7 +33,7 @@ from toft.artifacts import MODULE as ARTIFACTS
 from toft.contracts import ExecutionResult, Status
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
-from toft.core.tenant import TenantContext
+from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
 from toft.storage import MODULE as STORAGE
 
@@ -140,3 +147,68 @@ def remove_git(folder: Path) -> None:
         func(path)
 
     shutil.rmtree(folder / ".git", onexc=writable)
+
+
+# -- homes made once per worker ------------------------------------------------------------
+
+
+@dataclass
+class Made:
+    """The homes made once for the worker, by name: each test that asks for one gets a copy
+    of it as its own TOFT_HOME, so no test sees another's changes."""
+
+    root: Path
+    homes: dict[str, Path] = field(default_factory=dict)
+    # the files of each home that name it (VS Code's buttons): a copy names itself instead
+    naming: dict[str, list[Path]] = field(default_factory=dict)
+
+    def copy(self, name: str, make: Callable[[], object]) -> Path:
+        """This test's TOFT_HOME, a copy of home `name`; `make()` makes it the first time,
+        run with TOFT_HOME set to a folder of its own."""
+        if name not in self.homes:  # in a new folder each time: a failed try leaves its own
+            made = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=self.root)) / "toft_home"
+            try:
+                with pytest.MonkeyPatch.context() as mp:
+                    mp.setenv("TOFT_HOME", str(made))
+                    make()
+            finally:
+                leave_no_session()  # as a test leaves none for the next (root conftest.py)
+            self.homes[name] = made
+            self.naming[name] = files_naming(made)
+        made, home = self.homes[name], toft_home()
+        shutil.copytree(made, home, symlinks=True)
+        for relative in self.naming[name]:
+            text = (home / relative).read_bytes()
+            for spelled, respelled in zip(spellings(made), spellings(home), strict=True):
+                text = text.replace(spelled, respelled)
+            (home / relative).write_bytes(text)
+        return home
+
+
+def spellings(home: Path) -> list[bytes]:
+    """How a file names `home`: as it is, and inside a JSON string (backslashes doubled)."""
+    plain = str(home)
+    return [plain.encode(), json.dumps(plain, ensure_ascii=False)[1:-1].encode()]
+
+
+def files_naming(home: Path) -> list[Path]:
+    """The files under `home` that name it, from it. Only text: a catalog that named its
+    home could not be copied by rewriting its bytes."""
+    naming = [
+        path.relative_to(home)
+        for path in home.rglob("*")
+        if path.is_file() and any(s in path.read_bytes() for s in spellings(home))
+    ]
+    assert not [p for p in naming if p.suffix == ".sqlite"], naming
+    return naming
+
+
+def leave_no_session() -> None:
+    session = sys.modules.get("toft.session")  # never imported: no session was opened
+    if session is not None:
+        session.reset_process()
+
+
+@pytest.fixture(scope="session")
+def made(tmp_path_factory) -> Made:
+    return Made(tmp_path_factory.mktemp("made"))

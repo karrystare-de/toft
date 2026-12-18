@@ -1,5 +1,6 @@
-"""The storage catalog (`catalogs/storage.sqlite`): every scope, and what is in the trash.
-Every statement on its tables is a method here."""
+"""The storage catalog (`catalogs/storage.sqlite`): every scope, what is in the trash, and a
+project's approved secrets and last task results. Every statement on its tables is a method
+here."""
 
 from __future__ import annotations
 
@@ -110,8 +111,27 @@ class TempRow:
 TEMP_COLUMNS = ", ".join(TempRow.__dataclass_fields__)
 
 
+@dataclass(frozen=True)
+class TaskResult:
+    """How a project task toft ran last ended: its run, the operation that ran it
+    (`storage.lint`, `storage.run`), its exit code, and when it finished."""
+
+    task: str
+    run_id: str
+    operation: str
+    exit_code: int
+    finished_at: str
+
+    @property
+    def passed(self) -> bool:
+        return self.exit_code == 0
+
+    def report(self) -> dict[str, Any]:
+        return {**asdict(self), "passed": self.passed}
+
+
 class StorageCatalog(Catalog):
-    """Every statement on the scopes and trash tables."""
+    """Every statement on the scopes, trash and project tables."""
 
     NAME = "storage"
     MIGRATIONS = (
@@ -145,6 +165,25 @@ class StorageCatalog(Catalog):
         ALTER TABLE scopes ADD COLUMN session_id TEXT;
         ALTER TABLE scopes ADD COLUMN discard_failed TEXT;
         ALTER TABLE scopes ADD COLUMN discard_problem TEXT""",
+        # a project's approved secrets (a variable prefix -> a vault profile), and the last
+        # result of each of its tasks toft ran that status shows (lint, test); by scope id,
+        # so a rename keeps them
+        """CREATE TABLE project_secrets (
+            scope_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            profile TEXT NOT NULL,
+            approved_at TEXT NOT NULL,
+            PRIMARY KEY (scope_id, name)
+        );
+        CREATE TABLE project_results (
+            scope_id TEXT NOT NULL,
+            task TEXT NOT NULL,
+            run_id TEXT NOT NULL,
+            operation TEXT NOT NULL,
+            exit_code INTEGER NOT NULL,
+            finished_at TEXT NOT NULL,
+            PRIMARY KEY (scope_id, task)
+        )""",
     )
 
     @classmethod
@@ -273,6 +312,46 @@ class StorageCatalog(Catalog):
     def untrashed(self, trash_id: str) -> None:
         """Drop trash item `trash_id`'s row: it was restored, or emptied."""
         self.execute("DELETE FROM trash WHERE id = ?", (trash_id,))
+
+    # -- projects ---------------------------------------------------------------------------
+
+    def approvals(self, scope_id: str) -> dict[str, str]:
+        """Project `scope_id`'s approved secrets: variable prefix -> vault profile."""
+        found = self.query(
+            "SELECT name, profile FROM project_secrets WHERE scope_id = ? ORDER BY name",
+            (scope_id,),
+        )
+        return {r["name"]: r["profile"] for r in found}
+
+    def approve(self, scope_id: str, approved: Mapping[str, str]) -> None:
+        """Make `approved` project `scope_id`'s approved secrets, every earlier one dropped."""
+        self.execute("DELETE FROM project_secrets WHERE scope_id = ?", (scope_id,))
+        moment = now()
+        for name, profile in sorted(approved.items()):
+            self.execute(
+                "INSERT INTO project_secrets (scope_id, name, profile, approved_at) "
+                "VALUES (?, ?, ?, ?)",
+                (scope_id, name, profile, moment),
+            )
+
+    def task_ran(self, scope_id: str, result: TaskResult) -> None:
+        """Keep `result` as the last of its task in project `scope_id`."""
+        self.execute(
+            "INSERT OR REPLACE INTO project_results "
+            "(scope_id, task, run_id, operation, exit_code, finished_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (scope_id, *asdict(result).values()),
+        )
+
+    def task_results(self, scope_id: str) -> dict[str, TaskResult]:
+        """The last result of each task toft keeps for project `scope_id`, by task."""
+        columns = ", ".join(TaskResult.__dataclass_fields__)
+        found = self.query(
+            f"SELECT {columns} FROM project_results WHERE scope_id = ? ORDER BY task",
+            (scope_id,),
+            row=TaskResult,
+        )
+        return {r.task: r for r in found}
 
 
 @contextmanager

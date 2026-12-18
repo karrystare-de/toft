@@ -2,7 +2,9 @@
 Code. Storage writes its template and first commit (`scaffold`) and runs what it needs (its
 tasks, lint, format, test and git), each with a clean set of variables
 (`clean_variables`): no `TOFT_*`, toft not on the path, none of main's variables but the
-system variables uv and git need. Nothing in the project can reach toft.
+system variables uv and git need. A task gets the secrets the owner approved for it
+(`approved_secrets`, `secret_variables`), and nothing else from toft. Nothing in the project
+can reach toft.
 
 The boundary prevents mistakes, not hostile code: project code runs as the same OS user,
 unsandboxed. Every process toft starts in a project starts in `spawn`, from an argv list,
@@ -41,7 +43,7 @@ from toft.core.tenant import (
 from toft.dispatch import Outcome, Request
 from toft.storage import scopes, temp_folders, temp_problems, template, tree, uv
 from toft.storage.base import StorageHandler
-from toft.storage.catalog import ScopeRow, read_catalog
+from toft.storage.catalog import ScopeRow, StorageCatalog, TaskResult, now, read_catalog
 from toft.storage.configs import (
     ENV_ALLOW,
     ENV_NAME,
@@ -106,6 +108,10 @@ UV_TOML = "uv.toml"
 VENV = uv.VENV
 TOOLS_FOLDER = "bin"  # in a project's temp: the uv and git toft found, when PATH lost them
 DRY_RUN = "dry-run"  # in a project's temp: a dry run's copies of pyproject.toml and uv.lock
+SECRET_ENV = "vault.secret_env"  # the vault's child-only answer: a project's secret variables
+SECRET_SUFFIX = "_SECRET"  # `<PREFIX>_SECRET` holds a profile's secret; its settings, the rest
+KEPT_TASKS = ("lint", "test")  # whose last result `storage.project_status` shows
+APPROVE = "toft storage approve_secrets {scope}"
 
 
 # -- the tools -------------------------------------------------------------------------------
@@ -893,44 +899,100 @@ class ProjectHandler(StorageHandler):
         *,
         tail: deque[str] | None = None,
         stdout: IO[bytes] | None = None,
+        secrets: Sequence[str] = (),
     ) -> int:
         """Run `argv` in the project's folder `root` with exactly `env`: its output hides
-        the values of the index and proxy variables in `env`, and so do the call's log and
-        run history (each is marked secret)."""
-        hide = uv.network_secrets(env)
+        the values of the index and proxy variables in `env` and the `secrets` it was given,
+        and so do the call's log and run history (each is marked secret)."""
+        hide = (*uv.network_secrets(env), *secrets)
         for text in hide:
             self.context.mark_secret(text)
         return spawn(argv, cwd=root, env=env, hide=hide, tail=tail, stdout=stdout)
+
+    def approved_secrets(self, row: ScopeRow, settings: Settings) -> dict[str, str]:
+        """What project `row` asks for under `[tool.toft.secrets]` (variable prefix -> vault
+        profile), when the owner approved it as it is now: SECRET_NOT_APPROVED, naming each
+        prefix that changed, otherwise. Its own `pyproject.toml` says what it asks for, so a
+        change there needs approving again. NOT_AVAILABLE in a session without the vault,
+        before anything starts."""
+        wanted = settings.secrets
+        if not wanted:
+            return {}
+        with read_catalog(self.tenant) as cat:
+            approved = {} if cat is None else cat.approvals(row.id)
+        changed = sorted(name for name, profile in wanted.items() if approved.get(name) != profile)
+        if changed:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "SECRET_NOT_APPROVED",
+                f"{row.name} asks for secrets not approved as they are now: {', '.join(changed)}",
+                f"Check its [tool.toft.secrets], then approve them: "
+                f"{APPROVE.format(scope=row.name)}. To run it without them, remove "
+                f"[tool.toft.secrets] from its {PYPROJECT}.",
+            )
+        if SECRET_ENV not in {op.name for op in self.context.dispatcher.operations()}:
+            raise HandlerError(
+                ErrorCategory.UNSUPPORTED,
+                "NOT_AVAILABLE",
+                "the project's secrets need the vault, which this session has not registered",
+                "Run it from the toft command or a toft session, which have the vault; or "
+                f"remove [tool.toft.secrets] from the project's {PYPROJECT} to run it without "
+                "them.",
+            )
+        return dict(wanted)
+
+    def secret_variables(self, wanted: Mapping[str, str]) -> dict[str, str]:
+        """The variables of the approved secrets `wanted` (prefix -> profile), from the vault
+        (`vault.secret_env`, which only a module may ask): `<PREFIX>_<SETTING>` and
+        `<PREFIX>_SECRET`."""
+        if not wanted:
+            return {}
+        got = self.context.dispatch(SECRET_ENV, names=dict(wanted)).value
+        return checked_secret_variables(got or {}, wanted)
+
+    def keep_result(self, row: ScopeRow, task: str, request: Request, code: int) -> None:
+        """Keep how task `task` ended, when status shows it (`KEPT_TASKS`)."""
+        if task not in KEPT_TASKS:
+            return
+        result = TaskResult(task, request.run_id, request.operation, code, now())
+        with StorageCatalog.for_tenant(self.tenant) as cat, cat.transaction():
+            cat.task_ran(row.id, result)
+
+    def ready_task(
+        self, row: ScopeRow, task: str | None
+    ) -> tuple[str, uv.Project, dict[str, str], tuple[str, ...]]:
+        """What a run of project task `task` needs, once its venv is synced (`uv.sync`): its
+        command, the project, the run's variables (the clean ones, the project's own, then
+        its approved secrets) and the secrets its output hides. Refused before anything
+        starts: TASK_REQUIRED, TASK_NOT_FOUND, SECRET_NOT_APPROVED."""
+        self.refuse_changes()
+        settings = self.settings(row)
+        command = _task_command(row.name, task, settings.tasks)
+        wanted = self.approved_secrets(row, settings)
+        project = self.prepare(row, scopes.checked_folder(self.tenant, row.name))
+        uv.sync(self, project)
+        secrets = self.secret_variables(wanted)
+        env = {**project.env, **settings.env, **secrets}
+        return command, project, env, hidden_secrets(secrets, wanted)
 
     def run_task(
         self,
         row: ScopeRow,
         task: str | None,
         args: Sequence[str],
+        request: Request,
         extra: Mapping[str, Any] | None = None,
     ) -> Outcome:
         """Run project task `task` with `args` after its own words, in the project's folder
-        and venv, with the clean variables and the project's own: first toft's own sync
-        (`uv.sync`), then `uv run --no-sync`. Its report (with `extra`), or SYNC_FAILED, or
-        TASK_FAILED."""
-        self.refuse_changes()
-        settings = self.settings(row)
-        command = _task_command(row.name, task, settings.tasks)
-        if settings.secrets:
-            raise HandlerError(
-                ErrorCategory.PERMISSION,
-                "SECRET_NOT_APPROVED",
-                f"{row.name} asks for secrets ({', '.join(sorted(settings.secrets))}), and "
-                "none is approved",
-                f"Approve them: toft storage approve_secrets {row.name} (coming with the "
-                "project lifecycle operations). To run it without them, remove "
-                f"[tool.toft.secrets] from its {PYPROJECT}.",
-            )
-        project = self.prepare(row, scopes.checked_folder(self.tenant, row.name))
-        uv.sync(self, project)
-        env = {**project.env, **settings.env}
+        and venv, with the clean variables, the project's own and its approved secrets: first
+        toft's own sync (`uv.sync`), then `uv run --no-sync`. Its report (with `extra`), or
+        SYNC_FAILED, or TASK_FAILED. How lint and test ended is kept for status."""
+        command, project, env, secrets = self.ready_task(row, task)
+        assert task is not None  # ready_task refused a missing one
         argv = [project.uv, "run", "--no-sync", "--project", str(project.root), "--"]
-        code = self.spawn_in(project.root, [*argv, *split_command(command), *args], env)
+        words = [*argv, *split_command(command), *args]
+        code = self.spawn_in(project.root, words, env, secrets=secrets)
+        self.keep_result(row, task, request, code)
         if code != 0:
             raise HandlerError(
                 ErrorCategory.EXTERNAL,
@@ -971,8 +1033,33 @@ def _task_command(scope: str, task: str | None, tasks: Mapping[str, str]) -> str
         f"{scope} has no task {task!r}",
         (f"Did you mean `{near[0]}`? " if near else "")
         + f"Its tasks: {names}. To add it, put this line under [tool.toft.tasks] in its "
-        f"{PYPROJECT}: {line}",
+        f"{PYPROJECT}: {line}. A project made before the template had it gets the default "
+        f"tasks with toft storage project_update {scope}.",
     )
+
+
+def checked_secret_variables(got: Mapping[str, Any], wanted: Mapping[str, str]) -> dict[str, str]:
+    """The vault's answer (`got`) as a run's variables: only text under the prefixes the
+    project asks for (`<PREFIX>_...`) reaches it. Anything else is SECRET_ENV_INVALID, which
+    names no value."""
+    starts = tuple(f"{prefix.upper()}_" for prefix in wanted)
+    kept = {k: v for k, v in got.items() if isinstance(v, str) and k.upper().startswith(starts)}
+    if len(kept) != len(got):
+        raise HandlerError(
+            ErrorCategory.INTERNAL,
+            "SECRET_ENV_INVALID",
+            "the vault gave variables outside the prefixes the project asks for",
+            "This is a bug in the vault module: report it, with toft runs log @last-run.",
+        )
+    return kept
+
+
+def hidden_secrets(variables: Mapping[str, str], wanted: Mapping[str, str]) -> tuple[str, ...]:
+    """The secrets among a run's secret variables (`<PREFIX>_SECRET`), which its output hides:
+    a profile's settings (a host, a port) are no secret, and hiding them would hide each
+    `1521` a test prints."""
+    names = {f"{prefix.upper()}{SECRET_SUFFIX}" for prefix in wanted}
+    return tuple(value for name, value in variables.items() if name.upper() in names and value)
 
 
 class Run(ProjectHandler):
@@ -984,7 +1071,7 @@ class Run(ProjectHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: RunParams = request.params
-        return self.run_task(self.project(p.scope), p.task, p.args)
+        return self.run_task(self.project(p.scope), p.task, p.args, request)
 
 
 class Lint(ProjectHandler):
@@ -997,7 +1084,7 @@ class Lint(ProjectHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: ArgsParams = request.params
-        return self.run_task(self.project(p.scope), "lint", p.args)
+        return self.run_task(self.project(p.scope), "lint", p.args, request)
 
 
 class Format(ProjectHandler):
@@ -1010,7 +1097,7 @@ class Format(ProjectHandler):
     def on_handle(self, request: Request) -> Outcome:
         p: FormatParams = request.params
         args = ("--check",) if p.check_ else ()
-        return self.run_task(self.project(p.scope), "format", args, {"check": p.check_})
+        return self.run_task(self.project(p.scope), "format", args, request, {"check": p.check_})
 
 
 class Test(ProjectHandler):
@@ -1024,7 +1111,7 @@ class Test(ProjectHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: ArgsParams = request.params
-        return self.run_task(self.project(p.scope), "test", p.args)
+        return self.run_task(self.project(p.scope), "test", p.args, request)
 
 
 class Git(ProjectHandler):
