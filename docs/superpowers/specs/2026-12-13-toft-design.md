@@ -1267,6 +1267,9 @@ after it.
 - **The boundary prevents mistakes, not hostile code.** Project code runs as the same OS user,
   with a clean environment: no `TOFT_*`, toft not on its path, and only its approved secrets
   in a run toft started. It is not sandboxed.
+- **A run's temp folder lies under `TOFT_HOME`** (`temp/projects/<scope id>`, its `TEMP`), so
+  a task can find toft's catalogs from it: kept, as the boundary stops mistakes, not a search
+  *(ticket 39 review)*.
 - **The project is given no pointer to toft.** No file git keeps names a path of the
   machine: VS Code's buttons call `toft` by name from the owner's own PATH, and name the
   tenant or `TOFT_HOME` only when toft would not take them by default, in a git-ignored

@@ -84,7 +84,8 @@ class ApproveSecrets(ProjectHandler):
 
     By variable prefix and vault profile: from then on its tasks, tests and debug runs get
     them, until its pyproject.toml asks for others. A terminal shows them and asks; elsewhere
-    pass --confirm."""
+    pass --confirm. A profile this session can't use (missing, or for another environment) is
+    a warning."""
 
     name = "storage.approve_secrets"
     params_cls = ApproveParams
@@ -110,7 +111,8 @@ class ApproveSecrets(ProjectHandler):
             "added": _pairs(dict(wanted), added),
             "removed": _pairs(before, removed),
         }
-        return Outcome(report=report)
+        # approved all the same: the profile may be added, or the run made in its environment
+        return Outcome(report=report, warnings=tuple(self.profile_issues(wanted)))
 
     def confirmed(self, scope: str, wanted: Mapping[str, str]) -> None:
         """Show what the project asks for and ask the person at the terminal: CONFIRM_REQUIRED

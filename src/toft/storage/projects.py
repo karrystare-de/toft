@@ -112,6 +112,7 @@ VENV = uv.VENV
 TOOLS_FOLDER = "bin"  # in a project's temp: the uv and git toft found, when PATH lost them
 DRY_RUN = "dry-run"  # in a project's temp: a dry run's copies of pyproject.toml and uv.lock
 SECRET_ENV = "vault.secret_env"  # the vault's child-only answer: a project's secret variables
+RESOLVE = "vault.resolve"  # a profile, never its secret: whether this session may use it
 SECRET_SUFFIX = "_SECRET"  # `<PREFIX>_SECRET` holds a profile's secret; its settings, the rest
 KEPT_TASKS = ("lint", "test")  # whose last result `storage.project_status` shows
 APPROVE = "toft storage approve_secrets {scope}"
@@ -1026,8 +1027,7 @@ class ProjectHandler(StorageHandler):
                 f"{APPROVE.format(scope=row.name)}. To run it without them, remove "
                 f"[tool.toft.secrets] from its {PYPROJECT}.",
             )
-        specs = self.context.dispatcher.modules()
-        if SECRET_ENV not in {h.name for spec in specs for h in spec.handlers}:
+        if not self.has_vault():
             raise HandlerError(
                 ErrorCategory.UNSUPPORTED,
                 "NOT_AVAILABLE",
@@ -1037,6 +1037,29 @@ class ProjectHandler(StorageHandler):
                 "them.",
             )
         return dict(wanted)
+
+    def has_vault(self) -> bool:
+        specs = self.context.dispatcher.modules()
+        return SECRET_ENV in {h.name for spec in specs for h in spec.handlers}
+
+    def profile_issues(self, wanted: Mapping[str, str]) -> list[Issue]:
+        """What is wrong with the vault profiles `wanted` (prefix -> profile) for this
+        session: one that does not exist, is archived, or is for another environment."""
+        if not wanted:
+            return []
+        if not self.has_vault():
+            return [
+                Issue(
+                    "PROFILES_NOT_CHECKED",
+                    "this session has no vault, so the profiles were not checked",
+                    "Check them where the vault is: toft vault show PROFILE.",
+                )
+            ]
+        issues = []
+        for prefix, profile in sorted(wanted.items()):
+            for e in self.context.dispatch(RESOLVE, check=False, name=profile).errors:
+                issues.append(Issue(e.code, f"{prefix}'s profile: {e.message}", e.hint, e.category))
+        return issues
 
     def secret_variables(self, wanted: Mapping[str, str]) -> dict[str, str]:
         """The variables of the approved secrets `wanted` (prefix -> profile), from the vault
@@ -1057,14 +1080,17 @@ class ProjectHandler(StorageHandler):
 
     def ready_task(self, row: ScopeRow, task: str | None) -> ReadyTask:
         """What a run of project task `task` needs, once its venv is synced (`uv.sync`).
-        Refused before anything starts: TASK_REQUIRED, TASK_NOT_FOUND, SECRET_NOT_APPROVED."""
+        Refused before anything starts: TASK_REQUIRED, TASK_NOT_FOUND, SECRET_NOT_APPROVED,
+        and the vault's refusal of a profile (PROFILE_NOT_FOUND, PROFILE_WRONG_ENVIRONMENT)."""
         self.refuse_changes()
         settings = self.settings(row)
         command = _task_command(row.name, task, settings.tasks)
         wanted = self.approved_secrets(row, settings)
+        # the profiles first: one that is gone, or for another environment, refuses the run
+        # before a sync
+        secrets = self.secret_variables(wanted)
         project = self.prepare(row, scopes.checked_folder(self.tenant, row.name))
         uv.sync(self, project)
-        secrets = self.secret_variables(wanted)
         env = {**project.env, **settings.env, **secrets}
         return ReadyTask(command, project, env, hidden_secrets(secrets, wanted))
 

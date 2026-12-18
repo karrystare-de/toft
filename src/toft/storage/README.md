@@ -679,7 +679,8 @@ that points to a repository elsewhere is not checked beyond its config.
 Every run toft starts in a project gets only main's system variables (`PATH`, `HOME`, the
 locale, proxies and the like), with toft's venv and any folder holding a `toft` command taken
 off `PATH`, `UV_NO_CONFIG=1`, and `TEMP`, `TMP` and `TMPDIR` in the tenant's
-`temp/projects/<scope id>/`; then the project's `[tool.toft.env]`. A folder left off `PATH`
+`temp/projects/<scope id>/`; then, for its tasks (`run`, `lint`, `format`, `test` and
+`debug`, not `command`, git or uv), the project's `[tool.toft.env]`. A folder left off `PATH`
 takes its other programs with it: when it held the uv or git toft found (with toft installed
 as a uv tool, `~/.local/bin` holds both toft and uv), the run gets them through
 `temp/projects/<scope id>/bin/` (a link where the system allows one, a copy otherwise), and
@@ -867,7 +868,9 @@ unchanged asks nothing. The project's own code can edit its `pyproject.toml`, so
 table needs approving again: until then its tasks are `SECRET_NOT_APPROVED`, naming each
 prefix that changed. **Anything able to run toft in main can approve secrets**: a script, a
 notebook or a coding agent running as you included. toft keeps the approvals in the storage
-catalog, by the project's id.
+catalog, by the project's id. A profile this session can't use (`PROFILE_NOT_FOUND`, with
+the closest name, `PROFILE_ARCHIVED`, or `PROFILE_WRONG_ENVIRONMENT`) is approved all the
+same, with a warning saying so; a task then refuses it before its sync, with the same code.
 
 A task (`run`, `lint`, `format`, `test`) and a debug run then get the approved secrets as
 variables of that run alone, from the vault: `<PREFIX>_<SETTING>` for each of the profile's

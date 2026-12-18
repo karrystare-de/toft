@@ -198,6 +198,39 @@ def test_approving_what_is_approved_already_asks_nothing(s, monkeypatch):
 # -- the run gets them -----------------------------------------------------------------------------
 
 
+def test_approving_a_profile_that_does_not_exist_warns_and_still_approves(s, project):
+    edit_pyproject(project, 'API = "erp"', 'API = "erpp"')
+    result = s.dispatch("storage.approve_secrets", scope="s", confirm=True)
+    assert result.ok and result.report["approved"] == {"API": "erpp"}
+    (warning,) = result.warnings
+    assert warning.code == "PROFILE_NOT_FOUND" and "erpp" in warning.message
+    assert "API" in warning.message and "erp" in warning.hint  # did you mean
+
+
+def test_approving_a_profile_of_another_environment_warns(s, project):
+    add_profile(s, "erp-prod", "echo", secret="x", environment="prod")
+    edit_pyproject(project, 'API = "erp"', 'API = "erp-prod"')
+    result = s.dispatch("storage.approve_secrets", scope="s", confirm=True)
+    assert result.ok
+    (warning,) = result.warnings
+    assert warning.code == "PROFILE_WRONG_ENVIRONMENT" and "prod" in warning.message
+
+
+def test_approving_profiles_that_serve_warns_nothing(s):
+    assert (
+        approve(s) and not s.dispatch("storage.approve_secrets", scope="s", confirm=True).warnings
+    )
+
+
+@pytest.mark.parametrize("op", ["storage.test", "storage.run"])
+def test_a_run_checks_its_profiles_before_it_syncs(s, project, spawned, op):
+    edit_pyproject(project, 'API = "erp"', 'API = "erpp"')
+    approve(s)
+    params = {"task": "probe"} if op == "storage.run" else {}
+    err(s.dispatch(op, scope="s", **params), "PROFILE_NOT_FOUND")
+    assert not spawned.calls  # no sync came first
+
+
 def test_an_approved_task_gets_exactly_its_secrets(s, project, uv, spawned):
     approve(s)
     result = s.dispatch("storage.run", scope="s", task="probe")

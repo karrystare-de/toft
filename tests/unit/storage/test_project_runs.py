@@ -888,3 +888,12 @@ def test_a_run_makes_nothing_through_a_link_on_the_way_to_the_project_temp(
     e = err(d.dispatch("storage.test", scope="p"), "PATH_OUTSIDE_SCOPE")
     assert f"Remove the link (or junction) at {at}" in e.hint and str(outside) not in e.hint
     assert os.listdir(outside) == [] and spawned.calls == []
+
+
+def test_the_env_table_s_help_says_which_runs_get_it():
+    from toft.storage.configs import ProjectConfig
+
+    help_text = ProjectConfig.__dataclass_fields__["env"].metadata["help"]
+    for op in ("run", "lint", "format", "test", "debug"):
+        assert op in help_text
+    assert "not command, git or uv" in help_text and "every run" not in help_text
