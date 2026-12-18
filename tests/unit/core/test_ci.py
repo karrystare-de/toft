@@ -145,17 +145,18 @@ def test_the_windows_check_reads_the_parts_result(result, tmp_path):
 
 
 def _bash() -> str:
-    """The bash CI runs steps with (Git Bash on Windows, never WSL's launcher)."""
-    if sys.platform == "win32":
-        git = shutil.which("git")
-        assert git, "git is needed"
-        for candidate in (Path(git).parents[1] / "bin" / "bash.exe", Path(git).parent / "bash.exe"):
-            if candidate.is_file():
-                return str(candidate)
-        pytest.skip("Git Bash not found next to git")
-    found = shutil.which("bash")
-    assert found
-    return found
+    """The bash CI runs steps with: on Windows Git Bash, `<Git>/bin/bash.exe` above git (in
+    `cmd/`, `bin/` or `mingw64/bin/`), never the WSL launcher PATH may find first."""
+    if sys.platform != "win32":
+        found = shutil.which("bash")
+        assert found, "bash is needed"
+        return found
+    git = shutil.which("git")
+    assert git, "git is needed"
+    found = [p / "bin" / "bash.exe" for p in Path(git).parents]
+    found = [bash for bash in found if bash.is_file()]
+    assert found, f"no Git Bash above {git}"
+    return str(found[0])
 
 
 def test_windows_runs_every_part_with_the_test_jobs_steps():
