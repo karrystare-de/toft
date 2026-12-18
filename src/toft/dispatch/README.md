@@ -13,7 +13,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `runlog.py` | `RunLog` and how a call's log is caught: what it writes to `sys.stderr`, redacted, its end kept. |
 | `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations. |
 | `planner.py` | The `Planner` and its `Plan`: what main works out before a runtime call runs, and the `Ticket` it builds. |
-| `connectors.py` | `platform_owners`: which plugin owns a profile's platform. |
+| `connectors.py` | `platform_owners`: which plugin owns a profile's platform; `connector_schema_handler(module)`, the `<module>.connector_schema` operation every module with `connector_configs` lists, which checks a platform's connector values for the vault; and the register check that every `ConnectorConfig` field has a default (`CONNECTOR_FIELD_WITHOUT_DEFAULT`). |
 | `wire.py` | `to_json` and `fields_to_json`: params and reports as the JSON values that cross to a runtime (sets sorted, paths as text, an outside path as the text it was given, configs as their fields); the rest is refused with the contracts' own `refuse_not_json`. `fields_from_json` gives them back in the shapes a params or config class declares. |
 | `grants.py` | `CallRules`, what a Dispatcher asks of the place it runs in: `IN_MAIN` in main, or `Grants`, what one ticket allows inside a runtime (a child, an answer, a deferred write), each deferred grant once. |
 | `_ticketrun.py` | `TicketRun` (private: the worker's and `toft.testing`'s only): one ticket run as a runtime runs it, its main-side operations replaced by stand-ins (`StandIn`); `BufferedRunStore` keeps the runtime's child runs for main. |
@@ -118,7 +118,7 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`:
 | `connector_configs` | Platform to `ConnectorConfig` class; the plugin that holds a platform owns its feature. |
 | `run_store` | Set by the module that keeps run history (`runs`): its tenant and its config to its `RunStore`. |
 | `executor` | Set by the one module that runs runtime operations (`runtimes`): its context to the `Executor`. |
-| `names` | `complete` type to `NameSource(operation, key, field="name", where={}, given=())`: the operation whose report lists that type's names under `key` (each record's `field`, only those matching `where`). It runs with no params, or with the values of its `given` fields already typed for the command being completed (a project's tasks: `given=("scope",)`); with one of them not typed yet there are no names. The CLI's completion and prompts dispatch it. |
+| `names` | `complete` type to `NameSource(operation, key, field="name", where={}, given=(), params={})`: the operation whose report lists that type's names under `key` (each record's `field`, only those matching `where`). It runs with its fixed `params` (profiles: `artifacts.find` with `type="profile"`), plus the values of its `given` fields already typed for the command being completed (a project's tasks: `given=("scope",)`); with one of them not typed yet there are no names. The CLI's completion and prompts dispatch it. |
 | `shortcuts` | Shortcut word (`@last`, `@last-run`: `SHORTCUT_WORDS`) to `Shortcut(types, find)`: in a field whose `complete` type is in `types`, the word stands for `find(dispatch, complete)`, which dispatches at the level of the call it serves. The module that keeps what the word names fills it (artifacts `@last`, runs `@last-run`). |
 
 ### A module's doctor

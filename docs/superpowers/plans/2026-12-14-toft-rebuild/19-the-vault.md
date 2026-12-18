@@ -11,7 +11,7 @@ export.
 **Blocked by:** 10 Scopes and scoped paths, 13 Artifacts, 18 Grants, stand-ins, effects and the
 inline executor
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Vault and connectors (module `vault`, main)", "Settled when it was built (Task
 17a)", "Settled when it was built (Task 17b)"
@@ -22,52 +22,52 @@ inline executor
 
 ## Acceptance criteria
 
-- [ ] `toft vault add NAME --platform P [--settings KEY=VALUE ...] [--connector KEY=VALUE ...]
+- [x] `toft vault add NAME --platform P [--settings KEY=VALUE ...] [--connector KEY=VALUE ...]
       [--tag prod] [--classification LEVEL]` adds a profile: a vault catalog row, a `profile`
       artifact, and its secret in the keyring under service `toft/<tenant>` and the profile's
       id. In a terminal the secret is asked for hidden (Enter: no secret, and the note says
       `toft vault edit NAME --secret -`). If keeping the secret or registering the artifact
       fails, no row, secret or artifact is left.
-- [ ] A setting name is letters, digits and `_` with one text, number or true/false; a key that
+- [x] A setting name is letters, digits and `_` with one text, number or true/false; a key that
       names a secret is `SECRET_IN_SETTINGS` (naming the key, never the value), and two names
       differing only in case are `SETTING_NAME_CLASH`. Names are unique among active profiles;
       an archived profile's name can be added again as a new profile with a new id.
-- [ ] `vault.add` and `vault.edit` validate connector values by child-dispatching
+- [x] `vault.add` and `vault.edit` validate connector values by child-dispatching
       `<module>.connector_schema(platform, values)` to the platform's owners, found in the
       registered specs: a bad value is `INVALID_CONFIG` with the close name, an unowned
       platform `PROFILE_PLATFORM_UNOWNED` with the close name and the platforms there are.
       Registering a `ConnectorConfig` field without a default is
       `CONNECTOR_FIELD_WITHOUT_DEFAULT`. The `echo` plugin owns platform `echo` for tests.
-- [ ] `edit` keeps what is not given, merges `settings` and `connector` (`KEY=null` removes a
+- [x] `edit` keeps what is not given, merges `settings` and `connector` (`KEY=null` removes a
       key), untags with `--tag ''`, never lowers the classification through a new tag, and puts
       the old secret back if the row update fails. `show` and `list` (`--tag`) never show a
       secret. `archive` archives the artifact and deletes the keyring entry (a refused delete is
       a `SECRET_NOT_DELETED` warning, never a lost archive).
-- [ ] In a session with environment E a profile tagged E or untagged resolves; with no
+- [x] In a session with environment E a profile tagged E or untagged resolves; with no
       environment only untagged ones do; any other is `PROFILE_WRONG_ENVIRONMENT` with the hint
       `--environment <tag>`. `VaultConfig.classification_by_environment` defaults to
       `{prod: confidential, uat: internal, dev: internal}`, and other tags rate `internal`.
-- [ ] `vault.resolve` answers `{platform, settings, connector, classification, environment}`;
+- [x] `vault.resolve` answers `{platform, settings, connector, classification, environment}`;
       `vault.secret` answers `{secret}` (`None` when there never was one, `SECRET_UNAVAILABLE`
       with the edit hint when the entry is gone); `vault.secret_env(names)` reports variable
       names only, with `<PREFIX>_<SETTING>` and `<PREFIX>_SECRET` as its value, and a clash is
       `SECRET_ENV_CLASH`. All three are hidden, child-only (`CHILD_ONLY` at the top level) and
       keep no report key in run history.
-- [ ] Only the vault's keyring engine imports `keyring`, lazily; any keyring failure is
+- [x] Only the vault's keyring engine imports `keyring`, lazily; any keyring failure is
       `KEYRING_UNAVAILABLE` naming its type only. On Windows' backend a secret over 2,560 bytes
       as UTF-16 is `SECRET_TOO_LONG`; a secret that is not text is `SECRET_NOT_TEXT`. Tests
       give a `MemorySecrets` store through `VaultConfig.secret_store`, and the root
       `conftest.py` sets `PYTHON_KEYRING_BACKEND` to keyring's fail backend.
-- [ ] `toft vault test NAME` child-dispatches the first owner's `<module>.probe(profile=NAME)`
+- [x] `toft vault test NAME` child-dispatches the first owner's `<module>.probe(profile=NAME)`
       as a runtime operation and reports `{name, platform, ok, ...}`; an owner without a probe
       is `PROBE_MISSING`; `echo.probe` reports `has_secret`, never the secret.
-- [ ] `toft vault export --path FILE` asks for the passphrase twice and writes the encrypted
+- [x] `toft vault export --path FILE` asks for the passphrase twice and writes the encrypted
       envelope (scrypt, AES-256-GCM, the header as associated data) at mode 0600 by staging and
       `os.replace`. An existing file is `FILE_EXISTS`, a path in a git worktree
       `PATH_IN_SOURCE_TREE` and a missing folder `FOLDER_NOT_FOUND`, each before any secret is
       read; no path at the top level is `EXPORT_PATH_REQUIRED`; a profile whose secret is gone
       goes out with `needs_secret` and a `NEEDS_SECRET` warning.
-- [ ] `toft vault import --path FILE` refuses a wrong passphrase or a changed byte with
+- [x] `toft vault import --path FILE` refuses a wrong passphrase or a changed byte with
       `EXPORT_NOT_DECRYPTED`, an unknown version or a header asking for too much memory with
       `EXPORT_UNSUPPORTED`, and a non-export or a file over 10 MiB with `EXPORT_INVALID`. Every
       entry is validated with `add`'s rules before any is written. A name in use without
@@ -75,12 +75,12 @@ inline executor
       and `replace` work; `--dry-run` reports added, renamed, replaced, skipped, refused,
       needs_secret and conflicts and writes nothing. An export imported into another tenant
       gives the same profiles and secrets.
-- [ ] `vault.doctor` reports `SECRET_STORE_UNUSABLE` (only when an active profile has a
+- [x] `vault.doctor` reports `SECRET_STORE_UNUSABLE` (only when an active profile has a
       secret), `SECRET_UNAVAILABLE`, `PROFILE_PLATFORM_UNOWNED`, `PROFILE_CONNECTOR_INVALID`
       and `PROFILE_ARTIFACT_MISSING`, each with its fix, and `toft doctor` on a headless
       machine with no secrets exits 0. A marker secret taken through every vault operation
       appears in no output, error, run, log or file under `TOFT_HOME`.
-- [ ] Profile names complete from the artifacts and take `@last`; `--platform` completes from
+- [x] Profile names complete from the artifacts and take `@last`; `--platform` completes from
       the registered platforms; every command takes `--json`; the vault README explains
       profiles, environments, export and import; ticket 19 is `Status: done`, criteria ticked.
 

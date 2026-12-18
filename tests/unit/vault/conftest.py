@@ -42,8 +42,9 @@ class AskParams(Params):
 
 
 class Ask(Handler):
-    """Child-dispatch an operation and give back its report and value (a caller for the
-    child-only answers, as the planner and storage are)."""
+    """Child-dispatch an operation with this call's value, and give back its report and value
+    (a caller for the child-only answers, as the planner and storage are, and for export's
+    bytes, as backup is)."""
 
     name = "asker.call"
     module = "asker"
@@ -51,15 +52,15 @@ class Ask(Handler):
     safety_tier = "S1"
 
     def on_handle(self, request: Request) -> Outcome:
-        res = self.context.dispatch(request.params.op, **request.params.args)
+        res = self.context.dispatch(request.params.op, request.value, **request.params.args)
         return Outcome(report=dict(res.report), value=res.value)
 
 
 ASKER = ModuleSpec("asker", ModuleConfig, (Ask,))
 
 
-def ask(s: Session, op: str, **args: Any) -> ExecutionResult:
-    return s.dispatch("asker.call", op=op, args=args)
+def ask(s: Session, op: str, value: Any = None, **args: Any) -> ExecutionResult:
+    return s.dispatch("asker.call", value, op=op, args=args)
 
 
 def session(

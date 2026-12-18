@@ -240,7 +240,7 @@ class Import(VaultHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p = request.params
-        blob = _source(p.path, request.value)
+        blob = _source(p.path, request.value, request.caller)
         if p.passphrase is not None:
             _check_passphrase(p.passphrase)
         doc = portable.read(blob, p.passphrase)
@@ -393,10 +393,13 @@ class Import(VaultHandler):
             )
 
 
-def _source(path: OutsidePath | None, value: Any) -> bytes:
+def _source(path: OutsidePath | None, value: Any, caller: str | None) -> bytes:
     """The export to read: a file (refused unread when larger than an export can be) or a
-    module's bytes, given as the call's value. Exactly one."""
+    module's bytes, given as the call's value (backup's; a person names a file). Exactly
+    one."""
     if value is not None:
+        if caller is None:
+            raise _one_source("only a module passes an export's bytes")
         if path is not None:
             raise _one_source("give the file (path) or the export's bytes (a module's), not both")
         if not isinstance(value, bytes):
