@@ -9,7 +9,7 @@ serves them from the worker.
 
 **Blocked by:** 18 Grants, stand-ins, effects and the inline executor
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The fetch verbs work like a DB-API cursor", "Cursors (`fetch_many`)", "Shared
 params and planning (no copies)", "The Dispatcher"
