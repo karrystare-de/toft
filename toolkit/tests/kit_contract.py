@@ -61,12 +61,12 @@ def kit_problems(folder: Path, kind: Kind, *, toolkit_readme: str) -> list[str]:
         found.append(f"not listed in the {table} table of toolkit/README.md")
     found += lock_problems(folder)
     found += run_problems(script, kind)
+    found += interface_problems(script, folder / ".env")
     if kind is Kind.UTILITY:
         found += error_table_problems(script)
         found += tried_code_problems(script, folder / "tests")
         found += unlisted_code_problems(script)
         found += unknown_key_problems(script, folder / ".env")
-        found += interface_problems(script, folder / ".env")
     else:
         found += hint_problems(script, folder / ".env")
         found += shared_check_problems(folder / "tests")
@@ -407,9 +407,11 @@ def interface_problems(script: Path, env_file: Path) -> list[str]:
     """A kit that defines ``process`` has the importable interface: ``Config`` and ``Params``
     are frozen, kw_only dataclasses; each file marker is input, output or output_dir and sits
     on a Params field; .env holds exactly the keys run_standalone reads (each Config field,
-    and each Params field marked env, as <PREFIX>_<FIELD>); and a required Params field,
-    which a run can leave out, has MISSING_INPUT in ERRORS. ``process`` itself never
-    prints, prompts, reads the environment or the command line, or exits."""
+    and each Params field marked env, as <PREFIX>_<FIELD>; a tool's SHOW_INFO and
+    SHOW_PERMISSIONS are its own); and a required Params field, which a run can leave out,
+    has MISSING_INPUT in the error table (a utility's ERRORS, a tool's RULES).
+    ``process`` itself never prints, prompts, reads ``os.environ`` or the command line, or
+    exits."""
     module = load_path(f"kit_contract_{script.stem}", script)
     if not callable(getattr(module, "process", None)):
         return []
@@ -447,9 +449,10 @@ def interface_problems(script: Path, env_file: Path) -> list[str]:
     found += [
         f".env has {key}, which no Config field or Params field marked env reads"
         for key in keys
-        if key not in read
+        if key not in read and key not in TOOL_SWITCHES
     ]
     listed = {row[0] for row in getattr(module, "ERRORS", ())}
+    listed |= {row.code for row in error_rows(module)}
     found += [
         f"Params field {item.name} is required, so ERRORS lists MISSING_INPUT"
         for item in params
