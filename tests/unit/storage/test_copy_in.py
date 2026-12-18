@@ -160,6 +160,29 @@ def test_scope_path_copies_from_another_scope_at_its_level(d, work, files):
     err(copy(d, "secret:../work"), "PATH_OUTSIDE_SCOPE")
 
 
+def test_scope_path_is_read_in_its_scope_whatever_the_working_folder(
+    d, work, files, home, monkeypatch
+):
+    """SCOPE:PATH is recognised before the field is bound as an outside path, so a working
+    folder inside TOFT_HOME (a scope's own folder, say) changes nothing."""
+    ok(d.dispatch("storage.create", scope="sec"))
+    (files / "sec/secret.txt").write_bytes(b"s")
+    for where in (work, home):
+        monkeypatch.chdir(where)
+        ok(copy(d, "sec:secret.txt", path=f"from-{where.name}.txt"))
+    assert (work / "from-work.txt").read_bytes() == (work / "from-toft_home.txt").read_bytes()
+    err(copy(d, "work"), "INSIDE_TOFT_HOME")  # a relative outside path is still checked
+
+
+def test_a_mistyped_scope_says_which_one_was_meant(d, work, files):
+    ok(d.dispatch("storage.create", scope="raw"))
+    (files / "raw/2026").mkdir()
+    (files / "raw/2026/a.csv").write_bytes(b"a")
+    e = err(copy(d, "rwa:2026/a.csv"), "SCOPE_NOT_FOUND")
+    assert "Did you mean `raw`?" in e.hint
+    assert os.listdir(work) == []
+
+
 def test_scope_path_reads_lakes_and_module_scopes(d, work, files):
     ok(d.dispatch("storage.create", scope="erp", kind="lake"))
     ok(d.dispatch("dataset.write", scope="erp", relative="orders/part-0.parquet"))

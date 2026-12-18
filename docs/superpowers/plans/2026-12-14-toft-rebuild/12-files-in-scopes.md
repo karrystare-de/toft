@@ -112,6 +112,7 @@ Doctor
 - 2026-12-18, from building this ticket: `write_files` is not built here (ticket 36 adds it);
   it must refuse a runtime or the store as `write_file` does, through
   `writing.refuse_writing` and `scopes.scoped(..., writable=True)`. A `SCOPE:PATH` source is
-  bound as an `OutsidePath` first, so from a working folder inside `TOFT_HOME` it is
-  `INSIDE_TOFT_HOME`; `copy_in` stages in a temp scope of the session (made for storage), so
+  recognised before the field is bound (`Outside(scope_paths=True)`, `scope_path` in
+  `core.scoped_paths`), so it reads the same from any working folder, inside `TOFT_HOME`
+  too; `copy_in` stages in a temp scope of the session (made for storage), so
   `temp/` and `files/` must be on one disk (`MOVE_ACROSS_DEVICES` otherwise).

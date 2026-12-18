@@ -17,7 +17,6 @@ import contextlib
 import errno
 import hashlib
 import os
-import re
 import stat
 import sys
 from collections.abc import Iterator
@@ -30,7 +29,7 @@ from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.paths import held_open
-from toft.core.scoped_paths import Outside, OutsidePath, ScopedPath, unservable
+from toft.core.scoped_paths import Outside, OutsidePath, ScopedPath, scope_path, unservable
 from toft.core.sizes import Progress, human_size
 from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext, Outcome, Request
@@ -69,8 +68,6 @@ from toft.storage.writing import (
 type Guarded = OutsidePath | ScopedPath
 Mode = Literal["copy", "move"]
 
-SCOPE_SOURCE = re.compile(r"^([a-z0-9][a-z0-9_./-]*):(.*)$", re.DOTALL)
-DRIVE = re.compile(r"^[A-Za-z]:[\\/]")  # C:\x is a path, never scope c
 MOVE_BUSY_HINT = (
     "Close the program using it, or copy instead (the default mode): toft storage copy-in "
     "SCOPE SOURCE."
@@ -85,7 +82,7 @@ class CopyInParams(Params):
             "help": "An outside file or folder, or SCOPE:PATH for one in a scope "
             "(e.g. raw:2026/a.csv).",
             "positional": True,
-            "outside": Outside(folder=True, write=True),
+            "outside": Outside(folder=True, write=True, scope_paths=True),
         }
     )
     path: str | None = field(
@@ -137,19 +134,19 @@ class Source:
 
 
 def source_of(cat: StorageCatalog | None, tenant: TenantContext, given: OutsidePath) -> Source:
-    """The source: `SCOPE:PATH` when SCOPE is a scope (read in any scope, at its level), else
-    the outside path the Dispatcher checked (`internal`). FILE_NOT_FOUND when nothing is
-    there, NOT_A_FILE for a pipe or a device."""
+    """The source: `SCOPE:PATH` (`scope_path`, which the Dispatcher leaves unbound) read in
+    any scope, at its level (SCOPE_NOT_FOUND, with the closest name, for a scope there is
+    not), else the outside path the Dispatcher checked (`internal`). FILE_NOT_FOUND when
+    nothing is there, NOT_A_FILE for a pipe or a device."""
     label = given.given
-    m = SCOPE_SOURCE.fullmatch(label)
+    found = scope_path(label)
     row = None
-    if m and cat is not None and not DRIVE.match(label):
-        row = cat.scope(m[1])
-    if row is not None:
+    if found is not None:
+        row = find_scope(cat, found[0])
         refuse_temp(row, "copying from")
-        root: Guarded = scoped(tenant, row, m[2], writable=False)
+        root: Guarded = scoped(tenant, row, found[1], writable=False)
         level = Classification(row.classification or Classification.INTERNAL)
-        name = m[2].replace("\\", "/").rstrip("/").rpartition("/")[2] or row.name.rpartition("/")[2]
+        name = root.name or row.name.rpartition("/")[2]
     else:
         root, level, name = given, Classification.INTERNAL, given.name
     try:

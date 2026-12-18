@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
+import re
 import stat
 import sys
 import unicodedata
@@ -397,11 +398,27 @@ class _Held:
 @dataclass(frozen=True)
 class Outside:
     """What an `OutsidePath` params field gives its handler: a file (the default), or a folder
-    and what is inside it (`folder`); to read (the default), or to write too (`write`). The
-    field declares it in its metadata: `field(metadata={"outside": Outside(folder=True)})`."""
+    and what is inside it (`folder`); to read (the default), or to write too (`write`). With
+    `scope_paths`, the field takes `SCOPE:PATH` too (`scope_path`): the Dispatcher leaves one
+    unbound, whatever the working folder, for the handler to read in the scope. The field
+    declares it in its metadata: `field(metadata={"outside": Outside(folder=True)})`."""
 
     folder: bool = False
     write: bool = False
+    scope_paths: bool = False
+
+
+# SCOPE:PATH: a scope name (lower case), a colon, the path in it. `C:\x` and `C:/x` name a
+# drive, never scope `c`; `./x:y` is the outside file `x:y`.
+_SCOPE_PATH = re.compile(r"^([a-z0-9][a-z0-9_./-]*):(.*)$", re.DOTALL)
+_DRIVE_PATH = re.compile(r"^[A-Za-z]:[\\/]")
+
+
+def scope_path(given: str) -> tuple[str, str] | None:
+    """The scope and the path in it when `given` is `SCOPE:PATH` (`raw:2026/a.csv`), else
+    None: an outside path."""
+    found = None if _DRIVE_PATH.match(given) else _SCOPE_PATH.fullmatch(given)
+    return None if found is None else (found[1], found[2])
 
 
 class _Guarded:

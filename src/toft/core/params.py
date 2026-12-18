@@ -31,7 +31,7 @@ from toft.core.config import (
 )
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.redact import REDACTED, SECRET_NAME, is_secret_name
-from toft.core.scoped_paths import Outside, OutsidePath
+from toft.core.scoped_paths import Outside, OutsidePath, scope_path
 
 # CLI numbers are ASCII: int() and float() would also take `١`, `1_000` and spaces.
 _INT_TEXT = re.compile(r"[+-]?[0-9]+")
@@ -467,16 +467,22 @@ def bind_outside_paths[P: Params](params: P, home: Path, own: str) -> P:
     """`params` with each `OutsidePath` field (alone, in a union or in a list) bound to tenant
     `own` in `home`, reaching what the field declares (its `outside` metadata, an `Outside`: a
     file to read unless it says otherwise), and checked: OTHER_TENANT_PATH, INSIDE_TOFT_HOME
-    or HARD_LINKED_FILE, naming the field, never the path. The Dispatcher calls it before a
-    handler runs."""
+    or HARD_LINKED_FILE, naming the field, never the path. A field that takes `SCOPE:PATH`
+    (`Outside(scope_paths=True)`) keeps one unbound, for its handler to read in the scope:
+    a relative path is taken from the working folder, which may be inside TOFT_HOME. The
+    Dispatcher calls it before a handler runs."""
+
+    def bind(value: OutsidePath, label: str, use: Outside) -> OutsidePath:
+        if use.scope_paths and scope_path(value.given) is not None:
+            return value
+        return value.bound(home, own, label, use)
+
     changes: dict[str, Any] = {}
     for f in dataclasses.fields(params):
         value, use = getattr(params, f.name), f.metadata.get("outside", Outside())
         if isinstance(value, OutsidePath):
-            changes[f.name] = value.bound(home, own, f.name, use)
+            changes[f.name] = bind(value, f.name, use)
         elif isinstance(value, list | tuple) and any(isinstance(v, OutsidePath) for v in value):
-            bound = [
-                v.bound(home, own, f.name, use) if isinstance(v, OutsidePath) else v for v in value
-            ]
+            bound = [bind(v, f.name, use) if isinstance(v, OutsidePath) else v for v in value]
             changes[f.name] = type(value)(bound)
     return dataclasses.replace(params, **changes) if changes else params

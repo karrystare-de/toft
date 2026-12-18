@@ -565,6 +565,12 @@ makes or removes a file any other way.
   )
   ```
 
+  A field that also takes a scope's file as `SCOPE:PATH` (`storage.copy_in`'s `source`)
+  declares `Outside(scope_paths=True)`: the Dispatcher leaves a value of that shape
+  (`scope_path`: a scope name, a colon, a path; `C:\x` is a drive, `./x:y` an outside file)
+  unbound, whatever the working folder, and the handler reads it in the scope. Used as an
+  outside path, it is `OUTSIDE_PATH_UNBOUND`.
+
   It reaches exactly what was given: the file, or the folder and what is inside it. `parent`
   never climbs above it, `/` below a file and a link inside that leads out are
   `PATH_OUTSIDE_GIVEN`, and a write (or a removal) without `write=True` is `PATH_READ_ONLY`.

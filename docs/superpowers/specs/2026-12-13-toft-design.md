@@ -595,10 +595,12 @@ toft code a module or plugin may import.
     by params class (one module's other classes can't take one); the docs, schedule and db
     fields are added by the tickets that build them (51, 53, 59, 65, 70).
   - **An outside path reaches exactly what was given** *(settled in ticket 10's review)*.
-    Its field declares `Outside(folder=, write=)` in its metadata: a file to read by
-    default; a folder and what is inside it with `folder=True`; written (or removed) only
-    with `write=True`. `parent` never climbs above what was given, and a link that leads out
-    of it is `PATH_OUTSIDE_GIVEN`. One in another tenant's folder is `OTHER_TENANT_PATH`;
+    Its field declares `Outside(folder=, write=, scope_paths=)` in its metadata: a file to
+    read by default; a folder and what is inside it with `folder=True`; written (or removed)
+    only with `write=True`; with `scope_paths=True` it takes `SCOPE:PATH` too, which the
+    Dispatcher leaves unbound, whatever the working folder, for storage to read in the
+    scope (`storage.copy_in`'s source). `parent` never climbs above what was given, and a
+    link that leads out of it is `PATH_OUTSIDE_GIVEN`. One in another tenant's folder is `OTHER_TENANT_PATH`;
     one anywhere else in `TOFT_HOME`, personal's folder included (a session reads personal
     as `s.personal`), is `INSIDE_TOFT_HOME`. A hard-linked outside file is
     `HARD_LINKED_FILE` only on `TOFT_HOME`'s volume: a hard link can't cross volumes, and

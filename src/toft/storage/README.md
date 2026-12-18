@@ -165,8 +165,10 @@ toft storage copy-in work/q3 D:/drop/today --mode move            # take it out 
 
 The source is an `OutsidePath`: one inside `TOFT_HOME` is `INSIDE_TOFT_HOME`, one in another
 tenant's folder `OTHER_TENANT_PATH`. A scope's files are given as `SCOPE:PATH` and read in
-any scope, at that scope's level; like every relative path, it is checked against the working
-folder first, so run it from a folder outside `TOFT_HOME` (inside, it is `INSIDE_TOFT_HOME`).
+any scope, at that scope's level, whatever the working folder (inside `TOFT_HOME` too): a
+lower-case scope name, a colon, the path in it. A scope there is not is `SCOPE_NOT_FOUND`,
+with the closest name. `C:\drop` is a drive, never scope `c`; an outside file whose name
+holds a colon is given as `./x:y`.
 The copy streams each file and is a regular file in the scope: it never makes a
 link. In a copied folder, a link that leads to a file inside the folder is copied as that file,
 and every other link (a folder link, a junction, one that leads out) is left out and listed in
