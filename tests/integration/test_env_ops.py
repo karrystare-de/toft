@@ -31,6 +31,7 @@ from toft.core.params import Params
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, Outcome, Request
 from toft.storage import MODULE as STORAGE
+from toft.storage import wheels
 from toft.tenants import MODULE as TENANTS
 
 pytestmark = [
@@ -48,6 +49,10 @@ PROXY = f"http://alice:s3cret@{NOBODY}"
 INDEX = f"http://bob:t0ken@{NOBODY}/simple"
 NAMED_INDEX = f"other=http://carol:hunter2@{NOBODY}/simple"
 MARKERS = ("s3cret", "t0ken", "hunter2")
+
+
+def sha256_of(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def make_wheel(
@@ -259,8 +264,11 @@ def test_a_runtime_builds_offline_with_the_real_uv(d, runs, tmp_path, monkeypatc
     files = toft_home() / "tenants" / "acme" / "files"
     root, store = files / DEV, files / STORE
     (store / "wheels").mkdir()
+    recorded = {}  # as an earlier download left them: each wheel with its hash
     for name in ("pkga", "pkgc", "pkgd"):  # never pkgb: only another system needs it
-        shutil.copy2(index / f"{name}-1.0-py3-none-any.whl", store / "wheels")
+        wheel = Path(shutil.copy2(index / f"{name}-1.0-py3-none-any.whl", store / "wheels"))
+        recorded[wheel.name] = wheels.StoreWheel(sha256_of(wheel), wheel.stat().st_size)
+    (store / "store.toml").write_text(wheels.store_text(recorded), encoding="utf-8")
 
     got = passes(rt(d, "env_add", scope=DEV, features=["tiny"]))
     assert got["added"] == ["tiny"] and got["fetched"] == 0  # all in the store already
@@ -275,6 +283,19 @@ def test_a_runtime_builds_offline_with_the_real_uv(d, runs, tmp_path, monkeypatc
     status = passes(rt(d, "env_status", scope=DEV))
     assert status["built"] is True and status["stale"] == {}
     assert status["installed"]["pkgd"] == "1.0" and "toft-runtime-dev" not in status["installed"]
+    # uv found the wheels through the store's index, so its lock holds each hash it checks
+    lock = (root / "uv.lock").read_text(encoding="utf-8")
+    assert "index.html" in lock and lock.count('hash = "sha256:') >= 3
+
+    # a wheel changed in the store after it was checked (same size) is never installed
+    pkgc = store / "wheels" / "pkgc-1.0-py3-none-any.whl"
+    good = pkgc.read_bytes()
+    pkgc.write_bytes(good[:40] + bytes([good[40] ^ 1]) + good[41:])
+    venv = {p: p.read_bytes() for p in (root / ".venv").rglob("*") if p.is_file()}
+    res = rt(d, "env_sync", scope=DEV)
+    assert not res.ok and res.errors[0].code == "HASH_MISMATCH", res.errors
+    assert {p: p.read_bytes() for p in (root / ".venv").rglob("*") if p.is_file()} == venv
+    pkgc.write_bytes(good)
 
     # a package the store lacks: the index nobody answers is asked, through the proxy
     res = rt(d, "env_add", scope=DEV, packages=["pkgz"])

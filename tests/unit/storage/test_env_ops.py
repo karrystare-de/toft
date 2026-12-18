@@ -78,6 +78,14 @@ NO_VERSIONS = """error: No solution found when resolving dependencies
   cause: Because there are no versions of tzdata and toft depends on tzdata, we can conclude \
 that your requirements are unsatisfiable.
 """
+PIP_HASHES = """ERROR: THESE PACKAGES DO NOT MATCH THE HASHES FROM THE REQUIREMENTS FILE. If you \
+have updated the package versions, please update the hashes. Otherwise, examine the package \
+contents carefully; someone may have tampered with them.
+    {spec} from https://files.example/{wheel}:
+        Expected sha256 {expected}
+             Got        {got}
+
+"""
 MARKERS = ("s3cret", "t0ken", "hunter2")
 
 
@@ -94,6 +102,15 @@ def digest(name: str, version: str) -> str:
 
 def wheel_file(name: str, version: str) -> str:
     return f"{name.replace('-', '_')}-{version}-py3-none-any.whl"
+
+
+def listed(find_links: Path) -> list[str]:
+    """The wheels uv finds at `find_links`: the links of an index page, or a folder's files."""
+    if find_links.is_dir():
+        return [p.name for p in find_links.glob("*.whl")]
+    if not find_links.is_file():
+        return []
+    return re.findall(r'href="[^"#]*/([^"/#]+\.whl)#sha256=', find_links.read_text("utf-8"))
 
 
 @dataclasses.dataclass
@@ -127,7 +144,7 @@ class FakeUv:
         self.index |= {"editables": "0.5", "pytest": PYTEST}
         self.pins: dict[str, list[str]] = {"toft": ["pyarrow"], "toft-echo": [], "toft-db": []}
         self.fail: dict[str, tuple[int, str]] = {}
-        self.tamper = False  # pip download writes bytes that do not match their hash
+        self.tamper = False  # pip download refuses what it got: it does not match its hash
         self.locked: list[str] | None = None  # the wheels a runtime's lock names (None: all)
         self.hooks: dict[str, Callable[[Call], None]] = {}
 
@@ -172,27 +189,33 @@ class FakeUv:
             if version is None:
                 return 1, NOT_IN_STORE.format(name=name)
             store = Path(c.opt("--find-links")) if "--find-links" in c.argv else None
-            stored = store is not None and (store / wheel_file(name, version)).is_file()
+            stored = store is not None and wheel_file(name, version) in listed(store)
             if "--offline" in c.argv and not stored:
                 return 1, NOT_IN_STORE.format(name=name)
             out.append(f"{name}=={version} \\\n    --hash=sha256:{digest(name, version)}")
         Path(c.opt("-o")).write_text("\n".join(out) + "\n", encoding="utf-8")
         return None
 
-    def _pip_download(self, c: Call) -> None:
+    def _pip_download(self, c: Call) -> tuple[int, str] | None:
+        """pip download: each wheel, checked against its hash as pip does (`tamper`: none
+        matches, so pip exits 1 and keeps none)."""
         dest = Path(c.opt("-d"))
         dest.mkdir(parents=True, exist_ok=True)
         for raw in Path(c.opt("-r")).read_text(encoding="utf-8").splitlines():
             m = re.match(r"^([A-Za-z0-9_.-]+)==([^ ;\\]+)", raw)
+            if m and self.tamper:
+                got = hashlib.sha256(b"tampered").hexdigest()
+                wheel, expected = wheel_file(m[1], m[2]), digest(m[1], m[2])
+                return 1, PIP_HASHES.format(spec=m[0], wheel=wheel, expected=expected, got=got)
             if m:
-                data = b"tampered" if self.tamper else blob(m[1], m[2])
-                (dest / wheel_file(m[1], m[2])).write_bytes(data)
+                (dest / wheel_file(m[1], m[2])).write_bytes(blob(m[1], m[2]))
+        return None
 
     def _install(self, c: Call) -> None:
         """add, remove and sync: lock the wheels of the store and make the venv."""
         root = Path(c.opt("--project"))
         store = Path(c.opt("--find-links"))
-        names = self.locked if self.locked is not None else [p.name for p in store.glob("*.whl")]
+        names = self.locked if self.locked is not None else listed(store)
         lock = ["version = 1", "", "[[package]]", 'name = "toft-runtime-dev"', 'version = "0"']
         lock += ['source = { virtual = "." }']
         for name in sorted(names):
@@ -545,7 +568,7 @@ def test_env_add_runs_offline_from_the_store(d, uv, root, store_root, monkeypatc
     assert got["features"] == ["echo"] and got["added"] == ["echo"]
     add = uv.last("add")
     assert {"--offline", "--no-index", "--find-links"} <= set(add.argv)
-    assert add.opt("--find-links") == str(store_root / "wheels")
+    assert add.opt("--find-links") == str(store_root / "index.html")
     assert add.opt("--project") == str(root) and add.cwd == root
     assert "toft-echo[run]" in add.argv and "--raw" in add.argv
     assert add.opt("--python") == sys.executable and "--no-python-downloads" in add.argv
@@ -722,13 +745,71 @@ def test_env_download_resolves_from_the_store_first_unless_refresh(d, uv):
     assert "--offline" not in first.argv  # the index first, for newer releases
 
 
-def test_a_wheel_that_does_not_match_its_hash_is_never_kept(d, uv, store_root):
+def test_a_download_pip_refuses_for_its_hash_is_hash_mismatch(d, uv, store_root):
     make_envs(d)
     uv.tamper = True
     e = err(rt(d, "env_download", store=STORE, features=["echo"]), "HASH_MISMATCH")
-    assert "HTTPS_PROXY" in e.hint
+    assert "HTTPS_PROXY" in e.hint and "toft runtimes download echo" in e.hint
+    assert "pip wheel" not in uv.cmds()  # a refused download is never built from source
     assert not list((store_root / "wheels").iterdir())
     assert not (store_root / "store.toml").exists()
+
+
+def test_a_downloaded_wheel_that_does_not_match_its_hash_is_never_kept(tmp_path):
+    req = wheels.Requirement("pyarrow", "pyarrow==26.0.1", "26.0.1", (digest("pyarrow", "26.0.1"),))
+    (tmp_path / PYARROW).write_bytes(b"tampered")
+    with pytest.raises(wheels.HandlerError) as caught:
+        wheels.verify(tmp_path, [req], set(), ["echo"])
+    assert caught.value.code == "HASH_MISMATCH" and PYARROW in caught.value.message
+
+
+def changed(path: Path) -> None:
+    """Other bytes of the same size in `path`: what a size check can't see."""
+    data = path.read_bytes()
+    path.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+
+
+def files_in(folder: Path) -> dict[str, bytes]:
+    return {
+        p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()
+    }
+
+
+@pytest.mark.parametrize(
+    "op, args",
+    [
+        ("env_sync", {}),
+        ("env_reset", {}),
+        ("env_add", {"packages": ["requests"]}),
+        ("env_remove", {"features": ["echo"]}),
+        ("env_test", {"plugin": "echo"}),
+    ],
+)
+def test_a_wheel_changed_in_the_store_is_never_installed(d, uv, root, store_root, op, args):
+    make_envs(d)
+    ok(rt(d, "env_add", scope=DEV, features=["echo"]))
+    ok(rt(d, "env_download", store=STORE, packages=["requests", f"pytest=={PYTEST}"]))
+    before = files_in(root)
+    changed(store_root / "wheels" / PYARROW)
+    calls = len(uv.calls)
+    e = err(rt(d, op, scope=DEV, **args), "HASH_MISMATCH")
+    assert PYARROW in e.message and "nothing was installed" in e.message
+    assert "toft runtimes download" in e.hint
+    assert not {"add", "remove", "sync", "run"} & set(uv.cmds()[calls:])
+    assert files_in(root) == before
+
+
+def test_installs_find_wheels_only_in_the_stores_index_with_their_hashes(d, uv, store_root):
+    make_envs(d)
+    ok(rt(d, "env_add", scope=DEV, features=["echo"]))
+    stray = store_root / "wheels" / wheel_file("stray", "1.0")
+    stray.write_bytes(b"nobody recorded it")
+    ok(rt(d, "env_sync", scope=DEV))
+    index = store_root / "index.html"
+    assert uv.last("sync").opt("--find-links") == str(index)
+    text = index.read_text(encoding="utf-8")
+    assert f'href="wheels/{PYARROW}#sha256={digest("pyarrow", "26.0.1")}"' in text
+    assert sorted(listed(index)) == sorted([PYARROW, HATCHLING, EDITABLES])  # no stray
 
 
 def test_a_busy_store_is_store_busy(d, uv, store_root, monkeypatch):

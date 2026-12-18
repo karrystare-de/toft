@@ -5,8 +5,10 @@ operations. The handlers (`toft.storage.envhandlers`) check the caller, then han
 runner of every uv call toft makes (`toft.storage.uv.run_uv`); the package store and its
 fetch are `toft.storage.wheels`.
 
-Every install is offline from the store (`--offline --no-index --find-links <store>/wheels`),
-with the store's own uv cache and no uv config file; only `env_download` downloads. Every
+Every install is offline from the store (`--offline --no-index --find-links
+<store>/index.html`), with the store's own uv cache and no uv config file; only
+`env_download` downloads. Right before it, every wheel in the store is checked against
+store.toml and the index written from what matched (`wheels.checked_store`). Every
 write in a runtime or the store goes through the runtimes module's writer, which only these
 operations pass (`scopes.scoped(runtime_writer=...)`)."""
 
@@ -198,7 +200,13 @@ class EnvOps:
             "UV_CACHE_DIR": str(store.root / wheels.UV_CACHE),
         }
         project = uvmod.Project(at.row, at.root, at.files, PYTHON, found, env)
-        return EnvUv(self.runner, project, store.root / wheels.WHEELS)
+        return EnvUv(self.runner, project, store.root / wheels.INDEX)
+
+    def checked(self, store: Place, d: RuntimeDef) -> None:
+        """Right before an install: every wheel in the store checked against store.toml
+        (HASH_MISMATCH when one changed) and the index the install reads written."""
+        with wheels.store_lock(store.files):
+            wheels.checked_store(store.files, d.features)
 
     def fetch_child(
         self, scope: str | None, d: RuntimeDef, *, refresh: bool = False
@@ -286,6 +294,7 @@ class EnvOps:
         env_uv = self.uv(rt, store)
         # a new package without an exact version may have a newer release than the store's
         fetched = self.fetch_child(rt.name, d, refresh=not all(map(pinned, new_pkgs)))
+        self.checked(store, d)
         with restoring(rt.files / PYPROJECT):
             text = pyproject_text(
                 rt.name, ck, requirements(have, old.packages), feats.values(), fetched["pins"]
@@ -341,6 +350,7 @@ class EnvOps:
             self.rebuild(rt, store, d)
         else:
             env_uv = self.uv(rt, store)
+            self.checked(store, d)
             with restoring(rt.files / PYPROJECT):
                 ran = env_uv.install(["remove", *whole, *names], rt.root)
                 if ran.code != 0:
@@ -374,6 +384,7 @@ class EnvOps:
         _plain(d.packages, rt.name)
         self.uv(rt, store)
         fetched = self.fetch_child(rt.name, d, refresh=True)  # a rebuild takes newer releases
+        self.checked(store, d)
         for name in doomed:
             _delete(rt.files, name, rt.name)
         self.sync_project(rt, store, d, fetched, reset=True)
@@ -383,13 +394,15 @@ class EnvOps:
         """Fetch what `d` needs, then write the project and sync it. Returns the wheels
         fetched."""
         fetched = self.fetch_child(rt.name, d)
+        self.checked(store, d)
         self.sync_project(rt, store, d, fetched, reset=False)
         return int(fetched["fetched"])
 
     def sync_project(
         self, rt: Place, store: Place, d: RuntimeDef, fetched: Mapping[str, Any], *, reset: bool
     ) -> None:
-        """Write the project from `d` with the fetch's pins and sync it offline."""
+        """Write the project from `d` with the fetch's pins and sync it offline (the caller
+        checked the store first)."""
         ck = checkout()
         feats = features_of(ck, d.features)
         env_uv = self.uv(rt, store)
@@ -604,6 +617,7 @@ class EnvOps:
             self.fetch_child(None, RuntimeDef(packages=(pin,)))
         except HandlerError as exc:
             raise _without_pytest(exc, rt.name, plugin, pin) from None
+        self.checked(store, d)
         ran = env_uv.run(
             ["run", *env_uv.offline, "--no-python-downloads", "--project", str(rt.root)]
             + ["--no-sync", "--with", pin, "python", "-m", "pytest", "-m", "not integration"]

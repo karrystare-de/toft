@@ -36,6 +36,9 @@ UNAVAILABLE = re.compile(
     r"certificate verify failed|ssl error"
 )
 CONFLICT = re.compile(r"(?i)no solution found|unsatisfiable|are incompatible|conflicting")
+# pip's refusal of a download (`THESE PACKAGES DO NOT MATCH THE HASHES ...`) and uv's of a
+# wheel the store's index lists with another hash (`Hash mismatch for ...`)
+HASHES = re.compile(r"(?i)do not match the hashes|hash mismatch for")
 NETWORK_VARIABLES_SAID = (
     "Behind a proxy or a package mirror, set HTTPS_PROXY (and SSL_CERT_FILE for its "
     "certificate) and the index uv reads, UV_INDEX_URL, UV_EXTRA_INDEX_URL, UV_INDEX or "
@@ -54,6 +57,15 @@ def fetch_hint(features: Sequence[str]) -> str:
     return (
         f"Download them while online: toft runtimes download {' '.join(features) or 'FEATURES'}"
         f". {NETWORK_VARIABLES_SAID}"
+    )
+
+
+def hash_hint(features: Sequence[str]) -> str:
+    """HASH_MISMATCH's hint for a download: what changes a download, and how to fetch again."""
+    return (
+        "A proxy or package mirror changed the download, or the index serves another file "
+        "than the lock names. Check HTTPS_PROXY / UV_INDEX_URL, then run: toft runtimes "
+        f"download {' '.join(features) or 'FEATURES'}"
     )
 
 
@@ -111,14 +123,15 @@ class EnvUv:
     """uv for one environment operation: `project` is where it acts (a runtime, or the store
     for a download without one), with the clean variables it runs with (`ENV_ALLOW`, no
     `TOFT_*`, TEMP in the tenant's `temp/envs/`, the store's own `UV_CACHE_DIR`), and
-    `wheels` the store's folder every install reads offline."""
+    `index` the store's `index.html`, where every offline step finds wheels: the ones
+    store.toml records, each with its hash, which uv checks as it installs."""
 
-    def __init__(self, runner: uv.Runner, project: uv.Project, wheels: Path) -> None:
-        self.runner, self.project, self.wheels = runner, project, wheels
+    def __init__(self, runner: uv.Runner, project: uv.Project, index: Path) -> None:
+        self.runner, self.project, self.index = runner, project, index
 
     @property
     def offline(self) -> list[str]:
-        return ["--offline", "--no-index", "--find-links", str(self.wheels)]
+        return ["--offline", "--no-index", "--find-links", str(self.index)]
 
     @property
     def python(self) -> list[str]:
@@ -187,6 +200,13 @@ def failure(
     why = ran.why or f"exit code {ran.code}"
     if TOO_LONG.search(ran.text):
         return too_long(f"uv {what}{where}")
+    if HASHES.search(ran.text):
+        return HandlerError(
+            ErrorCategory.EXTERNAL,
+            "HASH_MISMATCH",
+            f"a package{where} does not match its hash ({what}), so none was kept: {why}",
+            hash_hint(features),
+        )
     if UNAVAILABLE.search(ran.text):
         return HandlerError(
             ErrorCategory.EXTERNAL,

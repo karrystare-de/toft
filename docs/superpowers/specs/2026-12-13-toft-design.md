@@ -1569,8 +1569,13 @@ A runtime scope holds:
 `runtime.toml` is the whole definition: reset deletes everything else and rebuilds from it.
 
 The store holds:
-- a flat `wheels/` folder that uv reads as `--find-links`, with each wheel checked against its
-  hash. The wheels keep their own file names;
+- a flat `wheels/` folder, with each wheel checked against its hash. The wheels keep their own
+  file names;
+- `index.html`, the page uv reads as `--find-links`: a link to each wheel `store.toml` records,
+  with its hash. Right before every install every recorded wheel's bytes are checked against
+  `store.toml` again (one that changed is `HASH_MISMATCH`, and nothing is installed), then the
+  page is written from them; uv puts each hash in the runtime's `uv.lock` and checks it as it
+  installs. A wheel file `store.toml` does not record is never on the page;
 - `store.toml`, listing which runtime uses which wheel (for gc). It records each wheel's
   SHA-256, size, whether it belongs to the build backend, its users and when it was last
   fetched (`fetched_at`). A runtime uses the wheels its `uv.lock` installs plus the build
@@ -1591,7 +1596,7 @@ exception: storage itself may call `env_download`, as the child run its own `env
 | Operation | What it does |
 |---|---|
 | `storage.env_download(store, features, packages=(), runtime=None, refresh=False)` | **The only operation that downloads packages for runtimes.** It resolves the features against the pins (see "Pins") with `uv pip compile --generate-hashes`, and downloads the wheels into the store. It resolves from the store first, so a store that holds everything needs no network; `refresh=True` asks the index first, for newer releases of packages without an exact `==` version (`env_reset` sets it, and so does `env_add` when it adds such a package). That includes the build backend's wheels (hatchling, and `editables`, which hatchling's editable builds ask for), which offline editable installs need. It ports `toft_kit/runtimes.py`'s wheel fetch. It does not import the toolkit. With `runtime`, `store.toml` lists that runtime as a user of what it fetched. Operations still reach their own external systems (a database, an API, an SFTP server) from a runtime: that is what they are for. |
-| `storage.env_add(scope, features=(), packages=(), expires_after_days=None)` / `env_remove(scope, features=(), packages=())` | `uv add` / `uv remove` offline (`--no-index --find-links <store>/wheels`). It fetches what's missing first through `env_download`, as a child call. A plugin is one requirement with all its extras, as uv merges them; removing some of its extras rewrites the project and syncs, and so does removing anything from a stale runtime (see "Stale runtimes"), since `uv remove` would keep the old checkout's project. `env_add` with nothing new builds a runtime whose venv is gone (a reset that failed mid-sync). `expires_after_days` sets the expiry (1 or more days), `0` clears it and `None` (the default) keeps it; a negative one is `INVALID_PARAMS`. A package is a plain requirement: a path, a URL or an option (a token starting with `-`) is `INVALID_PARAMS`. |
+| `storage.env_add(scope, features=(), packages=(), expires_after_days=None)` / `env_remove(scope, features=(), packages=())` | `uv add` / `uv remove` offline (`--no-index --find-links <store>/index.html`). It fetches what's missing first through `env_download`, as a child call. A plugin is one requirement with all its extras, as uv merges them; removing some of its extras rewrites the project and syncs, and so does removing anything from a stale runtime (see "Stale runtimes"), since `uv remove` would keep the old checkout's project. `env_add` with nothing new builds a runtime whose venv is gone (a reset that failed mid-sync). `expires_after_days` sets the expiry (1 or more days), `0` clears it and `None` (the default) keeps it; a negative one is `INVALID_PARAMS`. A package is a plain requirement: a path, a URL or an option (a token starting with `-`) is `INVALID_PARAMS`. |
 | `storage.env_sync(scope)` | `uv sync` offline from the store. |
 | `storage.env_reset(scope, dry_run=False)` | Checks `runtime.toml` and fetches what it needs first, then deletes `.venv`, `pyproject.toml` and `uv.lock` and rebuilds from `runtime.toml`. A failed check or fetch deletes nothing. A file it can't delete leaves the runtime half-deleted until a reset succeeds: a busy one (`RESOURCE_BUSY`) says to close the session using the runtime, then reset it again; anything else is `RESET_FAILED`. |
 | `storage.env_doctor(scope)` | The worker's own doctor run in that runtime. Every installed feature's drivers import, and the versions match main. A doctor whose stdout is not exactly one JSON object (an import called `os._exit`) has failed, whatever its exit code. It reports what is stale (see "Stale runtimes") with a `RUNTIME_STALE` warning. A Python whose path is too long to start is `PATH_TOO_LONG`. |

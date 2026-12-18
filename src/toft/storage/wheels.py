@@ -9,7 +9,12 @@ The download ports the toolkit's wheel fetch (`toft_kit/runtimes.py`; ported fro
 1291f13, `debox_kit/runtimes.py`) without importing it: pip downloads every wheel at once,
 else one by one, and a requirement with no wheel is built, which is kept only when the result
 is pure Python. Nothing reaches the store before every wheel matched its hash: the lock's
-hash for a pinned version."""
+hash for a pinned version.
+
+Installs find wheels only through the store's `index.html` (`checked_store`), written from
+store.toml after every recorded wheel's bytes were checked again: a file that changed since
+is HASH_MISMATCH, one store.toml does not record is never listed, and uv checks each listed
+hash once more as it installs (the hash goes into the runtime's uv.lock)."""
 
 from __future__ import annotations
 
@@ -26,12 +31,15 @@ from typing import Any
 
 from toft.core import locks
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
 from toft.core.packages import normal
+from toft.core.paths import shown_home
 from toft.core.scoped_paths import ScopedPath
-from toft.storage.envuv import EnvUv, Ran, failure, fetch_hint
+from toft.storage.envuv import HASHES, EnvUv, Ran, failure, fetch_hint, hash_hint
 from toft.storage.scopes import toml_str
 
 STORE_TOML = "store.toml"
+INDEX = "index.html"  # the checked wheels with their hashes: where every install finds them
 STORE_LOCK = ".store.lock"
 WHEELS = "wheels"
 STAGING = ".staging"
@@ -266,28 +274,81 @@ def lock_versions(text: str) -> dict[str, str] | None:
 
 
 def match_store(
-    req: Requirement, records: Mapping[str, StoreWheel], folder: Path
+    req: Requirement, checked: Mapping[str, StoreWheel], folder: Path
 ) -> tuple[str, StoreWheel] | None:
-    """The store's wheel for `req`: a recorded one whose file is still there and whose
-    recorded hash is one `req` allows, else a file nobody recorded (a fetch stopped before
-    it wrote store.toml) whose hash matches."""
-    for name, w in records.items():
+    """The store's wheel for `req`: a checked one (`checked_store`) whose hash is one `req`
+    allows, else a file nobody recorded (a fetch stopped before it wrote store.toml) whose
+    hash matches."""
+    for name, w in checked.items():
         allowed = not req.hashes or w.sha256.lower() in req.hashes
-        if wheel_key(name) == req.key and allowed and _same_size(folder / name, w.size):
+        if wheel_key(name) == req.key and allowed:
             return name, w
     for path in sorted(folder.glob("*.whl")) if folder.is_dir() else []:
-        if path.name not in records and wheel_key(path.name) == req.key:
+        if path.name not in checked and wheel_key(path.name) == req.key:
             digest = sha256_file(path)
             if digest in req.hashes:
                 return path.name, StoreWheel(digest, path.stat().st_size)
     return None
 
 
-def _same_size(path: Path, size: int) -> bool:
-    try:
-        return path.is_file() and path.stat().st_size == size
-    except OSError:
-        return False
+def checked_store(store: ScopedPath, features: Sequence[str]) -> dict[str, StoreWheel]:
+    """The wheels store.toml records whose file is there, each file's bytes checked against
+    its record, and `index.html` written to list them with their hashes (the index every
+    install reads). A file whose bytes changed since it was fetched is HASH_MISMATCH, before
+    anything is installed. Run it under the store's lock."""
+    records = read_store(store / STORE_TOML)
+    folder = Path((store / WHEELS).os_path_to_read())
+    checked: dict[str, StoreWheel] = {}
+    changed: list[str] = []
+    for name, w in sorted(records.items()):
+        path = folder / name
+        if not path.is_file():
+            continue
+        if path.stat().st_size != w.size or sha256_file(path) != w.sha256.lower():
+            changed.append(name)
+        else:
+            checked[name] = w
+    if changed:
+        raise _changed(changed, folder, features)
+    write_index(store, checked)
+    return checked
+
+
+def _changed(names: Sequence[str], folder: Path, features: Sequence[str]) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.EXTERNAL,
+        "HASH_MISMATCH",
+        f"{', '.join(names)} in the package store no longer match the hash store.toml "
+        "recorded when they were fetched, so nothing was installed",
+        f"Something changed them after toft checked them. Delete them from "
+        f"{shown_home(folder)}, then fetch them again while online: toft runtimes download "
+        f"{' '.join(features) or 'FEATURES'}",
+    )
+
+
+def index_text(wheels: Mapping[str, StoreWheel]) -> str:
+    """The store's index page: a link to each wheel with its hash (uv's `--find-links`)."""
+    lines = [
+        "<!DOCTYPE html>",
+        "<!-- Written by toft from store.toml: the wheels it checked, with their hashes. -->",
+        "<html><body>",
+        *(f'<a href="{WHEELS}/{n}#sha256={wheels[n].sha256}">{n}</a><br>' for n in sorted(wheels)),
+        "</body></html>",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def write_index(store: ScopedPath, wheels: Mapping[str, StoreWheel]) -> None:
+    """`index.html` for `wheels`, replaced whole (an install may be reading it), and only
+    when it changes. Run it under the store's lock."""
+    text = index_text(wheels)
+    index = store / INDEX
+    if index.is_file() and index.read_text() == text:
+        return
+    (store / STAGING).mkdir(exist_ok=True)
+    staged = store / STAGING / f"{INDEX}-{new_id().lower()}"
+    staged.write_text(text)
+    index.replace_from(staged.os_path_to_write())
 
 
 # -- downloading -----------------------------------------------------------------------------
@@ -312,6 +373,8 @@ def download_all(
     for req in missing:
         one.write_text(requirements_text([req]), encoding="utf-8")
         got = pip(_download_args(["-r", str(one)], dest))
+        if got.code != 0 and HASHES.search(got.text):  # refused: never built from source
+            raise fail(got)
         if got.code != 0:
             built |= _build_one(pip, req, one, dest, scratch, lambda got=got: fail(got))
     return built
@@ -392,9 +455,7 @@ def verify(
                 ErrorCategory.EXTERNAL,
                 "HASH_MISMATCH",
                 f"{path.name} does not match the hash of {req.spec}; no wheel was kept",
-                "A proxy or package mirror changed the download, or the index serves "
-                "another file than the lock names. Check HTTPS_PROXY / UV_INDEX_URL, then "
-                f"run: toft runtimes download {' '.join(features) or 'FEATURES'}",
+                hash_hint(features),
             )
         checked[path.name] = Checked(req, digest, path.stat().st_size)
     got = {c.requirement.key for c in checked.values()}
@@ -462,6 +523,7 @@ class Fetch:
         """Fetch what's missing; store.toml then lists every wheel needed, with `runtime`
         (if given) among its users. Resolution asks the store first; `refresh` asks the
         index first, for newer releases of packages without an exact version."""
+        checked = checked_store(self.store, self.features)  # the offline steps read its index
         pins = self.export()
         locked = {p.key: p for p in pins}
         lines = [p.spec for p in pins] + self.packages
@@ -475,7 +537,7 @@ class Fetch:
         builds: set[str] = set()  # the build backend's wheels this fetch needed
         missing: list[Requirement] = []
         for req, build in needed.values():
-            hit = match_store(req, records, self.wheels)
+            hit = match_store(req, checked, self.wheels)
             if hit is None:
                 missing.append(req)
                 continue
@@ -494,6 +556,7 @@ class Fetch:
             updated[name] = replace(w, users=tuple(sorted(users)), fetched_at=now)
         if updated != records:
             (self.store / STORE_TOML).write_text(store_text(updated))
+        write_index(self.store, {n: w for n, w in updated.items() if n in checked or n in found})
         return {
             "features": self.features,
             "packages": self.packages,
