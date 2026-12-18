@@ -1,13 +1,21 @@
 from __future__ import annotations
 
+import argparse
+import json
+import os
 import sys
-from collections.abc import Iterator
+import zlib
+from collections.abc import Iterator, Mapping
+from pathlib import Path
 
 import pytest
 
 from toft.core import catalog
 
 pytest_plugins = ["pytester"]  # the suite's own setup is tested by running a suite inside it
+
+# How long each test file took, for `--part`. Refresh it with --store-durations (README.md).
+DURATIONS = "tests/durations.json"
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -54,3 +62,151 @@ def _no_current_session() -> Iterator[None]:
     session = sys.modules.get("toft.session")  # never imported: no session was opened
     if session is not None:
         session.reset_process()  # a test is a process of its own
+
+
+# The CI split: `--part I/N` runs only the test files of part I, so N runners share one run
+# (.github/workflows/ci.yml). A file's part depends on its path alone (and the committed
+# DURATIONS), never on what else a run collects, so every part, and every xdist worker in it,
+# puts each file in the same one part. A file longer than a part's share is SPREAD: its tests
+# are dealt one by one, each by its id, over every part.
+
+_SPLIT = pytest.StashKey[tuple[int, int, dict[str, int]]]()
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    group = parser.getgroup("toft", "splitting the run over CI runners")
+    group.addoption(
+        "--part",
+        type=_part,
+        metavar="I/N",
+        help="run only part I of N: test files dealt whole over N parts by their stored times "
+        f"({DURATIONS}), for example --part 2/3",
+    )
+    group.addoption(
+        "--store-durations",
+        action="store_true",
+        help=f"record how long each test file took in {DURATIONS} (run the whole suite: a "
+        "part records only its own share of a file it shares)",
+    )
+
+
+def _part(value: str) -> tuple[int, int]:
+    index, _, count = value.partition("/")
+    if index.isdigit() and count.isdigit() and 1 <= int(index) <= int(count):
+        return int(index), int(count)
+    raise argparse.ArgumentTypeError(
+        f"expected I/N with 1 <= I <= N, for example 2/3, not {value!r}"
+    )
+
+
+def read_durations(root: Path) -> dict[str, float]:
+    """The stored time of each test file, by its path from `root`; none without the file."""
+    path = root / DURATIONS
+    if not path.is_file():
+        return {}
+    return {str(f): float(s) for f, s in json.loads(path.read_text(encoding="utf-8")).items()}
+
+
+# The part of a file whose tests are dealt one by one over every part.
+SPREAD = 0
+
+
+def deal(seconds: Mapping[str, float], count: int) -> dict[str, int]:
+    """The part, 1 to `count`, of each file with a stored time, so the parts take about as
+    long: the longest file first, each to the part with the least time so far. A file longer
+    than a part's share (the total over `count`) is SPREAD instead, since no part holding it
+    whole could take less, and every part starts with its share of those files."""
+    share = sum(seconds.values()) / count
+    spread = {f for f, s in seconds.items() if count > 1 and s > share}
+    parts = dict.fromkeys(spread, SPREAD)
+    totals = [sum(seconds[f] for f in spread) / count] * count
+    for f in sorted(seconds.keys() - spread, key=lambda f: (-seconds[f], f)):
+        lightest = totals.index(min(totals))
+        parts[f] = lightest + 1
+        totals[lightest] += seconds[f]
+    return parts
+
+
+def _hashed(text: str, count: int) -> int:
+    return zlib.crc32(text.encode()) % count + 1
+
+
+def part_of(file: str, dealt: Mapping[str, int], count: int) -> int:
+    """A file's part (or SPREAD): dealt by its stored time or, for a file without one (a new
+    file), picked by a hash of its path, which every part computes the same."""
+    return dealt[file] if file in dealt else _hashed(file, count)
+
+
+def part_of_test(nodeid: str, dealt: Mapping[str, int], count: int) -> int:
+    """A test's part: its file's, or for a SPREAD file one picked by a hash of the test's id."""
+    part = part_of(nodeid.split("::", 1)[0], dealt, count)
+    return _hashed(nodeid, count) if part == SPREAD else part
+
+
+def _split(config: pytest.Config) -> tuple[int, int, dict[str, int]] | None:
+    return config.stash.get(_SPLIT, None)
+
+
+def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
+    """Skips another part's test files before they are imported: a part then pays only for
+    collecting its own."""
+    if collection_path.suffix != ".py" or collection_path.name in {"__init__.py", "conftest.py"}:
+        return None
+    if (split := _split(config)) is None:
+        return None
+    try:
+        file = collection_path.relative_to(config.rootpath).as_posix()
+    except ValueError:
+        return None
+    index, count, dealt = split
+    # None: no opinion, collect as usual (a SPREAD file has tests in every part)
+    return True if part_of(file, dealt, count) not in {index, SPREAD} else None
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Drops another part's tests: a SPREAD file's, and those collected anyway (a file named
+    on the command line is collected without asking pytest_ignore_collect)."""
+    if (split := _split(config)) is None:
+        return
+    index, count, dealt = split
+    mine: list[pytest.Item] = []
+    others: list[pytest.Item] = []
+    for item in items:
+        (mine if part_of_test(item.nodeid, dealt, count) == index else others).append(item)
+    if others:
+        config.hook.pytest_deselected(items=others)
+        items[:] = mine
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    if (part := config.getoption("part")) is not None:
+        index, count = part
+        root = config.rootpath  # a deleted file's stored time must not weigh on its old part
+        stored = {f: s for f, s in read_durations(root).items() if (root / f).is_file()}
+        config.stash[_SPLIT] = (index, count, deal(stored, count))
+    # Under xdist only the controller records: it receives every worker's reports.
+    if config.getoption("store_durations") and not hasattr(config, "workerinput"):
+        config.pluginmanager.register(_DurationRecorder(config.rootpath), "toft-durations")
+
+
+class _DurationRecorder:
+    """Sums each file's setup, call and teardown times and merges them into DURATIONS: a file
+    that ran gets its new time, one that did not keeps its old one, a deleted file is dropped."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.seconds: dict[str, float] = {}
+
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        f = report.nodeid.split("::", 1)[0]
+        self.seconds[f] = self.seconds.get(f, 0.0) + report.duration
+
+    def pytest_sessionfinish(self) -> None:
+        stored = {f: s for f, s in read_durations(self.root).items() if (self.root / f).is_file()}
+        stored |= {f: round(s, 2) for f, s in self.seconds.items()}
+        path = self.root / DURATIONS
+        path.parent.mkdir(parents=True, exist_ok=True)
+        stage = path.with_name(f"{path.name}.tmp")
+        text = json.dumps(dict(sorted(stored.items())), indent=1) + "\n"
+        stage.write_text(text, encoding="utf-8", newline="\n")  # LF on Windows too
+        os.replace(stage, path)

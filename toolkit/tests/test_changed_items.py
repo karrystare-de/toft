@@ -115,7 +115,9 @@ def test_github_output_lines():
     lines = pick("toolkit/utils/sqlrun/sqlrun.py").github_output()
     assert lines == ["run=true", "everything=false", "framework=false", "items=utils/sqlrun",
                      "names=sqlrun", "tests=tests/test_kit_contract.py utils/sqlrun/tests",
-                     'bundle_parts=[{"part":1,"of":1,"names":"sqlrun"}]']  # fmt: skip
+                     'bundle_parts=[{"part":1,"of":1,"names":"sqlrun"}]',
+                     'test_parts=[{"part":1,"of":1,'
+                     '"tests":"tests/test_kit_contract.py utils/sqlrun/tests"}]']  # fmt: skip
 
 
 @pytest.mark.parametrize(
@@ -130,6 +132,63 @@ def test_bundles_are_dealt_over_up_to_six_runners(count, runners):
     dealt = [part["names"].split() for part in parts]
     assert sorted(name for names_ in dealt for name in names_) == names  # each item once
     assert max(map(len, dealt)) - min(map(len, dealt)) <= 1  # evenly
+
+
+def _own_tests(toolkit, count: int) -> list[str]:
+    (toolkit / "tests").mkdir()
+    names = [f"test_own{i:02}.py" for i in range(count)]
+    for name in [*names, "tool_harness.py", "conftest.py"]:  # helpers are not dealt
+        (toolkit / "tests" / name).write_text("", encoding="utf-8")
+    return [f"tests/{name}" for name in names]
+
+
+def _dealt(parts) -> list[str]:
+    return [unit for part in parts for unit in part["tests"].split()]
+
+
+@pytest.mark.parametrize(
+    ("items", "runners"), [(1, 1), (69, 1), (70, 2), (139, 2), (140, 3), (183, 3), (400, 3)]
+)
+def test_tests_are_dealt_over_up_to_three_windows_runners(tmp_path, items, runners):
+    """A kit's change runs the contract checks and its own tests: one unit each."""
+    selection = ci.Selection(items=[f"utils/u{i:03}" for i in range(items)])
+    parts = selection.test_parts(tmp_path)
+    assert [part["part"] for part in parts] == list(range(1, runners + 1))
+    assert {part["of"] for part in parts} == {runners}
+    units = [part["tests"].split() for part in parts]
+    assert max(map(len, units)) - min(map(len, units)) <= 1  # evenly
+
+
+def test_every_test_of_the_change_runs_in_exactly_one_part(tmp_path):
+    own = _own_tests(tmp_path, 27)
+    items = sorted(f"{kind}/k{i:03}" for i in range(90) for kind in ("tools", "utils"))
+    selection = ci.Selection(everything=True, framework=True, items=items)
+    dealt = _dealt(selection.test_parts(tmp_path))
+    # test_paths runs the folders whole; the parts run each of their files and items once.
+    assert sorted(dealt) == sorted([*own, *(f"{item}/tests" for item in items)])
+    assert len(dealt) == len(set(dealt))
+    assert selection.test_parts(tmp_path) == selection.test_parts(tmp_path)  # every time
+
+
+def test_a_framework_change_deals_every_own_test_file(tmp_path):
+    own = _own_tests(tmp_path, 5)
+    selection = ci.Selection(framework=True, items=["utils/sqlrun"])
+    assert _dealt(selection.test_parts(tmp_path)) == [*own, "utils/sqlrun/tests"]
+    assert selection.test_paths() == ["tests", "utils/sqlrun/tests"]
+
+
+def test_a_change_with_no_tests_is_one_part_with_none(tmp_path):
+    """The Windows job still runs, to lint and check, and skips its tests step."""
+    parts = pick("toolkit/README.md").test_parts(tmp_path)
+    assert parts == [{"part": 1, "of": 1, "tests": ""}]
+
+
+def test_the_real_toolkit_deals_every_kit_and_own_test_file():
+    selection = ci.select(list(ci.SHARED[:1]), ci.existing_items())
+    dealt = _dealt(selection.test_parts())
+    own = sorted(f"tests/{path.name}" for path in (TOOLKIT_DIR / "tests").glob("test_*.py"))
+    assert sorted(dealt) == sorted([*own, *(f"{item}/tests" for item in selection.items)])
+    assert all((TOOLKIT_DIR / unit).exists() for unit in dealt)  # pytest refuses a missing path
 
 
 def test_unknown_base_falls_back_to_everything(tmp_path, capsys):

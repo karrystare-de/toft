@@ -151,7 +151,7 @@ def test_no_expression_is_pasted_into_a_shell_script(path):
 
 def test_toolkit_ci_runs_the_checks_on_linux_and_windows():
     text = _text(TOOLKIT_YML)
-    assert "os: [ubuntu-latest, windows-latest]" in text
+    assert "os: [windows-latest]" in text and "- os: ubuntu-latest" in text
     assert "target: [linux, windows]" in text
     for command in (
         "uv sync --locked",
@@ -165,6 +165,25 @@ def test_toolkit_ci_runs_the_checks_on_linux_and_windows():
     ):
         assert command in text, command
     assert "TOFT_KIT_CACHE" in text and "toolkit/src/toft_kit/downloads.py" in text
+
+
+def _job(text: str, name: str) -> str:
+    """A job's text, from its `<id>:` line to the next job's."""
+    return re.search(rf"^  {name}:\n((?:(?:    .*)?\n)+)", text, re.M).group(1)
+
+
+def test_windows_runs_the_tests_in_the_parts_the_picker_deals():
+    """Windows takes its parts from changed_items.py (test_parts), Linux runs every test of the
+    change on one runner; the checks that are not tests run once per system."""
+    test = _job(_text(TOOLKIT_YML), "test")
+    assert "test_parts: ${{ steps.pick.outputs.test_parts }}" in _text(TOOLKIT_YML)
+    assert "part: ${{ fromJSON(needs.changes.outputs.test_parts) }}" in test
+    assert "part: { part: 1, of: 1 }" in test  # Linux: one part, with no list of its own
+    assert "TESTS: ${{ matrix.part.tests || needs.changes.outputs.tests }}" in test
+    assert test.count("if: matrix.part.part == 1") == 2  # lint, shared blocks and READMEs
+    name = re.search(r"^    name: (.+)$", test, re.M).group(1)
+    assert name.startswith("Toolkit tests (${{ matrix.os }}")
+    assert "format(', part {0} of {1}', matrix.part.part, matrix.part.of)" in name
 
 
 def test_the_toolkit_ci_names_are_not_the_required_checks():

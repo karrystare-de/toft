@@ -23,7 +23,9 @@ Some shared files select only the items they affect, when git can show both vers
   carries the effect).
 
 It also deals the selected items over the bundle job's runners (bundle_parts: one runner per
-20 items, at most six per system).
+20 items, at most six per system), and the tests over the Windows test job's runners
+(test_parts: the kit's own test files and each item's tests, one runner per 70, at most
+three).
 
 With --live-workflow it also names the live-check jobs to run: the jobs that run a selected
 item, the jobs whose own text changed, and the jobs whose steps name a changed file (a test
@@ -63,6 +65,12 @@ Kind = _kind_class()
 # is every kit, so a run of them all stays under five minutes.
 BUNDLE_RUNNERS = 6
 ITEMS_PER_BUNDLE_RUNNER = 20
+# The test job runs on Windows in up to three parts, each a runner of its own: one Windows
+# runner took about three minutes for every kit's tests (2026-12-17), once 5m38s, half a minute
+# of it setup. The kit's own test files and each item's tests are dealt over one runner per 70
+# of them, so a change to a few kits still takes one runner and every kit takes three.
+TEST_RUNNERS = 3
+UNITS_PER_TEST_RUNNER = 70
 # The folders kits live in, one per kind.
 FOLDERS = tuple(kind.folder for kind in Kind)
 # Paths (relative to the repository) whose change means every item must be tested again.
@@ -127,6 +135,27 @@ class Selection:
             for part in range(count)
         ]
 
+    def test_units(self, toolkit: Path = TOOLKIT_DIR) -> list[str]:
+        """What test_paths runs, one path per test file of the kit's own and per item, for
+        test_parts to deal: the kit's own test files (only the contract checks when no shared
+        code changed), then each selected item's tests."""
+        if self.framework:
+            own = sorted(f"tests/{path.name}" for path in (toolkit / "tests").glob("test_*.py"))
+        else:
+            own = [CONTRACT_TESTS] if self.items else []
+        return own + [f"{item}/tests" for item in self.items]
+
+    def test_parts(self, toolkit: Path = TOOLKIT_DIR) -> list[dict[str, int | str]]:
+        """The Windows test job's matrix: the test units dealt round-robin over its runners,
+        one per UNITS_PER_TEST_RUNNER and at most TEST_RUNNERS. With no test to run it is one
+        part with none, so the job still lints and checks."""
+        units = self.test_units(toolkit)
+        count = min(TEST_RUNNERS, max(1, -(-len(units) // UNITS_PER_TEST_RUNNER)))
+        return [
+            {"part": part + 1, "of": count, "tests": " ".join(units[part::count])}
+            for part in range(count)
+        ]
+
     def test_paths(self) -> list[str]:
         if self.everything:
             # A kind folder with no item holds no test; pytest would find nothing there.
@@ -147,6 +176,7 @@ class Selection:
             f"names={' '.join(self.names())}",
             f"tests={' '.join(self.test_paths())}",
             f"bundle_parts={json.dumps(self.bundle_parts(), separators=(',', ':'))}",
+            f"test_parts={json.dumps(self.test_parts(), separators=(',', ':'))}",
         ] + ([] if self.live is None else [f"live= {' '.join(self.live)} "])
 
 
