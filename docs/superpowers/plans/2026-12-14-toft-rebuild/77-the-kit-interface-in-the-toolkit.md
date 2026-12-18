@@ -9,7 +9,7 @@ converted.
 
 **Blocked by:** 40 The toolkit project, 44 Port the utilities, second half
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Toolkit and kits", "What stays", "What each kit adds: an importable interface,
 like a module", "Special file handling is a kit", "The main notebook's kits"
