@@ -19,9 +19,10 @@ from toft.runs import MODULE as RUNS
 from toft.sessions import MODULE as SESSIONS
 from toft.storage import MODULE as STORAGE
 from toft.tenants import MODULE as TENANTS
+from toft.vault import MODULE as VAULT
 
 # Each managing module's MODULE, as its ticket builds it.
-MANAGING: tuple[ModuleSpec, ...] = (TENANTS, SESSIONS, RUNS, STORAGE, ARTIFACTS, NOTEBOOK)
+MANAGING: tuple[ModuleSpec, ...] = (TENANTS, SESSIONS, RUNS, STORAGE, ARTIFACTS, NOTEBOOK, VAULT)
 # The plugins main installs with its `main` extra, by module name (package `toft_<name>`).
 FIRST_PARTY: tuple[str, ...] = ()
 

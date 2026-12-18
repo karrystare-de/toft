@@ -37,7 +37,7 @@ class OperationParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class ProfileParams(Params):
-    profile: str = field(metadata={"help": "A connection profile.", "complete": "profile"})
+    profile: str = field(metadata={"help": "A profile.", "complete": "profile"})
 
 
 @dataclass(frozen=True, kw_only=True)

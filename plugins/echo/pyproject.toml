@@ -7,6 +7,7 @@ dependencies = ["toft"]
 
 [project.optional-dependencies]
 run = []  # the base feature `echo` installs the plugin with this; echo needs nothing more
+echo = []  # the `echo` platform's engine feature: a profile on it plans `echo[echo]`
 
 [tool.uv.sources]
 toft = { workspace = true }

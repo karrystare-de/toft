@@ -107,6 +107,7 @@ class _SessionOnly(Handler):
     safety_tier = "S0"
     hidden = True
     child_only = True
+    session_runs = True  # Dispatcher.session_call runs it
     recorded = False  # it runs around every call: part of the call, never a run of its own
 
     def refuse_others(self, request: Request) -> TenantContext:

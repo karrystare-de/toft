@@ -1,8 +1,9 @@
 """Handlers of the echo test plugin (light: no driver at import time). Each is a fixture for
 one part of a runtime call: routing (`say`; `shout` prints), the worker's clean set of
 variables (`env`) and its stdin (`stdin`), answered reads (`ask_path`), deferred writes
-(`register`), refusals (`sneak`), child runs (`nested`), secrets (`secret`), and the fetch
-verbs and cursors (`fetch_one`, `fetch_many`, `fetch_all`, over `Numbered`)."""
+(`register`), refusals (`sneak`), child runs (`nested`), secrets (`secret`), the fetch verbs
+and cursors (`fetch_one`, `fetch_many`, `fetch_all`, over `Numbered`), and the plugin side of
+`toft vault test` (`probe`) and of the vault's connector tests (`connector_schema`)."""
 
 from __future__ import annotations
 
@@ -13,7 +14,15 @@ from typing import TYPE_CHECKING, Any
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.dispatch import FetchHandler, Handler, HandlerContext, Outcome, Planner, Request
+from toft.dispatch import (
+    FetchHandler,
+    Handler,
+    HandlerContext,
+    Outcome,
+    Planner,
+    Request,
+    connector_schema_handler,
+)
 from toft_echo.params import (
     NameParams,
     OperationParams,
@@ -159,6 +168,23 @@ class Secret(_Echo):
         return Outcome(report={"length": len(secret)})
 
 
+class Probe(_Echo):
+    """Test a profile on the echo platform: whether its secret came, never the secret.
+
+    The plugin side of `toft vault test` (a fixture for it): the profile is planned like any
+    profile field, and the runtime reads the vault's answers from its ticket."""
+
+    name = "echo.probe"
+    params_cls = ProfileParams
+    history_keys = ("platform", "ok", "has_secret")
+
+    def on_handle(self, request: Request) -> Outcome:
+        name = request.params.profile
+        platform = self.context.dispatch("vault.resolve", name=name).report["platform"]
+        secret = self.context.dispatch("vault.secret", name=name).report["secret"]
+        return Outcome(report={"platform": platform, "ok": True, "has_secret": secret is not None})
+
+
 class Numbered(FetchHandler):
     """Rows with ids 0 to n-1, in batches; the report counts the source's opens, closes and
     batches made (a fixture for the fetch verbs)."""
@@ -229,4 +255,6 @@ HANDLERS: tuple[type[Handler], ...] = (
     Nested,
     Secret,
     *Numbered.verbs(),
+    Probe,
+    connector_schema_handler("echo"),
 )

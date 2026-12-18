@@ -1,13 +1,19 @@
 """uv on a project from main: `storage.uv` for any uv command that stays on the project, and
 the package operations (`add`, `remove`, `sync`, `lock`, `upgrade`, `outdated`,
 `python_pin`). A fake stands in for uv (`projects.spawn`): it records what it was asked to
-run, and can print, fail or write a file as uv would. Nothing here needs the network."""
+run, and can print, fail or write a file as uv would. Nothing here needs the network.
+
+Each test gets its own TOFT_HOME, copied from one made once for the worker: making project
+`p` runs git four times and writes the template's files, about three seconds on Windows,
+where the copy takes a tenth of that. `test_project_template.py` tests the making."""
 
 from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
+import tempfile
 import tomllib
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -16,21 +22,99 @@ from typing import Any
 
 import pytest
 
+from toft.artifacts import MODULE as ARTIFACTS
 from toft.cli import main
 from toft.contracts import ExecutionResult
 from toft.core import locks
 from toft.core.redact import REDACTED, Scrubber
-from toft.core.tenant import TenantContext
+from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore, RunLog, RunStart
 from toft.storage import MODULE as STORAGE
 from toft.storage import projects, template
 from toft.storage import uv as uv_rules
 from toft.storage.catalog import ScopeRow, StorageCatalog, now
 
-from .conftest import err, ok
+from .conftest import DATASET, NOTES, err, ok
 
 PY = "3.12"
 PYTHONS = b'[{"key": "cpython-3.13.1-windows-x86_64-none", "version": "3.13.1", "path": null}]'
+
+
+@dataclass
+class Made:
+    """The homes made once for the worker, by name: each test that asks for one gets a copy
+    of it as its own TOFT_HOME, so no test sees another's changes."""
+
+    root: Path
+    homes: dict[str, Path] = field(default_factory=dict)
+    # the files of each home that name it (VS Code's buttons): a copy names itself instead
+    naming: dict[str, list[Path]] = field(default_factory=dict)
+
+    def copy(self, name: str, make: Callable[[], object]) -> Path:
+        """This test's TOFT_HOME, a copy of home `name`; `make()` makes it the first time,
+        run with TOFT_HOME set to a folder of its own."""
+        if name not in self.homes:  # in a new folder each time: a failed try leaves its own
+            made = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=self.root)) / "toft_home"
+            try:
+                with pytest.MonkeyPatch.context() as mp:
+                    mp.setenv("TOFT_HOME", str(made))
+                    make()
+            finally:
+                leave_no_session()  # as a test leaves none for the next (root conftest.py)
+            self.homes[name] = made
+            self.naming[name] = files_naming(made)
+        made, home = self.homes[name], toft_home()
+        shutil.copytree(made, home, symlinks=True)
+        for relative in self.naming[name]:
+            text = (home / relative).read_bytes()
+            for spelled, respelled in zip(spellings(made), spellings(home), strict=True):
+                text = text.replace(spelled, respelled)
+            (home / relative).write_bytes(text)
+        return home
+
+
+def spellings(home: Path) -> list[bytes]:
+    """How a file names `home`: as it is, and inside a JSON string (backslashes doubled)."""
+    plain = str(home)
+    return [plain.encode(), json.dumps(plain, ensure_ascii=False)[1:-1].encode()]
+
+
+def files_naming(home: Path) -> list[Path]:
+    """The files under `home` that name it, from it. Only text: a catalog that named its
+    home could not be copied by rewriting its bytes."""
+    naming = [
+        path.relative_to(home)
+        for path in home.rglob("*")
+        if path.is_file() and any(s in path.read_bytes() for s in spellings(home))
+    ]
+    assert not [p for p in naming if p.suffix == ".sqlite"], naming
+    return naming
+
+
+def leave_no_session() -> None:
+    session = sys.modules.get("toft.session")  # never imported: no session was opened
+    if session is not None:
+        session.reset_process()
+
+
+@pytest.fixture(scope="session")
+def made(tmp_path_factory) -> Made:
+    return Made(tmp_path_factory.mktemp("made"))
+
+
+@pytest.fixture
+def home(made, create, uv) -> Path:
+    """TOFT_HOME with the tenants acme and beta (and personal), and project `p` in acme,
+    made as the owner makes them (a copy)."""
+
+    def make() -> None:
+        create("acme", "beta")
+        with Dispatcher(TenantContext.at(toft_home(), "acme"), {}, NullRunStore()) as d:
+            for spec in (STORAGE, ARTIFACTS, NOTES, DATASET):
+                d.register(spec)
+            ok(d.dispatch("storage.create", scope="p", kind="project"))
+
+    return made.copy("acme-beta-p", make)
 
 
 @pytest.fixture
@@ -94,9 +178,8 @@ def fake(monkeypatch) -> FakeUv:
 
 
 @pytest.fixture
-def project(d, files, uv) -> Path:
+def project(files, uv) -> Path:
     """Project `p`: its folder."""
-    ok(d.dispatch("storage.create", scope="p", kind="project"))
     return files / "p"
 
 
@@ -1408,13 +1491,17 @@ def test_the_tiers_are_the_designs():
 
 
 @pytest.fixture
-def cli(capsys, monkeypatch, create, uv, fake):
+def cli(capsys, monkeypatch, made, create, uv, fake):
     """`cli(*argv)`: the CLI's exit code, stdout and stderr in tenant acme, which holds
-    project `p` and folder `f`; nothing is a terminal unless the test says so."""
-    create("acme")
+    project `p` and folder `f` (a copy); nothing is a terminal unless the test says so."""
     monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
-    assert main(["storage", "create", "p", "--kind", "project"]) == 0
-    assert main(["storage", "create", "f"]) == 0
+
+    def make() -> None:
+        create("acme")
+        assert main(["storage", "create", "p", "--kind", "project"]) == 0
+        assert main(["storage", "create", "f"]) == 0
+
+    made.copy("acme-p-f", make)
     capsys.readouterr()
 
     def call(*argv: str) -> tuple[int, str, str]:
