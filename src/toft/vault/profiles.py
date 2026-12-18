@@ -1,4 +1,4 @@
-"""The rules of a connection profile: its name, its settings (never a secret), its tag and
+"""The rules of a profile: its name, its settings (never a secret), its environment and
 classification, which session environment may use it, and the environment variables a project
 gets from it."""
 
@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from toft.core.classification import Classification
+from toft.core.classification import Classification, strictest
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import validate_tenant_name
 from toft.core.redact import is_secret_name, redact
@@ -20,7 +20,6 @@ SETTING_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")  # a project's <PREFIX
 SCALARS = (str, int, float, bool)
 DEFAULT_CLASSIFICATION = Classification.INTERNAL
 ADD_HINT = "toft vault add NAME --platform PLATFORM"
-LEVELS = tuple(c.value for c in Classification)  # the order is the order of strictness
 # what names a credential in a setting's name (`is_credential_name`)
 _WORDS = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+")
 _CREDENTIAL_WORDS = frozenset(
@@ -64,9 +63,18 @@ def check_profile_name(name: str) -> str:
     return name
 
 
-def check_tag(tag: str | None) -> str | None:
-    """A profile's tag is an environment name (the tenant name rule); '' or None: untagged."""
-    return validate_tenant_name(tag, "the tag (an environment name)") if tag else None
+def set_secret(name: str) -> str:
+    """The command that sets profile `name`'s secret, typed hidden."""
+    return f"toft vault edit {name} --secret -"
+
+
+def check_environment_name(environment: str | None) -> str | None:
+    """A profile's environment is an environment name (the tenant name rule); '' or None:
+    none, so every session uses it. The CLI's flag is `--tag` (`--environment` is the
+    session's own)."""
+    if not environment:
+        return None
+    return validate_tenant_name(environment, "the tag (an environment name)")
 
 
 def is_credential_name(name: str) -> bool:
@@ -146,30 +154,37 @@ def merged(old: Mapping[str, Any], changes: Mapping[str, Any]) -> dict[str, Any]
 
 
 def default_classification(
-    tag: str | None, by_environment: Mapping[str, Classification]
+    environment: str | None, by_environment: Mapping[str, Classification]
 ) -> Classification:
-    return by_environment.get(tag, DEFAULT_CLASSIFICATION) if tag else DEFAULT_CLASSIFICATION
+    """A new profile's classification when it is given none: by its environment, or
+    internal."""
+    if not environment:
+        return DEFAULT_CLASSIFICATION
+    return by_environment.get(environment, DEFAULT_CLASSIFICATION)
 
 
-def stricter(a: str, b: str) -> str:
-    """The stricter of two classifications."""
-    return max(a, b, key=LEVELS.index)
+def raised(
+    level: Classification, environment: str | None, by: Mapping[str, Classification]
+) -> Classification:
+    """`level` after the profile moves to `environment`: never lowered, raised to the
+    environment's default when that is stricter (lower it on purpose with --classification)."""
+    return strictest(level, default_classification(environment, by))
 
 
 def check_environment(row: ProfileRow, environment: str | None) -> ProfileRow:
-    """`row`, if a session with `environment` may use it: an untagged profile resolves in every
-    session, a tagged one only in a session of its environment (running against `prod` is a
-    deliberate choice). PROFILE_WRONG_ENVIRONMENT otherwise."""
+    """`row`, if a session with `environment` may use it: a profile with no environment
+    resolves in every session, one with an environment only in a session of it (running
+    against `prod` is a deliberate choice). PROFILE_WRONG_ENVIRONMENT otherwise."""
     if row.environment is None or row.environment == environment:
         return row
     session = f"this session's is {environment!r}" if environment else "this session has none"
-    tag = row.environment
+    env = row.environment
     raise HandlerError(
         ErrorCategory.PERMISSION,
         "PROFILE_WRONG_ENVIRONMENT",
-        f"profile {row.name!r} is for environment {tag!r}, and {session}",
-        f"Run it in that environment on purpose: --environment {tag} (in Python: "
-        f"toft.init(environment={tag!r}), or set TOFT_ENVIRONMENT={tag}).",
+        f"profile {row.name!r} is for environment {env!r}, and {session}",
+        f"Run it in that environment on purpose: --environment {env} (in Python: "
+        f"toft.init(environment={env!r}), or set TOFT_ENVIRONMENT={env}).",
     )
 
 

@@ -37,7 +37,7 @@ def entry(name: str = "erp", **changes) -> Entry:
     base = {
         "name": name,
         "platform": "echo",
-        "tag": "dev",
+        "environment": "dev",
         "settings": {"host": "db1", "port": 1521},
         "connector": {"retries": 2},
         "classification": "internal",
@@ -170,7 +170,7 @@ def test_without_cryptography_it_says_how_to_install_it(monkeypatch, fast_kdf):
 def test_the_document_is_schema_2_and_reads_back(fast_kdf):
     profiles = [
         entry(id="01ERPID"),
-        entry("plain", secret=None, tag=None, classification=None),  # no id: None
+        entry("plain", secret=None, environment=None, classification=None),  # no id: None
     ]
     data = portable.document(profiles, exported_at="2026-12-08T10:00:00+00:00")
     doc = json.loads(data)
@@ -241,14 +241,14 @@ def test_mains_old_metadata_only_export_reads_without_a_passphrase():
     assert dev == Entry(
         name="dev",
         platform="oracle",
-        tag="dev",
+        environment="dev",
         settings={"dsn": "db1/svc", "user": "reader"},
         connector={},
         classification="internal",
         secret=None,
         needs_secret=True,  # rebind_required: its secret is in no export, set it again
     )
-    assert (gone.name, gone.archived, gone.settings, gone.tag) == ("gone", True, {}, None)
+    assert (gone.name, gone.archived, gone.settings, gone.environment) == ("gone", True, {}, None)
     assert gone.needs_secret is False  # no rebind_required: it had no secret
     assert portable.read(json.dumps(OLD).encode(), PASSPHRASE).entries == got.entries
 

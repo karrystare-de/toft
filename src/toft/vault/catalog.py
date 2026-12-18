@@ -1,4 +1,4 @@
-"""The vault catalog (`catalogs/vault.sqlite`): one row per connection profile, never a secret.
+"""The vault catalog (`catalogs/vault.sqlite`): one row per profile, never a secret.
 
 A name is unique among active profiles only: an archived profile keeps its row (its secret
 entry, keyed by its id, is deleted), and the name can be added again as a new profile with a
@@ -8,10 +8,12 @@ new id.
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, fields
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
 from toft.core.catalog import Catalog
+from toft.core.classification import Classification
 
 MIGRATIONS = (
     """
@@ -38,14 +40,31 @@ _JSON = ("settings", "connector")  # stored as JSON objects
 
 
 @dataclass(frozen=True, kw_only=True)
-class ProfileRow:
-    id: str
+class Profile:
+    """What a profile is, wherever it comes from (`vault.add`'s params, an export's entry, a
+    catalog row): never its secret. `environment` is the one session environment it resolves
+    in (None: every one; the CLI's `--tag`); `classification` None takes the default by
+    environment when it is added."""
+
     name: str
     platform: str
-    environment: str | None = None  # the tag: the one session environment it resolves in
+    environment: str | None = None
+    settings: Mapping[str, Any] = field(default_factory=dict)
+    connector: Mapping[str, Any] = field(default_factory=dict)
+    classification: Classification | None = None
+
+    def profile(self) -> Profile:
+        """Only the profile's own fields, without what a subclass adds (a row's id, an
+        entry's secret)."""
+        return Profile(**{f.name: getattr(self, f.name) for f in fields(Profile)})
+
+
+@dataclass(frozen=True, kw_only=True)
+class ProfileRow(Profile):
+    id: str
     settings: dict[str, Any]
     connector: dict[str, Any]
-    classification: str
+    classification: Classification  # a row always has one
     has_secret: bool = False
     artifact_id: str | None = None
     created_at: str
@@ -55,7 +74,10 @@ class ProfileRow:
     @classmethod
     def from_db(cls, **row: Any) -> ProfileRow:
         decoded = {k: json.loads(row[k]) for k in _JSON}
-        return cls(**{**row, **decoded, "has_secret": bool(row["has_secret"])})
+        level = Classification(row["classification"])  # the table's CHECK holds it to one
+        return cls(
+            **{**row, **decoded, "has_secret": bool(row["has_secret"]), "classification": level}
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -63,7 +85,9 @@ class ProfileRow:
 
 def _db_value(key: str, value: Any) -> Any:
     if key in _JSON:
-        return json.dumps(value, sort_keys=True)
+        return json.dumps(dict(value), sort_keys=True)
+    if key == "classification":
+        return Classification(value).value
     return int(value) if key == "has_secret" else value
 
 
@@ -91,12 +115,12 @@ class VaultCatalog(Catalog):
             row=ProfileRow.from_db,
         )
 
-    def all(self, tag: str | None = None) -> list[ProfileRow]:
-        """Active profiles by name; with `tag`, only those tagged so."""
+    def all(self, environment: str | None = None) -> list[ProfileRow]:
+        """Active profiles by name; with `environment`, only those of it."""
         return self.query(
             "SELECT * FROM profiles WHERE archived_at IS NULL"
             " AND (? IS NULL OR environment = ?) ORDER BY name",
-            (tag, tag),
+            (environment, environment),
             row=ProfileRow.from_db,
         )
 

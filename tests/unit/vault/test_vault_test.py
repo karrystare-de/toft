@@ -21,6 +21,7 @@ from toft.dispatch import (
     connector_schema_handler,
 )
 from toft.testing import MemorySecrets, add_profile, inline_session
+from toft.vault.configs import VaultConfig
 
 from .conftest import SECRET, failed, ok, run_rows
 
@@ -73,7 +74,7 @@ def session(environment: str | None = None, secrets: MemorySecrets | None = None
         "t",
         modules=(toft_echo.MODULE, FLAKY, MUTE),
         environment=environment,
-        secrets=secrets if secrets is not None else MemorySecrets(),
+        vault=VaultConfig(secret_store=secrets if secrets is not None else MemorySecrets()),
     )
 
 
@@ -131,7 +132,7 @@ HUSH = ModuleSpec(  # owns `mute` too, without a probe
 
 
 def test_several_owners_without_a_probe_are_named_as_several():
-    with inline_session("t", modules=(MUTE, HUSH), secrets=MemorySecrets()) as s:
+    with inline_session("t", modules=(MUTE, HUSH)) as s:
         add_profile(s, "quiet", "mute")
         e = failed(s.dispatch("vault.test", name="quiet"), "PROBE_MISSING")
         assert e.message == (
@@ -145,7 +146,7 @@ def test_several_owners_without_a_probe_are_named_as_several():
 def test_the_environment_rule_applies_when_the_probe_is_planned():
     secrets = MemorySecrets()
     with session(secrets=secrets) as admin:
-        add_profile(admin, "erp", "echo", secret=SECRET, tag="prod")
+        add_profile(admin, "erp", "echo", secret=SECRET, environment="prod")
     with session(secrets=secrets) as s:
         res = s.dispatch("vault.test", name="erp")
         e = failed(res, "PROFILE_WRONG_ENVIRONMENT")
@@ -181,7 +182,7 @@ VAGUE = ModuleSpec(
 
 def test_a_probe_must_report_ok():
     """No silent `ok: true` for a probe that never said: its report needs `ok`, a yes/no."""
-    with inline_session("t", modules=(VAGUE,), secrets=MemorySecrets()) as s:
+    with inline_session("t", modules=(VAGUE,)) as s:
         add_profile(s, "box", "vague")
         e = failed(s.dispatch("vault.test", name="box"), "PROBE_REPORT_INVALID")
         assert e.category is ErrorCategory.INTERNAL

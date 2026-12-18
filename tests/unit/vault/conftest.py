@@ -29,6 +29,7 @@ from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.runs.catalog import RunCatalog
 from toft.session import Session
 from toft.testing import MemorySecrets, add_profile, inline_session
+from toft.vault.configs import VaultConfig
 
 SECRET = "S3CRET-VAULT-MARKER-91c4"
 PASSPHRASE = "pass-PHRASE-marker-3a7"  # an export's
@@ -76,7 +77,7 @@ def session(
         tenant,
         modules=(toft_echo.MODULE, ASKER, *modules),
         environment=environment,
-        secrets=secrets if secrets is not None else MemorySecrets(),
+        vault=VaultConfig(secret_store=secrets if secrets is not None else MemorySecrets()),
     )
 
 
@@ -121,7 +122,7 @@ def three_profiles(s: Session) -> None:
         secret=SECRET,
         settings={"host": "db1", "port": 1521},
         connector={"retries": 2},
-        tag="dev",
+        environment="dev",
     )
     add_profile(s, "plain", "echo")
     add_profile(s, "old", "echo", secret="old-secret")

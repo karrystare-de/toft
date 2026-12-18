@@ -17,6 +17,7 @@ import toft_echo
 from toft import modules
 from toft.cli import main
 from toft.testing import MemorySecrets, inline_session
+from toft.vault.configs import VaultConfig
 
 from .conftest import SECRET
 
@@ -50,7 +51,7 @@ def secrets(run, monkeypatch) -> MemorySecrets:
             args.tenant or "acme",
             modules=(toft_echo.MODULE,),
             environment=args.environment,
-            secrets=store,
+            vault=VaultConfig(secret_store=store),
         )
 
     monkeypatch.setattr(cli_main, "runner_for", runner_for)

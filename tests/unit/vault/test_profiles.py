@@ -32,7 +32,7 @@ def test_add_show_list_and_archive(s):
     assert rep["has_secret"] is True and rep["classification"] == "internal"
     assert rep["artifact_id"] and "note" not in rep
     assert ok(s.dispatch("vault.show", name="erp-dev")) == rep
-    add_profile(s, "warehouse", "echo", tag="prod")
+    add_profile(s, "warehouse", "echo", environment="prod")
     listed = ok(s.dispatch("vault.list"))["profiles"]
     assert [(r["name"], r["environment"], r["classification"]) for r in listed] == [
         ("erp-dev", "dev", "internal"),
@@ -54,7 +54,7 @@ def test_add_show_list_and_archive(s):
 
 
 def test_the_profile_artifact_has_the_profiles_classification(s):
-    rep = add_profile(s, "erp", "echo", tag="prod")
+    rep = add_profile(s, "erp", "echo", environment="prod")
     artifact = ok(s.dispatch("artifacts.get", id=rep["artifact_id"]))
     assert (artifact["type"], artifact["name"]) == ("profile", "erp")
     assert artifact["classification"] == "confidential"
@@ -219,7 +219,7 @@ def test_edit_merges_settings_and_changes_the_secret():
 
 def test_edit_keeps_what_is_not_given(s):
     old = add_profile(
-        s, "erp", "echo", settings={"host": "db1"}, connector={"retries": 2}, tag="dev"
+        s, "erp", "echo", settings={"host": "db1"}, connector={"retries": 2}, environment="dev"
     )
     rep = ok(s.dispatch("vault.edit", name="erp", settings={"port": 1521}))
     assert rep["settings"] == {"host": "db1", "port": 1521}
@@ -254,9 +254,11 @@ def test_a_new_tag_raises_the_classification_never_lowers_it(s):
 
 
 def test_a_tag_the_config_does_not_name_rates_internal(s):
-    assert add_profile(s, "erp", "echo", tag="staging")["classification"] == "internal"
+    assert add_profile(s, "erp", "echo", environment="staging")["classification"] == "internal"
     assert (
-        add_profile(s, "set", "echo", tag="prod", classification="restricted")["classification"]
+        add_profile(s, "set", "echo", environment="prod", classification="restricted")[
+            "classification"
+        ]
         == "restricted"
     )
 

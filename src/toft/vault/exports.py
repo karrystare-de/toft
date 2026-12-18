@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from enum import StrEnum
 from typing import Any, Literal
 
 from toft.contracts import Issue, Status
@@ -93,13 +94,8 @@ class Export(VaultHandler):
         entry is gone."""
         secret = self.read_secret(row) if row.has_secret else None
         return portable.Entry(
+            **vars(row.profile()),
             id=row.id,
-            name=row.name,
-            platform=row.platform,
-            tag=row.environment,
-            settings=row.settings,
-            connector=row.connector,
-            classification=row.classification,
             secret=secret,
             needs_secret=row.has_secret and secret is None,
         )
@@ -119,7 +115,7 @@ def needs_secret(names: Sequence[str], what: str) -> tuple[Issue, ...]:
     """NEEDS_SECRET: profiles that need their secret set again, with the command for each."""
     if not names:
         return ()
-    fixes = "; ".join(f"toft vault edit {n} --secret -" for n in names[:3])
+    fixes = "; ".join(profiles.set_secret(n) for n in names[:3])
     return (
         Issue(
             "NEEDS_SECRET",
@@ -219,16 +215,43 @@ class ImportParams(Params):
     )
 
 
+class _Action(StrEnum):
+    """What the import does with one profile of the file."""
+
+    ADD = "add"
+    RENAME = "rename"  # to the step's `name`
+    REPLACE = "replace"  # the one here is archived
+    SKIP = "skip"
+    CONFLICT = "conflict"  # a dry run without `on_conflict`: what it would refuse
+
+
+_WRITES = (_Action.ADD, _Action.RENAME, _Action.REPLACE)
+
+
 @dataclass(frozen=True)
 class _Step:
-    """What the import does with one profile of the file: `add`, `rename` (to `name`),
-    `replace`, `skip`, or `conflict` (a dry run without `on_conflict`). `carries`: a replace
-    whose entry needs a secret it lacks keeps the secret of the profile it replaces."""
+    """What the import does with one profile of the file. `carries`: a replace whose entry
+    needs a secret it lacks keeps the secret of the profile it replaces."""
 
     entry: portable.Entry
-    action: str
+    action: _Action
     name: str
     carries: bool = False
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Imported:
+    """What an import did (or, in a dry run, would do), for its report. `notes`: the warnings
+    of the profiles it replaced."""
+
+    doc: portable.Document
+    path: str | None
+    dry_run: bool
+    steps: list[_Step]
+    conflicts: list[str]
+    refused: dict[str, HandlerError]
+    artifacts: list[str] = field(default_factory=list)
+    notes: list[Issue] = field(default_factory=list)
 
 
 class Import(VaultHandler):
@@ -248,7 +271,7 @@ class Import(VaultHandler):
         for e in doc.entries:  # what the file holds is this call's to redact
             if e.secret:
                 self.context.mark_secret(e.secret)
-        refused: dict[str, HandlerError] = {}
+        refused = dict(doc.refused)  # a profile the file itself can't give
         ready: list[portable.Entry] = []
         for entry in doc.entries:  # every profile is checked before any is written
             try:
@@ -261,16 +284,22 @@ class Import(VaultHandler):
             if conflicts and p.on_conflict is None and not p.dry_run:
                 raise _conflict(conflicts, "nothing was imported")
             steps = [self.carrying(cat, s) for s in _plan(ready, taken, p.on_conflict, refused)]
-            done, artifacts, notes = (
-                (steps, [], []) if p.dry_run else self.apply(cat, steps, refused)
+            imported = _Imported(
+                doc=doc,
+                path=None if p.path is None else str(p.path),
+                dry_run=p.dry_run,
+                steps=steps,
+                conflicts=conflicts,
+                refused=refused,
             )
-        path = None if p.path is None else str(p.path)
-        return _outcome(doc, path, p.dry_run, done, conflicts, refused, artifacts, notes)
+            if not p.dry_run:
+                self.apply(cat, imported)
+        return _outcome(imported)
 
     def check(self, entry: portable.Entry) -> portable.Entry:
-        """`entry` as the vault would add it (its tag and settings checked), or the error that
-        refuses it: `vault.add`'s checks (`check_new`), after an import's own two (an old
-        export's archived profile, and its `local` platform)."""
+        """`entry` as the vault would add it (its environment and settings checked), or the
+        error that refuses it: `vault.add`'s checks (`check_new`), after an import's own two
+        (an old export's archived profile, and its `local` platform)."""
         if entry.archived:
             raise HandlerError(
                 ErrorCategory.NOT_FOUND,
@@ -280,18 +309,12 @@ class Import(VaultHandler):
                 f"add {entry.name} --platform {entry.platform}",
             )
         self.check_platform(entry)
-        tag, settings = self.check_new(
-            name=entry.name,
-            platform=entry.platform,
-            tag=entry.tag,
-            settings=entry.settings,
+        return self.check_new(
+            entry,
             secret=entry.secret,
-            classification=entry.classification,
-            connector=entry.connector,
             empty_secret_hint="Export it again with its secret, or set it here after: "
-            f"toft vault edit {entry.name} --secret -",
+            + profiles.set_secret(entry.name),
         )
-        return replace(entry, tag=tag, settings=settings)
 
     def check_platform(self, entry: portable.Entry) -> None:
         """PLATFORM_REMOVED for the old `local` platform, when no plugin provides it again
@@ -312,33 +335,29 @@ class Import(VaultHandler):
         that needs one and has none: the new profile keeps the working secret. An entry that
         has no secret on purpose (no `needs_secret`) replaces it with none."""
         e = step.entry
-        if step.action != "replace" or e.secret is not None or not e.needs_secret:
+        if step.action is not _Action.REPLACE or e.secret is not None or not e.needs_secret:
             return step
         old = cat.active(step.name)
         return replace(step, carries=old is not None and old.has_secret)
 
-    def apply(
-        self, cat: VaultCatalog, steps: list[_Step], refused: dict[str, HandlerError]
-    ) -> tuple[list[_Step], list[str], list[Issue]]:
+    def apply(self, cat: VaultCatalog, imported: _Imported) -> None:
         """Write each step's profile through `vault.add`'s path. A profile that fails is
-        undone and refused; the others stay. Returns the steps done, the new artifacts and
-        the warnings of the replaced profiles."""
+        undone and refused; the others stay. `imported` then holds the steps done, the new
+        artifacts and the warnings of the replaced profiles."""
         done: list[_Step] = []
-        artifacts: list[str] = []
-        notes: list[Issue] = []
-        for step in steps:
-            if step.action == "skip":
+        for step in imported.steps:
+            if step.action is _Action.SKIP:
                 done.append(step)
                 continue
             try:
                 written, artifact_id, warnings = self.write(cat, step)
             except HandlerError as exc:
-                refused[step.entry.name] = exc
+                imported.refused[step.entry.name] = exc
                 continue
-            artifacts.append(artifact_id)
-            notes += warnings
+            imported.artifacts.append(artifact_id)
+            imported.notes.extend(warnings)
             done.append(written)
-        return done, artifacts, notes
+        imported.steps[:] = done
 
     def write(self, cat: VaultCatalog, step: _Step) -> tuple[_Step, str, tuple[Issue, ...]]:
         """Add one profile; for `replace`, archive the one here first, bring it back if the
@@ -347,17 +366,12 @@ class Import(VaultHandler):
         artifact and any warning."""
         e = step.entry
         row = self.new_row(
-            name=step.name,
-            platform=e.platform,
-            tag=e.tag,
-            settings=e.settings,
-            connector=e.connector,
-            classification=e.classification,  # one of the levels: check_level
+            replace(e.profile(), name=step.name),
             # one that needs a secret keeps saying so: vault.secret gives SECRET_UNAVAILABLE
             # with the fix, and vault doctor lists it, until it is set
             has_secret=e.secret is not None or e.needs_secret,
         )
-        old = cat.active(step.name) if step.action == "replace" else None
+        old = cat.active(step.name) if step.action is _Action.REPLACE else None
         if old is None:
             return step, self.insert(cat, row, e.secret), ()
         secret = e.secret
@@ -452,7 +466,7 @@ def _plan(
     steps: list[_Step] = []
     for e in ready:
         if e.name.lower() not in taken:
-            steps.append(_Step(e, "add", e.name))
+            steps.append(_Step(e, _Action.ADD, e.name))
         elif on_conflict == "rename":
             new = _free_name(e.name, used)
             try:
@@ -461,9 +475,9 @@ def _plan(
                 refused[e.name] = exc
                 continue
             used.add(new.lower())
-            steps.append(_Step(e, "rename", new))
+            steps.append(_Step(e, _Action.RENAME, new))
         else:
-            steps.append(_Step(e, on_conflict or "conflict", e.name))
+            steps.append(_Step(e, _Action(on_conflict or _Action.CONFLICT), e.name))
     return steps
 
 
@@ -485,56 +499,47 @@ def _conflict(names: Sequence[str], what: str) -> HandlerError:
     )
 
 
-def _outcome(
-    doc: portable.Document,
-    path: str | None,
-    dry_run: bool,
-    steps: list[_Step],
-    conflicts: list[str],
-    refused: dict[str, HandlerError],
-    artifacts: list[str],
-    notes: list[Issue],
-) -> Outcome:
-    """The import's report: what each profile became, in the file's order. `notes`: the
-    warnings of the profiles it replaced."""
-    by = {a: [s for s in steps if s.action == a] for a in ("add", "rename", "replace", "skip")}
-    unresolved = [s.name for s in steps if s.action == "conflict"]
-    written = [s for s in steps if s.action in ("add", "rename", "replace")]
+def _outcome(imported: _Imported) -> Outcome:
+    """The import's report: what each profile became, in the file's order."""
+    steps, doc = imported.steps, imported.doc
+    by = {a: [s for s in steps if s.action is a] for a in (*_WRITES, _Action.SKIP)}
+    unresolved = [s.name for s in steps if s.action is _Action.CONFLICT]
+    written = [s for s in steps if s.action in _WRITES]
     needs = [
         s.name for s in written if s.entry.needs_secret and s.entry.secret is None and not s.carries
     ]
-    order = [e.name for e in doc.entries]
-    refusals = sorted(refused.items(), key=lambda kv: order.index(kv[0]))
+    refusals = sorted(imported.refused.items(), key=lambda kv: doc.names.index(kv[0]))
     report = {
-        "path": path,
-        "dry_run": dry_run,
+        "path": imported.path,
+        "dry_run": imported.dry_run,
         "schema_version": doc.schema_version,
         "encrypted": doc.encrypted,
-        "added": [s.name for s in by["add"]],
-        "renamed": [{"from": s.entry.name, "to": s.name} for s in by["rename"]],
-        "replaced": [s.name for s in by["replace"]],
-        "skipped": [s.name for s in by["skip"]],
+        "added": [s.name for s in by[_Action.ADD]],
+        "renamed": [{"from": s.entry.name, "to": s.name} for s in by[_Action.RENAME]],
+        "replaced": [s.name for s in by[_Action.REPLACE]],
+        "skipped": [s.name for s in by[_Action.SKIP]],
         "refused": [{"name": n, "code": exc.code} for n, exc in refusals],
         "needs_secret": needs,
-        "conflicts": conflicts,
+        "conflicts": imported.conflicts,
     }
+    dry_run = imported.dry_run
     verb = "would not be imported" if dry_run else "was not imported"
     issues = [
         *(Issue(exc.code, f"profile {n!r} {verb}: {exc.message}", exc.hint) for n, exc in refusals),
         *needs_secret(needs, "would be imported" if dry_run else "were imported"),
-        *notes,
+        *imported.notes,
     ]
     if unresolved:
         e = _conflict(unresolved, "without --on-conflict, an import writes none of the file")
         issues.append(Issue(e.code, e.message, e.hint))
     partial = bool(refusals or unresolved)
-    metrics = {k: len(v) for k, v in by.items()} | {"refused": len(refusals)}
+    metrics = {str(k): len(v) for k, v in by.items()} | {"refused": len(refusals)}
     return Outcome(
         Status.PARTIAL if partial else Status.SUCCESS,
         report=report,
         warnings=tuple(issues),
         metrics=metrics,
-        artifacts=tuple(artifacts),
+        artifacts=tuple(imported.artifacts),
     )
 
 

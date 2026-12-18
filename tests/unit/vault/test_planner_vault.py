@@ -41,7 +41,7 @@ def test_wrong_environment_refused_at_plan_time(environment, monkeypatch):
     monkeypatch.setattr(_inline, "TicketRun", lambda *a, **k: started.append(a))
     secrets = MemorySecrets()
     with session(secrets=secrets) as admin:
-        add_profile(admin, "erp", "echo", secret=SECRET, tag="prod")
+        add_profile(admin, "erp", "echo", secret=SECRET, environment="prod")
     with session(environment=environment, secrets=secrets) as s:
         res = s.dispatch("echo.secret", profile="erp")
         e = failed(res, "PROFILE_WRONG_ENVIRONMENT")
@@ -53,6 +53,6 @@ def test_wrong_environment_refused_at_plan_time(environment, monkeypatch):
 def test_right_environment_runs_the_call():
     secrets = MemorySecrets()
     with session(secrets=secrets) as admin:
-        add_profile(admin, "erp", "echo", secret=SECRET, tag="prod")
+        add_profile(admin, "erp", "echo", secret=SECRET, environment="prod")
     with session(environment="prod", secrets=secrets) as s:
         assert ok(s.dispatch("echo.secret", profile="erp")) == {"length": len(SECRET)}

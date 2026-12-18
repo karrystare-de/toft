@@ -1,11 +1,12 @@
-"""The vault's operations (the design, "Vault and connectors"): connection profiles per tenant,
+"""The vault's operations (the design, "Vault and connectors"): profiles per tenant,
 their secrets in a `SecretStore`, and the answers the planner and storage rely on.
 
 - `add`, `edit`, `show`, `list`, `archive` and `test` are for people. A profile is an artifact
   of type `profile` (`@last`, completion). Connector values are checked by the module that owns
   the platform (`<module>.connector_schema`, child dispatch), never by importing it, and `test`
   child-dispatches that module's `probe`, which runs in a runtime. `export` and `import` are in
-  `exports.py`, `doctor` in `doctor.py`; they share `VaultHandler`.
+  `exports.py`, `doctor` in `doctor.py`. They share `VaultHandler` (the store, the checks of a
+  new profile, adding one); those that work on the catalog are `ProfileHandler`s.
 - `resolve`, `secret` and `secret_env` are child-only: the planner asks `resolve` and `secret`
   for a runtime call's profile (`planner.profile`), storage asks `secret_env` for a project's
   task. Each applies the environment rule, so a profile of another environment fails when the
@@ -16,9 +17,10 @@ their secrets in a `SecretStore`, and the answers the planner and storage rely o
 
 from __future__ import annotations
 
+from abc import abstractmethod
 from collections.abc import Mapping
-from dataclasses import dataclass, field
-from typing import Any, cast
+from dataclasses import dataclass, field, replace
+from typing import Any, TypeVar, cast
 
 from toft.contracts import Issue
 from toft.core.classification import Classification
@@ -28,7 +30,7 @@ from toft.core.params import Params
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, HandlerContext, Outcome, Request, platform_owners
 from toft.vault import profiles
-from toft.vault.catalog import ProfileRow, VaultCatalog
+from toft.vault.catalog import Profile, ProfileRow, VaultCatalog
 from toft.vault.configs import VaultConfig
 from toft.vault.store import SecretStore, default_store, service_for
 
@@ -37,9 +39,11 @@ ARTIFACT_TYPE = "profile"
 
 NAME_ARG = {"help": "The profile's name.", "positional": True, "complete": ARTIFACT_TYPE}
 _SECRET_HELP = "Its secret (password, token), kept in the OS keyring, never in a report."
+# the profile's environment: the param is `tag` because `--environment` is the CLI's global
+# flag, the session's own (the design, "Settled when it was built (Task 17a)")
 _TAG_HELP = (
     "The environment it belongs to, e.g. prod: only a session with that environment "
-    "(--environment prod) uses it. Untagged: every session."
+    "(--environment prod) uses it. None: every session."
 )
 _CLASS_HELP = "Its data level: public, internal, confidential or restricted."
 
@@ -90,6 +94,16 @@ class AddParams(Params):
         metadata={"help": _CLASS_HELP + " Default: by its tag (prod: confidential), or internal."},
     )
 
+    def profile(self) -> Profile:
+        return Profile(
+            name=self.name,
+            platform=self.platform,
+            environment=self.tag,
+            settings=self.settings,
+            connector=self.connector,
+            classification=self.classification,
+        )
+
 
 @dataclass(frozen=True, kw_only=True)
 class EditParams(Params):
@@ -112,14 +126,16 @@ class EditParams(Params):
         },
     )
     tag: str | None = field(
-        default=None, metadata={"help": "A new tag (environment); '' makes it untagged."}
+        default=None, metadata={"help": "A new environment; '' makes it none (every session)."}
     )
     classification: Classification | None = field(default=None, metadata={"help": _CLASS_HELP})
 
 
 @dataclass(frozen=True, kw_only=True)
 class ListParams(Params):
-    tag: str | None = field(default=None, metadata={"help": "Only profiles with this tag."})
+    tag: str | None = field(
+        default=None, metadata={"help": "Only the profiles of this environment."}
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -134,11 +150,15 @@ class NoParams(Params):
     pass
 
 
+_P = TypeVar("_P", bound=Profile)
+
+
 # -- the shared base --------------------------------------------------------------------------
 
 
 class VaultHandler(Handler):
-    """The vault's operations: the catalog, the secret store and the owner lookups."""
+    """The vault's operations: the secret store, the checks of a new profile and adding one.
+    Each implements `on_handle`; `ProfileHandler` opens the catalog for one."""
 
     module = MODULE_NAME
     params_cls = NameParams
@@ -167,14 +187,6 @@ class VaultHandler(Handler):
     def environment(self) -> str | None:
         return self.tenant.environment
 
-    def on_handle(self, request: Request) -> Outcome:
-        with VaultCatalog.for_tenant(self.tenant) as cat:
-            got = self.run(cat, request.params)
-        return got if isinstance(got, Outcome) else Outcome(report=got)
-
-    def run(self, cat: VaultCatalog, p: Any) -> dict[str, Any] | Outcome:
-        raise NotImplementedError
-
     def read_secret(self, row: ProfileRow) -> str | None:
         """The store's entry for `row`, or None when there is none. A secret read is marked
         for this call first (`mark_secret`): its log and its runs are redacted of it."""
@@ -183,28 +195,17 @@ class VaultHandler(Handler):
             self.context.mark_secret(value)
         return value
 
-    def check_new(
-        self,
-        *,
-        name: str,
-        platform: str,
-        tag: str | None,
-        settings: Mapping[str, Any],
-        secret: str | None,
-        classification: str | None,
-        connector: Mapping[str, Any],
-        empty_secret_hint: str,
-    ) -> tuple[str | None, dict[str, Any]]:
+    def check_new(self, profile: _P, *, secret: str | None, empty_secret_hint: str) -> _P:
         """The checks every new profile passes, from `vault.add` or `vault.import`: its name,
-        tag, settings, secret and classification, and its connector values by the plugin
-        that provides its platform. Returns the tag and settings as the vault keeps them."""
-        profiles.check_profile_name(name)
-        checked_tag = profiles.check_tag(tag)
-        checked_settings = profiles.check_settings(settings)
+        environment, settings and secret, and its connector values by the plugin that
+        provides its platform. Returns `profile` with its environment and settings as the
+        vault keeps them."""
+        profiles.check_profile_name(profile.name)
+        environment = profiles.check_environment_name(profile.environment)
+        settings = profiles.check_settings(profile.settings)
         check_secret(secret, empty_secret_hint)
-        check_level(name, classification)
-        self.check_connector(name, platform, connector)
-        return checked_tag, checked_settings
+        self.check_connector(profile.name, profile.platform, profile.connector)
+        return replace(profile, environment=environment, settings=settings)
 
     def check_connector(self, name: str, platform: str, values: Mapping[str, Any]) -> None:
         """Connector values, tested by each module that owns `platform` (its
@@ -226,34 +227,25 @@ class VaultHandler(Handler):
                 ErrorCategory.NOT_FOUND,
                 "SECRET_UNAVAILABLE",
                 f"profile {row.name!r} has a secret, but the OS keyring has no entry for it",
-                f"Set it again: toft vault edit {row.name} --secret -",
+                f"Set it again: {profiles.set_secret(row.name)}",
             )
         return value
 
-    def new_row(
-        self,
-        *,
-        name: str,
-        platform: str,
-        tag: str | None,
-        settings: Mapping[str, Any],
-        connector: Mapping[str, Any],
-        classification: str | None,
-        has_secret: bool,
-    ) -> ProfileRow:
-        """A new profile's row, checked by the caller; its classification defaults by tag."""
+    def new_row(self, profile: Profile, *, has_secret: bool) -> ProfileRow:
+        """A new profile's row, checked by the caller (`check_new`); its classification
+        defaults by its environment."""
         now = profiles.timestamp()
-        level = classification or profiles.default_classification(
-            tag, self.config.classification_by_environment
+        level = profile.classification or profiles.default_classification(
+            profile.environment, self.config.classification_by_environment
         )
         return ProfileRow(
+            name=profile.name,
+            platform=profile.platform,
+            environment=profile.environment,
+            settings=dict(profile.settings),
+            connector=dict(profile.connector),
+            classification=level,
             id=new_id(),
-            name=name,
-            platform=platform,
-            environment=tag,
-            settings=dict(settings),
-            connector=dict(connector),
-            classification=str(level),
             has_secret=has_secret,
             created_at=now,
             updated_at=now,
@@ -285,7 +277,7 @@ class VaultHandler(Handler):
                 "artifacts.register",
                 type=ARTIFACT_TYPE,
                 name=row.name,
-                description=f"{row.platform} connection profile",
+                description=f"{row.platform} profile",
                 classification=row.classification,
             ).report["id"]
             cat.update(row.id, artifact_id=artifact_id)
@@ -392,18 +384,6 @@ def _is_text(value: str) -> bool:
     return True
 
 
-def check_level(name: str, classification: str | None) -> None:
-    """A classification is one of the levels (an import's file may say anything)."""
-    if classification is not None and classification not in profiles.LEVELS:
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "INVALID_PARAMS",
-            f"profile {name!r} has a classification that is no level",
-            "A classification is public, internal, confidential or restricted: fix it in the "
-            f"file, or add the profile by hand: {profiles.ADD_HINT}.",
-        )
-
-
 def add_hint(exc: BaseException, more: str) -> None:
     """Tell what an undo left behind, in the hint of the error that is raised."""
     if isinstance(exc, HandlerError):
@@ -429,11 +409,22 @@ def exists(name: str, held: str) -> HandlerError:
     )
 
 
+class ProfileHandler(VaultHandler):
+    """A vault operation on the catalog: `run` gets it open, and gives the call's outcome."""
+
+    def on_handle(self, request: Request) -> Outcome:
+        with VaultCatalog.for_tenant(self.tenant) as cat:
+            return self.run(cat, request.params)
+
+    @abstractmethod
+    def run(self, cat: VaultCatalog, p: Any) -> Outcome: ...
+
+
 # -- for people -------------------------------------------------------------------------------
 
 
-class Add(VaultHandler):
-    """Add a connection profile: its platform, settings, connector values and secret."""
+class Add(ProfileHandler):
+    """Add a profile: its platform, settings, connector values and secret."""
 
     name = "vault.add"
     params_cls = AddParams
@@ -444,36 +435,19 @@ class Add(VaultHandler):
         held = cat.active(p.name)
         if held is not None:  # first: the rest can't help a taken name
             raise exists(p.name, held.name)
-        tag, settings = self.check_new(
-            name=p.name,
-            platform=p.platform,
-            tag=p.tag,
-            settings=p.settings,
-            secret=p.secret,
-            classification=p.classification,
-            connector=p.connector,
-            empty_secret_hint=_EMPTY_SECRET_ADD,
-        )
-        row = self.new_row(
-            name=p.name,
-            platform=p.platform,
-            tag=tag,
-            settings=settings,
-            connector=p.connector,
-            classification=p.classification,
-            has_secret=p.secret is not None,
-        )
+        profile = self.check_new(p.profile(), secret=p.secret, empty_secret_hint=_EMPTY_SECRET_ADD)
+        row = self.new_row(profile, has_secret=p.secret is not None)
         artifact_id = self.insert(cat, row, p.secret)
         report = profiles.summary(profiles.find(cat, p.name))
         if p.secret is None:
-            report["note"] = (
-                f"no secret: give one with toft vault edit {p.name} --secret - if it needs one"
-            )
+            set_it = profiles.set_secret(p.name)
+            report["note"] = f"no secret: give one with {set_it} if it needs one"
         return Outcome(report=report, artifacts=(artifact_id,))
 
 
-class Edit(VaultHandler):
-    """Change a profile: its settings, connector values, secret, tag or classification."""
+class Edit(ProfileHandler):
+    """Change a profile: its settings, connector values, secret, environment or
+    classification."""
 
     name = "vault.edit"
     params_cls = EditParams
@@ -489,13 +463,14 @@ class Edit(VaultHandler):
             changes["connector"] = profiles.merged(row.connector, p.connector)
             self.check_connector(row.name, row.platform, changes["connector"])
         if p.tag is not None:
-            changes["environment"] = profiles.check_tag(p.tag)
+            changes["environment"] = profiles.check_environment_name(p.tag)
         if p.classification is not None:
-            changes["classification"] = str(p.classification)
-        elif "environment" in changes:  # a new tag never lowers it: lower it on purpose
+            changes["classification"] = p.classification
+        elif "environment" in changes:  # a new environment never lowers it: lower it on purpose
             by = self.config.classification_by_environment
-            new = profiles.default_classification(changes["environment"], by)
-            changes["classification"] = profiles.stricter(row.classification, new)
+            changes["classification"] = profiles.raised(
+                row.classification, changes["environment"], by
+            )
         check_secret(p.secret, _EMPTY_SECRET_EDIT)
         if not changes and p.secret is None:
             raise HandlerError(
@@ -540,7 +515,7 @@ class Edit(VaultHandler):
                     exc,
                     f"The new secret is in the OS keyring under service {self.service}, user "
                     f"{row.id}, and the profile was not changed; set the secret you want "
-                    f"again: toft vault edit {row.name} --secret -",
+                    f"again: {profiles.set_secret(row.name)}",
                 )
             raise
 
@@ -566,7 +541,7 @@ class Edit(VaultHandler):
         )
 
 
-class Show(VaultHandler):
+class Show(ProfileHandler):
     """Show a profile, never its secret: only whether it has one."""
 
     name = "vault.show"
@@ -576,8 +551,9 @@ class Show(VaultHandler):
         return Outcome(report=profiles.summary(profiles.find(cat, p.name)))
 
 
-class ListProfiles(VaultHandler):
-    """List the active profiles: platform, tag, classification and whether each has a secret."""
+class ListProfiles(ProfileHandler):
+    """List the active profiles: platform, environment, classification and whether each has a
+    secret."""
 
     name = "vault.list"
     params_cls = ListParams
@@ -594,7 +570,7 @@ class ListProfiles(VaultHandler):
     }
 
     def run(self, cat: VaultCatalog, p: ListParams) -> Outcome:
-        tag = profiles.check_tag(p.tag)
+        environment = profiles.check_environment_name(p.tag)
         rows = [
             {
                 "name": r.name,
@@ -604,12 +580,12 @@ class ListProfiles(VaultHandler):
                 "has_secret": r.has_secret,
                 "updated_at": r.updated_at,
             }
-            for r in cat.all(tag)
+            for r in cat.all(environment)
         ]
         return Outcome(report={"profiles": rows}, metrics={"profiles": len(rows)})
 
 
-class Archive(VaultHandler):
+class Archive(ProfileHandler):
     """Archive a profile: no call can use it, its name is free again, and its secret leaves
     the OS keyring."""
 
@@ -625,13 +601,13 @@ class Archive(VaultHandler):
         return Outcome(report=report, warnings=warnings)
 
 
-class Test(VaultHandler):
+class Test(ProfileHandler):
     """Test a profile: the plugin that provides its platform connects with it, in a runtime."""
 
     name = "vault.test"
     history_keys = ("name", "platform", "ok")
 
-    def run(self, cat: VaultCatalog, p: NameParams) -> dict[str, Any]:
+    def run(self, cat: VaultCatalog, p: NameParams) -> Outcome:
         row = profiles.find(cat, p.name)
         # a runtime call like any other: planning it resolves the profile, applies the
         # environment rule and puts the secret in the ticket; a failure is the probe's own
@@ -646,7 +622,7 @@ class Test(VaultHandler):
                 "to the plugin's authors.",
             )
         report = {"name": row.name, "platform": row.platform, "ok": got["ok"]}
-        return {**report, **{k: v for k, v in got.items() if k not in report}}
+        return Outcome(report={**report, **{k: v for k, v in got.items() if k not in report}})
 
     def probe_of(self, row: ProfileRow) -> str:
         """`<module>.probe` of the first module that owns the profile's platform and has one;
@@ -697,7 +673,7 @@ class Platforms(Handler):
 # -- answers for the planner and storage ------------------------------------------------------
 
 
-class _Answer(VaultHandler):
+class _Answer(ProfileHandler):
     """What the planner and storage ask: child-only, hidden, read-only."""
 
     hidden = True
@@ -710,15 +686,16 @@ class Resolve(_Answer):
     name = "vault.resolve"
     history_keys = ()  # the ticket: no answer keeps any of its report
 
-    def run(self, cat: VaultCatalog, p: NameParams) -> dict[str, Any]:
+    def run(self, cat: VaultCatalog, p: NameParams) -> Outcome:
         row = profiles.check_environment(profiles.find(cat, p.name), self.environment)
-        return {
+        report = {
             "platform": row.platform,
             "settings": row.settings,
             "connector": row.connector,
             "classification": row.classification,
             "environment": row.environment,
         }
+        return Outcome(report=report)
 
 
 class Secret(_Answer):
@@ -727,9 +704,9 @@ class Secret(_Answer):
     name = "vault.secret"
     history_keys = ()  # the report is the secret: run history never keeps it
 
-    def run(self, cat: VaultCatalog, p: NameParams) -> dict[str, Any]:
+    def run(self, cat: VaultCatalog, p: NameParams) -> Outcome:
         row = profiles.check_environment(profiles.find(cat, p.name), self.environment)
-        return {"secret": self.secret_of(row)}
+        return Outcome(report={"secret": self.secret_of(row)})
 
 
 class SecretEnv(_Answer):

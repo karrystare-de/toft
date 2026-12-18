@@ -12,11 +12,12 @@ header must not cost gigabytes of memory. A wrong passphrase and a damaged file 
 EXPORT_NOT_DECRYPTED (AES-GCM can't tell them apart).
 
 The document is main's shape (`format`, `schema_version`, `exported_at`, `profiles`) at schema
-version 2, each profile with its id, settings, connector values, tag and classification, and its
-secret (null when none). A reader ignores unknown fields and refuses other schema versions.
-Main's old metadata-only export (plain JSON, schema version 1, no secrets) reads without a
-passphrase: `params` become settings, `environment` the tag, and a profile that had a secret
-(`rebind_required`) needs it set again.
+version 2, each profile with its id, settings, connector values, environment and
+classification, and its secret (null when none). A reader ignores unknown fields and refuses
+other schema versions. A profile whose classification is no level is refused on its own
+(`Document.refused`). Main's old metadata-only export (plain JSON, schema version 1, no
+secrets) reads without a passphrase: `params` become settings, and a profile that had a
+secret (`rebind_required`) needs it set again.
 
 `cryptography` is main's extra: it is imported only when an export is sealed or opened, so a
 runtime (toft with no extra) imports this module.
@@ -33,7 +34,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.vault.catalog import Profile
 
 FORMAT = "toft.vault.profiles"
 SCHEMA_VERSION = 2  # this toft writes; a reader refuses others but OLD_SCHEMA_VERSION
@@ -57,31 +60,37 @@ _READS = (
 
 
 @dataclass(frozen=True, kw_only=True)
-class Entry:
+class Entry(Profile):
     """One profile in an export. `needs_secret`: it has no secret here but needs one (its
     store entry was gone when it was exported, or it comes from an old export). `id`: the
     profile's id where it was exported, for backup's restore, which puts each secret back
     under its id; `vault.import` adds new profiles with new ids and ignores it."""
 
     id: str | None = None
-    name: str
-    platform: str
-    tag: str | None
-    settings: Mapping[str, Any]
-    connector: Mapping[str, Any]
-    classification: str | None
-    secret: str | None = field(repr=False)
+    secret: str | None = field(default=None, repr=False)
     needs_secret: bool = False
     archived: bool = False  # an old export's archived profile
 
 
 @dataclass(frozen=True)
 class Document:
-    """What an export holds: its schema version, whether it was encrypted, its profiles."""
+    """What an export holds: its schema version, whether it was encrypted, its profiles, by
+    name those refused on their own (a classification that is no level), and every profile's
+    name in the file's order."""
 
     schema_version: int
     encrypted: bool
     entries: tuple[Entry, ...]
+    refused: Mapping[str, HandlerError] = field(default_factory=dict)
+    names: tuple[str, ...] = ()
+
+
+class _Refused(Exception):
+    """One profile of the file the vault refuses on its own; the rest import."""
+
+    def __init__(self, name: str, error: HandlerError) -> None:
+        super().__init__(name)
+        self.name, self.error = name, error
 
 
 # -- the envelope ------------------------------------------------------------------------------
@@ -157,7 +166,7 @@ def document(entries: Sequence[Entry], *, exported_at: str) -> bytes:
                 "id": e.id,
                 "name": e.name,
                 "platform": e.platform,
-                "environment": e.tag,
+                "environment": e.environment,
                 "settings": dict(e.settings),
                 "connector": dict(e.connector),
                 "classification": e.classification,
@@ -224,44 +233,55 @@ def _document(doc: Any, *, encrypted: bool) -> Document:
     if not isinstance(profiles, list):
         raise _invalid("its profiles are not a list")
     read_one = _entry if version == SCHEMA_VERSION else _old_entry
-    entries = tuple(read_one(item, f"profiles[{i}]") for i, item in enumerate(profiles))
-    seen: set[str] = set()
-    for i, e in enumerate(entries):
-        if e.name in seen:
-            raise _invalid(f"profiles[{i}].name {e.name!r} appears twice")
-        seen.add(e.name)
-    return Document(version, encrypted, entries)
+    entries: list[Entry] = []
+    refused: dict[str, HandlerError] = {}
+    seen: dict[str, None] = {}  # in the file's order
+    for i, item in enumerate(profiles):
+        try:
+            entry = read_one(item, f"profiles[{i}]")
+            name = entry.name
+        except _Refused as r:
+            entry, name = None, r.name
+            refused[name] = r.error
+        if name in seen:
+            raise _invalid(f"profiles[{i}].name {name!r} appears twice")
+        seen[name] = None
+        if entry is not None:
+            entries.append(entry)
+    return Document(version, encrypted, tuple(entries), refused, tuple(seen))
 
 
 def _entry(item: Any, where: str) -> Entry:
     """A schema 2 profile; unknown fields are ignored."""
     item = _object(item, where)
+    name = _text(item, "name", where)
     return Entry(
         id=_optional_text(item, "id", where),
-        name=_text(item, "name", where),
+        name=name,
         platform=_text(item, "platform", where),
-        tag=_optional_text(item, "environment", where),
+        environment=_optional_text(item, "environment", where),
         settings=_mapping(item, "settings", where),
         connector=_mapping(item, "connector", where),
-        classification=_optional_text(item, "classification", where),
+        classification=_level(item, name, where),
         secret=_optional_text(item, "secret", where),
         needs_secret=_flag(item, "needs_secret", where),
     )
 
 
 def _old_entry(item: Any, where: str) -> Entry:
-    """A profile of main's old export: `params` are settings, `environment` the tag, no
-    connector values, and no secret: one that had a secret (`rebind_required: true`) needs
-    it set again, one without (`false`, or no flag) has none. `id`, `tags`, `aliases` and
-    `secret_ref` mean nothing here."""
+    """A profile of main's old export: `params` are settings, no connector values, and no
+    secret: one that had a secret (`rebind_required: true`) needs it set again, one without
+    (`false`, or no flag) has none. `id`, `tags`, `aliases` and `secret_ref` mean nothing
+    here."""
     item = _object(item, where)
+    name = _text(item, "name", where)
     return Entry(
-        name=_text(item, "name", where),
+        name=name,
         platform=_text(item, "platform", where),
-        tag=_optional_text(item, "environment", where),
+        environment=_optional_text(item, "environment", where),
         settings=_mapping(item, "params", where),
         connector={},
-        classification=_optional_text(item, "classification", where),
+        classification=_level(item, name, where),
         secret=None,
         needs_secret=_flag(item, "rebind_required", where),
         archived=_optional_text(item, "archived_at", where) is not None,
@@ -286,6 +306,26 @@ def _optional_text(item: Mapping[str, Any], key: str, where: str) -> str | None:
     if value is not None and not isinstance(value, str):
         raise _invalid(f"{where}.{key} is neither text nor null")
     return value
+
+
+def _level(item: Mapping[str, Any], name: str, where: str) -> Classification | None:
+    """The profile's classification, or None; one that is no level refuses this profile only
+    (`_Refused`), never repeating what the file says."""
+    value = _optional_text(item, "classification", where)
+    if value is None:
+        return None
+    if value in {level.value for level in Classification}:
+        return Classification(value)
+    raise _Refused(
+        name,
+        HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            f"profile {name!r} has a classification that is no level",
+            "A classification is public, internal, confidential or restricted: fix it in the "
+            "file, or add the profile by hand: toft vault add NAME --platform PLATFORM.",
+        ),
+    )
 
 
 def _mapping(item: Mapping[str, Any], key: str, where: str) -> Mapping[str, Any]:

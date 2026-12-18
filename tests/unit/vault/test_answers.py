@@ -4,6 +4,7 @@ environment rule (ticket 19, criteria 5 and 6)."""
 
 from __future__ import annotations
 
+import inspect
 import json
 
 import pytest
@@ -128,7 +129,7 @@ MATRIX = [
 def test_environment_resolution_matrix(environment, tag, resolves):
     secrets = MemorySecrets()
     with session(secrets=secrets) as admin:
-        add_profile(admin, "erp", "echo", secret=SECRET, tag=tag)
+        add_profile(admin, "erp", "echo", secret=SECRET, environment=tag)
     with session(environment=environment, secrets=secrets) as s:
         assert s.context.environment == environment
         results = [
@@ -153,10 +154,12 @@ def test_inline_session_checks_its_environment_by_the_name_rule():
     assert refused.value.code == "INVALID_NAME"
 
 
-def test_inline_session_takes_the_vaults_store_once():
-    with pytest.raises(TypeError):
-        inline_session(secrets=MemorySecrets(), vault=VaultConfig(secret_store=MemorySecrets()))
+def test_inline_session_sets_the_vaults_store_one_way():
+    """By the vault's config, as for toft.init(); with none, a new MemorySecrets."""
     secrets = MemorySecrets()
     with inline_session(modules=(toft_echo.MODULE,), vault=VaultConfig(secret_store=secrets)) as s:
         added = add_profile(s, "erp", "echo", secret=SECRET)
     assert secrets.entries == {("toft/t", added["id"]): SECRET}
+    with inline_session(modules=(toft_echo.MODULE,)) as s:  # a store of its own: no keyring
+        assert add_profile(s, "erp2", "echo", secret=SECRET)["has_secret"] is True
+    assert "secrets" not in inspect.signature(inline_session).parameters

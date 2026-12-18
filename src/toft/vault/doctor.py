@@ -11,10 +11,10 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
-from toft.core.params import Params
 from toft.dispatch import Outcome, platform_owners
+from toft.vault import profiles
 from toft.vault.catalog import ProfileRow, VaultCatalog
-from toft.vault.handlers import VaultHandler
+from toft.vault.handlers import NoParams, ProfileHandler
 
 
 @dataclass(frozen=True)
@@ -32,15 +32,15 @@ class Finding:
         return Issue(self.code, f"profile {self.profile}: {self.why}", self.fix)
 
 
-class Doctor(VaultHandler):
-    """Check the profiles: the secret store, each secret's entry, each platform's plugin, the
-    connector values and each profile's artifact. It changes nothing."""
+class Doctor(ProfileHandler):
+    """Test that the profiles are healthy: the secret store, each secret's entry, each
+    platform's plugin, the connector values and each profile's artifact. It changes nothing."""
 
     name = "vault.doctor"
-    params_cls = Params
+    params_cls = NoParams
     history_keys = ("profiles", "found")
 
-    def run(self, cat: VaultCatalog, p: Any) -> Outcome:
+    def run(self, cat: VaultCatalog, p: NoParams) -> Outcome:
         rows = cat.all()
         store = self.store_state()
         holders = sum(r.has_secret for r in rows)
@@ -96,7 +96,7 @@ class Doctor(VaultHandler):
         if there:
             return []
         why = "it has a secret, but the secret store has no entry for it"
-        fix = f"Set it again: toft vault edit {row.name} --secret -"
+        fix = f"Set it again: {profiles.set_secret(row.name)}"
         return [Finding(row.name, "SECRET_UNAVAILABLE", why, fix)]
 
     def findings(self, row: ProfileRow) -> list[Finding]:

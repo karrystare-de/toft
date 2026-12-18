@@ -54,7 +54,7 @@ def test_export_writes_a_new_encrypted_file_of_the_active_profiles(tmp_path):
     got = portable.read(blob, PASSPHRASE)
     erp, plain = got.entries  # by name; the archived profile stays out
     assert (erp.id, plain.id) == (ids["erp"], ids["plain"])  # a restore keys secrets by id
-    assert (erp.name, erp.secret, erp.tag, erp.settings) == (
+    assert (erp.name, erp.secret, erp.environment, erp.settings) == (
         "erp",
         SECRET,
         "dev",

@@ -47,7 +47,7 @@ def entry(name: str, **changes: Any) -> Entry:
     base: dict[str, Any] = {
         "name": name,
         "platform": "echo",
-        "tag": None,
+        "environment": None,
         "settings": {"host": "db1"},
         "connector": {},
         "classification": None,
@@ -268,7 +268,7 @@ def test_a_profile_the_vault_would_refuse_is_refused_on_its_own(tmp_path):
         entry("bad-connector", connector={"greting": "yo"}),
         entry("bad name!"),
         entry("bad-level", classification="secret-ish"),
-        entry("bad-tag", tag="Prod!"),
+        entry("bad-tag", environment="Prod!"),
         entry("bad-setting", settings={"service-name": "x"}),
         entry("empty-secret", secret=""),
     )

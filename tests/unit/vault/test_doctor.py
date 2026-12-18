@@ -14,6 +14,7 @@ from toft.contracts import Status
 from toft.core.ids import new_id
 from toft.testing import MemorySecrets, add_profile, inline_session
 from toft.vault.catalog import VaultCatalog
+from toft.vault.configs import VaultConfig
 from toft.vault.types.keyring.store import KeyringStore
 
 from .conftest import (
@@ -147,7 +148,7 @@ def test_a_platform_no_plugin_provides_any_more():
     secrets = MemorySecrets()
     with session(secrets=secrets) as s:
         add_profile(s, "erp", "echo", secret=SECRET)
-    with inline_session("t", modules=(ASKER,), secrets=secrets) as s:  # echo is gone
+    with inline_session("t", modules=(ASKER,), vault=VaultConfig(secret_store=secrets)) as s:
         _, found = doctor(s)
         (f,) = found["PROFILE_PLATFORM_UNOWNED"]
         assert f["profile"] == "erp" and "'echo'" in f["why"]
