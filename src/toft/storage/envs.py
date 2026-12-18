@@ -1,4 +1,4 @@
-"""Runtime environments (the design, "Environment operations"): the work of storage's env_*
+"""Storage's runtime operations (the design, "Environment operations"): the work of its env_*
 operations. The handlers (`toft.storage.envhandlers`) check the caller, then hand over to
 `EnvOps`. A runtime's definition (`runtime.toml`, its features, the generated
 `pyproject.toml`) is `toft.storage.envdef`; uv runs through `toft.storage.envuv`, on the
@@ -22,13 +22,12 @@ from collections import deque
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
 from importlib import metadata
 from pathlib import Path
 from typing import Any
 
 from toft.contracts import Issue
-from toft.core.checkout import feature_text, split_feature
+from toft.core.checkout import LOCK, feature_text, split_feature
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.packages import normal, plain_packages
@@ -38,21 +37,22 @@ from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.storage import projects, scopes, temp, temp_folders, wheels
 from toft.storage import uv as uvmod
-from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
+from toft.storage.catalog import ScopeRow, StorageCatalog, now, read_catalog
 from toft.storage.envdef import (
     PLUGIN_PREFIX,
     PYPROJECT,
     PYTHON,
     RUNTIME_TOML,
     TOFT,
-    UV_LOCK,
     VENV,
+    Change,
+    Drift,
     Feature,
     RuntimeDef,
     checkout,
     drift,
+    drift_report,
     features_of,
-    invalid,
     merge_packages,
     package_name,
     pin_at,
@@ -69,16 +69,13 @@ from toft.storage.envdef import (
 )
 from toft.storage.envuv import EnvUv, Ran, failure, too_long
 from toft.storage.tree import remove_tree
+from toft.storage.writing import invalid_params
 
 # The runtime's Python runs isolated: no current folder, script folder, PYTHON* variable or
 # user site on its path, so a module dropped in a temp scope can't shadow the venv's.
 ISOLATED = "-I"
 # what writes in a runtime or the store: the runtimes module, for which these operations act
 WRITER = scopes.Requester(scopes.RUNTIMES, {}, {})
-
-
-def _now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 @contextmanager
@@ -96,7 +93,7 @@ def restoring(path: ScopedPath) -> Iterator[None]:
 
 
 @dataclass(frozen=True)
-class Place:
+class ScopeFolder:
     """A runtime or the store: its row, its folder (`root`, checked) and the same folder to
     write through (`files`)."""
 
@@ -107,6 +104,16 @@ class Place:
     @property
     def name(self) -> str:
         return self.row.name
+
+
+@dataclass(frozen=True)
+class Fetched:
+    """What a child env_download gave: how many wheels it downloaded, the lock's pins the
+    project constrains to, and the build backend's wheels it needed."""
+
+    fetched: int
+    pins: tuple[str, ...]
+    build_wheels: tuple[str, ...]
 
 
 def start(argv: Sequence[str], *, cwd: Path, env: Mapping[str, str]) -> subprocess.Popen[bytes]:
@@ -160,24 +167,27 @@ class EnvOps:
 
     # -- scopes ---------------------------------------------------------------------------
 
-    def place(self, scope: str) -> ScopeRow:
+    def row_of(self, scope: str) -> ScopeRow:
+        """The catalog's row of `scope` (SCOPE_NOT_FOUND when there is none)."""
         name = scopes.validate_scope_name(scope)
         with read_catalog(self.tenant) as cat:
             return scopes.find_scope(cat, name)
 
-    def at(self, row: ScopeRow) -> Place:
+    def folder_of(self, row: ScopeRow) -> ScopeFolder:
+        """The folder of the runtime or store `row`, checked, and written through the
+        runtimes module's writer."""
         root = scopes.checked_folder(self.tenant, row.name)
         files = scopes.scoped(self.tenant, row, writable=True, runtime_writer=WRITER)
-        return Place(row, root, files)
+        return ScopeFolder(row, root, files)
 
-    def runtime(self, scope: str) -> Place:
-        """The runtime's place, refused for any other kind of scope."""
-        row = self.place(scope)
+    def runtime(self, scope: str) -> ScopeFolder:
+        """The runtime's folder, refused for any other kind of scope."""
+        row = self.row_of(scope)
         if row.kind != "runtime":
             raise _not_a_runtime(f"{row.name} is a {row.kind}, not a runtime")
-        return self.at(row)
+        return self.folder_of(row)
 
-    def store(self, name: str = scopes.STORE) -> Place:
+    def store(self, name: str = scopes.STORE) -> ScopeFolder:
         with read_catalog(self.tenant) as cat:
             missing = cat is None or cat.scope(name) is None
         if missing and name == scopes.STORE:
@@ -187,18 +197,18 @@ class EnvOps:
                 f"the package store {scopes.STORE} does not exist",
                 "The runtimes module makes it with the first runtime: toft runtimes create NAME",
             )
-        row = self.place(name)
+        row = self.row_of(name)
         if row.kind != "store":
             raise _not_a_runtime(
                 f"{row.name} is a {row.kind}, not the package store {scopes.STORE}"
             )
-        return self.at(row)
+        return self.folder_of(row)
 
     def scratch(self) -> Path:
         """`temp/envs/`: where uv's TEMP points, and env_test's logs are kept."""
         return Path(temp_folders.made(self.tenant, temp_folders.ENVS).os_path_to_write())
 
-    def uv(self, at: Place, store: Place) -> EnvUv:
+    def uv(self, at: ScopeFolder, store: ScopeFolder) -> EnvUv:
         """uv acting on `at` (a runtime, or the store), with the clean variables (`ENV_ALLOW`,
         no `TOFT_*`, TEMP in the tenant's `temp/envs/`, `UV_NO_CONFIG=1`) and the store's own
         cache, so no tenant installs from another's."""
@@ -210,15 +220,13 @@ class EnvOps:
         project = uvmod.Project(at.row, at.root, at.files, PYTHON, found, env)
         return EnvUv(self.runner, project, store.root / wheels.INDEX)
 
-    def checked(self, store: Place, d: RuntimeDef) -> None:
+    def checked(self, store: ScopeFolder, d: RuntimeDef) -> None:
         """Right before an install: every wheel in the store checked against store.toml
         (HASH_MISMATCH when one changed) and the index the install reads written."""
         with wheels.store_lock(store.files):
             wheels.checked_store(store.files, d.features, d.packages)
 
-    def fetch_child(
-        self, scope: str | None, d: RuntimeDef, *, refresh: bool = False
-    ) -> dict[str, Any]:
+    def fetch_child(self, scope: str | None, d: RuntimeDef, *, refresh: bool = False) -> Fetched:
         """env_download for `d`, as a child run of this one (storage may call it for its own
         operations; nobody else but the runtimes module may)."""
         got = self.dispatch(
@@ -229,7 +237,8 @@ class EnvOps:
             runtime=scope,
             refresh=refresh,
         )
-        return dict(got.report)
+        report = got.report
+        return Fetched(int(report["fetched"]), tuple(report["pins"]), tuple(report["build_wheels"]))
 
     # -- env_download ---------------------------------------------------------------------
 
@@ -305,7 +314,7 @@ class EnvOps:
         self.checked(store, d)
         with restoring(rt.files / PYPROJECT):
             text = pyproject_text(
-                rt.name, ck, requirements(have, old.packages), feats.values(), fetched["pins"]
+                rt.name, ck, requirements(have, old.packages), feats.values(), fetched.pins
             )
             (rt.files / PYPROJECT).write_text(text)
             ran = env_uv.install(
@@ -313,14 +322,14 @@ class EnvOps:
             )
             if ran.code != 0:
                 raise _failed(ran, "add", d, rt.name)
-        self.built(rt, store, d, feats, reset=False, build=fetched["build_wheels"])
-        return {**report, "fetched": fetched.get("fetched", 0)}
+        self.built(rt, store, d, feats, reset=False, build=fetched.build_wheels)
+        return {**report, "fetched": fetched.fetched}
 
     def remove(
         self, scope: str, features: Sequence[str], packages: Sequence[str]
     ) -> dict[str, Any]:
         if not features and not packages:
-            raise invalid(
+            raise invalid_params(
                 "nothing to remove", "Name features (echo, db[oracle]) or packages (requests)."
             )
         rt, store = self.runtime(scope), self.store()
@@ -396,18 +405,18 @@ class EnvOps:
         for name in doomed:
             _delete(rt.files, name, rt.name)
         self.sync_project(rt, store, d, fetched, reset=True)
-        return {**report, "dry_run": False, "deleted": doomed, "fetched": fetched["fetched"]}
+        return {**report, "dry_run": False, "deleted": doomed, "fetched": fetched.fetched}
 
-    def rebuild(self, rt: Place, store: Place, d: RuntimeDef) -> int:
+    def rebuild(self, rt: ScopeFolder, store: ScopeFolder, d: RuntimeDef) -> int:
         """Fetch what `d` needs, then write the project and sync it. Returns the wheels
         fetched."""
         fetched = self.fetch_child(rt.name, d)
         self.checked(store, d)
         self.sync_project(rt, store, d, fetched, reset=False)
-        return int(fetched["fetched"])
+        return fetched.fetched
 
     def sync_project(
-        self, rt: Place, store: Place, d: RuntimeDef, fetched: Mapping[str, Any], *, reset: bool
+        self, rt: ScopeFolder, store: ScopeFolder, d: RuntimeDef, fetched: Fetched, *, reset: bool
     ) -> None:
         """Write the project from `d` with the fetch's pins and sync it offline (the caller
         checked the store first)."""
@@ -416,18 +425,18 @@ class EnvOps:
         env_uv = self.uv(rt, store)
         with restoring(rt.files / PYPROJECT):
             text = pyproject_text(
-                rt.name, ck, requirements(feats, d.packages), feats.values(), fetched["pins"]
+                rt.name, ck, requirements(feats, d.packages), feats.values(), fetched.pins
             )
             (rt.files / PYPROJECT).write_text(text)
             ran = env_uv.install(["sync"], rt.root)
             if ran.code != 0:
                 raise _failed(ran, "sync", d, rt.name)
-        self.built(rt, store, d, feats, reset=reset, build=fetched["build_wheels"])
+        self.built(rt, store, d, feats, reset=reset, build=fetched.build_wheels)
 
     def built(
         self,
-        rt: Place,
-        store: Place,
+        rt: ScopeFolder,
+        store: ScopeFolder,
         d: RuntimeDef,
         feats: Mapping[str, Feature],
         *,
@@ -440,7 +449,7 @@ class EnvOps:
             rt.files / RUNTIME_TOML,
             replace(
                 d,
-                built_at=_now() if reset or d.built_at is None else d.built_at,
+                built_at=now() if reset or d.built_at is None else d.built_at,
                 python=PYTHON,
                 source=str(checkout()),
                 plugin_hashes=plugin_hashes(feats),
@@ -448,12 +457,14 @@ class EnvOps:
         )
         self.refresh_users(store, rt, build)
 
-    def refresh_users(self, store: Place, rt: Place, build: Collection[str] | None) -> None:
+    def refresh_users(
+        self, store: ScopeFolder, rt: ScopeFolder, build: Collection[str] | None
+    ) -> None:
         """store.toml's users from the runtime's lock: it uses the wheels its lock installs,
         and the build backend's wheels its last fetch needed (an editable install builds
         with them). Without a fetch (`build` None) it keeps the build wheels it had."""
         scope = rt.name
-        names = wheels.lock_wheels(_text(rt.files / UV_LOCK))
+        names = wheels.lock_wheels(_text(rt.files / LOCK))
         if names is None:
             self.warnings.append(
                 Issue(
@@ -463,20 +474,14 @@ class EnvOps:
                 )
             )
             return
-        path = store.files / wheels.STORE_TOML
 
-        def builds(n: str, w: wheels.StoreWheel) -> bool:
-            return n in build if build is not None else w.build and scope in w.users
+        def uses(n: str, w: wheels.StoreWheel) -> bool:
+            builds = n in build if build is not None else w.build and scope in w.users
+            return n in names or builds
 
         try:
             with wheels.store_lock(store.files):
-                records = wheels.read_store(path)
-                updated = {
-                    n: replace(w, users=_users(w.users, scope, n in names or builds(n, w)))
-                    for n, w in records.items()
-                }
-                if updated != records:
-                    path.write_text(wheels.store_text(updated))
+                wheels.record_users(store.files, scope, uses)
         except HandlerError as exc:
             if exc.code != "STORE_BUSY":
                 raise
@@ -502,12 +507,12 @@ class EnvOps:
         rt = self.runtime(scope)
         d = read_runtime_toml(rt.files / RUNTIME_TOML)
         built = venv_python(rt.root).is_file()
-        lock = _text(rt.files / UV_LOCK)
+        lock = _text(rt.files / LOCK)
         installed = wheels.lock_versions(lock) if lock is not None else None
         if installed is None:
             installed = {}
             if built or lock is not None:
-                self.warnings.append(_unreadable(rt.name, UV_LOCK, "its installed versions"))
+                self.warnings.append(_unreadable(rt.name, LOCK, "its installed versions"))
         read = pinned_names(rt.files / PYPROJECT)
         if read is None:
             self.warnings.append(_unreadable(rt.name, PYPROJECT, "which packages the lock pins"))
@@ -522,7 +527,7 @@ class EnvOps:
             "built_at": d.built_at,
             "python": d.python,
             "source": d.source,
-            "stale": drift(d, checkout()),
+            "stale": drift_report(drift(d, checkout())),
             "installed": installed,
             "not_pinned": loose,
             "pins_read": read is not None,
@@ -579,7 +584,7 @@ class EnvOps:
             "toft": got.toft,
             "packages": got.packages,
             "failed": got.failed,
-            "stale": stale,
+            "stale": drift_report(stale),
         }
 
     def test(self, scope: str, plugin: str) -> dict[str, Any]:
@@ -647,7 +652,7 @@ class EnvOps:
         if lines:  # pytest's last line: how many failed
             message += f": {lines[-1][: uvmod.REASON_CHARS]}"
         compare = (
-            f'Compare with main\'s environment: uv run pytest -m "not integration" '
+            f'Compare with main\'s own run: uv run pytest -m "not integration" '
             f"plugins/{plugin}/tests"
         )
         where = (
@@ -684,7 +689,7 @@ class EnvOps:
             raise _not_started(rt.name, row.name, folder, exc) from None
         return {"scope": rt.name, "temp": row.name, "pid": proc.pid}, proc
 
-    def python(self, rt: Place) -> Path:
+    def python(self, rt: ScopeFolder) -> Path:
         py = venv_python(rt.root)
         if not py.is_file():
             raise _not_built(rt.name)
@@ -718,10 +723,6 @@ def _plain(packages: Sequence[str], scope: str) -> None:
             f"runtime.toml of {scope}: {exc.message}",
             exc.hint,
         ) from None
-
-
-def _users(users: Sequence[str], scope: str, uses: bool) -> tuple[str, ...]:
-    return tuple(sorted({*users, scope} if uses else set(users) - {scope}))
 
 
 def _delete(holder: ScopedPath, name: str, scope: str) -> None:
@@ -866,13 +867,13 @@ def _names(value: object) -> bool:
     )
 
 
-def _stale(got: DoctorAnswer, d: RuntimeDef, ck: Path) -> dict[str, dict[str, str | None]]:
+def _stale(got: DoctorAnswer, d: RuntimeDef, ck: Path) -> Drift:
     """What differs between the runtime and main: toft's version and each plugin's (from
     the doctor's answer `got`), then what `drift` finds (the checkout it was built from,
     its plugins' pyproject.toml)."""
-    stale: dict[str, dict[str, str | None]] = {}
+    stale: Drift = {}
     if got.toft != (main := toft_version()):
-        stale[TOFT] = {"runtime": got.toft, "main": main}
+        stale[TOFT] = Change(got.toft, main)
     for name, version in got.packages.items():
         if not normal(name).startswith(PLUGIN_PREFIX):
             continue
@@ -881,23 +882,22 @@ def _stale(got: DoctorAnswer, d: RuntimeDef, ck: Path) -> dict[str, dict[str, st
         except metadata.PackageNotFoundError:
             continue
         if mine != version:
-            stale[name] = {"runtime": version, "main": mine}
+            stale[name] = Change(version, mine)
     return {**stale, **drift(d, ck)}
 
 
-def _said(stale: Mapping[str, Mapping[str, Any]]) -> str:
+def _said(stale: Drift) -> str:
     """What is stale, in a message: a checkout's folder with the home folder as `~`."""
 
-    def shown(key: str, value: Any) -> Any:
+    def shown(key: str, value: str | None) -> str | None:
         return shown_home(Path(value)) if key == "source" and value else value
 
     return ", ".join(
-        f"{k} {shown(k, v['runtime'])} (main: {shown(k, v['main'])})"
-        for k, v in sorted(stale.items())
+        f"{k} {shown(k, c.runtime)} (main: {shown(k, c.main)})" for k, c in sorted(stale.items())
     )
 
 
-def _stale_issue(scope: str, stale: Mapping[str, Mapping[str, Any]]) -> Issue:
+def _stale_issue(scope: str, stale: Drift) -> Issue:
     return Issue(
         "RUNTIME_STALE",
         f"runtime {short(scope)} does not match main: {_said(stale)}",
@@ -935,7 +935,7 @@ def _not_a_runtime(message: str) -> HandlerError:
         message,
         "Environment operations change runtimes (runtimes/NAME) and fetch into the package "
         f"store ({scopes.STORE}); make a runtime with: toft runtimes create NAME. A project "
-        "has its own environment: toft storage run PROJECT",
+        "installs its own packages: toft storage run PROJECT",
     )
 
 

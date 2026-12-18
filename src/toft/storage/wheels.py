@@ -25,16 +25,17 @@ import tomllib
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from toft.core import locks
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
-from toft.core.packages import normal
+from toft.core.packages import NAME, normal
 from toft.core.paths import shown_home
 from toft.core.scoped_paths import ScopedPath
+from toft.storage.catalog import now
 from toft.storage.envuv import (
     HASHES,
     EnvUv,
@@ -112,7 +113,7 @@ def read_requirements(path: Path) -> list[Requirement]:
 def _requirement(text: str) -> Requirement:
     hashes = tuple(h.lower() for h in HASH.findall(text))
     spec = re.sub(r"\s*--hash=\S+", "", text).strip()
-    name = re.match(r"[A-Za-z0-9][A-Za-z0-9._-]*", spec)
+    name = NAME.match(spec)
     pin = PIN.search(spec.split(";", 1)[0])
     version = pin[1].lower() if pin else None
     return Requirement(normal(name[0] if name else spec), spec, version, hashes)
@@ -132,11 +133,9 @@ def merge_pin(a: Requirement, b: Requirement) -> Requirement:
     return replace(a, spec=spec, hashes=tuple(sorted({*a.hashes, *b.hashes})))
 
 
-def requirements_text(reqs: Iterable[Requirement], *, hashes: bool = True) -> str:
-    lines = [
-        " \\\n    ".join([r.spec, *(f"--hash=sha256:{h}" for h in r.hashes if hashes)])
-        for r in reqs
-    ]
+def requirements_text(reqs: Iterable[Requirement]) -> str:
+    """A requirements file of `reqs`, each with its hashes (pip then checks every one)."""
+    lines = [" \\\n    ".join([r.spec, *(f"--hash=sha256:{h}" for h in r.hashes)]) for r in reqs]
     return "\n".join(lines) + "\n"
 
 
@@ -209,9 +208,34 @@ def _fetched_at(value: Any) -> str | None:
     return value
 
 
-def fetch_time() -> str:
-    """Now, as store.toml records a fetch."""
-    return datetime.now(UTC).isoformat(timespec="seconds")
+def record_users(
+    store: ScopedPath,
+    runtime: str | None,
+    uses: Callable[[str, StoreWheel], bool | None],
+    fetched: Mapping[str, StoreWheel] | None = None,
+    fetched_at: str | None = None,
+) -> dict[str, StoreWheel]:
+    """The one update of store.toml's users: the `fetched` wheels recorded (their users
+    kept, `fetched_at` set), then runtime `runtime` added to the users of each wheel `uses`
+    says it uses (True), dropped from those it says it does not (False), left as it is for
+    the rest (None). Written only when it changed; returns what it holds. Run it under the
+    store's lock."""
+    path = store / STORE_TOML
+    records = read_store(path)
+    updated = dict(records)
+    for name, w in (fetched or {}).items():
+        users = records[name].users if name in records else w.users
+        updated[name] = replace(w, users=users, fetched_at=fetched_at or w.fetched_at)
+    if runtime is not None:
+        for name, w in updated.items():
+            use = uses(name, w)
+            if use is not None:
+                had = set(w.users)
+                users = had | {runtime} if use else had - {runtime}
+                updated[name] = replace(w, users=tuple(sorted(users)))
+    if updated != records:
+        path.write_text(store_text(updated))
+    return updated
 
 
 def store_text(wheels: Mapping[str, StoreWheel]) -> str:
@@ -411,9 +435,9 @@ def _build_one(
     scratch: Path,
     unavailable: Callable[[], HandlerError],
 ) -> set[str]:
-    """Build `req` from its source release; only pure-Python wheels are kept."""
-    out = scratch / "built"
-    shutil.rmtree(out, ignore_errors=True)
+    """Build `req` from its source release, in a folder of its own in the fetch's staging
+    folder (which the fetch removes); only pure-Python wheels are kept."""
+    out = scratch / f"built-{req.name}"
     made = pip(["wheel", "--no-deps", "--disable-pip-version-check", "--no-cache-dir", "--quiet"]
                + ["-w", str(out), "-r", str(one)])  # fmt: skip
     built = sorted(out.glob("*.whl")) if out.is_dir() else []
@@ -546,7 +570,6 @@ class Fetch:
             needed[r.key] = (_allowed(r, locked), False)
         for r in self.compile("build", self.build_requires(), online_first=False):
             needed[r.key] = (_allowed(r, locked), True)
-        records = read_store(self.store / STORE_TOML)
         found: dict[str, StoreWheel] = {}
         builds: set[str] = set()  # the build backend's wheels this fetch needed
         missing: list[Requirement] = []
@@ -561,15 +584,11 @@ class Fetch:
         present = len(found)
         downloaded = self.download(missing, needed, found) if missing else []
         builds.update(n for n in downloaded if found[n].build)
-        updated = dict(records)
-        now = fetch_time()  # every wheel this fetch needed, present or downloaded
-        for name, w in found.items():
-            users = set(records[name].users if name in records else w.users)
-            if runtime is not None:
-                users.add(runtime)
-            updated[name] = replace(w, users=tuple(sorted(users)), fetched_at=now)
-        if updated != records:
-            (self.store / STORE_TOML).write_text(store_text(updated))
+        # every wheel this fetch needed, present or downloaded, is recorded as fetched now;
+        # `runtime` uses each of them (and keeps the others it used)
+        updated = record_users(
+            self.store, runtime, lambda n, w: True if n in found else None, found, now()
+        )
         write_index(self.store, {n: w for n, w in updated.items() if n in checked or n in found})
         return {
             "features": self.features,
@@ -634,7 +653,7 @@ class Fetch:
         for dist in self.dists:
             data = tomllib.loads((dist.path / "pyproject.toml").read_text(encoding="utf-8"))
             for spec in data.get("build-system", {}).get("requires", []):
-                name = re.match(r"[A-Za-z0-9][A-Za-z0-9._-]*", spec)
+                name = NAME.match(spec)
                 extra = EDITABLE_REQUIRES.get(normal(name[0])) if name else None
                 found.update([spec, *(extra or ())])
         return sorted(found)

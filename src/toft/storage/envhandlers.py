@@ -5,6 +5,7 @@ need). Each is recorded in run history. The work is in `toft.storage.envs.EnvOps
 
 from __future__ import annotations
 
+import subprocess
 from collections import deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -17,7 +18,7 @@ from toft.core.params import Params
 from toft.dispatch import Outcome, Request
 from toft.storage import envs, projects, scopes
 from toft.storage.base import StorageHandler
-from toft.storage.envdef import invalid
+from toft.storage.writing import invalid_params
 
 _RUNTIME = {"help": "The runtime's scope, e.g. runtimes/dev.", "positional": True,
             "complete": "scope"}  # fmt: skip
@@ -33,11 +34,22 @@ def _features(features: Sequence[str]) -> tuple[str, ...]:
 
 
 @dataclass(frozen=True, kw_only=True)
-class EnvDownloadParams(Params):
-    store: str = field(metadata={"help": f"The package store's scope ({scopes.STORE}).",
-                                 "positional": True, "complete": "scope"})  # fmt: skip
+class _WithPackages(Params):
+    """Features and plain packages, each checked as the params are made: before the run is
+    recorded, so a URL with a token in it never reaches run history."""
+
     features: tuple[str, ...] = field(default=(), metadata=_FEATURES)
     packages: tuple[str, ...] = field(default=(), metadata=_PACKAGES)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "features", _features(self.features))
+        object.__setattr__(self, "packages", plain_packages(self.packages, flag="package"))
+
+
+@dataclass(frozen=True, kw_only=True)
+class EnvDownloadParams(_WithPackages):
+    store: str = field(metadata={"help": f"The package store's scope ({scopes.STORE}).",
+                                 "positional": True, "complete": "scope"})  # fmt: skip
     runtime: str | None = field(
         default=None,
         metadata={
@@ -53,17 +65,10 @@ class EnvDownloadParams(Params):
         },
     )
 
-    def __post_init__(self) -> None:
-        # before the run is recorded: a URL with a token in it never reaches run history
-        object.__setattr__(self, "features", _features(self.features))
-        object.__setattr__(self, "packages", plain_packages(self.packages, flag="package"))
-
 
 @dataclass(frozen=True, kw_only=True)
-class EnvAddParams(Params):
+class EnvAddParams(_WithPackages):
     scope: str = field(metadata=_RUNTIME)
-    features: tuple[str, ...] = field(default=(), metadata=_FEATURES)
-    packages: tuple[str, ...] = field(default=(), metadata=_PACKAGES)
     expires_after_days: int | None = field(
         default=None,
         metadata={
@@ -73,11 +78,10 @@ class EnvAddParams(Params):
     )
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "features", _features(self.features))
-        object.__setattr__(self, "packages", plain_packages(self.packages, flag="package"))
+        super().__post_init__()
         days = self.expires_after_days
         if days is not None and days < 0:
-            raise invalid(
+            raise invalid_params(
                 f"expires_after_days must be a whole number of days, 0 or more (not {days})",
                 "Give 1 or more: the runtime expires that many days after its last build; 0 "
                 "clears it (no expiry). Leave it out to keep the runtime's expiry (none by "
@@ -86,14 +90,8 @@ class EnvAddParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
-class EnvRemoveParams(Params):
+class EnvRemoveParams(_WithPackages):
     scope: str = field(metadata=_RUNTIME)
-    features: tuple[str, ...] = field(default=(), metadata=_FEATURES)
-    packages: tuple[str, ...] = field(default=(), metadata=_PACKAGES)
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "features", _features(self.features))
-        object.__setattr__(self, "packages", plain_packages(self.packages, flag="package"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -122,8 +120,12 @@ class EnvSpawnParams(Params):
     temp: str = field(metadata={"help": "The call's temp scope (made for the runtimes module)."})
 
 
-class EnvHandler(StorageHandler):
-    """Runtime environments: hidden, and for the runtimes module only. Each starts uv (and
+type Report = dict[str, Any]
+type Done = tuple[Report, subprocess.Popen[bytes] | None]  # the report, and the value
+
+
+class EnvHandler[P: Params](StorageHandler):
+    """A runtime operation: hidden, and for the runtimes module only. Each starts uv (and
     any process) through `spawn_in`, which hides the call's network secrets."""
 
     hidden = True
@@ -143,7 +145,8 @@ class EnvHandler(StorageHandler):
         report, value = self.env(ops, request.params, request)
         return Outcome(report=report, warnings=tuple(ops.warnings), value=value)
 
-    def env(self, ops: envs.EnvOps, p: Any, request: Request) -> tuple[dict[str, Any], Any]:
+    def env(self, ops: envs.EnvOps, p: P, request: Request) -> Done:
+        """The operation's work, on `ops`, with its params `p`."""
         raise NotImplementedError
 
     def spawn_in(
@@ -158,7 +161,7 @@ class EnvHandler(StorageHandler):
         return projects.spawn_hiding(self.context, root, argv, env, tail=tail, stdout=stdout)
 
 
-class EnvDownload(EnvHandler):
+class EnvDownload(EnvHandler[EnvDownloadParams]):
     """Download what runtimes need into the package store: the lock's versions, checked
     against their hashes. The only operation that downloads packages for runtimes."""
 
@@ -169,54 +172,54 @@ class EnvDownload(EnvHandler):
     callers = (scopes.RUNTIMES, "storage")
     history_keys = ("store", "runtime", "refresh", "wheels", "present", "fetched")
 
-    def env(self, ops, p, request):
+    def env(self, ops: envs.EnvOps, p: EnvDownloadParams, request: Request) -> Done:
         return ops.download(p.store, p.features, p.packages, p.runtime, p.refresh), None
 
 
-class EnvAdd(EnvHandler):
+class EnvAdd(EnvHandler[EnvAddParams]):
     """Install features and packages in a runtime, offline from the package store."""
 
     name = "storage.env_add"
     params_cls = EnvAddParams
     history_keys = ("scope", "fetched", "expires_after_days")
 
-    def env(self, ops, p, request):
+    def env(self, ops: envs.EnvOps, p: EnvAddParams, request: Request) -> Done:
         return ops.add(p.scope, p.features, p.packages, p.expires_after_days), None
 
 
-class EnvRemove(EnvHandler):
+class EnvRemove(EnvHandler[EnvRemoveParams]):
     """Remove features and packages from a runtime."""
 
     name = "storage.env_remove"
     params_cls = EnvRemoveParams
     history_keys = ("scope", "rebuilt")
 
-    def env(self, ops, p, request):
+    def env(self, ops: envs.EnvOps, p: EnvRemoveParams, request: Request) -> Done:
         return ops.remove(p.scope, p.features, p.packages), None
 
 
-class EnvSync(EnvHandler):
+class EnvSync(EnvHandler[EnvScopeParams]):
     """Bring a runtime in line with its runtime.toml and the checkout, offline."""
 
     name = "storage.env_sync"
     history_keys = ("scope", "fetched")
 
-    def env(self, ops, p, request):
+    def env(self, ops: envs.EnvOps, p: EnvScopeParams, request: Request) -> Done:
         return ops.sync(p.scope), None
 
 
-class EnvReset(EnvHandler):
+class EnvReset(EnvHandler[EnvResetParams]):
     """Delete everything in a runtime but runtime.toml, then rebuild it from that."""
 
     name = "storage.env_reset"
     params_cls = EnvResetParams
     history_keys = ("scope", "dry_run", "fetched")
 
-    def env(self, ops, p, request):
+    def env(self, ops: envs.EnvOps, p: EnvResetParams, request: Request) -> Done:
         return ops.reset(p.scope, p.dry_run), None
 
 
-class EnvStatus(EnvHandler):
+class EnvStatus(EnvHandler[EnvScopeParams]):
     """What a runtime is, from its files alone: definition, staleness, the versions its lock
     installs and the hand-added packages the workspace lock does not pin. Starts nothing."""
 
@@ -224,33 +227,33 @@ class EnvStatus(EnvHandler):
     safety_tier = "S0"
     history_keys = ("scope", "built")
 
-    def env(self, ops, p, request):
+    def env(self, ops: envs.EnvOps, p: EnvScopeParams, request: Request) -> Done:
         return ops.status(p.scope), None
 
 
-class EnvDoctor(EnvHandler):
+class EnvDoctor(EnvHandler[EnvScopeParams]):
     """The worker's doctor in a runtime: imports, and versions against main's."""
 
     name = "storage.env_doctor"
     safety_tier = "S0"
     history_keys = ("scope", "ok", "python", "toft")
 
-    def env(self, ops, p, request):
+    def env(self, ops: envs.EnvOps, p: EnvScopeParams, request: Request) -> Done:
         return ops.doctor(p.scope), None
 
 
-class EnvTest(EnvHandler):
+class EnvTest(EnvHandler[EnvTestParams]):
     """Run a plugin's tests from the checkout inside a runtime (not integration)."""
 
     name = "storage.env_test"
     params_cls = EnvTestParams
     history_keys = ("scope", "plugin", "exit_code", "passed")
 
-    def env(self, ops, p, request):
+    def env(self, ops: envs.EnvOps, p: EnvTestParams, request: Request) -> Done:
         return ops.test(p.scope, p.plugin), None
 
 
-class EnvSpawn(EnvHandler):
+class EnvSpawn(EnvHandler[EnvSpawnParams]):
     """Start the runtime's Python in the call's temp scope; its handle (a subprocess.Popen,
     stdin, stdout and stderr each a pipe) is the value."""
 
@@ -259,7 +262,7 @@ class EnvSpawn(EnvHandler):
     safety_tier = "S0"
     history_keys = ("scope", "pid")
 
-    def env(self, ops, p, request):
+    def env(self, ops: envs.EnvOps, p: EnvSpawnParams, request: Request) -> Done:
         return ops.spawn(p.scope, p.argv, p.temp, request.caller)
 
 

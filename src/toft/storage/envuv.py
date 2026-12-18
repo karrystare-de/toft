@@ -54,6 +54,11 @@ PIP_FROM_UV = (
 EXTRA_FROM_UV = ("UV_INDEX", "UV_EXTRA_INDEX_URL")
 
 
+def short(scope: str) -> str:
+    """A runtime's name, as the runtimes commands take it: runtimes/dev -> dev."""
+    return scope.rsplit("/", 1)[-1]
+
+
 def download_command(features: Sequence[str], packages: Sequence[str] = ()) -> str:
     """The command that fetches `features` and the packages added by hand into the store."""
     words = [*features, *(f'--package "{p}"' for p in packages)] or ["FEATURES"]
@@ -87,12 +92,12 @@ class Ran:
     text: str
 
 
-class _Exited(uv.UvFailed):
+class _Exited(Exception):
     """uv exited with an error: `run_uv` raises it, `EnvUv.run` gives it back as a `Ran`."""
 
-
-def _exited(code: int, why: str) -> uv.UvFailed:
-    return _Exited("UV_FAILED", why, "", code)
+    def __init__(self, code: int, why: str) -> None:
+        super().__init__(code, why)
+        self.code, self.why = code, why
 
 
 class _Kept:
@@ -159,9 +164,9 @@ class EnvUv:
             project = replace(project, env={**project.env, **pip_variables(project.env, index)})
         kept = _Kept(self.runner)
         try:
-            code = uv.run_uv(kept, project, list(words), _exited, index=index, cwd=cwd)
+            code = uv.run_uv(kept, project, list(words), _Exited, index=index, cwd=cwd)
         except _Exited as exc:
-            return Ran(exc.exit_code, exc.message, kept.text)
+            return Ran(exc.code, exc.why, kept.text)
         return Ran(code, "", kept.text)
 
     def install(self, words: Sequence[str], root: Path) -> Ran:
@@ -227,7 +232,7 @@ def failure(
 ) -> HandlerError:
     """The error a failed uv run means. `what` names the step (`add`, `sync`, ...), the
     features and packages are the ones being installed."""
-    name = runtime.rsplit("/", 1)[-1] if runtime else "NAME"
+    name = short(runtime) if runtime else "NAME"
     where = f" in runtime {name}" if runtime else ""
     why = ran.why or f"exit code {ran.code}"
     if TOO_LONG.search(ran.text):

@@ -21,30 +21,21 @@ from pathlib import Path
 from typing import Any
 
 from toft.core import checkout as source
-from toft.core.checkout import PYPROJECT, RUN, split_feature
+from toft.core.checkout import PYPROJECT, RUN, feature_text, split_feature
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import NAME, normal
 from toft.core.paths import shown_home
 from toft.core.scoped_paths import ScopedPath
 from toft.storage import template, wheels
+from toft.storage.envuv import short
 from toft.storage.scopes import toml_str
 
 RUNTIME_TOML = "runtime.toml"
-UV_LOCK = "uv.lock"
 VENV = ".venv"
 PYTHON = "3.12"
 TOFT = "toft"
 PLUGIN_PREFIX = "toft-"  # a plugin's distribution: toft-<name> (plugins/README.md)
 HEAD = re.compile(r"\s*[A-Za-z0-9][A-Za-z0-9._-]*\s*(\[[^\]]*\])?")  # a name, its extras
-
-
-def invalid(message: str, hint: str) -> HandlerError:
-    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", message, hint)
-
-
-def short(scope: str) -> str:
-    """A runtime's name, as the runtimes commands take it: runtimes/dev -> dev."""
-    return scope.rsplit("/", 1)[-1]
 
 
 def checkout() -> Path:
@@ -182,7 +173,7 @@ class Feature:
 
     @property
     def text(self) -> str:
-        return self.plugin + (f"[{','.join(self.extras)}]" if self.extras else "")
+        return feature_text(self.plugin, self.extras)
 
     @property
     def lock_extras(self) -> tuple[str, ...]:
@@ -273,22 +264,37 @@ def plugin_hashes(feats: Mapping[str, Feature]) -> dict[str, str]:
     return {p: wheels.sha256_file(f.path / PYPROJECT) for p, f in feats.items()}
 
 
-def drift(d: RuntimeDef, ck: Path) -> dict[str, dict[str, str | None]]:
+@dataclass(frozen=True)
+class Change:
+    """One way a runtime differs from main: what the runtime has, and what main has."""
+
+    runtime: str | None
+    main: str | None
+
+
+type Drift = dict[str, Change]  # what differs (`source`, toft, a plugin) -> how
+
+
+def drift_report(stale: Drift) -> dict[str, dict[str, str | None]]:
+    """`stale` as a report gives it: {what: {runtime, main}}."""
+    return {k: {"runtime": c.runtime, "main": c.main} for k, c in stale.items()}
+
+
+def drift(d: RuntimeDef, ck: Path) -> Drift:
     """Where runtime `d` no longer matches the checkout `ck`: the checkout it was built from
     (`source`), and each of its plugins' pyproject.toml (`plugins/<name>/pyproject.toml`: a
-    change may change its dependencies), each as {runtime, main}. Hashes are shortened to
-    12 characters; a plugin gone from the checkout has none. Such a runtime is rebuilt from
-    runtime.toml, never changed in place."""
-    stale: dict[str, dict[str, str | None]] = {}
+    change may change its dependencies). Hashes are shortened to 12 characters; a plugin
+    gone from the checkout has none. Such a runtime is rebuilt from runtime.toml, never
+    changed in place."""
+    stale: Drift = {}
     if d.source and d.source != str(ck):
-        stale["source"] = {"runtime": d.source, "main": str(ck)}
+        stale["source"] = Change(d.source, str(ck))
     for plugin in sorted({split_feature(t)[0] for t in d.features}):
         path = ck / "plugins" / plugin / PYPROJECT
         main = wheels.sha256_file(path) if path.is_file() else None
         had = d.plugin_hashes.get(plugin)
         if had is None or main is None or had.lower() != main:
-            key = f"plugins/{plugin}/{PYPROJECT}"
-            stale[key] = {"runtime": had and had[:12], "main": main and main[:12]}
+            stale[f"plugins/{plugin}/{PYPROJECT}"] = Change(had and had[:12], main and main[:12])
     return stale
 
 
@@ -362,7 +368,7 @@ def pinned_names(project: ScopedPath) -> set[str] | None:
 def pytest_pin(ck: Path) -> str:
     """`pytest==<version>` from the checkout's lock: the version CI runs the tests with."""
     try:
-        lock = tomllib.loads((ck / UV_LOCK).read_text(encoding="utf-8"))
+        lock = source.lock(ck) or {}
         version = next(p["version"] for p in lock["package"] if p.get("name") == "pytest")
     except (OSError, ValueError, KeyError, TypeError, AttributeError, StopIteration):
         raise HandlerError(
