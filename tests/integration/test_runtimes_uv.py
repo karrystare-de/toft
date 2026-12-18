@@ -157,6 +157,41 @@ def test_a_plugin_uv_cant_read_stops_every_change_and_a_ready_runtime_stays_read
     assert status(d, "dev") == "ready"
 
 
+def test_a_kit_or_a_plugin_uv_can_read_blocks_only_itself(d, checkout):
+    """A broken kit is no workspace member, and a plugin with a sound [project] but no
+    [tool.toft] is one uv reads: each is left out with a warning, only installing it fails,
+    and every other change works with the real uv."""
+    ck, index = checkout
+    (ck / "plugins" / "plain").mkdir()
+    (ck / "plugins" / "plain" / "pyproject.toml").write_text(
+        '[project]\nname = "toft-plain"\nversion = "0.0.0"\nrequires-python = ">=3.12,<3.13"\n',
+        encoding="utf-8",
+    )
+    # a new plugin is a new workspace member: the checkout's lock takes it in, as uv sync would
+    assert uv_lock(ck, index, ck.parent / "uv-cache").returncode == 0
+    (ck / "toolkit" / "tools" / "badkit").mkdir(parents=True)
+    (ck / "toolkit" / "tools" / "badkit" / "pyproject.toml").write_text(BROKEN, encoding="utf-8")
+    fill_store(d, index, ("pkga", "pkgc", "pkgd"))
+    made = d.dispatch("runtimes.create", name="dev", features=["tiny"])
+    assert made.ok, made.errors
+    assert sorted(w.code for w in made.warnings) == ["BAD_PROCESSOR", "BAD_PROCESSOR"]
+    said = " ".join(w.message for w in made.warnings)
+    assert "plugins/plain/pyproject.toml has no [tool.toft]" in said
+    assert "toolkit/tools/badkit/pyproject.toml can't be read" in said
+    assert "uv reads every plugin" not in said
+    for params, file in (
+        ({"features": ["plain"]}, "plugins/plain"),
+        ({"kit": ["badkit"]}, "toolkit/tools/badkit"),
+    ):
+        res = d.dispatch("runtimes.install", name="dev", **params)
+        assert [e.code for e in res.errors] == ["BAD_PROCESSOR"], res.errors
+        assert f"{file}/pyproject.toml" in res.errors[0].message
+    assert status(d, "dev") == "ready"
+    res = d.dispatch("runtimes.reset", name="dev")  # a real rebuild, with uv
+    assert res.ok, res.errors
+    assert res.report["features"] == ["tiny"] and status(d, "dev") == "ready"
+
+
 def test_reset_builds_a_runtime_whose_create_storage_refused(d, checkout):
     """A create refused for want of a wheel leaves runtimes/dev with no runtime.toml and the
     runtime broken. Reset builds it with toft alone; then installing finishes it."""

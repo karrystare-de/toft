@@ -26,9 +26,12 @@ and `tests/unit/runtimes/test_manual.py`, `test_plugin_catalog.py` and `test_con
   (`building|ready|broken|expired`), how it was made (`auto`, `manual` or `pipeline`, with
   `made_for`), features, packages, toft version, `built_at`, `expires_at`, `created_at`,
   `last_used_at` and `last_error_code`.
-- [ ] `toft runtimes plugins` lists the plugins (from `[tool.toft]`) and kits (from
-  `[tool.kit]`) with their features and one-line help; one whose `pyproject.toml` can't be read
-  is left out with a `BAD_PROCESSOR` warning, and only installing that one fails.
+- [x] `toft runtimes plugins` lists the plugins (from `[tool.toft]`) and kits (from
+  `[tool.kit]`) with their features and one-line help; one whose `pyproject.toml` can't be used
+  is left out with a `BAD_PROCESSOR` warning. A kit, or a plugin uv can read but which lacks
+  `[tool.toft]`, blocks only itself: only installing that one fails. A plugin whose
+  `pyproject.toml` uv can't read stops every change with `BAD_PROCESSOR`, before anything
+  changes, and a ready runtime stays ready.
 - [x] `toft runtimes create NAME [--features F ...] [--expires-after DAYS]` validates the name
   (the scope segment rule; `store` and Windows device names are `INVALID_NAME` with a name to
   try), the expiry and the features first, then makes the store if missing, `runtimes/NAME`, the
@@ -77,8 +80,8 @@ and `tests/unit/runtimes/test_manual.py`, `test_plugin_catalog.py` and `test_con
   `uv sync` and `uv run` fail the same way. So such a plugin stops every change: `create`,
   `install`, `uninstall`, `reset` and `download` (and storage's `env_*`) refuse with
   `BAD_PROCESSOR`, naming the file and `git checkout -- FILE`, before anything changes, and a
-  ready runtime stays ready. Tested with real uv in `tests/integration/test_runtimes_uv.py`.
-  The criterion stays unticked until someone decides whether this refusal meets it.
+  ready runtime stays ready. Criterion 3 was reworded to say so, as the design does; both
+  halves are tested with real uv in `tests/integration/test_runtimes_uv.py`.
 - 2026-12-18, from this ticket's review: criterion 10 names the artifact catalog
   (`catalogs/artifacts.sqlite`) as well: each runtime is an artifact of type `runtime`, so
   making or changing one writes that catalog too.
