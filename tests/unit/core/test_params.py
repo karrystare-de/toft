@@ -345,7 +345,6 @@ def test_every_operations_params_class_hides_its_secrets_in_its_repr():
     """Each module's params classes get their repr from `Params`, which @dataclass keeps, so
     a secret field added later is covered too."""
     import toft_echo
-
     from toft import modules
 
     for spec in (*modules.MODULES, toft_echo.MODULE):

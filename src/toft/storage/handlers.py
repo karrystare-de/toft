@@ -535,6 +535,7 @@ class TempSweep(_Temp):
 
     name = "storage.temp_sweep"
     params_cls = TempSweepParams
+    session_runs = True  # Dispatcher.session_call runs it
 
     def on_handle(self, request: Request) -> Outcome:
         p: TempSweepParams = request.params
@@ -557,6 +558,7 @@ class TempHold(_Temp):
 
     name = "storage.temp_hold"
     params_cls = TempHoldParams
+    session_runs = True  # Dispatcher.session_call runs it
 
     def on_handle(self, request: Request) -> Outcome:
         p: TempHoldParams = request.params

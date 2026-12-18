@@ -559,7 +559,9 @@ class Dispatcher:
     def session_call(self, operation: str, /, **raw: Any) -> ExecutionResult:
         """Run a child-only operation for the session itself (recording it, sweeping its
         temp scopes), with the caller `session`. Anything else is NOT_CHILD_ONLY: call
-        `dispatch` for it. Never raises a HandlerError."""
+        `dispatch` for it. A child-only operation the session does not run for itself
+        (`session_runs`: the vault's secret, say) is CHILD_ONLY here as at the top level: it
+        needs a module's handler as its caller. Never raises a HandlerError."""
         cls = self._ops.get(operation)
         if cls is not None and not cls.child_only:
             refused = _internal(
@@ -568,6 +570,8 @@ class Dispatcher:
                 "session_call runs only what a session runs for itself; call it with dispatch().",
             )
             return failed_result(operation, refused)
+        if cls is not None and not cls.session_runs:
+            return failed_result(operation, _child_only(cls))
         return self._dispatch(
             operation,
             None,

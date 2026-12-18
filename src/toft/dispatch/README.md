@@ -259,7 +259,9 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   with the Dispatcher. With none, the call is `NO_EXECUTOR`.
 - **Session calls.** `session_call(operation, **params)` runs a `child_only` operation for
   the session itself (the `sessions` module's bookkeeping), with the caller `session`.
-  Anything else is `NOT_CHILD_ONLY`. `failed_result(operation, error, run_id=None)` is the
+  Anything else is `NOT_CHILD_ONLY`; a child-only operation whose handler does not set
+  `session_runs = True` (the vault's answers, storage's temp finish) is `CHILD_ONLY` there
+  too, as at the top level: it needs a module's handler as its caller. `failed_result(operation, error, run_id=None)` is the
   result of a call refused before it ran, for a caller that refuses one itself (the session
   does), under a new run id or a stopped run's. A
   handler reads which session it runs in from `self.context.dispatcher.session_id`.

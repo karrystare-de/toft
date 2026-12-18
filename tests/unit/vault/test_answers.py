@@ -35,17 +35,26 @@ def test_an_answer_is_child_only_and_hidden(s, op, args):
 
 
 @pytest.mark.parametrize(("op", "args"), ANSWERS)
+def test_an_answer_is_child_only_from_the_session_too(s, op, args):
+    """A notebook reaches the session's own Dispatcher: `session_call` runs only what the
+    session runs for itself, so an answer is CHILD_ONLY there as at the top level."""
+    add_profile(s, "erp", "echo", secret=SECRET)
+    res = s._own.session_call(op, **args)
+    e = failed(res, "CHILD_ONLY")
+    assert SECRET not in json.dumps(res.to_dict(), default=str) + repr(res)
+    assert SECRET not in f"{e.message} {e.hint}"
+
+
+@pytest.mark.parametrize(("op", "args"), ANSWERS)
 def test_an_answer_keeps_no_report_key_in_run_history(s, op, args):
-    """resolve keeps its platform and environment, never settings; secret and secret_env
-    keep nothing of their report."""
+    """The ticket: resolve, secret and secret_env keep nothing of their report."""
     add_profile(s, "erp", "echo", secret=SECRET, settings={"host": "db1-marker"})
     ok(ask(s, op, **args))
     with RunCatalog.for_tenant(s.context) as cat:
         (row,) = cat.query("SELECT * FROM runs WHERE operation = ?", (op,))
     text = json.dumps(row, default=str)
     assert SECRET not in text and "db1-marker" not in text and "ERP_" not in text
-    kept = json.loads(row["result_json"]).get("report", {})
-    assert set(kept) <= ({"platform", "environment"} if op == "vault.resolve" else set())
+    assert json.loads(row["result_json"]).get("report", {}) == {}
 
 
 def test_resolve_and_secret_answer_shapes(s):

@@ -192,6 +192,9 @@ class Handler(ABC):
     hidden: ClassVar[bool] = False  # left out of the CLI, completion and facades
     # True: only a child dispatch runs it; a top-level call gets CHILD_ONLY
     child_only: ClassVar[bool] = False
+    # True: a child-only operation the session runs for itself (`Dispatcher.session_call`: its
+    # record, its temp scopes). Any other child-only one needs a module's handler as caller
+    session_runs: ClassVar[bool] = False
     # False only for the tenant commands, which run on a Dispatcher without a tenant
     needs_tenant: ClassVar[bool] = True
     # False: run history never records it (the session's own bookkeeping, reads of history)

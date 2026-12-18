@@ -118,7 +118,7 @@ def test_only_the_sessions_module_finishes_a_session(home):
     with finisher(home) as d:
         e = err(finish(d, gone, who="runtimes"), "SESSIONS_MODULE_ONLY")
         assert "runtimes" in e.message and "toft sessions finish" in e.hint
-        e = err(d.session_call("storage.temp_finish", session=gone), "SESSIONS_MODULE_ONLY")
+        err(d.session_call("storage.temp_finish", session=gone), "CHILD_ONLY")  # not the session's
         assert err(d.dispatch("storage.temp_finish", session=gone), "CHILD_ONLY")
     assert Path(made[0]["path"]).is_dir()
 
@@ -188,6 +188,6 @@ def test_only_the_sessions_module_releases(home):
     with finisher(home) as d:
         ok(finish(d, gone))
         err(release(d, gone, who="runtimes"), "SESSIONS_MODULE_ONLY")
-        err(d.session_call("storage.temp_release", session=gone), "SESSIONS_MODULE_ONLY")
+        err(d.session_call("storage.temp_release", session=gone), "CHILD_ONLY")
         err(d.dispatch("storage.temp_release", session=gone), "CHILD_ONLY")
         assert temp_locks.held_here(lock_of(home, gone))

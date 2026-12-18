@@ -689,7 +689,7 @@ class Resolve(_Answer):
     """Resolve a profile for a call: platform, settings, connector values, classification."""
 
     name = "vault.resolve"
-    history_keys = ("platform", "environment")
+    history_keys = ()  # the ticket: no answer keeps any of its report
 
     def run(self, cat: VaultCatalog, p: NameParams) -> dict[str, Any]:
         row = profiles.check_environment(profiles.find(cat, p.name), self.environment)
