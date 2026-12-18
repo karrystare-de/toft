@@ -1,6 +1,6 @@
 """What the CLI prints: a result as a short table or `key: value` lines (or the result contract
-with `--json`), each warning and error with its hint, and the exit code that says what went
-wrong."""
+with `--json`), a fetched table, each warning and error with its hint, and the exit code that
+says what went wrong."""
 
 from __future__ import annotations
 
@@ -105,15 +105,43 @@ def plain(report: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def render(result: ExecutionResult, *, as_json: bool, fields: Sequence[FieldInfo] = ()) -> int:
+def table_text(table: Any) -> str:
+    """A fetched `pyarrow.Table` as a plain table; with no rows, its columns and a note."""
+    rows = table.to_pylist()
+    if rows:
+        return text_table(rows)
+    header = "  ".join(visible(name) for name in table.column_names)
+    return f"{header}\n(no rows)" if header else "(no rows)"
+
+
+CURSOR_KEYS = ("cursor", "done")  # what the Dispatcher adds to a cursor call's report
+
+
+def render(
+    result: ExecutionResult,
+    *,
+    as_json: bool,
+    fields: Sequence[FieldInfo] = (),
+    value: Any = None,
+) -> int:
     """Print a result, its warnings and its errors; its exit code. With `as_json` stdout gets
-    the result contract and nothing else. Params errors name the CLI's flags either way."""
+    the result contract and nothing else. Params errors name the CLI's flags either way.
+    `value` is a fetched table: plain output shows it instead of the report, and JSON adds
+    its rows as `value` (readers ignore a field they do not know)."""
     result = as_cli(result, fields)
     if as_json:
-        print(json.dumps(result.to_dict(), indent=2, default=str))
+        data = result.to_dict()
+        if value is not None:
+            data["value"] = value.to_pylist()
+        print(json.dumps(data, indent=2, default=str))
         return exit_code(result)
-    if result.report:
-        print(plain(result.report))
+    report = result.report
+    if not result.ok:  # a cursor's bookkeeping means nothing once the call failed
+        report = {k: v for k, v in report.items() if k not in CURSOR_KEYS}
+    if value is not None:
+        print(table_text(value))
+    elif report:
+        print(plain(report))
     return issues(result)
 
 
