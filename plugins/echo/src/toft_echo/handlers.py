@@ -1,24 +1,31 @@
 """Handlers of the echo test plugin (light: no driver at import time). Each is a fixture for
 one part of a runtime call: routing (`say`; `shout` prints), the worker's clean set of
 variables (`env`) and its stdin (`stdin`), answered reads (`ask_path`), deferred writes
-(`register`), refusals (`sneak`), child runs (`nested`) and secrets (`secret`)."""
+(`register`), refusals (`sneak`), child runs (`nested`), secrets (`secret`), and the fetch
+verbs and cursors (`fetch_one`, `fetch_many`, `fetch_all`, over `Numbered`)."""
 
 from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Iterator, Mapping
+from typing import TYPE_CHECKING, Any
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.dispatch import Handler, Outcome, Planner, Request
+from toft.dispatch import FetchHandler, Handler, HandlerContext, Outcome, Planner, Request
 from toft_echo.params import (
     NameParams,
     OperationParams,
     ProfileParams,
+    RowsParams,
     SayParams,
     ScopeParams,
     ShoutParams,
 )
+
+if TYPE_CHECKING:
+    import pyarrow as pa
 
 
 class _Echo(Handler):
@@ -152,6 +159,66 @@ class Secret(_Echo):
         return Outcome(report={"length": len(secret)})
 
 
+class Numbered(FetchHandler):
+    """Rows with ids 0 to n-1, in batches; the report counts the source's opens, closes and
+    batches made (a fixture for the fetch verbs)."""
+
+    module = "echo"
+    source_cls = RowsParams
+    history_keys = ("opened", "closed", "yielded")
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.opened = self.closed = self.yielded = 0
+
+    @classmethod
+    def plan(cls, params: Any, planner: Planner) -> None:
+        if params.register:  # a write the source makes: deferred, applied when the call ends
+            planner.defer("artifacts.register", type="echo", name=params.register)
+        super().plan(params, planner)
+
+    def batches(self, params: RowsParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+        import pyarrow as pa
+
+        schema = pa.schema([("id", pa.int64()), ("name", pa.string())])
+        self.opened += 1
+        try:
+            if params.register:
+                context.dispatch("artifacts.register", type="echo", name=params.register)
+            starts = range(0, params.n, params.batch) if params.n else [0]  # no rows: one batch
+            for index, start in enumerate(starts):
+                if index == params.fault_at:
+                    _fault(params.fault, context)
+                ids = list(range(start, min(start + params.batch, params.n)))
+                self.yielded += 1
+                yield pa.RecordBatch.from_pydict(
+                    {"id": ids, "name": [f"row {i}" for i in ids]}, schema=schema
+                )
+        except GeneratorExit:  # closed early: the verb cancels the source
+            if params.fault == "close":
+                raise RuntimeError("the echo source failed to close, on purpose") from None
+            raise
+        finally:  # count every close, early or at the end
+            self.closed += 1
+
+    def source_report(self) -> Mapping[str, Any]:
+        return {"opened": self.opened, "closed": self.closed, "yielded": self.yielded}
+
+
+def _fault(kind: str, context: HandlerContext) -> None:
+    if kind == "sneak":
+        context.dispatch("echo.say", text="sneak")  # a call the plan never declared
+    elif kind == "fail":
+        raise HandlerError(
+            ErrorCategory.EXTERNAL,
+            "ECHO_SOURCE_FAILED",
+            "the echo source failed on purpose",
+            "This is a test fixture: it fails where `fault_at` says.",
+        )
+    elif kind == "bug":
+        raise RuntimeError("an echo bug, on purpose: secret-value")
+
+
 HANDLERS: tuple[type[Handler], ...] = (
     Say,
     Env,
@@ -161,4 +228,5 @@ HANDLERS: tuple[type[Handler], ...] = (
     Sneak,
     Nested,
     Secret,
+    *Numbered.verbs(),
 )

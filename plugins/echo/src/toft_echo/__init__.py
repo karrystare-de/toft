@@ -3,10 +3,9 @@ installed for users."""
 
 from __future__ import annotations
 
-from toft.core.config import ModuleConfig
-from toft.dispatch import ModuleSpec
+from toft.dispatch import FetchConfig, ModuleSpec
 from toft_echo.handlers import HANDLERS
 
-MODULE = ModuleSpec("echo", ModuleConfig, HANDLERS, artifact_types=("echo",))
+MODULE = ModuleSpec("echo", FetchConfig, HANDLERS, artifact_types=("echo",))
 
 __all__ = ["MODULE"]

@@ -12,9 +12,14 @@ from toft.session import Session, TenantCommands
 
 
 class Runner(Protocol):
-    """What dispatches an operation: a session, or the tenant commands' runner."""
+    """What dispatches an operation, and steps the cursor one opened (fetch-many): a session,
+    or the tenant commands' runner."""
 
     def dispatch(self, operation: str, /, **params: object) -> ExecutionResult: ...
+
+    def next_batch(self, cursor_id: str, size: int | None = None) -> ExecutionResult: ...
+
+    def close_cursor(self, cursor_id: str) -> ExecutionResult: ...
 
     def close(self) -> None: ...
 

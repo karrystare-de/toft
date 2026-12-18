@@ -64,7 +64,7 @@ from typing import Any, Protocol
 
 import toft
 from toft import modules
-from toft.api import Facade, Item, Rows, command_groups, raise_or_warn, wrap
+from toft.api import CursorSteps, Facade, command_groups, facade_result, raise_or_warn
 from toft.contracts import ExecutionResult, Issue
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean, with_names
@@ -228,9 +228,13 @@ class SessionGroups:
 
     def tables(self, operation: str) -> Mapping[str, Mapping[str, type]]:
         """The tables `operation`'s report holds (`Handler.tables`); none for one not here."""
-        group, _, name = operation.partition(".")
-        info = self.reached.get(group, {}).get(name)
+        info = self.info(operation)
         return info.tables if info is not None else {}
+
+    def info(self, operation: str) -> OperationInfo | None:
+        """What `operation` declares, if a group here reaches it."""
+        group, _, name = operation.partition(".")
+        return self.reached.get(group, {}).get(name)
 
     def absent(self, name: str, what: str) -> str:
         """What `s.<name>` says when it is no group reached here: where a CLI-only group
@@ -318,7 +322,8 @@ def resolve_shortcuts(
 
 class _Facades:
     """The command groups of the operations a Dispatcher runs, each a facade made on first
-    use (`s.sessions`): what a session and its personal level have in common."""
+    use (`s.sessions`): what a session and its personal level have in common. It steps the
+    cursors its calls open (`CursorSteps`), which a `Cursor` it returns goes through."""
 
     def __init__(self, groups: SessionGroups) -> None:
         self._groups = groups
@@ -336,16 +341,38 @@ class _Facades:
         takes the CLI's words for its params (`toft.core.params.cli_value`)."""
         raise NotImplementedError
 
-    def run(self, operation: str, /, value: Any = None, **params: Any) -> Item | Rows:
-        """Run `operation`: its report as `Item` or `Rows`. A failure raises `OperationError`
-        (its code, message and hint); each warning is a Python warning."""
-        result = raise_or_warn(self.dispatch(operation, value, **params), stacklevel=2)
-        return wrap(result, self._groups.tables(operation))
+    def next_batch(self, cursor_id: str, size: int | None = None) -> ExecutionResult:
+        """The next batch of open cursor `cursor_id`; nothing is raised."""
+        raise NotImplementedError
 
-    def _run_method(self, operation: str, /, **params: Any) -> Item | Rows:
+    def close_cursor(self, cursor_id: str) -> ExecutionResult:
+        """Close open cursor `cursor_id`; nothing is raised."""
+        raise NotImplementedError
+
+    def release_cursor(self, cursor_id: str) -> None:
+        """Close cursor `cursor_id` at the next safe point (safe in a finalizer)."""
+        raise NotImplementedError
+
+    def run(self, operation: str, /, value: Any = None, **params: Any) -> Any:
+        """Run `operation`: its report as `Item` or `Rows`; a fetch's table itself
+        (`pyarrow.Table`), or for `fetch_many` a `Cursor`. A failure raises `OperationError`
+        (its code, message and hint); each warning is a Python warning."""
+        result = self.dispatch(operation, value, **params)
+        made = self._returned(operation, result)  # first: a cursor dropped here still closes
+        raise_or_warn(result, stacklevel=2)
+        return made
+
+    def _run_method(self, operation: str, /, **params: Any) -> Any:
         """`run` for a facade's method: its warnings point at the method's caller."""
-        result = raise_or_warn(self.dispatch(operation, **params), stacklevel=3)
-        return wrap(result, self._groups.tables(operation))
+        result = self.dispatch(operation, **params)
+        made = self._returned(operation, result)
+        raise_or_warn(result, stacklevel=3)
+        return made
+
+    def _returned(self, operation: str, result: ExecutionResult) -> Any:
+        """What the call returns, made before its warnings are raised: a warning made an
+        error, or Ctrl-C, then drops a `Cursor` whose finalizer closes it."""
+        return facade_result(result, self._groups.info(operation), self) if result.ok else None
 
     def __getattr__(self, name: str) -> Any:
         groups: SessionGroups = self.__dict__.get("_groups") or SessionGroups({})
@@ -372,17 +399,34 @@ class Call(Protocol):
 class Personal(_Facades):
     """Personal as a session reaches it: read-only from a tenant session, its own level in a
     personal session. `call` runs a call of the session at personal; `read_only` tells
-    whether personal is only read here."""
+    whether personal is only read here. A cursor's steps go through `session`, which
+    finds the Dispatcher that holds it."""
 
-    def __init__(self, groups: SessionGroups, call: Call, read_only: Callable[[], bool]) -> None:
+    def __init__(
+        self,
+        groups: SessionGroups,
+        call: Call,
+        read_only: Callable[[], bool],
+        session: CursorSteps,
+    ) -> None:
         super().__init__(groups)
         self._personal_call = call
         self._read_only = read_only
+        self._session = session
 
     def dispatch(
         self, operation: str, /, value: Any = None, *, from_cli: bool = False, **params: Any
     ) -> ExecutionResult:
         return self._personal_call(operation, value, params, from_cli=from_cli)
+
+    def next_batch(self, cursor_id: str, size: int | None = None) -> ExecutionResult:
+        return self._session.next_batch(cursor_id, size)
+
+    def close_cursor(self, cursor_id: str) -> ExecutionResult:
+        return self._session.close_cursor(cursor_id)
+
+    def release_cursor(self, cursor_id: str) -> None:
+        self._session.release_cursor(cursor_id)
 
     def __repr__(self) -> str:
         how = ", read-only" if self._read_only() else ""
@@ -475,6 +519,7 @@ class Session(_Facades):
             self._groups,
             functools.partial(self._call, personal=True),
             lambda: self.context.name != PERSONAL,
+            self,
         )
         with _PROCESS.lock:
             if record:  # the token's tenant first, then the notebook's folder holds it to its own
@@ -565,13 +610,53 @@ class Session(_Facades):
             _PROCESS.called(self)
             warning = self._touch()
             self._running[dispatcher] = self._running.get(dispatcher, 0) + 1
+            other = self._own if personal else self._reader
         try:
+            if other is not None and other is not dispatcher:  # its dropped cursors close too
+                other.close_released()
             result = dispatcher.dispatch(operation, value, from_cli=from_cli, **params)
         finally:
             self._ended(dispatcher)
         if warning is not None:
             result = dataclasses.replace(result, warnings=(*result.warnings, warning))
         return result
+
+    # -- cursors ------------------------------------------------------------------------------
+
+    def next_batch(self, cursor_id: str, size: int | None = None) -> ExecutionResult:
+        """The next batch of the session's open cursor `cursor_id`, up to `size` rows (default:
+        the cursor's own size), in `value`: what `Cursor.fetch_many` calls. The batch the
+        source runs out in closes the cursor and finishes its run. Nothing is raised."""
+        return self._cursor_step(cursor_id, lambda d: d.next_batch(cursor_id, size))
+
+    def close_cursor(self, cursor_id: str) -> ExecutionResult:
+        """Close the session's open cursor `cursor_id`: its source cancelled, its effects
+        applied, its run finished. CURSOR_NOT_FOUND once it is closed. Nothing is raised."""
+        return self._cursor_step(cursor_id, lambda d: d.close_cursor(cursor_id))
+
+    def release_cursor(self, cursor_id: str) -> None:
+        """Close cursor `cursor_id` at the session's next call, or when it ends: what a
+        dropped `Cursor`'s finalizer calls. It only queues the id, so it is safe in the
+        garbage collector and on any thread (no lock: it reads two attributes)."""
+        for dispatcher in (self._own, self._reader):
+            if dispatcher is not None:
+                dispatcher.release_cursor(cursor_id)
+
+    def _cursor_step(
+        self, cursor_id: str, step: Callable[[Dispatcher], ExecutionResult]
+    ) -> ExecutionResult:
+        """A step of a cursor, through the Dispatcher that holds it (personal's when it was
+        opened there), counted as a call running there so the session does not close it
+        meanwhile."""
+        with self._lock:
+            reader = self._reader
+            held = reader is not None and reader.has_cursor(cursor_id)
+            dispatcher = reader if held and reader is not None else self._own
+            self._running[dispatcher] = self._running.get(dispatcher, 0) + 1
+        try:
+            return step(dispatcher)
+        finally:
+            self._ended(dispatcher)
 
     def _call_plain(self, operation: str, /, *, personal: bool, **params: Any) -> ExecutionResult:
         """A call a shortcut makes to find a name: at the level of the call it serves."""
@@ -603,6 +688,7 @@ class Session(_Facades):
 
     def _end(self, dispatcher: Dispatcher, *, sweep: bool) -> None:
         try:
+            _close_cursors(dispatcher)  # before the sweep: an open cursor holds a temp scope
             if sweep:
                 self._sweep(dispatcher, closing=True)
         finally:
@@ -808,6 +894,9 @@ class Session(_Facades):
             self._closed = True
             own, reader, self._reader = self._own, self._reader, None
             try:
+                for dispatcher in (reader, own):  # their runs finish before the record closes
+                    if dispatcher not in self._running:  # else once its calls end (`_end`)
+                        _close_cursors(dispatcher)
                 self._close_record(own)
             finally:
                 self._retire(reader)
@@ -861,6 +950,15 @@ class Session(_Facades):
 
     def __exit__(self, *exc_info: object) -> None:
         self.close()
+
+
+def _close_cursors(dispatcher: Dispatcher | None) -> None:
+    """Close the cursors still open in `dispatcher`, logging what their closes reported:
+    closing never stops a session's end."""
+    if dispatcher is None:
+        return
+    for issue in dispatcher.close_cursors():
+        log.warning("closing a cursor: %s: %s", issue.code, issue.message)
 
 
 def _close_quietly(dispatcher: Dispatcher | None) -> None:
@@ -1030,6 +1128,14 @@ class TenantCommands:
         except HandlerError as exc:
             return failed_result(operation, exc)
         return self._dispatcher.dispatch(operation, value, from_cli=from_cli, **params)
+
+    def next_batch(self, cursor_id: str, size: int | None = None) -> ExecutionResult:
+        """CURSOR_NOT_FOUND: nothing here opens a cursor (a fetch needs a tenant)."""
+        return self._dispatcher.next_batch(cursor_id, size)
+
+    def close_cursor(self, cursor_id: str) -> ExecutionResult:
+        """CURSOR_NOT_FOUND: nothing here opens a cursor (a fetch needs a tenant)."""
+        return self._dispatcher.close_cursor(cursor_id)
 
     def close(self) -> None:
         """Shut the handlers down. Closing again does nothing."""
