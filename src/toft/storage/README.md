@@ -151,6 +151,77 @@ The tests come in this order, so a dry run says what the write would:
 `toft runs list --where dry_run=true` finds dry runs. `storage.mkdir` takes the same names,
 gate and folder rules, and reports whether it `created` the folder.
 
+## Copying in
+
+`copy-in` brings a file or folder in, from outside toft or from another scope:
+
+```sh
+toft storage copy-in work/q3 ./exports/orders.csv                 # -> work/q3:orders.csv
+toft storage copy-in work/q3 ./exports --path in/2026 --dry-run   # files, bytes, size first
+toft storage copy-in work/q3 raw:2026/a.csv                       # SCOPE:PATH, from scope raw
+toft storage copy-in work/q3 ./exports --if-exists overwrite      # merge into what is there
+toft storage copy-in work/q3 D:/drop/today --mode move            # take it out of the drop
+```
+
+The source is an `OutsidePath`: one inside `TOFT_HOME` is `INSIDE_TOFT_HOME`, one in another
+tenant's folder `OTHER_TENANT_PATH`. A scope's files are given as `SCOPE:PATH` and read in
+any scope, at that scope's level; like every relative path, it is checked against the working
+folder first, so run it from a folder outside `TOFT_HOME` (inside, it is `INSIDE_TOFT_HOME`).
+The copy streams each file and is a regular file in the scope: it never makes a
+link. In a copied folder, a link that leads to a file inside the folder is copied as that file,
+and every other link (a folder link, a junction, one that leads out) is left out and listed in
+`skipped_links`; `.git`, `.venv`, `node_modules` and `__pycache__` are left out too. Each
+name in the folder is tested as a write's (`INVALID_NAME`, named by its path under the
+target). Data from outside is `internal`; the level check, the gate and the names are those
+of `write_file`, for every file.
+
+Everything is copied into a temp scope of the session first, then moved into place in one
+rename. `--if-exists` is `fail` (the default, `FILE_EXISTS` with a free name for `--path`),
+`overwrite` (a file is replaced, a folder merged: each file it replaces is kept aside until
+the merge is done, and a merge that fails is put back as it was) or `skip` (a file that is
+there stays, listed in `skipped`). A link, or a file where the source has a folder (or the
+other way), is `FILE_EXISTS` whatever `--if-exists` says, before anything is copied.
+
+A copy over `StorageConfig.max_copy_bytes` (10 GiB) is `COPY_TOO_LARGE`, with sizes as people
+read them (`orders holds 12.3 GiB, over the 10.0 GiB copy limit`). The report has `scope`,
+`path`, `to`, `files`, `bytes`, `size`, `classification` and `mode`; run history keeps
+`files`, `bytes`, `classification` and `mode`, never a file's content.
+
+### The size prompt and progress
+
+In a terminal (stdin and stderr both), a copy over `StorageConfig.copy_warn_bytes` (1 GiB)
+asks, after every check and before the first byte:
+
+```text
+Copy 3.4 GiB from ./exports into work/q3:exports? [y/N]
+```
+
+Anything but `y` is `COPY_NOT_CONFIRMED`, and nothing is copied. `--confirm` (`confirm=True`)
+skips the question; a script, CI or a notebook is never asked, and goes on. `--dry-run` asks
+nothing and reports `files`, `bytes`, `size`, `would_prompt` and `mode`. A copy over an eighth
+of `copy_warn_bytes` shows `copying 1.2 GiB of 3.4 GiB (35%)` on a terminal's stderr, at most
+once a second, then `copied 3.4 GiB`; never in a report or a log.
+
+### Moving in
+
+`--mode move` takes a file or folder from outside (a drop folder) and leaves nothing there:
+
+- only from outside: `SCOPE:PATH` is `MOVE_NEEDS_OUTSIDE_SOURCE` (copy it, then trash the
+  original); never into a temp scope (`MOVE_INTO_TEMP`); never a link, a junction or a folder
+  holding one (`MOVE_SOURCE_HAS_LINKS`); a folder only to a free name;
+- on one disk it is a rename: nothing is copied, and the cap and the prompt don't apply. A
+  file another program holds open is `RESOURCE_BUSY`, a rename refused for permission
+  `MOVE_NOT_PERMITTED`; nothing moved. On POSIX the group and other write bits are cleared;
+- across disks it copies, reading every file again to compare its SHA-256
+  (`MOVE_VERIFY_FAILED`) and the source's size and change time and the folder's listing
+  (`SOURCE_CHANGED`) before the original goes. Either leaves the original untouched and
+  nothing in the scope. A file moved this way reports its `sha256`;
+- an original that can't go (in use, read-only) makes the call PARTIAL with `ORIGINAL_KEPT`,
+  naming where it still is (home as `~`): the copy in the scope is complete and verified.
+
+A source file that can't be read is `SOURCE_NOT_READABLE` (or `RESOURCE_BUSY` when another
+program holds it), named as the source or as `PATH (in SOURCE)`.
+
 ## Searching
 
 `storage.path` reads in any scope, for anyone: lakes and module scopes too. `search` finds
@@ -664,8 +735,21 @@ sandbox.
 
 ## Config
 
-`StorageConfig` holds what every module's config holds (`scope`, `catalog`); the limits of
-the trash and of copies come with the operations that read them.
+`StorageConfig` holds what every module's config holds (`scope`, `catalog`), and:
+
+| Field | Default | What it is |
+|---|---|---|
+| `trash_days` | 7 | `gc` empties what went to the trash this many days ago or before. |
+| `max_copy_bytes` | 10 GiB | `copy_in` refuses a copy bigger than this (`COPY_TOO_LARGE`). |
+| `copy_warn_bytes` | 1 GiB | `copy_in` asks in a terminal before a copy bigger than this. |
+
+```python
+import toft
+from toft.storage.configs import StorageConfig
+
+with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)) as s:
+    s.dispatch("storage.copy_in", scope="work", source="D:/exports/big.parquet")
+```
 
 ## Errors
 
@@ -691,6 +775,16 @@ the trash and of copies come with the operations that read them.
 | `NOT_STAGED` | `staged` is not a file in one of the session's temp scopes. |
 | `PATH_TOO_LONG` | The system finds the path too long; the hint says how to turn on long paths. No folder is left behind. |
 | `CLASSIFICATION_BLOCKED` | Data stricter than the scope; pass `--allow-classification LEVEL` or raise the scope. |
+| `NOT_A_FILE` | `copy_in` of a pipe or a device, or a folder holding one. |
+| `SOURCE_NOT_READABLE` | `copy_in` could not read a source file: no permission. |
+| `COPY_TOO_LARGE` | The copy is over `StorageConfig.max_copy_bytes`, or grew past it while it was copied. |
+| `COPY_NOT_CONFIRMED` | The size prompt was not answered `y`; nothing was copied. |
+| `COPY_STAGING_LOST`, `COPY_ROLLBACK_INCOMPLETE` | The staged copy changed during the copy; a failed merge could not put every file back (the hint says where the originals are). |
+| `MOVE_NEEDS_OUTSIDE_SOURCE`, `MOVE_INTO_TEMP`, `MOVE_SOURCE_HAS_LINKS` | A move of `SCOPE:PATH`, into a temp scope, or of a link or a folder holding one. |
+| `MOVE_NOT_PERMITTED` | A move's rename was refused, or its source folder can't be read; nothing moved. |
+| `MOVE_VERIFY_FAILED`, `SOURCE_CHANGED` | A move across disks found its copy unlike what it read, or the source changed meanwhile; the original is untouched. |
+| `ORIGINAL_KEPT` (PARTIAL) | A move's copy is in place, but the original (or part of it) could not be deleted. |
+| `MODE_NOT_CHANGED` (warning) | On POSIX, a moved file's group and other write bits could not be cleared. |
 | `TRASH_NOT_FOUND` | `restore` of an id the trash does not hold (or one gc is emptying); the hint has the closest id. |
 | `RESTORE_CONFLICT` | `restore` to a place that is taken again; the hint has a free `--as NAME`. |
 | `LAKE_NOT_FOUND` | `restore` of a lake's table whose lake went; restore the lake first. |

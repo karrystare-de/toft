@@ -89,3 +89,16 @@ def test_overwrite_points_at_if_exists_overwrite(run):
     code, out, err = run("storage", "write-file", "work", "a.csv", "--overwrite")
     assert code == 2 and out == ""
     assert "unknown flag `--overwrite`" in err and "Did you mean `--if-exists overwrite`?" in err
+
+
+def test_copy_in_takes_a_path_from_the_terminal(run, tmp_path):
+    source = tmp_path / "drop" / "a.csv"
+    source.parent.mkdir()
+    source.write_bytes(b"id\n1\n")
+    assert run("storage", "create", "work")[0] == 0
+    code, out, err = run("--json", "storage", "copy-in", "work", str(source), "--path", "in/a.csv")
+    assert code == 0, err
+    report = json.loads(out)["report"]
+    assert (report["path"], report["files"], report["bytes"]) == ("in/a.csv", 1, 5)
+    code, _, err = run("storage", "copy-in", "work", str(source), "--overwrite")
+    assert code == 2 and "Did you mean `--if-exists overwrite`?" in err

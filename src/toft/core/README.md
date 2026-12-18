@@ -706,6 +706,12 @@ print(stamp(parse_moment("2026-12-01T10:30+01:00", "since")))  # 2026-12-01T09:3
 - **Progress.** `Progress(total)` writes `copying 1.2 GiB of 3.4 GiB (35%)` at most once a
   second as `add(count)` is called, then `copied 3.4 GiB` at `finish()`. It writes only to
   stderr, and only when stderr is a terminal: a pipe, a log or a notebook gets nothing.
+- **Classification.** `strictest(*levels)` is the strictest level given (`internal` when
+  none is). `check_classification(value, target, allow, scope=)` is the check every write
+  into a scope makes: data stricter than the scope's level (`internal` when it has none) is
+  `CLASSIFICATION_BLOCKED`, whose hint names `--allow-classification` and the
+  `toft storage mark` that raises the scope; an `allow` that covers the data lets it through
+  and gives back the override to record (`{"value", "scope", "allowed"}`).
 - **Ages** are a whole number of up to 5 digits and a unit: `s`, `m`, `h` or `d`. Anything
   else is `INVALID_PARAMS`, with examples in the hint. A **moment** (`--since`, `--before`) is
   an age back from now or an ISO time (`2026-12-01`, `2026-12-01T09:30`), in local time
