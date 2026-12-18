@@ -239,8 +239,11 @@ def test_a_planted_secret_reaches_the_task_and_nothing_else(s, home, project, re
     failed = s.dispatch("storage.run", scope="s", task="fail")
     err(failed, "TASK_FAILED")
     shown_too = capsys.readouterr()
+    status = s.dispatch("storage.project_status", scope="s")  # its outdated is uv's, faked
     everything = (
-        shown.out + shown.err + shown_too.out + shown_too.err + text_of(passed) + text_of(failed)
+        (shown.out + shown.err + shown_too.out + shown_too.err + text_of(passed) + text_of(failed))
+        + text_of(status)
+        + capsys.readouterr().err
     )
     assert MARKER not in everything
     assert MARKER not in run_rows(s)

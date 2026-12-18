@@ -22,17 +22,25 @@ from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Outcome, Request
-from toft.storage import template
-from toft.storage.catalog import StorageCatalog
+from toft.storage import scopes, template
+from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
 from toft.storage.configs import split_command
 from toft.storage.copying import ask, interactive
 from toft.storage.projects import (
     APPROVE,
+    KEPT_TASKS,
     PROJECT_FIELD,
     ProjectHandler,
     RunParams,
+    ScopeParams,
+    git_command,
+    git_output,
+    git_variables,
+    read_toml,
+    refuse_config_commands,
     rest_field,
 )
+from toft.storage.uv import VENV
 
 # -- approve_secrets ---------------------------------------------------------------------------
 
@@ -190,4 +198,136 @@ class Debug(ProjectHandler):
         )
 
 
-HANDLERS = (ApproveSecrets, Debug)
+# -- project_status ------------------------------------------------------------------------------
+
+LOCK_FILE = "uv.lock"
+VENV_CONFIG = f"{VENV}/pyvenv.cfg"  # the venv's Python: `version_info` (uv), `version` (venv)
+
+
+def issue_of(e: HandlerError) -> Issue:
+    return Issue(e.code, e.message, e.hint, e.category)
+
+
+def venv_version(text: str) -> str | None:
+    """The Python version a venv's `pyvenv.cfg` names."""
+    found = dict(
+        (key.strip().lower(), value.strip())
+        for key, sep, value in (line.partition("=") for line in text.splitlines())
+        if sep
+    )
+    return found.get("version_info") or found.get("version")
+
+
+def locked_packages(lock: dict[str, Any]) -> list[dict[str, str]]:
+    """The packages a `uv.lock` holds, name and version, by name: the project's own (a
+    local, editable or virtual source) left out."""
+    found = []
+    for package in lock.get("package", []):
+        if not isinstance(package, dict) or not {"name", "version"} <= package.keys():
+            continue
+        source = package.get("source")
+        if isinstance(source, dict) and {"editable", "virtual"} & source.keys():
+            continue
+        found.append({"name": str(package["name"]), "version": str(package["version"])})
+    return sorted(found, key=lambda p: p["name"].lower())
+
+
+class ProjectStatus(ProjectHandler):
+    """Show where the project stands: its Python, its locked packages and the outdated ones,
+    its git branch and changes, and how the last lint and test toft ran ended. It reads the
+    project's own files each time, so a package added from VS Code's terminal shows."""
+
+    name = "storage.project_status"
+    params_cls = ScopeParams
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: ScopeParams = request.params
+        row = self.project(p.scope)
+        root = scopes.checked_folder(self.tenant, row.name)
+        problems: list[Issue] = []
+        report = {
+            "scope": row.name,
+            "python": self.python_state(row, problems),
+            "packages": self.packages(row, problems),
+            "outdated": self.outdated(row, problems),
+            "git": self.git_state(row, root, problems),
+            "last": self.last_results(row),
+        }
+        return Outcome(report=report, warnings=tuple(problems))
+
+    def python_state(self, row: ScopeRow, problems: list[Issue]) -> dict[str, str | None]:
+        """The Python its `.python-version` pins, and the one its venv has (None before a
+        sync made it)."""
+        pinned = venv = None
+        try:
+            pinned = self.python(row)
+        except HandlerError as e:
+            problems.append(issue_of(e))
+        try:
+            config = scopes.scoped(self.tenant, row, VENV_CONFIG, writable=False)
+            venv = venv_version(config.read_text())
+        except FileNotFoundError:
+            pass  # no venv yet: outdated says so, with how to make it
+        except HandlerError as e:  # a link out of the project, say
+            problems.append(issue_of(e))
+        return {"pinned": pinned, "venv": venv}
+
+    def packages(self, row: ScopeRow, problems: list[Issue]) -> list[dict[str, str]] | None:
+        lock = scopes.scoped(self.tenant, row, LOCK_FILE, writable=False)
+        try:
+            found = read_toml(lock, f"Lock it again: toft storage lock {row.name}")
+        except HandlerError as e:
+            problems.append(issue_of(e))
+            return None
+        if found is None:
+            problems.append(
+                Issue(
+                    "NOT_LOCKED",
+                    f"{row.name} has no {LOCK_FILE} yet",
+                    f"Lock its packages: toft storage lock {row.name}",
+                    ErrorCategory.NOT_FOUND,
+                )
+            )
+            return None
+        return locked_packages(found)
+
+    def outdated(self, row: ScopeRow, problems: list[Issue]) -> list[dict[str, Any]] | None:
+        """`storage.outdated`'s packages, or None, with its reason, when it failed."""
+        result = self.context.dispatch("storage.outdated", scope=row.name, check=False)
+        if result.status is Status.SUCCESS:
+            return list(result.report["packages"])
+        problems.extend(result.errors)
+        return None
+
+    def git_state(self, row: ScopeRow, root: Any, problems: list[Issue]) -> dict[str, Any] | None:
+        """Its branch and its changes (`git status --porcelain`), with nothing the project's
+        own git config names run."""
+        try:
+            git = git_command()
+            env = git_variables(self.tenant, row, root)
+            refuse_config_commands(git, root, env, row.name)
+        except HandlerError as e:
+            problems.append(issue_of(e))
+            return None
+        branch = git_output(git, root, env, "branch", "--show-current")
+        listed = git_output(git, root, env, "status", "--porcelain", "--untracked-files=all")
+        if branch is None or listed is None:
+            problems.append(
+                Issue(
+                    "GIT_FAILED",
+                    f"git could not read the state of {row.name}",
+                    f"See git's own message: toft storage git {row.name} -- status",
+                    ErrorCategory.EXTERNAL,
+                )
+            )
+            return None
+        return {"branch": branch.strip() or None, "changes": listed.splitlines()}
+
+    def last_results(self, row: ScopeRow) -> dict[str, dict[str, Any] | None]:
+        with read_catalog(self.tenant) as cat:
+            kept = {} if cat is None else cat.task_results(row.id)
+        return {task: kept[task].report() if task in kept else None for task in KEPT_TASKS}
+
+
+HANDLERS = (ApproveSecrets, Debug, ProjectStatus)

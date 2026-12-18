@@ -32,6 +32,7 @@ from toft.storage import projects, template
 
 from .conftest import err, ok
 from .test_project_runs import SYNC_STEPS, Recorder, task_words
+from .test_project_uv import OUTDATED, FakeUv, venv_python
 
 TASKS = {"load": "python -m p --all", "probe": "python probe.py", "check": "ruff check ."}
 
@@ -330,3 +331,132 @@ def test_the_debug_button_asks_for_the_task(project):
     assert debug["args"][-3:] == ["debug", "p", "${input:task}"]
     (asks,) = [i for i in tasks["inputs"] if i["id"] == "task"]
     assert asks["type"] == "promptString" and asks["default"] == "test"
+
+
+# -- storage.project_status ----------------------------------------------------------------------
+
+LOCK = """version = 1
+requires-python = ">=3.12"
+
+[[package]]
+name = "p"
+version = "0.1.0"
+source = { editable = "." }
+
+[[package]]
+name = "six"
+version = "1.16.0"
+source = { registry = "https://pypi.org/simple" }
+"""
+POLARS = """
+[[package]]
+name = "polars"
+version = "1.9.0"
+source = { registry = "https://pypi.org/simple" }
+"""
+
+
+@pytest.fixture
+def fake(monkeypatch) -> FakeUv:
+    recorder = FakeUv()
+    monkeypatch.setattr(projects, "spawn", recorder)
+    return recorder
+
+
+def git_says(root: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8"
+    )
+    return done.stdout.strip()
+
+
+def synced(root: Path, version: str = "3.12.4") -> None:
+    """The project as a sync leaves it: a venv of Python `version`, and its uv.lock."""
+    venv_python(root)
+    (root / ".venv/pyvenv.cfg").write_text(
+        f"home = C:/Python\nimplementation = CPython\nversion_info = {version}\n",
+        encoding="utf-8",
+    )
+    (root / "uv.lock").write_text(LOCK, encoding="utf-8", newline="\n")
+
+
+def test_status_shows_python_packages_outdated_git_and_last_results(d, project, fake):
+    synced(project)
+    fake.writes["pip list"] = json.dumps(OUTDATED[:1]).encode()
+    report = ok(d.dispatch("storage.project_status", scope="p"))
+    assert report == {
+        "scope": "p",
+        "python": {"pinned": (project / ".python-version").read_text("utf-8").strip(),
+                   "venv": "3.12.4"},
+        "packages": [{"name": "six", "version": "1.16.0"}],
+        "outdated": [{"name": "six", "installed": "1.16.0", "newest": "1.17.0"}],
+        "git": {"branch": git_says(project, "branch", "--show-current"),
+                "changes": ["?? uv.lock"]},
+        "last": {"lint": None, "test": None},
+    }  # fmt: skip
+
+
+def test_status_stays_right_after_a_package_added_from_vs_code_s_terminal(d, project, fake):
+    """`uv add polars` in VS Code's terminal changes pyproject.toml, uv.lock and the venv;
+    status reads them, not what toft last did."""
+    synced(project)
+    ok(d.dispatch("storage.project_status", scope="p"))
+    git_says(project, "add", "uv.lock")
+    with (project / "uv.lock").open("a", encoding="utf-8", newline="\n") as lock:
+        lock.write(POLARS)
+    pyproject = project / "pyproject.toml"
+    text = pyproject.read_text("utf-8")
+    pyproject.write_text(
+        text.replace("dependencies = []", 'dependencies = ["polars>=1.9"]'),
+        encoding="utf-8",
+        newline="\n",
+    )
+    report = ok(d.dispatch("storage.project_status", scope="p"))
+    assert report["packages"] == [
+        {"name": "polars", "version": "1.9.0"},
+        {"name": "six", "version": "1.16.0"},
+    ]
+    assert sorted(report["git"]["changes"]) == [" M pyproject.toml", "AM uv.lock"]
+
+
+def test_status_shows_the_last_lint_and_test_toft_ran(recorded, project, fake):
+    d, store = recorded
+    synced(project)
+    ok(d.dispatch("storage.lint", scope="p"))
+    fake.exits["run"] = 1
+    err(d.dispatch("storage.test", scope="p"), "TASK_FAILED")
+    fake.exits["run"] = 0
+    ok(d.dispatch("storage.run", scope="p", task="load"))  # not a task status shows
+    report = ok(d.dispatch("storage.project_status", scope="p"))
+    (lint_run,) = [r for r in store.results if r.operation == "storage.lint"]
+    (test_run,) = [r for r in store.results if r.operation == "storage.test"]
+    lint, test = report["last"]["lint"], report["last"]["test"]
+    assert (lint["run_id"], lint["operation"], lint["exit_code"], lint["passed"]) == (
+        lint_run.run_id, "storage.lint", 0, True,
+    )  # fmt: skip
+    assert (test["run_id"], test["operation"], test["exit_code"], test["passed"]) == (
+        test_run.run_id, "storage.test", 1, False,
+    )  # fmt: skip
+    assert lint["finished_at"] and set(report["last"]) == {"lint", "test"}
+
+
+def test_status_without_a_venv_or_git_says_so_and_shows_the_rest(d, project, fake, monkeypatch):
+    result = d.dispatch("storage.project_status", scope="p")
+    report = ok(result)
+    assert report["python"]["venv"] is None and report["outdated"] is None
+    assert report["packages"] is None  # no uv.lock yet
+    codes = {w.code for w in result.warnings}
+    assert {"VENV_MISSING", "NOT_LOCKED"} <= codes
+    monkeypatch.setattr(projects, "find_git", lambda: None)
+    result = d.dispatch("storage.project_status", scope="p")
+    assert ok(result)["git"] is None
+    (missing,) = [w for w in result.warnings if w.code == "NOT_INSTALLED"]
+    assert "git" in missing.message
+
+
+def test_status_runs_nothing_a_project_s_git_config_names(d, project, fake):
+    synced(project)
+    git_says(project, "config", "--local", "core.pager", "calc.exe")
+    result = d.dispatch("storage.project_status", scope="p")
+    assert ok(result)["git"] is None
+    assert "GIT_CONFIG_RUNS_COMMAND" in {w.code for w in result.warnings}
