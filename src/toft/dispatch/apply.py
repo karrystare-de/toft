@@ -15,18 +15,22 @@ call is then PARTIAL (it stays FAILED when the call failed) and gets every error
 of the effect that stopped it. Each effect's status is read, not its errors: a PARTIAL with
 no error stops the rest too. The reports of the effects applied, a PARTIAL one included, go
 in order in the report's `effects` (replacing any the handler set), and the artifacts they
-touched join the call's.
+touched join the call's. The files the `storage.write_file` effects wrote are the report's
+`files` too, one row each (`toft.dispatch.files.download_report`).
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from toft.contracts import Effect, ExecutionResult, Issue, RuntimeResult, Status, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.dispatcher import failed_result
+from toft.dispatch.files import download_report
 from toft.dispatch.grants import Grants
 from toft.dispatch.handler import HandlerContext, Outcome
+from toft.dispatch.planner import FOLDER_WRITE
 from toft.dispatch.wire import fields_from_json
 
 
@@ -50,6 +54,7 @@ def apply_result(context: HandlerContext, ticket: Ticket, result: RuntimeResult)
     notes = context.dispatcher.record_imported(context, ticket.run_id, result.child_runs)
     warnings, errors = [*ran.warnings, *notes], list(ran.errors)
     reports: list[dict[str, Any]] = []
+    written: list[tuple[Mapping[str, Any], Mapping[str, Any]]] = []  # each file's write
     artifacts = list(ran.artifacts)
     grants = Grants.from_ticket(ticket)
     status = ran.status
@@ -59,6 +64,8 @@ def apply_result(context: HandlerContext, ticket: Ticket, result: RuntimeResult)
         errors += res.errors
         if res.status is not Status.FAILED:  # applied, at least in part
             reports.append(dict(res.report))
+            if effect.call.operation == FOLDER_WRITE:
+                written.append((effect.call.params, res.report))
             artifacts += [a for a in res.artifacts if a not in artifacts]
         if res.status is Status.SUCCESS:
             continue
@@ -78,6 +85,8 @@ def apply_result(context: HandlerContext, ticket: Ticket, result: RuntimeResult)
     report = dict(ran.report)
     if result.effects:
         report["effects"] = reports
+    if written:
+        report["files"] = download_report(written)
     return Outcome(
         status=status,
         report=report,

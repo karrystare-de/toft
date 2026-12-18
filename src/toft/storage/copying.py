@@ -33,7 +33,7 @@ from toft.core.scoped_paths import Outside, OutsidePath, ScopedPath, scope_path,
 from toft.core.sizes import Progress, human_size
 from toft.core.tenant import TenantContext
 from toft.core.terminal import is_terminal
-from toft.dispatch import HandlerContext, Outcome, Request
+from toft.dispatch import IF_EXISTS_FIELD, HandlerContext, IfExists, Outcome, Request
 from toft.storage import temp
 from toft.storage.base import SCOPE_FIELD, StorageHandler
 from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
@@ -51,9 +51,7 @@ from toft.storage.scopes import (
 )
 from toft.storage.writing import (
     CHUNK,
-    IF_EXISTS_FIELD,
     NAME_HINT,
-    IfExists,
     Target,
     above,
     check_names,

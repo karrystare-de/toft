@@ -614,8 +614,11 @@ toft code a module or plugin may import.
     keep their `scope`, `dir` and `name` params; what changes is that storage returns a
     `ScopedPath` and handlers stop building paths from answers. The one exception *(settled
     in ticket 22's review)*: the runtime's side of the temp scope storage made for a ticket is
-    scoped in `toft.dispatch.values.ticket_temp`, since a runtime has no storage to ask, and
+    scoped in `toft.dispatch.values.temp_scope`, since a runtime has no storage to ask, and
     nowhere else; `scripts/architecture.py` refuses any other `ScopedPath(` outside storage.
+    It serves `values.ticket_temp` and, read-only, `files.staged_file(request, outside)`, the
+    copy `planner.stage` made of an outside file, found from the call's own params (its
+    folder comes in `Request.planned.temp`) *(ticket 21's review)*.
 
 ### `toft.contracts`
 
@@ -700,7 +703,11 @@ command groups, `completion` or `doctor` (`MODULE_NAME_RESERVED`).
     step (an Oracle read whose rows a dataset write puts into a lake): linking a source to
     a lake always needs a runtime. *(Call on how: the handlers are `runs_in="main"`, and a
     runtime with the `dataset` feature runs them as planned children.)* This changes what
-    was built: dataset's handlers ran only in a runtime.
+    was built: dataset's handlers ran only in a runtime. *(Settled in ticket 21: the handler
+    sets `child_in_runtime = True`. `planner.child` plans such a main operation like a
+    runtime one, and a runtime registers the real handler, never a stand-in, and runs it only
+    as a granted child: an answer or a deferred grant is no grant to run it. Every other main
+    operation is refused by `child` as before.)*
   - **`files.write`** runs in main for Parquet, CSV, JSON, XML and Excel (see "files").
   - **A pipeline** runs in main when every step can, otherwise as one job (see
     "Pipeline").
@@ -1444,7 +1451,8 @@ plugin's light part, and goes through the normal gates.
   - `EXECUTOR_EXISTS`: a second module tried to provide the executor;
   - `NOT_A_RUNTIME_OPERATION`: `child` was given an operation that runs only in main.
     Dataset's lake reads and writes run in main and are also marked runnable as a job's
-    planned children (ADR 0004), so `child` accepts them *(owner)*;
+    planned children (ADR 0004: `child_in_runtime = True` on the handler), so `child`
+    accepts them *(owner)*;
   - `PLAN_WRITE_IN_DRY_RUN`: `ask` was given `write=True` in a dry run or explain;
   - `ASK_NOT_READ_ONLY`: `ask` was given an operation whose safety tier is not S0. The hint
     says to plan it with `defer`. (`profile` fetches `vault.secret` itself, whatever its
@@ -1464,17 +1472,27 @@ plugin's light part, and goes through the normal gates.
   - `NO_EXECUTOR`: `planner.stage` was called and no module provides an executor, so there is
     no temp scope to stage into. A runtime operation dispatched with no executor fails with
     it too;
-  - `NEEDS_DATASET`: `planner.fetch_targets` was given `to=` and no `dataset.write` is
-    registered;
+  - `NEEDS_DATASET`: `planner.fetch_targets` was given `to=` and no installed plugin
+    provides `dataset.write`. The hint says so, and to call `fetch_all` without `to` to get
+    the rows back;
   - `INVALID_PARAMS`: `defer` was given a `path_under`, or `planner.download_targets` a
     `to_dir`, that no folder grant can match (`..`, a drive or a leading `/`, read as storage
     reads a path in a scope: `relative_parts`, where `\` separates names too), or
-    `download_targets` an unknown `{placeholder}`;
-  - `INVALID_NAME`: a folder name in `path_under` or `to_dir` that `safe_name` would change
-    (characters Windows forbids, a dot or a space at the end). Folder names are never
-    rewritten silently;
+    `download_targets` an unknown `{placeholder}` or a `to_name` holding a folder
+    (`sub/a.csv`: the hint says to put it in `to_dir`). `path_under` and `to_dir` follow
+    this one rule (`files.check_folder`) *(ticket 21's review)*;
+  - `INVALID_NAME`: a folder name in `path_under` or `to_dir`, or the caller's `to_name`,
+    that Windows would refuse or change (characters it forbids, a reserved name like `CON`,
+    a dot or a space at the end, an empty name). The caller's names are never rewritten
+    silently: `safe_name` applies only to a name that comes from a source;
   - `SCOPE_NOT_FOUND`: `planner.download_targets` was given a `to_scope` that does not exist
-    (the hint adds `toft storage create`).
+    (the hint adds `toft storage create`);
+  - `PATH_OUTSIDE_SCOPE`: storage's own, for a `FileSource` file or a `to_dir` whose real
+    place leaves its scope, a folder already linked into another tenant's included: both
+    are resolved through `storage.path` while planning *(ticket 21's review)*;
+  - `HARD_LINKED_FILE`: `planner.resolve_source` found the source file hard-linked (it may
+    have another name in another tenant's folder). A pattern's files are refused one by
+    one as the job reads them *(ticket 21's review)*.
 
   The same child planned twice by siblings is fine. A profile planned twice is fetched once.
 - **The ticket** (`toft.contracts.Ticket`, schema version 1) holds:
@@ -1794,9 +1812,13 @@ How matching works:
   `é` written as one character and as `e` and a combining mark *(ticket 18 review)*.
 - **Each deferred grant allows one write.** A second write that matches only a used grant is
   `NOT_GRANTED`, and the hint says the grant was already used: plan one `defer` per write. A
-  folder grant allows one write per file path, so a download that writes `a.csv` twice is
-  refused the second time. Two identical `defer` calls are two grants, so the call may make
-  that write twice: each `defer` counts. Main checks the effects against the ticket the same
+  folder grant allows one write per file path; a second write of a file the call already
+  wrote (a fixed `to_name` for two sources, or `Report.csv` and `report.csv` where case is
+  ignored) follows the grant's planned `if_exists`, as a file already there would: `fail`
+  is `FILE_EXISTS` (CONFLICT; the hint names a `to_name` template and the other two
+  rules), while `overwrite` and `skip` let storage apply the rule in order, so the later
+  file wins or the first is kept *(ticket 21's review)*. Two identical `defer` calls are
+  two grants, so the call may make that write twice: each `defer` counts. Main checks the effects against the ticket the same
   way when it applies them, so an effect without a free grant is never applied.
 - **Allocated params are main's.** A deferred write matches with the grant's allocated ids
   filled in, so the runtime leaves those params out; a value it passes is replaced with
@@ -2735,7 +2757,13 @@ in `toft.dispatch` hold them *(call on the names)*.
   checked there.
 - **`outside`** is planned with `planner.stage(path)`: storage copies the file into the call's
   temp scope (`storage.copy_in`, with its outside-path checks) before the worker starts. It
-  never copies during `runtimes.explain` or a dry run. *(PR 7a1 final review)* The copy is
+  never copies during `runtimes.explain` or a dry run. The copy is named
+  `files.staged_name(outside)`, the file's name made safe (`in.csv:hidden` is
+  `in.csv_hidden`), and the job reads it through `files.staged_file(request, outside)`. The
+  file's identity (device and inode), size and change time are compared before and after the
+  copy, and the copy's size with the file's: any change is `SOURCE_CHANGED` (CONFLICT), so a
+  file written to while it is copied is never read torn *(ticket 21's review)*. *(PR 7a1
+  final review)* The copy is
   the plan's last step, in the `FetchHandler.stage_source` hook the verbs plan after the
   source's `plan()` and `fetch_all`'s `to=` write, so a call that write refuses
   (`LAKE_NOT_FOUND`, `CLASSIFICATION_BLOCKED`) asks nothing and copies nothing. (Calling
@@ -2896,7 +2924,9 @@ mode="copy", confirm=False, dry_run=False)`.
   it). Either removes the copy and leaves the original untouched. Only then does the copy go
   into place and the original go, file by file, each one's size and change time compared again
   just before its delete, then its emptied folders. A file moved this way reports its
-  `sha256`.
+  `sha256`. A copy is checked too when it stages an outside file for a call
+  (`planner.stage`: identity, size and change time before and after, `SOURCE_CHANGED`; see
+  "Reading a file (`FileSource`)", `outside`) *(ticket 21's review)*.
 - **An original that can't go** makes the call PARTIAL, through storage's `PARTIAL` report
   marker (popped into the result's errors, as `WARNINGS` is into its warnings), with
   `ORIGINAL_KEPT` (CONFLICT): the message says how many of a folder's files stayed, the hint
