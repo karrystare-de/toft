@@ -111,6 +111,15 @@ def worker(start_worker) -> Worker:
 
 
 @pytest.fixture
+def runtime_variables(tmp_path) -> dict[str, str]:
+    """The variables a runtime starts a worker with (`clean_variables`, the test plugins on
+    PYTHONPATH), for a test that starts its own process (a stand-in for main)."""
+    temp = tmp_path / "temp"
+    temp.mkdir(exist_ok=True)
+    return clean_variables(temp, (PLUGINS,))
+
+
+@pytest.fixture
 def make_ticket(tmp_path) -> Callable[..., Ticket]:
     """`make_ticket(operation="echo.say", params=None, **changes)`: a ticket made by hand, as
     main hands one to a runtime: tenant `t`, its temp scope the test's `temp/`, toft's own

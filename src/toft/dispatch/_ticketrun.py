@@ -342,6 +342,7 @@ class TicketRun:
         try:
             res = self._run(dispatcher, cursor=True)
         except BaseException:
+            self._secrets = dispatcher.ticket_secrets()  # `escaped()` scrubs its envelope
             dispatcher.close()
             raise
         self._worker, self._opened = dispatcher, res
@@ -363,8 +364,9 @@ class TicketRun:
         self._used = True
 
     def escaped(self, exc: BaseException) -> RuntimeResult:
-        """The envelope of a call that `exc` ended after `result()` raised it: a
-        BaseException that is not an Exception (a plugin's KeyboardInterrupt, or its own),
+        """The envelope of a call that `exc` ended after `result()`, or a cursor's first
+        `batch()`, raised it: a BaseException that is not an Exception (a plugin's
+        KeyboardInterrupt, or its own),
         which no handler catches. It fails with UNEXPECTED_ERROR, naming its type only, and
         keeps the effects the runtime already accepted and its child runs, which main applies
         and records as usual. The worker uses it; in main, Ctrl-C stays Ctrl-C."""

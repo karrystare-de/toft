@@ -4,7 +4,9 @@
    null device and descriptor 1 at stderr (`sys.stdout` too). A plugin, a driver or a child
    process that prints or reads cannot touch the channel; what it prints reaches the
    owner's terminal on stderr, which main copies to its own.
-2. Read exactly one ticket frame, then close stdin.
+2. Read exactly one ticket frame. Close stdin, unless the call opens a cursor (fetch_many):
+   then serve it (`_serve_cursor`), a batch frame per request, until the source runs out, a
+   close request arrives or stdin ends, and then the final result.
 3. Check the ticket's schema version (`TICKET_VERSION`) and that this runtime has main's toft
    and plugin versions (`RUNTIME_STALE`).
 4. Register the modules the ticket names (its operation, children, answers and deferred
@@ -15,7 +17,8 @@
 5. Run the ticket with `TicketRun`, write its value into the ticket's temp scope as an Arrow
    IPC file (`toft.dispatch.values`), send the result frame and exit 0. A result over the
    frame limit goes back failed with `FRAME_TOO_LARGE`, keeping what main must still do:
-   the call's effects (`result_payload`).
+   the call's effects (`result_payload`). A cursor's batches are value files the same way,
+   each named in its batch frame.
 
 A ticket that is refused still gets a failed result, so main learns why. Only a stream that
 never carries a whole ticket (or a ticket id) ends without one: exit 2, and the reason on
@@ -31,6 +34,7 @@ variables, with no TOFT_* among them). `--doctor` reports what imports here inst
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import importlib
 import io
@@ -43,12 +47,22 @@ from collections.abc import Iterator, Sequence
 from importlib import metadata
 from typing import IO, Any
 
-from toft.contracts import ExecutionResult, Issue, RuntimeResult, Status, Ticket
+from toft.contracts import (
+    BatchMessage,
+    BatchRequest,
+    ExecutionResult,
+    Issue,
+    RuntimeResult,
+    Status,
+    Ticket,
+)
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import normal
-from toft.dispatch import ModuleSpec
+from toft.core.scoped_paths import ScopedPath
+from toft.dispatch import ModuleSpec, Returns
 from toft.dispatch._ticketrun import TicketRun
 from toft.dispatch.channel import (
+    channel_corrupt,
     doctor_hint,
     read_frame,
     result_payload,
@@ -80,8 +94,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def serve(channel_in: IO[bytes], channel_out: IO[bytes]) -> int:
-    """Answer the one ticket that arrives on `channel_in` on `channel_out` (the worker loop,
-    without the process set-up); the exit code."""
+    """Answer the one ticket that arrives on `channel_in`, and its cursor's requests after
+    it, on `channel_out` (the worker loop, without the process set-up); the exit code."""
     try:
         raw = _read_ticket(channel_in)
     except EOFError:
@@ -90,14 +104,18 @@ def serve(channel_in: IO[bytes], channel_out: IO[bytes]) -> int:
     except HandlerError as exc:
         _say(exc.code, exc.message, exc.hint)
         return EXIT_NO_TICKET
-    channel_in.close()  # one ticket per worker: nothing more is read
-    result = _answer(raw)
+    try:
+        result = _answer(raw, channel_in, channel_out)
+    finally:
+        channel_in.close()  # one ticket per worker, and its cursor's requests: nothing more
     if result is None:
         return EXIT_NO_TICKET
     try:
         write_frame(channel_out, "result", result_payload(result))
         channel_out.close()
     except OSError:  # main is gone: nobody is left to answer
+        with contextlib.suppress(OSError):  # what is left unsent is dropped, not flushed at exit
+            channel_out.close()
         return EXIT_NOT_SENT
     return EXIT_OK
 
@@ -188,11 +206,11 @@ def _say(code: str, message: str, hint: str | None) -> None:
 # -- one ticket ----------------------------------------------------------------------------
 
 
-def _answer(raw: bytes) -> RuntimeResult | None:
+def _answer(raw: bytes, channel_in: IO[bytes], channel_out: IO[bytes]) -> RuntimeResult | None:
     """The result for the ticket in `raw`: its run's, or a failed one saying why it was
     refused. None when `raw` names no ticket to answer."""
     try:
-        return _run(Ticket.from_bytes(raw))
+        return _run(Ticket.from_bytes(raw), channel_in, channel_out)
     except HandlerError as exc:
         issue = Issue.from_error(exc)
     except SystemExit:  # a plugin ended the process: main sees RUNTIME_CRASHED (the design)
@@ -203,12 +221,17 @@ def _answer(raw: bytes) -> RuntimeResult | None:
     return _refusal(raw, issue)
 
 
-def _run(ticket: Ticket) -> RuntimeResult:
+def _run(ticket: Ticket, channel_in: IO[bytes], channel_out: IO[bytes]) -> RuntimeResult:
     _check_versions(ticket)
     specs = _specs(ticket)
+    cursor = _opens_cursor(ticket, specs)
+    if not cursor:  # one ticket per worker: nothing more is read
+        channel_in.close()
     temp = ticket_temp(ticket)
     value_in = None if ticket.value_in is None else read_value(temp, ticket.value_in)
     run = TicketRun(ticket, specs, value_in)
+    if cursor:
+        return _serve_cursor(run, temp, channel_in, channel_out)
     try:
         result = run.result()
     except SystemExit:
@@ -225,11 +248,94 @@ def _run(ticket: Ticket) -> RuntimeResult:
 
 
 def _failed(result: RuntimeResult, issue: Issue) -> RuntimeResult:
-    """The result with its call failed by `issue` (its value could not be sent back); its
-    report, effects and child runs still go back, so main applies and records them."""
+    """The result with its call failed by `issue` (its value, or a cursor's batch, could not
+    be sent back); its report, effects and child runs still go back, so main applies and
+    records them."""
     outcome = result.outcome
     failed = dataclasses.replace(outcome, status=Status.FAILED, errors=(*outcome.errors, issue))
     return dataclasses.replace(result, outcome=failed)
+
+
+def _opens_cursor(ticket: Ticket, specs: Sequence[ModuleSpec]) -> bool:
+    """Whether the ticket's operation opens a cursor here: a runtime operation that returns
+    one (fetch_many)."""
+    return any(
+        h.name == ticket.operation and h.runs_in == "runtime" and h.returns is Returns.CURSOR
+        for spec in specs
+        for h in spec.handlers
+    )
+
+
+# -- a cursor ------------------------------------------------------------------------------
+
+
+def _serve_cursor(
+    run: TicketRun, temp: ScopedPath, channel_in: IO[bytes], channel_out: IO[bytes]
+) -> RuntimeResult:
+    """Run the cursor's call up to its first batch, then send a batch per request until the
+    source runs out, a close request arrives or stdin ends (main went away); then close the
+    cursor and return its final result, effects and child runs included. A call that failed
+    before its source opened sends no batch: its result says why."""
+    try:
+        message = run.batch()
+    except SystemExit:  # a plugin ended the process: main sees RUNTIME_CRASHED (the design)
+        raise
+    except BaseException as exc:  # not an Exception, so nothing caught it: effects still go
+        return run.escaped(exc)
+    if run.value is None:  # no source to serve: the call failed while opening it
+        return run.close()
+    try:
+        return _serve_batches(run, message, temp, channel_in, channel_out)
+    except SystemExit:
+        raise
+    except BaseException as exc:  # a batch's KeyboardInterrupt, a plugin's own, a bug here
+        return _failed(run.close(), unexpected_error(run.ticket.run_id, run.ticket.operation, exc))
+
+
+def _serve_batches(
+    run: TicketRun,
+    message: BatchMessage,
+    temp: ScopedPath,
+    channel_in: IO[bytes],
+    channel_out: IO[bytes],
+) -> RuntimeResult:
+    """Send `message` (the first batch), then answer each request with the next one."""
+    while True:
+        try:
+            _send_batch(run, message, temp, channel_out)
+        except HandlerError as exc:  # over the frame limit, or its file not written
+            return _failed(run.close(), Issue.from_error(exc))
+        except OSError:  # main is gone: close the source; its result reaches nobody
+            return run.close()
+        if message.done:  # the source ran out with this batch: the result follows it
+            return run.close()
+        try:
+            request = _next_request(channel_in, run.ticket.runtime)
+        except HandlerError as exc:  # bytes that are not a request: nothing more is served
+            return _failed(run.close(), Issue.from_error(exc))
+        if request is None or request.close:
+            return run.close()
+        message = run.batch(request.size)  # a request grants nothing: it is a size only
+
+
+def _send_batch(
+    run: TicketRun, message: BatchMessage, temp: ScopedPath, channel_out: IO[bytes]
+) -> None:
+    """The batch as a frame: its rows are an Arrow IPC file in the temp scope, named in it."""
+    name = None if run.value is None else write_value(run.value, temp)
+    write_frame(channel_out, "batch", dataclasses.replace(message, value_file=name).to_bytes())
+
+
+def _next_request(channel_in: IO[bytes], runtime: str | None) -> BatchRequest | None:
+    """Main's next request, read as a size or `close` only, through the buffered stream that
+    read the ticket (it may hold bytes read ahead with it). None when main's end is closed."""
+    try:
+        kind, payload = read_frame(channel_in, runtime=runtime)
+    except (EOFError, OSError):  # main went away
+        return None
+    if kind != "request":
+        raise channel_corrupt(f"a {kind} frame where it expected a request", runtime)
+    return BatchRequest.from_bytes(payload)
 
 
 def _check_versions(ticket: Ticket) -> None:

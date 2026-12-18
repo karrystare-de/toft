@@ -2,7 +2,8 @@
 
 `python -m toft.worker` runs one job inside a runtime. Main starts it with the runtime's own
 Python, sends it one ticket on its stdin, and reads one result back on its stdout. Then the
-worker exits. You never run it by hand, except to doctor a runtime with `--doctor`.
+worker exits. A `fetch_many` ticket keeps it open as a cursor until main is done with it (see
+[Cursors](#cursors)). You never run it by hand, except to doctor a runtime with `--doctor`.
 
 ## What it does
 
@@ -12,7 +13,8 @@ worker exits. You never run it by hand, except to doctor a runtime with `--docto
    or read stdin: what it prints goes to stderr, which main copies to its own, and what it
    reads is the end of the file at once. Nothing it does can corrupt the channel. stderr is
    UTF-8.
-2. **It reads exactly one ticket**, then closes stdin.
+2. **It reads exactly one ticket**, then closes stdin. A ticket whose call opens a cursor
+   (`fetch_many`) keeps stdin open: the cursor's requests come there.
 3. **It checks the ticket.** A ticket of another schema version is `TICKET_VERSION`. A
    runtime whose toft, or one of whose plugins, is not the version main runs is
    `RUNTIME_STALE`: rebuild it with `toft runtimes reset NAME`.
@@ -30,7 +32,7 @@ worker exits. You never run it by hand, except to doctor a runtime with `--docto
    drive is full, is `VALUE_NOT_WRITTEN`. Either way the call fails, and its effects still come back, so main
    applies what the call asked for. An input value (`value_in`) is read from the same scope;
    a name that is not a plain file in it is `VALUE_NOT_IN_TEMP`.
-7. **It sends one result** and exits 0.
+7. **It sends one result** and exits 0. A cursor sends its batches first.
 
 A ticket the worker refuses, or one it cannot read, still gets a failed result that says why.
 Only a stream that never carries a whole ticket (or a ticket id) gets none: the worker exits 2
@@ -57,15 +59,67 @@ one byte for its kind, a 4-byte big-endian length and a contract's JSON:
 |---|---|---|---|
 | ticket | `T` | main | The `Ticket`: the one job. |
 | result | `R` | the worker | The `RuntimeResult`: the call's outcome, the value file, the child runs and the effects. |
-| request, batch | `Q`, `B` | | For cursors, which are not built yet. |
+| request | `Q` | main | A `BatchRequest`: the next batch's size, or `close`. |
+| batch | `B` | the worker | A `BatchMessage`: how many `rows`, the Arrow file that holds them (`value_file`), and whether the source ran out with it (`done`). |
 
 A frame holds at most 64 MiB (`MAX_FRAME`). A bigger one is refused when it is written and
 when it is read (`FRAME_TOO_LARGE`). A result over the limit goes back failed with
 `FRAME_TOO_LARGE` instead, without its report, value and child runs; its effects stay, unless
 even they are over the limit, which the error then says. Bytes that are not a frame are
-`CHANNEL_CORRUPT`. Main's end is `WorkerChannel`: `send_ticket(ticket)`, then `receive()`.
-Anything the worker sends after its result is `TICKET_MISMATCH`, and a worker that exits
-without one is `RUNTIME_CRASHED`.
+`CHANNEL_CORRUPT`. Main's end is `WorkerChannel`: `send_ticket(ticket)`, then `receive()`,
+and for a cursor `request(BatchRequest(...))` before each next `receive()`. Anything the
+worker sends after its result is `TICKET_MISMATCH`, and a worker that exits without one is
+`RUNTIME_CRASHED`.
+
+## Cursors
+
+A `fetch_many` call keeps its worker open: the worker holds the source, and its place in it,
+between batches. The conversation on the channel:
+
+```text
+main                              worker
+ticket (fetch_many, size 2)  -->
+                             <--  batch (rows 2, value-....arrow, done false)
+request (size 5)             -->
+                             <--  batch (rows 5, value-....arrow, done false)
+request (close)              -->
+                             <--  result (status, report, metrics rows and batches, effects)
+```
+
+- **Batches.** The worker runs the call up to its first batch and sends it. Each batch's rows
+  are an Arrow IPC file in the call's temp scope, named in the batch frame, written as an
+  output value is. Then it waits for main's next request on the same buffered stream that
+  read the ticket, so bytes main sent early are never lost.
+- **A request is a size, nothing more.** The worker reads `size` (or `close`) and drops
+  anything else a request says. A request cannot name another source, change the call's
+  params or widen the ticket: what the source may call (children, answers, deferred writes)
+  is still only what the ticket granted. A source that asks, in a later batch, for a call the
+  ticket did not grant fails the cursor with `NOT_GRANTED`.
+- **The end.** The cursor closes when the source runs out (the batch that says `done`; the
+  result follows it unasked), when a `close` request arrives (the result answers it), or when
+  stdin ends because main went away. Each time the worker closes the source and sends one
+  final result: the call's report, `rows` and `batches` in its metrics, its child runs and
+  the effects the source deferred, for main to apply. Then it exits 0. If main was killed, no
+  one reads the result: the worker still closes the source, and exits 1.
+- **Failures keep the effects.** A source that fails in a batch sends an empty batch that
+  says `done` (it still has the columns), then a failed result with the effects deferred
+  until then. A `KeyboardInterrupt` or a plugin's own `BaseException` in a batch fails the
+  call with `UNEXPECTED_ERROR`, naming its type only, and keeps the effects too. A batch that
+  can't be sent (over the frame limit, or its file not written: `VALUE_NOT_WRITTEN`) and
+  bytes that are not a request (`CHANNEL_CORRUPT`, `INVALID_CONTRACT`) close the cursor and
+  fail the call, keeping its effects.
+- **A cursor that never opened** sends no batch: when the ticket is refused, or the call
+  fails before its source opens, the first message is the failed result.
+- **A source whose own cleanup fails** adds a `SOURCE_NOT_CLOSED` warning naming the error's
+  type only; the rows already sent stand.
+- **Secrets.** What the source marks secret, even in its last batch, is scrubbed from the
+  whole final result when the cursor closes, child runs recorded before the mark included.
+  Batch frames carry no text: only a row count, a file name and `done`.
+- `fetch_one` and `fetch_all` open no cursor: the worker closes stdin after the ticket, sends
+  the result, and exits.
+
+Main's side (`Dispatcher.next_batch`, `close_cursor`, the idle watch) is the runtime
+executor's; see `src/toft/dispatch/README.md`, "Cursors".
 
 ## Its variables
 
@@ -122,4 +176,7 @@ uv run pytest tests/unit/worker tests/unit/dispatch/test_channel.py tests/unit/d
 
 The tests start real worker processes, as a runtime does, with test plugins on their
 `PYTHONPATH` (`tests/unit/worker/fixtures`): one that gives values, reads a secret, prints
-everywhere or exits, one that fails to import and one whose `MODULE` is wrong.
+everywhere, exits or serves a cursor (`probe.fetch_many`, over its `Drip` source), one that
+fails to import and one whose `MODULE` is wrong. The cursor's tests
+(`tests/unit/worker/test_worker_cursor.py`) end a cursor every way it can end, killing main
+or the worker included.

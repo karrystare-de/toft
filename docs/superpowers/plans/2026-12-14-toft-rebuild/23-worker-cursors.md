@@ -7,7 +7,7 @@ cursor's effects. A request carries only a size, so it can never widen what the 
 
 **Blocked by:** 20 Fetch verbs and cursors, 22 The worker
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Cursors (`fetch_many`)", "The worker: running one ticket"
 
@@ -16,23 +16,23 @@ cursor's effects. A request carries only a size, so it can never widen what the 
 
 ## Acceptance criteria
 
-- [ ] For a `fetch_many` ticket the worker sends a batch frame (`rows`, an Arrow file in the
+- [x] For a `fetch_many` ticket the worker sends a batch frame (`rows`, an Arrow file in the
   temp scope, `done`), keeps its stdin open, and answers each request frame with the next batch,
   read through the same buffered stream that read the ticket.
-- [ ] On `close`, on the batch in which the source runs out (`done`), or when its stdin ends,
+- [x] On `close`, on the batch in which the source runs out (`done`), or when its stdin ends,
   the worker closes the source, sends the final result with the cursor's effects and child runs,
   and exits.
-- [ ] A request frame with extra fields is read as a size only, and a source that asks, in a
+- [x] A request frame with extra fields is read as a size only, and a source that asks, in a
   later batch, for a call the ticket did not grant fails the cursor with `NOT_GRANTED`; the
   effects deferred until then still come back.
-- [ ] `fetch_one` and `fetch_all` tickets open no cursor: the worker closes its stdin after the
+- [x] `fetch_one` and `fetch_all` tickets open no cursor: the worker closes its stdin after the
   ticket and exits after its result.
-- [ ] A batch that can't be sent (over the frame limit, or its file not written) closes the
+- [x] A batch that can't be sent (over the frame limit, or its file not written) closes the
   cursor and fails the call, keeping its effects; a source that fails in a batch closes the
   cursor as FAILED with the effects deferred until then.
-- [ ] A source whose own cleanup fails adds a `SOURCE_NOT_CLOSED` warning naming the error's
+- [x] A source whose own cleanup fails adds a `SOURCE_NOT_CLOSED` warning naming the error's
   type only; the rows already sent stand.
-- [ ] The README describes the cursor protocol and the plan's ticket status is updated (there is
+- [x] The README describes the cursor protocol and the plan's ticket status is updated (there is
   no new help text).
 
 ## Comments
