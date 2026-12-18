@@ -333,7 +333,7 @@ any other kind of scope with `NOT_A_RUNTIME`; `env_download` takes the store.
 | `env_remove(scope, features, packages)` | `uv remove` offline; removing some of a plugin's extras, or anything from a stale runtime, writes the project again and syncs. |
 | `env_sync(scope)` | Writes the project from `runtime.toml` and runs `uv sync` offline. |
 | `env_reset(scope, dry_run)` | Checks `runtime.toml` and fetches first, then deletes everything but `runtime.toml` and rebuilds. A failed check or fetch deletes nothing. |
-| `env_doctor(scope)` | Runs the worker's doctor (`python -I -m toft.worker --doctor`) in the runtime: each feature's imports and versions. Its stdout must be exactly one JSON object, whatever its exit code. |
+| `env_doctor(scope)` | Runs the worker's doctor (`python -I -m toft.worker --doctor`) in the runtime: each feature's imports and versions. Its stdout must be exactly one JSON object of the doctor's shape (`toft`, `python`, `packages`, `failed`), whatever its exit code; anything else is `DOCTOR_FAILED`, saying what came instead (no answer, more than one, text after it, another shape). |
 | `env_status(scope)` | Reads the runtime's files only, starting nothing: its definition, whether `.venv` is built, what makes it stale, the versions its lock installs, `not_pinned` and `pin_now`. |
 | `env_test(scope, plugin)` | Runs the plugin's tests from the checkout in the runtime, with the lock's pytest as a `uv run --with` overlay, never installed. |
 | `env_spawn(scope, argv, temp)` | Starts the runtime's Python, isolated (`-I`), in the call's temp scope, with pipes for stdin, stdout and stderr. Its handle is the value. |

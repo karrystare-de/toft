@@ -138,7 +138,8 @@ class FakeUv:
     version) and `pins` (the workspace lock: distribution -> the names it pins). `fail[cmd]`
     is (exit code, what uv says) instead of running; `hooks[cmd](call)` runs first."""
 
-    def __init__(self) -> None:
+    def __init__(self, exe: str = "uv", real: Callable[..., int] | None = None) -> None:
+        self.exe, self.real = exe, real  # anything but uv runs for real (the doctor)
         self.calls: list[Call] = []
         self.index = {"pyarrow": "26.0.1", "hatchling": "1.27.0", "requests": "2.32.3"}
         self.index |= {"editables": "0.5", "pytest": PYTEST}
@@ -149,6 +150,8 @@ class FakeUv:
         self.hooks: dict[str, Callable[[Call], None]] = {}
 
     def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None) -> int:
+        if self.real is not None and str(argv[0]) != self.exe:
+            return self.real(argv, cwd=cwd, env=env, hide=hide, tail=tail, stdout=stdout)
         call = Call([str(a) for a in argv[1:]], Path(cwd), dict(env), tuple(hide))
         self.calls.append(call)
         if hook := self.hooks.get(call.cmd):
@@ -303,7 +306,7 @@ def uv(monkeypatch, tmp_path) -> FakeUv:
     exe = folder / ("uv.exe" if os.name == "nt" else "uv")
     exe.write_bytes(b"")
     monkeypatch.setattr(projects, "find_uv", lambda: str(exe))
-    fake = FakeUv()
+    fake = FakeUv(str(exe), projects.spawn)
     monkeypatch.setattr(projects, "spawn", fake)
     return fake
 
@@ -1128,11 +1131,36 @@ def test_a_doctor_that_ends_before_it_answers_has_failed(d, uv, root, bare_pytho
     assert "exit 0" in e.message and "toft runtimes reset dev" in e.hint
 
 
-def test_a_doctor_with_two_answers_has_failed(d, uv, root, bare_python, monkeypatch):
-    python = bare_python('sys.stdout.write("{}\\n{}\\n"); sys.stdout.flush(); os._exit(0)')
+def answer(**changed: Any) -> str:
+    """The doctor's answer, as JSON, with `changed` keys in place of a good one's."""
+    good = {"toft": "0.1.0", "python": "3.12.8", "packages": {"toft": "0.1.0"}, "failed": {}}
+    return json.dumps({**good, **changed})
+
+
+@pytest.mark.parametrize(
+    "said, what",
+    [
+        (answer() + "\n" + answer(), "more than one answer"),
+        (answer() + "\nTraceback (most recent call last)", "text after its answer"),
+        (answer(failed=[1, 2]), "its failed is no object of names and texts"),
+        (answer(packages=[1]), "its packages is no object of names and texts"),
+        (answer(packages={"toft": 1}), "its packages is no object of names and texts"),
+        (answer(python=None), "its python is no text"),
+        (answer(toft=1), "its toft is no text"),
+        ("[1, 2]", "an answer that is no JSON object"),
+        ("{", "no answer"),
+    ],
+)
+def test_a_doctor_whose_answer_is_not_one_good_object_has_failed(
+    d, uv, root, bare_python, monkeypatch, said, what
+):
+    """Ticket 22's rule: anything but one JSON object of the doctor's shape has failed,
+    and the error says what came instead."""
+    python = bare_python(f"sys.stdout.write({said!r}); sys.stdout.flush(); os._exit(0)")
     monkeypatch.setattr(envs, "venv_python", lambda root: python)
     make_envs(d)
-    err(rt(d, "env_doctor", scope=DEV), "DOCTOR_FAILED")
+    e = err(rt(d, "env_doctor", scope=DEV), "DOCTOR_FAILED")
+    assert what in e.message and "exit 0" in e.message
 
 
 def test_a_failed_doctor_hides_the_proxy(d, uv, root, bare_python, monkeypatch, runs):

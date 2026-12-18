@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+from collections import deque
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -68,7 +69,6 @@ from toft.storage.envdef import (
 from toft.storage.envuv import EnvUv, Ran, failure, too_long
 from toft.storage.tree import remove_tree
 
-DOCTOR_TIMEOUT = 300  # seconds the worker's doctor may take
 # The runtime's Python runs isolated: no current folder, script folder, PYTHON* variable or
 # user site on its path, so a module dropped in a temp scope can't shadow the venv's.
 ISOLATED = "-I"
@@ -526,58 +526,51 @@ class EnvOps:
         }
 
     def doctor(self, scope: str) -> dict[str, Any]:
-        """The worker's doctor in the runtime: its stdout must be exactly one JSON object,
-        whatever its exit code (an import that calls `os._exit` ends it before it writes
-        one)."""
+        """The worker's doctor in the runtime: its stdout must be exactly one JSON object of
+        the doctor's shape, whatever its exit code (an import that calls `os._exit` ends it
+        before it writes one). It runs as uv does, through the runner, which hides the
+        network variables' values in what it shows and marks them secret."""
         rt = self.runtime(scope)
         py = self.python(rt)
         d = read_runtime_toml(rt.files / RUNTIME_TOML)
         env = projects.clean_variables(self.scratch())
-        hide = uvmod.network_secrets(env)
-        for text in hide:
-            self.mark_secret(text)
+        env.pop("UV_NO_CONFIG")  # the worker runs no uv of toft's
+        out = self.scratch() / f"doctor-{new_id().lower()}.json"
+        tail: deque[str] = deque(maxlen=uvmod.TAIL_LINES)
         try:
-            done = subprocess.run(
-                [str(py), ISOLATED, "-m", "toft.worker", "--doctor"],
-                cwd=rt.root,
-                env=env,
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                timeout=DOCTOR_TIMEOUT,
-                check=False,
-            )
+            with open(out, "wb") as fh:
+                argv = [str(py), ISOLATED, "-m", "toft.worker", "--doctor"]
+                code = self.runner.spawn_in(rt.root, argv, env, tail=tail, stdout=fh)
+            said = out.read_bytes()
         except OSError as exc:
             if path_too_long(exc):
                 raise too_long(f"runtime {short(rt.name)}'s Python can't start") from None
-            raise _no_answer(rt.name, type(exc).__name__, None, hide) from None
-        except subprocess.TimeoutExpired as exc:
-            raise _no_answer(rt.name, type(exc).__name__, exc.stderr, hide) from None
-        try:
-            got = json.loads(done.stdout.decode("utf-8", errors="replace"))
-        except ValueError:
-            got = None
-        if not isinstance(got, dict):
-            raise _no_answer(rt.name, f"exit {done.returncode}", done.stderr, hide)
+            raise _doctor_failed(rt.name, f"gave no answer ({type(exc).__name__})", "") from None
+        finally:
+            out.unlink(missing_ok=True)
+        got = read_answer(said)
+        if isinstance(got, str):
+            raise _doctor_failed(rt.name, f"{got} (exit {code})", "".join(tail))
         stale = _stale(got, d, checkout())
-        failed = dict(got.get("failed") or {})
         if stale:
             self.warnings.append(_stale_issue(rt.name, stale))
-        if failed:
+        if got.failed:
             self.warnings.append(
                 Issue(
                     "IMPORT_FAILED",
-                    f"in runtime {short(rt.name)}, {', '.join(sorted(failed))} failed to import",
+                    f"in runtime {short(rt.name)}, {', '.join(sorted(got.failed))} failed to "
+                    "import",
                     f"Rebuild it: toft runtimes reset {short(rt.name)}; if that does not help, "
                     f"run the plugin's tests there: toft runtimes test {short(rt.name)} PLUGIN",
                 )
             )
         return {
             "scope": rt.name,
-            "ok": not stale and not failed and done.returncode == 0,
-            "python": got.get("python"),
-            "toft": got.get("toft"),
-            "packages": got.get("packages") or {},
-            "failed": failed,
+            "ok": not stale and not got.failed and code == 0,
+            "python": got.python,
+            "toft": got.toft,
+            "packages": got.packages,
+            "failed": got.failed,
             "stale": stale,
         }
 
@@ -797,15 +790,59 @@ def toft_version() -> str | None:
         return None
 
 
-def _stale(got: Mapping[str, Any], d: RuntimeDef, ck: Path) -> dict[str, dict[str, Any]]:
+@dataclass(frozen=True)
+class DoctorAnswer:
+    """The worker's doctor's answer: toft's and Python's versions, each package's version,
+    and what failed to import (its name to the error's type)."""
+
+    toft: str
+    python: str
+    packages: dict[str, str]
+    failed: dict[str, str]
+
+
+def read_answer(out: bytes) -> DoctorAnswer | str:
+    """The doctor's stdout as its answer, or what came instead of one JSON object of its
+    shape (ticket 22's rule: anything else is a doctor that failed)."""
+    text = out.decode("utf-8", "replace").strip()
+    decoder = json.JSONDecoder()
+    try:
+        got, end = decoder.raw_decode(text)
+    except ValueError:
+        return "gave no answer"
+    if rest := text[end:].strip():
+        try:
+            decoder.raw_decode(rest)
+        except ValueError:
+            return "printed text after its answer"
+        return "gave more than one answer"
+    if not isinstance(got, dict):
+        return "gave an answer that is no JSON object"
+    for key in ("toft", "python"):
+        if not isinstance(got.get(key), str):
+            return f"answered in another shape: its {key} is no text"
+    for key in ("packages", "failed"):
+        if not _names(got.get(key)):
+            return f"answered in another shape: its {key} is no object of names and texts"
+    return DoctorAnswer(got["toft"], got["python"], dict(got["packages"]), dict(got["failed"]))
+
+
+def _names(value: object) -> bool:
+    """Whether `value` is a JSON object of names and texts."""
+    return isinstance(value, dict) and all(
+        isinstance(k, str) and isinstance(v, str) for k, v in value.items()
+    )
+
+
+def _stale(got: DoctorAnswer, d: RuntimeDef, ck: Path) -> dict[str, dict[str, str | None]]:
     """What differs between the runtime and main: toft's version and each plugin's (from
     the doctor's answer `got`), then what `drift` finds (the checkout it was built from,
     its plugins' pyproject.toml)."""
-    stale: dict[str, dict[str, Any]] = {}
-    if got.get("toft") != (main := toft_version()):
-        stale[TOFT] = {"runtime": got.get("toft"), "main": main}
-    for name, version in (got.get("packages") or {}).items():
-        if not normal(str(name)).startswith(PLUGIN_PREFIX):
+    stale: dict[str, dict[str, str | None]] = {}
+    if got.toft != (main := toft_version()):
+        stale[TOFT] = {"runtime": got.toft, "main": main}
+    for name, version in got.packages.items():
+        if not normal(name).startswith(PLUGIN_PREFIX):
             continue
         try:
             mine = metadata.version(name)
@@ -862,13 +899,14 @@ def _not_a_runtime(message: str) -> HandlerError:
     )
 
 
-def _no_answer(scope: str, what: str, stderr: bytes | None, hide: Sequence[str]) -> HandlerError:
-    why = uvmod.reason(redact((stderr or b"").decode("utf-8", "replace"), hide))
+def _doctor_failed(scope: str, said: str, stderr: str) -> HandlerError:
+    """DOCTOR_FAILED: what the doctor `said` instead of its answer, and the end of its
+    stderr (each line scrubbed as it was shown)."""
+    why = uvmod.reason(stderr)
     return HandlerError(
         ErrorCategory.EXTERNAL,
         "DOCTOR_FAILED",
-        f"the worker's doctor in runtime {short(scope)} gave no answer ({what})"
-        + (f": {why}" if why else ""),
+        f"the worker's doctor in runtime {short(scope)} {said}" + (f": {why}" if why else ""),
         f"Rebuild the runtime: toft runtimes reset {short(scope)}",
     )
 
