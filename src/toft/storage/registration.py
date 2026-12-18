@@ -140,6 +140,18 @@ def trashed(context: HandlerContext, row: ScopeRow) -> tuple[Issue, ...]:
     return ()
 
 
+def restored(context: HandlerContext, row: ScopeRow) -> tuple[Issue, ...]:
+    """Make the artifact of scope `row`, back from the trash, active again under the name it
+    came back with. A failure can't be undone here: it is a warning that doctor fixes."""
+    try:  # renamed first: its old name may be a newer scope's by now
+        sync(context, row)
+        context.dispatch("artifacts.set_status", id=row.id, status="active")
+    except HandlerError as exc:
+        code = "ARTIFACT_MISSING" if exc.code == "ARTIFACT_NOT_FOUND" else "ARTIFACT_STALE"
+        return (_warning(code, f"scope {row.name} came back, its artifact did not", exc),)
+    return ()
+
+
 def archive(context: HandlerContext, artifact_id: str) -> None:
     """Archive a scope's artifact because its scope went: doctor makes it active again if
     the scope comes back, never one a person archived."""

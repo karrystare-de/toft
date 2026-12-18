@@ -101,6 +101,158 @@ for the few operations that bring files in or send them out (see the core README
 `scripts/architecture.py` fails a module or plugin that opens, lists, makes or removes a
 file or folder any other way.
 
+## Writing files
+
+`storage.write_file` writes bytes, or moves a staged file into place, in any scope it may
+write in; `storage.mkdir` makes a folder. Each goes through a scoped path and writes
+atomically: the bytes are written beside their place and moved there with `os.replace`.
+
+```python
+context.dispatch("storage.write_file", b"id\n1\n", scope="work/q3", path="raw/a.csv")
+context.dispatch(
+    "storage.write_file", scope="work/q3", path="raw/big.parquet", staged=str(made_in_my_temp_scope)
+)
+```
+
+```sh
+toft storage mkdir work/q3 raw/2026
+toft storage copy-in work/q3 ./a.csv --path raw/a.csv   # a terminal has no bytes: copy in
+```
+
+`staged` is a file inside one of the session's temp scopes (`storage.temp_create`), moved,
+not copied; any other path, a folder or a link is `NOT_STAGED`. `if_exists` is `fail` (the
+default: `FILE_EXISTS`, naming the file and free names), `overwrite` or `skip`; on Windows and
+macOS a name that differs only in case counts as existing. The report has `path`, `scope`,
+`rel_path`, `size`, `sha256` and `action`: `written`, `overwritten` or `skipped` (with the
+size and SHA-256 of what is on disk). `--overwrite` is not a flag: the CLI points at
+`--if-exists overwrite`.
+
+The tests come in this order, so a dry run says what the write would:
+
+1. every name in the path: a character Windows forbids, a backslash, a trailing dot or space,
+   a device name (`nul.txt`) or more than 255 bytes is `INVALID_NAME` on every platform, with
+   one wording of the rule in the hint;
+2. the gate: you write in your scopes, and any module may too; a module's own scope is its
+   module's (`SCOPE_OWNED`); a lake is the dataset module's, which writes in place, so
+   `write_file` into one is `LAKE_READ_ONLY` for everyone; a runtime or the store is
+   `RUNTIME_MANAGED` for every caller, the runtimes module included; a temp scope is
+   `TEMP_MANAGED`; a path that leaves the scope (`..`, a link, a junction, an 8.3 short name
+   that leads out) is `PATH_OUTSIDE_SCOPE`;
+3. the level: data stricter than the scope is `CLASSIFICATION_BLOCKED`, whose hint has
+   `--allow-classification LEVEL` and the `toft storage mark` that raises the scope;
+   `allow_classification` lets one write through, and its run records the override. Your own
+   bytes are `internal`; a module passes its data's level;
+4. `if_exists`, and the folders above: a file where a folder must be is `NOT_A_FOLDER`; a
+   path the system finds too long is `PATH_TOO_LONG` with the long-paths hint, and leaves no
+   folder behind.
+
+`dry_run=True` takes every step but the write: `action` is `would_write`,
+`would_overwrite` or `would_skip`. Run history keeps `action` and `dry_run`, so
+`toft runs list --where dry_run=true` finds dry runs. `storage.mkdir` takes the same names,
+gate and folder rules, and reports whether it `created` the folder; a folder another program
+holds (Windows) is `RESOURCE_BUSY` for both, with nothing made.
+
+## Copying in
+
+`copy-in` brings a file or folder in, from outside toft or from another scope:
+
+```sh
+toft storage copy-in work/q3 ./exports/orders.csv                 # -> work/q3:orders.csv
+toft storage copy-in work/q3 ./exports --path in/2026 --dry-run   # files, bytes, size first
+toft storage copy-in work/q3 raw:2026/a.csv                       # SCOPE:PATH, from scope raw
+toft storage copy-in work/q3 ./exports --if-exists overwrite      # merge into what is there
+toft storage copy-in work/q3 D:/drop/today --mode move            # take it out of the drop
+```
+
+The source is an `OutsidePath`: one inside `TOFT_HOME` is `INSIDE_TOFT_HOME`, one in another
+tenant's folder `OTHER_TENANT_PATH`. A scope's files are given as `SCOPE:PATH` and read in
+any scope, at that scope's level, whatever the working folder (inside `TOFT_HOME` too): a
+lower-case scope name, a colon, the path in it. A scope there is not is `SCOPE_NOT_FOUND`,
+with the closest name. `C:\drop` is a drive, never scope `c`; an outside file whose name
+holds a colon is given as `./x:y`.
+The copy streams each file and is a regular file in the scope: it never makes a
+link. In a copied folder, a link that leads to a file inside the folder is copied as that file,
+and every other link (a folder link, a junction, one that leads out) is left out and listed in
+`skipped_links`; `.git`, `.venv`, `node_modules` and `__pycache__` are left out too. Each
+name in the folder is tested as a write's (`INVALID_NAME`, named by its path under the
+target), and so is one another program wrote decomposed (`cafe` and a combining accent):
+toft spells every name composed, so it would copy its composed twin twice or find nothing.
+Both are refused before anything is copied, and a dry run says the same. Data from outside
+is `internal`; the level rule, the gate and the names are those of `write_file`, for every
+file.
+
+Everything is copied into a temp scope of the session first, then moved into place in one
+rename. `--if-exists` is `fail` (the default, `FILE_EXISTS` with a free name for `--path`),
+`overwrite` (a file is replaced, a folder merged: each file it replaces is kept aside until
+the merge is done, and a merge that fails is put back as it was) or `skip` (a file that is
+there stays, listed in `skipped`). A link, or a file where the source has a folder (or the
+other way), is `FILE_EXISTS` whatever `--if-exists` says, before anything is copied.
+
+A copy over `StorageConfig.max_copy_bytes` (10 GiB) is `COPY_TOO_LARGE`, with sizes as people
+read them (`orders holds 12.3 GiB, over the 10.0 GiB copy limit`). The report has `scope`,
+`path`, `to`, `files`, `bytes`, `size`, `classification`, `mode` and `dry_run`; run
+history keeps `files`, `bytes`, `classification`, `mode` and `dry_run` (`toft runs list
+--where dry_run=true` finds dry runs), never a file's content.
+
+### The size prompt and progress
+
+In a terminal (stdin and stderr both), a copy over `StorageConfig.copy_warn_bytes` (1 GiB)
+asks, after every test and before the first byte:
+
+```text
+Copy 3.4 GiB from ./exports into work/q3:exports? [y/N]
+```
+
+Anything but `y` is `COPY_NOT_CONFIRMED`, and nothing is copied. `--confirm` (`confirm=True`)
+skips the question; a script, CI or a notebook is never asked, and goes on. `--dry-run` asks
+nothing and reports `files`, `bytes`, `size`, `would_prompt` and `mode`. A copy over an eighth
+of `copy_warn_bytes` shows `copying 1.2 GiB of 3.4 GiB (35%)` on a terminal's stderr, at most
+once a second, then `copied 3.4 GiB`; never in a report or a log.
+
+### Moving in
+
+`--mode move` takes a file or folder from outside (a drop folder) and leaves nothing there:
+
+- only from outside: `SCOPE:PATH` is `MOVE_NEEDS_OUTSIDE_SOURCE` (copy it, then trash the
+  original); never into a temp scope (`MOVE_INTO_TEMP`); never a link, a junction or a folder
+  holding one (`MOVE_SOURCE_HAS_LINKS`); never a file another name shares on `TOFT_HOME`'s
+  volume (a hard link), alone or in a folder (`HARD_LINKED_FILE`, a copy's answer too); a
+  folder only to a free name;
+- on one disk it is a rename: nothing is copied, and the cap and the prompt don't apply. A
+  file another program holds open is `RESOURCE_BUSY`, a rename refused for permission
+  `MOVE_NOT_PERMITTED`; nothing moved. On POSIX the group and other write bits are cleared,
+  and a file another user owns, alone or in the folder, is copied as across disks instead:
+  a rename would keep them its owner, able to change it inside `TOFT_HOME`;
+- across disks it copies, reading every file again to compare its SHA-256
+  (`MOVE_VERIFY_FAILED`) and the source's size and change time and the folder's listing
+  (`SOURCE_CHANGED`) before the original goes. Either leaves the original untouched and
+  nothing in the scope. A file moved this way reports its `sha256`;
+- an original that can't go (in use, read-only) makes the call PARTIAL with `ORIGINAL_KEPT`,
+  naming where it still is (home as `~`): the copy in the scope is complete and verified.
+
+A source file that can't be read is `SOURCE_NOT_READABLE` (or `RESOURCE_BUSY` when another
+program holds it), named as the source or as `PATH (in SOURCE)`.
+
+## Searching
+
+`storage.path` reads in any scope, for anyone: lakes and module scopes too. `search` finds
+files by name or by text, in one scope or every scope:
+
+```sh
+toft storage search --name "*.csv"
+toft storage search --text widget --scope work/q3
+toft storage search --name orders --newer-than 2d --min-bytes 1024 --limit 50
+```
+
+`--name` is a glob (`*.csv`) or a part of the name, in any case. `--text` matches in any
+case and shows up to 5 lines of each file, with their numbers; a file over 10 MiB is not
+searched for text (`skipped_large`), nor a binary one (`skipped_binary`). `--newer-than`,
+`--older-than`, `--min-bytes` and `--max-bytes` narrow it; `--limit` (200) caps the matches
+and `truncated` says when it did. A search never enters a folder link or junction, and reads
+a file link only when it stays in its scope (`skipped_links` counts the rest). It skips
+`.git`, `.venv`, `node_modules` and `__pycache__`. A search of every scope leaves out
+runtimes and the store; naming one searches it. A temp scope is `TEMP_MANAGED`.
+
 ## Module scopes
 
 A module that keeps files of its own (`ModuleSpec(owns_scope=True)`) gets a scope named
@@ -169,8 +321,47 @@ runtimes install from. Both are **sealed** scopes, owned by the `runtimes` modul
 
 `toft storage trash SCOPE [PATH]` moves a scope, or a file or folder in it, to the tenant's
 `temp/trash/<id>/data`, with a row (id, scope, path, kind, deleted_at) and `origin.json`
-beside it, and reports its trash id. A whole scope takes its row with it. `--dry-run` lists what would go and its bytes, and moves
-nothing. A link in the scope goes as the link, never what it leads to.
+beside it, and reports its trash id and the command that brings it back. A whole scope takes
+its row with it. `--dry-run` lists what would go and its bytes, and moves nothing. A link in
+the scope goes as the link, never what it leads to.
+
+```sh
+toft storage trash work/q3 raw/a.csv   # reports trash_id and "restore": "toft storage restore <id>"
+toft storage restore 01J9ZK3M7TQ8V5R2X4N6B1C0DE
+toft storage restore 01J9ZK3M7TQ8V5R2X4N6B1C0DE --as a-old.csv
+toft storage gc --dry-run              # what is older than 7 days, with sizes
+toft storage gc --older-than 0s        # empty all of it
+```
+
+`restore TRASH_ID` puts the item back where it was: a whole scope with its row, id,
+classification and purpose (its artifact is made active again), a file or folder into its
+scope, making the folders above it. A place that is taken again (a scope, a file, a folder
+or a link at that name) is `RESTORE_CONFLICT`, whose hint has a free name to give as
+`--as NAME`, which keeps the item in its group or folder and changes only its last name.
+An id the trash does not hold is `TRASH_NOT_FOUND`, with the closest id. A path whose scope
+went is `SCOPE_NOT_FOUND`, and a lake's table whose lake went is `LAKE_NOT_FOUND`; both say to
+restore the scope first. A lake comes back with its alias, or a free one (`sales-2`, and a
+`note` says so) when another lake took it meanwhile.
+
+A restore takes the gates and the level rule a write there takes: a path comes back into your
+scope for you or any module, into a module's scope for that module alone (`SCOPE_OWNED`); data
+stricter than its scope is now (its level is the scope's when it went to the trash) is
+`CLASSIFICATION_BLOCKED`, and `--allow-classification LEVEL` lets it back once; a lake's
+table comes back for the dataset module alone (`LAKE_READ_ONLY`); a whole runtime or the store for the runtimes module alone, at its own
+shape (`runtimes/NAME`, `runtimes/store`), and a path in one never (`RUNTIME_MANAGED`). A
+scope restored under a new name takes the placement rules `create` takes (no scope goes into
+`runtimes/`: `SCOPE_RESERVED`). The move out of the trash is one rename, through a scoped
+path: a link out of the scope is `PATH_OUTSIDE_SCOPE`. The trash is read through its guarded
+folder: a trash folder that leads elsewhere is `PATH_OUTSIDE_SCOPE`, and a slot, its `data`
+or its `origin.json` that is a link toft did not put there (only a trashed link's `data` is
+one) is `TRASH_LINKED`; nothing is moved through it.
+
+`gc` empties what went to the trash `StorageConfig.trash_days` (7) days ago or before, or
+`--older-than AGE` (`12h`, `30m`, `0s`); `--dry-run` lists each item with its size and age,
+and the total (run history keeps the total and `dry_run`). It deletes through the guarded delete (`tree.py`), never following a link. An
+item is first renamed `<id>.deleting`, so one that can't be removed all at once (a file
+another program holds open) is never restored half: it stays with a `TRASH_NOT_EMPTIED`
+warning, and the next gc finishes it.
 
 The move is one rename, so it all goes or nothing does: a file another program holds open on
 Windows (Excel, an editor) is `RESOURCE_BUSY`, and everything stays where it was. A module's
@@ -278,7 +469,7 @@ temp` and `toft storage show ID` (its module, session and discard) work, and `ma
 The code, by concern: `temp.py` makes, hands out and discards a temp scope; `temp_folders.py`
 names what is in `temp/` and checks each path; `temp_locks.py` holds the session locks;
 `temp_sweep.py` sweeps; `temp_problems.py` is the table of problems above, with their fixes;
-`tree.py` deletes a tree through scoped paths (emptying the trash will use it too).
+`tree.py` deletes a tree through scoped paths; `gc` empties the trash with it too.
 
 ## Doctor
 
@@ -560,8 +751,21 @@ sandbox.
 
 ## Config
 
-`StorageConfig` holds what every module's config holds (`scope`, `catalog`); the limits of
-the trash and of copies come with the operations that read them.
+`StorageConfig` holds what every module's config holds (`scope`, `catalog`), and:
+
+| Field | Default | What it is |
+|---|---|---|
+| `trash_days` | 7 | `gc` empties what went to the trash this many days ago or before. |
+| `max_copy_bytes` | 10 GiB | `copy_in` refuses a copy bigger than this (`COPY_TOO_LARGE`). |
+| `copy_warn_bytes` | 1 GiB | `copy_in` asks in a terminal before a copy bigger than this. |
+
+```python
+import toft
+from toft.storage.configs import StorageConfig
+
+with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)) as s:
+    s.dispatch("storage.copy_in", scope="work", source="D:/exports/big.parquet")
+```
 
 ## Errors
 
@@ -581,7 +785,27 @@ the trash and of copies come with the operations that read them.
 | `LAKE_FOLDER_NOT_EMPTY` | A lake created where files already are. |
 | `PATH_OUTSIDE_SCOPE` | A path that leaves its scope (`..`, a root, a drive, a link out). |
 | `PATH_READ_ONLY`, `PERSONAL_READ_ONLY` | A write through a path given to read, or into personal from a tenant session. |
-| `FILE_NOT_FOUND` | `trash` of a path that is not there; the hint has the closest name. |
+| `FILE_NOT_FOUND` | `trash` of a path that is not there; the hint has the closest name; a staged file that is gone. |
+| `FILE_EXISTS` | `write_file`, `mkdir` or `copy_in` onto a file that exists (`--if-exists fail`); the hint has free names. |
+| `NOT_A_FOLDER` | A file sits where a folder of the path must be; the message names it. |
+| `NOT_STAGED` | `staged` is not a file in one of the session's temp scopes. |
+| `PATH_TOO_LONG` | The system finds the path too long; the hint says how to turn on long paths. No folder is left behind. |
+| `CLASSIFICATION_BLOCKED` | Data stricter than the scope; pass `--allow-classification LEVEL` or raise the scope. |
+| `NOT_A_FILE` | `copy_in` of a pipe or a device, or a folder holding one. |
+| `SOURCE_NOT_READABLE` | `copy_in` could not read a source file: no permission. |
+| `COPY_TOO_LARGE` | The copy is over `StorageConfig.max_copy_bytes`, or grew past it while it was copied. |
+| `COPY_NOT_CONFIRMED` | The size prompt was not answered `y`; nothing was copied. |
+| `COPY_STAGING_LOST`, `COPY_ROLLBACK_INCOMPLETE` | The staged copy changed during the copy; a failed merge could not put every file back (the hint says where the originals are). |
+| `MOVE_NEEDS_OUTSIDE_SOURCE`, `MOVE_INTO_TEMP`, `MOVE_SOURCE_HAS_LINKS` | A move of `SCOPE:PATH`, into a temp scope, or of a link or a folder holding one. |
+| `MOVE_NOT_PERMITTED` | A move's rename was refused, or its source folder can't be read; nothing moved. |
+| `MOVE_VERIFY_FAILED`, `SOURCE_CHANGED` | A move across disks found its copy unlike what it read, or the source changed meanwhile; the original is untouched. |
+| `ORIGINAL_KEPT` (PARTIAL) | A move's copy is in place, but the original (or part of it) could not be deleted. |
+| `MODE_NOT_CHANGED` (warning) | On POSIX, a moved file's group and other write bits could not be cleared. |
+| `TRASH_NOT_FOUND` | `restore` of an id the trash does not hold (or one gc is emptying); the hint has the closest id. |
+| `TRASH_LINKED` | `restore` found a link or junction in the trash where toft put none (the slot, its `data`, its `origin.json`); remove the link itself. |
+| `RESTORE_CONFLICT` | `restore` to a place that is taken again; the hint has a free `--as NAME`. |
+| `LAKE_NOT_FOUND` | `restore` of a lake's table whose lake went; restore the lake first. |
+| `TRASH_NOT_EMPTIED` (warning) | `gc` left an item, or part of one, that another program holds open; the next gc removes it. |
 | `FILE_IN_THE_WAY` | A file sits where a scope's folder, or a group above it, would be. |
 | `RESOURCE_BUSY` | A file to move is open in another program; nothing moved. |
 | `TEMP_MANAGED` | `mark`, `rename`, `move`, `trash` or `path` of a temp scope by its owner. |

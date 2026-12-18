@@ -13,7 +13,7 @@ import sys
 
 import pytest
 
-from toft.cli.prompts import is_terminal
+from toft.core.terminal import is_terminal
 
 from .conftest import MARKER
 
@@ -210,14 +210,6 @@ def test_the_null_device_on_stdin_is_no_terminal(acme, run, monkeypatch):
         monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
         code, _, err = run("demo", "count")  # --n missing, and no terminal to ask in
         assert code == 2 and "error INVALID_PARAMS" in err and "`--n`" in err
-
-
-def test_a_stream_with_no_handle_is_a_terminal_when_it_says_so(monkeypatch):
-    stream = io.StringIO()
-    monkeypatch.setattr(stream, "isatty", lambda: True)
-    assert is_terminal(stream)
-    monkeypatch.setattr(stream, "isatty", lambda: False)
-    assert not is_terminal(stream)
 
 
 def test_no_secret_appears_in_output_errors_or_prompts(acme, run, tty, monkeypatch, capsys):

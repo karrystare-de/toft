@@ -149,7 +149,14 @@ def _unrecognized(
     if shown == VERSION and where != "toft":
         return message, f"`{VERSION}` goes right after toft: toft {VERSION}"
     near = []
-    if shown:
+    # a flag a field replaced (its `was`): no close spelling of a valid flag leads there
+    renamed = None
+    if info is not None and shown:
+        was = (dict(f.was).get(shown) for f in describe(info.params_cls))
+        renamed = next((now for now in was if now is not None), None)
+    if renamed is not None:
+        near = [renamed]
+    elif shown:
         near = difflib.get_close_matches(shown.replace("_", "-"), valid, n=1)
     hint = f"Run: {where} --help"
     if info is not None and passed_on(info) is not None and not near:

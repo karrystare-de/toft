@@ -539,6 +539,10 @@ makes or removes a file any other way.
   `unlink(read_only_too=True)` deletes a read-only file on Windows too, as it is
   (`FileDispositionInfoEx`, Windows 10 1809 and later on NTFS; elsewhere the refusal stands):
   the read-only mark is one for every name of a hard-linked file, so its other names keep it.
+  `is_link()` and `lexists()` look at the path itself, a link at its last name not followed,
+  through `os_path_itself()` (the real folder holding it, checked, and its name); `exists()`,
+  `is_file()` and `is_dir()` follow links. `replace_from(staged)` moves a file or folder storage
+  staged on the volume into place in one rename, through the held folder.
 
   A library that opens a path itself (pyarrow, `zipfile`, `sqlite3`) gets one of two forms of
   it, checked when asked for; hand it on at once:
@@ -564,6 +568,12 @@ makes or removes a file any other way.
       metadata={"help": "A folder to write into.", "outside": Outside(folder=True, write=True)}
   )
   ```
+
+  A field that also takes a scope's file as `SCOPE:PATH` (`storage.copy_in`'s `source`)
+  declares `Outside(scope_paths=True)`: the Dispatcher leaves a value of that shape
+  (`scope_path`: a scope name, a colon, a path; `C:\x` is a drive, `./x:y` an outside file)
+  unbound, whatever the working folder, and the handler reads it in the scope. Used as an
+  outside path, it is `OUTSIDE_PATH_UNBOUND`.
 
   It reaches exactly what was given: the file, or the folder and what is inside it. `parent`
   never climbs above it, `/` below a file and a link inside that leads out are
@@ -683,10 +693,13 @@ one holds needs a new version.
 ## The small helpers
 
 ```python
+import sys
+
 from toft.core.ages import parse_age, parse_moment, stamp
 from toft.core.ids import new_id
 from toft.core.names import validate_segment, slug
 from toft.core.sizes import human_size
+from toft.core.terminal import is_terminal
 
 print(len(new_id()))  # 26
 print(validate_segment("erp-2"))  # erp-2
@@ -695,6 +708,7 @@ print(human_size(3650722202))  # 3.4 GiB
 print(parse_age("2d", "since"))  # 2 days, 0:00:00
 print(parse_moment("2026-12-01T10:30+01:00", "since"))  # 2026-12-01 09:30:00+00:00
 print(stamp(parse_moment("2026-12-01T10:30+01:00", "since")))  # 2026-12-01T09:30:00.000+00:00
+print(is_terminal(sys.stdin))  # False when stdin is a pipe, a file or < NUL
 ```
 
 - **Names.** A scope segment matches `^[a-z0-9][a-z0-9_.-]{0,99}$`, does not end in a dot
@@ -708,6 +722,15 @@ print(stamp(parse_moment("2026-12-01T10:30+01:00", "since")))  # 2026-12-01T09:3
 - **Progress.** `Progress(total)` writes `copying 1.2 GiB of 3.4 GiB (35%)` at most once a
   second as `add(count)` is called, then `copied 3.4 GiB` at `finish()`. It writes only to
   stderr, and only when stderr is a terminal: a pipe, a log or a notebook gets nothing.
+- **Terminals.** `is_terminal(stream)` says whether a person types at `stream`: a tty, and on
+  Windows a console too, since Windows calls the null device (`< NUL`) a tty. The CLI asks
+  for missing values, and storage before a large copy in, only at one.
+- **Classification.** `strictest(*levels)` is the strictest level given (`internal` when
+  none is). `check_classification(value, target, allow, scope=)` is the check every write
+  into a scope makes: data stricter than the scope's level (`internal` when it has none) is
+  `CLASSIFICATION_BLOCKED`, whose hint names `--allow-classification` and the
+  `toft storage mark` that raises the scope; an `allow` that covers the data lets it through
+  and gives back the override to record (`{"value", "scope", "allowed"}`).
 - **Ages** are a whole number of up to 5 digits and a unit: `s`, `m`, `h` or `d`. Anything
   else is `INVALID_PARAMS`, with examples in the hint. A **moment** (`--since`, `--before`) is
   an age back from now or an ISO time (`2026-12-01`, `2026-12-01T09:30`), in local time

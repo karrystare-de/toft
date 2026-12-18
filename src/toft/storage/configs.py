@@ -51,10 +51,42 @@ RESERVED_PREFIXES = ("TOFT_", "UV_", "PYTHON", "LD_", "DYLD_")
 RESERVED_NAMES = frozenset({"VIRTUAL_ENV"})
 
 
+GIB = 1024**3
+
+
 @dataclass(frozen=True, kw_only=True)
 class StorageConfig(ModuleConfig):
-    """Storage's config: today only what every module's config holds. The trash's age limit
-    and the copy limits come with the operations that read them (gc, copy_in)."""
+    """Storage's config: how long the trash keeps things (`gc`), and the limits of a copy
+    from outside (`copy_in`)."""
+
+    trash_days: int = field(
+        default=7,
+        metadata={"help": "Days the trash keeps a thing before gc empties it (default 7)."},
+    )
+    max_copy_bytes: int = field(
+        default=10 * GIB,
+        metadata={
+            "help": "The most copy_in copies in one call, in bytes (default 10 GiB, "
+            "10737418240); a rename on one disk copies nothing."
+        },
+    )
+    copy_warn_bytes: int = field(
+        default=GIB,
+        metadata={
+            "help": "Above this many bytes copy_in asks first in a terminal (default 1 GiB, "
+            "1073741824); --confirm skips the question."
+        },
+    )
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        for name, lowest, rule in (
+            ("trash_days", 0, "0 or more (0 lets gc empty everything), e.g. 7"),
+            ("max_copy_bytes", 1, "1 or more, e.g. 10737418240"),
+            ("copy_warn_bytes", 0, "0 or more (0 asks before every copy), e.g. 1073741824"),
+        ):
+            if getattr(self, name) < lowest:
+                raise _invalid(f"`{name}` is out of range", f"Set `{name}` to {rule}.")
 
 
 class ProjectKind(StrEnum):
