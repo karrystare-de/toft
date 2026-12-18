@@ -48,3 +48,12 @@ setting is there).
       again or stored.
 - [ ] Matches the approved mockup (ticket 45).
 - [ ] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-18, from ticket 19's review: `vault.export` without `path` gives the encrypted bytes
+  as the call's value (`result.value`), never in its report, and `vault.import` takes them as
+  the call's value too (`context.dispatch("vault.import", blob, passphrase=...)`), not as a
+  `data` param: a value is never a param, so no run, log or repr holds it, and a value from a
+  top-level call is refused. Keep export's value as the backup's bytes, and give the restore's
+  child-only vault operation its bytes the same way, as the call's value.
