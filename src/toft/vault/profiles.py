@@ -12,7 +12,7 @@ from typing import Any
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import validate_tenant_name
-from toft.core.redact import is_secret_name
+from toft.core.redact import is_secret_name, redact
 from toft.vault.catalog import ProfileRow, VaultCatalog
 
 PROFILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
@@ -21,6 +21,13 @@ SCALARS = (str, int, float, bool)
 DEFAULT_CLASSIFICATION = Classification.INTERNAL
 ADD_HINT = "toft vault add NAME --platform PLATFORM"
 LEVELS = tuple(c.value for c in Classification)  # the order is the order of strictness
+# what names a credential in a setting's name (`is_credential_name`)
+_WORDS = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+")
+_CREDENTIAL_WORDS = frozenset(
+    {"pw", "pwd", "passcode", "key", "apikey", "userpass", "credential", "credentials"}
+)
+_CREDENTIAL_STARTS = ("pass", "auth")
+_CREDENTIAL_PARTS = ("secret", "token")
 
 
 def timestamp() -> str:
@@ -29,6 +36,20 @@ def timestamp() -> str:
 
 def _invalid(code: str, message: str, hint: str) -> HandlerError:
     return HandlerError(ErrorCategory.INVALID_INPUT, code, message, hint)
+
+
+def _secret_in_settings(message: str) -> HandlerError:
+    return _invalid(
+        "SECRET_IN_SETTINGS",
+        message,
+        "Give the credential with --secret - (typed hidden; in Python: secret=...), which the "
+        "vault keeps in the OS keyring, and keep only its plain parts in the settings: "
+        "--settings host=db1 --settings user=app.",
+    )
+
+
+def _count(items: list[str], what: str) -> str:
+    return f"a {what} is" if len(items) == 1 else f"{len(items)} {what}s are"
 
 
 def check_profile_name(name: str) -> str:
@@ -48,16 +69,50 @@ def check_tag(tag: str | None) -> str | None:
     return validate_tenant_name(tag, "the tag (an environment name)") if tag else None
 
 
+def is_credential_name(name: str) -> bool:
+    """Whether a setting's name names a credential: one core redacts (`is_secret_name`); one
+    holding `secret` or `token` anywhere; or one with a word (split at `_`, `-`, `.` and
+    camelCase) that is pw, pwd, passcode, key, apikey, userpass or credential(s), or starts
+    with pass or auth. `keyspace`, `service_name` and `keystore_path` are settings."""
+    lower = name.lower()
+    if is_secret_name(name) or any(part in lower for part in _CREDENTIAL_PARTS):
+        return True
+    words = (word.lower() for word in _WORDS.findall(name))
+    return any(w in _CREDENTIAL_WORDS or w.startswith(_CREDENTIAL_STARTS) for w in words)
+
+
+def holds_credential(text: str) -> bool:
+    """Whether a setting's text holds what core would hide from any output (`redact`): a URL
+    with a login, an Oracle user/password@host, a connection string, `password=...`, a bearer
+    token, or a token core knows by its shape (GitHub's, Slack's, an AWS key id, a JWT,
+    `sk-...`; ticket 38's rule)."""
+    return redact(text) != text
+
+
 def check_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
-    """Settings a profile may keep: names, scalar values, and nothing that names a secret
-    (SECRET_IN_SETTINGS: secrets go to the store, `--secret`). Errors name keys, never values."""
-    secrets = sorted(k for k in settings if is_secret_name(k))
-    if secrets:
+    """Settings a profile may keep: names, scalar values, and no credential, by its name or by
+    its value (SECRET_IN_SETTINGS: a credential goes to the secret, `--secret -`). Errors name
+    a key only once it is known to be a plain name, and never a value."""
+    bad = [k for k in settings if not SETTING_NAME.fullmatch(k)]
+    if bad:  # never repeated: a name typed wrong may be a value typed in the wrong place
         raise _invalid(
-            "SECRET_IN_SETTINGS",
-            f"settings never hold a secret, and {', '.join(secrets)} names one",
-            "Give the secret with --secret - (typed hidden; in Python: secret=...), which the "
-            "vault keeps in the OS keyring, and leave it out of the settings.",
+            "INVALID_PARAMS",
+            f"{_count(bad, 'setting name')} not letters, digits and _ only",
+            "Name each setting like host or service_name: a project gets it as the variable "
+            "<PREFIX>_<SETTING>.",
+        )
+    if any(holds_credential(k) for k in settings):
+        raise _secret_in_settings("a setting's name looks like a secret")
+    secrets = sorted(k for k in settings if is_credential_name(k))
+    if secrets:
+        named = ", ".join(f"`{k}`" for k in secrets)
+        raise _secret_in_settings(f"settings never hold a secret, and {named} names one")
+    held = sorted(k for k, v in settings.items() if isinstance(v, str) and holds_credential(v))
+    if held:
+        named = ", ".join(f"`{k}`" for k in held)
+        raise _secret_in_settings(
+            f"settings never hold a secret, and the value of {named} holds a credential (a URL "
+            "with a login, a connection string or a token)"
         )
     by_variable: dict[str, list[str]] = {}
     for k in settings:
@@ -73,14 +128,6 @@ def check_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
             f"Keep one: both become <PREFIX>_{first[0].upper()}. To rename a profile's "
             "setting, remove the old name in the same edit: --settings OLD=null --settings "
             "NEW=VALUE.",
-        )
-    bad = sorted(k for k in settings if not SETTING_NAME.fullmatch(k))
-    if bad:
-        raise _invalid(
-            "INVALID_PARAMS",
-            f"setting names must be letters, digits and _: {', '.join(map(repr, bad))}",
-            "Name each setting like host or service_name: a project gets it as the variable "
-            "<PREFIX>_<SETTING>.",
         )
     nested = sorted(k for k, v in settings.items() if not isinstance(v, SCALARS))
     if nested:

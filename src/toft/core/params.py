@@ -30,7 +30,7 @@ from toft.core.config import (
     union_members,
 )
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
-from toft.core.redact import REDACTED, SECRET_NAME, is_secret_name
+from toft.core.redact import REDACTED, SECRET_NAME, is_secret_name, redact
 from toft.core.scoped_paths import Outside, OutsidePath
 
 # CLI numbers are ASCII: int() and float() would also take `١`, `1_000` and spaces.
@@ -459,8 +459,10 @@ _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 
 def _name_only(key: Any) -> str:
     """A key of a `names_only` mapping as history keeps it: a name, or `<redacted>` for
-    anything no name looks like (`S3CRET-pw!`, a value typed where a name goes)."""
-    return key if isinstance(key, str) and _NAME.fullmatch(key) else REDACTED
+    anything no name looks like (`S3CRET-pw!`, a value typed where a name goes) and for a
+    token core knows by its shape (`ghp_...`)."""
+    plain = isinstance(key, str) and _NAME.fullmatch(key) and redact(key) == key
+    return key if plain else REDACTED
 
 
 def _walk(value: Any, hide: bool, hidden: set[str], scrub: Callable[[str], str]) -> Any:

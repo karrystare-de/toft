@@ -50,12 +50,24 @@ level), and run history keeps none of their report: the planner and storage ask 
 Every profile is an artifact of type `profile`, so a name argument takes `@last` and Tab
 completes the names.
 
-**Settings are never secrets.** A setting name is letters, digits and `_`, with one text,
-number or true/false. A name that names a secret (`password`, `PGPASSWORD`, `pwd`,
-`client_secret`, `token`, `apikey`, `private_key`, `sig`, `auth`, `credentials`, in any case;
-`toft.core.redact.is_secret_name`) is refused with `SECRET_IN_SETTINGS`, naming the key and
-never the value: give the secret with `--secret`. `token_url` and `keyspace` are fine. Two
-names that differ only in case are `SETTING_NAME_CLASH`. `vault.secret_env` gives a module
+**Settings are never secrets.** Credentials live only in the profile's secret. A setting
+name is letters, digits and `_`, with one text, number or true/false; a name that breaks the
+rule is refused without repeating it (it may be a value typed in the wrong place). A setting
+is `SECRET_IN_SETTINGS`, by `add`, `edit` and `import` alike, when:
+
+- its name names a credential: one core redacts (`password`, `PGPASSWORD`, `client_secret`,
+  `api_key`, `sig`; `toft.core.redact.is_secret_name`), one holding `secret` or `token`
+  anywhere (`token_url` too), or one with a word (split at `_` and camelCase) that is `pw`,
+  `pwd`, `passcode`, `key`, `apikey`, `userpass` or `credential(s)`, or starts with `pass` or
+  `auth`;
+- its value holds what core hides from any output (`toft.core.redact.redact`): a URL with a
+  login (`postgres://app:...@db1/sales`), an Oracle `user/password@host`, a connection string,
+  `password=...`, a bearer token, or a token known by its shape (`ghp_...`, `AKIA...`, a JWT).
+
+The error names the key, never the value, and the hint says to give the credential with
+`--secret -` and keep only its plain parts as settings (`host=db1`, `user=app`). `keyspace`,
+`service_name` and `keystore_path` are settings. Two names that differ only in case are
+`SETTING_NAME_CLASH`. `vault.secret_env` gives a module
 each setting as `<PREFIX>_<SETTING>` and the secret as `<PREFIX>_SECRET`: its report names
 the variables only, and the values are the call's value, which no run keeps.
 

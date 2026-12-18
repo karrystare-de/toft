@@ -205,13 +205,15 @@ OLD = {
     "exported_at": "2026-01-02T03:04:05+00:00",
     "profiles": [
         {"id": "1", "name": "dev", "platform": "echo", "environment": "dev",
-         "params": {"dsn": "db1/svc", "user": "reader", "password_env": "DEV_PW"},
+         "params": {"dsn": "db1/svc", "user": "reader"},
          "classification": "internal", "tags": ["team"], "aliases": ["d"],
          "archived_at": None, "secret_ref": None, "rebind_required": True},
         {"id": "2", "name": "files", "platform": "local", "params": {"root": "/data"}},
         {"id": "3", "name": "ora", "platform": "oracle", "params": {}},
         {"id": "4", "name": "gone", "platform": "echo", "archived_at": "2026-01-01T00:00:00"},
         {"id": "5", "name": "leaky", "platform": "echo", "params": {"password": "hunter2"}},
+        # a pointer to a variable holding a password: a credential lives only in the secret
+        {"id": "6", "name": "pointer", "platform": "echo", "params": {"password_env": "DEV_PW"}},
     ],
 }  # fmt: skip
 
@@ -230,6 +232,7 @@ def test_mains_old_export_imports_without_a_passphrase_needing_a_secret_where_it
             "ora": "PROFILE_PLATFORM_UNOWNED",
             "gone": "PROFILE_ARCHIVED",
             "leaky": "SECRET_IN_SETTINGS",
+            "pointer": "SECRET_IN_SETTINGS",
         }
         by_code = {w.code: w for w in res.warnings}
         assert "toft storage copy-in SCOPE PATH" in by_code["PLATFORM_REMOVED"].hint
@@ -237,7 +240,7 @@ def test_mains_old_export_imports_without_a_passphrase_needing_a_secret_where_it
         assert "toft vault edit dev --secret -" in by_code["NEEDS_SECRET"].hint
         assert all("hunter2" not in f"{w.message} {w.hint}" for w in res.warnings)
         dev = ok(s.dispatch("vault.show", name="dev"))
-        assert dev["settings"] == {"dsn": "db1/svc", "user": "reader", "password_env": "DEV_PW"}
+        assert dev["settings"] == {"dsn": "db1/svc", "user": "reader"}
         assert (dev["environment"], dev["classification"], dev["has_secret"]) == (
             "dev",
             "internal",
@@ -491,7 +494,7 @@ def test_a_dry_run_lists_what_would_be_refused_and_needs_a_secret(tmp_path):
         res = s.dispatch("vault.import", path=str(path), dry_run=True)
         assert res.status is Status.PARTIAL
         assert (res.report["added"], res.report["needs_secret"]) == (["dev"], ["dev"])
-        assert len(res.report["refused"]) == 4
+        assert len(res.report["refused"]) == 5
         assert ok(s.dispatch("vault.list"))["profiles"] == []
 
 

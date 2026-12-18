@@ -130,12 +130,6 @@ def test_a_secret_name_deep_in_a_param_is_redacted_in_run_history(s, key):
     assert '\\"connector\\": [\\"options\\"]' in rows
 
 
-def test_names_that_only_look_like_a_secret_are_settings(s):
-    settings = {"token_url": "https://idp/token", "keyspace": "ks1", "tokens_per_call": 5}
-    rep = ok(s.dispatch("vault.add", name="api", platform="echo", settings=settings))
-    assert rep["settings"] == settings
-
-
 def test_settings_take_scalars_and_plain_names(s):
     e = failed(
         s.dispatch("vault.add", name="x", platform="echo", settings={"hosts": ["a", "b"]}),
@@ -146,7 +140,8 @@ def test_settings_take_scalars_and_plain_names(s):
         s.dispatch("vault.add", name="x", platform="echo", settings={"service-name": "a"}),
         "INVALID_PARAMS",
     )
-    assert "'service-name'" in e.message and "<PREFIX>_<SETTING>" in e.hint
+    # a name typed wrong may be a value typed in the wrong place: never repeated
+    assert "service-name" not in e.message + e.hint and "<PREFIX>_<SETTING>" in e.hint
 
 
 def test_two_setting_names_differing_only_in_case_clash(s):

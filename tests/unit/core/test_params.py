@@ -398,6 +398,8 @@ def test_sanitize_keeps_only_the_names_of_a_names_only_mapping():
     assert sanitize(parse(Profile, {})) == {"settings": [], "connector": None}
     odd = parse(Profile, {"settings": {"S3CRET-pw!": 1, "host": "h"}})
     assert sanitize(odd)["settings"] == ["<redacted>", "host"]  # no name looks like that
+    token = "ghp_" + "a1" * 18  # a token core knows by its shape, though it looks like a name
+    assert sanitize(parse(Profile, {"settings": {token: 1}}))["settings"] == ["<redacted>"]
 
 
 def test_sanitize_keeps_an_unrecorded_field_that_is_none():
