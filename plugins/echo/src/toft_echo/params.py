@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Literal
 
 from toft.core.params import Params
 
@@ -47,7 +48,7 @@ class RowsParams(Params):
         default="",
         metadata={"help": "Register an echo artifact of this name when the source opens."},
     )
-    fault: str = field(
+    fault: Literal["", "sneak", "fail", "bug", "close"] = field(
         default="",
         metadata={
             "help": "Break the source: 'sneak' dispatches an operation the plan never "

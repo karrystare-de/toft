@@ -662,10 +662,11 @@ gets three operations, which work like a DB-API cursor:
 
 Each is a runtime operation at S0 that returns a value (an Arrow table in
 `ExecutionResult.value`, never stored in run history; its `rows` are in the metrics), and
-each takes `allow_classification` (accepted now; the classification gate comes later).
-`fetch_all` also takes `to`, `mode` and `keys`, which write every row to a lake table: until a
-module writes lake tables, `to` is refused with `NEEDS_DATASET`. With no row, every verb
-returns an empty table that keeps the columns.
+each takes `allow_classification`, which lets the target `to=` writes take data of a higher
+level: levels are checked only where data is written, so without `to` it is
+`INVALID_PARAMS`. `fetch_all` also takes `to`, `mode` and `keys`, which write every row to a
+lake table: until a module writes lake tables, `to` is refused with `NEEDS_DATASET`. With no
+row, every verb returns an empty table that keeps the columns.
 
 ```python
 from collections.abc import Iterator
@@ -716,8 +717,9 @@ next batch:
   cursor step, `close_released()`, `close_cursors()` or `close()`.
 
 The cursor's id is its run's id. **A cursor is one run**, `running` while it is open and
-finished when it closes: by `close_cursor`, by the batch in which its source runs out, when
-it is dropped, or when its session ends (`close()` closes every open cursor first). The
+finished when it closes: by `close_cursor`, by the batch in which its source runs out (the
+cursor reads one batch ahead, so that batch says `done`), when it is dropped, or when its
+session ends or changes environment (`close()` closes every open cursor first). The
 finished run has `rows` and `batches` in its metrics. Next-batch requests are no runs. The
 cursor's effects (deferred writes) are applied when it closes, as children of its run. A
 source that fails in a later batch closes the cursor `FAILED`, its effects so far applied;
@@ -725,8 +727,8 @@ Ctrl-C during a batch records the run `cancelled` and drops its effects. A sessi
 process died with a cursor open leaves the run `running`; finishing that session ends it
 `interrupted` (`runs.session_finished`).
 
-Only a top-level call opens a cursor: a child's `fetch_many` is `CURSOR_IN_CHILD` (read with
-`fetch_all` or `fetch_one` there). Where the cursor lives is the executor's business
+Only a top-level call opens a cursor: a child's `fetch_many` is `CURSOR_IN_CHILD`, because
+nothing lets a handler step a cursor (read with `fetch_all` or `fetch_one` there). Where the cursor lives is the executor's business
 (`Executor.next_batch`, `Executor.close_cursor`): the inline executor keeps its `TicketRun`
 in this process, and a runtime's worker keeps it there. Inside the runtime each step runs in
 the call's own frame (`Dispatcher.serving_cursor`), so what the source calls in a later

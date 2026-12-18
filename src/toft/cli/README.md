@@ -103,13 +103,16 @@ toft --json tenant show acme
 ```
 
 A fetch (`fetch-one`, `fetch-all`) prints its table instead of the report; with no rows, its
-columns and `(no rows)`. With `--json` the rows are added as `value`.
+columns and `(no rows)`. Column names are escaped as values are, so none can reach the
+terminal as a control sequence. With `--json` the rows are added as `value`; `--json` prints
+strict JSON, a number JSON cannot hold (NaN, infinity) as `null`.
 
 `fetch-many` (or `fetch_many`) opens a cursor, which can't outlive one command. In a terminal
 it prints the first batch and asks `more? [y/N]` before each next one, until the rows run out
-or you answer anything but `y` (end of input is no). With `--json`, or outside a terminal, it
-prints the first batch only. Either way the cursor is closed before the command ends, so its
-run is finished:
+or you answer anything but `y` (end of input is no; Ctrl-C there ends the command, exit 130,
+and closes the cursor as a no does: its run is `success`, its effects applied). With
+`--json`, or outside a terminal, it prints the first batch only. Either way the cursor is
+closed before the command ends, so its run is finished:
 
 ```sh
 toft echo fetch-many --n 2500 --size 1000   # 1,000 rows, then: more? [y/N]

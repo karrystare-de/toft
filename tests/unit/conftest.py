@@ -1,14 +1,16 @@
 """What every unit test may use: a link to a folder, of each kind the system makes, tenants
-made as the owner makes them, and the machine the notebook module sees, faked for every test
-(`notebook_machine`), so no unit test starts JupyterLab or VS Code, opens a browser, or reads
-main's real packages, lock or PATH."""
+made as the owner makes them, the runs a tenant recorded (`stored_runs`), and the machine the
+notebook module sees, faked for every test (`notebook_machine`), so no unit test starts
+JupyterLab or VS Code, opens a browser, or reads main's real packages, lock or PATH."""
 
 from __future__ import annotations
 
 import json
+import sqlite3
 import sys
 import tempfile
 from collections.abc import Callable, Iterator
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -48,6 +50,61 @@ def link() -> Callable[..., None]:
 def link_kind(request: pytest.FixtureRequest) -> str:
     """Each kind of link the system makes: a test that takes it runs once per kind."""
     return request.param
+
+
+@dataclass(frozen=True)
+class StoredRuns:
+    """The runs a tenant recorded, read with sqlite3 itself: a test of the run path never
+    reads run history through the code it checks. `stored_runs()` gives every run, oldest
+    first, each its row as a dict; `stored_runs("echo.say")` those of one operation."""
+
+    tenant: str = "t"
+
+    def in_tenant(self, tenant: str) -> StoredRuns:
+        """The runs another tenant recorded."""
+        return StoredRuns(tenant)
+
+    def _catalog(self) -> Path:
+        from toft.core.tenant import toft_home
+
+        return toft_home() / "tenants" / self.tenant / "catalogs" / "runs.sqlite"
+
+    def __call__(self, operation: str | None = None) -> list[dict[str, Any]]:
+        with closing(sqlite3.connect(self._catalog())) as con:
+            con.row_factory = sqlite3.Row
+            rows = [dict(r) for r in con.execute("SELECT * FROM runs ORDER BY started_at, id")]
+        return [r for r in rows if operation is None or r["operation"] == operation]
+
+    def of(self, run_id: str) -> dict[str, Any]:
+        """Run `run_id`'s row; there must be exactly one."""
+        (run,) = [r for r in self() if r["id"] == run_id]
+        return run
+
+    def result(self, run_id: str) -> dict[str, Any]:
+        """The result stored for run `run_id`."""
+        return json.loads(self.of(run_id)["result_json"])
+
+    def children(self, run_id: str, operation: str) -> list[dict[str, Any]]:
+        """The `operation` runs whose parent is run `run_id` (its child calls, its effects)."""
+        return [r for r in self(operation) if r["parent_run_id"] == run_id]
+
+    def log(self, run_id: str) -> str:
+        """The log stored for run `run_id`."""
+        with closing(sqlite3.connect(self._catalog())) as con:
+            (text,) = con.execute("SELECT text FROM logs WHERE run_id = ?", (run_id,)).fetchone()
+        return text
+
+
+@pytest.fixture
+def stored_runs() -> StoredRuns:
+    """The runs tenant `t` recorded (see `StoredRuns`)."""
+    return StoredRuns()
+
+
+@pytest.fixture
+def id_values() -> Callable[[Any], list[Any]]:
+    """`id_values(table)`: a pyarrow table's `id` column as a list."""
+    return lambda table: table.column("id").to_pylist()
 
 
 @pytest.fixture

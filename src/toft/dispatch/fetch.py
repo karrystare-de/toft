@@ -263,6 +263,11 @@ class _Verb(FetchHandler):
         shared between classes)."""
         return []
 
+    @classmethod
+    def plan(cls, params: Any, planner: Planner) -> None:
+        _no_target_level(params, cls.module)
+        super().plan(params, planner)
+
     def _config(self) -> FetchConfig:
         config = self.context.config
         if not isinstance(config, FetchConfig):
@@ -312,12 +317,29 @@ class _Verb(FetchHandler):
         )
 
 
-def _allow() -> tuple[str, Any, Any]:
+def _allow_classification_field() -> tuple[str, Any, Any]:
+    text = (
+        "Let the target `to=` writes take data up to this level, for this call. Not without `to`."
+    )
     return (
         "allow_classification",
         Classification | None,
-        field(default=None, metadata={"help": "Accept data up to this level, for this call."}),
+        field(default=None, metadata={"help": text}),
     )
+
+
+def _no_target_level(params: Any, module: str) -> None:
+    """INVALID_PARAMS for `allow_classification` without `to`: levels are checked only
+    where data is written, so it says something only of the target `to=` writes."""
+    if params.allow_classification is not None and getattr(params, "to", None) is None:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            "`allow_classification` lets the target `to=` writes take data of a higher level, "
+            "and no `to` is given",
+            f"Leave out allow_classification: a fetch returns its rows at any level. Pass it "
+            f"with {module}.fetch_all(..., to=<lake table>) to write them.",
+        )
 
 
 class FetchOne(_Verb):
@@ -326,7 +348,7 @@ class FetchOne(_Verb):
 
     @classmethod
     def own_fields(cls) -> list[tuple[str, Any, Any]]:
-        return [_allow()]
+        return [_allow_classification_field()]
 
     def on_handle(self, request: Request) -> Outcome:
         reader = self._open(request.params)
@@ -351,7 +373,7 @@ class FetchMany(_Verb):
         size = field(
             default=None, metadata={"help": "Rows per batch (default: the module's fetch_size)."}
         )
-        return [("size", int | None, size), _allow()]
+        return [("size", int | None, size), _allow_classification_field()]
 
     @classmethod
     def plan(cls, params: Any, planner: Planner) -> None:
@@ -390,7 +412,7 @@ class FetchAll(_Verb):
             ("to", str | None, meta(None, to)),
             ("mode", WriteMode, meta("append", "How `to` is written (merge: by `keys`).")),
             ("keys", tuple[str, ...], meta((), "The key columns of a merge into `to`.")),
-            _allow(),
+            _allow_classification_field(),
         ]
 
     @classmethod
@@ -442,8 +464,7 @@ class FetchAll(_Verb):
         truncated = Issue(
             "TRUNCATED",
             f"{self.name} stopped at max_rows={cap:_}: the source has more rows",
-            f"Read it in batches with {self.module}.fetch_many, write it to a lake table "
-            "with to=..., or pass a larger max_rows.",
+            f"Read it in batches with {self.module}.fetch_many, or pass a larger max_rows.",
         )
         return self._outcome(request.params, table, [truncated, *warnings], Status.PARTIAL)
 

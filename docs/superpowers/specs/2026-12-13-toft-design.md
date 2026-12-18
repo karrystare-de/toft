@@ -1894,7 +1894,11 @@ cursor must keep its place between calls, and it does so in the worker *(call)*:
   - `close()` is called, or the cursor object is garbage-collected (closed at the
     session's next call, or when it ends);
   - no request comes for `RuntimesConfig.cursor_idle_s` (600 seconds);
-  - the session ends.
+  - the session ends, or its environment changes (`toft.use(environment=...)` closes the
+    cursors its old handlers held);
+  - Ctrl-C answers the CLI's `more?` prompt: the command's session ends, as when the answer
+    is no, so the run is `success` and its effects are applied (Ctrl-C *during* a batch is
+    another case: see "Run history").
 
   Then the worker sends the final envelope and exits, and storage discards the temp scope.
   Closing twice, or after the cursor ran out, does nothing. If the source fails in a batch,
@@ -1902,6 +1906,11 @@ cursor must keep its place between calls, and it does so in the worker *(call)*:
   batch that asks for a call the ticket did not grant fails the same way, with
   `NOT_GRANTED`. A source whose own cleanup fails is a `SOURCE_NOT_CLOSED` warning (its type
   only): the rows already read are complete. An open cursor object keeps its session alive.
+- **Only a top-level call opens one.** A child `fetch_many` is refused with
+  `CURSOR_IN_CHILD` (PERMISSION): nothing lets a handler step a cursor (`next_batch` and
+  `close_cursor` are the session's, through the Dispatcher), so one a handler opened would
+  stay open until its session ends. A handler reads every row with `fetch_all`, or the first
+  with `fetch_one`.
 - **One thread per cursor.** A `Cursor` takes no lock. Two threads using one cursor race: a
   `close()` in one can run while the other's batch is being read, and the cursor's
   `to_arrow()`, rows and batches can mix steps from both. Use each cursor from one thread, or

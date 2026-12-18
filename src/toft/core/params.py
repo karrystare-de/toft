@@ -198,9 +198,13 @@ def _coerce(value: str, annotation: Any) -> Any:
 
 def _is_container(annotation: Any, kind: type | types.UnionType) -> bool:
     """Whether `annotation` (`tuple[int, ...]`, `Mapping[str, Any]`) is a `kind` of container
-    (`Sequence`, `Mapping`); text is no list here."""
+    (`Sequence`, `Mapping`); text is no list here, a StrEnum's included."""
     origin = typing.get_origin(annotation) or annotation
-    return isinstance(origin, type) and origin is not str and issubclass(origin, kind)
+    return (
+        isinstance(origin, type)
+        and not issubclass(origin, str | bytes)
+        and issubclass(origin, kind)
+    )
 
 
 def _holds_several(annotation: Any) -> bool:

@@ -86,6 +86,12 @@ def test_echo_nested_runs_a_granted_child_and_sneak_is_not_granted():
         assert e.code == "NOT_GRANTED" and "`echo`'s plan()" in e.hint
 
 
+def test_echo_rows_refuses_a_fault_it_does_not_know_as_invalid_params():
+    with inline_session(modules=(toft_echo.MODULE,)) as s:
+        res = s.dispatch("echo.fetch_all", n=3, fault="fial")
+    assert res.errors[0].code == "INVALID_PARAMS" and "fault" in res.errors[0].message
+
+
 def test_echo_is_the_internal_package_toft_echo_with_an_empty_run_extra():
     meta = tomllib.loads((PLUGIN / "pyproject.toml").read_text(encoding="utf-8"))
     assert meta["project"]["name"] == "toft-echo"

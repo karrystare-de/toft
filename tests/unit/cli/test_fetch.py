@@ -15,6 +15,7 @@ import pytest
 
 import toft_echo
 from toft import modules
+from toft.cli.main import main
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import FetchConfig, FetchHandler, HandlerContext, ModuleSpec
@@ -200,3 +201,39 @@ def test_the_batch_the_rows_run_out_in_is_the_last_page(run: Run, tty, monkeypat
     code, out, _ = run("echo", "fetch-many", "--n", "8", "--size", "4", "--batch", "4")
     assert code == 0 and row_ids(out) == list(range(8))
     assert len(asked) == 1 and "(no rows)" not in out
+
+
+def test_allow_classification_takes_one_level_and_says_it_is_for_the_target_to_writes(
+    run: Run, capsys
+):
+    with pytest.raises(SystemExit):
+        main(["echo", "fetch-all", "--help"])
+    out = " ".join(capsys.readouterr().out.split())
+    line = out[out.rindex("--allow-classification") :][:200]  # its help, not the usage
+    assert "repeat the flag" not in line and "to=" in line
+    # given twice, the last one counts, as for any flag that takes one value
+    code, _, err = run(
+        "echo", "fetch-all", "--n", "3", "--to", "lake.t",
+        "--allow-classification", "internal", "--allow-classification", "confidential",
+    )  # fmt: skip
+    assert code != 0 and "NEEDS_DATASET" in err and "INVALID_PARAMS" not in err
+
+
+def test_ctrl_c_at_the_prompt_closes_the_cursor_as_closing_early_does(
+    run: Run, tty, monkeypatch, stored_runs
+):
+    """The run is a success and its effects are applied: Ctrl-C there stops the paging, and
+    the command's session closes the cursor on the way out."""
+    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, toft_echo.MODULE, RUNTIMES))
+
+    def interrupt(prompt: str = "") -> str:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(builtins, "input", interrupt)
+    code, out, err = run("echo", "fetch-many", "--n", "9", "--size", "2", "--register", "kept")
+    assert code == 130 and "interrupted" in err
+    assert row_ids(out) == [0, 1]
+    runs = stored_runs.in_tenant("acme")
+    (cursor,) = runs("echo.fetch_many")
+    assert cursor["status"] == "success"
+    assert len(runs.children(cursor["id"], "artifacts.register")) == 1

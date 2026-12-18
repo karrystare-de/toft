@@ -69,6 +69,7 @@ def cursor_not_found(cursor_id: str) -> HandlerError:
         ErrorCategory.NOT_FOUND,
         "CURSOR_NOT_FOUND",
         f"no cursor {cursor_id} is open",
-        "A cursor closes when its rows run out, when it is closed, and when its session "
-        "ends: open a new one with <module>.fetch_many(...).",
+        "A cursor closes when its rows run out, when it is closed, when its session ends or "
+        "changes environment, and when Ctrl-C answers the CLI's `more?`: open a new one with "
+        "<module>.fetch_many(...).",
     )

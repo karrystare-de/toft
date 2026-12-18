@@ -5,9 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import sqlite3
 from collections.abc import Iterator, Mapping
-from contextlib import closing
 from typing import Any, ClassVar
 
 import pyarrow as pa
@@ -15,11 +13,11 @@ import pytest
 
 import toft_echo
 from toft import modules
-from toft.contracts import BatchMessage, RuntimeResult, Status, Ticket
+from toft.contracts import BatchMessage, Status, Ticket
+from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params, describe
-from toft.core.tenant import toft_home
 from toft.dispatch import (
     Dispatcher,
     FetchConfig,
@@ -33,7 +31,6 @@ from toft.dispatch import (
 )
 from toft.dispatch._inline import InlineExecutor
 from toft.dispatch._ticketrun import TicketRun
-from toft.dispatch.calls import Temp
 from toft.session import Session
 from toft.testing import inline_session
 
@@ -44,21 +41,8 @@ def s() -> Iterator[Session]:
         yield session
 
 
-def runs(operation: str | None = None) -> list[dict[str, Any]]:
-    """The runs tenant `t` recorded, oldest first, read with sqlite3 itself."""
-    path = toft_home() / "tenants" / "t" / "catalogs" / "runs.sqlite"
-    with closing(sqlite3.connect(path)) as con:
-        con.row_factory = sqlite3.Row
-        rows = [dict(r) for r in con.execute("SELECT * FROM runs ORDER BY started_at, id")]
-    return [r for r in rows if operation is None or r["operation"] == operation]
-
-
 def result_of(run: Mapping[str, Any]) -> dict[str, Any]:
     return json.loads(run["result_json"])
-
-
-def ids(table: pa.Table) -> list[int]:
-    return table.column("id").to_pylist()
 
 
 # -- FetchConfig ---------------------------------------------------------------------------------
@@ -110,22 +94,23 @@ def test_operation_info_says_which_operations_return_a_value_or_open_a_cursor():
     assert not info["echo.say"].returns_value and not info["echo.say"].opens_cursor
 
 
-def test_fetch_all_returns_the_whole_result_as_a_table(s):
+def test_fetch_all_returns_the_whole_result_as_a_table(s, id_values):
     res = s.dispatch("echo.fetch_all", n=7)
     assert res.status is Status.SUCCESS, res.errors
-    assert isinstance(res.value, pa.Table) and ids(res.value) == list(range(7))
+    assert isinstance(res.value, pa.Table) and id_values(res.value) == list(range(7))
     assert res.value.column_names == ["id", "name"]
     assert res.metrics["rows"] == 7
     assert (res.report["opened"], res.report["closed"]) == (1, 1)
 
 
-def test_fetch_all_past_max_rows_is_partial_truncated_and_names_fetch_many_and_to(s):
+def test_fetch_all_past_max_rows_is_partial_truncated_and_names_fetch_many(s, id_values):
     res = s.dispatch("echo.fetch_all", n=10, max_rows=4)
     assert res.status is Status.PARTIAL
-    assert ids(res.value) == [0, 1, 2, 3]
+    assert id_values(res.value) == [0, 1, 2, 3]
     (warning,) = res.warnings
     assert warning.code == "TRUNCATED" and "max_rows=4" in warning.message
-    assert "echo.fetch_many" in warning.hint and "to=" in warning.hint
+    assert "echo.fetch_many" in warning.hint and "max_rows" in warning.hint
+    assert "to=" not in warning.hint  # it cannot write a lake table yet (ticket 21)
     assert res.report["closed"] == 1  # the source was cancelled
 
 
@@ -154,9 +139,9 @@ def test_no_row_is_an_empty_table_that_keeps_its_columns(s, verb):
     assert res.value.schema.field("id").type == pa.int64()
 
 
-def test_a_fetch_is_one_run_whose_history_keeps_rows_and_the_source_counts(s):
+def test_a_fetch_is_one_run_whose_history_keeps_rows_and_the_source_counts(s, stored_runs):
     res = s.dispatch("echo.fetch_all", n=4)
-    (run,) = runs("echo.fetch_all")
+    (run,) = stored_runs("echo.fetch_all")
     assert (run["id"], run["status"]) == (res.run_id, "success")
     stored = result_of(run)
     assert stored["metrics"] == {"rows": 4}
@@ -170,13 +155,13 @@ def test_a_source_error_fails_the_fetch_and_still_closes_the_source(s):
     assert res.report["closed"] == 1 and res.value is None
 
 
-def test_a_bug_in_the_source_names_its_type_only(s):
+def test_a_bug_in_the_source_names_its_type_only(s, stored_runs):
     res = s.dispatch("echo.fetch_all", n=9, fault="bug", fault_at=0)
     assert res.status is Status.FAILED
     error = res.errors[0]
     assert error.code == "UNEXPECTED_ERROR" and "RuntimeError" in error.message
     assert "secret-value" not in json.dumps(res.to_dict())
-    assert "secret-value" not in json.dumps(runs("echo.fetch_all"))
+    assert "secret-value" not in json.dumps(stored_runs("echo.fetch_all"))
 
 
 def test_a_source_that_fails_to_close_early_warns_source_not_closed_with_the_type(s):
@@ -195,10 +180,19 @@ def test_a_source_that_fails_to_close_early_warns_source_not_closed_with_the_typ
         ({"keys": ("id",)}, "keys"),
     ],
 )
-def test_fetch_all_params_that_cannot_hold_are_invalid_params(s, params, word):
+def test_fetch_all_params_that_cannot_hold_are_invalid_params(s, params, word, stored_runs):
     res = s.dispatch("echo.fetch_all", n=3, **params)
     assert res.errors[0].code == "INVALID_PARAMS" and word in res.errors[0].message
-    assert runs("echo.fetch_all")[0]["status"] == "failed"
+    assert stored_runs("echo.fetch_all")[0]["status"] == "failed"
+
+
+@pytest.mark.parametrize("verb", ["fetch_one", "fetch_many", "fetch_all"])
+def test_allow_classification_without_to_is_invalid_params(s, verb, stored_runs):
+    res = s.dispatch(f"echo.{verb}", n=3, allow_classification="confidential")
+    error = res.errors[0]
+    assert error.code == "INVALID_PARAMS" and "allow_classification" in error.message
+    assert "to=" in error.message + error.hint
+    assert stored_runs(f"echo.{verb}")[0]["status"] == "failed"
 
 
 def test_fetch_all_to_a_lake_table_needs_the_dataset_plugin(s):
@@ -237,14 +231,14 @@ class Reader(Handler):
 READER = ModuleSpec("reader", ModuleConfig, (Reader,))
 
 
-def test_a_child_call_cannot_open_a_cursor_but_can_fetch_all():
+def test_a_child_call_cannot_open_a_cursor_but_can_fetch_all(stored_runs):
     with inline_session(modules=(toft_echo.MODULE, READER)) as s:
         assert s.dispatch("reader.read", verb="fetch_all").report["rows"] == 3
         res = s.dispatch("reader.read", verb="fetch_many")
     error = res.errors[0]
     assert error.code == "CURSOR_IN_CHILD"
     assert "echo.fetch_all" in error.hint and "echo.fetch_one" in error.hint
-    assert runs("echo.fetch_many") == []  # refused before it ran: no run
+    assert stored_runs("echo.fetch_many") == []  # refused before it ran: no run
 
 
 # -- a module's own source ---------------------------------------------------------------------
@@ -341,6 +335,31 @@ def test_a_source_whose_level_cannot_be_read_fails_and_is_closed_in_the_call(ver
         assert closed == ["closed"]  # closed by the call, not by the garbage collector
 
 
+class Confidential(_Plain):
+    """Three rows, one a batch, of confidential data."""
+
+    def batches(self, params: Params, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+        for x in range(3):
+            yield pa.RecordBatch.from_pydict({"x": [x]})
+
+    def source_classification(self, params: Params) -> Classification:
+        return Classification.CONFIDENTIAL
+
+
+def test_the_sources_level_reaches_the_result_and_a_cursors_run_when_it_closes(stored_runs):
+    spec = ModuleSpec("plain", FetchConfig, Confidential.verbs())
+    with inline_session(modules=(spec,)) as s:
+        for verb in ("fetch_one", "fetch_all"):
+            res = s.dispatch(f"plain.{verb}").raise_for_error()
+            assert res.classification == "confidential"
+            assert stored_runs.result(res.run_id)["classification"] == "confidential"
+        cur = s.plain.fetch_many(size=1)
+        assert stored_runs.of(cur.run_id)["status"] == "running"
+        cur.fetch_all()
+        assert cur.done
+    assert stored_runs.result(cur.run_id)["classification"] == "confidential"
+
+
 # -- a ticket's cursor, as a runtime serves it (TicketRun) ---------------------------------------
 
 
@@ -349,13 +368,9 @@ class Keeping(InlineExecutor):
 
     tickets: ClassVar[list[Ticket]] = []
 
-    def send(self, ticket: Ticket, value: Any) -> tuple[RuntimeResult, Any]:
+    def ticket_run(self, ticket: Ticket, value: Any) -> TicketRun:
         Keeping.tickets.append(ticket)
-        return super().send(ticket, value)
-
-    def _open(self, ticket: Ticket, value: Any, temp: Temp) -> Outcome:
-        Keeping.tickets.append(ticket)
-        return super()._open(ticket, value, temp)
+        return super().ticket_run(ticket, value)
 
 
 @pytest.fixture
@@ -382,12 +397,12 @@ def refused(call: Any, code: str) -> HandlerError:
     return e.value
 
 
-def test_a_ticket_run_serves_a_cursor_with_batch_and_close_once(ticket_of):
+def test_a_ticket_run_serves_a_cursor_with_batch_and_close_once(ticket_of, id_values):
     ticket, specs = ticket_of("echo.fetch_many", n=7, size=3)
     run = TicketRun(ticket, specs, None)
     refused(run.close, "CURSOR_NOT_OPEN")
-    assert (run.batch(), ids(run.value)) == (BatchMessage(3, None, False), [0, 1, 2])
-    assert run.batch(10) == BatchMessage(4, None, True) and ids(run.value) == [3, 4, 5, 6]
+    assert (run.batch(), id_values(run.value)) == (BatchMessage(3, None, False), [0, 1, 2])
+    assert run.batch(10) == BatchMessage(4, None, True) and id_values(run.value) == [3, 4, 5, 6]
     assert run.batch() == BatchMessage(0, None, True) and run.value.column_names == ["id", "name"]
     final = run.close()
     assert final.outcome.status is Status.SUCCESS
