@@ -3181,6 +3181,11 @@ person using it.
   with a `NEEDS_SECRET` warning. Run history keeps `path` and the count.
 - **`vault.import(path=None, passphrase=None, on_conflict=None, dry_run=False)`**, S1, plus
   `data` (bytes; internal and secret, so only a module passes it and no run keeps it).
+  *Settled when it was built (ticket 19):* the bytes are the call's value
+  (`context.dispatch("vault.import", blob, ...)`, `Request.value`), not a `data` param, as
+  `vault.export` gives them back as its value: a value is never a param, so no run, log or
+  repr ever holds it, and a value from a top-level call is refused (`INVALID_PARAMS`: a
+  person names a file). Backup (ticket 35) passes export's value to import.
   Exactly one of `path` and `data` (`INVALID_PARAMS` with the hint `--path FILE`); a missing
   file is `FILE_NOT_FOUND`, one that can't be read `IMPORT_NOT_READ` (RESOURCE, naming the
   file and the error's type). `path` is `ask` and asked first. `passphrase` is optional,
@@ -3243,6 +3248,32 @@ person using it.
   `echo.secret` and `echo.probe` in the real runtime (which installs `echo[echo]` from the
   store, offline), and checks that the secret reached the worker (its length), that no file
   under TOFT_HOME holds its bytes and that no run holds it.
+
+#### Settled when it was built (ticket 19's review)
+
+- **The flag stays `--tag`.** The profile's environment is `environment` everywhere (the
+  catalog, `Profile`, an export, every report), but the param is `tag`: `environment` is the
+  CLI's global flag, the session's own (17a).
+- **No secret where it does not belong.** Credentials live only in the profile's secret.
+  `SECRET_IN_SETTINGS` refuses a setting whose name names a credential (core's
+  `is_secret_name`; `secret` or `token` anywhere; a word that is `pw`, `pwd`, `passcode`,
+  `key`, `apikey`, `userpass` or `credential(s)`, or starts with `pass` or `auth`) and a text
+  value core would hide from any output (`redact`: a URL with a login, an Oracle
+  `user/password@host`, a connection string, `password=...`, a bearer token, a token known by
+  its shape), by `add`, `edit` and `import`; its hint says `--secret -`. Run history keeps the
+  names of `settings` and `connector` only (core's `names_only` param metadata), succeeded or
+  refused. Config's unknown-field error never repeats the key. A params object's `repr` is
+  what run history keeps of it, for every params class.
+- **Child-only from every entry point.** `Dispatcher.session_call` runs only what the session
+  runs for itself (`Handler.session_runs`); any other child-only operation is `CHILD_ONLY`
+  there too, so a notebook never reaches `vault.secret`.
+- **Names without case.** Profile names compare casefolded, as artifacts': `vault.add Erp`
+  with `erp` active is `PROFILE_EXISTS` naming `erp`, and an import's `ERP` is a conflict.
+- **Plugin duties at register.** A module with `connector_configs` and no
+  `<module>.connector_schema` is refused by `Dispatcher.register`
+  (`CONNECTOR_SCHEMA_MISSING`). A probe's report must say `ok`, a yes/no
+  (`PROBE_REPORT_INVALID` otherwise).
+- **Reads touch nothing.** `vault.show` names no artifact, so `@last` never moves on a show.
 
 ### Copy without showing *(owner)*
 

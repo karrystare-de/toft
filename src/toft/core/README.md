@@ -157,6 +157,7 @@ Field metadata says more about a field; the CLI, the facade and run history read
 | `help` | The field's help, for `--help`, the facade's docstring and the console's forms. |
 | `secret` | Never recorded: run history keeps `<redacted>`. The CLI asks for it hidden. |
 | `unrecorded` | Run history keeps how many items it holds (`<2 not recorded>`), never the items. None stays None. |
+| `names_only` | A mapping: run history keeps its names, sorted, never its values, and `<redacted>` for a key no name looks like (a profile's settings and connector values, where a person may type a secret by mistake). |
 | `complete` | What the shell completes for it: `profile`, `scope` or `operation`. |
 | `internal` | Only a child call may set it. A top-level caller gets `INVALID_PARAMS`. |
 | `positional` | The CLI takes it without its flag. |
@@ -228,6 +229,10 @@ of its fields. `sanitize(params, scrub=...)` also passes each text it keeps thro
 params = parse(FetchParams, {"table": "orders", "password": "pw"})
 print(sanitize(params)["password"])  # <redacted>
 ```
+
+A params object's `repr` shows the same: every params class gets it from `Params` (which
+`@dataclass` keeps), so `repr(params)` in a log, a traceback or a notebook never shows a
+secret.
 
 ### Text: `toft.core.redact`
 
@@ -584,7 +589,11 @@ makes or removes a file any other way.
   `s.personal`) or a folder holding it `INSIDE_TOFT_HOME`. A hard-linked file is
   `HARD_LINKED_FILE` only on `TOFT_HOME`'s volume: a hard link can't cross volumes, and files
   uv installs or `git clone --local` makes elsewhere have several names. Errors name the
-  param, never the path; run history keeps the path as it was given.
+  param, never the path; run history keeps the path as it was given. Two questions look
+  above what was given and answer only yes or no, for a file about to be made:
+  `holder_exists()` (is the folder that would hold it there) and `in_git_worktree()` (is
+  there a `.git` folder or file in that folder or any above it; `vault.export` refuses one,
+  as git holds source only).
 - **`ReadOnlyPath`**: a `Path` that refuses its own writes (`write_text`, `mkdir`,
   `unlink`, `rename`, `open("w")`, ...) with `PATH_READ_ONLY`. Every path of a read-only
   tenant context is one (see Tenants).

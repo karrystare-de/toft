@@ -259,16 +259,21 @@ def required(f: dataclasses.Field[Any]) -> bool:
 
 
 def _refuse_unknown_keys(cls: type, keys: Any) -> None:
+    """INVALID_CONFIG for keys `cls` has no field for. It never repeats them: an unknown key
+    can be a value typed in the wrong place, a secret even (a profile's connector values). The
+    hint names the close field of each, when there is one, and lists them all."""
     valid = [f.name for f in dataclasses.fields(cls)]
-    for key in keys:
-        if key not in valid:
-            near = did_you_mean(str(key), valid)
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "INVALID_CONFIG",
-                f"{cls.__name__}: unknown field `{key}`",
-                hint=(f"{near} " if near else "") + f"Valid fields: {', '.join(valid)}.",
-            )
+    unknown = [str(key) for key in keys if key not in valid]
+    if not unknown:
+        return
+    near = dict.fromkeys(n for key in unknown if (n := did_you_mean(key, valid)))
+    count = "unknown field" if len(unknown) == 1 else f"{len(unknown)} unknown fields"
+    raise HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "INVALID_CONFIG",
+        f"{cls.__name__}: {count}",
+        hint=" ".join([*near, f"Valid fields: {', '.join(valid)}."]),
+    )
 
 
 def _refuse_missing(cls: type, data: Mapping[str, Any]) -> None:

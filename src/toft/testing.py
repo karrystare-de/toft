@@ -9,11 +9,15 @@ in a global, or finds main's Dispatcher through `gc`, can reach main's Dispatche
 call past its ticket. A real runtime runs the job in a worker process where main's
 Dispatcher does not exist, so only there is that path closed. A green inline test shows the
 operation keeps to its ticket when it asks through its own context.
+
+Its vault keeps secrets in a `MemorySecrets`, never the OS keyring; `add_profile` adds a
+profile through `vault.add`, as a person would.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any, Protocol
 
 from toft import modules as known_modules
 from toft.core.config import ModuleConfig
@@ -25,6 +29,43 @@ from toft.dispatch._inline import InlineExecutor
 from toft.session import Session, TenantCommands
 
 EXECUTOR_MODULE = "runtimes"
+VAULT_MODULE = "vault"
+
+
+class Secrets(Protocol):
+    """Where the vault keeps secrets: `toft.vault.store.SecretStore`, restated because
+    toft.testing reaches the vault only through its MODULE."""
+
+    def get(self, service: str, key: str) -> str | None: ...
+
+    def set(self, service: str, key: str, value: str) -> None: ...
+
+    def delete(self, service: str, key: str) -> None: ...
+
+    def unusable(self) -> str | None: ...
+
+
+class MemorySecrets:
+    """A vault `SecretStore` in memory: `entries` maps (service, key) to the secret, for a
+    test to look at. Share one between sessions to keep their secrets."""
+
+    def __init__(self) -> None:
+        self.entries: dict[tuple[str, str], str] = {}
+
+    def __repr__(self) -> str:  # never a value
+        return f"MemorySecrets({len(self.entries)} entries)"
+
+    def get(self, service: str, key: str) -> str | None:
+        return self.entries.get((service, key))
+
+    def set(self, service: str, key: str, value: str) -> None:
+        self.entries[(service, key)] = value
+
+    def delete(self, service: str, key: str) -> None:
+        self.entries.pop((service, key), None)
+
+    def unusable(self) -> str | None:
+        return None  # memory always keeps
 
 
 def inline_session(
@@ -39,6 +80,9 @@ def inline_session(
     every runtime call inline (`InlineExecutor`, toft's own: no module may import it). A
     module in both (a first-party plugin's MODULE) is registered once; another module with a
     listed name is MODULE_EXISTS. `configs` are per-module configs, as for `toft.init()`.
+    The vault keeps its secrets where its config says (`vault=VaultConfig(secret_store=...)`,
+    a `MemorySecrets` to share one between sessions); with no vault config, in a new
+    `MemorySecrets`, never the OS keyring.
 
         with inline_session(modules=(toft_echo.MODULE,)) as s:
             assert s.dispatch("echo.say", text="hi").report["text"] == "hi"
@@ -49,6 +93,7 @@ def inline_session(
     # the stand-in replaces the real runtimes module, which is never registered here
     managing = tuple(m for m in known_modules.MODULES if m.name != EXECUTOR_MODULE)
     specs = _with_modules(managing, modules)  # before the tenant: a refusal leaves none
+    configs = _with_memory_store(dict(configs), specs)
     if tenant not in {r.name for r in read_tenants(toft_home())}:
         TenantCommands().dispatch("tenant.create", name=tenant).raise_for_error()
 
@@ -80,3 +125,45 @@ def _with_modules(
                 "name of its own.",
             )
     return tuple(specs)
+
+
+def _with_memory_store(
+    configs: dict[str, ModuleConfig], specs: Sequence[ModuleSpec]
+) -> dict[str, ModuleConfig]:
+    """`configs`, with a vault config whose store is a new `MemorySecrets` when none is given
+    (a vault config given is the caller's: its store, or the OS keyring when it names none)."""
+    vault = next((s for s in specs if s.name == VAULT_MODULE), None)
+    if vault is not None and VAULT_MODULE not in configs:
+        store: Secrets = MemorySecrets()
+        configs[VAULT_MODULE] = vault.config_cls(secret_store=store)  # type: ignore[call-arg]
+    return configs
+
+
+def add_profile(
+    session: Session,
+    name: str,
+    platform: str,
+    *,
+    secret: str | None = None,
+    settings: Mapping[str, Any] | None = None,
+    connector: Mapping[str, Any] | None = None,
+    environment: str | None = None,
+    classification: str | None = None,
+) -> Mapping[str, Any]:
+    """Add profile `name` on `platform` through `vault.add`; its report (never the secret). A
+    platform is owned by a registered module (`ModuleSpec.connector_configs`). `environment`
+    is `vault.add`'s `tag`: the one session environment it resolves in."""
+    return (
+        session.dispatch(
+            "vault.add",
+            name=name,
+            platform=platform,
+            secret=secret,
+            settings=dict(settings or {}),
+            connector=dict(connector or {}),
+            tag=environment,
+            classification=classification,
+        )
+        .raise_for_error()
+        .report
+    )

@@ -599,6 +599,39 @@ def test_an_outside_hard_link_to_a_tenants_file_is_refused(home, outside):
 
 def test_an_outside_path_is_used_only_once_bound(outside):
     refused("OUTSIDE_PATH_UNBOUND", OutsidePath(outside).read_bytes)
+    refused("OUTSIDE_PATH_UNBOUND", OutsidePath(outside).holder_exists)
+    refused("OUTSIDE_PATH_UNBOUND", OutsidePath(outside).in_git_worktree)
+
+
+def test_an_outside_file_to_make_says_whether_its_folder_is_there(home, outside):
+    to_make = Outside(write=True)
+    assert bound(outside / "new.bin", use=to_make).holder_exists()
+    assert not bound(outside / "missing" / "new.bin", use=to_make).holder_exists()
+    assert bound(outside, use=to_make).holder_exists()  # a folder's holder too
+
+
+@pytest.mark.parametrize("dot_git", ["folder", "file"])
+def test_an_outside_path_says_whether_a_git_worktree_holds_it(home, outside, dot_git):
+    """A `.git` folder (a clone) or file (a linked worktree, a submodule) in the folder that
+    holds the path, or any folder above it."""
+    deep = outside / "repo" / "a" / "b"
+    deep.mkdir(parents=True)
+    assert not bound(deep / "x.bin", use=Outside(write=True)).in_git_worktree()
+    if dot_git == "folder":
+        (outside / "repo" / ".git").mkdir()
+    else:
+        (outside / "repo" / ".git").write_text("gitdir: elsewhere", encoding="utf-8")
+    for given in (deep / "x.bin", outside / "repo" / "x.bin", deep):
+        assert bound(given, use=Outside(write=True)).in_git_worktree()
+    assert not bound(outside / "x.bin", use=Outside(write=True)).in_git_worktree()
+
+
+def test_an_outside_path_linked_into_a_git_worktree_is_in_it(home, outside, tmp_path, link):
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / "out").mkdir()
+    link(outside / "door", repo / "out")
+    assert bound(outside / "door" / "x.bin", use=Outside(write=True)).in_git_worktree()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows' own forms of a path")

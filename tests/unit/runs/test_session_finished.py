@@ -147,7 +147,7 @@ def test_only_the_sessions_module_runs_it(d, history):
     e = d.dispatch("runs.session_finished", session=OLD).errors[0]
     assert e.code == "CHILD_ONLY"
     refused = d.session_call("runs.session_finished", session=OLD).errors[0]
-    assert refused.code == "SESSIONS_MODULE_ONLY" and "session" in refused.message
+    assert refused.code == "CHILD_ONLY"  # not one the session runs for itself
     assert statuses(d)[run] == "running"
 
 
