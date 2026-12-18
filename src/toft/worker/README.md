@@ -108,6 +108,10 @@ request (close)              -->
   prints in its cleanup gets a `SOURCE_NOT_CLOSED` warning nobody reads). The exit code is 1
   (the result was not sent), or 120 when text for stderr is still waiting at exit (Python's
   code for output it could not flush). Nobody reads it either.
+- **Ctrl+C.** A Ctrl+C in main's terminal reaches main only: `storage.env_spawn` starts the
+  worker outside main's console group (a process group of its own on Windows, a session of
+  its own elsewhere), so the cursor closes when main sends `close` or closes its ends, never
+  half-way through a batch because the terminal's signal reached the worker too.
 - **Failures keep the effects.** A source that fails in a batch sends an empty batch that
   says `done` (it still has the columns), then a failed result with the effects deferred
   until then. A `KeyboardInterrupt` or a plugin's own `BaseException` in a batch, in the

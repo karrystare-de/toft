@@ -2,9 +2,8 @@
 on-disk names, never by spelling: on a case-insensitive volume `TENANTS/Acme` is the same
 folder as `tenants/acme`, and a link is followed to where it leads (`locate`,
 `refuse_other_tenant`). Also `TOFT_HOME`'s layout names, `make_private_folder`,
-`write_atomic`, and
-`path_too_long` / `held_open` for Windows' errors. The kinds of path a handler holds are in
-`toft.core.scoped_paths`."""
+`write_atomic`, `path_too_long` / `held_open` for Windows' errors, and `shown_home` for a
+path in a message. The kinds of path a handler holds are in `toft.core.scoped_paths`."""
 
 from __future__ import annotations
 
@@ -49,6 +48,14 @@ WIN_HELD_OPEN = (32, 33)  # Windows' sharing and lock violations; access denied 
 # what Windows gives for moving a folder that holds a file another program has open
 WIN_ACCESS_DENIED = 5
 PRIVATE = 0o700  # a folder toft makes: only its owner reads it
+
+
+def shown_home(path: Path) -> str:
+    """`path` with the home folder as `~`: where a file is, without the user's name."""
+    try:
+        return str(Path("~") / path.relative_to(Path.home()))
+    except (ValueError, RuntimeError):  # outside the home folder, or no home folder known
+        return str(path)
 
 
 def path_too_long(exc: OSError, path: str | os.PathLike[str] | None = None) -> bool:

@@ -38,7 +38,7 @@ from toft.core.tenant import (
     read_tenants,
     toft_home,
 )
-from toft.dispatch import Outcome, Request
+from toft.dispatch import HandlerContext, Outcome, Request
 from toft.storage import scopes, temp_folders, temp_problems, template, tree, uv
 from toft.storage.base import StorageHandler
 from toft.storage.catalog import ScopeRow, read_catalog
@@ -358,6 +358,23 @@ def spawn(
             process.kill()
             raise
         return process.wait()
+
+
+def spawn_hiding(
+    context: HandlerContext,
+    cwd: Path,
+    argv: Sequence[str],
+    env: Mapping[str, str],
+    *,
+    tail: deque[str] | None = None,
+    stdout: IO[bytes] | None = None,
+) -> int:
+    """`spawn` for a handler's call: its output hides the values of the index and proxy
+    variables in `env`, and so do the call's log and run history (each is marked secret)."""
+    hide = uv.network_secrets(env)
+    for text in hide:
+        context.mark_secret(text)
+    return spawn(argv, cwd=cwd, env=env, hide=hide, tail=tail, stdout=stdout)
 
 
 def git_variables(tenant: TenantContext, row: ScopeRow, root: Path) -> dict[str, str]:
@@ -894,13 +911,8 @@ class ProjectHandler(StorageHandler):
         tail: deque[str] | None = None,
         stdout: IO[bytes] | None = None,
     ) -> int:
-        """Run `argv` in the project's folder `root` with exactly `env`: its output hides
-        the values of the index and proxy variables in `env`, and so do the call's log and
-        run history (each is marked secret)."""
-        hide = uv.network_secrets(env)
-        for text in hide:
-            self.context.mark_secret(text)
-        return spawn(argv, cwd=root, env=env, hide=hide, tail=tail, stdout=stdout)
+        """Run `argv` in the project's folder `root` with exactly `env` (`spawn_hiding`)."""
+        return spawn_hiding(self.context, root, argv, env, tail=tail, stdout=stdout)
 
     def run_task(
         self,
