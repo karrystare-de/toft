@@ -31,7 +31,10 @@ class ConnectorSchemaParams(Params):
     )
     values: Mapping[str, Any] | None = field(
         default=None,
-        metadata={"help": "Connector values to check (a profile's `connector`); none: only list."},
+        metadata={
+            "help": "Connector values to test (a profile's `connector`); none: only list.",
+            "names_only": True,  # a person typed them: a secret may be in the wrong place
+        },
     )
 
 
@@ -50,7 +53,7 @@ class ConnectorSchema(Handler):
         if cls is None:
             raise _unknown(self.module, p.platform, sorted(configs))
         if p.values is not None:
-            cls.from_dict(p.values)  # INVALID_CONFIG naming the field, with a close name
+            cls.from_dict(p.values)  # INVALID_CONFIG with a close name, never the key
         fields = to_json(describe_config(cls), f"the fields of {cls.__name__}")
         return Outcome(report={"platform": p.platform, "fields": fields})
 

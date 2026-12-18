@@ -70,7 +70,8 @@ class AddParams(Params):
         default_factory=dict,
         metadata={
             "help": "Settings that are no secret, one text, number or true/false each, e.g. "
-            "host=db1 (a project gets them)."
+            "host=db1 (a project gets them).",
+            "names_only": True,
         },
     )
     secret: str | None = field(
@@ -79,7 +80,10 @@ class AddParams(Params):
     tag: str | None = field(default=None, metadata={"help": _TAG_HELP})
     connector: Mapping[str, Any] = field(
         default_factory=dict,
-        metadata={"help": "Connector values for the platform's plugin, e.g. retries=2."},
+        metadata={
+            "help": "Connector values for the platform's plugin, e.g. retries=2.",
+            "names_only": True,
+        },
     )
     classification: Classification | None = field(
         default=None,
@@ -92,14 +96,20 @@ class EditParams(Params):
     name: str = field(metadata=NAME_ARG)
     settings: Mapping[str, Any] | None = field(
         default=None,
-        metadata={"help": "Settings to change, e.g. host=db2; KEY=null removes one."},
+        metadata={
+            "help": "Settings to change, e.g. host=db2; KEY=null removes one.",
+            "names_only": True,
+        },
     )
     secret: str | None = field(
         default=None, metadata={"help": "A new secret (- to type it hidden).", "secret": True}
     )
     connector: Mapping[str, Any] | None = field(
         default=None,
-        metadata={"help": "Connector values to change, e.g. retries=3; KEY=null removes one."},
+        metadata={
+            "help": "Connector values to change, e.g. retries=3; KEY=null removes one.",
+            "names_only": True,
+        },
     )
     tag: str | None = field(
         default=None, metadata={"help": "A new tag (environment); '' makes it untagged."}

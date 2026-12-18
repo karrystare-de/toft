@@ -14,6 +14,7 @@ import pytest
 
 from toft.contracts import ExecutionResult
 from toft.core.tenant import toft_home
+from toft.runs.catalog import RunCatalog
 
 from .conftest import PASSPHRASE, SECRET, ask, run_rows, session
 
@@ -86,3 +87,41 @@ def test_no_vault_operation_writes_a_secret_anywhere(tmp_path, caplog):
     written = every_byte(tmp_path)  # catalogs, logs, temp scopes, the encrypted export
     assert not [m for m in MARKERS if m.encode() in written]
     assert not [m for m in MARKERS if m in caplog.text]
+
+
+# a secret typed where it does not belong: refused, and kept nowhere
+MISPLACED = [
+    pytest.param({"connector": {"retries": SECRET}}, "INVALID_CONFIG", id="connector-value"),
+    pytest.param({"connector": {SECRET: 1}}, "INVALID_CONFIG", id="connector-key"),
+    pytest.param({"settings": {"bad-name": SECRET}}, "INVALID_PARAMS", id="setting-name"),
+    pytest.param({"settings": {"opts": {"pw": SECRET}}}, "INVALID_PARAMS", id="nested-setting"),
+]
+
+
+@pytest.mark.parametrize(("given", "code"), MISPLACED)
+def test_a_secret_in_a_refused_profile_is_kept_nowhere(tmp_path, given, code):
+    with session() as s:
+        res = s.dispatch("vault.add", name="bad4", platform="echo", **given)
+        assert [e.code for e in res.errors] == [code]
+        assert SECRET not in text_of(res)
+        assert SECRET not in run_rows(s)
+        if SECRET in given.get("connector", {}):  # a key: the hint lists the fields
+            (e,) = res.errors
+            assert "Valid fields: greeting, retries." in e.hint and "Did you mean" not in e.hint
+    assert SECRET.encode() not in every_byte(tmp_path)
+
+
+def test_run_history_keeps_the_names_of_settings_and_connector_values_only(s):
+    for op, args in (
+        ("vault.add", {"name": "erp", "platform": "echo"}),
+        ("vault.edit", {"name": "erp"}),
+    ):
+        res = s.dispatch(
+            op, **args, settings={"host": "db1-value"}, connector={"greeting": "yo-value"}
+        )
+        assert res.ok, res.errors
+        with RunCatalog.for_tenant(s.context) as cat:
+            (row,) = cat.query("SELECT params_json FROM runs WHERE operation = ?", (op,))
+        kept = json.loads(row["params_json"])
+        assert (kept["settings"], kept["connector"]) == (["host"], ["greeting"])
+    assert "-value" not in run_rows(s)

@@ -157,6 +157,7 @@ Field metadata says more about a field; the CLI, the facade and run history read
 | `help` | The field's help, for `--help`, the facade's docstring and the console's forms. |
 | `secret` | Never recorded: run history keeps `<redacted>`. The CLI asks for it hidden. |
 | `unrecorded` | Run history keeps how many items it holds (`<2 not recorded>`), never the items. None stays None. |
+| `names_only` | A mapping: run history keeps its names, sorted, never its values, and `<redacted>` for a key no name looks like (a profile's settings and connector values, where a person may type a secret by mistake). |
 | `complete` | What the shell completes for it: `profile`, `scope` or `operation`. |
 | `internal` | Only a child call may set it. A top-level caller gets `INVALID_PARAMS`. |
 | `positional` | The CLI takes it without its flag. |

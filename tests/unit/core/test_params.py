@@ -383,6 +383,23 @@ class MaybeBatch(Params):
     )
 
 
+@dataclass(frozen=True, kw_only=True)
+class Profile(Params):
+    settings: Mapping[str, Any] = field(default_factory=dict, metadata={"names_only": True})
+    connector: Mapping[str, Any] | None = field(default=None, metadata={"names_only": True})
+
+
+def test_sanitize_keeps_only_the_names_of_a_names_only_mapping():
+    """A profile's settings and connector values are typed by a person, who may put a secret
+    in the wrong place: run history (and the repr) keeps their names, sorted, never a value."""
+    p = parse(Profile, {"settings": {"port": 1521, "host": "db1-value"}, "connector": {"r": "x1"}})
+    assert sanitize(p) == {"settings": ["host", "port"], "connector": ["r"]}
+    assert "db1-value" not in repr(p) and "x1" not in repr(p)
+    assert sanitize(parse(Profile, {})) == {"settings": [], "connector": None}
+    odd = parse(Profile, {"settings": {"S3CRET-pw!": 1, "host": "h"}})
+    assert sanitize(odd)["settings"] == ["<redacted>", "host"]  # no name looks like that
+
+
 def test_sanitize_keeps_an_unrecorded_field_that_is_none():
     """An optional batch left out is recorded as None, not counted (None has no length)."""
     assert sanitize(parse(MaybeBatch, {})) == {"names": None}

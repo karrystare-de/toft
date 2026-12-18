@@ -3,6 +3,8 @@ reads only and never shows a secret (ticket 19, criterion 11)."""
 
 from __future__ import annotations
 
+import json
+
 import keyring.backends.fail
 import keyring.backends.null
 import keyring.core
@@ -158,7 +160,8 @@ def test_connector_values_the_plugin_refuses_now():
         edit_row(s, "erp", connector={"retries": 2, "greting": "yo"})  # a plugin upgrade
         _, found = doctor(s)
         (f,) = found["PROFILE_CONNECTOR_INVALID"]
-        assert f["profile"] == "erp" and "greting" in f["why"]
+        assert f["profile"] == "erp" and "unknown field" in f["why"]
+        assert "greting" not in json.dumps(found)  # an unknown key is never repeated
         assert "toft vault edit erp --connector" in f["fix"]
 
 

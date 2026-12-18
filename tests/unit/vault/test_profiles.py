@@ -120,13 +120,14 @@ def test_secret_in_settings_is_refused_naming_the_key_never_the_value(s, key):
 
 @pytest.mark.parametrize("key", SECRET_NAMES)
 def test_a_secret_name_deep_in_a_param_is_redacted_in_run_history(s, key):
-    """The run is recorded though the connector check refuses it: no value under a secret's
-    name reaches it, at any depth."""
+    """The run is recorded though the connector check refuses it: it keeps the connector's
+    names only, so no value reaches it, at any depth."""
     connector = {"options": [{"user": "reader", key: SECRET}]}
     res = s.dispatch("vault.add", name="erp", platform="echo", connector=connector)
     assert res.status is Status.FAILED
     rows = run_rows(s)
-    assert SECRET not in rows and "reader" in rows
+    assert SECRET not in rows and "reader" not in rows
+    assert '\\"connector\\": [\\"options\\"]' in rows
 
 
 def test_names_that_only_look_like_a_secret_are_settings(s):
@@ -169,7 +170,8 @@ def test_connector_values_validated_via_schema_op(s):
     assert rep["connector"] == {"greeting": "yo", "retries": 2}
     res = s.dispatch("vault.add", name="bad", platform="echo", connector={"greting": "yo"})
     e = failed(res, "INVALID_CONFIG")
-    assert "greting" in e.message and "`greeting`" in e.hint  # the core's close name
+    assert "`greeting`" in e.hint  # the core's close name, never the key given
+    assert "greting" not in f"{e.message} {e.hint}"
     res = s.dispatch("vault.add", name="bad", platform="echo", connector={"retries": "x"})
     failed(res, "INVALID_CONFIG")
     assert [r["name"] for r in ok(s.dispatch("vault.list"))["profiles"]] == ["good"]
