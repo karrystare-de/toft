@@ -241,6 +241,65 @@ def test_each_break_of_the_contract_is_refused(kit_copy, item, file, old, new, p
     assert any(problem in p for p in found), found
 
 
+# The importable interface, added to the demo tool: its .env keys are Config's, and the
+# switches every tool has (SHOW_INFO, SHOW_PERMISSIONS) are the tool's own, not a field's.
+TOOL_INTERFACE = """
+
+@dataclass(frozen=True, kw_only=True)
+class Config:
+    host: str = ""
+    port: int = 5432
+    user: str = ""
+    password: str = field(default="", metadata={"secret": True})
+    timeout: float = 10.0
+
+
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    target: str = field(default="", metadata={"positional": True})
+
+
+def process(config: Config, params: Params) -> dict[str, Any]:
+    return {"host": config.host}
+"""
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "problem"),
+    [
+        (None, None, None),
+        ('    return {"host"', '    print("probing")\n    return {"host"', "process uses print"),
+        ("@dataclass(frozen=True, kw_only=True)\nclass Config",
+         "@dataclass(kw_only=True)\nclass Config", "Config must be a frozen, kw_only dataclass"),
+        ('    timeout: float = 10.0\n', "", ".env has DEMO_TIMEOUT, which no Config field"),
+    ],
+    ids=["well formed", "prints", "not frozen", "unread key"],
+)  # fmt: skip
+def test_a_tool_with_process_keeps_the_interface_contract(kit_copy, old, new, problem):
+    """The interface check runs for every kit, a tool's too."""
+    script = kit_copy / TOOL / "demo.py"
+    _edit(script, "\n\ndef main(", TOOL_INTERFACE + "\n\ndef main(")
+    if old is not None:
+        _edit(script, old, new)
+    found = _problems(kit_copy, kit_copy / TOOL)
+    if problem is None:
+        assert found == []
+    else:
+        assert any(problem in p for p in found), found
+
+
+def test_a_tool_lists_missing_input_in_its_rules_for_a_required_params_field(kit_copy):
+    script = kit_copy / TOOL / "demo.py"
+    _edit(script, "\n\ndef main(", TOOL_INTERFACE + "\n\ndef main(")
+    _edit(script, 'field(default="", metadata={"positional"', 'field(metadata={"positional"')
+    found = _problems(kit_copy, kit_copy / TOOL)
+    assert found == ["Params field target is required, so ERRORS lists MISSING_INPUT"]
+    rule = '(r"no target", "MISSING_INPUT", EXIT_SETTINGS, "No target.", "Check DEMO_HOST."),'
+    last = '        "Check DEMO_USER and DEMO_PASSWORD.",\n    ),'
+    _edit(script, last, f"{last}\n    {rule}")
+    assert _problems(kit_copy, kit_copy / TOOL) == []
+
+
 ENV_LINES = [
     # (a line of the demo tool's .env, what replaces it, how `kit bundle` answers)
     ("DEMO_PORT=", "DEMO_PORT=  # default 5432", None),

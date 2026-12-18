@@ -74,6 +74,26 @@ Every utility takes these, besides its own arguments (`--help` lists them all):
 
 Passwords, tokens and keys it reads are replaced by `***` everywhere in the output.
 
+## Use it from Python
+
+`pdftools.py` defines `Config`, `Params` and `process(config, params, progress=None)`: a program can import the script and call `process` with no `.env`, no command line and nothing printed. `process` returns the `result` that `--json` shows, with its `warnings`, or raises `UtilError` with a code from Troubleshooting. `progress`, when given, is called with each line to show as the work goes on. Run by hand, `run_standalone` fills `Config` from `.env` and `Params` from the command line, and prints those lines.
+
+| `Config` field | Type | Default | `.env` key |
+|---|---|---|---|
+| `password` | `str` | `''` | `PDFTOOLS_PASSWORD`, secret |
+
+| `Params` field | Type | Default | Command line | File |
+|---|---|---|---|---|
+| `action` | `Action \| None` | `None` | `<action>` | - |
+| `inputs` | `tuple[Path, ...]` | `()` | `<inputs>` | input |
+| `output` | `Path \| None` | `None` | `--output` | output |
+| `folder` | `Path \| None` | `None` | none | output_dir |
+| `pages` | `str \| None` | `None` | `--pages` | - |
+| `every` | `int \| None` | `None` | `--every` | - |
+| `ranges` | `str \| None` | `None` | `--ranges` | - |
+| `angle` | `int` | `90` | `--angle` | - |
+| `force` | `bool` | `False` | `--force` | - |
+
 ## Troubleshooting
 
 | Code | Exit | Meaning | What to do |
