@@ -12,11 +12,13 @@ A frame is an 8-byte header, then the payload:
 
 Main sends one ticket, then (for a cursor) requests; the worker answers with batches, then
 one final result and exits. A cursor ticket's first message may be its result: the worker
-refused the ticket, or the source failed or was empty before its first batch. After a batch
-that says `done` the result follows unasked (`request` is then CURSOR_DONE), and a close
-request is answered with the result. `WorkerChannel` is main's end: it refuses a result for
-another ticket or a second one (TICKET_MISMATCH), and a worker that exits or dies before its
-result is RUNTIME_CRASHED. Frames are never logged: a ticket carries secrets.
+refused the ticket, or the call failed before its source opened (an empty source still sends
+one batch, with its columns). After a batch that says `done` the result follows unasked
+(`request` is then CURSOR_DONE), and a close request is answered with the result; so is a
+request in which the source is interrupted, or one the worker could not read.
+`WorkerChannel` is main's end: it refuses a result for another ticket or a second one
+(TICKET_MISMATCH), and a worker that exits or dies before its result is RUNTIME_CRASHED.
+Frames are never logged: a ticket carries secrets.
 
 Main never waits on a worker without a bound. After its result, the worker has `EXIT_WAIT_S`
 to end its output and exit; one that does not is killed, and its result still counts: it is
@@ -99,7 +101,7 @@ def read_frame(stream: IO[bytes], *, runtime: str | None = None) -> tuple[FrameK
     magic, code, size = _HEADER.unpack(_read_exactly(stream, _HEADER.size))
     kind = _KINDS.get(code)
     if magic != _MAGIC or kind is None:
-        raise _channel_corrupt("bytes that are not a toft frame", runtime)
+        raise channel_corrupt("bytes that are not a toft frame", runtime)
     if size > MAX_FRAME:  # no toft end writes one: the length field is not a length
         raise _too_large(size, "a length no toft end sends", _read_hint(runtime))
     return kind, _read_exactly(stream, size)
@@ -211,7 +213,7 @@ class WorkerChannel:
             self._cursor_done = batch.done
             return batch
         if kind != "result":
-            raise _channel_corrupt(f"a {kind} frame, which only main sends", self._runtime)
+            raise channel_corrupt(f"a {kind} frame, which only main sends", self._runtime)
         self._done = True  # the worker's one result is in, readable or not
         try:
             result = RuntimeResult.from_bytes(payload)
@@ -428,7 +430,7 @@ def _read_exactly(stream: IO[bytes], size: int) -> bytes:
     return bytes(data)
 
 
-def _channel_corrupt(what: str, runtime: str | None) -> HandlerError:
+def channel_corrupt(what: str, runtime: str | None) -> HandlerError:
     """CHANNEL_CORRUPT: the channel carried `what`; its hint names `runtime` when known."""
     return HandlerError(
         ErrorCategory.INTERNAL,

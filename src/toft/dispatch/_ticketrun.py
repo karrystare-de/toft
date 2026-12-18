@@ -238,6 +238,18 @@ class TicketRun:
         never part of what the runtime sends back."""
         return self._ran.ticket_secrets() if self._ran is not None else frozenset()
 
+    @property
+    def opens_cursor(self) -> bool:
+        """Whether the ticket's call opens a cursor here: a runtime operation that returns
+        one (fetch_many). Serve it with `batch()` and `close()`, any other with `result()`."""
+        return any(
+            h.name == self.ticket.operation
+            and h.runs_in == "runtime"
+            and h.returns is Returns.CURSOR
+            for spec in self._modules
+            for h in spec.handlers
+        )
+
     def result(self) -> RuntimeResult:
         """Run the ticket's call, close the runtime's Dispatcher, and return the envelope."""
         self._use()
@@ -286,7 +298,10 @@ class TicketRun:
     def close(self) -> RuntimeResult:
         """Close the cursor: cancel its source if rows are left, close the runtime's
         Dispatcher, and return the final envelope (effects, child runs, and the cursor's
-        `rows` and `batches`). A second call returns the same envelope."""
+        `rows` and `batches`). A second call returns the same envelope. What escapes the
+        source's cleanup or a handler's shutdown and is not an Exception (Ctrl-C, sys.exit)
+        fails it with UNEXPECTED_ERROR, naming its type only, and is raised once the envelope
+        is made: the cursor is closed all the same, and in main Ctrl-C stays Ctrl-C."""
         if self._final is not None:
             return self._final
         opened, dispatcher = self._opened, self._worker
@@ -297,30 +312,47 @@ class TicketRun:
                 f"ticket {self.ticket.ticket_id} has no open cursor to close",
                 "Call batch() first: it runs the call and opens the cursor.",
             )
+        outcome, escaped = self._closed(opened, dispatcher)  # it keeps what escapes, never raises
+        self._secrets = dispatcher.ticket_secrets()  # the envelope is scrubbed of them
         try:
-            outcome = self._closed(opened, dispatcher)
-        finally:
-            self._secrets = dispatcher.ticket_secrets()  # the envelope is scrubbed of them
             problems = dispatcher.close()
+        except BaseException as exc:  # a handler's shutdown escaped; the others are shut down
+            t, problems, escaped = self.ticket, [], escaped or exc
+            issue = unexpected_error(t.run_id, t.operation, exc)
+            outcome = dataclasses.replace(
+                outcome, status=Status.FAILED, errors=(*outcome.errors, issue)
+            )
         self.value = None
         self._final = self._envelope(outcome, problems)
+        if escaped is not None:
+            raise escaped
         return self._final
 
-    def _closed(self, opened: ExecutionResult, dispatcher: Dispatcher) -> ExecutionResult:
+    def _closed(
+        self, opened: ExecutionResult, dispatcher: Dispatcher
+    ) -> tuple[ExecutionResult, BaseException | None]:
         """The cursor's final result: its source closed, its report and metrics added to the
-        opening call's, a failure while reading or closing it kept."""
+        opening call's, a failure while reading or closing it kept. With it, what escaped
+        the source's cleanup that is not an Exception, for `close()` to raise."""
         report, metrics = dict(opened.report), dict(opened.metrics)
         warnings = list(opened.warnings)
+        cursor, escaped = self._cursor, None
         try:
-            if self._cursor is not None:
+            if cursor is not None:
+                metrics.update(rows=cursor.rows, batches=cursor.batches)  # if its close fails
                 with dispatcher.serving_cursor(self.ticket.run_id):
-                    final = self._cursor.close()
+                    final = cursor.close()
                 report.update(final.report)
                 metrics.update(final.metrics)
                 warnings += final.warnings
         except HandlerError as exc:  # its report failed: still send the effects back
             self._failure = self._failure or Issue.from_error(exc)
         except Exception as exc:  # a bug in the module: its type only
+            self._failure = self._failure or unexpected_error(
+                self.ticket.run_id, self.ticket.operation, exc
+            )
+        except BaseException as exc:  # Ctrl-C or sys.exit in its cleanup: raised once closed
+            escaped = exc
             self._failure = self._failure or unexpected_error(
                 self.ticket.run_id, self.ticket.operation, exc
             )
@@ -334,7 +366,7 @@ class TicketRun:
             errors=(*opened.errors, *((failure,) if failure else ())),
             value=None,
         )
-        return outcome
+        return outcome, escaped
 
     def _open(self) -> BatchMessage:
         self._use()
@@ -342,6 +374,7 @@ class TicketRun:
         try:
             res = self._run(dispatcher, cursor=True)
         except BaseException:
+            self._secrets = dispatcher.ticket_secrets()  # `escaped()` scrubs its envelope
             dispatcher.close()
             raise
         self._worker, self._opened = dispatcher, res
@@ -363,11 +396,12 @@ class TicketRun:
         self._used = True
 
     def escaped(self, exc: BaseException) -> RuntimeResult:
-        """The envelope of a call that `exc` ended after `result()` raised it: a
-        BaseException that is not an Exception (a plugin's KeyboardInterrupt, or its own),
-        which no handler catches. It fails with UNEXPECTED_ERROR, naming its type only, and
-        keeps the effects the runtime already accepted and its child runs, which main applies
-        and records as usual. The worker uses it; in main, Ctrl-C stays Ctrl-C."""
+        """The envelope of a call that `exc` ended after `result()`, or a cursor's first
+        `batch()`, raised it: a BaseException that is not an Exception (a plugin's
+        KeyboardInterrupt, or its own), which no handler catches. It fails with
+        UNEXPECTED_ERROR, naming its type only, and keeps the effects the runtime already
+        accepted and its child runs, which main applies and records as usual. The worker uses
+        it; in main, Ctrl-C stays Ctrl-C."""
         t = self.ticket
         issue = unexpected_error(t.run_id, t.operation, exc)
         return self._envelope(ExecutionResult.failed(t.run_id, t.operation, issue), ())
@@ -480,9 +514,7 @@ class TicketRun:
         t = self.ticket
         try:
             cls = dispatcher.handler_for(t.operation)
-            if (
-                cls.returns is Returns.CURSOR
-            ) != cursor:  # a cursor is served in batches, anything else once
+            if self.opens_cursor != cursor:  # a cursor is served in batches, anything else once
                 raise HandlerError(
                     ErrorCategory.INTERNAL,
                     "CURSOR_MISMATCH",

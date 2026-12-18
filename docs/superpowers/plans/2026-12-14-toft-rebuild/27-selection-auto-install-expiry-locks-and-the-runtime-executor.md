@@ -78,3 +78,11 @@ run history", "Cursors (`fetch_many`)"
   `warnings`); `stop()` kills and reaps it; a drain thread (`_Drain`) reads what follows the
   result without holding it; and `close_pipes()` closes main's ends once nothing reads them.
   The executor uses these rather than writing its own.
+- 2026-12-18, from ticket 23: a worker serving a cursor outlives main for as long as its
+  current batch takes. When main is killed mid-batch, the worker learns it only when that
+  batch ends and its next write or read fails; then it closes the source and exits. A source
+  that hangs keeps the worker, and the secrets in its memory, alive for good. Tie the
+  worker's life to main's when the executor starts it: on Windows, a job object with
+  kill-on-close holding the worker; on POSIX, a parent-death signal (Linux
+  `PR_SET_PDEATHSIG`) or a process group. Ticket 25 starts the worker outside main's console group, so a
+  console Ctrl-C does not reach it; this ticket covers main dying without warning.
