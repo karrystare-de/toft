@@ -675,17 +675,12 @@ def check_folder(folder: str, what: str) -> None:
     change or refuse: folder names are never rewritten silently. `what` names the param;
     neither error repeats the folder."""
     example = f"e.g. {what}={FOLDER_EXAMPLE!r}"
-    try:
-        if "\\" in folder:
-            raise _invalid("a backslash", "")
-        relative_parts(folder)
-    except HandlerError as exc:
-        if exc.code != "INVALID_NAME":
-            raise _invalid(
-                f"{what} is not a folder inside a scope",
-                "Use a relative folder with `/` between names: no `..`, no backslash, no "
-                f"drive or leading `/`, {example}.",
-            ) from None
+    if "\\" in folder or not _inside_a_scope(folder):  # a grant's folder uses `/` only
+        raise _invalid(
+            f"{what} is not a folder inside a scope",
+            "Use a relative folder with `/` between names: no `..`, no backslash, no drive "
+            f"or leading `/`, {example}.",
+        )
     names = [n for n in folder.split("/") if n not in ("", ".")]
     for place, name in enumerate(names, start=1):
         why = name_problem(name)
@@ -695,6 +690,16 @@ def check_folder(folder: str, what: str) -> None:
                 f"Rename the folder: {WINDOWS_NAME_RULE}; {example}.",
                 "INVALID_NAME",
             )
+
+
+def _inside_a_scope(folder: str) -> bool:
+    """Whether storage reads `folder` as a path inside a scope (`relative_parts`): no root,
+    drive or `..`. A name it refuses is still inside; `check_folder` names that one."""
+    try:
+        relative_parts(folder)
+    except HandlerError as exc:
+        return exc.code == "INVALID_NAME"
+    return True
 
 
 def join(folder: str, name: str) -> str:
