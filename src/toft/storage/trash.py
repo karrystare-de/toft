@@ -38,6 +38,7 @@ from toft.storage.scopes import (
     LAKE_OWNER,
     Requester,
     busy_error,
+    file_not_found,
     find_scope,
     folder_to_change,
     free_names,
@@ -107,7 +108,7 @@ def trash(
         ).os_path_to_write()
         src = holder / parts[-1]
         if not os.path.lexists(src):
-            raise _not_found(holder, parts[-1], scope)
+            raise file_not_found(holder, parts[-1], scope)
         kind = _kind(src)
         report = {"scope": scope, "kind": kind, "path": "/".join(parts)}
     # only the dataset module trashes inside a lake, and what it trashes there is a table
@@ -173,19 +174,6 @@ def _move_back(data: os.PathLike[str], src: os.PathLike[str], exc: BaseException
             f"it was moved to {data}, and moving it back failed",
             f"Move {data} back to {src} by hand.",
         ) from exc
-
-
-def _not_found(folder: os.PathLike[str], name: str, scope: str) -> HandlerError:
-    near: list[str] = []
-    with contextlib.suppress(OSError):
-        near = difflib.get_close_matches(name, os.listdir(folder), n=1)
-    return HandlerError(
-        ErrorCategory.NOT_FOUND,
-        "FILE_NOT_FOUND",
-        f"no such file or folder in scope {scope!r}",
-        (f"Did you mean `{near[0]}`? " if near else "")
-        + f"See what it holds in its folder: toft storage show {scope}",
-    )
 
 
 # -- restore ---------------------------------------------------------------------------------

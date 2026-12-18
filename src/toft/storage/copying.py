@@ -41,6 +41,7 @@ from toft.storage.reading import SKIP_DIRS
 from toft.storage.scopes import (
     Requester,
     busy_error,
+    file_not_found,
     find_scope,
     free_names,
     named_folder,
@@ -139,12 +140,12 @@ def source_of(cat: StorageCatalog | None, tenant: TenantContext, given: OutsideP
     not), else the outside path the Dispatcher checked (`internal`). FILE_NOT_FOUND when
     nothing is there, NOT_A_FILE for a pipe or a device."""
     label = given.given
-    found = scope_path(label)
+    in_scope = scope_path(label)
     row = None
-    if found is not None:
-        row = find_scope(cat, found[0])
+    if in_scope is not None:
+        row = find_scope(cat, in_scope[0])
         refuse_temp(row, "copying from")
-        root: Guarded = scoped(tenant, row, found[1], writable=False)
+        root: Guarded = scoped(tenant, row, in_scope[1], writable=False)
         level = Classification(row.classification or Classification.INTERNAL)
         name = root.name or row.name.rpartition("/")[2]
     else:
@@ -152,6 +153,8 @@ def source_of(cat: StorageCatalog | None, tenant: TenantContext, given: OutsideP
     try:
         found = os.stat(root.os_path_to_read())
     except (FileNotFoundError, NotADirectoryError):
+        if row is not None and root.name:
+            raise file_not_found(root.parent.os_path_to_read(), root.name, row.name) from None
         raise HandlerError(
             ErrorCategory.NOT_FOUND,
             "FILE_NOT_FOUND",

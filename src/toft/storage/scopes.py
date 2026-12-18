@@ -635,6 +635,21 @@ def tree_size(path: Path) -> int:
     return total
 
 
+def file_not_found(folder: os.PathLike[str], name: str, scope: str) -> HandlerError:
+    """FILE_NOT_FOUND for `name` in `folder`, a folder of scope `scope`, with the closest
+    name there."""
+    near: list[str] = []
+    with contextlib.suppress(OSError):
+        near = difflib.get_close_matches(name, os.listdir(folder), n=1)
+    return HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "FILE_NOT_FOUND",
+        f"no such file or folder in scope {scope!r}",
+        (f"Did you mean `{near[0]}`? " if near else "")
+        + f"See what it holds in its folder: toft storage show {scope}",
+    )
+
+
 def busy_error(exc: BaseException, what: str) -> HandlerError | None:
     """RESOURCE_BUSY when Windows refuses to move `what` because another program holds a file
     in it open (a sharing violation, or access denied while moving a folder holding one)."""

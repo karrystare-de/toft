@@ -174,12 +174,14 @@ def test_scope_path_is_read_in_its_scope_whatever_the_working_folder(
     err(copy(d, "work"), "INSIDE_TOFT_HOME")  # a relative outside path is still checked
 
 
-def test_a_mistyped_scope_says_which_one_was_meant(d, work, files):
+def test_a_mistyped_scope_or_name_says_which_one_was_meant(d, work, files):
     ok(d.dispatch("storage.create", scope="raw"))
     (files / "raw/2026").mkdir()
     (files / "raw/2026/a.csv").write_bytes(b"a")
     e = err(copy(d, "rwa:2026/a.csv"), "SCOPE_NOT_FOUND")
     assert "Did you mean `raw`?" in e.hint
+    e = err(copy(d, "raw:2026/a.cvs"), "FILE_NOT_FOUND")
+    assert "Did you mean `a.csv`?" in e.hint and "toft storage show raw" in e.hint
     assert os.listdir(work) == []
 
 
