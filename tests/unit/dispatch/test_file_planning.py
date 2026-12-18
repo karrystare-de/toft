@@ -343,6 +343,13 @@ def test_a_scopes_file_is_resolved_through_storage_while_planning(d):
     assert STAGED == []
 
 
+def test_a_file_in_the_scopes_own_folder_is_resolved_by_its_name(d):
+    planner(d).plan(Read, ReadParams(scope="pub", name="orders.csv"))
+    assert ANSWERS[0]["relative"] == "orders.csv"
+    planner(d).plan(Read, ReadParams(scope="pub", name="orders_*.csv"))
+    assert ANSWERS[1]["relative"] == ""  # a pattern: the scope's own folder
+
+
 def test_a_pattern_is_resolved_as_its_folder(d):
     planner(d).plan(Read, ReadParams(scope="pub", dir="2026", name="orders_*.csv"))
     assert ANSWERS[0]["relative"] == "2026"

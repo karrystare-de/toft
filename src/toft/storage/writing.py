@@ -417,6 +417,7 @@ def staged_file(
 
 # -- the operations ------------------------------------------------------------------------
 
+
 @dataclass(frozen=True, kw_only=True)
 class WriteFileParams(Params):
     scope: str = field(metadata=SCOPE_FIELD)

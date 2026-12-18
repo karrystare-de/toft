@@ -460,7 +460,7 @@ class Planner:
         if params.outside is not None:
             return None
         assert params.scope is not None and params.name is not None  # check() saw to it
-        relative = params.dir if params.is_pattern() else f"{params.dir}/{params.name}"
+        relative = params.dir if params.is_pattern() else files.join(params.dir, params.name)
         return self.ask("storage.path", scope=params.scope, relative=relative)
 
     def stage(self, path: OutsidePath) -> str:

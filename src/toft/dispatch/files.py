@@ -381,11 +381,9 @@ def format_of(name: str) -> FileFormat | None:
     return _EXTENSIONS.get(PurePosixPath(name.replace("\\", "/")).suffix.lower())
 
 
-def _block_field(what: str) -> Any:
-    return field(
-        default_factory=dict,
-        metadata={"help": f"{what} options, as JSON (default: none)."},
-    )
+def _block_field(what: str, example: str) -> Any:
+    help_ = f"{what} options, as JSON, e.g. {example} (default: none)."
+    return field(default_factory=dict, metadata={"help": help_})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -423,10 +421,11 @@ class FileSource(Params):
     columns: tuple[str, ...] | None = field(
         default=None, metadata={"help": "The columns to read (default: all)."}
     )
-    csv: CsvOptions | dict[str, Any] = _block_field("CSV")
-    excel: ExcelOptions | dict[str, Any] = _block_field("Excel")
-    json: JsonOptions | dict[str, Any] = _block_field("JSON (on the CLI: --json-opts)")
-    xml: XmlOptions | dict[str, Any] = _block_field("XML")
+    csv: CsvOptions | dict[str, Any] = _block_field("CSV", '{"delimiter": ";"}')
+    excel: ExcelOptions | dict[str, Any] = _block_field("Excel", '{"sheet": "Q1"}')
+    # --json-opts on the CLI, where --json is the global flag
+    json: JsonOptions | dict[str, Any] = _block_field("JSON", '{"records": "data.items"}')
+    xml: XmlOptions | dict[str, Any] = _block_field("XML", '{"records": "orders/order"}')
     add_file_column: str | None = field(
         default=None, metadata={"help": "A column that records the file each row came from."}
     )
@@ -653,9 +652,7 @@ def planned_path(params: FileTarget, request: Request, source_name: str) -> str:
     `planned_name` joined with `/`, just the name when the folder is empty (the scope itself;
     a leading `/` would leave the scope). Stage the file under `planned_name` too: a name from
     outside is untrusted."""
-    folder = planned_dir(params, request)
-    name = planned_name(params, request, source_name)
-    return f"{folder}/{name}" if folder else name
+    return join(planned_dir(params, request), planned_name(params, request, source_name))
 
 
 def _planned(request: Request) -> Planned:
@@ -698,6 +695,12 @@ def check_folder(folder: str, what: str) -> None:
                 f"Rename the folder: {WINDOWS_NAME_RULE}; {example}.",
                 "INVALID_NAME",
             )
+
+
+def join(folder: str, name: str) -> str:
+    """A path in a scope: `name` in `folder`, or just `name` when the folder is the scope's
+    own (a leading `/` would start at a root, outside the scope)."""
+    return f"{folder}/{name}" if folder else name
 
 
 def split_dir_name(text: str) -> tuple[str, str]:
@@ -804,6 +807,7 @@ __all__ = [
     "fill_dir_template",
     "fill_name_template",
     "format_of",
+    "join",
     "lake_write_params",
     "planned_dir",
     "planned_name",
