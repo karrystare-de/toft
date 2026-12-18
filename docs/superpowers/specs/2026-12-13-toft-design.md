@@ -2855,9 +2855,10 @@ mode="copy", confirm=False, dry_run=False)`.
   or again before the original goes, is `MOVE_NOT_PERMITTED`, naming the folder, with nothing
   moved.
   `planner.stage` never passes `mode`.
-- **Same disk.** A rename (`os.replace`), except for a file another name shares (a hard link)
-  or, on POSIX, another user owns: renaming keeps those shared, so they are copied instead. On
-  POSIX the group and other write bits are cleared after the rename; a chmod that fails then
+- **Same disk.** A rename (`os.replace`). A file another name shares (a hard link) never
+  gets that far: on `TOFT_HOME`'s volume, the only one a rename reaches, it is
+  `HARD_LINKED_FILE`, alone or in a folder, before anything moves (a dry run says so too);
+  on another volume a move is a checked copy anyway. On POSIX the group and other write bits are cleared after the rename; a chmod that fails then
   is a `MODE_NOT_CHANGED` warning on a successful result (hint: `chmod go-w PATH`), never
   FAILED, as the original name is gone by then. On Windows the file keeps its own ACL, which is
   one more reason copy is the default. A file another program holds open is `RESOURCE_BUSY`

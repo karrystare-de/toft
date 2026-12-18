@@ -213,7 +213,9 @@ once a second, then `copied 3.4 GiB`; never in a report or a log.
 
 - only from outside: `SCOPE:PATH` is `MOVE_NEEDS_OUTSIDE_SOURCE` (copy it, then trash the
   original); never into a temp scope (`MOVE_INTO_TEMP`); never a link, a junction or a folder
-  holding one (`MOVE_SOURCE_HAS_LINKS`); a folder only to a free name;
+  holding one (`MOVE_SOURCE_HAS_LINKS`); never a file another name shares on `TOFT_HOME`'s
+  volume (a hard link), alone or in a folder (`HARD_LINKED_FILE`, a copy's answer too); a
+  folder only to a free name;
 - on one disk it is a rename: nothing is copied, and the cap and the prompt don't apply. A
   file another program holds open is `RESOURCE_BUSY`, a rename refused for permission
   `MOVE_NOT_PERMITTED`; nothing moved. On POSIX the group and other write bits are cleared;

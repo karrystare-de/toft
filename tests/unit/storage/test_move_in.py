@@ -78,6 +78,20 @@ def test_a_move_never_takes_a_link_or_a_folder_holding_one(
     assert (drop / "a.csv").exists() and os.listdir(work) == []
 
 
+@pytest.mark.parametrize("mode", ["copy", "move"])
+@pytest.mark.parametrize("inside", [False, True], ids=["file", "in-a-folder"])
+def test_a_hard_linked_file_is_refused_before_anything_moves(d, work, drop, tmp_path, inside, mode):
+    """A file another name shares, on TOFT_HOME's volume (where a rename could take it, and
+    the other name could be a scope's), is HARD_LINKED_FILE, alone or in a folder, before
+    anything is copied or moved; a dry run says the same."""
+    os.link(drop / "a.csv", tmp_path / "other-name.csv")
+    source = drop if inside else drop / "a.csv"
+    for dry_run in (True, False):
+        given = {"source": str(source), "mode": mode, "dry_run": dry_run}
+        err(d.dispatch("storage.copy_in", scope="work", **given), "HARD_LINKED_FILE")
+    assert (drop / "a.csv").read_bytes() == b"a" * 10 and os.listdir(work) == []
+
+
 def test_a_folder_moves_only_to_a_free_name(d, work, drop):
     for how in ("overwrite", "skip"):
         err(move(d, drop, if_exists=how), "INVALID_PARAMS")

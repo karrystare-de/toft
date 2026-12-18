@@ -212,7 +212,6 @@ class Listing:
     files: list[Entry] = field(default_factory=list)
     folders: list[str] = field(default_factory=list)  # a move keeps empty ones
     skipped_links: list[str] = field(default_factory=list)
-    alone: bool = True  # a rename may take every file (no hard link, ours on POSIX)
 
 
 def listing(src: Source, rel: str, *, move: bool) -> Listing:
@@ -226,7 +225,6 @@ def listing(src: Source, rel: str, *, move: bool) -> Listing:
     if not src.folder:
         found = os.stat(src.root.os_path_to_read())
         out.files.append(Entry(src.name, src.root, found.st_size))
-        out.alone = _alone(found)
         return out
     _walk(src, src.root, "", rel, out, move)
     return out
@@ -260,9 +258,10 @@ def _walk(src: Source, folder: Guarded, here: str, rel: str, out: Listing, move:
             out.folders.append(inner)
             _walk(src, folder / entry.name, inner, rel, out, move)
         elif entry.is_file(follow_symlinks=False):
+            path = folder / entry.name
+            path.os_path_to_read()  # a file another name shares is HARD_LINKED_FILE now
             found = entry.stat(follow_symlinks=False)
-            out.files.append(Entry(inner, folder / entry.name, found.st_size))
-            out.alone = out.alone and _alone(found)
+            out.files.append(Entry(inner, path, found.st_size))
         else:
             raise not_a_file(_named(src.label, inner))
 
@@ -279,13 +278,6 @@ def _link(path: Guarded, inner: str, out: Listing) -> None:
         out.files.append(Entry(inner, path, found.st_size))
     else:
         out.skipped_links.append(inner)
-
-
-def _alone(found: os.stat_result) -> bool:
-    """Whether a rename may take this file: no other name shares its bytes (a hard link), and
-    on POSIX it is ours. Only a copy separates those."""
-    shared = not stat.S_ISDIR(found.st_mode) and found.st_nlink > 1
-    return not shared and (not hasattr(os, "getuid") or found.st_uid == os.getuid())
 
 
 def _named(label: str, inner: str) -> str:
@@ -994,7 +986,7 @@ class CopyIn(StorageHandler):
             report["skipped_links"] = found.skipped_links
         if override:
             report["classification_override"] = override
-        renames = move and found.alone and bool(files) and same_disk(src, dest.path)
+        renames = move and bool(files) and same_disk(src, dest.path)
         copies = bool(files) and not renames
         if copies and total > config.max_copy_bytes:
             raise too_large(src.label, total, config.max_copy_bytes, folder=src.folder)
