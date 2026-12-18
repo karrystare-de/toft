@@ -11,7 +11,7 @@ export.
 **Blocked by:** 10 Scopes and scoped paths, 13 Artifacts, 18 Grants, stand-ins, effects and the
 inline executor
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Vault and connectors (module `vault`, main)", "Settled when it was built (Task
 17a)", "Settled when it was built (Task 17b)"
