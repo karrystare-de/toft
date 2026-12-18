@@ -643,8 +643,17 @@ class Test(VaultHandler):
         row = profiles.find(cat, p.name)
         # a runtime call like any other: planning it resolves the profile, applies the
         # environment rule and puts the secret in the ticket; a failure is the probe's own
-        got = self.context.dispatch(self.probe_of(row), profile=row.name).report
-        report = {"name": row.name, "platform": row.platform, "ok": got.get("ok", True)}
+        probe = self.probe_of(row)
+        got = self.context.dispatch(probe, profile=row.name).report
+        if not isinstance(got.get("ok"), bool):  # never assumed: the probe says
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "PROBE_REPORT_INVALID",
+                f"{probe} reported no yes/no `ok` for profile {row.name!r}",
+                "A plugin's probe reports `ok`, true or false (plugins/README.md): report this "
+                "to the plugin's authors.",
+            )
+        report = {"name": row.name, "platform": row.platform, "ok": got["ok"]}
         return {**report, **{k: v for k, v in got.items() if k not in report}}
 
     def probe_of(self, row: ProfileRow) -> str:
@@ -659,7 +668,7 @@ class Test(VaultHandler):
         if probes:
             return probes[0]
         names = [spec.name for spec in owners]
-        use = f"check profile {row.name} by using it in a call."
+        use = f"try profile {row.name} in a call instead."
         if len(names) == 1:
             why = f"comes from {names[0]}, which has no probe operation"
             hint = f"The {names[0]} plugin does not support `vault test` yet: {use}"

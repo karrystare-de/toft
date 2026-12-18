@@ -119,7 +119,7 @@ def test_an_owner_without_a_probe_is_probe_missing(s):
     add_profile(s, "quiet", "mute")
     e = failed(s.dispatch("vault.test", name="quiet"), "PROBE_MISSING")
     assert e.message == "platform 'mute' comes from mute, which has no probe operation"
-    assert e.hint.startswith("The mute plugin does not support `vault test` yet: check")
+    assert e.hint.startswith("The mute plugin does not support `vault test` yet: try")
 
 
 HUSH = ModuleSpec(  # owns `mute` too, without a probe
@@ -159,3 +159,30 @@ def test_an_unknown_profile_has_a_close_name(s):
     add_profile(s, "erp", "echo")
     e = failed(s.dispatch("vault.test", name="epr"), "PROFILE_NOT_FOUND")
     assert "`erp`" in e.hint
+
+
+class VagueProbe(FlakyProbe):
+    """Reach the system, and report no `ok` (a probe that breaks the plugin duty)."""
+
+    name = "vague.probe"
+    module = "vague"
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report={"reached": True})
+
+
+VAGUE = ModuleSpec(
+    "vague",
+    ModuleConfig,
+    (VagueProbe, connector_schema_handler("vague")),
+    connector_configs={"vague": FlakyConnector},
+)
+
+
+def test_a_probe_must_report_ok():
+    """No silent `ok: true` for a probe that never said: its report needs `ok`, a yes/no."""
+    with inline_session("t", modules=(VAGUE,), secrets=MemorySecrets()) as s:
+        add_profile(s, "box", "vague")
+        e = failed(s.dispatch("vault.test", name="box"), "PROBE_REPORT_INVALID")
+        assert e.category is ErrorCategory.INTERNAL
+        assert "vague.probe" in e.message and "`ok`" in e.hint
