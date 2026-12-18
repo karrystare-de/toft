@@ -33,7 +33,9 @@ COMMANDS = [
     ("storage", "rename", "work/q3", "q4", "--dry-run"),
     ("storage", "move", "work/q3", "--under", "old", "--dry-run"),
     ("storage", "path", "work/q3", "lake.toml"),
+    ("storage", "search", "--name", "lake", "--scope", "work/q3"),
     ("storage", "trash", "work/q3", "--dry-run"),
+    ("storage", "gc", "--dry-run"),
 ]
 
 
@@ -80,3 +82,23 @@ def test_every_storage_config_field_has_help():
 
     fields = dataclasses.fields(StorageConfig)
     assert fields and all(f.metadata.get("help") for f in fields)
+
+
+def test_overwrite_points_at_if_exists_overwrite(run):
+    assert run("storage", "create", "work")[0] == 0
+    code, out, err = run("storage", "write-file", "work", "a.csv", "--overwrite")
+    assert code == 2 and out == ""
+    assert "unknown flag `--overwrite`" in err and "Did you mean `--if-exists overwrite`?" in err
+
+
+def test_copy_in_takes_a_path_from_the_terminal(run, tmp_path):
+    source = tmp_path / "drop" / "a.csv"
+    source.parent.mkdir()
+    source.write_bytes(b"id\n1\n")
+    assert run("storage", "create", "work")[0] == 0
+    code, out, err = run("--json", "storage", "copy-in", "work", str(source), "--path", "in/a.csv")
+    assert code == 0, err
+    report = json.loads(out)["report"]
+    assert (report["path"], report["files"], report["bytes"]) == ("in/a.csv", 1, 5)
+    code, _, err = run("storage", "copy-in", "work", str(source), "--overwrite")
+    assert code == 2 and "Did you mean `--if-exists overwrite`?" in err

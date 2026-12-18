@@ -4,11 +4,18 @@ scoped paths inside them (see README.md). Its operations are `storage.<operation
 from __future__ import annotations
 
 from toft.dispatch import ModuleSpec, NameSource
-from toft.storage import handlers, packages, projects
+from toft.storage import copying, handlers, packages, projects, reading, writing
 from toft.storage.catalog import ARTIFACT_TYPES
 from toft.storage.configs import StorageConfig
 
-HANDLERS = handlers.HANDLERS + projects.HANDLERS + packages.HANDLERS
+HANDLERS = (
+    handlers.HANDLERS
+    + writing.HANDLERS
+    + reading.HANDLERS
+    + copying.HANDLERS
+    + projects.HANDLERS
+    + packages.HANDLERS
+)
 
 # what the shell completes and a terminal lists for a scope field, a project's and its tasks
 NAMES = {

@@ -1,0 +1,580 @@
+"""storage.copy_in: a file or folder streamed into a scope from outside or from another scope
+(SCOPE:PATH), never as a link; what is there is refused, replaced, merged or kept; a copy past
+the cap is refused and a large one asks first in a terminal."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import stat
+import sys
+from collections.abc import Iterator
+from dataclasses import fields
+from pathlib import Path
+
+import pytest
+
+import toft
+from toft.core.tenant import TenantContext
+from toft.dispatch import Dispatcher, NullRunStore
+from toft.storage import MODULE as STORAGE
+from toft.storage import copying
+from toft.storage.configs import StorageConfig
+
+from .conftest import ARTIFACTS, DATASET, NOTES, as_, err, ok
+from .test_runtime_scopes import RUNTIMES, make_sealed
+
+
+@pytest.fixture
+def work(d, files) -> Path:
+    ok(d.dispatch("storage.create", scope="work"))
+    return files / "work"
+
+
+@pytest.fixture
+def outside(tmp_path) -> Path:
+    """An outside folder `drop`: `a.csv`, `raw/b.csv`, `raw/deep/c.csv`, and a `.git`."""
+    folder = tmp_path / "outside" / "drop"
+    (folder / "raw/deep").mkdir(parents=True)
+    (folder / "a.csv").write_bytes(b"a" * 10)
+    (folder / "raw/b.csv").write_bytes(b"b" * 20)
+    (folder / "raw/deep/c.csv").write_bytes(b"c" * 30)
+    (folder / ".git").mkdir()
+    (folder / ".git/HEAD").write_bytes(b"ref")
+    return folder
+
+
+def copy(d, source, scope="work", **args):
+    return d.dispatch("storage.copy_in", scope=scope, source=str(source), **args)
+
+
+def tree(folder: Path) -> dict[str, bytes]:
+    return {
+        p.relative_to(folder).as_posix(): p.read_bytes()
+        for p in sorted(folder.rglob("*"))
+        if p.is_file()
+    }
+
+
+def regular(path: Path) -> bool:
+    found = os.lstat(path)
+    return (
+        stat.S_ISREG(found.st_mode)
+        and not getattr(found, "st_reparse_tag", 0)
+        and found.st_nlink == 1
+    )
+
+
+@pytest.fixture
+def with_config(home) -> Iterator:
+    """`with_config(**storage_config)`: a Dispatcher on acme whose StorageConfig says so."""
+    made: list[Dispatcher] = []
+
+    def make(**config) -> Dispatcher:
+        tenant = TenantContext.at(home, "acme")
+        d = Dispatcher(tenant, {"storage": StorageConfig(**config)}, NullRunStore())
+        for spec in (STORAGE, ARTIFACTS, NOTES, DATASET):
+            d.register(spec)
+        made.append(d)
+        return d
+
+    yield make
+    for d in made:
+        d.close()
+
+
+# -- a file, a folder --------------------------------------------------------------------------
+
+
+def test_a_file_is_copied_in_as_a_regular_file_and_the_original_stays(d, work, outside):
+    report = ok(copy(d, outside / "a.csv", path="in/a.csv"))
+    assert (report["scope"], report["path"], report["files"], report["bytes"]) == (
+        "work", "in/a.csv", 1, 10,
+    )  # fmt: skip
+    assert (report["size"], report["classification"], report["mode"]) == (
+        "10 B",
+        "internal",
+        "copy",
+    )
+    assert report["to"] == str(work / "in" / "a.csv")
+    assert (work / "in/a.csv").read_bytes() == b"a" * 10 and regular(work / "in/a.csv")
+    assert (outside / "a.csv").read_bytes() == b"a" * 10
+    assert ok(copy(d, outside / "a.csv"))["path"] == "a.csv"  # its own name by default
+
+
+def test_a_folder_is_streamed_in_without_rebuildable_folders(d, work, outside):
+    report = ok(copy(d, outside))
+    assert (report["path"], report["files"], report["bytes"]) == ("drop", 3, 60)
+    copied = {k: v for k, v in tree(outside).items() if not k.startswith(".git/")}
+    assert tree(work / "drop") == copied and not (work / "drop/.git").exists()
+    assert all(regular(p) for p in (work / "drop").rglob("*") if p.is_file())
+    assert tree(outside)[".git/HEAD"] == b"ref"  # the original stays whole
+
+
+def test_a_link_in_a_folder_is_never_copied_as_a_link(d, work, outside, tmp_path, link, link_kind):
+    away = tmp_path / "away"
+    away.mkdir()
+    (away / "secret.txt").write_bytes(b"secret")
+    link(outside / "out", away, link_kind)  # a folder link out: left out
+    link(outside / "loop", outside / "raw", link_kind)  # a folder link in: never entered
+    # a file link inside: its bytes (file symlinks need developer mode on Windows)
+    with contextlib.suppress(OSError):
+        os.symlink(outside / "a.csv", outside / "same.csv")
+    report = ok(copy(d, outside))
+    assert {"out", "loop"} <= set(report["skipped_links"])
+    held = tree(work / "drop")
+    assert "out/secret.txt" not in held and not any(k.startswith("loop/") for k in held)
+    if (outside / "same.csv").is_symlink():
+        assert held["same.csv"] == b"a" * 10 and regular(work / "drop/same.csv")
+    for p in (work / "drop").rglob("*"):
+        assert not p.is_symlink() and not p.is_junction()
+
+
+# -- where a source may be ---------------------------------------------------------------------
+
+
+def test_a_source_inside_toft_home_or_another_tenant_is_refused(d, work, home):
+    (home / "tenants/beta/files/x.csv").write_bytes(b"x")
+    err(copy(d, home / "tenants/beta/files/x.csv"), "OTHER_TENANT_PATH")
+    err(copy(d, home / "tenants/acme/catalogs"), "INSIDE_TOFT_HOME")
+    err(copy(d, home), "INSIDE_TOFT_HOME")
+    assert os.listdir(work) == []
+
+
+def test_a_source_that_is_not_there_is_file_not_found(d, work, tmp_path):
+    e = err(copy(d, tmp_path / "nothing.csv"), "FILE_NOT_FOUND")
+    assert "SCOPE:PATH" in e.hint
+
+
+def test_scope_path_copies_from_another_scope_at_its_level(d, work, files):
+    ok(d.dispatch("storage.create", scope="secret", classification="confidential"))
+    (files / "secret/raw").mkdir()
+    (files / "secret/raw/s.csv").write_bytes(b"s")
+    e = err(copy(d, "secret:raw/s.csv"), "CLASSIFICATION_BLOCKED")
+    assert "--allow-classification confidential" in e.hint
+    report = ok(copy(d, "secret:raw/s.csv", allow_classification="confidential"))
+    assert report["classification"] == "confidential" and report["path"] == "s.csv"
+    assert report["classification_override"]["value"] == "confidential"
+    assert (work / "s.csv").read_bytes() == b"s"
+    assert ok(copy(d, "secret:raw", allow_classification="restricted"))["path"] == "raw"
+    err(copy(d, "secret:../work"), "PATH_OUTSIDE_SCOPE")
+
+
+def test_scope_path_is_read_in_its_scope_whatever_the_working_folder(
+    d, work, files, home, monkeypatch
+):
+    """SCOPE:PATH is recognised before the field is bound as an outside path, so a working
+    folder inside TOFT_HOME (a scope's own folder, say) changes nothing."""
+    ok(d.dispatch("storage.create", scope="sec"))
+    (files / "sec/secret.txt").write_bytes(b"s")
+    for where in (work, home):
+        monkeypatch.chdir(where)
+        ok(copy(d, "sec:secret.txt", path=f"from-{where.name}.txt"))
+    assert (work / "from-work.txt").read_bytes() == (work / "from-toft_home.txt").read_bytes()
+    err(copy(d, "work"), "INSIDE_TOFT_HOME")  # a relative outside path is still checked
+
+
+def test_a_mistyped_scope_or_name_says_which_one_was_meant(d, work, files):
+    ok(d.dispatch("storage.create", scope="raw"))
+    (files / "raw/2026").mkdir()
+    (files / "raw/2026/a.csv").write_bytes(b"a")
+    e = err(copy(d, "rwa:2026/a.csv"), "SCOPE_NOT_FOUND")
+    assert "Did you mean `raw`?" in e.hint
+    e = err(copy(d, "raw:2026/a.cvs"), "FILE_NOT_FOUND")
+    assert "Did you mean `a.csv`?" in e.hint and "toft storage show raw" in e.hint
+    assert os.listdir(work) == []
+
+
+def test_scope_path_reads_lakes_and_module_scopes(d, work, files):
+    ok(d.dispatch("storage.create", scope="erp", kind="lake"))
+    ok(d.dispatch("dataset.write", scope="erp", relative="orders/part-0.parquet"))
+    ok(d.dispatch("notes.write", scope="notes", relative="today.md"))
+    ok(copy(d, "erp:orders"))
+    ok(copy(d, "notes:today.md"))
+    assert (work / "orders/part-0.parquet").exists() and (work / "today.md").exists()
+
+
+# -- what is there -----------------------------------------------------------------------------
+
+
+def test_what_is_there_is_refused_replaced_or_kept(d, work, outside):
+    ok(copy(d, outside / "a.csv"))
+    (outside / "a.csv").write_bytes(b"new")
+    e = err(copy(d, outside / "a.csv"), "FILE_EXISTS")
+    assert "--if-exists overwrite" in e.hint and "a-2.csv, a-3.csv, a-4.csv" in e.hint
+    kept = ok(copy(d, outside / "a.csv", if_exists="skip"))
+    assert (kept["files"], kept["bytes"], kept["skipped"]) == (0, 0, ["a.csv"])
+    assert (work / "a.csv").read_bytes() == b"a" * 10
+    ok(copy(d, outside / "a.csv", if_exists="overwrite"))
+    assert (work / "a.csv").read_bytes() == b"new"
+    assert sorted(os.listdir(work)) == ["a.csv"]  # nothing staged is left beside it
+
+
+def test_overwrite_merges_a_folder_and_skip_keeps_its_files(d, work, outside):
+    (work / "drop/raw").mkdir(parents=True)
+    (work / "drop/raw/b.csv").write_bytes(b"old")
+    (work / "drop/mine.txt").write_bytes(b"mine")
+    err(copy(d, outside), "FILE_EXISTS")
+    report = ok(copy(d, outside, if_exists="skip"))
+    assert report["skipped"] == ["drop/raw/b.csv"] and report["files"] == 2
+    assert (work / "drop/raw/b.csv").read_bytes() == b"old"
+    ok(copy(d, outside, if_exists="overwrite"))
+    held = tree(work / "drop")
+    assert held["raw/b.csv"] == b"b" * 20 and held["mine.txt"] == b"mine"
+
+
+def test_a_merge_that_fails_puts_the_folder_back_as_it_was(d, work, outside, monkeypatch):
+    (work / "drop/raw").mkdir(parents=True)
+    (work / "drop/raw/b.csv").write_bytes(b"old")
+    before = tree(work / "drop")
+    real, calls = copying._replace, []
+
+    def fail_late(into, source):
+        calls.append(into.relative)
+        if len(calls) == 3:
+            raise OSError("disk full")
+        real(into, source)
+
+    monkeypatch.setattr(copying, "_replace", fail_late)
+    result = copy(d, outside, if_exists="overwrite")
+    assert result.errors[0].code == "UNEXPECTED_ERROR" or not result.ok
+    monkeypatch.undo()
+    assert tree(work / "drop") == before
+    assert sorted(p.relative_to(work).as_posix() for p in work.rglob("*")) == [
+        "drop", "drop/raw", "drop/raw/b.csv",
+    ]  # fmt: skip
+
+
+def test_another_kind_in_the_way_is_refused_whatever_if_exists_says(d, work, outside):
+    (work / "a.csv").mkdir()
+    for how in ("fail", "overwrite", "skip"):
+        e = err(copy(d, outside / "a.csv", if_exists=how), "FILE_EXISTS")
+        assert "another kind" in e.message
+    (work / "drop").mkdir()
+    (work / "drop/raw").write_bytes(b"a file where the source has a folder")
+    e = err(copy(d, outside, if_exists="overwrite"), "FILE_EXISTS")
+    assert "raw is a file or a link" in e.message
+    assert sorted(os.listdir(work / "drop")) == ["raw"]
+
+
+# -- names and the gate ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("path", ["in/a:b.csv", "x\\y.csv", "nul.csv", "a.csv.", "a.csv "])
+def test_a_name_windows_refuses_is_invalid_name_first(d, work, outside, path):
+    for dry_run in (True, False):
+        err(copy(d, outside / "a.csv", path=path, dry_run=dry_run), "INVALID_NAME")
+        err(copy(d, outside / "a.csv", scope="nowhere", path=path), "INVALID_NAME")
+
+
+def _make_odd(folder: Path, name: str) -> None:
+    where = folder / name
+    if sys.platform == "win32":  # only the long form makes a name Windows would change
+        where = Path("\\\\?\\" + str(folder.resolve()) + "\\" + name)
+    where.write_bytes(b"odd")
+
+
+def test_a_name_in_a_copied_folder_is_tested_and_named_by_its_path(d, work, outside):
+    _make_odd(outside / "raw", "b.csv.")
+    e = err(copy(d, outside, path="in"), "INVALID_NAME")
+    assert e.message.startswith("in/raw/b.csv.: ")
+    assert os.listdir(work) == []
+
+
+NFC, NFD = "caf\u00e9.csv", "cafe\u0301.csv"
+
+
+@pytest.mark.parametrize("mode", ["copy", "move"])
+@pytest.mark.parametrize("names", [(NFC, NFD), (NFD,)], ids=["twins", "alone"])
+def test_a_decomposed_name_in_a_copied_folder_is_refused_before_anything_is_copied(
+    d, work, tmp_path, mode, names
+):
+    """Another program may write a name decomposed (NFD), beside its composed twin or alone:
+    toft spells every name composed, so it would copy the twin twice or find nothing. It is
+    refused, named by its path, before anything is copied, and a dry run says the same."""
+    folder = tmp_path / "outside" / "twins"
+    folder.mkdir(parents=True)
+    for name in names:
+        (folder / name).write_bytes(name.encode())
+    if len(os.listdir(folder)) != len(names):
+        pytest.skip("this file system makes one name of both spellings")
+    for dry_run in (True, False):
+        e = err(copy(d, folder, path="in", mode=mode, dry_run=dry_run), "INVALID_NAME")
+        assert e.message.startswith(f"in/{NFD}: ") and "composed" in e.message
+    assert os.listdir(work) == [] and sorted(os.listdir(folder)) == sorted(names)
+
+
+def test_a_lake_a_modules_scope_and_a_runtime_are_refused(d, work, files, outside):
+    ok(d.dispatch("storage.create", scope="erp", kind="lake"))
+    err(copy(d, outside / "a.csv", scope="erp"), "LAKE_READ_ONLY")
+    err(as_(d, "dataset", "storage.copy_in", scope="erp", source=str(outside / "a.csv")),
+        "LAKE_READ_ONLY")  # fmt: skip
+    err(copy(d, outside / "a.csv", scope="notes"), "SCOPE_NOT_FOUND")  # not made yet
+    ok(d.dispatch("notes.write", scope="notes", relative="today.md"))
+    err(copy(d, outside / "a.csv", scope="notes"), "SCOPE_OWNED")
+    ok(as_(d, "notes", "storage.copy_in", scope="notes", source=str(outside / "a.csv")))
+    assert (files / "notes/a.csv").exists()
+
+
+@pytest.mark.parametrize("scope", ["runtimes/dev", "runtimes/store"])
+@pytest.mark.parametrize("who", [None, "notes", "runtimes"])
+def test_a_runtime_or_the_store_is_runtime_managed_for_every_file(d, files, outside, scope, who):
+    d.register(RUNTIMES)
+    make_sealed(d, files)
+    before = sorted(os.listdir(files / scope))
+    for source in (outside / "a.csv", outside):
+        args = {"scope": scope, "source": str(source)}
+        for dry_run in (True, False):
+            got = (
+                d.dispatch("storage.copy_in", dry_run=dry_run, **args)
+                if who is None
+                else as_(d, who, "storage.copy_in", dry_run=dry_run, **args)
+            )
+            err(got, "RUNTIME_MANAGED")
+    assert sorted(os.listdir(files / scope)) == before
+    err(copy(d, outside, scope="runtimes"), "SCOPE_NOT_FOUND")
+
+
+def test_a_temp_scope_takes_a_copy_from_its_module_only(d, outside):
+    made = ok(as_(d, "notes", "storage.temp_create", purpose="test", session=d.session_id))
+    name = made["scope"]
+    err(copy(d, outside / "a.csv", scope=name), "TEMP_MANAGED")
+    err(as_(d, "dataset", "storage.copy_in", scope=name, source=str(outside / "a.csv")),
+        "SCOPE_OWNED")  # fmt: skip
+    report = ok(as_(d, "notes", "storage.copy_in", scope=name, source=str(outside / "a.csv")))
+    assert Path(report["to"]).read_bytes() == b"a" * 10
+
+
+# -- the cap, the prompt, progress -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "given", [{"max_copy_bytes": 0}, {"copy_warn_bytes": -1}, {"trash_days": -1}]
+)
+def test_a_storage_config_below_its_lowest_is_invalid_config(given):
+    from toft.core.errors import HandlerError
+
+    with pytest.raises(HandlerError) as caught:
+        StorageConfig(**given)
+    assert caught.value.code == "INVALID_CONFIG" and next(iter(given)) in caught.value.message
+    StorageConfig(max_copy_bytes=1, copy_warn_bytes=0, trash_days=0)  # each lowest is taken
+
+
+def test_a_copy_past_the_cap_is_too_large_with_sizes_people_read(with_config, work, outside):
+    d = with_config(max_copy_bytes=2048)
+    big = outside / "big.bin"
+    big.write_bytes(b"x" * 3 * 1024)
+    e = err(copy(d, big), "COPY_TOO_LARGE")
+    assert e.message == f"{big} holds 3.0 KiB, over the 2.0 KiB copy limit"
+    assert "2.0 KiB now" in e.hint
+    e = err(copy(d, outside, dry_run=True), "COPY_TOO_LARGE")
+    assert "copy a smaller folder" in e.hint.lower()
+    big.write_bytes(b"x" * 2049)
+    e = err(copy(d, big), "COPY_TOO_LARGE")  # both would read 2.0 KiB: bytes instead
+    assert "holds 2,049 B, over the 2,048 B copy limit" in e.message
+    assert os.listdir(work) == []
+
+
+@pytest.fixture
+def terminal(monkeypatch):
+    """A terminal that answers `answers` in turn; `asked` holds the questions."""
+    asked: list[str] = []
+    answers: list[str] = []
+
+    def ask(question: str) -> str:
+        asked.append(question)
+        return answers.pop(0)
+
+    monkeypatch.setattr(copying, "interactive", lambda: True)
+    monkeypatch.setattr(copying, "ask", ask)
+    return asked, answers
+
+
+def test_the_words_are_the_glossarys(with_config, outside, terminal):
+    """A temp scope is a temp scope, never a temp folder; a check is a test of data against
+    rules, so the dry runs' help says test."""
+    from toft.storage.writing import WriteFileParams
+
+    d = with_config(copy_warn_bytes=4)
+    made = ok(as_(d, "notes", "storage.temp_create", purpose="test", session=d.session_id))
+    asked, answers = terminal
+    answers.append("y")
+    ok(as_(d, "notes", "storage.copy_in", scope=made["scope"], source=str(outside / "a.csv")))
+    assert "temp scope" in asked[0] and "temp folder" not in asked[0]
+    for params in (copying.CopyInParams, WriteFileParams):
+        (dry,) = [f for f in fields(params) if f.name == "dry_run"]
+        assert "check" not in dry.metadata["help"].lower()
+
+
+def test_a_large_copy_asks_first_in_a_terminal(with_config, work, outside, terminal):
+    d = with_config(copy_warn_bytes=40)
+    asked, answers = terminal
+    answers.append("n")
+    e = err(copy(d, outside), "COPY_NOT_CONFIRMED")
+    assert "--confirm" in e.hint and "--dry-run" in e.hint
+    assert asked == [f"Copy 60 B from {outside} into work:drop? [y/N] "]
+    assert os.listdir(work) == []
+    answers.append("y")
+    ok(copy(d, outside))
+    ok(copy(d, outside, path="again", confirm=True))  # never asked
+    ok(copy(d, outside / "a.csv"))  # 10 B: under the line
+    assert len(asked) == 2
+
+
+def test_a_dry_run_asks_nothing_and_says_what_would_happen(with_config, work, outside, terminal):
+    d = with_config(copy_warn_bytes=40)
+    asked, _ = terminal
+    report = ok(copy(d, outside, dry_run=True))
+    assert (report["files"], report["bytes"], report["size"]) == (3, 60, "60 B")
+    assert (report["would_prompt"], report["mode"], report["dry_run"]) == (True, "copy", True)
+    assert asked == [] and os.listdir(work) == []
+    assert ok(copy(d, outside, dry_run=True, confirm=True))["would_prompt"] is False
+
+
+def test_off_a_terminal_nobody_is_asked(with_config, work, outside, monkeypatch):
+    d = with_config(copy_warn_bytes=40)
+
+    def never(question: str) -> str:
+        raise AssertionError("asked off a terminal")
+
+    monkeypatch.setattr(copying, "ask", never)
+    assert not copying.interactive()  # pytest's stdin is no terminal
+    ok(copy(d, outside))
+    assert ok(copy(d, outside, path="x", dry_run=True))["would_prompt"] is False
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
+    with open(os.devnull, encoding="utf-8") as null:  # `< NUL`: a tty to Windows, no console
+        monkeypatch.setattr(sys, "stdin", null)
+        assert not copying.interactive()
+        ok(copy(d, outside, path="y"))
+
+
+def test_progress_is_shown_only_above_an_eighth_of_the_warning(
+    with_config, work, outside, monkeypatch
+):
+    made: list[int] = []
+
+    class Seen(copying.Progress):
+        def __init__(self, total: int, **kwargs) -> None:
+            made.append(total)
+            super().__init__(total, **kwargs)
+
+    monkeypatch.setattr(copying, "Progress", Seen)
+    ok(copy(with_config(copy_warn_bytes=80 * 8), outside))  # 60 B: not above 80 B
+    ok(copy(with_config(copy_warn_bytes=40 * 8), outside, path="again"))
+    assert made == [60]
+
+
+def test_progress_goes_to_stderr_only_on_a_terminal(capsys):
+    from toft.core.sizes import Progress
+
+    progress = Progress(100)
+    progress.add(100)
+    progress.finish()
+    out, err_ = capsys.readouterr()
+    assert out == "" and err_ == ""  # pytest's stderr is no terminal
+
+
+# -- run history -------------------------------------------------------------------------------
+
+
+def test_run_history_keeps_files_bytes_level_and_mode_never_the_content(create, tmp_path):
+    create("acme")
+    marker = "MARKER-7f3a9c-in-the-file"
+    source = tmp_path / "outside" / "m.csv"
+    source.parent.mkdir()
+    source.write_bytes(marker.encode())
+    with toft.init(tenant="acme") as s:
+        ok(s.dispatch("storage.create", scope="work"))
+        done = s.dispatch("storage.copy_in", scope="work", source=str(source))
+        refused = s.dispatch("storage.copy_in", scope="work", source=str(source))
+        assert refused.errors[0].code == "FILE_EXISTS"
+        shown = json.dumps(ok(s.dispatch("runs.show", run_id=done.run_id)))
+        for kept in ('"files": 1', f'"bytes": {len(marker)}', '"classification": "internal"',
+                     '"mode": "copy"'):  # fmt: skip
+            assert kept in shown
+        for run in (done, refused):
+            assert marker not in json.dumps(ok(s.dispatch("runs.show", run_id=run.run_id)))
+            assert marker not in str(run.errors) and marker not in json.dumps(dict(run.report))
+            log = s.dispatch("runs.log", run_id=run.run_id)
+            assert marker not in json.dumps(dict(log.report))
+    home = Path(os.environ["TOFT_HOME"])
+    found = [p for p in home.rglob("*") if p.is_file() and marker.encode() in p.read_bytes()]
+    assert [p.relative_to(home).as_posix() for p in found] == ["tenants/acme/files/work/m.csv"]
+
+
+def test_a_dry_run_of_a_write_a_copy_or_gc_is_found_in_run_history(create, tmp_path):
+    create("acme")
+    source = tmp_path / "outside" / "m.csv"
+    source.parent.mkdir()
+    source.write_bytes(b"m")
+    with toft.init(tenant="acme") as s:
+        ok(s.dispatch("storage.create", scope="work"))
+        dry = {
+            "storage.write_file": ((b"a",), {"scope": "work", "path": "a.txt"}),
+            "storage.copy_in": ((), {"scope": "work", "source": str(source)}),
+            "storage.gc": ((), {}),
+        }
+        ran = {
+            op: ok_run(s.dispatch(op, *value, dry_run=True, **args))
+            for op, (value, args) in dry.items()
+        }
+        ok(s.dispatch("storage.copy_in", scope="work", source=str(source)))
+        found = ok(s.dispatch("runs.list", where="dry_run=true"))["runs"]
+        assert sorted(r["run_id"] for r in found) == sorted(ran.values())
+        assert {r["operation"] for r in found} == set(dry)
+
+
+def ok_run(result) -> str:
+    ok(result)
+    return result.run_id
+
+
+# -- a target that leaves its scope -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("mode", ["copy", "move"])
+def test_a_target_that_leaves_the_scope_is_refused(
+    d, work, outside, tmp_path, link, link_kind, mode
+):
+    away = tmp_path / "away"
+    away.mkdir()
+    link(work / "out", away, link_kind)
+    for path in ("../x.csv", "out/x.csv", "/x.csv", "C:/x.csv"):
+        for dry_run in (True, False):
+            got = copy(d, outside / "a.csv", path=path, mode=mode, dry_run=dry_run)
+            err(got, "PATH_OUTSIDE_SCOPE")
+    assert os.listdir(away) == [] and (outside / "a.csv").exists()
+
+
+@pytest.mark.parametrize("mode", ["copy", "move"])
+def test_a_short_name_of_a_link_out_is_refused_too(d, work, outside, tmp_path, link, mode):
+    from .test_write_file import short_name
+
+    away = tmp_path / "away"
+    away.mkdir()
+    link(work / "a-long-link-name", away, "junction" if sys.platform == "win32" else "symlink")
+    short = Path(short_name(work / "a-long-link-name")).name
+    err(copy(d, outside / "a.csv", path=f"{short}/a.csv", mode=mode), "PATH_OUTSIDE_SCOPE")
+    assert os.listdir(away) == [] and (outside / "a.csv").exists()
+
+
+def test_a_source_scope_path_never_leads_out_of_its_scope(d, work, files, tmp_path, link):
+    away = tmp_path / "away"
+    away.mkdir()
+    (away / "secret.txt").write_bytes(b"secret")
+    ok(d.dispatch("storage.create", scope="raw"))
+    link(files / "raw/out", away)
+    for source in ("raw:../work", "raw:out/secret.txt", "raw:out"):
+        err(copy(d, source, path="x"), "PATH_OUTSIDE_SCOPE")
+    assert os.listdir(work) == []
+
+
+def test_a_link_inside_the_scope_at_the_target_is_never_written_through(d, work, outside, link):
+    (work / "real").mkdir()
+    (work / "real/a.csv").write_bytes(b"real")
+    link(work / "drop", work / "real")  # a folder link that stays inside the scope
+    for how in ("fail", "overwrite", "skip"):
+        e = err(copy(d, outside, if_exists=how), "FILE_EXISTS")
+        assert "another kind" in e.message
+    assert sorted(os.listdir(work / "real")) == ["a.csv"]

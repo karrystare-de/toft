@@ -142,8 +142,9 @@ Stopped by Ctrl-C or SIGTERM, `toft` prints `interrupted` or `terminated` on std
 `INTERRUPTED`), or of none when nothing had started (Ctrl-C at a prompt).
 
 An unknown command gets "Did you mean" with the closest name. An unknown flag gets the
-closest valid flag; nothing typed after a flag is ever shown back, since it may be a
-password:
+closest valid flag, or, for a flag a field replaced (its `was` metadata, e.g.
+`{"--overwrite": "--if-exists overwrite"}`), what to type now; nothing typed after a flag is
+ever shown back, since it may be a password:
 
 ```text
 $ toft tenant create acme --dispay-name "Acme Corp"

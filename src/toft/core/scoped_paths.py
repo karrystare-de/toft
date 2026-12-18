@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
+import re
 import stat
 import sys
 import unicodedata
@@ -397,11 +398,27 @@ class _Held:
 @dataclass(frozen=True)
 class Outside:
     """What an `OutsidePath` params field gives its handler: a file (the default), or a folder
-    and what is inside it (`folder`); to read (the default), or to write too (`write`). The
-    field declares it in its metadata: `field(metadata={"outside": Outside(folder=True)})`."""
+    and what is inside it (`folder`); to read (the default), or to write too (`write`). With
+    `scope_paths`, the field takes `SCOPE:PATH` too (`scope_path`): the Dispatcher leaves one
+    unbound, whatever the working folder, for the handler to read in the scope. The field
+    declares it in its metadata: `field(metadata={"outside": Outside(folder=True)})`."""
 
     folder: bool = False
     write: bool = False
+    scope_paths: bool = False
+
+
+# SCOPE:PATH: a scope name (lower case), a colon, the path in it. `C:\x` and `C:/x` name a
+# drive, never scope `c`; `./x:y` is the outside file `x:y`.
+_SCOPE_PATH = re.compile(r"^([a-z0-9][a-z0-9_./-]*):(.*)$", re.DOTALL)
+_DRIVE_PATH = re.compile(r"^[A-Za-z]:[\\/]")
+
+
+def scope_path(given: str) -> tuple[str, str] | None:
+    """The scope and the path in it when `given` is `SCOPE:PATH` (`raw:2026/a.csv`), else
+    None: an outside path."""
+    found = None if _DRIVE_PATH.match(given) else _SCOPE_PATH.fullmatch(given)
+    return None if found is None else (found[1], found[2])
 
 
 class _Guarded:
@@ -527,6 +544,27 @@ class _Guarded:
         self._refuse_hard_link(real)
         return Path(real)
 
+    def os_path_itself(self) -> ReadOnlyPath:
+        """This path as itself, a link at its last name not followed: the real folder
+        holding it, checked now, and its name. The one form for what acts on the entry rather
+        than where a link at it leads: `lstat`, `lexists` (`is_link`, `lexists`), and storage
+        moving an entry it owns as it is (a trashed link back); never hand it to a call
+        that opens it."""
+        folder, name = self._parent_real()
+        return ReadOnlyPath(folder, name)
+
+    def is_link(self) -> bool:
+        """Whether this path itself is a link or a junction (or another reparse point)."""
+        try:
+            found = os.lstat(self.os_path_itself())
+        except FileNotFoundError:
+            return False
+        return stat.S_ISLNK(found.st_mode) or bool(getattr(found, "st_reparse_tag", 0))
+
+    def lexists(self) -> bool:
+        """Whether anything is at this path itself, a link that leads nowhere included."""
+        return os.path.lexists(self.os_path_itself())
+
     def exists(self) -> bool:
         return os.path.exists(self._real())
 
@@ -632,6 +670,24 @@ class _Guarded:
                     with contextlib.suppress(OSError):
                         os.rmdir(Path(os.path.realpath(held.folder), real.name))
                     raise
+
+    def replace_from(self, source: str | os.PathLike[str]) -> None:
+        """Move `source`, a file or folder toft staged on this volume (a temp scope's), to
+        this path with `os.replace`: a file at this name is replaced, a link at it as the
+        link. The folder holding it is held while it moves, as a staged write's is, so a link
+        swapped in for it meanwhile sends nothing out of the root: what went through a
+        junction made of it is moved back to `source`, and refused."""
+        self._may_write("moving a file into it")
+        folder, name = self._parent_real()
+        with _Held(self._root, folder, self._led_out()) as held:
+            held.check_still()
+            os.replace(source, held.at(name), dst_dir_fd=held.fd)
+            try:
+                held.check_still()
+            except HandlerError:
+                with contextlib.suppress(OSError):
+                    os.replace(Path(os.path.realpath(held.folder), name), source)
+                raise
 
     def unlink(self, *, missing_ok: bool = False, read_only_too: bool = False) -> None:
         """Delete this file, or a link at its name (never what the link leads to). Windows

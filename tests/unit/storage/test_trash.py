@@ -37,9 +37,8 @@ def slots(home) -> list[str]:
 def test_trashing_a_scope_moves_its_folder_and_row(d, home, work):
     report = ok(d.dispatch("storage.trash", scope="work/q3"))
     tid = report["trash_id"]
-    # no restore command yet: storage.restore comes with ticket 12, which adds it
     assert report == {"trash_id": tid, "scope": "work/q3", "kind": "scope", "path": None,
-                      "bytes": 5}  # fmt: skip
+                      "bytes": 5, "restore": f"toft storage restore {tid}"}  # fmt: skip
     assert not work.exists()
     slot = home / "tenants/acme/temp/trash" / tid
     assert (slot / "data/raw/a.csv").read_bytes() == b"12345"
@@ -117,7 +116,7 @@ def _hold_open(path):
 def test_a_file_held_open_on_windows_is_resource_busy_and_nothing_moves(d, home, work, path):
     with _hold_open(work / "raw/a.csv"):
         e = err(d.dispatch("storage.trash", scope="work/q3", path=path), "RESOURCE_BUSY")
-        assert "Close the program" in e.hint and "nothing was moved" in e.hint
+        assert "Close the program" in e.hint and "nothing was changed" in e.hint
     assert (work / "raw/a.csv").read_bytes() == b"12345"
     assert trash_rows(home) == [] and slots(home) == []
     ok(d.dispatch("storage.show", scope="work/q3"))

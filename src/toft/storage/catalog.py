@@ -262,6 +262,18 @@ class StorageCatalog(Catalog):
         columns = ", ".join(TrashRow.__dataclass_fields__)
         return self.one(f"SELECT {columns} FROM trash WHERE id = ?", (trash_id,), row=TrashRow)
 
+    def trash_items(self, deleted_by: str | None = None) -> list[TrashRow]:
+        """What is in the trash, oldest first; with `deleted_by`, only what went then or
+        before."""
+        columns = ", ".join(TrashRow.__dataclass_fields__)
+        where, args = ("WHERE deleted_at <= ?", (deleted_by,)) if deleted_by else ("", ())
+        sql = f"SELECT {columns} FROM trash {where} ORDER BY deleted_at, id"
+        return self.query(sql, args, row=TrashRow)
+
+    def untrashed(self, trash_id: str) -> None:
+        """Drop trash item `trash_id`'s row: it was restored, or emptied."""
+        self.execute("DELETE FROM trash WHERE id = ?", (trash_id,))
+
 
 @contextmanager
 def read_catalog(tenant: CatalogPaths) -> Iterator[StorageCatalog | None]:
