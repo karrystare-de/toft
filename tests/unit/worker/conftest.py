@@ -28,7 +28,7 @@ PLUGINS = FIXTURES / "plugins"
 TIMEOUT_S = 120  # a hung worker is killed, so the test fails instead of hanging
 
 
-def clean_env(temp: Path, paths: Sequence[Path] = ()) -> dict[str, str]:
+def clean_variables(temp: Path, paths: Sequence[Path] = ()) -> dict[str, str]:
     """The variables a runtime starts the worker with: no TOFT_*, the temp variables at the
     ticket's temp scope, and `paths` (the test plugins) to import from."""
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("TOFT_")}
@@ -59,7 +59,7 @@ class Worker:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=self._err,
-            env=clean_env(temp, paths),
+            env=clean_variables(temp, paths),
             cwd=tmp_path,
         )
         self._timer = threading.Timer(TIMEOUT_S, self.process.kill)

@@ -1,7 +1,7 @@
 """Handlers of the echo test plugin (light: no driver at import time). Each is a fixture for
-one part of a runtime call: routing (`say`; `shout` prints), the worker's clean environment
-(`env`) and its stdin (`stdin`), answered reads (`ask_path`), deferred writes (`register`),
-refusals (`sneak`), child runs (`nested`) and secrets (`secret`)."""
+one part of a runtime call: routing (`say`; `shout` prints), the worker's clean set of
+variables (`env`) and its stdin (`stdin`), answered reads (`ask_path`), deferred writes
+(`register`), refusals (`sneak`), child runs (`nested`) and secrets (`secret`)."""
 
 from __future__ import annotations
 
@@ -44,14 +44,15 @@ class Say(_Echo):
             # print() and a raw write to file descriptor 1, as a driver might: in a worker
             # neither may reach the channel
             print(f"echo: {text}", flush=True)
-            os.write(1, f"echo (fd 1): {text}\n".encode())
+            raw = f"echo (fd 1): {text}\n"
+            os.write(1, raw.encode("utf-8"))
         return Outcome(report={"text": text})
 
 
 class Env(_Echo):
     """List the names of the environment variables the call sees, never their values.
 
-    A fixture for the worker's clean environment.
+    A fixture for the worker's clean set of variables.
     """
 
     name = "echo.env"

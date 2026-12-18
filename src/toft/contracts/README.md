@@ -68,6 +68,9 @@ A result also has, in the process only:
 - `value`: the data a call gave back, such as an Arrow table. It is never written down,
   compared or shown, so `to_dict()` leaves it out and `from_dict` gives None.
 - `ok`: whether the call did not fail (a `PARTIAL` result is ok).
+
+`ExecutionResult.failed(run_id, operation, issue)` builds a result failed with that one issue
+and nothing else: a call refused before it ran, or a runtime's result that can't be sent.
 - `raise_for_error()`: the result itself, or, when it failed, its first error raised as a
   `HandlerError` with the error's category, code, message and hint. A failed result with no
   error raises `FAILED_WITHOUT_ERROR`, the error `failed_without_error(operation, run_id)`

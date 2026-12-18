@@ -233,10 +233,7 @@ class TicketRun:
         and records as usual. The worker uses it; in main, Ctrl-C stays Ctrl-C."""
         t = self.ticket
         issue = unexpected_error(t.run_id, t.operation, exc)
-        failed = ExecutionResult(
-            run_id=t.run_id, operation=t.operation, status=Status.FAILED, errors=(issue,)
-        )
-        return self._envelope(failed, ())
+        return self._envelope(ExecutionResult.failed(t.run_id, t.operation, issue), ())
 
     def _envelope(self, res: ExecutionResult, problems: Sequence[Issue]) -> RuntimeResult:
         """The result main gets. An outcome JSON cannot carry (a date or a Decimal in the

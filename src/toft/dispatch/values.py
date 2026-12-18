@@ -23,6 +23,7 @@ from toft.contracts import Ticket
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.scoped_paths import ScopedPath
+from toft.dispatch.channel import doctor_command
 
 if TYPE_CHECKING:  # imported when used: main's start-up does not need pyarrow
     import pyarrow as pa
@@ -41,8 +42,8 @@ def ticket_temp(ticket: Ticket) -> ScopedPath:
 
 def write_value(value: Any, temp: ScopedPath) -> str:
     """Write `value` (a `pyarrow.Table` or `RecordBatch`) into the temp scope `temp` as an
-    Arrow IPC file; returns its name. Anything else is VALUE_NOT_ARROW; a scope whose folder
-    is gone or full gives VALUE_NOT_WRITTEN, and leaves no file behind."""
+    Arrow IPC file; returns its name. Anything else is VALUE_NOT_ARROW; a temp scope that is
+    gone, or whose drive is full, gives VALUE_NOT_WRITTEN, and leaves no file behind."""
     import pyarrow as pa
 
     table = _table(value)
@@ -55,8 +56,8 @@ def write_value(value: Any, temp: ScopedPath) -> str:
             ErrorCategory.RESOURCE,
             "VALUE_NOT_WRITTEN",
             f"the call's value was not written ({type(exc).__name__})",
-            "Check that the call's temp folder exists and its disk has room, then run the "
-            "call again.",
+            "Make sure the call's temp scope is still there and its drive is not full, then run "
+            "the call again.",
         ) from None
     return name
 
@@ -111,7 +112,7 @@ def read_value(temp: ScopedPath, name: str) -> pa.Table:
             ErrorCategory.NOT_FOUND,
             "VALUE_NOT_FOUND",
             f"the call's value file {path.name} is missing",
-            "The call's temp folder was removed before its value was read. Run the call "
+            "The call's temp scope was removed before its value was read. Run the call "
             "again, and keep its session open until the value is read.",
         ) from None
     except (pa.ArrowInvalid, OSError) as exc:
@@ -120,7 +121,7 @@ def read_value(temp: ScopedPath, name: str) -> pa.Table:
             "VALUE_UNREADABLE",
             f"the call's value file {path.name} is not an Arrow IPC file ({type(exc).__name__})",
             "The file was damaged or not written by toft. Run the call again; if it repeats, "
-            "check the runtime: toft runtimes doctor NAME.",
+            f"doctor the runtime: {doctor_command(None)}.",
         ) from None
 
 

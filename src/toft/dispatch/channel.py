@@ -50,7 +50,6 @@ from toft.contracts import (
     ExecutionResult,
     Issue,
     RuntimeResult,
-    Status,
     Ticket,
 )
 from toft.core.errors import ErrorCategory, HandlerError
@@ -68,13 +67,13 @@ _TICKET_HINT = (
 )
 _MAGIC = b"TFT"
 _HEADER = struct.Struct(">3scI")  # magic, kind, payload length
-_CODES: dict[str, bytes] = {"ticket": b"T", "request": b"Q", "batch": b"B", "result": b"R"}
-_KINDS = {code: kind for kind, code in _CODES.items()}
+_CODES: dict[FrameKind, bytes] = {"ticket": b"T", "request": b"Q", "batch": b"B", "result": b"R"}
+_KINDS: dict[bytes, FrameKind] = {code: kind for kind, code in _CODES.items()}
 
 
 def worker_argv(python: str | os.PathLike[str]) -> list[str]:
     """The command that starts a worker with a runtime's `python`. With TOFT_DEBUG=1 in main
-    it gets `--debug`: its clean environment has no TOFT_* variable to read it from."""
+    it gets `--debug`: it starts with a clean set of variables, with no TOFT_* to read."""
     return [os.fspath(python), "-m", WORKER_MODULE, *(["--debug"] if debugging() else [])]
 
 
@@ -88,19 +87,19 @@ def write_frame(stream: IO[bytes], kind: FrameKind, payload: bytes) -> None:
             f"{kind!r} is not a frame kind",
             f"Frames are one of: {', '.join(_CODES)}.",
         )
-    check_frame_size(len(payload), kind)
+    _check_frame_size(len(payload), kind)
     stream.write(_HEADER.pack(_MAGIC, code, len(payload)) + payload)
     stream.flush()
 
 
-def read_frame(stream: IO[bytes], *, runtime: str | None = None) -> tuple[str, bytes]:
+def read_frame(stream: IO[bytes], *, runtime: str | None = None) -> tuple[FrameKind, bytes]:
     """The next frame's kind and payload. EOFError when the stream ends before a whole frame
     (the writer exited or died); CHANNEL_CORRUPT for bytes that are not a toft frame (its hint
     names `runtime`, the runtime the stream comes from)."""
     magic, code, size = _HEADER.unpack(_read_exactly(stream, _HEADER.size))
     kind = _KINDS.get(code)
     if magic != _MAGIC or kind is None:
-        raise channel_corrupt("bytes that are not a toft frame", runtime)
+        raise _channel_corrupt("bytes that are not a toft frame", runtime)
     if size > MAX_FRAME:  # no toft end writes one: the length field is not a length
         raise _too_large(size, "a length no toft end sends", _read_hint(runtime))
     return kind, _read_exactly(stream, size)
@@ -212,7 +211,7 @@ class WorkerChannel:
             self._cursor_done = batch.done
             return batch
         if kind != "result":
-            raise channel_corrupt(f"a {kind} frame, which only main sends", self._runtime)
+            raise _channel_corrupt(f"a {kind} frame, which only main sends", self._runtime)
         self._done = True  # the worker's one result is in, readable or not
         try:
             result = RuntimeResult.from_bytes(payload)
@@ -355,13 +354,22 @@ def _close_quietly(stream: IO[bytes] | None) -> None:
             stream.close()
 
 
+def runtime_name(runtime: str | None) -> str:
+    """The runtime's name for a hint: NAME when it is not known here (the person fills it in)."""
+    return runtime or "NAME"
+
+
+def doctor_command(runtime: str | None) -> str:
+    """The command that doctors `runtime`, for every hint that names it."""
+    return f"toft runtimes doctor {runtime_name(runtime)}"
+
+
 def doctor_hint(runtime: str | None) -> str:
-    """The hint for a runtime that may be broken: check it, then rebuild it."""
-    name = _name(runtime)
-    return f"toft runtimes doctor {name}, then toft runtimes reset {name}"
+    """The hint for a runtime that may be broken: doctor it, then reset it."""
+    return f"{doctor_command(runtime)}, then toft runtimes reset {runtime_name(runtime)}"
 
 
-def check_frame_size(size: int, kind: FrameKind = "result") -> None:
+def _check_frame_size(size: int, kind: FrameKind = "result") -> None:
     """Refuse a frame payload of `size` bytes if it is over `MAX_FRAME` (FRAME_TOO_LARGE),
     with a hint that fits what `kind` of frame is being written."""
     if size > MAX_FRAME:
@@ -376,7 +384,7 @@ def result_payload(result: RuntimeResult) -> bytes:
     limit, which the error then says."""
     payload = result.to_bytes()
     try:
-        check_frame_size(len(payload))
+        _check_frame_size(len(payload))
     except HandlerError as exc:
         issue = Issue.from_error(exc)
     else:
@@ -390,10 +398,7 @@ def result_payload(result: RuntimeResult) -> bytes:
 
 def _failed_payload(result: RuntimeResult, issue: Issue, effects: tuple[Effect, ...] = ()) -> bytes:
     """`result` failed with only `issue`: no report, value or child runs."""
-    outcome = result.outcome
-    failed = ExecutionResult(
-        run_id=outcome.run_id, operation=outcome.operation, status=Status.FAILED, errors=(issue,)
-    )
+    failed = ExecutionResult.failed(result.outcome.run_id, result.outcome.operation, issue)
     return RuntimeResult(ticket_id=result.ticket_id, outcome=failed, effects=effects).to_bytes()
 
 
@@ -408,13 +413,9 @@ def _too_large(size: int, what: str, hint: str) -> HandlerError:
 
 def _read_hint(runtime: str | None) -> str:
     return (
-        f"Something wrote into the channel. Run toft runtimes doctor {_name(runtime)}; if it "
-        "repeats, report it as a toft bug."
+        f"Something wrote into the channel. Doctor the runtime: {doctor_command(runtime)}; if "
+        "it repeats, report it as a toft bug."
     )
-
-
-def _name(runtime: str | None) -> str:
-    return runtime or "NAME"  # not known here: the person fills in the runtime's name
 
 
 def _read_exactly(stream: IO[bytes], size: int) -> bytes:
@@ -427,7 +428,7 @@ def _read_exactly(stream: IO[bytes], size: int) -> bytes:
     return bytes(data)
 
 
-def channel_corrupt(what: str, runtime: str | None) -> HandlerError:
+def _channel_corrupt(what: str, runtime: str | None) -> HandlerError:
     """CHANNEL_CORRUPT: the channel carried `what`; its hint names `runtime` when known."""
     return HandlerError(
         ErrorCategory.INTERNAL,
@@ -443,7 +444,7 @@ def _mismatch(message: str, runtime: str | None) -> HandlerError:
         "TICKET_MISMATCH",
         message,
         "Main accepts one result per ticket, from the worker it started for it. Run the call "
-        f"again; if it repeats, check the runtime: toft runtimes doctor {_name(runtime)}.",
+        f"again; if it repeats, doctor the runtime: {doctor_command(runtime)}.",
     )
 
 

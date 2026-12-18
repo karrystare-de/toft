@@ -26,8 +26,10 @@ from toft.core.errors import HandlerError
 from toft.dispatch import channel as channel_module
 from toft.dispatch.channel import (
     WorkerChannel,
+    doctor_command,
     read_frame,
     result_payload,
+    runtime_name,
     worker_argv,
     write_frame,
 )
@@ -251,7 +253,8 @@ def test_worker_argv_runs_the_worker_module(monkeypatch):
 
 
 def test_with_toft_debug_in_main_the_worker_gets_debug(monkeypatch):
-    """The worker's clean environment has no TOFT_* variable, so main passes the flag."""
+    """A worker starts with a clean set of variables, no TOFT_* among them: main passes the
+    flag."""
     monkeypatch.setenv("TOFT_DEBUG", "1")
     assert worker_argv(sys.executable) == [sys.executable, "-m", "toft.worker", "--debug"]
 
@@ -641,3 +644,20 @@ def test_effects_are_dropped_only_when_even_they_do_not_fit(monkeypatch):
     assert error.code == "FRAME_TOO_LARGE"
     assert "1 effect" in error.message and "dropped" in error.message  # said, never silent
     assert sent.effects == () and sent.child_runs == ()
+
+
+# -- the hints that name a runtime ---------------------------------------------------------------
+
+
+def test_every_hint_that_doctors_a_runtime_names_it_the_same_way(monkeypatch):
+    """One helper writes `toft runtimes doctor NAME`; NAME when main does not know it."""
+    assert doctor_command("default") == "toft runtimes doctor default"
+    assert doctor_command(None) == "toft runtimes doctor NAME"
+    assert runtime_name(None) == "NAME" and runtime_name("default") == "default"
+    assert channel_module.doctor_hint("default") == (
+        "toft runtimes doctor default, then toft runtimes reset default"
+    )
+    corrupt = io.BytesIO(b"XXXX" + b"\x00" * 4)
+    with pytest.raises(HandlerError) as e:
+        read_frame(corrupt, runtime="default")
+    assert "Doctor the runtime: toft runtimes doctor default;" in e.value.hint

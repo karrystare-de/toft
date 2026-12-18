@@ -1702,7 +1702,11 @@ Known limits, where code that is not toft's still runs with the variables *(call
   and child runs, and with its effects unless even they are over the limit (the error then
   says they were dropped). Bytes that are not a frame are `CHANNEL_CORRUPT`. Values never
   travel in frames: they are Arrow IPC files in the temp scope (`toft.dispatch.values`). Main's
-  end is `WorkerChannel(process)`: `send_ticket`, `request` and `receive`.
+  end is `WorkerChannel(process)`: `send_ticket`, `request` and `receive`. Its other refusals
+  *(settled in ticket 22's review)*: a second ticket on one channel is `TICKET_USED` (a worker
+  runs one ticket); a request or a receive after the final result is `CHANNEL_CLOSED`; a
+  process started without a stdin or stdout pipe is `NO_WORKER_PIPE`; writing a frame of a
+  kind that is none of the four is `UNKNOWN_FRAME_KIND`.
 - **Keeping the protocol channel clean.** First, it takes its own copies of stdin and stdout
   for the channel. Then it points file descriptor 0 at the null device, and descriptor 1 (and
   `sys.stdout`) at stderr, so a driver, a plugin or a process it starts that prints or reads
@@ -1724,7 +1728,7 @@ Known limits, where code that is not toft's still runs with the variables *(call
   - a buffering `RunStore` whose records go back in the result.
 - **Running.** It dispatches the ticket's operation with its params and the input value. It
   writes output values as Arrow IPC files in the ticket's temp scope (`VALUE_NOT_ARROW` for
-  anything else, `VALUE_NOT_WRITTEN` when the folder is gone or full; the call fails, its
+  anything else, `VALUE_NOT_WRITTEN` when the temp scope is gone or its drive is full; the call fails, its
   effects still go back), and the result envelope to the saved stdout. Then it exits 0,
   unless the call opened a cursor (see "Cursors").
 - **A refused ticket still gets a result.** A wrong version, a missing plugin or any other

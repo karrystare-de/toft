@@ -96,16 +96,16 @@ def test_a_temp_scope_that_is_gone_is_value_not_written(tmp_path):
     (tmp_path / "01jgone").rmdir()  # removed while the call ran
     with pytest.raises(HandlerError) as e:
         write_value(table(), gone)
-    assert e.value.code == "VALUE_NOT_WRITTEN" and "temp folder" in e.value.hint
+    assert e.value.code == "VALUE_NOT_WRITTEN" and "temp scope" in e.value.hint
     assert "FileNotFoundError" in e.value.message and str(tmp_path) not in e.value.message
     assert not (tmp_path / "01jgone").exists()
 
 
 class _FullWriter:
-    """An IPC writer on a full disk: the write fails part way."""
+    """An IPC writer on a drive that is full: the write fails part way."""
 
     def __init__(self, sink, schema) -> None:
-        sink.write(b"ARROW1")  # part of a file was written before the disk filled
+        sink.write(b"ARROW1")  # part of a file was written before the drive filled
 
     def __enter__(self):
         return self
@@ -121,7 +121,7 @@ def test_a_full_temp_scope_is_value_not_written_and_leaves_nothing(temp, tmp_pat
     monkeypatch.setattr(pa.ipc, "new_file", _FullWriter)
     with pytest.raises(HandlerError) as e:
         write_value(table(), temp)
-    assert e.value.code == "VALUE_NOT_WRITTEN" and "room" in e.value.hint
+    assert e.value.code == "VALUE_NOT_WRITTEN" and "drive is not full" in e.value.hint
     assert "OSError" in e.value.message and "secret" not in e.value.message
     assert list((tmp_path / "01jtemp").iterdir()) == []  # the staged file is dropped
 

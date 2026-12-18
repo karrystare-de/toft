@@ -26,8 +26,8 @@ worker exits. You never run it by hand, except to doctor a runtime with `--docto
    are scrubbed, and its writes come back as effects.
 6. **It writes the output value**, if the call has one, as an Arrow IPC file in the call's
    temp scope (`toft.dispatch.values`, through `ScopedPath`); the result names the file. A
-   value that is not Arrow is `VALUE_NOT_ARROW`; a temp scope that is gone or full is
-   `VALUE_NOT_WRITTEN`. Either way the call fails, and its effects still come back, so main
+   value that is not Arrow is `VALUE_NOT_ARROW`; a temp scope that is gone, or whose
+   drive is full, is `VALUE_NOT_WRITTEN`. Either way the call fails, and its effects still come back, so main
    applies what the call asked for. An input value (`value_in`) is read from the same scope;
    a name that is not a plain file in it is `VALUE_NOT_IN_TEMP`.
 7. **It sends one result** and exits 0.
@@ -67,9 +67,9 @@ even they are over the limit, which the error then says. Bytes that are not a fr
 Anything the worker sends after its result is `TICKET_MISMATCH`, and a worker that exits
 without one is `RUNTIME_CRASHED`.
 
-## The environment
+## Its variables
 
-A runtime starts the worker with a clean environment: no `TOFT_*` variable, and its temp
+A runtime starts the worker with a clean set of variables: no `TOFT_*` one, and its temp
 variables (`TEMP`, `TMP`, `TMPDIR`) pointing at the call's temp scope. Inside, every request
 carries the run id and the time main planned the call with (`request.planned`), and the top
 call's `request.caller` is the ticket's caller.

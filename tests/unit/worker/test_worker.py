@@ -1,6 +1,6 @@
 """The worker process: one ticket in on stdin, one result out on stdout (`python -m toft.worker`).
 
-Each test starts a real worker from the dev environment, as a runtime starts it: no `TOFT_*`
+Each test starts a real worker with this checkout's Python, as a runtime starts it: no `TOFT_*`
 variable, and the temp variables pointing at the ticket's temp scope. The test plugins in
 `fixtures/plugins` reach it through its PYTHONPATH.
 """
@@ -337,7 +337,7 @@ def run_doctor(tmp_path: Path, paths: tuple[Path, ...] = ()) -> subprocess.Compl
 
 def test_doctor_prints_what_imports_here(tmp_path):
     done = run_doctor(tmp_path)
-    assert done.returncode == 0, done.stderr.decode(errors="replace")
+    assert done.returncode == 0, done.stderr.decode("utf-8", errors="replace")
     report = json.loads(done.stdout)
     assert sorted(report) == ["failed", "packages", "python", "toft"]
     assert report["toft"] == version("toft") and report["python"] == sys.version.split()[0]
@@ -364,10 +364,10 @@ def test_doctor_output_survives_imports_that_print_exit_or_are_interrupted_and_e
     }
     assert report["packages"]["toft-noisy"] == report["packages"]["toft-quits"] == "0.1.0"
     assert "noisy import" in printed and "noisy fd 1" in printed
-    assert IMPORT_MARKER.encode() not in done.stdout + done.stderr
+    assert IMPORT_MARKER.encode("utf-8") not in done.stdout + done.stderr
 
 
-# -- --debug, the clean environment and secrets ------------------------------------------------
+# -- --debug, a clean set of variables and secrets -------------------------------------------------
 
 LEAK = Answer(Call("probe", "probe.secret", {}), {"secret": SECRET}, secret=True)
 
@@ -376,7 +376,7 @@ LEAK = Answer(Call("probe", "probe.secret", {}), {"secret": SECRET}, secret=True
 def test_with_toft_debug_in_main_the_worker_names_where_a_bug_happened_never_its_message(
     start_worker, make_ticket, monkeypatch, debug
 ):
-    """A worker's environment has no TOFT_* variable (TOFT_DEBUG is not passed on): main
+    """A worker starts with a clean set of variables (TOFT_DEBUG is not passed on): main
     starts it with --debug when it runs with TOFT_DEBUG=1 (`worker_argv`), and the worker
     then prints the trace, file and line only."""
     if debug:
@@ -391,7 +391,7 @@ def test_with_toft_debug_in_main_the_worker_names_where_a_bug_happened_never_its
     assert SECRET not in err and "password" not in err
 
 
-def test_a_clean_environment_has_no_toft_variable(worker, make_ticket):
+def test_a_clean_set_of_variables_has_no_toft_variable(worker, make_ticket):
     result = worker.run(make_ticket("echo.env", {}))
     assert result.outcome.status is Status.SUCCESS, result.outcome.errors
     names = result.outcome.report["names"]
@@ -427,7 +427,7 @@ def test_no_secret_of_the_ticket_is_written_anywhere(
     w.process.stdin.close()
     sent = w.process.stdout.read()  # every byte the worker wrote on its stdout
     assert w.process.wait(timeout=WAIT_S) == 0
-    assert SECRET.encode() not in sent
+    assert SECRET.encode("utf-8") not in sent
     kind, payload = read_frame(io.BytesIO(sent))
     result = RuntimeResult.from_bytes(payload)
     outcome = result.outcome
@@ -451,7 +451,7 @@ def test_no_secret_of_the_ticket_is_written_anywhere(
     w.close()  # flush and release the stderr file, so it is checked too
     files = [p for p in tmp_path.rglob("*") if p.is_file()]
     assert len(files) >= 2 - (code is not None)  # stderr, and probe.leak's value file
-    assert not [p for p in files if SECRET.encode() in p.read_bytes()]
+    assert not [p for p in files if SECRET.encode("utf-8") in p.read_bytes()]
     assert Path(os.environ["TOFT_HOME"]).is_relative_to(tmp_path)  # so it was searched too
 
 

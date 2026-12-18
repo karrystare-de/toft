@@ -79,6 +79,7 @@ from toft.core.params import (
 from toft.core.personal import PERSONAL, personal_read_only
 from toft.core.redact import Scrubber, redact
 from toft.core.tenant import tenant_required, toft_home
+from toft.dispatch.channel import doctor_hint
 from toft.dispatch.debug import print_where
 from toft.dispatch.doctor import refuse_unrunnable_doctor
 from toft.dispatch.executor import Executor, RuntimeCall
@@ -461,7 +462,9 @@ class Dispatcher:
         except HandlerError as exc:
             return _failed(run_id, operation, exc)
         except Exception as exc:  # a params class's own bug: its message may hold a value
-            return _failed_with(run_id, operation, unexpected_error(run_id, operation, exc))
+            return ExecutionResult.failed(
+                run_id, operation, unexpected_error(run_id, operation, exc)
+            )
         request = Request(run_id, operation, params, value, caller, parent_run_id, rules.planned)
         recorded = outer.recorded if outer else ()
         capture = outer.capture if outer else None
@@ -644,7 +647,9 @@ class Dispatcher:
         except HandlerError as exc:
             result = _failed(run_id, operation, exc)
         except Exception as exc:  # a bug in a handler: report the type only
-            result = _failed_with(run_id, operation, unexpected_error(run_id, operation, exc))
+            result = ExecutionResult.failed(
+                run_id, operation, unexpected_error(run_id, operation, exc)
+            )
         if notes:
             result = dataclasses.replace(result, warnings=(*result.warnings, *notes))
         return result
@@ -1066,19 +1071,13 @@ def _caught(frame: _Frame | None, *, joined: bool = False) -> Iterator[None]:
 
 
 def _failed(run_id: str, operation: str, exc: HandlerError) -> ExecutionResult:
-    return _failed_with(run_id, operation, Issue.from_error(exc))
-
-
-def _failed_with(run_id: str, operation: str, error: Issue) -> ExecutionResult:
-    return ExecutionResult(
-        run_id=run_id, operation=operation, status=Status.FAILED, errors=(error,)
-    )
+    return ExecutionResult.failed(run_id, operation, Issue.from_error(exc))
 
 
 def _result(run_id: str, operation: str, o: Outcome) -> ExecutionResult:
     bad = _not_a_metric(o.metrics)
     if bad is not None:
-        return _failed_with(run_id, operation, _invalid_metric(run_id, operation, bad))
+        return ExecutionResult.failed(run_id, operation, _invalid_metric(run_id, operation, bad))
     errors = o.errors
     if o.status is Status.FAILED and not errors:
         errors = (failed_without_error(operation, run_id),)
@@ -1266,8 +1265,7 @@ def _record_invalid(why: str) -> HandlerError:
         ErrorCategory.PERMISSION,
         "RUN_RECORD_INVALID",
         f"a run the runtime sent back was not recorded: {why}",
-        "The runtime is not running toft's worker as it should: toft runtimes doctor NAME, "
-        "then toft runtimes reset NAME.",
+        f"The runtime is not running toft's worker as it should: {doctor_hint(None)}.",
     )
 
 

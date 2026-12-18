@@ -34,3 +34,15 @@ cursor's effects. A request carries only a size, so it can never widen what the 
   type only; the rows already sent stand.
 - [ ] The README describes the cursor protocol and the plan's ticket status is updated (there is
   no new help text).
+
+## Comments
+
+- 2026-12-18, from ticket 22: main's side of the cursor protocol is already built and tested in
+  `toft.dispatch.channel`: `WorkerChannel.request` and batch frames in `receive`, and
+  `CURSOR_DONE` for a request after the last batch. What is left is the worker's side: today it
+  closes stdin once the ticket is read (`toft.worker.__main__.serve`), so a cursor call keeps
+  it open and serves requests there.
+- 2026-12-18, from ticket 22: `toft.dispatch.values.write_value_in` is there for main's side of
+  a runtime call: main writes the call's input value with it into the call's temp scope and
+  names the file in `Ticket.value_in`. The worker reads it (`read_value`); nothing in main calls
+  it yet.

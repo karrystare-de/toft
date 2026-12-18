@@ -23,8 +23,9 @@ stderr. The ticket is never written anywhere: it lives in this process's memory 
 
 `serve(channel_in, channel_out)` is steps 2 to 5 over any pair of streams; `main` sets up the
 process first. stderr is UTF-8. `--debug` prints where a bug happened, file and line only
-(main passes it when it runs with TOFT_DEBUG=1: the worker's clean environment has no TOFT_*
-variable). `--doctor` reports what imports here instead (`storage.env_doctor` runs it).
+(main passes it when it runs with TOFT_DEBUG=1: the worker starts with a clean set of
+variables, with no TOFT_* among them). `--doctor` reports what imports here instead
+(`storage.env_doctor` runs it).
 """
 
 from __future__ import annotations
@@ -47,7 +48,13 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import normal
 from toft.dispatch import ModuleSpec
 from toft.dispatch._ticketrun import TicketRun
-from toft.dispatch.channel import doctor_hint, read_frame, result_payload, write_frame
+from toft.dispatch.channel import (
+    doctor_hint,
+    read_frame,
+    result_payload,
+    runtime_name,
+    write_frame,
+)
 from toft.dispatch.debug import debug_on, where_it_happened
 from toft.dispatch.dispatcher import unexpected_error
 from toft.dispatch.values import read_value, ticket_temp, write_value
@@ -127,7 +134,7 @@ def _utf8_stderr() -> None:
 
 _START_HINT = (
     "The worker runs a ticket main sends it; start it through toft (a runtime call), or run "
-    "python -m toft.worker --doctor to check this environment."
+    "python -m toft.worker --doctor to doctor this runtime."
 )
 
 
@@ -239,7 +246,7 @@ def _check_versions(ticket: Ticket) -> None:
 
 
 def _stale(ticket: Ticket, message: str) -> HandlerError:
-    name = ticket.runtime or "NAME"
+    name = runtime_name(ticket.runtime)
     return HandlerError(
         ErrorCategory.CONFLICT,
         "RUNTIME_STALE",
@@ -286,7 +293,7 @@ def _spec(name: str, ticket: Ticket) -> ModuleSpec:
 
 
 def _not_installed(name: str, ticket: Ticket) -> HandlerError:
-    runtime = ticket.runtime or "NAME"
+    runtime = runtime_name(ticket.runtime)
     return HandlerError(
         ErrorCategory.NOT_FOUND,
         "PLUGIN_NOT_INSTALLED",
@@ -311,12 +318,7 @@ def _refusal(raw: bytes, issue: Issue) -> RuntimeResult | None:
     if not ticket_id:
         _say(issue.code, issue.message, issue.hint)
         return None
-    refused = ExecutionResult(
-        run_id=_field(raw, "run_id"),
-        operation=_field(raw, "operation"),
-        status=Status.FAILED,
-        errors=(issue,),
-    )
+    refused = ExecutionResult.failed(_field(raw, "run_id"), _field(raw, "operation"), issue)
     return RuntimeResult(ticket_id=ticket_id, outcome=refused)
 
 
