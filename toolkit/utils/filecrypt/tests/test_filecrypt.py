@@ -121,3 +121,49 @@ def test_a_missing_file_exits_2(tmp_path, capsys):
     code, data, err = run_util(fc, ["encrypt", str(tmp_path / "none.txt")], ENV, capsys)
     assert (code, data["error"]["code"]) == (2, "PATH_NOT_FOUND")
     assert not list(tmp_path.iterdir())
+
+
+def test_process_called_directly(tmp_path, capsys):
+    """The importable interface: the passphrase comes in Config and the caller names the
+    output; nothing is asked or printed."""
+    plain = tmp_path / "a.bin"
+    plain.write_bytes(b"payload")
+    sealed = tmp_path / "out" / "a.kfc"
+    config = fc.Config(passphrase=PASS)
+    found = fc.process(config, fc.Params(mode="encrypt", file=plain, out=sealed))
+    assert found["output"] == str(sealed) and found["segments"] == 1 and found["warnings"] == []
+    back = tmp_path / "back.bin"
+    fc.process(config, fc.Params(mode="decrypt", file=sealed, out=back))
+    assert back.read_bytes() == b"payload"
+    for given, params, code in [
+        (fc.Config(), fc.Params(mode="decrypt", file=sealed, out=tmp_path / "x"), "NO_PASSPHRASE"),
+        (config, fc.Params(mode="decrypt", file=sealed, out=back), "OUTPUT_EXISTS"),
+    ]:
+        with pytest.raises(fc.UtilError) as failed:
+            fc.process(given, params)
+        assert failed.value.code == code
+    assert failed.value.hint == "Add `force` (--force) or use `out` (--out)."
+    assert capsys.readouterr() == ("", "")
+
+
+@pytest.mark.parametrize("argv", [[], ["encrypt"]])
+def test_a_missing_mode_or_file_says_what_it_always_said(capsys, argv):
+    assert fc.main(argv, {}) == 2
+    assert capsys.readouterr().err == (
+        "error: MISSING_INPUT: Say encrypt or decrypt, and the file.\n"
+        "hint: uv run filecrypt.py encrypt <file>\n"
+    )
+
+
+def test_the_paths_are_refused_before_the_passphrase_is_asked(tmp_path, monkeypatch, capsys):
+    """One place checks them, before the prompt as before, and again when process runs."""
+    monkeypatch.setattr(fc.sys.stdin, "isatty", lambda: True, raising=False)
+    asked = []
+    monkeypatch.setattr(fc.getpass, "getpass", lambda prompt: asked.append(prompt) or PASS)
+    plain = tmp_path / "p.txt"
+    plain.write_bytes(b"x")
+    (tmp_path / "p.txt.kfc").write_bytes(b"keep")
+    code, data, _ = run_util(fc, ["encrypt", str(plain)], {}, capsys)
+    assert (code, data["error"]["code"], asked) == (2, "OUTPUT_EXISTS", [])
+    code, data, _ = run_util(fc, ["encrypt", str(tmp_path / "none.txt")], {}, capsys)
+    assert (code, data["error"]["code"], asked) == (2, "PATH_NOT_FOUND", [])

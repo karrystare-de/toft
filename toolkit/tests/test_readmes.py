@@ -65,6 +65,30 @@ def test_a_utility_readme_comes_from_its_files(tmp_path):
     assert "| `GIZMO_TIMES` | How many times to repeat each word, default 1. |" in text
 
 
+def test_a_kit_readme_lists_its_interface(tmp_path):
+    text = gen.render_utility("filecrypt", "")
+    assert "## Use it from Python" in text
+    assert "`process(config, params)`" in text
+    assert "| `passphrase` | `str` | `''` | `FILECRYPT_PASSPHRASE`, secret |" in text
+    assert "| `file` | `Path` | required | `<file>` | input |" in text
+    # A field filled in by hand when it is not given says how, from its function's docstring.
+    by_hand = "name.kfc next to the input, or its name without .kfc"
+    assert f"| `out` | `Path` | {by_hand} | `--out` | output |" in text
+    fields = gen.render_utility("csvdoctor", "")
+    assert "| `file` | `Path` | required | `<file>`, or `CSVDOCTOR_FILE` | input |" in fields
+    assert "| `out` | `Path` | the folder the CSV file is in | `--out` | output_dir |" in fields
+    regextest = gen.render_utility("regextest", "")
+    assert "`Config` has no fields." in regextest
+    assert "`process(config, params, progress=None)`" in regextest
+    # A field with no argument of its own says so.
+    pdftools = gen.render_utility("pdftools", "")
+    assert "| `folder` | `Path \\| None` | `None` | none | output_dir |" in pdftools
+    # gizmo has no process: no interface to show.
+    assert "## Use it from Python" not in (_generated(tmp_path) / UTILITY).read_text(
+        encoding="utf-8"
+    )
+
+
 def test_a_code_listed_twice_shows_each_of_its_rows_once(tmp_path):
     # A carrier and its blocks (*DB_ERRORS) may list one code for different settings: each
     # row's hint names its own, so every distinct row shows, together, and a repeat once.

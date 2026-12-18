@@ -4725,6 +4725,55 @@ def process(config: Config, params: Params) -> dict:
   profile fields (see below). A kit imports its drivers lazily (the shared `need()`), so
   importing its script is cheap.
 
+#### Settled when it was built (Task 32, ticket 77)
+
+The kit interface in the toolkit. debox planned it as Task 32 and never built it; toft built
+it as ticket 77, with the first batch of kits (csvdoctor, filecrypt, fixedwidth, jsonflatten,
+netpath, pdftools, regextest, splitfile, xmltable).
+
+- **`.env` keys follow the command line.** A `.env` key that is an argument's default is a
+  `Params` field marked `env`: left out on the command line, it takes its `.env` value. An
+  argument given always wins, even as `0`, empty or false. Main read some of them as
+  `args.x or env.x`, so a `0` or an empty value there took the setting; now it is what the
+  person typed (`fixedwidth --skip 0` skips none, `splitfile --max-files 0` allows no part,
+  `jsonflatten --sep ""` takes the default dot, not `JSONFLATTEN_SEP`, and `netpath --count
+  0` is refused: zero tries measure nothing). `Config` holds only the settings with no
+  command-line twin, so five of the first batch have an empty `Config`.
+- **`.env` paths are relative to the kit's folder**, as every kit's README already said. Run
+  from another folder, a relative `CSVDOCTOR_FILE` (and the like) is now `FILE_NOT_FOUND`;
+  before, it was read from the folder the person stood in.
+- **The report is printed as before.** The kits keep their output, exit codes and `--json`
+  `result`, failures included: a failure after some findings carries them (`with
+  carrying(found):` in `process`), so the diagnosis, its warnings and `--json`'s `result`
+  survive a refused write, unreadable XML, or Ctrl-C (exit 130). A missing input keeps the
+  kit's own words (`run_standalone(..., missing=(message, hint))`), paths print as typed,
+  and a `.env` value that cannot be read is reported after a missing input and after an
+  input file that does not exist, as before.
+- **Progress lines.** A kit that printed as it worked (netpath, regextest, pdftools' merge)
+  takes `process(config, params, progress=None)` and calls `progress(line)` for each line;
+  `run_standalone` passes a function that prints it at once. `process` itself never prints.
+  Called from Python, `progress` is left out or is the caller's own.
+- **Field metadata does what the hand-written code did.** `range` (a `.env` whole number's
+  bounds, named in the message), `seconds`, `placeholder_ok` (a `<placeholder>` counts as
+  unset), `by_hand` (a function of the given values that fills in a field a person left out,
+  such as an output beside the input, so `process` always gets a real path; its docstring
+  says how, for the README), `choices: False` (a `Literal` that takes any text, so the kit
+  refuses it in its own words) and `command_line: False` (no argument of its own). The
+  command line keeps its old ranges: a `.env` value's range does not bind the argument.
+- **pdftools' outputs.** `-o` names a file for merge, pages, rotate, text and tables to
+  `.xlsx` (`output`, marked `output`) and a folder for split and tables as CSV (`folder`,
+  marked `output_dir`, with no argument of its own: `prepare` moves `-o` there). The
+  command line is unchanged.
+- **Help names the keys.** The help of an argument marked `env` ends with its `.env` key,
+  which `setting_key` adds (`--skip SKIP  header lines to skip (FIXEDWIDTH_SKIP)`), so
+  `--help` names keys that main's help left out.
+- **Hints from `process`.** A failure raised with no hint takes its code's hint from
+  `ERRORS` however `process` is called, and a hint written in `process` names the field and
+  its flag (`given_as(Params, "force")` gives "`force` (--force)"). A setting that cannot be
+  read says "Fix <KEY> in .env, or leave it empty for the default.".
+- **The contract check runs for every kit**, tools included: a tool's `SHOW_INFO` and
+  `SHOW_PERMISSIONS` are its own, and its `RULES` list `MISSING_INPUT` for a required field.
+
 ### How toft runs a kit *(call on the details)*
 
 - **One operation per kit: `toolkit.<kit>`.** For example `toft toolkit csvdoctor ...`, or
