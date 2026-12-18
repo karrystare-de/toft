@@ -182,13 +182,14 @@ def test_however_the_cursor_ends_the_source_is_closed_and_the_effects_come_back(
     assert worker.stderr().count(CLOSED) == 1
 
 
-# A stand-in for main: it starts a worker, hands it the ticket it reads on its stdin, reads the
-# first batch, prints the worker's pid and waits to be killed. The worker's stderr is main's.
+# A stand-in for main: it starts a worker, hands it the ticket frame it reads on its stdin,
+# reads the first batch, prints the worker's pid and waits to be killed. The worker's stderr
+# is main's.
 MAIN = """
 import subprocess, sys, time
 from toft.contracts import BatchMessage, Ticket
-from toft.dispatch.channel import WorkerChannel, worker_argv
-ticket = Ticket.from_bytes(sys.stdin.buffer.read())
+from toft.dispatch.channel import WorkerChannel, read_frame, worker_argv
+ticket = Ticket.from_bytes(read_frame(sys.stdin.buffer)[1])
 pipe = subprocess.PIPE
 worker = subprocess.Popen(worker_argv(sys.executable), stdin=pipe, stdout=pipe)
 channel = WorkerChannel(worker)
@@ -216,8 +217,7 @@ def test_when_main_is_killed_the_worker_closes_the_source_and_exits(
     hung = threading.Timer(WAIT_S, main.kill)  # a main that never gets its batch fails the test
     hung.start()
     try:
-        main.stdin.write(ticket.to_bytes())
-        main.stdin.close()
+        write_frame(main.stdin, "ticket", ticket.to_bytes())  # communicate() closes stdin
         pid = int(main.stdout.readline())  # the worker is serving its cursor
     finally:
         hung.cancel()
