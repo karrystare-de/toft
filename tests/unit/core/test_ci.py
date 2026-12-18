@@ -176,6 +176,9 @@ def test_each_part_runs_its_own_tests_and_checks_its_own_state():
         'uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part "$PART"'
     )
     assert "matrix.part == 1" not in tests
+    # two workers per vCPU on Windows only: xdist reads it for -n logical
+    workers = "PYTEST_XDIST_AUTO_NUM_WORKERS: ${{ matrix.os == 'windows-latest' && '8' || '' }}"
+    assert workers in tests
     assert "matrix.part == 1" not in _step("test", "No state written into the repository")
 
 
