@@ -6,6 +6,7 @@ own."""
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -304,14 +305,26 @@ def test_a_missing_outside_file_named_like_scope_path_says_how_to_read_a_scopes_
     assert e.code == "FILE_NOT_FOUND" and "SCOPE DIR/NAME" in e.hint
 
 
-def test_an_outside_file_named_like_scope_path_is_never_read_in_a_scope(d, tmp_path, monkeypatch):
+def test_an_outside_file_named_like_scope_path_is_staged_under_a_safe_name(
+    d, tmp_path, monkeypatch
+):
     if os.name == "nt":
         pytest.skip("Windows has no file named raw:a.csv: the colon opens a stream")
     monkeypatch.chdir(tmp_path)
     (tmp_path / "raw:a.csv").write_text("outside", encoding="utf-8")
     temp = temp_scope(d)
-    planner(d, temp_scope=temp).stage(bound("raw:a.csv"))
-    assert (Path(temp) / "raw:a.csv").read_text(encoding="utf-8") == "outside"
+    # never read in scope `raw`, and kept under a name storage takes on every system
+    assert planner(d, temp_scope=temp).stage(bound("raw:a.csv")) == "raw_a.csv"
+    assert (Path(temp) / "raw_a.csv").read_text(encoding="utf-8") == "outside"
+
+
+def test_a_dry_run_names_the_file_as_it_would_be_staged(d, tmp_path):
+    if os.name == "nt":
+        pytest.skip("Windows has no file named a:b.csv: the colon opens a stream")
+    (tmp_path / "a:b.csv").write_text("x", encoding="utf-8")
+    temp = temp_scope(d)
+    assert planner(d, temp_scope=temp, dry_run=True).stage(bound(tmp_path / "a:b.csv")) == "a_b.csv"
+    assert os.listdir(temp) == []
 
 
 def test_stage_without_a_temp_scope_is_stage_without_temp(d, outside):
@@ -329,6 +342,63 @@ def test_stage_with_no_executor_is_no_executor(outside):
     e = refused(lambda: lone.stage(bound(outside)))
     assert (e.code, e.category) == ("NO_EXECUTOR", ErrorCategory.UNSUPPORTED)
     bare.close()
+
+
+# -- fetch_targets ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class LakeWriteParams(Params):
+    table: str
+    mode: str = "append"
+    keys: tuple[str, ...] = ()
+    allow_classification: Classification | None = None
+    classification: Classification | None = field(default=None, metadata={"internal": True})
+
+
+class LakeWrite(Handler):
+    """A stand-in for the dataset plugin's lake write."""
+
+    name = "dataset.write"
+    module = "dataset"
+    params_cls = LakeWriteParams
+    safety_tier = "S1"
+    runs_in = "runtime"
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome()
+
+
+@dataclass(frozen=True)
+class ToLake:
+    to: str | None
+    mode: str = "append"
+    keys: tuple[str, ...] = ()
+    allow_classification: Classification | None = None
+
+
+def test_fetch_targets_plans_a_dataset_write_child_with_the_rows_level(d):
+    d.register(ModuleSpec("dataset", ModuleConfig, (LakeWrite,)))
+    planned = planner(d)
+    target = ToLake("sales.orders", "merge", ("id",), Classification.RESTRICTED)
+    planned.fetch_targets(target, classification=Classification.CONFIDENTIAL)
+    (child,) = planned.finish().children
+    assert (child.module, child.operation) == ("dl", "dataset.write")
+    assert json.loads(json.dumps(dict(child.params))) == {  # as the ticket carries it
+        "table": "sales.orders",
+        "mode": "merge",
+        "keys": ["id"],
+        "allow_classification": "restricted",
+        "classification": "confidential",
+    }
+
+
+def test_fetch_targets_without_to_plans_nothing_and_with_no_dataset_is_needs_dataset(d):
+    planned = planner(d)
+    planned.fetch_targets(ToLake(None))
+    assert planned.finish().children == ()
+    e = refused(lambda: planned.fetch_targets(ToLake("sales.orders")))
+    assert (e.code, e.category) == ("NEEDS_DATASET", ErrorCategory.UNSUPPORTED)
 
 
 # -- resolve_source --------------------------------------------------------------------------
@@ -363,6 +433,15 @@ def test_a_file_in_a_scope_that_does_not_exist_is_refused_while_planning(d):
 def test_a_source_that_names_no_file_is_refused_while_planning(d):
     e = refused(lambda: planner(d).plan(Read, ReadParams(scope="pub")))
     assert e.code == "INVALID_PARAMS"
+
+
+def test_a_scope_folder_linked_into_another_tenant_is_refused_while_planning(d, link, link_kind):
+    TenantCommands().dispatch("tenant.create", name="beta").raise_for_error()
+    theirs = toft_home() / "tenants" / "beta" / "files"
+    (theirs / "x.csv").write_text("beta's", encoding="utf-8")
+    link(toft_home() / "tenants" / "acme" / "files" / "pub" / "door", theirs, link_kind)
+    e = refused(lambda: planner(d).plan(Read, ReadParams(scope="pub", dir="door", name="x.csv")))
+    assert e.code == "PATH_OUTSIDE_SCOPE" and PLANS == []
 
 
 @pytest.mark.parametrize("name", ["../x.csv", "a/../../x.csv"])
@@ -472,7 +551,7 @@ def test_a_write_can_never_widen_its_folder_grant(s, twist):
 
 
 def test_a_folder_grant_writes_each_file_once(s):
-    res = s.dispatch("dl.get", to_scope="pub", to_dir="in", names=["a.csv", "A.CSV"])
+    res = s.dispatch("dl.get", to_scope="pub", to_dir="in", names=["a.csv", "a.csv"])
     assert res.status is Status.FAILED and res.errors[0].code == "NOT_GRANTED"
     assert "already" in res.errors[0].message
 

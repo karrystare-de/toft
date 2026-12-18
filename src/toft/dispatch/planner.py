@@ -465,12 +465,13 @@ class Planner:
 
     def stage(self, path: OutsidePath) -> str:
         """Copy the outside file `path` into the call's temp scope now (`storage.copy_in`, as
-        the executor's module, which made the scope), so the job reads it there. Returns its
-        path in the temp scope. The Dispatcher checked `path` when it bound it (TOFT_HOME,
-        another tenant, links, hard links), and copy_in checks it again. OUTSIDE_NOT_A_FILE
-        for a folder and FILE_NOT_FOUND for no file, even in a dry run or explain, which copy
-        nothing; STAGE_WITHOUT_TEMP for a call with no temp scope and NO_EXECUTOR with no
-        executor."""
+        the executor's module, which made the scope), so the job reads it there, under its
+        name made safe (`files.safe_name`: storage keeps Windows' name rule on every system).
+        Returns its path in the temp scope. The Dispatcher checked `path` when it bound it
+        (TOFT_HOME, another tenant, links, hard links), and copy_in checks it again.
+        OUTSIDE_NOT_A_FILE for a folder and FILE_NOT_FOUND for no file, even in a dry run or
+        explain, which copy nothing; STAGE_WITHOUT_TEMP for a call with no temp scope and
+        NO_EXECUTOR with no executor."""
         if path.is_dir():
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
@@ -481,8 +482,9 @@ class Planner:
             )
         if not path.is_file():
             raise _outside_not_found(path.given)
+        name = files.safe_name(path.name)
         if self.dry_run:
-            return path.name
+            return name
         if not self.temp_scope:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
@@ -505,7 +507,8 @@ class Planner:
         # scope: copy_in takes that form, and `outside` never does
         source = os.path.abspath(os.path.expanduser(path.given))
         scope = files.temp_scope_name(self.temp_scope)
-        done = self._contexts(holder).dispatch("storage.copy_in", scope=scope, source=source)
+        context = self._contexts(holder)
+        done = context.dispatch("storage.copy_in", scope=scope, source=source, path=name)
         return str(done.report["path"])
 
     def download_targets(self, params: files.FileTarget, *, classification: Classification) -> str:

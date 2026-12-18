@@ -827,8 +827,8 @@ keeps the last segment and replaces what Windows forbids with `_` (`../../etc/pa
   and the scope's own rules refuse the call before any runtime starts. It returns storage's
   answer, or `None` for an `outside` file.
 - `planner.stage(path)` copies an `outside` file into the call's temp scope now
-  (`storage.copy_in`, as the executor's module) and returns its path there, where the job
-  finds it. The Dispatcher already checked the path when it bound it
+  (`storage.copy_in`, as the executor's module) under its name made safe (`safe_name`),
+  and returns its path there, where the job finds it. The Dispatcher already checked the path when it bound it
   (`INSIDE_TOFT_HOME`, `OTHER_TENANT_PATH`, a link that leads out, `HARD_LINKED_FILE`) and
   copy_in checks it again. A folder is `OUTSIDE_NOT_A_FILE` and no file `FILE_NOT_FOUND`; a
   dry run or explain copies nothing. A fetch source stages in `stage_source`.

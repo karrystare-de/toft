@@ -7,8 +7,9 @@ format option blocks are frozen configs passed per call (`csv={...}`). Names fro
 made safe with `safe_name`, and `to_dir` / `to_name` may use `{date}`-style placeholders
 (`fill_dir_template`, `fill_name_template`).
 
-The planner's file helpers (`Planner.resolve_source`, `download_targets`, `stage` and
-`fetch_targets`) are written here and reached through the Planner. `download_report` builds
+The planner's file helpers (`Planner.resolve_source`, `stage`, `download_targets` and
+`fetch_targets`) use what is here: `check_folder`, the templates and `lake_write_params`.
+`download_report` builds
 the `files` rows main adds to a call's report when it applies `storage.write_file` effects
 (`apply_result`). Paths inside a scope are text with `/` between names, on every system:
 storage resolves each one to a `ScopedPath`.
