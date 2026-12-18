@@ -45,3 +45,10 @@ the CLI's `fetch-many` paging and the echo plugin's row source (`echo.rows`) at 
   `_repr_html_`.
 - [x] The README and help text describe the three verbs and the cursor (one thread per cursor),
   and the plan's ticket status is updated.
+
+## Comments
+
+- 2026-12-18, from ticket 22: main's end of a cursor on the worker's channel is already built
+  and tested in `toft.dispatch.channel`: `WorkerChannel.request(BatchRequest)` sends a
+  next-batch or close request, `receive()` gives each `BatchMessage` and then the result, and a
+  request after the cursor's last batch is `CURSOR_DONE`. Reuse it rather than writing another.

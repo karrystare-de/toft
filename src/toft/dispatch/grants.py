@@ -32,6 +32,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.paths import same_name_key
 from toft.core.scoped_paths import relative_parts
+from toft.dispatch.handler import Planned
 from toft.dispatch.planner import FOLDER_WRITE, call_of
 
 GrantKind = Literal["child", "answer", "deferred"]
@@ -100,6 +101,11 @@ class CallRules(Protocol):
         """The one top-level call allowed, when only one is."""
         ...
 
+    @property
+    def planned(self) -> Planned | None:
+        """How main planned the call every request here belongs to; None in main."""
+        ...
+
     def take_ticket_call(self, operation: str, runs_in: str) -> None: ...
 
     def allow(self, runs_in: str, caller: str, operation: str, params: Params | None) -> None:
@@ -117,6 +123,7 @@ class _InMain:
 
     in_runtime = False
     ticket_call: TicketCall | None = None
+    planned: Planned | None = None
 
     def take_ticket_call(self, operation: str, runs_in: str) -> None:
         pass  # main has no ticket: never asked, since ticket_call is None
@@ -143,6 +150,7 @@ class Grants:
     run_id: str
     temp: str  # the call's temp scope; a folder grant may write files staged there
     caller: str | None = None  # who called the operation in main: the top-level call's caller
+    planned: Planned | None = None  # the ticket's run id and planned_at: every request's
     children: Mapping[str, Call] = field(default_factory=dict)
     answers: Mapping[str, Answer] = field(default_factory=dict)
     deferred: tuple[DeferredGrant, ...] = ()  # in plan order: exact and `path_under` grants
@@ -164,6 +172,7 @@ class Grants:
             run_id=ticket.run_id,
             temp=ticket.temp,
             caller=ticket.caller,
+            planned=Planned(ticket.run_id, ticket.planned_at),
             children={c.key(): c for c in ticket.children},
             answers={a.call.key(): a for a in ticket.answers},
             deferred=tuple(ticket.deferred),

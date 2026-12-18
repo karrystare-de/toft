@@ -19,11 +19,16 @@ the source and returns the final envelope. Either way the runtime's Dispatcher s
 only as long as the call or the cursor does. A source that fails in a later batch, or asks
 there for a call the ticket did not grant, ends the cursor FAILED; the effects deferred
 until then still go back.
+
+No secret the call met leaves in its envelope: every text the job made in it, keys and
+issue codes included (the outcome, the child runs, the effects' params), is scrubbed of
+them, and of what looks like one, before it is returned (`_scrubbed`).
 """
 
 from __future__ import annotations
 
 import dataclasses
+import re
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -41,8 +46,9 @@ from toft.contracts import (
 )
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.redact import Scrubber
 from toft.core.tenant import TenantContext
-from toft.dispatch.dispatcher import Dispatcher, RunStart, _unexpected, failed_result
+from toft.dispatch.dispatcher import Dispatcher, RunStart, failed_result, unexpected_error
 from toft.dispatch.fetch import SourceCursor
 from toft.dispatch.grants import Grants, not_granted
 from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request
@@ -142,6 +148,58 @@ def _texts(value: Any) -> list[str]:
     return []
 
 
+# what toft itself writes in a result or a run record, from the ticket or its own clock
+_RESULT_FIELDS = frozenset({"schema_version", "run_id", "operation", "status"})
+_RUN_FIELDS = ("params", "reason")  # a run record's texts the job made, with its result
+_MARK = re.compile(r"<[^<>]*>")  # what a scrubbed text holds in place of a secret
+
+
+def _scrubbed(envelope: RuntimeResult, scrub: Callable[[str], str]) -> RuntimeResult:
+    """`envelope` with every text the job made scrubbed (`scrub`), keys included: its
+    outcome, its child runs' params and results, its effects' params. A scrubbed effect no
+    longer matches its grant, so main refuses it rather than receive the secret."""
+    data = envelope.to_dict()
+    data["outcome"] = _scrubbed_result(data["outcome"], scrub)
+    data["child_runs"] = [_scrubbed_run(run, scrub) for run in data["child_runs"]]
+    for effect in data["effects"]:
+        effect["params"] = _scrubbed_json(effect["params"], scrub)
+    return RuntimeResult.from_dict(data)
+
+
+def _scrubbed_run(run: dict[str, Any], scrub: Callable[[str], str]) -> dict[str, Any]:
+    out = {k: _scrubbed_json(v, scrub) if k in _RUN_FIELDS else v for k, v in run.items()}
+    if run.get("result") is not None:
+        out["result"] = _scrubbed_result(run["result"], scrub)
+    return out
+
+
+def _scrubbed_result(result: dict[str, Any], scrub: Callable[[str], str]) -> dict[str, Any]:
+    """An `ExecutionResult` as JSON, scrubbed but for what toft wrote. An issue's code stays
+    a code: what replaced a secret in it is `REDACTED`."""
+    out = {k: v if k in _RESULT_FIELDS else _scrubbed_json(v, scrub) for k, v in result.items()}
+    for key in ("warnings", "errors"):
+        for issue in out.get(key) or ():
+            if isinstance(issue, dict) and isinstance(issue.get("code"), str):
+                issue["code"] = _code(issue["code"])
+    return out
+
+
+def _code(scrubbed: str) -> str:
+    """An issue's code once scrubbed, still a code (main raises an error by it)."""
+    return _MARK.sub("REDACTED", scrubbed)
+
+
+def _scrubbed_json(value: Any, scrub: Callable[[str], str]) -> Any:
+    """`value`, JSON values, with every text scrubbed, the keys of a mapping included."""
+    if isinstance(value, str):
+        return scrub(value)
+    if isinstance(value, Mapping):
+        return {scrub(k): _scrubbed_json(v, scrub) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_scrubbed_json(v, scrub) for v in value]
+    return value
+
+
 def _stamp(moment: datetime | None) -> str:
     """`moment` (now when None) as a record carries it."""
     return (moment or datetime.now(UTC)).isoformat()
@@ -159,6 +217,7 @@ class TicketRun:
         self._grants = Grants.from_ticket(ticket)
         self._store = BufferedRunStore()
         self._effects: list[Effect] = []
+        self._secrets: frozenset[str] = frozenset()  # what the call met, once it ran
         self._used = False
         # a cursor's state between batches: the open Dispatcher, the opening call's result,
         # its source, a failure while reading it, and the final envelope once closed
@@ -186,6 +245,7 @@ class TicketRun:
         try:
             res = self._run(dispatcher, cursor=False)
         finally:
+            self._secrets = dispatcher.ticket_secrets()
             problems = dispatcher.close()
         self.value = res.value
         return self._envelope(res, problems)
@@ -216,7 +276,7 @@ class TicketRun:
         except HandlerError as exc:  # the source failed: the cursor is done, the call FAILED
             self._failure = Issue.from_error(exc)
         except Exception as exc:  # a bug in the module: its type only
-            self._failure = _unexpected(self.ticket.run_id, self.ticket.operation, exc)
+            self._failure = unexpected_error(self.ticket.run_id, self.ticket.operation, exc)
         if self._failure is not None:
             self.value = cursor.empty()
             return BatchMessage(0, None, True)
@@ -240,6 +300,7 @@ class TicketRun:
         try:
             outcome = self._closed(opened, dispatcher)
         finally:
+            self._secrets = dispatcher.ticket_secrets()  # the envelope is scrubbed of them
             problems = dispatcher.close()
         self.value = None
         self._final = self._envelope(outcome, problems)
@@ -247,7 +308,7 @@ class TicketRun:
 
     def _closed(self, opened: ExecutionResult, dispatcher: Dispatcher) -> ExecutionResult:
         """The cursor's final result: its source closed, its report and metrics added to the
-        opening call's, a failure while reading or closing it kept, its secrets scrubbed."""
+        opening call's, a failure while reading or closing it kept."""
         report, metrics = dict(opened.report), dict(opened.metrics)
         warnings = list(opened.warnings)
         try:
@@ -260,7 +321,7 @@ class TicketRun:
         except HandlerError as exc:  # its report failed: still send the effects back
             self._failure = self._failure or Issue.from_error(exc)
         except Exception as exc:  # a bug in the module: its type only
-            self._failure = self._failure or _unexpected(
+            self._failure = self._failure or unexpected_error(
                 self.ticket.run_id, self.ticket.operation, exc
             )
         failure = self._failure
@@ -273,7 +334,7 @@ class TicketRun:
             errors=(*opened.errors, *((failure,) if failure else ())),
             value=None,
         )
-        return dispatcher.served_cursor(self.ticket.run_id, outcome)
+        return outcome
 
     def _open(self) -> BatchMessage:
         self._use()
@@ -301,6 +362,16 @@ class TicketRun:
             )
         self._used = True
 
+    def escaped(self, exc: BaseException) -> RuntimeResult:
+        """The envelope of a call that `exc` ended after `result()` raised it: a
+        BaseException that is not an Exception (a plugin's KeyboardInterrupt, or its own),
+        which no handler catches. It fails with UNEXPECTED_ERROR, naming its type only, and
+        keeps the effects the runtime already accepted and its child runs, which main applies
+        and records as usual. The worker uses it; in main, Ctrl-C stays Ctrl-C."""
+        t = self.ticket
+        issue = unexpected_error(t.run_id, t.operation, exc)
+        return self._envelope(ExecutionResult.failed(t.run_id, t.operation, issue), ())
+
     def _envelope(self, res: ExecutionResult, problems: Sequence[Issue]) -> RuntimeResult:
         """The result main gets. An outcome JSON cannot carry (a date or a Decimal in the
         report) fails the call with NOT_JSON, but the effects the runtime already accepted
@@ -325,12 +396,13 @@ class TicketRun:
                 errors=(*res.errors, Issue.from_error(exc)),
                 value=None,
             )
-        return RuntimeResult(
+        envelope = RuntimeResult(
             ticket_id=self.ticket.ticket_id,
             outcome=outcome,
             child_runs=self._store.records(),
             effects=tuple(self._effects),
         )
+        return _scrubbed(envelope, Scrubber(self._secrets).scrub)
 
     # -- the runtime's Dispatcher ------------------------------------------------------
 
