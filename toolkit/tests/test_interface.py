@@ -1,0 +1,151 @@
+"""The kit interface: a converted kit's Config, Params and process, the contract that checks
+their shape, and the harness that loads them without running the kit."""
+
+from __future__ import annotations
+
+import ast
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from kit_contract import interface_problems
+from tool_harness import UTILS_DIR, load_interface
+
+SAMPLE = '''\
+"""Sample: a kit with the importable interface."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ERRORS = (("MISSING_INPUT", 2, "No file given.", "Name the file, or set SAMPLE_FILE."),)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Config:
+    fallback: str = "cp1252"
+    password: str = field(default="", metadata={"secret": True})
+
+
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    file: Path = field(metadata={"file": "input", "positional": True, "env": True})
+    out: Path | None = field(default=None, metadata={"file": "output_dir"})
+    force: bool = False
+
+
+def process(config: Config, params: Params) -> dict:
+    return {"file": str(params.file)}
+
+
+def main() -> int:
+    print("main ran")
+    return 0
+
+
+if __name__ == "__main__":
+    main()
+'''
+SAMPLE_ENV = "# Fallback encoding.\nSAMPLE_FALLBACK=\n# Password.\nSAMPLE_PASSWORD=\nSAMPLE_FILE=\n"
+
+
+def _sample(tmp_path: Path, old: str = "", new: str = "", env: str = SAMPLE_ENV) -> Path:
+    folder = tmp_path / "sample"
+    folder.mkdir()
+    assert old in SAMPLE
+    script = folder / "sample.py"
+    script.write_text(SAMPLE.replace(old, new, 1), encoding="utf-8", newline="\n")
+    (folder / ".env").write_text(env, encoding="utf-8", newline="\n")
+    return script
+
+
+def test_a_well_formed_interface_keeps_the_contract(tmp_path):
+    script = _sample(tmp_path)
+    assert interface_problems(script, script.with_name(".env")) == []
+
+
+BREAKS = [
+    # (old text, new text, the problem it must give)
+    ("@dataclass(frozen=True, kw_only=True)\nclass Config",
+     "@dataclass(kw_only=True)\nclass Config", "Config must be a frozen, kw_only dataclass"),
+    ("@dataclass(frozen=True, kw_only=True)\nclass Params",
+     "@dataclass(frozen=True)\nclass Params", "Params must be a frozen, kw_only dataclass"),
+    ("@dataclass(frozen=True, kw_only=True)\nclass Config", "class Config",
+     "Config must be a frozen, kw_only dataclass"),
+    ("class Params:", "class Parameters:", "Params must be a frozen, kw_only dataclass"),
+    ('"file": "input"', '"file": "inptu"', "file marker 'inptu'"),
+    ('"file": "output_dir"', '"file": "folder"', "file marker 'folder'"),
+    ('fallback: str = "cp1252"', 'fallback: Path = field(default=Path("x"), metadata={"file": '
+     '"input"})', "Config field fallback is marked file"),
+    ('fallback: str = "cp1252"', 'fallback: str = "cp1252"\n    retries: int = 3',
+     "Config field retries reads SAMPLE_RETRIES, which .env does not have"),
+    ('"positional": True, "env": True', '"positional": True',
+     ".env has SAMPLE_FILE, which no Config field or Params field marked env reads"),
+    ('(("MISSING_INPUT", 2, "No file given.", "Name the file, or set SAMPLE_FILE."),)', "()",
+     "Params field file is required, so ERRORS lists MISSING_INPUT"),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("old", "new", "problem"), BREAKS, ids=[b[2] for b in BREAKS])
+def test_each_break_of_the_interface_is_refused(tmp_path, old, new, problem):
+    script = _sample(tmp_path, old, new)
+    found = interface_problems(script, script.with_name(".env"))
+    assert any(problem in p for p in found), found
+
+
+def test_a_kit_without_process_has_no_interface_to_check(tmp_path):
+    script = _sample(tmp_path, "def process(", "def work(")
+    assert interface_problems(script, script.with_name(".env")) == []
+
+
+def test_load_interface_returns_config_params_and_process_without_running_the_kit(tmp_path, capsys):
+    config, params, process = load_interface(_sample(tmp_path))
+    assert (config.__name__, params.__name__) == ("Config", "Params")
+    assert process(config(), params(file=Path("a.csv"))) == {"file": "a.csv"}
+    assert capsys.readouterr().out == ""  # main never ran
+
+
+def test_load_interface_refuses_a_kit_that_is_not_converted(tmp_path):
+    with pytest.raises(LookupError, match="process"):
+        load_interface(_sample(tmp_path, "def process(", "def work("))
+
+
+def _converted() -> list[str]:
+    """Every utility whose script defines process."""
+    found = []
+    for script in sorted(UTILS_DIR.glob("*/*.py")):
+        tree = ast.parse(script.read_text(encoding="utf-8"))
+        if script.stem == script.parent.name and any(
+            isinstance(node, ast.FunctionDef) and node.name == "process" for node in tree.body
+        ):
+            found.append(script.stem)
+    return found
+
+
+# Imports the script by path, then lists the modules it brought that Python does not ship.
+IMPORT_ONLY = """
+import importlib.util, json, sys
+before = set(sys.modules)
+spec = importlib.util.spec_from_file_location("kit_under_test", sys.argv[1])
+module = sys.modules[spec.name] = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+own = set(sys.stdlib_module_names)
+print(json.dumps(sorted(m for m in set(sys.modules) - before
+                        if m.split(".")[0] not in own and m != spec.name)))
+"""
+
+
+@pytest.mark.parametrize("name", _converted())
+def test_importing_a_converted_kit_loads_none_of_its_dependencies(name):
+    """Its drivers come through need() when process uses them: importing the script, as
+    toft does to read its Config and Params, stays cheap."""
+    script = UTILS_DIR / name / f"{name}.py"
+    done = subprocess.run(
+        [sys.executable, "-c", IMPORT_ONLY, str(script)],
+        capture_output=True, text=True, encoding="utf-8", timeout=60, check=True,
+    )  # fmt: skip
+    assert json.loads(done.stdout) == []

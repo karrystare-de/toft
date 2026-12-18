@@ -20,6 +20,7 @@ from __future__ import annotations
 # `uv run python toolkit/template/sync_common.py` to copy it into each script.
 import argparse
 import contextlib
+import dataclasses
 import importlib
 import json
 import math
@@ -31,6 +32,7 @@ import tempfile
 import threading
 import time
 import tomllib
+import typing
 from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -76,19 +78,32 @@ Rule = tuple[str, str, int, str, str]
 
 
 class UtilError(Exception):
-    """A failure with a code, an exit code and a hint. Never contains a secret."""
+    """A failure with a code, an exit code and a hint. Never contains a secret. A failure
+    found after the work had findings (broken rows, lines rejected) carries them in
+    ``result``, so the report still shows them."""
 
-    def __init__(self, code: str, exit_code: int, message: str, hint: str = "") -> None:
+    def __init__(
+        self,
+        code: str,
+        exit_code: int,
+        message: str,
+        hint: str = "",
+        *,
+        result: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.exit_code = exit_code
         self.message = message
         self.hint = hint
+        self.result = result
 
 
-def bad_input(code: str, message: str, hint: str = "") -> UtilError:
+def bad_input(
+    code: str, message: str, hint: str = "", *, result: dict[str, Any] | None = None
+) -> UtilError:
     """Invalid settings or input: exit 2."""
-    return UtilError(code, EXIT_INPUT, message, hint)
+    return UtilError(code, EXIT_INPUT, message, hint, result=result)
 
 
 def _unquote(raw: str) -> str:
@@ -802,6 +817,228 @@ def run(
     return exit_code
 
 
+# The importable interface. A converted utility defines Config (what .env holds), Params (what
+# the command line takes) and process(config, params), which only does the work and returns
+# the report's findings, with "warnings" among them when there are any. run_standalone is the
+# script around it. Field metadata: "secret" (Config), "file" (Params: one of FILE_MARKERS),
+# and for the command line "help", "positional", "flags" and "env" (when it is not given, a
+# Params field takes its .env setting).
+FILE_MARKERS = ("input", "output", "output_dir")
+
+
+def setting_key(name: str) -> str:
+    """The .env key of a Config field, or of a Params field marked env: <PREFIX>_<FIELD>."""
+    return f"{SCRIPT_NAME.upper()}_{name.upper()}"
+
+
+def _optional(kind: Any) -> Any:
+    """``X`` for ``X | None``, else ``kind`` itself."""
+    args = typing.get_args(kind)
+    if type(None) in args and typing.get_origin(kind) is not typing.Literal:
+        return next(arg for arg in args if arg is not type(None))
+    return kind
+
+
+def _item_type(kind: Any) -> Any:
+    """What one value of a field holds: ``X`` for ``tuple[X, ...]``."""
+    return typing.get_args(kind)[0] if typing.get_origin(kind) is tuple else kind
+
+
+def _setting(raw: str, kind: Any, key: str) -> Any:
+    """A setting's text as a field of ``kind`` holds it; one it cannot be names ``key``. A
+    path is relative to the script's folder, like every path in .env."""
+    if typing.get_origin(kind) is tuple:
+        return tuple(_setting(part.strip(), _item_type(kind), key) for part in raw.split(",")
+                     if part.strip())  # fmt: skip
+    if typing.get_origin(kind) is typing.Literal:
+        choices = [str(choice) for choice in typing.get_args(kind)]
+        if raw not in choices:
+            raise bad_input("BAD_SETTING", f"{key} must be one of: {', '.join(choices)}.")
+        return raw
+    if kind is bool:
+        if raw.lower() in _TRUE + _FALSE:
+            return raw.lower() in _TRUE
+        raise bad_input("BAD_SETTING", f"{key} must be 1 or 0 (or true/false, yes/no, on/off).")
+    if kind is int:
+        if not re.fullmatch(r"-?[0-9]+", raw):
+            raise bad_input("BAD_SETTING", f"{key} must be a whole number.")
+        return int(raw)
+    if kind is float:
+        try:
+            value = float(raw)
+        except ValueError:
+            value = math.nan
+        if not math.isfinite(value):
+            raise bad_input("BAD_SETTING", f"{key} must be a number.")
+        return value
+    return local_path(raw) if kind is Path else raw
+
+
+def _required(item: dataclasses.Field[Any]) -> bool:
+    return item.default is dataclasses.MISSING and item.default_factory is dataclasses.MISSING
+
+
+def config_from_env(config_cls: type, env: Env) -> Any:
+    """``config_cls`` from the settings: each field reads <PREFIX>_<FIELD>, a secret one is
+    scrubbed from every message, and an empty one keeps its default."""
+    hints = typing.get_type_hints(config_cls)
+    values: dict[str, Any] = {}
+    for item in dataclasses.fields(config_cls):
+        key = setting_key(item.name)
+        if item.metadata.get("secret"):
+            raw = env.secret(key)
+            if raw:
+                values[item.name] = raw
+        elif raw := env.text(key):
+            values[item.name] = _setting(raw, _optional(hints[item.name]), key)
+        if item.name not in values and _required(item):
+            env.require(key)
+    return config_cls(**values)
+
+
+def _flags(item: dataclasses.Field[Any]) -> tuple[str, ...]:
+    return tuple(item.metadata.get("flags") or (f"--{item.name.replace('_', '-')}",))
+
+
+def _command_path(text: str) -> Path:
+    return Path(text).expanduser()
+
+
+def interface_arguments(params_cls: type) -> Callable[[argparse.ArgumentParser], None]:
+    """The command line of ``params_cls``: a field marked positional is an argument (``*``
+    for a tuple, else optional, so a missing one is reported, not refused by argparse), a
+    bool is a switch, a tuple an option to repeat, and a Literal takes only its values."""
+
+    def add(parser: argparse.ArgumentParser) -> None:
+        hints = typing.get_type_hints(params_cls)
+        for item in dataclasses.fields(params_cls):
+            kind = _optional(hints[item.name])
+            one = _item_type(kind)
+            options: dict[str, Any] = {"help": item.metadata.get("help"), "default": None}
+            if typing.get_origin(one) is typing.Literal:
+                options["choices"] = typing.get_args(one)
+            elif one in (int, float):
+                options["type"] = one
+            elif one is Path:
+                options["type"] = _command_path
+            many = typing.get_origin(kind) is tuple
+            if item.metadata.get("positional"):
+                parser.add_argument(item.name, nargs="*" if many else "?", **options)
+            elif kind is bool:
+                parser.add_argument(*_flags(item), dest=item.name, action="store_true",
+                                    default=None, help=options["help"])  # fmt: skip
+            else:
+                metavar = _flags(item)[-1].lstrip("-").replace("-", "_").upper()
+                if "choices" in options:
+                    metavar = None
+                parser.add_argument(*_flags(item), dest=item.name, metavar=metavar,
+                                    action="append" if many else "store", **options)  # fmt: skip
+
+    return add
+
+
+def params_from(params_cls: type, args: argparse.Namespace, env: Env) -> Any:
+    """``params_cls`` from the command line; a field it leaves out takes its .env setting
+    when marked env, else its default. A required field that neither gives is MISSING_INPUT,
+    naming how to give it."""
+    hints = typing.get_type_hints(params_cls)
+    values: dict[str, Any] = {}
+    missing: list[dataclasses.Field[Any]] = []
+    for item in dataclasses.fields(params_cls):
+        kind = _optional(hints[item.name])
+        value = getattr(args, item.name, None)
+        if value is None or value == []:
+            key = setting_key(item.name)
+            raw = env.text(key) if item.metadata.get("env") else ""
+            value = _setting(raw, kind, key) if raw else None
+        elif isinstance(value, list):
+            value = tuple(value)
+        if value is not None:
+            values[item.name] = value
+        elif _required(item):
+            missing.append(item)
+    if missing:
+        raise _missing_input(missing)
+    return params_cls(**values)
+
+
+def _and(names: Sequence[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def _missing_input(missing: Sequence[dataclasses.Field[Any]]) -> UtilError:
+    shown = [f"<{f.name}>" if f.metadata.get("positional") else _flags(f)[-1] for f in missing]
+    keys = [setting_key(f.name) for f in missing if f.metadata.get("env")]
+    where = f", or set {_and(keys)} in .env" if keys else " on the command line"
+    return bad_input(
+        "MISSING_INPUT", f"Missing input: {_and(shown)}.", f"Give {_and(shown)}{where}."
+    )
+
+
+def result_lines(result: Mapping[str, Any]) -> list[str]:
+    """The findings as lines, for a utility with no render of its own."""
+    return [f"{key}: {value}" for key, value in result.items()]
+
+
+def _report_findings(
+    report: Report,
+    params: Any,
+    found: Mapping[str, Any],
+    render: Callable[[Any, dict[str, Any]], list[str]] | None,
+) -> None:
+    result = dict(found)
+    for warning in result.pop("warnings", None) or ():
+        report.warn(str(warning))
+    report.result.update(result)
+    for line in render(params, result) if render else result_lines(result):
+        report.say(line)
+
+
+def run_standalone(
+    config_cls: type,
+    params_cls: type,
+    process: Callable[[Any, Any], dict[str, Any]],
+    argv: Sequence[str] | None = None,
+    environ: MutableMapping[str, str] | None = None,
+    *,
+    description: str = "",
+    shape: str = "oneshot",
+    prepare: Callable[[Any, Any, Report], tuple[Any, Any]] | None = None,
+    render: Callable[[Any, dict[str, Any]], list[str]] | None = None,
+    self_check: Callable[[Report], None] | None = None,
+) -> int:
+    """A converted utility's script: .env to ``config_cls``, the command line to
+    ``params_cls`` (local paths as given), ``prepare`` for what only a person at a terminal
+    gives (a path beside the input, a prompt, stdin), then ``process``, then the report
+    printed (``render`` makes its lines) and the exit code, as ``run`` does."""
+
+    def call_process(ctx: Ctx) -> None:
+        config = config_from_env(config_cls, ctx.env)
+        params = params_from(params_cls, ctx.args, ctx.env)
+        if prepare is not None:
+            config, params = prepare(config, params, ctx.report)
+        for item in dataclasses.fields(config_cls):
+            if item.metadata.get("secret"):
+                ctx.report.add_secret(getattr(config, item.name))
+        try:
+            found = process(config, params)
+        except UtilError as exc:
+            if exc.result is not None:
+                _report_findings(ctx.report, params, exc.result, render)
+            raise
+        _report_findings(ctx.report, params, found, render)
+
+    return run(
+        description,
+        call_process,
+        argv=argv,
+        environ=environ,
+        shape=shape,
+        add_arguments=interface_arguments(params_cls),
+        self_check=self_check,
+    )
+
+
 # --- kit util: end ---
 
 import codecs  # noqa: E402
@@ -933,27 +1170,57 @@ def write_rows(target: Path, rows: list[list[str]], delimiter: str, encoding: st
         csv.writer(f, delimiter=delimiter, lineterminator="\n").writerows(rows)
 
 
-def work(ctx: Ctx) -> None:
-    env, args, report = ctx.env, ctx.args, ctx.report
-    name = args.file or env.text("CSVDOCTOR_FILE")
-    if not name:
-        raise bad_input("MISSING_INPUT", "Name a CSV file.", "uv run csvdoctor.py <file>")
-    forced = args.encoding or env.get("CSVDOCTOR_ENCODING")
-    fallback = env.text("CSVDOCTOR_FALLBACK", "cp1252")
-    path = Path(name).expanduser()
+@dataclass(frozen=True, kw_only=True)
+class Config:
+    """The settings, from .env: CSVDOCTOR_FALLBACK and CSVDOCTOR_SHOW."""
+
+    fallback: str = "cp1252"
+    show: int = 20
+
+
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    """What one run checks, and whether and where it writes the repaired copy."""
+
+    file: Path = field(
+        metadata={"file": "input", "positional": True, "env": True,
+                  "help": "the CSV file (CSVDOCTOR_FILE)"}
+    )  # fmt: skip
+    encoding: str | None = field(
+        default=None, metadata={"env": True, "help": "read with this codec instead of detecting it"}
+    )
+    delimiter: str | None = field(
+        default=None, metadata={"env": True, "help": "the delimiter, or 'tab' (default: detect)"}
+    )
+    fix: bool = field(default=False, metadata={"help": "write <name>.fixed.csv and rejects"})
+    out: Path | None = field(
+        default=None,
+        metadata={"file": "output_dir",
+                  "help": "folder for the repaired files (default: next to the file)"},
+    )  # fmt: skip
+    bom: bool = field(default=False, metadata={"help": "write UTF-8 with a BOM (for Excel)"})
+    force: bool = field(default=False, metadata={"help": "replace existing repaired files"})
+
+
+def process(config: Config, params: Params) -> dict[str, Any]:
+    """Diagnose ``params.file``; with ``fix``, write the repaired copy and the rejects into
+    ``params.out``. Problems found without ``fix`` stop with PROBLEMS_FOUND, which carries
+    the findings."""
+    path, forced = params.file, params.encoding
+    if not 0 <= config.show <= 100_000:
+        raise bad_input("BAD_SETTING", "CSVDOCTOR_SHOW must be a whole number from 0 to 100000.")
     if forced:
-        decode(b"", forced, fallback)  # an unknown codec is an input error before the file
+        decode(b"", forced, config.fallback)  # an unknown codec is an input error before the file
     if not path.is_file():
-        raise bad_input("FILE_NOT_FOUND", f"{name} does not exist.")
+        raise bad_input("FILE_NOT_FOUND", f"{path} does not exist.")
     raw = path.read_bytes()
     if not raw:
-        raise bad_input("EMPTY_FILE", f"{name} is empty.")
-    decoded = decode(raw, forced, fallback)
+        raise bad_input("EMPTY_FILE", f"{path} is empty.")
+    decoded = decode(raw, forced, config.fallback)
     nul = decoded.text.count("\x00")
     text = decoded.text.replace("\x00", "")
     endings = line_endings(text)
-    delimiter, quote = sniff(text[:SNIFF_BYTES], args.delimiter or env.get("CSVDOCTOR_DELIMITER"))
-    show_limit = env.integer("CSVDOCTOR_SHOW", 20, 0, 100_000)
+    delimiter, quote = sniff(text[:SNIFF_BYTES], params.delimiter)
 
     wide_csv_fields()
     reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, quotechar=quote)
@@ -975,8 +1242,8 @@ def work(ctx: Ctx) -> None:
             rejects.append([str(start), str(len(row)), delimiter.join(row)])
 
     mixed = sum(1 for n in endings.values() if n) > 1
-    result: dict[str, Any] = {
-        "file": name,
+    found: dict[str, Any] = {
+        "file": str(path),
         "encoding": decoded.encoding,
         "bom": decoded.bom,
         "delimiter": delimiter,
@@ -986,49 +1253,13 @@ def work(ctx: Ctx) -> None:
         "columns": header,
         "rows": len(good) + len(broken),
         "blank_lines": blank,
-        "broken": broken[:show_limit],
+        "broken": broken[: config.show],
         "broken_total": len(broken),
+        "warnings": ([decoded.note] if decoded.note else []) + header_notes,
     }
-    report.result.update(result)
-    if decoded.note:
-        report.warn(decoded.note)
-    for note in header_notes:
-        report.warn(note)
-
-    shown = "tab" if delimiter == "\t" else delimiter
-    report.say(f"{name}: {result['rows']:,} rows, {len(header)} columns")
-    report.say(f"  encoding   {decoded.encoding}{' with BOM' if decoded.bom else ''}")
-    report.say(f"  delimiter  {shown!r}, quote {quote!r}")
-    report.say("  endings    " + ", ".join(f"{k} {v:,}" for k, v in endings.items() if v))
-    if nul:
-        report.say(f"  NUL bytes  {nul:,}")
-    if blank:
-        report.say(f"  blank      {blank:,} lines")
-    for item in broken[:show_limit]:
-        report.say(f"  line {item['line']}: {item['fields']} fields, expected {item['expected']}")
-    if len(broken) > show_limit:
-        report.say(f"  ... and {len(broken) - show_limit:,} more broken rows")
-
     problems = bool(broken or nul or mixed or header_notes)
-    if args.fix:
-        out = Path(args.out).expanduser() if args.out else path.parent
-        if not out.is_dir():
-            raise bad_input("FILE_NOT_FOUND", f"--out {out} is not a folder.")
-        fixed = out / f"{path.stem}.fixed.csv"
-        rejected = out / f"{path.stem}.rejects.csv"
-        for target in (fixed, rejected) if rejects else (fixed,):
-            if target.exists() and not args.force:
-                raise bad_input("EXISTS", f"{target} already exists.", "Add --force to replace it.")
-        encoding = "utf-8-sig" if args.bom else "utf-8"
-        write_rows(fixed, [columns, *good], delimiter, encoding)
-        report.result["fixed"] = str(fixed)
-        report.result["rejected"] = len(rejects)
-        report.say("")
-        report.say(f"wrote {fixed} ({len(good):,} rows, UTF-8{' with BOM' if args.bom else ''})")
-        if rejects:
-            write_rows(rejected, [["line", "fields", "row"], *rejects], ",", "utf-8")
-            report.result["rejects"] = str(rejected)
-            report.say(f"wrote {rejected} ({len(rejects):,} broken rows)")
+    if params.fix:
+        found.update(write_repaired(params, columns, good, rejects, delimiter))
     elif problems:
         raise UtilError(
             "PROBLEMS_FOUND",
@@ -1038,17 +1269,67 @@ def work(ctx: Ctx) -> None:
             + (", bad column names" if header_notes else "")
             + ".",
             "Run again with --fix for a repaired copy.",
+            result=found,
         )
+    return found
 
 
-def add_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("file", nargs="?", help="the CSV file (CSVDOCTOR_FILE)")
-    parser.add_argument("--encoding", help="read with this codec instead of detecting it")
-    parser.add_argument("--delimiter", help="the delimiter, or 'tab' (default: detect)")
-    parser.add_argument("--fix", action="store_true", help="write <name>.fixed.csv and rejects")
-    parser.add_argument("--out", help="folder for the repaired files (default: next to the file)")
-    parser.add_argument("--bom", action="store_true", help="write UTF-8 with a BOM (for Excel)")
-    parser.add_argument("--force", action="store_true", help="replace existing repaired files")
+def write_repaired(
+    params: Params,
+    columns: list[str],
+    good: list[list[str]],
+    rejects: list[list[str]],
+    delimiter: str,
+) -> dict[str, Any]:
+    """<name>.fixed.csv, and <name>.rejects.csv when rows were broken, in ``params.out``."""
+    if params.out is None:
+        raise bad_input("MISSING_INPUT", "A fix needs the folder to write it into.", "Give --out.")
+    if not params.out.is_dir():
+        raise bad_input("FILE_NOT_FOUND", f"--out {params.out} is not a folder.")
+    fixed = params.out / f"{params.file.stem}.fixed.csv"
+    rejected = params.out / f"{params.file.stem}.rejects.csv"
+    for target in (fixed, rejected) if rejects else (fixed,):
+        if target.exists() and not params.force:
+            raise bad_input("EXISTS", f"{target} already exists.", "Add --force to replace it.")
+    write_rows(fixed, [columns, *good], delimiter, "utf-8-sig" if params.bom else "utf-8")
+    written: dict[str, Any] = {"fixed": str(fixed), "rejected": len(rejects)}
+    if rejects:
+        write_rows(rejected, [["line", "fields", "row"], *rejects], ",", "utf-8")
+        written["rejects"] = str(rejected)
+    return written
+
+
+def prepare(config: Config, params: Params, report: Report) -> tuple[Config, Params]:
+    """Run by hand, the repaired files go next to the CSV unless --out says otherwise."""
+    return config, dataclasses.replace(params, out=params.out or params.file.parent)
+
+
+def render(params: Params, result: dict[str, Any]) -> list[str]:
+    """The diagnosis as a person reads it, then what was written."""
+    shown = "tab" if result["delimiter"] == "\t" else result["delimiter"]
+    endings = result["line_endings"]
+    lines = [
+        f"{result['file']}: {result['rows']:,} rows, {len(result['columns'])} columns",
+        f"  encoding   {result['encoding']}{' with BOM' if result['bom'] else ''}",
+        f"  delimiter  {shown!r}, quote {result['quote']!r}",
+        "  endings    " + ", ".join(f"{k} {v:,}" for k, v in endings.items() if v),
+    ]
+    if result["nul_bytes"]:
+        lines.append(f"  NUL bytes  {result['nul_bytes']:,}")
+    if result["blank_lines"]:
+        lines.append(f"  blank      {result['blank_lines']:,} lines")
+    for item in result["broken"]:
+        lines.append(f"  line {item['line']}: {item['fields']} fields, expected {item['expected']}")
+    more = result["broken_total"] - len(result["broken"])
+    if more > 0:
+        lines.append(f"  ... and {more:,} more broken rows")
+    if "fixed" in result:
+        good = result["rows"] - result["broken_total"]
+        bom = " with BOM" if params.bom else ""
+        lines += ["", f"wrote {result['fixed']} ({good:,} rows, UTF-8{bom})"]
+        if "rejects" in result:
+            lines.append(f"wrote {result['rejects']} ({result['rejected']:,} broken rows)")
+    return lines
 
 
 def check_offline(report: Report) -> None:
@@ -1058,13 +1339,15 @@ def check_offline(report: Report) -> None:
 
 
 def main(argv: list[str] | None = None, environ: MutableMapping[str, str] | None = None) -> int:
-    return run(
-        "CSV doctor: why a CSV will not load, and a repaired copy.",
-        work,
-        argv=argv,
-        environ=environ,
-        shape="oneshot",
-        add_arguments=add_arguments,
+    return run_standalone(
+        Config,
+        Params,
+        process,
+        argv,
+        environ,
+        description="CSV doctor: why a CSV will not load, and a repaired copy.",
+        prepare=prepare,
+        render=render,
         self_check=check_offline,
     )
 

@@ -7,6 +7,9 @@ import ssl
 import sys
 import threading
 import time
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Literal
 from urllib.parse import quote, quote_plus
 
 import pytest
@@ -714,3 +717,210 @@ def test_a_url_setting_with_a_login_typed_raw_is_refused(value, read):
 )
 def test_a_url_setting_with_an_encoded_login_is_read(value):
     assert ku.Env({"DEMO_URL": value}).text("DEMO_URL") == value
+
+
+# The importable interface: a kit's Config, Params and process, and run_standalone, the thin
+# shell that gives them a command line, .env and the report.
+
+
+@dataclass(frozen=True, kw_only=True)
+class DemoConfig:
+    greeting: str = "hello"
+    times: int = 1
+    ratio: float = 0.5
+    loud: bool = False
+    token: str = field(default="", metadata={"secret": True})
+
+
+@dataclass(frozen=True, kw_only=True)
+class DemoParams:
+    source: Path = field(
+        metadata={"file": "input", "positional": True, "env": True, "help": "the file to read"}
+    )
+    out_dir: Path | None = field(
+        default=None, metadata={"file": "output_dir", "help": "where the copies go"}
+    )
+    mode: Literal["copy", "count"] = field(default="copy", metadata={"help": "what to do"})
+    tags: tuple[str, ...] = field(
+        default=(), metadata={"flags": ("-t", "--tag"), "env": True, "help": "a tag; repeat it"}
+    )
+    limit: int = field(default=10, metadata={"help": "most rows"})
+    force: bool = field(default=False, metadata={"help": "replace what is there"})
+
+
+def _standalone(process, argv=(), environ=None, **kw):
+    return ku.run_standalone(DemoConfig, DemoParams, process, list(argv), dict(environ or {}), **kw)
+
+
+@pytest.fixture
+def demo(monkeypatch, tmp_path):
+    """The template as a kit named demo, with no .env: its settings are DEMO_*."""
+    monkeypatch.setattr(ku, "SCRIPT_NAME", "demo")
+    monkeypatch.setattr(ku, "DEFAULT_ENV", tmp_path / "none")
+
+
+def _record(seen):
+    def process(config, params):
+        seen.update(config=config, params=params)
+        return {"source": str(params.source)}
+
+    return process
+
+
+def test_run_standalone_reads_env_into_config_and_the_command_line_into_params(demo, capsys):
+    seen = {}
+    env = {"DEMO_GREETING": "xin chao", "DEMO_TIMES": "3", "DEMO_RATIO": "0.25", "DEMO_LOUD": "on"}
+    argv = ["--json", "in.csv", "--out-dir", "o", "-t", "a", "--tag", "b", "--mode", "count",
+            "--limit", "5", "--force"]  # fmt: skip
+    assert _standalone(_record(seen), argv, env) == 0
+    assert seen["config"] == DemoConfig(greeting="xin chao", times=3, ratio=0.25, loud=True)
+    assert seen["params"] == DemoParams(
+        source=Path("in.csv"), out_dir=Path("o"), mode="count", tags=("a", "b"), limit=5,
+        force=True,
+    )  # fmt: skip
+    assert json.loads(capsys.readouterr().out)["result"] == {"source": "in.csv"}
+
+
+def test_defaults_fill_what_neither_gives(demo, capsys):
+    seen = {}
+    assert _standalone(_record(seen), ["--json", "in.csv"]) == 0
+    assert seen["config"] == DemoConfig()
+    assert seen["params"] == DemoParams(source=Path("in.csv"))
+
+
+def test_a_params_field_marked_env_falls_back_to_its_setting(demo, capsys):
+    """A .env path is relative to the script's folder, as every .env path is; the command
+    line wins over the setting."""
+    seen = {}
+    env = {"DEMO_SOURCE": "data.csv", "DEMO_TAGS": "x, y", "DEMO_LIMIT": "7"}
+    assert _standalone(_record(seen), ["--json"], env) == 0
+    assert seen["params"].source == ku.SCRIPT_DIR / "data.csv"
+    assert seen["params"].tags == ("x", "y")
+    assert seen["params"].limit == 10  # not marked env: the setting is not read
+    assert _standalone(_record(seen), ["--json", "given.csv", "-t", "z"], env) == 0
+    assert (seen["params"].source, seen["params"].tags) == (Path("given.csv"), ("z",))
+
+
+def test_a_missing_required_field_is_missing_input(demo, capsys):
+    called = []
+    assert _standalone(lambda c, p: called.append(p) or {}, ["--json"]) == 2
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert error["code"] == "MISSING_INPUT" and "<source>" in error["message"]
+    assert "DEMO_SOURCE" in error["hint"] and called == []
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [("DEMO_TIMES", "many"), ("DEMO_RATIO", "nan"), ("DEMO_LOUD", "maybe"),
+     ("DEMO_TIMES", "<times>")],
+)  # fmt: skip
+def test_a_setting_that_cannot_be_read_names_its_key(demo, capsys, key, value):
+    assert _standalone(_record({}), ["--json", "in.csv"], {key: value}) == 2
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert error["code"] in ("BAD_SETTING", "PLACEHOLDER_SETTING") and key in error["message"]
+
+
+def test_a_value_the_command_line_cannot_take_exits_2(demo, capsys):
+    assert _standalone(_record({}), ["in.csv", "--mode", "move"]) == 2
+    assert _standalone(_record({}), ["in.csv", "--limit", "x"]) == 2
+
+
+def test_a_secret_config_field_is_scrubbed_everywhere(demo, capsys):
+    token = "t0ken-" + "s3cr3t"
+
+    def process(config, params):
+        raise ku.bad_input("BAD_TOKEN", f"Token {config.token} was refused.",
+                           result={"tried": config.token, "warnings": [config.token]})  # fmt: skip
+
+    assert _standalone(process, ["--json", "in.csv"], {"DEMO_TOKEN": token}) == 2
+    out, err = capsys.readouterr()
+    assert token not in out + err and "***" in out
+
+
+def test_the_result_and_its_warnings_are_reported_as_before(demo, capsys):
+    def process(config, params):
+        return {"rows": 2, "warnings": ["careful"]}
+
+    def render(params, result):
+        return [f"{params.source}: {result['rows']} rows"]
+
+    assert _standalone(process, ["--json", "in.csv"], render=render) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert (data["result"], data["warnings"], data["error"]) == ({"rows": 2}, ["careful"], None)
+    assert _standalone(process, ["in.csv"], render=render) == 0
+    out, err = capsys.readouterr()
+    assert out == "in.csv: 2 rows\n" and err == "warning: careful\n"
+    assert _standalone(process, ["in.csv", "--quiet"], render=render) == 0
+    assert capsys.readouterr().out == "ok: demo\n"
+    assert _standalone(process, ["in.csv"]) == 0  # no render: one line per finding
+    assert capsys.readouterr().out == "rows: 2\n"
+
+
+def test_a_failure_keeps_the_findings_it_carries(demo, capsys):
+    def process(config, params):
+        raise ku.UtilError("PROBLEMS_FOUND", ku.EXIT_FAILED, "2 broken rows.",
+                           result={"broken": 2, "warnings": ["mixed line endings"]})  # fmt: skip
+
+    def render(params, result):
+        return [f"broken {result['broken']}"]
+
+    assert _standalone(process, ["--json", "in.csv"], render=render) == 1
+    data = json.loads(capsys.readouterr().out)
+    assert data["result"] == {"broken": 2} and data["warnings"] == ["mixed line endings"]
+    assert data["error"]["code"] == "PROBLEMS_FOUND"
+    assert _standalone(process, ["in.csv"], render=render) == 1
+    out, err = capsys.readouterr()
+    assert out == "broken 2\n" and "error: PROBLEMS_FOUND: 2 broken rows." in err
+
+
+def test_prepare_gives_what_a_person_at_a_terminal_would(demo, capsys):
+    """A default path beside the input, a prompted secret: prepare, not process, picks
+    them, and what it adds as a secret is scrubbed."""
+    seen = {}
+
+    def prepare(config, params, report):
+        report.add_secret("hunter22")
+        return (
+            replace(config, token="typed-in"),
+            replace(params, out_dir=params.out_dir or params.source.parent),
+        )
+
+    def process(config, params):
+        seen.update(config=config, params=params)
+        return {"said": "hunter22 typed-in"}
+
+    argv = ["--json", str(Path("data", "in.csv"))]
+    assert _standalone(process, argv, prepare=prepare) == 0
+    assert seen["params"].out_dir == Path("data") and seen["config"].token == "typed-in"
+    assert json.loads(capsys.readouterr().out)["result"] == {"said": "*** ***"}
+
+
+def test_help_lists_the_params_and_self_test_needs_none(demo, capsys):
+    assert _standalone(_record({}), ["--help"], description="Demo: copy files.") == 0
+    out = capsys.readouterr().out
+    for text in (
+        "Demo: copy files.",
+        "source",
+        "the file to read",
+        "--out-dir",
+        "-t TAG",
+        "--tag TAG",
+        "{copy,count}",
+        "--limit",
+        "--force",
+        "--json",
+        "--self-test",
+    ):
+        assert text in out, text  # fmt: skip
+    checked = []
+    code = _standalone(_record({}), ["--json", "--self-test"], self_check=checked.append)
+    assert code == 0 and len(checked) == 1
+
+
+def test_an_unexpected_failure_in_process_reports_its_type_only(demo, capsys):
+    def process(config, params):
+        raise ValueError("secret detail")
+
+    assert _standalone(process, ["in.csv"]) == 1
+    err = capsys.readouterr().err
+    assert "UNEXPECTED: ValueError" in err and "secret detail" not in err

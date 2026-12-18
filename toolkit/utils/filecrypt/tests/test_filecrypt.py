@@ -121,3 +121,25 @@ def test_a_missing_file_exits_2(tmp_path, capsys):
     code, data, err = run_util(fc, ["encrypt", str(tmp_path / "none.txt")], ENV, capsys)
     assert (code, data["error"]["code"]) == (2, "PATH_NOT_FOUND")
     assert not list(tmp_path.iterdir())
+
+
+def test_process_called_directly(tmp_path, capsys):
+    """The importable interface: the passphrase comes in Config and the caller names the
+    output; nothing is asked or printed."""
+    plain = tmp_path / "a.bin"
+    plain.write_bytes(b"payload")
+    sealed = tmp_path / "out" / "a.kfc"
+    config = fc.Config(passphrase=PASS)
+    found = fc.process(config, fc.Params(mode="encrypt", file=plain, out=sealed))
+    assert found["output"] == str(sealed) and found["segments"] == 1 and found["warnings"] == []
+    back = tmp_path / "back.bin"
+    fc.process(config, fc.Params(mode="decrypt", file=sealed, out=back))
+    assert back.read_bytes() == b"payload"
+    for given, params, code in [
+        (fc.Config(), fc.Params(mode="decrypt", file=sealed, out=tmp_path / "x"), "NO_PASSPHRASE"),
+        (config, fc.Params(mode="decrypt", file=sealed), "MISSING_INPUT"),
+    ]:
+        with pytest.raises(fc.UtilError) as failed:
+            fc.process(given, params)
+        assert failed.value.code == code
+    assert capsys.readouterr() == ("", "")

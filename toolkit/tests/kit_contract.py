@@ -9,6 +9,7 @@ kit keeps the contract. The folder rules themselves (exactly ``.env``, the scrip
 from __future__ import annotations
 
 import ast
+import dataclasses
 import os
 import re
 import subprocess
@@ -35,6 +36,9 @@ README_HEADINGS = {
     Kind.TOOL: ("## How to use it", "## Settings", "## Troubleshooting", "## Common questions"),
     Kind.UTILITY: ("## How to use it", "## Settings", "## Troubleshooting", "## Notes and FAQ"),
 }
+# What a Params field may be marked as: a file the kit reads, one it writes, or a folder it
+# writes into (the design's "Files are marked, not handled").
+FILE_MARKERS = frozenset({"input", "output", "output_dir"})
 _NAME = re.compile(r"[a-z0-9]+")
 _CODE = re.compile(r"[A-Z][A-Z0-9_]*")
 
@@ -62,6 +66,7 @@ def kit_problems(folder: Path, kind: Kind, *, toolkit_readme: str) -> list[str]:
         found += tried_code_problems(script, folder / "tests")
         found += unlisted_code_problems(script)
         found += unknown_key_problems(script, folder / ".env")
+        found += interface_problems(script, folder / ".env")
     else:
         found += hint_problems(script, folder / ".env")
         found += shared_check_problems(folder / "tests")
@@ -370,4 +375,64 @@ def error_table_problems(script: Path) -> list[str]:
     ]
     if not callable(getattr(module, "main", None)):
         found.append("the script has no main()")
+    return found
+
+
+def _frozen_kw_only(cls: object) -> bool:
+    params = getattr(cls, "__dataclass_params__", None)
+    return bool(params and params.frozen and params.kw_only)
+
+
+def interface_problems(script: Path, env_file: Path) -> list[str]:
+    """A kit that defines ``process`` has the importable interface: ``Config`` and ``Params``
+    are frozen, kw_only dataclasses; each file marker is input, output or output_dir and sits
+    on a Params field; .env holds exactly the keys run_standalone reads (each Config field,
+    and each Params field marked env, as <PREFIX>_<FIELD>); and a required Params field,
+    which a run can leave out, has MISSING_INPUT in ERRORS."""
+    module = load_path(f"kit_contract_{script.stem}", script)
+    if not callable(getattr(module, "process", None)):
+        return []
+    found = [
+        f"{name} must be a frozen, kw_only dataclass"
+        for name in ("Config", "Params")
+        if not _frozen_kw_only(getattr(module, name, None))
+    ]
+    if found:
+        return found
+    config, params = dataclasses.fields(module.Config), dataclasses.fields(module.Params)
+    for item in params:
+        marker = item.metadata.get("file")
+        if marker is not None and marker not in FILE_MARKERS:
+            found.append(
+                f"Params field {item.name} has the unknown file marker {marker!r} "
+                f"(use {', '.join(sorted(FILE_MARKERS))})"
+            )
+    found += [
+        f"Config field {item.name} is marked file; a file the kit reads or writes is a Params field"
+        for item in config
+        if "file" in item.metadata
+    ]
+    prefix = script.stem.upper()
+    read = {f"{prefix}_{item.name.upper()}": f"Config field {item.name}" for item in config}
+    read |= {
+        f"{prefix}_{item.name.upper()}": f"Params field {item.name}"
+        for item in params
+        if item.metadata.get("env")
+    }
+    keys = [entry.key for entry in read_env(env_file).entries]
+    found += [f"{who} reads {key}, which .env does not have" for key, who in read.items()
+              if key not in keys]  # fmt: skip
+    found += [
+        f".env has {key}, which no Config field or Params field marked env reads"
+        for key in keys
+        if key not in read
+    ]
+    listed = {row[0] for row in getattr(module, "ERRORS", ())}
+    found += [
+        f"Params field {item.name} is required, so ERRORS lists MISSING_INPUT"
+        for item in params
+        if item.default is dataclasses.MISSING
+        and item.default_factory is dataclasses.MISSING
+        and "MISSING_INPUT" not in listed
+    ]
     return found

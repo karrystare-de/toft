@@ -93,3 +93,22 @@ def test_input_errors(argv, error, tmp_path, capsys, monkeypatch):
 def test_empty_file(tmp_path, capsys):
     code, data, _ = run_util(cd, [str(write(tmp_path, b""))], capsys=capsys)
     assert code == 2 and data["error"]["code"] == "EMPTY_FILE"
+
+
+def test_process_called_directly(tmp_path, capsys):
+    """The importable interface: no .env, no command line and nothing printed; the caller
+    names the folder the repaired copy goes to."""
+    path = write(tmp_path, b"id,name\n1,An\n2\n")
+    with pytest.raises(cd.UtilError) as failed:
+        cd.process(cd.Config(), cd.Params(file=path))
+    assert failed.value.code == "PROBLEMS_FOUND" and failed.value.result["broken_total"] == 1
+    with pytest.raises(cd.UtilError) as failed:
+        cd.process(cd.Config(), cd.Params(file=path, fix=True))
+    assert failed.value.code == "MISSING_INPUT"
+    out = tmp_path / "clean"
+    out.mkdir()
+    found = cd.process(cd.Config(show=0), cd.Params(file=path, fix=True, out=out))
+    assert found["fixed"] == str(out / "data.fixed.csv") and found["rejected"] == 1
+    assert found["broken"] == [] and found["warnings"] == []
+    assert (out / "data.fixed.csv").read_bytes() == b"id,name\n1,An\n"
+    assert capsys.readouterr() == ("", "")
