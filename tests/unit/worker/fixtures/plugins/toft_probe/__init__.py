@@ -1,20 +1,35 @@
 """toft-probe: a plugin that exists only for the worker's tests (on the worker's PYTHONPATH,
 never installed). Each runtime operation is a fixture for one part of running a ticket in a
 worker: an output value, an input value, how the call was planned, a secret, a plugin that
-prints, starts a process or exits."""
+prints, starts a process or exits, and a cursor's source (`fetch_*`, over `Drip`)."""
 
 from __future__ import annotations
 
 import os
 import subprocess
 import sys
+import time
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Literal
 
 from toft.contracts import Issue
-from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.dispatch import Handler, ModuleSpec, Outcome, Request
+from toft.dispatch import (
+    FetchConfig,
+    FetchHandler,
+    Handler,
+    HandlerContext,
+    ModuleSpec,
+    Outcome,
+    Request,
+)
+
+if TYPE_CHECKING:
+    import pyarrow as pa
+
+WAIT_S = 120  # how long `then="wait"` waits for the test to kill the worker
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -36,6 +51,38 @@ class KeepParams(Params):
 class ExitParams(Params):
     code: int = field(metadata={"help": "The exit code."})
     hard: bool = field(default=False, metadata={"help": "os._exit instead of sys.exit."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class TextParams(Params):
+    text: str = field(metadata={"help": "What to say."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class DripParams(Params):
+    n: int = field(default=6, metadata={"help": "How many rows: ids 0 to n-1, one per batch."})
+    keep: str | None = field(
+        default=None, metadata={"help": "Defer probe.keep(name=keep) on opening."}
+    )
+    say: str | None = field(
+        default=None, metadata={"help": "Run the child probe.say(text=say) on opening."}
+    )
+    at: int | None = field(
+        default=None, metadata={"help": "The row (from 0) where `then` happens."}
+    )
+    mark: bool = field(default=False, metadata={"help": "Mark `say` secret at row `at`, first."})
+    then: (
+        Literal["sneak", "fail", "interrupt", "exit", "wait", "print", "cleanup-interrupt"] | None
+    ) = field(
+        default=None,
+        metadata={
+            "help": "What happens at row `at`: 'sneak' defers a write the ticket never "
+            "granted, 'fail' raises a source error, 'interrupt' KeyboardInterrupt, 'exit' "
+            "calls sys.exit(3), 'wait' writes `waiting` into the temp scope and waits, "
+            "'print' prints to stdout and file descriptor 1. 'cleanup-interrupt' raises "
+            "KeyboardInterrupt when the source is closed instead, after it says so."
+        },
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -227,6 +274,78 @@ class Noisy(_Runtime):
         return Outcome(report={"child": child.returncode})
 
 
+class Say(_Runtime):
+    """Say the text back (a child a source runs)."""
+
+    name = "probe.say"
+    params_cls = TextParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report={"text": request.params.text})
+
+
+class Drip(FetchHandler):
+    """Rows 0 to n-1, one per batch it yields, with `then` at row `at`; it says on stderr when
+    it is closed, and when the handler shuts down (a fixture for a cursor the worker serves)."""
+
+    module = "probe"
+    source_cls = DripParams
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.said: str | None = None
+
+    def batches(self, params: DripParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+        import pyarrow as pa
+
+        schema = pa.schema([("id", pa.int64())])
+        try:
+            if params.keep is not None:
+                context.dispatch("probe.keep", name=params.keep)
+            if params.say is not None:
+                self.said = context.dispatch("probe.say", text=params.say).report["text"]
+            if not params.n:  # no rows: one empty batch with the schema
+                yield pa.RecordBatch.from_pylist([], schema=schema)
+            for row in range(params.n):
+                if row == params.at:
+                    _then(params, context)
+                yield pa.RecordBatch.from_pydict({"id": [row]}, schema=schema)
+        finally:
+            print("probe source closed", file=sys.stderr, flush=True)
+            if params.then == "cleanup-interrupt":
+                raise KeyboardInterrupt  # noqa: B012 - the fixture: cleanup that is interrupted
+
+    def source_report(self) -> Mapping[str, Any]:
+        return {} if self.said is None else {"said": self.said}
+
+    def on_shutdown(self) -> None:
+        print("probe shut down", file=sys.stderr, flush=True)
+
+
+def _then(params: DripParams, context: HandlerContext) -> None:
+    if params.mark and params.say is not None:
+        context.mark_secret(params.say)
+    if params.then == "sneak":
+        context.dispatch("probe.keep", name="sneak")  # a write the ticket never granted
+    elif params.then == "fail":
+        raise HandlerError(
+            ErrorCategory.EXTERNAL,
+            "DRIP_FAILED",
+            "the drip source failed on purpose",
+            "A test fixture: it fails where `at` says.",
+        )
+    elif params.then == "interrupt":
+        raise KeyboardInterrupt
+    elif params.then == "exit":
+        sys.exit(3)
+    elif params.then == "wait":  # in the middle of a batch, until the test kills the worker
+        (context.tenant.temp / "waiting").touch()
+        time.sleep(WAIT_S)
+    elif params.then == "print":
+        print("drip print", flush=True)
+        os.write(1, b"drip fd 1\n")
+
+
 class Keep(Handler):
     """A main-side write the probe defers: it never runs in a runtime."""
 
@@ -261,9 +380,9 @@ def _seen(request: Request) -> dict:
 
 MODULE = ModuleSpec(
     "probe",
-    ModuleConfig,
+    FetchConfig,  # a ModuleConfig, as the fetch verbs need
     (
         *(Table, NotArrow, Big, Count, When, Inner, Leak, LeakChild, LeakError, LeakBug),
-        *(Exit, ExitSaying, Escape, Noisy, Keep, Secret),
+        *(Exit, ExitSaying, Escape, Noisy, Say, Keep, Secret, *Drip.verbs()),
     ),
 )
