@@ -10,7 +10,7 @@ empties the trash.
 **Blocked by:** 09 Runs and their logs, 10 Scopes and scoped paths, 11 Temp scopes, the sweep and
 Doctor
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "`storage.write_file`", "Files from outside toft", "Settled when it was built (Task
 22)", "Owner writes, classification and cross-catalog steps", "Operations"
