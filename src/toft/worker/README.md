@@ -36,8 +36,9 @@ worker exits. A `fetch_many` ticket keeps it open as a cursor until main is done
 
 A ticket the worker refuses, or one it cannot read, still gets a failed result that says why.
 Only a stream that never carries a whole ticket (or a ticket id) gets none: the worker exits 2
-and prints the reason on stderr. If it cannot send its result, it exits 1. The ticket itself is
-never written anywhere: it lives in the worker's memory only.
+and prints the reason on stderr. If it cannot send its result because main is gone, it exits 1,
+or 120 when stderr has text it cannot write either (see "Main is gone" under Cursors). The
+ticket itself is never written anywhere: it lives in the worker's memory only.
 
 A plugin that calls `sys.exit` or `os._exit` ends the worker without a result. Main then
 reports `RUNTIME_CRASHED` with the exit code, and the hint `toft runtimes doctor NAME, then
@@ -99,12 +100,21 @@ request (close)              -->
   result follows it unasked), when a `close` request arrives (the result answers it), or when
   stdin ends because main went away. Each time the worker closes the source and sends one
   final result: the call's report, `rows` and `batches` in its metrics, its child runs and
-  the effects the source deferred, for main to apply. Then it exits 0. If main was killed, no
-  one reads the result: the worker still closes the source, and exits 1.
+  the effects the source deferred, for main to apply. Then it exits 0.
+- **Main is gone.** If main was killed, or closed its ends, nobody reads the result or the
+  worker's stderr. The worker still closes the source and shuts the call's handlers down,
+  then exits. Main reads the worker's stderr through a pipe, so by then that pipe is broken
+  too: whatever the worker or a plugin prints fails with `BrokenPipeError` (a source that
+  prints in its cleanup gets a `SOURCE_NOT_CLOSED` warning nobody reads). The exit code is 1
+  (the result was not sent), or 120 when text for stderr is still waiting at exit (Python's
+  code for output it could not flush). Nobody reads it either.
 - **Failures keep the effects.** A source that fails in a batch sends an empty batch that
   says `done` (it still has the columns), then a failed result with the effects deferred
-  until then. A `KeyboardInterrupt` or a plugin's own `BaseException` in a batch fails the
-  call with `UNEXPECTED_ERROR`, naming its type only, and keeps the effects too. A batch that
+  until then. A `KeyboardInterrupt` or a plugin's own `BaseException` in a batch, or in the
+  source's cleanup, fails the call with `UNEXPECTED_ERROR`, naming its type only, and keeps
+  the effects, `rows` and `batches` too: the cursor closes once either way. A `sys.exit` in a
+  batch ends the worker as it does any call (`RUNTIME_CRASHED`), after the cursor is closed
+  and its handlers shut down. A batch that
   can't be sent (over the frame limit, or its file not written: `VALUE_NOT_WRITTEN`) and
   bytes that are not a request (`CHANNEL_CORRUPT`, `INVALID_CONTRACT`) close the cursor and
   fail the call, keeping its effects.
