@@ -10,7 +10,7 @@ scoped path, so no handler builds an OS path from a param.
 **Blocked by:** 10 Scopes and scoped paths, 12 Files in scopes, 18 Grants, stand-ins, effects and
 the inline executor
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Files: scope, folder and name", "Reading a file (`FileSource`)", "Writing files
 (`FileTarget`)", "Format options", "The download verb", "Shared params and planning (no
