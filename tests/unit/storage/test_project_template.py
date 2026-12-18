@@ -32,17 +32,6 @@ DEV = ("debugpy", "ipykernel", "pytest", "pytest-cov", "ruff")
 BOUNDED = re.compile(r"^(?P<name>[a-z-]+)>=(?P<low>[0-9.]+),<(?P<cap>[0-9.]+)$")
 
 
-@pytest.fixture
-def uv(monkeypatch, tmp_path) -> Path:
-    """The uv toft uses: a stand-in in a folder of its own (nothing here runs it)."""
-    folder = tmp_path / "uv-bin"
-    folder.mkdir()
-    exe = folder / ("uv.exe" if os.name == "nt" else "uv")
-    exe.write_bytes(b"")
-    monkeypatch.setattr(projects, "find_uv", lambda: str(exe))
-    return exe
-
-
 def git(root: Path, *args: str) -> str:
     done = subprocess.run(
         ["git", "-C", str(root), *args], check=True, capture_output=True, text=True

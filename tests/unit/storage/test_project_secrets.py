@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -44,17 +43,6 @@ print(json.dumps({
 print("the secret is", secret)
 """
 CONFIG = {"secrets": {"API": "erp"}, "tasks": {"probe": "python probe.py"}}
-
-
-@pytest.fixture
-def uv(monkeypatch, tmp_path) -> Path:
-    """The uv toft uses: a stand-in in a folder of its own, never run."""
-    folder = tmp_path / "uv-bin"
-    folder.mkdir()
-    exe = folder / ("uv.exe" if os.name == "nt" else "uv")
-    exe.write_bytes(b"")
-    monkeypatch.setattr(projects, "find_uv", lambda: str(exe))
-    return exe
 
 
 @pytest.fixture

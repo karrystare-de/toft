@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import sysconfig
@@ -23,30 +24,18 @@ import pytest
 
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.cli.main import main
-from toft.contracts import ExecutionResult
 from toft.core.tenant import TenantContext, toft_home
-from toft.dispatch import Dispatcher, NullRunStore, RunLog, RunStart
+from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage import lifecycle, projects, template
 from toft.storage.catalog import StorageCatalog
 
-from .conftest import err, ok
+from .conftest import Store, err, ok
 from .test_project_runs import Recorder, add_runtime_row, task_words
 from .test_project_uv import OUTDATED, FakeUv, venv_python
 from .test_project_uv import sync as uv_sync
 
 TASKS = {"load": "python -m p --all", "probe": "python probe.py", "check": "ruff check ."}
-
-
-@pytest.fixture
-def uv(monkeypatch, tmp_path) -> Path:
-    """The uv toft uses: a stand-in in a folder of its own, never run."""
-    folder = tmp_path / "uv-bin"
-    folder.mkdir()
-    exe = folder / ("uv.exe" if os.name == "nt" else "uv")
-    exe.write_bytes(b"")
-    monkeypatch.setattr(projects, "find_uv", lambda: str(exe))
-    return exe
 
 
 @pytest.fixture
@@ -83,24 +72,6 @@ def spawned(monkeypatch) -> Recorder:
     recorder = Recorder()
     monkeypatch.setattr(projects, "spawn", recorder)
     return recorder
-
-
-@dataclass
-class Store:
-    """A run store that keeps what it is told."""
-
-    max_log_bytes: int = 0
-    started_runs: list[RunStart] = field(default_factory=list)
-    results: list[ExecutionResult] = field(default_factory=list)
-
-    def started(self, run: RunStart) -> None:
-        self.started_runs.append(run)
-
-    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None:
-        self.results.append(result)
-
-    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None:
-        raise AssertionError("nothing is cancelled here")
 
 
 @pytest.fixture
@@ -428,6 +399,43 @@ def test_status_runs_nothing_a_project_s_git_config_names(d, project, fake):
     result = d.dispatch("storage.project_status", scope="p")
     assert ok(result)["git"] is None
     assert "GIT_CONFIG_RUNS_COMMAND" in {w.code for w in result.warnings}
+
+
+class Ticket25(StorageCatalog):
+    """The storage catalog as main had it before ticket 39: its first three migrations."""
+
+    MIGRATIONS = StorageCatalog.MIGRATIONS[:3]
+
+
+def test_a_catalog_from_before_ticket_39_gains_its_project_tables(home, project, spawned):
+    """Approvals, last results and debug ports: an older catalog gains each table on its
+    next use, its rows kept, and a project it holds gets a debug port then."""
+    path = home / "tenants/acme/catalogs/storage.sqlite"
+    with StorageCatalog.for_tenant(TenantContext.at(home, "acme")) as cat:
+        rows = cat.scopes()
+    for file in path.parent.glob("storage.sqlite*"):
+        file.unlink()
+    with Ticket25(path) as old:
+        for row in rows:
+            old.add(row)
+    with Dispatcher(TenantContext.at(home, "acme"), {}, NullRunStore()) as d:
+        d.register(STORAGE)
+        d.register(ARTIFACTS)
+        assert ok(d.dispatch("storage.project_status", scope="p"))["last"] == {
+            "lint": None,
+            "test": None,
+        }
+        ok(d.dispatch("storage.test", scope="p"))
+        assert ok(d.dispatch("storage.approve_secrets", scope="p", confirm=True))["approved"] == {}
+        listen = ok(d.dispatch("storage.debug", scope="p", task="test"))["listen"]
+        assert int(listen.rpartition(":")[2]) in projects.DEBUG_PORTS
+    con = sqlite3.connect(path)
+    try:
+        assert con.execute("PRAGMA user_version").fetchone()[0] == len(StorageCatalog.MIGRATIONS)
+        assert [r[0] for r in con.execute("SELECT task FROM project_results")] == ["test"]
+        assert [r[0] for r in con.execute("SELECT name FROM scopes ORDER BY name")] == ["f", "p"]
+    finally:
+        con.close()
 
 
 # -- storage.project_reset and storage.build ----------------------------------------------------

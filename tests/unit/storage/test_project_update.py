@@ -24,7 +24,6 @@ from toft.storage import MODULE as STORAGE
 from toft.storage import projects, template
 
 from .conftest import err, ok
-from .test_project_lifecycle import uv  # noqa: F401  (the stand-in uv, a fixture)
 from .test_project_runs import Recorder, add_runtime_row
 
 OLD = """\
@@ -80,7 +79,7 @@ def make_old(root: Path, pyproject: str = OLD, ignore: str | None = None) -> Non
 
 
 @pytest.fixture
-def home(made, create, uv) -> Path:  # noqa: F811
+def home(made, create, uv) -> Path:
     def make() -> None:
         create("acme")
         with Dispatcher(TenantContext.at(toft_home(), "acme"), {}, NullRunStore()) as d:

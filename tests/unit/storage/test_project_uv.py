@@ -22,17 +22,16 @@ import pytest
 
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.cli import main
-from toft.contracts import ExecutionResult
 from toft.core import locks
 from toft.core.redact import REDACTED, Scrubber
 from toft.core.tenant import TenantContext, toft_home
-from toft.dispatch import Dispatcher, NullRunStore, RunLog, RunStart
+from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage import projects, template
 from toft.storage import uv as uv_rules
 from toft.storage.catalog import ScopeRow, StorageCatalog, now
 
-from .conftest import DATASET, NOTES, err, ok
+from .conftest import DATASET, NOTES, Store, err, ok
 
 PY = "3.12"
 PYTHONS = b'[{"key": "cpython-3.13.1-windows-x86_64-none", "version": "3.13.1", "path": null}]'
@@ -51,17 +50,6 @@ def home(made, create, uv) -> Path:
             ok(d.dispatch("storage.create", scope="p", kind="project"))
 
     return made.copy("acme-beta-p", make)
-
-
-@pytest.fixture
-def uv(monkeypatch, tmp_path) -> Path:
-    """The uv toft uses: a stand-in in a folder of its own; the fake below runs instead."""
-    folder = tmp_path / "uv-bin"
-    folder.mkdir()
-    exe = folder / ("uv.exe" if os.name == "nt" else "uv")
-    exe.write_bytes(b"")
-    monkeypatch.setattr(projects, "find_uv", lambda: str(exe))
-    return exe
 
 
 @dataclass
@@ -1081,29 +1069,9 @@ NETWORK = {
 SECRETS = ("Pr0xy-S3cret", "1ndex-S3cret", "C0rp-S3cret", "T0ken-S3cret")
 
 
-@dataclass
-class Store:
-    """A run store that keeps what it is told, logs too."""
-
-    max_log_bytes: int = 1 << 20
-    started_runs: list[RunStart] = field(default_factory=list)
-    results: list[ExecutionResult] = field(default_factory=list)
-    logs: list[RunLog | None] = field(default_factory=list)
-
-    def started(self, run: RunStart) -> None:
-        self.started_runs.append(run)
-
-    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None:
-        self.results.append(result)
-        self.logs.append(log)
-
-    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None:
-        raise AssertionError("nothing is cancelled here")
-
-
 @pytest.fixture
 def recorded(home, project) -> Iterator[tuple[Dispatcher, Store]]:
-    store = Store()
+    store = Store(max_log_bytes=1 << 20)
     with Dispatcher(TenantContext.at(home, "acme"), {}, store) as d:
         d.register(STORAGE)
         yield d, store

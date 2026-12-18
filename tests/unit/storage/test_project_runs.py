@@ -20,28 +20,16 @@ import pytest
 import toft
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.cli import main
-from toft.contracts import ExecutionResult
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
-from toft.dispatch import Dispatcher, NullRunStore, RunLog, RunStart
+from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage import projects
 from toft.storage.catalog import ScopeRow, StorageCatalog, now
 
-from .conftest import err, ok
+from .conftest import Store, err, ok
 
 OWN_BIN = Path(sys.prefix) / ("Scripts" if os.name == "nt" else "bin")
-
-
-@pytest.fixture
-def uv(monkeypatch, tmp_path) -> Path:
-    """The uv toft uses: a stand-in in a folder of its own, never run."""
-    folder = tmp_path / "uv-bin"
-    folder.mkdir()
-    exe = folder / ("uv.exe" if os.name == "nt" else "uv")
-    exe.write_bytes(b"")
-    monkeypatch.setattr(projects, "find_uv", lambda: str(exe))
-    return exe
 
 
 @dataclass
@@ -555,24 +543,6 @@ def test_an_archived_tenant_runs_nothing_in_a_project(home, project, spawned, op
 
 
 # -- run history -------------------------------------------------------------------------------
-
-
-@dataclass
-class Store:
-    """A run store that keeps what it is told."""
-
-    max_log_bytes: int = 0
-    started_runs: list[RunStart] = field(default_factory=list)
-    results: list[ExecutionResult] = field(default_factory=list)
-
-    def started(self, run: RunStart) -> None:
-        self.started_runs.append(run)
-
-    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None:
-        self.results.append(result)
-
-    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None:
-        raise AssertionError("nothing is cancelled here")
 
 
 @pytest.fixture

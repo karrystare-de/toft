@@ -34,7 +34,16 @@ from toft.contracts import ExecutionResult, Status
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.core.tenant import TenantContext, toft_home
-from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
+from toft.dispatch import (
+    Dispatcher,
+    Handler,
+    ModuleSpec,
+    NullRunStore,
+    Outcome,
+    Request,
+    RunLog,
+    RunStart,
+)
 from toft.storage import MODULE as STORAGE
 
 
@@ -212,3 +221,38 @@ def leave_no_session() -> None:
 @pytest.fixture(scope="session")
 def made(tmp_path_factory) -> Made:
     return Made(tmp_path_factory.mktemp("made"))
+
+
+@pytest.fixture
+def uv(monkeypatch, tmp_path) -> Path:
+    """The uv toft uses: a stand-in in a folder of its own, never run (a test's fake spawn
+    stands in for what it would do)."""
+    from toft.storage import projects
+
+    folder = tmp_path / "uv-bin"
+    folder.mkdir()
+    exe = folder / ("uv.exe" if os.name == "nt" else "uv")
+    exe.write_bytes(b"")
+    monkeypatch.setattr(projects, "find_uv", lambda: str(exe))
+    return exe
+
+
+@dataclass
+class Store:
+    """A run store that keeps what it is told: each run's start, result and log (a log only
+    with `max_log_bytes` set)."""
+
+    max_log_bytes: int = 0
+    started_runs: list[RunStart] = field(default_factory=list)
+    results: list[ExecutionResult] = field(default_factory=list)
+    logs: list[RunLog | None] = field(default_factory=list)
+
+    def started(self, run: RunStart) -> None:
+        self.started_runs.append(run)
+
+    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None:
+        self.results.append(result)
+        self.logs.append(log)
+
+    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None:
+        raise AssertionError("nothing is cancelled here")
