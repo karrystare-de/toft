@@ -184,10 +184,10 @@ def test_a_missing_input_says_what_it_always_said(good, capsys):
 @pytest.mark.parametrize(
     ("extra", "env", "rows"),
     [(["--skip", "-1"], {}, 2), (["--skip", "5000"], {}, 0),
-     (["--skip", "0"], {"FIXEDWIDTH_SKIP": "1"}, 1)],
+     (["--skip", "0"], {"FIXEDWIDTH_SKIP": "1"}, 2)],
 )  # fmt: skip
-def test_skip_on_the_command_line_takes_what_it_always_took(good, capsys, extra, env, rows):
-    """The command line has no range; 0 there means not given, so the setting applies."""
+def test_skip_on_the_command_line_has_no_range_and_wins(good, capsys, extra, env, rows):
+    """The command line has no range, and an argument given, even 0, beats the setting."""
     assert fw.main(["--json", *good, *extra], env) == 0
     assert json.loads(capsys.readouterr().out)["result"]["rows"] == rows
 

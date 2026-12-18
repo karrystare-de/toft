@@ -30,8 +30,8 @@ call it. It defines three things:
 - `Config`: a frozen, `kw_only` dataclass of the settings that have no command-line twin,
   each read from `.env` as `<PREFIX>_<FIELD>`.
 - `Params`: a frozen, `kw_only` dataclass of what one run is given. A field marked `env` is
-  an argument that falls back to its `.env` key when the command line leaves it out (or
-  gives it empty, or 0, as the kits always did).
+  an argument that falls back to its `.env` key when the command line leaves it out. Given,
+  even as `0`, empty or false, the argument wins.
 - `process(config, params) -> dict`: the work only. It never reads `os.environ` or `.env`,
   parses arguments, prints or prompts. It returns the findings (the `result` of `--json`),
   with a `warnings` list, and raises `UtilError` or `bad_input(...)`. A kit that shows lines

@@ -268,12 +268,21 @@ def test_no_target_says_what_it_always_said(capsys):
     )
 
 
-def test_count_zero_on_the_command_line_takes_the_setting(monkeypatch, capsys):
+def test_port_zero_on_the_command_line_beats_the_setting(monkeypatch, capsys):
+    """As on main: --port 0 times no TCP port, whatever NETPATH_PORT says."""
     monkeypatch.setattr(np, "SYSTEM", "posix")
+    fake_commands(monkeypatch, {"ping": LINUX_PING})
+    argv = ["127.0.0.1", "--count", "4", "--port", "0", "--no-trace", "--no-mtu"]
+    code, data, _ = run_util(np, argv, {"NETPATH_PORT": "443"}, capsys)
+    assert code == 0 and "tcp" not in data["result"]
+
+
+def test_count_zero_on_the_command_line_is_refused(monkeypatch, capsys):
+    """Given, 0 beats NETPATH_COUNT; zero tries measure nothing, so it is refused."""
     calls = fake_commands(monkeypatch, {"ping": LINUX_PING})
     argv = ["127.0.0.1", "--count", "0", "--no-trace", "--no-mtu"]
-    assert np.main(argv, {"NETPATH_COUNT": "4"}) == 0
-    assert calls[0][calls[0].index("-c") + 1] == "4"
+    code, data, _ = run_util(np, argv, {"NETPATH_COUNT": "4"}, capsys)
+    assert (code, data["error"]["message"], calls) == (2, "--count must be 1 or more.", [])
 
 
 @pytest.mark.parametrize(

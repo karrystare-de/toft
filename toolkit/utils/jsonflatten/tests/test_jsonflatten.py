@@ -116,10 +116,11 @@ def test_a_missing_input_says_what_it_always_said(tmp_path, capsys):
         )
 
 
-def test_an_empty_separator_on_the_command_line_takes_the_setting(tmp_path, capsys):
+def test_an_empty_separator_on_the_command_line_beats_the_setting(tmp_path, capsys):
+    """Given, "" wins over JSONFLATTEN_SEP; an empty separator is the default, a dot."""
     src = tmp_path / "e.jsonl"
     src.write_text('{"id": 1, "u": {"n": "An"}}\n', encoding="utf-8")
     out = tmp_path / "e.csv"
     code, data, _ = run_util(jf, [str(src), "--out", str(out), "--sep", ""],
                              {"JSONFLATTEN_SEP": "_"}, capsys)  # fmt: skip
-    assert (code, data["result"]["columns"]) == (0, ["id", "u_n"])
+    assert (code, data["result"]["columns"]) == (0, ["id", "u.n"])

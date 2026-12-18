@@ -4700,10 +4700,13 @@ The kit interface in the toolkit. debox planned it as Task 32 and never built it
 it as ticket 77, with the first batch of kits (csvdoctor, filecrypt, fixedwidth, jsonflatten,
 netpath, pdftools, regextest, splitfile, xmltable).
 
-- **`.env` keys follow the command line.** A `.env` key that is an argument's default (as
-  `args.x or env.x` read it) is a `Params` field marked `env`: not given on the command line,
-  or given empty or 0, it takes its `.env` value. `Config` holds only the settings with no
-  command-line twin, so five of the first batch have an empty `Config`.
+- **`.env` keys follow the command line.** A `.env` key that is an argument's default is a
+  `Params` field marked `env`: left out on the command line, it takes its `.env` value. An
+  argument given always wins, even as `0`, empty or false. Main read some of them as
+  `args.x or env.x`, so a `0` or an empty value there took the setting; now it is what the
+  person typed (`fixedwidth --skip 0` skips none, `splitfile --max-files 0` allows no part,
+  and `netpath --count 0` is refused: zero tries measure nothing). `Config` holds only the
+  settings with no command-line twin, so five of the first batch have an empty `Config`.
 - **`.env` paths are relative to the kit's folder**, as every kit's README already said. Run
   from another folder, a relative `CSVDOCTOR_FILE` (and the like) is now `FILE_NOT_FOUND`;
   before, it was read from the folder the person stood in.

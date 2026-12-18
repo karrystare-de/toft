@@ -140,11 +140,13 @@ def test_no_file_says_what_it_always_said(capsys):
     )
 
 
-@pytest.mark.parametrize("most", ["0", "9999"])
-def test_max_files_on_the_command_line_takes_what_it_always_took(tmp_path, capsys, most):
+def test_max_files_on_the_command_line_has_no_range_and_beats_the_setting(tmp_path, capsys):
     path = make(tmp_path)
-    assert sf.main(["--json", str(path), "--rows", "4", "--max-files", most], {}) == 0
+    argv = ["--json", str(path), "--rows", "4", "--max-files"]
+    assert sf.main([*argv, "9999"], {}) == 0
     assert len(json.loads(capsys.readouterr().out)["result"]["parts"]) == 3
+    assert sf.main([*argv, "0", "--force"], {"SPLITFILE_MAX_FILES": "200"}) == 2
+    assert json.loads(capsys.readouterr().out)["error"]["code"] == "TOO_MANY_FILES"
 
 
 def test_settings_keep_their_ranges_after_a_missing_file(tmp_path, capsys):

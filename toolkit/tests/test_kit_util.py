@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import ssl
 import sys
@@ -820,15 +821,35 @@ def test_a_params_field_marked_env_falls_back_to_its_setting(demo, capsys):
     assert seen["params"].level == 2
 
 
-def test_an_env_field_given_as_zero_or_empty_takes_its_setting(demo, capsys):
-    """`args.level or env.integer(...)`, as the kits read it: 0 or "" on the command line
-    is not given. A field not marked env keeps it."""
+def test_an_argument_given_as_zero_beats_its_setting(demo, capsys):
+    """Given on the command line, an argument wins over its .env default, even as 0."""
     seen = {}
     argv = ["--json", "in.csv", "--level", "0", "--limit", "0"]
     assert _standalone(_record(seen), argv, {"DEMO_LEVEL": "5"}) == 0
-    assert (seen["params"].level, seen["params"].limit) == (5, 0)
-    assert _standalone(_record(seen), argv) == 0
-    assert seen["params"].level == 3
+    assert (seen["params"].level, seen["params"].limit) == (0, 0)
+
+
+@dataclass(frozen=True, kw_only=True)
+class NoConfig:
+    pass
+
+
+@dataclass(frozen=True, kw_only=True)
+class GivenParams:
+    level: int = field(default=3, metadata={"env": True})
+    sep: str = field(default=".", metadata={"env": True})
+    keep: bool = field(default=False, metadata={"env": True})
+
+
+def test_only_an_argument_left_out_takes_its_setting(demo):
+    """0, "" and a false flag are given; None (left out) is not."""
+    env = ku.Env({"DEMO_LEVEL": "5", "DEMO_SEP": "_", "DEMO_KEEP": "1"})
+    given = argparse.Namespace(level=0, sep="", keep=False)
+    _, params = ku.read_interface(NoConfig, GivenParams, given, env)
+    assert params == GivenParams(level=0, sep="", keep=False)
+    left_out = argparse.Namespace(level=None, sep=None, keep=None)
+    _, params = ku.read_interface(NoConfig, GivenParams, left_out, env)
+    assert params == GivenParams(level=5, sep="_", keep=True)
 
 
 def test_a_missing_required_field_is_missing_input(demo, capsys):

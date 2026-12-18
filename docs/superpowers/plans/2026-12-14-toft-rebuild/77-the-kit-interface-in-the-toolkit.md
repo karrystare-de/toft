@@ -59,5 +59,8 @@ like a module", "Special file handling is a kit", "The main notebook's kits"
   `placeholder_ok`, `by_hand`, `choices`, `command_line`) replaces the hand-written checks
   and output defaults, so `process` gets concrete paths; pdftools' split and CSV tables
   write into `folder` (marked `output_dir`), filled from `-o`. The interface contract runs
-  for tools too. Left as it is: `netpath --port 0` with `NETPATH_PORT` set takes the
-  setting (main took 0, so no TCP timing).
+  for tools too.
+- 2026-12-18, after review: an argument given on the command line always beats its `.env`
+  default, even as `0`, empty or false; only one left out takes the setting. Where main read
+  `args.x or env.x`, a `0` or an empty value now means what was typed (recorded in the
+  design); `netpath --count 0` is refused, since zero tries measure nothing.

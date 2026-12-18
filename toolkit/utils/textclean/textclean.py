@@ -836,7 +836,7 @@ def run(
 #     a setting only some inputs need), "range" ((low, high) of a whole number read from
 #     .env), "seconds" (a number of seconds above 0).
 #   Params: "file" ("input", "output" or "output_dir"), "positional", "flags", "help", "env"
-#     (not given, or given as 0 or "", it takes its .env setting, as `args.x or env...` did),
+#     (left out, it takes its .env setting; given, even as 0, "" or false, it wins),
 #     "choices" (False: a Literal takes any text, and process refuses it in its own words),
 #     "command_line" (False: no argument), "by_hand" (a function of the other values that
 #     gives the value a run by hand takes when none is given, such as a folder beside the
@@ -1028,7 +1028,9 @@ def read_interface(
         kind = _optional(hints[item.name])
         value = getattr(args, item.name, None)
         value = tuple(value) if isinstance(value, list) else value
-        if item.metadata.get("env") and not value:
+        # Given, even as 0, "" or false, an argument beats its setting; a positional list
+        # left out comes as [] from argparse, so an empty one is left out too.
+        if item.metadata.get("env") and (value is None or value == ()):
             value = setting(item, kind)
         if value is not None and value != ():
             values[item.name] = value
