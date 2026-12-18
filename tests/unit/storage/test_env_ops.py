@@ -146,6 +146,7 @@ class FakeUv:
         self.pins: dict[str, list[str]] = {"toft": ["pyarrow"], "toft-echo": [], "toft-db": []}
         self.fail: dict[str, tuple[int, str]] = {}
         self.tamper = False  # pip download refuses what it got: it does not match its hash
+        self.network: str | None = None  # what an online pip compile says: no index reached
         self.locked: list[str] | None = None  # the wheels a runtime's lock names (None: all)
         self.hooks: dict[str, Callable[[Call], None]] = {}
 
@@ -182,6 +183,8 @@ class FakeUv:
         Path(c.opt("-o")).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def _pip_compile(self, c: Call) -> tuple[int, str] | None:
+        if self.network is not None and "--offline" not in c.argv:
+            return 1, self.network
         out = []
         for raw in Path(c.argv[2]).read_text(encoding="utf-8").splitlines():
             line = raw.split(";")[0].strip()
@@ -871,6 +874,18 @@ def test_wheel_names_never_hold_a_path():
 
 
 # -- what a failure means ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("spec", ["pkgz==1.0", "pkgz>=1"])
+def test_a_package_neither_the_store_nor_the_index_gives_is_named(d, uv, spec):
+    """The store's answer names the package, the index's says why it gave nothing; the hint's
+    command fetches a package added by hand too."""
+    make_envs(d)
+    ok(rt(d, "env_add", scope=DEV, features=["echo"]))
+    uv.network = NETWORK
+    e = err(rt(d, "env_add", scope=DEV, packages=[spec]), "PACKAGES_UNAVAILABLE")
+    assert "pkgz was not found" in e.message and "Request failed after 3 retries" in e.message
+    assert f'toft runtimes download echo --package "{spec}"' in e.hint
 
 
 @pytest.mark.parametrize("cmd", ["add", "pip compile"])

@@ -206,7 +206,7 @@ class EnvOps:
         """Right before an install: every wheel in the store checked against store.toml
         (HASH_MISMATCH when one changed) and the index the install reads written."""
         with wheels.store_lock(store.files):
-            wheels.checked_store(store.files, d.features)
+            wheels.checked_store(store.files, d.features, d.packages)
 
     def fetch_child(
         self, scope: str | None, d: RuntimeDef, *, refresh: bool = False

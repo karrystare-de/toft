@@ -52,20 +52,26 @@ PIP_FROM_UV = (
 )
 
 
-def fetch_hint(features: Sequence[str]) -> str:
+def download_command(features: Sequence[str], packages: Sequence[str] = ()) -> str:
+    """The command that fetches `features` and the packages added by hand into the store."""
+    words = [*features, *(f'--package "{p}"' for p in packages)] or ["FEATURES"]
+    return f"toft runtimes download {' '.join(words)}"
+
+
+def fetch_hint(features: Sequence[str], packages: Sequence[str] = ()) -> str:
     """PACKAGES_UNAVAILABLE's hint: download them while online, and the variables uv reads."""
     return (
-        f"Download them while online: toft runtimes download {' '.join(features) or 'FEATURES'}"
-        f". {NETWORK_VARIABLES_SAID}"
+        f"Download them while online: {download_command(features, packages)}. "
+        f"{NETWORK_VARIABLES_SAID}"
     )
 
 
-def hash_hint(features: Sequence[str]) -> str:
+def hash_hint(features: Sequence[str], packages: Sequence[str] = ()) -> str:
     """HASH_MISMATCH's hint for a download: what changes a download, and how to fetch again."""
     return (
         "A proxy or package mirror changed the download, or the index serves another file "
-        "than the lock names. Check HTTPS_PROXY / UV_INDEX_URL, then run: toft runtimes "
-        f"download {' '.join(features) or 'FEATURES'}"
+        "than the lock names. Check HTTPS_PROXY / UV_INDEX_URL, then run: "
+        f"{download_command(features, packages)}"
     )
 
 
@@ -205,14 +211,14 @@ def failure(
             ErrorCategory.EXTERNAL,
             "HASH_MISMATCH",
             f"a package{where} does not match its hash ({what}), so none was kept: {why}",
-            hash_hint(features),
+            hash_hint(features, packages),
         )
     if UNAVAILABLE.search(ran.text):
         return HandlerError(
             ErrorCategory.EXTERNAL,
             "PACKAGES_UNAVAILABLE",
             f"the packages{where} could not be found or downloaded ({what}): {why}",
-            fetch_hint(features),
+            fetch_hint(features, packages),
         )
     if CONFLICT.search(ran.text):
         named = ", ".join([*features, *packages]) or "the runtime's features"

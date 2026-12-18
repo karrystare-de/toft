@@ -300,6 +300,8 @@ def test_a_runtime_builds_offline_with_the_real_uv(d, runs, tmp_path, monkeypatc
     # a package the store lacks: the index nobody answers is asked, through the proxy
     res = rt(d, "env_add", scope=DEV, packages=["pkgz"])
     assert not res.ok and res.errors[0].code == "PACKAGES_UNAVAILABLE", res.errors
+    assert "pkgz was not found" in res.errors[0].message  # the store's answer names it
+    assert 'toft runtimes download tiny --package "pkgz"' in res.errors[0].hint
     shown = capfd.readouterr()
     everything = [repr(res.to_dict()), *runs.seen, shown.out, shown.err]
     for marker in MARKERS:

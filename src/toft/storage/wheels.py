@@ -35,7 +35,15 @@ from toft.core.ids import new_id
 from toft.core.packages import normal
 from toft.core.paths import shown_home
 from toft.core.scoped_paths import ScopedPath
-from toft.storage.envuv import HASHES, EnvUv, Ran, failure, fetch_hint, hash_hint
+from toft.storage.envuv import (
+    HASHES,
+    EnvUv,
+    Ran,
+    download_command,
+    failure,
+    fetch_hint,
+    hash_hint,
+)
 from toft.storage.scopes import toml_str
 
 STORE_TOML = "store.toml"
@@ -291,7 +299,9 @@ def match_store(
     return None
 
 
-def checked_store(store: ScopedPath, features: Sequence[str]) -> dict[str, StoreWheel]:
+def checked_store(
+    store: ScopedPath, features: Sequence[str], packages: Sequence[str] = ()
+) -> dict[str, StoreWheel]:
     """The wheels store.toml records whose file is there, each file's bytes checked against
     its record, and `index.html` written to list them with their hashes (the index every
     install reads). A file whose bytes changed since it was fetched is HASH_MISMATCH, before
@@ -309,20 +319,19 @@ def checked_store(store: ScopedPath, features: Sequence[str]) -> dict[str, Store
         else:
             checked[name] = w
     if changed:
-        raise _changed(changed, folder, features)
+        raise _changed(changed, folder, download_command(features, packages))
     write_index(store, checked)
     return checked
 
 
-def _changed(names: Sequence[str], folder: Path, features: Sequence[str]) -> HandlerError:
+def _changed(names: Sequence[str], folder: Path, download: str) -> HandlerError:
     return HandlerError(
         ErrorCategory.EXTERNAL,
         "HASH_MISMATCH",
         f"{', '.join(names)} in the package store no longer match the hash store.toml "
         "recorded when they were fetched, so nothing was installed",
         f"Something changed them after toft checked them. Delete them from "
-        f"{shown_home(folder)}, then fetch them again while online: toft runtimes download "
-        f"{' '.join(features) or 'FEATURES'}",
+        f"{shown_home(folder)}, then fetch them again while online: {download}",
     )
 
 
@@ -438,7 +447,11 @@ class Checked:
 
 
 def verify(
-    dest: Path, missing: Sequence[Requirement], built: set[str], features: Sequence[str]
+    dest: Path,
+    missing: Sequence[Requirement],
+    built: set[str],
+    features: Sequence[str],
+    packages: Sequence[str] = (),
 ) -> tuple[dict[str, Checked], list[Requirement]]:
     """Each wheel in `dest` checked against its requirement's hashes: (file name -> what
     matched, the requirements nothing matched). One mismatch refuses them all
@@ -455,7 +468,7 @@ def verify(
                 ErrorCategory.EXTERNAL,
                 "HASH_MISMATCH",
                 f"{path.name} does not match the hash of {req.spec}; no wheel was kept",
-                hash_hint(features),
+                hash_hint(features, packages),
             )
         checked[path.name] = Checked(req, digest, path.stat().st_size)
     got = {c.requirement.key for c in checked.values()}
@@ -523,7 +536,8 @@ class Fetch:
         """Fetch what's missing; store.toml then lists every wheel needed, with `runtime`
         (if given) among its users. Resolution asks the store first; `refresh` asks the
         index first, for newer releases of packages without an exact version."""
-        checked = checked_store(self.store, self.features)  # the offline steps read its index
+        # the offline steps read the index it writes
+        checked = checked_store(self.store, self.features, self.packages)
         pins = self.export()
         locked = {p.key: p for p in pins}
         lines = [p.spec for p in pins] + self.packages
@@ -594,8 +608,7 @@ class Fetch:
         src.write_text("\n".join(lines) + "\n", encoding="utf-8")
         base = ["pip", "compile", str(src), "--quiet", "--generate-hashes", "--no-header"]
         base += ["--no-annotate", *self.uv.python, "-o", str(out)]
-        online: HandlerError | None = None
-        failed: HandlerError | None = None
+        said: dict[bool, Ran] = {}  # offline (the store) or not (the index) -> how it failed
         for offline in (False, True) if online_first else (True, False):
             words = base + (self.uv.offline if offline else [])
             ran = self.uv.run(words, cwd=self.scratch, index=not offline)
@@ -604,8 +617,15 @@ class Fetch:
             failed = self.fail(ran, "pip compile")
             if failed.code != "PACKAGES_UNAVAILABLE":
                 raise failed
-            online = online if offline else failed
-        raise online or failed or self.fail(Ran(1, "", ""), "pip compile")
+            said[offline] = ran
+        # the store's answer names what it lacks; the index's says why it gave nothing
+        raise HandlerError(
+            ErrorCategory.EXTERNAL,
+            "PACKAGES_UNAVAILABLE",
+            "the packages could not be found in the package store "
+            f"({_why(said[True])}) or the index ({_why(said[False])})",
+            fetch_hint(self.features, self.packages),
+        )
 
     def build_requires(self) -> list[str]:
         """What building the dists as editables needs (hatchling, editables): an offline
@@ -635,13 +655,13 @@ class Fetch:
         built = download_all(
             pip, missing, dest, self.scratch, lambda ran: self.fail(ran, "pip download")
         )
-        checked, left = verify(dest, missing, built, self.features)
+        checked, left = verify(dest, missing, built, self.features, self.packages)
         if left:
             raise HandlerError(
                 ErrorCategory.EXTERNAL,
                 "PACKAGES_UNAVAILABLE",
                 f"no wheel arrived for {', '.join(r.spec for r in left)}",
-                fetch_hint(self.features),
+                fetch_hint(self.features, self.packages),
             )
         (self.store / WHEELS).mkdir(exist_ok=True)
         for name in sorted(checked):
@@ -651,6 +671,10 @@ class Fetch:
         for name, c in checked.items():
             found[name] = StoreWheel(c.sha256, c.size, needed[c.requirement.key][1])
         return sorted(checked)
+
+
+def _why(ran: Ran) -> str:
+    return ran.why or f"exit code {ran.code}"
 
 
 def _allowed(r: Requirement, locked: Mapping[Key, Requirement]) -> Requirement:
