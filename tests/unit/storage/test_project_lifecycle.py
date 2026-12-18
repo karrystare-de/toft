@@ -1,23 +1,20 @@
 """A project's life from main, through storage: a debug run VS Code attaches to
 (`storage.debug`), where the project stands (`project_status`), a rebuilt venv
 (`project_reset`), its distributions (`build`), main's escape hatch (`command`) and opening
-it in VS Code (`open`). A recorder stands in for uv (`projects.spawn`), except where a real
-process proves a rule (debugpy listening on 127.0.0.1 alone). Approving secrets is
+it in VS Code (`open`). A recorder stands in for uv (`projects.spawn`); a real debugpy
+listening on 127.0.0.1 alone is `tests/e2e/test_project_debug.py`'s. Approving secrets is
 `test_project_secrets.py`'s; `project_update` is `test_project_update.py`'s.
 
 Each test gets its own TOFT_HOME, a copy of one made once for the worker (`made`)."""
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import socket
 import subprocess
 import sys
 import sysconfig
-import threading
-import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,14 +23,15 @@ import pytest
 
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.cli.main import main
-from toft.contracts import ExecutionResult, Status
+from toft.contracts import ExecutionResult
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore, RunLog, RunStart
 from toft.storage import MODULE as STORAGE
 from toft.storage import lifecycle, projects, template
+from toft.storage.catalog import StorageCatalog
 
 from .conftest import err, ok
-from .test_project_runs import SYNC_STEPS, Recorder, add_runtime_row, task_words
+from .test_project_runs import Recorder, add_runtime_row, task_words
 from .test_project_uv import OUTDATED, FakeUv, venv_python
 from .test_project_uv import sync as uv_sync
 
@@ -120,12 +118,26 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-@pytest.fixture
-def port(monkeypatch) -> int:
-    """The port a debug run waits on: a free one, as no test may rely on a fixed port."""
+def project_ports(home: Path) -> dict[str, int]:
+    """Each project's debug port, as the catalog keeps it."""
+    with StorageCatalog.for_tenant(TenantContext.at(home, "acme")) as cat:
+        found = {row.name: cat.debug_port(row.id) for row in cat.scopes(kind="project")}
+    return {name: port for name, port in found.items() if port is not None}
+
+
+def free_project_port(home: Path, name: str = "p") -> int:
+    """Project `name`'s debug port, made a free one now: no test may rely on a fixed port."""
     chosen = free_port()
-    monkeypatch.setattr(template, "DEBUG_PORT", chosen)
+    with StorageCatalog.for_tenant(TenantContext.at(home, "acme")) as cat:
+        row = cat.scope(name)
+        assert row is not None
+        cat.execute("UPDATE project_ports SET port = ? WHERE scope_id = ?", (chosen, row.id))
     return chosen
+
+
+@pytest.fixture
+def port(home) -> int:
+    return free_project_port(home)
 
 
 # -- storage.debug -------------------------------------------------------------------------------
@@ -162,6 +174,70 @@ def test_debug_runs_the_task_under_debugpy_on_127_0_0_1_waiting_for_a_client(
     }
 
 
+def test_debug_waits_on_the_project_s_own_port_or_the_one_asked_for(d, home, uv, spawned, port):
+    ok(d.dispatch("storage.create", scope="q", kind="project"))
+    free_project_port(home, "q")
+    ports = project_ports(home)
+    assert ports["p"] != ports["q"]
+    for name in ("p", "q"):
+        report = ok(d.dispatch("storage.debug", scope=name, task="test"))
+        assert report["listen"] == f"127.0.0.1:{ports[name]}"
+    other = free_port()
+    report = ok(d.dispatch("storage.debug", scope="p", task="test", port=other))
+    assert report["listen"] == f"127.0.0.1:{other}"
+
+
+def test_two_projects_debug_at_once(d, home, uv, spawned, port):
+    """p's port taken (its run waits there): q's debug run still starts, on its own port."""
+    ok(d.dispatch("storage.create", scope="q", kind="project"))
+    free_project_port(home, "q")
+    with socket.socket() as held:
+        held.bind(("127.0.0.1", port))
+        held.listen()
+        err(d.dispatch("storage.debug", scope="p", task="test"), "DEBUG_PORT_BUSY")
+        report = ok(d.dispatch("storage.debug", scope="q", task="test"))
+    assert report["listen"] == f"127.0.0.1:{project_ports(home)['q']}"
+
+
+def test_a_debug_port_out_of_range_is_invalid(d, spawned):
+    for wrong in (0, 70000):
+        e = err(d.dispatch("storage.debug", scope="p", task="test", port=wrong), "INVALID_PARAMS")
+        assert "1024" in e.hint
+    assert not spawned.calls
+
+
+def test_debugpy_failing_to_listen_is_debug_port_busy(d, spawned, port):
+    """Two debug runs started together both pass the probe; the second's debugpy then can't
+    listen. That is DEBUG_PORT_BUSY too, never a hint that debugpy is missing."""
+    spawned.exit_code = 1
+    spawned.output = (
+        "RuntimeError: Can't listen for client connections: [WinError 10048] Only one usage "
+        "of each socket address (protocol/network address/port) is normally permitted",
+    )
+    result = d.dispatch("storage.debug", scope="p", task="test")
+    e = err(result, "DEBUG_PORT_BUSY")
+    assert str(port) in e.message and "No module named debugpy" not in e.hint
+    assert result.report["exit_code"] == 1
+
+
+@pytest.mark.parametrize(
+    ("output", "says_debugpy"),
+    [
+        (("/p/.venv/bin/python: No module named debugpy",), True),
+        (("AssertionError: 2 != 3", "1 failed"), False),
+        ((), False),
+    ],
+)
+def test_the_debugpy_hint_comes_only_when_debugpy_is_missing(
+    d, spawned, port, output, says_debugpy
+):
+    spawned.exit_code = 1
+    spawned.output = output
+    e = err(d.dispatch("storage.debug", scope="p", task="test"), "TASK_FAILED")
+    assert ("add --dev debugpy" in e.hint) is says_debugpy
+    assert "toft storage debug p test" in e.hint
+
+
 def test_debug_says_where_vs_code_attaches(d, project, spawned, port, capsys):
     capsys.readouterr()
     ok(d.dispatch("storage.debug", scope="p", task="test"))
@@ -175,7 +251,7 @@ def test_a_debug_run_and_its_exit_code_are_recorded(recorded, spawned, port):
     spawned.exit_code = 3
     failed = d.dispatch("storage.debug", scope="p", task="test")
     e = err(failed, "TASK_FAILED")
-    assert "3" in e.message and "toft storage debug p test" in e.hint and "debugpy" in e.hint
+    assert "3" in e.message and "toft storage debug p test" in e.hint
     assert failed.report["exit_code"] == 3
     passed_run, failed_run = store.results
     assert dict(passed_run.report) == {
@@ -205,143 +281,15 @@ def test_debug_needs_a_task_it_has(d, spawned, port):
     assert not spawned.calls
 
 
-@pytest.fixture
-def real_debugpy(monkeypatch) -> dict[str, subprocess.Popen]:
-    """The debug run's `python` is this Python, whose debugpy runs for real; toft's own sync
-    does nothing. The process is kept, so the test can look at it and end it."""
-    started: dict[str, subprocess.Popen] = {}
-
-    def uv(argv, *, cwd, env, **kwargs):
-        if argv[1] in SYNC_STEPS:
-            return 0
-        words = argv[argv.index("--") + 1 :]
-        assert words[0] == "python", argv
-        process = subprocess.Popen(
-            [sys.executable, *words[1:]],
-            cwd=cwd,
-            env=dict(env),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        started["process"] = process
-        return process.wait()
-
-    monkeypatch.setattr(projects, "spawn", uv)
-    return started
-
-
-def listening(pid: int) -> list[tuple[str, int]]:
-    """The addresses process `pid` and the processes it started listen on."""
-    import psutil
-
-    try:
-        root = psutil.Process(pid)
-        tree = [root, *root.children(recursive=True)]
-    except psutil.NoSuchProcess:
-        return []
-    found = []
-    for process in tree:
-        try:
-            connections = process.net_connections(kind="inet")
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
-            continue
-        found += [(c.laddr.ip, c.laddr.port) for c in connections if c.status == "LISTEN"]
-    return found
-
-
-def taken(port: int) -> bool:
-    """Whether something holds 127.0.0.1:`port`: it can't be bound there."""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        try:
-            probe.bind(("127.0.0.1", port))
-        except OSError:
-            return True
-    return False
-
-
-def answers(address: str, port: int) -> bool:
-    """Whether something accepts a connection at `address`:`port`."""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        probe.settimeout(2)
-        return probe.connect_ex((address, port)) == 0
-
-
-def other_addresses() -> list[str]:
-    """This machine's IPv4 addresses but loopback's: its name's, and the one its traffic
-    leaves from (a UDP socket connected to TEST-NET sends nothing)."""
-    found: set[str] = set()
-    with contextlib.suppress(OSError):
-        found |= {
-            info[4][0] for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
-        }
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-        try:
-            probe.connect(("192.0.2.1", 9))
-            found.add(probe.getsockname()[0])
-        except OSError:
-            pass
-    return sorted(a for a in found if not a.startswith("127.") and a != "0.0.0.0")
-
-
-def end_tree(pid: int) -> None:
-    import psutil
-
-    try:
-        root = psutil.Process(pid)
-        tree = [*root.children(recursive=True), root]
-    except psutil.NoSuchProcess:
-        return
-    for process in tree:
-        with contextlib.suppress(psutil.NoSuchProcess):
-            process.kill()
-
-
-def test_debugpy_waits_for_a_client_on_127_0_0_1_and_no_other_address(
-    d, project, port, real_debugpy
-):
-    (project / "probe.py").write_text("print('ran')\n", encoding="utf-8")
-    results: list[ExecutionResult] = []
-    thread = threading.Thread(
-        target=lambda: results.append(d.dispatch("storage.debug", scope="p", task="probe"))
-    )
-    thread.start()
-    try:
-        # never a connection to 127.0.0.1: that would be a client attaching, and debugpy
-        # ends when it goes. The port is taken there, and the sockets the system lists for
-        # the process and its children (debugpy's adapter is one on Windows, not on POSIX)
-        # are loopback's.
-        deadline = time.monotonic() + 90
-        seen: list[tuple[str, int]] = []
-        while time.monotonic() < deadline and not taken(port):
-            if any(p == port for _, p in seen):
-                break
-            time.sleep(0.2)
-            if "process" in real_debugpy:
-                seen = listening(real_debugpy["process"].pid)
-        assert {ip for ip, _ in seen} <= {"127.0.0.1"}, seen  # it listens nowhere else
-        assert taken(port)  # it waits on 127.0.0.1 for VS Code to attach
-        for address in other_addresses():  # no other address of the machine answers
-            assert not answers(address, port), address
-        assert results == []  # still waiting for a client
-    finally:
-        if "process" in real_debugpy:
-            end_tree(real_debugpy["process"].pid)
-        thread.join(60)
-    (result,) = results
-    assert result.status is Status.FAILED and result.errors[0].code == "TASK_FAILED"
-    assert result.report["exit_code"] != 0  # ended without a client: recorded as it ended
-
-
 # -- the template's attach configuration and button ---------------------------------------------
 
 
-def test_vs_code_attaches_to_the_port_debug_waits_on(project):
+def test_vs_code_attaches_to_the_port_debug_waits_on(home, project):
     launch = json.loads((project / ".vscode/launch.json").read_text("utf-8"))
     (attach,) = [c for c in launch["configurations"] if c["request"] == "attach"]
     assert attach["name"] == "Attach to a debug run toft started"
     assert attach["type"] == "debugpy"
-    assert attach["connect"] == {"host": "127.0.0.1", "port": template.DEBUG_PORT}
+    assert attach["connect"] == {"host": "127.0.0.1", "port": project_ports(home)["p"]}
     assert "env" not in attach  # never a value toft holds
 
 
@@ -925,7 +873,7 @@ def test_each_lifecycle_operation_has_help(d):
 
 
 @pytest.fixture
-def cli(capsys, monkeypatch, made, create, uv, spawned, code, port):
+def cli(capsys, monkeypatch, made, create, uv, spawned, code):
     """`cli(*argv)`: the CLI's exit code, stdout and stderr in tenant acme, which holds
     project `p` and folder `f` (a copy); nothing is a terminal."""
     monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
@@ -935,7 +883,7 @@ def cli(capsys, monkeypatch, made, create, uv, spawned, code, port):
         assert main(["storage", "create", "p", "--kind", "project"]) == 0
         assert main(["storage", "create", "f"]) == 0
 
-    made.copy("acme-p-f", make)
+    free_project_port(made.copy("acme-p-f", make))
     capsys.readouterr()
 
     def call(*argv: str) -> tuple[int, str, str]:

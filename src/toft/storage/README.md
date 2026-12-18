@@ -617,8 +617,8 @@ name Python can't import, a standard module's or a dev tool's gets `p_` in front
   also ignores `.toft/`;
 - `.vscode/`: `settings.json` (the `.venv` interpreter, Test Explorer on `tests/`, ruff
   formatting on save, notebooks on the project's venv, caches hidden), `launch.json`
-  ("Attach to a debug run toft started", on 127.0.0.1 and the port `storage.debug` waits
-  on, and debugging the current test file), `tasks.json` (buttons for lint, format, test,
+  ("Attach to a debug run toft started", on 127.0.0.1 and the project's own debug port,
+  where `storage.debug` waits, and debugging the current test file), `tasks.json` (buttons for lint, format, test,
   sync, lock, add and debug, each calling `toft` by name from your own PATH, outside the
   project's venv; add asks for the package, debug for the task) and `extensions.json`
   (Python, Pylance, Ruff, Jupyter).
@@ -878,13 +878,19 @@ writes a secret into the project's files: no `.env`, no value in `launch.json`. 
 without the vault runs no task that asks for secrets (`NOT_AVAILABLE`).
 
 **`debug`** runs the task as a task runs, under
-`python -m debugpy --listen 127.0.0.1:5678 --wait-for-client`, with the project's approved
+`python -m debugpy --listen 127.0.0.1:PORT --wait-for-client`, with the project's approved
 secrets: a task whose command starts with `python` gives debugpy the rest of its words, and
 any other (`pytest`) runs as the module of its name (`-m pytest`). debugpy waits on
-127.0.0.1 alone, never on another address of the machine; VS Code's "Attach to a debug run
-toft started" connects there. A port already taken is `DEBUG_PORT_BUSY`, before anything
-starts. The run and its exit code are recorded; a run that fails is `TASK_FAILED`. The
-template's dev group holds debugpy.
+127.0.0.1 alone, never on another address of the machine. PORT is the project's own, chosen
+once when the project is made (at random from 20000-29999, never one another project of the
+tenant has), kept in the catalog and written into its `launch.json`, whose "Attach to a debug
+run toft started" connects there; so two projects debug at once, and one's Attach never
+joins the other's run. `--port N` waits on another port (1024-65535). debugpy asks no
+password: while a run waits, any program of yours can attach to it. A port already taken is
+`DEBUG_PORT_BUSY`, before anything starts, and so is one taken in between (two debug runs
+started together): debugpy then says it can't listen. The run and its exit code are
+recorded; a run that fails is `TASK_FAILED`, whose hint says to add debugpy only when the
+project's venv lacks it. The template's dev group holds debugpy.
 
 **`project_status`** reads the project's own files each time (`.python-version`, the venv's
 `pyvenv.cfg`, `uv.lock`, git), so it stays right after you add a package from VS Code's
@@ -1041,7 +1047,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `CONFIRM_REQUIRED`, `NOT_APPROVED` | `approve_secrets` off a terminal without `--confirm`; any answer but yes. Nothing changed. |
 | `NOT_AVAILABLE` | A task asks for secrets in a session without the vault. |
 | `SECRET_ENV_INVALID` | The vault answered with a variable outside the project's prefixes (a bug); nothing ran. |
-| `DEBUG_PORT_BUSY` | Something holds the port `debug` waits on (another debug run?); nothing started. |
+| `DEBUG_PORT_BUSY` | Something holds the port `debug` waits on (another debug run?), checked before it starts and read from debugpy's output after; wait on another with `--port`. |
 | `RESET_BLOCKED` | `project_reset` could not remove a cache a program holds (VS Code's Python on the venv?); nothing was synced. |
 | `BUILD_SETTING_MISSING` | `build` of a project with no `[build-system]`; `project_update` adds it. |
 | `COMMAND_NOT_FOUND`, `COMMAND_REFUSED` | `command` was given a program not on the run's PATH or in the project, or a path out of the project. |

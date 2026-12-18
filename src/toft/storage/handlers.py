@@ -200,14 +200,12 @@ class Create(StorageHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: CreateParams = request.params
-        purpose, classification, setup = p.purpose, p.classification, None
+        purpose, classification, config = p.purpose, p.classification, None
         if p.kind == "project":
             config = projects.project_config(p.project)
             purpose = purpose if purpose is not None else config.purpose
             classification = classification or config.classification
-            setup = partial(
-                projects.scaffold, tenant=self.tenant, config=config, found=projects.tools()
-            )
+            found = projects.tools()
         elif p.project is not None:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
@@ -217,6 +215,11 @@ class Create(StorageHandler):
             )
         made = scopes.Made()
         with StorageCatalog.for_tenant(self.tenant) as cat:
+            setup = None
+            if config is not None:
+                setup = partial(
+                    projects.scaffold, tenant=self.tenant, config=config, found=found, cat=cat
+                )
             report = scopes.create(
                 cat, self.tenant, p.scope, p.kind, alias=p.alias,
                 classification=classification, purpose=purpose, who=self.requester(request),

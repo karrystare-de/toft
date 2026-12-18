@@ -26,11 +26,14 @@ from toft.storage import scopes, template
 from toft.storage.catalog import ScopeRow
 from toft.storage.configs import ProjectConfig, ProjectKind
 from toft.storage.projects import (
+    DEBUG_PORTS,
     PROJECT_FIELD,
     PYPROJECT,
     PYTHON_FILE,
     ProjectHandler,
     buttons_template,
+    known_debug_port,
+    project_debug_port,
 )
 from toft.storage.scopes import toml_str
 
@@ -74,10 +77,14 @@ class Plan:
 # -- what is missing ---------------------------------------------------------------------------
 
 
-def plan_update(tenant: TenantContext, row: ScopeRow) -> Plan:
-    """What `storage.project_update` would add to project `row`, read from its files now."""
+def plan_update(tenant: TenantContext, row: ScopeRow, debug_port: int | None = None) -> Plan:
+    """What `storage.project_update` would add to project `row`, read from its files now.
+    `debug_port` is the project's, for the texts an update writes; a plan only read (the
+    doctor's, a dry run's) leaves it out and writes no text, so its launch.json names the
+    port the catalog keeps, if any, or the first a project may get."""
     files = scopes.scoped(tenant, row, writable=False)
-    t = buttons_template(tenant, row, _config(files))
+    port = debug_port or known_debug_port(tenant, row) or DEBUG_PORTS.start
+    t = buttons_template(tenant, row, _config(files), port)
     made = template.project_files(t)
     package = template.package_name(row.name)
     has_package = (files / f"src/{package}/__init__.py").is_file()
@@ -322,7 +329,9 @@ class ProjectUpdate(ProjectHandler):
         row = self.project(p.scope)
         if not p.dry_run:
             self.refuse_changes()
-        plan = plan_update(self.tenant, row)
+        plan = plan_update(
+            self.tenant, row, None if p.dry_run else project_debug_port(self.tenant, row)
+        )
         if not p.dry_run:
             files = scopes.scoped(self.tenant, row, writable=True)
             for rel, text in plan.texts.items():

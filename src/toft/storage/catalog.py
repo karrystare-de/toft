@@ -184,6 +184,12 @@ class StorageCatalog(Catalog):
             finished_at TEXT NOT NULL,
             PRIMARY KEY (scope_id, task)
         )""",
+        # a project's debug port, chosen once: its launch.json's "Attach" names it, so two
+        # projects never share one in a tenant
+        """CREATE TABLE project_ports (
+            scope_id TEXT PRIMARY KEY,
+            port INTEGER NOT NULL UNIQUE
+        )""",
     )
 
     @classmethod
@@ -352,6 +358,18 @@ class StorageCatalog(Catalog):
             row=TaskResult,
         )
         return {r.task: r for r in found}
+
+    def debug_port(self, scope_id: str) -> int | None:
+        """Project `scope_id`'s debug port; None for a project made before toft kept one."""
+        found = self.one("SELECT port FROM project_ports WHERE scope_id = ?", (scope_id,))
+        return None if found is None else int(found["port"])
+
+    def debug_ports(self) -> set[int]:
+        """Every project's debug port."""
+        return {int(r["port"]) for r in self.query("SELECT port FROM project_ports")}
+
+    def keep_debug_port(self, scope_id: str, port: int) -> None:
+        self.execute("INSERT INTO project_ports (scope_id, port) VALUES (?, ?)", (scope_id, port))
 
 
 @contextmanager

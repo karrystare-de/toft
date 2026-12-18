@@ -63,10 +63,15 @@ class Recorder:
     calls: list[Spawned] = field(default_factory=list)
     exit_code: int = 0
     sync_exit_code: int = 0
+    output: tuple[str, ...] = ()  # the lines every other call shows
 
     def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None) -> int:
         self.calls.append(Spawned(list(argv), Path(cwd), dict(env), tuple(hide)))
-        return self.sync_exit_code if argv[1] in SYNC_STEPS else self.exit_code
+        if argv[1] in SYNC_STEPS:
+            return self.sync_exit_code
+        if tail is not None:
+            tail.extend(self.output)
+        return self.exit_code
 
     @property
     def last(self) -> Spawned:

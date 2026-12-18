@@ -61,7 +61,6 @@ ASKS = {
 # Where a debug run (`storage.debug`) waits for VS Code to attach: this machine alone, on
 # debugpy's usual port, which launch.json's "attach" names
 DEBUG_HOST = "127.0.0.1"
-DEBUG_PORT = 5678
 ATTACH = "Attach to a debug run toft started"
 TASKS_FILE = ".vscode/tasks.json"
 # a package may shadow none of these: the dev tools, and the folder of the tests
@@ -113,6 +112,7 @@ class Template:
 
     scope: str
     config: ProjectConfig
+    debug_port: int  # where `storage.debug` waits, and VS Code's "Attach" connects
     tenant: str | None = None
     toft_home: Path | None = None
     platform: str = sys.platform
@@ -179,7 +179,7 @@ def project_files(t: Template) -> dict[str, str]:
         "tests/conftest.py": '"""What the tests share: fixtures used by several test files."""\n',
         f"tests/test_{package}.py": _first_test(package),
         ".vscode/settings.json": _json(_settings(t)),
-        ".vscode/launch.json": _json(_launch()),
+        ".vscode/launch.json": _json(_launch(t)),
         TASKS_FILE: _json(_tasks(t)),
         ".vscode/extensions.json": _json({"recommendations": list(EXTENSIONS)}),
         **{f"{folder}/.gitkeep": "" for folder in KEEP_DIRS},
@@ -388,7 +388,7 @@ def _settings(t: Template) -> dict[str, Any]:
     }
 
 
-def _launch() -> dict[str, Any]:
+def _launch(t: Template) -> dict[str, Any]:
     """Attaching to a debug run toft starts (`storage.debug`, with the project's approved
     secrets), and debugging the current test file (with none)."""
     return {
@@ -398,7 +398,7 @@ def _launch() -> dict[str, Any]:
                 "name": ATTACH,
                 "type": "debugpy",
                 "request": "attach",
-                "connect": {"host": DEBUG_HOST, "port": DEBUG_PORT},
+                "connect": {"host": DEBUG_HOST, "port": t.debug_port},
                 "justMyCode": False,
             },
             {

@@ -29,7 +29,9 @@ members = ["plugins/*"]
 
 [dependency-groups]
 dev = [
+    "debugpy>=1.8,<2",  # the debug e2e test runs a real one
     "packaging>=24,<27",  # the dependency rules test parses requirements with it
+    "psutil>=5.9,<8",  # and lists what listens on its port
     "pytest>=8.3,<10",
     "pytest-xdist>=3.6,<4",
     "ruff>=0.17,<0.18",  # 0.17 formats the Python blocks in Markdown files

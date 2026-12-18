@@ -5014,6 +5014,17 @@ project's venv and variables.
 - **Debugging with secrets.** `storage.debug SCOPE TASK` starts the task under debugpy,
   listening on `127.0.0.1` and waiting for a client, with the approved secrets in its
   environment. VS Code's "attach" configuration connects to it.
+- **One debug port per project** *(ticket 39 review)*. Chosen once when the project is made
+  (at random from 20000-29999, so two tenants' projects seldom share one; never one another
+  project of the tenant has), kept in the storage catalog (`project_ports`), written into
+  the project's `launch.json` and used by `debug` (`--port` overrides it). Two projects
+  debug at once, and project B's Attach never joins project A's waiting run with A's
+  secrets. A project made before toft kept one gets one on its first `debug` or
+  `project_update`.
+- **debugpy has no authentication.** While a debug run waits, any process of the owner's can
+  attach to it, and so reach its secrets. That is in line with "prevents mistakes, not
+  hostile code" (see "Project boundary strength"): the port is on `127.0.0.1` only, and the
+  run waits only while the owner debugs.
 - toft never writes a secret into a project's files: no `.env`, no `launch.json` value.
 - **`storage.open` hands VS Code main's variables without main's venv** *(ticket 39
   review)*: no `TOFT_*`, `VIRTUAL_ENV`, `UV` or `UV_*`, and main's venv off `PATH`, so VS

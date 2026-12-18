@@ -12,10 +12,10 @@ from __future__ import annotations
 
 import os
 import re
-import socket
 import subprocess
 import sys
 import sysconfig
+from collections import deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
@@ -52,6 +52,8 @@ from toft.storage.projects import (
     link_tool,
     not_installed,
     path_key,
+    port_taken,
+    project_debug_port,
     read_toml,
     refuse_config_commands,
     rest_field,
@@ -143,8 +145,21 @@ class ApproveSecrets(ProjectHandler):
 PYTHON_WORD = re.compile(r"^python(3(\.\d+)?)?(\.exe)?$", re.IGNORECASE)
 
 
+USER_PORTS = range(1024, 65536)  # a port a program may listen on without the system's rights
+NO_DEBUGPY = "No module named debugpy"
+CANT_LISTEN = "Can't listen for client connections"  # debugpy's words when its port is taken
+TAIL_LINES = 40  # the last lines of a debug run's output, read for these words
+
+
 @dataclass(frozen=True, kw_only=True)
 class DebugParams(RunParams):
+    port: int | None = field(
+        default=None,
+        metadata={
+            "help": "The port to wait on, 1024-65535 (default: the project's, which its "
+            "launch.json's Attach connects to)."
+        },
+    )
     args: tuple[str, ...] = field(
         default=(), metadata=rest_field("Words passed on to the task, e.g. -- -k name.")
     )
@@ -161,28 +176,38 @@ def debug_words(command: Sequence[str], listen: str) -> list[str]:
     return [*head, "-m", first, *rest]
 
 
-def refuse_busy_port(port: int) -> None:
-    """DEBUG_PORT_BUSY when something on this machine holds 127.0.0.1:`port` already (another
-    debug run, say): debugpy could not wait there."""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        try:
-            probe.bind((template.DEBUG_HOST, port))
-        except OSError:
-            raise HandlerError(
-                ErrorCategory.CONFLICT,
-                "DEBUG_PORT_BUSY",
-                f"{template.DEBUG_HOST}:{port}, where a debug run waits, is taken",
-                "End the other debug run (in VS Code: stop it, or let it finish), or the "
-                f'program holding the port, then retry. VS Code\'s "{template.ATTACH}" '
-                f"connects to port {port}.",
-            ) from None
+def port_busy(port: int) -> HandlerError:
+    """DEBUG_PORT_BUSY: something on this machine holds 127.0.0.1:`port` (another debug run,
+    say), so debugpy can't wait there."""
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "DEBUG_PORT_BUSY",
+        f"{template.DEBUG_HOST}:{port}, where a debug run waits, is taken",
+        "End the other debug run (in VS Code: stop it, or let it finish), or the program "
+        f"holding the port, then retry; or wait on another port with --port. VS Code's "
+        f'"{template.ATTACH}" connects to the project\'s own port.',
+    )
+
+
+def debug_port(tenant: TenantContext, row: ScopeRow, asked: int | None) -> int:
+    """The port a debug run of project `row` waits on: `asked`, or the project's own."""
+    if asked is None:
+        return project_debug_port(tenant, row)
+    if asked not in USER_PORTS:
+        raise invalid_params(
+            f"port {asked} is not one a debug run can wait on",
+            f"Give a port from {USER_PORTS.start} to {USER_PORTS.stop - 1}, or leave --port "
+            "out for the project's own.",
+        )
+    return asked
 
 
 class Debug(ProjectHandler):
     """Run a project task under debugpy, waiting on 127.0.0.1 for VS Code to attach.
 
-    VS Code's "Attach to a debug run toft started" connects to it. The run gets the
-    project's approved secrets, as a task does."""
+    It waits on the project's own port, which its launch.json's "Attach to a debug run toft
+    started" connects to, so two projects debug at once. The run gets the project's
+    approved secrets, as a task does."""
 
     name = "storage.debug"
     params_cls = DebugParams
@@ -191,39 +216,54 @@ class Debug(ProjectHandler):
     def on_handle(self, request: Request) -> Outcome:
         p: DebugParams = request.params
         row = self.project(p.scope)
-        port = template.DEBUG_PORT
+        port = debug_port(self.tenant, row, p.port)
         listen = f"{template.DEBUG_HOST}:{port}"
-        refuse_busy_port(port)
-        command, project, env, secrets = self.ready_task(row, p.task)
-        argv = [project.uv, "run", "--no-sync", "--project", str(project.root), "--"]
-        words = [*argv, *debug_words(split_command(command), listen), *p.args]
+        if port_taken(port):
+            raise port_busy(port)
+        ready = self.ready_task(row, p.task)
+        argv = [ready.project.uv, "run", "--no-sync", "--project", str(ready.project.root), "--"]
+        words = [*argv, *debug_words(split_command(ready.command), listen), *p.args]
         print(
             f"toft: {p.task} of {row.name} waits on {listen} for VS Code to attach: run "
             f'"{template.ATTACH}" in its Run and Debug view.',
             file=sys.stderr,
             flush=True,
         )
-        code = self.spawn_in(project.root, words, env, secrets=secrets)
+        tail: deque[str] = deque(maxlen=TAIL_LINES)
+        code = self.spawn_in(ready.project.root, words, ready.env, tail=tail, secrets=ready.secrets)
         report = {
             "scope": row.name,
             "task": p.task,
-            "command": command,
+            "command": ready.command,
             "listen": listen,
             "exit_code": code,
         }
+        warnings = ready.project.warnings
         if code == 0:
-            return Outcome(report=report, warnings=project.warnings)
-        failed = Issue(
-            "TASK_FAILED",
-            f"task {p.task} of {row.name} exited with code {code} under the debugger",
-            f"Its output is above; fix it, then debug it again: toft storage debug {row.name} "
-            f'{p.task}. "No module named debugpy"? Add it to the dev group: toft storage uv '
-            f"{row.name} -- add --dev debugpy",
-            ErrorCategory.EXTERNAL,
+            return Outcome(report=report, warnings=warnings)
+        failed = debug_failure(row, p.task, code, port, "\n".join(tail))
+        return Outcome(status=Status.FAILED, report=report, errors=(failed,), warnings=warnings)
+
+
+def debug_failure(row: ScopeRow, task: str, code: int, port: int, output: str) -> Issue:
+    """Why a debug run failed, as its output says: debugpy could not listen (its port was
+    taken after the check, by a run started at the same time), debugpy is missing, or the
+    task itself failed."""
+    if CANT_LISTEN in output:
+        return issue_of(port_busy(port))
+    again = f"toft storage debug {row.name} {task}"
+    hint = f"Its output is above; fix it, then debug it again: {again}."
+    if NO_DEBUGPY in output:
+        hint = (
+            f"The project's venv has no debugpy: add it to the dev group, toft storage uv "
+            f"{row.name} -- add --dev debugpy, then debug it again: {again}."
         )
-        return Outcome(
-            status=Status.FAILED, report=report, errors=(failed,), warnings=project.warnings
-        )
+    return Issue(
+        "TASK_FAILED",
+        f"task {task} of {row.name} exited with code {code} under the debugger",
+        hint,
+        ErrorCategory.EXTERNAL,
+    )
 
 
 # -- project_status ------------------------------------------------------------------------------

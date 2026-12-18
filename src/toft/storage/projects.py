@@ -17,8 +17,10 @@ import difflib
 import functools
 import os
 import posixpath
+import random
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tomllib
@@ -148,7 +150,9 @@ def git_command() -> str:
     return git
 
 
-def buttons_template(tenant: TenantContext, row: ScopeRow, config: ProjectConfig) -> Template:
+def buttons_template(
+    tenant: TenantContext, row: ScopeRow, config: ProjectConfig, debug_port: int
+) -> Template:
     """What a project's files are made from. VS Code's buttons name the tenant only when toft
     would not take it by default, and `TOFT_HOME` only when it is set."""
     home = toft_home()
@@ -156,9 +160,58 @@ def buttons_template(tenant: TenantContext, row: ScopeRow, config: ProjectConfig
     return Template(
         scope=row.name,
         config=config,
+        debug_port=debug_port,
         tenant=None if default == tenant.name else tenant.name,
         toft_home=home if os.environ.get(HOME_VARIABLE) else None,
     )
+
+
+# -- a project's debug port --------------------------------------------------------------------
+
+# where a project's debug port is chosen, at random: two tenants' projects (each tenant keeps
+# its own) then seldom share one. Below the systems' ephemeral ports (49152, Linux's 32768).
+DEBUG_PORTS = range(20000, 30000)
+
+
+def port_taken(port: int) -> bool:
+    """Whether something on this machine holds 127.0.0.1:`port`: it can't be bound there."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        try:
+            probe.bind((template.DEBUG_HOST, port))
+        except OSError:
+            return True
+    return False
+
+
+def new_debug_port(cat: StorageCatalog) -> int:
+    """A debug port no project of the tenant has and nothing holds now, from DEBUG_PORTS."""
+    used = cat.debug_ports()
+    for port in random.sample(DEBUG_PORTS, len(DEBUG_PORTS)):
+        if port not in used and not port_taken(port):
+            return port
+    raise HandlerError(
+        ErrorCategory.RESOURCE,
+        "DEBUG_PORT_BUSY",
+        f"every debug port from {DEBUG_PORTS.start} to {DEBUG_PORTS.stop - 1} is taken",
+        "End the programs holding ports there, then retry.",
+    )
+
+
+def project_debug_port(tenant: TenantContext, row: ScopeRow) -> int:
+    """Project `row`'s debug port: the one the catalog keeps, or (a project made before toft
+    kept one) one chosen now and kept."""
+    with StorageCatalog.for_tenant(tenant) as cat, cat.transaction():
+        port = cat.debug_port(row.id)
+        if port is None:
+            port = new_debug_port(cat)
+            cat.keep_debug_port(row.id, port)
+    return port
+
+
+def known_debug_port(tenant: TenantContext, row: ScopeRow) -> int | None:
+    """Project `row`'s debug port, if the catalog keeps one: a read that makes nothing."""
+    with read_catalog(tenant) as cat:
+        return None if cat is None else cat.debug_port(row.id)
 
 
 # -- the clean set of variables ----------------------------------------------------------------
@@ -516,14 +569,22 @@ def project_config(value: ProjectConfig | Mapping[str, Any] | None) -> ProjectCo
 
 
 def scaffold(
-    row: ScopeRow, *, tenant: TenantContext, config: ProjectConfig, found: Tools
+    row: ScopeRow,
+    *,
+    tenant: TenantContext,
+    config: ProjectConfig,
+    found: Tools,
+    cat: StorageCatalog,
 ) -> scopes.Filled:
-    """Write the template's files that are not there yet, then `git init` and one first
-    commit of them: `scopes.create`'s setup for a project. Returns what it did and an undo
-    that removes what it made; when it fails, it undoes itself before it raises. A folder
-    that already holds a git repository keeps it, and gets no commit."""
+    """Choose the project's debug port, then write the template's files that are not there
+    yet, then `git init` and one first commit of them: `scopes.create`'s setup for a project,
+    in its transaction on `cat` (so a create that fails keeps no port). Returns what it did
+    and an undo that removes what it made; when it fails, it undoes itself before it raises.
+    A folder that already holds a git repository keeps it, and gets no commit."""
     root = scopes.checked_folder(tenant, row.name)
-    made = buttons_template(tenant, row, config)
+    port = new_debug_port(cat)
+    cat.keep_debug_port(row.id, port)
+    made = buttons_template(tenant, row, config, port)
     written: list[ScopedPath] = []
     folders: list[ScopedPath] = []
     repo = root / ".git"
@@ -994,13 +1055,9 @@ class ProjectHandler(StorageHandler):
         with StorageCatalog.for_tenant(self.tenant) as cat, cat.transaction():
             cat.task_ran(row.id, result)
 
-    def ready_task(
-        self, row: ScopeRow, task: str | None
-    ) -> tuple[str, uv.Project, dict[str, str], tuple[str, ...]]:
-        """What a run of project task `task` needs, once its venv is synced (`uv.sync`): its
-        command, the project, the run's variables (the clean ones, the project's own, then
-        its approved secrets) and the secrets its output hides. Refused before anything
-        starts: TASK_REQUIRED, TASK_NOT_FOUND, SECRET_NOT_APPROVED."""
+    def ready_task(self, row: ScopeRow, task: str | None) -> ReadyTask:
+        """What a run of project task `task` needs, once its venv is synced (`uv.sync`).
+        Refused before anything starts: TASK_REQUIRED, TASK_NOT_FOUND, SECRET_NOT_APPROVED."""
         self.refuse_changes()
         settings = self.settings(row)
         command = _task_command(row.name, task, settings.tasks)
@@ -1009,7 +1066,7 @@ class ProjectHandler(StorageHandler):
         uv.sync(self, project)
         secrets = self.secret_variables(wanted)
         env = {**project.env, **settings.env, **secrets}
-        return command, project, env, hidden_secrets(secrets, wanted)
+        return ReadyTask(command, project, env, hidden_secrets(secrets, wanted))
 
     def run_task(
         self,
@@ -1023,11 +1080,12 @@ class ProjectHandler(StorageHandler):
         and venv, with the clean variables, the project's own and its approved secrets: first
         toft's own sync (`uv.sync`), then `uv run --no-sync`. Its report (with `extra`), or
         SYNC_FAILED, or TASK_FAILED. How lint and test ended is kept for status."""
-        command, project, env, secrets = self.ready_task(row, task)
+        ready = self.ready_task(row, task)
         assert task is not None  # ready_task refused a missing one
+        project, command = ready.project, ready.command
         argv = [project.uv, "run", "--no-sync", "--project", str(project.root), "--"]
         words = [*argv, *split_command(command), *args]
-        code = self.spawn_in(project.root, words, env, secrets=secrets)
+        code = self.spawn_in(project.root, words, ready.env, secrets=ready.secrets)
         self.keep_result(row, task, request, code)
         if code != 0:
             raise HandlerError(
@@ -1039,6 +1097,17 @@ class ProjectHandler(StorageHandler):
             )
         report = {"scope": row.name, "task": task, "command": command, "exit_code": code}
         return Outcome(report={**report, **(extra or {})}, warnings=project.warnings)
+
+
+@dataclass(frozen=True)
+class ReadyTask:
+    """A project task ready to run: its command, the project, the run's variables (the clean
+    ones, the project's own, then its approved secrets) and the secrets its output hides."""
+
+    command: str
+    project: uv.Project
+    env: dict[str, str]
+    secrets: tuple[str, ...]
 
 
 def _task_command(scope: str, task: str | None, tasks: Mapping[str, str]) -> str:

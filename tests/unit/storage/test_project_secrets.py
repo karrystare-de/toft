@@ -25,7 +25,7 @@ from toft.dispatch import Dispatcher, NullRunStore
 from toft.runs.catalog import RunCatalog
 from toft.session import Session
 from toft.storage import MODULE as STORAGE
-from toft.storage import lifecycle, projects, template
+from toft.storage import lifecycle, projects
 from toft.testing import MemorySecrets, add_profile, inline_session
 from toft.vault.configs import VaultConfig
 
@@ -271,8 +271,7 @@ def test_a_project_asking_for_no_secret_runs_without_the_vault(home, spawned):
 
 
 def test_a_debug_run_gets_the_approved_secrets(s, spawned, monkeypatch):
-    monkeypatch.setattr(template, "DEBUG_PORT", 0)  # never bound: the recorder runs nothing
-    monkeypatch.setattr(lifecycle, "refuse_busy_port", lambda port: None)
+    monkeypatch.setattr(lifecycle, "port_taken", lambda port: False)  # the recorder runs nothing
     approve(s)
     result = s.dispatch("storage.debug", scope="s", task="probe")
     ok(result)

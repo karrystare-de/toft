@@ -215,7 +215,9 @@ def test_vscode_settings_follow_the_platform(platform, python):
     from toft.storage.configs import ProjectConfig
     from toft.storage.template import Template, project_files
 
-    made = project_files(Template(scope="p", config=ProjectConfig(), platform=platform))
+    made = project_files(
+        Template(scope="p", config=ProjectConfig(), debug_port=20001, platform=platform)
+    )
     settings = json.loads(made[".vscode/settings.json"])
     assert settings["python.defaultInterpreterPath"] == "${workspaceFolder}/" + python
 
@@ -296,13 +298,21 @@ def test_the_first_commit_holds_no_machine_path(where, request):
         assert not found, (rel, found)
 
 
+def debug_port(name: str) -> int | None:
+    """Project `name`'s debug port, as the catalog keeps it."""
+    with StorageCatalog.for_tenant(TenantContext.at(toft_home(), "acme")) as cat:
+        row = cat.scope(name)
+        assert row is not None
+        return cat.debug_port(row.id)
+
+
 def test_vscode_launch_attaches_to_a_debug_run_and_debugs_the_current_test_file(d, files, uv):
-    """Attaching to a debug run toft started (`storage.debug`, which waits on 127.0.0.1),
-    then debugging the current test file."""
+    """Attaching to a debug run toft started (`storage.debug`, which waits on 127.0.0.1 at
+    the project's own port), then debugging the current test file."""
     make(d, **CONFIG)
     attach, test_file = vscode(files / "jobs/fx.rates", "launch.json")["configurations"]
     assert (attach["type"], attach["request"]) == ("debugpy", "attach")
-    assert attach["connect"] == {"host": "127.0.0.1", "port": 5678}
+    assert attach["connect"] == {"host": "127.0.0.1", "port": debug_port("jobs/fx.rates")}
     assert "env" not in attach
     assert (test_file["type"], test_file["request"], test_file["module"]) == (
         "debugpy",
@@ -311,6 +321,29 @@ def test_vscode_launch_attaches_to_a_debug_run_and_debugs_the_current_test_file(
     )
     assert "${file}" in test_file["args"] and "--no-cov" in test_file["args"]
     assert "env" not in test_file  # never a value toft holds
+
+
+def test_each_project_gets_a_debug_port_of_its_own(d, files, uv):
+    """Chosen once, kept in the catalog and written into the project's launch.json: project
+    B's Attach never joins project A's waiting run."""
+    ports = {}
+    for name in ("a", "b", "c"):
+        make(d, scope=name)
+        ports[name] = debug_port(name)
+        (attach, _) = vscode(files / name, "launch.json")["configurations"]
+        assert attach["connect"]["port"] == ports[name]
+    assert len(set(ports.values())) == 3
+    assert all(p in projects.DEBUG_PORTS for p in ports.values())
+
+
+def test_a_project_create_undoes_keeps_no_debug_port(d, files, uv, monkeypatch):
+    def fail(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(projects, "first_commit", fail)
+    assert not d.dispatch("storage.create", scope="gone", kind="project").ok
+    with StorageCatalog.for_tenant(TenantContext.at(toft_home(), "acme")) as cat:
+        assert cat.debug_ports() == set()
 
 
 def test_vscode_recommends_the_extensions(d, files, uv):
