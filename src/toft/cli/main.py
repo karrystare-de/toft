@@ -48,6 +48,12 @@ from toft.dispatch import OperationInfo, cancelled_run, failed_result
 from toft.session import operations
 
 PREFIX = "p_"  # argparse dest of a field, so fields never clash with the global flags
+# A flag an operation once took, or that people expect, and what to type instead: named in
+# the error, since no close spelling of a valid flag leads there.
+RENAMED_FLAGS = {
+    ("storage.write_file", "--overwrite"): "--if-exists overwrite",
+    ("storage.copy_in", "--overwrite"): "--if-exists overwrite",
+}
 
 
 class ArgError(Exception):
@@ -141,7 +147,10 @@ def _unrecognized(
     if shown == VERSION and where != "toft":
         return message, f"`{VERSION}` goes right after toft: toft {VERSION}"
     near = []
-    if shown:
+    renamed = RENAMED_FLAGS.get((info.name, shown)) if info is not None and shown else None
+    if renamed is not None:
+        near = [renamed]
+    elif shown:
         near = difflib.get_close_matches(shown.replace("_", "-"), valid, n=1)
     hint = f"Run: {where} --help"
     if info is not None and passed_on(info) is not None and not near:

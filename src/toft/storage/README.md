@@ -101,6 +101,76 @@ for the few operations that bring files in or send them out (see the core README
 `scripts/architecture.py` fails a module or plugin that opens, lists, makes or removes a
 file or folder any other way.
 
+## Writing files
+
+`storage.write_file` writes bytes, or moves a staged file into place, in any scope it may
+write in; `storage.mkdir` makes a folder. Each goes through a scoped path and writes
+atomically: the bytes are written beside their place and moved there with `os.replace`.
+
+```python
+context.dispatch("storage.write_file", b"id\n1\n", scope="work/q3", path="raw/a.csv")
+context.dispatch(
+    "storage.write_file", scope="work/q3", path="raw/big.parquet", staged=str(made_in_my_temp_scope)
+)
+```
+
+```sh
+toft storage mkdir work/q3 raw/2026
+toft storage copy-in work/q3 ./a.csv --path raw/a.csv   # a terminal has no bytes: copy in
+```
+
+`staged` is a file inside one of the session's temp scopes (`storage.temp_create`), moved,
+not copied; any other path, a folder or a link is `NOT_STAGED`. `if_exists` is `fail` (the
+default: `FILE_EXISTS`, naming the file and free names), `overwrite` or `skip`; on Windows and
+macOS a name that differs only in case counts as existing. The report has `path`, `scope`,
+`rel_path`, `size`, `sha256` and `action`: `written`, `overwritten` or `skipped` (with the
+size and SHA-256 of what is on disk). `--overwrite` is not a flag: the CLI points at
+`--if-exists overwrite`.
+
+The tests come in this order, so a dry run says what the write would:
+
+1. every name in the path: a character Windows forbids, a backslash, a trailing dot or space,
+   a device name (`nul.txt`) or more than 255 bytes is `INVALID_NAME` on every platform, with
+   one wording of the rule in the hint;
+2. the gate: you write in your scopes, and any module may too; a module's own scope is its
+   module's (`SCOPE_OWNED`); a lake is the dataset module's, which writes in place, so
+   `write_file` into one is `LAKE_READ_ONLY` for everyone; a runtime or the store is
+   `RUNTIME_MANAGED` for every caller, the runtimes module included; a temp scope is
+   `TEMP_MANAGED`; a path that leaves the scope (`..`, a link, a junction, an 8.3 short name
+   that leads out) is `PATH_OUTSIDE_SCOPE`;
+3. the level: data stricter than the scope is `CLASSIFICATION_BLOCKED`, whose hint has
+   `--allow-classification LEVEL` and the `toft storage mark` that raises the scope;
+   `allow_classification` lets one write through, and its run records the override. Your own
+   bytes are `internal`; a module passes its data's level;
+4. `if_exists`, and the folders above: a file where a folder must be is `NOT_A_FOLDER`; a
+   path the system finds too long is `PATH_TOO_LONG` with the long-paths hint, and leaves no
+   folder behind.
+
+`dry_run=True` takes every step but the write: `action` is `would_write`,
+`would_overwrite` or `would_skip`. Run history keeps `action` and `dry_run`, so
+`toft runs list --where dry_run=true` finds dry runs. `storage.mkdir` takes the same names,
+gate and folder rules, and reports whether it `created` the folder.
+
+## Searching
+
+`storage.path` reads in any scope, for anyone: lakes and module scopes too. `search` finds
+files by name or by text, in one scope or every scope:
+
+```sh
+toft storage search --name "*.csv"
+toft storage search --text widget --scope work/q3
+toft storage search --name orders --newer-than 2d --min-bytes 1024 --limit 50
+```
+
+`--name` is a glob (`*.csv`) or a part of the name, in any case. `--text` matches in any
+case and shows up to 5 lines of each file, with their numbers; a file over 10 MiB is not
+searched for text (`skipped_large`), nor a binary one (`skipped_binary`). `--newer-than`,
+`--older-than`, `--min-bytes` and `--max-bytes` narrow it; `--limit` (200) caps the matches
+and `truncated` says when it did. A search never enters a folder link or junction, and reads
+a file link only when it stays in its scope (`skipped_links` counts the rest). It skips
+`.git`, `.venv`, `node_modules` and `__pycache__`. A search of every scope leaves out
+runtimes and the store; naming one searches it. A temp scope is `TEMP_MANAGED`.
+
 ## Module scopes
 
 A module that keeps files of its own (`ModuleSpec(owns_scope=True)`) gets a scope named
@@ -615,7 +685,12 @@ the trash and of copies come with the operations that read them.
 | `LAKE_FOLDER_NOT_EMPTY` | A lake created where files already are. |
 | `PATH_OUTSIDE_SCOPE` | A path that leaves its scope (`..`, a root, a drive, a link out). |
 | `PATH_READ_ONLY`, `PERSONAL_READ_ONLY` | A write through a path given to read, or into personal from a tenant session. |
-| `FILE_NOT_FOUND` | `trash` of a path that is not there; the hint has the closest name. |
+| `FILE_NOT_FOUND` | `trash` of a path that is not there; the hint has the closest name; a staged file that is gone. |
+| `FILE_EXISTS` | `write_file`, `mkdir` or `copy_in` onto a file that exists (`--if-exists fail`); the hint has free names. |
+| `NOT_A_FOLDER` | A file sits where a folder of the path must be; the message names it. |
+| `NOT_STAGED` | `staged` is not a file in one of the session's temp scopes. |
+| `PATH_TOO_LONG` | The system finds the path too long; the hint says how to turn on long paths. No folder is left behind. |
+| `CLASSIFICATION_BLOCKED` | Data stricter than the scope; pass `--allow-classification LEVEL` or raise the scope. |
 | `TRASH_NOT_FOUND` | `restore` of an id the trash does not hold (or one gc is emptying); the hint has the closest id. |
 | `RESTORE_CONFLICT` | `restore` to a place that is taken again; the hint has a free `--as NAME`. |
 | `LAKE_NOT_FOUND` | `restore` of a lake's table whose lake went; restore the lake first. |
