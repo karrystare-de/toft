@@ -120,10 +120,13 @@ def platform_owners(modules: Sequence[ModuleSpec], platform: Any, profile: str) 
         near = did_you_mean(platform, owned)
     else:
         found, near = f"a platform that is not text ({type(platform).__name__})", ""
-    hint = (
-        f"{near} Install the plugin that provides this platform, or fix the profile's platform "
-        f"(toft vault edit {profile})." + (f" Platforms here: {', '.join(owned)}." if owned else "")
-    ).lstrip()
+    listed = (
+        f"Platforms here: {', '.join(owned)} (Tab after --platform completes them)."
+        if owned
+        else "No installed plugin provides a platform yet."
+    )
+    hint = f"{near} {listed} For another platform, install the plugin that provides it."
+    hint = hint.lstrip()
     raise HandlerError(
         ErrorCategory.INVALID_INPUT,
         "PROFILE_PLATFORM_UNOWNED",

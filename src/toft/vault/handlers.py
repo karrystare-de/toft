@@ -520,7 +520,10 @@ class Edit(VaultHandler):
             self.replace_secret(cat, row, p.secret, changes)
         now = profiles.find(cat, row.name)
         warnings = self.reclassify(row, now)
-        report = {**profiles.summary(now), "changed": sorted(_shown(changes))}
+        changed = [k for k, v in changes.items() if k != "has_secret" and getattr(row, k) != v]
+        if p.secret is not None:
+            changed.append("secret")
+        report = {**profiles.summary(now), "changed": sorted(changed)}
         artifacts = (now.artifact_id,) if now.artifact_id else ()
         return Outcome(report=report, warnings=warnings, artifacts=artifacts)
 
@@ -571,21 +574,14 @@ class Edit(VaultHandler):
         )
 
 
-def _shown(changes: Mapping[str, Any]) -> list[str]:
-    """What an edit changed, by the names a person passes (`tag`, `secret`)."""
-    names = {"environment": "tag", "has_secret": "secret"}
-    return [names.get(k, k) for k in changes]
-
-
 class Show(VaultHandler):
     """Show a profile, never its secret: only whether it has one."""
 
     name = "vault.show"
 
     def run(self, cat: VaultCatalog, p: NameParams) -> Outcome:
-        row = profiles.find(cat, p.name)
-        artifacts = (row.artifact_id,) if row.artifact_id else ()
-        return Outcome(report=profiles.summary(row), artifacts=artifacts)
+        # a read touches no artifact: @last never moves on a read (artifacts/reads.py)
+        return Outcome(report=profiles.summary(profiles.find(cat, p.name)))
 
 
 class ListProfiles(VaultHandler):

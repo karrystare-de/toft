@@ -192,6 +192,8 @@ def test_connector_values_validated_via_schema_op(s):
 def test_an_unowned_platform_names_the_owned_ones(s):
     e = failed(s.dispatch("vault.add", name="x", platform="ecco"), "PROFILE_PLATFORM_UNOWNED")
     assert "Did you mean `echo`?" in e.hint and "Platforms here: echo" in e.hint
+    assert "--platform" in e.hint  # how to list them: Tab completes them there
+    assert "vault edit" not in e.hint  # no profile x, and edit changes no platform
     assert ok(s.dispatch("vault.list"))["profiles"] == []
 
 
@@ -226,15 +228,24 @@ def test_edit_keeps_what_is_not_given(s):
         assert rep[kept] == old[kept], kept
 
 
+def test_an_edit_reports_only_what_it_changed(s):
+    add_profile(s, "d1", "echo", settings={"host": "db1"})
+    assert ok(s.dispatch("vault.edit", name="d1", tag=""))["changed"] == []  # untagged already
+    assert ok(s.dispatch("vault.edit", name="d1", settings={"host": "db1"}))["changed"] == []
+    rep = ok(s.dispatch("vault.edit", name="d1", classification="internal", settings={"p": 1}))
+    assert rep["changed"] == ["settings"]  # internal it was
+
+
 def test_a_new_tag_raises_the_classification_never_lowers_it(s):
     add_profile(s, "erp", "echo")
     rep = ok(s.dispatch("vault.edit", name="erp", tag="prod"))
     assert (rep["environment"], rep["classification"]) == ("prod", "confidential")
-    assert rep["changed"] == ["classification", "tag"]
+    assert rep["changed"] == ["classification", "environment"]
     artifact = ok(s.dispatch("artifacts.get", id=rep["artifact_id"]))
     assert artifact["classification"] == "confidential"
     rep = ok(s.dispatch("vault.edit", name="erp", tag="dev"))  # dev rates internal: kept
     assert (rep["environment"], rep["classification"]) == ("dev", "confidential")
+    assert rep["changed"] == ["environment"]  # only what changed
     rep = ok(s.dispatch("vault.edit", name="erp", tag=""))
     assert (rep["environment"], rep["classification"]) == (None, "confidential")
     rep = ok(s.dispatch("vault.edit", name="erp", classification="internal"))
@@ -271,7 +282,10 @@ def test_last_names_the_newest_profile(s):
     add_profile(s, "first", "echo")
     add_profile(s, "second", "echo")
     assert ok(s.dispatch("vault.show", name="@last"))["name"] == "second"
-    ok(s.dispatch("vault.show", name="first"))  # a show touches it: the last one now
+    # reads touch nothing, as storage.show: @last never moves on a read
+    assert ok(s.dispatch("vault.show", name="first"))["name"] == "first"
+    assert ok(s.dispatch("vault.show", name="@last"))["name"] == "second"
+    ok(s.dispatch("vault.edit", name="first", settings={"host": "db2"}))  # a change does
     assert ok(s.dispatch("vault.show", name="@last"))["name"] == "first"
 
 
