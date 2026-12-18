@@ -189,7 +189,7 @@ QoL as a finding.**
 - Larger runs go in parallel with pytest-xdist: `-n logical --dist worksteal`. Each test has
   its own `tmp_path` and `TOFT_HOME`, so a test must not rely on another test's files or on a
   fixed port.
-- CI runs the Windows unit tests in three parts, on three runners at once. `--part I/N` (the
+- CI runs the Windows unit tests in four parts, on four runners at once. `--part I/N` (the
   root `conftest.py`) runs only the test files dealt to part I of N by their stored times in
   `tests/durations.json` (a file longer than a part's share has its tests dealt one by one), so
   a test must not rely on another test running in the same run. A new test file goes to a part
@@ -278,7 +278,7 @@ uv run python scripts/architecture.py && uv run python scripts/gen_plugin_readme
 sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   uv run pytest -m "not integration and not e2e" -n logical --dist worksteal $sel  # while you work
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal     # every unit test
-uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/3  # one CI part
+uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/4  # one CI part
 uv run toft --version
 # toolkit changes, from toolkit/ (all its tests, or only the kits you changed):
 uv sync --locked

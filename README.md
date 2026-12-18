@@ -108,8 +108,8 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   (`.github/workflows/toolkit.yml`) lints, tests and bundles it on Linux and Windows. The
   toolkit's checks: `toolkit/README.md`.
 
-CI runs the Windows unit tests in three parts, on three runners at once
-(`test (windows-latest, part 1 of 3)` and so on); the required check `test (windows-latest)`
+CI runs the Windows unit tests in four parts, on four runners at once
+(`test (windows-latest, part 1 of 4)` and so on); the required check `test (windows-latest)`
 passes once every part has passed. `--part I/N` (the root `conftest.py`) runs only the test
 files dealt to part I of N, whole, by their stored times in `tests/durations.json`: the
 longest file first, each to the part with the least time so far. A file longer than a part's
@@ -119,7 +119,7 @@ file with no stored time, a new one, goes to a part picked by a hash of its path
 runs in exactly one part. To run one part as CI does:
 
 ```sh
-uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/3
+uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/4
 ```
 
 New files and slower tests make the parts drift apart. To refresh the times, run the whole

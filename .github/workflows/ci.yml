@@ -106,9 +106,10 @@ jobs:
             exit 1
           fi
 
-  # Windows runs the unit tests in three parts, on three runners at once: there the tests
-  # mostly wait on the disk, and one runner took 4m50s to 6m35s. Each part has the test job's
-  # steps (*test-steps) and its own check, `test (windows-latest, part I of N)`.
+  # Windows runs the unit tests in four parts, on four runners at once: there the tests mostly
+  # wait on the disk. One runner took 4m50s to 6m35s, and the slowest of three parts up to
+  # 3m47s on a slow runner. Each part has the test job's steps (*test-steps) and its own
+  # check, `test (windows-latest, part I of N)`.
   windows-parts:
     name: test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})
     runs-on: ${{ matrix.os }}
@@ -116,8 +117,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest]
-        part: [1, 2, 3]
-        parts: [3]
+        part: [1, 2, 3, 4]
+        parts: [4]
     defaults:
       run:
         shell: bash
