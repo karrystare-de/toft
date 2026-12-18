@@ -1,14 +1,15 @@
-"""The source checkout main runs from (the design, "Where toft comes from"), its uv lock, and
-how a runtime's features are named. The notebook module's doctor holds main's packages to that
-lock; storage builds runtimes from the checkout, and the runtimes module reads its plugin
-catalog from it. A module may read neither file itself, nor import another module: both use
-these."""
+"""The source checkout main runs from (the design, "Where toft comes from"), its uv lock, the
+plugins and kits it holds (`described`), and how a runtime's features are named. The notebook
+module's doctor holds main's packages to that lock; storage builds runtimes from the checkout,
+and the runtimes module reads its plugin catalog from it. A module may read none of these files
+itself, nor import another module: all use these."""
 
 from __future__ import annotations
 
 import re
 import tomllib
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -61,3 +62,45 @@ def feature_text(plugin: str, extras: Iterable[str]) -> str:
     """A feature as runtime.toml keeps it: `db[mssql,oracle]`, its extras sorted."""
     ordered = sorted(extras)
     return plugin + (f"[{','.join(ordered)}]" if ordered else "")
+
+
+@dataclass(frozen=True)
+class Described:
+    """A plugin's or a kit's `pyproject.toml`: its folder's name, where the file lies in the
+    checkout (`plugins/db/pyproject.toml`), and its `[project]` and `[tool.<table>]` tables;
+    for one that can't be read or has no such table, why (`problem`), and no tables."""
+
+    name: str
+    file: str
+    project: Mapping[str, Any] = field(default_factory=dict)
+    tool: Mapping[str, Any] = field(default_factory=dict)
+    problem: str | None = None
+
+
+def described(where: str, table: str, root: Path | None = None) -> list[Described]:
+    """Each folder in `where` (`plugins`, `toolkit/tools`) of the checkout `root` (main's own
+    by default; none without one) that holds a `pyproject.toml`, by name, with its
+    `[tool.<table>]` table. A folder whose name starts with `.` or `_` is left out."""
+    found = root or checkout()
+    folder = found.joinpath(*where.split("/")) if found is not None else None
+    if folder is None or not folder.is_dir():
+        return []
+    held = sorted(
+        p
+        for p in folder.iterdir()
+        if p.is_dir() and not p.name.startswith((".", "_")) and (p / PYPROJECT).is_file()
+    )
+    return [_described(p, f"{where}/{p.name}/{PYPROJECT}", table) for p in held]
+
+
+def _described(folder: Path, file: str, table: str) -> Described:
+    try:
+        data = tomllib.loads((folder / PYPROJECT).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        return Described(folder.name, file, problem=f"can't be read ({type(exc).__name__})")
+    tools = data.get("tool")
+    tool = tools.get(table) if isinstance(tools, dict) else None
+    if not isinstance(tool, dict):
+        return Described(folder.name, file, problem=f"has no [tool.{table}] table")
+    project = data.get("project")
+    return Described(folder.name, file, project if isinstance(project, dict) else {}, tool)

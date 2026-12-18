@@ -50,10 +50,11 @@ WIN_ACCESS_DENIED = 5
 PRIVATE = 0o700  # a folder toft makes: only its owner reads it
 
 
-def shown_home(path: Path) -> str:
-    """`path` with the home folder as `~`: where a file is, without the user's name."""
+def shown_home(path: Path | str) -> str:
+    """`path` with the home folder as `~`: where a file is, without the user's name. Text
+    is taken too: a path a report holds (a runtime's `source`)."""
     try:
-        return str(Path("~") / path.relative_to(Path.home()))
+        return str(Path("~") / Path(path).relative_to(Path.home()))
     except (ValueError, RuntimeError):  # outside the home folder, or no home folder known
         return str(path)
 

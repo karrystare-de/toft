@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from toft.core.checkout import checkout, feature_text, split_feature
+from toft.core.checkout import Described, checkout, described, feature_text, split_feature
 from toft.core.errors import HandlerError
 
 
@@ -44,3 +44,40 @@ def test_split_feature_refuses_what_is_no_feature(text):
 def test_feature_text_sorts_the_extras():
     assert feature_text("db", {"oracle", "mssql"}) == "db[mssql,oracle]"
     assert feature_text("echo", ()) == "echo"
+
+
+def _write(folder, text: str) -> None:
+    folder.mkdir(parents=True)
+    (folder / "pyproject.toml").write_text(text, encoding="utf-8")
+
+
+def test_described_reads_each_folders_project_and_tool_tables(tmp_path):
+    _write(
+        tmp_path / "plugins" / "db", '[project]\nname = "toft-db"\n\n[tool.toft]\ntitle = "Db"\n'
+    )
+    _write(tmp_path / "plugins" / "bad", "not [ toml")
+    _write(tmp_path / "plugins" / "plain", '[project]\nname = "toft-plain"\n')
+    _write(tmp_path / "plugins" / "odd", "[tool]\ntoft = 3\n")
+    for hidden in (".cache", "_draft"):  # never a plugin
+        _write(tmp_path / "plugins" / hidden, "not [ toml")
+    (tmp_path / "plugins" / "notes").mkdir()  # no pyproject.toml: no plugin
+    (tmp_path / "plugins" / "README.md").write_text("plugins\n", encoding="utf-8")
+    found = described("plugins", "toft", tmp_path)
+    assert [d.name for d in found] == ["bad", "db", "odd", "plain"]
+    db = found[1]
+    assert db == Described(
+        name="db",
+        file="plugins/db/pyproject.toml",
+        project={"name": "toft-db"},
+        tool={"title": "Db"},
+    )
+    assert found[0].problem == "can't be read (TOMLDecodeError)"
+    assert found[0].file == "plugins/bad/pyproject.toml"  # where it lies, from the checkout
+    assert found[2].problem == "has no [tool.toft] table"
+    assert found[3].problem == "has no [tool.toft] table"
+    assert described("toolkit/tools", "kit", tmp_path) == []  # no such folder: none
+
+
+def test_described_reads_main_own_checkout_by_default():
+    names = [d.name for d in described("plugins", "toft")]
+    assert "echo" in names and all(d.problem is None for d in described("plugins", "toft"))
