@@ -108,6 +108,26 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   (`.github/workflows/toolkit.yml`) lints, tests and bundles it on Linux and Windows. The
   toolkit's checks: `toolkit/README.md`.
 
+CI runs the Windows unit tests in three parts, on three runners at once
+(`test (windows-latest, part 1 of 3)` and so on); the required check `test (windows-latest)`
+passes once every part has passed. `--part I/N` (the root `conftest.py`) runs only the whole
+test files dealt to part I of N by their stored times in `tests/durations.json`: the longest
+file first, each to the part with the least time so far. A file with no stored time, a new
+one, goes to a part picked by a hash of its path. Every test file runs in exactly one part.
+To run one part as CI does:
+
+```sh
+uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/3
+```
+
+New files and slower tests make the parts drift apart. To refresh the times, run the whole
+suite once with `--store-durations`, with four workers as a CI runner has, and commit
+`tests/durations.json`:
+
+```sh
+uv run pytest -m "not integration and not e2e" -n 4 --dist worksteal --store-durations
+```
+
 ## Read
 
 - [The design](docs/superpowers/specs/2026-12-13-toft-design.md): what toft is and how it works.

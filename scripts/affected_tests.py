@@ -20,6 +20,7 @@ and every unit test and every plugin's tests when there is no main to compare wi
 - `src/toft/{runtimes,storage}/...`: the end-to-end tests too.
 - `pyproject.toml`, `uv.lock` or the root `conftest.py`: all of the above.
 - `scripts/...` and `.github/...`: `tests/unit/core`, which tests them.
+- `tests/durations.json`, the stored times the CI split deals by: the split's own tests.
 - Any other Markdown file (docs, a module's README): nothing.
 
 Only paths that exist are printed: pytest refuses the others.
@@ -57,6 +58,8 @@ UNIT = "tests/unit"
 E2E = "tests/e2e"
 CORE_TESTS = "tests/unit/core"  # also where the scripts' and CI's tests live
 README_TEST = "tests/unit/core/test_plugin_readmes.py"
+# the stored times `pytest --part` deals test files by (the root conftest.py), and their tests
+DURATIONS, SPLIT_TEST = "tests/durations.json", "tests/unit/core/test_ci_split.py"
 # the tests that import every plugin, which a change to any plugin can break (the inline
 # executor's tests load every module toft.modules lists, as toft.testing does)
 PLUGIN_IMPORTERS = (
@@ -132,6 +135,8 @@ def affected(changed: Sequence[str], checkout: Checkout) -> list[str]:
             continue  # docs: no test reads them
         elif parts[:1] in {("scripts",), (".github",)}:
             picked.add(CORE_TESTS)
+        elif path == DURATIONS:
+            picked.add(SPLIT_TEST)
         elif parts[:2] == ("src", architecture.TOP) and len(parts) > 2:
             module = parts[2]
             if (
