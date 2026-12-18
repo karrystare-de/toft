@@ -379,6 +379,8 @@ never in an argument, and are hidden the same way.
 on its path. `env_test` keeps the redacted end of a failed run's output in
 `temp/envs/test-<runtime>-<plugin>.log`.
 
+## Trash
+
 `toft storage trash SCOPE [PATH]` moves a scope, or a file or folder in it, to the tenant's
 `temp/trash/<id>/data`, with a row (id, scope, path, kind, deleted_at) and `origin.json`
 beside it, and reports its trash id and the command that brings it back. A whole scope takes

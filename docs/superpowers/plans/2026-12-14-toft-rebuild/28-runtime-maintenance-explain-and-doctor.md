@@ -63,3 +63,13 @@ was built (Task 16b)", "Doctor"
   secret marker. CI runs it.
 - [ ] The runtimes README and help text describe maintenance, explain and the doctor (sizes may
   overstate what `toft storage gc` frees), and the plan's ticket status is updated.
+
+## Comments
+
+- 2026-12-18, from ticket 25: storage's environment operations do not include
+  `storage.env_gc_store`, nor what `storage.trash` of a runtime scope does to the store: drop
+  the runtime from `store.toml`'s users (under the store's lock) and delete its
+  `temp/envs/test-<runtime>-*.log`. Both are this ticket's. Update `store.toml` through
+  `toft.storage.wheels.record_users`, the one place that changes its users, and keep
+  `index.html` in step with what it records (`wheels.write_index`): an install reads only the
+  wheels that page lists.
