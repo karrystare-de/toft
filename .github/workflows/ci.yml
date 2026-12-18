@@ -13,17 +13,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Linux and macOS run the unit tests on one runner each. Windows runs them in parts, on
+  # several runners at once (the windows-parts job below), with these same steps (&test-steps).
+  # Each step reads its part from the matrix: here, part 1 of 1, the whole run.
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, macos-latest]
+        part: [1]
+        parts: [1]
     defaults:
       run:
         shell: bash
-    steps:
+    steps: &test-steps
       # The repository uses the SHA-256 object format, which actions/checkout cannot fetch (it
       # initializes a SHA-1 repository). Check out with git directly. The first three steps are
       # anchored (&checkout, &uv, &scope) for the light main job to reuse.
@@ -64,22 +69,29 @@ jobs:
       - name: Install the locked dependencies
         if: steps.scope.outputs.skip != 'true'
         run: uv sync --locked --all-packages --all-extras
+      # The checks that are not tests run once per system, in its part 1.
       - name: Lint
-        if: steps.scope.outputs.skip != 'true'
+        if: steps.scope.outputs.skip != 'true' && matrix.part == 1
         run: |
           uv run ruff check .
           uv run ruff format --check .
       - name: Import boundary and plugin READMEs
-        if: steps.scope.outputs.skip != 'true'
+        if: steps.scope.outputs.skip != 'true' && matrix.part == 1
         run: |
           uv run python scripts/architecture.py
           uv run python scripts/gen_plugin_readmes.py --check
       # One worker per CPU thread (-n logical; not auto, which counts only physical cores).
-      - name: Unit tests
+      # `--part I/N` (conftest.py) runs only the test files dealt to part I of N by their stored
+      # times (tests/durations.json); every test lands in exactly one part.
+      - name: Unit tests (part ${{ matrix.part }} of ${{ matrix.parts }})
         if: steps.scope.outputs.skip != 'true'
-        run: uv run pytest -m "not integration and not e2e" -n logical --dist worksteal
+        env:
+          PART: ${{ matrix.part }}/${{ matrix.parts }}
+        run: >-
+          uv run pytest -m "not integration and not e2e" -n logical --dist worksteal
+          --part "$PART"
       - name: CLI smoke test
-        if: steps.scope.outputs.skip != 'true'
+        if: steps.scope.outputs.skip != 'true' && matrix.part == 1
         run: uv run toft --version
       # Ignored files count too: a stray catalog or lake file matches .gitignore, so plain
       # `git status` would not show it. Only the venv and the tools' caches may appear.
@@ -93,6 +105,40 @@ jobs:
             echo "$changes"
             exit 1
           fi
+
+  # Windows runs the unit tests in four parts, on four runners at once: there the tests mostly
+  # wait on the disk. One runner took 4m50s to 6m35s, and the slowest of three parts up to
+  # 3m47s on a slow runner. Each part has the test job's steps (*test-steps) and its own
+  # check, `test (windows-latest, part I of N)`.
+  windows-parts:
+    name: test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+        part: [1, 2, 3, 4]
+        parts: [4]
+    defaults:
+      run:
+        shell: bash
+    steps: *test-steps
+
+  # The required check `test (windows-latest)`: it passes only when every Windows part passed.
+  # It runs always(): a job whose need failed is skipped otherwise, and a skipped required
+  # check counts as passed. A part that failed, was cancelled or was skipped fails it.
+  windows:
+    name: test (windows-latest)
+    needs: windows-parts
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every Windows part passed
+        env:
+          RESULT: ${{ needs.windows-parts.result }}
+        run: |
+          echo "The Windows parts: $RESULT"
+          [ "$RESULT" = success ]
 
   # Main with no extras at all, so no driver: every plugin's light part (its MODULE and the
   # modules beside it) must still import, and the CLI build, as main imports them.
