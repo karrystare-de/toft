@@ -33,7 +33,7 @@ class FlakyConnector(ConnectorConfig):
 
 @dataclass(frozen=True, kw_only=True)
 class ProbeParams(Params):
-    profile: str = field(metadata={"help": "Connection profile.", "complete": "profile"})
+    profile: str = field(metadata={"help": "A profile.", "complete": "profile"})
 
 
 class FlakyProbe(Handler):
