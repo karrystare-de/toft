@@ -116,7 +116,7 @@ def _hold_open(path):
 def test_a_file_held_open_on_windows_is_resource_busy_and_nothing_moves(d, home, work, path):
     with _hold_open(work / "raw/a.csv"):
         e = err(d.dispatch("storage.trash", scope="work/q3", path=path), "RESOURCE_BUSY")
-        assert "Close the program" in e.hint and "nothing was moved" in e.hint
+        assert "Close the program" in e.hint and "nothing was changed" in e.hint
     assert (work / "raw/a.csv").read_bytes() == b"12345"
     assert trash_rows(home) == [] and slots(home) == []
     ok(d.dispatch("storage.show", scope="work/q3"))

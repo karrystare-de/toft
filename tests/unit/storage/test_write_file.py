@@ -201,6 +201,27 @@ def test_a_file_another_program_holds_is_resource_busy(d, work, monkeypatch):
     assert sorted(os.listdir(work)) == ["a.csv"] and (work / "a.csv").read_bytes() == b"hello"
 
 
+@pytest.mark.parametrize("winerror", [5, 32])
+def test_a_folder_made_where_another_program_holds_one_is_resource_busy(
+    d, work, monkeypatch, winerror
+):
+    real = os.mkdir
+
+    def busy(path, *args, **kwargs):
+        if os.fspath(path).endswith("held"):
+            exc = PermissionError(13, "in use")
+            exc.winerror = winerror
+            raise exc
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "mkdir", busy)
+    e = err(d.dispatch("storage.mkdir", scope="work", path="raw/held"), "RESOURCE_BUSY")
+    assert "raw/held" in e.message and "nothing was changed" in e.hint
+    err(write(d, path="raw/held/a.csv"), "RESOURCE_BUSY")
+    monkeypatch.undo()
+    assert os.listdir(work) == []
+
+
 # -- dry runs ------------------------------------------------------------------------------------
 
 

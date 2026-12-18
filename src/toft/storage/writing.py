@@ -231,7 +231,8 @@ def missing_folders(path: ScopedPath) -> list[ScopedPath]:
 
 def make_folders(folders: list[ScopedPath]) -> list[ScopedPath]:
     """Make `folders` (outermost first), each checked as it is made; one that can't be made
-    leaves none of them behind (PATH_TOO_LONG for a path too long)."""
+    leaves none of them behind (PATH_TOO_LONG for a path too long, RESOURCE_BUSY where
+    another program holds the folder)."""
     made: list[ScopedPath] = []
     try:
         for folder in folders:
@@ -239,8 +240,10 @@ def make_folders(folders: list[ScopedPath]) -> list[ScopedPath]:
             made.append(folder)
     except BaseException as exc:
         undo_folders(made)
-        if isinstance(exc, OSError) and (long := too_long(exc, folders[-1].relative)):
-            raise long from exc
+        if isinstance(exc, OSError):
+            what = folders[-1].relative
+            if mapped := too_long(exc, what) or busy_error(exc, what):
+                raise mapped from exc
         raise
     return made
 

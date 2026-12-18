@@ -651,8 +651,9 @@ def file_not_found(folder: os.PathLike[str], name: str, scope: str) -> HandlerEr
 
 
 def busy_error(exc: BaseException, what: str) -> HandlerError | None:
-    """RESOURCE_BUSY when Windows refuses to move `what` because another program holds a file
-    in it open (a sharing violation, or access denied while moving a folder holding one)."""
+    """RESOURCE_BUSY when Windows refuses to change `what` because another program holds a
+    file in it open (a sharing violation, or access denied while moving a folder holding one
+    or making a folder in one)."""
     codes = (WIN_ACCESS_DENIED, *WIN_HELD_OPEN)
     coded = isinstance(exc, PermissionError) and getattr(exc, "winerror", None) in codes
     if coded or held_open(exc):
@@ -661,7 +662,7 @@ def busy_error(exc: BaseException, what: str) -> HandlerError | None:
             "RESOURCE_BUSY",
             f"{what} is open in another program",
             "Close the program using it (Excel, an editor, a notebook, a DuckDB or Delta "
-            "handle), then retry: nothing was moved.",
+            "handle), then retry: nothing was changed.",
         )
     return None
 

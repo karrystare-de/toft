@@ -149,7 +149,8 @@ The tests come in this order, so a dry run says what the write would:
 `dry_run=True` takes every step but the write: `action` is `would_write`,
 `would_overwrite` or `would_skip`. Run history keeps `action` and `dry_run`, so
 `toft runs list --where dry_run=true` finds dry runs. `storage.mkdir` takes the same names,
-gate and folder rules, and reports whether it `created` the folder.
+gate and folder rules, and reports whether it `created` the folder; a folder another program
+holds (Windows) is `RESOURCE_BUSY` for both, with nothing made.
 
 ## Copying in
 
