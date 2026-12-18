@@ -770,7 +770,7 @@ def test_packages_of_the_project_s_own_that_stay_in_it_are_synced(d, project, fa
 @pytest.mark.parametrize(
     ("args", "instead"),
     [(("sync",), "toft storage sync p"), (("sync", "--frozen", "-vv"), "toft storage sync p"),
-     (("build",), None), (("pip", "install", "."), "toft storage sync p"),
+     (("build",), "toft storage build p"), (("pip", "install", "."), "toft storage sync p"),
      (("pip", "install", "-e", "libs/a"), "toft storage sync p"),
      (("pip", "install", "./dist/x-1.0.tar.gz"), "toft storage sync p")],
 )  # fmt: skip

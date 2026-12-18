@@ -31,8 +31,9 @@ from toft.storage import MODULE as STORAGE
 from toft.storage import projects, template
 
 from .conftest import err, ok
-from .test_project_runs import SYNC_STEPS, Recorder, task_words
+from .test_project_runs import SYNC_STEPS, Recorder, add_runtime_row, task_words
 from .test_project_uv import OUTDATED, FakeUv, venv_python
+from .test_project_uv import sync as uv_sync
 
 TASKS = {"load": "python -m p --all", "probe": "python probe.py", "check": "ruff check ."}
 
@@ -294,15 +295,18 @@ def test_debugpy_waits_for_a_client_on_127_0_0_1_and_no_other_address(
     )
     thread.start()
     try:
+        # its sockets, as the system lists them: connecting to 127.0.0.1 would be a client
+        # attaching, and debugpy ends when that client goes
         deadline = time.monotonic() + 90
-        while time.monotonic() < deadline and not answers("127.0.0.1", port):
+        seen: list[tuple[str, int]] = []
+        while time.monotonic() < deadline and not any(p == port for _, p in seen):
             time.sleep(0.2)
-        assert answers("127.0.0.1", port)  # it waits for VS Code to attach
-        for address in other_addresses():  # and nowhere else
+            if "process" in real_debugpy:
+                seen = listening(real_debugpy["process"].pid)
+        assert ("127.0.0.1", port) in seen, seen  # it waits for VS Code to attach
+        assert {ip for ip, _ in seen} == {"127.0.0.1"}, seen  # and listens nowhere else
+        for address in other_addresses():  # no other address of the machine answers
             assert not answers(address, port), address
-        # where the system lets a test see a process's sockets: every one is loopback's
-        seen = listening(real_debugpy["process"].pid)
-        assert {ip for ip, _ in seen} <= {"127.0.0.1"}, seen
         assert results == []  # still waiting for a client
     finally:
         if "process" in real_debugpy:
@@ -460,3 +464,302 @@ def test_status_runs_nothing_a_project_s_git_config_names(d, project, fake):
     result = d.dispatch("storage.project_status", scope="p")
     assert ok(result)["git"] is None
     assert "GIT_CONFIG_RUNS_COMMAND" in {w.code for w in result.warnings}
+
+
+# -- storage.project_reset and storage.build ----------------------------------------------------
+
+
+def put(path: Path, text: str = "x") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_reset_clears_the_caches_and_rebuilds_the_venv(d, project, fake):
+    synced(project)
+    caches = [".venv", ".pytest_cache", ".ruff_cache", "src/p/__pycache__", "tests/__pycache__"]
+    for cache in caches[1:]:
+        put(project / cache / "kept.bin")
+    keep = [put(project / "src/p/mod.py"), put(project / "notes/__pycache__.txt")]
+    report = ok(d.dispatch("storage.project_reset", scope="p"))
+    assert report == {"scope": "p", "removed": sorted(caches), "exit_code": 0}
+    assert not any((project / cache).exists() for cache in caches)
+    assert all(path.is_file() for path in keep) and (project / ".git").is_dir()
+    assert fake.argvs == uv_sync(project)  # the venv again, from uv.lock
+
+
+def test_reset_removes_a_link_named_as_a_cache_and_never_what_it_leads_to(
+    d, project, fake, link, link_kind, tmp_path
+):
+    outside = tmp_path / "outside"
+    target = put(outside / "precious.txt")
+    link(project / "src/p/__pycache__", outside, link_kind)
+    report = ok(d.dispatch("storage.project_reset", scope="p"))
+    assert "src/p/__pycache__" in report["removed"]
+    assert not os.path.lexists(project / "src/p/__pycache__") and target.is_file()
+
+
+def test_a_failed_sync_after_a_reset_is_reported_with_its_exit_code(d, project, fake):
+    put(project / ".ruff_cache/x")
+    fake.exits["sync"] = 2
+    result = d.dispatch("storage.project_reset", scope="p")
+    err(result, "SYNC_FAILED")
+    assert result.report == {"scope": "p", "removed": [".ruff_cache"], "exit_code": 2}
+
+
+def built(*names: str):
+    def build(call) -> None:
+        out = Path(call.argv[call.argv.index("--out-dir") + 1])
+        out.mkdir(exist_ok=True)
+        for name in names:
+            (out / name).write_bytes(b"dist")
+
+    return build
+
+
+def test_build_puts_the_distributions_in_dist_offline_without_the_index_variables(
+    d, project, fake, monkeypatch
+):
+    monkeypatch.setenv("UV_INDEX_URL", "https://tok:1ndex-S3cret@mirror.example/simple")
+    put(project / "dist/old-0.0.1.tar.gz")
+    fake.does["build"] = built("p-0.1.0.tar.gz", "p-0.1.0-py3-none-any.whl")
+    report = ok(d.dispatch("storage.build", scope="p"))
+    assert report == {
+        "scope": "p",
+        "built": ["dist/p-0.1.0-py3-none-any.whl", "dist/p-0.1.0.tar.gz"],
+        "exit_code": 0,
+    }
+    venv = str(project / ".venv" / template.venv_python())
+    words = ["build", str(project), "--python", venv, "--out-dir", str(project / "dist"),
+             "--offline", "--no-build-isolation"]  # fmt: skip
+    first, backends, offline = uv_sync(project)
+    assert fake.argvs == [first, backends, words, offline]  # with its backends, not after
+    (call,) = [c for c in fake.calls if c.argv[1] == "build"]
+    assert "UV_INDEX_URL" not in call.env  # the project's own code runs in a build
+
+
+def test_building_again_lists_what_it_wrote_over(d, project, fake):
+    fake.does["build"] = built("p-0.1.0.tar.gz")
+    ok(d.dispatch("storage.build", scope="p"))
+    assert ok(d.dispatch("storage.build", scope="p"))["built"] == ["dist/p-0.1.0.tar.gz"]
+
+
+def test_build_needs_the_build_setting(d, project, fake):
+    pyproject = project / "pyproject.toml"
+    text = pyproject.read_text("utf-8")
+    start = text.index("[build-system]")
+    end = text.index("\n[", start + 1)
+    pyproject.write_text(text[:start] + text[end + 1 :], encoding="utf-8", newline="\n")
+    e = err(d.dispatch("storage.build", scope="p"), "BUILD_SETTING_MISSING")
+    assert "toft storage project_update p" in e.hint
+    assert not fake.calls
+
+
+def test_a_failed_build_is_reported_with_its_exit_code(d, project, fake):
+    fake.exits["build"] = 1
+    fake.says["build"] = ["error: hatchling could not find the package"]
+    result = d.dispatch("storage.build", scope="p")
+    e = err(result, "UV_FAILED")
+    assert "hatchling could not find" in e.message
+    assert result.report == {"scope": "p", "exit_code": 1}
+
+
+# -- storage.command -----------------------------------------------------------------------------
+
+
+def program(folder: Path, name: str) -> Path:
+    """An empty program `name` in `folder`, which the recorder never runs."""
+    exe = folder / (f"{name}.exe" if os.name == "nt" else name)
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    exe.write_bytes(b"")
+    exe.chmod(0o755)
+    return exe
+
+
+@pytest.fixture
+def on_path(monkeypatch, tmp_path) -> Path:
+    """A folder of the owner's own programs, first on main's PATH."""
+    folder = tmp_path / "owner-bin"
+    folder.mkdir()
+    monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ.get('PATH', '')}")
+    return folder
+
+
+def test_command_runs_one_program_in_the_project_with_the_clean_variables(
+    d, project, spawned, on_path, monkeypatch
+):
+    monkeypatch.setenv("TOFT_SESSION_TOKEN", "not-for-the-project")
+    exe = program(on_path, "mytool")
+    report = ok(d.dispatch("storage.command", scope="p", args=("mytool", "--all", "x y")))
+    (call,) = spawned.calls
+    assert [os.path.normcase(call.argv[0]), *call.argv[1:]] == [
+        os.path.normcase(exe),
+        "--all",
+        "x y",
+    ]
+    assert call.cwd == project
+    assert not [name for name in call.env if name.upper().startswith("TOFT_")]
+    assert call.env["UV_NO_CONFIG"] == "1"  # the clean set, as a task's
+    assert report == {"scope": "p", "program": "mytool", "exit_code": 0}
+
+
+def test_command_runs_a_program_in_the_project_by_its_path(d, project, spawned):
+    exe = program(project / "tools", "fix")
+    ok(d.dispatch("storage.command", scope="p", args=(f"tools/{exe.name}", "--now")))
+    assert spawned.last.argv == [str(exe), "--now"]
+
+
+def test_a_command_and_its_exit_code_are_recorded_but_not_its_words(recorded, spawned, on_path):
+    d, store = recorded
+    program(on_path, "mytool")
+    spawned.exit_code = 4
+    result = d.dispatch("storage.command", scope="p", args=("mytool", "--token", "s3cret"))
+    e = err(result, "COMMAND_FAILED")
+    assert "4" in e.message and "mytool" in e.message
+    assert result.report == {"scope": "p", "program": "mytool", "exit_code": 4}
+    (run,) = store.results
+    assert dict(run.report) == {"program": "mytool", "exit_code": 4}
+    assert store.started_runs[0].params["args"] == "<3 not recorded>"
+    assert "s3cret" not in repr(store.started_runs) + repr(store.results)
+
+
+def test_command_finds_no_toft_on_the_run_s_path(d, project, spawned, on_path):
+    program(on_path, "toft")
+    e = err(d.dispatch("storage.command", scope="p", args=("toft", "--help")), "COMMAND_NOT_FOUND")
+    assert "toft" in e.message and "PATH" in e.hint
+    e = err(d.dispatch("storage.command", scope="p", args=("nothing-here",)), "COMMAND_NOT_FOUND")
+    assert not spawned.calls
+
+
+@pytest.mark.parametrize(
+    "where", ["toft's venv", "outside", "climbing", "missing in the project", "a folder"]
+)
+def test_command_refuses_a_program_it_must_not_run(d, project, spawned, tmp_path, where):
+    first = {
+        "toft's venv": sys.executable,  # toft's own, never the project's
+        "outside": str(program(tmp_path / "elsewhere", "tool")),
+        "climbing": "../f/tool.exe",
+        "missing in the project": "tools/none.exe",
+        "a folder": "src",
+    }[where]
+    result = d.dispatch("storage.command", scope="p", args=(first,))
+    assert result.errors[0].code in ("COMMAND_REFUSED", "COMMAND_NOT_FOUND"), result.errors
+    assert "PATH" in result.errors[0].hint and not spawned.calls
+
+
+def test_command_needs_a_program(d, spawned):
+    e = err(d.dispatch("storage.command", scope="p"), "INVALID_PARAMS")
+    assert "toft storage command p -- " in e.hint
+
+
+def test_a_real_command_gets_nothing_of_toft(d, project, monkeypatch):
+    """The base Python, by its name on PATH (toft's venv is left off it): toft is neither in
+    its variables nor importable, and it runs in the project's folder."""
+    monkeypatch.setenv("TOFT_SESSION_TOKEN", "not-for-the-project")
+    base = os.path.dirname(getattr(sys, "_base_executable", sys.executable))
+    if os.path.normcase(base).startswith(os.path.normcase(sys.prefix)):
+        pytest.skip("this Python has no base executable outside toft's venv")
+    monkeypatch.setenv("PATH", f"{base}{os.pathsep}{os.environ.get('PATH', '')}")
+    probe = (
+        "import importlib.util, json, os\n"
+        "seen = {'toft': sorted(n for n in os.environ if n.upper().startswith('TOFT_')),\n"
+        "        'imports': importlib.util.find_spec('toft') is not None, 'cwd': os.getcwd()}\n"
+        "open('out.json', 'w', encoding='utf-8').write(json.dumps(seen))\n"
+    )
+    (project / "probe.py").write_text(probe, encoding="utf-8")
+    ok(d.dispatch("storage.command", scope="p", args=("python", "probe.py")))
+    seen = json.loads((project / "out.json").read_text("utf-8"))
+    assert seen == {"toft": [], "imports": False, "cwd": str(project)}
+
+
+# -- storage.open --------------------------------------------------------------------------------
+
+
+@dataclass
+class Code:
+    """VS Code's `code` command: what it was asked to open, and with which variables."""
+
+    opened: list[tuple[str, Path, dict[str, str]]] = field(default_factory=list)
+    exit_code: int = 0
+
+    def __call__(self, code: str, root: Path, env: dict[str, str]) -> int:
+        self.opened.append((code, root, env))
+        return self.exit_code
+
+
+@pytest.fixture
+def code(monkeypatch) -> Code:
+    from toft.storage import lifecycle
+
+    launched = Code()
+    monkeypatch.setattr(lifecycle, "find_code", lambda: "C:/VS Code/bin/code.cmd")
+    monkeypatch.setattr(lifecycle, "launch_code", launched)
+    return launched
+
+
+def test_open_opens_the_project_in_vs_code(d, project, code, monkeypatch):
+    monkeypatch.setenv("TOFT_SESSION_TOKEN", "not-for-vs-code")
+    report = ok(d.dispatch("storage.open", scope="p"))
+    ((command, root, env),) = code.opened
+    assert (command, root) == ("C:/VS Code/bin/code.cmd", project)
+    assert not [name for name in env if name.upper().startswith("TOFT_")]
+    assert report == {"scope": "p", "path": str(project)}
+
+
+def test_without_code_open_is_not_installed_and_the_rest_still_works(d, project, monkeypatch):
+    from toft.storage import lifecycle
+
+    monkeypatch.setattr(lifecycle, "find_code", lambda: None)
+    e = err(d.dispatch("storage.open", scope="p"), "NOT_INSTALLED")
+    assert "code" in e.message and "Install 'code' command in PATH" in e.hint
+    ok(d.dispatch("storage.project_status", scope="p"))
+
+
+def test_open_says_when_code_fails(d, project, code):
+    code.exit_code = 1
+    e = err(d.dispatch("storage.open", scope="p"), "OPEN_FAILED")
+    assert "toft storage path p" in e.hint
+
+
+# -- every lifecycle operation -------------------------------------------------------------------
+
+LIFECYCLE = [
+    ("storage.approve_secrets", {"confirm": True}),
+    ("storage.debug", {"task": "test"}),
+    ("storage.project_status", {}),
+    ("storage.project_reset", {}),
+    ("storage.build", {}),
+    ("storage.command", {"args": ("git", "status")}),
+    ("storage.open", {}),
+]
+
+
+@pytest.mark.parametrize(("operation", "params"), LIFECYCLE)
+def test_every_lifecycle_operation_refuses_a_scope_that_is_not_a_project(
+    d, home, spawned, code, port, operation, params
+):
+    add_runtime_row(home, "py312")
+    for scope in ("f", "py312"):
+        e = err(d.dispatch(operation, scope=scope, **params), "NOT_A_PROJECT")
+        assert scope in e.message and "toft storage create NAME --kind project" in e.hint
+    err(d.dispatch(operation, scope="nope", **params), "SCOPE_NOT_FOUND")
+    assert not spawned.calls and not code.opened
+
+
+def test_the_lifecycle_tiers_are_the_designs():
+    tiers = {h.name: h.safety_tier for h in STORAGE.handlers}
+    assert {op: tiers[op] for op, _ in LIFECYCLE} == {
+        "storage.approve_secrets": "S1",
+        "storage.debug": "S1",
+        "storage.project_status": "S0",
+        "storage.project_reset": "S1",
+        "storage.build": "S1",
+        "storage.command": "S2",
+        "storage.open": "S0",
+    }
+
+
+def test_each_lifecycle_operation_has_help(d):
+    shown = {info.name: info for info in d.operations()}
+    for operation, _ in LIFECYCLE:
+        assert shown[operation].help, operation

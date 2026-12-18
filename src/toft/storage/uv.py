@@ -86,6 +86,8 @@ INSTEAD = {
     "sync": "toft storage sync {scope} syncs the venv: it installs the project's own code "
     "offline, without main's index variables.",
     "init": "toft storage create NAME --kind project makes a project.",
+    "build": "toft storage build {scope} builds its distributions into dist/, offline, "
+    "without main's index variables.",
     "format": "toft storage format {scope} formats it.",
     "python install": "A sync installs the Python the project pins: toft storage python_pin "
     "{scope} 3.13.",
@@ -1100,7 +1102,9 @@ def _take_back_credentials(
     )
 
 
-def sync(runner: Runner, project: Project) -> int:
+def sync(
+    runner: Runner, project: Project, *, with_backends: Callable[[], object] | None = None
+) -> int:
     """toft's own `uv sync` on the project's Python (`.python-version`, which UV_NO_CONFIG=1
     makes uv skip): what makes and syncs a project's venv, `storage.sync`'s and the one
     before each task. In steps, so the project's own code (a build hook) never runs with
@@ -1110,7 +1114,8 @@ def sync(runner: Runner, project: Project) -> int:
     own packages with those backends, which it then drops (an exact sync). SYNC_FAILED when
     a step fails. Two things still run with the variables (see the design's "Network
     settings"): a dependency's build from an sdist, and a project's own build to lock it
-    when its metadata is dynamic."""
+    when its metadata is dynamic. `with_backends` runs while the backends are in the venv,
+    before the last step drops them (`storage.build`)."""
     base = ["sync", "--python", project.python, "--project", str(project.root)]
 
     def failed(code: int, why: str) -> UvFailed:
@@ -1121,6 +1126,8 @@ def sync(runner: Runner, project: Project) -> int:
         python = str(project.root / VENV / template.venv_python())
         backend = ["pip", "install", "--python", python, *project.build_requires]
         run_uv(runner, project, backend, failed)
+    if with_backends is not None:
+        with_backends()
     offline = [*base, "--frozen", "--offline", "--no-build-isolation"]
     return run_uv(runner, project, offline, failed, index=False)
 

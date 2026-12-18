@@ -10,37 +10,48 @@ clean_variables`); a debug run gets the approved secrets too, as a task does."""
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
 import socket
+import subprocess
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from pathlib import PurePath
+from functools import partial
+from pathlib import Path, PurePath
 from typing import Any
 
 from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import Outcome, Request
-from toft.storage import scopes, template
+from toft.storage import scopes, template, tree, uv
 from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
 from toft.storage.configs import split_command
 from toft.storage.copying import ask, interactive
+from toft.storage.packages import PackageHandler
 from toft.storage.projects import (
     APPROVE,
     KEPT_TASKS,
     PROJECT_FIELD,
+    PYPROJECT,
+    ProjectFolder,
     ProjectHandler,
     RunParams,
     ScopeParams,
+    find_uv,
     git_command,
     git_output,
     git_variables,
+    path_key,
     read_toml,
     refuse_config_commands,
     rest_field,
+    run_variables,
 )
-from toft.storage.uv import VENV
+from toft.storage.uv import UV_WRITES, VENV
 
 # -- approve_secrets ---------------------------------------------------------------------------
 
@@ -300,7 +311,7 @@ class ProjectStatus(ProjectHandler):
         problems.extend(result.errors)
         return None
 
-    def git_state(self, row: ScopeRow, root: Any, problems: list[Issue]) -> dict[str, Any] | None:
+    def git_state(self, row: ScopeRow, root: Path, problems: list[Issue]) -> dict[str, Any] | None:
         """Its branch and its changes (`git status --porcelain`), with nothing the project's
         own git config names run."""
         try:
@@ -330,4 +341,286 @@ class ProjectStatus(ProjectHandler):
         return {task: kept[task].report() if task in kept else None for task in KEPT_TASKS}
 
 
-HANDLERS = (ApproveSecrets, Debug, ProjectStatus)
+# -- project_reset and build ---------------------------------------------------------------------
+
+TOP_CACHES = (VENV, ".pytest_cache", ".ruff_cache")  # at the project's top
+CACHE = "__pycache__"  # anywhere in it
+NOT_WALKED = (".git", *TOP_CACHES)
+
+
+def caches(files: ScopedPath) -> list[str]:
+    """The caches in a project's folder (`files`), by path: its venv, pytest's and ruff's at
+    its top, and each `__pycache__` in it. A link is one as itself, never followed."""
+    found = [name for name in TOP_CACHES if (files / name).lexists()]
+    pending = [(files, "")]
+    while pending:
+        folder, at = pending.pop()
+        for entry in folder.iterdir():
+            path = f"{at}/{entry.name}" if at else entry.name
+            if entry.name == CACHE:
+                found.append(path)
+            elif path not in NOT_WALKED and not entry.is_link() and entry.is_dir():
+                pending.append((entry, path))
+    return sorted(found)
+
+
+class ProjectReset(PackageHandler):
+    """Clear the project's caches (its venv, pytest's, ruff's, each __pycache__) and make
+    its venv again from uv.lock, as toft's own sync does."""
+
+    name = "storage.project_reset"
+    params_cls = ScopeParams
+    history_keys = ("removed", "exit_code")
+
+    def before(self, p: ScopeParams, row: ScopeRow, folder: ProjectFolder) -> list[str]:
+        return []  # what act removes, for the report of a sync that fails
+
+    def call_report(self, p: ScopeParams, first: list[str]) -> dict[str, Any]:
+        return {"removed": first}
+
+    def act(self, p: ScopeParams, project: uv.Project, first: list[str]) -> dict[str, Any]:
+        for path in caches(project.files):
+            holder, _, name = path.rpartition("/")
+            tree.remove_tree(project.files / holder if holder else project.files, name)
+            first.append(path)
+        return {"removed": first, "exit_code": uv.sync(self, project)}
+
+
+DIST = UV_WRITES[-1]  # "dist"
+
+
+class Build(PackageHandler):
+    """Build the project's distributions (an sdist and a wheel) into its dist/ folder:
+    offline and without main's index variables, with the build backend toft's sync puts in
+    its venv, as its own code builds there."""
+
+    name = "storage.build"
+    params_cls = ScopeParams
+    history_keys = ("built", "exit_code")
+
+    def before(self, p: ScopeParams, row: ScopeRow, folder: ProjectFolder) -> None:
+        pyproject = folder.top / PYPROJECT
+        if "build-system" not in (read_toml(pyproject, f"Fix its {PYPROJECT}.") or {}):
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "BUILD_SETTING_MISSING",
+                f"{row.name} says nothing of how it is built: its {PYPROJECT} has no "
+                "[build-system]",
+                f"Add the template's: toft storage project_update {row.name} (see what it "
+                "adds first with --dry-run).",
+            )
+
+    def act(self, p: ScopeParams, project: uv.Project, first: None) -> dict[str, Any]:
+        out = project.root / DIST
+        python = project.root / VENV / template.venv_python()
+        words = [
+            "build", str(project.root), "--python", str(python), "--out-dir", str(out),
+            "--offline", "--no-build-isolation",
+        ]  # fmt: skip
+        failed = partial(uv.uv_failed, project.scope, "build")
+        was = written(project.files / DIST)
+        code = uv.sync(
+            self,
+            project,
+            with_backends=lambda: uv.run_uv(self, project, words, failed, index=False),
+        )
+        now = written(project.files / DIST)
+        built = sorted(f"{DIST}/{name}" for name, at in now.items() if was.get(name) != at)
+        return {"built": built, "exit_code": code}
+
+
+def written(folder: ScopedPath) -> dict[str, int]:
+    """When each file in `folder` was last written, by name (none when it is missing)."""
+    if not folder.is_dir() or folder.is_link():
+        return {}
+    return {f.name: f.stat().st_mtime_ns for f in folder.iterdir() if f.is_file()}
+
+
+# -- command -------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class CommandParams(Params):
+    scope: str = field(metadata=PROJECT_FIELD)
+    args: tuple[str, ...] = field(
+        default=(),
+        metadata=rest_field(
+            "A program and its words, e.g. -- python -m pip --version. The program is one on "
+            "PATH or a path in the project."
+        ),
+    )
+
+
+ON_PATH = (
+    "Name a program on PATH (toft's own folders are left off it), or one in the project by "
+    "its path (tools/fix.cmd)."
+)
+
+
+class Command(ProjectHandler):
+    """Run one program in the project's folder, with the clean variables and none of the
+    project's secrets: main's escape hatch. The run and its exit code are recorded, its
+    words are not."""
+
+    name = "storage.command"
+    params_cls = CommandParams
+    safety_tier = "S2"
+    history_keys = ("program", "exit_code")
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: CommandParams = request.params
+        row = self.project(p.scope)
+        if not p.args:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "no program given",
+                f"Name the program, then its words: toft storage command {row.name} -- "
+                "python -m pip --version",
+            )
+        self.refuse_changes()
+        root = scopes.checked_folder(self.tenant, row.name)
+        variables = run_variables(self.tenant, row, list(filter(None, [find_uv()])))
+        first, *words = p.args
+        exe = self.program(row, root, first, variables.env)
+        code = self.spawn_in(root, [exe, *words], variables.env)
+        report = {"scope": row.name, "program": program_name(first), "exit_code": code}
+        if code == 0:
+            return Outcome(report=report, warnings=variables.warnings)
+        failed = Issue(
+            "COMMAND_FAILED",
+            f"{program_name(first)} exited with code {code} in {row.name}",
+            "Its own output is above; fix what it says, then run it again.",
+            ErrorCategory.EXTERNAL,
+        )
+        return Outcome(
+            status=Status.FAILED, report=report, errors=(failed,), warnings=variables.warnings
+        )
+
+    def program(self, row: ScopeRow, root: Path, first: str, env: dict[str, str]) -> str:
+        """The program `first` names: one on the run's PATH by its name, or a file in the
+        project by its path. COMMAND_NOT_FOUND, or COMMAND_REFUSED for a path out of the
+        project (toft's own programs among them)."""
+        name = program_name(first)
+        if not any(sep in first for sep in ("/", "\\")):
+            found = shutil.which(first, path=env.get(path_key(env), ""))
+            if found is None:
+                raise HandlerError(
+                    ErrorCategory.NOT_FOUND,
+                    "COMMAND_NOT_FOUND",
+                    f"no program {name} on the PATH a run in {row.name} has",
+                    ON_PATH,
+                )
+            return found
+        refused = HandlerError(
+            ErrorCategory.PERMISSION,
+            "COMMAND_REFUSED",
+            f"{name} is not in {row.name}: a path names a program in the project",
+            ON_PATH,
+        )
+        relative = in_folder(root, first)
+        if relative is None:
+            raise refused
+        try:
+            exe = scopes.scoped(self.tenant, row, relative, writable=False)
+            found_file = exe.is_file()
+        except HandlerError:  # `..`, or a link out of the project
+            raise refused from None
+        if not found_file:
+            raise HandlerError(
+                ErrorCategory.NOT_FOUND,
+                "COMMAND_NOT_FOUND",
+                f"no program {relative} in {row.name}",
+                ON_PATH,
+            )
+        return str(exe.os_path_to_read())
+
+
+def in_folder(root: Path, path: str) -> str | None:
+    """`path` relative to the folder `root` (an absolute one only when it is in it), with
+    `/`; None when it is not in it by its name."""
+    if not os.path.isabs(path) and not PurePath(path).drive:
+        return path.replace("\\", "/")
+    try:
+        relative = os.path.relpath(path, root)
+    except ValueError:  # another drive
+        return None
+    if relative == os.pardir or relative.startswith(os.pardir + os.sep):
+        return None
+    return relative.replace(os.sep, "/")
+
+
+def program_name(first: str) -> str:
+    """A program's name, without its folder: what run history keeps of a command."""
+    return os.path.basename(first.replace("\\", "/")) or first
+
+
+# -- open ----------------------------------------------------------------------------------------
+
+CODE_HINT = (
+    "Install VS Code (https://code.visualstudio.com/), then put its `code` command on PATH: in "
+    "VS Code, run Shell Command: Install 'code' command in PATH from the Command Palette (on "
+    "Windows its installer does it). Every other project operation works without it; the "
+    "project's folder is toft storage path SCOPE."
+)
+CODE_TIMEOUT = 60  # seconds: `code` hands the folder to VS Code and returns
+
+
+def find_code() -> str | None:
+    return shutil.which("code")
+
+
+def launch_code(code: str, root: Path, env: dict[str, str]) -> int:
+    """`code ROOT`: VS Code opens the folder; its exit code."""
+    try:
+        done = subprocess.run(
+            [code, str(root)],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=CODE_TIMEOUT,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return 0  # still handing over: VS Code has the folder
+    except OSError:
+        return 1
+    return done.returncode
+
+
+class Open(ProjectHandler):
+    """Open the project in VS Code (its `code` command), without toft's own variables."""
+
+    name = "storage.open"
+    params_cls = ScopeParams
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: ScopeParams = request.params
+        row = self.project(p.scope)
+        root = scopes.checked_folder(self.tenant, row.name)
+        code = find_code()
+        if code is None:
+            raise HandlerError(
+                ErrorCategory.UNSUPPORTED,
+                "NOT_INSTALLED",
+                "VS Code's code command is not installed",
+                CODE_HINT.replace("SCOPE", row.name),
+            )
+        # VS Code is the owner's own tool, whose buttons run the owner's toft: it gets main's
+        # variables but toft's own (a session's token among them)
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith("TOFT_")}
+        exit_code = launch_code(code, root, env)
+        if exit_code != 0:
+            raise HandlerError(
+                ErrorCategory.EXTERNAL,
+                "OPEN_FAILED",
+                f"VS Code's code command exited with code {exit_code}",
+                f"Open the folder from VS Code (File > Open Folder): toft storage path "
+                f"{row.name} gives it.",
+            )
+        return Outcome(report={"scope": row.name, "path": str(root)})
+
+
+HANDLERS = (ApproveSecrets, Debug, ProjectStatus, ProjectReset, Build, Command, Open)
