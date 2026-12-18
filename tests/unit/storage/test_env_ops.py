@@ -27,6 +27,7 @@ from toft.contracts import ExecutionResult, Status
 from toft.core import checkout as checkout_module
 from toft.core import locks
 from toft.core.config import ModuleConfig
+from toft.core.paths import shown_home
 from toft.core.redact import Scrubber
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, Outcome, Request
@@ -1287,10 +1288,33 @@ def test_failed_plugin_tests_say_where_their_output_is(d, uv, home, runs, monkey
     e = err(rt(d, "env_test", scope=DEV, plugin="echo"), "TESTS_FAILED")
     assert "1 failed, 3 passed" in e.message
     log = home / "tenants/acme/temp/envs/test-dev-echo.log"
-    assert os.path.realpath(log) in e.hint and "above" in e.hint
+    assert shown_home(Path(os.path.realpath(log))) in e.hint and "above" in e.hint
     kept = log.read_text(encoding="utf-8")
     assert "test_echo.py::test_x" in kept and "s3cret" not in kept
     assert "s3cret" not in "".join(runs.seen)
+
+
+def test_no_error_shows_the_users_profile(d, uv, root, tmp_path, monkeypatch):
+    """A path under the user's home folder shows as ~ in a message or a hint: the user's name
+    stays out of errors, logs and run history."""
+    fake_checkout(tmp_path, monkeypatch)
+    for name in ("HOME", "USERPROFILE"):  # TOFT_HOME and the checkout lie under it
+        monkeypatch.setenv(name, str(tmp_path))
+    assert Path.home() == tmp_path
+    make_envs(d)
+    unknown = err(rt(d, "env_add", scope=DEV, features=["nosuch"]), "FEATURE_UNKNOWN")
+    ok(rt(d, "env_add", scope=DEV, features=["echo"]))
+    built = runtime_def(root)
+    write_def(root, dataclasses.replace(built, source=str(tmp_path / "another-checkout")))
+    stale = err(rt(d, "env_test", scope=DEV, plugin="echo"), "RUNTIME_STALE")
+    write_def(root, built)
+    uv.fail["run"] = (1, "==== 1 failed, 3 passed in 0.12s ====\n")
+    failed = err(rt(d, "env_test", scope=DEV, plugin="echo"), "TESTS_FAILED")
+    for e in (unknown, stale, failed):
+        assert str(tmp_path) not in e.message + e.hint
+    assert str(Path("~", "checkout", "plugins")) in unknown.hint
+    assert str(Path("~", "another-checkout")) in stale.message
+    assert str(Path("~", "toft_home")) in failed.hint
 
 
 def test_env_test_without_pytest_in_the_store_says_how_to_get_it(d, uv):

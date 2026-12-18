@@ -32,7 +32,7 @@ from toft.core.checkout import feature_text, split_feature
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.packages import normal, plain_packages
-from toft.core.paths import TEMP, path_too_long
+from toft.core.paths import TEMP, path_too_long, shown_home
 from toft.core.redact import redact
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
@@ -650,7 +650,10 @@ class EnvOps:
             f'Compare with main\'s environment: uv run pytest -m "not integration" '
             f"plugins/{plugin}/tests"
         )
-        where = f"Their output is above, and its end is kept in {log.os_path_to_read()}."
+        where = (
+            "Their output is above, and its end is kept in "
+            f"{shown_home(Path(log.os_path_to_read()))}."
+        )
         return HandlerError(ErrorCategory.EXTERNAL, "TESTS_FAILED", message, f"{where} {compare}")
 
     # -- env_spawn ------------------------------------------------------------------------
@@ -883,7 +886,15 @@ def _stale(got: DoctorAnswer, d: RuntimeDef, ck: Path) -> dict[str, dict[str, st
 
 
 def _said(stale: Mapping[str, Mapping[str, Any]]) -> str:
-    return ", ".join(f"{k} {v['runtime']} (main: {v['main']})" for k, v in sorted(stale.items()))
+    """What is stale, in a message: a checkout's folder with the home folder as `~`."""
+
+    def shown(key: str, value: Any) -> Any:
+        return shown_home(Path(value)) if key == "source" and value else value
+
+    return ", ".join(
+        f"{k} {shown(k, v['runtime'])} (main: {shown(k, v['main'])})"
+        for k, v in sorted(stale.items())
+    )
 
 
 def _stale_issue(scope: str, stale: Mapping[str, Mapping[str, Any]]) -> Issue:

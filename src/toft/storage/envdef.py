@@ -24,6 +24,7 @@ from toft.core import checkout as source
 from toft.core.checkout import PYPROJECT, RUN, split_feature
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import NAME, normal
+from toft.core.paths import shown_home
 from toft.core.scoped_paths import ScopedPath
 from toft.storage import template, wheels
 from toft.storage.scopes import toml_str
@@ -216,7 +217,8 @@ def _feature(ck: Path, plugin: str, extras: set[str]) -> Feature:
             "FEATURE_UNKNOWN",
             f"no plugin {plugin!r} in the checkout",
             (f"Did you mean {near[0]}? " if near else "")
-            + f"The features are the plugins in {ck / 'plugins'}: {', '.join(known) or 'none'}.",
+            + f"The features are the plugins in {shown_home(ck / 'plugins')}: "
+            f"{', '.join(known) or 'none'}.",
         ) from None
     unknown = sorted(extras - set(declared))
     if unknown:
