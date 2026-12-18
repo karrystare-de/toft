@@ -30,7 +30,7 @@ from toft.dispatch import (
     refuse_unless_sessions_module,
 )
 from toft.storage import doctor, projects, registration, scopes, temp, temp_locks, temp_sweep
-from toft.storage.base import StorageHandler
+from toft.storage.base import SCOPE_FIELD, StorageHandler
 from toft.storage.catalog import Kind, Status, StorageCatalog, TempRow, read_catalog
 from toft.storage.configs import ProjectConfig
 from toft.storage.temp_folders import check_session
@@ -38,8 +38,6 @@ from toft.storage.temp_problems import not_removed
 from toft.storage.trash import gc, restore, trash
 
 type Report = dict[str, Any]
-
-_SCOPE = {"help": "The scope's name, e.g. work/2026-q3.", "positional": True, "complete": "scope"}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -79,7 +77,7 @@ class CreateParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class ShowParams(Params):
-    scope: str = field(metadata=_SCOPE)
+    scope: str = field(metadata=SCOPE_FIELD)
     size: bool = field(
         default=False,
         metadata={"help": "Also count its bytes; it reads the whole folder, so it takes a while."},
@@ -101,7 +99,7 @@ class ListParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class MarkParams(Params):
-    scope: str = field(metadata=_SCOPE)
+    scope: str = field(metadata=SCOPE_FIELD)
     status: Status | None = field(default=None, metadata={"help": "open, done or archived."})
     alias: str | None = field(default=None, metadata={"help": "A lake's new alias."})
     classification: Classification | Literal[""] | None = field(
@@ -117,7 +115,7 @@ class MarkParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class RenameParams(Params):
-    scope: str = field(metadata=_SCOPE)
+    scope: str = field(metadata=SCOPE_FIELD)
     new: str = field(
         metadata={"help": "Its new last segment: work/a to work/b is `b`.", "positional": True}
     )
@@ -126,7 +124,7 @@ class RenameParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class MoveParams(Params):
-    scope: str = field(metadata=_SCOPE)
+    scope: str = field(metadata=SCOPE_FIELD)
     under: str = field(
         default="",
         metadata={"help": "The group to move it into (default: the top level).", "ask": False},
@@ -136,7 +134,7 @@ class MoveParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class TrashParams(Params):
-    scope: str = field(metadata=_SCOPE)
+    scope: str = field(metadata=SCOPE_FIELD)
     path: str | None = field(
         default=None,
         metadata={
@@ -179,7 +177,7 @@ class GcParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class PathParams(Params):
-    scope: str = field(metadata=_SCOPE)
+    scope: str = field(metadata=SCOPE_FIELD)
     relative: str = field(
         default="",
         metadata={"help": "A path inside the scope, e.g. raw/a.csv.", "positional": True},
@@ -699,7 +697,7 @@ class Doctor(StorageHandler):
 
 @dataclass(frozen=True, kw_only=True)
 class SyncParams(Params):
-    scope: str = field(metadata=_SCOPE)
+    scope: str = field(metadata=SCOPE_FIELD)
 
 
 class SyncArtifact(StorageHandler):

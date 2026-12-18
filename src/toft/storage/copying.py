@@ -34,7 +34,7 @@ from toft.core.sizes import Progress, human_size
 from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext, Outcome, Request
 from toft.storage import temp
-from toft.storage.base import StorageHandler
+from toft.storage.base import SCOPE_FIELD, StorageHandler
 from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
 from toft.storage.configs import StorageConfig
 from toft.storage.reading import SKIP_DIRS
@@ -43,7 +43,6 @@ from toft.storage.scopes import (
     busy_error,
     file_not_found,
     find_scope,
-    free_names,
     named_folder,
     refuse_temp,
     scoped,
@@ -51,24 +50,28 @@ from toft.storage.scopes import (
     validate_scope_name,
 )
 from toft.storage.writing import (
-    _IF_EXISTS,
-    _SCOPE,
     CHUNK,
+    IF_EXISTS_FIELD,
     NAME_HINT,
     IfExists,
     check_names,
+    exists_error,
     level_check,
     make_folders,
     missing_folders,
+    moved_in,
     refuse_file_on_the_way,
     refuse_writing,
+    sha256_of,
     too_long,
     undo_folders,
+    written,
 )
 
 type Guarded = OutsidePath | ScopedPath
 Mode = Literal["copy", "move"]
 
+OTHER_KIND = "another kind (a link, or a file where the source has a folder)"
 MOVE_BUSY_HINT = (
     "Close the program using it, or copy instead (the default mode): toft storage copy-in "
     "SCOPE SOURCE."
@@ -77,7 +80,7 @@ MOVE_BUSY_HINT = (
 
 @dataclass(frozen=True, kw_only=True)
 class CopyInParams(Params):
-    scope: str = field(metadata=_SCOPE)
+    scope: str = field(metadata=SCOPE_FIELD)
     source: OutsidePath = field(
         metadata={
             "help": "An outside file or folder, or SCOPE:PATH for one in a scope "
@@ -97,7 +100,7 @@ class CopyInParams(Params):
     if_exists: IfExists = field(
         default="fail",
         metadata={
-            "help": _IF_EXISTS["help"].rstrip(".")
+            "help": IF_EXISTS_FIELD["help"].rstrip(".")
             + "; a folder is merged with overwrite, and keeps its files with skip."
         },
     )
@@ -386,25 +389,7 @@ def check_existing(dest: Dest, src: Source, if_exists: IfExists) -> None:
     other_kind = is_link(path) or path.is_dir() != src.folder
     if if_exists != "fail" and not other_kind:
         return
-    stem, dot, suffix = path.name.rpartition(".") if "." in path.name[1:] else (path.name, "", "")
-    free = free_names(stem, lambda n: there(path.parent / (n + dot + suffix)), 1)
-    keep = (
-        ""
-        if other_kind
-        else "Pass --if-exists overwrite (if_exists='overwrite') to replace it, --if-exists "
-        "skip to keep it, or "
-    )
-    raise HandlerError(
-        ErrorCategory.CONFLICT,
-        "FILE_EXISTS",
-        f"{path.relative} already exists in scope {dest.row.name!r}"
-        + (
-            " as another kind (a link, or a file where the source has a folder)"
-            if other_kind
-            else ""
-        ),  # fmt: skip
-        f"{keep}pass --path (path=) with a free name, e.g. {free[0] + dot + suffix}.",
-    )
+    raise exists_error(path, OTHER_KIND if other_kind else None)
 
 
 def check_merge(dest: ScopedPath, files: list[Entry]) -> None:
@@ -585,22 +570,6 @@ def stage(
             "Run the copy again, and leave the tenant's temp folder alone while a copy runs.",
         )
     return staged
-
-
-def place(staged: ScopedPath, dest: ScopedPath) -> None:
-    """Move the staged copy into place, a file or a new folder, in one rename; the folders
-    above it are made, and go again if it fails."""
-    made = make_folders(missing_folders(dest))
-    try:
-        dest.replace_from(staged.os_path_to_write())
-    except BaseException as exc:
-        undo_folders(made)
-        if isinstance(exc, OSError):
-            if long := too_long(exc, dest.relative):
-                raise long from exc
-            if busy := busy_error(exc, dest.relative):
-                raise busy from exc
-        raise
 
 
 def merge(
@@ -797,14 +766,6 @@ def changed(label: str, *, folder: bool = False) -> HandlerError:
         )
         + "move it again when it is finished. The original is untouched.",
     )
-
-
-def sha256_of(path: ScopedPath) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as fh:
-        while chunk := fh.read(CHUNK):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def check_copy(copy: ScopedPath, digest: str, entry: Entry, before: Stamp, label: str) -> None:
@@ -1058,7 +1019,7 @@ class CopyIn(StorageHandler):
                         raise changed(src.label, folder=True)
             if not there(dest.path):
                 try:
-                    place(staged, dest.path)
+                    written(dest.path, moved_in(staged))
                     return []
                 except (OSError, HandlerError):
                     if not there(dest.path):  # not one come meanwhile: a real failure
@@ -1067,7 +1028,7 @@ class CopyIn(StorageHandler):
                 if p.if_exists == "skip":
                     return files  # it came meanwhile, and stays
                 check_existing(dest, src, p.if_exists)
-                place(staged, dest.path)
+                written(dest.path, moved_in(staged))
                 return []
             check_existing(dest, src, p.if_exists)  # a folder come meanwhile
             return merge(staged, work / "b", dest.path, files, p.if_exists == "skip")

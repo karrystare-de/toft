@@ -13,6 +13,10 @@ from toft.dispatch import Handler, Outcome, Request, tenant_archived
 from toft.storage import registration, scopes
 from toft.storage.catalog import ScopeRow
 
+# the metadata of a params field naming a scope, positional, completed from the scopes there
+SCOPE_FIELD = {"help": "The scope's name, e.g. work/2026-q3.", "positional": True,
+               "complete": "scope"}  # fmt: skip
+
 
 class StorageHandler(Handler):
     module = "storage"

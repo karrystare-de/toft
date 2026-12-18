@@ -16,7 +16,7 @@ import errno
 import hashlib
 import os
 import stat
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 from typing import Any, Literal
@@ -30,7 +30,7 @@ from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import Outcome, Request
 from toft.storage import temp
-from toft.storage.base import StorageHandler
+from toft.storage.base import SCOPE_FIELD, StorageHandler
 from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
 from toft.storage.scopes import (
     Requester,
@@ -176,7 +176,7 @@ def write_action(path: ScopedPath, if_exists: IfExists) -> Action:
     refuse_file_on_the_way(path)
     folder = path.is_dir()
     if folder or (path.exists() and if_exists == "fail"):
-        raise exists_error(path, folder)
+        raise exists_error(path, "a folder" if folder else None)
     if not path.exists():
         return "written"
     return "skipped" if if_exists == "skip" else "overwritten"
@@ -198,21 +198,24 @@ def free_beside(path: ScopedPath, n: int = 3) -> list[str]:
     return [c + suffix for c in free_names(stem, taken, n)]
 
 
-def exists_error(path: ScopedPath, folder: bool) -> HandlerError:
-    """FILE_EXISTS for `path`, naming it, with free names beside it."""
-    names = ", ".join(free_beside(path))
-    keep = (
-        ""
-        if folder
-        else "Pass --if-exists overwrite (if_exists='overwrite') to replace it, --if-exists "
-        "skip to keep it, or "
-    )
+def exists_error(path: ScopedPath, kind: str | None = None) -> HandlerError:
+    """FILE_EXISTS for `path`, naming it, with free names beside it: what a write, a copy
+    and a restore say. `kind` says what is there when no `--if-exists` can take it (`a
+    folder` where a file goes); None offers overwrite and skip."""
+    names = free_beside(path)
+    rename = f"give it a free name: {', '.join(names)}" if names else "give it another name"
+    if kind is None:
+        hint = (
+            "Pass --if-exists overwrite (if_exists='overwrite') to replace it, --if-exists "
+            f"skip to keep it, or {rename}."
+        )
+    else:
+        hint = f"{rename[0].upper()}{rename[1:]}, or move what is there out of the way first."
     return HandlerError(
         ErrorCategory.CONFLICT,
         "FILE_EXISTS",
-        f"{path.relative} already exists in scope {path.scope!r}"
-        + (" as a folder" if folder else ""),
-        f"{keep}write it under a free name: {names}.",
+        f"{path.relative} already exists in scope {path.scope!r}" + (f" as {kind}" if kind else ""),
+        hint,
     )
 
 
@@ -271,7 +274,7 @@ def too_long(exc: OSError, relative: str) -> HandlerError | None:
     )
 
 
-def written(path: ScopedPath, write: Any) -> None:
+def written(path: ScopedPath, write: Callable[[ScopedPath], None]) -> None:
     """Run `write(path)` once the folders above `path` are made; on failure they go again,
     and a path too long is PATH_TOO_LONG, a file another program holds RESOURCE_BUSY."""
     made = make_folders(missing_folders(path))
@@ -285,6 +288,12 @@ def written(path: ScopedPath, write: Any) -> None:
             if busy := busy_error(exc, path.relative):
                 raise busy from exc
         raise
+
+
+def moved_in(staged: ScopedPath) -> Callable[[ScopedPath], None]:
+    """A write for `written` that moves `staged`, a file or folder in a temp scope, into
+    place in one rename."""
+    return lambda path: path.replace_from(staged.os_path_to_write())
 
 
 def write_bytes(path: ScopedPath, data: bytes | bytearray | memoryview) -> None:
@@ -381,19 +390,18 @@ def staged_file(
 
 # -- the operations ------------------------------------------------------------------------
 
-_SCOPE = {"help": "The scope's name, e.g. work/2026-q3.", "positional": True, "complete": "scope"}
-_IF_EXISTS = {
+IF_EXISTS_FIELD = {
     "help": "What to do with a file that is there: fail (the default), overwrite or skip."
 }
 
 
 @dataclass(frozen=True, kw_only=True)
 class WriteFileParams(Params):
-    scope: str = field(metadata=_SCOPE)
+    scope: str = field(metadata=SCOPE_FIELD)
     path: str = field(
         metadata={"help": "Where in the scope, e.g. raw/2026/a.csv.", "positional": True}
     )
-    if_exists: IfExists = field(default="fail", metadata=_IF_EXISTS)
+    if_exists: IfExists = field(default="fail", metadata=IF_EXISTS_FIELD)
     allow_classification: Classification | None = field(
         default=None,
         metadata={"help": "Write data up to this level into a scope that holds less, once."},
@@ -419,7 +427,7 @@ class WriteFileParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class MkdirParams(Params):
-    scope: str = field(metadata=_SCOPE)
+    scope: str = field(metadata=SCOPE_FIELD)
     path: str = field(
         metadata={"help": "The folder in the scope, e.g. raw/2026.", "positional": True}
     )
@@ -493,7 +501,7 @@ class WriteFile(StorageHandler):
         """Write the bytes, or move the staged file into place; its size and SHA-256."""
         if staged is not None:
             digest = sha256_of(staged)
-            written(path, lambda p: p.replace_from(staged.os_path_to_write()))
+            written(path, moved_in(staged))
         else:
             digest = hashlib.sha256(data).hexdigest()
             written(path, lambda p: write_bytes(p, data))

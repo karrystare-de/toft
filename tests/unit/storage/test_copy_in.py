@@ -201,7 +201,7 @@ def test_what_is_there_is_refused_replaced_or_kept(d, work, outside):
     ok(copy(d, outside / "a.csv"))
     (outside / "a.csv").write_bytes(b"new")
     e = err(copy(d, outside / "a.csv"), "FILE_EXISTS")
-    assert "--if-exists overwrite" in e.hint and "a-2.csv" in e.hint
+    assert "--if-exists overwrite" in e.hint and "a-2.csv, a-3.csv, a-4.csv" in e.hint
     kept = ok(copy(d, outside / "a.csv", if_exists="skip"))
     assert (kept["files"], kept["bytes"], kept["skipped"]) == (0, 0, ["a.csv"])
     assert (work / "a.csv").read_bytes() == b"a" * 10

@@ -110,6 +110,16 @@ def test_a_whole_scope_comes_back_with_its_row_and_artifact(d, home, work):
     assert (artifact["status"], artifact["name"]) == ("active", "work/q3")
 
 
+def test_a_restore_conflict_suggests_a_name_the_command_line_takes(d, work):
+    (work / ".env").write_bytes(b"old")
+    tid = trash(d, path=".env")
+    (work / ".env").write_bytes(b"new")
+    e = err(restore(d, tid), "RESTORE_CONFLICT")
+    assert f"toft storage restore {tid} --as .env-2" in e.hint
+    ok(restore(d, tid, as_=".env-2"))
+    assert (work / ".env-2").read_bytes() == b"old"
+
+
 def test_a_scope_or_file_restored_under_a_new_name(d, work):
     tid = trash(d, path="raw/a.csv")
     (work / "raw/a.csv").write_bytes(b"new")

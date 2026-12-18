@@ -64,6 +64,23 @@ def test_bytes_are_written_whole_with_folders_made(d, work):
     assert sorted(os.listdir(work / "raw/2026")) == ["a.csv"]  # no staged file left
 
 
+@pytest.mark.parametrize(
+    "name, free",
+    [(".env", ".env-2"), ("archive.tar.gz", "archive-2.tar.gz"), ("-x.csv", None)],
+)
+def test_a_free_name_keeps_the_extensions_and_never_starts_with_a_dash(d, work, name, free):
+    """The free names FILE_EXISTS suggests, which copy_in and restore suggest too: the stem
+    numbered before every extension, and none at all for a name a command line reads as a
+    flag."""
+    ok(write(d, path=name))
+    e = err(write(d, path=name), "FILE_EXISTS")
+    if free is None:
+        assert "free name" not in e.hint and "another name" in e.hint and "-x-2" not in e.hint
+    else:
+        names = e.hint.rpartition("free name: ")[2].rstrip(".").split(", ")
+        assert names[0] == free and not any(n.startswith("-") for n in names)
+
+
 def test_if_exists_fail_overwrite_and_skip(d, work):
     ok(write(d, path="a.csv"))
     e = err(write(d, b"other", path="a.csv"), "FILE_EXISTS")
