@@ -595,10 +595,12 @@ toft code a module or plugin may import.
     by params class (one module's other classes can't take one); the docs, schedule and db
     fields are added by the tickets that build them (51, 53, 59, 65, 70).
   - **An outside path reaches exactly what was given** *(settled in ticket 10's review)*.
-    Its field declares `Outside(folder=, write=)` in its metadata: a file to read by
-    default; a folder and what is inside it with `folder=True`; written (or removed) only
-    with `write=True`. `parent` never climbs above what was given, and a link that leads out
-    of it is `PATH_OUTSIDE_GIVEN`. One in another tenant's folder is `OTHER_TENANT_PATH`;
+    Its field declares `Outside(folder=, write=, scope_paths=)` in its metadata: a file to
+    read by default; a folder and what is inside it with `folder=True`; written (or removed)
+    only with `write=True`; with `scope_paths=True` it takes `SCOPE:PATH` too, which the
+    Dispatcher leaves unbound, whatever the working folder, for storage to read in the
+    scope (`storage.copy_in`'s source). `parent` never climbs above what was given, and a
+    link that leads out of it is `PATH_OUTSIDE_GIVEN`. One in another tenant's folder is `OTHER_TENANT_PATH`;
     one anywhere else in `TOFT_HOME`, personal's folder included (a session reads personal
     as `s.personal`), is `INSIDE_TOFT_HOME`. A hard-linked outside file is
     `HARD_LINKED_FILE` only on `TOFT_HOME`'s volume: a hard link can't cross volumes, and
@@ -1057,8 +1059,10 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
     returns: the profile's level for a fetch from a source (part of the `vault.resolve`
     answer), the scope's or the lake's for internal reads, and `internal` for a file copied in
     from outside (as `copy_in` rates it).
-  - **Checking it:** `dataset.write`, `files.write`, `storage.write_file` and
-    `storage.copy_in` refuse data stricter than the target scope (`CLASSIFICATION_BLOCKED`).
+  - **Checking it:** `dataset.write`, `files.write`, `storage.write_file`,
+    `storage.copy_in` and `storage.restore` refuse data stricter than the target scope
+    (`CLASSIFICATION_BLOCKED`). A restored path's level is its scope's when it was trashed
+    (the trash row keeps the scope's row), checked against the scope as it is now.
   - **Override:** a per-call `allow_classification=<level>` overrides one write. It is
     recorded in the run and never stored in a saved document.
 - **Steps that touch several catalogs** (for example creating a scope and then registering its
@@ -1894,7 +1898,11 @@ cursor must keep its place between calls, and it does so in the worker *(call)*:
   - `close()` is called, or the cursor object is garbage-collected (closed at the
     session's next call, or when it ends);
   - no request comes for `RuntimesConfig.cursor_idle_s` (600 seconds);
-  - the session ends.
+  - the session ends, or its environment changes (`toft.use(environment=...)` closes the
+    cursors its old handlers held);
+  - Ctrl-C answers the CLI's `more?` prompt: the command's session ends, as when the answer
+    is no, so the run is `success` and its effects are applied (Ctrl-C *during* a batch is
+    another case: see "Run history").
 
   Then the worker sends the final envelope and exits, and storage discards the temp scope.
   Closing twice, or after the cursor ran out, does nothing. If the source fails in a batch,
@@ -1902,6 +1910,11 @@ cursor must keep its place between calls, and it does so in the worker *(call)*:
   batch that asks for a call the ticket did not grant fails the same way, with
   `NOT_GRANTED`. A source whose own cleanup fails is a `SOURCE_NOT_CLOSED` warning (its type
   only): the rows already read are complete. An open cursor object keeps its session alive.
+- **Only a top-level call opens one.** A child `fetch_many` is refused with
+  `CURSOR_IN_CHILD` (PERMISSION): nothing lets a handler step a cursor (`next_batch` and
+  `close_cursor` are the session's, through the Dispatcher), so one a handler opened would
+  stay open until its session ends. A handler reads every row with `fetch_all`, or the first
+  with `fetch_one`.
 - **One thread per cursor.** A `Cursor` takes no lock. Two threads using one cursor race: a
   `close()` in one can run while the other's batch is being read, and the cursor's
   `to_arrow()`, rows and batches can mix steps from both. Use each cursor from one thread, or
@@ -2852,8 +2865,12 @@ mode="copy", confirm=False, dry_run=False)`.
   moved.
   `planner.stage` never passes `mode`.
 - **Same disk.** A rename (`os.replace`), except for a file another name shares (a hard link)
-  or, on POSIX, another user owns: renaming keeps those shared, so they are copied instead. On
-  POSIX the group and other write bits are cleared after the rename; a chmod that fails then
+  or, on POSIX, another user owns: renaming keeps those shared, so they are copied instead.
+  A hard link never gets that far: on `TOFT_HOME`'s volume, the only one a rename reaches,
+  it is `HARD_LINKED_FILE`, alone or in a folder, before anything moves (a dry run says so
+  too); on another volume a move is a checked copy anyway. A file another user owns, alone
+  or in a folder, is copied (the cap and the prompt apply), then its original goes. On POSIX
+  the group and other write bits are cleared after the rename; a chmod that fails then
   is a `MODE_NOT_CHANGED` warning on a successful result (hint: `chmod go-w PATH`), never
   FAILED, as the original name is gone by then. On Windows the file keeps its own ACL, which is
   one more reason copy is the default. A file another program holds open is `RESOURCE_BUSY`

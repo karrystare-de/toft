@@ -147,6 +147,10 @@ def test_the_scripts_and_ci_select_the_core_tests_that_cover_them():
     assert _affected(".github/scripts/ci_changes.py") == ["tests/unit/core"]
 
 
+def test_the_stored_test_times_select_the_tests_of_the_ci_split():
+    assert _affected("tests/durations.json") == ["tests/unit/core/test_ci_split.py"]
+
+
 def test_a_test_file_at_the_top_of_the_unit_tests_selects_itself():
     assert _affected("tests/unit/test_modules.py") == ["tests/unit/test_modules.py"]
     # a conftest or helper there reaches every unit test

@@ -1,8 +1,8 @@
 """Deleting a tree in a scope: each link and file as itself, each folder emptied first, all
 through scoped paths (`toft.core.scoped_paths`), so a deletion acts in a folder it holds and
 never follows a link. A link or junction is removed as itself, never what it leads to, and
-one swapped in for a folder while it is emptied is refused at its use. Temp scopes use it;
-emptying the trash will too.
+one swapped in for a folder while it is emptied is refused at its use. Temp scopes use it,
+and so does `gc`, which empties the trash.
 
 A `Deadline` stops it between two deletions (`OutOfTime`): what is left stays as it is, for
 the next try."""

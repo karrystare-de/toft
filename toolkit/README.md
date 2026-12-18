@@ -438,3 +438,13 @@ uv run python template/sync_common.py --check
 uv run python template/gen_readmes.py --check
 uv run pytest -m "not integration" -n logical --dist worksteal
 ```
+
+CI runs the Windows tests in up to three parts, each on a runner of its own: one per 70 of the
+kit's own test files and kits' tests, dealt in turn (`test_parts` in
+`template/changed_items.py`). Every kit's tests take three parts, a change to a few kits one.
+To run one part as CI does, take its paths from the picker's `test_parts` line:
+
+```sh
+uv run python template/changed_items.py --everything | grep '^test_parts='
+uv run pytest -m "not integration" -n logical --dist worksteal <the part's "tests">
+```

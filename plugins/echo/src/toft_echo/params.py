@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Literal
 
 from toft.core.params import Params
 
@@ -37,3 +38,24 @@ class OperationParams(Params):
 @dataclass(frozen=True, kw_only=True)
 class ProfileParams(Params):
     profile: str = field(metadata={"help": "A connection profile.", "complete": "profile"})
+
+
+@dataclass(frozen=True, kw_only=True)
+class RowsParams(Params):
+    n: int = field(metadata={"help": "How many rows: ids 0 to n-1."})
+    batch: int = field(default=3, metadata={"help": "Rows per batch the source yields."})
+    register: str = field(
+        default="",
+        metadata={"help": "Register an echo artifact of this name when the source opens."},
+    )
+    fault: Literal["", "sneak", "fail", "bug", "close"] = field(
+        default="",
+        metadata={
+            "help": "Break the source: 'sneak' dispatches an operation the plan never "
+            "declared, 'fail' raises a source error, 'bug' a plain exception, all at batch "
+            "`fault_at`; 'close' fails when the source is closed early."
+        },
+    )
+    fault_at: int = field(
+        default=1, metadata={"help": "Index of the batch (from 0) where `fault` happens."}
+    )

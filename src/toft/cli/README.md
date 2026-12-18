@@ -102,6 +102,23 @@ output does:
 toft --json tenant show acme
 ```
 
+A fetch (`fetch-one`, `fetch-all`) prints its table instead of the report; with no rows, its
+columns and `(no rows)`. Column names are escaped as values are, so none can reach the
+terminal as a control sequence. With `--json` the rows are added as `value`; `--json` prints
+strict JSON, a number JSON cannot hold (NaN, infinity) as `null`.
+
+`fetch-many` (or `fetch_many`) opens a cursor, which can't outlive one command. In a terminal
+it prints the first batch and asks `more? [y/N]` before each next one, until the rows run out
+or you answer anything but `y` (end of input is no; Ctrl-C there ends the command, exit 130,
+and closes the cursor as a no does: its run is `success`, its effects applied). With
+`--json`, or outside a terminal, it prints the first batch only. Either way the cursor is
+closed before the command ends, so its run is finished:
+
+```sh
+toft echo fetch-many --n 2500 --size 1000   # 1,000 rows, then: more? [y/N]
+toft --json echo fetch-many --n 2500 --size 1000 > first.json   # the first 1,000 only
+```
+
 Warnings and errors go to stderr, each with its hint:
 
 ```text
@@ -125,8 +142,9 @@ Stopped by Ctrl-C or SIGTERM, `toft` prints `interrupted` or `terminated` on std
 `INTERRUPTED`), or of none when nothing had started (Ctrl-C at a prompt).
 
 An unknown command gets "Did you mean" with the closest name. An unknown flag gets the
-closest valid flag; nothing typed after a flag is ever shown back, since it may be a
-password:
+closest valid flag, or, for a flag a field replaced (its `was` metadata, e.g.
+`{"--overwrite": "--if-exists overwrite"}`), what to type now; nothing typed after a flag is
+ever shown back, since it may be a password:
 
 ```text
 $ toft tenant create acme --dispay-name "Acme Corp"
@@ -143,7 +161,8 @@ On Windows a terminal is a console: `< NUL` is none, though Python calls it a tt
   `complete` type (`toft tenant show` lists the tenants) are numbered: type the number or
   the value. A wrong answer is asked again. Enter leaves it out, and the operation says
   what is missing;
-- each optional field marked `ask`; Enter leaves it out.
+- each optional field marked `ask`; Enter leaves it out;
+- whether to show a cursor's next batch (`fetch-many`, above).
 
 A secret field is typed hidden (`getpass`) and never shown back. A field marked `confirm`
 (a passphrase that seals an export, say) is typed twice; after three pairs that differ the

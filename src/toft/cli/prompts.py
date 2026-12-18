@@ -1,53 +1,35 @@
 """What a terminal asks for: a missing required value, an optional one marked `ask`, a secret
-typed hidden, a `confirm` field typed twice; and a secret passed as `-`, typed hidden in a
-terminal or read as one line of stdin. Off a terminal nothing is asked."""
+typed hidden, a `confirm` field typed twice, whether to show a cursor's next batch; and a
+secret passed as `-`, typed hidden in a terminal or read as one line of stdin. Off a terminal
+nothing is asked."""
 
 from __future__ import annotations
 
 import getpass
 import sys
 from collections.abc import Callable
-from typing import Any, TextIO
+from typing import Any
 
 from toft.cli.complete import NameFinder, values
 from toft.cli.flags import flag
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import FieldInfo, cli_mismatch
+from toft.core.terminal import is_terminal
 
 CONFIRM_TRIES = 3  # pairs a `confirm` field may be typed in before the command gives up
-
-
-def is_terminal(stream: TextIO) -> bool:
-    """Whether `stream` is a terminal a person types at. On Windows `isatty()` is true for
-    any character device, the null device (`< NUL`) too, so the handle must also be a
-    console's. A stream with no handle (a stand-in, as in tests) is taken at its word."""
-    if not stream.isatty():
-        return False
-    if sys.platform != "win32":
-        return True
-    try:
-        fd = stream.fileno()
-    except (OSError, ValueError):  # io.UnsupportedOperation is both
-        return True
-    return _is_console(fd)
-
-
-def _is_console(fd: int) -> bool:
-    """Whether file descriptor `fd` is a Windows console: only a console has a mode."""
-    import ctypes
-    import msvcrt
-
-    try:
-        handle = msvcrt.get_osfhandle(fd)
-    except OSError:
-        return False
-    mode = ctypes.c_uint32()
-    return bool(ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(mode)))
 
 
 def interactive() -> bool:
     """Whether to ask for what is missing: stdin and stdout are both a terminal."""
     return is_terminal(sys.stdin) and is_terminal(sys.stdout)
+
+
+def ask_for_more() -> bool:
+    """Whether to show the next batch: yes only for `y` or `yes`; end of input is no."""
+    try:
+        return input("more? [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
 
 
 def ask_missing(raw: dict[str, Any], fields: list[FieldInfo], finder: NameFinder) -> None:

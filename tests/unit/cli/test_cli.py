@@ -16,6 +16,7 @@ import pytest
 
 from toft import modules
 from toft.cli import main
+from toft.cli.render import plain
 from toft.core.config import ModuleConfig
 from toft.dispatch import Dispatcher, ModuleSpec, Shortcut
 
@@ -205,6 +206,13 @@ def test_text_of_several_lines_prints_as_indented_lines_with_escapes_still_visib
     lines = out.splitlines()
     assert code == 0 and lines[:3] == ["text:", "  first", "  second \\x1b[31mred"]
     assert lines[3] == "color: red"
+
+
+def test_a_reports_keys_are_escaped_as_its_values_are():
+    """A key is text a plugin made: it reaches the terminal as harmlessly as a value."""
+    text = plain({"k\x1b[2J": 1, "rows\x07": [{"c\x1b]0;t\x07": 1}], "none\x1b": []})
+    assert "\x1b" not in text and "\x07" not in text
+    assert plain({"rows\x1b": []}) == "(no rows\\x1b)"
 
 
 def test_an_error_prints_its_code_message_and_hint(run):

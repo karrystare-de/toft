@@ -8,11 +8,13 @@ from __future__ import annotations
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
 from toft.contracts import Issue
+from toft.core.ages import parse_age
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_segment
@@ -28,16 +30,14 @@ from toft.dispatch import (
     refuse_unless_sessions_module,
 )
 from toft.storage import doctor, projects, registration, scopes, temp, temp_locks, temp_sweep
-from toft.storage.base import StorageHandler
+from toft.storage.base import SCOPE_FIELD, StorageHandler
 from toft.storage.catalog import Kind, Status, StorageCatalog, TempRow, read_catalog
 from toft.storage.configs import ProjectConfig
 from toft.storage.temp_folders import check_session
 from toft.storage.temp_problems import not_removed
-from toft.storage.trash import trash
+from toft.storage.trash import gc, restore, trash
 
 type Report = dict[str, Any]
-
-_SCOPE = {"help": "The scope's name, e.g. work/2026-q3.", "positional": True, "complete": "scope"}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -77,7 +77,7 @@ class CreateParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class ShowParams(Params):
-    scope: str = field(metadata=_SCOPE)
+    scope: str = field(metadata=SCOPE_FIELD)
     size: bool = field(
         default=False,
         metadata={"help": "Also count its bytes; it reads the whole folder, so it takes a while."},
@@ -99,7 +99,7 @@ class ListParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class MarkParams(Params):
-    scope: str = field(metadata=_SCOPE)
+    scope: str = field(metadata=SCOPE_FIELD)
     status: Status | None = field(default=None, metadata={"help": "open, done or archived."})
     alias: str | None = field(default=None, metadata={"help": "A lake's new alias."})
     classification: Classification | Literal[""] | None = field(
@@ -115,7 +115,7 @@ class MarkParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class RenameParams(Params):
-    scope: str = field(metadata=_SCOPE)
+    scope: str = field(metadata=SCOPE_FIELD)
     new: str = field(
         metadata={"help": "Its new last segment: work/a to work/b is `b`.", "positional": True}
     )
@@ -124,7 +124,7 @@ class RenameParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class MoveParams(Params):
-    scope: str = field(metadata=_SCOPE)
+    scope: str = field(metadata=SCOPE_FIELD)
     under: str = field(
         default="",
         metadata={"help": "The group to move it into (default: the top level).", "ask": False},
@@ -134,7 +134,7 @@ class MoveParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class TrashParams(Params):
-    scope: str = field(metadata=_SCOPE)
+    scope: str = field(metadata=SCOPE_FIELD)
     path: str | None = field(
         default=None,
         metadata={
@@ -146,8 +146,38 @@ class TrashParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class RestoreParams(Params):
+    trash_id: str = field(
+        metadata={"help": "The trash id trash reported, e.g. 01J9ZK3M7TQ8V5R2X4N6B1C0DE.",
+                  "positional": True}
+    )  # fmt: skip
+    as_: str | None = field(
+        default=None,
+        metadata={"help": "Restore it under this last name instead, e.g. q3-old or a-2.csv."},
+    )
+    allow_classification: Classification | None = field(
+        default=None,
+        metadata={"help": "Restore data up to this level into a scope that holds less now, once."},
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class GcParams(Params):
+    older_than: str | None = field(
+        default=None,
+        metadata={
+            "help": "Empty what went to the trash at least this long ago, e.g. 7d, 12h, 30m "
+            "or 0s (default: StorageConfig.trash_days, 7d)."
+        },
+    )
+    dry_run: bool = field(
+        default=False, metadata={"help": "Only list what would go, with sizes; delete nothing."}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class PathParams(Params):
-    scope: str = field(metadata=_SCOPE)
+    scope: str = field(metadata=SCOPE_FIELD)
     relative: str = field(
         default="",
         metadata={"help": "A path inside the scope, e.g. raw/a.csv.", "positional": True},
@@ -335,6 +365,43 @@ class Trash(StorageHandler):
             return Outcome(report=report, warnings=tuple(warnings))
         warnings += registration.trashed(self.context, whole)
         return Outcome(report=report, warnings=tuple(warnings), artifacts=(whole.id,))
+
+
+class Restore(StorageHandler):
+    """Put a trashed scope, file or folder back where it was, or under --as NAME."""
+
+    name = "storage.restore"
+    params_cls = RestoreParams
+    history_keys = ("trash_id", "kind", "scope", "path")
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: RestoreParams = request.params
+        with StorageCatalog.for_tenant(self.tenant) as cat:
+            who = self.requester(request)
+            report, row = restore(
+                cat, self.tenant, p.trash_id, p.as_, who=who, allow=p.allow_classification
+            )
+        if row is None or row.artifact_type is None:
+            return Outcome(report=report)
+        warnings = registration.restored(self.context, row)
+        return Outcome(report=report, warnings=warnings, artifacts=(row.id,))
+
+
+class Gc(StorageHandler):
+    """Empty the trash of what is older than --older-than (default: 7 days)."""
+
+    name = "storage.gc"
+    params_cls = GcParams
+    history_keys = ("total_bytes", "dry_run")
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: GcParams = request.params
+        days = self.context.config.trash_days
+        given = p.older_than if p.older_than is not None else f"{days}d"
+        older = parse_age(p.older_than, "older_than") if p.older_than else timedelta(days=days)
+        with StorageCatalog.for_tenant(self.tenant) as cat:
+            report, issues = gc(cat, self.tenant, older, given, p.dry_run)
+        return Outcome(report=report, warnings=tuple(issues))
 
 
 class ResolvePath(StorageHandler):
@@ -630,7 +697,7 @@ class Doctor(StorageHandler):
 
 @dataclass(frozen=True, kw_only=True)
 class SyncParams(Params):
-    scope: str = field(metadata=_SCOPE)
+    scope: str = field(metadata=SCOPE_FIELD)
 
 
 class SyncArtifact(StorageHandler):
@@ -657,6 +724,6 @@ class SyncArtifact(StorageHandler):
         return Outcome(report={"id": row.id, "scope": row.name, "done": done}, artifacts=(row.id,))
 
 
-HANDLERS = (Create, Show, ListScopes, Mark, Rename, Move, Trash, ResolvePath)
+HANDLERS = (Create, Show, ListScopes, Mark, Rename, Move, Trash, Restore, Gc, ResolvePath)
 HANDLERS += (TempCreate, TempDiscard, TempHold, TempSweep, TempFinish, TempRelease)
 HANDLERS += (Doctor, SyncArtifact)

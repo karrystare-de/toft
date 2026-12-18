@@ -23,7 +23,8 @@ from toft.dispatch.dispatcher import (
     tenant_archived,
 )
 from toft.dispatch.doctor import DOCTOR, DoctorNote, is_doctor, notes_of
-from toft.dispatch.executor import Executor, RuntimeCall
+from toft.dispatch.executor import Executor, RuntimeCall, cursor_not_found
+from toft.dispatch.fetch import FetchConfig, FetchHandler
 from toft.dispatch.grants import Grants
 from toft.dispatch.handler import (
     Handler,
@@ -34,6 +35,7 @@ from toft.dispatch.handler import (
     Outcome,
     Planned,
     Request,
+    Returns,
     RunsIn,
     SafetyTier,
     Tenant,
@@ -53,6 +55,8 @@ __all__ = [
     "Dispatcher",
     "DoctorNote",
     "Executor",
+    "FetchConfig",
+    "FetchHandler",
     "Grants",
     "Handler",
     "HandlerContext",
@@ -69,6 +73,7 @@ __all__ = [
     "Planned",
     "Planner",
     "Request",
+    "Returns",
     "RunLog",
     "RunStart",
     "RunStore",
@@ -80,6 +85,7 @@ __all__ = [
     "apply_result",
     "call_of",
     "cancelled_run",
+    "cursor_not_found",
     "failed_result",
     "is_doctor",
     "notes_of",

@@ -70,7 +70,7 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
 
 - Core packages: `toft.core` (ages, catalog, checkout, classification, config, dsl, errors,
   ids, jupyter, locks, names, packages, params, paths, personal, redact, rules, scoped_paths,
-  shell, sizes, sql, tenant),
+  shell, sizes, sql, tenant, terminal),
   `toft.dispatch` (Handler, Dispatcher, `ModuleSpec`) and `toft.contracts`. They are the only
   toft code a module or plugin may import.
 - The repository is a uv workspace (`[tool.uv.workspace] members = ["plugins/*"]`). The
@@ -191,6 +191,12 @@ QoL as a finding.**
 - Larger runs go in parallel with pytest-xdist: `-n logical --dist worksteal`. Each test has
   its own `tmp_path` and `TOFT_HOME`, so a test must not rely on another test's files or on a
   fixed port.
+- CI runs the Windows unit tests in four parts, on four runners at once. `--part I/N` (the
+  root `conftest.py`) runs only the test files dealt to part I of N by their stored times in
+  `tests/durations.json` (a file longer than a part's share has its tests dealt one by one), so
+  a test must not rely on another test running in the same run. A new test file goes to a part
+  picked by its path; refresh the times when the parts drift apart (README.md, "Set up, lint
+  and test"). To run one part as CI does, see Checks.
 
 ## Docs
 
@@ -274,6 +280,7 @@ uv run python scripts/architecture.py && uv run python scripts/gen_plugin_readme
 sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   uv run pytest -m "not integration and not e2e" -n logical --dist worksteal $sel  # while you work
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal     # every unit test
+uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/4  # one CI part
 uv run toft --version
 # toolkit changes, from toolkit/ (all its tests, or only the kits you changed):
 uv sync --locked
