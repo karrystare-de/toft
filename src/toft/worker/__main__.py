@@ -47,11 +47,12 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import ModuleSpec
 from toft.dispatch._ticketrun import TicketRun
 from toft.dispatch.channel import doctor_hint, read_frame, result_payload, write_frame
-from toft.dispatch.debug import debug_on, trace
+from toft.dispatch.debug import debug_on, where_it_happened
+from toft.dispatch.dispatcher import unexpected_error
 from toft.dispatch.values import read_value, ticket_temp, write_value
 
 EXIT_OK = 0
-EXIT_NOT_SENT = 1  # the result could not be sent: main sees RUNTIME_CRASHED
+EXIT_NOT_SENT = 1  # no result was sent (main is gone, or something escaped): RUNTIME_CRASHED
 EXIT_NO_TICKET = 2  # no whole ticket arrived, so there is nobody to answer
 TOFT = "toft"
 _REQUIREMENT = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)")  # a requirement's name
@@ -185,15 +186,11 @@ def _answer(raw: bytes) -> RuntimeResult | None:
         return _run(Ticket.from_bytes(raw))
     except HandlerError as exc:
         issue = Issue.from_error(exc)
-    except Exception as exc:  # a bug: its type only, since messages can carry secrets
-        run_id = _field(raw, "run_id")
-        trace(exc, f"the worker (run {run_id})")
-        issue = Issue(
-            "UNEXPECTED_ERROR",
-            f"{type(exc).__name__} in the worker",
-            f"This is a bug in toft; report it with run id {run_id}.",
-            ErrorCategory.INTERNAL,
-        )
+    except SystemExit:  # a plugin ended the process: main sees RUNTIME_CRASHED (the design)
+        raise
+    except BaseException as exc:  # a bug, or a BaseException: its type only (no secrets)
+        operation = _field(raw, "operation") or "the worker"
+        issue = unexpected_error(_field(raw, "run_id"), operation, exc)
     return _refusal(raw, issue)
 
 
@@ -203,7 +200,12 @@ def _run(ticket: Ticket) -> RuntimeResult:
     temp = ticket_temp(ticket)
     value_in = None if ticket.value_in is None else read_value(temp, ticket.value_in)
     run = TicketRun(ticket, specs, value_in)
-    result = run.result()
+    try:
+        result = run.result()
+    except SystemExit:
+        raise
+    except BaseException as exc:  # not an Exception, so nothing caught it: effects still go
+        return run.escaped(exc)
     if run.value is None:
         return result
     try:
@@ -273,7 +275,7 @@ def _spec(name: str, ticket: Ticket) -> ModuleSpec:
         if exc.name != package:  # the plugin is there, but something it imports is not
             raise _broken(name, ticket, type(exc).__name__) from None
         raise _not_installed(name, ticket) from None
-    except Exception as exc:  # its import failed: the type only
+    except BaseException as exc:  # its import failed, exited or was interrupted: the type only
         raise _broken(name, ticket, type(exc).__name__) from None
     spec = getattr(module, "MODULE", None)
     if not isinstance(spec, ModuleSpec) or spec.name != name:
@@ -416,5 +418,21 @@ def _normal(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+def _guarded() -> int:
+    """`main`, with nothing escaping it but an exit code. A `sys.exit` with a number keeps
+    it. Anything else that escapes (a `sys.exit` with a message, an error setting up the
+    channel) prints its type and where it happened, never its message (it can hold a
+    secret), and exits 1: main sees RUNTIME_CRASHED."""
+    try:
+        return main()
+    except SystemExit as exc:
+        if exc.code is None or isinstance(exc.code, int):
+            raise
+        print(where_it_happened(exc, "the worker"), file=sys.stderr, flush=True)
+    except BaseException as exc:
+        print(where_it_happened(exc, "the worker"), file=sys.stderr, flush=True)
+    return EXIT_NOT_SENT
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_guarded())

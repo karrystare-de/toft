@@ -419,6 +419,73 @@ def test_no_secret_of_the_ticket_is_written_anywhere(
     assert Path(os.environ["TOFT_HOME"]).is_relative_to(tmp_path)  # so it was searched too
 
 
+# -- what is not an Exception ------------------------------------------------------------------
+
+IMPORT_MARKER = "IMPORT-MARKER-5d1"  # what the import-time fixtures print if let through
+
+
+@pytest.mark.parametrize(
+    ("kind", "name"), [("interrupt", "KeyboardInterrupt"), ("base", "ProbeEscape")]
+)
+@pytest.mark.parametrize("debug", [False, True])
+def test_a_base_exception_in_a_call_is_unexpected_error_and_keeps_its_effects_and_child_runs(
+    start_worker, make_ticket, kind, name, debug
+):
+    """KeyboardInterrupt, or a plugin's own BaseException, holding the secret: the result
+    names its type only, keeps what the call asked of main and its child runs, and stderr
+    shows where it happened (with --debug) and never its message."""
+    w = start_worker(args=("-m", "toft.worker", *(["--debug"] if debug else [])))
+    ticket = make_ticket(
+        "probe.escape",
+        {"kind": kind},
+        answers=(LEAK,),
+        deferred=(DeferredGrant(KEEP),),
+        children=(Call("probe", "probe.inner", {}),),
+    )
+    result = w.run(ticket)
+    (error,) = errors_of(result)
+    assert error.code == "UNEXPECTED_ERROR" and name in error.message
+    assert SECRET not in str(error) and "pw=" not in str(error)
+    assert [e.call for e in result.effects] == [KEEP]
+    assert [r["operation"] for r in result.child_runs] == ["probe.inner"]
+    assert w.process.wait(timeout=WAIT_S) == 0
+    w.close()
+    err = w.stderr()
+    assert SECRET not in err and "pw=" not in err
+    assert (f"toft: {name} in probe.escape" in err) is debug
+    assert ("toft_probe" in err and ".py:" in err) is debug  # the file and line
+
+
+def test_sys_exit_with_a_message_prints_where_and_never_the_message(start_worker, make_ticket):
+    """Nothing is left to catch it: the worker's last guard prints the type and where it
+    happened, even without --debug, and main sees RUNTIME_CRASHED."""
+    w = start_worker()
+    w.channel.send_ticket(make_ticket("probe.exit_saying", {}, answers=(LEAK,)))
+    with pytest.raises(HandlerError) as e:
+        w.channel.receive()
+    assert e.value.code == "RUNTIME_CRASHED" and "exited with code 1" in e.value.message
+    w.close()
+    err = w.stderr()
+    assert SECRET not in err and "pw=" not in err
+    assert "toft: SystemExit in the worker" in err
+    assert "toft_probe" in err and ".py:" in err  # the file and line
+
+
+@pytest.mark.parametrize(
+    ("plugin", "name"), [("quits", "SystemExit"), ("stops", "KeyboardInterrupt")]
+)
+def test_a_plugin_that_exits_or_is_interrupted_while_imported_is_plugin_broken(
+    start_worker, make_ticket, plugin, name
+):
+    w = start_worker(paths=(PLUGINS, FIXTURES / "doctor"))
+    (error,) = errors_of(w.run(make_ticket(f"{plugin}.go", {})))
+    assert error.code == "PLUGIN_BROKEN" and f"toft-{plugin}" in error.message
+    assert name in error.message and IMPORT_MARKER not in str(error)
+    assert w.process.wait(timeout=WAIT_S) == 0
+    w.close()
+    assert IMPORT_MARKER not in w.stderr()
+
+
 # -- the worker loop in this process ----------------------------------------------------------
 
 

@@ -79,7 +79,7 @@ from toft.core.params import (
 from toft.core.personal import PERSONAL, personal_read_only
 from toft.core.redact import Scrubber, redact
 from toft.core.tenant import tenant_required, toft_home
-from toft.dispatch.debug import trace
+from toft.dispatch.debug import print_where
 from toft.dispatch.doctor import refuse_unrunnable_doctor
 from toft.dispatch.executor import Executor, RuntimeCall
 from toft.dispatch.grants import IN_MAIN, CallRules, Grants
@@ -460,7 +460,7 @@ class Dispatcher:
         except HandlerError as exc:
             return _failed(run_id, operation, exc)
         except Exception as exc:  # a params class's own bug: its message may hold a value
-            return _failed_with(run_id, operation, _unexpected(run_id, operation, exc))
+            return _failed_with(run_id, operation, unexpected_error(run_id, operation, exc))
         request = Request(run_id, operation, params, value, caller, parent_run_id, rules.planned)
         recorded = outer.recorded if outer else ()
         capture = outer.capture if outer else None
@@ -643,7 +643,7 @@ class Dispatcher:
         except HandlerError as exc:
             result = _failed(run_id, operation, exc)
         except Exception as exc:  # a bug in a handler: report the type only
-            result = _failed_with(run_id, operation, _unexpected(run_id, operation, exc))
+            result = _failed_with(run_id, operation, unexpected_error(run_id, operation, exc))
         if notes:
             result = dataclasses.replace(result, warnings=(*result.warnings, *notes))
         return result
@@ -760,7 +760,7 @@ class Dispatcher:
                 raise
             except Exception as exc:  # its message may hold what it failed to open
                 self._failed_inits[cls.name] = handler
-                trace(exc, f"{cls.name} (starting it)")
+                print_where(exc, f"{cls.name} (starting it)")
                 raise _internal(
                     "HANDLER_INIT_FAILED",
                     f"{type(exc).__name__} while starting {cls.name}",
@@ -994,10 +994,11 @@ def _child_only(cls: type[Handler]) -> HandlerError:
     )
 
 
-def _unexpected(run_id: str, operation: str, exc: BaseException) -> Issue:
+def unexpected_error(run_id: str, operation: str, exc: BaseException) -> Issue:
     """A bug's error, safe to keep: the exception's type only (a driver's message can hold a
-    connection string or a bound value). Where it happened goes to stderr when debugging."""
-    trace(exc, f"{operation} (run {run_id})")
+    connection string or a bound value). Where it happened goes to stderr when debugging.
+    The worker gives one too, for what escapes a call or the worker itself."""
+    print_where(exc, f"{operation} (run {run_id})")
     return Issue(
         "UNEXPECTED_ERROR",
         f"{type(exc).__name__} in {operation}",

@@ -26,7 +26,7 @@ from toft.contracts import Call, Effect, ExecutionResult, Issue, RuntimeResult, 
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import TenantContext
-from toft.dispatch.dispatcher import Dispatcher, RunStart, failed_result
+from toft.dispatch.dispatcher import Dispatcher, RunStart, failed_result, unexpected_error
 from toft.dispatch.grants import Grants, not_granted
 from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request
 from toft.dispatch.module import ModuleSpec
@@ -164,6 +164,19 @@ class TicketRun:
             problems = dispatcher.close()
         self.value = res.value
         return self._envelope(res, problems)
+
+    def escaped(self, exc: BaseException) -> RuntimeResult:
+        """The envelope of a call that `exc` ended after `result()` raised it: a
+        BaseException that is not an Exception (a plugin's KeyboardInterrupt, or its own),
+        which no handler catches. It fails with UNEXPECTED_ERROR, naming its type only, and
+        keeps the effects the runtime already accepted and its child runs, which main applies
+        and records as usual. The worker uses it; in main, Ctrl-C stays Ctrl-C."""
+        t = self.ticket
+        issue = unexpected_error(t.run_id, t.operation, exc)
+        failed = ExecutionResult(
+            run_id=t.run_id, operation=t.operation, status=Status.FAILED, errors=(issue,)
+        )
+        return self._envelope(failed, ())
 
     def _envelope(self, res: ExecutionResult, problems: Sequence[Issue]) -> RuntimeResult:
         """The result main gets. An outcome JSON cannot carry (a date or a Decimal in the

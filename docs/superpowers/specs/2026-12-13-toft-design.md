@@ -1728,6 +1728,13 @@ Known limits, where code that is not toft's still runs with the variables *(call
   refusal comes back as a failed result for that ticket, so main learns why. Only a stream
   that never carries a whole ticket ends without one: exit 2, the reason on stderr, and
   `RUNTIME_CRASHED` in main.
+- **What is not an `Exception`** *(settled in ticket 22's review)*. A `KeyboardInterrupt`, or a
+  plugin's own `BaseException`, raised in the call fails it with `UNEXPECTED_ERROR`, naming
+  its type only; the effects it already asked for and its child runs still go back. A
+  `sys.exit` in the call ends the worker (`RUNTIME_CRASHED` with its code); one while a plugin
+  is imported, or a `KeyboardInterrupt` then, is `PLUGIN_BROKEN`. A last guard around the
+  worker prints the type and file:line of anything that still escapes (a `sys.exit` with a
+  message included), never its message, and exits 1.
 - **`--doctor`** imports toft, every installed plugin (a `toft-<name>` distribution that
   needs toft) and the packages they need that are installed here, and prints a JSON object
   (`toft`, `python`, `packages`: name to version, `failed`: name to the error's type). The

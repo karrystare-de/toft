@@ -39,7 +39,14 @@ never written anywhere: it lives in the worker's memory only.
 
 A plugin that calls `sys.exit` or `os._exit` ends the worker without a result. Main then
 reports `RUNTIME_CRASHED` with the exit code, and the hint `toft runtimes doctor NAME, then
-toft runtimes reset NAME`.
+toft runtimes reset NAME`. A `sys.exit` with a message exits 1, and stderr shows its type and
+where it happened, never the message. While a plugin is imported, a `sys.exit` or a
+`KeyboardInterrupt` is `PLUGIN_BROKEN`.
+
+A `KeyboardInterrupt`, or a plugin's own `BaseException`, raised in the call fails it with
+`UNEXPECTED_ERROR`, naming its type only: the effects the call already asked for and its child
+runs still go back. Anything else that escapes the worker prints its type and where it
+happened, never its message, and exits 1.
 
 ## The channel
 

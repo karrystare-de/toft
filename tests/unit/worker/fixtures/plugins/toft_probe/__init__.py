@@ -38,6 +38,15 @@ class ExitParams(Params):
     hard: bool = field(default=False, metadata={"help": "os._exit instead of sys.exit."})
 
 
+@dataclass(frozen=True, kw_only=True)
+class EscapeParams(Params):
+    kind: str = field(metadata={"help": "interrupt (KeyboardInterrupt) or base (ProbeEscape)."})
+
+
+class ProbeEscape(BaseException):
+    """A plugin's own BaseException: not an Exception, so `except Exception` lets it by."""
+
+
 class _Runtime(Handler):
     module = "probe"
     safety_tier = "S0"
@@ -158,6 +167,32 @@ class Exit(_Runtime):
         sys.exit(request.params.code)
 
 
+class ExitSaying(_Runtime):
+    """Read a secret, then end the worker with sys.exit and a message that holds it."""
+
+    name = "probe.exit_saying"
+
+    def on_handle(self, request: Request) -> Outcome:
+        secret = self.context.dispatch("probe.secret").report["secret"]
+        sys.exit(f"pw={secret}")
+
+
+class Escape(_Runtime):
+    """Defer a write, run a child and read a secret, then raise a BaseException that holds
+    the secret and is not an Exception."""
+
+    name = "probe.escape"
+    params_cls = EscapeParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        self.context.dispatch("probe.keep")
+        self.context.dispatch("probe.inner")
+        secret = self.context.dispatch("probe.secret").report["secret"]
+        if request.params.kind == "interrupt":
+            raise KeyboardInterrupt(f"pw={secret}")
+        raise ProbeEscape(f"pw={secret}")
+
+
 class Noisy(_Runtime):
     """Write to every output there is, and start a process that prints and reads stdin."""
 
@@ -212,5 +247,8 @@ def _seen(request: Request) -> dict:
 MODULE = ModuleSpec(
     "probe",
     ModuleConfig,
-    (Table, NotArrow, Big, Count, When, Inner, Leak, LeakError, LeakBug, Exit, Noisy, Keep, Secret),
+    (
+        *(Table, NotArrow, Big, Count, When, Inner, Leak, LeakError, LeakBug),
+        *(Exit, ExitSaying, Escape, Noisy, Keep, Secret),
+    ),
 )

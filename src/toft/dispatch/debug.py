@@ -2,9 +2,10 @@
 
 A bug's error (UNEXPECTED_ERROR) names the exception's type only: its message can hold a
 connection string or a bound value. With `TOFT_DEBUG=1` the Dispatcher also prints where it
-happened: the call, then each frame's file, line and function, never the message or a local.
-A worker's clean environment has no TOFT_* variable, so main starts it with `--debug`
-instead (`toft.dispatch.channel.worker_argv`), and the worker calls `debug_on()`.
+happened (`print_where`): the call, then each frame's file, line and function, never the
+message or a local. A worker starts with a clean set of variables, with no TOFT_* among
+them, so main starts it with `--debug` instead (`toft.dispatch.channel.worker_argv`), and
+the worker calls `debug_on()`.
 """
 
 from __future__ import annotations
@@ -29,14 +30,17 @@ def debug_on() -> None:
     _DEBUG.set()
 
 
-def trace(exc: BaseException, where: str) -> None:
-    """When debugging, print where `exc` happened on stderr: `where` (the call), then the
-    file, line and function of each frame, never the exception's message or a local (they
-    can hold a secret)."""
-    if not debugging():
-        return
+def where_it_happened(exc: BaseException, where: str) -> str:
+    """`exc`'s type and `where` (the call), then the file, line and function of each frame
+    it passed: never the exception's message or a local (they can hold a secret)."""
     lines = [f"toft: {type(exc).__name__} in {where}"]
     lines += [
         f"  {f.filename}:{f.lineno} in {f.name}" for f in traceback.extract_tb(exc.__traceback__)
     ]
-    print("\n".join(lines), file=sys.stderr, flush=True)
+    return "\n".join(lines)
+
+
+def print_where(exc: BaseException, where: str) -> None:
+    """When debugging, print where `exc` happened on stderr (`where_it_happened`)."""
+    if debugging():
+        print(where_it_happened(exc, where), file=sys.stderr, flush=True)
