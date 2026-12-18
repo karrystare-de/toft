@@ -38,7 +38,12 @@ DB = ModuleSpec(
     (connector_schema_handler("fakedb"),),
     connector_configs={"oracle": FakeOracle, "postgres": FakePostgres},
 )
-MAIL = ModuleSpec("fakemail", ModuleConfig, (), connector_configs={"ews": FakePostgres})
+MAIL = ModuleSpec(
+    "fakemail",
+    ModuleConfig,
+    (connector_schema_handler("fakemail"),),
+    connector_configs={"ews": FakePostgres},
+)
 
 
 def dispatcher() -> Dispatcher:
@@ -131,11 +136,30 @@ class NeedsHost(ConnectorConfig):
 def test_a_connector_field_without_a_default_is_refused_at_register():
     """A connector config is tuning knobs a profile may leave out; connection details go in
     the profile's settings. So every field has a default, checked when a module registers."""
-    spec = ModuleSpec("needy", ModuleConfig, (), connector_configs={"needy": NeedsHost})
+    spec = ModuleSpec(
+        "needy",
+        ModuleConfig,
+        (connector_schema_handler("needy"),),
+        connector_configs={"needy": NeedsHost},
+    )
     d = Dispatcher(None, {}, NullRunStore())
     with d, pytest.raises(HandlerError) as e:
         d.register(spec)
     assert e.value.code == "CONNECTOR_FIELD_WITHOUT_DEFAULT"
     assert "`host`, `user`" in e.value.message and "needy" in e.value.message
     assert "default" in e.value.hint and "settings" in e.value.hint
+    assert [s.name for s in d.modules()] == []  # nothing registered
+
+
+def test_a_module_with_connector_configs_and_no_connector_schema_is_refused_at_register():
+    """The vault tests a profile's connector values through `<module>.connector_schema`: a
+    module that provides a platform without it is refused when it registers, not at the
+    first vault.add."""
+    bare = ModuleSpec("bare", ModuleConfig, (), connector_configs={"bareplat": FakePostgres})
+    d = Dispatcher(None, {}, NullRunStore())
+    with d, pytest.raises(HandlerError) as e:
+        d.register(bare)
+    assert e.value.code == "CONNECTOR_SCHEMA_MISSING"
+    assert "bare.connector_schema" in e.value.message and "bareplat" in e.value.message
+    assert "toft.dispatch.connector_schema_handler('bare')" in e.value.hint
     assert [s.name for s in d.modules()] == []  # nothing registered

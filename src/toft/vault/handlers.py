@@ -207,20 +207,12 @@ class VaultHandler(Handler):
         return checked_tag, checked_settings
 
     def check_connector(self, name: str, platform: str, values: Mapping[str, Any]) -> None:
-        """Connector values, checked by each module that owns `platform` (its
-        `connector_schema`, child dispatch): its INVALID_CONFIG names a field, with a close
-        name. An unowned platform is PROFILE_PLATFORM_UNOWNED."""
+        """Connector values, tested by each module that owns `platform` (its
+        `connector_schema`, which `Dispatcher.register` makes sure it has; child dispatch):
+        its INVALID_CONFIG names a close field. An unowned platform is
+        PROFILE_PLATFORM_UNOWNED."""
         for spec in platform_owners(self.context.dispatcher.modules(), platform, name):
             op = f"{spec.name}.connector_schema"
-            if op not in {h.name for h in spec.handlers}:
-                raise HandlerError(
-                    ErrorCategory.INTERNAL,
-                    "CONNECTOR_SCHEMA_MISSING",
-                    f"module {spec.name!r} provides platform {platform!r}, but no {op}",
-                    "A module with connector configs lists "
-                    f"toft.dispatch.connector_schema_handler({spec.name!r}) in its handlers; "
-                    "report it to the plugin's author.",
-                )
             self.context.dispatch(op, platform=platform, values=dict(values))
 
     def secret_of(self, row: ProfileRow) -> str | None:

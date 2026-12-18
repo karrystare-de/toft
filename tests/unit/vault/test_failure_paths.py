@@ -6,15 +6,12 @@ from __future__ import annotations
 import json
 import sqlite3
 
-import toft_echo
 from toft.contracts import Status
-from toft.core.config import ConnectorConfig, ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.dispatch import ModuleSpec
-from toft.testing import MemorySecrets, add_profile, inline_session
+from toft.testing import MemorySecrets, add_profile
 from toft.vault.catalog import VaultCatalog
 
-from .conftest import ASKER, SECRET, RefusingSecrets, failed, ok, session
+from .conftest import SECRET, RefusingSecrets, failed, ok, session
 
 
 def _profiles_artifacts(s) -> list[dict]:
@@ -159,16 +156,3 @@ def test_a_lost_artifact_keeps_the_edit_and_the_archive_with_a_warning():
         (warn,) = [w for w in res.warnings if w.code == "ARTIFACT_NOT_ARCHIVED"]
         assert "toft artifacts set_status 01NOSUCHARTIFACT000000000 archived" in warn.hint
         failed(s.dispatch("vault.show", name="erp"), "PROFILE_ARCHIVED")  # archived anyway
-
-
-BARE = ModuleSpec("bare", ModuleConfig, (), connector_configs={"bareplat": ConnectorConfig})
-
-
-def test_an_owner_without_connector_schema_is_named():
-    with inline_session(modules=(toft_echo.MODULE, ASKER, BARE)) as s:
-        e = failed(
-            s.dispatch("vault.add", name="x", platform="bareplat"), "CONNECTOR_SCHEMA_MISSING"
-        )
-        assert "bare.connector_schema" in e.message
-        assert "toft.dispatch.connector_schema_handler('bare')" in e.hint
-        assert ok(s.dispatch("vault.list"))["profiles"] == []

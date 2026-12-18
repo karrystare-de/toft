@@ -89,7 +89,10 @@ from toft.core.personal import PERSONAL, personal_read_only
 from toft.core.redact import Scrubber, redact
 from toft.core.tenant import tenant_required, toft_home
 from toft.dispatch.channel import doctor_hint
-from toft.dispatch.connectors import refuse_connector_without_default
+from toft.dispatch.connectors import (
+    refuse_connector_without_default,
+    refuse_connector_without_schema,
+)
 from toft.dispatch.debug import print_where
 from toft.dispatch.doctor import refuse_unrunnable_doctor
 from toft.dispatch.executor import Executor, RuntimeCall, cursor_not_found
@@ -338,6 +341,7 @@ class Dispatcher:
                     )
                 names.add(h.name)
             refuse_unrunnable_doctor(spec)  # once its handlers passed: it reads them
+            refuse_connector_without_schema(spec)
             refuse_connector_without_default(spec)
             self._specs[spec.name] = spec
             self._ops.update({h.name: h for h in spec.handlers})

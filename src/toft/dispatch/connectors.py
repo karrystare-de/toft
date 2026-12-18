@@ -89,6 +89,22 @@ def describe_config(cls: type[ConnectorConfig]) -> list[dict[str, Any]]:
     return out
 
 
+def refuse_connector_without_schema(spec: ModuleSpec) -> None:
+    """CONNECTOR_SCHEMA_MISSING: a module that provides a platform lists its
+    `<module>.connector_schema` (`connector_schema_handler`), through which the vault tests a
+    profile's connector values. `Dispatcher.register` asks this of every module."""
+    op = f"{spec.name}.connector_schema"
+    if spec.connector_configs and op not in {h.name for h in spec.handlers}:
+        raise HandlerError(
+            ErrorCategory.INTERNAL,
+            "CONNECTOR_SCHEMA_MISSING",
+            f"module {spec.name!r} provides platform(s) {', '.join(spec.connector_configs)}, "
+            f"but no {op}",
+            f"List toft.dispatch.connector_schema_handler({spec.name!r}) in the module's "
+            "handlers: the vault tests a profile's connector values through it.",
+        )
+
+
 def refuse_connector_without_default(spec: ModuleSpec) -> None:
     """CONNECTOR_FIELD_WITHOUT_DEFAULT: a profile's `connector` values are tuning knobs it may
     leave out, so every connector field has a default; connection details (host, service)
