@@ -346,13 +346,22 @@ class _Facades:
         """Run `operation`: its report as `Item` or `Rows`; a fetch's table itself
         (`pyarrow.Table`), or for `fetch_many` a `Cursor`. A failure raises `OperationError`
         (its code, message and hint); each warning is a Python warning."""
-        result = raise_or_warn(self.dispatch(operation, value, **params), stacklevel=2)
-        return returned(result, self._groups.info(operation), self._steps)
+        result = self.dispatch(operation, value, **params)
+        made = self._returned(operation, result)  # first: a cursor dropped here still closes
+        raise_or_warn(result, stacklevel=2)
+        return made
 
     def _run_method(self, operation: str, /, **params: Any) -> Any:
         """`run` for a facade's method: its warnings point at the method's caller."""
-        result = raise_or_warn(self.dispatch(operation, **params), stacklevel=3)
-        return returned(result, self._groups.info(operation), self._steps)
+        result = self.dispatch(operation, **params)
+        made = self._returned(operation, result)
+        raise_or_warn(result, stacklevel=3)
+        return made
+
+    def _returned(self, operation: str, result: ExecutionResult) -> Any:
+        """What the call returns, made before its warnings are raised: a warning made an
+        error, or Ctrl-C, then drops a `Cursor` whose finalizer closes it."""
+        return returned(result, self._groups.info(operation), self._steps) if result.ok else None
 
     def __getattr__(self, name: str) -> Any:
         groups: SessionGroups = self.__dict__.get("_groups") or SessionGroups({})
@@ -863,8 +872,9 @@ class Session(_Facades):
             self._closed = True
             own, reader, self._reader = self._own, self._reader, None
             try:
-                _close_cursors(reader)  # their runs finish before the session's record closes
-                _close_cursors(own)
+                for dispatcher in (reader, own):  # their runs finish before the record closes
+                    if dispatcher not in self._running:  # else once its calls end (`_end`)
+                        _close_cursors(dispatcher)
                 self._close_record(own)
             finally:
                 self._retire(reader)

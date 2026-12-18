@@ -342,13 +342,13 @@ class FetchMany(_Verb):
         reader = self._open(request.params)
         try:
             first = reader.take(size)
+            # the cursor's run keeps the level: main reads it from the call when it closes
+            level = self.source_classification(request.params)
         except HandlerError as exc:
             return self._failed(exc, reader)
         except BaseException:
             self._abort(reader)
             raise
-        # the cursor's run keeps the level: main reads it from the call when the cursor closes
-        level = self.source_classification(request.params)
         return Outcome(value=SourceCursor(self, reader, size, first), classification=level)
 
 

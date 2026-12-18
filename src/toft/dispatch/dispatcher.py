@@ -1080,6 +1080,16 @@ class Dispatcher:
         try:
             with self._in(cursor.module, frame), _caught(frame):
                 outcome = self._executor_step(cursor_id, cursor, size, close=close)
+            result = _result(cursor_id, cursor.operation, _cursor_outcome(outcome, cursor_id))
+            if outcome.cursor is not None and not close:  # a batch: the cursor stays open
+                return result
+            with self._lock:  # the batch closed it; a close that took it meanwhile finishes it
+                if not close and self._cursors.pop(cursor_id, None) is None:
+                    return result
+            if not cursor.recorded:
+                return result
+            history = _for_history(result, cursor.history_keys, frame.secrets)
+            note = self._finish(history, frame.log())
         except BaseException as exc:  # Ctrl-C, SIGTERM: the executor abandoned the cursor
             with self._lock:
                 self._cursors.pop(cursor_id, None)
@@ -1091,16 +1101,6 @@ class Dispatcher:
             with contextlib.suppress(AttributeError):
                 exc.toft_run_id = cursor_id  # type: ignore[attr-defined]
             raise
-        result = _result(cursor_id, cursor.operation, _cursor_outcome(outcome, cursor_id))
-        if outcome.cursor is not None and not close:  # a batch: the cursor stays open
-            return result
-        with self._lock:  # the batch closed it; a close that took it meanwhile finishes the run
-            if not close and self._cursors.pop(cursor_id, None) is None:
-                return result
-        if not cursor.recorded:
-            return result
-        history = _for_history(result, cursor.history_keys, frame.secrets)
-        note = self._finish(history, frame.log())
         return dataclasses.replace(result, warnings=(*result.warnings, note)) if note else result
 
     def _executor_step(

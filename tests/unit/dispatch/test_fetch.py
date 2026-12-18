@@ -8,15 +8,16 @@ import json
 import sqlite3
 from collections.abc import Iterator, Mapping
 from contextlib import closing
-from typing import Any
+from typing import Any, ClassVar
 
 import pyarrow as pa
 import pytest
 
 import toft_echo
-from toft.contracts import Status
+from toft import modules
+from toft.contracts import BatchMessage, RuntimeResult, Status, Ticket
 from toft.core.config import ModuleConfig
-from toft.core.errors import HandlerError
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params, describe
 from toft.core.tenant import toft_home
 from toft.dispatch import (
@@ -30,6 +31,9 @@ from toft.dispatch import (
     Outcome,
     Request,
 )
+from toft.dispatch._inline import InlineExecutor
+from toft.dispatch._ticketrun import TicketRun
+from toft.dispatch.calls import Temp
 from toft.session import Session
 from toft.testing import inline_session
 
@@ -300,3 +304,105 @@ def test_batches_with_another_schema_fail_the_call_as_schema_changed():
     with inline_session(modules=(spec,)) as s:
         res = s.dispatch("plain.fetch_all")
     assert res.errors[0].code == "SCHEMA_CHANGED"
+
+
+closed: list[str] = []
+alive: list[Iterator[pa.RecordBatch]] = []  # held, so only a verb's close runs `finally`
+
+
+class Leveled(_Plain):
+    """Rows whose level the source cannot tell."""
+
+    def batches(self, params: Params, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+        rows = self._rows()
+        alive.append(rows)
+        return rows
+
+    @staticmethod
+    def _rows() -> Iterator[pa.RecordBatch]:
+        try:
+            yield pa.RecordBatch.from_pydict({"x": [1]})
+            yield pa.RecordBatch.from_pydict({"x": [2]})
+        finally:
+            closed.append("closed")
+
+    def source_classification(self, params: Params) -> None:
+        raise HandlerError(ErrorCategory.EXTERNAL, "LEVEL_UNKNOWN", "no level", "Ask later.")
+
+
+@pytest.mark.parametrize("verb", ["fetch_one", "fetch_many", "fetch_all"])
+def test_a_source_whose_level_cannot_be_read_fails_and_is_closed_in_the_call(verb):
+    alive.clear()  # first: a source the last test left goes before the count starts
+    closed.clear()
+    spec = ModuleSpec("plain", FetchConfig, Leveled.verbs())
+    with inline_session(modules=(spec,)) as s:
+        res = s.dispatch(f"plain.{verb}", **({"size": 1} if verb == "fetch_many" else {}))
+        assert res.errors[0].code == "LEVEL_UNKNOWN"
+        assert closed == ["closed"]  # closed by the call, not by the garbage collector
+
+
+# -- a ticket's cursor, as a runtime serves it (TicketRun) ---------------------------------------
+
+
+class Keeping(InlineExecutor):
+    """An inline executor that keeps each ticket main planned."""
+
+    tickets: ClassVar[list[Ticket]] = []
+
+    def send(self, ticket: Ticket, value: Any) -> tuple[RuntimeResult, Any]:
+        Keeping.tickets.append(ticket)
+        return super().send(ticket, value)
+
+    def _open(self, ticket: Ticket, value: Any, temp: Temp) -> Outcome:
+        Keeping.tickets.append(ticket)
+        return super()._open(ticket, value, temp)
+
+
+@pytest.fixture
+def ticket_of(create, monkeypatch) -> Iterator[Any]:
+    """`ticket_of(operation, **params)`: the ticket main planned for that call, and the specs
+    a runtime loads."""
+    monkeypatch.setattr(Keeping, "tickets", [])
+    create("t")
+    runtimes = ModuleSpec("runtimes", ModuleConfig, (), executor=lambda c: Keeping(c))
+    specs = (*modules.MODULES, toft_echo.MODULE)
+    with Session("t", specs=(*specs, runtimes)) as s:
+
+        def ticket(operation: str, **params: Any) -> tuple[Ticket, tuple[ModuleSpec, ...]]:
+            s.dispatch(operation, **params).raise_for_error()
+            return Keeping.tickets[-1], specs
+
+        yield ticket
+
+
+def refused(call: Any, code: str) -> HandlerError:
+    with pytest.raises(HandlerError) as e:
+        call()
+    assert e.value.code == code
+    return e.value
+
+
+def test_a_ticket_run_serves_a_cursor_with_batch_and_close_once(ticket_of):
+    ticket, specs = ticket_of("echo.fetch_many", n=7, size=3)
+    run = TicketRun(ticket, specs, None)
+    refused(run.close, "CURSOR_NOT_OPEN")
+    assert (run.batch(), ids(run.value)) == (BatchMessage(3, None, False), [0, 1, 2])
+    assert run.batch(10) == BatchMessage(4, None, True) and ids(run.value) == [3, 4, 5, 6]
+    assert run.batch() == BatchMessage(0, None, True) and run.value.column_names == ["id", "name"]
+    final = run.close()
+    assert final.outcome.status is Status.SUCCESS
+    assert dict(final.outcome.metrics) == {"rows": 7, "batches": 2}
+    assert run.close() is final  # a second close gives the same envelope
+    refused(run.batch, "BATCH_AFTER_CLOSE")
+    refused(run.result, "TICKET_USED")
+
+
+def test_a_cursors_ticket_is_served_in_batches_and_any_other_once(ticket_of):
+    many, specs = ticket_of("echo.fetch_many", n=7, size=3)
+    every, _ = ticket_of("echo.fetch_all", n=2)
+    wrong = TicketRun(many, specs, None).result()
+    assert wrong.outcome.errors[0].code == "CURSOR_MISMATCH"
+    run = TicketRun(every, specs, None)
+    assert run.batch() == BatchMessage(0, None, True)
+    error = run.close().outcome.errors[0]
+    assert error.code == "CURSOR_MISMATCH" and "result()" in error.hint

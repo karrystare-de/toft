@@ -10,6 +10,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import weakref
 from collections.abc import Iterator
@@ -304,6 +305,83 @@ def test_a_cursor_released_and_closed_meanwhile_finishes_its_run_once(s):
     cur.close()  # the release closes it first: this close finds it gone
     assert run_of(cur.run_id)["status"] == "success"
     assert [r["status"] for r in runs("echo.fetch_many")] == ["success"]
+
+
+def test_a_cursor_whose_opening_call_is_interrupted_on_the_way_out_still_closes(s, monkeypatch):
+    """Ctrl-C (or a warning turned into an error) after the call, before it is returned:
+    the cursor exists by then, so dropping it closes it at the next call."""
+    import toft.session as session_module
+
+    def interrupted(result, *, stacklevel):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as m, pytest.raises(KeyboardInterrupt):
+        m.setattr(session_module, "raise_or_warn", interrupted)
+        s.echo.fetch_many(n=25, size=10)
+    gc.collect()
+    s.dispatch("echo.say", text="next").raise_for_error()
+    (run,) = runs("echo.fetch_many")
+    assert run["status"] == "success"
+
+
+def test_ctrl_c_while_the_cursors_run_is_finished_leaves_it_cancelled(s, monkeypatch):
+    from toft.runs.catalog import RunHistory
+
+    cur = s.echo.fetch_many(n=25, size=10)
+    real = RunHistory.finished
+
+    def finished(self, result, *args, **kwargs):
+        if result.run_id == cur.run_id:
+            raise KeyboardInterrupt
+        return real(self, result, *args, **kwargs)
+
+    with monkeypatch.context() as m, pytest.raises(KeyboardInterrupt):
+        m.setattr(RunHistory, "finished", finished)
+        cur.close()
+    assert run_of(cur.run_id)["status"] == "cancelled"  # never left running
+
+
+def test_closing_the_session_while_another_thread_reads_a_batch_waits_for_it():
+    entered, go = threading.Event(), threading.Event()
+
+    class Slow(FetchHandler):
+        """Rows one by one; the second batch waits until the test lets it go."""
+
+        module = "slow"
+        source_cls = TallyParams
+
+        def batches(self, params: Any, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+            schema = pa.schema([("id", pa.int64())])
+            for i in range(params.n):
+                if i == 1:
+                    entered.set()
+                    assert go.wait(30)
+                yield pa.RecordBatch.from_pydict({"id": [i]}, schema=schema)
+
+    spec = ModuleSpec("slow", FetchConfig, Slow.verbs())
+    s = inline_session(modules=(spec,))
+    cur = s.slow.fetch_many(n=5, size=1)
+    got: list[Any] = []
+    reader = threading.Thread(target=lambda: got.append(cur.fetch_many()))
+    reader.start()
+    assert entered.wait(30)
+    s.close()  # the other thread is inside a batch: the cursor closes after it
+    go.set()
+    reader.join(30)
+    assert ids(got[0]) == [1]
+    result = stored(cur.run_id)
+    assert run_of(cur.run_id)["status"] == "success" and result["warnings"] == []
+    assert result["metrics"] == {"rows": 2, "batches": 2}
+
+
+def test_a_bug_in_a_later_batch_names_its_type_only_in_the_result_and_history(s):
+    cur = s.echo.fetch_many(n=25, size=3, fault="bug", fault_at=2)
+    with pytest.raises(OperationError) as e:
+        cur.fetch_all()
+    assert e.value.code == "UNEXPECTED_ERROR" and "RuntimeError" in e.value.message
+    assert "secret-value" not in json.dumps(e.value.result.to_dict())
+    assert "secret-value" not in json.dumps(runs())
+    assert run_of(cur.run_id)["status"] == "failed"
 
 
 KERNEL = """

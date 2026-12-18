@@ -8,8 +8,11 @@ A call that opens a cursor (fetch_many) stays open where it runs: `execute` retu
 batch with `Outcome.cursor` set to the cursor's id (the call's run id), and the Dispatcher
 then asks for each next batch (`next_batch`) and for its close (`close_cursor`). The step
 that closes the cursor returns its final outcome, with `cursor` None; only that one carries
-the cursor's effects, applied by then. Where the cursor lives (this process, or a runtime's
-worker) is the executor's business: these three calls are all the Dispatcher sees.
+the cursor's effects, applied by then. A step that raises (a HandlerError, a bug, Ctrl-C)
+must leave no cursor behind: the Dispatcher then forgets it and ends its run, so the
+executor abandons it (its source closed, its effects dropped). Where the cursor lives (this
+process, or a runtime's worker) is the executor's business: these calls are all the
+Dispatcher sees.
 """
 
 from __future__ import annotations
@@ -45,12 +48,13 @@ class Executor(Protocol):
         """The next batch of an open cursor: up to `size` rows (None: the cursor's own size)
         in `value`, `cursor` set while it stays open. The batch in which the source runs out
         closes the cursor: its outcome is the cursor's final one. CURSOR_NOT_FOUND for an id
-        with no open cursor."""
+        with no open cursor. Raising anything else abandons the cursor first."""
         ...
 
     def close_cursor(self, cursor_id: str) -> Outcome:
         """Close an open cursor: cancel its source and return its final outcome, its effects
-        applied. CURSOR_NOT_FOUND for an id with no open cursor."""
+        applied. CURSOR_NOT_FOUND for an id with no open cursor. Raising anything else
+        abandons the cursor first."""
         ...
 
     def close(self) -> None:
