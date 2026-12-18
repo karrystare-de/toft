@@ -933,7 +933,7 @@ class CopyIn(StorageHandler):
 
     name = "storage.copy_in"
     params_cls = CopyInParams
-    history_keys = ("files", "bytes", "classification", "mode")
+    history_keys = ("files", "bytes", "classification", "mode", "dry_run")
 
     def on_handle(self, request: Request) -> Outcome:
         p: CopyInParams = request.params

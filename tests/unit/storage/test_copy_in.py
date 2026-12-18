@@ -469,6 +469,33 @@ def test_run_history_keeps_files_bytes_level_and_mode_never_the_content(create, 
     assert [p.relative_to(home).as_posix() for p in found] == ["tenants/acme/files/work/m.csv"]
 
 
+def test_a_dry_run_of_a_write_a_copy_or_gc_is_found_in_run_history(create, tmp_path):
+    create("acme")
+    source = tmp_path / "outside" / "m.csv"
+    source.parent.mkdir()
+    source.write_bytes(b"m")
+    with toft.init(tenant="acme") as s:
+        ok(s.dispatch("storage.create", scope="work"))
+        dry = {
+            "storage.write_file": ((b"a",), {"scope": "work", "path": "a.txt"}),
+            "storage.copy_in": ((), {"scope": "work", "source": str(source)}),
+            "storage.gc": ((), {}),
+        }
+        ran = {
+            op: ok_run(s.dispatch(op, *value, dry_run=True, **args))
+            for op, (value, args) in dry.items()
+        }
+        ok(s.dispatch("storage.copy_in", scope="work", source=str(source)))
+        found = ok(s.dispatch("runs.list", where="dry_run=true"))["runs"]
+        assert sorted(r["run_id"] for r in found) == sorted(ran.values())
+        assert {r["operation"] for r in found} == set(dry)
+
+
+def ok_run(result) -> str:
+    ok(result)
+    return result.run_id
+
+
 # -- a target that leaves its scope -------------------------------------------------------------
 
 

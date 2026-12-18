@@ -188,8 +188,9 @@ other way), is `FILE_EXISTS` whatever `--if-exists` says, before anything is cop
 
 A copy over `StorageConfig.max_copy_bytes` (10 GiB) is `COPY_TOO_LARGE`, with sizes as people
 read them (`orders holds 12.3 GiB, over the 10.0 GiB copy limit`). The report has `scope`,
-`path`, `to`, `files`, `bytes`, `size`, `classification` and `mode`; run history keeps
-`files`, `bytes`, `classification` and `mode`, never a file's content.
+`path`, `to`, `files`, `bytes`, `size`, `classification`, `mode` and `dry_run`; run
+history keeps `files`, `bytes`, `classification`, `mode` and `dry_run` (`toft runs list
+--where dry_run=true` finds dry runs), never a file's content.
 
 ### The size prompt and progress
 
@@ -351,7 +352,7 @@ one) is `TRASH_LINKED`; nothing is moved through it.
 
 `gc` empties what went to the trash `StorageConfig.trash_days` (7) days ago or before, or
 `--older-than AGE` (`12h`, `30m`, `0s`); `--dry-run` lists each item with its size and age,
-and the total. It deletes through the guarded delete (`tree.py`), never following a link. An
+and the total (run history keeps the total and `dry_run`). It deletes through the guarded delete (`tree.py`), never following a link. An
 item is first renamed `<id>.deleting`, so one that can't be removed all at once (a file
 another program holds open) is never restored half: it stays with a `TRASH_NOT_EMPTIED`
 warning, and the next gc finishes it.
