@@ -1350,7 +1350,7 @@ def test_env_status_reads_only_files(d, uv, root, monkeypatch):
     assert len(uv.calls) == calls and res.warnings == ()
     assert got["built"] is True and got["features"] == ["echo"]
     assert got["packages"] == ["polars==1.2", "requests>=2"]
-    assert got["stale"] == {} and got["source"] == str(CHECKOUT) and got["python"] == "3.12"
+    assert got["stale"] == {} and got["source"] == shown_home(CHECKOUT) and got["python"] == "3.12"
     assert got["installed"]["pyarrow"] == "26.0.1" and "toft-runtime-dev" not in got["installed"]
     assert got["not_pinned"] == ["requests>=2"]  # polars names one version; pyarrow is pinned
     assert got["pin_now"] == {"requests>=2": "requests==2.32.3"}
