@@ -71,20 +71,21 @@ class Export(VaultHandler):
         with VaultCatalog.for_tenant(self.tenant) as cat:
             entries = [self.entry(row) for row in cat.all()]
         plaintext = portable.document(entries, exported_at=profiles.timestamp())
-        blob: bytes | None = portable.seal(plaintext, p.passphrase)
+        blob = portable.seal(plaintext, p.passphrase)
+        if p.path is not None:
+            write_new(p.path, blob)
         needs = [e.name for e in entries if e.needs_secret]
         report = {
             "path": None if p.path is None else str(p.path),
             "profiles": len(entries),
             "needs_secret": needs,
         }
-        warnings = needs_secret(needs, "were exported")
-        if p.path is not None and blob is not None:
-            write_new(p.path, blob)
-            blob = None
-        # the value is the encrypted export, for a child: the Dispatcher never records it
         return Outcome(
-            report=report, warnings=warnings, metrics={"profiles": len(entries)}, value=blob
+            report=report,
+            warnings=needs_secret(needs, "were exported"),
+            metrics={"profiles": len(entries)},
+            # the encrypted export, for a child (backup): the Dispatcher never records it
+            value=blob if p.path is None else None,
         )
 
     def entry(self, row: ProfileRow) -> portable.Entry:
