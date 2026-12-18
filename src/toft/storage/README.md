@@ -542,10 +542,10 @@ a warning whose hint is its fix:
   itself);
 - a sweep that ran out of time when a session opened (`TEMP_BACKLOG`), until one finishes:
   nothing to do, since a session's sweep when it closes has no limit;
-- `temp/`, `temp/scopes/`, `temp/sessions/` or `temp/projects/` when it is a link that
-  leads elsewhere
-  (`TEMP_LINKED`): toft makes and sweeps nothing through it, and the fix names the link to
-  remove;
+- `temp/`, `temp/scopes/`, `temp/sessions/`, `temp/projects/` or `temp/envs/` (uv's temp
+  folder for runtimes) when it is a link that leads elsewhere (`TEMP_LINKED`): toft makes and
+  sweeps nothing through it, and builds no runtime through `temp/envs/`; the fix names the
+  link to remove;
 - each lake whose `lake.toml` is missing, unreadable, or says another alias, classification
   or purpose than its scope (`LAKE_TOML_DRIFT`), fixed by
   `toft storage mark SCOPE --alias ALIAS`. A lake whose folder is gone is not listed;

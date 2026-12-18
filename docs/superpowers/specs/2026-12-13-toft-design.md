@@ -445,7 +445,8 @@ TOFT_HOME/
       scopes/<id>/             # temp scopes
       sessions/<id>.lock       # each open session's lock
       runtimes/<name>/         # each runtime's lock folder
-      envs/                    # env_test logs
+      envs/                    # uv's temp folder (TEMP) for every runtime's uv run, and
+                               #   env_test's logs; toft doctor names a link there
 ```
 - Tenant names match `^[a-z0-9][a-z0-9_-]{0,99}$`.
 - Catalog files are created at mode 0600 in folders at mode 0700.
