@@ -9,7 +9,7 @@ Doctor.
 
 **Blocked by:** 18 Grants, stand-ins, effects and the inline executor
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The worker: running one ticket", "Results, effects and run history", "Single use,
 spelled out"
