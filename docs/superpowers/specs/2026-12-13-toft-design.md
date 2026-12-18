@@ -1728,9 +1728,9 @@ Known limits, where code that is not toft's still runs with the variables *(call
   - a buffering `RunStore` whose records go back in the result.
 - **Running.** It dispatches the ticket's operation with its params and the input value. It
   writes output values as Arrow IPC files in the ticket's temp scope (`VALUE_NOT_ARROW` for
-  anything else, `VALUE_NOT_WRITTEN` when the temp scope is gone or its drive is full; the call fails, its
-  effects still go back), and the result envelope to the saved stdout. Then it exits 0,
-  unless the call opened a cursor (see "Cursors").
+  anything else, `VALUE_NOT_WRITTEN` when the temp scope is gone or its drive is full; the
+  call fails, its effects still go back), and the result envelope to the saved stdout. Then
+  it exits 0, unless the call opened a cursor (see "Cursors").
 - **A refused ticket still gets a result.** A wrong version, a missing plugin or any other
   refusal comes back as a failed result for that ticket, so main learns why. Only a stream
   that never carries a whole ticket ends without one: exit 2, the reason on stderr, and
