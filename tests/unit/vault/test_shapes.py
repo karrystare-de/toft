@@ -64,3 +64,26 @@ def test_an_imports_step_is_one_of_its_actions():
 def test_the_memory_store_is_copied_like_any_object():
     """No `__deepcopy__` that hands back the same store: a copy is a copy."""
     assert "__deepcopy__" not in vars(MemorySecrets)
+
+
+def _help_texts():
+    """What a person reads of the vault's operations, echo's probe and connector_schema: each
+    one-line help and each param's help."""
+    import toft_echo
+    from toft.dispatch.connectors import ConnectorSchema
+
+    ops = (*handlers.HANDLERS, *exports.HANDLERS, Doctor, ConnectorSchema)
+    ops += tuple(h for h in toft_echo.MODULE.handlers if h.name in ("echo.probe",))
+    for op in ops:
+        yield op.__name__, (op.__doc__ or "").split("\n")[0]
+        for f in fields(op.params_cls):
+            yield f"{op.__name__}.{f.name}", f.metadata.get("help", "")
+
+
+@pytest.mark.parametrize(("where", "text"), list(_help_texts()))
+def test_the_help_speaks_the_glossary(where, text):
+    """GLOSSARY.md: "check" is only data against rules (a doctor tests, a probe tests), and a
+    profile is a profile, not a "connection profile"."""
+    lower = text.lower()
+    assert "check" not in lower, where
+    assert "connection profile" not in lower, where

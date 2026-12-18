@@ -1,8 +1,8 @@
-# vault: connection profiles and their secrets
+# vault: profiles and their secrets
 
-The vault keeps a tenant's **connection profiles**: a name, the platform that uses it (a
-plugin provides each platform, e.g. `oracle` from the db plugin), settings that are no secret,
-connector values for the plugin, a tag and a classification. Its secret (a password, a token)
+The vault keeps a tenant's **profiles**: a name, the platform that uses it (a plugin provides
+each platform, e.g. `oracle` from the db plugin), settings that are no secret, connector
+values for the plugin, an environment and a classification. Its secret (a password, a token)
 is kept in the OS keyring, never in the vault's catalog, a `.env`, a report, run history or a
 log.
 
@@ -17,7 +17,7 @@ which lists the platforms there are. The `echo` test plugin provides `echo`.
 ```sh
 uv run toft vault add erp --platform oracle --settings host=db1 --settings service=ERP \
     --tag prod --secret -          # - types the secret hidden; a terminal asks for it anyway
-uv run toft vault list             # platform, tag, classification, whether each has a secret
+uv run toft vault list             # platform, environment, classification, has_secret
 uv run toft vault show erp         # never the secret: only has_secret
 uv run toft vault edit erp --settings host=db2 --settings old_key=null   # null removes one
 uv run toft vault edit erp --secret -                                    # a new secret
@@ -35,20 +35,27 @@ Python keyword). Every command takes `--json`.
 | Operation | Tier | What it does |
 |---|---|---|
 | `add NAME --platform P` | S1 | Add a profile. `--settings`, `--connector` take `KEY=VALUE` (repeat the flag); `--secret`, `--tag`, `--classification` are optional. |
-| `edit NAME` | S1 | Change settings, connector values (merged; `KEY=null` removes one), the secret, the tag (`''`: untagged) or the classification. |
-| `show NAME` | S0 | The profile, with `has_secret` and never the secret. |
+| `edit NAME` | S1 | Change settings, connector values (merged; `KEY=null` removes one), the secret, the environment (`--tag`; `''`: none) or the classification. Its report's `changed` names only what changed. |
+| `show NAME` | S0 | The profile, with `has_secret` and never the secret. A read: it leaves `@last` alone. |
 | `list [--tag T]` | S0 | The active profiles. |
 | `archive NAME` | S1 | Archive it, and its artifact, and delete its secret from the keyring. |
 | `test NAME` | S0 | Run the platform plugin's `probe` on it, in a runtime (see below). |
 | `export --path FILE` | S1 | Write the active profiles, with their secrets, to a new file encrypted with a passphrase. |
 | `import --path FILE` | S1 | Read an export back, in this tenant or another. |
-| `doctor` | S0 | Check the profiles; `toft doctor` runs it with every module's check. |
+| `doctor` | S0 | Test that the profiles are healthy; `toft doctor` runs it with every module's doctor. |
 
 `resolve`, `secret` and `secret_env` are hidden and child-only (`CHILD_ONLY` at the top
-level), and run history keeps none of their report: the planner and storage ask them.
+level, and through the session's own `session_call` too: only a module's handler asks them),
+and run history keeps none of their report: the planner and storage ask them.
 `platforms` is hidden too: it lists the registered platforms, for `--platform`'s completion.
-Every profile is an artifact of type `profile`, so a name argument takes `@last` and Tab
-completes the names.
+Every profile is an artifact of type `profile`, so a name argument takes `@last` (the profile
+added or changed last) and Tab completes the names. Names are compared without case, as
+artifacts compare theirs: with `erp` active, `vault add Erp` is `PROFILE_EXISTS` naming
+`erp`, `vault show ERP` shows `erp`, and an import's `ERP` is a conflict.
+
+The flag for a profile's environment is `--tag` (`tag=` in Python), because `--environment`
+is the session's own; everywhere else (`vault show`, `vault list`, the export) it is
+`environment`.
 
 **Settings are never secrets.** Credentials live only in the profile's secret. A setting
 name is letters, digits and `_`, with one text, number or true/false; a name that breaks the
@@ -71,20 +78,25 @@ The error names the key, never the value, and the hint says to give the credenti
 each setting as `<PREFIX>_<SETTING>` and the secret as `<PREFIX>_SECRET`: its report names
 the variables only, and the values are the call's value, which no run keeps.
 
-**Connector values** are checked by the plugin that provides the platform
-(`<module>.connector_schema`): a wrong key is `INVALID_CONFIG`, with the close name. A
-platform no installed plugin provides is `PROFILE_PLATFORM_UNOWNED`, with the platforms there
-are.
+**Connector values** are tested by the plugin that provides the platform
+(`<module>.connector_schema`): a wrong key is `INVALID_CONFIG`, with the close field when
+there is one and every field, never repeating the key (it may be a value typed in the wrong
+place). A platform no installed plugin provides is `PROFILE_PLATFORM_UNOWNED`, with the close
+platform and the platforms there are (Tab after `--platform` completes them).
+
+**Run history** keeps the names of `settings` and `connector`, never their values (a refused
+call too): a secret typed in the wrong place stays out of it.
 
 ## The environment rule
 
-A profile's tag is the one session environment that may use it. An untagged profile works in
-every session; `--tag prod` works only in a session opened with `--environment prod` (or
-`toft.init(environment="prod")`, or `TOFT_ENVIRONMENT=prod`). Anywhere else the call is
+A profile's environment is the one session environment that may use it. A profile with none
+works in every session; `--tag prod` works only in a session opened with `--environment prod`
+(or `toft.init(environment="prod")`, or `TOFT_ENVIRONMENT=prod`). Anywhere else the call is
 refused with `PROFILE_WRONG_ENVIRONMENT` while it is planned, before any runtime starts:
-running against prod is a deliberate choice. A new profile's classification follows its tag
-(`VaultConfig.classification_by_environment`: `prod` confidential, `uat` and `dev` internal,
-any other tag internal) unless `--classification` says otherwise; a new tag never lowers it.
+running against prod is a deliberate choice. A new profile's classification follows its
+environment (`VaultConfig.classification_by_environment`: `prod` confidential, `uat` and `dev`
+internal, any other internal) unless `--classification` says otherwise; a new environment
+never lowers it.
 
 ## Secrets and the keyring
 
@@ -126,8 +138,9 @@ keyring's tool.
 profile's platform, as any call with a profile: planned in main (the environment rule, the
 secret in the ticket), run in a runtime. The report is `{name, platform, ok, ...}` plus what
 the probe adds (`echo.probe` adds `has_secret`, never the secret); a failed connection is the
-probe's own error and hint. A plugin without a probe gives `PROBE_MISSING`: check the profile
-by using it in a call.
+probe's own error and hint. A probe's report must say `ok` (true or false); one that does not
+is `PROBE_REPORT_INVALID`. A plugin without a probe gives `PROBE_MISSING`: try the profile in
+a call instead.
 
 ## Export and import
 
@@ -157,7 +170,7 @@ file`) is read once.
 
 **Import** checks every profile, with `vault add`'s rules, before it writes any:
 
-- A profile the vault would refuse (a bad name, tag, setting or classification, connector
+- A profile the vault would refuse (a bad name, environment, setting or classification, connector
   values its plugin refuses, a platform no plugin provides) is refused on its own, and the
   call is PARTIAL; the rest import. The report's `refused` lists each name and code, and
   each refusal is a warning with its fix.
@@ -182,7 +195,7 @@ file`) is read once.
   path; a value from a top-level call is refused (`INVALID_PARAMS`): a person names a file.
 
 An export from main's old vault (plain JSON, schema version 1, profiles without secrets)
-imports without a passphrase: its `params` become settings and its `environment` the tag, and
+imports without a passphrase: its `params` become settings, and
 each profile that had a secret (`rebind_required`) is listed in `needs_secret` (fix: `toft
 vault edit NAME --secret -`). A setting that looks like a secret is refused, never dropped
 silently; an archived profile is `PROFILE_ARCHIVED`; a `local` profile is `PLATFORM_REMOVED`
@@ -203,7 +216,7 @@ a damaged file are one error, `EXPORT_NOT_DECRYPTED` (AES-GCM can't tell them ap
 known-answer test (`tests/unit/vault/test_portable.py`) pins the bytes.
 
 The document is JSON: `format` `toft.vault.profiles`, `schema_version` 2, `exported_at`, and
-`profiles`, each with `id`, `name`, `platform`, `environment` (the tag), `settings`,
+`profiles`, each with `id`, `name`, `platform`, `environment`, `settings`,
 `connector`, `classification`, `secret` (null for none) and `needs_secret`. The `id` is for a
 backup's restore, which puts each secret back under the profile's id; `vault import` adds new
 profiles with new ids and ignores it. A reader ignores fields it does not know and refuses
@@ -218,7 +231,7 @@ or opened.
 |---|---|---|
 | `SECRET_STORE_UNUSABLE` | A profile has a secret, and the keyring can keep none: its backend is keyring's fail or null one, or the one `PYTHON_KEYRING_BACKEND` names does not load. | Install or choose a backend (`keyring --list-backends`, `PYTHON_KEYRING_BACKEND`). |
 | `SECRET_UNAVAILABLE` | A profile has a secret, and the keyring has no entry for it. | `toft vault edit NAME --secret -` |
-| `PROFILE_PLATFORM_UNOWNED` | No installed plugin provides the profile's platform. | Install the plugin, or `toft vault archive NAME`. |
+| `PROFILE_PLATFORM_UNOWNED` | No installed plugin provides the profile's platform. | Install the plugin that provides it, or `toft vault archive NAME`. |
 | `PROFILE_CONNECTOR_INVALID` | The plugin refuses the profile's connector values now (an upgrade). | `toft vault edit NAME --connector KEY=VALUE` (`KEY=null` removes one). |
 | `PROFILE_ARTIFACT_MISSING` | The profile has no artifact, so `@last` and completion miss it. | `toft artifacts doctor` |
 
@@ -231,6 +244,7 @@ says how the store is, also when no profile has a secret and that is no finding.
 - `handlers.py`: the profile operations, `test`, `platforms` and the child-only answers.
 - `exports.py`: `export` and `import`; `portable.py`: the envelope and the document.
 - `doctor.py`: `vault.doctor`.
-- `profiles.py`: the rules of a profile (name, settings, tag, environment, variables).
-- `catalog.py`: `catalogs/vault.sqlite`, one row per profile, never a secret.
+- `profiles.py`: the rules of a profile (name, settings, environment, variables).
+- `catalog.py`: `Profile`, the one type of a profile; `catalogs/vault.sqlite`, one row per
+  profile, never a secret.
 - `store.py`: the `SecretStore` protocol; `types/keyring/store.py`: the OS keyring.

@@ -39,7 +39,7 @@ class ConnectorSchemaParams(Params):
 
 
 class ConnectorSchema(Handler):
-    """List a platform's connector fields; with `values`, check them (vault.add, vault.edit)."""
+    """List a platform's connector fields; with `values`, test them (vault.add, vault.edit)."""
 
     params_cls = ConnectorSchemaParams
     safety_tier = "S0"

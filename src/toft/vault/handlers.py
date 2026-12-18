@@ -66,7 +66,7 @@ class AddParams(Params):
     )
     platform: str = field(
         metadata={
-            "help": "Its platform, e.g. oracle: the plugin that provides it checks --connector.",
+            "help": "Its platform, e.g. oracle: the plugin that provides it tests --connector.",
             "complete": "platform",
         }
     )

@@ -1,4 +1,4 @@
-"""The vault: connection profiles per tenant, their secrets in the OS keyring, and the answers
+"""The vault: profiles per tenant, their secrets in the OS keyring, and the answers
 the planner and storage rely on (`vault.resolve`, `vault.secret`, `vault.secret_env`). See
 README.md.
 

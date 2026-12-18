@@ -169,7 +169,7 @@ class Secret(_Echo):
 
 
 class Probe(_Echo):
-    """Check a profile on the echo platform: whether its secret came, never the secret.
+    """Test a profile on the echo platform: whether its secret came, never the secret.
 
     The plugin side of `toft vault test` (a fixture for it): the profile is planned like any
     profile field, and the runtime reads the vault's answers from its ticket."""

@@ -17,13 +17,13 @@ Plugin `toft-echo` (import `toft_echo`), module `echo`.
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
 | `echo.ask_path` | runtime | S0 | Report main's storage.path answer for a scope (a fixture for answered reads). |
-| `echo.connector_schema` | main | S0 | List a platform's connector fields; with `values`, check them (vault.add, vault.edit). |
+| `echo.connector_schema` | main | S0 | List a platform's connector fields; with `values`, test them (vault.add, vault.edit). |
 | `echo.env` | runtime | S0 | List the names of the environment variables the call sees, never their values. |
 | `echo.fetch_all` | runtime | S0 | Fetch every row as one table, up to `max_rows`. |
 | `echo.fetch_many` | runtime | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
 | `echo.fetch_one` | runtime | S0 | Fetch the first row as a one-row table, then close the source. |
 | `echo.nested` | runtime | S0 | Say the text through a child echo.say (a fixture for child runs). |
-| `echo.probe` | runtime | S0 | Check a profile on the echo platform: whether its secret came, never the secret. |
+| `echo.probe` | runtime | S0 | Test a profile on the echo platform: whether its secret came, never the secret. |
 | `echo.register` | runtime | S1 | Register an echo artifact after the call (a fixture for deferred writes). |
 | `echo.say` | runtime | S0 | Say the text back (a fixture for runtime routing). |
 | `echo.secret` | runtime | S0 | Report the length of a profile's secret, never the secret (a fixture for secrets). |
@@ -46,7 +46,7 @@ Plugin `toft-echo` (import `toft_echo`), module `echo`.
   a memory store (`toft.testing.MemorySecrets`): add a profile on the `echo` platform first
   (`toft.testing.add_profile(s, "erp", "echo", secret=...)`).
 - Echo owns the connector platform `echo` (`EchoConnector`: `greeting` and `retries`, each
-  with a default), so the vault's tests have a real owner: `echo.connector_schema` checks a
+  with a default), so the vault's tests have a real owner: `echo.connector_schema` tests a
   profile's connector values, `echo.probe` is what `toft vault test` runs, and the empty
-  extra `echo` is the feature a profile on the platform plans (`echo[echo]`).
+  feature `echo` is the one a profile on the platform plans (`echo[echo]`).
 <!-- notes: end -->
