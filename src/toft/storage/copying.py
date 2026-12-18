@@ -32,6 +32,7 @@ from toft.core.paths import held_open
 from toft.core.scoped_paths import Outside, OutsidePath, ScopedPath, scope_path, unservable
 from toft.core.sizes import Progress, human_size
 from toft.core.tenant import TenantContext
+from toft.core.terminal import is_terminal
 from toft.dispatch import HandlerContext, Outcome, Request
 from toft.storage import temp
 from toft.storage.base import SCOPE_FIELD, StorageHandler
@@ -444,9 +445,10 @@ def too_large(label: str, total: int | None, max_bytes: int, *, folder: bool) ->
 
 
 def interactive() -> bool:
-    """Whether a person is at a terminal to answer: stdin and stderr both are one. A script,
-    CI or a notebook is never asked, so it never hangs."""
-    return sys.stdin.isatty() and sys.stderr.isatty()
+    """Whether a person is at a terminal to answer: stdin and stderr both are one
+    (`is_terminal`: on Windows a console, never `< NUL`). A script, CI or a notebook is
+    never asked, so it never hangs."""
+    return is_terminal(sys.stdin) and is_terminal(sys.stderr)
 
 
 def ask(question: str) -> str:
@@ -689,7 +691,7 @@ def renamed(src: Source, dest: ScopedPath) -> bool:
         undo_folders(made)
         if exc.errno == errno.EXDEV:
             return False
-        if held_open(exc) or getattr(exc, "winerror", None) in (32, 33):
+        if held_open(exc):
             raise HandlerError(
                 ErrorCategory.RESOURCE,
                 "RESOURCE_BUSY",

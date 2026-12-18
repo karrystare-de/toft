@@ -413,6 +413,11 @@ def test_off_a_terminal_nobody_is_asked(with_config, work, outside, monkeypatch)
     assert not copying.interactive()  # pytest's stdin is no terminal
     ok(copy(d, outside))
     assert ok(copy(d, outside, path="x", dry_run=True))["would_prompt"] is False
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
+    with open(os.devnull, encoding="utf-8") as null:  # `< NUL`: a tty to Windows, no console
+        monkeypatch.setattr(sys, "stdin", null)
+        assert not copying.interactive()
+        ok(copy(d, outside, path="y"))
 
 
 def test_progress_is_shown_only_above_an_eighth_of_the_warning(

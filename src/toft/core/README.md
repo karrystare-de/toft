@@ -689,10 +689,13 @@ one holds needs a new version.
 ## The small helpers
 
 ```python
+import sys
+
 from toft.core.ages import parse_age, parse_moment, stamp
 from toft.core.ids import new_id
 from toft.core.names import validate_segment, slug
 from toft.core.sizes import human_size
+from toft.core.terminal import is_terminal
 
 print(len(new_id()))  # 26
 print(validate_segment("erp-2"))  # erp-2
@@ -701,6 +704,7 @@ print(human_size(3650722202))  # 3.4 GiB
 print(parse_age("2d", "since"))  # 2 days, 0:00:00
 print(parse_moment("2026-12-01T10:30+01:00", "since"))  # 2026-12-01 09:30:00+00:00
 print(stamp(parse_moment("2026-12-01T10:30+01:00", "since")))  # 2026-12-01T09:30:00.000+00:00
+print(is_terminal(sys.stdin))  # False when stdin is a pipe, a file or < NUL
 ```
 
 - **Names.** A scope segment matches `^[a-z0-9][a-z0-9_.-]{0,99}$`, does not end in a dot
@@ -714,6 +718,9 @@ print(stamp(parse_moment("2026-12-01T10:30+01:00", "since")))  # 2026-12-01T09:3
 - **Progress.** `Progress(total)` writes `copying 1.2 GiB of 3.4 GiB (35%)` at most once a
   second as `add(count)` is called, then `copied 3.4 GiB` at `finish()`. It writes only to
   stderr, and only when stderr is a terminal: a pipe, a log or a notebook gets nothing.
+- **Terminals.** `is_terminal(stream)` says whether a person types at `stream`: a tty, and on
+  Windows a console too, since Windows calls the null device (`< NUL`) a tty. The CLI asks
+  for missing values, and storage before a large copy in, only at one.
 - **Classification.** `strictest(*levels)` is the strictest level given (`internal` when
   none is). `check_classification(value, target, allow, scope=)` is the check every write
   into a scope makes: data stricter than the scope's level (`internal` when it has none) is
