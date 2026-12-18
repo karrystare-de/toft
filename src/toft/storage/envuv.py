@@ -18,6 +18,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import IO
+from urllib.parse import quote, urlsplit
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.paths import LONG_PATHS_HINT, path_too_long
@@ -44,12 +45,13 @@ NETWORK_VARIABLES_SAID = (
     "certificate) and the index uv reads, UV_INDEX_URL, UV_EXTRA_INDEX_URL, UV_INDEX or "
     "UV_DEFAULT_INDEX, in the shell that starts toft."
 )
-# pip reads the index, its mirror and its certificate from its own variables
+# pip reads the index and its certificate from its own variables; the other indexes uv
+# searches (UV_INDEX's, then UV_EXTRA_INDEX_URL's) are pip's extra indexes
 PIP_FROM_UV = (
-    ("PIP_INDEX_URL", ("UV_INDEX_URL", "UV_DEFAULT_INDEX")),
-    ("PIP_EXTRA_INDEX_URL", ("UV_EXTRA_INDEX_URL",)),
+    ("PIP_INDEX_URL", ("UV_DEFAULT_INDEX", "UV_INDEX_URL")),
     ("PIP_CERT", ("SSL_CERT_FILE",)),
 )
+EXTRA_FROM_UV = ("UV_INDEX", "UV_EXTRA_INDEX_URL")
 
 
 def download_command(features: Sequence[str], packages: Sequence[str] = ()) -> str:
@@ -168,18 +170,42 @@ class EnvUv:
 
 
 def pip_variables(env: Mapping[str, str], index: bool) -> dict[str, str]:
-    """What the pip a download runs reads: the index and certificate main's variables give
-    uv (with `index`), no config file of its own, and no question."""
+    """What the pip a download runs reads: the indexes and certificate main's variables give
+    uv (with `index`), a named index with the login uv reads for it
+    (`UV_INDEX_<NAME>_USERNAME` / `_PASSWORD`), no config file of its own, and no question.
+    The logins go in these variables only, never in an argument; the runner hides them."""
     given = {k.upper(): v for k, v in {**env, **(uv.index_variables() if index else {})}.items()}
     found = {
         pip: value
         for pip, names in PIP_FROM_UV
         if (value := next((given[n] for n in names if given.get(n)), None))
     }
+    extra = [
+        _with_login(entry, given)
+        for name in EXTRA_FROM_UV
+        for entry in uv.INDEX_SEPARATOR.split(given.get(name, ""))
+        if entry
+    ]
+    if extra:
+        found["PIP_EXTRA_INDEX_URL"] = " ".join(extra)
     found.update(
         {"PIP_CONFIG_FILE": os.devnull, "PIP_DISABLE_PIP_VERSION_CHECK": "1", "PIP_NO_INPUT": "1"}
     )
     return found
+
+
+def _with_login(entry: str, given: Mapping[str, str]) -> str:
+    """A `UV_INDEX` entry's URL (`name=URL`, or a URL alone), with the login uv reads for a
+    named index put in its user part, as pip takes it."""
+    name, _, url = entry.partition("=") if uv.INDEX_NAME.match(entry) else ("", "", entry)
+    key = re.sub(r"[^A-Z0-9]", "_", name.upper())
+    user = given.get(f"UV_INDEX_{key}_USERNAME") if name else None
+    password = given.get(f"UV_INDEX_{key}_PASSWORD") if name else None
+    if user is None and password is None:
+        return url
+    parts = urlsplit(url)
+    login = quote(user or "", safe="") + (f":{quote(password, safe='')}" if password else "")
+    return parts._replace(netloc=f"{login}@{parts.netloc.rpartition('@')[2]}").geturl()
 
 
 def too_long(what: str) -> HandlerError:

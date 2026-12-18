@@ -3,6 +3,8 @@ checkout made here, whose toft and plugin build with an in-tree backend and need
 by hand. Nothing reaches the network: the store holds every wheel, and the proxy and the
 index point at a port nobody answers. A user's own uv.toml and pip.conf, planted where uv
 and pip look for them, change nothing, and the proxy's and index's logins show nowhere.
+A download from a named index runs against a package index served on 127.0.0.1, which also
+stands as the proxy and refuses every tunnel, so nothing leaves the machine.
 
 Run it on its own: uv run pytest -m "integration and uv" tests/integration"""
 
@@ -10,17 +12,21 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import ensurepip
 import hashlib
+import http.server
 import os
 import shutil
 import subprocess
 import sys
+import threading
 import tomllib
 import zipfile
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -307,3 +313,115 @@ def test_a_runtime_builds_offline_with_the_real_uv(d, runs, tmp_path, monkeypatc
     for marker in MARKERS:
         assert not any(marker in text for text in everything), marker
     assert tomllib.loads((root / "runtime.toml").read_text("utf-8"))["packages"] == []
+
+
+class LocalIndex:
+    """A package index on 127.0.0.1 (`/named/simple/<project>/`, its files under `/files/`)
+    that logs each request's path, login and client, and as a proxy refuses every tunnel."""
+
+    def __init__(self) -> None:
+        self.files: dict[str, list[Path]] = {}  # project -> its wheels
+        self.hits: list[dict[str, str]] = []
+        index = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args: Any) -> None:
+                pass
+
+            def do_CONNECT(self) -> None:
+                index.hit(self)
+                self.send_response(403)
+                self.end_headers()
+
+            def do_GET(self) -> None:
+                self.wfile.write(self.do_HEAD())
+
+            def do_HEAD(self) -> bytes:
+                index.hit(self)
+                path = urlsplit(self.path).path
+                body = index.answer(path)
+                self.send_response(404 if body is None else 200)
+                kind = "application/octet-stream" if path.endswith(".whl") else "text/html"
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(body or b"")))
+                self.end_headers()
+                return body or b""
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def serve(self, wheel: Path) -> None:
+        self.files.setdefault(wheel.name.split("-")[0].lower(), []).append(wheel)
+
+    def hit(self, request: http.server.BaseHTTPRequestHandler) -> None:
+        self.hits.append(
+            {
+                "path": request.path,
+                "auth": request.headers.get("Authorization") or "",
+                "agent": request.headers.get("User-Agent") or "",
+            }
+        )
+
+    def answer(self, path: str) -> bytes | None:
+        parts = [p for p in path.split("/") if p]
+        if parts[:2] == ["named", "simple"] and len(parts) == 3:
+            links = "".join(
+                f'<a href="/files/{w.name}#sha256={sha256_of(w)}">{w.name}</a>'
+                for w in self.files.get(parts[2].lower(), [])
+            )
+            return f"<html><body>{links}</body></html>".encode() if links else None
+        if parts[:1] == ["files"] and len(parts) == 2:
+            found = [w for ws in self.files.values() for w in ws if w.name == parts[1]]
+            return found[0].read_bytes() if found else None
+        return None
+
+
+@pytest.fixture
+def local_index() -> Iterator[LocalIndex]:
+    index = LocalIndex()
+    yield index
+    index.server.shutdown()
+    index.server.server_close()
+
+
+PASSWORD = "PWmarkzz9"
+
+
+def test_a_named_index_and_its_login_reach_the_download(
+    d, runs, tmp_path, monkeypatch, capfd, local_index
+):
+    """With only UV_INDEX=other=URL and its login in UV_INDEX_OTHER_USERNAME / _PASSWORD,
+    pip's download goes to that index with that login (pip's variables only), and the
+    password shows nowhere."""
+    ck, index = fake_checkout(tmp_path)
+    monkeypatch.setattr(checkout_module, "checkout", lambda start=None: ck)
+    hostile_user_config(tmp_path, monkeypatch)
+    for name in ("UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_DEFAULT_INDEX", "ALL_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    for name in ("HTTP_PROXY", "NO_PROXY", "http_proxy", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HTTPS_PROXY", local_index.url)  # PyPI, pip's default, is refused
+    monkeypatch.setenv("UV_INDEX", f"other={local_index.url}/named/simple")
+    monkeypatch.setenv("UV_INDEX_OTHER_USERNAME", "dave")
+    monkeypatch.setenv("UV_INDEX_OTHER_PASSWORD", PASSWORD)
+    for name in ("pkga", "pkgc", "pkgd"):
+        local_index.serve(index / f"{name}-1.0-py3-none-any.whl")
+    local_index.serve(next((Path(ensurepip.__file__).parent / "_bundled").glob("pip-*.whl")))
+    passes(rt(d, "create", scope=DEV, kind="runtime"))
+    passes(rt(d, "create", scope=STORE, kind="store"))
+
+    res = rt(d, "env_download", store=STORE, features=["tiny"])
+    got = passes(res)
+    assert got["fetched"] == 3
+    login = "Basic " + base64.b64encode(f"dave:{PASSWORD}".encode()).decode()
+    by_pip = [h for h in local_index.hits if h["agent"].startswith("pip/")]
+    asked = {h["path"] for h in by_pip if h["path"].startswith("/named/")}
+    assert asked == {f"/named/simple/{n}/" for n in ("pkga", "pkgc", "pkgd")}
+    assert all(h["auth"] == login for h in by_pip if h["path"].startswith("/named/"))
+    shown = capfd.readouterr()
+    everything = [repr(res.to_dict()), *runs.seen, shown.out, shown.err]
+    assert not any(PASSWORD in text for text in everything)
+    for path in toft_home().rglob("*"):
+        if path.is_file():
+            assert PASSWORD.encode() not in path.read_bytes(), path

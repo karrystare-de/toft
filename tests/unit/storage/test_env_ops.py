@@ -607,6 +607,56 @@ def test_every_uv_run_reads_no_config_and_uses_the_stores_cache(
     assert pip.env["PIP_NO_INPUT"] == "1"
 
 
+@pytest.mark.parametrize(
+    "given, index_url, extra",
+    [
+        # a named index only: pip searches it with its login, as well as PyPI (uv's default)
+        (
+            {"UV_INDEX": "corp-mirror=https://pkgs.example/simple"},
+            None,
+            "https://dave:pw%40x@pkgs.example/simple",
+        ),
+        # the default index too, and an unnamed entry and an extra index
+        (
+            {
+                "UV_DEFAULT_INDEX": "https://main.example/simple",
+                "UV_INDEX": "https://plain.example/simple corp-mirror=https://pkgs.example/simple",
+                "UV_EXTRA_INDEX_URL": "https://extra.example/simple",
+            },
+            "https://main.example/simple",
+            "https://plain.example/simple https://dave:pw%40x@pkgs.example/simple "
+            "https://extra.example/simple",
+        ),
+    ],
+)
+def test_pip_gets_the_indexes_uv_gets_with_their_logins(monkeypatch, given, index_url, extra):
+    for name in ("UV_INDEX_URL", "UV_DEFAULT_INDEX", "UV_EXTRA_INDEX_URL", "UV_INDEX"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in given.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("UV_INDEX_CORP_MIRROR_USERNAME", "dave")
+    monkeypatch.setenv("UV_INDEX_CORP_MIRROR_PASSWORD", "pw@x")
+    got = envuv.pip_variables({}, True)
+    assert got.get("PIP_INDEX_URL") == index_url
+    assert got["PIP_EXTRA_INDEX_URL"] == extra
+    assert "PIP_EXTRA_INDEX_URL" not in envuv.pip_variables({}, False)  # offline: none
+
+
+def test_a_named_indexs_login_reaches_pip_only_through_its_variables(d, uv, runs, monkeypatch):
+    monkeypatch.delenv("UV_INDEX_URL", raising=False)
+    monkeypatch.setenv("UV_INDEX", "other=https://pkgs.example/simple")
+    monkeypatch.setenv("UV_INDEX_OTHER_USERNAME", "dave")
+    monkeypatch.setenv("UV_INDEX_OTHER_PASSWORD", "hunter2")
+    make_envs(d)
+    res = rt(d, "env_download", store=STORE, features=["echo"])
+    ok(res)
+    pip = uv.last("pip download")
+    assert pip.env["PIP_EXTRA_INDEX_URL"] == "https://dave:hunter2@pkgs.example/simple"
+    assert not any("hunter2" in word for call in uv.calls for word in call.argv)
+    assert "hunter2" in pip.hide
+    assert "hunter2" not in repr(res.to_dict()) + "".join(runs.seen)
+
+
 def hostile_user_config(tmp_path: Path, monkeypatch) -> Path:
     """A uv.toml and a pip.conf where uv and pip look for the user's own (Windows:
     %APPDATA%; elsewhere: ~/.config and XDG_CONFIG_HOME), each pointed at a temp folder,

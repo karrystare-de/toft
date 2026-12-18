@@ -368,7 +368,11 @@ pip a download runs gets `PIP_CONFIG_FILE` set to the null device. So a `uv.toml
 variables (`UV_INDEX_URL`, `UV_EXTRA_INDEX_URL`, `UV_INDEX`, `UV_DEFAULT_INDEX`) reach only
 the steps that may go online; their values and the proxy's (`HTTPS_PROXY`, `HTTP_PROXY`,
 `ALL_PROXY`), the URL of a `name=URL` index included, are hidden from uv's output, every
-error, report and run history.
+error, report and run history. The pip a download runs searches the same indexes: the
+default one as `PIP_INDEX_URL`, `UV_INDEX`'s and `UV_EXTRA_INDEX_URL`'s as
+`PIP_EXTRA_INDEX_URL`, a named index with the login uv reads for it
+(`UV_INDEX_<NAME>_USERNAME` and `_PASSWORD`) in its URL. These go in pip's variables only,
+never in an argument, and are hidden the same way.
 
 `env_spawn` starts the runtime's Python with the same clean variables, `TEMP`, `TMP` and
 `TMPDIR` set to the call's temp scope (also its working folder), and nothing in that folder
