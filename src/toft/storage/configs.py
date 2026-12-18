@@ -80,12 +80,11 @@ class StorageConfig(ModuleConfig):
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        for name, rule in (
-            ("trash_days", "0 or more (0 lets gc empty everything), e.g. 7"),
-            ("max_copy_bytes", "1 or more, e.g. 10737418240"),
-            ("copy_warn_bytes", "0 or more (0 asks before every copy), e.g. 1073741824"),
+        for name, lowest, rule in (
+            ("trash_days", 0, "0 or more (0 lets gc empty everything), e.g. 7"),
+            ("max_copy_bytes", 1, "1 or more, e.g. 10737418240"),
+            ("copy_warn_bytes", 0, "0 or more (0 asks before every copy), e.g. 1073741824"),
         ):
-            lowest = 1 if name == "max_copy_bytes" else 0
             if getattr(self, name) < lowest:
                 raise _invalid(f"`{name}` is out of range", f"Set `{name}` to {rule}.")
 

@@ -256,6 +256,22 @@ def test_an_optional_literal_has_its_choices_in_describe():
     assert info["mixed"].choices is None
 
 
+def test_a_field_says_which_flags_it_replaced():
+    """`was` maps a flag the operation once took (or people expect) to what to type now; the
+    CLI names it when that flag is given."""
+
+    @dataclass(frozen=True, kw_only=True)
+    class Renamed(Params):
+        if_exists: Literal["fail", "overwrite"] = field(
+            default="fail", metadata={"was": {"--overwrite": "--if-exists overwrite"}}
+        )
+        other: int = 0
+
+    info = {f.name: f for f in describe(Renamed)}
+    assert info["if_exists"].was == (("--overwrite", "--if-exists overwrite"),)
+    assert info["other"].was == ()
+
+
 @dataclass(frozen=True, kw_only=True)
 class Options(Config):
     delimiter: str = ","

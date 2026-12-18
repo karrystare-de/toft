@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from toft.contracts import Issue, Status
-from toft.core.classification import Classification
+from toft.core.classification import DEFAULT_LEVEL, Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.paths import held_open
@@ -44,7 +44,6 @@ from toft.storage.scopes import (
     busy_error,
     file_not_found,
     find_scope,
-    named_folder,
     refuse_temp,
     scoped,
     temp_managed,
@@ -55,17 +54,19 @@ from toft.storage.writing import (
     IF_EXISTS_FIELD,
     NAME_HINT,
     IfExists,
+    Target,
+    above,
     check_names,
     exists_error,
     level_check,
-    make_folders,
-    missing_folders,
+    make_folders_for,
     moved_in,
     refuse_file_on_the_way,
-    refuse_writing,
+    refuse_scope_folder,
     sha256_of,
+    target_in,
     too_long,
-    undo_folders,
+    undo_folders_made,
     written,
 )
 
@@ -101,8 +102,9 @@ class CopyInParams(Params):
     if_exists: IfExists = field(
         default="fail",
         metadata={
+            **IF_EXISTS_FIELD,
             "help": IF_EXISTS_FIELD["help"].rstrip(".")
-            + "; a folder is merged with overwrite, and keeps its files with skip."
+            + "; a folder is merged with overwrite, and keeps its files with skip.",
         },
     )
     mode: Mode = field(
@@ -153,10 +155,10 @@ def source_of(cat: StorageCatalog | None, tenant: TenantContext, given: OutsideP
         row = find_scope(cat, in_scope[0])
         refuse_temp(row, "copying from")
         root: Guarded = scoped(tenant, row, in_scope[1], writable=False)
-        level = Classification(row.classification or Classification.INTERNAL)
+        level = Classification(row.classification or DEFAULT_LEVEL)
         name = root.name or row.name.rpartition("/")[2]
     else:
-        root, level, name = given, Classification.INTERNAL, given.name
+        root, level, name = given, DEFAULT_LEVEL, given.name
     try:
         found = os.stat(root.os_path_to_read())
     except (FileNotFoundError, NotADirectoryError):
@@ -206,18 +208,28 @@ def source_error(exc: OSError, label: str) -> HandlerError | None:
 
 @dataclass(frozen=True)
 class Entry:
-    """A file to copy: its path under the source (`/` between names; its own name for a file
-    source), the file through the source's guard, and its size when it was listed."""
+    """A file to copy: its path under the source's root (`/` between names), the file
+    through the source's guard, and its size when it was listed. A source is one of two
+    kinds: a folder, an entry per file under it; or a file, one entry at the root itself
+    (`rel` ""). So the entry's copy is `staged / rel` and its place `dest / rel`, either way."""
 
     rel: str
     path: Guarded
     size: int
 
 
+type Stamp = tuple[int, int] | None  # a file's size and change time; None once it is gone
+
+
 @dataclass
 class Listing:
+    """What a copy takes: its files; for a move every folder under the source too (it keeps
+    empty ones) and, once a move begins, each file's stamp, which its original must still
+    match before it goes; and the links a copy left out."""
+
     files: list[Entry] = field(default_factory=list)
-    folders: list[str] = field(default_factory=list)  # a move keeps empty ones
+    folders: list[str] = field(default_factory=list)
+    stamps: dict[str, Stamp] = field(default_factory=dict)
     skipped_links: list[str] = field(default_factory=list)
 
 
@@ -231,7 +243,7 @@ def listing(src: Source, rel: str, *, move: bool) -> Listing:
     out = Listing()
     if not src.folder:
         found = os.stat(src.root.os_path_to_read())
-        out.files.append(Entry(src.name, src.root, found.st_size))
+        out.files.append(Entry("", src.root, found.st_size))
         return out
     _walk(src, src.root, "", rel, out, move)
     return out
@@ -316,24 +328,6 @@ def _links_in(label: str) -> HandlerError:
 # -- the target ------------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class Dest:
-    """Where the copy goes: the scope's row and the path there."""
-
-    row: ScopeRow
-    path: ScopedPath
-    folder: Path  # the scope's folder
-
-    @property
-    def where(self) -> str:
-        return f"{self.row.name}:{self.path.relative}"
-
-    @property
-    def shown(self) -> str:
-        """Where the copy is, for people."""
-        return str(self.folder.joinpath(*self.path.relative.split("/")))
-
-
 def dest_of(
     cat: StorageCatalog | None,
     tenant: TenantContext,
@@ -341,56 +335,31 @@ def dest_of(
     rel: str,
     who: Requester,
     session: str,
-) -> Dest:
+) -> Target:
     """The gate: a temp scope takes a copy from the module it was made for, in its session
-    (`planner.stage`); any other scope as `write_file` takes a write."""
+    (`planner.stage`); any other scope as `write_file` takes a write (`target_in`)."""
     row = find_scope(cat, validate_scope_name(scope), who.reserved)
-    try:
-        if row.kind == "temp":
-            held = cat.temp(row.name) if cat is not None else None
-            if held is None or who.caller is None:
-                raise temp_managed(row.name, "copying into")
-            temp.check_use(held, who.caller, session)
-            path, folder = temp.scoped(tenant, held, rel, writable=True)
-        else:
-            refuse_writing(row, who, "copying")
-            path = scoped(tenant, row, rel, writable=True)
-            folder = named_folder(tenant.files_root, row.name)
-    except OSError as exc:
-        raise too_long(exc, rel) or exc from exc
-    if not path.relative:
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "INVALID_PARAMS",
-            "the path is the scope's own folder",
-            "Pass --path with a name inside the scope, e.g. inputs/data.",
-        )
-    return Dest(row, path, folder)
+    if row.kind != "temp":
+        where = target_in(tenant, row, rel, who, "copying")
+    else:
+        held = cat.temp(row.name) if cat is not None else None
+        if held is None or who.caller is None:
+            raise temp_managed(row.name, "copying into")
+        temp.check_use(held, who.caller, session)
+        try:
+            where = Target(row, *temp.scoped(tenant, held, rel, writable=True))
+        except OSError as exc:
+            raise too_long(exc, rel) or exc from exc
+    refuse_scope_folder(where, "--path inputs/data")
+    return where
 
 
-def _itself(path: ScopedPath) -> Path:
-    """`path` as itself, a link not followed: its folder's real path and its name. The folder
-    is checked as every use of a scoped path is (PATH_OUTSIDE_SCOPE)."""
-    return Path(path.parent.os_path_to_read(), path.name)
-
-
-def there(path: ScopedPath) -> bool:
-    """Whether anything is at `path`, a link that leads nowhere included."""
-    return os.path.lexists(_itself(path))
-
-
-def is_link(path: ScopedPath) -> bool:
-    """Whether `path` itself is a link or a junction."""
-    found = os.lstat(_itself(path))
-    return stat.S_ISLNK(found.st_mode) or bool(getattr(found, "st_reparse_tag", 0))
-
-
-def check_existing(dest: Dest, src: Source, if_exists: IfExists) -> None:
+def check_existing(dest: Target, src: Source, if_exists: IfExists) -> None:
     """Refuse what is at `dest` unless `if_exists` says what to do with it (`overwrite`
     replaces a file and merges a folder, `skip` keeps what is there); a link, or a file where
     a folder goes (or the other way), is always refused."""
     path = dest.path
-    other_kind = is_link(path) or path.is_dir() != src.folder
+    other_kind = path.is_link() or path.is_dir() != src.folder
     if if_exists != "fail" and not other_kind:
         return
     raise exists_error(path, OTHER_KIND if other_kind else None)
@@ -408,10 +377,10 @@ def check_merge(dest: ScopedPath, files: list[Entry]) -> None:
                 continue
             seen.add(up)
             folder = dest / up
-            if there(folder) and (is_link(folder) or not folder.is_dir()):
+            if folder.lexists() and (folder.is_link() or not folder.is_dir()):
                 raise _in_the_way(up, dest, "a file or a link", "a folder")
         target = dest / entry.rel
-        if there(target) and (is_link(target) or target.is_dir()):
+        if target.lexists() and (target.is_link() or target.is_dir()):
             raise _in_the_way(entry.rel, dest, "a folder or a link", "a file")
 
 
@@ -491,9 +460,9 @@ class Copier:
     for a move it hashes what it reads, so the copy can be checked against it."""
 
     def __init__(
-        self, label: str, max_bytes: int, *, hashing: bool, progress: Progress | None
+        self, src: Source, max_bytes: int, *, hashing: bool, progress: Progress | None
     ) -> None:
-        self.label, self.max_bytes, self.left = label, max_bytes, max_bytes
+        self.src, self.max_bytes, self.left = src, max_bytes, max_bytes
         self.digests: dict[str, str] = {}
         self.hashing, self.progress = hashing, progress
 
@@ -502,26 +471,25 @@ class Copier:
         return self.max_bytes - self.left
 
     @contextlib.contextmanager
-    def reading(self, entry: Entry, folder: bool) -> Iterator[None]:
+    def reading(self, entry: Entry) -> Iterator[None]:
         try:
             yield
         except OSError as exc:
-            named = _named(self.label, entry.rel if folder else "")
-            raise source_error(exc, named) or exc from exc
+            raise source_error(exc, _named(self.src.label, entry.rel)) or exc from exc
 
-    def __call__(self, entry: Entry, staged: ScopedPath, *, folder: bool) -> None:
+    def __call__(self, entry: Entry, staged: ScopedPath) -> None:
         digest = hashlib.sha256() if self.hashing else None
-        with self.reading(entry, folder):
+        with self.reading(entry):
             source = entry.path.open("rb")
         with source, staged.open("wb") as out:
             while True:
-                with self.reading(entry, folder):
+                with self.reading(entry):
                     chunk = source.read(CHUNK)
                 if not chunk:
                     break
                 self.left -= len(chunk)
                 if self.left < 0:
-                    raise too_large(self.label, None, self.max_bytes, folder=folder)
+                    raise too_large(self.src.label, None, self.max_bytes, folder=self.src.folder)
                 if digest is not None:
                     digest.update(chunk)
                 out.write(chunk)
@@ -549,24 +517,16 @@ def staging(context: HandlerContext, label: str) -> Iterator[ScopedPath]:
             context.dispatch("storage.temp_discard", scope=made.report["scope"], check=False)
 
 
-def stage(
-    work: ScopedPath, src: Source, files: list[Entry], folders: list[str], copier: Copier
-) -> ScopedPath:
-    """Copy every file (and make every folder in `folders`: a move keeps empty ones) under
-    `work`, then check it holds exactly what was copied. The staged copy: a file, or a
-    folder."""
+def stage(work: ScopedPath, taken: Listing, copier: Copier) -> ScopedPath:
+    """Copy every file (and make every folder: a move keeps empty ones) under `work`, then
+    test that it holds exactly what was copied. The staged copy: a file, or a folder."""
     staged = work / "s"
-    if not src.folder:
-        copier(files[0], staged, folder=False)
-    else:
-        staged.mkdir()
-        for name in folders:
-            (staged / name).mkdir(parents=True, exist_ok=True)
-        for entry in files:
-            (staged / entry.rel).parent.mkdir(parents=True, exist_ok=True)
-            copier(entry, staged / entry.rel, folder=True)
-    held = sum(os.stat((staged / e.rel if src.folder else staged).os_path_to_read()).st_size
-               for e in files)  # fmt: skip
+    for name in taken.folders:
+        (staged / name).mkdir(parents=True, exist_ok=True)
+    for entry in taken.files:
+        (staged / entry.rel).parent.mkdir(parents=True, exist_ok=True)
+        copier(entry, staged / entry.rel)
+    held = sum(os.stat((staged / e.rel).os_path_to_read()).st_size for e in taken.files)
     if held != copier.copied:
         raise HandlerError(
             ErrorCategory.RESOURCE,
@@ -590,13 +550,13 @@ def merge(
     try:
         for entry in files:
             target = dest / entry.rel
-            if skip and there(target):  # come since the copy was planned
+            if skip and target.lexists():  # come since the copy was planned
                 late.append(entry)
                 continue
             check_merge(dest, [entry])  # checked before the copy, and again: it may change
-            made.append(make_folders(missing_folders(target)))
+            made.append(make_folders_for(target))
             saved = None
-            if there(target):
+            if target.lexists():
                 saved = backup / entry.rel
                 saved.parent.mkdir(parents=True, exist_ok=True)
                 _replace(saved, target)
@@ -605,7 +565,7 @@ def merge(
     except BaseException:
         _put_back(done, backup, dest)
         for folders in reversed(made):
-            undo_folders(folders)
+            undo_folders_made(folders)
         raise
     return late
 
@@ -665,9 +625,7 @@ def check_move(src: Source, dest_row: ScopeRow, if_exists: IfExists) -> None:
             "Move into a folder, project or lake scope instead; a temp scope is discarded "
             "with its call.",
         )
-    given = Path(os.path.abspath(os.path.expanduser(src.label)))
-    found = os.lstat(given)
-    if stat.S_ISLNK(found.st_mode) or getattr(found, "st_reparse_tag", 0):
+    if src.root.is_link():
         raise _links_in(src.label)
     if src.folder and if_exists != "fail":
         raise HandlerError(
@@ -687,11 +645,11 @@ def renamed(src: Source, dest: ScopedPath) -> bool:
     """Move the source to `dest` by a rename: True when done, False across disks (EXDEV),
     where only a copy moves it. A file another program holds open is RESOURCE_BUSY, a rename
     refused MOVE_NOT_PERMITTED: no copy falls back, as the delete would fail too."""
-    made = make_folders(missing_folders(dest))
+    made = make_folders_for(dest)
     try:
         rename(src.root, dest)
     except OSError as exc:
-        undo_folders(made)
+        undo_folders_made(made)
         if exc.errno == errno.EXDEV:
             return False
         if held_open(exc):
@@ -717,9 +675,7 @@ def renamed(src: Source, dest: ScopedPath) -> bool:
 def same_disk(src: Source, dest: ScopedPath) -> bool:
     """Whether a rename can take the source to `dest`: `dest`'s nearest existing folder
     decides, as `dest` may not exist yet."""
-    here = dest.parent
-    while here.relative and not here.exists():
-        here = here.parent
+    here, _ = above(dest)
     return os.stat(src.root.os_path_to_read()).st_dev == os.stat(here.os_path_to_read()).st_dev
 
 
@@ -745,9 +701,6 @@ def write_bits_cleared(dest: ScopedPath, where: str) -> tuple[Issue, ...]:
             ),
         )
     return ()
-
-
-type Stamp = tuple[int, int] | None
 
 
 def stamp(path: Guarded) -> Stamp:
@@ -792,41 +745,37 @@ def delete_original(path: Guarded) -> None:
     path.unlink()
 
 
-def delete_moved(
-    src: Source, files: list[Entry], folders: list[str], stamps: dict[str, Stamp], where: str
-) -> tuple[Issue | None, str | None]:
-    """Delete a moved original once its checked copy is in place: each file still as it was
+def delete_moved(src: Source, taken: Listing, where: str) -> tuple[Issue | None, str | None]:
+    """Delete a moved original once its verified copy is in place: each file still as it was
     when the copy began (looked at again just before it goes), then the emptied folders. What
     changed, or can't go, stays as it is: ORIGINAL_KEPT, and where it is (home as `~`)."""
+    files = taken.files
     left, kept_changed = 0, []
     for entry in files:
-        if stamp(entry.path) != stamps[entry.rel]:  # written to after its copy was checked
-            kept_changed.append(entry.rel)
+        if stamp(entry.path) != taken.stamps[entry.rel]:  # written to after its copy was tested
+            kept_changed.append(entry.rel or "it")
             continue
         try:
             delete_original(entry.path)
         except (OSError, HandlerError):
             left += 1
-    if src.folder:
-        for name in sorted(folders, key=lambda f: f.count("/"), reverse=True):
-            with contextlib.suppress(OSError, HandlerError):
-                (src.root / name).rmdir()
+    for name in sorted(taken.folders, key=lambda f: f.count("/"), reverse=True):
         with contextlib.suppress(OSError, HandlerError):
-            _remove_root(src)
-    if not os.path.lexists(_given(src)):
+            (src.root / name).rmdir()
+    if src.folder:  # the moved folder itself, once it is empty
+        with contextlib.suppress(OSError, HandlerError):
+            src.root.rmdir()
+    if not src.root.lexists():
         return None, None
-    shown = _shown(_given(src))
+    shown = _shown(src.root.os_path_itself())
     if kept_changed:
         named = ", ".join(kept_changed[:3]) + (
             f" and {len(kept_changed) - 3} more" if kept_changed[3:] else ""
         )
-        message = (
-            f"{src.label} is copied in, but {named if src.folder else 'it'} changed after "
-            + (
-                "it was copied, so it stays"
-                if len(kept_changed) == 1
-                else "they were copied, so they stay"
-            )
+        message = f"{src.label} is copied in, but {named} changed after " + (
+            "it was copied, so it stays"
+            if len(kept_changed) == 1
+            else "they were copied, so they stay"
         )
         if left:
             message += f"; {left} other file(s) could not be deleted (in use, or read-only)"
@@ -849,18 +798,6 @@ def delete_moved(
             "delete the original yourself once it is free."
         )
     return Issue("ORIGINAL_KEPT", message, hint, ErrorCategory.CONFLICT), shown
-
-
-def _given(src: Source) -> Path:
-    return Path(os.path.abspath(os.path.expanduser(src.label)))
-
-
-def _remove_root(src: Source) -> None:
-    """Remove the moved folder itself once it is empty, through its parent's checks: an
-    OutsidePath never reaches above what was given, so it is removed by its own path."""
-    real = src.root.os_path_to_write()
-    if not os.listdir(real):
-        os.rmdir(real)
 
 
 def _shown(path: Path) -> str:
@@ -908,91 +845,78 @@ class CopyIn(StorageHandler):
         return Outcome(report=copied.report, warnings=copied.warnings)
 
     def copy_in(self, p: CopyInParams, request: Request) -> Copied:
+        """Every test first (a dry run stops after them), then the copy, or the move."""
         config: StorageConfig = self.context.config  # type: ignore[assignment]
-        who = self.requester(request)
         move = p.mode == "move"
+        src, dest, found = self.gate(p, request)
+        override = level_check(dest.row, src.level, p.allow_classification)
+        taken, kept = what_goes(src, dest, found, p.if_exists, move=move)
+        total = sum(e.size for e in taken.files)
+        report = planned(src, dest, taken, total, p.mode)
+        if kept:
+            report["skipped"] = [in_scope(dest, e) for e in kept]
+        if found.skipped_links:
+            report["skipped_links"] = found.skipped_links
+        if override:
+            report["classification_override"] = override
+        renames = move and bool(taken.files) and same_disk(src, dest.path)
+        copies = bool(taken.files) and not renames
+        if copies:
+            refuse_too_large(src, total, config)
+        if p.dry_run:
+            would = copies and asks(total, config, p.confirm)
+            return Copied({**report, "dry_run": True, "would_prompt": would})
+        report["dry_run"] = False
+        if not taken.files:
+            return Copied(report)  # every file is there already, and stays
+        if renames and renamed(src, dest.path):
+            return Copied(report, warnings=write_bits_cleared(dest.path, dest.where))
+        refuse_too_large(src, total, config)  # a move across disks copies after all
+        if asks(total, config, p.confirm):
+            ask_first(question(src, dest, total, move), child=request.caller is not None)
+        return self.copied(src, dest, taken, p, report)
+
+    def gate(self, p: CopyInParams, request: Request) -> tuple[Source, Target, Listing]:
+        """The source, what it holds and where it goes, each tested: the names, a move's
+        rules, who may write there."""
+        who = self.requester(request)
         with read_catalog(self.tenant) as cat:
             src = source_of(cat, self.tenant, p.source)
             rel = p.path if p.path is not None else src.name
             check_names(rel)
             row = find_scope(cat, validate_scope_name(p.scope), who.reserved)
-            if move:
+            if p.mode == "move":
                 check_move(src, row, p.if_exists)
-            found = listing(src, rel, move=move)
+            found = listing(src, rel, move=p.mode == "move")
             session = self.context.dispatcher.session_id
             dest = dest_of(cat, self.tenant, p.scope, rel, who, session)
-        override = level_check(dest.row, src.level, p.allow_classification)
-        refuse_file_on_the_way(dest.path)
-        exists = there(dest.path)
-        if exists:
-            check_existing(dest, src, p.if_exists)
-        files, kept = found.files, []
-        if exists and p.if_exists == "skip":
-            if src.folder:
-                kept = [e for e in files if there(dest.path / e.rel)]
-                files = [e for e in files if e not in kept]
-            else:
-                kept, files = files, []
-        if exists and src.folder:
-            check_merge(dest.path, files)
-        total = sum(e.size for e in files)
-        report: dict[str, Any] = {
-            "scope": dest.row.name,
-            "path": dest.path.relative,
-            "to": dest.shown,
-            "files": len(files),
-            "bytes": total,
-            "size": human_size(total),
-            "classification": str(src.level),
-            "mode": p.mode,
-        }
-        if kept:
-            report["skipped"] = [self.rel_of(dest, e, src) for e in kept]
-        if found.skipped_links:
-            report["skipped_links"] = found.skipped_links
-        if override:
-            report["classification_override"] = override
-        renames = move and bool(files) and same_disk(src, dest.path)
-        copies = bool(files) and not renames
-        if copies and total > config.max_copy_bytes:
-            raise too_large(src.label, total, config.max_copy_bytes, folder=src.folder)
-        if p.dry_run:
-            would = copies and asks(total, config, p.confirm)
-            return Copied({**report, "dry_run": True, "would_prompt": would})
-        report["dry_run"] = False
-        if not files:
-            return Copied(report)  # every file is there already, and stays
-        if renames and renamed(src, dest.path):
-            return Copied(report, warnings=write_bits_cleared(dest.path, dest.where))
-        if total > config.max_copy_bytes:  # a move across disks copies after all
-            raise too_large(src.label, total, config.max_copy_bytes, folder=src.folder)
-        if asks(total, config, p.confirm):
-            verb = "Move" if move else "Copy"
-            question = f"{verb} {human_size(total)} from {src.label} into {dest.where}"
-            if dest.row.kind == "temp":  # planner.stage's copy, for a run to read
-                question = (
-                    f"Copy {src.label} ({human_size(total)}) into this call's temp scope, "
-                    "to read it"
-                )
-            ask_first(question, child=request.caller is not None)
+        return src, dest, found
+
+    def copied(
+        self, src: Source, dest: Target, taken: Listing, p: CopyInParams, report: dict[str, Any]
+    ) -> Copied:
+        """Copy (a move: copy, then delete the original), with progress past an eighth of the
+        warning size; the report says what went."""
+        config: StorageConfig = self.context.config  # type: ignore[assignment]
+        move = p.mode == "move"
+        total = report["bytes"]
         progress = Progress(total) if total > config.copy_warn_bytes / 8 else None
-        copier = Copier(src.label, config.max_copy_bytes, hashing=move, progress=progress)
-        stamps = {e.rel: stamp(e.path) for e in files} if move else {}
-        late = self.copy(src, dest, files, found.folders if move else [], p, copier, stamps)
+        copier = Copier(src, config.max_copy_bytes, hashing=move, progress=progress)
+        if move:
+            taken.stamps = {e.rel: stamp(e.path) for e in taken.files}
+        late = self.copy(src, dest, taken, p.if_exists, copier, move=move)
         if progress is not None:
             progress.finish()
         report["bytes"] = copier.copied - sum(e.size for e in late)
         report["size"] = human_size(report["bytes"])
         if late:
             report["files"] -= len(late)
-            report["skipped"] = report.get("skipped", []) + [
-                self.rel_of(dest, e, src) for e in late
-            ]
+            report["skipped"] = report.get("skipped", []) + [in_scope(dest, e) for e in late]
         if not move:
             return Copied(report)
         if not src.folder:
-            report["sha256"] = copier.digests[files[0].rel]
-        kept_issue, shown = delete_moved(src, files, found.folders, stamps, dest.where)
+            report["sha256"] = copier.digests[""]
+        kept_issue, shown = delete_moved(src, taken, dest.where)
         if shown is not None:
             report["original_kept"] = shown
         return Copied(report, kept_issue)
@@ -1000,48 +924,99 @@ class CopyIn(StorageHandler):
     def copy(
         self,
         src: Source,
-        dest: Dest,
-        files: list[Entry],
-        folders: list[str],
-        p: CopyInParams,
+        dest: Target,
+        taken: Listing,
+        if_exists: IfExists,
         copier: Copier,
-        stamps: dict[str, Stamp],
+        *,
+        move: bool,
     ) -> list[Entry]:
-        """Stage, check (a move: each copy's SHA-256, each original as it was, the folder
+        """Stage, test (a move: each copy's SHA-256, each original as it was, the folder
         listed again), then put in place; the files `skip` found there only at the merge."""
         with staging(self.context, src.label) as work:
-            staged = stage(work, src, files, folders, copier)
-            if p.mode == "move":
-                for entry in files:
-                    copy = staged / entry.rel if src.folder else staged
-                    label = _named(src.label, entry.rel if src.folder else "")
-                    check_copy(copy, copier.digests[entry.rel], entry, stamps[entry.rel], label)
-                if src.folder:
-                    again = listing(src, dest.path.relative, move=True)
-                    if [e.rel for e in again.files] != [e.rel for e in files] or (
-                        again.folders != folders
-                    ):
-                        raise changed(src.label, folder=True)
-            if not there(dest.path):
+            staged = stage(work, taken, copier)
+            if move:
+                verify(src, dest, taken, staged, copier)
+            if not dest.path.lexists():
                 try:
                     written(dest.path, moved_in(staged))
                     return []
                 except (OSError, HandlerError):
-                    if not there(dest.path):  # not one come meanwhile: a real failure
+                    if not dest.path.lexists():  # not one come meanwhile: a real failure
                         raise
             if not src.folder:
-                if p.if_exists == "skip":
-                    return files  # it came meanwhile, and stays
-                check_existing(dest, src, p.if_exists)
+                if if_exists == "skip":
+                    return taken.files  # it came meanwhile, and stays
+                check_existing(dest, src, if_exists)
                 written(dest.path, moved_in(staged))
                 return []
-            check_existing(dest, src, p.if_exists)  # a folder come meanwhile
-            return merge(staged, work / "b", dest.path, files, p.if_exists == "skip")
+            check_existing(dest, src, if_exists)  # a folder come meanwhile
+            return merge(staged, work / "b", dest.path, taken.files, if_exists == "skip")
 
-    @staticmethod
-    def rel_of(dest: Dest, entry: Entry, src: Source) -> str:
-        """A source file's path in the scope."""
-        return f"{dest.path.relative}/{entry.rel}" if src.folder else dest.path.relative
+
+def what_goes(
+    src: Source, dest: Target, found: Listing, if_exists: IfExists, *, move: bool
+) -> tuple[Listing, list[Entry]]:
+    """What the copy takes, and the files `skip` keeps as they are, once what is at the
+    target is tested: NOT_A_FOLDER, FILE_EXISTS, or a merge that would put a file where a
+    folder is. A copy makes no folder of its own; a move keeps empty ones."""
+    refuse_file_on_the_way(dest.path)
+    files, kept = found.files, []
+    if dest.path.lexists():
+        check_existing(dest, src, if_exists)
+        if if_exists == "skip":
+            kept = [e for e in files if (dest.path / e.rel).lexists()]
+            files = [e for e in files if e not in kept]
+        if src.folder:
+            check_merge(dest.path, files)
+    return Listing(files, found.folders if move else []), kept
+
+
+def planned(src: Source, dest: Target, taken: Listing, total: int, mode: Mode) -> dict[str, Any]:
+    """The report of what the copy takes, before it runs."""
+    return {
+        "scope": dest.row.name,
+        "path": dest.rel,
+        "to": dest.shown,
+        "files": len(taken.files),
+        "bytes": total,
+        "size": human_size(total),
+        "classification": str(src.level),
+        "mode": mode,
+    }
+
+
+def refuse_too_large(src: Source, total: int, config: StorageConfig) -> None:
+    if total > config.max_copy_bytes:
+        raise too_large(src.label, total, config.max_copy_bytes, folder=src.folder)
+
+
+def question(src: Source, dest: Target, total: int, move: bool) -> str:
+    """What a terminal is asked before a large copy."""
+    if dest.row.kind == "temp":  # planner.stage's copy, for a run to read
+        return f"Copy {src.label} ({human_size(total)}) into this call's temp scope, to read it"
+    verb = "Move" if move else "Copy"
+    return f"{verb} {human_size(total)} from {src.label} into {dest.where}"
+
+
+def verify(src: Source, dest: Target, taken: Listing, staged: ScopedPath, copier: Copier) -> None:
+    """Before a moved original goes: each staged copy holds what was read (SHA-256), each
+    original is as it was, and a folder lists as it did (SOURCE_CHANGED otherwise)."""
+    for entry in taken.files:
+        label = _named(src.label, entry.rel)
+        check_copy(staged / entry.rel, copier.digests[entry.rel], entry, taken.stamps[entry.rel],
+                   label)  # fmt: skip
+    if src.folder:
+        again = listing(src, dest.rel, move=True)
+        if [e.rel for e in again.files] != [e.rel for e in taken.files] or (
+            again.folders != taken.folders
+        ):
+            raise changed(src.label, folder=True)
+
+
+def in_scope(dest: Target, entry: Entry) -> str:
+    """A source file's path in the scope."""
+    return (dest.path / entry.rel).relative
 
 
 HANDLERS = (CopyIn,)

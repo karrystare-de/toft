@@ -539,6 +539,10 @@ makes or removes a file any other way.
   `unlink(read_only_too=True)` deletes a read-only file on Windows too, as it is
   (`FileDispositionInfoEx`, Windows 10 1809 and later on NTFS; elsewhere the refusal stands):
   the read-only mark is one for every name of a hard-linked file, so its other names keep it.
+  `is_link()` and `lexists()` look at the path itself, a link at its last name not followed,
+  through `os_path_itself()` (the real folder holding it, checked, and its name); `exists()`,
+  `is_file()` and `is_dir()` follow links. `replace_from(staged)` moves a file or folder storage
+  staged on the volume into place in one rename, through the held folder.
 
   A library that opens a path itself (pyarrow, `zipfile`, `sqlite3`) gets one of two forms of
   it, checked when asked for; hand it on at once:

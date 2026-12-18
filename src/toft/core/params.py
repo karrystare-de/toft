@@ -68,8 +68,10 @@ class Params:
     it out), confirm (a terminal asks for the value twice and compares, as for a passphrase
     whose typo can't be undone), params_of (the field holds the params of the operation
     another field names), outside (an `OutsidePath` field's `Outside`: a folder or a file,
-    written or only read) and rest (a positional list of the words an operation passes on to
-    a tool, kept as given: the CLI gives it every word after `--`, options too)."""
+    written or only read), rest (a positional list of the words an operation passes on to
+    a tool, kept as given: the CLI gives it every word after `--`, options too) and was (a
+    flag the field replaced, or that people expect, and what to type now:
+    `{"--overwrite": "--if-exists overwrite"}`, which the CLI names when it is given)."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -91,6 +93,9 @@ class FieldInfo:
     # a positional list of the words an operation passes on to a tool, kept as given: the
     # CLI gives it every word after `--`, options too (`toft storage test SCOPE -- -k name`)
     rest: bool = False
+    # flags the operation once took (or people expect) and what to type now, which the CLI
+    # names when one is given: (("--overwrite", "--if-exists overwrite"),)
+    was: tuple[tuple[str, str], ...] = ()
 
 
 def describe(cls: type[Params]) -> list[FieldInfo]:
@@ -119,6 +124,7 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
                 positional=bool(f.metadata.get("positional")),
                 params_of=f.metadata.get("params_of"),
                 rest=bool(f.metadata.get("rest")),
+                was=tuple(f.metadata.get("was", {}).items()),
             )
         )
     return out

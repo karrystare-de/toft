@@ -162,10 +162,9 @@ def test_a_copy_that_does_not_match_is_move_verify_failed(d, work, drop, across,
 def test_a_source_written_meanwhile_is_source_changed(d, work, drop, across, monkeypatch):
     real = copying.Copier.__call__
 
-    def then_write(self, entry, staged, *, folder):
-        real(self, entry, staged, folder=folder)
-        path = drop / entry.rel if folder else drop / "a.csv"
-        with open(path, "ab") as fh:
+    def then_write(self, entry, staged):
+        real(self, entry, staged)
+        with open(drop / "a.csv", "ab") as fh:  # a file source's one entry is at the root
             fh.write(b"more")
 
     monkeypatch.setattr(copying.Copier, "__call__", then_write)
@@ -203,8 +202,8 @@ def test_an_original_that_cannot_go_makes_the_call_partial(d, work, drop, across
 
 
 def test_a_source_that_cannot_be_read_is_named(d, work, drop, across, monkeypatch):
-    def unreadable(self, entry, staged, *, folder):
-        with self.reading(entry, folder):
+    def unreadable(self, entry, staged):
+        with self.reading(entry):
             raise PermissionError(13, "denied")
 
     monkeypatch.setattr(copying.Copier, "__call__", unreadable)

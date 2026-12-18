@@ -349,6 +349,18 @@ def test_a_temp_scope_takes_a_copy_from_its_module_only(d, outside):
 # -- the cap, the prompt, progress -------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    "given", [{"max_copy_bytes": 0}, {"copy_warn_bytes": -1}, {"trash_days": -1}]
+)
+def test_a_storage_config_below_its_lowest_is_invalid_config(given):
+    from toft.core.errors import HandlerError
+
+    with pytest.raises(HandlerError) as caught:
+        StorageConfig(**given)
+    assert caught.value.code == "INVALID_CONFIG" and next(iter(given)) in caught.value.message
+    StorageConfig(max_copy_bytes=1, copy_warn_bytes=0, trash_days=0)  # each lowest is taken
+
+
 def test_a_copy_past_the_cap_is_too_large_with_sizes_people_read(with_config, work, outside):
     d = with_config(max_copy_bytes=2048)
     big = outside / "big.bin"

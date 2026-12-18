@@ -546,8 +546,10 @@ class _Guarded:
 
     def os_path_itself(self) -> ReadOnlyPath:
         """This path as itself, a link at its last name not followed: the real folder
-        holding it, checked now, and its name. For `lstat` and `lexists`, which look at a link
-        rather than where it leads; never hand it to a call that opens or writes."""
+        holding it, checked now, and its name. The one form for what acts on the entry rather
+        than where a link at it leads: `lstat`, `lexists` (`is_link`, `lexists`), and storage
+        moving an entry it owns as it is (a trashed link back); never hand it to a call
+        that opens it."""
         folder, name = self._parent_real()
         return ReadOnlyPath(folder, name)
 

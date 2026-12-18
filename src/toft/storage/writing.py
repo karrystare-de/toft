@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 from typing import Any, Literal
 
-from toft.core.classification import Classification, check_classification
+from toft.core.classification import DEFAULT_LEVEL, Classification, check_classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import WINDOWS_NAME_RULE, name_problem
 from toft.core.params import Params
@@ -103,19 +103,26 @@ def refuse_writing(row: ScopeRow, who: Requester, action: str) -> None:
 
 @dataclass(frozen=True)
 class Target:
-    """Where a write goes: its scope's row, and the path to write there."""
+    """Where a write (or a copy) goes: its scope's row, the path to write there, and the
+    scope's folder (a temp scope's is in the temp folder), which people are shown."""
 
     row: ScopeRow
     path: ScopedPath
+    folder: Path
 
     @property
     def rel(self) -> str:
         return self.path.relative
 
-    def os_path(self, tenant: TenantContext) -> str:
-        """Where it is, for people (a report's `path`)."""
-        folder = named_folder(tenant.files_root, self.row.name)
-        return str(folder.joinpath(*self.rel.split("/")) if self.rel else folder)
+    @property
+    def where(self) -> str:
+        """`SCOPE:PATH`, as toft names it."""
+        return f"{self.row.name}:{self.rel}"
+
+    @property
+    def shown(self) -> str:
+        """Where it is on disk, for people (a report's `path` or `to`)."""
+        return str(self.folder.joinpath(*self.rel.split("/")) if self.rel else self.folder)
 
 
 def target(
@@ -127,36 +134,60 @@ def target(
     action: str,
 ) -> Target:
     """The gate of a write of `relative` into `scope`: the scope's row (SCOPE_NOT_FOUND; the
-    runtimes folder is no scope), who may write there (`refuse_writing`), and a `ScopedPath`
-    to write, which refuses a path that leaves the scope (PATH_OUTSIDE_SCOPE)."""
+    runtimes folder is no scope), then `target_in`."""
     row = find_scope(cat, validate_scope_name(scope), who.reserved)
+    return target_in(tenant, row, relative, who, action)
+
+
+def target_in(
+    tenant: TenantContext, row: ScopeRow, relative: str, who: Requester, action: str
+) -> Target:
+    """Who may write into scope `row` (`refuse_writing`), and a `ScopedPath` to write
+    `relative` there, which refuses a path that leaves the scope (PATH_OUTSIDE_SCOPE)."""
     refuse_writing(row, who, action)
     try:
         path = scoped(tenant, row, relative, writable=True)
     except OSError as exc:
         raise too_long(exc, relative) or exc from exc
-    return Target(row, path)
+    return Target(row, path, named_folder(tenant.files_root, row.name))
+
+
+def refuse_scope_folder(where: Target, example: str) -> None:
+    """INVALID_PARAMS when `where` is its scope's own folder: a write names a path in it."""
+    if not where.rel:
+        raise invalid_params(
+            "the path is the scope's own folder", f"Give a path inside the scope, e.g. {example}."
+        )
 
 
 def level_check(
     row: ScopeRow, value: Classification | str | None, allow: Classification | None
 ) -> dict[str, str] | None:
-    """The level of the data (`internal` when its producer gave none) against the scope's:
-    CLASSIFICATION_BLOCKED, or the override to record, or None."""
-    data = value or Classification.INTERNAL
+    """The level of the data (`DEFAULT_LEVEL` when its producer gave none) against the
+    scope's: CLASSIFICATION_BLOCKED, or the override to record, or None."""
+    data = value or DEFAULT_LEVEL
     return check_classification(data, row.classification, allow, scope=row.name)
 
 
 # -- what is there -------------------------------------------------------------------------
 
 
+def above(path: ScopedPath) -> tuple[ScopedPath, list[ScopedPath]]:
+    """The nearest part above `path` that exists (the scope's folder at most), and the
+    folders between it and `path` that don't, outermost first."""
+    missing: list[ScopedPath] = []
+    here = path.parent
+    while here.relative and not here.exists():
+        missing.insert(0, here)
+        here = here.parent
+    return here, missing
+
+
 def refuse_file_on_the_way(path: ScopedPath) -> None:
     """NOT_A_FOLDER when the nearest existing part above `path` is a file (`a.txt` for
     `a.txt/deeper/b.txt`): nothing can be made inside it. The message names the rest of the
     path from that file on."""
-    here = path.parent
-    while here.relative and not here.exists():
-        here = here.parent
+    here, _ = above(path)
     if not here.relative or here.is_dir():
         return
     inside = path.relative[len(here.relative) + 1 :]
@@ -222,27 +253,22 @@ def exists_error(path: ScopedPath, kind: str | None = None) -> HandlerError:
 # -- writing -------------------------------------------------------------------------------
 
 
-def missing_folders(path: ScopedPath) -> list[ScopedPath]:
-    """The folders above `path` that are not there yet, outermost first."""
-    missing: list[ScopedPath] = []
-    here = path.parent
-    while here.relative and not here.exists():
-        missing.insert(0, here)
-        here = here.parent
-    return missing
-
-
-def make_folders(folders: list[ScopedPath]) -> list[ScopedPath]:
-    """Make `folders` (outermost first), each checked as it is made; one that can't be made
-    leaves none of them behind (PATH_TOO_LONG for a path too long, RESOURCE_BUSY where
-    another program holds the folder)."""
+def make_folders_for(path: ScopedPath, *, itself: bool = False) -> list[ScopedPath]:
+    """Make the folders above `path` that are missing (and `path`, with `itself`), outermost
+    first, each checked as it is made; give back what was made, for `undo_folders_made`. One
+    that can't be made leaves none of them behind (PATH_TOO_LONG for a path too long,
+    RESOURCE_BUSY where another program holds the folder). Scopes' own folders, outside any
+    scope, are `scopes.make_folders`'."""
+    _, folders = above(path)
+    if itself:
+        folders.append(path)
     made: list[ScopedPath] = []
     try:
         for folder in folders:
             folder.mkdir()
             made.append(folder)
     except BaseException as exc:
-        undo_folders(made)
+        undo_folders_made(made)
         if isinstance(exc, OSError):
             what = folders[-1].relative
             if mapped := too_long(exc, what) or busy_error(exc, what):
@@ -251,8 +277,9 @@ def make_folders(folders: list[ScopedPath]) -> list[ScopedPath]:
     return made
 
 
-def undo_folders(made: list[ScopedPath]) -> None:
-    """Remove folders a write made, innermost first; one that gained content stays."""
+def undo_folders_made(made: list[ScopedPath]) -> None:
+    """Remove folders `make_folders_for` made, innermost first; one that gained content
+    stays."""
     for folder in reversed(made):
         try:
             folder.rmdir()
@@ -277,11 +304,11 @@ def too_long(exc: OSError, relative: str) -> HandlerError | None:
 def written(path: ScopedPath, write: Callable[[ScopedPath], None]) -> None:
     """Run `write(path)` once the folders above `path` are made; on failure they go again,
     and a path too long is PATH_TOO_LONG, a file another program holds RESOURCE_BUSY."""
-    made = make_folders(missing_folders(path))
+    made = make_folders_for(path)
     try:
         write(path)
     except BaseException as exc:
-        undo_folders(made)
+        undo_folders_made(made)
         if isinstance(exc, OSError):
             if long := too_long(exc, path.relative):
                 raise long from exc
@@ -334,7 +361,7 @@ def mkdir(target: Target) -> bool:
         )
     if path.is_dir():
         return False
-    make_folders([*missing_folders(path), path])
+    make_folders_for(path, itself=True)
     return True
 
 
@@ -376,7 +403,7 @@ def staged_file(
     if row is None or row.session_id != session:
         raise staged_error("`staged` is not a file inside a temp scope of this session")
     path, _ = temp.scoped(tenant, row, "/".join(parts[1:]), writable=True)
-    if not is_regular_file(Path(path.parent.os_path_to_read(), path.name)):
+    if not is_regular_file(path.os_path_itself()):
         if path.exists() and not path.is_file():
             raise staged_error("`staged` is not a regular file (a folder, or a link)")
         raise HandlerError(
@@ -391,7 +418,8 @@ def staged_file(
 # -- the operations ------------------------------------------------------------------------
 
 IF_EXISTS_FIELD = {
-    "help": "What to do with a file that is there: fail (the default), overwrite or skip."
+    "help": "What to do with a file that is there: fail (the default), overwrite or skip.",
+    "was": {"--overwrite": "--if-exists overwrite"},
 }
 
 
@@ -450,17 +478,11 @@ class WriteFile(StorageHandler):
                 session = self.context.dispatcher.session_id
                 staged = staged_file(cat, self.tenant, p.staged, session)
             where = target(cat, self.tenant, p.scope, p.path, self.requester(request), "writing")
-        if not where.rel:
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "INVALID_PARAMS",
-                "the path is the scope's own folder",
-                "Give a file name inside the scope, e.g. raw/data.csv.",
-            )
+        refuse_scope_folder(where, "raw/data.csv")
         override = level_check(where.row, p.classification, p.allow_classification)
         action = write_action(where.path, p.if_exists)
         report: dict[str, Any] = {
-            "path": where.os_path(self.tenant),
+            "path": where.shown,
             "scope": where.row.name,
             "rel_path": where.rel,
         }
@@ -480,7 +502,7 @@ class WriteFile(StorageHandler):
         data = request.value
         if p.staged is not None:
             if data is not None:
-                raise _invalid(
+                raise invalid_params(
                     "`staged` and a value were both given",
                     "Give one source: staged=PATH, or the bytes as the value.",
                 )
@@ -488,9 +510,9 @@ class WriteFile(StorageHandler):
         if data is None and p.dry_run:
             return None
         if isinstance(data, str):
-            raise _invalid("the value is text, not bytes", "Pass value=text.encode('utf-8').")
+            raise invalid_params("the value is text, not bytes", "Pass value=text.encode('utf-8').")
         if not isinstance(data, bytes | bytearray | memoryview):
-            raise _invalid(
+            raise invalid_params(
                 "write_file needs bytes",
                 "Pass value=b'...' from Python; from the command line, copy a file in with: "
                 "toft storage copy-in SCOPE SOURCE --path PATH",
@@ -519,18 +541,14 @@ class Mkdir(StorageHandler):
         check_names(p.path)
         with read_catalog(self.tenant) as cat:
             where = target(cat, self.tenant, p.scope, p.path, self.requester(request), "writing")
-        if not where.rel:
-            raise _invalid(
-                "the path is the scope's own folder",
-                "Give a folder inside the scope, e.g. raw/2026.",
-            )
+        refuse_scope_folder(where, "raw/2026")
         made = mkdir(where)
-        report = {"scope": where.row.name, "rel_path": where.rel,
-                  "path": where.os_path(self.tenant), "created": made}  # fmt: skip
+        report = {"scope": where.row.name, "rel_path": where.rel, "path": where.shown,
+                  "created": made}  # fmt: skip
         return Outcome(report=report)
 
 
-def _invalid(message: str, hint: str) -> HandlerError:
+def invalid_params(message: str, hint: str) -> HandlerError:
     return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", message, hint)
 
 

@@ -81,12 +81,16 @@ def window(p: SearchParams) -> Window:
     now = datetime.now(UTC)
     low = (now - parse_age(p.newer_than, "newer_than")).timestamp() if p.newer_than else None
     high = (now - parse_age(p.older_than, "older_than")).timestamp() if p.older_than else None
-    for value, key in ((p.limit, "limit"), (p.min_bytes, "min_bytes"), (p.max_bytes, "max_bytes")):
-        if value is not None and value < (1 if key == "limit" else 0):
+    for key, value, lowest in (
+        ("limit", p.limit, 1),
+        ("min_bytes", p.min_bytes, 0),
+        ("max_bytes", p.max_bytes, 0),
+    ):
+        if value is not None and value < lowest:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
                 "INVALID_PARAMS",
-                f"`{key}` must be {'1' if key == 'limit' else '0'} or more",
+                f"`{key}` must be {lowest} or more",
                 "e.g. --limit 200, --min-bytes 1024",
             )
     return Window(
