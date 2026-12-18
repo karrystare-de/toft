@@ -169,8 +169,42 @@ runtimes install from. Both are **sealed** scopes, owned by the `runtimes` modul
 
 `toft storage trash SCOPE [PATH]` moves a scope, or a file or folder in it, to the tenant's
 `temp/trash/<id>/data`, with a row (id, scope, path, kind, deleted_at) and `origin.json`
-beside it, and reports its trash id. A whole scope takes its row with it. `--dry-run` lists what would go and its bytes, and moves
-nothing. A link in the scope goes as the link, never what it leads to.
+beside it, and reports its trash id and the command that brings it back. A whole scope takes
+its row with it. `--dry-run` lists what would go and its bytes, and moves nothing. A link in
+the scope goes as the link, never what it leads to.
+
+```sh
+toft storage trash work/q3 raw/a.csv   # reports trash_id and "restore": "toft storage restore <id>"
+toft storage restore 01J9ZK3M7TQ8V5R2X4N6B1C0DE
+toft storage restore 01J9ZK3M7TQ8V5R2X4N6B1C0DE --as a-old.csv
+toft storage gc --dry-run              # what is older than 7 days, with sizes
+toft storage gc --older-than 0s        # empty all of it
+```
+
+`restore TRASH_ID` puts the item back where it was: a whole scope with its row, id,
+classification and purpose (its artifact is made active again), a file or folder into its
+scope, making the folders above it. A place that is taken again (a scope, a file, a folder
+or a link at that name) is `RESTORE_CONFLICT`, whose hint has a free name to give as
+`--as NAME`, which keeps the item in its group or folder and changes only its last name.
+An id the trash does not hold is `TRASH_NOT_FOUND`, with the closest id. A path whose scope
+went is `SCOPE_NOT_FOUND`, and a lake's table whose lake went is `LAKE_NOT_FOUND`; both say to
+restore the scope first. A lake comes back with its alias, or a free one (`sales-2`, and a
+`note` says so) when another lake took it meanwhile.
+
+A restore takes the gates a write there takes: a module's scope, or a path in it, comes back
+for its module alone (`SCOPE_OWNED`); a lake's table for the dataset module alone
+(`LAKE_READ_ONLY`); a whole runtime or the store for the runtimes module alone, at its own
+shape (`runtimes/NAME`, `runtimes/store`), and a path in one never (`RUNTIME_MANAGED`). A
+scope restored under a new name takes the placement rules `create` takes (no scope goes into
+`runtimes/`: `SCOPE_RESERVED`). The move out of the trash is one rename, through a scoped
+path: a link out of the scope is `PATH_OUTSIDE_SCOPE`.
+
+`gc` empties what went to the trash `StorageConfig.trash_days` (7) days ago or before, or
+`--older-than AGE` (`12h`, `30m`, `0s`); `--dry-run` lists each item with its size and age,
+and the total. It deletes through the guarded delete (`tree.py`), never following a link. An
+item is first renamed `<id>.deleting`, so one that can't be removed all at once (a file
+another program holds open) is never restored half: it stays with a `TRASH_NOT_EMPTIED`
+warning, and the next gc finishes it.
 
 The move is one rename, so it all goes or nothing does: a file another program holds open on
 Windows (Excel, an editor) is `RESOURCE_BUSY`, and everything stays where it was. A module's
@@ -278,7 +312,7 @@ temp` and `toft storage show ID` (its module, session and discard) work, and `ma
 The code, by concern: `temp.py` makes, hands out and discards a temp scope; `temp_folders.py`
 names what is in `temp/` and checks each path; `temp_locks.py` holds the session locks;
 `temp_sweep.py` sweeps; `temp_problems.py` is the table of problems above, with their fixes;
-`tree.py` deletes a tree through scoped paths (emptying the trash will use it too).
+`tree.py` deletes a tree through scoped paths; `gc` empties the trash with it too.
 
 ## Doctor
 
@@ -582,6 +616,10 @@ the trash and of copies come with the operations that read them.
 | `PATH_OUTSIDE_SCOPE` | A path that leaves its scope (`..`, a root, a drive, a link out). |
 | `PATH_READ_ONLY`, `PERSONAL_READ_ONLY` | A write through a path given to read, or into personal from a tenant session. |
 | `FILE_NOT_FOUND` | `trash` of a path that is not there; the hint has the closest name. |
+| `TRASH_NOT_FOUND` | `restore` of an id the trash does not hold (or one gc is emptying); the hint has the closest id. |
+| `RESTORE_CONFLICT` | `restore` to a place that is taken again; the hint has a free `--as NAME`. |
+| `LAKE_NOT_FOUND` | `restore` of a lake's table whose lake went; restore the lake first. |
+| `TRASH_NOT_EMPTIED` (warning) | `gc` left an item, or part of one, that another program holds open; the next gc removes it. |
 | `FILE_IN_THE_WAY` | A file sits where a scope's folder, or a group above it, would be. |
 | `RESOURCE_BUSY` | A file to move is open in another program; nothing moved. |
 | `TEMP_MANAGED` | `mark`, `rename`, `move`, `trash` or `path` of a temp scope by its owner. |

@@ -37,9 +37,8 @@ def slots(home) -> list[str]:
 def test_trashing_a_scope_moves_its_folder_and_row(d, home, work):
     report = ok(d.dispatch("storage.trash", scope="work/q3"))
     tid = report["trash_id"]
-    # no restore command yet: storage.restore comes with ticket 12, which adds it
     assert report == {"trash_id": tid, "scope": "work/q3", "kind": "scope", "path": None,
-                      "bytes": 5}  # fmt: skip
+                      "bytes": 5, "restore": f"toft storage restore {tid}"}  # fmt: skip
     assert not work.exists()
     slot = home / "tenants/acme/temp/trash" / tid
     assert (slot / "data/raw/a.csv").read_bytes() == b"12345"

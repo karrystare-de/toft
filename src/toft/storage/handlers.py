@@ -8,11 +8,13 @@ from __future__ import annotations
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
 from toft.contracts import Issue
+from toft.core.ages import parse_age
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_segment
@@ -33,7 +35,7 @@ from toft.storage.catalog import Kind, Status, StorageCatalog, TempRow, read_cat
 from toft.storage.configs import ProjectConfig
 from toft.storage.temp_folders import check_session
 from toft.storage.temp_problems import not_removed
-from toft.storage.trash import trash
+from toft.storage.trash import gc, restore, trash
 
 type Report = dict[str, Any]
 
@@ -143,6 +145,32 @@ class TrashParams(Params):
         },
     )
     dry_run: bool = field(default=False, metadata={"help": "Only list what would go."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class RestoreParams(Params):
+    trash_id: str = field(
+        metadata={"help": "The trash id trash reported, e.g. 01J9ZK3M7TQ8V5R2X4N6B1C0DE.",
+                  "positional": True}
+    )  # fmt: skip
+    as_: str | None = field(
+        default=None,
+        metadata={"help": "Restore it under this last name instead, e.g. q3-old or a-2.csv."},
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class GcParams(Params):
+    older_than: str | None = field(
+        default=None,
+        metadata={
+            "help": "Empty what went to the trash at least this long ago, e.g. 7d, 12h, 30m "
+            "or 0s (default: StorageConfig.trash_days, 7d)."
+        },
+    )
+    dry_run: bool = field(
+        default=False, metadata={"help": "Only list what would go, with sizes; delete nothing."}
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -335,6 +363,40 @@ class Trash(StorageHandler):
             return Outcome(report=report, warnings=tuple(warnings))
         warnings += registration.trashed(self.context, whole)
         return Outcome(report=report, warnings=tuple(warnings), artifacts=(whole.id,))
+
+
+class Restore(StorageHandler):
+    """Put a trashed scope, file or folder back where it was, or under --as NAME."""
+
+    name = "storage.restore"
+    params_cls = RestoreParams
+    history_keys = ("trash_id", "kind", "scope", "path")
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: RestoreParams = request.params
+        with StorageCatalog.for_tenant(self.tenant) as cat:
+            report, row = restore(cat, self.tenant, p.trash_id, p.as_, who=self.requester(request))
+        if row is None or row.artifact_type is None:
+            return Outcome(report=report)
+        warnings = registration.restored(self.context, row)
+        return Outcome(report=report, warnings=warnings, artifacts=(row.id,))
+
+
+class Gc(StorageHandler):
+    """Empty the trash of what is older than --older-than (default: 7 days)."""
+
+    name = "storage.gc"
+    params_cls = GcParams
+    history_keys = ("total_bytes", "dry_run")
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: GcParams = request.params
+        days = self.context.config.trash_days
+        given = p.older_than if p.older_than is not None else f"{days}d"
+        older = parse_age(p.older_than, "older_than") if p.older_than else timedelta(days=days)
+        with StorageCatalog.for_tenant(self.tenant) as cat:
+            report, issues = gc(cat, self.tenant, older, given, p.dry_run)
+        return Outcome(report=report, warnings=tuple(issues))
 
 
 class ResolvePath(StorageHandler):
@@ -657,6 +719,6 @@ class SyncArtifact(StorageHandler):
         return Outcome(report={"id": row.id, "scope": row.name, "done": done}, artifacts=(row.id,))
 
 
-HANDLERS = (Create, Show, ListScopes, Mark, Rename, Move, Trash, ResolvePath)
+HANDLERS = (Create, Show, ListScopes, Mark, Rename, Move, Trash, Restore, Gc, ResolvePath)
 HANDLERS += (TempCreate, TempDiscard, TempHold, TempSweep, TempFinish, TempRelease)
 HANDLERS += (Doctor, SyncArtifact)
