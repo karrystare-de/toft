@@ -9,7 +9,7 @@ process or touches a runtime's files, and each runtime is an artifact of type `r
 
 **Blocked by:** 13 Artifacts, 25 Environment operations
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The `runtimes` module (main)", "Config, catalog and artifacts", "Made by hand",
 "Operations", "Settled when it was built (Task 14)", "The plugin catalog"
