@@ -69,23 +69,34 @@ PROBE = ModuleSpec("probe", ModuleConfig, (Read, Keep))
 
 @dataclass(frozen=True, kw_only=True)
 class StopParams(Params):
-    escape: Literal["interrupt", "exit"] = field(
-        metadata={"help": "What the source's cleanup raises: KeyboardInterrupt or SystemExit."}
+    escape: Literal["interrupt", "exit", "shutdown"] = field(
+        metadata={
+            "help": "What escapes: KeyboardInterrupt or SystemExit from the source's cleanup, "
+            "or KeyboardInterrupt from the handler's shutdown."
+        }
     )
 
 
 class Stopping(FetchHandler):
-    """Rows 0 to 3, one per batch; its cleanup raises what `escape` names."""
+    """Rows 0 to 3, one per batch; then what `escape` names escapes."""
 
     module = "stop"
     source_cls = StopParams
+    interrupt_shutdown = False
 
     def batches(self, params: StopParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
         try:
             for row in range(4):
                 yield pa.RecordBatch.from_pydict({"id": [row]})
         finally:
-            raise KeyboardInterrupt if params.escape == "interrupt" else SystemExit(3)
+            if params.escape == "shutdown":
+                self.interrupt_shutdown = True
+            else:
+                raise KeyboardInterrupt if params.escape == "interrupt" else SystemExit(3)
+
+    def on_shutdown(self) -> None:
+        if self.interrupt_shutdown:
+            raise KeyboardInterrupt
 
 
 STOP = ModuleSpec("stop", FetchConfig, Stopping.verbs())
@@ -144,14 +155,16 @@ def test_a_ticket_run_says_whether_its_call_opens_a_cursor(make_ticket, operatio
 
 
 @pytest.mark.parametrize(
-    ("escape", "raised"), [("interrupt", KeyboardInterrupt), ("exit", SystemExit)]
+    ("escape", "raised"),
+    [("interrupt", KeyboardInterrupt), ("exit", SystemExit), ("shutdown", KeyboardInterrupt)],
 )
 def test_a_cursor_whose_cleanup_escapes_is_closed_once_with_its_rows_then_raises_it(
     make_ticket, escape, raised
 ):
-    """Not an Exception, so the source's close does not catch it: the cursor is closed all
-    the same, failed naming the type only, with its rows and batches; then it is raised (in
-    main, Ctrl-C stays Ctrl-C), and a second close gives that same envelope."""
+    """Not an Exception, so neither the source's close nor the Dispatcher's catches it: the
+    cursor is closed all the same, failed naming the type only, with its rows and batches;
+    then it is raised (in main, Ctrl-C stays Ctrl-C), and a second close gives that same
+    envelope."""
     run = TicketRun(make_ticket("stop.fetch_many", {"size": 1, "escape": escape}), (STOP,))
     run.batch()
     run.batch()

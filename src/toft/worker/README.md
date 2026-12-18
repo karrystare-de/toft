@@ -110,11 +110,11 @@ request (close)              -->
   code for output it could not flush). Nobody reads it either.
 - **Failures keep the effects.** A source that fails in a batch sends an empty batch that
   says `done` (it still has the columns), then a failed result with the effects deferred
-  until then. A `KeyboardInterrupt` or a plugin's own `BaseException` in a batch, or in the
-  source's cleanup, fails the call with `UNEXPECTED_ERROR`, naming its type only, and keeps
-  the effects, `rows` and `batches` too: the cursor closes once either way. A `sys.exit` in a
-  batch ends the worker as it does any call (`RUNTIME_CRASHED`), after the cursor is closed
-  and its handlers shut down. A batch that
+  until then. A `KeyboardInterrupt` or a plugin's own `BaseException` in a batch, in the
+  source's cleanup or in a handler's shutdown fails the call with `UNEXPECTED_ERROR`, naming
+  its type only, and keeps the effects, `rows` and `batches` too: the cursor closes once
+  either way. A `sys.exit` in a batch ends the worker as it does any call
+  (`RUNTIME_CRASHED`), after the cursor is closed and its handlers shut down. A batch that
   can't be sent (over the frame limit, or its file not written: `VALUE_NOT_WRITTEN`) and
   bytes that are not a request (`CHANNEL_CORRUPT`, `INVALID_CONTRACT`) close the cursor and
   fail the call, keeping its effects.

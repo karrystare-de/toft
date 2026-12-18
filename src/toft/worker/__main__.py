@@ -295,9 +295,9 @@ def _serve_cursor(cursor: _Cursor) -> RuntimeResult:
 
 
 def _close(run: TicketRun) -> RuntimeResult:
-    """Close the cursor; its final result. What escapes the source's cleanup is named in
-    that result (`TicketRun.close`), which a second close returns; a sys.exit still ends
-    the worker."""
+    """Close the cursor; its final result. What escapes the source's cleanup or a handler's
+    shutdown is named in that result (`TicketRun.close`), which a second close returns; a
+    sys.exit still ends the worker."""
     try:
         return run.close()
     except SystemExit:

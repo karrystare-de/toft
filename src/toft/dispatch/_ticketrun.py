@@ -299,9 +299,9 @@ class TicketRun:
         """Close the cursor: cancel its source if rows are left, close the runtime's
         Dispatcher, and return the final envelope (effects, child runs, and the cursor's
         `rows` and `batches`). A second call returns the same envelope. What escapes the
-        source's cleanup and is not an Exception (Ctrl-C, sys.exit) fails it with
-        UNEXPECTED_ERROR, naming its type only, and is raised once the envelope is made: the
-        cursor is closed all the same, and in main Ctrl-C stays Ctrl-C."""
+        source's cleanup or a handler's shutdown and is not an Exception (Ctrl-C, sys.exit)
+        fails it with UNEXPECTED_ERROR, naming its type only, and is raised once the envelope
+        is made: the cursor is closed all the same, and in main Ctrl-C stays Ctrl-C."""
         if self._final is not None:
             return self._final
         opened, dispatcher = self._opened, self._worker
@@ -312,11 +312,16 @@ class TicketRun:
                 f"ticket {self.ticket.ticket_id} has no open cursor to close",
                 "Call batch() first: it runs the call and opens the cursor.",
             )
+        outcome, escaped = self._closed(opened, dispatcher)  # it keeps what escapes, never raises
+        self._secrets = dispatcher.ticket_secrets()  # the envelope is scrubbed of them
         try:
-            outcome, escaped = self._closed(opened, dispatcher)
-        finally:
-            self._secrets = dispatcher.ticket_secrets()  # the envelope is scrubbed of them
             problems = dispatcher.close()
+        except BaseException as exc:  # a handler's shutdown escaped; the others are shut down
+            t, problems, escaped = self.ticket, [], escaped or exc
+            issue = unexpected_error(t.run_id, t.operation, exc)
+            outcome = dataclasses.replace(
+                outcome, status=Status.FAILED, errors=(*outcome.errors, issue)
+            )
         self.value = None
         self._final = self._envelope(outcome, problems)
         if escaped is not None:
