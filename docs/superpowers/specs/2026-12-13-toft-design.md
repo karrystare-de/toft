@@ -4705,8 +4705,9 @@ netpath, pdftools, regextest, splitfile, xmltable).
   argument given always wins, even as `0`, empty or false. Main read some of them as
   `args.x or env.x`, so a `0` or an empty value there took the setting; now it is what the
   person typed (`fixedwidth --skip 0` skips none, `splitfile --max-files 0` allows no part,
-  and `netpath --count 0` is refused: zero tries measure nothing). `Config` holds only the
-  settings with no command-line twin, so five of the first batch have an empty `Config`.
+  `jsonflatten --sep ""` takes the default dot, not `JSONFLATTEN_SEP`, and `netpath --count
+  0` is refused: zero tries measure nothing). `Config` holds only the settings with no
+  command-line twin, so five of the first batch have an empty `Config`.
 - **`.env` paths are relative to the kit's folder**, as every kit's README already said. Run
   from another folder, a relative `CSVDOCTOR_FILE` (and the like) is now `FILE_NOT_FOUND`;
   before, it was read from the folder the person stood in.
@@ -4732,6 +4733,9 @@ netpath, pdftools, regextest, splitfile, xmltable).
   `.xlsx` (`output`, marked `output`) and a folder for split and tables as CSV (`folder`,
   marked `output_dir`, with no argument of its own: `prepare` moves `-o` there). The
   command line is unchanged.
+- **Help names the keys.** The help of an argument marked `env` ends with its `.env` key,
+  which `setting_key` adds (`--skip SKIP  header lines to skip (FIXEDWIDTH_SKIP)`), so
+  `--help` names keys that main's help left out.
 - **Hints from `process`.** A failure raised with no hint takes its code's hint from
   `ERRORS` however `process` is called, and a hint written in `process` names the field and
   its flag (`given_as(Params, "force")` gives "`force` (--force)"). A setting that cannot be
