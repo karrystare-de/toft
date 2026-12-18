@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import json
 from decimal import Decimal
 
 import pytest
@@ -137,3 +138,68 @@ def test_missing_and_bad_settings(tmp_path, capsys):
         "BAD_SETTING"  # fmt: skip
     bad = args(tmp_path, data, "out.csv", "--encoding", "nope")
     assert run_util(fw, bad, {}, capsys)[1]["error"]["code"] == "BAD_SETTING"
+
+
+def test_process_called_directly(tmp_path, capsys):
+    """The importable interface: the caller names both outputs; nothing is printed."""
+    data = write(tmp_path, [line("1", "An", "00012345", "20241231"), "   2short"])
+    params = fw.Params(file=data, layout=tmp_path / "layout.csv", out=tmp_path / "o.csv",
+                       rejects=tmp_path / "bad.txt")  # fmt: skip
+    with pytest.raises(fw.UtilError) as failed:
+        fw.process(fw.Config(), params)
+    assert failed.value.code == "SOME_REJECTED"
+    assert failed.value.result["rows"] == 1 and failed.value.result["rejected"] == 1
+    assert read_rows(tmp_path / "o.csv")[1] == ["1", "An", "123.45", "2024-12-31"]
+    assert (tmp_path / "bad.txt").read_text(encoding="utf-8").startswith("2\t")
+    with pytest.raises(fw.UtilError) as failed:
+        fw.process(fw.Config(), params)
+    assert failed.value.code == "OUTPUT_EXISTS" and failed.value.hint == "Add `force` (--force)."
+    assert capsys.readouterr() == ("", "")
+
+
+# What main printed for the same runs (the review's comparison cases): the kit interface keeps it.
+NO_INPUT = (
+    "error: MISSING_INPUT: Name the data file, --layout and --out.\n"
+    "hint: uv run fixedwidth.py DATA --layout layout.csv --out data.csv\n"
+)
+
+
+@pytest.fixture
+def good(tmp_path, monkeypatch):
+    write(
+        tmp_path,
+        [line("1", "An", "00012345", "20241231"), line("2", "Binh", "00000100", "20240101")],
+    )
+    (tmp_path / "in.dat").rename(tmp_path / "good.dat")
+    monkeypatch.chdir(tmp_path)
+    return ["good.dat", "--layout", "layout.csv", "--out", "out.csv"]
+
+
+def test_a_missing_input_says_what_it_always_said(good, capsys):
+    for argv in ([], ["good.dat", "--layout", "layout.csv"]):
+        assert fw.main(argv, {}) == 2
+        assert capsys.readouterr().err == NO_INPUT
+
+
+@pytest.mark.parametrize(
+    ("extra", "env", "rows"),
+    [(["--skip", "-1"], {}, 2), (["--skip", "5000"], {}, 0),
+     (["--skip", "0"], {"FIXEDWIDTH_SKIP": "1"}, 2)],
+)  # fmt: skip
+def test_skip_on_the_command_line_has_no_range_and_wins(good, capsys, extra, env, rows):
+    """The command line has no range, and an argument given, even 0, beats the setting."""
+    assert fw.main(["--json", *good, *extra], env) == 0
+    assert json.loads(capsys.readouterr().out)["result"]["rows"] == rows
+
+
+def test_the_skip_setting_keeps_its_range_after_a_missing_file(good, capsys):
+    env = {"FIXEDWIDTH_SKIP": "abc"}
+    assert fw.main(good, env) == 2
+    assert capsys.readouterr().err == (
+        "error: BAD_SETTING: FIXEDWIDTH_SKIP must be a whole number from 0 to 1000.\n"
+        "hint: Fix FIXEDWIDTH_SKIP in .env, or leave it empty for the default.\n"
+    )
+    assert fw.main(["missing.dat", *good[1:]], env) == 2
+    assert capsys.readouterr().err == (
+        "error: FILE_NOT_FOUND: missing.dat does not exist.\nhint: Check the path.\n"
+    )

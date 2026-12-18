@@ -78,6 +78,24 @@ Every utility takes these, besides its own arguments (`--help` lists them all):
 
 Passwords, tokens and keys it reads are replaced by `***` everywhere in the output.
 
+## Use it from Python
+
+`splitfile.py` defines `Config`, `Params` and `process(config, params)`: a program can import the script and call `process` with no `.env`, no command line and nothing printed. `process` returns the `result` that `--json` shows, with its `warnings`, or raises `UtilError` with a code from Troubleshooting. Run by hand, `run_standalone` fills `Config` from `.env` and `Params` from the command line.
+
+`Config` has no fields.
+
+| `Params` field | Type | Default | Command line | File |
+|---|---|---|---|---|
+| `file` | `Path` | required | `<file>`, or `SPLITFILE_FILE` | input |
+| `rows` | `int` | `0` | `--rows`, or `SPLITFILE_ROWS` | - |
+| `size` | `float` | `0.0` | `--size`, or `SPLITFILE_SIZE` | - |
+| `by` | `str` | `''` | `--by`, or `SPLITFILE_BY` | - |
+| `out_dir` | `Path` | <name>_parts, next to the CSV file | `--out-dir`, or `SPLITFILE_OUT_DIR` | output_dir |
+| `delimiter` | `str` | `','` | `--delimiter` | - |
+| `encoding` | `str` | `'utf-8-sig'` | `--encoding`, or `SPLITFILE_ENCODING` | - |
+| `max_files` | `int` | `200` | `--max-files`, or `SPLITFILE_MAX_FILES` | - |
+| `force` | `bool` | `False` | `--force` | - |
+
 ## Troubleshooting
 
 | Code | Exit | Meaning | What to do |

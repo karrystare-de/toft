@@ -76,6 +76,23 @@ Every utility takes these, besides its own arguments (`--help` lists them all):
 
 Passwords, tokens and keys it reads are replaced by `***` everywhere in the output.
 
+## Use it from Python
+
+`fixedwidth.py` defines `Config`, `Params` and `process(config, params)`: a program can import the script and call `process` with no `.env`, no command line and nothing printed. `process` returns the `result` that `--json` shows, with its `warnings`, or raises `UtilError` with a code from Troubleshooting. Run by hand, `run_standalone` fills `Config` from `.env` and `Params` from the command line.
+
+`Config` has no fields.
+
+| `Params` field | Type | Default | Command line | File |
+|---|---|---|---|---|
+| `file` | `Path` | required | `<file>`, or `FIXEDWIDTH_FILE` | input |
+| `layout` | `Path` | required | `--layout`, or `FIXEDWIDTH_LAYOUT` | input |
+| `out` | `Path` | required | `--out`, or `FIXEDWIDTH_OUT` | output |
+| `rejects` | `Path` | <out>.rejects.txt | `--rejects`, or `FIXEDWIDTH_REJECTS` | output |
+| `encoding` | `str` | `'utf-8'` | `--encoding`, or `FIXEDWIDTH_ENCODING` | - |
+| `skip` | `int` | `0` | `--skip`, or `FIXEDWIDTH_SKIP` | - |
+| `pad` | `bool` | `False` | `--pad` | - |
+| `force` | `bool` | `False` | `--force` | - |
+
 ## Troubleshooting
 
 | Code | Exit | Meaning | What to do |

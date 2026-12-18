@@ -9,6 +9,7 @@ kit keeps the contract. The folder rules themselves (exactly ``.env``, the scrip
 from __future__ import annotations
 
 import ast
+import dataclasses
 import os
 import re
 import subprocess
@@ -35,6 +36,9 @@ README_HEADINGS = {
     Kind.TOOL: ("## How to use it", "## Settings", "## Troubleshooting", "## Common questions"),
     Kind.UTILITY: ("## How to use it", "## Settings", "## Troubleshooting", "## Notes and FAQ"),
 }
+# What a Params field may be marked as: a file the kit reads, one it writes, or a folder it
+# writes into (the design's "Files are marked, not handled").
+FILE_MARKERS = frozenset({"input", "output", "output_dir"})
 _NAME = re.compile(r"[a-z0-9]+")
 _CODE = re.compile(r"[A-Z][A-Z0-9_]*")
 
@@ -57,6 +61,7 @@ def kit_problems(folder: Path, kind: Kind, *, toolkit_readme: str) -> list[str]:
         found.append(f"not listed in the {table} table of toolkit/README.md")
     found += lock_problems(folder)
     found += run_problems(script, kind)
+    found += interface_problems(script, folder / ".env")
     if kind is Kind.UTILITY:
         found += error_table_problems(script)
         found += tried_code_problems(script, folder / "tests")
@@ -370,4 +375,89 @@ def error_table_problems(script: Path) -> list[str]:
     ]
     if not callable(getattr(module, "main", None)):
         found.append("the script has no main()")
+    return found
+
+
+# What process must leave to run_standalone (and prepare): printing, the terminal, .env, the
+# command line and the exit. A tripwire on process's own body, not on the helpers it calls.
+NOT_IN_PROCESS = frozenset({"print", "input", "getpass", "stdin", "exit", "environ", "argv",
+                            "Env", "Ctx", "ctx", "parse_command_line", "say", "event"})  # fmt: skip
+
+
+def _process_problems(script: Path) -> list[str]:
+    tree = ast.parse(script.read_text(encoding="utf-8"))
+    body = next(node for node in tree.body
+                if isinstance(node, ast.FunctionDef) and node.name == "process")  # fmt: skip
+    used = set()
+    for node in ast.walk(body):
+        if isinstance(node, ast.Name) and node.id in NOT_IN_PROCESS:
+            used.add(node.id)
+        elif isinstance(node, ast.Attribute) and node.attr in NOT_IN_PROCESS:
+            used.add(node.attr)
+    return [f"process uses {name}: it only does the work, run_standalone does the rest"
+            for name in sorted(used)]  # fmt: skip
+
+
+def _frozen_kw_only(cls: object) -> bool:
+    params = getattr(cls, "__dataclass_params__", None)
+    return bool(params and params.frozen and params.kw_only)
+
+
+def interface_problems(script: Path, env_file: Path) -> list[str]:
+    """A kit that defines ``process`` has the importable interface: ``Config`` and ``Params``
+    are frozen, kw_only dataclasses; each file marker is input, output or output_dir and sits
+    on a Params field; .env holds exactly the keys run_standalone reads (each Config field,
+    and each Params field marked env, as <PREFIX>_<FIELD>; a tool's SHOW_INFO and
+    SHOW_PERMISSIONS are its own); and a required Params field, which a run can leave out,
+    has MISSING_INPUT in the error table (a utility's ERRORS, a tool's RULES).
+    ``process`` itself never prints, prompts, reads ``os.environ`` or the command line, or
+    exits."""
+    module = load_path(f"kit_contract_{script.stem}", script)
+    if not callable(getattr(module, "process", None)):
+        return []
+    found = [
+        f"{name} must be a frozen, kw_only dataclass"
+        for name in ("Config", "Params")
+        if not _frozen_kw_only(getattr(module, name, None))
+    ]
+    found += _process_problems(script)
+    if not all(_frozen_kw_only(getattr(module, name, None)) for name in ("Config", "Params")):
+        return found
+    config, params = dataclasses.fields(module.Config), dataclasses.fields(module.Params)
+    for item in params:
+        marker = item.metadata.get("file")
+        if marker is not None and marker not in FILE_MARKERS:
+            found.append(
+                f"Params field {item.name} has the unknown file marker {marker!r} "
+                f"(use {', '.join(sorted(FILE_MARKERS))})"
+            )
+    found += [
+        f"Config field {item.name} is marked file; a file the kit reads or writes is a Params field"
+        for item in config
+        if "file" in item.metadata
+    ]
+    prefix = script.stem.upper()
+    read = {f"{prefix}_{item.name.upper()}": f"Config field {item.name}" for item in config}
+    read |= {
+        f"{prefix}_{item.name.upper()}": f"Params field {item.name}"
+        for item in params
+        if item.metadata.get("env")
+    }
+    keys = [entry.key for entry in read_env(env_file).entries]
+    found += [f"{who} reads {key}, which .env does not have" for key, who in read.items()
+              if key not in keys]  # fmt: skip
+    found += [
+        f".env has {key}, which no Config field or Params field marked env reads"
+        for key in keys
+        if key not in read and key not in TOOL_SWITCHES
+    ]
+    listed = {row[0] for row in getattr(module, "ERRORS", ())}
+    listed |= {row.code for row in error_rows(module)}
+    found += [
+        f"Params field {item.name} is required, so ERRORS lists MISSING_INPUT"
+        for item in params
+        if item.default is dataclasses.MISSING
+        and item.default_factory is dataclasses.MISSING
+        and "MISSING_INPUT" not in listed
+    ]
     return found

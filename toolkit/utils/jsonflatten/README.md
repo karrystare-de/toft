@@ -76,6 +76,21 @@ Every utility takes these, besides its own arguments (`--help` lists them all):
 
 Passwords, tokens and keys it reads are replaced by `***` everywhere in the output.
 
+## Use it from Python
+
+`jsonflatten.py` defines `Config`, `Params` and `process(config, params)`: a program can import the script and call `process` with no `.env`, no command line and nothing printed. `process` returns the `result` that `--json` shows, with its `warnings`, or raises `UtilError` with a code from Troubleshooting. Run by hand, `run_standalone` fills `Config` from `.env` and `Params` from the command line.
+
+`Config` has no fields.
+
+| `Params` field | Type | Default | Command line | File |
+|---|---|---|---|---|
+| `file` | `Path` | required | `<file>`, or `JSONFLATTEN_FILE` | input |
+| `out` | `Path` | required | `--out`, or `JSONFLATTEN_OUT` | output |
+| `root` | `str` | `''` | `--root`, or `JSONFLATTEN_ROOT` | - |
+| `explode` | `str` | `''` | `--explode`, or `JSONFLATTEN_EXPLODE` | - |
+| `sep` | `str` | `'.'` | `--sep`, or `JSONFLATTEN_SEP` | - |
+| `force` | `bool` | `False` | `--force` | - |
+
 ## Troubleshooting
 
 | Code | Exit | Meaning | What to do |

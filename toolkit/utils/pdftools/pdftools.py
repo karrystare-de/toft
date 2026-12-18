@@ -22,6 +22,7 @@ from __future__ import annotations
 # `uv run python toolkit/template/sync_common.py` to copy it into each script.
 import argparse
 import contextlib
+import dataclasses
 import importlib
 import json
 import math
@@ -33,8 +34,10 @@ import tempfile
 import threading
 import time
 import tomllib
+import typing
 from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
+from inspect import signature
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, urlsplit
@@ -78,19 +81,32 @@ Rule = tuple[str, str, int, str, str]
 
 
 class UtilError(Exception):
-    """A failure with a code, an exit code and a hint. Never contains a secret."""
+    """A failure with a code, an exit code and a hint. Never contains a secret. A failure
+    found after the work had findings (broken rows, lines rejected) carries them in
+    ``result``, so the report still shows them."""
 
-    def __init__(self, code: str, exit_code: int, message: str, hint: str = "") -> None:
+    def __init__(
+        self,
+        code: str,
+        exit_code: int,
+        message: str,
+        hint: str = "",
+        *,
+        result: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.exit_code = exit_code
         self.message = message
-        self.hint = hint
+        self.hint = hint or table_hint(code)  # so process says how to fix it from Python too
+        self.result = result
 
 
-def bad_input(code: str, message: str, hint: str = "") -> UtilError:
+def bad_input(
+    code: str, message: str, hint: str = "", *, result: dict[str, Any] | None = None
+) -> UtilError:
     """Invalid settings or input: exit 2."""
-    return UtilError(code, EXIT_INPUT, message, hint)
+    return UtilError(code, EXIT_INPUT, message, hint, result=result)
 
 
 def _unquote(raw: str) -> str:
@@ -804,9 +820,327 @@ def run(
     return exit_code
 
 
+# The importable interface. A kit defines Config (its .env settings), Params (what one run is
+# given) and process(config, params) -> dict: the work only. It returns the findings (--json's
+# result), with "warnings" among them when there are any, and raises UtilError. A process that
+# also takes ``progress`` gets a callable for the lines it measures as it goes, which
+# run_standalone prints at once; called from Python it gets none, or the caller's own.
+# run_standalone is the script around it. Field metadata it reads:
+#   both: "secret" (scrubbed everywhere), "placeholder_ok" (a <placeholder> counts as unset:
+#     a setting only some inputs need), "range" ((low, high) of a whole number read from
+#     .env), "seconds" (a number of seconds above 0).
+#   Params: "file" ("input", "output" or "output_dir"), "positional", "flags", "help", "env"
+#     (left out, it takes its .env setting; given, even as 0, "" or false, it wins),
+#     "choices" (False: a Literal takes any text, and process refuses it in its own words),
+#     "command_line" (False: no argument), "by_hand" (a function of the other values that
+#     gives the value a run by hand takes when none is given, such as a folder beside the
+#     input; its docstring says which).
+_AS_TYPED: dict[Path, str] = {}
+
+
+def setting_key(name: str) -> str:
+    """The .env key of a Config field, or of a Params field marked env: <PREFIX>_<FIELD>."""
+    return f"{SCRIPT_NAME.upper()}_{name.upper()}"
+
+
+def argument_name(item: dataclasses.Field[Any]) -> str:
+    """How the command line takes a Params field: <name>, or its last flag."""
+    if item.metadata.get("positional"):
+        return f"<{item.name}>"
+    return (item.metadata.get("flags") or (f"--{item.name.replace('_', '-')}",))[-1]
+
+
+def given_as(params_cls: type, name: str) -> str:
+    """A Params field for a hint, by its name and its argument: `out` (--out)."""
+    item = next(f for f in dataclasses.fields(params_cls) if f.name == name)
+    return f"`{name}` ({argument_name(item)})"
+
+
+def as_typed(path: Path) -> str:
+    """A path as it was typed on the command line (sub/in.csv stays sub/in.csv on Windows),
+    else as Python writes it."""
+    return _AS_TYPED.get(path, str(path))
+
+
+def _optional(kind: Any) -> Any:
+    """``X`` for ``X | None``, else ``kind`` itself."""
+    args = typing.get_args(kind)
+    if type(None) in args and typing.get_origin(kind) is not typing.Literal:
+        return next(arg for arg in args if arg is not type(None))
+    return kind
+
+
+def _item_type(kind: Any) -> Any:
+    """What one value of a field holds: ``X`` for ``tuple[X, ...]``."""
+    return typing.get_args(kind)[0] if typing.get_origin(kind) is tuple else kind
+
+
+def _setting(env: Env, key: str, kind: Any, meta: Mapping[str, Any]) -> Any:
+    """A setting that is not empty, read with Env's reader for ``kind``."""
+    if typing.get_origin(kind) is tuple:
+        one = _item_type(kind)
+        return tuple(local_path(part) if one is Path else part for part in env.items(key))
+    if typing.get_origin(kind) is typing.Literal:
+        return env.choice(key, [str(choice) for choice in typing.get_args(kind)], "")
+    if kind is bool:
+        return env.boolean(key, False)
+    if kind is int:
+        return env.integer(key, 0, *meta.get("range", (0, 2**31)))
+    if kind is float and meta.get("seconds"):
+        return env.seconds(key, 0.0)
+    if kind is float:
+        try:
+            value = float(env.text(key))
+        except ValueError:
+            value = math.nan
+        if not math.isfinite(value):
+            raise bad_input("BAD_SETTING", f"{key} must be a number.")
+        return value
+    return env.path(key) if kind is Path else env.text(key)
+
+
+def _from_env(item: dataclasses.Field[Any], kind: Any, env: Env) -> Any:
+    """A field's .env setting, or None when it is empty. One that cannot be read says how to
+    fix that key."""
+    key, meta = setting_key(item.name), item.metadata
+    try:
+        raw = env.secret(key) if meta.get("secret") else env.text(key)
+        if not raw:
+            return None
+        return raw if meta.get("secret") else _setting(env, key, kind, meta)
+    except UtilError as exc:
+        if exc.code == "PLACEHOLDER_SETTING" and meta.get("placeholder_ok"):
+            return None
+        if exc.code == "BAD_SETTING":
+            exc.hint = f"Fix {key} in .env, or leave it empty for the default."
+        raise
+
+
+def _required(item: dataclasses.Field[Any]) -> bool:
+    return item.default is dataclasses.MISSING and item.default_factory is dataclasses.MISSING
+
+
+def interface_arguments(params_cls: type) -> Callable[[argparse.ArgumentParser], None]:
+    """The command line of ``params_cls``: a field marked positional is an argument (``*``
+    for a tuple, else optional, so a missing one is reported, not refused by argparse), a
+    bool is a switch, a tuple an option to repeat, and a Literal takes only its values. The
+    help of a field marked env names its .env key."""
+
+    def add(parser: argparse.ArgumentParser) -> None:
+        hints = typing.get_type_hints(params_cls)
+        for item in dataclasses.fields(params_cls):
+            if item.metadata.get("command_line", True) is False:
+                continue
+            kind = _optional(hints[item.name])
+            one = _item_type(kind)
+            text = item.metadata.get("help")
+            if item.metadata.get("env"):
+                text = f"{text} ({setting_key(item.name)})" if text else setting_key(item.name)
+            options: dict[str, Any] = {"help": text, "default": None}
+            if typing.get_origin(one) is typing.Literal:
+                if item.metadata.get("choices", True) is not False:
+                    options["choices"] = typing.get_args(one)
+            elif one in (int, float):
+                options["type"] = one
+            elif one is Path:
+                options["type"] = _command_path
+            many = typing.get_origin(kind) is tuple
+            flags = item.metadata.get("flags") or (f"--{item.name.replace('_', '-')}",)
+            if item.metadata.get("positional"):
+                parser.add_argument(item.name, nargs="*" if many else "?", **options)
+            elif kind is bool:
+                parser.add_argument(*flags, dest=item.name, action="store_true", default=None,
+                                    help=text)  # fmt: skip
+            else:
+                metavar = None if "choices" in options else (
+                    flags[-1].lstrip("-").replace("-", "_").upper())  # fmt: skip
+                parser.add_argument(*flags, dest=item.name, metavar=metavar,
+                                    action="append" if many else "store", **options)  # fmt: skip
+
+    return add
+
+
+def _command_path(text: str) -> Path:
+    path = Path(text).expanduser()
+    _AS_TYPED[path] = text
+    return path
+
+
+def _and(names: Sequence[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def _missing_input(
+    missing: Sequence[dataclasses.Field[Any]], wording: tuple[str, str] | None
+) -> UtilError:
+    if wording:
+        return bad_input("MISSING_INPUT", *wording)
+    shown_names = [argument_name(f) for f in missing]
+    keys = [setting_key(f.name) for f in missing if f.metadata.get("env")]
+    where = f", or set {_and(keys)} in .env" if keys else " on the command line"
+    return bad_input(
+        "MISSING_INPUT",
+        f"Missing input: {_and(shown_names)}.",
+        f"Give {_and(shown_names)}{where}.",
+    )
+
+
+def _inputs(values: Mapping[str, Any], params_cls: type) -> list[Path]:
+    paths: list[Path] = []
+    for item in dataclasses.fields(params_cls):
+        value = values.get(item.name)
+        if item.metadata.get("file") == "input" and value is not None:
+            paths += list(value) if isinstance(value, tuple) else [value]
+    return paths
+
+
+def read_interface(
+    config_cls: type,
+    params_cls: type,
+    args: argparse.Namespace,
+    env: Env,
+    missing: tuple[str, str] | None = None,
+) -> tuple[Any, Any]:
+    """``config_cls`` from .env and ``params_cls`` from the command line, in the kits' order:
+    a missing input (MISSING_INPUT, in the kit's ``missing`` wording when it has one), then
+    an input file that does not exist when a setting cannot be read, then that setting. A
+    field marked by_hand that is not given takes its by-hand value."""
+    late: list[UtilError] = []
+
+    def setting(item: dataclasses.Field[Any], kind: Any) -> Any:
+        try:
+            return _from_env(item, kind, env)
+        except UtilError as exc:
+            if exc.code != "BAD_SETTING":
+                raise
+            late.append(exc)
+            return None
+
+    hints = typing.get_type_hints(params_cls)
+    values: dict[str, Any] = {}
+    for item in dataclasses.fields(params_cls):
+        kind = _optional(hints[item.name])
+        value = getattr(args, item.name, None)
+        value = tuple(value) if isinstance(value, list) else value
+        # Given, even as 0, "" or false, an argument beats its setting; a positional list
+        # left out comes as [] from argparse, so an empty one is left out too.
+        if item.metadata.get("env") and (value is None or value == ()):
+            value = setting(item, kind)
+        if value is not None and value != ():
+            values[item.name] = value
+    lacking = [
+        item
+        for item in dataclasses.fields(params_cls)
+        if item.name not in values and _required(item) and "by_hand" not in item.metadata
+    ]
+    if lacking:
+        raise _missing_input(lacking, missing)
+    config_hints = typing.get_type_hints(config_cls)
+    settings: dict[str, Any] = {}
+    for item in dataclasses.fields(config_cls):
+        value = setting(item, _optional(config_hints[item.name]))
+        if value is not None:
+            settings[item.name] = value
+        elif _required(item) and not late:
+            env.require(setting_key(item.name))
+    if late:
+        for path in _inputs(values, params_cls):
+            if not path.is_file():
+                raise bad_input("FILE_NOT_FOUND", f"{as_typed(path)} does not exist.")
+        raise late[0]
+    for item in dataclasses.fields(params_cls):
+        if item.name not in values and "by_hand" in item.metadata:
+            values[item.name] = item.metadata["by_hand"](values)
+    return config_cls(**settings), params_cls(**values)
+
+
+@contextlib.contextmanager
+def carrying(found: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """``found``, the findings so far, travels with a failure raised inside (a UtilError
+    that carries none of its own) or with Ctrl-C, so the report still shows them."""
+    try:
+        yield found
+    except UtilError as exc:
+        if exc.result is None:
+            exc.result = found
+        raise
+    except KeyboardInterrupt as exc:
+        exc.result = found  # type: ignore[attr-defined]
+        raise
+
+
+def _report_findings(
+    report: Report,
+    params: Any,
+    found: Mapping[str, Any],
+    render: Callable[[Any, dict[str, Any]], list[str]] | None,
+) -> None:
+    result = dict(found)
+    for warning in result.pop("warnings", None) or ():
+        report.warn(str(warning))
+    report.result.update(result)
+    if result and render is not None:  # a failure with warnings only has nothing to show
+        for line in render(params, result):
+            report.say(line)
+
+
+def run_standalone(
+    config_cls: type,
+    params_cls: type,
+    process: Callable[..., dict[str, Any]],
+    argv: Sequence[str] | None = None,
+    environ: MutableMapping[str, str] | None = None,
+    *,
+    description: str = "",
+    shape: str = "oneshot",
+    missing: tuple[str, str] | None = None,
+    prepare: Callable[[Any, Any, Report], tuple[Any, Any]] | None = None,
+    render: Callable[[Any, dict[str, Any]], list[str]] | None = None,
+    self_check: Callable[[Report], None] | None = None,
+) -> int:
+    """A kit's script: .env to ``config_cls``, the command line to ``params_cls`` (local
+    paths as given; ``missing`` is the kit's (message, hint) for a missing input), ``prepare``
+    for what only a person at a terminal gives (a prompt, text piped in), then ``process``
+    (given ``progress=`` a function that prints each line at once, when it takes one), then
+    the report printed (``render`` makes its lines; without one, the progress lines said it
+    all) and the exit code, as ``run`` does. Findings carried by a failure or Ctrl-C are
+    reported too."""
+    takes_progress = "progress" in signature(process).parameters
+
+    def call_process(ctx: Ctx) -> None:
+        config, params = read_interface(config_cls, params_cls, ctx.args, ctx.env, missing)
+        if prepare is not None:
+            config, params = prepare(config, params, ctx.report)
+        for item in dataclasses.fields(config_cls):
+            if item.metadata.get("secret"):
+                ctx.report.add_secret(getattr(config, item.name))
+        try:
+            if takes_progress:
+                found = process(config, params, progress=ctx.report.say)
+            else:
+                found = process(config, params)
+        except (UtilError, KeyboardInterrupt) as exc:
+            carried = getattr(exc, "result", None)
+            if carried is not None:
+                _report_findings(ctx.report, params, carried, render)
+            raise
+        _report_findings(ctx.report, params, found, render)
+
+    return run(
+        description,
+        call_process,
+        argv=argv,
+        environ=environ,
+        shape=shape,
+        add_arguments=interface_arguments(params_cls),
+        self_check=self_check,
+    )
+
+
 # --- kit util: end ---
 
 import csv  # noqa: E402
+from typing import Literal  # noqa: E402
 
 ACTIONS = ("merge", "split", "pages", "rotate", "text", "tables", "info")
 EXAMPLES = (
@@ -841,7 +1175,51 @@ def page_list(spec: str, count: int) -> list[int]:
     return indexes
 
 
-def open_pdf(ctx: Ctx, path: Path) -> Any:
+Action = Literal["merge", "split", "pages", "rotate", "text", "tables", "info"]
+Say = Callable[[str], None]
+
+
+@dataclass(frozen=True, kw_only=True)
+class Config:
+    """The settings, from .env: PDFTOOLS_PASSWORD, never shown, and needed only for a
+    protected PDF (left as its placeholder, it is unset)."""
+
+    password: str = field(default="", metadata={"secret": True, "placeholder_ok": True})
+
+
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    """One action on one or more PDFs, and where its result goes: ``output`` is the file
+    merge, pages, rotate, text and tables (.xlsx) write; ``folder`` is the folder split and
+    tables (as CSV) write into. On the command line -o gives either."""
+
+    action: Action | None = field(
+        default=None,
+        metadata={"positional": True, "choices": False, "help": " | ".join(ACTIONS)},
+    )
+    inputs: tuple[Path, ...] = field(
+        default=(), metadata={"file": "input", "positional": True, "help": "PDF file(s)"}
+    )
+    output: Path | None = field(
+        default=None,
+        metadata={"file": "output", "flags": ("-o", "--output"),
+                  "help": "output PDF, text file, folder or .xlsx"},
+    )  # fmt: skip
+    folder: Path | None = field(
+        default=None, metadata={"file": "output_dir", "command_line": False}
+    )
+    pages: str | None = field(
+        default=None, metadata={"help": "pages such as 1-3,5,8- (1 is the first page)"}
+    )
+    every: int | None = field(default=None, metadata={"help": "split: pages per part (default 1)"})
+    ranges: str | None = field(
+        default=None, metadata={"help": "split: one part per range, such as 1-3,4-"}
+    )
+    angle: int = field(default=90, metadata={"help": "rotate: 90, 180, 270 or -90"})
+    force: bool = field(default=False, metadata={"help": "overwrite outputs"})
+
+
+def open_pdf(config: Config, path: Path) -> Any:
     pypdf = need("pypdf")
     if not path.is_file():
         raise bad_input("BAD_INPUT", f"{path} not found.")
@@ -850,9 +1228,8 @@ def open_pdf(ctx: Ctx, path: Path) -> Any:
     except (pypdf.errors.PdfReadError, OSError, ValueError):
         raise bad_input("BAD_PDF", f"{path.name} is not a readable PDF.") from None
     if reader.is_encrypted:
-        password = ctx.env.secret("PDFTOOLS_PASSWORD") or ""
         try:
-            ok = reader.decrypt(password)
+            ok = reader.decrypt(config.password)
         except (pypdf.errors.PdfReadError, NotImplementedError, ValueError):
             ok = 0
         if not ok:
@@ -865,60 +1242,71 @@ def open_pdf(ctx: Ctx, path: Path) -> Any:
     return reader
 
 
-def write_pdf(writer: Any, path: Path, force: bool) -> None:
+def refuse_existing(path: Path, force: bool) -> None:
     if path.exists() and not force:
-        raise bad_input("BAD_INPUT", f"{path} exists.", "Add --force to overwrite.")
+        raise bad_input(
+            "BAD_INPUT", f"{path} exists.", f"Add {given_as(Params, 'force')} to overwrite."
+        )
+
+
+def write_pdf(writer: Any, path: Path, force: bool) -> None:
+    refuse_existing(path, force)
     with write_atomic(path) as staged, staged.open("wb") as handle:
         writer.write(handle)
 
 
 def write_text(text: str, path: Path, force: bool) -> None:
-    if path.exists() and not force:
-        raise bad_input("BAD_INPUT", f"{path} exists.", "Add --force to overwrite.")
+    refuse_existing(path, force)
     with write_atomic(path) as staged:
         staged.write_text(text, encoding="utf-8")
 
 
-def one_input(args: argparse.Namespace) -> Path:
-    if len(args.inputs) != 1:
-        raise bad_input("BAD_INPUT", f"{args.action} takes exactly one PDF.")
-    return Path(args.inputs[0]).expanduser()
+def one_input(params: Params) -> Path:
+    if len(params.inputs) != 1:
+        raise bad_input("BAD_INPUT", f"{params.action} takes exactly one PDF.")
+    return params.inputs[0]
 
 
-def need_output(args: argparse.Namespace) -> Path:
-    if not args.output:
-        raise bad_input("BAD_INPUT", f"{args.action} needs -o.")
-    return Path(args.output).expanduser()
+def need_output(params: Params) -> Path:
+    if params.output is None:
+        raise bad_input(
+            "BAD_INPUT", f"{params.action} needs -o.", f"Give {given_as(Params, 'output')}."
+        )
+    return params.output
 
 
-def do_merge(ctx: Ctx) -> None:
-    args = ctx.args
-    paths = [Path(p).expanduser() for p in args.inputs]
-    if len(paths) < 2:
+def need_folder(params: Params) -> Path:
+    if params.folder is None:
+        raise bad_input("BAD_INPUT", f"{params.action} needs -o.",
+                        "Give `folder` (-o on the command line).")  # fmt: skip
+    return params.folder
+
+
+def do_merge(config: Config, params: Params, say: Say) -> dict[str, Any]:
+    if len(params.inputs) < 2:
         raise bad_input("BAD_INPUT", "merge needs two or more PDFs.")
-    out = need_output(args)
+    out = need_output(params)
     writer = need("pypdf").PdfWriter()
     total = 0
-    for path in paths:
-        reader = open_pdf(ctx, path)
+    for path in params.inputs:
+        reader = open_pdf(config, path)
         for page in reader.pages:
             writer.add_page(page)
         total += len(reader.pages)
-        ctx.report.say(f"  {path.name}: {len(reader.pages)} page(s)")
-    write_pdf(writer, out, args.force)
-    ctx.report.say(f"wrote {out}, {total} page(s)")
-    ctx.report.result.update({"output": str(out), "pages": total})
+        say(f"  {path.name}: {len(reader.pages)} page(s)")
+    write_pdf(writer, out, params.force)
+    say(f"wrote {out}, {total} page(s)")
+    return {"output": str(out), "pages": total}
 
 
-def do_split(ctx: Ctx) -> None:
-    args = ctx.args
-    path, out = one_input(args), need_output(args)
-    reader = open_pdf(ctx, path)
+def do_split(config: Config, params: Params, say: Say) -> dict[str, Any]:
+    path, out = one_input(params), need_folder(params)
+    reader = open_pdf(config, path)
     count = len(reader.pages)
-    if args.ranges:
-        groups = [page_list(part, count) for part in args.ranges.split(",")]
+    if params.ranges:
+        groups = [page_list(part, count) for part in params.ranges.split(",")]
     else:
-        every = args.every or 1
+        every = params.every or 1
         if every < 1:
             raise bad_input("BAD_INPUT", "--every is 1 or more.")
         groups = [list(range(i, min(i + every, count))) for i in range(0, count, every)]
@@ -930,8 +1318,7 @@ def do_split(ctx: Ctx) -> None:
         first, last = group[0] + 1, group[-1] + 1
         label = f"{first:0{width}d}" if first == last else f"{first:0{width}d}-{last:0{width}d}"
         target = out / f"{path.stem}_p{label}.pdf"
-        if target.exists() and not args.force:
-            raise bad_input("BAD_INPUT", f"{target} exists.", "Add --force to overwrite.")
+        refuse_existing(target, params.force)
         targets.append((target, group))
     pypdf = need("pypdf")
     for target, group in targets:
@@ -939,171 +1326,187 @@ def do_split(ctx: Ctx) -> None:
         for index in group:
             writer.add_page(reader.pages[index])
         write_pdf(writer, target, True)
-        ctx.report.say(f"  {target.name}: {len(group)} page(s)")
-    ctx.report.result["files"] = [{"file": str(t), "pages": [i + 1 for i in g]}
-                                  for t, g in targets]  # fmt: skip
+        say(f"  {target.name}: {len(group)} page(s)")
+    return {"files": [{"file": str(t), "pages": [i + 1 for i in g]} for t, g in targets]}
 
 
-def do_pages(ctx: Ctx) -> None:
-    args = ctx.args
-    path, out = one_input(args), need_output(args)
-    if not args.pages:
-        raise bad_input("BAD_INPUT", "pages needs --pages, such as 3,1-2.")
-    reader = open_pdf(ctx, path)
-    chosen = page_list(args.pages, len(reader.pages))
+def do_pages(config: Config, params: Params, say: Say) -> dict[str, Any]:
+    path, out = one_input(params), need_output(params)
+    if not params.pages:
+        raise bad_input("BAD_INPUT", "pages needs --pages, such as 3,1-2.",
+                        f"Give {given_as(Params, 'pages')}.")  # fmt: skip
+    reader = open_pdf(config, path)
+    chosen = page_list(params.pages, len(reader.pages))
     writer = need("pypdf").PdfWriter()
     for index in chosen:
         writer.add_page(reader.pages[index])
-    write_pdf(writer, out, args.force)
-    ctx.report.say(f"wrote {out}, {len(chosen)} page(s)")
-    ctx.report.result.update({"output": str(out), "pages": [i + 1 for i in chosen]})
+    write_pdf(writer, out, params.force)
+    say(f"wrote {out}, {len(chosen)} page(s)")
+    return {"output": str(out), "pages": [i + 1 for i in chosen]}
 
 
-def do_rotate(ctx: Ctx) -> None:
-    args = ctx.args
-    path, out = one_input(args), need_output(args)
-    if args.angle not in (90, 180, 270, -90):
+def do_rotate(config: Config, params: Params, say: Say) -> dict[str, Any]:
+    path, out = one_input(params), need_output(params)
+    if params.angle not in (90, 180, 270, -90):
         raise bad_input("BAD_INPUT", "--angle is 90, 180, 270 or -90 (clockwise).")
-    reader = open_pdf(ctx, path)
-    chosen = set(page_list(args.pages, len(reader.pages)) if args.pages else
-                 range(len(reader.pages)))  # fmt: skip
+    reader = open_pdf(config, path)
+    count = len(reader.pages)
+    chosen = set(page_list(params.pages, count) if params.pages else range(count))
     writer = need("pypdf").PdfWriter()
     for index, page in enumerate(reader.pages):
         added = writer.add_page(page)
         if index in chosen:
-            added.rotate(args.angle % 360)
-    write_pdf(writer, out, args.force)
-    ctx.report.say(f"wrote {out}, {len(chosen)} page(s) turned {args.angle} degrees")
-    ctx.report.result.update({"output": str(out), "rotated": sorted(i + 1 for i in chosen)})
+            added.rotate(params.angle % 360)
+    write_pdf(writer, out, params.force)
+    say(f"wrote {out}, {len(chosen)} page(s) turned {params.angle} degrees")
+    return {"output": str(out), "rotated": sorted(i + 1 for i in chosen)}
 
 
-def do_text(ctx: Ctx) -> None:
-    args, report = ctx.args, ctx.report
-    path = one_input(args)
-    reader = open_pdf(ctx, path)
-    chosen = page_list(args.pages, len(reader.pages)) if args.pages else range(len(reader.pages))
+def do_text(config: Config, params: Params, say: Say) -> dict[str, Any]:
+    reader = open_pdf(config, one_input(params))
+    count = len(reader.pages)
+    chosen = page_list(params.pages, count) if params.pages else range(count)
     parts, empty = [], 0
     for index in chosen:
         text = (reader.pages[index].extract_text() or "").strip()
         empty += not text
         parts.append(text)
     joined = "\n\f\n".join(parts) + "\n"
+    warnings = []
     if empty == len(parts):
-        report.warn("No text found; the PDF is probably scanned images, which need OCR.")
+        warnings.append("No text found; the PDF is probably scanned images, which need OCR.")
     elif empty:
-        report.warn(f"{empty} page(s) have no text (scanned images?).")
-    report.result.update({"pages": len(parts), "empty_pages": empty, "characters": len(joined)})
-    if args.output:
-        out = Path(args.output).expanduser()
-        write_text(joined, out, args.force)
-        report.say(f"wrote {out}, {len(parts)} page(s)")
-        report.result["output"] = str(out)
+        warnings.append(f"{empty} page(s) have no text (scanned images?).")
+    found: dict[str, Any] = {"pages": len(parts), "empty_pages": empty,
+                             "characters": len(joined), "warnings": warnings}  # fmt: skip
+    if params.output is None:
+        found["text"] = joined
+        say(joined.rstrip("\n"))
     else:
-        report.result["text"] = joined
-        report.say(joined.rstrip("\n"))
+        write_text(joined, params.output, params.force)
+        found["output"] = str(params.output)
+        say(f"wrote {params.output}, {len(parts)} page(s)")
+    return found
 
 
-def do_tables(ctx: Ctx) -> None:
-    args, report = ctx.args, ctx.report
-    path, out = one_input(args), need_output(args)
-    open_pdf(ctx, path)  # checks it opens and the password, before pdfplumber
-    plumber = need("pdfplumber")
-    password = ctx.env.secret("PDFTOOLS_PASSWORD") or None
+def find_tables(config: Config, path: Path, pages: str | None) -> list[tuple[str, list[list[str]]]]:
+    open_pdf(config, path)  # checks it opens and the password, before pdfplumber
     tables = []
-    with plumber.open(path, password=password) as pdf:
+    with need("pdfplumber").open(path, password=config.password or None) as pdf:
         count = len(pdf.pages)
-        chosen = page_list(args.pages, count) if args.pages else range(count)
-        for index in chosen:
+        for index in page_list(pages, count) if pages else range(count):
             for number, rows in enumerate(pdf.pages[index].extract_tables(), start=1):
                 clean = [["" if c is None else str(c) for c in row] for row in rows if row]
                 if clean:
                     tables.append((f"p{index + 1}_t{number}", clean))
-    if not tables:
-        report.warn("No tables found. Tables drawn without lines are often missed.")
-    if out.suffix.lower() == ".xlsx":
-        if out.exists() and not args.force:
-            raise bad_input("BAD_INPUT", f"{out} exists.", "Add --force to overwrite.")
-        book = need("openpyxl").Workbook(write_only=True)
-        for name, rows in tables or [("none", [["No tables found"]])]:
-            page = book.create_sheet(name)
-            for row in rows:
-                page.append(row)
-        with write_atomic(out) as staged:
-            book.save(staged)
-    else:
-        if out.exists() and not out.is_dir():
-            raise bad_input("BAD_INPUT", f"{out} is a file; use .xlsx or a folder for CSV files.")
-        out.mkdir(parents=True, exist_ok=True)
-        for name, rows in tables:
-            target = out / f"{path.stem}_{name}.csv"
-            if target.exists() and not args.force:
-                raise bad_input("BAD_INPUT", f"{target} exists.", "Add --force to overwrite.")
-            with (
-                write_atomic(target) as staged,
-                staged.open("w", encoding="utf-8-sig", newline="") as handle,
-            ):
-                csv.writer(handle).writerows(rows)
+    return tables
+
+
+def write_book(tables: list[tuple[str, list[list[str]]]], out: Path, force: bool) -> None:
+    if out.suffix.lower() != ".xlsx":
+        raise bad_input("BAD_INPUT", f"{out} is not .xlsx; tables write CSV files into a folder.",
+                        "Give `folder` (-o on the command line) for CSV files.")  # fmt: skip
+    refuse_existing(out, force)
+    book = need("openpyxl").Workbook(write_only=True)
+    for name, rows in tables or [("none", [["No tables found"]])]:
+        page = book.create_sheet(name)
+        for row in rows:
+            page.append(row)
+    with write_atomic(out) as staged:
+        book.save(staged)
+
+
+def write_csvs(
+    tables: list[tuple[str, list[list[str]]]], stem: str, out: Path, force: bool
+) -> None:
+    if out.exists() and not out.is_dir():
+        raise bad_input("BAD_INPUT", f"{out} is a file; use .xlsx or a folder for CSV files.")
+    out.mkdir(parents=True, exist_ok=True)
     for name, rows in tables:
-        report.say(f"  {name}: {len(rows)} row(s) x {max(len(r) for r in rows)} column(s)")
-    report.say(f"wrote {out}")
-    report.result.update({"output": str(out), "tables": [{"name": n, "rows": len(r)}
-                                                         for n, r in tables]})  # fmt: skip
+        target = out / f"{stem}_{name}.csv"
+        refuse_existing(target, force)
+        with (
+            write_atomic(target) as staged,
+            staged.open("w", encoding="utf-8-sig", newline="") as handle,
+        ):
+            csv.writer(handle).writerows(rows)
 
 
-def do_info(ctx: Ctx) -> None:
-    args, report = ctx.args, ctx.report
-    path = one_input(args)
-    reader = open_pdf(ctx, path)
+def do_tables(config: Config, params: Params, say: Say) -> dict[str, Any]:
+    path = one_input(params)
+    if params.folder is None and params.output is None:
+        raise bad_input(
+            "BAD_INPUT",
+            "tables needs -o.",
+            f"Give {given_as(Params, 'output')} (.xlsx), or `folder` for CSV files.",
+        )
+    tables = find_tables(config, path, params.pages)
+    if params.folder is not None:
+        out = params.folder
+        write_csvs(tables, path.stem, out, params.force)
+    else:
+        out = need_output(params)
+        write_book(tables, out, params.force)
+    for name, rows in tables:
+        say(f"  {name}: {len(rows)} row(s) x {max(len(r) for r in rows)} column(s)")
+    say(f"wrote {out}")
+    warnings = [] if tables else ["No tables found. Tables drawn without lines are often missed."]
+    return {"output": str(out), "tables": [{"name": n, "rows": len(r)} for n, r in tables],
+            "warnings": warnings}  # fmt: skip
+
+
+def do_info(config: Config, params: Params, say: Say) -> dict[str, Any]:
+    path = one_input(params)
+    reader = open_pdf(config, path)
     meta = {k.lstrip("/"): str(v) for k, v in (reader.metadata or {}).items()}
     first = reader.pages[0].mediabox if reader.pages else None
-    info = {
-        "file": str(path),
-        "bytes": path.stat().st_size,
-        "pages": len(reader.pages),
-        "encrypted": reader.is_encrypted,
-        "metadata": meta,
-        "page_size_pt": [round(float(first.width)), round(float(first.height))] if first else None,
-    }
-    report.result.update(info)
-    report.say(f"{path.name}: {info['pages']} page(s), {info['bytes']} bytes, "
-               f"{'protected' if info['encrypted'] else 'not protected'}")  # fmt: skip
-    if info["page_size_pt"]:
-        report.say(f"  first page {info['page_size_pt'][0]} x {info['page_size_pt'][1]} pt")
+    size = [round(float(first.width)), round(float(first.height))] if first else None
+    info = {"file": str(path), "bytes": path.stat().st_size, "pages": len(reader.pages),
+            "encrypted": reader.is_encrypted, "metadata": meta, "page_size_pt": size}  # fmt: skip
+    say(f"{path.name}: {info['pages']} page(s), {info['bytes']} bytes, "
+        f"{'protected' if info['encrypted'] else 'not protected'}")  # fmt: skip
+    if size:
+        say(f"  first page {size[0]} x {size[1]} pt")
     for key, value in meta.items():
-        report.say(f"  {key}: {value}")
+        say(f"  {key}: {value}")
+    return info
 
 
-def work(ctx: Ctx) -> None:
-    action = ctx.args.action
-    if action not in ACTIONS:
+DO = {"merge": do_merge, "split": do_split, "pages": do_pages, "rotate": do_rotate,
+      "text": do_text, "tables": do_tables, "info": do_info}  # fmt: skip
+
+
+def process(config: Config, params: Params, progress: Say | None = None) -> dict[str, Any]:
+    """Run ``params.action`` on ``params.inputs``; each action says what it did through
+    ``progress`` as it goes, and returns its own findings."""
+    if params.action not in DO:
         raise bad_input("BAD_INPUT", "Say what to do first: " + ", ".join(ACTIONS) + ".",
                         "e.g. pdftools.py merge a.pdf b.pdf -o all.pdf")  # fmt: skip
-    if not ctx.args.inputs:
+    if not params.inputs:
         raise bad_input("BAD_INPUT", "Give the PDF file(s).")
-    handlers = {"merge": do_merge, "split": do_split, "pages": do_pages, "rotate": do_rotate,
-                "text": do_text, "tables": do_tables, "info": do_info}  # fmt: skip
-    handlers[action](ctx)
+    return DO[params.action](config, params, progress or (lambda line: None))
 
 
-def add_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("action", nargs="?", help=" | ".join(ACTIONS))
-    parser.add_argument("inputs", nargs="*", help="PDF file(s)")
-    parser.add_argument("-o", "--output", help="output PDF, text file, folder or .xlsx")
-    parser.add_argument("--pages", help="pages such as 1-3,5,8- (1 is the first page)")
-    parser.add_argument("--every", type=int, help="split: pages per part (default 1)")
-    parser.add_argument("--ranges", help="split: one part per range, such as 1-3,4-")
-    parser.add_argument("--angle", type=int, default=90, help="rotate: 90, 180, 270 or -90")
-    parser.add_argument("--force", action="store_true", help="overwrite outputs")
+def prepare(config: Config, params: Params, report: Report) -> tuple[Config, Params]:
+    """On the command line -o names the folder for split, and for tables written as CSV."""
+    as_folder = params.action == "split" or (
+        params.action == "tables" and params.output is not None
+        and params.output.suffix.lower() != ".xlsx"
+    )  # fmt: skip
+    if params.output is None or not as_folder:
+        return config, params
+    return config, dataclasses.replace(params, output=None, folder=params.output)
 
 
 def main(argv: list[str] | None = None, environ: MutableMapping[str, str] | None = None) -> int:
-    return run(
-        "PDF tools: merge, split, pick, rotate, and extract text or tables.",
-        work,
-        argv=argv,
-        environ=environ,
-        shape="oneshot",
-        add_arguments=add_arguments,
+    return run_standalone(
+        Config,
+        Params,
+        process,
+        argv,
+        environ,
+        description="PDF tools: merge, split, pick, rotate, and extract text or tables.",
+        prepare=prepare,
     )
 
 

@@ -242,3 +242,108 @@ def test_run_command_returns_output_and_stops_at_its_timeout():
     started = time.monotonic()
     out = np.run_command([sys.executable, "-c", script + "; time.sleep(30)"], 1)
     assert "out" in out and time.monotonic() - started < 10
+
+
+def test_process_called_directly(monkeypatch, listening, capsys):
+    """The importable interface: the target and port come as Params, the timeout as
+    Config; the findings come back, nothing is printed."""
+    monkeypatch.setattr(np, "SYSTEM", "posix")
+    fake_commands(monkeypatch, {"ping": LINUX_PING})
+    params = np.Params(target="127.0.0.1", port=listening, count=4, no_trace=True, no_mtu=True)
+    found = np.process(np.Config(timeout=1.0), params)
+    assert found["ping"]["received"] == 3 and found["tcp"]["received"] == 4
+    assert any("25.0%" in w for w in found["warnings"])
+    fake_commands(monkeypatch, {"ping": ""})
+    with pytest.raises(np.UtilError) as failed:
+        np.process(np.Config(), np.Params(target="127.0.0.1", no_trace=True))
+    assert failed.value.code == "UNREACHABLE" and failed.value.result["ping"]["received"] == 0
+    assert capsys.readouterr() == ("", "")
+
+
+# What main printed for the same runs (the review's comparison cases): the kit interface keeps it.
+def test_no_target_says_what_it_always_said(capsys):
+    assert np.main([], {}) == 2
+    assert capsys.readouterr().err == (
+        "error: MISSING_INPUT: Name a target.\nhint: uv run netpath.py host\n"
+    )
+
+
+def test_port_zero_on_the_command_line_beats_the_setting(monkeypatch, capsys):
+    """As on main: --port 0 times no TCP port, whatever NETPATH_PORT says."""
+    monkeypatch.setattr(np, "SYSTEM", "posix")
+    fake_commands(monkeypatch, {"ping": LINUX_PING})
+    argv = ["127.0.0.1", "--count", "4", "--port", "0", "--no-trace", "--no-mtu"]
+    code, data, _ = run_util(np, argv, {"NETPATH_PORT": "443"}, capsys)
+    assert code == 0 and "tcp" not in data["result"]
+
+
+def test_count_zero_on_the_command_line_is_refused(monkeypatch, capsys):
+    """Given, 0 beats NETPATH_COUNT; zero tries measure nothing, so it is refused."""
+    calls = fake_commands(monkeypatch, {"ping": LINUX_PING})
+    argv = ["127.0.0.1", "--count", "0", "--no-trace", "--no-mtu"]
+    code, data, _ = run_util(np, argv, {"NETPATH_COUNT": "4"}, capsys)
+    assert (code, data["error"]["message"], calls) == (2, "--count must be 1 or more.", [])
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "message"),
+    [
+        ("NETPATH_COUNT", "abc", "NETPATH_COUNT must be a whole number from 1 to 1000."),
+        ("NETPATH_COUNT", "0", "NETPATH_COUNT must be a whole number from 1 to 1000."),
+        ("NETPATH_PORT", "70000", "NETPATH_PORT must be a whole number from 0 to 65535."),
+        ("NETPATH_TIMEOUT", "-1", "NETPATH_TIMEOUT must be a number of seconds above 0."),
+    ],
+)
+def test_a_setting_out_of_range_names_its_key_and_range(capsys, key, value, message):
+    assert np.main(["127.0.0.1"], {key: value}) == 2
+    assert capsys.readouterr().err == (
+        f"error: BAD_SETTING: {message}\n"
+        f"hint: Fix {key} in .env, or leave it empty for the default.\n"
+    )
+
+
+def test_each_measurement_prints_as_it_comes(monkeypatch, listening):
+    """The ping line is out before the route is traced, as main printed it."""
+    monkeypatch.setattr(np, "SYSTEM", "posix")
+    said = []
+
+    def fake(argv, timeout):
+        said.append(f"run {argv[0]}")
+        return {"ping": LINUX_PING, "tracepath": TRACEPATH}.get(argv[0])
+
+    monkeypatch.setattr(np, "run_command", fake)
+    params = np.Params(target="127.0.0.1", port=listening, count=4, no_mtu=True)
+    np.process(np.Config(timeout=1.0), params, progress=said.append)
+    assert said[0] == "run ping" and said[1].startswith("ping     3/4 answered (25.0% loss)")
+    assert said[2].startswith(f"tcp/{listening}") and said[3] == "run tracepath"
+    assert (
+        said[4:6] == ["", "route (tracepath)"]
+        and said[-1] == "path MTU 1400  (below 1500: a tunnel or VPN)"
+    )
+
+
+def test_ctrl_c_keeps_what_was_measured(monkeypatch, capsys):
+    monkeypatch.setattr(np, "SYSTEM", "posix")
+
+    def fake(argv, timeout):
+        if argv[0] == "ping":
+            return LINUX_PING
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(np, "run_command", fake)
+    assert np.main(["127.0.0.1", "--count", "4"], {}) == 130
+    printed = capsys.readouterr()
+    assert printed.out.startswith("ping     3/4 answered (25.0% loss)")
+    assert printed.err == "error: INTERRUPTED: Interrupted.\n"
+    code, data, _ = run_util(np, ["127.0.0.1", "--count", "4"], {}, capsys)
+    ping = np.summarize(np.parse_ping(LINUX_PING), 4)
+    assert (code, data["result"]) == (130, {"target": "127.0.0.1", "ping": ping})
+
+
+def test_no_answer_without_a_port_names_the_field_and_its_flag(monkeypatch):
+    fake_commands(monkeypatch, {"ping": ""})
+    with pytest.raises(np.UtilError) as failed:
+        np.process(np.Config(), np.Params(target="127.0.0.1", no_trace=True))
+    assert failed.value.hint == (
+        "ICMP is often blocked: add `port` (--port) with a port the target listens on."
+    )
