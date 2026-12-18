@@ -138,3 +138,11 @@ def test_home_hidden_writes_the_home_folder_as_a_tilde_wherever_text_names_it(
     if sys.platform == "win32":  # Windows names it in any case
         assert str(tmp_path).upper() not in home_hidden(str(lock).upper())
     assert home_hidden("nothing of the home folder") == "nothing of the home folder"
+
+
+def test_home_hidden_leaves_a_folder_that_only_starts_like_the_home_folder(tmp_path, monkeypatch):
+    home = tmp_path / "stare"
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    other = tmp_path / "stare2" / "uv.lock"
+    assert home_hidden(f"see {other} and {home}") == f"see {other} and ~"
+    assert home_hidden(f"`{home / 'x'}`.") == f"`{Path('~') / 'x'}`."

@@ -70,7 +70,8 @@ def home_hidden(text: str) -> str:
     if home == Path(home.anchor):  # a home at a drive's root is no folder to hide
         return text
     forms = sorted({str(home), home.as_posix()}, key=len, reverse=True)
-    pattern = "|".join(re.escape(f) for f in forms)
+    # the whole folder, not the start of another one's name (`C:\Users\ann` in `annie`)
+    pattern = "(?:" + "|".join(re.escape(f) for f in forms) + r")(?![\w.-])"
     return re.sub(pattern, "~", text, flags=re.IGNORECASE if os.name == "nt" else 0)
 
 

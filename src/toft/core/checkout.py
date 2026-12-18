@@ -165,8 +165,7 @@ def _project(folder: Path, file: Path, table: str, *, members: bool) -> ProjectF
     tools = data.get("tool")
     tool = tools.get(table) if isinstance(tools, dict) else None
     if not isinstance(tool, dict):
-        found = ProjectFile(folder.name, file, project, problem=f"has no [tool.{table}] table")
-        return found
+        return ProjectFile(folder.name, file, project, problem=f"has no [tool.{table}] table")
     return ProjectFile(folder.name, file, project, tool)
 
 
