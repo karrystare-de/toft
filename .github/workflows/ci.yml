@@ -87,15 +87,9 @@ jobs:
         if: steps.scope.outputs.skip != 'true'
         env:
           PART: ${{ matrix.part }}/${{ matrix.parts }}
-          PYTEST_ADDOPTS: --store-durations
         run: >-
           uv run pytest -m "not integration and not e2e" -n logical --dist worksteal
           --part "$PART"
-      - name: Print this part's test file times (temporary, for tests/durations.json)
-        if: steps.scope.outputs.skip != 'true'
-        run: |
-          echo "DURATIONS-BEGIN"; cat tests/durations.json; echo "DURATIONS-END"
-          git checkout -- tests/durations.json
       - name: CLI smoke test
         if: steps.scope.outputs.skip != 'true' && matrix.part == 1
         run: uv run toft --version
