@@ -4,14 +4,13 @@ profiles."""
 
 from __future__ import annotations
 
-from toft.core.config import ModuleConfig
-from toft.dispatch import ModuleSpec
+from toft.dispatch import FetchConfig, ModuleSpec
 from toft_echo.configs import EchoConnector
 from toft_echo.handlers import HANDLERS
 
 MODULE = ModuleSpec(
     "echo",
-    ModuleConfig,
+    FetchConfig,
     HANDLERS,
     artifact_types=("echo",),
     connector_configs={"echo": EchoConnector},

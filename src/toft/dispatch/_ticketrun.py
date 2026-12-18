@@ -13,6 +13,13 @@ Stand-ins are not recorded in run history: main records the real calls, the ques
 it planned and the effects when it applies them. Child runs of runtime operations are kept
 in a `BufferedRunStore` and sent back in the result. A ticket runs once (TICKET_USED).
 
+A plain call runs with `result()`. A call that opens a cursor (fetch_many) is served with
+`batch(size)`, whose first call runs it up to its first batch, and `close()`, which cancels
+the source and returns the final envelope. Either way the runtime's Dispatcher stays open
+only as long as the call or the cursor does. A source that fails in a later batch, or asks
+there for a call the ticket did not grant, ends the cursor FAILED; the effects deferred
+until then still go back.
+
 No secret the call met leaves in its envelope: every text the job made in it, keys and
 issue codes included (the outcome, the child runs, the effects' params), is scrubbed of
 them, and of what looks like one, before it is returned (`_scrubbed`).
@@ -27,14 +34,24 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar, NotRequired, TypedDict
 
-from toft.contracts import Call, Effect, ExecutionResult, Issue, RuntimeResult, Status, Ticket
+from toft.contracts import (
+    BatchMessage,
+    Call,
+    Effect,
+    ExecutionResult,
+    Issue,
+    RuntimeResult,
+    Status,
+    Ticket,
+)
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.redact import Scrubber
 from toft.core.tenant import TenantContext
 from toft.dispatch.dispatcher import Dispatcher, RunStart, failed_result, unexpected_error
+from toft.dispatch.fetch import SourceCursor
 from toft.dispatch.grants import Grants, not_granted
-from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request
+from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request, Returns
 from toft.dispatch.module import ModuleSpec
 from toft.dispatch.planner import call_of
 from toft.dispatch.runlog import RunLog
@@ -202,12 +219,140 @@ class TicketRun:
         self._effects: list[Effect] = []
         self._secrets: frozenset[str] = frozenset()  # what the call met, once it ran
         self._used = False
+        # a cursor's state between batches: the open Dispatcher, the opening call's result,
+        # its source, a failure while reading it, and the final envelope once closed
+        self._worker: Dispatcher | None = None
+        self._opened: ExecutionResult | None = None
+        self._cursor: SourceCursor | None = None
+        self._failure: Issue | None = None
+        self._final: RuntimeResult | None = None
+        self._ran: Dispatcher | None = None  # the runtime's Dispatcher, once it is made
 
     def __repr__(self) -> str:
         return f"TicketRun({self.ticket!r})"
 
+    @property
+    def marked(self) -> frozenset[str]:
+        """What the call marked secret in the runtime so far. Only for an executor that runs
+        the runtime in main's process (the inline one), to redact main's log of the call:
+        never part of what the runtime sends back."""
+        return self._ran.ticket_secrets() if self._ran is not None else frozenset()
+
     def result(self) -> RuntimeResult:
         """Run the ticket's call, close the runtime's Dispatcher, and return the envelope."""
+        self._use()
+        dispatcher = self._dispatcher()
+        try:
+            res = self._run(dispatcher, cursor=False)
+        finally:
+            self._secrets = dispatcher.ticket_secrets()
+            problems = dispatcher.close()
+        self.value = res.value
+        return self._envelope(res, problems)
+
+    # -- a cursor ----------------------------------------------------------------------
+
+    def batch(self, size: int | None = None) -> BatchMessage:
+        """The cursor's next batch, up to `size` rows (default: the call's own size), in
+        `value`. The first call runs the ticket's call (fetch_many) up to its first batch,
+        of the call's own size. Once `done`, it serves empty batches with the columns: call
+        `close()`."""
+        if self._opened is None:
+            return self._open()
+        if self._final is not None:
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "BATCH_AFTER_CLOSE",
+                f"the cursor of ticket {self.ticket.ticket_id} is closed",
+                "A closed cursor serves no more batches; open a new one with <module>.fetch_many.",
+            )
+        cursor, worker = self._cursor, self._worker
+        if cursor is None or worker is None or cursor.done or self._failure is not None:
+            self.value = cursor.empty() if cursor is not None else None
+            return BatchMessage(0, None, True)
+        try:
+            with worker.serving_cursor(self.ticket.run_id):
+                table = cursor.take(size)
+        except HandlerError as exc:  # the source failed: the cursor is done, the call FAILED
+            self._failure = Issue.from_error(exc)
+        except Exception as exc:  # a bug in the module: its type only
+            self._failure = unexpected_error(self.ticket.run_id, self.ticket.operation, exc)
+        if self._failure is not None:
+            self.value = cursor.empty()
+            return BatchMessage(0, None, True)
+        self.value = table
+        return BatchMessage(table.num_rows, None, cursor.done)
+
+    def close(self) -> RuntimeResult:
+        """Close the cursor: cancel its source if rows are left, close the runtime's
+        Dispatcher, and return the final envelope (effects, child runs, and the cursor's
+        `rows` and `batches`). A second call returns the same envelope."""
+        if self._final is not None:
+            return self._final
+        opened, dispatcher = self._opened, self._worker
+        if opened is None or dispatcher is None:
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "CURSOR_NOT_OPEN",
+                f"ticket {self.ticket.ticket_id} has no open cursor to close",
+                "Call batch() first: it runs the call and opens the cursor.",
+            )
+        try:
+            outcome = self._closed(opened, dispatcher)
+        finally:
+            self._secrets = dispatcher.ticket_secrets()  # the envelope is scrubbed of them
+            problems = dispatcher.close()
+        self.value = None
+        self._final = self._envelope(outcome, problems)
+        return self._final
+
+    def _closed(self, opened: ExecutionResult, dispatcher: Dispatcher) -> ExecutionResult:
+        """The cursor's final result: its source closed, its report and metrics added to the
+        opening call's, a failure while reading or closing it kept."""
+        report, metrics = dict(opened.report), dict(opened.metrics)
+        warnings = list(opened.warnings)
+        try:
+            if self._cursor is not None:
+                with dispatcher.serving_cursor(self.ticket.run_id):
+                    final = self._cursor.close()
+                report.update(final.report)
+                metrics.update(final.metrics)
+                warnings += final.warnings
+        except HandlerError as exc:  # its report failed: still send the effects back
+            self._failure = self._failure or Issue.from_error(exc)
+        except Exception as exc:  # a bug in the module: its type only
+            self._failure = self._failure or unexpected_error(
+                self.ticket.run_id, self.ticket.operation, exc
+            )
+        failure = self._failure
+        outcome = dataclasses.replace(
+            opened,
+            status=Status.FAILED if failure else opened.status,
+            report=report,
+            metrics=metrics,
+            warnings=tuple(warnings),
+            errors=(*opened.errors, *((failure,) if failure else ())),
+            value=None,
+        )
+        return outcome
+
+    def _open(self) -> BatchMessage:
+        self._use()
+        dispatcher = self._dispatcher()
+        try:
+            res = self._run(dispatcher, cursor=True)
+        except BaseException:
+            dispatcher.close()
+            raise
+        self._worker, self._opened = dispatcher, res
+        if isinstance(res.value, SourceCursor):
+            self._cursor = res.value
+            self.value = res.value.first
+            return BatchMessage(self.value.num_rows, None, res.value.done)
+        self.value = None  # it failed before the source opened
+        return BatchMessage(0, None, True)
+
+    def _use(self) -> None:
         if self._used:
             raise HandlerError(
                 ErrorCategory.INTERNAL,
@@ -216,14 +361,6 @@ class TicketRun:
                 "A ticket runs once: plan the call again for a new one.",
             )
         self._used = True
-        dispatcher = self._dispatcher()
-        try:
-            res = self._run(dispatcher)
-        finally:
-            self._secrets = dispatcher.ticket_secrets()
-            problems = dispatcher.close()
-        self.value = res.value
-        return self._envelope(res, problems)
 
     def escaped(self, exc: BaseException) -> RuntimeResult:
         """The envelope of a call that `exc` ended after `result()` raised it: a
@@ -272,7 +409,9 @@ class TicketRun:
     def _dispatcher(self) -> Dispatcher:
         t = self.ticket
         tenant = TenantContext.for_runtime(t.tenant, t.environment, Path(t.temp))
-        dispatcher = Dispatcher(tenant, self._configs(), self._store, grants=self._grants)
+        dispatcher = self._ran = Dispatcher(
+            tenant, self._configs(), self._store, grants=self._grants
+        )
         try:
             for spec in self._modules:
                 dispatcher.register(self._worker_spec(spec))
@@ -337,10 +476,19 @@ class TicketRun:
         self._effects.append(Effect(Call(call.module, call.operation, params)))
         return Outcome(report={"deferred": True, **used.ids})
 
-    def _run(self, dispatcher: Dispatcher) -> ExecutionResult:
+    def _run(self, dispatcher: Dispatcher, *, cursor: bool) -> ExecutionResult:
         t = self.ticket
         try:
             cls = dispatcher.handler_for(t.operation)
+            if (
+                cls.returns is Returns.CURSOR
+            ) != cursor:  # a cursor is served in batches, anything else once
+                raise HandlerError(
+                    ErrorCategory.INTERNAL,
+                    "CURSOR_MISMATCH",
+                    f"{t.operation} {'opens no' if cursor else 'opens a'} cursor",
+                    "Serve a cursor's ticket with batch() and close(), any other with result().",
+                )
             params = fields_from_json(cls.params_cls, t.params)
         except HandlerError as exc:
             return failed_result(t.operation, exc, run_id=t.run_id)

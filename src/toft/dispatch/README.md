@@ -11,7 +11,8 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `module.py` | `ModuleSpec`: what every module and plugin exports as `MODULE`. |
 | `dispatcher.py` | The `Dispatcher`, `RunStore`, `RunStart` and `NullRunStore`. |
 | `runlog.py` | `RunLog` and how a call's log is caught: what it writes to `sys.stderr`, redacted, its end kept. |
-| `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations. |
+| `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations, with a cursor's steps. |
+| `fetch.py` | The fetch verbs: `FetchConfig`, `FetchHandler` and the `fetch_one`, `fetch_many`, `fetch_all` it gives a module. |
 | `planner.py` | The `Planner` and its `Plan`: what main works out before a runtime call runs, and the `Ticket` it builds. |
 | `connectors.py` | `platform_owners`: which plugin owns a profile's platform; `connector_schema_handler(module)`, the `<module>.connector_schema` operation every module with `connector_configs` lists, which checks a platform's connector values for the vault; and the register check that every `ConnectorConfig` field has a default (`CONNECTOR_FIELD_WITHOUT_DEFAULT`). |
 | `wire.py` | `to_json` and `fields_to_json`: params and reports as the JSON values that cross to a runtime (sets sorted, paths as text, an outside path as the text it was given, configs as their fields); the rest is refused with the contracts' own `refuse_not_json`. `fields_from_json` gives them back in the shapes a params or config class declares. |
@@ -175,8 +176,10 @@ how storage reads `owns_scope` and the vault finds `connector_configs`.
 
 `dispatcher.operations()` gives one `OperationInfo` per registered operation, in name order:
 its name, module, safety tier, one-line help (the docstring's first line), `params_cls`,
-`needs_tenant`, `hidden`, `child_only`, `runs_in`, and `dry_run` (whether its params take
-one). The CLI's help, shell completion and the facades' signatures read it, and leave out
+`needs_tenant`, `hidden`, `child_only`, `runs_in`, `dry_run` (whether its params take
+one), and `returns`: a `Returns`, what the call gives beside its report (`REPORT`, the
+default; a fetch's `VALUE`, its Arrow table; `fetch_many`'s `CURSOR`, an open cursor whose
+first batch is the value). The CLI's help, shell completion and the facades' signatures read it, and leave out
 the hidden and child-only operations.
 
 `Dispatcher.register(spec)` refuses a spec that breaks a rule, registers nothing of it, and
@@ -649,6 +652,97 @@ a context in a global, or finds main's Dispatcher through `gc`, can reach main's
 here and call past its ticket. A real runtime runs the job in a worker process where main's
 Dispatcher does not exist, so only there is that path closed. A green inline test shows the
 operation keeps to its ticket when it asks through its own context.
+
+## Fetch verbs and cursors
+
+A module that reads data (a database, a file, a lake table) writes one `FetchHandler` and
+gets three operations, which work like a DB-API cursor:
+
+| Operation | Returns |
+|---|---|
+| `<module>.fetch_one` | The first row as a one-row table; the source is closed at once. |
+| `<module>.fetch_many` | A cursor holding the first `size` rows (default: the module's `fetch_size`). |
+| `<module>.fetch_all` | Every row as one table, up to `max_rows`. Past it the call is `PARTIAL` with `TRUNCATED`, and the source is cancelled. |
+
+Each is a runtime operation at S0 that returns a value (`Returns.VALUE`, or `CURSOR` for
+`fetch_many`: an Arrow table in
+`ExecutionResult.value`, never stored in run history; its `rows` are in the metrics), and
+each takes `allow_classification`, which lets the target `to=` writes take data of a higher
+level: levels are checked only where data is written, so without `to` it is
+`INVALID_PARAMS`. `fetch_all` also takes `to`, `mode` and `keys`, which write every row to a
+lake table: until a module writes lake tables, `to` is refused with `NEEDS_DATASET`. With no
+row, every verb returns an empty table that keeps the columns.
+
+```python
+from collections.abc import Iterator
+
+import pyarrow as pa
+
+from toft.dispatch import FetchConfig, FetchHandler, ModuleSpec
+
+
+class Orders(FetchHandler):
+    """Rows of the orders table."""
+
+    module = "shop"
+    source_cls = OrdersParams  # what names the rows to read: the verbs add their own params
+
+    def batches(self, params, context) -> Iterator[pa.RecordBatch]:
+        conn = open_connection(params)
+        try:
+            yield from read_batches(conn)  # every batch with the first batch's schema
+        finally:
+            conn.close()  # closing the generator is how a verb cancels the source
+
+
+MODULE = ModuleSpec("shop", FetchConfig, (*Orders.verbs(),))
+```
+
+- The module's config extends `FetchConfig` (`max_rows=1_000_000`, `fetch_size=10_000`, each
+  1 or more: `INVALID_CONFIG`). A verb of a module without one is `NOT_A_FETCH_CONFIG`.
+- A source param named like a verb's own (`size`, `max_rows`, `to`, `mode`, `keys`,
+  `allow_classification`) is `FETCH_PARAM_CLASH` when `verbs()` builds them.
+- `batches` yields one schema throughout (another is `SCHEMA_CHANGED`) and, with no rows,
+  one empty batch with the schema. A failure to close the source is a `SOURCE_NOT_CLOSED`
+  warning naming the error's type only: the rows read are complete.
+- Optional: `source_report()` (the call's report, asked once the source is closed),
+  `source_warnings()` and `source_classification(params)`.
+
+### Cursors
+
+`fetch_many` opens a cursor. Its source stays where the call runs, and main asks for each
+next batch:
+
+- `Dispatcher.next_batch(cursor_id, size=None)`: the next batch, up to `size` rows. A size
+  under 1 is `INVALID_PARAMS`, and the cursor stays open. An id with no open cursor is
+  `CURSOR_NOT_FOUND`.
+- `Dispatcher.close_cursor(cursor_id)`: cancel the source and finish the cursor.
+- `Dispatcher.release_cursor(cursor_id)`: the owner dropped it. This only queues the id (safe
+  in a finalizer); the cursor is closed at the next safe point: the next top-level call, a
+  cursor step, `close_released()`, `close_cursors()` or `close()`.
+
+The cursor's id is its run's id. **A cursor is one run**, `running` while it is open and
+finished when it closes: by `close_cursor`, by the batch in which its source runs out (the
+cursor reads one batch ahead, so that batch says `done`), when it is dropped, or when its
+session ends or changes environment (`close()` closes every open cursor first). The
+finished run has `rows` and `batches` in its metrics. Next-batch requests are no runs. The
+cursor's effects (deferred writes) are applied when it closes, as children of its run. A
+source that fails in a later batch closes the cursor `FAILED`, its effects so far applied;
+Ctrl-C during a batch records the run `cancelled` and drops its effects. A session whose
+process died with a cursor open leaves the run `running`; finishing that session ends it
+`interrupted` (`runs.session_finished`).
+
+Only a top-level call opens a cursor: a child's `fetch_many` is `CURSOR_IN_CHILD`, because
+nothing lets a handler step a cursor (read with `fetch_all` or `fetch_one` there). Where the cursor lives is the executor's business
+(`Executor.next_batch`, `Executor.close_cursor`): the inline executor keeps its `TicketRun`
+in this process, and a runtime's worker keeps it there. Inside the runtime each step runs in
+the call's own frame (`Dispatcher.serving_cursor`), so what the source calls in a later
+batch is still that call's child, under the ticket's grants.
+
+**One thread per cursor.** A cursor takes no lock: use each from one thread, or share it only
+behind your own lock. In Python, `fetch_many` returns a `toft.api.Cursor`
+(`src/toft/api/README.md`); on the command line, `fetch-many` pages through it
+(`src/toft/cli/README.md`).
 
 ## Tests
 

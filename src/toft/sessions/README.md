@@ -219,6 +219,14 @@ A call keeps the handlers it started with. When the session changes environment 
 while a call runs (from another thread), the old handlers shut down once that call ends. A
 call after `close()` is `SESSION_CLOSED`.
 
+An open cursor (`s.<module>.fetch_many(...)`, see `src/toft/api/README.md`) steps through
+its session: `s.next_batch(id)`, `s.close_cursor(id)`, and `s.release_cursor(id)` for one
+its owner dropped, which closes at the session's next call. `close()` closes every cursor
+still open, its effects applied and its run finished, before the session's record closes;
+so does changing the environment, for the cursors its old handlers held. A session whose
+process dies with a cursor open leaves its run `running`; finishing that session ends it
+`interrupted`.
+
 ## Importing toft's own modules
 
 While a session is open, `toft.sessions` is the sessions facade, not the package. Import

@@ -58,3 +58,15 @@ copies)", "`toft.core`" (`toft.core.paths.ScopedPath`)
   registering any other param named like a global flag is `PARAM_NAME_RESERVED`.
 - [ ] The README and help text describe the file params, the name templates and the option
   blocks, and the plan's ticket status is updated.
+
+## Comments
+
+- 2026-12-18, from ticket 20's review (the fetch verbs, `toft.dispatch.fetch`):
+  - `NEEDS_DATASET` is a placeholder: `FetchAll.plan` raises it for any `to=` until this
+    ticket's `planner.fetch_targets` plans the `dataset.write` child. Replace the raise with
+    that call; it is then `NEEDS_DATASET` only when no `dataset.write` is registered.
+  - `fetch_all`'s `TRUNCATED` hint names `fetch_many` and a larger `max_rows` only, since
+    `to=` always fails today. Add `to=` to that hint here, once it writes.
+  - The level gate on `to=` is this ticket's: `allow_classification` is refused without
+    `to=` (`INVALID_PARAMS`, on all three verbs), and nothing checks a level yet. Pass it on
+    to the `dataset.write` child, whose write gate rules on it.

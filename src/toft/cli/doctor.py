@@ -8,12 +8,11 @@ says how to choose one."""
 from __future__ import annotations
 
 import argparse
-import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from toft.cli.render import EXIT_PARTIAL, issue_lines, render
+from toft.cli.render import EXIT_PARTIAL, issue_lines, json_text, render
 from toft.cli.runners import runner_for
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import HandlerError
@@ -65,7 +64,7 @@ def doctor(args: argparse.Namespace, ops: Sequence[OperationInfo]) -> int:
             runner.close()
     results.sort(key=lambda r: r.operation)
     if args.json:
-        print(json.dumps({"doctors": [r.to_dict() for r in results]}, indent=2, default=str))
+        print(json_text({"doctors": [r.to_dict() for r in results]}))
     else:
         print("\n".join(_lines(results)))
     return EXIT_PARTIAL if any(map(_found, results)) else 0

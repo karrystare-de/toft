@@ -1,6 +1,7 @@
 """What a terminal asks for: a missing required value, an optional one marked `ask`, a secret
-typed hidden, a `confirm` field typed twice; and a secret passed as `-`, typed hidden in a
-terminal or read as one line of stdin. Off a terminal nothing is asked."""
+typed hidden, a `confirm` field typed twice, whether to show a cursor's next batch; and a
+secret passed as `-`, typed hidden in a terminal or read as one line of stdin. Off a terminal
+nothing is asked."""
 
 from __future__ import annotations
 
@@ -48,6 +49,14 @@ def _is_console(fd: int) -> bool:
 def interactive() -> bool:
     """Whether to ask for what is missing: stdin and stdout are both a terminal."""
     return is_terminal(sys.stdin) and is_terminal(sys.stdout)
+
+
+def ask_for_more() -> bool:
+    """Whether to show the next batch: yes only for `y` or `yes`; end of input is no."""
+    try:
+        return input("more? [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
 
 
 def ask_missing(raw: dict[str, Any], fields: list[FieldInfo], finder: NameFinder) -> None:
