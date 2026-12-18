@@ -527,6 +527,25 @@ class _Guarded:
         self._refuse_hard_link(real)
         return Path(real)
 
+    def os_path_itself(self) -> ReadOnlyPath:
+        """This path as itself, a link at its last name not followed: the real folder
+        holding it, checked now, and its name. For `lstat` and `lexists`, which look at a link
+        rather than where it leads; never hand it to a call that opens or writes."""
+        folder, name = self._parent_real()
+        return ReadOnlyPath(folder, name)
+
+    def is_link(self) -> bool:
+        """Whether this path itself is a link or a junction (or another reparse point)."""
+        try:
+            found = os.lstat(self.os_path_itself())
+        except FileNotFoundError:
+            return False
+        return stat.S_ISLNK(found.st_mode) or bool(getattr(found, "st_reparse_tag", 0))
+
+    def lexists(self) -> bool:
+        """Whether anything is at this path itself, a link that leads nowhere included."""
+        return os.path.lexists(self.os_path_itself())
+
     def exists(self) -> bool:
         return os.path.exists(self._real())
 

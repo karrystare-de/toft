@@ -157,6 +157,10 @@ class RestoreParams(Params):
         default=None,
         metadata={"help": "Restore it under this last name instead, e.g. q3-old or a-2.csv."},
     )
+    allow_classification: Classification | None = field(
+        default=None,
+        metadata={"help": "Restore data up to this level into a scope that holds less now, once."},
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -375,7 +379,10 @@ class Restore(StorageHandler):
     def on_handle(self, request: Request) -> Outcome:
         p: RestoreParams = request.params
         with StorageCatalog.for_tenant(self.tenant) as cat:
-            report, row = restore(cat, self.tenant, p.trash_id, p.as_, who=self.requester(request))
+            who = self.requester(request)
+            report, row = restore(
+                cat, self.tenant, p.trash_id, p.as_, who=who, allow=p.allow_classification
+            )
         if row is None or row.artifact_type is None:
             return Outcome(report=report)
         warnings = registration.restored(self.context, row)

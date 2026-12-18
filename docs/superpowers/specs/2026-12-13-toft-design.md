@@ -1054,8 +1054,10 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
     returns: the profile's level for a fetch from a source (part of the `vault.resolve`
     answer), the scope's or the lake's for internal reads, and `internal` for a file copied in
     from outside (as `copy_in` rates it).
-  - **Checking it:** `dataset.write`, `files.write`, `storage.write_file` and
-    `storage.copy_in` refuse data stricter than the target scope (`CLASSIFICATION_BLOCKED`).
+  - **Checking it:** `dataset.write`, `files.write`, `storage.write_file`,
+    `storage.copy_in` and `storage.restore` refuse data stricter than the target scope
+    (`CLASSIFICATION_BLOCKED`). A restored path's level is its scope's when it was trashed
+    (the trash row keeps the scope's row), checked against the scope as it is now.
   - **Override:** a per-call `allow_classification=<level>` overrides one write. It is
     recorded in the run and never stored in a saved document.
 - **Steps that touch several catalogs** (for example creating a scope and then registering its

@@ -13,8 +13,10 @@ from pathlib import Path
 
 import pytest
 
+from toft.artifacts import MODULE as ARTIFACTS
 from toft.cli import main
 from toft.core.tenant import TenantContext
+from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage.catalog import StorageCatalog
 from toft.storage.configs import StorageConfig
@@ -356,3 +358,103 @@ def test_a_restore_by_a_short_name_never_leads_out(d, work, tmp_path, link):
     link(work / "a-long-folder-name", away, "junction" if sys.platform == "win32" else "symlink")
     err(restore(d, tid), "PATH_OUTSIDE_SCOPE")  # a link out holds its name now
     assert os.listdir(away) == []
+
+
+# -- a trash slot that changed on disk -----------------------------------------------------------
+
+
+def slot_of(home, trash_id: str, tenant: str = "acme") -> Path:
+    return home / "tenants" / tenant / "temp/trash" / trash_id
+
+
+def swap_for_link(path: Path, target: Path, link, kind: str) -> None:
+    """Put a link to `target` where `path` is, as someone with access to the temp folder
+    could."""
+    if path.is_dir() and not path.is_symlink() and not path.is_junction():
+        import shutil
+
+        shutil.rmtree(path)
+    else:
+        path.unlink()
+    link(path, target, kind)
+
+
+@pytest.fixture
+def away(tmp_path) -> Path:
+    folder = tmp_path / "away"
+    folder.mkdir()
+    (folder / "keep.txt").write_bytes(b"keep")
+    return folder
+
+
+def test_a_files_data_swapped_for_a_link_is_refused(d, home, work, away, link, link_kind):
+    tid = trash(d, path="raw/a.csv")
+    swap_for_link(slot_of(home, tid) / "data", away, link, link_kind)
+    e = err(restore(d, tid), "TRASH_LINKED")
+    assert "data" in e.message and "never what it leads to" in e.hint
+    assert not os.path.lexists(work / "raw/a.csv")
+    assert sorted(os.listdir(away)) == ["keep.txt"]
+
+
+def test_a_slot_swapped_for_a_link_to_another_tenants_slot_is_refused(
+    d, home, files, link, link_kind
+):
+    with Dispatcher(TenantContext.at(home, "beta"), {}, NullRunStore()) as beta:
+        for spec in (STORAGE, ARTIFACTS):
+            beta.register(spec)
+        ok(beta.dispatch("storage.create", scope="work"))
+        (home / "tenants/beta/files/work/mine.csv").write_bytes(b"BETA ONLY")
+        theirs = ok(beta.dispatch("storage.trash", scope="work", path="mine.csv"))["trash_id"]
+        ok(d.dispatch("storage.create", scope="work"))
+        (files / "work/mine.csv").write_bytes(b"acme")
+        mine = trash(d, scope="work", path="mine.csv")
+        swap_for_link(slot_of(home, mine), slot_of(home, theirs, "beta"), link, link_kind)
+        err(restore(d, mine), "TRASH_LINKED")
+        assert not os.path.lexists(files / "work/mine.csv")
+        assert (slot_of(home, theirs, "beta") / "data").read_bytes() == b"BETA ONLY"
+        ok(beta.dispatch("storage.restore", trash_id=theirs))
+        assert (home / "tenants/beta/files/work/mine.csv").read_bytes() == b"BETA ONLY"
+
+
+def test_a_scopes_data_swapped_for_a_link_is_refused_and_the_scope_stays_in_the_trash(
+    d, home, files, away, link, link_kind
+):
+    ok(d.dispatch("storage.create", scope="old"))
+    tid = trash(d, scope="old")
+    swap_for_link(slot_of(home, tid) / "data", away, link, link_kind)
+    err(restore(d, tid), "TRASH_LINKED")
+    assert not os.path.lexists(files / "old")
+    err(d.dispatch("storage.show", scope="old"), "SCOPE_NOT_FOUND")
+    assert sorted(os.listdir(away)) == ["keep.txt"]
+
+
+def test_a_trash_folder_that_leads_elsewhere_is_refused(d, home, work, away, link, link_kind):
+    tid = trash(d, path="raw/a.csv")
+    trash_folder = home / "tenants/acme/temp/trash"
+    moved = away / "trash"
+    os.rename(trash_folder, moved)
+    link(trash_folder, moved, link_kind)
+    err(restore(d, tid), "PATH_OUTSIDE_SCOPE")
+    assert not os.path.lexists(work / "raw/a.csv") and (moved / tid / "data").exists()
+
+
+# -- who restores, and at what level --------------------------------------------------------------
+
+
+def test_a_restore_refuses_data_stricter_than_its_scope_now(d, files):
+    ok(d.dispatch("storage.create", scope="sec", classification="restricted"))
+    (files / "sec/secret.txt").write_bytes(b"secret")
+    tid = trash(d, scope="sec", path="secret.txt")
+    ok(d.dispatch("storage.mark", scope="sec", classification="public"))
+    e = err(restore(d, tid), "CLASSIFICATION_BLOCKED")
+    assert "--allow-classification restricted" in e.hint
+    assert not (files / "sec/secret.txt").exists()
+    report = ok(restore(d, tid, allow_classification="restricted"))
+    assert report["classification_override"]["value"] == "restricted"
+    assert (files / "sec/secret.txt").read_bytes() == b"secret"
+
+
+def test_a_module_restores_into_a_user_scope_as_it_writes_there(d, work):
+    tid = trash(d, path="raw/a.csv")
+    report = ok(as_(d, "notes", "storage.restore", trash_id=tid))
+    assert report["path"] == "raw/a.csv" and (work / "raw/a.csv").read_bytes() == b"12345"

@@ -846,14 +846,20 @@ def test_trash_never_deletes_through_a_link_on_the_way_to_the_project_temp(
     d, home, project, where, link, link_kind, tmp_path
 ):
     """A link at temp/ or temp/projects/ that leads out of TOFT_HOME: trashing the project
-    deletes nothing through it (the folder there is someone else's), warns with the link
-    to remove, and the trash is still done."""
+    deletes nothing through it (the folder there is someone else's). At temp/projects/ it
+    warns with the link to remove, and the trash is still done; at temp/ the trash itself
+    would lie through it, so nothing moves (PATH_OUTSIDE_SCOPE)."""
     (temp,) = (home / "tenants/acme/temp/projects").iterdir()
     (temp / "marker.txt").write_text("keep", encoding="utf-8")
     outside = tmp_path / "outside"
     at = behind_a_link(home, where, link, link_kind, outside)
     marker = outside.joinpath(*(["projects"] if where == "temp" else []), temp.name, "marker.txt")
     result = d.dispatch("storage.trash", scope="p")
+    if where == "temp":
+        err(result, "PATH_OUTSIDE_SCOPE")
+        assert marker.read_text(encoding="utf-8") == "keep" and project.is_dir()
+        assert not (outside / "trash").exists()
+        return
     ok(result)
     assert marker.read_text(encoding="utf-8") == "keep" and not project.exists()
     (warning,) = result.warnings

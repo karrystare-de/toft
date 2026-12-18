@@ -182,15 +182,25 @@ def write_action(path: ScopedPath, if_exists: IfExists) -> Action:
     return "skipped" if if_exists == "skip" else "overwritten"
 
 
+def free_beside(path: ScopedPath, n: int = 3) -> list[str]:
+    """Up to `n` free names beside `path`, its stem numbered before its extensions
+    (`a-2.csv`, `archive-2.tar.gz`, `.env-2`): never one a link or anything else holds, and
+    never one that starts with `-`, which a command line reads as a flag."""
+    name = path.name
+    cut = name.find(".", 1)
+    stem, suffix = (name, "") if cut == -1 else (name[:cut], name[cut:])
+    if stem.startswith("-"):
+        return []
+
+    def taken(candidate: str) -> bool:
+        return (path.parent / (candidate + suffix)).lexists()
+
+    return [c + suffix for c in free_names(stem, taken, n)]
+
+
 def exists_error(path: ScopedPath, folder: bool) -> HandlerError:
     """FILE_EXISTS for `path`, naming it, with free names beside it."""
-    stem, dot, suffix = path.name.rpartition(".") if "." in path.name[1:] else (path.name, "", "")
-    suffix = dot + suffix
-
-    def taken(name: str) -> bool:
-        return (path.parent / (name + suffix)).exists()
-
-    names = ", ".join(n + suffix for n in free_names(stem, taken))
+    names = ", ".join(free_beside(path))
     keep = (
         ""
         if folder

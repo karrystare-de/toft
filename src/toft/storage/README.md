@@ -332,13 +332,18 @@ went is `SCOPE_NOT_FOUND`, and a lake's table whose lake went is `LAKE_NOT_FOUND
 restore the scope first. A lake comes back with its alias, or a free one (`sales-2`, and a
 `note` says so) when another lake took it meanwhile.
 
-A restore takes the gates a write there takes: a module's scope, or a path in it, comes back
-for its module alone (`SCOPE_OWNED`); a lake's table for the dataset module alone
-(`LAKE_READ_ONLY`); a whole runtime or the store for the runtimes module alone, at its own
+A restore takes the gates and the level rule a write there takes: a path comes back into your
+scope for you or any module, into a module's scope for that module alone (`SCOPE_OWNED`); data
+stricter than its scope is now (its level is the scope's when it went to the trash) is
+`CLASSIFICATION_BLOCKED`, and `--allow-classification LEVEL` lets it back once; a lake's
+table comes back for the dataset module alone (`LAKE_READ_ONLY`); a whole runtime or the store for the runtimes module alone, at its own
 shape (`runtimes/NAME`, `runtimes/store`), and a path in one never (`RUNTIME_MANAGED`). A
 scope restored under a new name takes the placement rules `create` takes (no scope goes into
 `runtimes/`: `SCOPE_RESERVED`). The move out of the trash is one rename, through a scoped
-path: a link out of the scope is `PATH_OUTSIDE_SCOPE`.
+path: a link out of the scope is `PATH_OUTSIDE_SCOPE`. The trash is read through its checked
+folder: a trash folder that leads elsewhere is `PATH_OUTSIDE_SCOPE`, and a slot, its `data`
+or its `origin.json` that is a link toft did not put there (only a trashed link's `data` is
+one) is `TRASH_LINKED`; nothing is moved through it.
 
 `gc` empties what went to the trash `StorageConfig.trash_days` (7) days ago or before, or
 `--older-than AGE` (`12h`, `30m`, `0s`); `--dry-run` lists each item with its size and age,
@@ -786,6 +791,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `ORIGINAL_KEPT` (PARTIAL) | A move's copy is in place, but the original (or part of it) could not be deleted. |
 | `MODE_NOT_CHANGED` (warning) | On POSIX, a moved file's group and other write bits could not be cleared. |
 | `TRASH_NOT_FOUND` | `restore` of an id the trash does not hold (or one gc is emptying); the hint has the closest id. |
+| `TRASH_LINKED` | `restore` found a link or junction in the trash where toft put none (the slot, its `data`, its `origin.json`); remove the link itself. |
 | `RESTORE_CONFLICT` | `restore` to a place that is taken again; the hint has a free `--as NAME`. |
 | `LAKE_NOT_FOUND` | `restore` of a lake's table whose lake went; restore the lake first. |
 | `TRASH_NOT_EMPTIED` (warning) | `gc` left an item, or part of one, that another program holds open; the next gc removes it. |
