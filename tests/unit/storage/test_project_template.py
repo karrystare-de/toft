@@ -249,9 +249,10 @@ def test_vscode_buttons_call_toft_by_name_for_the_operations_there_are(at_defaul
         assert "options" not in task  # no TOFT_HOME
         assert task["args"][:1] == ["storage"] and task["args"][2] == "jobs/fx.rates"
         ops[task["args"][1]] = task["label"]
-    ops_ = ("lint", "format", "test", "sync", "lock", "add")
+    ops_ = ("lint", "format", "test", "sync", "lock", "add", "debug")
     assert ops == {op: f"toft: {op}" for op in ops_}
-    assert [i["id"] for i in tasks["inputs"]] == ["package"]  # add asks for its package
+    # add asks for its package, debug for its task
+    assert [i["id"] for i in tasks["inputs"]] == ["package", "task"]
     assert ".vscode/tasks.json" not in (root / ".gitignore").read_text("utf-8")
     assert ".vscode/tasks.json" in git(root, "ls-files").split()
 
@@ -295,10 +296,14 @@ def test_the_first_commit_holds_no_machine_path(where, request):
         assert not found, (rel, found)
 
 
-def test_vscode_launch_debugs_the_current_test_file(d, files, uv):
-    """Attaching to a debug run comes with `storage.debug` (ticket 39)."""
+def test_vscode_launch_attaches_to_a_debug_run_and_debugs_the_current_test_file(d, files, uv):
+    """Attaching to a debug run toft started (`storage.debug`, which waits on 127.0.0.1),
+    then debugging the current test file."""
     make(d, **CONFIG)
-    (test_file,) = vscode(files / "jobs/fx.rates", "launch.json")["configurations"]
+    attach, test_file = vscode(files / "jobs/fx.rates", "launch.json")["configurations"]
+    assert (attach["type"], attach["request"]) == ("debugpy", "attach")
+    assert attach["connect"] == {"host": "127.0.0.1", "port": 5678}
+    assert "env" not in attach
     assert (test_file["type"], test_file["request"], test_file["module"]) == (
         "debugpy",
         "launch",

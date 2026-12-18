@@ -1545,13 +1545,13 @@ def test_each_button_runs_an_operation_there_is(d, project):
         assert f"storage.{op}" in operations, args
         labels.append(task["label"])
     assert labels == [f"toft: {op}" for op in template.BUTTONS]
-    assert {"sync", "lock", "add"} <= set(template.BUTTONS)
+    assert {"sync", "lock", "add", "debug"} <= set(template.BUTTONS)
 
 
 def test_the_add_button_asks_for_the_package(d, project):
     tasks = json.loads((project / ".vscode/tasks.json").read_text("utf-8"))
     (add,) = [t for t in tasks["tasks"] if t["label"] == "toft: add"]
     assert add["args"][-2:] == ["p", "${input:package}"]
-    (asks,) = tasks["inputs"]
-    assert asks["id"] == "package" and asks["type"] == "promptString"
+    (asks,) = [i for i in tasks["inputs"] if i["id"] == "package"]
+    assert asks["type"] == "promptString"
     assert "polars" in asks["description"]

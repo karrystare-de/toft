@@ -42,16 +42,27 @@ EXTENSIONS = (
 )
 KEEP_DIRS = ("inputs", "outputs", "notebooks")  # kept in git by a .gitkeep
 BENCH_FILE = "benchmarks/bench_import.py"  # a benchmark project's first benchmark
-# VS Code's buttons, each `toft storage <op> SCOPE`: the operations there are (a debug run
-# comes with its operation, ticket 39); `add` asks for the package (`ASKS`)
-BUTTONS = ("lint", "format", "test", "sync", "lock", "add")
+# VS Code's buttons, each `toft storage <op> SCOPE`: the operations there are; `add` asks for
+# the package and `debug` for the task (`ASKS`)
+BUTTONS = ("lint", "format", "test", "sync", "lock", "add", "debug")
 ASKS = {
     "add": {
         "id": "package",
         "type": "promptString",
         "description": "The package to add from the index, e.g. polars or polars>=1",
-    }
+    },
+    "debug": {
+        "id": "task",
+        "type": "promptString",
+        "description": "The project task to debug (under [tool.toft.tasks]), e.g. test",
+        "default": "test",
+    },
 }
+# Where a debug run (`storage.debug`) waits for VS Code to attach: this machine alone, on
+# debugpy's usual port, which launch.json's "attach" names
+DEBUG_HOST = "127.0.0.1"
+DEBUG_PORT = 5678
+ATTACH = "Attach to a debug run toft started"
 TASKS_FILE = ".vscode/tasks.json"
 # a package may shadow none of these: the dev tools, and the folder of the tests
 TAKEN_NAMES = frozenset(
@@ -378,11 +389,18 @@ def _settings(t: Template) -> dict[str, Any]:
 
 
 def _launch() -> dict[str, Any]:
-    """Debugging the current test file. Attaching to a debug run toft starts comes with
-    `storage.debug` (ticket 39)."""
+    """Attaching to a debug run toft starts (`storage.debug`, with the project's approved
+    secrets), and debugging the current test file (with none)."""
     return {
         "version": "0.2.0",
         "configurations": [
+            {
+                "name": ATTACH,
+                "type": "debugpy",
+                "request": "attach",
+                "connect": {"host": DEBUG_HOST, "port": DEBUG_PORT},
+                "justMyCode": False,
+            },
             {
                 "name": "Debug the current test file",
                 "type": "debugpy",

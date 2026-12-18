@@ -25,7 +25,7 @@ from toft.dispatch import Dispatcher, NullRunStore
 from toft.runs.catalog import RunCatalog
 from toft.session import Session
 from toft.storage import MODULE as STORAGE
-from toft.storage import lifecycle, projects
+from toft.storage import lifecycle, projects, template
 from toft.testing import MemorySecrets, add_profile, inline_session
 from toft.vault.configs import VaultConfig
 
@@ -265,3 +265,13 @@ def test_a_project_asking_for_no_secret_runs_without_the_vault(home, spawned):
         edit_pyproject(root, 'API = "erp"', "")
         ok(d.dispatch("storage.test", scope="s"))
     assert not [k for k in spawned.last.env if k.startswith("API_")]
+
+
+def test_a_debug_run_gets_the_approved_secrets(s, spawned, monkeypatch):
+    monkeypatch.setattr(template, "DEBUG_PORT", 0)  # never bound: the recorder runs nothing
+    monkeypatch.setattr(lifecycle, "refuse_busy_port", lambda port: None)
+    approve(s)
+    result = s.dispatch("storage.debug", scope="s", task="probe")
+    ok(result)
+    assert spawned.last.env["API_SECRET"] == MARKER and MARKER in spawned.last.hide
+    assert MARKER not in text_of(result) + run_rows(s)

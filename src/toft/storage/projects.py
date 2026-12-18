@@ -930,7 +930,8 @@ class ProjectHandler(StorageHandler):
                 f"{APPROVE.format(scope=row.name)}. To run it without them, remove "
                 f"[tool.toft.secrets] from its {PYPROJECT}.",
             )
-        if SECRET_ENV not in {op.name for op in self.context.dispatcher.operations()}:
+        specs = self.context.dispatcher.modules()
+        if SECRET_ENV not in {h.name for spec in specs for h in spec.handlers}:
             raise HandlerError(
                 ErrorCategory.UNSUPPORTED,
                 "NOT_AVAILABLE",

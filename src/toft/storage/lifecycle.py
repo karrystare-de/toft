@@ -10,16 +10,29 @@ clean_variables`); a debug run gets the approved secrets too, as a task does."""
 
 from __future__ import annotations
 
+import re
+import socket
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from pathlib import PurePath
 from typing import Any
 
+from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Outcome, Request
+from toft.storage import template
 from toft.storage.catalog import StorageCatalog
+from toft.storage.configs import split_command
 from toft.storage.copying import ask, interactive
-from toft.storage.projects import APPROVE, PROJECT_FIELD, ProjectHandler
+from toft.storage.projects import (
+    APPROVE,
+    PROJECT_FIELD,
+    ProjectHandler,
+    RunParams,
+    rest_field,
+)
 
 # -- approve_secrets ---------------------------------------------------------------------------
 
@@ -95,4 +108,86 @@ class ApproveSecrets(ProjectHandler):
             )
 
 
-HANDLERS = (ApproveSecrets,)
+# -- debug ---------------------------------------------------------------------------------------
+
+# a task's first word that is Python itself: debugpy runs the rest (`-m mod`, `file.py`, `-c`)
+PYTHON_WORD = re.compile(r"^python(3(\.\d+)?)?(\.exe)?$", re.IGNORECASE)
+
+
+@dataclass(frozen=True, kw_only=True)
+class DebugParams(RunParams):
+    args: tuple[str, ...] = field(
+        default=(), metadata=rest_field("Words passed on to the task, e.g. -- -k name.")
+    )
+
+
+def debug_words(command: Sequence[str], listen: str) -> list[str]:
+    """A task's command run under debugpy, which waits on `listen` for a client: Python's own
+    words go to debugpy as they are (`python -m p` debugs `-m p`); any other program is run
+    as the module of its name (`pytest -x` debugs `-m pytest -x`)."""
+    first, *rest = command
+    head = ["python", "-m", "debugpy", "--listen", listen, "--wait-for-client"]
+    if PYTHON_WORD.match(PurePath(first).name):
+        return [*head, *rest]
+    return [*head, "-m", first, *rest]
+
+
+def refuse_busy_port(port: int) -> None:
+    """DEBUG_PORT_BUSY when something on this machine holds 127.0.0.1:`port` already (another
+    debug run, say): debugpy could not wait there."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        try:
+            probe.bind((template.DEBUG_HOST, port))
+        except OSError:
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "DEBUG_PORT_BUSY",
+                f"{template.DEBUG_HOST}:{port}, where a debug run waits, is taken",
+                "End the other debug run (in VS Code: stop it, or let it finish), or the "
+                f'program holding the port, then retry. VS Code\'s "{template.ATTACH}" '
+                f"connects to port {port}.",
+            ) from None
+
+
+class Debug(ProjectHandler):
+    """Run a project task under debugpy, waiting on 127.0.0.1 for VS Code to attach (its
+    "Attach to a debug run toft started"), with the project's approved secrets."""
+
+    name = "storage.debug"
+    params_cls = DebugParams
+    history_keys = ("task", "listen", "exit_code")
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: DebugParams = request.params
+        row = self.project(p.scope)
+        port = template.DEBUG_PORT
+        listen = f"{template.DEBUG_HOST}:{port}"
+        refuse_busy_port(port)
+        command, project, env, secrets = self.ready_task(row, p.task)
+        argv = [project.uv, "run", "--no-sync", "--project", str(project.root), "--"]
+        words = [*argv, *debug_words(split_command(command), listen), *p.args]
+        print(
+            f"toft: {p.task} of {row.name} waits on {listen} for VS Code to attach: run "
+            f'"{template.ATTACH}" in its Run and Debug view.',
+            file=sys.stderr,
+            flush=True,
+        )
+        code = self.spawn_in(project.root, words, env, secrets=secrets)
+        report = {"scope": row.name, "task": p.task, "command": command, "listen": listen,
+                  "exit_code": code}  # fmt: skip
+        if code == 0:
+            return Outcome(report=report, warnings=project.warnings)
+        failed = Issue(
+            "TASK_FAILED",
+            f"task {p.task} of {row.name} exited with code {code} under the debugger",
+            f"Its output is above; fix it, then debug it again: toft storage debug {row.name} "
+            f'{p.task}. "No module named debugpy"? Add it to the dev group: toft storage uv '
+            f"{row.name} -- add --dev debugpy",
+            ErrorCategory.EXTERNAL,
+        )
+        return Outcome(
+            status=Status.FAILED, report=report, errors=(failed,), warnings=project.warnings
+        )
+
+
+HANDLERS = (ApproveSecrets, Debug)
