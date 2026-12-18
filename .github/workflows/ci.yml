@@ -81,8 +81,8 @@ jobs:
           uv run python scripts/architecture.py
           uv run python scripts/gen_plugin_readmes.py --check
       # One worker per CPU thread (-n logical; not auto, which counts only physical cores).
-      # `--part I/N` (conftest.py) runs only the whole test files dealt to part I of N by their
-      # stored times (tests/durations.json); every file lands in exactly one part.
+      # `--part I/N` (conftest.py) runs only the test files dealt to part I of N by their stored
+      # times (tests/durations.json); every test lands in exactly one part.
       - name: Unit tests (part ${{ matrix.part }} of ${{ matrix.parts }})
         if: steps.scope.outputs.skip != 'true'
         env:

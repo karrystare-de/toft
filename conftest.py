@@ -81,7 +81,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     group.addoption(
         "--store-durations",
         action="store_true",
-        help=f"record how long each test file took in {DURATIONS}",
+        help=f"record how long each test file took in {DURATIONS} (run the whole suite: a "
+        "part records only its own share of a file it shares)",
     )
 
 

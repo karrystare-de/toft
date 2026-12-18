@@ -124,7 +124,9 @@ uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --par
 
 New files and slower tests make the parts drift apart. To refresh the times, run the whole
 suite once with `--store-durations`, with four workers as a CI runner has, and commit
-`tests/durations.json`:
+`tests/durations.json`. The committed times were measured on CI's Windows runners, part by
+part; times from your own machine balance the parts less well, but every test still runs
+exactly once.
 
 ```sh
 uv run pytest -m "not integration and not e2e" -n 4 --dist worksteal --store-durations
