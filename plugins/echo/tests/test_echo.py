@@ -3,6 +3,9 @@ for one part of a runtime call. Its calls run through `toft.testing.inline_sessi
 
 from __future__ import annotations
 
+import io
+import os
+import sys
 import tomllib
 from pathlib import Path
 
@@ -24,12 +27,14 @@ def test_echo_registers_and_every_operation_runs_in_a_runtime():
     assert sorted(handlers) == [
         "echo.ask_path",
         "echo.connector_schema",
+        "echo.env",
         "echo.nested",
         "echo.probe",
         "echo.register",
         "echo.say",
         "echo.secret",
         "echo.sneak",
+        "echo.stdin",
     ]
     for name, h in handlers.items():
         # the vault's connector check runs in main, beside the vault; the rest in a runtime
@@ -37,8 +42,9 @@ def test_echo_registers_and_every_operation_runs_in_a_runtime():
         assert (h.module, h.runs_in) == ("echo", runs_in)
         assert h.__doc__.splitlines()[0].endswith(".")  # a whole sentence of help
     assert list(spec.connector_configs) == ["echo"]  # the platform tests put profiles on
-    (text,) = describe(handlers["echo.say"].params_cls)
+    text, shout = describe(handlers["echo.say"].params_cls)
     assert (text.name, text.type, text.required, text.positional) == ("text", str, True, True)
+    assert (shout.name, shout.type, shout.required) == ("shout", bool, False)
 
 
 def test_echo_say_says_the_text_back_inline():
@@ -47,6 +53,32 @@ def test_echo_say_says_the_text_back_inline():
         assert res.status is Status.SUCCESS, res.errors
         assert dict(res.report) == {"text": "hi"}
         assert s.dispatch("echo.say").errors[0].code == "INVALID_PARAMS"
+
+
+def test_echo_say_shout_prints_to_stdout_and_its_descriptor(capfd):
+    """A plugin that prints, as a driver might: in a worker neither print reaches the
+    channel (tests/unit/worker)."""
+    with inline_session(modules=(toft_echo.MODULE,)) as s:
+        assert dict(s.dispatch("echo.say", text="hi", shout=True).report) == {"text": "HI"}
+    out = capfd.readouterr().out
+    assert "echo: HI" in out and "echo (fd 1): HI" in out
+
+
+def test_echo_env_reports_variable_names_never_values(monkeypatch):
+    monkeypatch.setenv("ECHO_TEST_VARIABLE", "a-value-never-reported")
+    with inline_session(modules=(toft_echo.MODULE,)) as s:
+        report = s.dispatch("echo.env").report
+    assert report["names"] == sorted(os.environ) and "ECHO_TEST_VARIABLE" in report["names"]
+    assert "a-value-never-reported" not in str(report)
+
+
+def test_echo_stdin_reports_what_reading_stdin_gives(monkeypatch):
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))  # a worker's stdin: the null device
+    with inline_session(modules=(toft_echo.MODULE,)) as s:
+        assert dict(s.dispatch("echo.stdin").report) == {"input": None, "read": ""}
+    monkeypatch.setattr(sys, "stdin", io.StringIO("line one\nrest"))
+    with inline_session(modules=(toft_echo.MODULE,)) as s:
+        assert dict(s.dispatch("echo.stdin").report) == {"input": "line one", "read": "rest"}
 
 
 def test_echo_nested_runs_a_granted_child_and_sneak_is_not_granted():

@@ -20,6 +20,9 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `apply.py` | `apply_result`: what main does with a runtime's result, once (child runs recorded, then effects in order). |
 | `calls.py` | Main's side of a runtime call, for every executor: its temp scope, its plan and its ticket. |
 | `_inline.py` | `InlineExecutor` (private): the whole ticket path in this process, for tests (`toft.testing.inline_session`). |
+| `channel.py` | The frames between main and a worker (`write_frame`, `read_frame`, `MAX_FRAME`), main's end of them (`WorkerChannel`), the worker's result payload (`result_payload`), the command that starts a worker (`worker_argv`), and how a hint names a runtime and doctors it (`runtime_name`, `doctor_command`, `doctor_hint`). See `src/toft/worker/README.md`. |
+| `values.py` | A call's Arrow value as a file in its temp scope, through `ScopedPath`: `write_value`, `write_value_in`, `read_value`, and `ticket_temp`, a ticket's temp scope inside a runtime. |
+| `debug.py` | `TOFT_DEBUG`: with it set to `1` (or `debug_on()`, the worker's `--debug`), a bug a call hits prints where it happened on stderr (`print_where`), its type, file and line, never its message. |
 
 `HandlerError` (from `toft.core.errors`) is exported here too.
 
@@ -274,7 +277,9 @@ A handler reaches another module only by dispatching a child operation, never by
 `self.context.dispatch(operation, value=None, **params)`. The child runs on the same
 Dispatcher and tenant, as a run of its own whose `parent_run_id` is the calling run. Its
 `request.caller` is the calling handler's module; a top-level call has `caller=None`. Only a
-child call may set a param marked `internal`.
+child call may set a param marked `internal`. Inside a runtime, every request also carries
+`request.planned` (`Planned(run_id, at)`): the run id and the time main planned the call
+with, from the ticket; in main it is None.
 
 A failed child raises its error in the parent as a `HandlerError`, whose hint names the
 child's run: `(child run 01J...)`. From further down, the note says how many levels down the
@@ -581,9 +586,14 @@ carries the effects and child runs.
 
 **Secrets stay in the runtime.** The planner marks the answer of a profile's secret
 (`vault.secret`) as one (`Answer.secret`). When a job reads it, its stand-in marks each of
-its texts (`mark_secret`), as the vault does in main, so the child runs, the errors, the
-warnings and the outcome's report are scrubbed before the envelope is built: no part of the
-envelope holds the secret. Main scrubs what it records again with the call's own secrets.
+its texts (`mark_secret`), as the vault does in main. Before `TicketRun` returns the
+envelope it scrubs every text the job made in it of the secrets the call met
+(`Dispatcher.ticket_secrets`: its secret params, the secret answers it read, what its
+handlers marked): the outcome's report, keys included, its metrics' names, every warning's
+and error's code, message and hint, the child runs' params and results, and the effects'
+params. A code stays a code (`SAID_REDACTED`), and a scrubbed effect no longer matches its
+grant, so main refuses it rather than receive the secret. No part of the envelope holds the
+secret. Main scrubs what it records again with the call's own secrets.
 
 Back in main, `apply_result(context, ticket, result)` takes the envelope against the ticket
 main planned, and trusts nothing else:
@@ -628,6 +638,9 @@ from toft.testing import inline_session
 with inline_session(modules=(toft_echo.MODULE,)) as s:
     assert s.dispatch("echo.say", text="hi").report["text"] == "hi"
 ```
+
+A real runtime runs the same `TicketRun` in a worker process, `python -m toft.worker`, one
+ticket per process over its stdin and stdout: see `src/toft/worker/README.md`.
 
 **What inline mode can't prove.** The job runs in the test's process, so a handler that keeps
 a context in a global, or finds main's Dispatcher through `gc`, can reach main's Dispatcher
