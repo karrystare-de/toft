@@ -137,9 +137,7 @@ class Source:
     name: str
 
 
-def source_of(
-    cat: StorageCatalog | None, tenant: TenantContext, given: OutsidePath, who: Requester
-) -> Source:
+def source_of(cat: StorageCatalog | None, tenant: TenantContext, given: OutsidePath) -> Source:
     """The source: `SCOPE:PATH` when SCOPE is a scope (read in any scope, at its level), else
     the outside path the Dispatcher checked (`internal`). FILE_NOT_FOUND when nothing is
     there, NOT_A_FILE for a pipe or a device."""
@@ -369,15 +367,20 @@ def dest_of(
     return Dest(row, path, folder)
 
 
+def _itself(path: ScopedPath) -> Path:
+    """`path` as itself, a link not followed: its folder's real path and its name. The folder
+    is checked as every use of a scoped path is (PATH_OUTSIDE_SCOPE)."""
+    return Path(path.parent.os_path_to_read(), path.name)
+
+
 def there(path: ScopedPath) -> bool:
     """Whether anything is at `path`, a link that leads nowhere included."""
-    with contextlib.suppress(FileNotFoundError):
-        return os.path.lexists(path.os_path_to_read())
-    return False
+    return os.path.lexists(_itself(path))
 
 
 def is_link(path: ScopedPath) -> bool:
-    found = os.lstat(path.os_path_to_read())
+    """Whether `path` itself is a link or a junction."""
+    found = os.lstat(_itself(path))
     return stat.S_ISLNK(found.st_mode) or bool(getattr(found, "st_reparse_tag", 0))
 
 
@@ -922,8 +925,9 @@ class Copied:
 
 
 class CopyIn(StorageHandler):
-    """Copy a file or folder into a scope from outside or from another scope (SCOPE:PATH),
-    or move one in from outside (--mode move). It never makes a link."""
+    """Copy a file or folder into a scope, from outside or from SCOPE:PATH; or move one in.
+
+    A move (--mode move) takes only an outside source. A copy never makes a link."""
 
     name = "storage.copy_in"
     params_cls = CopyInParams
@@ -948,7 +952,7 @@ class CopyIn(StorageHandler):
         who = self.requester(request)
         move = p.mode == "move"
         with read_catalog(self.tenant) as cat:
-            src = source_of(cat, self.tenant, p.source, who)
+            src = source_of(cat, self.tenant, p.source)
             rel = p.path if p.path is not None else src.name
             check_names(rel)
             row = find_scope(cat, validate_scope_name(p.scope), who.reserved)
@@ -1000,6 +1004,8 @@ class CopyIn(StorageHandler):
             return Copied(report)  # every file is there already, and stays
         if renames and renamed(src, dest.path):
             return Copied(report, warnings=write_bits_cleared(dest.path, dest.where))
+        if total > config.max_copy_bytes:  # a move across disks copies after all
+            raise too_large(src.label, total, config.max_copy_bytes, folder=src.folder)
         if asks(total, config, p.confirm):
             verb = "Move" if move else "Copy"
             question = f"{verb} {human_size(total)} from {src.label} into {dest.where}"

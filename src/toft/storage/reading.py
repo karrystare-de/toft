@@ -194,8 +194,9 @@ def search(
 
 
 class Search(StorageHandler):
-    """Find files by name or text in one scope or all of them (lakes and module scopes too);
-    a text match shows its lines with their numbers."""
+    """Find files by name or text, in one scope or in all of them (lakes and modules' too).
+
+    A text match shows its lines with their numbers."""
 
     name = "storage.search"
     params_cls = SearchParams

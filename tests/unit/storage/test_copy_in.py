@@ -419,3 +419,53 @@ def test_run_history_keeps_files_bytes_level_and_mode_never_the_content(create, 
     home = Path(os.environ["TOFT_HOME"])
     found = [p for p in home.rglob("*") if p.is_file() and marker.encode() in p.read_bytes()]
     assert [p.relative_to(home).as_posix() for p in found] == ["tenants/acme/files/work/m.csv"]
+
+
+# -- a target that leaves its scope -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("mode", ["copy", "move"])
+def test_a_target_that_leaves_the_scope_is_refused(
+    d, work, outside, tmp_path, link, link_kind, mode
+):
+    away = tmp_path / "away"
+    away.mkdir()
+    link(work / "out", away, link_kind)
+    for path in ("../x.csv", "out/x.csv", "/x.csv", "C:/x.csv"):
+        for dry_run in (True, False):
+            got = copy(d, outside / "a.csv", path=path, mode=mode, dry_run=dry_run)
+            err(got, "PATH_OUTSIDE_SCOPE")
+    assert os.listdir(away) == [] and (outside / "a.csv").exists()
+
+
+@pytest.mark.parametrize("mode", ["copy", "move"])
+def test_a_short_name_of_a_link_out_is_refused_too(d, work, outside, tmp_path, link, mode):
+    from .test_write_file import short_name
+
+    away = tmp_path / "away"
+    away.mkdir()
+    link(work / "a-long-link-name", away, "junction" if sys.platform == "win32" else "symlink")
+    short = Path(short_name(work / "a-long-link-name")).name
+    err(copy(d, outside / "a.csv", path=f"{short}/a.csv", mode=mode), "PATH_OUTSIDE_SCOPE")
+    assert os.listdir(away) == [] and (outside / "a.csv").exists()
+
+
+def test_a_source_scope_path_never_leads_out_of_its_scope(d, work, files, tmp_path, link):
+    away = tmp_path / "away"
+    away.mkdir()
+    (away / "secret.txt").write_bytes(b"secret")
+    ok(d.dispatch("storage.create", scope="raw"))
+    link(files / "raw/out", away)
+    for source in ("raw:../work", "raw:out/secret.txt", "raw:out"):
+        err(copy(d, source, path="x"), "PATH_OUTSIDE_SCOPE")
+    assert os.listdir(work) == []
+
+
+def test_a_link_inside_the_scope_at_the_target_is_never_written_through(d, work, outside, link):
+    (work / "real").mkdir()
+    (work / "real/a.csv").write_bytes(b"real")
+    link(work / "drop", work / "real")  # a folder link that stays inside the scope
+    for how in ("fail", "overwrite", "skip"):
+        e = err(copy(d, outside, if_exists=how), "FILE_EXISTS")
+        assert "another kind" in e.message
+    assert sorted(os.listdir(work / "real")) == ["a.csv"]

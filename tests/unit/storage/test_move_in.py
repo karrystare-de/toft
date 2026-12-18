@@ -200,3 +200,17 @@ def test_a_source_that_cannot_be_read_is_named(d, work, drop, across, monkeypatc
             "SOURCE_NOT_READABLE")  # fmt: skip
     assert e.message.startswith(str(drop / "a.csv"))
     assert (drop / "a.csv").exists() and os.listdir(work) == []
+
+
+def test_a_move_across_disks_takes_the_copy_limit(home, work, drop, across):
+    from toft.core.tenant import TenantContext
+    from toft.dispatch import Dispatcher, NullRunStore
+    from toft.storage import MODULE as STORAGE
+    from toft.storage.configs import StorageConfig
+
+    config = {"storage": StorageConfig(max_copy_bytes=5)}
+    with Dispatcher(TenantContext.at(home, "acme"), config, NullRunStore()) as small:
+        small.register(STORAGE)
+        e = err(move(small, drop / "a.csv"), "COPY_TOO_LARGE")
+    assert "holds 10 B, over the 5 B copy limit" in e.message
+    assert (drop / "a.csv").exists() and os.listdir(work) == []

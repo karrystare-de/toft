@@ -9,6 +9,7 @@ import os
 import shlex
 import sys
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -338,3 +339,20 @@ def test_a_restore_never_goes_through_a_link_out_of_its_scope(d, work, tmp_path,
     link_id = trash(d, path="raw")  # the link goes to the trash as a link, and comes back so
     assert ok(restore(d, link_id))["kind"] == "link"
     assert os.listdir(outside) == []
+
+
+def test_a_restore_by_a_short_name_never_leads_out(d, work, tmp_path, link):
+    from .test_write_file import short_name
+
+    away = tmp_path / "away"
+    away.mkdir()
+    (work / "a-long-folder-name").mkdir()
+    (work / "a-long-folder-name/x.csv").write_bytes(b"x")
+    short = Path(short_name(work / "a-long-folder-name")).name
+    tid = trash(d, path=f"{short}/x.csv")  # recorded by the name given, which leads in
+    assert ok(restore(d, tid))["path"] in (f"{short}/x.csv", "a-long-folder-name/x.csv")
+    assert (work / "a-long-folder-name/x.csv").read_bytes() == b"x"
+    tid = trash(d, path="a-long-folder-name")
+    link(work / "a-long-folder-name", away, "junction" if sys.platform == "win32" else "symlink")
+    err(restore(d, tid), "PATH_OUTSIDE_SCOPE")  # a link out holds its name now
+    assert os.listdir(away) == []
