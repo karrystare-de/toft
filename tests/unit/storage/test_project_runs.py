@@ -20,28 +20,16 @@ import pytest
 import toft
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.cli import main
-from toft.contracts import ExecutionResult
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
-from toft.dispatch import Dispatcher, NullRunStore, RunLog, RunStart
+from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage import projects
 from toft.storage.catalog import ScopeRow, StorageCatalog, now
 
-from .conftest import err, ok
+from .conftest import Store, err, ok
 
 OWN_BIN = Path(sys.prefix) / ("Scripts" if os.name == "nt" else "bin")
-
-
-@pytest.fixture
-def uv(monkeypatch, tmp_path) -> Path:
-    """The uv toft uses: a stand-in in a folder of its own, never run."""
-    folder = tmp_path / "uv-bin"
-    folder.mkdir()
-    exe = folder / ("uv.exe" if os.name == "nt" else "uv")
-    exe.write_bytes(b"")
-    monkeypatch.setattr(projects, "find_uv", lambda: str(exe))
-    return exe
 
 
 @dataclass
@@ -63,10 +51,15 @@ class Recorder:
     calls: list[Spawned] = field(default_factory=list)
     exit_code: int = 0
     sync_exit_code: int = 0
+    output: tuple[str, ...] = ()  # the lines every other call shows
 
     def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None) -> int:
         self.calls.append(Spawned(list(argv), Path(cwd), dict(env), tuple(hide)))
-        return self.sync_exit_code if argv[1] in SYNC_STEPS else self.exit_code
+        if argv[1] in SYNC_STEPS:
+            return self.sync_exit_code
+        if tail is not None:
+            tail.extend(self.output)
+        return self.exit_code
 
     @property
     def last(self) -> Spawned:
@@ -552,24 +545,6 @@ def test_an_archived_tenant_runs_nothing_in_a_project(home, project, spawned, op
 # -- run history -------------------------------------------------------------------------------
 
 
-@dataclass
-class Store:
-    """A run store that keeps what it is told."""
-
-    max_log_bytes: int = 0
-    started_runs: list[RunStart] = field(default_factory=list)
-    results: list[ExecutionResult] = field(default_factory=list)
-
-    def started(self, run: RunStart) -> None:
-        self.started_runs.append(run)
-
-    def finished(self, result: ExecutionResult, *, log: RunLog | None = None) -> None:
-        self.results.append(result)
-
-    def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None:
-        raise AssertionError("nothing is cancelled here")
-
-
 @pytest.fixture
 def recorded(home, project) -> Iterator[tuple[Dispatcher, Store]]:
     store = Store()
@@ -883,3 +858,12 @@ def test_a_run_makes_nothing_through_a_link_on_the_way_to_the_project_temp(
     e = err(d.dispatch("storage.test", scope="p"), "PATH_OUTSIDE_SCOPE")
     assert f"Remove the link (or junction) at {at}" in e.hint and str(outside) not in e.hint
     assert os.listdir(outside) == [] and spawned.calls == []
+
+
+def test_the_env_table_s_help_says_which_runs_get_it():
+    from toft.storage.configs import ProjectConfig
+
+    help_text = ProjectConfig.__dataclass_fields__["env"].metadata["help"]
+    for op in ("run", "lint", "format", "test", "debug"):
+        assert op in help_text
+    assert "not command, git or uv" in help_text and "every run" not in help_text

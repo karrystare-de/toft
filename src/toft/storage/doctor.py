@@ -2,7 +2,9 @@
 scopes whose discard failed (the next sweep tries again; a busy one needs its session closed
 first), folders of `temp/` that are links leading elsewhere (remove the link), and lakes
 whose `lake.toml` is missing or out of step with the lake's scope (`toft storage mark`
-rewrites it) or leads out of the lake through a link. It only reads."""
+rewrites it) or leads out of the lake through a link; projects that lack parts of the
+template (`toft storage project_update` adds them). A missing VS Code `code` command is a
+note, not a finding: only `storage.open` needs it. It only reads."""
 
 from __future__ import annotations
 
@@ -13,11 +15,12 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
 from toft.core.tenant import TenantContext
-from toft.storage import temp_problems
+from toft.storage import temp_problems, updating
 from toft.storage.catalog import ScopeRow, StorageCatalog
 from toft.storage.scopes import LAKE_TOML, checked_folder, named_folder, scoped
 
 DRIFT = "LAKE_TOML_DRIFT"
+GAPS = "PROJECT_TEMPLATE_GAPS"
 LINKED = "LAKE_TOML_LINKED"
 MIRRORED = ("alias", "classification", "purpose")  # what lake.toml says of its lake
 
@@ -30,13 +33,16 @@ def examine(
     linked, findings = temp_problems.linked(tenant)
     if cat is None:
         empty = ("temp_kept", "temp_leftovers", "lake_toml_drift", "lake_toml_linked")
-        return {**{key: [] for key in empty}, "temp_linked": linked, "temp_backlog": None}, findings
+        report = {**{key: [] for key in empty}, "temp_linked": linked, "temp_backlog": None}
+        return {**report, "project_gaps": []}, findings
     kept, found = temp_problems.kept(cat, tenant)
     left, leftover = temp_problems.leftovers(cat, tenant)
     behind, backlog = temp_problems.backlog(tenant)
     lakes = [(row, _lake_toml(tenant, row)) for row in cat.scopes(kind="lake")]
     drifted = [row for row, state in lakes if state == DRIFT]
     led_out = [row for row, state in lakes if state == LINKED]
+    projects = cat.scopes(kind="project")
+    gaps, lacking = project_gaps(tenant, projects)
     findings = [
         *found,
         *findings,
@@ -51,6 +57,7 @@ def examine(
             for row in drifted
         ),
         *(_led_out(tenant, row) for row in led_out),
+        *lacking,
     ]
     report = {
         "temp_kept": kept,
@@ -59,8 +66,36 @@ def examine(
         "temp_backlog": behind,
         "lake_toml_drift": [{"scope": row.name, "alias": row.alias} for row in drifted],
         "lake_toml_linked": [{"scope": row.name, "alias": row.alias} for row in led_out],
+        "project_gaps": gaps,
     }
     return report, findings
+
+
+def project_gaps(
+    tenant: TenantContext, projects: list[ScopeRow]
+) -> tuple[list[dict[str, Any]], list[Issue]]:
+    """Each project's missing parts of the template, a finding each, the fix
+    `storage.project_update`; a project whose files can't be read is a finding with its own
+    error's hint."""
+    gaps: list[dict[str, Any]] = []
+    findings: list[Issue] = []
+    for row in projects:
+        try:
+            parts = updating.template_gaps(tenant, row)
+        except HandlerError as e:
+            findings.append(Issue(e.code, f"{row.name}: {e.message}", e.hint, e.category))
+            continue
+        if parts:
+            gaps.append({"scope": row.name, "parts": parts})
+            findings.append(
+                Issue(
+                    GAPS,
+                    f"project {row.name} lacks parts of the template: {', '.join(parts)}",
+                    f"Add them: toft storage project_update {row.name} (--dry-run lists them "
+                    "first); it changes no line the project has, and commits nothing.",
+                )
+            )
+    return gaps, findings
 
 
 def _lake_toml(tenant: TenantContext, row: ScopeRow) -> str | None:

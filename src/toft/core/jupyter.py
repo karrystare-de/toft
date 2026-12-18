@@ -258,20 +258,26 @@ class _Local:
 LOCAL: Processes = _Local()
 
 
-def launch(argv: list[str], *, cwd: Path) -> int:
+def launch(argv: list[str], *, cwd: Path, env: Mapping[str, str] | None = None) -> int:
     """Run a short command and give its exit code: VS Code's `code`, which hands the folder
-    to VS Code and ends. It gets main's process variables as they are: a VS Code it starts
-    serves every folder, not only this tenant's (the tenant goes in the folder's env file)."""
+    to VS Code and ends. It gets `env`, or main's process variables as they are: a VS Code it
+    starts serves every folder, not only this tenant's (the tenant goes in the folder's env
+    file). TimeoutExpired when it has not ended within LAUNCH_TIMEOUT seconds; OSError when
+    it can't start."""
     done = subprocess.run(
         argv,
         cwd=cwd,
+        env=env,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
-        timeout=120,
+        timeout=LAUNCH_TIMEOUT,
         check=False,
     )
     return done.returncode
+
+
+LAUNCH_TIMEOUT = 120  # seconds: `code` hands the folder to VS Code and ends
 
 
 def find_code() -> str | None:

@@ -563,7 +563,14 @@ a warning whose hint is its fix:
   `toft storage mark SCOPE --alias ALIAS`. A lake whose folder is gone is not listed;
 - each lake whose `lake.toml` leads out of the lake through a link (`LAKE_TOML_LINKED`):
   toft never reads or writes it, so the fix is to remove the link, which it names, then run
-  `toft storage mark`.
+  `toft storage mark`;
+- each project that lacks parts of the template (`PROJECT_TEMPLATE_GAPS`, the report's
+  `project_gaps` naming them), fixed by `toft storage project_update SCOPE` (see "A project's
+  life").
+
+A missing VS Code `code` command is `notebook.doctor`'s note (`VSCODE_NOT_INSTALLED`), which
+`toft doctor` shows once and does not count: only `storage.open` and `notebook open --vscode`
+need `code`.
 
 ```sh
 toft doctor              # every module's doctor; exit 5 when any finds something
@@ -587,6 +594,10 @@ toft storage run work/fx load -- --day 2026-12-01
 toft storage git work/fx status
 toft storage add work/fx polars 'httpx>=0.27'
 toft storage uv work/fx -- tree --depth 1
+toft storage approve_secrets work/fx
+toft storage debug work/fx test -- -k rates
+toft storage project_status work/fx
+toft storage open work/fx
 ```
 
 ### The template
@@ -612,11 +623,12 @@ name Python can't import, a standard module's or a dev tool's gets `p_` in front
 - `README.md`, `CHANGELOG.md`, `.editorconfig`, `.python-version` and a `.gitignore` that
   also ignores `.toft/`;
 - `.vscode/`: `settings.json` (the `.venv` interpreter, Test Explorer on `tests/`, ruff
-  formatting on save, notebooks on the project's venv, caches hidden), `launch.json` (debug
-  the current test file), `tasks.json` (buttons for lint, format, test, sync, lock and add,
-  each calling `toft` by name from your own PATH, outside the project's venv; add asks for
-  the package) and `extensions.json` (Python, Pylance, Ruff, Jupyter). The button for a
-  debug run, and the "attach" configuration, come with their operations.
+  formatting on save, notebooks on the project's venv, caches hidden), `launch.json`
+  ("Attach to a debug run toft started", on 127.0.0.1 and the project's own debug port,
+  where `storage.debug` waits, and debugging the current test file), `tasks.json` (buttons for lint, format, test,
+  sync, lock, add and debug, each calling `toft` by name from your own PATH, outside the
+  project's venv; add asks for the package, debug for the task) and `extensions.json`
+  (Python, Pylance, Ruff, Jupyter).
 
 Each kind adds its extras: a library a `py.typed` and a CHANGELOG with its first version; a
 script a `[project.scripts]` command for the package's `__main__`; a prototype or an
@@ -651,8 +663,9 @@ the same way: `toft storage test SCOPE -- -k name`. Every word after `--` goes t
 options too, and toft's own flags work anywhere before it:
 `toft storage test SCOPE --json -- -k name`. With no task in a
 terminal, `run` lists the tasks and asks which to run; elsewhere it is `TASK_REQUIRED`, whose
-hint names them. An unknown task is `TASK_NOT_FOUND`, with the closest name and the
-`[tool.toft.tasks]` line to add. A task that fails is `TASK_FAILED`; its output goes to
+hint names them. An unknown task is `TASK_NOT_FOUND`, with the closest name, the
+`[tool.toft.tasks]` line to add, and `toft storage project_update SCOPE`, which adds the
+default tasks to a project made before it had them. A task that fails is `TASK_FAILED`; its output goes to
 stderr as it comes, so `--json` keeps stdout for the result. Run history keeps the task and
 its exit code, never the words passed on.
 
@@ -673,7 +686,8 @@ that points to a repository elsewhere is not checked beyond its config.
 Every run toft starts in a project gets only main's system variables (`PATH`, `HOME`, the
 locale, proxies and the like), with toft's venv and any folder holding a `toft` command taken
 off `PATH`, `UV_NO_CONFIG=1`, and `TEMP`, `TMP` and `TMPDIR` in the tenant's
-`temp/projects/<scope id>/`; then the project's `[tool.toft.env]`. A folder left off `PATH`
+`temp/projects/<scope id>/`; then, for its tasks (`run`, `lint`, `format`, `test` and
+`debug`, not `command`, git or uv), the project's `[tool.toft.env]`. A folder left off `PATH`
 takes its other programs with it: when it held the uv or git toft found (with toft installed
 as a uv tool, `~/.local/bin` holds both toft and uv), the run gets them through
 `temp/projects/<scope id>/bin/` (a link where the system allows one, a copy otherwise), and
@@ -708,8 +722,8 @@ session token, no `VIRTUAL_ENV`, no `PYTHON*` and no `GIT_*` gets through. `Proj
 refuses an `env` or `secrets` name toft reserves (`TOFT_*`, `UV_*`, `PYTHON*`, `LD_*`,
 `DYLD_*`, or one of the system variables) with `INVALID_CONFIG`, and a hand-edited
 `pyproject.toml` that does the same is `BAD_PROJECT`. A project whose `[tool.toft.secrets]`
-asks for secrets is `SECRET_NOT_APPROVED` until you approve them. The project never installs
-from the package store.
+asks for secrets is `SECRET_NOT_APPROVED` until you approve them (see "A project's life").
+The project never installs from the package store.
 
 ### Packages and uv
 
@@ -821,6 +835,128 @@ link to remove.
 The boundary prevents mistakes, not hostile code: a project's code runs as you, without a
 sandbox.
 
+### A project's life
+
+```sh
+toft storage approve_secrets work/fx            # the secrets its pyproject.toml asks for
+toft storage debug work/fx test -- -k rates     # waits on 127.0.0.1 for VS Code to attach
+toft storage project_status work/fx             # Python, packages, git, last lint and test
+toft storage project_reset work/fx              # caches cleared, venv made again (--dry-run)
+toft storage build work/fx                      # sdist and wheel into dist/
+toft storage command work/fx -- python -m pip --version
+toft storage open work/fx                       # VS Code, with its code command
+toft storage project_update work/fx --dry-run   # the template's parts it lacks
+```
+
+| Operation | Tier | What it does |
+|---|---|---|
+| `approve_secrets SCOPE [--confirm]` | S1 | approves the secrets `[tool.toft.secrets]` asks for |
+| `debug SCOPE TASK [ARGS...]` | S1 | runs a task under debugpy, waiting for VS Code to attach |
+| `project_status SCOPE` | S0 | Python, packages, outdated ones, git branch and changes, the last lint and test |
+| `project_reset SCOPE [--dry-run]` | S1 | clears the caches and makes the venv again from `uv.lock` |
+| `build SCOPE` | S1 | `uv build` into `dist/` |
+| `command SCOPE ARGV...` | S2 | main's escape hatch: one program in the project's folder, recorded |
+| `open SCOPE` | S0 | opens the project in VS Code |
+| `project_update SCOPE [--dry-run]` | S1 | adds the template's parts the project lacks |
+
+**Secrets reach a project only through runs toft starts.** The project's `pyproject.toml`
+names what it needs, a variable prefix and a vault profile each:
+
+```toml
+[tool.toft.secrets]
+ERP = "erp-prod"
+```
+
+`approve_secrets` shows each prefix and profile and asks in a terminal (`[y/N]`); elsewhere
+it needs `--confirm` (`CONFIRM_REQUIRED`, whose hint gives the command), and any answer but
+yes changes nothing (`NOT_APPROVED`). The approval is of the table as it is: the report lists
+the approvals `added` and `removed`, a changed profile in both, and approving it again
+unchanged asks nothing. The project's own code can edit its `pyproject.toml`, so a changed
+table needs approving again: until then its tasks are `SECRET_NOT_APPROVED`, naming each
+prefix that changed. **Anything able to run toft in main can approve secrets**: a script, a
+notebook or a coding agent running as you included. toft keeps the approvals in the storage
+catalog, by the project's id. A profile this session can't use (`PROFILE_NOT_FOUND`, with
+the closest name, `PROFILE_ARCHIVED`, or `PROFILE_WRONG_ENVIRONMENT`) is approved all the
+same, with a warning saying so; a task then refuses it before its sync, with the same code.
+
+A task (`run`, `lint`, `format`, `test`) and a debug run then get the approved secrets as
+variables of that run alone, from the vault: `<PREFIX>_<SETTING>` for each of the profile's
+settings and `<PREFIX>_SECRET` for its secret (`ERP_HOST`, `ERP_SECRET`). toft's own sync
+before the task never gets them. The run's output, its error, its log and run history hide
+each `<PREFIX>_SECRET`; a profile's settings (a host, a port) are not secrets. toft never
+writes a secret into the project's files: no `.env`, no value in `launch.json`. A session
+without the vault runs no task that asks for secrets (`NOT_AVAILABLE`).
+
+**`debug`** runs the task as a task runs, under
+`python -m debugpy --listen 127.0.0.1:PORT --wait-for-client`, with the project's approved
+secrets: a task whose command starts with `python` gives debugpy the rest of its words, and
+any other (`pytest`) runs as the module of its name (`-m pytest`). debugpy waits on
+127.0.0.1 alone, never on another address of the machine. PORT is the project's own, chosen
+once when the project is made (at random from 20000-29999, never one another project of the
+tenant has), kept in the catalog and written into its `launch.json`, whose "Attach to a debug
+run toft started" connects there; so two projects debug at once, and one's Attach never
+joins the other's run. `--port N` waits on another port (1024-65535). debugpy asks no
+password: while a run waits, any program of yours can attach to it. A port already taken is
+`DEBUG_PORT_BUSY`, before anything starts, and so is one taken in between (two debug runs
+started together): debugpy then says it can't listen. The run and its exit code are
+recorded; a run that fails is `TASK_FAILED`, whose hint says to add debugpy only when the
+project's venv lacks it. The template's dev group holds debugpy.
+
+**`project_status`** reads the project's own files each time (`.python-version`, the venv's
+`pyvenv.cfg`, `uv.lock`, git), so it stays right after you add a package from VS Code's
+terminal. The outdated packages come from `storage.outdated`, and the last lint and test
+results (their run, exit code and when they ended) from the runs toft started. What it
+can't read is a warning, not a failure: `VENV_MISSING` before a sync, `NOT_LOCKED` with no
+`uv.lock`, git's problem (`NOT_INSTALLED`, `GIT_CONFIG_RUNS_COMMAND`). It runs nothing a
+project's git config names.
+
+**`project_reset`** removes `.venv`, `.pytest_cache`, `.ruff_cache` and every
+`__pycache__` (a link named as one is removed as itself, never followed), then runs toft's
+own sync, which makes the venv from `uv.lock`; `--dry-run` lists them and removes nothing. A
+cache it can't remove stops it with `RESET_BLOCKED`, before the sync, saying why (a file
+still open, as VS Code's Python on the venv holds one; a file it may not delete) and how to
+free it. **`build`** runs
+`uv build ROOT --out-dir ROOT/dist --offline --no-build-isolation` on the project's venv
+during toft's sync, while the build backends are in it: the project's own code builds
+without main's index variables. Its report lists the files it wrote. A project with no
+`[build-system]` is `BUILD_SETTING_MISSING`.
+
+**`command`** is main's escape hatch (S2): one program, found by its name on the run's PATH
+(the clean one: toft's folders are off it, so `toft` is `COMMAND_NOT_FOUND`) or by a path in
+the project (`tools/fix.cmd`; a path out of it is `COMMAND_REFUSED`). It runs in the
+project's folder with the clean variables, and neither the project's `[tool.toft.env]` nor
+its secrets, straight from an argv list (no `uv run`, no shell). A name is looked up only in
+the PATH's own folders: a relative entry, one holding a variable nothing filled in (`%TOOLS%`)
+and a drive-relative name (`C:x`, in main's current folder) never find one. uv stays on its
+PATH, so `command -- uv ...` goes around `storage.uv`'s refusals: that is why it is S2. Run history keeps the
+program's name and exit code, never its words; a program that fails is `COMMAND_FAILED`.
+
+**`open`** runs `code .` in the project's folder, giving VS Code main's variables but toft's
+own (`TOFT_*`, a session's token among them) and main's venv (`VIRTUAL_ENV`, `UV` and `UV_*`,
+and its folders on `PATH`), so VS Code's terminals and Python find the project's venv, not
+main's. VS Code is your tool, and its buttons call your `toft` by name: when main's venv held
+the only one on `PATH` (as under `uv run toft`), `PATH` starts with a folder holding that
+launcher alone, `temp/projects/<scope id>/launcher` (no python, no pip). With no `toft` to
+give, VS Code still opens, with a `TOFT_NOT_ON_PATH` warning. Without `code` it is
+`NOT_INSTALLED`, with how to put it on PATH; every other operation works without it. A `code`
+that can't start, does not end within 120 seconds, or fails is `OPEN_FAILED`, saying which.
+
+**`project_update`** adds only what is missing: the build setting, the `dev` group, the
+ruff and pytest settings, the default tasks, `tests/` (its first test only when
+`src/<package>/` is there), each missing `.vscode/` file, `AGENTS.md` and `CLAUDE.md`, and the
+`.gitignore` line of a `tasks.json` that names this machine. What it adds is the template's
+own text. It never changes a line the project has: a key goes at the end of its table, a
+table at the end of the file, in the file's own line ends, and a file only where there is
+none. An existing `launch.json` or `tasks.json` gets the template's entries it lacks (the
+"Attach" configuration, the "toft: debug" button and its `task` input, found by name) after
+its last entry, in its own indentation; your own entries and edits stay as they are. Each
+addition is read back: a part that can't be added without changing a line (its table written
+inline or with dotted keys) is listed under `by_hand`, with an `UPDATE_BY_HAND` warning. VS
+Code allows comments in its files; toft reads plain JSON, so a `launch.json` or `tasks.json`
+with comments is `BAD_PROJECT`, with what to add by hand (the doctor lists it as a gap). It
+commits nothing; review it with `toft storage git SCOPE -- diff`. `--dry-run` lists what it
+would add and writes nothing.
+
 ## Config
 
 `StorageConfig` holds what every module's config holds (`scope`, `catalog`), and:
@@ -906,9 +1042,9 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `LAKE_TOML_DRIFT` | A doctor finding: a lake's `lake.toml` is missing or out of step. |
 | `LAKE_TOML_LINKED` | A doctor finding: a lake's `lake.toml` leads out of the lake through a link. |
 | `NOT_A_PROJECT` | A project operation on a scope of another kind, a runtime's included. |
-| `NOT_INSTALLED` | git or uv is not on PATH; the hint says where to get it. |
+| `NOT_INSTALLED` | git, uv or (for `open`) VS Code's `code` is not on PATH; the hint says where to get it. |
 | `INVALID_CONFIG` | A `ProjectConfig` breaks a rule: a reserved `env` or `secrets` name, a bad task. |
-| `BAD_PROJECT` | The project's `pyproject.toml` breaks a rule of `[tool.toft]`, or its `.python-version` is missing or holds no single version. |
+| `BAD_PROJECT` | The project's `pyproject.toml` breaks a rule of `[tool.toft]`, its `.python-version` is missing or holds no single version, or (`project_update`) its `launch.json` or `tasks.json` is not plain JSON. |
 | `TASK_REQUIRED`, `TASK_NOT_FOUND` | No task given, or one the project lacks; the hint names its tasks. |
 | `SYNC_FAILED` | toft's `uv sync` could not make or sync the project's venv; the message has uv's exit code and reason, its full output is above, and no task ran. |
 | `PYTHON_NOT_FOUND` | `python_pin` was given a version no Python answers, installed or to download; nothing changed. `toft storage uv SCOPE -- python list` lists them. |
@@ -925,4 +1061,17 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `PROJECT_TEMP_LEFT` (warning) | `trash` of a project could not remove its `temp/projects/<scope id>/` (the message says why); the sweep removes it once it is free, or the fix names the link to remove. |
 | `PATH_FOLDER_DROPPED` (warning) | A folder of your `PATH` holds a `toft` command, so runs in a project don't get it; uv and git still reach them. |
 | `GIT_CONFIG_RUNS_COMMAND` | The project's own git config sets a key that runs a command, or includes a file from outside the project; the hint names the keys. |
-| `SECRET_NOT_APPROVED` | The project asks for secrets that are not approved yet. |
+| `SECRET_NOT_APPROVED` | The project asks for secrets that are not approved as they are now; the message names each prefix, the hint gives `toft storage approve_secrets SCOPE`. |
+| `CONFIRM_REQUIRED`, `NOT_APPROVED` | `approve_secrets` off a terminal without `--confirm`; any answer but yes. Nothing changed. |
+| `NOT_AVAILABLE` | A task asks for secrets in a session without the vault. |
+| `SECRET_ENV_INVALID` | The vault answered with a variable outside the project's prefixes (a bug); nothing ran. |
+| `DEBUG_PORT_BUSY` | Something holds the port `debug` waits on (another debug run?), checked before it starts and read from debugpy's output after; wait on another with `--port`. |
+| `RESET_BLOCKED` | `project_reset` could not remove a cache (a program holds a file in it, or toft may not delete one); the message says which, nothing was synced. |
+| `BUILD_SETTING_MISSING` | `build` of a project with no `[build-system]`; `project_update` adds it. |
+| `COMMAND_NOT_FOUND`, `COMMAND_REFUSED` | `command` was given a program not on the run's PATH or in the project, or a path out of the project. |
+| `COMMAND_FAILED` | The program `command` ran exited with an error; its output is above. |
+| `OPEN_FAILED` | VS Code's `code` command could not start, did not end, or failed; open the folder from VS Code. |
+| `TOFT_NOT_ON_PATH` (warning) | `open` found no `toft` for VS Code's buttons: run `uv sync` in toft's checkout. |
+| `NOT_LOCKED` (warning) | `project_status` of a project with no `uv.lock`. |
+| `UPDATE_BY_HAND` (warning) | `project_update` could not add a part without changing a line; add it by hand. |
+| `PROJECT_TEMPLATE_GAPS` | A doctor finding: a project lacks parts of the template; `project_update` adds them. |

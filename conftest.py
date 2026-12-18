@@ -7,6 +7,7 @@ import sys
 import zlib
 from collections.abc import Iterator, Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -51,6 +52,43 @@ def _toft_env(tmp_path, monkeypatch):
     # keyring's fail backend: a test that reaches the OS keyring by mistake fails, never
     # reading or writing the owner's real secrets (a test gives the vault a MemorySecrets)
     monkeypatch.setenv("PYTHON_KEYRING_BACKEND", "keyring.backends.fail.Keyring")
+
+
+NO_VS_CODE = (
+    "a test started the owner's real VS Code ({what}): give it a fake instead, "
+    "monkeypatch.setattr(toft.core.jupyter, 'launch', fake) (the notebook module's machine "
+    "is a fake already)"
+)
+
+
+def _is_code(args: object) -> bool:
+    """Whether `args` (Popen's first argument) runs a `code` command: `code`, `code.cmd`."""
+    first = args.split()[0] if isinstance(args, str) and args.strip() else args
+    if isinstance(first, list | tuple) and first:
+        first = first[0]
+    return isinstance(first, str | os.PathLike) and Path(first).stem.lower() == "code"
+
+
+@pytest.fixture(autouse=True)
+def _no_vs_code(monkeypatch) -> None:
+    """No test starts the owner's real VS Code: the real `toft.core.jupyter.launch`, or any
+    process whose program is a `code` command, fails the test. A test that monkeypatches
+    `jupyter.launch` with its own fake replaces this one."""
+    import subprocess
+
+    from toft.core import jupyter
+
+    def launch(argv: list[str], *, cwd: Path, env: Mapping[str, str] | None = None) -> int:
+        pytest.fail(NO_VS_CODE.format(what=f"toft.core.jupyter.launch({argv!r})"))
+
+    class Popen(subprocess.Popen):  # type: ignore[type-arg]
+        def __init__(self, args: Any, *rest: Any, **kwargs: Any) -> None:
+            if _is_code(args):
+                pytest.fail(NO_VS_CODE.format(what=f"a process running {args!r}"))
+            super().__init__(args, *rest, **kwargs)
+
+    monkeypatch.setattr(jupyter, "launch", launch)
+    monkeypatch.setattr(subprocess, "Popen", Popen)
 
 
 @pytest.fixture(autouse=True)
