@@ -419,7 +419,7 @@ class WriteFileParams(Params):
     dry_run: bool = field(
         default=False,
         metadata={
-            "help": "Only check where it would go (the scope, the level, --if-exists) and the "
+            "help": "Only test where it would go (the scope, the level, --if-exists) and the "
             "source given; write nothing."
         },
     )

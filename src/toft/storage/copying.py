@@ -109,7 +109,7 @@ class CopyInParams(Params):
         default="copy",
         metadata={
             "help": "copy (the default; the original stays) or move (from outside only: a "
-            "rename on one disk, a checked copy then a delete across disks)."
+            "rename on one disk, a verified copy then a delete across disks)."
         },
     )
     confirm: bool = field(
@@ -118,7 +118,10 @@ class CopyInParams(Params):
     )
     dry_run: bool = field(
         default=False,
-        metadata={"help": "Run every check and report the files, bytes and size; copy nothing."},
+        metadata={
+            "help": "Test everything a copy would (the names, the scope, the level, the size) "
+            "and report the files, bytes and size; copy nothing."
+        },
     )
 
 
@@ -569,7 +572,7 @@ def stage(
             ErrorCategory.RESOURCE,
             "COPY_STAGING_LOST",
             "the staged copy changed during the copy; nothing was copied into the scope",
-            "Run the copy again, and leave the tenant's temp folder alone while a copy runs.",
+            "Run the copy again, and leave the session's temp scopes alone while a copy runs.",
         )
     return staged
 
@@ -635,7 +638,7 @@ def _put_back(
             f"the copy failed and {len(failed)} file(s) could not be put back into "
             f"{dest.scope}:{dest.relative}",
             f"The originals are in {backup.os_path_to_read()}, at the same paths: move them "
-            "back by hand before this session ends (its temp folders go then).",
+            "back by hand before this session ends (its temp scopes go then).",
         )
 
 
@@ -968,7 +971,7 @@ class CopyIn(StorageHandler):
             question = f"{verb} {human_size(total)} from {src.label} into {dest.where}"
             if dest.row.kind == "temp":  # planner.stage's copy, for a run to read
                 question = (
-                    f"Copy {src.label} ({human_size(total)}) into this call's temp folder, "
+                    f"Copy {src.label} ({human_size(total)}) into this call's temp scope, "
                     "to read it"
                 )
             ask_first(question, child=request.caller is not None)

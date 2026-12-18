@@ -10,6 +10,7 @@ import os
 import stat
 import sys
 from collections.abc import Iterator
+from dataclasses import fields
 from pathlib import Path
 
 import pytest
@@ -376,6 +377,22 @@ def terminal(monkeypatch):
     monkeypatch.setattr(copying, "interactive", lambda: True)
     monkeypatch.setattr(copying, "ask", ask)
     return asked, answers
+
+
+def test_the_words_are_the_glossarys(with_config, outside, terminal):
+    """A temp scope is a temp scope, never a temp folder; a check is a test of data against
+    rules, so the dry runs' help says test."""
+    from toft.storage.writing import WriteFileParams
+
+    d = with_config(copy_warn_bytes=4)
+    made = ok(as_(d, "notes", "storage.temp_create", purpose="test", session=d.session_id))
+    asked, answers = terminal
+    answers.append("y")
+    ok(as_(d, "notes", "storage.copy_in", scope=made["scope"], source=str(outside / "a.csv")))
+    assert "temp scope" in asked[0] and "temp folder" not in asked[0]
+    for params in (copying.CopyInParams, WriteFileParams):
+        (dry,) = [f for f in fields(params) if f.name == "dry_run"]
+        assert "check" not in dry.metadata["help"].lower()
 
 
 def test_a_large_copy_asks_first_in_a_terminal(with_config, work, outside, terminal):

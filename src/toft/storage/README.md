@@ -177,8 +177,9 @@ and every other link (a folder link, a junction, one that leads out) is left out
 name in the folder is tested as a write's (`INVALID_NAME`, named by its path under the
 target), and so is one another program wrote decomposed (`cafe` and a combining accent):
 toft spells every name composed, so it would copy its composed twin twice or find nothing.
-Both are refused before anything is copied, and a dry run says the same. Data from outside is `internal`; the level check, the gate and the names are those
-of `write_file`, for every file.
+Both are refused before anything is copied, and a dry run says the same. Data from outside
+is `internal`; the level rule, the gate and the names are those of `write_file`, for every
+file.
 
 Everything is copied into a temp scope of the session first, then moved into place in one
 rename. `--if-exists` is `fail` (the default, `FILE_EXISTS` with a free name for `--path`),
@@ -196,7 +197,7 @@ history keeps `files`, `bytes`, `classification`, `mode` and `dry_run` (`toft ru
 ### The size prompt and progress
 
 In a terminal (stdin and stderr both), a copy over `StorageConfig.copy_warn_bytes` (1 GiB)
-asks, after every check and before the first byte:
+asks, after every test and before the first byte:
 
 ```text
 Copy 3.4 GiB from ./exports into work/q3:exports? [y/N]
@@ -348,7 +349,7 @@ table comes back for the dataset module alone (`LAKE_READ_ONLY`); a whole runtim
 shape (`runtimes/NAME`, `runtimes/store`), and a path in one never (`RUNTIME_MANAGED`). A
 scope restored under a new name takes the placement rules `create` takes (no scope goes into
 `runtimes/`: `SCOPE_RESERVED`). The move out of the trash is one rename, through a scoped
-path: a link out of the scope is `PATH_OUTSIDE_SCOPE`. The trash is read through its checked
+path: a link out of the scope is `PATH_OUTSIDE_SCOPE`. The trash is read through its guarded
 folder: a trash folder that leads elsewhere is `PATH_OUTSIDE_SCOPE`, and a slot, its `data`
 or its `origin.json` that is a link toft did not put there (only a trashed link's `data` is
 one) is `TRASH_LINKED`; nothing is moved through it.
