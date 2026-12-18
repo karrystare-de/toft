@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import io
+
 import pytest
 
 from tool_harness import load_util, run_util
@@ -77,3 +79,25 @@ def test_process_called_directly(tmp_path, capsys):
         rt.process(rt.Config(), rt.Params(pattern="x", lines=("y",), expect=True))
     assert failed.value.code == "NO_MATCH" and failed.value.result["lines"] == 1
     assert capsys.readouterr() == ("", "")
+
+
+# What main printed for the same runs (the review's comparison cases): the kit interface keeps it.
+def test_empty_piped_text_is_zero_lines(monkeypatch, capsys):
+    monkeypatch.setattr(rt.sys, "stdin", io.StringIO(""))
+    assert rt.main([r"\d+"], {}) == 0
+    assert capsys.readouterr().out == "0 of 0 lines matched.\n"
+    monkeypatch.setattr(rt.sys, "stdin", io.StringIO(""))
+    code, data, _ = run_util(rt, [r"\d+"], {}, capsys)
+    assert (code, data["result"]["lines"], data["result"]["results"]) == (0, 0, [])
+
+
+def test_python_warnings_about_the_pattern_are_warnings_of_the_result(capsys):
+    found = rt.process(rt.Config(), rt.Params(pattern="[[a]", lines=("a",)))
+    assert any("Possible nested set" in w for w in found["warnings"])
+    assert capsys.readouterr() == ("", "")
+
+
+def test_lines_print_as_each_is_tried(capsys):
+    said = []
+    rt.process(rt.Config(), rt.Params(pattern="b", lines=("a", "b")), progress=said.append)
+    assert said == ["✗ 1: a", "✓ 2: b", "    match 0-1: 'b'", "1 of 2 lines matched."]

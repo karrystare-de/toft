@@ -87,7 +87,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `file` | `Path` | required | `<file>`, or `FIXEDWIDTH_FILE` | input |
 | `layout` | `Path` | required | `--layout`, or `FIXEDWIDTH_LAYOUT` | input |
 | `out` | `Path` | required | `--out`, or `FIXEDWIDTH_OUT` | output |
-| `rejects` | `Path \| None` | `None` | `--rejects`, or `FIXEDWIDTH_REJECTS` | output |
+| `rejects` | `Path` | <out>.rejects.txt | `--rejects`, or `FIXEDWIDTH_REJECTS` | output |
 | `encoding` | `str` | `'utf-8'` | `--encoding`, or `FIXEDWIDTH_ENCODING` | - |
 | `skip` | `int` | `0` | `--skip`, or `FIXEDWIDTH_SKIP` | - |
 | `pad` | `bool` | `False` | `--pad` | - |

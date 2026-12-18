@@ -90,7 +90,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `rows` | `int` | `0` | `--rows`, or `SPLITFILE_ROWS` | - |
 | `size` | `float` | `0.0` | `--size`, or `SPLITFILE_SIZE` | - |
 | `by` | `str` | `''` | `--by`, or `SPLITFILE_BY` | - |
-| `out_dir` | `Path \| None` | `None` | `--out-dir`, or `SPLITFILE_OUT_DIR` | output_dir |
+| `out_dir` | `Path` | <name>_parts, next to the CSV file | `--out-dir`, or `SPLITFILE_OUT_DIR` | output_dir |
 | `delimiter` | `str` | `','` | `--delimiter` | - |
 | `encoding` | `str` | `'utf-8-sig'` | `--encoding`, or `SPLITFILE_ENCODING` | - |
 | `max_files` | `int` | `200` | `--max-files`, or `SPLITFILE_MAX_FILES` | - |

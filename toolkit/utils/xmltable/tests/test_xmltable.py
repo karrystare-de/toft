@@ -125,3 +125,29 @@ def test_process_called_directly(tmp_path, capsys):
         xt.process(xt.Config(), xt.Params(file=src, row="Nope", out=tmp_path / "n.csv"))
     assert failed.value.code == "NO_ROWS" and failed.value.result["rows"] == 0
     assert capsys.readouterr() == ("", "")
+
+
+# What main printed for the same runs (the review's comparison cases): the kit interface keeps it.
+NO_INPUT = (
+    "error: MISSING_INPUT: Name the file, --row and --out.\n"
+    "hint: Give them, or set XMLTABLE_FILE, XMLTABLE_ROW and XMLTABLE_OUT.\n"
+)
+
+
+def test_a_missing_input_says_what_it_always_said(tmp_path, capsys):
+    src, out = str(write(tmp_path)), str(tmp_path / "e.csv")
+    for argv in ([], [src, "--out", out], [src, "--row", "/", "--out", out]):
+        assert xt.main(argv, {}) == 2
+        assert capsys.readouterr().err == NO_INPUT
+
+
+@pytest.mark.parametrize("xml", ["<a><b></a>", "<r>" + "<i n='1'/>" * 5 + "<oops></r>"])
+def test_xml_that_cannot_be_read_keeps_what_the_run_had(tmp_path, capsys, xml):
+    src = tmp_path / "bad.xml"
+    src.write_text(xml, encoding="utf-8")
+    row = "b" if xml.startswith("<a>") else "i"
+    out = tmp_path / "e.csv"
+    code, data, _ = run_util(xt, [str(src), "--row", row, "--out", str(out)], {}, capsys)
+    assert (code, data["error"]["code"]) == (2, "BAD_XML")
+    assert data["result"] == {"file": str(src), "row": row, "rows": 0, "columns": [],
+                              "output": str(out)}  # fmt: skip

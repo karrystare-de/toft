@@ -191,3 +191,45 @@ def test_process_called_directly(tmp_path, capsys):
     found = pt.process(pt.Config(password=password), pt.Params(action="info", inputs=(locked,)))
     assert found["encrypted"] is True and found["pages"] == 1
     assert capsys.readouterr() == ("", "")
+
+
+# What main printed for the same runs (the review's comparison cases): the kit interface keeps it.
+def test_a_placeholder_password_counts_as_unset(tmp_path, capsys):
+    a = text_pdf(tmp_path / "a.pdf", ["One", "Two"])
+    assert pt.main(["info", str(a)], {"PDFTOOLS_PASSWORD": "<password>"}) == 0
+    assert capsys.readouterr().out.startswith(f"{a.name}: 2 page(s), ")
+
+
+def test_a_merge_says_each_file_as_it_reads_it_and_its_json_lists_none(tmp_path, capsys):
+    a = text_pdf(tmp_path / "a.pdf", ["One", "Two"])
+    b = text_pdf(tmp_path / "b.pdf", ["Bee"])
+    out = tmp_path / "all.pdf"
+    code, data, _ = go(["merge", str(a), str(b), "-o", str(out)], capsys)
+    assert (code, data["result"]) == (0, {"output": str(out), "pages": 3})
+    assert pt.main(["merge", str(a), str(tmp_path / "nope.pdf"), "-o", str(out), "--force"], {})
+    assert capsys.readouterr().out == "  a.pdf: 2 page(s)\n"
+
+
+def test_table_lines_say_rows_and_columns(tmp_path, capsys):
+    pytest.importorskip("pdfplumber")
+    src = text_pdf(tmp_path / "grid.pdf", [GRID])
+    assert pt.main(["tables", str(src), "-o", str(tmp_path / "tables")], {}) == 0
+    assert capsys.readouterr().out == (
+        f"  p1_t1: 2 row(s) x 2 column(s)\nwrote {tmp_path / 'tables'}\n"
+    )
+
+
+def test_each_file_field_says_what_is_written(tmp_path, capsys):
+    """-o names a file for merge, pages, rotate, text and tables to .xlsx (``output``), and a
+    folder for split and tables as CSV (``folder``, which has no argument of its own)."""
+    markers = {f.name: f.metadata.get("file") for f in pt.dataclasses.fields(pt.Params)}
+    assert (markers["output"], markers["folder"]) == ("output", "output_dir")
+    a = text_pdf(tmp_path / "a.pdf", ["One", "Two"])
+    found = pt.process(pt.Config(), pt.Params(action="split", inputs=(a,), folder=tmp_path / "p"))
+    assert [f["file"] for f in found["files"]] == [
+        str(tmp_path / "p" / "a_p1.pdf"),
+        str(tmp_path / "p" / "a_p2.pdf"),
+    ]
+    with pytest.raises(pt.UtilError) as failed:
+        pt.process(pt.Config(), pt.Params(action="split", inputs=(a,), output=tmp_path / "p"))
+    assert failed.value.hint == "Give `folder` (-o on the command line)."

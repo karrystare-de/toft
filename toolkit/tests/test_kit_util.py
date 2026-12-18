@@ -726,10 +726,17 @@ def test_a_url_setting_with_an_encoded_login_is_read(value):
 @dataclass(frozen=True, kw_only=True)
 class DemoConfig:
     greeting: str = "hello"
-    times: int = 1
+    times: int = field(default=1, metadata={"range": (1, 9)})
     ratio: float = 0.5
+    wait: float = field(default=2.0, metadata={"seconds": True})
     loud: bool = False
     token: str = field(default="", metadata={"secret": True})
+    pin: str = field(default="", metadata={"secret": True, "placeholder_ok": True})
+
+
+def next_to_source(given):
+    """the folder <source> is in"""
+    return given["source"].parent
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -737,14 +744,19 @@ class DemoParams:
     source: Path = field(
         metadata={"file": "input", "positional": True, "env": True, "help": "the file to read"}
     )
-    out_dir: Path | None = field(
-        default=None, metadata={"file": "output_dir", "help": "where the copies go"}
+    out_dir: Path = field(
+        metadata={"file": "output_dir", "by_hand": next_to_source, "help": "where copies go"}
     )
     mode: Literal["copy", "count"] = field(default="copy", metadata={"help": "what to do"})
+    style: Literal["plain", "fancy"] | None = field(
+        default=None, metadata={"choices": False, "help": "how it looks"}
+    )
     tags: tuple[str, ...] = field(
         default=(), metadata={"flags": ("-t", "--tag"), "env": True, "help": "a tag; repeat it"}
     )
+    level: int = field(default=3, metadata={"env": True, "range": (1, 9), "help": "how deep"})
     limit: int = field(default=10, metadata={"help": "most rows"})
+    parts: Path | None = field(default=None, metadata={"file": "output_dir", "command_line": False})
     force: bool = field(default=False, metadata={"help": "replace what is there"})
 
 
@@ -767,62 +779,137 @@ def _record(seen):
     return process
 
 
+def _error(capsys) -> dict:
+    return json.loads(capsys.readouterr().out)["error"]
+
+
 def test_run_standalone_reads_env_into_config_and_the_command_line_into_params(demo, capsys):
     seen = {}
-    env = {"DEMO_GREETING": "xin chao", "DEMO_TIMES": "3", "DEMO_RATIO": "0.25", "DEMO_LOUD": "on"}
+    env = {"DEMO_GREETING": "xin chao", "DEMO_TIMES": "3", "DEMO_RATIO": "0.25", "DEMO_LOUD": "on",
+           "DEMO_WAIT": "1.5"}  # fmt: skip
     argv = ["--json", "in.csv", "--out-dir", "o", "-t", "a", "--tag", "b", "--mode", "count",
-            "--limit", "5", "--force"]  # fmt: skip
+            "--limit", "5", "--force", "--style", "fancy", "--level", "12"]  # fmt: skip
     assert _standalone(_record(seen), argv, env) == 0
-    assert seen["config"] == DemoConfig(greeting="xin chao", times=3, ratio=0.25, loud=True)
+    assert seen["config"] == DemoConfig(greeting="xin chao", times=3, ratio=0.25, loud=True,
+                                        wait=1.5)  # fmt: skip
     assert seen["params"] == DemoParams(
         source=Path("in.csv"), out_dir=Path("o"), mode="count", tags=("a", "b"), limit=5,
-        force=True,
+        force=True, style="fancy", level=12,  # the command line has no range, as before
     )  # fmt: skip
     assert json.loads(capsys.readouterr().out)["result"] == {"source": "in.csv"}
 
 
 def test_defaults_fill_what_neither_gives(demo, capsys):
     seen = {}
-    assert _standalone(_record(seen), ["--json", "in.csv"]) == 0
+    assert _standalone(_record(seen), ["--json", str(Path("data", "in.csv"))]) == 0
     assert seen["config"] == DemoConfig()
-    assert seen["params"] == DemoParams(source=Path("in.csv"))
+    assert seen["params"] == DemoParams(source=Path("data", "in.csv"), out_dir=Path("data"))
 
 
 def test_a_params_field_marked_env_falls_back_to_its_setting(demo, capsys):
     """A .env path is relative to the script's folder, as every .env path is; the command
     line wins over the setting."""
     seen = {}
-    env = {"DEMO_SOURCE": "data.csv", "DEMO_TAGS": "x, y", "DEMO_LIMIT": "7"}
+    env = {"DEMO_SOURCE": "data.csv", "DEMO_TAGS": "x, y", "DEMO_LEVEL": "7", "DEMO_LIMIT": "7"}
     assert _standalone(_record(seen), ["--json"], env) == 0
     assert seen["params"].source == ku.SCRIPT_DIR / "data.csv"
-    assert seen["params"].tags == ("x", "y")
+    assert (seen["params"].tags, seen["params"].level) == (("x", "y"), 7)
     assert seen["params"].limit == 10  # not marked env: the setting is not read
-    assert _standalone(_record(seen), ["--json", "given.csv", "-t", "z"], env) == 0
+    assert _standalone(_record(seen), ["--json", "given.csv", "-t", "z", "--level", "2"], env) == 0
     assert (seen["params"].source, seen["params"].tags) == (Path("given.csv"), ("z",))
+    assert seen["params"].level == 2
+
+
+def test_an_env_field_given_as_zero_or_empty_takes_its_setting(demo, capsys):
+    """`args.level or env.integer(...)`, as the kits read it: 0 or "" on the command line
+    is not given. A field not marked env keeps it."""
+    seen = {}
+    argv = ["--json", "in.csv", "--level", "0", "--limit", "0"]
+    assert _standalone(_record(seen), argv, {"DEMO_LEVEL": "5"}) == 0
+    assert (seen["params"].level, seen["params"].limit) == (5, 0)
+    assert _standalone(_record(seen), argv) == 0
+    assert seen["params"].level == 3
 
 
 def test_a_missing_required_field_is_missing_input(demo, capsys):
     called = []
     assert _standalone(lambda c, p: called.append(p) or {}, ["--json"]) == 2
-    error = json.loads(capsys.readouterr().out)["error"]
+    error = _error(capsys)
     assert error["code"] == "MISSING_INPUT" and "<source>" in error["message"]
     assert "DEMO_SOURCE" in error["hint"] and called == []
 
 
+def test_missing_input_says_what_the_kit_says(demo, capsys):
+    wording = ("Name a file to copy.", "uv run demo.py <file>")
+    assert _standalone(_record({}), ["--json"], missing=wording) == 2
+    assert _error(capsys) == {"code": "MISSING_INPUT", "message": wording[0], "hint": wording[1]}
+
+
 @pytest.mark.parametrize(
-    ("key", "value"),
-    [("DEMO_TIMES", "many"), ("DEMO_RATIO", "nan"), ("DEMO_LOUD", "maybe"),
-     ("DEMO_TIMES", "<times>")],
+    ("key", "value", "message"),
+    [("DEMO_TIMES", "many", "DEMO_TIMES must be a whole number from 1 to 9."),
+     ("DEMO_TIMES", "12", "DEMO_TIMES must be a whole number from 1 to 9."),
+     ("DEMO_LEVEL", "-1", "DEMO_LEVEL must be a whole number from 1 to 9."),
+     ("DEMO_RATIO", "nan", "DEMO_RATIO must be a number."),
+     ("DEMO_WAIT", "-1", "DEMO_WAIT must be a number of seconds above 0."),
+     ("DEMO_LOUD", "maybe", "DEMO_LOUD must be 1 or 0 (or true/false, yes/no, on/off).")],
 )  # fmt: skip
-def test_a_setting_that_cannot_be_read_names_its_key(demo, capsys, key, value):
-    assert _standalone(_record({}), ["--json", "in.csv"], {key: value}) == 2
-    error = json.loads(capsys.readouterr().out)["error"]
-    assert error["code"] in ("BAD_SETTING", "PLACEHOLDER_SETTING") and key in error["message"]
+def test_a_setting_that_cannot_be_read_names_its_key_its_range_and_how_to_fix_it(
+    demo, capsys, tmp_path, key, value, message
+):
+    there = tmp_path / "in.csv"
+    there.write_text("x", encoding="utf-8")
+    assert _standalone(_record({}), ["--json", str(there)], {key: value}) == 2
+    error = _error(capsys)
+    assert (error["code"], error["message"]) == ("BAD_SETTING", message)
+    assert error["hint"] == f"Fix {key} in .env, or leave it empty for the default."
+
+
+def test_a_placeholder_stops_the_run_unless_its_field_allows_it(demo, capsys):
+    assert _standalone(_record({}), ["--json", "in.csv"], {"DEMO_TIMES": "<times>"}) == 2
+    assert _error(capsys)["code"] == "PLACEHOLDER_SETTING"
+    seen = {}
+    assert _standalone(_record(seen), ["--json", "in.csv"], {"DEMO_PIN": "<pin>"}) == 0
+    assert seen["config"].pin == ""  # a setting only some inputs need: unset
+
+
+def test_a_missing_input_file_is_reported_before_a_bad_setting(demo, capsys, tmp_path):
+    """The kits read some settings only once their input was open: that order stays."""
+    env = {"DEMO_TIMES": "many"}
+    missing = str(Path("sub", "nope.csv")).replace("\\", "/")
+    assert _standalone(_record({}), ["--json", missing], env) == 2
+    assert _error(capsys) == {"code": "FILE_NOT_FOUND", "message": f"{missing} does not exist.",
+                              "hint": ""}  # fmt: skip
+    there = tmp_path / "in.csv"
+    there.write_text("x", encoding="utf-8")
+    assert _standalone(_record({}), ["--json", str(there)], env) == 2
+    assert _error(capsys)["code"] == "BAD_SETTING"
+
+
+def test_a_path_shows_as_it_was_typed(demo, capsys):
+    seen = {}
+
+    def process(config, params):
+        seen["as_typed"] = ku.as_typed(params.source)
+        return {}
+
+    assert _standalone(process, ["--json", "sub/in.csv"]) == 0
+    assert seen["as_typed"] == "sub/in.csv"
+    assert ku.as_typed(Path("elsewhere", "x.csv")) == str(Path("elsewhere", "x.csv"))
 
 
 def test_a_value_the_command_line_cannot_take_exits_2(demo, capsys):
     assert _standalone(_record({}), ["in.csv", "--mode", "move"]) == 2
     assert _standalone(_record({}), ["in.csv", "--limit", "x"]) == 2
+
+
+def test_a_field_marked_choices_false_takes_any_text_and_one_off_the_command_line_none(
+    demo, capsys
+):
+    seen = {}
+    assert _standalone(_record(seen), ["--json", "in.csv", "--style", "loud"]) == 0
+    assert seen["params"].style == "loud"  # process refuses it, in its own words
+    assert _standalone(_record(seen), ["in.csv", "--parts", "p"]) == 2  # not an argument
 
 
 def test_a_secret_config_field_is_scrubbed_everywhere(demo, capsys):
@@ -852,8 +939,29 @@ def test_the_result_and_its_warnings_are_reported_as_before(demo, capsys):
     assert out == "in.csv: 2 rows\n" and err == "warning: careful\n"
     assert _standalone(process, ["in.csv", "--quiet"], render=render) == 0
     assert capsys.readouterr().out == "ok: demo\n"
-    assert _standalone(process, ["in.csv"]) == 0  # no render: one line per finding
-    assert capsys.readouterr().out == "rows: 2\n"
+    assert _standalone(process, ["in.csv"]) == 0  # no render: its progress lines said it all
+    assert capsys.readouterr().out == ""
+
+
+def test_progress_lines_print_while_process_runs(demo, capsys):
+    """A process that takes ``progress`` says what it measured as it goes; called from
+    Python it gets none, or the caller's own."""
+    printed = []
+
+    def process(config, params, progress=None):
+        say = progress or (lambda line: None)
+        say("first")
+        printed.append(capsys.readouterr().out)
+        say("second")
+        return {"done": True}
+
+    assert _standalone(process, ["in.csv"]) == 0
+    assert printed == ["first\n"] and capsys.readouterr().out == "second\n"
+    assert _standalone(process, ["--json", "in.csv"]) == 0
+    assert json.loads(capsys.readouterr().out)["result"] == {"done": True}
+    lines = []
+    process(DemoConfig(), DemoParams(source=Path("a"), out_dir=Path(".")), progress=lines.append)
+    assert lines == ["first", "second"]
 
 
 def test_a_failure_keeps_the_findings_it_carries(demo, capsys):
@@ -873,45 +981,83 @@ def test_a_failure_keeps_the_findings_it_carries(demo, capsys):
     assert out == "broken 2\n" and "error: PROBLEMS_FOUND: 2 broken rows." in err
 
 
+def test_carrying_hands_the_findings_so_far_to_a_failure_or_ctrl_c(demo, capsys):
+    def failing(config, params):
+        with ku.carrying({"read": 3, "warnings": []}) as found:
+            found["read"] += 1
+            raise ku.bad_input("EXISTS", "It is there.")
+
+    assert _standalone(failing, ["--json", "in.csv"]) == 2
+    assert json.loads(capsys.readouterr().out)["result"] == {"read": 4}
+
+    def interrupted(config, params):
+        with ku.carrying({"ping": {"sent": 1}}):
+            raise KeyboardInterrupt
+
+    assert _standalone(interrupted, ["--json", "in.csv"]) == 130
+    data = json.loads(capsys.readouterr().out)
+    assert data["result"] == {"ping": {"sent": 1}} and data["error"]["code"] == "INTERRUPTED"
+
+    def own(config, params):
+        with ku.carrying({"read": 1}):
+            raise ku.bad_input("EXISTS", "It is there.", result={"mine": 1})
+
+    assert _standalone(own, ["--json", "in.csv"]) == 2
+    assert json.loads(capsys.readouterr().out)["result"] == {"mine": 1}
+
+
+def test_an_error_takes_its_hint_from_the_error_table_when_it_is_raised(monkeypatch):
+    """So process, called from Python, says how to fix it too."""
+    monkeypatch.setattr(ku, "ERRORS", (("EXISTS", 2, "It is there.", "Add --force."),),
+                        raising=False)  # fmt: skip
+    assert ku.bad_input("EXISTS", "x.csv is there.").hint == "Add --force."
+    assert ku.bad_input("EXISTS", "x.csv is there.", "Pick another name.").hint == (
+        "Pick another name."
+    )
+
+
+def test_a_hint_names_a_params_field_and_its_argument(demo):
+    assert ku.given_as(DemoParams, "out_dir") == "`out_dir` (--out-dir)"
+    assert ku.given_as(DemoParams, "source") == "`source` (<source>)"
+    assert ku.given_as(DemoParams, "tags") == "`tags` (--tag)"
+
+
 def test_prepare_gives_what_a_person_at_a_terminal_would(demo, capsys):
-    """A default path beside the input, a prompted secret: prepare, not process, picks
-    them, and what it adds as a secret is scrubbed."""
+    """A prompted secret: prepare, not process, asks, and what it adds as a secret is
+    scrubbed."""
     seen = {}
 
     def prepare(config, params, report):
         report.add_secret("hunter22")
-        return (
-            replace(config, token="typed-in"),
-            replace(params, out_dir=params.out_dir or params.source.parent),
-        )
+        return replace(config, token="typed-in"), params
 
     def process(config, params):
         seen.update(config=config, params=params)
         return {"said": "hunter22 typed-in"}
 
-    argv = ["--json", str(Path("data", "in.csv"))]
-    assert _standalone(process, argv, prepare=prepare) == 0
-    assert seen["params"].out_dir == Path("data") and seen["config"].token == "typed-in"
+    assert _standalone(process, ["--json", "in.csv"], prepare=prepare) == 0
+    assert seen["config"].token == "typed-in"
     assert json.loads(capsys.readouterr().out)["result"] == {"said": "*** ***"}
 
 
-def test_help_lists_the_params_and_self_test_needs_none(demo, capsys):
+def test_help_lists_the_params_with_their_settings_and_self_test_needs_none(demo, capsys):
     assert _standalone(_record({}), ["--help"], description="Demo: copy files.") == 0
-    out = capsys.readouterr().out
+    out = " ".join(capsys.readouterr().out.split())
     for text in (
         "Demo: copy files.",
-        "source",
-        "the file to read",
+        "source the file to read (DEMO_SOURCE)",
         "--out-dir",
         "-t TAG",
         "--tag TAG",
+        "a tag; repeat it (DEMO_TAGS)",
         "{copy,count}",
-        "--limit",
+        "--limit LIMIT most rows",
         "--force",
         "--json",
         "--self-test",
     ):
         assert text in out, text  # fmt: skip
+    assert "--parts" not in out and "most rows (" not in out
     checked = []
     code = _standalone(_record({}), ["--json", "--self-test"], self_check=checked.append)
     assert code == 0 and len(checked) == 1

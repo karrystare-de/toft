@@ -91,7 +91,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 | `encoding` | `str \| None` | `None` | `--encoding`, or `CSVDOCTOR_ENCODING` | - |
 | `delimiter` | `str \| None` | `None` | `--delimiter`, or `CSVDOCTOR_DELIMITER` | - |
 | `fix` | `bool` | `False` | `--fix` | - |
-| `out` | `Path \| None` | `None` | `--out` | output_dir |
+| `out` | `Path` | the folder the CSV file is in | `--out` | output_dir |
 | `bom` | `bool` | `False` | `--bom` | - |
 | `force` | `bool` | `False` | `--force` | - |
 

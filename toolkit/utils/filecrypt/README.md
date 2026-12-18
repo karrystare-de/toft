@@ -83,7 +83,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 |---|---|---|---|---|
 | `mode` | `Literal['encrypt', 'decrypt']` | required | `<mode>` | - |
 | `file` | `Path` | required | `<file>` | input |
-| `out` | `Path \| None` | `None` | `--out` | output |
+| `out` | `Path` | name.kfc next to the input, or its name without .kfc | `--out` | output |
 | `force` | `bool` | `False` | `--force` | - |
 
 ## Troubleshooting

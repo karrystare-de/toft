@@ -102,3 +102,24 @@ def test_process_called_directly(tmp_path, capsys):
         jf.process(jf.Config(), jf.Params(file=src, out=out))
     assert failed.value.code == "OUTPUT_EXISTS"
     assert capsys.readouterr() == ("", "")
+
+
+# What main printed for the same runs (the review's comparison cases): the kit interface keeps it.
+def test_a_missing_input_says_what_it_always_said(tmp_path, capsys):
+    src = tmp_path / "o.json"
+    src.write_text("[]", encoding="utf-8")
+    for argv in ([], [str(src)]):
+        assert jf.main(argv, {}) == 2
+        assert capsys.readouterr().err == (
+            "error: MISSING_INPUT: Name the input and --out.\n"
+            "hint: uv run jsonflatten.py in.json --out x.csv\n"
+        )
+
+
+def test_an_empty_separator_on_the_command_line_takes_the_setting(tmp_path, capsys):
+    src = tmp_path / "e.jsonl"
+    src.write_text('{"id": 1, "u": {"n": "An"}}\n', encoding="utf-8")
+    out = tmp_path / "e.csv"
+    code, data, _ = run_util(jf, [str(src), "--out", str(out), "--sep", ""],
+                             {"JSONFLATTEN_SEP": "_"}, capsys)  # fmt: skip
+    assert (code, data["result"]["columns"]) == (0, ["id", "u_n"])

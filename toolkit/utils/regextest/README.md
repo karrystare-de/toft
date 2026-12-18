@@ -72,14 +72,14 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 
 ## Use it from Python
 
-`regextest.py` defines `Config`, `Params` and `process(config, params)`: a program can import the script and call `process` with no `.env`, no command line and nothing printed. `process` returns the `result` that `--json` shows, with its `warnings`, or raises `UtilError` with a code from Troubleshooting. Run by hand, `run_standalone` fills `Config` from `.env` and `Params` from the command line.
+`regextest.py` defines `Config`, `Params` and `process(config, params, progress=None)`: a program can import the script and call `process` with no `.env`, no command line and nothing printed. `process` returns the `result` that `--json` shows, with its `warnings`, or raises `UtilError` with a code from Troubleshooting. `progress`, when given, is called with each line to show as the work goes on. Run by hand, `run_standalone` fills `Config` from `.env` and `Params` from the command line, and prints those lines.
 
 `Config` has no fields.
 
 | `Params` field | Type | Default | Command line | File |
 |---|---|---|---|---|
 | `pattern` | `str` | `''` | `<pattern>` | - |
-| `lines` | `tuple[str, ...]` | `()` | `<lines>` | - |
+| `lines` | `tuple[str, ...] \| None` | `None` | `<lines>` | - |
 | `file` | `Path \| None` | `None` | `--file` | input |
 | `all` | `bool` | `False` | `--all` | - |
 | `sub` | `str \| None` | `None` | `--sub` | - |

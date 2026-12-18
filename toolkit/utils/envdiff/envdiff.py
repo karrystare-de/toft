@@ -34,6 +34,7 @@ import tomllib
 import typing
 from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
+from inspect import signature
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, urlsplit
@@ -94,7 +95,7 @@ class UtilError(Exception):
         self.code = code
         self.exit_code = exit_code
         self.message = message
-        self.hint = hint
+        self.hint = hint or table_hint(code)  # so process says how to fix it from Python too
         self.result = result
 
 
@@ -816,18 +817,46 @@ def run(
     return exit_code
 
 
-# The importable interface. A converted utility defines Config (what .env holds), Params (what
-# the command line takes) and process(config, params), which only does the work and returns
-# the report's findings, with "warnings" among them when there are any. run_standalone is the
-# script around it. Field metadata: "secret" (Config), "file" (Params: one of FILE_MARKERS),
-# and for the command line "help", "positional", "flags" and "env" (when it is not given, a
-# Params field takes its .env setting).
-FILE_MARKERS = ("input", "output", "output_dir")
+# The importable interface. A kit defines Config (its .env settings), Params (what one run is
+# given) and process(config, params) -> dict: the work only. It returns the findings (--json's
+# result), with "warnings" among them when there are any, and raises UtilError. A process that
+# also takes ``progress`` gets a callable for the lines it measures as it goes, which
+# run_standalone prints at once; called from Python it gets none, or the caller's own.
+# run_standalone is the script around it. Field metadata it reads:
+#   both: "secret" (scrubbed everywhere), "placeholder_ok" (a <placeholder> counts as unset:
+#     a setting only some inputs need), "range" ((low, high) of a whole number read from
+#     .env), "seconds" (a number of seconds above 0).
+#   Params: "file" ("input", "output" or "output_dir"), "positional", "flags", "help", "env"
+#     (not given, or given as 0 or "", it takes its .env setting, as `args.x or env...` did),
+#     "choices" (False: a Literal takes any text, and process refuses it in its own words),
+#     "command_line" (False: no argument), "by_hand" (a function of the other values that
+#     gives the value a run by hand takes when none is given, such as a folder beside the
+#     input; its docstring says which).
+_AS_TYPED: dict[Path, str] = {}
 
 
 def setting_key(name: str) -> str:
     """The .env key of a Config field, or of a Params field marked env: <PREFIX>_<FIELD>."""
     return f"{SCRIPT_NAME.upper()}_{name.upper()}"
+
+
+def argument_name(item: dataclasses.Field[Any]) -> str:
+    """How the command line takes a Params field: <name>, or its last flag."""
+    if item.metadata.get("positional"):
+        return f"<{item.name}>"
+    return (item.metadata.get("flags") or (f"--{item.name.replace('_', '-')}",))[-1]
+
+
+def given_as(params_cls: type, name: str) -> str:
+    """A Params field for a hint, by its name and its argument: `out` (--out)."""
+    item = next(f for f in dataclasses.fields(params_cls) if f.name == name)
+    return f"`{name}` ({argument_name(item)})"
+
+
+def as_typed(path: Path) -> str:
+    """A path as it was typed on the command line (sub/in.csv stays sub/in.csv on Windows),
+    else as Python writes it."""
+    return _AS_TYPED.get(path, str(path))
 
 
 def _optional(kind: Any) -> Any:
@@ -843,140 +872,196 @@ def _item_type(kind: Any) -> Any:
     return typing.get_args(kind)[0] if typing.get_origin(kind) is tuple else kind
 
 
-def _setting(raw: str, kind: Any, key: str) -> Any:
-    """A setting's text as a field of ``kind`` holds it; one it cannot be names ``key``. A
-    path is relative to the script's folder, like every path in .env."""
+def _setting(env: Env, key: str, kind: Any, meta: Mapping[str, Any]) -> Any:
+    """A setting that is not empty, read with Env's reader for ``kind``."""
     if typing.get_origin(kind) is tuple:
-        return tuple(_setting(part.strip(), _item_type(kind), key) for part in raw.split(",")
-                     if part.strip())  # fmt: skip
+        one = _item_type(kind)
+        return tuple(local_path(part) if one is Path else part for part in env.items(key))
     if typing.get_origin(kind) is typing.Literal:
-        choices = [str(choice) for choice in typing.get_args(kind)]
-        if raw not in choices:
-            raise bad_input("BAD_SETTING", f"{key} must be one of: {', '.join(choices)}.")
-        return raw
+        return env.choice(key, [str(choice) for choice in typing.get_args(kind)], "")
     if kind is bool:
-        if raw.lower() in _TRUE + _FALSE:
-            return raw.lower() in _TRUE
-        raise bad_input("BAD_SETTING", f"{key} must be 1 or 0 (or true/false, yes/no, on/off).")
+        return env.boolean(key, False)
     if kind is int:
-        if not re.fullmatch(r"-?[0-9]+", raw):
-            raise bad_input("BAD_SETTING", f"{key} must be a whole number.")
-        return int(raw)
+        return env.integer(key, 0, *meta.get("range", (0, 2**31)))
+    if kind is float and meta.get("seconds"):
+        return env.seconds(key, 0.0)
     if kind is float:
         try:
-            value = float(raw)
+            value = float(env.text(key))
         except ValueError:
             value = math.nan
         if not math.isfinite(value):
             raise bad_input("BAD_SETTING", f"{key} must be a number.")
         return value
-    return local_path(raw) if kind is Path else raw
+    return env.path(key) if kind is Path else env.text(key)
+
+
+def _from_env(item: dataclasses.Field[Any], kind: Any, env: Env) -> Any:
+    """A field's .env setting, or None when it is empty. One that cannot be read says how to
+    fix that key."""
+    key, meta = setting_key(item.name), item.metadata
+    try:
+        raw = env.secret(key) if meta.get("secret") else env.text(key)
+        if not raw:
+            return None
+        return raw if meta.get("secret") else _setting(env, key, kind, meta)
+    except UtilError as exc:
+        if exc.code == "PLACEHOLDER_SETTING" and meta.get("placeholder_ok"):
+            return None
+        if exc.code == "BAD_SETTING":
+            exc.hint = f"Fix {key} in .env, or leave it empty for the default."
+        raise
 
 
 def _required(item: dataclasses.Field[Any]) -> bool:
     return item.default is dataclasses.MISSING and item.default_factory is dataclasses.MISSING
 
 
-def config_from_env(config_cls: type, env: Env) -> Any:
-    """``config_cls`` from the settings: each field reads <PREFIX>_<FIELD>, a secret one is
-    scrubbed from every message, and an empty one keeps its default."""
-    hints = typing.get_type_hints(config_cls)
-    values: dict[str, Any] = {}
-    for item in dataclasses.fields(config_cls):
-        key = setting_key(item.name)
-        if item.metadata.get("secret"):
-            raw = env.secret(key)
-            if raw:
-                values[item.name] = raw
-        elif raw := env.text(key):
-            values[item.name] = _setting(raw, _optional(hints[item.name]), key)
-        if item.name not in values and _required(item):
-            env.require(key)
-    return config_cls(**values)
-
-
-def _flags(item: dataclasses.Field[Any]) -> tuple[str, ...]:
-    return tuple(item.metadata.get("flags") or (f"--{item.name.replace('_', '-')}",))
-
-
-def _command_path(text: str) -> Path:
-    return Path(text).expanduser()
-
-
 def interface_arguments(params_cls: type) -> Callable[[argparse.ArgumentParser], None]:
     """The command line of ``params_cls``: a field marked positional is an argument (``*``
     for a tuple, else optional, so a missing one is reported, not refused by argparse), a
-    bool is a switch, a tuple an option to repeat, and a Literal takes only its values."""
+    bool is a switch, a tuple an option to repeat, and a Literal takes only its values. The
+    help of a field marked env names its .env key."""
 
     def add(parser: argparse.ArgumentParser) -> None:
         hints = typing.get_type_hints(params_cls)
         for item in dataclasses.fields(params_cls):
+            if item.metadata.get("command_line", True) is False:
+                continue
             kind = _optional(hints[item.name])
             one = _item_type(kind)
-            options: dict[str, Any] = {"help": item.metadata.get("help"), "default": None}
+            text = item.metadata.get("help")
+            if item.metadata.get("env"):
+                text = f"{text} ({setting_key(item.name)})" if text else setting_key(item.name)
+            options: dict[str, Any] = {"help": text, "default": None}
             if typing.get_origin(one) is typing.Literal:
-                options["choices"] = typing.get_args(one)
+                if item.metadata.get("choices", True) is not False:
+                    options["choices"] = typing.get_args(one)
             elif one in (int, float):
                 options["type"] = one
             elif one is Path:
                 options["type"] = _command_path
             many = typing.get_origin(kind) is tuple
+            flags = item.metadata.get("flags") or (f"--{item.name.replace('_', '-')}",)
             if item.metadata.get("positional"):
                 parser.add_argument(item.name, nargs="*" if many else "?", **options)
             elif kind is bool:
-                parser.add_argument(*_flags(item), dest=item.name, action="store_true",
-                                    default=None, help=options["help"])  # fmt: skip
+                parser.add_argument(*flags, dest=item.name, action="store_true", default=None,
+                                    help=text)  # fmt: skip
             else:
-                metavar = _flags(item)[-1].lstrip("-").replace("-", "_").upper()
-                if "choices" in options:
-                    metavar = None
-                parser.add_argument(*_flags(item), dest=item.name, metavar=metavar,
+                metavar = None if "choices" in options else (
+                    flags[-1].lstrip("-").replace("-", "_").upper())  # fmt: skip
+                parser.add_argument(*flags, dest=item.name, metavar=metavar,
                                     action="append" if many else "store", **options)  # fmt: skip
 
     return add
 
 
-def params_from(params_cls: type, args: argparse.Namespace, env: Env) -> Any:
-    """``params_cls`` from the command line; a field it leaves out takes its .env setting
-    when marked env, else its default. A required field that neither gives is MISSING_INPUT,
-    naming how to give it."""
-    hints = typing.get_type_hints(params_cls)
-    values: dict[str, Any] = {}
-    missing: list[dataclasses.Field[Any]] = []
-    for item in dataclasses.fields(params_cls):
-        kind = _optional(hints[item.name])
-        value = getattr(args, item.name, None)
-        if value is None or value == []:
-            key = setting_key(item.name)
-            raw = env.text(key) if item.metadata.get("env") else ""
-            value = _setting(raw, kind, key) if raw else None
-        elif isinstance(value, list):
-            value = tuple(value)
-        if value is not None:
-            values[item.name] = value
-        elif _required(item):
-            missing.append(item)
-    if missing:
-        raise _missing_input(missing)
-    return params_cls(**values)
+def _command_path(text: str) -> Path:
+    path = Path(text).expanduser()
+    _AS_TYPED[path] = text
+    return path
 
 
 def _and(names: Sequence[str]) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
-def _missing_input(missing: Sequence[dataclasses.Field[Any]]) -> UtilError:
-    shown = [f"<{f.name}>" if f.metadata.get("positional") else _flags(f)[-1] for f in missing]
+def _missing_input(
+    missing: Sequence[dataclasses.Field[Any]], wording: tuple[str, str] | None
+) -> UtilError:
+    if wording:
+        return bad_input("MISSING_INPUT", *wording)
+    shown_names = [argument_name(f) for f in missing]
     keys = [setting_key(f.name) for f in missing if f.metadata.get("env")]
     where = f", or set {_and(keys)} in .env" if keys else " on the command line"
     return bad_input(
-        "MISSING_INPUT", f"Missing input: {_and(shown)}.", f"Give {_and(shown)}{where}."
+        "MISSING_INPUT",
+        f"Missing input: {_and(shown_names)}.",
+        f"Give {_and(shown_names)}{where}.",
     )
 
 
-def result_lines(result: Mapping[str, Any]) -> list[str]:
-    """The findings as lines, for a utility with no render of its own."""
-    return [f"{key}: {value}" for key, value in result.items()]
+def _inputs(values: Mapping[str, Any], params_cls: type) -> list[Path]:
+    paths: list[Path] = []
+    for item in dataclasses.fields(params_cls):
+        value = values.get(item.name)
+        if item.metadata.get("file") == "input" and value is not None:
+            paths += list(value) if isinstance(value, tuple) else [value]
+    return paths
+
+
+def read_interface(
+    config_cls: type,
+    params_cls: type,
+    args: argparse.Namespace,
+    env: Env,
+    missing: tuple[str, str] | None = None,
+) -> tuple[Any, Any]:
+    """``config_cls`` from .env and ``params_cls`` from the command line, in the kits' order:
+    a missing input (MISSING_INPUT, in the kit's ``missing`` wording when it has one), then
+    an input file that does not exist when a setting cannot be read, then that setting. A
+    field marked by_hand that is not given takes its by-hand value."""
+    late: list[UtilError] = []
+
+    def setting(item: dataclasses.Field[Any], kind: Any) -> Any:
+        try:
+            return _from_env(item, kind, env)
+        except UtilError as exc:
+            if exc.code != "BAD_SETTING":
+                raise
+            late.append(exc)
+            return None
+
+    hints = typing.get_type_hints(params_cls)
+    values: dict[str, Any] = {}
+    for item in dataclasses.fields(params_cls):
+        kind = _optional(hints[item.name])
+        value = getattr(args, item.name, None)
+        value = tuple(value) if isinstance(value, list) else value
+        if item.metadata.get("env") and not value:
+            value = setting(item, kind)
+        if value is not None and value != ():
+            values[item.name] = value
+    lacking = [
+        item
+        for item in dataclasses.fields(params_cls)
+        if item.name not in values and _required(item) and "by_hand" not in item.metadata
+    ]
+    if lacking:
+        raise _missing_input(lacking, missing)
+    config_hints = typing.get_type_hints(config_cls)
+    settings: dict[str, Any] = {}
+    for item in dataclasses.fields(config_cls):
+        value = setting(item, _optional(config_hints[item.name]))
+        if value is not None:
+            settings[item.name] = value
+        elif _required(item) and not late:
+            env.require(setting_key(item.name))
+    if late:
+        for path in _inputs(values, params_cls):
+            if not path.is_file():
+                raise bad_input("FILE_NOT_FOUND", f"{as_typed(path)} does not exist.")
+        raise late[0]
+    for item in dataclasses.fields(params_cls):
+        if item.name not in values and "by_hand" in item.metadata:
+            values[item.name] = item.metadata["by_hand"](values)
+    return config_cls(**settings), params_cls(**values)
+
+
+@contextlib.contextmanager
+def carrying(found: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """``found``, the findings so far, travels with a failure raised inside (a UtilError
+    that carries none of its own) or with Ctrl-C, so the report still shows them."""
+    try:
+        yield found
+    except UtilError as exc:
+        if exc.result is None:
+            exc.result = found
+        raise
+    except KeyboardInterrupt as exc:
+        exc.result = found  # type: ignore[attr-defined]
+        raise
 
 
 def _report_findings(
@@ -989,43 +1074,50 @@ def _report_findings(
     for warning in result.pop("warnings", None) or ():
         report.warn(str(warning))
     report.result.update(result)
-    if not result:  # a failure with warnings only: nothing to show
-        return
-    for line in render(params, result) if render else result_lines(result):
-        report.say(line)
+    if result and render is not None:  # a failure with warnings only has nothing to show
+        for line in render(params, result):
+            report.say(line)
 
 
 def run_standalone(
     config_cls: type,
     params_cls: type,
-    process: Callable[[Any, Any], dict[str, Any]],
+    process: Callable[..., dict[str, Any]],
     argv: Sequence[str] | None = None,
     environ: MutableMapping[str, str] | None = None,
     *,
     description: str = "",
     shape: str = "oneshot",
+    missing: tuple[str, str] | None = None,
     prepare: Callable[[Any, Any, Report], tuple[Any, Any]] | None = None,
     render: Callable[[Any, dict[str, Any]], list[str]] | None = None,
     self_check: Callable[[Report], None] | None = None,
 ) -> int:
-    """A converted utility's script: .env to ``config_cls``, the command line to
-    ``params_cls`` (local paths as given), ``prepare`` for what only a person at a terminal
-    gives (a path beside the input, a prompt, stdin), then ``process``, then the report
-    printed (``render`` makes its lines) and the exit code, as ``run`` does."""
+    """A kit's script: .env to ``config_cls``, the command line to ``params_cls`` (local
+    paths as given; ``missing`` is the kit's (message, hint) for a missing input), ``prepare``
+    for what only a person at a terminal gives (a prompt, text piped in), then ``process``
+    (given ``progress=`` a function that prints each line at once, when it takes one), then
+    the report printed (``render`` makes its lines; without one, the progress lines said it
+    all) and the exit code, as ``run`` does. Findings carried by a failure or Ctrl-C are
+    reported too."""
+    takes_progress = "progress" in signature(process).parameters
 
     def call_process(ctx: Ctx) -> None:
-        config = config_from_env(config_cls, ctx.env)
-        params = params_from(params_cls, ctx.args, ctx.env)
+        config, params = read_interface(config_cls, params_cls, ctx.args, ctx.env, missing)
         if prepare is not None:
             config, params = prepare(config, params, ctx.report)
         for item in dataclasses.fields(config_cls):
             if item.metadata.get("secret"):
                 ctx.report.add_secret(getattr(config, item.name))
         try:
-            found = process(config, params)
-        except UtilError as exc:
-            if exc.result is not None:
-                _report_findings(ctx.report, params, exc.result, render)
+            if takes_progress:
+                found = process(config, params, progress=ctx.report.say)
+            else:
+                found = process(config, params)
+        except (UtilError, KeyboardInterrupt) as exc:
+            carried = getattr(exc, "result", None)
+            if carried is not None:
+                _report_findings(ctx.report, params, carried, render)
             raise
         _report_findings(ctx.report, params, found, render)
 

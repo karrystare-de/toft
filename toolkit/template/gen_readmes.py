@@ -1,4 +1,3 @@
-# ruff: noqa: E501 - Markdown table rows read better unbroken
 """Write each kit's README.md from its own files, so the docs cannot drift from the code.
 
     uv run python toolkit/template/gen_readmes.py           # rewrite the READMEs
@@ -6,9 +5,10 @@
 
 The generated part comes from the kit's ``pyproject.toml`` ([tool.kit]), the script's
 docstring, ``.env`` (keys and their comments), the script's error table (a tool's ``RULES``
-or ``KNOWN_ERRORS``, a utility's ``ERRORS`` and ``EXAMPLES``), a converted utility's
-``Config`` and ``Params`` fields, and the tools table in ``toolkit/README.md``. The part between the ``notes`` markers is hand-written and kept; a new
-README gets its first notes from ``readme_notes.py``.
+or ``KNOWN_ERRORS``, a utility's ``ERRORS`` and ``EXAMPLES``), the ``Config`` and ``Params``
+fields of a kit that defines ``process``, and the tools table in ``toolkit/README.md``. The
+part between the ``notes`` markers is hand-written and kept; a new README gets its first
+notes from ``readme_notes.py``.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import argparse
 import ast
 import dataclasses
 import importlib.util
+import inspect
 import re
 import sys
 import tomllib
@@ -156,7 +157,7 @@ def render(tool: str, notes: str) -> str:
     ]
     out += [
         "   ```sh",
-        f"   kit bundle {tool}                                  # slim: Python 3.12 + uv + internet",
+        f"   kit bundle {tool}                                  # slim: Python 3.12 + uv + internet",  # noqa: E501 - the commands line up
         f"   kit bundle {tool} --mode box --target linux        # carries uv; needs internet",
         f"   kit bundle {tool} --mode package --target windows  # carries everything; offline",
         "   ```",
@@ -303,14 +304,18 @@ def render(tool: str, notes: str) -> str:
         "| `ENV_NOT_FOUND` | 2 | `--env` points to a missing file | check the path |",
         "| `TCP_TIMEOUT`, `TCP_FAILED`, `DNS_FAILED` | 1 | the network check failed "
         "| host, port, firewall, VPN |",
-        "| `PROXY_UNREACHABLE` | 1 | `HTTPS_PROXY` does not answer | check the proxy, or add the host to `NO_PROXY` |",
+        "| `PROXY_UNREACHABLE` | 1 | `HTTPS_PROXY` does not answer "
+        "| check the proxy, or add the host to `NO_PROXY` |",
         *[
             f"| `{_cell(code)}` | {exit_code} | {_cell(message)} | {_cell(hint) or '-'} |"
             for code, exit_code, message, hint in common
         ],
-        "| `DRIVER_MISSING` | 4 | the driver is not installed | run with `uv run`, `run.sh` or `run.cmd`, not `python` |",
-        "| `DRIVER_LOAD_FAILED` | 4 | the driver is installed but a native library did not load | see Platform issues |",
-        "| `DEADLINE`, `INTERRUPTED` | 1, 130 | `--deadline` passed, or Ctrl-C | raise the deadline or the timeouts |",
+        "| `DRIVER_MISSING` | 4 | the driver is not installed "
+        "| run with `uv run`, `run.sh` or `run.cmd`, not `python` |",
+        "| `DRIVER_LOAD_FAILED` | 4 | the driver is installed but a native library did not load "
+        "| see Platform issues |",
+        "| `DEADLINE`, `INTERRUPTED` | 1, 130 | `--deadline` passed, or Ctrl-C "
+        "| raise the deadline or the timeouts |",
         "| `UNEXPECTED` | 1 | an error no rule knows | the message has the driver's first line |",
         "",
         "### Platform issues",
@@ -375,27 +380,50 @@ SHAPE_TEXT = {
 
 
 def _default(item: dataclasses.Field) -> str:
+    """The default of a field; for one filled in by hand when it is not given, how (the
+    first line of that function's docstring)."""
     if item.default is not dataclasses.MISSING:
         return f"`{item.default!r}`"
     if item.default_factory is not dataclasses.MISSING:
         return f"`{item.default_factory()!r}`"
+    by_hand = item.metadata.get("by_hand")
+    if by_hand is not None:
+        return _cell((inspect.getdoc(by_hand) or "filled in by hand").splitlines()[0])
     return "required"
 
 
+def _command_line(module, item: dataclasses.Field) -> str:
+    """How a person gives a field: its argument, and its .env key when it has one."""
+    if item.metadata.get("command_line", True) is False:
+        return "none"
+    line = f"`{module.argument_name(item)}`"
+    if item.metadata.get("env"):
+        line += f", or `{module.setting_key(item.name)}`"
+    return line
+
+
 def interface_section(script: Path, module) -> list[str]:
-    """For a converted utility, what its Config and Params hold; nothing for the others."""
+    """For a kit that defines ``process``, what its Config and Params hold; nothing for the
+    others."""
     if not callable(getattr(module, "process", None)):
         return []
+    progress = "progress" in inspect.signature(module.process).parameters
+    call = "process(config, params, progress=None)" if progress else "process(config, params)"
     out = [
         "## Use it from Python",
         "",
-        f"`{script.name}` defines `Config`, `Params` and `process(config, params)`: a program "
-        "can import the script and call `process` with no `.env`, no command line and nothing "
-        "printed. `process` returns the `result` that `--json` shows, with its `warnings`, or "
-        "raises `UtilError` with a code from Troubleshooting. Run by hand, `run_standalone` "
-        "fills `Config` from `.env` and `Params` from the command line.",
-        "",
+        f"`{script.name}` defines `Config`, `Params` and `{call}`: a program can import the "
+        "script and call `process` with no `.env`, no command line and nothing printed. "
+        "`process` returns the `result` that `--json` shows, with its `warnings`, or raises "
+        "`UtilError` with a code from Troubleshooting.",
     ]
+    if progress:
+        out[-1] += " `progress`, when given, is called with each line to show as the work goes on."
+    out[-1] += (
+        " Run by hand, `run_standalone` fills `Config` from `.env` and `Params` from the "
+        "command line" + (", and prints those lines." if progress else ".")
+    )
+    out.append("")
     config = dataclasses.fields(module.Config)
     if config:
         out += ["| `Config` field | Type | Default | `.env` key |", "|---|---|---|---|"]
@@ -411,15 +439,9 @@ def interface_section(script: Path, module) -> list[str]:
         "|---|---|---|---|---|",
     ]
     for item in dataclasses.fields(module.Params):
-        line = (
-            f"`<{item.name}>`"
-            if item.metadata.get("positional")
-            else f"`{module._flags(item)[-1]}`"
-        )
-        if item.metadata.get("env"):
-            line += f", or `{module.setting_key(item.name)}`"
-        kind = item.metadata.get("file") or "-"
-        out.append(f"| `{item.name}` | `{_cell(item.type)}` | {_default(item)} | {line} | {kind} |")
+        cells = [f"`{item.name}`", f"`{_cell(item.type)}`", _default(item)]
+        cells += [_command_line(module, item), item.metadata.get("file") or "-"]
+        out.append(f"| {' | '.join(cells)} |")
     return [*out, ""]
 
 
@@ -460,7 +482,7 @@ def render_utility(name: str, notes: str) -> str:
         "1. Get the zip (from a toft checkout, or wherever `kit` is installed):",
         "",
         "   ```sh",
-        f"   kit bundle {name}                                  # slim: Python 3.12 + uv + internet",
+        f"   kit bundle {name}                                  # slim: Python 3.12 + uv + internet",  # noqa: E501 - the commands line up
         f"   kit bundle {name} --mode box --target linux        # carries uv; needs internet",
         f"   kit bundle {name} --mode package --target windows  # carries everything; offline",
         "   ```",

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import json
 
 import pytest
 
@@ -125,6 +126,42 @@ def test_process_called_directly(tmp_path, capsys):
     assert [p["rows"] for p in found["parts"]] == [2, 2, 1] and found["out_dir"] == str(out)
     assert sorted(p.name for p in out.iterdir()) == ["big_0001.csv", "big_0002.csv", "big_0003.csv"]
     with pytest.raises(sf.UtilError) as failed:
-        sf.process(sf.Config(), sf.Params(file=path, rows=2))
-    assert failed.value.code == "MISSING_INPUT"
+        sf.process(sf.Config(), sf.Params(file=path, rows=2, out_dir=out))
+    assert failed.value.code == "OUTPUT_EXISTS" and failed.value.hint == "Add `force` (--force)."
     assert capsys.readouterr() == ("", "")
+
+
+# What main printed for the same runs (the review's comparison cases): the kit interface keeps it.
+def test_no_file_says_what_it_always_said(capsys):
+    assert sf.main([], {}) == 2
+    assert capsys.readouterr().err == (
+        "error: MISSING_INPUT: Name the CSV file.\n"
+        "hint: uv run splitfile.py <file> --rows N, or set SPLITFILE_FILE.\n"
+    )
+
+
+@pytest.mark.parametrize("most", ["0", "9999"])
+def test_max_files_on_the_command_line_takes_what_it_always_took(tmp_path, capsys, most):
+    path = make(tmp_path)
+    assert sf.main(["--json", str(path), "--rows", "4", "--max-files", most], {}) == 0
+    assert len(json.loads(capsys.readouterr().out)["result"]["parts"]) == 3
+
+
+def test_settings_keep_their_ranges_after_a_missing_file(tmp_path, capsys):
+    path = make(tmp_path)
+    assert sf.main([str(tmp_path / "nope.csv")], {"SPLITFILE_SIZE": "abc"}) == 2
+    assert capsys.readouterr().err.startswith(
+        f"error: FILE_NOT_FOUND: {tmp_path / 'nope.csv'} does not exist.\n"
+        "hint: Check the path, or SPLITFILE_FILE.\n"
+    )
+    assert sf.main([str(path)], {"SPLITFILE_ROWS": "-5"}) == 2
+    assert capsys.readouterr().err.startswith(
+        "error: BAD_SETTING: SPLITFILE_ROWS must be a whole number from 0 to 2147483648.\n"
+    )
+
+
+def test_too_many_parts_names_the_field_and_its_flag(tmp_path):
+    path = make(tmp_path)
+    with pytest.raises(sf.UtilError) as failed:
+        sf.process(sf.Config(), sf.Params(file=path, by="id", max_files=2, out_dir=tmp_path / "p"))
+    assert failed.value.hint == "Raise `max_files` (--max-files), or split by a coarser column."
