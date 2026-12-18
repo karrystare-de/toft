@@ -1,21 +1,25 @@
 """What the CLI prints: a result as a short table or `key: value` lines (or the result contract
-with `--json`), each warning and error with its hint, and the exit code that says what went
-wrong."""
+with `--json`), a fetched table, each warning and error with its hint, and the exit code that
+says what went wrong."""
 
 from __future__ import annotations
 
 import dataclasses
 import json
+import math
 import re
 import sys
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from toft.api import cell, is_table, text_table, visible
+from toft.api import cell, heading, is_table, table_text, text_table, visible
 from toft.cli.flags import flag
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory
 from toft.core.params import FieldInfo
+
+if TYPE_CHECKING:
+    import pyarrow
 
 EXIT = {
     ErrorCategory.INVALID_INPUT: 2,
@@ -89,12 +93,13 @@ def plain(report: Mapping[str, Any]) -> str:
     text of several lines as `key:` and its lines indented below."""
     if is_table(report):
         ((key, rows),) = report.items()
-        return text_table(rows) if rows else f"(no {key})"
+        return text_table(rows) if rows else f"(no {heading(key)})"
     lines = []
-    for k, v in report.items():
+    for key, v in report.items():
+        k = heading(key)  # a key is escaped as a value is
         if isinstance(v, Mapping | list | tuple) and not v:
             lines.append(f"{k}: none")  # JSON keeps the empty container; plain says so
-        elif is_table({k: v}):
+        elif is_table({key: v}):
             lines += [f"{k}:", *("  " + x for x in text_table(v).splitlines())]
         elif isinstance(v, list | tuple) and not any(isinstance(x, Mapping | list) for x in v):
             lines.append(f"{k}: {', '.join(map(cell, v))}")  # names read better bare
@@ -105,15 +110,50 @@ def plain(report: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def render(result: ExecutionResult, *, as_json: bool, fields: Sequence[FieldInfo] = ()) -> int:
+def json_text(data: Any) -> str:
+    """What `--json` prints: strict JSON (`allow_nan=False`), a number JSON cannot hold (NaN,
+    infinity) as null, anything else JSON has no type for as its text."""
+    return json.dumps(_finite(data), indent=2, default=str, allow_nan=False)
+
+
+def _finite(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, Mapping):
+        return {key: _finite(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_finite(item) for item in value]
+    return value
+
+
+CURSOR_KEYS = ("cursor", "done")  # what the Dispatcher adds to a cursor call's report
+
+
+def render(
+    result: ExecutionResult,
+    *,
+    as_json: bool,
+    fields: Sequence[FieldInfo] = (),
+    value: pyarrow.Table | None = None,
+) -> int:
     """Print a result, its warnings and its errors; its exit code. With `as_json` stdout gets
-    the result contract and nothing else. Params errors name the CLI's flags either way."""
+    the result contract and nothing else. Params errors name the CLI's flags either way.
+    `value` is a fetched table: plain output shows it instead of the report, and JSON adds
+    its rows as `value` (readers ignore a field they do not know)."""
     result = as_cli(result, fields)
     if as_json:
-        print(json.dumps(result.to_dict(), indent=2, default=str))
+        data = result.to_dict()
+        if value is not None:
+            data["value"] = value.to_pylist()
+        print(json_text(data))
         return exit_code(result)
-    if result.report:
-        print(plain(result.report))
+    report = result.report
+    if not result.ok:  # a cursor's bookkeeping means nothing once the call failed
+        report = {k: v for k, v in report.items() if k not in CURSOR_KEYS}
+    if value is not None:
+        print(table_text(value))
+    elif report:
+        print(plain(report))
     return issues(result)
 
 

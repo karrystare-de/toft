@@ -67,6 +67,15 @@ class HandlerState(StrEnum):
     STOPPED = "stopped"
 
 
+class Returns(StrEnum):
+    """What a call gives its caller beside its report: one of these, so a cursor is always
+    a value too (its first batch)."""
+
+    REPORT = "report"  # the report only: a facade gives it as `Item` or `Rows`
+    VALUE = "value"  # an in-process value too, a fetch's Arrow table: a facade gives that
+    CURSOR = "cursor"  # a cursor left open (fetch_many), its first batch the value
+
+
 class HandlerStateError(RuntimeError):
     """A lifecycle method was called in a state that does not allow it."""
 
@@ -113,6 +122,8 @@ class Outcome:
     value: Any = field(default=None, compare=False, repr=False)
     classification: str | None = None
     artifacts: tuple[str, ...] = ()
+    # an executor's, never a handler's: the id of the cursor this call left open (fetch_many)
+    cursor: str | None = None
 
 
 @dataclass(frozen=True)
@@ -202,6 +213,7 @@ class Handler(ABC):
     # the report's lists of records, each with its columns' types (str, int, float, bool),
     # so a facade gives each as a table whose Arrow columns are typed even with no row
     tables: ClassVar[Mapping[str, Mapping[str, type]]] = MappingProxyType({})
+    returns: ClassVar[Returns] = Returns.REPORT  # a fetch's VALUE; fetch_many's CURSOR
 
     def __init__(self) -> None:
         self.state = HandlerState.CREATED
@@ -260,7 +272,8 @@ class OperationInfo:
     """What one operation declares, as the CLI's help, shell completion and the facades read
     it: its name and module, its tier, its one-line help (the docstring's first line), its
     params, where it runs, whether it needs a tenant, is hidden or child-only, whether its
-    params take `dry_run`, and its report's tables (`Handler.tables`)."""
+    params take `dry_run`, its report's tables (`Handler.tables`), and whether it returns a
+    value or opens a cursor (the fetch verbs)."""
 
     name: str
     module: str
@@ -273,3 +286,4 @@ class OperationInfo:
     runs_in: RunsIn
     dry_run: bool
     tables: Mapping[str, Mapping[str, type]] = field(default_factory=dict, hash=False)
+    returns: Returns = Returns.REPORT

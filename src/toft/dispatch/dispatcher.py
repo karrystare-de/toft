@@ -26,6 +26,14 @@
   then goes to the executor that one module provides (`ModuleSpec.executor`) instead of to
   its handler; without one it is refused with NO_EXECUTOR. The executor's module records
   the runs a runtime sends back under the call's run (`record_imported`).
+- Cursors (fetch_many): a call that leaves a cursor open is one run, `running` until the
+  cursor closes; its id is the run's. `next_batch` and `close_cursor` go to the executor
+  inside that run (its log, its secrets, its effects' parent) and are no runs of their own;
+  the step that closes the cursor finishes the run (its `rows` and `batches`). A cursor its
+  owner dropped (`release_cursor`, from a finalizer) is closed at the next safe point: a
+  top-level dispatch, a cursor step, `close_released`, `close_cursors` or `close()`, never
+  inside the garbage collector. `close()` closes the cursors still open before anything
+  else, their effects applied. Only a top-level call opens one (CURSOR_IN_CHILD).
 - Worker mode (`grants=`, inside a runtime, for one ticket): the Dispatcher asks the
   ticket's `Grants` where it would ask main's rules (`toft.dispatch.grants`, one object for
   both). Runtime operations run right here, and a child call runs only as the ticket allows;
@@ -55,6 +63,7 @@ import contextlib
 import dataclasses
 import logging
 import math
+import queue
 import re
 import threading
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
@@ -82,7 +91,7 @@ from toft.core.tenant import tenant_required, toft_home
 from toft.dispatch.channel import doctor_hint
 from toft.dispatch.debug import print_where
 from toft.dispatch.doctor import refuse_unrunnable_doctor
-from toft.dispatch.executor import Executor, RuntimeCall
+from toft.dispatch.executor import Executor, RuntimeCall, cursor_not_found
 from toft.dispatch.grants import IN_MAIN, CallRules, Grants
 from toft.dispatch.handler import (
     Handler,
@@ -90,6 +99,7 @@ from toft.dispatch.handler import (
     OperationInfo,
     Outcome,
     Request,
+    Returns,
     RunsIn,
     SafetyTier,
     Tenant,
@@ -205,6 +215,69 @@ class _Frame:
         """The call's log, for the run that keeps it."""
         return self.capture.log() if self.owns_log and self.capture is not None else None
 
+    @property
+    def secrets(self) -> frozenset[str]:
+        return self.capture.secrets if self.capture is not None else frozenset()
+
+
+@dataclass(frozen=True)
+class _CursorRun:
+    """An open cursor's run: the call that opened it, as it was framed (its run, log and
+    secrets), finished when the cursor closes; `recorded` when run history holds it."""
+
+    operation: str
+    module: str
+    history_keys: tuple[str, ...]
+    frame: _Frame
+    recorded: bool
+
+
+class _Cursors:
+    """The cursors calls left open here, by id, and the ids their owners dropped. In main
+    (`in_runtime` False) each is a run, finished when the cursor closes; in a runtime each
+    is the ticket's call, whose next steps run in it, and the ticket closes it. Thread-safe:
+    taking a cursor out is one step, so no two closes finish one run."""
+
+    def __init__(self, *, in_runtime: bool) -> None:
+        self.in_runtime = in_runtime
+        self._open: dict[str, _CursorRun] = {}
+        self._lock = threading.Lock()
+        # dropped by their owner, closed at the next safe point (a finalizer only queues)
+        self._released: queue.SimpleQueue[str] = queue.SimpleQueue()
+
+    def keep(self, cursor_id: str, run: _CursorRun) -> None:
+        with self._lock:
+            self._open[cursor_id] = run
+
+    def get(self, cursor_id: str) -> _CursorRun | None:
+        with self._lock:
+            return self._open.get(cursor_id)
+
+    def take(self, cursor_id: str) -> _CursorRun | None:
+        """Take the cursor out of the open ones: only the caller that took it closes it."""
+        with self._lock:
+            return self._open.pop(cursor_id, None)
+
+    def ids(self) -> list[str]:
+        with self._lock:
+            return list(self._open)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._open.clear()
+
+    def release(self, cursor_id: str) -> None:
+        """Queue `cursor_id` to close at the next safe point; safe in a finalizer."""
+        self._released.put(cursor_id)
+
+    def released(self) -> Iterator[str]:
+        """The ids released since the last time, each once."""
+        while True:
+            try:
+                yield self._released.get_nowait()
+            except queue.Empty:
+                return
+
 
 def _internal(code: str, message: str, hint: str) -> HandlerError:
     """An INTERNAL error: a bug in toft or a plugin (a module that breaks a rule, a call
@@ -243,6 +316,7 @@ class Dispatcher:
         # each module's calls in progress, oldest first: a thread a handler started has no
         # frame of its own, and takes its module's latest
         self._calls: dict[str, list[_Frame]] = {}
+        self._cursors = _Cursors(in_runtime=self._rules.in_runtime)  # fetch_many's, by id
         self._closed = False
         self._ticket_capture: Capture | None = None  # in a runtime: its secrets (see below)
 
@@ -424,6 +498,8 @@ class Dispatcher:
         and `session_call` the session's (`session`), which runs child-only operations only.
         A module calls `context.dispatch` only: the architecture checker refuses its
         `dispatcher.session_call`."""
+        if self._frame.get() is None:  # outside any call: a safe point for dropped cursors
+            self.close_released()
         return self._dispatch(
             operation, value, caller=None, parent_run_id=None, from_cli=from_cli, raw=raw
         )
@@ -453,6 +529,8 @@ class Dispatcher:
                 rules.allow(cls.runs_in, caller, operation, None)  # by name: a clearer refusal
             if cls.child_only and caller is None:
                 raise _child_only(cls)
+            if cls.returns is Returns.CURSOR and caller is not None:
+                raise _cursor_in_child(cls)
             params = parse(cls.params_cls, raw, from_cli=from_cli, caller=caller)
             params = bind_outside_paths(
                 params, toft_home(), self.tenant.name if self.tenant else ""
@@ -476,6 +554,7 @@ class Dispatcher:
                 capture.add_secrets(secret_values(params))
             with self._in(cls.module, frame):
                 result = self._outcome(cls, request)
+            self._keep_if_open(cls, result, frame, recorded=False)
             return result
         # the outermost recorded run keeps the call's log; each run adds its secrets to it
         call = Capture(self._store.max_log_bytes) if capture is None else capture
@@ -502,20 +581,32 @@ class Dispatcher:
         try:
             with self._in(cls.module, frame), _caught(frame):
                 result = self._outcome(cls, request)
-            history = _for_history(result, cls.history_keys, call.secrets)
-            note = self._finish(history, frame.log()) or note
+            if not self._keep_if_open(cls, result, frame, recorded=True):
+                note = self._finished(result, cls.history_keys, frame) or note
         except BaseException as exc:  # Ctrl-C, SIGTERM: the run did not finish
+            self._cancelled(run_id, frame, exc)
+            raise
+        return _noted(result, note)
+
+    def _finished(
+        self, result: ExecutionResult, keys: Sequence[str], frame: _Frame
+    ) -> Issue | None:
+        """Finish the run of `result` in history, with its log: both scrubbed of every
+        secret the call met. A problem recording it, as a warning to add."""
+        return self._finish(_for_history(result, keys, frame.secrets), frame.log())
+
+    def _cancelled(
+        self, run_id: str, frame: _Frame, exc: BaseException, *, recorded: bool = True
+    ) -> None:
+        """Ctrl-C or SIGTERM stopped run `run_id`: record it cancelled, with its log, and name
+        it on `exc`. Each level names its run on the way out, so the outermost's is left."""
+        if recorded:
             reason = type(exc).__name__
             self._record(
                 "cancelled", lambda: self._store.cancelled(run_id, reason, log=frame.log())
             )
-            # each level names its run on the way out, so the outermost run's id is left
-            with contextlib.suppress(AttributeError):
-                exc.toft_run_id = run_id  # type: ignore[attr-defined]
-            raise
-        if note:
-            result = dataclasses.replace(result, warnings=(*result.warnings, note))
-        return result
+        with contextlib.suppress(AttributeError):
+            exc.toft_run_id = run_id  # type: ignore[attr-defined]
 
     def _level(self) -> Level:
         return "personal" if self.tenant is not None and self.tenant.name == PERSONAL else "tenant"
@@ -657,7 +748,9 @@ class Dispatcher:
     def _run(self, cls: type[Handler], request: Request, notes: list[Issue]) -> Outcome:
         if cls.runs_in == "runtime" and not self._rules.in_runtime:
             call = RuntimeCall(request, cls, dict(self._configs))
-            return self._executor_for_call().execute(call)
+            outcome = self._executor_for_call().execute(call)
+            opened = cls.returns is Returns.CURSOR
+            return _cursor_outcome(outcome, request.run_id) if opened else outcome
         return self._acquire(cls, notes).handle(request)
 
     def _executor_for_call(self) -> Executor:
@@ -915,11 +1008,181 @@ class Dispatcher:
         capture = self._ticket_capture
         return frozenset() if capture is None else capture.secrets
 
+    # -- cursors ----------------------------------------------------------------------
+
+    def next_batch(self, cursor_id: str, size: int | None = None) -> ExecutionResult:
+        """The next batch of open cursor `cursor_id` (its fetch_many run's id): up to `size`
+        rows, default the cursor's own size, in `value`. No run of its own: the batch that
+        empties the cursor closes it and finishes its run. CURSOR_NOT_FOUND for an id with no
+        open cursor; a size under 1 is INVALID_PARAMS, and the cursor stays open. Never
+        raises a HandlerError."""
+        self.close_released()
+        return self._cursor_step(cursor_id, size, close=False)
+
+    def close_cursor(self, cursor_id: str) -> ExecutionResult:
+        """Close open cursor `cursor_id`: its source is cancelled, its effects applied and
+        its run finished. CURSOR_NOT_FOUND for an id with no open cursor. Never raises a
+        HandlerError."""
+        self.close_released()
+        return self._cursor_step(cursor_id, None, close=True)
+
+    def release_cursor(self, cursor_id: str) -> None:
+        """A cursor's owner dropped it: close it at the next safe point. Only queues the id,
+        so it is safe in a finalizer, which can run in the middle of anything (the cyclic
+        garbage collector) and on any thread. An id with no open cursor is let go there."""
+        self._cursors.release(cursor_id)
+
+    def has_cursor(self, cursor_id: str) -> bool:
+        """Whether cursor `cursor_id` is open here."""
+        return self._cursors.get(cursor_id) is not None
+
+    def close_released(self) -> None:
+        """Close the cursors released since the last safe point. What their closes reported
+        is logged (codes and safe messages): nobody waits for it."""
+        for cursor_id, issue in self._close_released():
+            logger.warning(
+                "dropped cursor %s closed with %s: %s; see: toft runs show %s",
+                cursor_id,
+                issue.code,
+                issue.message,
+                cursor_id,
+            )
+
+    def close_cursors(self) -> list[Issue]:
+        """Close every open cursor now, released ones first: their effects are applied and
+        their runs finished (a session closing, before its temp scopes go). What their
+        closes reported, errors and warnings. `close()` does this first."""
+        if self._cursors.in_runtime:  # a runtime's cursors are its ticket's to close
+            return []
+        problems = [issue for _, issue in self._close_released()]
+        interrupted: BaseException | None = None
+        for cursor_id in self._cursors.ids():
+            try:
+                closed = self._close_open(cursor_id)
+            except BaseException as exc:  # Ctrl-C: still close the rest, then re-raise
+                interrupted = interrupted or exc
+                continue
+            if closed is not None:
+                problems += (*closed.errors, *closed.warnings)
+        if interrupted is not None:
+            raise interrupted
+        return problems
+
+    @contextlib.contextmanager
+    def serving_cursor(self, cursor_id: str) -> Iterator[None]:
+        """Run the block as a step of cursor `cursor_id`, which a ticket's call left open in
+        this runtime (`TicketRun`): inside that call, so what its source calls is that
+        call's child, under the ticket's grants, and what it marks secret is that call's.
+        CURSOR_NOT_FOUND when no call here left it open."""
+        cursor = self._cursors.get(cursor_id)
+        if cursor is None:
+            raise cursor_not_found(cursor_id)
+        with self._in(cursor.module, cursor.frame), _caught(cursor.frame):
+            yield
+
+    def _keep_if_open(
+        self, cls: type[Handler], result: ExecutionResult, frame: _Frame, *, recorded: bool
+    ) -> bool:
+        """Keep the frame of a call that left its cursor open: in main, its run, to finish
+        when the cursor closes; in a runtime, the ticket's call, whose cursor's next steps
+        run in it (`serving_cursor`). Whether main keeps the run."""
+        if cls.returns is not Returns.CURSOR:
+            return False
+        in_runtime = self._cursors.in_runtime
+        if in_runtime:
+            opened = result.status is not Status.FAILED  # its value is the source's cursor
+        else:
+            opened = result.report.get("done") is False
+        if opened:
+            run = _CursorRun(cls.name, cls.module, cls.history_keys, frame, recorded)
+            self._cursors.keep(result.run_id, run)
+        return opened and not in_runtime
+
+    def _close_released(self) -> list[tuple[str, Issue]]:
+        problems: list[tuple[str, Issue]] = []
+        for cursor_id in self._cursors.released():
+            closed = self._close_open(cursor_id)
+            if closed is not None:  # still open: not closed by its last batch, nor its owner
+                problems += [(cursor_id, i) for i in (*closed.errors, *closed.warnings)]
+        return problems
+
+    def _close_open(self, cursor_id: str) -> ExecutionResult | None:
+        """Close the cursor if it is still open: what its close gave, or None when it was
+        not open."""
+        cursor = self._cursors.take(cursor_id)  # at once: no second close finishes its run
+        return None if cursor is None else self._step(cursor_id, cursor, None, close=True)
+
+    def _cursor_step(self, cursor_id: str, size: int | None, *, close: bool) -> ExecutionResult:
+        step = "close_cursor" if close else "next_batch"
+        # a close takes the cursor at once: no second close finishes its run
+        cursor = self._cursors.take(cursor_id) if close else self._cursors.get(cursor_id)
+        if cursor is None:
+            return failed_result(step, cursor_not_found(cursor_id))
+        if size is not None and (type(size) is not int or size < 1):
+            refused = HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                f"{step}: `size` must be a whole number of 1 or more",
+                "Pass size=1 or more, or leave it out for the cursor's own size.",
+            )
+            return _failed(cursor_id, cursor.operation, refused)
+        return self._step(cursor_id, cursor, size, close=close)
+
+    def _step(
+        self, cursor_id: str, cursor: _CursorRun, size: int | None, *, close: bool
+    ) -> ExecutionResult:
+        """One step of an open cursor, inside its run: the executor's batch, or its close. A
+        close has taken the cursor out of the open ones already, so no second close
+        finishes its run; Ctrl-C leaves it cancelled, its effects dropped."""
+        frame = cursor.frame
+        try:
+            with self._in(cursor.module, frame), _caught(frame):
+                outcome = self._executor_step(cursor_id, cursor, size, close=close)
+            result = _result(cursor_id, cursor.operation, _cursor_outcome(outcome, cursor_id))
+            if outcome.cursor is not None and not close:  # a batch: the cursor stays open
+                return result
+            # the batch closed it; a close that took it meanwhile finishes it
+            if not close and self._cursors.take(cursor_id) is None:
+                return result
+            if not cursor.recorded:
+                return result
+            note = self._finished(result, cursor.history_keys, frame)
+        except BaseException as exc:  # Ctrl-C, SIGTERM: the executor abandoned the cursor
+            self._cursors.take(cursor_id)
+            self._cancelled(cursor_id, frame, exc, recorded=cursor.recorded)
+            raise
+        return _noted(result, note)
+
+    def _executor_step(
+        self, cursor_id: str, cursor: _CursorRun, size: int | None, *, close: bool
+    ) -> Outcome:
+        """One step in the executor; a failure ends the cursor, failed."""
+        executor = self._executor
+        try:
+            if executor is None:  # only a cursor opened through it is ever open
+                raise cursor_not_found(cursor_id)
+            if close:
+                return executor.close_cursor(cursor_id)
+            return executor.next_batch(cursor_id, size)
+        except HandlerError as exc:
+            return Outcome(Status.FAILED, errors=(Issue.from_error(exc),))
+        except Exception as exc:  # a bug in the executor: report the type only
+            return Outcome(
+                Status.FAILED, errors=(unexpected_error(cursor_id, cursor.operation, exc),)
+            )
+
     # -- shutdown ---------------------------------------------------------------------
 
     def close(self) -> list[Issue]:
-        """Close the executor, then shut down every started handler, newest first.
-        Idempotent; returns problems."""
+        """Close the open cursors (their effects applied, their runs finished), then the
+        executor, then shut down every started handler, newest first. Idempotent; returns
+        problems."""
+        problems: list[Issue] = []
+        interrupted: BaseException | None = None
+        try:  # while still open: closing a cursor applies its effects through here
+            problems += self.close_cursors()
+        except BaseException as exc:  # Ctrl-C: still close the rest, then re-raise
+            interrupted = exc
         with self._lock:
             self._closed = True
             executor, self._executor = self._executor, None
@@ -927,8 +1190,7 @@ class Dispatcher:
             self._ready.clear()
             self._failed_inits.clear()
             self._contexts.clear()
-        problems: list[Issue] = []
-        interrupted: BaseException | None = None
+        self._cursors.clear()  # left by a close that Ctrl-C stopped: the executor drops them
         if executor is not None:
             try:
                 executor.close()
@@ -942,7 +1204,7 @@ class Dispatcher:
                     )
                 )
             except BaseException as exc:  # Ctrl-C: still shut down the handlers, then re-raise
-                interrupted = exc
+                interrupted = interrupted or exc
         for h in handlers:
             try:
                 problems.extend(_shut_down(h))
@@ -975,6 +1237,7 @@ def _operation_info(handler: type[Handler]) -> OperationInfo:
         runs_in=handler.runs_in,
         dry_run=any(f.name == "dry_run" for f in dataclasses.fields(handler.params_cls)),
         tables={name: dict(columns) for name, columns in handler.tables.items()},
+        returns=handler.returns,
     )
 
 
@@ -1005,6 +1268,28 @@ def _child_only(cls: type[Handler]) -> HandlerError:
         f"{cls.name} is run by toft itself when it needs to, not called directly",
         f"Nothing to do here. See what you can run: toft {cls.module} --help",
     )
+
+
+def _cursor_in_child(cls: type[Handler]) -> HandlerError:
+    """A child call opens no cursor: nothing could ask for its next batch, or close it."""
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "CURSOR_IN_CHILD",
+        f"{cls.name} opens a cursor, which only a top-level call keeps",
+        f"In a child call, read every row with {cls.module}.fetch_all, or the first with "
+        f"{cls.module}.fetch_one.",
+    )
+
+
+def _noted(result: ExecutionResult, note: Issue | None) -> ExecutionResult:
+    """`result` with `note` (a problem recording its run) added to its warnings."""
+    return dataclasses.replace(result, warnings=(*result.warnings, note)) if note else result
+
+
+def _cursor_outcome(outcome: Outcome, cursor_id: str) -> Outcome:
+    """A cursor call's outcome with the cursor's id and whether it is done (closed)."""
+    report = {**outcome.report, "cursor": cursor_id, "done": outcome.cursor is None}
+    return dataclasses.replace(outcome, report=report)
 
 
 def unexpected_error(run_id: str, operation: str, exc: BaseException) -> Issue:

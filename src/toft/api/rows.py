@@ -51,26 +51,63 @@ def columns(rows: Sequence[Mapping[str, Any]]) -> list[str]:
     return list(dict.fromkeys(k for r in rows for k in r))
 
 
-def text_table(rows: Sequence[Mapping[str, Any]]) -> str:
-    """An aligned plain-text table; wide cells are cut with '…'."""
-    cols = columns(rows)
+def heading(name: Any) -> str:
+    """A column's name as a table shows it: escaped as a value is (`visible`), so a name
+    cannot clear the screen or retitle the terminal either."""
+    return visible(str(name))
+
+
+def text_table(rows: Sequence[Mapping[str, Any]], header: Sequence[str] | None = None) -> str:
+    """An aligned plain-text table; wide cells are cut with '…'. `header` names the columns
+    (default: the records' keys), so a table with no rows still shows them."""
+    cols = list(header) if header is not None else columns(rows)
+    names = [_clip(heading(c)) for c in cols]
     body = [[_clip(cell(r.get(c))) for c in cols] for r in rows]
-    widths = [max(len(c), *(len(b[i]) for b in body)) for i, c in enumerate(cols)]
+    widths = [max([len(n), *(len(b[i]) for b in body)]) for i, n in enumerate(names)]
     return "\n".join(
         "  ".join(v.ljust(w) for v, w in zip(line, widths, strict=True)).rstrip()
-        for line in (cols, *body)
+        for line in (names, *body)
     )
 
 
-def _html_table(header: Sequence[str], body: Sequence[Sequence[Any]], more: int = 0) -> str:
+def table_text(table: pyarrow.Table, limit: int | None = None) -> str:
+    """A fetched Arrow table as a plain table: its first `limit` rows (all by default) and
+    how many more there are; with no rows, its columns and `(no rows)`."""
+    shown = table if limit is None else table.slice(0, limit)
+    rows = shown.to_pylist()
+    if not table.column_names:
+        return "(no rows)"
+    text = text_table(rows, table.column_names)
+    if not rows:
+        return text + "\n(no rows)"
+    more = table.num_rows - len(rows)
+    return text + (f"\n… {more} more rows" if more else "")
+
+
+def html_table(header: Sequence[str], body: Sequence[Sequence[Any]], more: int = 0) -> str:
     """An HTML table; every key and value is escaped, so a value can never be markup."""
     e = html.escape
-    out = ["<table>", "<tr>" + "".join(f"<th>{e(str(h))}</th>" for h in header) + "</tr>"]
+    out = ["<table>", "<tr>" + "".join(f"<th>{e(heading(h))}</th>" for h in header) + "</tr>"]
     out += ["<tr>" + "".join(f"<td>{e(cell(v))}</td>" for v in row) + "</tr>" for row in body]
     out.append("</table>")
     if more:
         out.append(f"<p>… {more} more rows</p>")
     return "\n".join(out)
+
+
+def pandas() -> Any:
+    """The pandas module; NOT_INSTALLED when it is not installed (toft never needs it)."""
+    try:
+        import pandas
+    except ImportError:
+        raise HandlerError(
+            ErrorCategory.UNSUPPORTED,
+            "NOT_INSTALLED",
+            "pandas is not installed",
+            "Use .to_arrow(), which needs nothing more, or install pandas beside toft: "
+            "uv pip install pandas",
+        ) from None
+    return pandas
 
 
 class _Table:
@@ -97,17 +134,7 @@ class _Table:
     def to_pandas(self) -> Any:
         """The records as a `pandas.DataFrame`; NOT_INSTALLED when pandas is not installed."""
         records = self._records()
-        try:
-            import pandas as pd
-        except ImportError:
-            raise HandlerError(
-                ErrorCategory.UNSUPPORTED,
-                "NOT_INSTALLED",
-                "pandas is not installed",
-                "Use .to_arrow(), which needs nothing more, or install pandas beside toft: "
-                "uv pip install pandas",
-            ) from None
-        return pd.DataFrame(records)
+        return pandas().DataFrame(records)
 
 
 class Item(_Table, Mapping[str, Any]):
@@ -160,7 +187,7 @@ class Item(_Table, Mapping[str, Any]):
     def _repr_html_(self) -> str:
         """A key and value table, and each table below it, under its key."""
         flat = [[k, v] for k, v in self._data.items() if k not in self._tables]
-        out = [_html_table(["key", "value"], flat)] if flat or not self._tables else []
+        out = [html_table(["key", "value"], flat)] if flat or not self._tables else []
         for key in self._tables:
             out.append(f"<p>{html.escape(key)}</p>\n{self._data[key]._repr_html_()}")
         return "\n".join(out)
@@ -214,7 +241,7 @@ class Rows(_Table, Sequence[dict[str, Any]]):
         cols = columns(self._rows)
         shown = self._rows[:HTML_ROWS]
         body = [[r.get(c) for c in cols] for r in shown]
-        return _html_table(cols, body, len(self._rows) - len(shown))
+        return html_table(cols, body, len(self._rows) - len(shown))
 
     def _records(self) -> list[dict[str, Any]]:
         return [dict(r) for r in self._rows]

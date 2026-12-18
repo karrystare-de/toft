@@ -775,6 +775,7 @@ def test_list_and_pairs_types_say_how_the_cli_takes_a_field():
     assert list_type(list[str] | None) == list[str]
     assert list_type(Sequence[str]) == Sequence[str]
     assert list_type(str) is None and list_type(Mapping[str, int]) is None
+    assert list_type(Level | None) is None  # a StrEnum is text, though a str is a Sequence
     assert pairs_type(Mapping[str, int]) == Mapping[str, int]
     assert pairs_type(dict[str, Any] | None) == dict[str, Any]
     assert pairs_type(Mapping[int, str]) is None  # keys that are no text: JSON only

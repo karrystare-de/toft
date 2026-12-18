@@ -37,14 +37,22 @@ from toft.cli.flags import (
     is_bool,
     operation_flags,
 )
-from toft.cli.prompts import ask_missing, interactive, read_secrets
-from toft.cli.render import EXIT_INTERRUPTED, EXIT_OTHER, EXIT_TERMINATED, render
+from toft.cli.prompts import ask_for_more, ask_missing, interactive, read_secrets
+from toft.cli.render import (
+    EXIT_INTERRUPTED,
+    EXIT_OTHER,
+    EXIT_TERMINATED,
+    as_cli,
+    exit_code,
+    issues,
+    render,
+)
 from toft.cli.runners import Runner, runner_for
 from toft.cli.scripts import unix_lines
 from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import FieldInfo, describe, list_type, pairs_type
-from toft.dispatch import OperationInfo, cancelled_run, failed_result
+from toft.dispatch import OperationInfo, Returns, cancelled_run, failed_result
 from toft.session import operations
 
 PREFIX = "p_"  # argparse dest of a field, so fields never clash with the global flags
@@ -366,12 +374,37 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
         result = runner.dispatch(info.name, from_cli=True, **raw)
         if not info.needs_tenant and (ignored := _flags_ignored(args)) is not None:
             result = _with_warning(result, ignored)
-        return render(result, as_json=args.json, fields=fields)
+        if info.returns is Returns.CURSOR:
+            return _fetched(runner, result, args.json, fields)
+        value = result.value if info.returns is Returns.VALUE else None
+        return render(result, as_json=args.json, fields=fields, value=value)
     finally:
         if finder is not None:
             finder.close()
         if runner is not None:
             runner.close()
+
+
+def _fetched(
+    runner: Runner, result: ExecutionResult, as_json: bool, fields: list[FieldInfo]
+) -> int:
+    """A cursor (fetch-many) can't outlive the command: in a terminal it shows each batch
+    and asks for more; with --json or outside a terminal it shows the first batch only.
+    Either way it is closed here, so its run is finished."""
+    cursor = result.report.get("cursor") if result.ok else None
+    if cursor is None or result.report.get("done", True):  # failed, or closed already
+        return render(result, as_json=as_json, fields=fields, value=result.value)
+    if as_json or not interactive():
+        final = runner.close_cursor(str(cursor))
+        final = dataclasses.replace(final, warnings=(*result.warnings, *final.warnings))
+        return render(final, as_json=as_json, fields=fields, value=result.value)
+    render(result, as_json=False, fields=fields, value=result.value)
+    while not result.report.get("done", True):
+        if not ask_for_more():
+            return issues(as_cli(runner.close_cursor(str(cursor)), fields))
+        result = runner.next_batch(str(cursor))
+        render(result, as_json=False, fields=fields, value=result.value if result.ok else None)
+    return exit_code(result)
 
 
 def _with_warning(result: ExecutionResult, warning: Issue) -> ExecutionResult:
