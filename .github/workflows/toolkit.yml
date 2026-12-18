@@ -42,6 +42,7 @@ jobs:
       names: ${{ steps.pick.outputs.names }}
       tests: ${{ steps.pick.outputs.tests }}
       bundle_parts: ${{ steps.pick.outputs.bundle_parts }}
+      test_parts: ${{ steps.pick.outputs.test_parts }}
     steps:
       # The repository uses the SHA-256 object format, which actions/checkout cannot fetch (it
       # initializes a SHA-1 repository). Check out with git directly.
@@ -67,15 +68,24 @@ jobs:
           if [ -n "$base" ]; then args="--base $base --head HEAD"; else args="--everything"; fi
           python3 toolkit/template/changed_items.py $args --github-output "$GITHUB_OUTPUT"
 
+  # Linux runs the selected tests on one runner. Windows runs them in parts, each on a runner
+  # of its own: one Windows runner took about three minutes for every kit, once 5m38s.
+  # changed_items.py deals the kit's own test files and each kit's tests over up to three
+  # runners (test_parts), so a change to a few kits still takes one. The checks that are not
+  # tests run once per system, in its part 1.
   test:
-    name: Toolkit tests (${{ matrix.os }})
+    name: Toolkit tests (${{ matrix.os }}${{ matrix.part.of > 1 && format(', part {0} of {1}', matrix.part.part, matrix.part.of) || '' }})
     needs: changes
     if: needs.changes.outputs.run == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [windows-latest]
+        part: ${{ fromJSON(needs.changes.outputs.test_parts) }}
+        include:
+          - os: ubuntu-latest
+            part: { part: 1, of: 1 }
     defaults:
       run:
         shell: bash
@@ -100,18 +110,21 @@ jobs:
       - name: Install the locked dependencies
         run: uv sync --locked
       - name: Lint
+        if: matrix.part.part == 1
         run: |
           uv run ruff check .
           uv run ruff format --check .
       - name: Shared blocks and generated READMEs are current
+        if: matrix.part.part == 1
         run: |
           uv run python template/sync_common.py --check
           uv run python template/gen_readmes.py --check
-      # One worker per CPU thread (-n logical; not auto, which counts only physical cores).
-      - name: Tests (${{ needs.changes.outputs.names || 'the kit only' }})
+      # One worker per CPU thread (-n logical; not auto, which counts only physical cores). A
+      # Windows part runs its share (matrix.part.tests), Linux all of them.
+      - name: Tests (${{ matrix.part.of > 1 && format('part {0} of {1}', matrix.part.part, matrix.part.of) || needs.changes.outputs.names || 'the kit only' }})
         if: needs.changes.outputs.tests != ''
         env:
-          TESTS: ${{ needs.changes.outputs.tests }}
+          TESTS: ${{ matrix.part.tests || needs.changes.outputs.tests }}
         run: uv run pytest -m "not integration" -n logical --dist worksteal $TESTS
 
   # Builds real package bundles (uv, Python and wheels downloaded) for every selected kit and
