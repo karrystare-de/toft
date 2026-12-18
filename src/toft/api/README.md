@@ -7,8 +7,8 @@ facades here (`toft.init()`, then `toft.<group>.<operation>(...)`); see
 
 | File | What it gives |
 |---|---|
-| `__init__.py` | `Facade`, `facade_method`, `method_name`, `command_groups`, `wrap` and `returned`, and the names it takes from the other files. |
-| `rows.py` | `Item` and `Rows`, the results, with a plain table, an HTML table, Arrow and pandas; `is_table`, `text_table`, `cell` and `visible`. |
+| `__init__.py` | `Facade`, `facade_method`, `method_name`, `command_groups`, `wrap` and `facade_result` (what a facade returns, by `OperationInfo.returns`), and the names it takes from the other files. |
+| `rows.py` | `Item` and `Rows`, the results, with a plain table, an HTML table, Arrow and pandas; `is_table`, `text_table`, `table_text` (an Arrow table as text), `html_table`, `heading` (a column name, escaped), `cell` and `visible`. |
 | `cursor.py` | `Cursor`, what `<module>.fetch_many` returns, and `CursorSteps`, what its steps go through. |
 | `errors.py` | `OperationError`, raised by a failed call, and `raise_or_warn`. |
 

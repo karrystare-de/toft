@@ -1,4 +1,4 @@
-"""The fetch verbs (`toft.dispatch.fetch`) through a session: echo's `Rows` source gives
+"""The fetch verbs (`toft.dispatch.fetch`) through a session: echo's `Numbered` source gives
 `echo.fetch_one`, `fetch_many` and `fetch_all`, run inline through the whole ticket path."""
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ from toft.dispatch import (
     NullRunStore,
     Outcome,
     Request,
+    Returns,
 )
 from toft.dispatch._inline import InlineExecutor
 from toft.dispatch._ticketrun import TicketRun
@@ -67,31 +68,24 @@ def test_fetch_config_under_one_is_invalid_config_with_its_default(name):
 
 def test_a_source_gives_three_runtime_operations_at_s0_that_return_a_value():
     by_name = {h.name: h for h in toft_echo.MODULE.handlers}
-    for verb in ("fetch_one", "fetch_many", "fetch_all"):
+    returns = {"fetch_one": Returns.VALUE, "fetch_many": Returns.CURSOR, "fetch_all": Returns.VALUE}
+    for verb, kind in returns.items():
         h = by_name[f"echo.{verb}"]
-        assert (h.module, h.runs_in, h.safety_tier, h.returns_value) == (
-            "echo",
-            "runtime",
-            "S0",
-            True,
-        )
+        assert (h.module, h.runs_in, h.safety_tier, h.returns) == ("echo", "runtime", "S0", kind)
         fields = {f.name: f for f in describe(h.params_cls)}
         assert fields["allow_classification"].default is None
         assert fields["n"].required  # the source's own params come first
-    assert by_name["echo.fetch_many"].opens_cursor
-    assert not by_name["echo.fetch_all"].opens_cursor
     many = {f.name for f in describe(by_name["echo.fetch_many"].params_cls)}
     every = {f.name for f in describe(by_name["echo.fetch_all"].params_cls)}
     assert {"size"} <= many and {"max_rows", "to", "mode", "keys"} <= every
 
 
-def test_operation_info_says_which_operations_return_a_value_or_open_a_cursor():
+def test_operation_info_says_what_an_operation_returns():
     d = Dispatcher(None, {}, NullRunStore())
     d.register(toft_echo.MODULE)
-    info = {o.name: o for o in d.operations()}
-    assert info["echo.fetch_all"].returns_value and not info["echo.fetch_all"].opens_cursor
-    assert info["echo.fetch_many"].opens_cursor
-    assert not info["echo.say"].returns_value and not info["echo.say"].opens_cursor
+    info = {o.name: o.returns for o in d.operations()}
+    assert info["echo.fetch_all"] is Returns.VALUE and info["echo.fetch_many"] is Returns.CURSOR
+    assert info["echo.say"] is Returns.REPORT  # the default
 
 
 def test_fetch_all_returns_the_whole_result_as_a_table(s, id_values):

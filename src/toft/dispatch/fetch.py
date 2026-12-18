@@ -19,10 +19,11 @@ imports this module and should start fast.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import inspect
 import logging
 from abc import abstractmethod
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
@@ -31,7 +32,7 @@ from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request
+from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request, Returns
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -41,8 +42,6 @@ if TYPE_CHECKING:
 log = logging.getLogger("toft.fetch")
 
 WriteMode = Literal["append", "overwrite", "merge"]
-# what the verbs add to a module's source params: a source param of one of these names clashes
-VERB_PARAMS = ("size", "max_rows", "to", "mode", "keys", "allow_classification")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -219,7 +218,7 @@ class FetchHandler(Handler):
 
     runs_in = "runtime"
     safety_tier = "S0"
-    returns_value = True
+    returns = Returns.VALUE
     source_cls: ClassVar[type[Params]] = Params
 
     @abstractmethod
@@ -255,7 +254,7 @@ class _Verb(FetchHandler):
     """What the three verbs share; `verbs()` combines one with the module's source."""
 
     op: ClassVar[str]
-    head: ClassVar[str]  # the first line of the operation's help
+    help_line: ClassVar[str]  # the first line of the operation's help
 
     @classmethod
     def own_fields(cls) -> list[tuple[str, Any, Any]]:
@@ -282,6 +281,18 @@ class _Verb(FetchHandler):
     def _open(self, params: Params) -> BatchReader:
         self._config()  # every verb refuses a module without a FetchConfig, alike
         return BatchReader(self.batches(params, self.context))
+
+    def _reading(self, params: Params, read: Callable[[Params, BatchReader], Outcome]) -> Outcome:
+        """Open the source and `read` it. A source error fails the call with the source
+        closed (`_failed`); a bug or Ctrl-C closes it on the way out (`_abort`)."""
+        reader = self._open(params)
+        try:
+            return read(params, reader)
+        except HandlerError as exc:
+            return self._failed(exc, reader)
+        except BaseException:
+            self._abort(reader)
+            raise
 
     def _failed(self, exc: HandlerError, reader: BatchReader) -> Outcome:
         """The source failed while it was read: close it, and keep both problems."""
@@ -344,29 +355,27 @@ def _no_target_level(params: Any, module: str) -> None:
 
 class FetchOne(_Verb):
     op = "fetch_one"
-    head = "Fetch the first row as a one-row table, then close the source."
+    help_line = "Fetch the first row as a one-row table, then close the source."
 
     @classmethod
     def own_fields(cls) -> list[tuple[str, Any, Any]]:
         return [_allow_classification_field()]
 
     def on_handle(self, request: Request) -> Outcome:
-        reader = self._open(request.params)
-        try:
-            table = reader.take(1)
-        except HandlerError as exc:
-            return self._failed(exc, reader)
-        except BaseException:
-            self._abort(reader)
-            raise
+        return self._reading(request.params, self._first)
+
+    def _first(self, params: Params, reader: BatchReader) -> Outcome:
+        table = reader.take(1)
         problem = reader.close()
-        return self._outcome(request.params, table, [problem] if problem else [])
+        return self._outcome(params, table, [problem] if problem else [])
 
 
 class FetchMany(_Verb):
     op = "fetch_many"
-    opens_cursor = True
-    head = "Open a cursor and fetch its first `size` rows; use it from one thread for the rest."
+    returns = Returns.CURSOR
+    help_line = (
+        "Open a cursor and fetch its first `size` rows; use it from one thread for the rest."
+    )
 
     @classmethod
     def own_fields(cls) -> list[tuple[str, Any, Any]]:
@@ -382,23 +391,19 @@ class FetchMany(_Verb):
 
     def on_handle(self, request: Request) -> Outcome:
         size = request.params.size or self._config().fetch_size
-        reader = self._open(request.params)
-        try:
-            first = reader.take(size)
-            reader.look_ahead()  # a cursor whose first batch holds every row is done at once
-            # the cursor's run keeps the level: main reads it from the call when it closes
-            level = self.source_classification(request.params)
-        except HandlerError as exc:
-            return self._failed(exc, reader)
-        except BaseException:
-            self._abort(reader)
-            raise
+        return self._reading(request.params, functools.partial(self._cursor, size=size))
+
+    def _cursor(self, params: Params, reader: BatchReader, *, size: int) -> Outcome:
+        first = reader.take(size)
+        reader.look_ahead()  # a cursor whose first batch holds every row is done at once
+        # the cursor's run keeps the level: main reads it from the call when it closes
+        level = self.source_classification(params)
         return Outcome(value=SourceCursor(self, reader, size, first), classification=level)
 
 
 class FetchAll(_Verb):
     op = "fetch_all"
-    head = "Fetch every row as one table, up to `max_rows`."
+    help_line = "Fetch every row as one table, up to `max_rows`."
 
     @classmethod
     def own_fields(cls) -> list[tuple[str, Any, Any]]:
@@ -448,25 +453,28 @@ class FetchAll(_Verb):
 
     def on_handle(self, request: Request) -> Outcome:
         cap = request.params.max_rows or self._config().max_rows
-        reader = self._open(request.params)
-        try:
-            table = reader.take(cap)
-            more = not reader.done and reader.take(1).num_rows > 0
-        except HandlerError as exc:
-            return self._failed(exc, reader)
-        except BaseException:
-            self._abort(reader)
-            raise
+        return self._reading(request.params, functools.partial(self._all, cap=cap))
+
+    def _all(self, params: Params, reader: BatchReader, *, cap: int) -> Outcome:
+        table = reader.take(cap)
+        more = not reader.done and reader.take(1).num_rows > 0
         problem = reader.close()
         warnings = [problem] if problem else []
         if not more:
-            return self._outcome(request.params, table, warnings)
+            return self._outcome(params, table, warnings)
         truncated = Issue(
             "TRUNCATED",
             f"{self.name} stopped at max_rows={cap:_}: the source has more rows",
             f"Read it in batches with {self.module}.fetch_many, or pass a larger max_rows.",
         )
-        return self._outcome(request.params, table, [truncated, *warnings], Status.PARTIAL)
+        return self._outcome(params, table, [truncated, *warnings], Status.PARTIAL)
+
+
+def _verb_params() -> list[str]:
+    """What the verbs add to a source's params, each once: a source param named like one
+    clashes."""
+    verbs = (FetchOne, FetchMany, FetchAll)
+    return list(dict.fromkeys(name for verb in verbs for name, _, _ in verb.own_fields()))
 
 
 def _verb(source: type[FetchHandler], verb: type[_Verb]) -> type[Handler]:
@@ -479,7 +487,7 @@ def _verb(source: type[FetchHandler], verb: type[_Verb]) -> type[Handler]:
             ErrorCategory.INTERNAL,
             "FETCH_PARAM_CLASH",
             f"{source.source_cls.__name__}.{clash[0]} clashes with a param of {verb.op}",
-            f"Rename it: the fetch verbs add {', '.join(VERB_PARAMS)}.",
+            f"Rename it: the fetch verbs add {', '.join(_verb_params())}.",
         )
     params = dataclasses.make_dataclass(
         f"{verb.__name__}Params",
@@ -491,7 +499,7 @@ def _verb(source: type[FetchHandler], verb: type[_Verb]) -> type[Handler]:
     )
     about = inspect.cleandoc(source.__doc__ or "")
     attrs = {
-        "__doc__": f"{verb.head}\n\n{about}".strip(),
+        "__doc__": f"{verb.help_line}\n\n{about}".strip(),
         "__module__": source.__module__,
         "name": f"{source.module}.{verb.op}",
         "params_cls": params,

@@ -67,6 +67,15 @@ class HandlerState(StrEnum):
     STOPPED = "stopped"
 
 
+class Returns(StrEnum):
+    """What a call gives its caller beside its report: one of these, so a cursor is always
+    a value too (its first batch)."""
+
+    REPORT = "report"  # the report only: a facade gives it as `Item` or `Rows`
+    VALUE = "value"  # an in-process value too, a fetch's Arrow table: a facade gives that
+    CURSOR = "cursor"  # a cursor left open (fetch_many), its first batch the value
+
+
 class HandlerStateError(RuntimeError):
     """A lifecycle method was called in a state that does not allow it."""
 
@@ -204,10 +213,7 @@ class Handler(ABC):
     # the report's lists of records, each with its columns' types (str, int, float, bool),
     # so a facade gives each as a table whose Arrow columns are typed even with no row
     tables: ClassVar[Mapping[str, Mapping[str, type]]] = MappingProxyType({})
-    # a fetch (`FetchHandler`): the call's value (an Arrow table) is what a facade returns
-    returns_value: ClassVar[bool] = False
-    # fetch_many: the call leaves a cursor open, and its value is the cursor's first batch
-    opens_cursor: ClassVar[bool] = False
+    returns: ClassVar[Returns] = Returns.REPORT  # a fetch's VALUE; fetch_many's CURSOR
 
     def __init__(self) -> None:
         self.state = HandlerState.CREATED
@@ -280,5 +286,4 @@ class OperationInfo:
     runs_in: RunsIn
     dry_run: bool
     tables: Mapping[str, Mapping[str, type]] = field(default_factory=dict, hash=False)
-    returns_value: bool = False
-    opens_cursor: bool = False
+    returns: Returns = Returns.REPORT

@@ -2,7 +2,7 @@
 one part of a runtime call: routing (`say`; `shout` prints), the worker's clean set of
 variables (`env`) and its stdin (`stdin`), answered reads (`ask_path`), deferred writes
 (`register`), refusals (`sneak`), child runs (`nested`), secrets (`secret`), and the fetch
-verbs and cursors (`fetch_one`, `fetch_many`, `fetch_all`, over `Rows`)."""
+verbs and cursors (`fetch_one`, `fetch_many`, `fetch_all`, over `Numbered`)."""
 
 from __future__ import annotations
 
@@ -159,7 +159,7 @@ class Secret(_Echo):
         return Outcome(report={"length": len(secret)})
 
 
-class Rows(FetchHandler):
+class Numbered(FetchHandler):
     """Rows with ids 0 to n-1, in batches; the report counts the source's opens, closes and
     batches made (a fixture for the fetch verbs)."""
 
@@ -228,5 +228,5 @@ HANDLERS: tuple[type[Handler], ...] = (
     Sneak,
     Nested,
     Secret,
-    *Rows.verbs(),
+    *Numbered.verbs(),
 )

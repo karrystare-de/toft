@@ -1,5 +1,5 @@
 """`Cursor`, what `<module>.fetch_many` returns, and the cursor's one run: through a session,
-with echo's `Rows` source run inline through the whole ticket path."""
+with echo's `Numbered` source run inline through the whole ticket path."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.core.tenant import toft_home
 from toft.dispatch import FetchConfig, FetchHandler, HandlerContext, ModuleSpec, Planner
-from toft.session import Session
+from toft.session import Session, TenantCommands
 from toft.testing import inline_session
 
 
@@ -162,6 +162,14 @@ def test_effects_are_applied_when_the_cursor_runs_out(s, stored_runs):
 
 
 # -- refusals ------------------------------------------------------------------------------------
+
+
+def test_the_tenant_commands_step_no_cursor():
+    """What runs the commands that need no tenant opens no cursor: a step is CURSOR_NOT_FOUND,
+    as for any id with no open cursor, so the CLI pages through either runner alike."""
+    with TenantCommands() as runner:
+        for res in (runner.next_batch("01NOPE"), runner.close_cursor("01NOPE")):
+            assert res.errors[0].code == "CURSOR_NOT_FOUND"
 
 
 def test_a_step_of_an_id_with_no_open_cursor_is_cursor_not_found(s):

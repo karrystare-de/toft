@@ -176,8 +176,10 @@ how storage reads `owns_scope` and the vault finds `connector_configs`.
 
 `dispatcher.operations()` gives one `OperationInfo` per registered operation, in name order:
 its name, module, safety tier, one-line help (the docstring's first line), `params_cls`,
-`needs_tenant`, `hidden`, `child_only`, `runs_in`, and `dry_run` (whether its params take
-one). The CLI's help, shell completion and the facades' signatures read it, and leave out
+`needs_tenant`, `hidden`, `child_only`, `runs_in`, `dry_run` (whether its params take
+one), and `returns`: a `Returns`, what the call gives beside its report (`REPORT`, the
+default; a fetch's `VALUE`, its Arrow table; `fetch_many`'s `CURSOR`, an open cursor whose
+first batch is the value). The CLI's help, shell completion and the facades' signatures read it, and leave out
 the hidden and child-only operations.
 
 `Dispatcher.register(spec)` refuses a spec that breaks a rule, registers nothing of it, and
@@ -660,7 +662,8 @@ gets three operations, which work like a DB-API cursor:
 | `<module>.fetch_many` | A cursor holding the first `size` rows (default: the module's `fetch_size`). |
 | `<module>.fetch_all` | Every row as one table, up to `max_rows`. Past it the call is `PARTIAL` with `TRUNCATED`, and the source is cancelled. |
 
-Each is a runtime operation at S0 that returns a value (an Arrow table in
+Each is a runtime operation at S0 that returns a value (`Returns.VALUE`, or `CURSOR` for
+`fetch_many`: an Arrow table in
 `ExecutionResult.value`, never stored in run history; its `rows` are in the metrics), and
 each takes `allow_classification`, which lets the target `to=` writes take data of a higher
 level: levels are checked only where data is written, so without `to` it is

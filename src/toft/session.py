@@ -64,7 +64,7 @@ from typing import Any, Protocol
 
 import toft
 from toft import modules
-from toft.api import CursorSteps, Facade, command_groups, raise_or_warn, returned
+from toft.api import CursorSteps, Facade, command_groups, facade_result, raise_or_warn
 from toft.contracts import ExecutionResult, Issue
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean, with_names
@@ -322,13 +322,12 @@ def resolve_shortcuts(
 
 class _Facades:
     """The command groups of the operations a Dispatcher runs, each a facade made on first
-    use (`s.sessions`): what a session and its personal level have in common."""
+    use (`s.sessions`): what a session and its personal level have in common. It steps the
+    cursors its calls open (`CursorSteps`), which a `Cursor` it returns goes through."""
 
-    def __init__(self, groups: SessionGroups, steps: CursorSteps | None = None) -> None:
+    def __init__(self, groups: SessionGroups) -> None:
         self._groups = groups
         self._facades: dict[str, Facade] = {}
-        # a cursor's steps go through its session, which finds the Dispatcher that holds it
-        self._steps: CursorSteps = steps if steps is not None else self  # type: ignore[assignment]
 
     @property
     def groups(self) -> frozenset[str]:
@@ -340,6 +339,18 @@ class _Facades:
     ) -> ExecutionResult:
         """Run `operation`; every failure is in the result, nothing is raised. `from_cli`
         takes the CLI's words for its params (`toft.core.params.cli_value`)."""
+        raise NotImplementedError
+
+    def next_batch(self, cursor_id: str, size: int | None = None) -> ExecutionResult:
+        """The next batch of open cursor `cursor_id`; nothing is raised."""
+        raise NotImplementedError
+
+    def close_cursor(self, cursor_id: str) -> ExecutionResult:
+        """Close open cursor `cursor_id`; nothing is raised."""
+        raise NotImplementedError
+
+    def release_cursor(self, cursor_id: str) -> None:
+        """Close cursor `cursor_id` at the next safe point (safe in a finalizer)."""
         raise NotImplementedError
 
     def run(self, operation: str, /, value: Any = None, **params: Any) -> Any:
@@ -361,7 +372,7 @@ class _Facades:
     def _returned(self, operation: str, result: ExecutionResult) -> Any:
         """What the call returns, made before its warnings are raised: a warning made an
         error, or Ctrl-C, then drops a `Cursor` whose finalizer closes it."""
-        return returned(result, self._groups.info(operation), self._steps) if result.ok else None
+        return facade_result(result, self._groups.info(operation), self) if result.ok else None
 
     def __getattr__(self, name: str) -> Any:
         groups: SessionGroups = self.__dict__.get("_groups") or SessionGroups({})
@@ -388,23 +399,34 @@ class Call(Protocol):
 class Personal(_Facades):
     """Personal as a session reaches it: read-only from a tenant session, its own level in a
     personal session. `call` runs a call of the session at personal; `read_only` tells
-    whether personal is only read here."""
+    whether personal is only read here. A cursor's steps go through `session`, which
+    finds the Dispatcher that holds it."""
 
     def __init__(
         self,
         groups: SessionGroups,
         call: Call,
         read_only: Callable[[], bool],
-        steps: CursorSteps,
+        session: CursorSteps,
     ) -> None:
-        super().__init__(groups, steps)
+        super().__init__(groups)
         self._personal_call = call
         self._read_only = read_only
+        self._session = session
 
     def dispatch(
         self, operation: str, /, value: Any = None, *, from_cli: bool = False, **params: Any
     ) -> ExecutionResult:
         return self._personal_call(operation, value, params, from_cli=from_cli)
+
+    def next_batch(self, cursor_id: str, size: int | None = None) -> ExecutionResult:
+        return self._session.next_batch(cursor_id, size)
+
+    def close_cursor(self, cursor_id: str) -> ExecutionResult:
+        return self._session.close_cursor(cursor_id)
+
+    def release_cursor(self, cursor_id: str) -> None:
+        self._session.release_cursor(cursor_id)
 
     def __repr__(self) -> str:
         how = ", read-only" if self._read_only() else ""
@@ -1106,6 +1128,14 @@ class TenantCommands:
         except HandlerError as exc:
             return failed_result(operation, exc)
         return self._dispatcher.dispatch(operation, value, from_cli=from_cli, **params)
+
+    def next_batch(self, cursor_id: str, size: int | None = None) -> ExecutionResult:
+        """CURSOR_NOT_FOUND: nothing here opens a cursor (a fetch needs a tenant)."""
+        return self._dispatcher.next_batch(cursor_id, size)
+
+    def close_cursor(self, cursor_id: str) -> ExecutionResult:
+        """CURSOR_NOT_FOUND: nothing here opens a cursor (a fetch needs a tenant)."""
+        return self._dispatcher.close_cursor(cursor_id)
 
     def close(self) -> None:
         """Shut the handlers down. Closing again does nothing."""

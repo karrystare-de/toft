@@ -51,7 +51,7 @@ from toft.core.tenant import TenantContext
 from toft.dispatch.dispatcher import Dispatcher, RunStart, failed_result, unexpected_error
 from toft.dispatch.fetch import SourceCursor
 from toft.dispatch.grants import Grants, not_granted
-from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request
+from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request, Returns
 from toft.dispatch.module import ModuleSpec
 from toft.dispatch.planner import call_of
 from toft.dispatch.runlog import RunLog
@@ -480,7 +480,9 @@ class TicketRun:
         t = self.ticket
         try:
             cls = dispatcher.handler_for(t.operation)
-            if cls.opens_cursor != cursor:  # a cursor is served in batches, anything else once
+            if (
+                cls.returns is Returns.CURSOR
+            ) != cursor:  # a cursor is served in batches, anything else once
                 raise HandlerError(
                     ErrorCategory.INTERNAL,
                     "CURSOR_MISMATCH",

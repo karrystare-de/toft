@@ -30,14 +30,14 @@ from toft.dispatch._ticketrun import TicketRun
 from toft.dispatch.apply import apply_result
 from toft.dispatch.calls import Temp, discard_temp, make_temp, plan_call, ticket_for, with_issue
 from toft.dispatch.executor import RuntimeCall, cursor_not_found
-from toft.dispatch.handler import HandlerContext, Outcome
+from toft.dispatch.handler import HandlerContext, Outcome, Returns
 from toft.dispatch.module import ModuleSpec
 
 log = logging.getLogger("toft.inline")
 
 
 @dataclass(frozen=True)
-class _OpenCursor:
+class _InlineCursor:
     """A cursor open in this process: its ticket (main's own), its run, and its temp scope,
     kept until it closes."""
 
@@ -56,7 +56,7 @@ class InlineExecutor:
     ) -> None:
         self.context = context
         self._modules = None if modules is None else tuple(modules)
-        self._cursors: dict[str, _OpenCursor] = {}
+        self._cursors: dict[str, _InlineCursor] = {}
 
     def __repr__(self) -> str:
         return f"InlineExecutor(module={self.context.module!r})"
@@ -89,7 +89,7 @@ class InlineExecutor:
 
     def _run(self, call: RuntimeCall, temp: Temp) -> Outcome:
         ticket = ticket_for(self.context, call, plan_call(self.context, call, temp))
-        if call.handler.opens_cursor:
+        if call.handler.returns is Returns.CURSOR:
             return self._open(ticket, call.request.value, temp)
         result, value = self.send(ticket, call.request.value)
         outcome = apply_result(self.context, ticket, result)  # against main's own ticket
@@ -126,7 +126,7 @@ class InlineExecutor:
         first = run.value
         if message.done:
             return dataclasses.replace(self._finish(ticket, run), value=first)
-        self._cursors[ticket.run_id] = _OpenCursor(ticket, run, temp)
+        self._cursors[ticket.run_id] = _InlineCursor(ticket, run, temp)
         return Outcome(value=first, cursor=ticket.run_id)
 
     def _serve(self, cursor_id: str, request: BatchRequest) -> Outcome:

@@ -9,7 +9,7 @@ import inspect
 import keyword
 import sys
 from collections.abc import Callable, Iterable, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from toft.api.cursor import Cursor, CursorSteps
 from toft.api.errors import OperationError, raise_or_warn
@@ -17,7 +17,10 @@ from toft.api.rows import Item, Rows, cell, heading, is_table, table_text, text_
 from toft.contracts import ExecutionResult
 from toft.core.errors import with_names
 from toft.core.params import describe
-from toft.dispatch import OperationInfo
+from toft.dispatch import OperationInfo, Returns
+
+if TYPE_CHECKING:
+    import pyarrow
 
 __all__ = [
     "Cursor",
@@ -29,11 +32,11 @@ __all__ = [
     "cell",
     "command_groups",
     "facade_method",
+    "facade_result",
     "heading",
     "is_table",
     "method_name",
     "raise_or_warn",
-    "returned",
     "table_text",
     "text_table",
     "visible",
@@ -56,15 +59,16 @@ def wrap(
     return Item(result.report, result, tables)
 
 
-def returned(
+def facade_result(
     result: ExecutionResult, info: OperationInfo | None, steps: CursorSteps
-) -> Item | Rows | Cursor | Any:
-    """What a facade returns for `result`: a fetch's table itself (`pyarrow.Table`), a
-    `Cursor` for a call that opens one (its steps go through `steps`), else the report as
-    `Item` or `Rows` (`wrap`)."""
-    if info is not None and info.opens_cursor:
+) -> Item | Rows | Cursor | pyarrow.Table:
+    """What a facade returns for `result`, by what its operation returns (`info.returns`):
+    a fetch's table itself, a `Cursor` for a call that opens one (its steps go through
+    `steps`), else the report as `Item` or `Rows` (`wrap`)."""
+    returns = info.returns if info is not None else Returns.REPORT
+    if returns is Returns.CURSOR:
         return Cursor(steps, result)
-    if info is not None and info.returns_value:
+    if returns is Returns.VALUE:
         return result.value
     return wrap(result, info.tables if info is not None else None)
 
@@ -129,9 +133,9 @@ def facade_method(info: OperationInfo, run: Run) -> Callable[..., Any]:
 
 def _returns(info: OperationInfo) -> Any:
     """What a facade method's signature says it returns."""
-    if info.opens_cursor:
+    if info.returns is Returns.CURSOR:
         return Cursor
-    if info.returns_value:
+    if info.returns is Returns.VALUE:
         return "pyarrow.Table"  # named, not imported: pyarrow loads with the first fetch
     return Item | Rows
 

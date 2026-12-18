@@ -51,7 +51,7 @@ def interactive() -> bool:
     return is_terminal(sys.stdin) and is_terminal(sys.stdout)
 
 
-def more() -> bool:
+def ask_for_more() -> bool:
     """Whether to show the next batch: yes only for `y` or `yes`; end of input is no."""
     try:
         return input("more? [y/N] ").strip().lower() in ("y", "yes")
