@@ -29,6 +29,7 @@ from toft.core.paths import LONG_PATHS_HINT, path_too_long
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import Outcome, Request
+from toft.dispatch.files import IF_EXISTS_FIELD, IfExists
 from toft.storage import temp
 from toft.storage.base import SCOPE_FIELD, StorageHandler
 from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
@@ -45,7 +46,6 @@ from toft.storage.scopes import (
 )
 from toft.storage.temp_folders import SCOPES
 
-IfExists = Literal["fail", "overwrite", "skip"]
 type Action = Literal["written", "overwritten", "skipped"]
 # what a dry run says a write would do
 WOULD: dict[str, str] = {
@@ -416,12 +416,6 @@ def staged_file(
 
 
 # -- the operations ------------------------------------------------------------------------
-
-IF_EXISTS_FIELD = {
-    "help": "What to do with a file that is there: fail (the default), overwrite or skip.",
-    "was": {"--overwrite": "--if-exists overwrite"},
-}
-
 
 @dataclass(frozen=True, kw_only=True)
 class WriteFileParams(Params):

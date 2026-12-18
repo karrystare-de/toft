@@ -1,0 +1,615 @@
+"""How a file is named (`toft.dispatch.files`): `FileSource` and `FileTarget`, the format
+option blocks, names made safe, `{date}`-style templates filled as main planned them, and the
+`files` rows of a call's report."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import typing
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from toft.contracts import ErrorCategory
+from toft.core.errors import HandlerError
+from toft.core.params import describe, parse
+from toft.core.scoped_paths import OutsidePath
+from toft.dispatch import Planned, Request, call_of
+from toft.dispatch.files import (
+    CsvOptions,
+    ExcelOptions,
+    FileSource,
+    FileTarget,
+    JsonOptions,
+    ParquetOptions,
+    XmlOptions,
+    arrow_type,
+    check_folder,
+    download_report,
+    fill_dir_template,
+    fill_name_template,
+    format_of,
+    planned_dir,
+    planned_name,
+    planned_path,
+    safe_name,
+    split_dir_name,
+)
+from toft.dispatch.wire import fields_from_json, fields_to_json
+
+NOW = datetime(2026, 12, 7, 9, 5, 3)
+
+
+def refused(call) -> HandlerError:
+    with pytest.raises(HandlerError) as raised:
+        call()
+    assert raised.value.hint, f"{raised.value.code} has no hint"
+    return raised.value
+
+
+# -- FileSource ----------------------------------------------------------------------------------
+
+
+def test_a_file_source_needs_a_scope_and_a_name_or_an_outside_path():
+    FileSource(scope="raw", name="a.csv").check()
+    FileSource(scope="raw", dir="2026/12", name="orders_*.csv").check()
+    FileSource(outside=OutsidePath("C:/data/a.csv")).check()
+    for bad in (
+        FileSource(),
+        FileSource(scope="raw"),
+        FileSource(name="a.csv"),
+        FileSource(scope="raw", name="a.csv", outside=OutsidePath("/x/a.csv")),
+        FileSource(outside=OutsidePath("/x/a.csv"), dir="sub"),
+        FileSource(scope="raw", name="2026/a.csv"),  # the folder belongs in dir
+        FileSource(scope="raw", name="2026\\a.csv"),
+        FileSource(scope="", name="a.csv"),
+        FileSource(scope="raw", name=""),
+        FileSource(outside=OutsidePath("")),
+    ):
+        e = refused(bad.check)
+        assert (e.code, e.category) == ("INVALID_PARAMS", ErrorCategory.INVALID_INPUT), bad
+
+
+def test_a_file_in_a_folder_is_named_by_dir_and_the_hint_says_so():
+    e = refused(FileSource(scope="raw", name="2026/a.csv").check)
+    assert "dir=" in e.hint and "DIR/NAME" in e.hint
+
+
+def test_the_format_comes_from_format_or_the_extension():
+    assert FileSource(scope="s", name="a.CSV").source_format() == "csv"
+    assert FileSource(scope="s", name="orders_*.xlsx").source_format() == "xlsx"
+    assert FileSource(scope="s", name="book.xlsm").source_format() == "xlsx"
+    assert FileSource(scope="s", name="a.ndjson").source_format() == "jsonl"
+    assert FileSource(outside=OutsidePath(r"C:\in\a.jsonl")).source_format() == "jsonl"
+    assert FileSource(scope="s", name="a.txt", format="csv").source_format() == "csv"
+    assert FileSource(scope="s", name="a.csv", format="json").source_format() == "json"
+    e = refused(FileSource(scope="s", name="a.txt").source_format)
+    assert (e.code, e.category) == ("FORMAT_REQUIRED", ErrorCategory.INVALID_INPUT)
+    assert "format='csv'" in e.hint
+
+
+def test_format_of_reads_the_extension_in_any_case():
+    assert format_of("orders_*.CSV") == "csv" and format_of("a.parquet") == "parquet"
+    assert format_of("a.xml") == "xml" and format_of("a.json") == "json"
+    assert format_of("orders_*") is None and format_of("a.txt") is None
+
+
+def test_an_option_block_for_another_format_is_invalid_params():
+    FileSource(scope="s", name="a.csv", csv={"delimiter": ";"}).check()
+    FileSource(scope="s", name="a.xlsx", excel=ExcelOptions(sheet="Q1")).check()
+    e = refused(FileSource(scope="s", name="a.csv", excel={"sheet": "Q1"}).check)
+    assert e.code == "INVALID_PARAMS" and "excel" in e.message and "csv={...}" in e.hint
+    e = refused(FileSource(scope="s", name="a.parquet", csv={"header": False}).check)
+    assert e.code == "INVALID_PARAMS" and "no options" in e.hint
+    e = refused(FileSource(scope="s", name="data", csv={"header": False}).check)
+    assert e.code == "INVALID_PARAMS" and "format=" in e.hint  # nothing says which format
+    e = refused(FileSource(scope="s", name="a.csv", csv={"delimeter": ";"}).check)
+    assert e.code == "INVALID_CONFIG" and "delimiter" in e.hint  # a typo in a block
+
+
+def test_a_default_block_is_no_block():
+    FileSource(scope="s", name="a.xlsx", csv=CsvOptions()).check()
+    FileSource(scope="s", name="a.xlsx", csv={}).check()
+
+
+def test_the_options_of_a_file_are_its_formats_block_or_its_defaults():
+    src = FileSource(scope="s", name="a.csv", csv={"delimiter": ";"})
+    assert src.options() == CsvOptions(delimiter=";")
+    assert FileSource(scope="s", name="a.csv").options() == CsvOptions()
+    assert FileSource(scope="s", name="a.parquet").options() is None
+    assert FileSource(scope="s", name="b.xlsm", excel={"sheet": 0}).options() == ExcelOptions(
+        sheet=0
+    )
+    pattern = FileSource(scope="s", name="orders_*")  # a pattern's format may come from its files
+    assert pattern.options("csv") == CsvOptions() and pattern.options("parquet") is None
+
+
+def test_json_options_apply_to_json_lines_without_records():
+    lines = FileSource(scope="s", name="a.jsonl", json={})
+    lines.check()
+    assert lines.options() == JsonOptions()
+    e = refused(FileSource(scope="s", name="a.jsonl", json={"records": "data.items"}).check)
+    assert e.code == "INVALID_PARAMS" and "drop records" in e.hint
+    FileSource(scope="s", name="a.json", json={"records": "data.items"}).check()
+
+
+def test_a_pattern_is_a_name_with_a_wildcard():
+    assert FileSource(scope="s", name="orders_*.csv").is_pattern()
+    assert FileSource(scope="s", name="a?.csv").is_pattern()
+    assert FileSource(scope="s", name="[ab].csv").is_pattern()
+    assert not FileSource(scope="s", name="orders.csv").is_pattern()
+    assert not FileSource(outside=OutsidePath("/x/*.csv")).is_pattern()
+
+
+def test_the_scope_completes_as_a_scope_and_both_name_parts_are_positional():
+    fields = {f.name: f for f in describe(FileSource)}
+    assert fields["scope"].complete == "scope" and fields["scope"].positional
+    assert fields["name"].positional and not fields["dir"].positional
+    assert [f.name for f in describe(FileSource)] == [
+        "scope",
+        "dir",
+        "name",
+        "outside",
+        "format",
+        "columns",
+        "csv",
+        "excel",
+        "json",
+        "xml",
+        "add_file_column",
+    ]
+
+
+def test_outside_is_an_outside_path_given_as_text():
+    p = parse(FileSource, {"outside": "C:/data/a.csv"})
+    assert isinstance(p.outside, OutsidePath) and p.outside.given == "C:/data/a.csv"
+
+
+# -- the option blocks ---------------------------------------------------------------------------
+
+
+def test_the_option_blocks_have_the_designs_defaults():
+    assert CsvOptions() == CsvOptions(
+        delimiter=",", quote='"', header=True, encoding="utf-8", skip_rows=0, null_values=("",)
+    )
+    excel = ExcelOptions()
+    assert (excel.sheet, excel.header_row, excel.range, excel.skip_rows) == (None, 1, None, 0)
+    assert JsonOptions().records is None
+    assert XmlOptions(records="//row").types == {}
+    assert ParquetOptions().compression == "zstd"
+    e = refused(lambda: XmlOptions.from_dict({}))  # records is required
+    assert e.code == "INVALID_CONFIG" and "records" in e.message
+
+
+@pytest.mark.parametrize(
+    ("options", "word"),
+    [
+        ({"delimiter": ";;"}, "delimiter"),
+        ({"quote": ""}, "quote"),
+        ({"skip_rows": -1}, "skip_rows"),
+        ({"encoding": "utf-9"}, "encoding"),
+    ],
+)
+def test_a_csv_option_that_cannot_hold_is_invalid_config(options, word):
+    e = refused(lambda: CsvOptions.from_dict(options))
+    assert e.code == "INVALID_CONFIG" and word in e.message
+
+
+def test_excel_sheet_is_a_name_or_a_position_from_zero():
+    assert ExcelOptions(sheet=1).sheet == 1 and ExcelOptions(sheet="Q1").sheet == "Q1"
+    assert ExcelOptions.from_dict({"sheet": 0}).sheet == 0  # JSON on the CLI
+    for bad in ({"sheet": -1}, {"sheet": ""}, {"header_row": 0}, {"skip_rows": -1}):
+        e = refused(lambda bad=bad: ExcelOptions.from_dict(bad))
+        assert e.code == "INVALID_CONFIG", bad
+
+
+@pytest.mark.parametrize(
+    ("text", "bounds"),
+    [
+        ("B2:F100", (2, 2, 6, 100)),
+        ("b2:f100", (2, 2, 6, 100)),
+        ("$A$1:$C$9", (1, 1, 3, 9)),
+        ("F100:B2", (2, 2, 6, 100)),  # the same cells, whichever corner comes first
+        ("A1:XFD1048576", (1, 1, 16_384, 1_048_576)),
+    ],
+)
+def test_an_excel_range_gives_its_bounds(text, bounds):
+    assert ExcelOptions(range=text).bounds() == bounds
+    assert ExcelOptions().bounds() is None
+
+
+@pytest.mark.parametrize("text", ["B2", "A:C", "B0:C3", "A1:XFE2", "A1:B1048577", "x", ""])
+def test_an_excel_range_that_names_no_cells_is_refused(text):
+    e = refused(lambda: ExcelOptions(range=text))
+    assert e.code == "INVALID_CONFIG" and "B2:F100" in e.hint
+
+
+def test_an_excel_range_and_a_header_row_are_not_both_given():
+    e = refused(lambda: ExcelOptions(range="A3:F9", header_row=3))
+    assert e.code == "INVALID_CONFIG" and "first row" in e.hint
+
+
+@pytest.mark.parametrize(
+    ("records", "steps"),
+    [
+        ("orders/order", ((False, "orders"), (False, "order"))),
+        ("/orders/order", ((False, "orders"), (False, "order"))),
+        ("//order", ((True, "order"),)),
+        ("//orders/order", ((True, "orders"), (False, "order"))),
+        ("orders//order", ((False, "orders"), (True, "order"))),
+        ("o:orders/o:order", ((False, "orders"), (False, "order"))),  # namespaces left out
+        (" Bestellungen/Größe ", ((False, "Bestellungen"), (False, "Größe"))),
+    ],
+)
+def test_xml_records_is_a_path_of_element_names(records, steps):
+    assert XmlOptions(records=records).steps() == steps
+
+
+@pytest.mark.parametrize(
+    ("records", "why"),
+    [
+        ("orders/order[1]", "predicate"),
+        ("orders/@id", "attribute"),
+        ("orders/*", "wildcard"),
+        ("orders/../order", "relative"),
+        ("orders/text()", "function"),
+        ("child::order", "axis"),
+        ("orders/", "ends with /"),
+        ("", "ends with /"),
+    ],
+)
+def test_xml_records_refuses_what_is_not_a_path_of_names(records, why):
+    e = refused(lambda: XmlOptions(records=records))
+    assert (e.code, e.category) == ("XML_RECORDS_UNSUPPORTED", ErrorCategory.UNSUPPORTED)
+    assert why in e.message and "orders/order" in e.hint
+    e = refused(FileSource(scope="s", name="a.xml", xml={"records": records}).check)
+    assert e.code == "XML_RECORDS_UNSUPPORTED"  # refused while the call is checked
+
+
+def test_xml_types_name_arrow_types():
+    assert XmlOptions(records="a/b", types={"id": "int64"}).types == {"id": "int64"}
+    e = refused(lambda: XmlOptions(records="a/b", types={"id": "int46"}))
+    assert e.code == "INVALID_PARAMS" and "id" in e.message and "int64" in e.hint
+    e = refused(lambda: XmlOptions(records="a/b", types={"": "string"}))
+    assert e.code == "INVALID_PARAMS" and "empty column" in e.message
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("string", "string"),
+        ("int64", "int64"),
+        ("double", "double"),
+        ("bool", "bool"),
+        ("date32", "date32[day]"),
+        ("decimal128(10, 2)", "decimal128(10, 2)"),
+        ("timestamp[ms, tz=UTC]", "timestamp[ms, tz=UTC]"),
+        ("timestamp[us, tz=Europe/Paris]", "timestamp[us, tz=Europe/Paris]"),
+        ("time64[us]", "time64[us]"),
+    ],
+)
+def test_arrow_type_reads_type_names(text, expected):
+    assert str(arrow_type(text)) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "near"),
+    [
+        ("int46", "int64"),
+        ("strng", "string"),
+        ("decimal128(39, 2)", "decimal128(38, 2)"),
+        ("timestamp[us, tz=Mars/Base]", "timestamp[us, tz=UTC]"),
+        ("", "string"),
+    ],
+)
+def test_arrow_type_refuses_an_unknown_name_with_a_close_one(text, near):
+    e = refused(lambda: arrow_type(text))
+    assert e.code == "INVALID_PARAMS" and near in e.hint
+
+
+# -- across the wire -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        CsvOptions(delimiter=";", null_values=("", "NA")),
+        CsvOptions(),
+        ExcelOptions(sheet="Q1", range="A1:C9"),
+        ExcelOptions(sheet=2, header_row=2, skip_rows=3),
+        JsonOptions(records="data.rows"),
+        XmlOptions(records="//row"),
+        XmlOptions(records="orders/order", types={"id": "int64"}),
+        ParquetOptions(compression="snappy"),
+    ],
+)
+def test_every_option_class_survives_the_wire(options):
+    cls = type(options)
+    wire = json.loads(json.dumps(fields_to_json(options)))
+    assert cls(**fields_from_json(cls, wire)) == options
+    assert cls.from_dict(wire) == options  # a JSON list where the field is a tuple
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        FileSource(scope="s", name="a.csv", csv=CsvOptions(delimiter=";", null_values=("", "NA"))),
+        FileSource(scope="s", name="a.csv", csv={"null_values": ["", "NA"]}),
+        FileSource(scope="s", name="a.xlsx", csv=CsvOptions()),
+        FileSource(scope="s", name="a.xlsx", excel=ExcelOptions(sheet="Q1")),
+        FileSource(scope="s", name="a.json", json=JsonOptions(records="rows")),
+        FileSource(scope="s", name="a.xml", xml={"records": "//row"}),
+        FileSource(scope="s", name="a.csv", columns=("id", "name")),
+    ],
+)
+def test_a_file_source_survives_a_ticket(source):
+    source.check()
+    wire = json.loads(json.dumps(fields_to_json(source)))
+    back = FileSource(**fields_from_json(FileSource, wire))
+    back.check()
+    assert back.options() == source.options()
+    assert back.columns == source.columns
+    # the same call on both sides: a grant planned with it still matches in the runtime
+    assert call_of("m", "m.read", back).key() == call_of("m", "m.read", source).key()
+
+
+def test_a_list_for_a_tuple_comes_back_as_the_same_tuple():
+    from_cli = parse(
+        FileSource,
+        {"scope": "s", "name": "a.csv", "csv": '{"null_values": ["", "NA"]}', "columns": ["a"]},
+        from_cli=True,
+    )
+    assert from_cli.options().null_values == ("", "NA") and from_cli.columns == ("a",)
+    wire = json.loads(json.dumps(fields_to_json(from_cli)))
+    back = FileSource(**fields_from_json(FileSource, wire))
+    assert back.options().null_values == ("", "NA") and back.columns == ("a",)
+
+
+# -- FileTarget ----------------------------------------------------------------------------------
+
+
+def test_a_file_target_has_the_designs_fields_and_defaults():
+    target = FileTarget(to_scope="raw")
+    assert (target.to_dir, target.to_name, target.if_exists, target.dry_run) == (
+        "",
+        None,
+        "fail",
+        False,
+    )
+    assert [f.name for f in dataclasses.fields(FileTarget)] == [
+        "to_scope",
+        "to_dir",
+        "to_name",
+        "if_exists",
+        "dry_run",
+    ]
+    e = refused(lambda: parse(FileTarget, {"to_dir": "x"}))
+    assert e.code == "INVALID_PARAMS" and "to_scope" in e.message
+
+
+def test_if_exists_is_the_rule_storage_write_file_has():
+    from toft.storage.writing import WriteFileParams
+
+    hints = typing.get_type_hints
+    ours, storages = hints(FileTarget)["if_exists"], hints(WriteFileParams)["if_exists"]
+    assert ours == storages and typing.get_args(ours) == ("fail", "overwrite", "skip")
+    e = refused(lambda: parse(FileTarget, {"to_scope": "raw", "if_exists": "replace"}))
+    assert e.code == "INVALID_PARAMS"
+
+
+# -- names from outside --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("../../etc/passwd", "passwd"),
+        ("a:b.csv", "a_b.csv"),
+        ("C:\\temp\\x.csv", "x.csv"),
+        ('a<b>c"d|e?f*g.txt', "a_b_c_d_e_f_g.txt"),
+        ("bell\x07.txt", "bell_.txt"),
+        ("report.csv. ", "report.csv"),
+        ("ok name.csv", "ok name.csv"),
+        ("com10.csv", "com10.csv"),
+        ("é", "é"),  # no normalization: storage spells it
+        ("x" * 255, "x" * 255),
+        ("é" * 127, "é" * 127),  # 254 bytes
+    ],
+)
+def test_a_name_from_outside_keeps_its_last_segment_with_forbidden_characters_replaced(
+    raw, expected
+):
+    assert safe_name(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "CON.txt",
+        "nul",
+        "Com1.tar.gz",
+        "dir/lpt9.csv",
+        "com¹.txt",
+        "conout$.log",
+        "",
+        "..",
+        "a/",
+        "x" * 256,
+        "é" * 128,  # 256 bytes, 128 characters
+    ],
+)
+def test_an_empty_reserved_or_too_long_name_is_invalid_name(raw):
+    e = refused(lambda: safe_name(raw))
+    assert (e.code, e.category) == ("INVALID_NAME", ErrorCategory.INVALID_INPUT)
+
+
+def test_a_reserved_names_hint_lists_every_reserved_name():
+    e = refused(lambda: safe_name("conout$.txt"))
+    for name in ("com0-9", "lpt0-9", "com¹-³", "lpt¹-³", "conin$", "conout$", "clock$"):
+        assert name in e.hint
+
+
+def test_a_too_long_name_counts_utf8_bytes():
+    e = refused(lambda: safe_name("é" * 128))
+    assert "bytes" in e.message
+
+
+# -- templates -----------------------------------------------------------------------------------
+
+
+def test_to_dir_fills_date_time_and_run_id():
+    got = fill_dir_template("orders/{date}/{time}/{run_id}", run_id="R1", now=NOW)
+    assert got == "orders/2026-12-07/090503/R1"
+    assert fill_dir_template("plain", run_id="R1", now=NOW) == "plain"
+
+
+def test_to_name_also_fills_the_sources_name_stem_and_ext():
+    got = fill_name_template("{stem}_{date}{ext}", source_name="orders.csv", run_id="R", now=NOW)
+    assert got == "orders_2026-12-07.csv"
+    assert fill_name_template("{name}", source_name="a.tar.gz", run_id="R", now=NOW) == "a.tar.gz"
+    got = fill_name_template("{run_id}-{time}.csv", source_name=None, run_id="R", now=NOW)
+    assert got == "R-090503.csv"
+
+
+def test_an_unknown_placeholder_is_invalid_params_listing_the_valid_ones():
+    e = refused(
+        lambda: fill_name_template("{stem}_{when}.csv", source_name="a.csv", run_id="R", now=NOW)
+    )
+    assert e.code == "INVALID_PARAMS" and "{when}" in e.message
+    for valid in ("{date}", "{time}", "{run_id}", "{name}", "{stem}", "{ext}"):
+        assert valid in e.hint
+    e = refused(lambda: fill_dir_template("x/{name}", run_id="R", now=NOW))
+    assert e.code == "INVALID_PARAMS" and "{date}" in e.hint and "{name}" not in e.hint
+    e = refused(lambda: fill_name_template("{stem}.csv", source_name=None, run_id="R", now=NOW))
+    assert "{run_id}" in e.hint and "{stem}" not in e.hint  # no source: the folder ones only
+
+
+def planned_request(params, at: datetime = datetime(2020, 1, 1, 9, 5, 3, tzinfo=UTC)) -> Request:
+    # a child's own run id differs from the plan's: the plan's is what main filled in
+    return Request("child-run", "dl.get", params, planned=Planned("R0", at))
+
+
+def test_planned_dir_and_name_fill_as_main_planned_them():
+    named = FileTarget(to_scope="pub", to_dir="x/{run_id}/{date}", to_name="{run_id}_{name}")
+    request = planned_request(named)
+    assert planned_dir(named, request) == "x/R0/2020-01-01"
+    assert planned_name(named, request, "a.csv") == "R0_a.csv"
+
+
+def test_planned_name_defaults_to_the_source_name_made_safe():
+    request = planned_request(FileTarget(to_scope="pub"))
+    assert planned_name(request.params, request, "dir/a:b.csv") == "a_b.csv"
+    named = FileTarget(to_scope="pub", to_name="../{stem}:{ext}")
+    assert planned_name(named, planned_request(named), "a.csv") == "a_.csv"
+
+
+def test_planned_path_joins_the_folder_and_the_name_with_one_slash():
+    def path(to_dir: str, source: str = "a.csv", **more) -> str:
+        params = FileTarget(to_scope="pub", to_dir=to_dir, **more)
+        return planned_path(params, planned_request(params), source)
+
+    assert path("") == "a.csv"  # no folder: a relative path, never "/a.csv"
+    assert path("in/{date}") == "in/2020-01-01/a.csv"
+    assert path("in", "../../x.csv") == "in/x.csv"
+    assert path("", to_name="{stem}_{run_id}{ext}") == "a_R0.csv"
+
+
+def test_filling_a_name_outside_a_planned_call_is_not_planned():
+    request = Request("R1", "dl.get", FileTarget(to_scope="pub", to_dir="in/{date}"))
+    for fill in (
+        lambda: planned_dir(request.params, request),
+        lambda: planned_name(request.params, request, "a.csv"),
+        lambda: planned_path(request.params, request, "a.csv"),
+    ):
+        e = refused(fill)
+        assert (e.code, e.category) == ("NOT_PLANNED", ErrorCategory.INTERNAL)
+        assert "inline_session" in e.hint
+
+
+# -- folders a grant can match ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("bad", ["..", "a/../b", "/abs", "a\\b", "C:/x", "C:\\x", "../x", "C:x"])
+def test_a_folder_no_grant_can_match_is_invalid_params(bad):
+    e = refused(lambda: check_folder(bad, "to_dir"))
+    assert e.code == "INVALID_PARAMS" and "to_dir" in e.message and "orders/2026" in e.hint
+
+
+@pytest.mark.parametrize("bad", ["con/x", "orders/nul.d", "a<b", "a/b?", "a./b", "x/ ", "ab:c"])
+def test_a_folder_name_safe_name_would_change_is_invalid_name(bad):
+    e = refused(lambda: check_folder(bad, "to_dir"))
+    assert e.code == "INVALID_NAME" and "folder" in e.message
+    assert "to_name" not in e.hint and "to_dir='orders/2026'" in e.hint
+
+
+@pytest.mark.parametrize("good", ["", "orders", "orders/2026-12-07", "a b/c-d.e"])
+def test_a_plain_folder_passes(good):
+    check_folder(good, "to_dir")
+
+
+# -- the files of a call's report ---------------------------------------------------------------
+
+
+def write(rel: str, *, scope="raw", action="written", staged: str | None = None):
+    """A storage.write_file effect as main applied it: its params and its report."""
+    params = {"scope": scope, "path": rel, "staged": staged}
+    report = {
+        "path": f"/files/{scope}/{rel}",
+        "scope": scope,
+        "rel_path": rel,
+        "size": 5,
+        "sha256": "ab" * 32,
+        "action": action,
+        "dry_run": False,
+    }
+    return params, report
+
+
+def test_download_report_is_one_row_per_file_in_order():
+    rows = download_report(
+        [
+            write("orders/2026-12-07/a.csv", staged=str(Path("/temp/scopes/t1/a.csv"))),
+            write("b.csv", action="overwritten"),
+            write("c.csv", action="skipped"),
+        ]
+    )
+    assert rows == [
+        {
+            "source": "a.csv",
+            "to_scope": "raw",
+            "to_dir": "orders/2026-12-07",
+            "to_name": "a.csv",
+            "size": 5,
+            "sha256": "ab" * 32,
+            "action": "written",
+        },
+        {
+            "source": None,
+            "to_scope": "raw",
+            "to_dir": "",
+            "to_name": "b.csv",
+            "size": 5,
+            "sha256": "ab" * 32,
+            "action": "overwritten",
+        },
+        {**rows[1], "to_name": "c.csv", "action": "skipped"},
+    ]
+    assert download_report([]) == []
+
+
+def test_a_malformed_write_report_is_a_hinted_error():
+    params, report = write("a.csv")
+    del report["sha256"], report["action"]
+    e = refused(lambda: download_report([(params, report)]))
+    assert (e.code, e.category) == ("BAD_EFFECT_REPORT", ErrorCategory.INTERNAL)
+    assert "sha256" in e.message and "action" in e.message
+
+
+# -- DIR/NAME ------------------------------------------------------------------------------------
+
+
+def test_dir_name_splits_at_the_last_slash():
+    assert split_dir_name("2026/12/orders.csv") == ("2026/12", "orders.csv")
+    assert split_dir_name("orders.csv") == ("", "orders.csv")

@@ -10,7 +10,11 @@ hook, which may name:
 - `ask(operation, **params)`: a main-side S0 read, run now and answered from the ticket;
 - `child(operation, **params)`: a runtime operation the job may run, planned too;
 - `defer(operation, **params)`: a main-side write main runs once the job is done;
-- `use_runtime(name)`: the runtime the call must run in.
+- `use_runtime(name)`: the runtime the call must run in;
+- the file helpers (`toft.dispatch.files`): `resolve_source(params)`, a `FileSource`'s file
+  through storage; `stage(path)`, an outside file copied into the call's temp scope;
+  `download_targets(params, classification=...)`, a `FileTarget`'s folder grant; and
+  `fetch_targets(params)`, `fetch_all(to=)`'s `dataset.write` child.
 
 Each question runs through the Dispatcher now, as the plugin's own module, so owner checks
 see the plugin, not main, and run history records it. `Plan.ticket(...)` turns the result
@@ -32,6 +36,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import os
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -41,12 +46,14 @@ from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
 from toft.contracts import Answer, Call, DeferredGrant, Ticket
+from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.names import WINDOWS_NAME_RULE, name_problem
 from toft.core.params import Params, parse
-from toft.core.scoped_paths import relative_parts
+from toft.core.scoped_paths import OutsidePath, relative_parts, scope_path
 from toft.core.tenant import tenant_required
+from toft.dispatch import files
 from toft.dispatch.connectors import platform_owners
 from toft.dispatch.handler import Handler, HandlerContext
 from toft.dispatch.wire import fields_to_json, to_json
@@ -441,6 +448,119 @@ class Planner:
         self._state.runtime = name
         self._state.made_for = made_for
 
+    # -- files (toft.dispatch.files) -----------------------------------------------------
+
+    def resolve_source(self, params: files.FileSource) -> Mapping[str, Any] | None:
+        """Check a `FileSource` (`check()`) and resolve its file through storage now, as a
+        scoped path: `ask storage.path(scope, dir/name)`, or `storage.path(scope, dir)` for a
+        pattern, so the scope's rules (and OTHER_TENANT_PATH) refuse it before any runtime
+        starts. Returns storage's answer, which the job reads too; None for an `outside` file,
+        which `stage` copies in."""
+        params.check()
+        if params.outside is not None:
+            return None
+        assert params.scope is not None and params.name is not None  # check() saw to it
+        relative = params.dir if params.is_pattern() else f"{params.dir}/{params.name}"
+        return self.ask("storage.path", scope=params.scope, relative=relative)
+
+    def stage(self, path: OutsidePath) -> str:
+        """Copy the outside file `path` into the call's temp scope now (`storage.copy_in`, as
+        the executor's module, which made the scope), so the job reads it there. Returns its
+        path in the temp scope. The Dispatcher checked `path` when it bound it (TOFT_HOME,
+        another tenant, links, hard links), and copy_in checks it again. OUTSIDE_NOT_A_FILE
+        for a folder and FILE_NOT_FOUND for no file, even in a dry run or explain, which copy
+        nothing; STAGE_WITHOUT_TEMP for a call with no temp scope and NO_EXECUTOR with no
+        executor."""
+        if path.is_dir():
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "OUTSIDE_NOT_A_FILE",
+                "`outside` is a folder",
+                "Copy the folder in first (toft storage copy-in SCOPE FOLDER), then read its "
+                "files with a pattern (name='*.csv').",
+            )
+        if not path.is_file():
+            raise _outside_not_found(path.given)
+        if self.dry_run:
+            return path.name
+        if not self.temp_scope:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "STAGE_WITHOUT_TEMP",
+                "cannot stage the outside file: this call has no temp scope",
+                "A file outside toft is read in a runtime call's temp scope: plan the call "
+                "with dispatcher.planner_for(..., temp_scope=...), or copy the file into a "
+                "scope first (toft storage copy-in SCOPE FILE) and read it by scope and name.",
+            )
+        holder = self._context.dispatcher.executor_module()
+        if holder is None:
+            raise HandlerError(
+                ErrorCategory.UNSUPPORTED,
+                "NO_EXECUTOR",
+                "no module provides an executor, so there is no temp scope to stage into",
+                "Install the runtimes module (uv sync --extra main), or use "
+                "toft.testing.inline_session in tests.",
+            )
+        # the absolute path, so a file named like SCOPE:PATH (raw:a.csv) is never read in a
+        # scope: copy_in takes that form, and `outside` never does
+        source = os.path.abspath(os.path.expanduser(path.given))
+        scope = files.temp_scope_name(self.temp_scope)
+        done = self._contexts(holder).dispatch("storage.copy_in", scope=scope, source=source)
+        return str(done.report["path"])
+
+    def download_targets(self, params: files.FileTarget, *, classification: Classification) -> str:
+        """Check `to_scope` exists (`ask storage.show`: SCOPE_NOT_FOUND, hinted with `toft
+        storage create`) and grant the job one `storage.write_file` per file anywhere under
+        `to_dir`, filled with the plan's run id and time: a folder grant with the source's
+        `classification`, so storage's own gate rules on the level in main. Returns the filled
+        folder (`files.planned_dir` gives the job the same). A dry run (`params.dry_run`, or
+        the planner's) grants nothing."""
+        when = {"run_id": self.run_id, "now": self.planned_at}
+        to_dir = files.fill_dir_template(params.to_dir, **when)
+        if params.to_name is not None:  # its placeholders only: the source is named at run time
+            files.fill_name_template(params.to_name, source_name="x.y", **when)
+        files.check_folder(to_dir, "to_dir")
+        try:
+            self.ask("storage.show", scope=params.to_scope)
+        except HandlerError as exc:
+            if exc.code != "SCOPE_NOT_FOUND":
+                raise
+            more = f"To make it: toft storage create {params.to_scope}"
+            raise HandlerError(
+                exc.category, exc.code, exc.message, f"{exc.hint or ''} {more}".strip()
+            ) from None
+        if not params.dry_run:  # the planner's own dry run grants nothing either
+            self.defer(
+                FOLDER_WRITE,
+                path_under=to_dir,
+                scope=params.to_scope,
+                path=to_dir,
+                if_exists=params.if_exists,
+                classification=classification,
+                allow_classification=getattr(params, "allow_classification", None),
+            )
+        return to_dir
+
+    def fetch_targets(
+        self, params: files.LakeTarget, *, classification: Classification | None = None
+    ) -> None:
+        """Plan `fetch_all(to=...)`'s write: a `dataset.write` child the job runs, carrying
+        `to`, `mode`, `keys`, `allow_classification` and the rows' level (`classification`,
+        None when the source names none), whose own plan checks the table. Nothing without
+        `to`; NEEDS_DATASET when no `dataset.write` is registered."""
+        if params.to is None:
+            return
+        if not any(o.name == files.LAKE_WRITE for o in self._context.dispatcher.operations()):
+            raise HandlerError(
+                ErrorCategory.UNSUPPORTED,
+                "NEEDS_DATASET",
+                "`to` writes the rows to a lake table, which needs the dataset plugin",
+                "Main gets the dataset plugin with its `main` extra (uv sync --extra main); or "
+                f"call {self.module}.fetch_all without `to` (and `mode`, `keys`) to get the "
+                "table.",
+            )
+        self.child(files.LAKE_WRITE, **files.lake_write_params(params, classification))
+
     # -- checks -------------------------------------------------------------------------
 
     def _allocate(
@@ -480,6 +600,16 @@ class Planner:
         if cls.runs_in != verb.runs_in:
             raise _runs_elsewhere(verb, operation)
         return cls, parse(cls.params_cls, raw, caller=self._context.module)
+
+
+def _outside_not_found(given: str) -> HandlerError:
+    """FILE_NOT_FOUND for an outside file. One written like SCOPE:PATH is a scope's file,
+    which `outside` never reads: the hint says how to read it."""
+    if scope_path(given) is not None:
+        hint = "A file in a scope is read by scope and name: toft files fetch-all SCOPE DIR/NAME."
+    else:
+        hint = "Give the path of a file outside toft, e.g. C:/data/a.csv or /data/a.csv."
+    return HandlerError(ErrorCategory.NOT_FOUND, "FILE_NOT_FOUND", "`outside` names no file", hint)
 
 
 def _runs_elsewhere(verb: _Verb, operation: str) -> HandlerError:

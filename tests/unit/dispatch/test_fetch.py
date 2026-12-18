@@ -104,7 +104,7 @@ def test_fetch_all_past_max_rows_is_partial_truncated_and_names_fetch_many(s, id
     (warning,) = res.warnings
     assert warning.code == "TRUNCATED" and "max_rows=4" in warning.message
     assert "echo.fetch_many" in warning.hint and "max_rows" in warning.hint
-    assert "to=" not in warning.hint  # it cannot write a lake table yet (ticket 21)
+    assert "to=" in warning.hint  # or write every row to a lake table
     assert res.report["closed"] == 1  # the source was cancelled
 
 
@@ -189,13 +189,137 @@ def test_allow_classification_without_to_is_invalid_params(s, verb, stored_runs)
     assert stored_runs(f"echo.{verb}")[0]["status"] == "failed"
 
 
-def test_fetch_all_to_a_lake_table_needs_the_dataset_plugin(s):
+def test_fetch_all_to_a_lake_table_with_no_dataset_write_is_needs_dataset(s):
     res = s.dispatch("echo.fetch_all", n=3, to="lake.orders")
     error = res.errors[0]
-    assert error.code == "NEEDS_DATASET"
-    assert "echo.fetch_many" in error.hint and "without" in error.hint
+    assert (error.code, error.category) == ("NEEDS_DATASET", ErrorCategory.UNSUPPORTED)
+    assert "echo.fetch_all without `to`" in error.hint and "uv sync --extra main" in error.hint
     res = s.dispatch("echo.fetch_all", n=3, to="lake.orders", max_rows=2)
     assert res.errors[0].code == "INVALID_PARAMS" and "max_rows" in res.errors[0].message
+
+
+# -- fetch_all(to=): a dataset.write child -------------------------------------------------------
+
+WRITES: list[dict[str, Any]] = []  # what each dataset.write was given: its params and rows
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class LakeWriteParams(Params):
+    """The dataset plugin's lake write, as fetch_all(to=) plans it."""
+
+    table: str
+    mode: str = "append"
+    keys: tuple[str, ...] = ()
+    allow_classification: Classification | None = None
+    classification: Classification | None = dataclasses.field(
+        default=None, metadata={"internal": True}
+    )
+
+
+class LakeWrite(Handler):
+    """A stand-in for dataset.write: it keeps what it was given."""
+
+    name = "dataset.write"
+    module = "dataset"
+    params_cls = LakeWriteParams
+    safety_tier = "S1"
+    runs_in = "runtime"
+
+    @classmethod
+    def plan(cls, params: LakeWriteParams, planner) -> None:
+        if params.table == "nowhere.orders":
+            raise HandlerError(
+                ErrorCategory.NOT_FOUND, "LAKE_NOT_FOUND", "no lake `nowhere`", "Make it first."
+            )
+
+    def on_handle(self, request: Request) -> Outcome:
+        WRITES.append({**dataclasses.asdict(request.params), "rows": request.value.num_rows})
+        return Outcome(report={"table": request.params.table, "rows": request.value.num_rows})
+
+
+LAKE = ModuleSpec("dataset", ModuleConfig, (LakeWrite,))
+
+
+@pytest.fixture
+def lake() -> Iterator[Session]:
+    WRITES.clear()
+    with inline_session(modules=(toft_echo.MODULE, LAKE)) as session:
+        yield session
+
+
+def test_fetch_all_to_writes_every_row_through_a_planned_dataset_write_child(lake, stored_runs):
+    res = lake.dispatch(
+        "echo.fetch_all",
+        n=7,
+        to="sales.orders",
+        mode="merge",
+        keys=["id"],
+        allow_classification="confidential",
+    )
+    assert res.status is Status.SUCCESS, res.errors
+    assert res.value is None and res.report["written"] == {"table": "sales.orders", "rows": 7}
+    assert WRITES == [
+        {
+            "table": "sales.orders",
+            "mode": "merge",
+            "keys": ("id",),
+            "allow_classification": Classification.CONFIDENTIAL,
+            "classification": None,
+            "rows": 7,
+        }
+    ]
+    (child,) = stored_runs("dataset.write")
+    assert child["parent_run_id"] == res.run_id  # a child of the call, in its runtime
+
+
+def test_fetch_all_to_a_table_the_write_refuses_is_refused_while_planning(lake):
+    res = lake.dispatch("echo.fetch_all", n=3, to="nowhere.orders")
+    assert res.errors[0].code == "LAKE_NOT_FOUND" and WRITES == []
+
+
+def test_fetch_all_without_to_still_returns_its_rows(lake):
+    res = lake.dispatch("echo.fetch_all", n=3)
+    assert res.value.num_rows == 3 and "written" not in res.report and WRITES == []
+
+
+# -- stage_source: the plan's last step ----------------------------------------------------------
+
+STEPS: list[str] = []  # what each plan did, in order
+
+
+class _Staging(FetchHandler):
+    module = "staging"
+
+    @classmethod
+    def plan(cls, params: Params, planner) -> None:
+        STEPS.append("source")
+        super().plan(params, planner)
+
+    @classmethod
+    def stage_source(cls, params: Params, planner) -> None:
+        STEPS.append("stage")
+
+    def batches(self, params: Params, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+        yield pa.RecordBatch.from_pydict({"x": [1]})
+
+
+STAGING = ModuleSpec("staging", FetchConfig, _Staging.verbs())
+
+
+@pytest.mark.parametrize("verb", ["fetch_one", "fetch_many", "fetch_all"])
+def test_stage_source_runs_last_after_the_sources_plan(verb):
+    STEPS.clear()
+    with inline_session(modules=(STAGING,)) as s:
+        res = s.dispatch(f"staging.{verb}")  # the session closes a cursor it left open
+        assert res.status is Status.SUCCESS, res.errors
+    assert STEPS == ["source", "stage"]
+
+
+def test_a_write_refused_while_planning_stages_nothing():
+    STEPS.clear()
+    with inline_session(modules=(STAGING, LAKE)) as s:
+        res = s.dispatch("staging.fetch_all", to="nowhere.orders")
+    assert res.errors[0].code == "LAKE_NOT_FOUND" and STEPS == ["source"]
 
 
 @pytest.mark.parametrize("size", [0, -1])

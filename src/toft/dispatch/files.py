@@ -1,0 +1,814 @@
+"""How every operation names the files it reads and writes.
+
+`FileSource` says where a file is read from (a scope, a folder in it and a name or pattern, or
+a path outside toft) and how it is parsed; `FileTarget` says where files are written (a scope,
+a folder and a name, and what `if_exists` does). A module mixes them into its own params. The
+format option blocks are frozen configs passed per call (`csv={...}`). Names from outside are
+made safe with `safe_name`, and `to_dir` / `to_name` may use `{date}`-style placeholders
+(`fill_dir_template`, `fill_name_template`).
+
+The planner's file helpers (`Planner.resolve_source`, `download_targets`, `stage` and
+`fetch_targets`) are written here and reached through the Planner. `download_report` builds
+the `files` rows main adds to a call's report when it applies `storage.write_file` effects
+(`apply_result`). Paths inside a scope are text with `/` between names, on every system:
+storage resolves each one to a `ScopedPath`.
+
+In the runtime, `planned_dir`, `planned_name` and `planned_path` fill `to_dir` and `to_name`
+exactly as main planned them: with the plan's run id and time (`Request.planned`), never the
+runtime's clock.
+"""
+
+from __future__ import annotations
+
+import codecs
+import re
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import PurePath, PurePosixPath
+from typing import TYPE_CHECKING, Any, Literal, Protocol, get_args
+
+from toft.core.classification import Classification
+from toft.core.config import Config
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.names import MAX_NAME_BYTES, RESERVED_TEXT, WINDOWS_NAME_RULE, name_problem
+from toft.core.params import Params
+from toft.core.scoped_paths import OutsidePath, relative_parts
+
+if TYPE_CHECKING:
+    from toft.dispatch.handler import Planned, Request
+
+FileFormat = Literal["csv", "json", "jsonl", "parquet", "xlsx", "xml"]
+# what a write does with a file that is there: storage.write_file's rule, which every
+# FileTarget write carries to it
+IfExists = Literal["fail", "overwrite", "skip"]
+IF_EXISTS_FIELD = {
+    "help": "What to do with a file that is there: fail (the default), overwrite or skip.",
+    "was": {"--overwrite": "--if-exists overwrite"},
+}
+
+_EXTENSIONS: dict[str, FileFormat] = {
+    ".csv": "csv",
+    ".json": "json",
+    ".jsonl": "jsonl",
+    ".ndjson": "jsonl",
+    ".parquet": "parquet",
+    ".xlsx": "xlsx",
+    ".xlsm": "xlsx",  # a workbook with macros: read as data, its macros never run
+    ".xml": "xml",
+}
+_BLOCK_FORMATS: dict[str, tuple[str, ...]] = {  # option block -> the formats it applies to
+    "csv": ("csv",),
+    "excel": ("xlsx",),
+    "json": ("json", "jsonl"),
+    "xml": ("xml",),
+}
+_BLOCK_OF = {f: block for block, formats in _BLOCK_FORMATS.items() for f in formats}
+_DIR_PLACEHOLDERS = ("date", "time", "run_id")
+_PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
+_WILDCARDS = frozenset("*?[")
+# what Windows forbids in a name, but the separators: a name from outside keeps its last
+# segment first (control characters and a lone surrogate too: no file system's text)
+_BAD_CHARS = re.compile(r'[<>:"|?*\x00-\x1f\x7f\ud800-\udfff]')
+FOLDER_EXAMPLE = "orders/2026"
+
+
+def _invalid(message: str, hint: str, code: str = "INVALID_PARAMS") -> HandlerError:
+    return HandlerError(ErrorCategory.INVALID_INPUT, code, message, hint)
+
+
+# -- Arrow type names (XmlOptions.types) ------------------------------------------------------
+
+# the type names a hint suggests: the common ones, in the form `arrow_type` reads
+TYPE_NAMES = (
+    "string",
+    "int64",
+    "int32",
+    "double",
+    "float",
+    "bool",
+    "date32",
+    "time64[us]",
+    "timestamp[us]",
+    "timestamp[us, tz=UTC]",
+    "decimal128(38, 2)",
+    "binary",
+)
+_DECIMAL = re.compile(r"^decimal128\((\d+),\s*(\d+)\)$")
+_TIMESTAMP = re.compile(r"^timestamp\[(s|ms|us|ns)(?:,\s*tz=([\w/+:-]+))?\]$")
+_OFFSET = re.compile(r"^[+-]\d{2}:\d{2}$")
+
+
+def arrow_type(text: str) -> Any:
+    """The `pyarrow.DataType` a type name stands for: an alias (`string`, `int64`, `double`,
+    `bool`, `date32`, `time64[us]`), `decimal128(p, s)`, or `timestamp[unit]` with an optional
+    `, tz=ZONE` (`UTC`, `+02:00` or an IANA name). INVALID_PARAMS, with a close name, for any
+    other text. pyarrow is imported here, when a type is read: main's CLI starts without it."""
+    import pyarrow as pa
+
+    name = text.strip()
+    if match := _DECIMAL.match(name):
+        precision, scale = int(match[1]), int(match[2])
+        if 1 <= precision <= 38 and scale <= precision:
+            return pa.decimal128(precision, scale)
+        raise _bad_type(text, "decimal128(38, 2)", "precision is 1 to 38, and scale at most it")
+    if match := _TIMESTAMP.match(name):
+        zone = match[2]
+        if zone is not None and not _known_zone(zone):
+            raise _bad_type(text, "timestamp[us, tz=UTC]", f"{zone!r} is not a time zone")
+        return pa.timestamp(match[1], tz=zone)
+    try:
+        return pa.type_for_alias(name)
+    except (ValueError, KeyError):
+        raise _bad_type(text) from None
+
+
+def _known_zone(zone: str) -> bool:
+    import zoneinfo
+
+    if zone == "UTC" or _OFFSET.match(zone):
+        return True
+    try:
+        zoneinfo.ZoneInfo(zone)
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+        return False
+    return True
+
+
+def _bad_type(text: str, near: str | None = None, why: str = "") -> HandlerError:
+    if near is None:
+        found = did_you_mean(text.strip(), TYPE_NAMES)
+        near = found.split("`")[1] if found else "string"
+    return _invalid(
+        f"{text!r} is not an Arrow type" + (f": {why}" if why else ""),
+        f"Did you mean `{near}`? Type names: {', '.join(TYPE_NAMES)}.",
+    )
+
+
+def _check_types(owner: str, types: Mapping[str, str]) -> None:
+    """Every column of a `types` option names a type `arrow_type` reads."""
+    for column, text in types.items():
+        if not column:
+            raise _invalid(
+                f"{owner}.types names an empty column",
+                "Name each column as the file has it, e.g. types={'amount': 'string'}.",
+            )
+        try:
+            arrow_type(text)
+        except HandlerError as exc:
+            raise _invalid(
+                f"{owner}.types, column `{column}`: {exc.message}", exc.hint or ""
+            ) from None
+
+
+# -- the format option blocks -------------------------------------------------------------------
+
+
+def _bad_option(message: str, hint: str) -> HandlerError:
+    return _invalid(message, hint, "INVALID_CONFIG")
+
+
+@dataclass(frozen=True, kw_only=True)
+class CsvOptions(Config):
+    """CSV files: one-character `delimiter` and `quote`, whether the first line is a
+    `header`, the `encoding` (a Python codec name), the lines to skip before the header, and
+    the texts read as null."""
+
+    delimiter: str = ","
+    quote: str = '"'
+    header: bool = True
+    encoding: str = "utf-8"
+    skip_rows: int = 0
+    null_values: tuple[str, ...] = ("",)
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        for name in ("delimiter", "quote"):
+            if len(getattr(self, name)) != 1:
+                raise _bad_option(
+                    f"CsvOptions.{name} must be one character",
+                    f"Set `{name}` to a single character (defaults: delimiter ',' and quote '\"').",
+                )
+        if self.skip_rows < 0:
+            raise _bad_option(
+                "CsvOptions.skip_rows must be 0 or more",
+                "Set `skip_rows` to the number of lines to skip before the header (0 for none).",
+            )
+        try:
+            codecs.lookup(self.encoding)
+        except LookupError:
+            raise _bad_option(
+                "CsvOptions.encoding is not an encoding Python knows",
+                "Use a Python codec name, e.g. utf-8, utf-8-sig (UTF-8 with a BOM), cp1252 or "
+                "latin-1.",
+            ) from None
+
+
+_CELL_RANGE = re.compile(r"^\$?([A-Z]{1,3})\$?(\d+):\$?([A-Z]{1,3})\$?(\d+)$", re.IGNORECASE)
+MAX_COLUMN, MAX_ROW = 16_384, 1_048_576  # XFD, a worksheet's last column; its last row
+
+
+def cell_range(text: str) -> tuple[int, int, int, int] | None:
+    """`B2:F100` as (first column, first row, last column, last row), counted from 1, with
+    either corner first (`$` and any case allowed); None when it names no cells of a sheet."""
+    match = _CELL_RANGE.match(text.strip())
+    if match is None:
+        return None
+    cols = sorted((column_number(match[1]), column_number(match[3])))
+    rows = sorted((int(match[2]), int(match[4])))
+    if rows[0] < 1 or cols[1] > MAX_COLUMN or rows[1] > MAX_ROW:
+        return None
+    return cols[0], rows[0], cols[1], rows[1]
+
+
+def column_number(letters: str) -> int:
+    """A column's letters as its number from 1: A is 1, Z 26, AA 27."""
+    number = 0
+    for letter in letters.upper():
+        number = number * 26 + ord(letter) - ord("A") + 1
+    return number
+
+
+@dataclass(frozen=True, kw_only=True)
+class ExcelOptions(Config):
+    """Excel workbooks. `sheet`: a name, or a position counted from 0 (None: the first);
+    `header_row`: the row of the column names, from 1; `range` (`B2:F100`) reads those cells
+    only, its first row the header (not with `header_row`); `skip_rows`: rows below the
+    header to skip before the data."""
+
+    sheet: str | int | None = None
+    header_row: int = 1
+    range: str | None = None
+    skip_rows: int = 0
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.sheet == "" or (isinstance(self.sheet, int) and self.sheet < 0):
+            raise _bad_option(
+                "ExcelOptions.sheet names no sheet",
+                "Set `sheet` to a sheet's name, or its position counted from 0 (0 is the "
+                "first); leave it out to read the first sheet.",
+            )
+        if self.range is not None and cell_range(self.range) is None:
+            raise _bad_option(
+                "ExcelOptions.range is not a range of cells",
+                "Name the cells by their corners, e.g. range='B2:F100' (columns A to XFD, rows "
+                "1 to 1048576); its first row is the header.",
+            )
+        if self.range is not None and self.header_row != 1:
+            raise _bad_option(
+                "ExcelOptions: both `range` and `header_row` say where the header is",
+                "A range's first row is its header: start the range on the header's row "
+                "(range='A3:F100' for a header in row 3), and drop header_row.",
+            )
+        if self.header_row < 1:
+            raise _bad_option(
+                "ExcelOptions.header_row must be 1 or more",
+                "Rows count from 1: set `header_row` to the row that holds the column names.",
+            )
+        if self.skip_rows < 0:
+            raise _bad_option(
+                "ExcelOptions.skip_rows must be 0 or more",
+                "Set `skip_rows` to the number of rows to skip below the header (0 for none).",
+            )
+
+    def bounds(self) -> tuple[int, int, int, int] | None:
+        """`range` as (first column, first row, last column, last row); None without one."""
+        return None if self.range is None else cell_range(self.range)
+
+
+@dataclass(frozen=True, kw_only=True)
+class JsonOptions(Config):
+    """JSON and JSON Lines. `records`: the dotted path to the list of records inside one
+    JSON document (None: the document is the list); JSON Lines has one record a line."""
+
+    records: str | None = None
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.records is not None and not self.records.strip("."):
+            raise _bad_option(
+                "JsonOptions.records is empty",
+                "Set `records` to the dotted path of the list, e.g. records='data.items', or "
+                "leave it out when the document is the list.",
+            )
+
+
+_XML_NAME = re.compile(r"(?:[^\W\d][\w.-]*:)?([^\W\d][\w.-]*)")  # a prefix is left out
+_XML_PATH_HINT = (
+    "Use a path of element names: orders/order (from the root) or //order (at any depth); "
+    "a record's attributes are read as its @name columns."
+)
+
+
+@dataclass(frozen=True, kw_only=True)
+class XmlOptions(Config):
+    """XML. `records` (required): the element that repeats, one row each, as a path of
+    element names from the root (`orders/order`) or at any depth (`//order`), namespaces
+    left out. `types` sets a column's Arrow type (`arrow_type`); otherwise values are text."""
+
+    records: str
+    types: Mapping[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.steps()
+        _check_types("XmlOptions", self.types)
+
+    def steps(self) -> tuple[tuple[bool, str], ...]:
+        """`records` as steps: (whether any depth may come before the step, its local name).
+        XML_RECORDS_UNSUPPORTED for what is not a path of element names."""
+        any_depth = self.records.strip().startswith("//")
+        body = self.records.strip().removeprefix("//" if any_depth else "/")
+        steps: list[tuple[bool, str]] = []
+        for part in body.split("/"):
+            if part == "" and not any_depth:  # `a//b`: any depth before b
+                any_depth = True
+                continue
+            match = _XML_NAME.fullmatch(part.strip())
+            if match is None:
+                raise _records_unsupported(self.records, part)
+            steps.append((any_depth, match[1]))
+            any_depth = False
+        if any_depth or not steps:
+            raise _records_unsupported(self.records, "")
+        return tuple(steps)
+
+
+def _records_unsupported(records: str, part: str) -> HandlerError:
+    reasons = (
+        ("[", "a predicate ([...]) is not read"),
+        ("@", "an attribute is not a record"),
+        ("*", "a wildcard is not read"),
+        ("::", "an axis is not read"),
+        ("(", "a function is not read"),
+    )
+    if part == "":
+        why = "it ends with / (or has /// in it)"
+    elif part.strip() in (".", ".."):
+        why = f"`{part.strip()}`: a relative step is not read"
+    else:
+        found = next((why for mark, why in reasons if mark in part), "not an element name")
+        why = f"`{part.strip()}`: {found}"
+    return HandlerError(
+        ErrorCategory.UNSUPPORTED,
+        "XML_RECORDS_UNSUPPORTED",
+        f"XmlOptions.records {records!r}: {why}",
+        _XML_PATH_HINT,
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class ParquetOptions(Config):
+    """Parquet, when a file is written: its compression codec."""
+
+    compression: str = "zstd"
+
+
+_BLOCK_CLASSES: dict[str, type[Config]] = {
+    "csv": CsvOptions,
+    "excel": ExcelOptions,
+    "json": JsonOptions,
+    "xml": XmlOptions,
+}
+
+
+# -- FileSource and FileTarget --------------------------------------------------------------------
+
+
+def format_of(name: str) -> FileFormat | None:
+    """The format a file name's extension says (`a.CSV`, `orders_*.ndjson`), or None."""
+    return _EXTENSIONS.get(PurePosixPath(name.replace("\\", "/")).suffix.lower())
+
+
+def _block_field(what: str) -> Any:
+    return field(
+        default_factory=dict,
+        metadata={"help": f"{what} options, as JSON (default: none)."},
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class FileSource(Params):
+    """Where a file is read from and how it is parsed: a scope, a folder in it and a name (or
+    a pattern such as `orders_*.csv`), or a path outside toft. `check()` refuses a source
+    that names no file, names two, or carries options for another format."""
+
+    scope: str | None = field(
+        default=None,
+        metadata={
+            "help": "The storage scope (or give --outside).",
+            "positional": True,
+            "complete": "scope",
+        },
+    )
+    dir: str = field(default="", metadata={"help": "The folder inside the scope."})
+    name: str | None = field(
+        default=None,
+        metadata={
+            "help": "The file name, a pattern (orders_*.csv), or DIR/NAME.",
+            "positional": True,
+        },
+    )
+    outside: OutsidePath | None = field(
+        default=None,
+        metadata={
+            "help": "A file outside toft, instead of a scope and a name: it is copied into "
+            "the call's temp scope first."
+        },
+    )
+    format: FileFormat | None = field(
+        default=None, metadata={"help": "The format (default: from the extension)."}
+    )
+    columns: tuple[str, ...] | None = field(
+        default=None, metadata={"help": "The columns to read (default: all)."}
+    )
+    csv: CsvOptions | dict[str, Any] = _block_field("CSV")
+    excel: ExcelOptions | dict[str, Any] = _block_field("Excel")
+    json: JsonOptions | dict[str, Any] = _block_field("JSON (on the CLI: --json-opts)")
+    xml: XmlOptions | dict[str, Any] = _block_field("XML")
+    add_file_column: str | None = field(
+        default=None, metadata={"help": "A column that records the file each row came from."}
+    )
+
+    def is_pattern(self) -> bool:
+        """Whether `name` is a pattern (`*`, `?` or `[`): a folder's files whose names match."""
+        return self.name is not None and not _WILDCARDS.isdisjoint(self.name)
+
+    def source_format(self) -> FileFormat:
+        """The format: `format`, or else the file name's extension (FORMAT_REQUIRED without
+        one)."""
+        found = self._format()
+        if found is None:
+            raise _invalid(
+                "cannot tell the file's format from its name",
+                f"Pass format= one of: {', '.join(get_args(FileFormat))} (e.g. format='csv').",
+                "FORMAT_REQUIRED",
+            )
+        return found
+
+    def options(self, fmt: str | None = None) -> Config | None:
+        """The option block of format `fmt` (default: this file's format), its defaults if
+        none was given; None for a format without options. A pattern's format can come from
+        the files it matches, so a reader passes it."""
+        block = _BLOCK_OF.get(fmt or self.source_format())
+        return None if block is None else self._block(block)
+
+    def check(self) -> None:
+        """INVALID_PARAMS for a source that names no file (`scope` and `name`, or `outside`),
+        names two, or holds a folder in `name`; and for an option block another format
+        takes. A block's own mistakes are its own refusals (INVALID_CONFIG)."""
+        given = self.outside.given if self.outside is not None else None
+        for what, value in (("outside", given), ("scope", self.scope), ("name", self.name)):
+            if value == "":
+                raise _invalid(f"`{what}` is empty", f"Give `{what}` a value, or leave it out.")
+        if self.outside is not None and (
+            self.scope is not None or self.name is not None or self.dir
+        ):
+            raise _invalid(
+                "`outside` and `scope`/`dir`/`name` both name the file",
+                "Give either scope and name (a file in storage) or outside (a path outside "
+                "toft), not both.",
+            )
+        if self.outside is None and (self.scope is None or self.name is None):
+            raise _invalid(
+                "no file is named",
+                "Give scope and name (a file in storage), or outside (a path outside toft).",
+            )
+        if self.name is not None and ("/" in self.name or "\\" in self.name):
+            raise _invalid(
+                "`name` holds a folder",
+                "Put the folder in dir= and keep name= a file name or a pattern (on the CLI, "
+                "one DIR/NAME argument is split for you).",
+            )
+        self._check_blocks()
+
+    def _check_blocks(self) -> None:
+        given = [b for b in _BLOCK_CLASSES if self._block_given(b)]
+        for block in given:
+            self._block(block)  # reports unknown keys and bad values
+        if not given:
+            return
+        found = self._format()
+        if found is None:
+            raise _invalid(
+                f"`{given[0]}` options are given, and the file's format is unknown",
+                "Pass format= so the options can be matched to it.",
+            )
+        for block in given:
+            if found not in _BLOCK_FORMATS[block]:
+                own = _options_of(found)
+                raise _invalid(
+                    f"`{block}` options do not apply to a {found} file",
+                    f"Remove `{block}`"
+                    + (f", or pass {own}." if own else f": {found} has no options."),
+                )
+        if found == "jsonl" and getattr(self._block("json"), "records", None) is not None:
+            raise _invalid(
+                "`records` names a list inside one JSON document, and JSON Lines has none",
+                "JSON Lines has one record a line: drop records (or pass format='json' for one "
+                "document).",
+            )
+
+    def _format(self) -> FileFormat | None:
+        if self.format is not None:
+            return self.format
+        named = self.name if self.name is not None else self.outside
+        text = named.given if isinstance(named, OutsidePath) else named
+        return format_of(text) if text else None
+
+    def _block_given(self, block: str) -> bool:
+        """Whether `block` asks for anything: a block of defaults asks for nothing (a ticket
+        carries a default block as its fields)."""
+        value = getattr(self, block)
+        if isinstance(value, Mapping) and not value:
+            return False
+        return not _is_default(self._block(block))
+
+    def _block(self, block: str) -> Config:
+        value = getattr(self, block)
+        cls = _BLOCK_CLASSES[block]
+        return value if isinstance(value, cls) else cls.from_dict(value)
+
+
+def _is_default(value: Config) -> bool:
+    try:
+        return value == type(value)()
+    except TypeError:  # a required field (XmlOptions.records): never the default
+        return False
+
+
+def _options_of(found: str) -> str:
+    return next((f"{b}={{...}}" for b, formats in _BLOCK_FORMATS.items() if found in formats), "")
+
+
+@dataclass(frozen=True, kw_only=True)
+class FileTarget(Params):
+    """Where files are written: a scope, a folder in it (`to_dir`, made if missing) and a
+    name (`to_name`, default the source's own). Both may be templates: `{date}`, `{time}` and
+    `{run_id}`, and in `to_name` the source's `{name}`, `{stem}` and `{ext}`."""
+
+    to_scope: str = field(
+        metadata={"help": "The storage scope to write into.", "complete": "scope"}
+    )
+    to_dir: str = field(
+        default="",
+        metadata={
+            "help": "The folder inside the scope, made if missing; may use {date}, {time} and "
+            "{run_id} (e.g. orders/{date})."
+        },
+    )
+    to_name: str | None = field(
+        default=None,
+        metadata={
+            "help": "The file name (default: the source's own); may also use the source's "
+            "{name}, {stem} and {ext} (e.g. {stem}_{date}{ext})."
+        },
+    )
+    if_exists: IfExists = field(default="fail", metadata=IF_EXISTS_FIELD)
+    dry_run: bool = field(
+        default=False, metadata={"help": "List what would be written; write nothing."}
+    )
+
+
+# -- names and templates ----------------------------------------------------------------------
+
+
+def safe_name(raw: str) -> str:
+    """A file name safe to make anywhere, from a name that came from outside (a remote file's,
+    an attachment's): its last segment, with the characters Windows forbids replaced by `_`
+    and a trailing dot or space dropped (Windows drops them). INVALID_NAME for a name that is
+    empty, a Windows device name or longer than 255 bytes."""
+    name = _BAD_CHARS.sub("_", re.split(r"[\\/]", raw)[-1]).rstrip(" .")
+    why = name_problem(name)
+    if why is None:
+        return name
+    if not name:
+        message, hint = "the file name is empty", "Give a plain file name, e.g. orders.csv."
+    elif len(name.encode("utf-8")) > MAX_NAME_BYTES:
+        size = len(name.encode("utf-8"))
+        message = f"the file name is {size} bytes long; the limit is {MAX_NAME_BYTES} bytes"
+        hint = "Give a shorter name (to_name=...)."
+    else:
+        message = f"the file name {why}"
+        hint = f"Give another name: {RESERVED_TEXT} are refused in any case and with any extension."
+    raise _invalid(message, hint, "INVALID_NAME")
+
+
+def _fill(template: str, values: Mapping[str, str], what: str) -> str:
+    def one(match: re.Match[str]) -> str:
+        key = match.group(1)
+        if key not in values:
+            valid = ", ".join("{" + k + "}" for k in values)
+            raise _invalid(
+                f"{what} uses {{{key}}}, which is not a placeholder here",
+                f"Placeholders in {what}: {valid}.",
+            )
+        return values[key]
+
+    return _PLACEHOLDER.sub(one, template)
+
+
+def _when(now: datetime, run_id: str) -> dict[str, str]:
+    return {"date": now.strftime("%Y-%m-%d"), "time": now.strftime("%H%M%S"), "run_id": run_id}
+
+
+def fill_dir_template(to_dir: str, *, run_id: str, now: datetime) -> str:
+    """`to_dir` with `{date}` (YYYY-MM-DD), `{time}` (HHMMSS) and `{run_id}` filled in."""
+    return _fill(to_dir, _when(now, run_id), "to_dir")
+
+
+def fill_name_template(to_name: str, *, source_name: str | None, run_id: str, now: datetime) -> str:
+    """`to_name` with the folder's placeholders and the source file's `{name}`, `{stem}` and
+    `{ext}` (with its dot) filled in; a file with no source name (rows from a database) has
+    only the folder's. The result still goes through `safe_name`."""
+    values = _when(now, run_id)
+    if source_name is not None:
+        source = PurePosixPath(source_name.replace("\\", "/"))
+        values |= {"name": source.name, "stem": source.stem, "ext": source.suffix}
+    return _fill(to_name, values, "to_name")
+
+
+def planned_dir(params: FileTarget, request: Request) -> str:
+    """The folder `Planner.download_targets` granted this call: `to_dir` filled with the
+    plan's run id and time, exactly as main filled it. Write every file under it."""
+    planned = _planned(request)
+    return fill_dir_template(params.to_dir, run_id=planned.run_id, now=planned.at)
+
+
+def planned_name(params: FileTarget, request: Request, source_name: str) -> str:
+    """The name to write the file `source_name` as: `to_name` filled as `planned_dir` fills
+    the folder (default: the source's own name), made safe with `safe_name`."""
+    planned = _planned(request)
+    if params.to_name is None:
+        return safe_name(source_name)
+    filled = fill_name_template(
+        params.to_name, source_name=source_name, run_id=planned.run_id, now=planned.at
+    )
+    return safe_name(filled)
+
+
+def planned_path(params: FileTarget, request: Request, source_name: str) -> str:
+    """The `storage.write_file` path of the file `source_name`: `planned_dir` and
+    `planned_name` joined with `/`, just the name when the folder is empty (the scope itself;
+    a leading `/` would leave the scope). Stage the file under `planned_name` too: a name from
+    outside is untrusted."""
+    folder = planned_dir(params, request)
+    name = planned_name(params, request, source_name)
+    return f"{folder}/{name}" if folder else name
+
+
+def _planned(request: Request) -> Planned:
+    if request.planned is None:
+        raise HandlerError(
+            ErrorCategory.INTERNAL,
+            "NOT_PLANNED",
+            f"{request.operation} was not planned by main, so its target cannot be filled as "
+            "planned",
+            "Run the call through the Dispatcher: main plans it, and the ticket carries the "
+            "plan's run id and time (in tests, use toft.testing.inline_session).",
+        )
+    return request.planned
+
+
+def check_folder(folder: str, what: str) -> None:
+    """Refuse, while planning, a folder (`to_dir`, filled) that no grant could match:
+    INVALID_PARAMS for one that is not a relative folder with `/` between names (`..`, a
+    backslash, a drive, a leading `/`), and INVALID_NAME for a folder name `safe_name` would
+    change or refuse: folder names are never rewritten silently. `what` names the param;
+    neither error repeats the folder."""
+    example = f"e.g. {what}={FOLDER_EXAMPLE!r}"
+    try:
+        if "\\" in folder:
+            raise _invalid("a backslash", "")
+        relative_parts(folder)
+    except HandlerError as exc:
+        if exc.code != "INVALID_NAME":
+            raise _invalid(
+                f"{what} is not a folder inside a scope",
+                "Use a relative folder with `/` between names: no `..`, no backslash, no "
+                f"drive or leading `/`, {example}.",
+            ) from None
+    names = [n for n in folder.split("/") if n not in ("", ".")]
+    for place, name in enumerate(names, start=1):
+        why = name_problem(name)
+        if why is not None:
+            raise _invalid(
+                f"folder name {place} in {what} {why}",
+                f"Rename the folder: {WINDOWS_NAME_RULE}; {example}.",
+                "INVALID_NAME",
+            )
+
+
+def split_dir_name(text: str) -> tuple[str, str]:
+    """`DIR/NAME` split at the last `/`; a bare name has no folder."""
+    folder, _, leaf = text.rpartition("/")
+    return folder, leaf
+
+
+# -- the planner's helpers -------------------------------------------------------------------
+
+
+class LakeTarget(Protocol):
+    """What `Planner.fetch_targets` reads: fetch_all's `to`, `mode`, `keys` and
+    `allow_classification`."""
+
+    @property
+    def to(self) -> str | None: ...
+
+    @property
+    def mode(self) -> str: ...
+
+    @property
+    def keys(self) -> tuple[str, ...]: ...
+
+    @property
+    def allow_classification(self) -> Classification | None: ...
+
+
+LAKE_WRITE = "dataset.write"  # what fetch_all(to=) plans: the dataset plugin's lake write
+
+
+def lake_write_params(params: LakeTarget, classification: Classification | None) -> dict[str, Any]:
+    """The params of fetch_all's `dataset.write` child: what `Planner.fetch_targets` plans and
+    the job runs, the same on both sides, so the planned child is the one granted."""
+    return {
+        "table": params.to,
+        "mode": params.mode,
+        "keys": params.keys,
+        "allow_classification": params.allow_classification,
+        "classification": classification,
+    }
+
+
+def temp_scope_name(temp: str) -> str:
+    """The name of the temp scope whose folder is `temp` (a plan's `temp_scope`): storage
+    names a temp scope by its folder."""
+    return PurePath(temp).name
+
+
+# -- the files of a call's report ----------------------------------------------------------------
+
+
+def download_report(
+    writes: Iterable[tuple[Mapping[str, Any], Mapping[str, Any]]],
+) -> list[dict[str, Any]]:
+    """One row per file a call wrote through storage, in order: `source` (the staged file's
+    name, None for bytes), `to_scope`, `to_dir`, `to_name`, `size`, `sha256` and `action`
+    (written, overwritten or skipped). Built from each `storage.write_file` effect main
+    applied: its params and its report. `apply_result` adds them to the call's report as
+    `files`. BAD_EFFECT_REPORT for a report that lacks what a row needs."""
+    rows = []
+    for params, report in writes:
+        missing = [k for k in ("scope", "rel_path", "size", "sha256", "action") if k not in report]
+        if missing:
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "BAD_EFFECT_REPORT",
+                f"a storage.write_file effect report lacks {', '.join(missing)}",
+                "This is a toft bug: storage.write_file's report carries scope, rel_path, "
+                "size, sha256 and action. Report it with the run id.",
+            )
+        folder, _, name = str(report["rel_path"]).rpartition("/")
+        staged = params.get("staged")
+        rows.append(
+            {
+                "source": None if staged is None else PurePath(staged).name,
+                "to_scope": report["scope"],
+                "to_dir": folder,
+                "to_name": name,
+                "size": report["size"],
+                "sha256": report["sha256"],
+                "action": report["action"],
+            }
+        )
+    return rows
+
+
+__all__ = [
+    "CsvOptions",
+    "ExcelOptions",
+    "FileFormat",
+    "FileSource",
+    "FileTarget",
+    "IF_EXISTS_FIELD",
+    "IfExists",
+    "JsonOptions",
+    "LAKE_WRITE",
+    "LakeTarget",
+    "ParquetOptions",
+    "XmlOptions",
+    "arrow_type",
+    "check_folder",
+    "download_report",
+    "fill_dir_template",
+    "fill_name_template",
+    "format_of",
+    "lake_write_params",
+    "planned_dir",
+    "planned_name",
+    "planned_path",
+    "safe_name",
+    "split_dir_name",
+    "temp_scope_name",
+]
