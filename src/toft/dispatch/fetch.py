@@ -323,7 +323,7 @@ class FetchOne(_Verb):
 class FetchMany(_Verb):
     op = "fetch_many"
     opens_cursor = True
-    head = "Open a cursor and fetch its first `size` rows; the cursor gives the rest."
+    head = "Open a cursor and fetch its first `size` rows; use it from one thread for the rest."
 
     @classmethod
     def own_fields(cls) -> list[tuple[str, Any, Any]]:

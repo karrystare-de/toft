@@ -7,8 +7,9 @@ facades here (`toft.init()`, then `toft.<group>.<operation>(...)`); see
 
 | File | What it gives |
 |---|---|
-| `__init__.py` | `Facade`, `facade_method`, `method_name`, `command_groups` and `wrap`, and the names it takes from the other two files. |
+| `__init__.py` | `Facade`, `facade_method`, `method_name`, `command_groups`, `wrap` and `returned`, and the names it takes from the other files. |
 | `rows.py` | `Item` and `Rows`, the results, with a plain table, an HTML table, Arrow and pandas; `is_table`, `text_table`, `cell` and `visible`. |
+| `cursor.py` | `Cursor`, what `<module>.fetch_many` returns, and `CursorSteps`, what its steps go through. |
 | `errors.py` | `OperationError`, raised by a failed call, and `raise_or_warn`. |
 
 The CLI shares some of this, so a result reads the same in a terminal and in a notebook:
@@ -28,9 +29,9 @@ alone (`toft tenant list`). A method:
 - has the operation's one-line help and each field's help as its docstring;
 - is named after the operation, with a trailing underscore when that is a Python keyword
   (`vault.import` is `s.vault.import_()`; the CLI keeps `toft vault import`);
-- runs the call through the session: it returns `Item` or `Rows`, raises `OperationError`
-  when the call failed, and turns each of the call's warnings into a Python warning with its
-  hint.
+- runs the call through the session: it returns `Item` or `Rows` (a fetch: the table
+  itself, or a `Cursor`; see below), raises `OperationError` when the call failed, and
+  turns each of the call's warnings into a Python warning with its hint.
 
 ```python
 import inspect
@@ -81,6 +82,38 @@ g = s.artifacts.graph()
 g.nodes.to_arrow()  # id, type, kind, name, level, stage, status: all text, typed when empty
 g.links.to_arrow()  # id, source, type, target, written_by
 ```
+
+## Fetches and cursors
+
+A fetch returns the table itself: `s.<module>.fetch_all(...)` and `fetch_one(...)` give a
+`pyarrow.Table` (their signatures say so), and a `TRUNCATED` fetch warns and returns the rows
+it read. `fetch_many(...)` returns a `Cursor`, which works like a DB-API cursor
+(`src/toft/dispatch/README.md`, "Fetch verbs and cursors"):
+
+```python
+with s.echo.fetch_many(n=25, size=10) as cur:  # the first 10 rows
+    cur.to_arrow()  # those rows
+    cur.fetch_many()  # the next 10 (or pass a size)
+    cur.fetch_one()  # the next row
+    cur.fetch_all()  # everything left
+```
+
+- Each fetch continues where the last stopped. Once the source runs out, fetches return an
+  empty table with the columns; after `close()` they raise `CURSOR_CLOSED`. Closing twice
+  does nothing; so does closing a cursor its session already closed.
+- The cursor is one run (`cur.run_id`): its effects are applied and its run finished when
+  it closes. A `with` block closes it; an error inside the block is the one you see (a
+  failed close is then a warning).
+- A cursor dropped without `close()` (`del cur`) is closed at its session's next call, or
+  when the session ends: its finalizer only queues the id. `Session.close()` closes every
+  open cursor. An open cursor keeps its session alive.
+- In a notebook it shows its state (open, done or closed, rows and batches fetched) and its
+  last batch as an HTML table, every value escaped; `to_pandas()` needs pandas.
+- **One thread per cursor**: it takes no lock. Share it only behind your own.
+
+A `Cursor` steps through its session (`Session.next_batch`, `close_cursor`,
+`release_cursor`, the `CursorSteps` it holds), never a source of its own, so it is the same
+object whether the source runs in this process or in a runtime.
 
 ## Errors
 

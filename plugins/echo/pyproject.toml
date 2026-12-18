@@ -14,7 +14,7 @@ toft = { workspace = true }
 [tool.toft]
 internal = true  # a test fixture: main never installs it, and toft.modules does not list it
 title = "Echo"
-summary = "Test fixture for runtime calls: routing, answers, deferred writes, refusals, child runs, secrets and the fetch verbs."
+summary = "Test fixture for runtime calls: routing, answers, deferred writes, refusals, child runs and secrets."
 module = "echo"
 tags = ["test"]
 

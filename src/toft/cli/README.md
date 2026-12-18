@@ -102,6 +102,20 @@ output does:
 toft --json tenant show acme
 ```
 
+A fetch (`fetch-one`, `fetch-all`) prints its table instead of the report; with no rows, its
+columns and `(no rows)`. With `--json` the rows are added as `value`.
+
+`fetch-many` (or `fetch_many`) opens a cursor, which can't outlive one command. In a terminal
+it prints the first batch and asks `more? [y/N]` before each next one, until the rows run out
+or you answer anything but `y` (end of input is no). With `--json`, or outside a terminal, it
+prints the first batch only. Either way the cursor is closed before the command ends, so its
+run is finished:
+
+```sh
+toft echo fetch-many --n 2500 --size 1000   # 1,000 rows, then: more? [y/N]
+toft --json echo fetch-many --n 2500 --size 1000 > first.json   # the first 1,000 only
+```
+
 Warnings and errors go to stderr, each with its hint:
 
 ```text
@@ -143,7 +157,8 @@ On Windows a terminal is a console: `< NUL` is none, though Python calls it a tt
   `complete` type (`toft tenant show` lists the tenants) are numbered: type the number or
   the value. A wrong answer is asked again. Enter leaves it out, and the operation says
   what is missing;
-- each optional field marked `ask`; Enter leaves it out.
+- each optional field marked `ask`; Enter leaves it out;
+- whether to show a cursor's next batch (`fetch-many`, above).
 
 A secret field is typed hidden (`getpass`) and never shown back. A field marked `confirm`
 (a passphrase that seals an export, say) is typed twice; after three pairs that differ the

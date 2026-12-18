@@ -120,6 +120,15 @@ class Say(Handler):
         return Outcome(report={"text": request.params.text})
 ```
 
+### Reading data: the fetch verbs
+
+A plugin that reads data writes no cursor of its own: it subclasses `FetchHandler`, writes
+`batches(params, context)` (record batches with one schema, its connection released in a
+`finally`), gives its module a config that extends `FetchConfig`, and registers
+`*MySource.verbs()`: `<module>.fetch_one`, `fetch_many` and `fetch_all`, runtime operations at
+S0. Echo's `Rows` source is the example (`plugins/echo/src/toft_echo/handlers.py`); see
+`src/toft/dispatch/README.md`, "Fetch verbs and cursors".
+
 ## Tests
 
 - Unit tests live in `plugins/<name>/tests/` and use fake drivers: no network, no database.

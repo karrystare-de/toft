@@ -287,6 +287,17 @@ def test_session_close_closes_every_open_cursor_and_finishes_their_runs():
     assert e.value.code == "CURSOR_CLOSED"
 
 
+def test_changing_the_environment_closes_the_cursors_its_old_handlers_held(s):
+    cur = s.echo.fetch_many(n=25, size=10, register="moved")
+    s.use(environment="dev")
+    assert run_of(cur.run_id)["status"] == "success"
+    assert len(registered(cur.run_id)) == 1
+    with pytest.raises(OperationError) as e:  # its session closed it
+        cur.fetch_many()
+    assert e.value.code == "CURSOR_NOT_FOUND"
+    cur.close()  # nothing left to close
+
+
 def test_a_cursor_released_and_closed_meanwhile_finishes_its_run_once(s):
     cur = s.echo.fetch_many(n=25, size=10)
     s.release_cursor(cur.run_id)
