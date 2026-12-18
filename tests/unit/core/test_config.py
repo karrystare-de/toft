@@ -93,10 +93,16 @@ def test_a_literal_hint_lists_the_choices_and_suggests_the_closest():
 
 
 def test_from_dict_and_replace_refuse_an_unknown_key_with_the_close_name():
+    """An unknown key is never repeated: it could be a value typed in the wrong place (a
+    secret, say). The hint names a close field only when there is one, and lists them all."""
     assert Outer.from_dict({"name": "z"}).name == "z"
     e = refused(lambda: Outer.from_dict({"nmae": "z"}))
-    assert e.message == "Outer: unknown field `nmae`"
+    assert e.message == "Outer: unknown field"
     assert e.hint == "Did you mean `name`? Valid fields: name, mode, tags, inner, opt."
+    e = refused(lambda: Outer.from_dict({"nmae": "z", "S3cretValue": 1, "mdoe": "a"}))
+    assert e.message == "Outer: 3 unknown fields"
+    assert e.hint.startswith("Did you mean `name`? Did you mean `mode`? Valid fields:")
+    assert "S3cretValue" not in e.message + e.hint
     e = refused(lambda: Outer().replace(nmae="z"))
     assert "Did you mean `name`?" in e.hint
     e = refused(lambda: Outer.from_dict({"zzz": "z"}))
@@ -212,7 +218,7 @@ def test_a_mapping_of_configs_is_read_from_json():
 
 def test_a_nested_config_from_json_is_refused_like_its_own():
     e = refused(lambda: Deep.from_dict({"inners": [{"prt": 2}]}))
-    assert e.message == "Inner: unknown field `prt`"
+    assert e.message == "Inner: unknown field"
     assert e.hint.startswith("Did you mean `port`?")
     e = refused(lambda: Deep.from_dict({"inner": {"port": "x"}}))
     assert e.message == "Inner.port: expected int, got str"

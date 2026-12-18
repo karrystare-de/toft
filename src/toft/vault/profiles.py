@@ -1,0 +1,259 @@
+"""The rules of a profile: its name, its settings (never a secret), its environment and
+classification, which session environment may use it, and the environment variables a project
+gets from it."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from typing import Any
+
+from toft.core.classification import Classification, strictest
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.names import validate_tenant_name
+from toft.core.redact import is_secret_name, redact
+from toft.vault.catalog import ProfileRow, VaultCatalog
+
+PROFILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+SETTING_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")  # a project's <PREFIX>_<SETTING>
+SCALARS = (str, int, float, bool)
+DEFAULT_CLASSIFICATION = Classification.INTERNAL
+ADD_HINT = "toft vault add NAME --platform PLATFORM"
+# what names a credential in a setting's name (`is_credential_name`)
+_WORDS = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+")
+_CREDENTIAL_WORDS = frozenset(
+    {"pw", "pwd", "passcode", "key", "apikey", "userpass", "credential", "credentials"}
+)
+_CREDENTIAL_STARTS = ("pass", "auth")
+_CREDENTIAL_PARTS = ("secret", "token")
+
+
+def timestamp() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _invalid(code: str, message: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.INVALID_INPUT, code, message, hint)
+
+
+def _secret_in_settings(message: str) -> HandlerError:
+    return _invalid(
+        "SECRET_IN_SETTINGS",
+        message,
+        "Give the credential with --secret - (typed hidden; in Python: secret=...), which the "
+        "vault keeps in the OS keyring, and keep only its plain parts in the settings: "
+        "--settings host=db1 --settings user=app.",
+    )
+
+
+def _count(items: list[str], what: str) -> str:
+    return f"a {what} is" if len(items) == 1 else f"{len(items)} {what}s are"
+
+
+def check_profile_name(name: str) -> str:
+    """A profile's name, or INVALID_NAME stating the rule (never repeating what was typed)."""
+    if not PROFILE_NAME.fullmatch(name):
+        raise _invalid(
+            "INVALID_NAME",
+            "the profile's name breaks the name rule",
+            "A profile's name is 1-64 letters, digits, '_', '.' or '-', starting with a letter "
+            "or digit, e.g. erp-prod.",
+        )
+    return name
+
+
+def set_secret(name: str) -> str:
+    """The command that sets profile `name`'s secret, typed hidden."""
+    return f"toft vault edit {name} --secret -"
+
+
+def check_environment_name(environment: str | None) -> str | None:
+    """A profile's environment is an environment name (the tenant name rule); '' or None:
+    none, so every session uses it. The CLI's flag is `--tag` (`--environment` is the
+    session's own)."""
+    if not environment:
+        return None
+    return validate_tenant_name(environment, "the tag (an environment name)")
+
+
+def is_credential_name(name: str) -> bool:
+    """Whether a setting's name names a credential: one core redacts (`is_secret_name`); one
+    holding `secret` or `token` anywhere; or one with a word (split at `_`, `-`, `.` and
+    camelCase) that is pw, pwd, passcode, key, apikey, userpass or credential(s), or starts
+    with pass or auth. `keyspace`, `service_name` and `keystore_path` are settings."""
+    lower = name.lower()
+    if is_secret_name(name) or any(part in lower for part in _CREDENTIAL_PARTS):
+        return True
+    words = (word.lower() for word in _WORDS.findall(name))
+    return any(w in _CREDENTIAL_WORDS or w.startswith(_CREDENTIAL_STARTS) for w in words)
+
+
+def holds_credential(text: str) -> bool:
+    """Whether a setting's text holds what core would hide from any output (`redact`): a URL
+    with a login, an Oracle user/password@host, a connection string, `password=...`, a bearer
+    token, or a token core knows by its shape (GitHub's, Slack's, an AWS key id, a JWT,
+    `sk-...`; ticket 38's rule)."""
+    return redact(text) != text
+
+
+def check_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
+    """Settings a profile may keep: names, scalar values, and no credential, by its name or by
+    its value (SECRET_IN_SETTINGS: a credential goes to the secret, `--secret -`). Errors name
+    a key only once it is known to be a plain name, and never a value."""
+    bad = [k for k in settings if not SETTING_NAME.fullmatch(k)]
+    if bad:  # never repeated: a name typed wrong may be a value typed in the wrong place
+        raise _invalid(
+            "INVALID_PARAMS",
+            f"{_count(bad, 'setting name')} not letters, digits and _ only",
+            "Name each setting like host or service_name: a project gets it as the variable "
+            "<PREFIX>_<SETTING>.",
+        )
+    if any(holds_credential(k) for k in settings):
+        raise _secret_in_settings("a setting's name looks like a secret")
+    secrets = sorted(k for k in settings if is_credential_name(k))
+    if secrets:
+        named = ", ".join(f"`{k}`" for k in secrets)
+        raise _secret_in_settings(f"settings never hold a secret, and {named} names one")
+    held = sorted(k for k, v in settings.items() if isinstance(v, str) and holds_credential(v))
+    if held:
+        named = ", ".join(f"`{k}`" for k in held)
+        raise _secret_in_settings(
+            f"settings never hold a secret, and the value of {named} holds a credential (a URL "
+            "with a login, a connection string or a token)"
+        )
+    by_variable: dict[str, list[str]] = {}
+    for k in settings:
+        by_variable.setdefault(k.upper(), []).append(k)
+    twins = [sorted(names) for names in by_variable.values() if len(names) > 1]
+    if twins:
+        first = twins[0]
+        raise _invalid(
+            "SETTING_NAME_CLASH",
+            "settings "
+            + " and ".join(f"`{k}`" for k in first)
+            + " differ only in case, and would both be one variable",
+            f"Keep one: both become <PREFIX>_{first[0].upper()}. To rename a profile's "
+            "setting, remove the old name in the same edit: --settings OLD=null --settings "
+            "NEW=VALUE.",
+        )
+    nested = sorted(k for k, v in settings.items() if not isinstance(v, SCALARS))
+    if nested:
+        raise _invalid(
+            "INVALID_PARAMS",
+            f"settings take one text, number or true/false each, not: {', '.join(nested)}",
+            "Give each setting one value, e.g. --settings host=db1 --settings port=1521.",
+        )
+    return dict(settings)
+
+
+def merged(old: Mapping[str, Any], changes: Mapping[str, Any]) -> dict[str, Any]:
+    """`old` with `changes` applied: a key with None is removed (`vault.edit`)."""
+    out = {**old, **changes}
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def default_classification(
+    environment: str | None, by_environment: Mapping[str, Classification]
+) -> Classification:
+    """A new profile's classification when it is given none: by its environment, or
+    internal."""
+    if not environment:
+        return DEFAULT_CLASSIFICATION
+    return by_environment.get(environment, DEFAULT_CLASSIFICATION)
+
+
+def raised(
+    level: Classification, environment: str | None, by: Mapping[str, Classification]
+) -> Classification:
+    """`level` after the profile moves to `environment`: never lowered, raised to the
+    environment's default when that is stricter (lower it on purpose with --classification)."""
+    return strictest(level, default_classification(environment, by))
+
+
+def check_environment(row: ProfileRow, environment: str | None) -> ProfileRow:
+    """`row`, if a session with `environment` may use it: a profile with no environment
+    resolves in every session, one with an environment only in a session of it (running
+    against `prod` is a deliberate choice). PROFILE_WRONG_ENVIRONMENT otherwise."""
+    if row.environment is None or row.environment == environment:
+        return row
+    session = f"this session's is {environment!r}" if environment else "this session has none"
+    env = row.environment
+    raise HandlerError(
+        ErrorCategory.PERMISSION,
+        "PROFILE_WRONG_ENVIRONMENT",
+        f"profile {row.name!r} is for environment {env!r}, and {session}",
+        f"Run it in that environment on purpose: --environment {env} (in Python: "
+        f"toft.init(environment={env!r}), or set TOFT_ENVIRONMENT={env}).",
+    )
+
+
+def find(cat: VaultCatalog, name: str) -> ProfileRow:
+    """The active profile `name`; PROFILE_ARCHIVED or PROFILE_NOT_FOUND (with a close name)."""
+    row = cat.active(name)
+    if row is not None:
+        return row
+    gone = cat.archived(name)
+    if gone is not None:
+        raise HandlerError(
+            ErrorCategory.NOT_FOUND,
+            "PROFILE_ARCHIVED",
+            f"profile {name!r} was archived ({gone.archived_at})",
+            f"Add it again to use the name: toft vault add {name} --platform {gone.platform}",
+        )
+    near = did_you_mean(name, cat.names())
+    raise HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "PROFILE_NOT_FOUND",
+        f"no profile {name!r}",
+        f"{near} See them: toft vault list; add one: {ADD_HINT}".lstrip(),
+    )
+
+
+SUMMARY = (
+    "name",
+    "platform",
+    "environment",
+    "classification",
+    "settings",
+    "connector",
+    "has_secret",
+    "id",
+    "artifact_id",
+    "created_at",
+    "updated_at",
+)
+
+
+def summary(row: ProfileRow) -> dict[str, Any]:
+    """What a report says about a profile: never its secret, only whether it has one."""
+    data = row.to_dict()
+    return {k: data[k] for k in SUMMARY}
+
+
+def env_text(value: Any) -> str:
+    """A setting as an environment variable's text (true/false for a boolean)."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def env_clash(variable: str, first: tuple[str, str], second: tuple[str, str]) -> HandlerError:
+    """SECRET_ENV_CLASH: two (prefix, profile) pairs give the same variable; never a value."""
+    (p1, n1), (p2, n2) = first, second
+    return _invalid(
+        "SECRET_ENV_CLASH",
+        f"variable {variable} would come from both {p1} (profile {n1!r}) and {p2} (profile {n2!r})",
+        "Change a prefix in the project's secrets (then approve them again: toft storage "
+        "approve_secrets SCOPE), or rename the setting, so each variable comes from one "
+        "profile.",
+    )
+
+
+def secret_env(prefix: str, row: ProfileRow, secret: str | None) -> dict[str, str]:
+    """A project's variables from one profile: `<PREFIX>_<SETTING>` (the setting's name in
+    upper case) for each setting, and `<PREFIX>_SECRET` when it has a secret."""
+    env = {f"{prefix}_{k.upper()}": env_text(v) for k, v in row.settings.items()}
+    if secret is not None:
+        env[f"{prefix}_SECRET"] = secret
+    return env

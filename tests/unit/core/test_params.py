@@ -339,6 +339,35 @@ def test_sanitize_drops_secret_fields_and_binds():
     assert out["table"] == "t" and "pw" not in str(out)
 
 
+def test_a_params_repr_hides_what_run_history_hides():
+    """A repr reaches logs, tracebacks and notebooks: it shows the params as run history keeps
+    them (`sanitize`), so a secret field, bind values and a value under a secret's name are
+    `<redacted>`, in every params class, a subclass of one too."""
+    p = parse(P, {"table": "t", "token": "HUNTER2xx", "binds": ("b1nd-v4lue",)})
+    shown = repr(p)
+    assert shown.startswith("P(table='t', ") and "token='<redacted>'" in shown
+    assert "HUNTER2xx" not in shown and "b1nd-v4lue" not in shown
+
+    @dataclass(frozen=True, kw_only=True)
+    class More(P):
+        extra: Mapping[str, str] = field(default_factory=dict)
+
+    more = More(table="t", token="HUNTER2xx", extra={"db_password": "S3cretpw", "host": "h"})
+    assert "HUNTER2xx" not in repr(more) and "S3cretpw" not in repr(more)
+    assert "'host': 'h'" in repr(more)
+
+
+def test_every_operations_params_class_hides_its_secrets_in_its_repr():
+    """Each module's params classes get their repr from `Params`, which @dataclass keeps, so
+    a secret field added later is covered too."""
+    import toft_echo
+    from toft import modules
+
+    for spec in (*modules.MODULES, toft_echo.MODULE):
+        for handler in spec.handlers:
+            assert handler.params_cls.__repr__ is Params.__repr__, handler.name
+
+
 def test_sanitize_drops_bind_values():
     @dataclass(frozen=True, kw_only=True)
     class Insert(Params):
@@ -368,6 +397,25 @@ class MaybeBatch(Params):
     names: tuple[str, ...] | None = field(
         default=None, metadata={"help": "Paths.", "unrecorded": True}
     )
+
+
+@dataclass(frozen=True, kw_only=True)
+class Profile(Params):
+    settings: Mapping[str, Any] = field(default_factory=dict, metadata={"names_only": True})
+    connector: Mapping[str, Any] | None = field(default=None, metadata={"names_only": True})
+
+
+def test_sanitize_keeps_only_the_names_of_a_names_only_mapping():
+    """A profile's settings and connector values are typed by a person, who may put a secret
+    in the wrong place: run history (and the repr) keeps their names, sorted, never a value."""
+    p = parse(Profile, {"settings": {"port": 1521, "host": "db1-value"}, "connector": {"r": "x1"}})
+    assert sanitize(p) == {"settings": ["host", "port"], "connector": ["r"]}
+    assert "db1-value" not in repr(p) and "x1" not in repr(p)
+    assert sanitize(parse(Profile, {})) == {"settings": [], "connector": None}
+    odd = parse(Profile, {"settings": {"S3CRET-pw!": 1, "host": "h"}})
+    assert sanitize(odd)["settings"] == ["<redacted>", "host"]  # no name looks like that
+    token = "ghp_" + "a1" * 18  # a token core knows by its shape, though it looks like a name
+    assert sanitize(parse(Profile, {"settings": {token: 1}}))["settings"] == ["<redacted>"]
 
 
 def test_sanitize_keeps_an_unrecorded_field_that_is_none():

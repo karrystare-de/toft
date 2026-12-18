@@ -1,8 +1,8 @@
 """A runtime call through the whole ticket path, in this process: plan, ticket, stand-ins,
 grants, effects and run history, as `toft.testing.inline_session` runs it.
 
-The vault here is a fake (toft has none yet), registered beside toft's own modules like any
-plugin's; storage and artifacts are toft's own."""
+The vault, storage and artifacts are toft's own; the vault keeps its secrets in a
+`MemorySecrets`, and the profile `prod` is on the `lab` platform of a stand-in plugin."""
 
 from __future__ import annotations
 
@@ -33,12 +33,20 @@ from toft.core.config import ConnectorConfig, ModuleConfig
 from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.core.tenant import toft_home
-from toft.dispatch import Handler, ModuleSpec, Outcome, Request, apply_result
+from toft.dispatch import (
+    Handler,
+    ModuleSpec,
+    Outcome,
+    Request,
+    apply_result,
+    connector_schema_handler,
+)
 from toft.dispatch._inline import InlineExecutor
 from toft.dispatch.calls import Temp
 from toft.dispatch.executor import RuntimeCall
 from toft.session import Session
-from toft.testing import inline_session
+from toft.testing import MemorySecrets, add_profile, inline_session
+from toft.vault.configs import VaultConfig
 
 done: list[str] = []
 
@@ -48,50 +56,7 @@ def _reset():
     done.clear()
 
 
-# -- a fake vault, and a platform owner -----------------------------------------------------
-
-
-@dataclass(frozen=True, kw_only=True)
-class Holds(ModuleConfig):
-    """The fake vault's config: the secret it gives back."""
-
-    secret: str = ""
-
-
-@dataclass(frozen=True, kw_only=True)
-class ProfileName(Params):
-    name: str
-
-
-class Resolve(Handler):
-    """Resolve a profile: its platform, never its secret."""
-
-    name = "vault.resolve"
-    module = "vault"
-    params_cls = ProfileName
-    safety_tier = "S0"
-
-    def on_handle(self, request: Request) -> Outcome:
-        return Outcome(report={"name": request.params.name, "platform": "lab"})
-
-
-class Secret(Handler):
-    """Give a profile's secret to the planner, marking it as the design's vault does."""
-
-    name = "vault.secret"
-    module = "vault"
-    params_cls = ProfileName
-    safety_tier = "S0"
-    hidden = True
-    child_only = True
-
-    def on_handle(self, request: Request) -> Outcome:
-        secret = self.context.config.secret
-        self.context.mark_secret(secret)
-        return Outcome(report={"secret": secret})
-
-
-VAULT = ModuleSpec("vault", Holds, (Resolve, Secret))
+# -- a platform owner ------------------------------------------------------------------------
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -99,7 +64,9 @@ class Lab(ConnectorConfig):
     port: int = 1
 
 
-LABDB = ModuleSpec("labdb", ModuleConfig, (), connector_configs={"lab": Lab})
+LABDB = ModuleSpec(
+    "labdb", ModuleConfig, (connector_schema_handler("labdb"),), connector_configs={"lab": Lab}
+)
 
 
 # -- a test plugin, `sink` -------------------------------------------------------------------
@@ -520,13 +487,14 @@ SINK = ModuleSpec(
     + (Leak, Sneaky, Relay, Forge, Blurt, Spill, Slip),
 )
 BOSS = ModuleSpec("boss", ModuleConfig, (Lend,))
-ALL = (toft_echo.MODULE, VAULT, LABDB, SINK, BOSS)
+ALL = (toft_echo.MODULE, LABDB, SINK, BOSS)
 
 
 @pytest.fixture
 def s(marker) -> Iterator[Session]:
-    with inline_session(modules=ALL, vault=Holds(secret=marker)) as session:
+    with inline_session(modules=ALL) as session:
         session.dispatch("storage.create", scope="work").raise_for_error()
+        add_profile(session, "prod", "lab", secret=marker)
         yield session
 
 
@@ -849,10 +817,11 @@ class Tampering(InlineExecutor):
 def tampered(create, monkeypatch, marker) -> Iterator[Session]:
     monkeypatch.setattr(Tampering, "last", None)
     create("t")
-    specs = (*modules.MODULES, SINK, VAULT, LABDB)
+    specs = (*modules.MODULES, SINK, LABDB)
     runtimes = ModuleSpec("runtimes", ModuleConfig, (), executor=lambda c: Tampering(c))
-    configs = {"vault": Holds(secret=marker)}
+    configs = {"vault": VaultConfig(secret_store=MemorySecrets())}
     with Session("t", configs=configs, specs=(*specs, runtimes)) as session:
+        add_profile(session, "prod", "lab", secret=marker)
         yield session
 
 

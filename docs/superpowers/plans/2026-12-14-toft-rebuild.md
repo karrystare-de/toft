@@ -36,7 +36,7 @@ tickets build all of it, in the phases of the design's "Build order".
 | 16 | [Ticket and result contracts](2026-12-14-toft-rebuild/16-ticket-and-result-contracts.md) | 03 | `Ticket` and `RuntimeResult` (debox Task 3). |
 | 17 | [The planner](2026-12-14-toft-rebuild/17-the-planner.md) | 04, 16 | The `plan()` hook and the planner (debox Task 4). |
 | 18 | [Grants, stand-ins, effects and the inline executor](2026-12-14-toft-rebuild/18-grants-stand-ins-effects-and-the-inline-executor.md) | 09, 11, 17 | debox Task 5. |
-| 19 | [The vault](2026-12-14-toft-rebuild/19-the-vault.md) | 10, 13, 18 | A vault per tenant on the keyring: connector configs, profiles and environments, planner answers, export and import, approving secrets (debox Task 17). |
+| 19 | [The vault](2026-12-14-toft-rebuild/19-the-vault.md) | 10, 13, 18 | A vault per tenant on the keyring: connector configs, profiles and environments, planner answers, export and import (debox Task 17). |
 | 20 | [Fetch verbs and cursors](2026-12-14-toft-rebuild/20-fetch-verbs-and-cursors.md) | 18 | debox Task 6. |
 | 21 | [File sources and targets](2026-12-14-toft-rebuild/21-file-sources-and-targets.md) | 10, 12, 18 | `FileSource`, `FileTarget`, format options and the planner's file helpers, on scoped paths (debox Task 7). |
 | 22 | [The worker](2026-12-14-toft-rebuild/22-the-worker.md) | 18 | `python -m toft.worker` runs one call over its channel (debox Task 8). |

@@ -71,7 +71,7 @@ class NameFinder:
         known = known or {}
         if any(not isinstance(known.get(name), str) for name in source.given):
             return []
-        params = {name: known[name] for name in source.given}
+        params = {**source.params, **{name: known[name] for name in source.given}}
         needs_tenant = self._needs_tenant.get(source.operation, True)
         try:
             runner = (self._in_tenant if needs_tenant else self._tenantless).get()
