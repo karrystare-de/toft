@@ -610,7 +610,10 @@ toft code a module or plugin may import.
   - **`ScopedPath` stays in main.** It is not a contract type: a ticket still carries the real
     paths storage resolved, as today, so no contract changes. `FileSource` and `FileTarget`
     keep their `scope`, `dir` and `name` params; what changes is that storage returns a
-    `ScopedPath` and handlers stop building paths from answers.
+    `ScopedPath` and handlers stop building paths from answers. The one exception *(settled
+    in ticket 22's review)*: the runtime's side of the temp scope storage made for a ticket is
+    scoped in `toft.dispatch.values.ticket_temp`, since a runtime has no storage to ask, and
+    nowhere else; `scripts/architecture.py` refuses any other `ScopedPath(` outside storage.
 
 ### `toft.contracts`
 
