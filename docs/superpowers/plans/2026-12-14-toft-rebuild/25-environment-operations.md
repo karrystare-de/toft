@@ -9,7 +9,7 @@ proxy and index values never reach a report, an error or run history.
 
 **Blocked by:** 11 Temp scopes, the sweep and Doctor, 22 The worker, 24 Runtime and store scopes
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Environment operations", "Runtime scopes and the package store", "Stale
 runtimes", "The store's users", "uv reads no config file", "Where toft comes from", "Pins",
