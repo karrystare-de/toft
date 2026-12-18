@@ -7,7 +7,7 @@ cursor's effects. A request carries only a size, so it can never widen what the 
 
 **Blocked by:** 20 Fetch verbs and cursors, 22 The worker
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Cursors (`fetch_many`)", "The worker: running one ticket"
 
