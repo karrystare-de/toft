@@ -11,7 +11,7 @@ uses it, a stale or expired one is rebuilt first, and Ctrl-C stops the job clean
 **Blocked by:** 11 Temp scopes, the sweep and Doctor, 22 The worker, 23 Worker cursors, 26 The
 runtimes module
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Choosing a runtime", "Expiry", "Settled when it was built (Task 15a)", "Settled
 when it was built (Task 15b)", "Settled when it was built (Task 15c)", "Results, effects and
