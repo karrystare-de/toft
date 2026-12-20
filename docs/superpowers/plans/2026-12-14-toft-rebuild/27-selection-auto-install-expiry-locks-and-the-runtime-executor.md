@@ -11,7 +11,7 @@ uses it, a stale or expired one is rebuilt first, and Ctrl-C stops the job clean
 **Blocked by:** 11 Temp scopes, the sweep and Doctor, 22 The worker, 23 Worker cursors, 26 The
 runtimes module
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Choosing a runtime", "Expiry", "Settled when it was built (Task 15a)", "Settled
 when it was built (Task 15b)", "Settled when it was built (Task 15c)", "Results, effects and
@@ -25,49 +25,49 @@ run history", "Cursors (`fetch_many`)"
 
 ## Acceptance criteria
 
-- [ ] Selection uses a ready, unexpired runtime that matches main's toft version and has every
+- [x] Selection uses a ready, unexpired runtime that matches main's toft version and has every
   feature, preferring `default`, then the fewest extra features, then the most recently used;
   pipeline runtimes are never chosen. Otherwise the missing features are installed into
   `default`, which the first runtime call creates with toft only.
-- [ ] `ENV_CONFLICT` in `default` makes `auto-<8 hex of the sorted features>` with exactly
+- [x] `ENV_CONFLICT` in `default` makes `auto-<8 hex of the sorted features>` with exactly
   those features, in one build; `PACKAGES_UNAVAILABLE` never makes a runtime.
-- [ ] With `auto_install` or `auto_create` off, the call fails with `FEATURE_MISSING`, naming the
+- [x] With `auto_install` or `auto_create` off, the call fails with `FEATURE_MISSING`, naming the
   flag that stopped it and the exact `toft runtimes install NAME F...` or
   `toft runtimes create NAME --features F ...` command. A runtime the plan names that lacks a
   feature is `FEATURE_MISSING` with nothing installed, and one that does not exist
   `RUNTIME_NOT_FOUND`, leaving no lock folder.
-- [ ] A runtime past its expiry is marked `expired` and never chosen. `default` and pipeline
+- [x] A runtime past its expiry is marked `expired` and never chosen. `default` and pipeline
   runtimes past theirs, broken ones and ones built from another checkout are rebuilt
   (`env_reset`); ones built for another toft version, with a changed plugin `pyproject.toml` or
   a missing `.venv` are synced (`env_sync`). Each step prints a progress line on stderr, also in
   a notebook (`runtime default: installing db[oracle] (first use)`, `rebuilding it, as ...`).
-- [ ] Two threads making the first runtime call build `default` once. A row still `building`
+- [x] Two threads making the first runtime call build `default` once. A row still `building`
   whose builder died is marked broken (`INTERRUPTED`) and rebuilt. A change waits for the calls
   and open cursors using the runtime, saying so on stderr, then fails with `RUNTIME_BUSY` after
   `busy_wait_s`, naming what holds it; a lock folder that can't be written is
   `RUNTIME_LOCK_FAILED`.
-- [ ] One call runs as: temp scope, plan, runtime made ready, worker started through
+- [x] One call runs as: temp scope, plan, runtime made ready, worker started through
   `storage.env_spawn`, one ticket out, one result in, effects applied, value read memory-mapped
   from its file. The report and run history gain `runtime`, `installed` and `ticket_id`, never
   the ticket, and a listing keeps its own shape.
-- [ ] A worker that dies is `RUNTIME_CRASHED` with its exit code and the hint
+- [x] A worker that dies is `RUNTIME_CRASHED` with its exit code and the hint
   `toft runtimes doctor NAME, then toft runtimes reset NAME`. A worker that does not exit within
   30 s of its result is killed and its result still applied, with `WORKER_NOT_EXITED`; a channel
   failure kills and reaps the worker.
-- [ ] Ctrl-C during a call kills the worker and what it started (on Windows through its job
+- [x] Ctrl-C during a call kills the worker and what it started (on Windows through its job
   object), records the run `cancelled`, discards the temp scope and frees the runtime.
-- [ ] A cursor keeps its worker, its runtime's use lock and its temp scope until it closes; each
+- [x] A cursor keeps its worker, its runtime's use lock and its temp scope until it closes; each
   next batch is one request on its channel, and every close applies the final result in main. A
   worker that dies closes the cursor FAILED with nothing applied.
-- [ ] A cursor with no request for `cursor_idle_s` is closed by its idle watch: the runtime is
+- [x] A cursor with no request for `cursor_idle_s` is closed by its idle watch: the runtime is
   freed at once, and the effects are applied at the session's next safe point with a
   `CURSOR_IDLE_CLOSED` warning. A later step on that id is `CURSOR_NOT_FOUND` saying it idled
   (hint names `cursor_idle_s` and `toft runs show <id>`); a worker that does not answer the idle
   close in time is killed (`CURSOR_NOT_CLOSED`).
-- [ ] Tests use a fake worker process over real pipes, plus one real `python -m toft.worker` for
+- [x] Tests use a fake worker process over real pipes, plus one real `python -m toft.worker` for
   a call and one for a cursor; no secret marker reaches a report, an error, run history or a
   file.
-- [ ] The runtimes README describes selection, the progress lines, locks and cursors, and the
+- [x] The runtimes README describes selection, the progress lines, locks and cursors, and the
   plan's ticket status is updated.
 
 ## Comments
