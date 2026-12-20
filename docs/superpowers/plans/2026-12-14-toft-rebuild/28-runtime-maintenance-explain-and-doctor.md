@@ -10,7 +10,7 @@ offline and runs calls through it.
 
 **Blocked by:** 27 Selection, auto install, expiry, locks and the runtime executor
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Operations", "Expiry", "Settled when it was built (Task 16a)", "Settled when it
 was built (Task 16b)", "Doctor"
