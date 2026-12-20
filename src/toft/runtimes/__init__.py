@@ -5,7 +5,7 @@ storage's runtime operations, and the executor that runs every runtime call in o
 from __future__ import annotations
 
 from toft.dispatch import ModuleSpec, NameSource
-from toft.runtimes import doctor, handlers, maintenance
+from toft.runtimes import doctor, explain, handlers, maintenance
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.executor import RuntimeExecutor
 from toft.runtimes.names import ARTIFACT_TYPE, MODULE_NAME
@@ -25,7 +25,7 @@ NAMES = {
 MODULE = ModuleSpec(
     MODULE_NAME,
     RuntimesConfig,
-    (*handlers.HANDLERS, *maintenance.HANDLERS, *doctor.HANDLERS),
+    (*handlers.HANDLERS, *maintenance.HANDLERS, *doctor.HANDLERS, *explain.HANDLERS),
     artifact_types=(ARTIFACT_TYPE,),
     names=NAMES,
     executor=RuntimeExecutor,

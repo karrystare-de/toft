@@ -18,6 +18,8 @@ from toft.core.params import FieldInfo, describe, list_type
 from toft.dispatch import SHORTCUT_WORDS, ModuleSpec, NameSource, OperationInfo
 from toft.session import Session, TenantCommands, filling, shortcuts_of
 
+OPERATION = "operation"  # the `complete` type of a field that names an operation
+
 
 @dataclass
 class LazyRunner:
@@ -64,7 +66,10 @@ class NameFinder:
 
     def names(self, kind: str | None, known: Mapping[str, object] | None = None) -> list[str]:
         """The names of type `kind`; `known` holds the values already given for the command
-        being completed, which a name list may need (`NameSource.given`)."""
+        being completed, which a name list may need (`NameSource.given`). An operation's
+        name (explain's OPERATION) is one of the operations the CLI knows."""
+        if kind == OPERATION:
+            return sorted(self._needs_tenant)
         source = self._sources.get(kind) if kind else None
         if source is None:
             return []
@@ -167,13 +172,28 @@ def _candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) 
     info = tree[rest[0]].get(rest[1].replace("-", "_"))
     if info is None:
         return []
+    return _for_operation(info, rest[2:], cur, prev, ops, finder)
+
+
+def _for_operation(
+    info: OperationInfo,
+    after: list[str],
+    cur: str,
+    prev: str | None,
+    ops: list[OperationInfo],
+    finder: NameFinder,
+) -> list[str]:
+    """What Tab offers for `cur` in operation `info`'s command, `after` being the words
+    typed after its name (the global flags left out). After a `params_of` field's operation
+    (explain's OPERATION), the words are that operation's: its flags and its values."""
     fields = describe(info.params_cls)
+    nests = {f.params_of for f in fields if f.params_of}
     valued = {flag(f): f for f in fields if not f.positional and not is_bool(f)}
     positional = [f for f in fields if f.positional]
     used, flag_of = 0, None
     listed: list[str] = []  # the words a list positional took: not offered again
     known: dict[str, str] = {}  # the values typed so far, by field
-    for w in rest[2:]:
+    for i, w in enumerate(after):
         if w == PASS_ON:
             return []  # every word from here on is the tool's, as typed
         if flag_of is not None:
@@ -182,8 +202,12 @@ def _candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) 
             flag_of = valued.get(w)
         elif used < len(positional):
             if list_type(positional[used].type) is None:  # a list takes every word after it
-                known[positional[used].name] = w
+                field_ = positional[used]
+                known[field_.name] = w
                 used += 1
+                target = next((o for o in ops if o.name == w), None)
+                if field_.name in nests and target is not None:  # the rest is its own
+                    return _for_operation(target, after[i + 1 :], cur, prev, ops, finder)
             else:
                 listed.append(w)
     if prev in valued:

@@ -16,6 +16,7 @@ import sys
 import threading
 import traceback
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -51,12 +52,13 @@ from toft.cli.runners import Runner, runner_for
 from toft.cli.scripts import unix_lines
 from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.params import FieldInfo, describe, list_type, pairs_type
+from toft.core.params import FieldInfo, describe, list_type, pairs_type, parse
 from toft.dispatch import OperationInfo, Returns, cancelled_run, failed_result
 from toft.dispatch.files import split_dir_name
 from toft.session import operations
 
 PREFIX = "p_"  # argparse dest of a field, so fields never clash with the global flags
+REST = "rest_of_operation"  # argparse dest of the words after a `params_of` field's operation
 
 
 class ArgError(Exception):
@@ -218,16 +220,19 @@ def _field_help(f: FieldInfo) -> str:
 
 
 def _takes_pairs(f: FieldInfo) -> bool:
-    """A mapping field that takes KEY=VALUE flags."""
-    return pairs_type(f.type) is not None and not f.positional
+    """A mapping field that takes KEY=VALUE flags (not explain's `params`: its operation's
+    own flags follow it, or one JSON value)."""
+    return pairs_type(f.type) is not None and not f.positional and not f.params_of
 
 
-def _add_field(p: argparse.ArgumentParser, f: FieldInfo) -> None:
+def _add_field(p: argparse.ArgumentParser, f: FieldInfo, *, nested: bool = True) -> None:
     """One argument per field. A list field takes several values: positional words
     (`nargs="*"`) or a repeated flag (`append`); `params.cli_value` reads them, a single JSON
     list included. A mapping field is a repeated flag too: one KEY=VALUE each, or one JSON
     object. A `rest` field takes the plain words after the positionals before it; `main`
-    adds every word after `--` (`split_passed`)."""
+    adds every word after `--` (`split_passed`). A `params_of` field (explain's `params`) is
+    a flag that takes JSON, and the words after its operation are kept for that operation's
+    own parser (`_nested`)."""
     dest, help_ = PREFIX + f.name, _field_help(f)
     many = list_type(f.type) is not None or _takes_pairs(f)
     if f.positional:
@@ -257,6 +262,23 @@ def _add_field(p: argparse.ArgumentParser, f: FieldInfo) -> None:
             metavar=meta,
             help=help_,
         )
+    if f.params_of and nested:
+        of = f.params_of.upper()
+        p.add_argument(
+            REST,
+            nargs=argparse.REMAINDER,
+            metavar="--PARAM VALUE",
+            help=f"{of}'s own flags, as its own command takes them, e.g. --name x (to list "
+            f"them: {p.prog} {of} --help)",
+        )
+
+
+def _fill(op: argparse.ArgumentParser, info: OperationInfo, *, nested: bool = True) -> None:
+    """An operation's parser: its defaults, the global flags it takes, one argument a field."""
+    op.set_defaults(info=info)
+    add_globals(op, top=False, shown=globals_of([info]))
+    for f in describe(info.params_cls):
+        _add_field(op, f, nested=nested)
 
 
 def build_parser(ops: list[OperationInfo]) -> Parser:
@@ -272,10 +294,7 @@ def build_parser(ops: list[OperationInfo]) -> Parser:
         for name, info in sorted(members.items()):
             dashed = [name.replace("_", "-")] if "_" in name else []  # `fetch-many` works too
             op = opsub.add_parser(name, aliases=dashed, help=info.help, description=info.help)
-            op.set_defaults(info=info)
-            add_globals(op, top=False, shown=globals_of([info]))
-            for f in describe(info.params_cls):
-                _add_field(op, f)
+            _fill(op, info)
     for command in TOP_COMMANDS:
         command.add_arguments(sub.add_parser(command.name, help=command.help,
                                              description=command.help))  # fmt: skip
@@ -358,8 +377,13 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
     raw = {k[len(PREFIX) :]: v for k, v in vars(args).items() if k.startswith(PREFIX)}
     runner: Runner | None = None
     finder: NameFinder | None = None
+    nested: _Nested | None = None
+    said = fields  # what an error names by flag: none for one phrased for the CLI already
     try:
         try:
+            said = []  # what OPERATION's own command says of its words
+            nested = _nested(args, raw, fields, ops)  # first: its words may hold --tenant
+            said = fields
             raw = _split_file_name(read_secrets(raw, fields), fields)
             runner = runner_for(info.needs_tenant, args)
             # the command's own runner lists names too; a tenant command has no session
@@ -368,10 +392,18 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
                 finder = NameFinder(modules.MODULES, ops, in_tenant=own)
             else:
                 finder = NameFinder(modules.MODULES, ops, in_tenant=LazyRunner(), tenantless=own)
-            if not args.json and interactive():
+            ask = not args.json and interactive()
+            if ask:
+                had = set(raw)
                 ask_missing(raw, fields, finder)
+                if nested is None and set(raw) != had:  # OPERATION was typed in just now
+                    said = []
+                    nested = _nested(args, raw, fields, ops)
+            if nested is not None:
+                said = describe(nested.info.params_cls)  # its fields, by its own flags
+                raw[nested.field.name] = _typed(nested, finder, ask=ask)
         except HandlerError as exc:
-            return render(failed_result(info.name, exc), as_json=args.json, fields=fields)
+            return render(failed_result(info.name, exc), as_json=args.json, fields=said)
         result = runner.dispatch(info.name, from_cli=True, **raw)
         if not info.needs_tenant and (ignored := _flags_ignored(args)) is not None:
             result = _with_warning(result, ignored)
@@ -384,6 +416,94 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
             finder.close()
         if runner is not None:
             runner.close()
+
+
+@dataclass
+class _Nested:
+    """The params of the operation a `params_of` field names (`toft runtimes explain
+    OPERATION --name x`), from the words after it, parsed by that operation's own parser."""
+
+    field: FieldInfo  # the field that holds them
+    info: OperationInfo  # the operation they are for
+    raw: dict[str, Any]  # its fields, as its own command line gave them
+
+
+def _nested(
+    args: argparse.Namespace, raw: dict[str, Any], fields: list[FieldInfo], ops: list[OperationInfo]
+) -> _Nested | None:
+    """The words after a `params_of` field's operation, parsed by that operation's own
+    parser: its flags, its types, its help. The global flags among them (--json, --tenant,
+    --environment) are this command's. None without such a field, for an unknown operation
+    (the call reports it, with a close name) or when the params come as JSON (`--params`,
+    the fallback, before or after the operation). What its own command refuses is refused
+    with the same message and hint, as its own INVALID_PARAMS."""
+    f = next((g for g in fields if g.params_of), None)
+    target = None if f is None else _operation(ops, raw.get(f.params_of or ""))
+    if f is None or target is None:
+        return None
+    own = describe(target.params_cls)
+    rest = list(getattr(args, REST, None) or [])
+    if not any(t.name == f.name for t in own):  # else the flag is the operation's own
+        rest = _take_flag(rest, flag(f), raw, f.name)
+    prog = f"toft {args.command} {args.op} {target.name}"
+    parser = Parser(prog=prog, description=target.help)
+    _fill(parser, target, nested=False)
+    try:
+        ns, extra = parser.parse_known_args(rest)
+    except ArgError as exc:  # what its own command says for the same words, as its error
+        args.json = args.json or JSON.spelled in rest
+        raise _refused(target, exc.message, exc.hint) from None
+    for g in GLOBALS:
+        if g.name in vars(ns):
+            setattr(args, g.name, getattr(ns, g.name))
+    given = {k[len(PREFIX) :]: v for k, v in vars(ns).items() if k.startswith(PREFIX)}
+    if f.name in raw:
+        if given or extra:
+            raise _invalid_args(
+                f"{target.name}'s params came both as flags and as {flag(f)}",
+                f"Give them one way: its own flags after {target.name} (see: {prog} --help), "
+                f"or one JSON value with {flag(f)}.",
+            )
+        return None
+    if extra:  # refused as its own command refuses them: the flag named, never a value
+        valid = operation_flags(target, own)
+        raise _refused(target, *_unrecognized(extra, target, prog, valid))
+    return _Nested(f, target, given)
+
+
+def _refused(target: OperationInfo, message: str, hint: str) -> HandlerError:
+    """What the operation's own command says of its words, as its own INVALID_PARAMS."""
+    cls = target.params_cls.__name__
+    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", f"{cls}: {message}", hint)
+
+
+def _operation(ops: list[OperationInfo], name: object) -> OperationInfo | None:
+    return next((o for o in ops if o.name == name), None)
+
+
+def _take_flag(words: list[str], name: str, raw: dict[str, Any], key: str) -> list[str]:
+    """`words` without flag `name` (and its value), which goes into `raw[key]`."""
+    out: list[str] = []
+    it = iter(words)
+    for w in it:
+        if w == name:
+            raw[key] = next(it, "")
+        elif w.startswith(name + "="):
+            raw[key] = w.split("=", 1)[1]
+        else:
+            out.append(w)
+    return out
+
+
+def _typed(nested: _Nested, finder: NameFinder, *, ask: bool) -> dict[str, Any]:
+    """The nested params, typed as the operation's own call types them: its INVALID_PARAMS
+    when they don't fit. Missing ones are asked for in a terminal; `-` reads a secret."""
+    fields = describe(nested.info.params_cls)
+    raw = _split_file_name(read_secrets(dict(nested.raw), fields), fields)
+    if ask:
+        ask_missing(raw, fields, finder)
+    parsed = parse(nested.info.params_cls, raw, from_cli=True)
+    return {k: getattr(parsed, k) for k in raw}
 
 
 FILE_FIELDS = frozenset({"scope", "dir", "name"})  # a file named as FileSource names it

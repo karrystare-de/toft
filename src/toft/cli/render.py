@@ -43,9 +43,14 @@ def exit_code(result: ExecutionResult) -> int:
 
 
 def flagify(text: str, fields: Sequence[FieldInfo]) -> str:
-    """Field names in a params message as the CLI spells them (`--display-name`, `NAME`)."""
+    """Field names in a params message as the CLI spells them (`--display-name`, `NAME`).
+    Only `fields`' own: a flag the CLI refused is shown as it was typed (`--dry_run`)."""
     by_name = {f.name: f for f in fields}
-    text = re.sub(r"--([a-z0-9_]+)", lambda m: "--" + m[1].replace("_", "-"), text)
+    text = re.sub(
+        r"--([a-z0-9_]+)",
+        lambda m: f"--{m[1].replace('_', '-')}" if m[1] in by_name else m[0],
+        text,
+    )
     text = re.sub(
         r"`([a-z][a-z0-9_]*)`",
         lambda m: f"`{flag(by_name[m[1]])}`" if m[1] in by_name else m[0],

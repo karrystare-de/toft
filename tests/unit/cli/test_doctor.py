@@ -153,8 +153,7 @@ def test_a_broken_runtime_is_a_finding_with_its_fix(run, acme):
     lines = out.splitlines()
     assert code == 5 and "runtimes.doctor: found" in lines
     assert (
-        "  warning RUNTIME_BROKEN: runtime dev: its last change failed (ENV_BUILD_FAILED)"
-        in lines
+        "  warning RUNTIME_BROKEN: runtime dev: its last change failed (ENV_BUILD_FAILED)" in lines
     )
     assert "  hint: Rebuild it from its runtime.toml: toft runtimes reset dev " in out
     assert lines[-1] == "8 doctors, 1 with findings"

@@ -24,7 +24,9 @@ into the single-use `Ticket` handed to the runtime.
 Only the executor's module gets a planner (`Dispatcher.planner_for`): planning asks main's
 questions in the plugin's name. A dry run (`dry_run=True`) plans no write: it defers nothing
 and refuses an ask that would write. Explain (`explain=True`) plans the same way and never
-fetches a secret, so neither changes anything.
+fetches a secret, so neither changes anything; what it leaves out it names instead
+(`Plan.would_ask`, `Plan.would_defer`), so `runtimes explain` can say what the call would be
+granted.
 
 A plan has one time, `planned_at`: main's local time with its UTC offset, fixed when planning
 starts, so the runtime fills `{date}` and `{time}` as main would have, after midnight too.
@@ -132,6 +134,11 @@ class Plan:
     run_id: str
     temp: str | None  # the call's temp scope, where its runtime works; None in explain
     planned_at: datetime
+    profiles: tuple[str, ...] = ()  # the profiles it planned, by name
+    # explain only, never in a ticket: the secret answers it did not fetch and the writes it
+    # did not defer, which the call would be granted
+    would_ask: tuple[Call, ...] = field(default=(), repr=False)
+    would_defer: tuple[DeferredGrant, ...] = field(default=(), repr=False)
 
     def __repr__(self) -> str:
         return (
@@ -208,6 +215,8 @@ class _State:
     children: dict[str, Call] = field(default_factory=dict)  # by Call.key()
     deferred: list[DeferredGrant] = field(default_factory=list)  # each one grants one write
     profiles: dict[str, _Profile] = field(default_factory=dict)  # by name
+    would_ask: dict[str, Call] = field(default_factory=dict)  # explain: by Call.key()
+    would_defer: list[DeferredGrant] = field(default_factory=list)  # explain
     runtime: str | None = None
     made_for: str | None = None
     chain: list[str] = field(default_factory=list)  # operations being planned, outermost first
@@ -234,6 +243,7 @@ class Planner:
         self.temp_scope = temp_scope
         self.dry_run = dry_run or explain  # explaining must not change anything either
         self.explain = explain
+        self.call_dry_run = dry_run  # the call's own: explaining one names no write
         self._contexts = contexts
         self._state = _State(planned_at=_local_now())
 
@@ -273,6 +283,9 @@ class Planner:
             run_id=self.run_id,
             temp=self.temp_scope,
             planned_at=s.planned_at,
+            profiles=tuple(sorted(s.profiles)),
+            would_ask=tuple(s.would_ask.values()),
+            would_defer=tuple(s.would_defer),
         )
 
     def _plan_handler(self, handler: type[Handler], params: Params) -> None:
@@ -330,7 +343,8 @@ class Planner:
         keeping both answers, and add the engine feature of the plugin that owns its platform
         (`<plugin>[<platform>]`). Returns the resolved profile, never the secret. A profile
         planned twice is fetched once, and answered for each module that plans it (the job's
-        vault calls are granted by module); explaining, the secret is never fetched."""
+        vault calls are granted by module); explaining, the secret is named (`would_ask`),
+        never fetched."""
         known = self._state.profiles.get(name)
         if known is None:
             resolved = self.ask(RESOLVE_OPERATION, name=name)
@@ -338,8 +352,10 @@ class Planner:
             for spec in platform_owners(self._context.dispatcher.modules(), platform, name):
                 self.feature(f"{spec.name}[{platform}]")
             secret = None
-            if not self.explain:  # the planner's own read: `ask` refuses it
-                _, parsed = self._parse(_Verb.ASK, SECRET_OPERATION, {"name": name})
+            _, parsed = self._parse(_Verb.ASK, SECRET_OPERATION, {"name": name})
+            if self.explain:
+                self._would_ask(parsed)
+            else:  # the planner's own read: `ask` refuses it
                 secret, _ = self._answer(SECRET_OPERATION, {"name": name}, parsed)
             self._state.profiles[name] = _Profile(resolved, secret)
             return resolved
@@ -347,10 +363,17 @@ class Planner:
             (RESOLVE_OPERATION, known.resolved),
             (SECRET_OPERATION, known.secret),
         ):
+            _, parsed = self._parse(_Verb.ASK, operation, {"name": name})
             if report is not None:
-                _, parsed = self._parse(_Verb.ASK, operation, {"name": name})
                 self._keep(operation, parsed, report)
+            elif self.explain:  # another module's planning names it too
+                self._would_ask(parsed)
         return known.resolved
+
+    def _would_ask(self, parsed: Params) -> None:
+        """Explaining: the secret this module would be answered, named, never fetched."""
+        call = call_of(self._context.module, SECRET_OPERATION, parsed)
+        self._state.would_ask.setdefault(call.key(), call)
 
     def ask(self, operation: str, /, **params: Any) -> Mapping[str, Any]:
         """Run the read-only (S0) main-side `operation` now, as this module, and keep its
@@ -449,7 +472,9 @@ class Planner:
         if path_under is not None:
             files.check_folder(path_under, "path_under")
         grant = DeferredGrant(call_of(self._context.module, operation, parsed), path_under, ids)
-        if not self.dry_run:
+        if self.explain and not self.call_dry_run:  # what the call would be granted
+            self._state.would_defer.append(grant)
+        elif not self.dry_run:
             self._state.deferred.append(grant)
         return ids
 

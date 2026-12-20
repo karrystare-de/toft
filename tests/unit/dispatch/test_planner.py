@@ -33,6 +33,7 @@ from toft.dispatch import (
     ticket_params,
 )
 from toft.dispatch import planner as planner_module
+from toft.dispatch.calls import explain_plan
 
 SEEN: list[tuple[str, str | None]] = []  # (operation, the caller it saw)
 # each profile's platform, as the fake vault resolves it
@@ -772,6 +773,54 @@ def test_explain_plans_the_same_way_and_never_fetches_the_secret(d):
     assert ops(plan) == ["vault.resolve", "storage.path"] and plan.deferred == ()
     assert ("vault.secret", "fake") not in SEEN
     assert p.dry_run and p.explain
+
+
+def test_explain_names_what_it_would_grant_and_grants_nothing(d, marker):
+    p = explainer(d)
+    p.profile("prod")
+    p.profile("prod")  # planned twice, named once
+    ids = p.defer("storage.keep", name="a", allocate=("id",))
+    plan = p.finish()
+    assert set(ids) == {"id"}  # the ids a plan hook needs, as in a dry run
+    assert plan.deferred == () and [a.call.operation for a in plan.answers] == ["vault.resolve"]
+    assert plan.profiles == ("prod",)
+    assert [(c.module, c.operation, dict(c.params)) for c in plan.would_ask] == [
+        ("fake", "vault.secret", {"name": "prod"})
+    ]
+    assert [g.call.operation for g in plan.would_defer] == ["storage.keep"]
+    assert ("vault.secret", "fake") not in SEEN  # named, never fetched
+    assert marker not in repr(plan)
+    # a plan that may run names nothing it leaves out: it grants what it plans
+    for real in (planner(d), planner(d, dry_run=True)):
+        real.profile("prod")
+        real.defer("storage.keep", name="a")
+        done = real.finish()
+        assert (done.would_ask, done.would_defer, done.profiles) == ((), (), ("prod",))
+
+
+def test_explaining_a_dry_run_names_no_write_it_would_never_be_granted(d):
+    p = d.planner_for(executor_context(d), "fake", dry_run=True, explain=True)
+    p.profile("prod")
+    ids = p.defer("storage.keep", name="a", allocate=("id",))
+    plan = p.finish()
+    assert set(ids) == {"id"} and (plan.deferred, plan.would_defer) == ((), ())
+    assert [c.operation for c in plan.would_ask] == ["vault.secret"]  # a dry run asks still
+    assert p.dry_run and p.explain  # it changes nothing either
+
+
+def test_explain_plan_is_the_executor_modules_only(d):
+    other = d.dispatch("fake.lend").value  # a plugin's own context
+    e = error_of(lambda: explain_plan(other, "fake.query", {"conn": "prod"}))
+    assert e.code == "NOT_EXECUTOR" and "exec" in e.hint
+    e = error_of(lambda: explain_plan(other, "fake.mainop", {}))  # whatever it would explain
+    assert e.code == "NOT_EXECUTOR"
+    handler, plan = explain_plan(executor_context(d), "fake.query", {"conn": "prod"})
+    assert handler is Query and plan is not None and plan.profiles == ("prod",)
+    assert [c.operation for c in plan.would_ask] == ["vault.secret"]
+    assert ("vault.secret", "fake") not in SEEN and ("storage.path", "fake") in SEEN
+    assert explain_plan(executor_context(d), "fake.mainop", {}) == (MainOp, None)
+    e = error_of(lambda: explain_plan(executor_context(d), "fake.query", {"sq": "x"}))
+    assert e.code == "INVALID_PARAMS" and "`sq`" in e.message  # as a top-level call parses
 
 
 class Snooper(RuntimeOp):

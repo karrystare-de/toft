@@ -646,8 +646,9 @@ class Uninstall(RuntimeChange):
 
 
 class Reset(RuntimeChange):
-    """Rebuild a runtime from its runtime.toml: everything else is deleted and made again,
-    and its expiry starts again."""
+    """Rebuild a runtime from its runtime.toml, and start its expiry again.
+
+    Everything else in it is deleted and made again."""
 
     name = "runtimes.reset"
     params_cls = ResetParams
@@ -666,8 +667,9 @@ class Reset(RuntimeChange):
 
 
 class Download(RuntimeChange):
-    """Fill the package store ahead of time, e.g. before going offline: the wheels the
-    features, kits and libraries named need, and toft's own."""
+    """Fill the package store ahead of time, e.g. before going offline.
+
+    It fetches the wheels the features, kits and libraries named need, and toft's own."""
 
     name = "runtimes.download"
     params_cls = DownloadParams
@@ -691,9 +693,10 @@ class Download(RuntimeChange):
 
 
 class ListRuntimes(CatalogHandler):
-    """List runtimes: status, features, packages, size on disk, how each was made, when built
-    and used. The size is storage's walk of each runtime's folder, which counts a file uv
-    linked from its cache once per runtime: what toft storage gc frees may be less."""
+    """List runtimes: status, features, packages, size, how and when each was made and used.
+
+    The size is storage's walk of each runtime's folder, which counts a file uv linked from
+    its cache once per runtime: what toft storage gc frees may be less."""
 
     name = "runtimes.list"
     safety_tier = "S0"
@@ -742,8 +745,9 @@ RECENT_RUNS = 10  # the runs `runtimes show` lists
 
 
 class Show(CatalogHandler):
-    """Show a runtime: its row, its definition, its installed versions, unpinned packages
-    and its last 10 runs."""
+    """Show a runtime: its definition, installed versions, unpinned packages and last runs.
+
+    The last runs are the 10 newest that ran in it."""
 
     name = "runtimes.show"
     params_cls = NameParams
