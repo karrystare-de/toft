@@ -10,7 +10,7 @@ job's stored grant record, and applies its effects through the normal gates.
 **Blocked by:** 27 Selection, auto install, expiry, locks and the runtime executor, 29 Session
 resume and expiry
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Sessions" (Jobs outlive the kernel that started them), "Runs (module `runs`)",
 "Temp scopes", "Single use, spelled out", "Settled when it was built (Task 15b)"
