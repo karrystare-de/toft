@@ -339,6 +339,7 @@ any other kind of scope with `NOT_A_RUNTIME`; `env_download` takes the store.
 | `env_doctor(scope)` | Runs the worker's doctor (`python -I -m toft.worker --doctor`) in the runtime: each feature's imports and versions. Its stdout must be exactly one JSON object of the doctor's shape (`toft`, `python`, `packages`, `failed`), whatever its exit code; anything else is `DOCTOR_FAILED`, saying what came instead (no answer, more than one, text after it, another shape). |
 | `env_status(scope)` | Reads the runtime's files only, starting nothing: its definition, whether `.venv` is built, what makes it stale, the versions its lock installs, `not_pinned` and `pin_now`. |
 | `env_test(scope, plugin)` | Runs the plugin's tests from the checkout in the runtime, with the lock's pytest as a `uv run --with` overlay, never installed. |
+| `env_gc_store(dry_run, gone, keep_days)` | Deletes the store's wheels no runtime that exists uses, and the wheel files `store.toml` does not record (a fetch that died), once their last fetch (for an unrecorded file: its write) is `keep_days` or more days ago (default 30; `toft runtimes gc` passes `keep_unused_days`). The younger ones stay, listed under `kept` with why. A wheel with no recorded fetch time counts as fetched now, and gets that time. It drops their records from `store.toml` and writes `index.html` again without them, under the store's lock. A wheel it can't delete keeps its record (`WHEEL_NOT_REMOVED`). `dry_run` lists `wheels` (`wheel`, `bytes`, `age_days`, `reason`) and their `bytes`; with it, `gone` counts those runtimes as removed already. |
 | `env_spawn(scope, argv, temp)` | Starts the runtime's Python, isolated (`-I`), in the call's temp scope, with pipes for stdin, stdout and stderr, outside main's console group (a process group of its own on Windows, a session of its own elsewhere), so a Ctrl+C in main's terminal reaches main alone. On Windows it runs in a job object of its own that kills on close (`procs`): `kill()` ends what it started, and nothing it holds outlives main. Its handle, a `procs.RuntimeProcess`, is the value. |
 
 A runtime holds `runtime.toml`, its whole definition:
@@ -388,6 +389,15 @@ never in an argument, and are hidden the same way.
 `TMPDIR` set to the call's temp scope (also its working folder), and nothing in that folder
 on its path. `env_test` keeps the redacted end of a failed run's output in
 `temp/envs/test-<runtime>-<plugin>.log`.
+
+When the runtimes module trashes a runtime (`toft runtimes remove`, `toft runtimes gc`),
+`storage.trash` also drops it from `store.toml`'s users, under the store's lock, and deletes
+its `test-<runtime>-*.log` (never a longer runtime's: `test-dev-x-*` is `dev-x`'s). The report
+says how many wheels named it (`store_wheels`) and which logs went (`test_logs`); a dry run
+counts them and changes nothing. The runtime is in the trash before either happens, so a store
+that is busy or can't be written is the warning `STORE_USERS_STALE` (gc counts only the
+runtimes that exist, so it frees the same wheels), and a log that can't be deleted is
+`TEST_LOG_LEFT`.
 
 ## Trash
 
