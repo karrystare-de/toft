@@ -16,8 +16,6 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
-import sys
 from collections import deque
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -35,7 +33,7 @@ from toft.core.paths import TEMP, home_hidden, path_too_long, shown_home
 from toft.core.redact import redact
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
-from toft.storage import projects, scopes, temp, temp_folders, wheels
+from toft.storage import procs, projects, scopes, temp, temp_folders, wheels
 from toft.storage import uv as uvmod
 from toft.storage.catalog import ScopeRow, StorageCatalog, now, read_catalog
 from toft.storage.envdef import (
@@ -116,26 +114,6 @@ class Fetched:
     fetched: int
     pins: tuple[str, ...]
     build_wheels: tuple[str, ...]
-
-
-def start(argv: Sequence[str], *, cwd: Path, env: Mapping[str, str]) -> subprocess.Popen[bytes]:
-    """A process with stdin, stdout and stderr as pipes (the worker's channel is on stdin and
-    stdout), outside main's console group: a Ctrl+C in main's terminal reaches main alone,
-    which stops the worker through its channel. Windows: a process group of its own
-    (`CREATE_NEW_PROCESS_GROUP`); elsewhere a session of its own."""
-    if sys.platform == "win32":
-        own_group: dict[str, Any] = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
-    else:
-        own_group = {"start_new_session": True}
-    return subprocess.Popen(
-        list(argv),
-        cwd=cwd,
-        env=dict(env),
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        **own_group,
-    )
 
 
 def spawn_variables(temp: Path) -> dict[str, str]:
@@ -666,11 +644,13 @@ class EnvOps:
 
     def spawn(
         self, scope: str, argv: Sequence[str], temp_scope: str, caller: str | None
-    ) -> tuple[dict[str, Any], subprocess.Popen[bytes]]:
+    ) -> tuple[dict[str, Any], procs.RuntimeProcess]:
         """Start the runtime's Python, isolated (`-I`: no module from the temp folder or
         the user's site shadows the venv's), with `argv`, stdin, stdout and stderr as pipes,
         in the call's temp scope (TEMP, TMP and TMPDIR point at it) with the clean
-        variables."""
+        variables, outside main's console group and tied to main (`procs.start`): a Ctrl+C
+        in main's terminal reaches main alone, which stops the worker through its channel,
+        and `kill()` ends what it started too."""
         rt = self.runtime(scope)
         py = self.python(rt)
         holder = self.tenant.temp_home or self.tenant  # where this session's temp scopes are
@@ -685,7 +665,7 @@ class EnvOps:
         folder = Path(place.os_path_to_write())
         env = spawn_variables(folder)
         try:
-            proc = start([str(py), ISOLATED, *argv], cwd=folder, env=env)
+            proc = procs.start([str(py), ISOLATED, *argv], cwd=folder, env=env)
         except OSError as exc:
             raise _not_started(rt.name, row.name, folder, exc) from None
         return {"scope": rt.name, "temp": row.name, "pid": proc.pid}, proc

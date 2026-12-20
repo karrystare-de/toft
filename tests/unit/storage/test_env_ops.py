@@ -32,7 +32,7 @@ from toft.core.redact import Scrubber
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, Outcome, Request
 from toft.storage import MODULE as STORAGE
-from toft.storage import envdef, envhandlers, envs, envuv, projects, template, wheels
+from toft.storage import envdef, envhandlers, envs, envuv, procs, projects, template, wheels
 from toft.storage.envdef import RuntimeDef, pin_at, pinned, read_runtime_toml, write_runtime_toml
 
 from .conftest import DATASET, CallParams, err, ok
@@ -1459,26 +1459,21 @@ def test_env_spawn_starts_the_python_in_a_session_of_its_own(d, uv, main_python)
         proc.communicate(b"", timeout=60)
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows: the creation flags")
-def test_env_spawn_starts_the_python_in_a_process_group_of_its_own(d, uv, main_python, monkeypatch):
+@pytest.mark.skipif(os.name != "nt", reason="Windows: the creation flags and the job")
+def test_env_spawn_starts_the_python_in_a_process_group_and_a_job_of_its_own(
+    d, uv, main_python, monkeypatch
+):
     """Windows sends a console's Ctrl+C to every process of the console's group: the
-    runtime's Python starts in a group of its own (CREATE_NEW_PROCESS_GROUP)."""
+    runtime's Python starts in a group of its own (CREATE_NEW_PROCESS_GROUP), and in a job
+    of its own, which ends it and what it started (`procs`)."""
     make_envs(d)
     ok(rt(d, "env_add", scope=DEV, features=["echo"]))
     temp = temp_scope(d)
-    started: list[dict[str, Any]] = []
-    popen = subprocess.Popen
-
-    def recording(*args: Any, **kwargs: Any) -> subprocess.Popen:
-        started.append(kwargs)
-        return popen(*args, **kwargs)
-
-    monkeypatch.setattr(subprocess, "Popen", recording)
     res = rt(d, "env_spawn", scope=DEV, argv=["-c", "pass"], temp=temp)
     proc = ok(res) and res.value
     proc.communicate(timeout=60)
-    (kwargs,) = started
-    assert kwargs["creationflags"] & subprocess.CREATE_NEW_PROCESS_GROUP
+    assert isinstance(proc, procs.RuntimeProcess) and proc._job is not None
+    assert procs.start_options()["creationflags"] & subprocess.CREATE_NEW_PROCESS_GROUP
 
 
 def test_env_spawn_of_a_temp_scope_that_is_gone(d, uv, home, main_python):
@@ -1529,7 +1524,7 @@ def test_env_spawn_needs_a_python_that_starts(d, uv, root, monkeypatch):
     def too_long(argv, **kwargs):
         raise OSError(errno.ENAMETOOLONG, "File name too long")
 
-    monkeypatch.setattr(envs, "start", too_long)
+    monkeypatch.setattr(procs, "start", too_long)
     e = err(rt(d, "env_spawn", scope=DEV, argv=["-c", "pass"], temp=temp), "PATH_TOO_LONG")
     assert "TOFT_HOME" in e.hint
 
