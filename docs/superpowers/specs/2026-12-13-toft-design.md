@@ -2195,14 +2195,16 @@ Running a call in a worker; cursors are 15c.
   of `python -m toft.worker`, one ticket out and one result in over `WorkerChannel`,
   `apply_result`, then the value read from its file. `Ready.lock` is released in a `finally`.
   The ticket names the runtime the call runs in (`Ticket.runtime`), so the worker's hints name
-  it. The executor reports how it ran the call in `Outcome.execution`: `runtime`,
+  it. The executor reports where it ran the call in `Outcome.placement`, a `Placement`
+  *(ticket 27 review: not `execution`, a word the glossary keeps from runs)*: `runtime`,
   `installed` (comma separated, ending "and N more" past the 200 characters history keeps)
-  and `ticket_id`, failed calls too once the runtime was chosen (`EXECUTOR_HISTORY_KEYS`).
+  and `ticket_id`, failed calls too once the runtime was chosen (`EXECUTOR_HISTORY_KEYS`,
+  its fields).
   The Dispatcher adds them to the report only under keys the handler's report does not use,
   and keeps the executor's values in run history on top of the handler's own keys. `wrap`
   and `plain` leave out the keys the executor added when they choose a report's shape
-  (`DispatchResult.executor_keys`, since 15c), so a listing stays `Rows` and a table. The
-  inline executor sets none: there is no runtime to name, and plugin tests compare reports
+  (`DispatchResult.executor_keys`, since 15c; `ExecutionResult.own_report()`), so a listing
+  stays `Rows` and a table. The inline executor sets none: there is no runtime to name, and plugin tests compare reports
   whole. A value main cannot read back (outside the temp scope, not Arrow)
   fails the call on top of what was applied, whose effects and files stay in the report. A
   call that opened a cursor was refused (`CURSOR_NOT_READY`) until 15c built cursors.
@@ -2273,7 +2275,7 @@ Running a call in a worker; cursors are 15c.
   at exit, never inside another session's call when the cyclic GC runs there.
 - **`Grants.use`** holds a lock from looking a grant up to marking it used, so two threads in
   a runtime never take one grant twice.
-- **The drift check runs before the change lock** (it ran under it in 15a). `ensure` looks
+- **The drift test runs before the change lock** (it ran under it in 15a). `ensure` looks
   at a ready, unexpired runtime with `storage.env_status` before it takes the lock; a look
   that finds no drift stands under the lock while the runtime's row (status, build time,
   toft version, features, packages) is the same, so calls with nothing to change never queue

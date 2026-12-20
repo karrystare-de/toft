@@ -25,7 +25,7 @@ from toft.runtimes import locks
 from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.ensure import Ready, ensure_runtime
-from toft.runtimes.select import Choice, auto_name, select
+from toft.runtimes.select import auto_name, lacking, select
 from toft.session import operations
 
 from .conftest import acme, free, ok
@@ -120,28 +120,30 @@ def test_select_prefers_default_then_fewest_then_recent():
         return select(frozenset(features), rows, default=default, now=NOW)
 
     rows = [rt("default", "dataset", "db[oracle]"), rt("erp", "db"), rt("big", "dataset", "db")]
-    assert pick({"db"}, rows) == Choice("default", (), False)  # default, though it holds more
+    assert pick({"db"}, rows) == "default"  # default, though it holds more
     # default lacks it: the runtime with the fewest extra features (db[oracle] has one extra)
     rows = [rt("default"), rt("erp", "db[oracle]"), rt("big", "dataset", "db", "echo")]
-    assert pick({"db"}, rows) == Choice("erp", (), False)
+    assert pick({"db"}, rows) == "erp"
     # as few: the most recently used, one never used last
     rows = [
         rt("a", "db", last_used_at="2026-12-01T00:00:00+00:00"),
         rt("b", "db", last_used_at="2026-12-05T00:00:00+00:00"),
         rt("c", "db"),
     ]
-    assert pick({"db"}, rows) == Choice("b", (), False)
-    # none has it: install what default lacks, creating default when there is none
+    assert pick({"db"}, rows) == "b"
+    # none has it: default, which gets what it lacks (made first when there is none)
     rows = [rt("default", "db"), rt("erp", "dataset")]
-    assert pick({"db[oracle]", "echo"}, rows) == Choice("default", ("db[oracle]", "echo"), False)
-    assert pick({"db[oracle]"}, [rt("erp", "dataset")]) == Choice("default", ("db[oracle]",), True)
-    assert pick({"db"}, [], default="main") == Choice("main", ("db",), True)
+    assert pick({"db[oracle]", "echo"}, rows) == "default"
+    assert lacking({"db[oracle]", "echo"}, rows[0].features) == ("db[oracle]", "echo")
+    assert pick({"db[oracle]"}, [rt("erp", "dataset")]) == "default"
+    assert pick({"db"}, [], default="main") == "main" and lacking({"db"}, ()) == ("db",)
     # a feature's extras: db[oracle] has db; db[oracle,postgres] needs both extras
-    assert pick({"db"}, [rt("x", "db[oracle]")]) == Choice("x", (), False)
+    assert pick({"db"}, [rt("x", "db[oracle]")]) == "x"
     rows = [rt("default", "db[oracle]")]
-    assert pick({"DB[oracle,postgres,run]"}, rows) == Choice("default", ("db[postgres]",), False)
+    assert pick({"DB[oracle,postgres,run]"}, rows) == "default"
+    assert lacking({"DB[oracle,postgres,run]"}, rows[0].features) == ("db[postgres]",)
     # nothing needed but toft: any ready runtime does
-    assert pick(set(), [rt("erp", "dataset")]) == Choice("erp", (), False)
+    assert pick(set(), [rt("erp", "dataset")]) == "erp"
 
 
 def test_select_skips_expired_stale_and_pipeline_runtimes():
@@ -153,16 +155,10 @@ def test_select_skips_expired_stale_and_pipeline_runtimes():
         rt("half", "dataset", status="broken"),
         rt("busy", "dataset", status="building"),
     ]
-    assert select(frozenset({"dataset"}), rows, default="default", now=NOW) == Choice(
-        "default", (), False
-    )
-    assert select(frozenset({"dataset"}), rows[1:], default="default", now=NOW) == Choice(
-        "default", ("dataset",), True
-    )
+    assert select(frozenset({"dataset"}), rows, default="default", now=NOW) == "default"
+    assert select(frozenset({"dataset"}), rows[1:], default="default", now=NOW) == "default"
     later = rt("later", "dataset", expires_at="2027-01-01T00:00:00+00:00")
-    assert select(frozenset({"dataset"}), [*rows, later], default="default", now=NOW) == Choice(
-        "later", (), False
-    )
+    assert select(frozenset({"dataset"}), [*rows, later], default="default", now=NOW) == "later"
 
 
 def test_an_auto_runtime_is_named_by_the_hash_of_its_sorted_features():
@@ -243,7 +239,7 @@ def test_a_selected_runtime_that_changed_meanwhile_gives_way_to_default(d, stora
     ok(d.dispatch("runtimes.create", name="erp", features=["dataset", "db"]))
     progress(capsys)
     rows = [row("default"), row("erp")]
-    assert select(frozenset({"dataset", "db"}), rows, default="default", now=NOW).name == "erp"
+    assert select(frozenset({"dataset", "db"}), rows, default="default", now=NOW) == "erp"
     changed = []
 
     def meanwhile():  # the look before the lock: then another session changes erp
@@ -575,7 +571,7 @@ def test_concurrent_first_calls_build_default_once(make_d, storage, on_wait):
 
 
 def test_calls_with_no_drift_look_at_the_runtime_side_by_side(make_d, storage):
-    """The drift check runs before the change lock, so calls that find nothing to change
+    """The drift test runs before the change lock, so calls that find nothing to change
     never queue on it just to look: both are inside env_status at once here, and neither
     looks again under the lock."""
     sessions = [make_d(), make_d()]
@@ -754,7 +750,7 @@ def test_plugin_pyproject_change_triggers_sync(d, storage, capsys):
     # its environment (.venv) is gone: synced, which builds it again
     storage.defs[DEFAULT].built_at = None
     ensure(d, "db")
-    assert progress(capsys) == ["runtime default: syncing it, as its environment is missing"]
+    assert progress(capsys) == ["runtime default: syncing it, as its venv is missing"]
     # built from another checkout: rebuilt from runtime.toml
     storage.stale[DEFAULT] = {"source": {"runtime": "~/old/toft", "main": "~/src/toft"}}
     ensure(d, "db")

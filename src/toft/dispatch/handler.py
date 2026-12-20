@@ -127,9 +127,27 @@ class Outcome:
     artifacts: tuple[str, ...] = ()
     # an executor's, never a handler's: the id of the cursor this call left open (fetch_many)
     cursor: str | None = None
-    # an executor's, never a handler's: how it ran the call (`runtime`, `installed`,
-    # `ticket_id`), added to the report under keys the handler's report does not use
-    execution: Mapping[str, Any] = field(default_factory=_empty)
+    # an executor's, never a handler's: where it ran the call, added to the report under
+    # keys the handler's report does not use
+    placement: Placement | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class Placement:
+    """Where an executor ran a call (`Outcome.placement`): the runtime, what it installed for
+    the call (text, short enough for run history), and the ticket it ran under (None when
+    the call failed before it had one). The Dispatcher adds each to the call's report under
+    its field's name, when the handler's report does not use that key, and run history keeps
+    them (`EXECUTOR_HISTORY_KEYS`, these fields' names)."""
+
+    runtime: str
+    installed: str = ""
+    ticket_id: str | None = None
+
+    def report(self) -> dict[str, Any]:
+        """What the report gains: each field that has a value, under its name."""
+        given = {"runtime": self.runtime, "installed": self.installed, "ticket_id": self.ticket_id}
+        return {k: v for k, v in given.items() if v is not None}
 
 
 @dataclass(frozen=True)

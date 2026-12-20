@@ -94,7 +94,7 @@ def test_a_listing_keeps_its_shape_beside_where_it_ran(d, spawns):
     assert res.report["items"] == ROWS and res.report["runtime"] == "default"
     rows = wrap(res)
     assert isinstance(rows, Rows) and [r["name"] for r in rows] == ["a", "b"]
-    assert plain(res.report, res.executor_keys).splitlines()[0].split() == ["id", "name"]
+    assert plain(res.report, res.own_report()).splitlines()[0].split() == ["id", "name"]
     spawns.mode = "own-keys"
     own = d.dispatch("echo.say", text="own")
     assert dict(own.report) == OWN_KEYS  # the handler's own keys win

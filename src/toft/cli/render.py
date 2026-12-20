@@ -9,10 +9,10 @@ import json
 import math
 import re
 import sys
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from toft.api import cell, heading, is_table, own_report, table_text, text_table, visible
+from toft.api import cell, heading, is_table, table_text, text_table, visible
 from toft.cli.flags import flag
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory
@@ -88,12 +88,13 @@ def issue_lines(kind: str, issue: Issue) -> list[str]:
     return lines
 
 
-def plain(report: Mapping[str, Any], executor_keys: Collection[str] = ()) -> str:
+def plain(report: Mapping[str, Any], shape: Mapping[str, Any] | None = None) -> str:
     """A report as a table (one list of records) or `key: value` lines, never a raw dict;
-    text of several lines as `key:` and its lines indented below. The keys an executor added
-    to say how it ran the call (`executor_keys`) do not keep a list of records from being a
-    table, which then shows alone; `--json` shows them."""
-    shape = own_report(report, executor_keys)
+    text of several lines as `key:` and its lines indented below. `shape` decides which
+    (the report itself by default): a result's `own_report()`, so the keys an executor added
+    to say where it ran the call do not keep a list of records from being a table, which then
+    shows alone; `--json` shows them."""
+    shape = report if shape is None else shape
     if is_table(shape):
         ((key, rows),) = shape.items()
         return text_table(rows) if rows else f"(no {heading(key)})"
@@ -150,14 +151,13 @@ def render(
             data["value"] = value.to_pylist()
         print(json_text(data))
         return exit_code(result)
-    report = result.report
+    report, shape = result.report, result.own_report()
     if not result.ok:  # nor a cursor's bookkeeping nor where it ran mean anything now
-        skip = {*CURSOR_KEYS, *result.executor_keys}
-        report = {k: v for k, v in report.items() if k not in skip}
+        report = shape = {k: v for k, v in shape.items() if k not in CURSOR_KEYS}
     if value is not None:
         print(table_text(value))
     elif report:
-        print(plain(report, result.executor_keys))
+        print(plain(report, shape))
     return issues(result)
 
 

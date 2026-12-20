@@ -88,9 +88,9 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import cast
 
 from toft.contracts import BatchRequest, Issue, RuntimeResult, Status, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
@@ -98,6 +98,7 @@ from toft.dispatch import (
     HISTORY_TEXT_MAX,
     HandlerContext,
     Outcome,
+    Placement,
     Returns,
     RuntimeCall,
     apply_result,
@@ -130,7 +131,7 @@ class _OpenCursor:
     worker: Worker
     ready: Ready
     temp: Temp
-    where: Mapping[str, Any]  # what its every step reports of where it runs
+    placement: Placement  # what its every step reports of where it runs
     lock: threading.Lock = field(default_factory=threading.Lock)
     watch: threading.Thread | None = None
     last_request: float = 0.0
@@ -198,23 +199,20 @@ class RuntimeExecutor:
         )
         outcome = None
         try:
-            where: dict[str, Any] = {
-                "runtime": ready.row.name,
-                "installed": installed_text(ready.installed),
-            }
+            placement = Placement(runtime=ready.row.name, installed=installed_text(ready.installed))
             try:  # the ticket names the runtime it runs in, for the worker's hints
                 ticket = ticket_for(
                     self.context, call, dataclasses.replace(plan, runtime=ready.row.name), temp
                 )
-                where["ticket_id"] = ticket.ticket_id
+                placement = dataclasses.replace(placement, ticket_id=ticket.ticket_id)
                 if call.handler.returns is Returns.CURSOR:
-                    outcome = self._open(call.request.run_id, ready, ticket, temp, where)
+                    outcome = self._open(call.request.run_id, ready, ticket, temp, placement)
                 else:
                     outcome = self._in_worker(ready, ticket, temp)
             except HandlerError as exc:
                 outcome = Outcome(Status.FAILED, errors=(Issue.from_error(exc),))
             warnings = (*ready.warnings, *outcome.warnings)
-            return dataclasses.replace(outcome, warnings=warnings, execution=where)
+            return dataclasses.replace(outcome, warnings=warnings, placement=placement)
         finally:
             if outcome is None or outcome.cursor is None:  # an open cursor keeps the runtime
                 ready.lock.release()
@@ -251,7 +249,7 @@ class RuntimeExecutor:
     # -- cursors -----------------------------------------------------------------------
 
     def _open(
-        self, cursor_id: str, ready: Ready, ticket: Ticket, temp: Temp, where: Mapping[str, Any]
+        self, cursor_id: str, ready: Ready, ticket: Ticket, temp: Temp, placement: Placement
     ) -> Outcome:
         """Run a cursor's call up to its first message; keep the cursor open unless that
         message was its result or its last batch."""
@@ -259,7 +257,9 @@ class RuntimeExecutor:
         record: _OpenCursor | None = None
         try:
             got = worker.open(ticket)
-            record = _OpenCursor(cursor_id, ticket.operation, ticket, worker, ready, temp, where)
+            record = _OpenCursor(
+                cursor_id, ticket.operation, ticket, worker, ready, temp, placement
+            )
             if isinstance(got, RuntimeResult):  # refused, or ended before its first batch
                 worker.stop()
                 return self._outcome(record, got)
@@ -297,7 +297,7 @@ class RuntimeExecutor:
                 self._drop(record)
                 raise
             record.last_request = time.monotonic()  # and again once it is answered
-            return dataclasses.replace(outcome, execution=record.where)
+            return dataclasses.replace(outcome, placement=record.placement)
 
     def _serve(self, record: _OpenCursor, request: BatchRequest) -> Outcome:
         """`request` to the open cursor `record` (its lock held)."""

@@ -49,6 +49,11 @@ class ExecutionResult:
     value: Any = field(default=None, compare=False, repr=False)
     executor_keys: tuple[str, ...] = field(default=(), compare=False, repr=False)
 
+    def own_report(self) -> dict[str, Any]:
+        """The report without the keys an executor added to say where it ran the call
+        (`executor_keys`): what decides how the report shows."""
+        return {k: v for k, v in self.report.items() if k not in self.executor_keys}
+
     def __post_init__(self) -> None:
         object.__setattr__(self, "status", Status(self.status))
         object.__setattr__(self, "report", MappingProxyType(dict(self.report)))

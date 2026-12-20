@@ -105,6 +105,7 @@ from toft.dispatch.handler import (
     HandlerContext,
     OperationInfo,
     Outcome,
+    Placement,
     Request,
     Returns,
     RunsIn,
@@ -134,9 +135,9 @@ DISPATCH_KEYWORDS = ("value", "check", "from_cli")
 OPERATION_RULE = "lower-case letters, digits and `_`, starting with a letter"
 _OPERATION = re.compile(r"[a-z][a-z0-9_]*")
 HISTORY_TEXT_MAX = 200  # run history keeps a report's text up to this long, no longer
-# what an executor says about how it ran a call (`Outcome.execution`), which run history
-# keeps beside the handler's own `history_keys`
-EXECUTOR_HISTORY_KEYS = ("runtime", "installed", "ticket_id")
+# where an executor ran a call (`Outcome.placement`), which run history keeps beside the
+# handler's own `history_keys`
+EXECUTOR_HISTORY_KEYS = tuple(f.name for f in dataclasses.fields(Placement))
 ENDED_KEPT = 256  # why a released cursor ended is kept for this many cursors, the latest
 
 
@@ -1402,7 +1403,8 @@ def _result(run_id: str, operation: str, o: Outcome) -> ExecutionResult:
     errors = o.errors
     if o.status is Status.FAILED and not errors:
         errors = (failed_without_error(operation, run_id),)
-    added = {k: v for k, v in o.execution.items() if k not in o.report}
+    placed = {} if o.placement is None else o.placement.report()
+    added = {k: v for k, v in placed.items() if k not in o.report}
     return ExecutionResult(
         run_id=run_id,
         operation=operation,

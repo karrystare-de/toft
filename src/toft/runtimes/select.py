@@ -10,7 +10,6 @@ from __future__ import annotations
 import hashlib
 import math
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from toft.core.checkout import feature_text, split_feature
@@ -20,15 +19,6 @@ from toft.runtimes.catalog import RuntimeRow
 AUTO = "auto-"  # the runtimes made for features that can't share `default`
 
 Unit = tuple[str, str]  # (plugin, extra); "" is the plugin itself
-
-
-@dataclass(frozen=True)
-class Choice:
-    """The runtime a call runs in: `install` is what it lacks, `create` that it is missing."""
-
-    name: str
-    install: tuple[str, ...]
-    create: bool
 
 
 def units(features: Iterable[str]) -> frozenset[Unit]:
@@ -83,10 +73,11 @@ def _last_used(row: RuntimeRow) -> float:
 
 def select(
     features: frozenset[str], rows: Sequence[RuntimeRow], *, default: str, now: datetime
-) -> Choice:
-    """A runtime that has every feature already, preferring `default`, then the fewest extra
-    features, then the most recently used; else `default`, with what it lacks to install
-    (created when missing, with nothing but toft). Pipeline runtimes are never chosen."""
+) -> str:
+    """The name of a runtime that has every feature already, preferring `default`, then the
+    fewest extra features, then the most recently used; else `default`, which gets what it
+    lacks (`lacking`; `ensure` creates it when missing, with nothing but toft). Pipeline
+    runtimes are never chosen."""
     needed = units(features)
     version = toft_version()
     found = [r for r in rows if fits(r, needed, now, version)]
@@ -95,9 +86,8 @@ def select(
         def rank(r: RuntimeRow) -> tuple[bool, int, float, str]:
             return (r.name != default, len(units(r.features) - needed), _last_used(r), r.name)
 
-        return Choice(min(found, key=rank).name, (), False)
-    have = next((r for r in rows if r.name == default), None)
-    return Choice(default, lacking(features, have.features if have else ()), have is None)
+        return min(found, key=rank).name
+    return default
 
 
 def auto_name(features: Iterable[str]) -> str:

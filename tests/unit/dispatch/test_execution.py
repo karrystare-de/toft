@@ -1,4 +1,4 @@
-"""What an executor says about how it ran a call (`Outcome.execution`): the report and run
+"""Where an executor ran a call (`Outcome.placement`, a `Placement`): the report and run
 history gain it under keys the handler does not use, and a listing keeps its shape. And a
 cursor an executor released with a reason (`release_cursor(id, reason)`): its next step
 gets that reason, not a bare CURSOR_NOT_FOUND."""
@@ -19,13 +19,14 @@ from toft.dispatch import (
     Handler,
     ModuleSpec,
     Outcome,
+    Placement,
     Request,
     Returns,
     RuntimeCall,
 )
 from toft.dispatch.executor import cursor_not_found
 
-WHERE = {"runtime": "default", "installed": "echo", "ticket_id": "01TICKET"}
+WHERE = Placement(runtime="default", installed="echo", ticket_id="01TICKET")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -78,19 +79,19 @@ class Executor:
     def execute(self, call: RuntimeCall) -> Outcome:
         if call.handler is Open:
             self.open.add(call.request.run_id)
-            return Outcome(cursor=call.request.run_id, execution=WHERE)
-        return Outcome(report=REPORTS[call.request.params.shape], execution=WHERE)
+            return Outcome(cursor=call.request.run_id, placement=WHERE)
+        return Outcome(report=REPORTS[call.request.params.shape], placement=WHERE)
 
     def next_batch(self, cursor_id: str, size: int | None) -> Outcome:
         if cursor_id not in self.open:
             raise cursor_not_found(cursor_id)
-        return Outcome(cursor=cursor_id, execution=WHERE)
+        return Outcome(cursor=cursor_id, placement=WHERE)
 
     def close_cursor(self, cursor_id: str) -> Outcome:
         if cursor_id not in self.open:
             raise cursor_not_found(cursor_id)
         self.open.discard(cursor_id)
-        return Outcome(report={"rows": 3}, execution=WHERE)
+        return Outcome(report={"rows": 3}, placement=WHERE)
 
     def drain(self) -> None:
         pass
@@ -115,10 +116,10 @@ def dispatcher(tenant, store) -> tuple[Dispatcher, list[Executor]]:
 def test_the_report_and_history_gain_where_the_call_ran(tenant, store):
     d, _ = dispatcher(tenant, store)
     res = d.dispatch("r.show")
-    assert dict(res.report) == {"count": 2, "path": "a.csv", **WHERE}
+    assert dict(res.report) == {"count": 2, "path": "a.csv", **WHERE.report()}
     assert res.executor_keys == ("runtime", "installed", "ticket_id")
     kept = store.results[res.run_id]  # the handler's history keys, and the executor's
-    assert dict(kept.report) == {"count": 2, **WHERE}
+    assert dict(kept.report) == {"count": 2, **WHERE.report()}
     assert "executor_keys" not in res.to_dict()  # in-process only: --json shows the report
     assert EXECUTOR_HISTORY_KEYS == ("runtime", "installed", "ticket_id")
 
@@ -143,10 +144,11 @@ def test_a_listing_keeps_its_shape_in_the_api_and_the_cli(tenant, store):
     rows = wrap(res)
     assert isinstance(rows, Rows) and [r["name"] for r in rows] == ["a.csv", "b.csv"]
     assert rows.result.report["runtime"] == "default"  # still there, beside the rows
-    text = plain(res.report, res.executor_keys)
+    text = plain(res.report, res.own_report())
     assert text.splitlines()[0].split() == ["name"]  # a table, not `files:` lines
     assert "default" not in text
-    item = plain(d.dispatch("r.show").report, res.executor_keys)
+    shown = d.dispatch("r.show")
+    item = plain(shown.report, shown.own_report())
     assert "runtime: default" in item  # an item shows where it ran
 
 
@@ -157,7 +159,7 @@ def test_a_cursors_steps_and_its_run_say_where_it_ran(tenant, store):
     assert d.next_batch(opened.run_id).report["ticket_id"] == "01TICKET"
     closed = d.close_cursor(opened.run_id)
     assert closed.ok and closed.report["rows"] == 3
-    assert dict(store.results[opened.run_id].report) == WHERE  # what history keeps of it
+    assert dict(store.results[opened.run_id].report) == WHERE.report()  # what history keeps
 
 
 def idled(cursor_id: str) -> Issue:
@@ -210,3 +212,9 @@ def test_only_the_latest_reasons_are_kept(tenant, store, monkeypatch):
     d.close_released()
     said = ["no request" in d.next_batch(i).errors[0].message for i in ids]
     assert said == [False, True, True]  # the oldest reason was let go
+
+
+def test_a_placement_names_the_history_keys_and_leaves_out_what_it_lacks():
+    assert EXECUTOR_HISTORY_KEYS == ("runtime", "installed", "ticket_id")
+    assert Placement(runtime="dev").report() == {"runtime": "dev", "installed": ""}
+    assert WHERE.report() == {"runtime": "default", "installed": "echo", "ticket_id": "01TICKET"}

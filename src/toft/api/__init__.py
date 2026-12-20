@@ -19,7 +19,6 @@ from toft.api.rows import (
     cell,
     heading,
     is_table,
-    own_report,
     table_text,
     text_table,
     visible,
@@ -45,7 +44,6 @@ __all__ = [
     "facade_result",
     "heading",
     "is_table",
-    "own_report",
     "method_name",
     "raise_or_warn",
     "table_text",
@@ -65,7 +63,7 @@ def wrap(
     the types it gives (`Handler.tables`). The keys an executor added to say how it ran the
     call (`result.executor_keys`) do not count: they stay in `rows.result.report`."""
     tables = tables or {}
-    shape = own_report(result.report, result.executor_keys)
+    shape = result.own_report()
     if is_table(shape):
         ((key, only),) = shape.items()
         return Rows(only, result, tables.get(key))

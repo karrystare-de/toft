@@ -5,7 +5,7 @@ was built (Task 15a)"). `ensure_runtime` is what the executor calls before it ru
    one that has every feature (`select.select`), else `default`.
 2. It takes that runtime's change lock, so no other process changes it meanwhile, and looks
    at it again under the lock: a second call that waited for the first one's build finds it
-   built and changes nothing. A ready runtime's drift check (`storage.env_status`) runs
+   built and changes nothing. A ready runtime's drift test (`storage.env_status`) runs
    before the lock, so calls that find nothing to change never queue on it just to look;
    under the lock it runs again only when it found drift or the runtime changed meanwhile.
 3. It makes the runtime what the call needs, each step one change through storage
@@ -16,7 +16,7 @@ was built (Task 15a)"). `ensure_runtime` is what the executor calls before it ru
      expiry is rebuilt (`env_reset`), and so is one built from another checkout; one whose
      first build storage refused before changing anything is built again (`env_add`);
    - one built for another toft version, whose plugins' `pyproject.toml` changed, or whose
-     environment is missing, is synced (`env_sync`);
+     venv is missing, is synced (`env_sync`);
    - what it lacks is installed (`env_add`), after a rebuild too: a runtime whose create
      storage refused has no definition, so its rebuild holds toft alone. When uv can't
      install that next to what `default` holds (ENV_CONFLICT), the features get a runtime
@@ -42,7 +42,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import fetch_hint, toft_version
 from toft.core.shell import word
 from toft.dispatch import HandlerContext
-from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
+from toft.runtimes.catalog import MadeBy, RuntimeCatalog, RuntimeRow
 from toft.runtimes.common import install_command, not_found, progress, timestamp
 from toft.runtimes.handlers import REFUSED_FIRST, RuntimeChanges, runtime_row
 from toft.runtimes.locks import ChangeLock, UseLock
@@ -67,11 +67,47 @@ class Ready:
 
 
 @dataclass(frozen=True)
+class _Rules:
+    """What a call may do to a runtime of one kind: the one place that says so.
+
+    `create`: whether a call that finds none makes it (always, never, or only with that
+    config flag on); `install`: the same for installing what it lacks; `toft_only`: a new one
+    is built with toft alone (else with the call's features, in one build); `made_by`: what
+    its row says made it; `recheck`: it was chosen for what it had, so a change since makes
+    the call go to `default`; `gives_way`: ENV_CONFLICT sends the call to an `auto-*`
+    runtime instead of failing it."""
+
+    create: Literal["always", "never", "auto_create"]
+    install: Literal["always", "never", "auto_install"]
+    toft_only: bool = False
+    made_by: MadeBy = "auto"
+    recheck: bool = False
+    gives_way: bool = False
+
+
+RULES: dict[Kind, _Rules] = {
+    # the plan's own runtime, by name: the call never makes or fills it
+    "named": _Rules(create="never", install="never"),
+    # chosen for having every feature: it lacks nothing
+    "selected": _Rules(create="auto_create", install="always", recheck=True),
+    "default": _Rules(create="auto_create", install="auto_install", toft_only=True, gives_way=True),
+    # made for the features default can't take, and for nothing else
+    "auto": _Rules(create="auto_create", install="always"),
+    # a pipeline's own: made and filled for it whatever the config says
+    "dedicated": _Rules(create="always", install="always", made_by="pipeline"),
+}
+
+
+@dataclass(frozen=True)
 class _Target:
     name: str
     kind: Kind
     made_for: str | None = None
     why: str = ""  # what it is made for: "creating it <why>"
+
+    @property
+    def rules(self) -> _Rules:
+        return RULES[self.kind]
 
 
 def ensure_runtime(
@@ -90,7 +126,7 @@ def ensure_runtime(
 
 @dataclass(frozen=True)
 class _Look:
-    """A drift check that found none, made before the change lock, and the runtime's row as
+    """A drift test that found none, made before the change lock, and the runtime's row as
     it was then: it stands under the lock while the row is the same."""
 
     key: tuple[Any, ...]
@@ -132,8 +168,8 @@ class _Ensure(RuntimeChanges):
                 return _Target(runtime, "named")
             return _Target(runtime, "dedicated", made_for, f"for {made_for}")
         default = self.config.default
-        choice = select(frozenset(self.needed), cat.all(), default=default, now=now)
-        return self.default() if choice.name == default else _Target(choice.name, "selected")
+        chosen = select(frozenset(self.needed), cat.all(), default=default, now=now)
+        return self.default() if chosen == default else _Target(chosen, "selected")
 
     def default(self) -> _Target:
         return _Target(self.config.default, "default", why="with toft only (first runtime call)")
@@ -147,13 +183,13 @@ class _Ensure(RuntimeChanges):
         """Make `target` ready under its change lock and hold it, or say which runtime to
         try instead: a selected one that changed since it was chosen gives way to
         `default`, and `default` that can't take the features (ENV_CONFLICT) to `auto-*`."""
-        if target.kind == "named" and cat.get(target.name) is None:
+        if target.rules.create == "never" and cat.get(target.name) is None:
             raise not_found(cat, target.name)  # before its lock: a typo leaves no lock folder
         self.look(cat, target.name, now)
         gate = self.change_lock(target.name)
         try:
             row = cat.get(target.name)
-            if target.kind == "selected" and not (
+            if target.rules.recheck and not (
                 row is not None and fits(row, units(self.needed), now, toft_version())
             ):
                 gate.release()
@@ -162,7 +198,7 @@ class _Ensure(RuntimeChanges):
             use = gate.downgrade()
         except HandlerError as exc:
             gate.release()
-            if exc.code == "ENV_CONFLICT" and target.kind == "default":
+            if exc.code == "ENV_CONFLICT" and target.rules.gives_way:
                 return self.auto(target.name)
             raise
         except BaseException:
@@ -187,21 +223,22 @@ class _Ensure(RuntimeChanges):
         Returns what was installed."""
         made_with: tuple[str, ...] = ()
         if row is None:
-            if target.kind == "named":
+            rules = target.rules
+            if rules.create == "never":
                 raise not_found(cat, target.name)
-            if not self.config.auto_create and target.kind != "dedicated":
+            if rules.create == "auto_create" and not self.config.auto_create:
                 raise _missing(target, self.needed, exists=False, flag="auto_create")
             progress(target.name, f"creating it {target.why}")
             # default starts with toft alone (the design); the others are made for these
             # features, in one build: a clash among them leaves it broken and never built,
             # and the next such call tries that build again (`renewal`)
-            made_with = () if target.kind == "default" else self.needed
+            made_with = () if rules.toft_only else self.needed
             try:
                 changed, taken = self.make(
                     cat,
                     target.name,
                     lock=gate,
-                    made_by="pipeline" if target.kind == "dedicated" else "auto",
+                    made_by=rules.made_by,
                     pipeline=target.made_for,
                     features=made_with,
                     days=self.expiry_days(None),
@@ -247,9 +284,10 @@ class _Ensure(RuntimeChanges):
         made for their features and get them either way; a selected one lacks nothing."""
         if not todo:
             return
-        if target.kind == "named":
+        rules = target.rules
+        if rules.install == "never":
             raise _missing(target, todo, exists=True, flag=None)
-        if target.kind == "default" and not self.config.auto_install:
+        if rules.install == "auto_install" and not self.config.auto_install:
             raise _missing(target, todo, exists=True, flag="auto_install")
 
     def renew(self, cat: RuntimeCatalog, row: RuntimeRow, gate: ChangeLock, now: datetime) -> None:
@@ -320,7 +358,7 @@ def behind(row: RuntimeRow, status: Mapping[str, Any]) -> tuple[str, str]:
     if changed := sorted(k for k in stale if k != "source"):  # plugins/<name>/pyproject.toml
         why.append(f"{', '.join(changed)} changed")
     if not status["built"]:
-        why.append("its environment is missing")
+        why.append("its venv is missing")
     return "", "; ".join(why)
 
 

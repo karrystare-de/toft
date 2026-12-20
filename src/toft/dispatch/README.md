@@ -237,10 +237,11 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   stopped run's id, which `cancelled_run(exc)` reads (the CLI reports that run with
   `--json`). History keeps of a result only the report's `history_keys` with short values,
   and each warning and error redacted; the caller still gets the whole result. An executor
-  says how it ran a call in `Outcome.execution` (the runtimes module's: `runtime`,
-  `installed`, `ticket_id`): the report gains each under a key the handler's report does not
-  use (`ExecutionResult.executor_keys` names them, so a listing still shows as a table) and
-  history keeps them too (`EXECUTOR_HISTORY_KEYS`).
+  says where it ran a call in `Outcome.placement`, a `Placement` (`runtime`, `installed`,
+  `ticket_id`): the report gains each under a key the handler's report does not use
+  (`ExecutionResult.executor_keys` names them, and `ExecutionResult.own_report()` leaves them
+  out, so a listing still shows as a table) and history keeps them too
+  (`EXECUTOR_HISTORY_KEYS`, `Placement`'s fields).
   `NullRunStore` records nothing (the tenant commands, shell completion). A store that fails
   never fails the call: the result gets a `RUN_NOT_RECORDED` warning, after `finished` is
   tried twice.
