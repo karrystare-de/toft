@@ -385,7 +385,18 @@ could fetch a secret in explain.
 returns the ids) and an `ask` with `write=True` is refused, so the plan cannot write. A child
 planned for it keeps the dry run, so the child's writes are not granted either. An explain
 planner (`explain=True`, the design's `Planner.for_explain`) plans the same way and never
-fetches a secret: `profile` still resolves the profile, so the features are right.
+fetches a secret: `profile` still resolves the profile, so the features are right. Its
+`Plan` also says what the call would be allowed, by name, for an explain to show:
+`profiles` (each profile planned, by name), `would_ask` (the `vault.secret` call each
+profile's secret would be fetched with, never run) and `would_defer` (the writes the call
+would be granted; none when the call is a dry run itself). A plan made any other way leaves them empty.
+
+`toft.dispatch.calls.explain_plan(context, operation, params)` is that in one call, for the
+executor's own `explain` operation (`runtimes.explain`; `toft.dispatch.explain.Explain` is
+its base): it parses `params` with the operation's own params class (`INVALID_PARAMS`
+otherwise) and gives back the handler and, for a runtime operation, its explain plan (None
+for a main-side one, which has nothing to plan). Another module's context is
+`NOT_EXECUTOR`.
 
 Here a stand-in executor plans each runtime call and gives back the plan instead of running
 it:

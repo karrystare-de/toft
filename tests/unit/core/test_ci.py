@@ -3,7 +3,7 @@ run on every pull request; for a change that touches only the toolkit, which has
 workflow (toolkit.yml), they and the `light main` job skip their steps.
 .github/scripts/ci_changes.py decides, with real git here. Windows runs the unit tests in
 parts (`pytest --part I/N`, tests/unit/core/test_ci_split.py), and one job that needs them all
-reports `test (windows-latest)`."""
+reports `test (windows-latest)`. The `e2e` job runs the end-to-end tests on their own."""
 
 from __future__ import annotations
 
@@ -184,7 +184,7 @@ def test_the_checks_that_are_not_tests_run_once_per_system(name):
     assert "matrix.part == 1" in _step("test", name)
 
 
-@pytest.mark.parametrize("job", ["test", "windows-parts", "light-main"])
+@pytest.mark.parametrize("job", ["test", "windows-parts", "light-main", "e2e"])
 def test_every_step_after_the_scope_check_skips_for_toolkit_only_changes(job):
     steps = _jobs(CI)[job]
     scope = next(i for i, step in enumerate(steps) if "id: scope" in step)
@@ -197,9 +197,10 @@ def test_every_step_after_the_scope_check_skips_for_toolkit_only_changes(job):
         assert SKIP in step, step.splitlines()[0]
 
 
-def test_the_jobs_are_the_tests_and_light_main():
-    assert list(_jobs(CI)) == ["test", "windows-parts", "windows", "light-main"]
+def test_the_jobs_are_the_tests_light_main_and_e2e():
+    assert list(_jobs(CI)) == ["test", "windows-parts", "windows", "light-main", "e2e"]
     assert re.search(r"^    name: light main$", CI, re.M)
+    assert re.search(r"^    name: e2e$", CI, re.M)
 
 
 def test_every_pull_request_checks_the_import_boundary_and_the_plugin_readmes():
@@ -227,6 +228,17 @@ def test_light_main_installs_no_extras_at_all_and_imports_every_plugin():
     # --no-sync: uv run would otherwise sync the project before running
     assert _run_lines(run) == ["uv run --no-sync pytest tests/unit/core/test_light_main.py"]
     assert (ROOT / "tests" / "unit" / "core" / "test_light_main.py").is_file()
+
+
+def test_e2e_runs_the_end_to_end_tests_on_their_own_with_every_extra():
+    """`pytest -m e2e`, as AGENTS.md's checks run it: a run that finds none exits 5, which
+    fails the step. The unit test steps leave them out (`not e2e`)."""
+    assert _written_jobs(CI)["e2e"][:3] == ["      - *checkout", "      - *uv", "      - *scope"]
+    install, run = _jobs(CI)["e2e"][3:]
+    assert _run_lines(install) == ["uv sync --locked --all-packages --all-extras"]
+    assert _run_lines(run) == ["uv run pytest -m e2e"]
+    assert "not e2e" in _step("test", "Unit tests (part ${{ matrix.part }} of ${{ matrix.parts }})")
+    assert (ROOT / "tests" / "e2e" / "test_runtime_e2e.py").is_file()
 
 
 # -- .github/scripts/ci_changes.py, with real git -------------------------------------------
