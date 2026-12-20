@@ -84,8 +84,10 @@ PLUGIN_DRIVERS = {
     "duckdb": frozenset({"dataset", "pipeline"}),
 }
 # what a module may use of its context's Dispatcher (the design's "Registered modules" and
-# "Session calls"); every call goes through context.dispatch, which records the caller
-DISPATCHER_READS = frozenset({"modules", "session_id"})
+# "Session calls"); every call goes through context.dispatch, which records the caller. The
+# runtime executor keeps `release_cursor` too (Task 15c, "How the executor reaches the release
+# queue"): it only queues an idle cursor's id for main's next safe point
+DISPATCHER_READS = frozenset({"modules", "session_id", "release_cursor"})
 # what runs a ticket in this process, its handlers unrecorded: the worker's and toft.testing's
 # only (toft.dispatch keeps them in private parts, `_ticketrun` and `_inline`)
 TICKET_RUNNERS = frozenset({"TicketRun", "InlineExecutor"})

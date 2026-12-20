@@ -5,28 +5,52 @@ Each call gets its own temp scope from storage (`storage.temp_create`, made for 
 executor's module in the session) and gives it back when it ends (`storage.temp_discard`).
 A scope that cannot be removed is a TEMP_NOT_REMOVED warning on the call: storage keeps it
 for the session's sweep, and the call keeps its result.
+
+A runtime's value comes back as a file in the scope, which main reads memory-mapped
+(`TempScopes`, the runtimes module's executor): the scope is then held by the call until it
+ends (or its cursor closes) and by the value until it is released, and goes when the last
+holder lets go. A value released while a call runs (the garbage collector can free it
+anywhere, even inside a catalog transaction) waits for the executor's next step
+(`TempScopes.drain`). A cursor's batches do not hold the scope: it goes when the cursor
+closes, and a released batch's file is removed at the next step, so a long cursor does not
+fill the disk.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import logging
+import queue
+import threading
+import weakref
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from toft.contracts import Issue, Ticket
+from toft.contracts import Issue, Status, Ticket
+from toft.core.errors import HandlerError
+from toft.core.scoped_paths import ScopedPath
 from toft.dispatch.executor import RuntimeCall
 from toft.dispatch.handler import HandlerContext, Outcome
 from toft.dispatch.planner import Plan, ticket_params
+from toft.dispatch.values import read_value, temp_scope, value_file, write_value_in
 from toft.dispatch.wire import fields_to_json
 
+log = logging.getLogger("toft.calls")
 
-@dataclass(frozen=True)
+
+@dataclass(eq=False)
 class Temp:
-    """A call's temp scope: its name in storage and its folder."""
+    """A call's temp scope: its name in storage, its folder, and how many still need it (the
+    call itself, and a value read from it: `TempScopes`)."""
 
     scope: str
     path: Path
+    holds: int = 1
+
+    def scoped(self, *, writable: bool) -> ScopedPath:
+        """The scope, to write a value into or read one from."""
+        return temp_scope(str(self.path), writable=writable)
 
 
 def make_temp(context: HandlerContext, call: RuntimeCall) -> Temp:
@@ -69,14 +93,22 @@ def plan_call(context: HandlerContext, call: RuntimeCall, temp: Temp) -> Plan:
     return planner.plan(call.handler, request.params)
 
 
-def ticket_for(context: HandlerContext, call: RuntimeCall, plan: Plan) -> Ticket:
+def ticket_for(
+    context: HandlerContext, call: RuntimeCall, plan: Plan, value_in: Temp | None = None
+) -> Ticket:
     """The call's single-use ticket: its params as the runtime parses them, the configs of
-    the modules whose handlers run there, and everything planned."""
+    the modules whose handlers run there, and everything planned. With `value_in`, the
+    call's input value is written into that temp scope first and the ticket names its file
+    (a runtime reads it from there; VALUE_NOT_ARROW for a value that is no table)."""
     request = call.request
+    written = None
+    if value_in is not None and request.value is not None:
+        written = write_value_in(request.value, value_in.scoped(writable=True))
     return plan.ticket(
         operation=request.operation,
         params=ticket_params(request.params, request.caller),
         configs=_configs(context, call, plan),
+        value_in=written,
         caller=request.caller,
     )
 
@@ -93,3 +125,94 @@ def with_issue(outcome: Outcome, problem: Issue | None) -> Outcome:
     if problem is None:
         return outcome
     return dataclasses.replace(outcome, warnings=(*outcome.warnings, problem))
+
+
+def logged(problem: Issue | None) -> None:
+    """A problem with no call to report it to (a release, an abandoned cursor)."""
+    if problem is not None:
+        log.warning("%s: %s", problem.code, problem.message)
+
+
+class TempScopes:
+    """The temp scopes of one executor's calls, given back when their last holder lets go.
+    `context` is the executor module's context: it dispatches storage's temp operations."""
+
+    def __init__(self, context: HandlerContext) -> None:
+        self.context = context
+        self._lock = threading.Lock()  # holds: a finalizer may run on any thread
+        # what waits for the next step: scopes whose value was released inside a call (let
+        # go), and the files of released batches (removed)
+        self._waiting: queue.SimpleQueue[tuple[Temp, str | None]] = queue.SimpleQueue()
+        self._closed = False
+
+    def make(self, call: RuntimeCall) -> Temp:
+        """A new temp scope for `call`, held by the call."""
+        return make_temp(self.context, call)
+
+    def value_of(self, outcome: Outcome, temp: Temp, name: str | None) -> Outcome:
+        """`outcome`, applied already, with the call's value read memory-mapped from file
+        `name` of the scope and holding the scope until it is released. A value that cannot
+        be read fails the call but keeps what was applied (its report, warnings, artifacts)."""
+        if name is None:
+            return outcome
+        try:
+            table = read_value(temp.scoped(writable=False), name)
+        except HandlerError as exc:
+            errors = (*outcome.errors, Issue.from_error(exc))
+            return dataclasses.replace(outcome, status=Status.FAILED, errors=errors)
+        with self._lock:
+            temp.holds += 1
+        weakref.finalize(table, _released, weakref.ref(self), temp, None).atexit = False
+        return dataclasses.replace(outcome, value=table)
+
+    def batch(self, temp: Temp, name: str | None) -> Any:
+        """A cursor's batch, the table in file `name` of the scope (read as `value_of` reads
+        it). It does not hold the scope; once released, its file is removed at the next step."""
+        if name is None:
+            return None
+        table = read_value(temp.scoped(writable=False), name)
+        weakref.finalize(table, _released, weakref.ref(self), temp, name).atexit = False
+        return table
+
+    def let_go(self, temp: Temp) -> Issue | None:
+        """One holder is done; the last one discards the scope. Once closed, the session's
+        sweep does that instead (main's Dispatcher is closed)."""
+        with self._lock:
+            temp.holds -= 1
+            if temp.holds > 0 or self._closed:
+                return None
+        return discard_temp(self.context, temp)
+
+    def drain(self) -> None:
+        """At a safe point (the executor's next step): let go of the scopes whose value was
+        released, and remove the files of released batches."""
+        while True:
+            try:
+                temp, batch = self._waiting.get_nowait()
+            except queue.Empty:
+                return
+            if batch is None:
+                logged(self.let_go(temp))
+            else:
+                _remove(temp, batch)
+
+    def close(self) -> None:
+        """Stop giving scopes back: the session's closing sweep takes what is left."""
+        self._closed = True
+
+
+def _released(scopes: weakref.ref[TempScopes], temp: Temp, batch: str | None) -> None:
+    """A table's finalizer: queue what it held for its executor's next step. It can run
+    anywhere (inside a call, a catalog transaction, on any thread), so it touches nothing."""
+    owner = scopes()
+    if owner is not None and not owner._closed:
+        owner._waiting.put((temp, batch))
+
+
+def _remove(temp: Temp, name: str) -> None:
+    """A released batch's file. One that stays (a mapped file on Windows) goes with its scope,
+    when the cursor closes or at the sweep: logged, never raised."""
+    try:
+        value_file(temp.scoped(writable=True), name).unlink(missing_ok=True)
+    except (OSError, HandlerError) as exc:  # the scope may be gone already, the file with it
+        log.warning("batch file %s not removed yet: %s", name, type(exc).__name__)

@@ -1,10 +1,12 @@
 """The runtimes module: the managed places jobs run in, kept in a catalog and made through
-storage's runtime operations (see README.md)."""
+storage's runtime operations, and the executor that runs every runtime call in one of them
+(see README.md)."""
 
 from __future__ import annotations
 
 from toft.dispatch import ModuleSpec, NameSource
 from toft.runtimes.configs import RuntimesConfig
+from toft.runtimes.executor import RuntimeExecutor
 from toft.runtimes.handlers import HANDLERS
 from toft.runtimes.names import ARTIFACT_TYPE, MODULE_NAME
 
@@ -26,6 +28,7 @@ MODULE = ModuleSpec(
     HANDLERS,
     artifact_types=(ARTIFACT_TYPE,),
     names=NAMES,
+    executor=RuntimeExecutor,
 )
 
 __all__ = ["MODULE"]
