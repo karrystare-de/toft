@@ -232,6 +232,16 @@ def fake_storage(state: FakeStorage) -> ModuleSpec:
             fetched = len(d.features) + len(d.packages)
             return {**report, "dry_run": False, "deleted": doomed, "fetched": fetched}
 
+    class EnvSync(_Fake):
+        name = "storage.env_sync"
+        params_cls = real_env.EnvScopeParams
+
+        def run(self, p):
+            d = state.runtime(p.scope)
+            state.stale.pop(p.scope, None)  # in line with the checkout again
+            d.built_at = d.built_at or BUILT_AT  # a missing environment is made again
+            return {"scope": p.scope, "features": list(d.features), "packages": list(d.packages)}
+
     class EnvDownload(_Fake):
         name = "storage.env_download"
         params_cls = real_env.EnvDownloadParams
@@ -242,7 +252,7 @@ def fake_storage(state: FakeStorage) -> ModuleSpec:
             got = [*p.features, *p.packages]
             return {"store": p.store, "features": list(p.features), "fetched": len(got)}
 
-    handlers = (Show, Create, EnvAdd, EnvRemove, EnvStatus, EnvReset, EnvDownload)
+    handlers = (Show, Create, EnvAdd, EnvRemove, EnvStatus, EnvSync, EnvReset, EnvDownload)
     return ModuleSpec("storage", StorageConfig, handlers)
 
 
