@@ -1,4 +1,5 @@
-"""Shared helpers for the runtime executor's tests (`test_executor`, `test_cursors`).
+"""Shared helpers for the runtime executor's tests (`test_executor`, `test_cursors`); their
+fixtures (`spawns`, `make_d`, `d`) are in conftest.py.
 
 Storage is the fake one (conftest.py) with the real temp-scope operations, and an
 `env_spawn` that starts a `FakeProcess`: the real worker loop (`serve`) on a thread over OS
@@ -16,15 +17,12 @@ import os
 import subprocess
 import sys
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
-import pytest
 
-import toft_echo
-from toft.artifacts import MODULE as ARTIFACTS
 from toft.contracts import (
     BatchMessage,
     Effect,
@@ -33,23 +31,16 @@ from toft.contracts import (
     Status,
     Ticket,
 )
-from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, Handler, Outcome, Request
 from toft.dispatch.channel import read_frame, write_frame
 from toft.dispatch.values import temp_scope, write_value
-from toft.runs import MODULE as RUNS
-from toft.runs.catalog import RunsConfig
-from toft.runtimes import MODULE as RUNTIMES
 from toft.runtimes import locks
 from toft.storage import envhandlers as real_env
 from toft.storage import envs, procs
 from toft.storage import handlers as real
 from toft.storage.temp_folders import SCOPES
-from toft.testing import MemorySecrets
-from toft.vault import MODULE as VAULT
-from toft.vault.configs import VaultConfig
 
-from .conftest import FakeStorage, fake_storage
+from .conftest import FakeStorage, acme, fake_storage, free
 
 _PIDS = itertools.count(90001)
 WAIT_S = 60  # the longest a test waits on a thread or a process before it fails
@@ -224,7 +215,9 @@ def result_of(ticket: Ticket, report: dict | None = None) -> RuntimeResult:
 
 class Spawns:
     """What the fake env_spawn starts: a FakeProcess in `mode`, or with "real" this
-    interpreter, isolated, in the call's temp folder with the clean variables."""
+    interpreter, isolated, in the call's temp folder with the clean variables (`arg`: the
+    Python code it runs instead of the worker). `argv` is each argv env_spawn was asked to
+    start after the runtime's Python."""
 
     def __init__(self) -> None:
         self.mode = "serve"
@@ -237,9 +230,10 @@ class Spawns:
         if self.hook is not None:
             self.hook()
         self.argv.append(argv)
-        if self.mode == "real":
+        if self.mode == "real":  # with `arg`, that Python code instead of the worker
             env = envs.spawn_variables(folder)
-            proc: Any = procs.start([sys.executable, "-I", *argv], cwd=folder, env=env)
+            run = argv if self.arg is None else ["-c", self.arg]
+            proc: Any = procs.start([sys.executable, "-I", *run], cwd=folder, env=env)
         else:
             proc = FakeProcess(self.mode, self.arg)
         self.started.append(proc)
@@ -261,7 +255,7 @@ def executor_storage(state: FakeStorage, spawns: Spawns):
             state.calls.append((self.name, request.caller, {"scope": p.scope, "argv": p.argv}))
             if self.name in state.fail:
                 raise state.fail[self.name]
-            proc = spawns.start(list(p.argv), tenant().temp / SCOPES / p.temp)
+            proc = spawns.start(list(p.argv), acme().temp / SCOPES / p.temp)
             return Outcome(report={"scope": p.scope, "temp": p.temp, "pid": proc.pid}, value=proc)
 
     spec = fake_storage(state)
@@ -274,44 +268,8 @@ def faked_names(spec) -> set[str]:
     return {h.name for h in spec.handlers}
 
 
-def tenant() -> TenantContext:
-    return TenantContext.at(toft_home(), "acme")
-
-
-@pytest.fixture(name="spawns")
-def spawns_fixture() -> Spawns:
-    return Spawns()
-
-
-@pytest.fixture(name="make_exec_d")
-def make_exec_d_fixture(storage, checkout, tenant, spawns) -> Iterator[Callable[..., Dispatcher]]:
-    """make_exec_d(**configs): a Dispatcher for tenant acme with the real runtimes module (and
-    its executor), the fake storage, artifacts, run history, the vault (its secrets in
-    memory) and the echo plugin."""
-    made: list[Dispatcher] = []
-    secrets = MemorySecrets()  # shared by its Dispatchers
-
-    def make(**configs: Any) -> Dispatcher:
-        configs.setdefault("vault", VaultConfig(secret_store=secrets))  # never the OS keyring
-        disp = Dispatcher(tenant, configs, RUNS.run_store(tenant, RunsConfig()))
-        for spec in (executor_storage(storage, spawns), RUNTIMES, ARTIFACTS, RUNS, VAULT):
-            disp.register(spec)
-        disp.register(toft_echo.MODULE)
-        made.append(disp)
-        return disp
-
-    yield make
-    for disp in made:
-        disp.close()
-
-
-@pytest.fixture(name="d")
-def exec_d_fixture(make_exec_d) -> Dispatcher:
-    return make_exec_d()
-
-
 def temps() -> list[str]:
-    root = tenant().temp / SCOPES
+    root = acme().temp / SCOPES
     return sorted(p.name for p in root.iterdir()) if root.is_dir() else []
 
 
@@ -319,15 +277,9 @@ def shown(d: Dispatcher, run_id: str) -> dict[str, Any]:
     return dict(d.dispatch("runs.show", run_id=run_id).raise_for_error().report)
 
 
-def free(name: str = "default") -> None:
-    """Nothing holds runtime `name`: a change gets it at once."""
-    with locks.for_change(locks.folder(tenant(), name), wait_s=0.1) as gate:
-        gate.drain()
-
-
 def held(name: str = "default") -> bool:
     """Whether a call or an open cursor uses runtime `name`."""
-    return locks.folder(tenant(), name).held_uses() > 0
+    return locks.folder(acme(), name).held_uses() > 0
 
 
 def after() -> None:

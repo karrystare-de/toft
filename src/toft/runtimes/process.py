@@ -21,7 +21,7 @@ from typing import IO, Any
 
 from toft.contracts import BatchMessage, BatchRequest, RuntimeResult, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.dispatch.channel import WorkerChannel, WorkerProcess, doctor_hint
+from toft.dispatch.channel import WorkerChannel, WorkerProcess, close_quietly, doctor_hint
 
 JOIN_S = 5.0  # how long main waits for its own helper threads once the worker is gone
 POLL_S = 0.1  # main waits for the worker in steps this long, so Ctrl-C is felt at once
@@ -137,7 +137,7 @@ class Worker:
         if _joined(self._step):
             self.channel.close_pipes()
         if self._stderr is not None and _joined(self._stderr):
-            _close(self._stderr.stream)
+            close_quietly(self._stderr.stream)
 
 
 class _Forward(threading.Thread):
@@ -175,12 +175,6 @@ def _joined(thread: threading.Thread | None) -> bool:
         return True
     thread.join(JOIN_S)
     return not thread.is_alive()
-
-
-def _close(stream: IO[bytes] | None) -> None:
-    if stream is not None:
-        with contextlib.suppress(OSError):  # a broken pipe: the worker is gone
-            stream.close()
 
 
 def _said_where(exc: HandlerError) -> HandlerError:

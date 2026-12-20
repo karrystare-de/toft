@@ -22,7 +22,7 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import toft_version
 from toft.core.params import Params
-from toft.core.tenant import TenantContext, toft_home
+from toft.core.tenant import toft_home
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
 from toft.runs import MODULE as RUNS
 from toft.runs import RunHistory, RunsConfig
@@ -35,11 +35,22 @@ from toft.runtimes.configs import RuntimesConfig
 from toft.session import Session
 from toft.storage import MODULE as STORAGE
 
-from .conftest import BUILT_AT, DEV, RESET_AT, STORE, Defined, err, failure, fake_storage, ok
+from .conftest import (
+    BUILT_AT,
+    DEV,
+    RESET_AT,
+    STORE,
+    Defined,
+    acme,
+    err,
+    failure,
+    fake_storage,
+    ok,
+)
 
 
 def row(name: str):
-    with RuntimeCatalog.for_tenant(TenantContext.at(toft_home(), "acme")) as cat:
+    with RuntimeCatalog.for_tenant(acme()) as cat:
         return cat.get(name)
 
 
@@ -209,7 +220,9 @@ def files_of(root: Path) -> dict[str, bytes]:
     return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
 
 
-def test_nothing_in_the_module_starts_a_process(d, storage, checkout, monkeypatch):
+def test_nothing_in_the_module_starts_a_process(make_d, storage, checkout, monkeypatch):
+    d = make_d(history=False)  # the module's own writes only: no run history
+
     def no_process(*args, **kwargs):
         raise AssertionError("the runtimes module started a process")
 
@@ -414,7 +427,7 @@ def test_a_changes_own_warnings_are_passed_on(d, storage):
         original.config_cls,
         tuple(WarnedAdd if h is add else h for h in original.handlers),
     )
-    with Dispatcher(TenantContext.at(toft_home(), "acme"), {}, NullRunStore()) as other:
+    with Dispatcher(acme(), {}, NullRunStore()) as other:
         for s in (spec, RUNTIMES, ARTIFACTS):
             other.register(s)
         res = other.dispatch("runtimes.install", name="dev", package=["requests"])
@@ -538,7 +551,7 @@ def test_create_takes_over_what_a_lost_row_left(d, storage):
     """A runtime whose catalog row is gone leaves its artifact and its scope behind:
     creating that name again takes both over, each with a warning."""
     first = ok(d.dispatch("runtimes.create", name="dev"))
-    with RuntimeCatalog.for_tenant(TenantContext.at(toft_home(), "acme")) as cat:
+    with RuntimeCatalog.for_tenant(acme()) as cat:
         cat.execute("DELETE FROM runtimes WHERE name = ?", ("dev",))
     res = d.dispatch("runtimes.create", name="dev")
     got = ok(res)

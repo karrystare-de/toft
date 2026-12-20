@@ -28,7 +28,15 @@ from toft.contracts import BatchMessage, BatchRequest, Issue, RuntimeResult, Sta
 from toft.core.errors import HandlerError
 from toft.dispatch._ticketrun import TicketRun
 from toft.dispatch.apply import apply_result
-from toft.dispatch.calls import Temp, discard_temp, make_temp, plan_call, ticket_for, with_issue
+from toft.dispatch.calls import (
+    Temp,
+    discard_temp,
+    logged,
+    make_temp,
+    plan_call,
+    ticket_for,
+    with_issue,
+)
 from toft.dispatch.executor import RuntimeCall, cursor_not_found
 from toft.dispatch.handler import HandlerContext, Outcome, Returns
 from toft.dispatch.module import ModuleSpec
@@ -68,7 +76,7 @@ class InlineExecutor:
         except HandlerError as exc:  # failed: still give the temp scope back
             outcome = Outcome(Status.FAILED, errors=(Issue.from_error(exc),))
         except BaseException:  # a bug or Ctrl-C: a temp scope left behind is logged
-            _logged(discard_temp(self.context, temp))
+            logged(discard_temp(self.context, temp))
             raise
         if outcome.cursor is not None:  # an open cursor keeps its temp scope
             return outcome
@@ -181,7 +189,7 @@ class InlineExecutor:
         except Exception as exc:  # a boundary: closing is best effort here, its type is logged
             log.warning("abandoned cursor %s not closed: %s", cursor_id, type(exc).__name__)
         if discard:
-            _logged(discard_temp(self.context, cursor.temp))
+            logged(discard_temp(self.context, cursor.temp))
 
     @contextlib.contextmanager
     def _redacting(self, run: TicketRun) -> Iterator[None]:
@@ -198,8 +206,3 @@ class InlineExecutor:
 def _message(message: BatchMessage) -> BatchMessage:
     """A batch message as main reads it (through its wire format)."""
     return BatchMessage.from_bytes(message.to_bytes())
-
-
-def _logged(problem: Issue | None) -> None:
-    if problem is not None:
-        log.warning("%s: %s", problem.code, problem.message)

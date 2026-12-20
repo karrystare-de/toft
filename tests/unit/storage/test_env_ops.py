@@ -1459,21 +1459,29 @@ def test_env_spawn_starts_the_python_in_a_session_of_its_own(d, uv, main_python)
         proc.communicate(b"", timeout=60)
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows: the creation flags and the job")
-def test_env_spawn_starts_the_python_in_a_process_group_and_a_job_of_its_own(
-    d, uv, main_python, monkeypatch
-):
+@pytest.mark.skipif(os.name != "nt", reason="Windows: the creation flags")
+def test_env_spawn_starts_the_python_in_a_process_group_of_its_own(d, uv, main_python, monkeypatch):
     """Windows sends a console's Ctrl+C to every process of the console's group: the
-    runtime's Python starts in a group of its own (CREATE_NEW_PROCESS_GROUP), and in a job
-    of its own, which ends it and what it started (`procs`)."""
+    runtime's Python starts in a group of its own (CREATE_NEW_PROCESS_GROUP). It starts
+    suspended, to join its job first (`procs`), and runs once resumed."""
     make_envs(d)
     ok(rt(d, "env_add", scope=DEV, features=["echo"]))
     temp = temp_scope(d)
+    started: list[dict[str, Any]] = []
+    popen = procs.RuntimeProcess.__mro__[1]  # Popen itself: the root conftest wraps the name
+    init = popen.__init__
+
+    def recording(self: subprocess.Popen, *args: Any, **kwargs: Any) -> None:
+        started.append(kwargs)
+        init(self, *args, **kwargs)
+
+    monkeypatch.setattr(popen, "__init__", recording)
     res = rt(d, "env_spawn", scope=DEV, argv=["-c", "pass"], temp=temp)
     proc = ok(res) and res.value
     proc.communicate(timeout=60)
-    assert isinstance(proc, procs.RuntimeProcess) and proc._job is not None
-    assert procs.start_options()["creationflags"] & subprocess.CREATE_NEW_PROCESS_GROUP
+    (kwargs,) = started
+    assert kwargs["creationflags"] & subprocess.CREATE_NEW_PROCESS_GROUP
+    assert proc.returncode == 0  # resumed: it ran
 
 
 def test_env_spawn_of_a_temp_scope_that_is_gone(d, uv, home, main_python):

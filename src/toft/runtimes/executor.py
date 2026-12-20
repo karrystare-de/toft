@@ -106,7 +106,6 @@ from toft.dispatch import (
 from toft.dispatch import channel as worker_channel
 from toft.dispatch.calls import Temp, TempScopes, logged, plan_call, ticket_for, with_issue
 from toft.dispatch.channel import doctor_hint
-from toft.dispatch.debug import debugging
 from toft.dispatch.dispatcher import unexpected_error
 from toft.runtimes import process
 from toft.runtimes.configs import RuntimesConfig
@@ -233,7 +232,10 @@ class RuntimeExecutor:
     def _spawn(self, ready: Ready, temp: Temp) -> Worker:
         """A worker for one ticket, in the runtime and the call's temp scope."""
         spawned = self.context.dispatch(
-            "storage.env_spawn", scope=ready.row.scope, argv=worker_argv(), temp=temp.scope
+            "storage.env_spawn",
+            scope=ready.row.scope,
+            argv=worker_channel.worker_argv(parent_pid=os.getpid()),
+            temp=temp.scope,
         )
         worker = None if spawned.value is None else Worker(spawned.value, ready.row.name)
         try:
@@ -399,7 +401,7 @@ class RuntimeExecutor:
         bounded: a thread that was interrupted holding it never lets it go, and closing must
         not hang, so past the bound the cursor is dropped without it."""
         try:
-            record.worker.channel.stop()
+            record.worker.stop()
         finally:
             limit = process.JOIN_S
             with _taken(record.lock, limit) as taken:
@@ -513,13 +515,6 @@ def installed_text(names: tuple[str, ...], limit: int = HISTORY_TEXT_MAX) -> str
     if len(text) <= limit:
         return text
     return "1 feature" if len(names) == 1 else f"{len(names)} features"  # no name fits
-
-
-def worker_argv() -> list[str]:
-    """How main starts the worker (after the runtime's Python): told main's pid, so it ends
-    with main (`--parent-pid`), and `--debug` when main runs with TOFT_DEBUG=1."""
-    tie = ["--parent-pid", str(os.getpid())]
-    return ["-m", worker_channel.WORKER_MODULE, *tie, *(["--debug"] if debugging() else [])]
 
 
 def _no_process(runtime: str) -> HandlerError:

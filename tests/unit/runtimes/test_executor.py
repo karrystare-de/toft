@@ -21,21 +21,18 @@ from toft.core.tenant import toft_home
 from toft.dispatch import channel as channel_module
 from toft.runtimes import executor as executor_module
 from toft.runtimes.configs import RuntimesConfig
-from toft.runtimes.executor import installed_text, worker_argv
+from toft.runtimes.executor import installed_text
 
 from .conftest import err, ok
-from .executor_helpers import (  # noqa: F401 - the *_fixture names are fixtures
+from .executor_helpers import (
     OWN_KEYS,
     ROWS,
     WAIT_S,
     after,
-    exec_d_fixture,
     executor_storage,
     faked_names,
     held,
-    make_exec_d_fixture,
     shown,
-    spawns_fixture,
     temps,
 )
 
@@ -112,9 +109,15 @@ def test_installed_text_fits_run_history():
     assert installed_text(("x" * 300,)) == "1 feature"
 
 
-def test_debug_reaches_the_worker_as_a_flag(monkeypatch):
+def test_the_worker_is_told_main_s_pid_and_gets_debug_as_a_flag(d, spawns, monkeypatch):
+    """What env_spawn is asked to start after the runtime's Python: the worker, tied to main
+    (`--parent-pid`), and `--debug` when main runs with TOFT_DEBUG=1 (a worker's variables
+    are clean, so it could not read it)."""
+    ok(d.dispatch("echo.say", text="plain"))
     monkeypatch.setenv("TOFT_DEBUG", "1")
-    assert worker_argv()[-1] == "--debug"
+    ok(d.dispatch("echo.say", text="debugging"))
+    tie = ["--parent-pid", str(os.getpid())]
+    assert spawns.argv == [["-m", "toft.worker", *tie], ["-m", "toft.worker", *tie, "--debug"]]
 
 
 def test_a_worker_that_dies_is_runtime_crashed_with_its_code_and_hint(d, spawns, capfd):
@@ -168,8 +171,8 @@ def test_a_failed_spawn_leaves_nothing_behind(d, storage):
     after()
 
 
-def test_concurrent_calls_share_the_runtime_and_a_change_waits_for_them(make_exec_d, spawns):
-    first = make_exec_d(runtimes=RuntimesConfig(busy_wait_s=0.2))
+def test_concurrent_calls_share_the_runtime_and_a_change_waits_for_them(make_d, spawns):
+    first = make_d(runtimes=RuntimesConfig(busy_wait_s=0.2))
     ok(first.dispatch("echo.say", text="first"))
     spawns.mode = "linger"  # each holds its runtime until it is killed
     started = threading.Barrier(3, timeout=WAIT_S)
@@ -177,7 +180,7 @@ def test_concurrent_calls_share_the_runtime_and_a_change_waits_for_them(make_exe
     calls: list = []
 
     def call() -> None:
-        calls.append(make_exec_d().dispatch("echo.say", text="hi"))
+        calls.append(make_d().dispatch("echo.say", text="hi"))
 
     threads = [threading.Thread(target=call) for _ in range(2)]
     for t in threads:
@@ -220,8 +223,7 @@ def test_a_real_worker_runs_a_call_and_no_secret_reaches_anything(d, spawns, cap
 
 def test_a_real_worker_process_that_exits_without_a_result_is_crashed(d, spawns, monkeypatch):
     ok(d.dispatch("echo.say", text="first"))
-    spawns.mode = "real"
-    monkeypatch.setattr(executor_module, "worker_argv", lambda: ["-c", "raise SystemExit(5)"])
+    spawns.mode, spawns.arg = "real", "raise SystemExit(5)"  # this code, not the worker
     e = err(d.dispatch("echo.say", text="hi"), "RUNTIME_CRASHED")
     assert "code 5" in e.message
     assert spawns.started[-1].poll() == 5

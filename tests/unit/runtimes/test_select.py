@@ -20,7 +20,6 @@ import pytest
 from toft.cli.main import PREFIX, _parse, build_parser
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import fetch_hint, toft_version
-from toft.core.tenant import TenantContext, toft_home
 from toft.runtimes import handlers as runtimes_handlers
 from toft.runtimes import locks
 from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
@@ -29,7 +28,7 @@ from toft.runtimes.ensure import Ready, ensure_runtime
 from toft.runtimes.select import Choice, auto_name, select
 from toft.session import operations
 
-from .conftest import ok
+from .conftest import acme, free, ok
 from .test_locks import kill, start_holder
 
 DEFAULT = "runtimes/default"
@@ -48,17 +47,13 @@ def rt(name: str, *features: str, **fields) -> RuntimeRow:
     return RuntimeRow(name=name, scope=f"runtimes/{name}", features=features, **{**base, **fields})
 
 
-def tenant() -> TenantContext:
-    return TenantContext.at(toft_home(), "acme")
-
-
 def row(name: str) -> RuntimeRow | None:
-    with RuntimeCatalog.for_tenant(tenant()) as cat:
+    with RuntimeCatalog.for_tenant(acme()) as cat:
         return cat.get(name)
 
 
 def update(name: str, **changes) -> None:
-    with RuntimeCatalog.for_tenant(tenant()) as cat:
+    with RuntimeCatalog.for_tenant(acme()) as cat:
         cat.update(name, **changes)
 
 
@@ -69,12 +64,6 @@ def ensure(d, *features: str, hold: bool = False, **plan) -> Ready:
     if not hold:
         ready.lock.release()
     return ready
-
-
-def free(name: str) -> None:
-    """Nothing holds runtime `name`: a change gets it at once."""
-    with locks.for_change(locks.folder(tenant(), name), wait_s=0.1) as gate:
-        gate.drain()
 
 
 def refused(call, code: str) -> HandlerError:
@@ -404,7 +393,7 @@ def test_packages_unavailable_fails_without_new_runtime(d, storage):
     e = refused(lambda: ensure(d, "db[oracle]"), "PACKAGES_UNAVAILABLE")
     assert "toft runtimes download" in e.hint  # storage's own fix
     assert [s for s in storage.scopes if s.startswith("runtimes/auto-")] == []
-    with RuntimeCatalog.for_tenant(tenant()) as cat:
+    with RuntimeCatalog.for_tenant(acme()) as cat:
         assert [r.name for r in cat.all()] == ["default"]
     assert row("default").status == "ready"  # refused before anything changed
     free("default")
@@ -542,7 +531,7 @@ def test_dedicated_runtime_created_with_plan_features_only(d, storage, capsys):
     assert (op, params["name"], params["features"]) == ("runtimes.install", "erp", ("dataset",))
     e = refused(lambda: ensure(d, "db", runtime="erq"), "RUNTIME_NOT_FOUND")
     assert "Did you mean erp?" in e.hint
-    assert not locks.folder(tenant(), "erq").path.exists()  # a typo leaves no lock folder
+    assert not locks.folder(acme(), "erq").path.exists()  # a typo leaves no lock folder
     refused(lambda: ensure(d, "db", runtime="Bad Name"), "INVALID_NAME")
 
 
@@ -561,7 +550,7 @@ def test_concurrent_first_calls_build_default_once(make_d, storage, on_wait):
 
     def both(*features: str) -> list[Ready]:
         waiting.clear()
-        start = threading.Barrier(2)
+        start = threading.Barrier(2, timeout=WAIT_S)
 
         def call(disp):
             start.wait()
@@ -594,7 +583,7 @@ def test_calls_with_no_drift_look_at_the_runtime_side_by_side(make_d, storage):
     calls = len(storage.calls)
     inside = threading.Barrier(2, timeout=WAIT_S)  # broken unless both look at the same time
     storage.hooks["storage.env_status"] = inside.wait
-    start = threading.Barrier(2)
+    start = threading.Barrier(2, timeout=WAIT_S)
 
     def call(disp):
         start.wait()
@@ -645,7 +634,7 @@ def test_interrupted_build_recovered(make_d, storage, capsys):
     # a build still running (its builder holds the lock) is waited for, never taken over
     update("default", status="building")
     calls = len(storage.calls)
-    with locks.for_change(locks.folder(tenant(), "default"), wait_s=1):
+    with locks.for_change(locks.folder(acme(), "default"), wait_s=1):
         e = refused(lambda: ensure(d, "db"), "RUNTIME_BUSY")
     assert "being changed" in e.message and storage.calls[calls:] == []
     assert row("default").status == "building"
@@ -709,13 +698,13 @@ def test_waits_are_said_before_the_change(make_d, storage, capsys, on_wait):
         f"runtime default: waiting for 1 call or open cursor using it to end (up to {WAIT_S} s)",
         "runtime default: installing db (first use)",  # said once it can install
     ]
-    held.append(locks.for_change(locks.folder(tenant(), "default"), wait_s=1))  # a command
+    held.append(locks.for_change(locks.folder(acme(), "default"), wait_s=1))  # a command
     ensure(d, "dataset")
     assert progress(capsys) == [
         f"runtime default: waiting for another command changing it (up to {WAIT_S} s)",
         "runtime default: installing dataset (first use)",
     ]
-    held.append(locks.for_use(locks.folder(tenant(), "default"), wait_s=1))
+    held.append(locks.for_use(locks.folder(acme(), "default"), wait_s=1))
     update("default", status="broken", last_error_code="UV_FAILED")
     ensure(d, "dataset")
     assert progress(capsys) == [
@@ -730,7 +719,7 @@ def test_a_killed_builder_is_recovered(make_d, storage, capsys, tmp_path):
     freed its lock, the next call takes over without waiting out busy_wait_s and rebuilds it."""
     d = make_d(runtimes=RuntimesConfig(busy_wait_s=WAIT_S))
     ensure(d, "db")
-    where = locks.folder(tenant(), "default")
+    where = locks.folder(acme(), "default")
     builder = start_holder(where, "change", tmp_path / "ready")
     update("default", status="building")  # what it was doing when it was killed
     kill(builder)

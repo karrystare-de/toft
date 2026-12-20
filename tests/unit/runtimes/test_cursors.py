@@ -16,16 +16,7 @@ from toft.dispatch import channel as channel_module
 from toft.runtimes.configs import RuntimesConfig
 
 from .conftest import err, ok
-from .executor_helpers import (  # noqa: F401 - the *_fixture names are fixtures
-    WAIT_S,
-    after,
-    exec_d_fixture,
-    held,
-    make_exec_d_fixture,
-    shown,
-    spawns_fixture,
-    temps,
-)
+from .executor_helpers import WAIT_S, after, held, shown, temps
 
 
 def registered(d: Dispatcher) -> list[str]:
@@ -54,8 +45,8 @@ def released(monkeypatch) -> threading.Event:
     return event
 
 
-def test_a_cursor_holds_its_worker_runtime_and_scope_until_it_closes(make_exec_d, spawns):
-    d = make_exec_d(runtimes=RuntimesConfig(busy_wait_s=0.2))
+def test_a_cursor_holds_its_worker_runtime_and_scope_until_it_closes(make_d, spawns):
+    d = make_d(runtimes=RuntimesConfig(busy_wait_s=0.2))
     opened = d.dispatch("echo.fetch_many", n=7, batch=2, size=2, register="kept")
     assert opened.ok and opened.report["done"] is False and ids(opened) == [0, 1]
     assert opened.report["runtime"] == "default" and opened.report["ticket_id"]
@@ -121,9 +112,9 @@ def test_ctrl_c_during_a_step_drops_the_cursor_and_frees_everything(d, spawns):
 
 
 def test_an_idle_cursor_frees_its_runtime_and_closes_at_the_next_safe_point(
-    make_exec_d, spawns, released
+    make_d, spawns, released
 ):
-    d = make_exec_d(runtimes=RuntimesConfig(cursor_idle_s=0.2))
+    d = make_d(runtimes=RuntimesConfig(cursor_idle_s=0.2))
     opened = d.dispatch("echo.fetch_many", n=9, batch=2, size=2, register="idled")
     assert released.wait(WAIT_S), "the idle watch never closed the cursor"
     assert not held() and spawns.started[0].gone  # freed at once, on the watch's thread
@@ -138,8 +129,8 @@ def test_an_idle_cursor_frees_its_runtime_and_closes_at_the_next_safe_point(
     after()
 
 
-def test_a_step_keeps_the_cursor_from_idling(make_exec_d, released):
-    d = make_exec_d(runtimes=RuntimesConfig(cursor_idle_s=30))
+def test_a_step_keeps_the_cursor_from_idling(make_d, released):
+    d = make_d(runtimes=RuntimesConfig(cursor_idle_s=30))
     opened = d.dispatch("echo.fetch_many", n=9, batch=2, size=2)
     assert ids(d.next_batch(opened.run_id)) == [2, 3]
     assert not released.is_set() and held()
@@ -148,9 +139,9 @@ def test_a_step_keeps_the_cursor_from_idling(make_exec_d, released):
 
 
 def test_a_worker_that_does_not_answer_the_idle_close_is_killed(
-    make_exec_d, spawns, released, monkeypatch
+    make_d, spawns, released, monkeypatch
 ):
-    d = make_exec_d(runtimes=RuntimesConfig(cursor_idle_s=0.2))
+    d = make_d(runtimes=RuntimesConfig(cursor_idle_s=0.2))
     ok(d.dispatch("echo.say", text="first"))
     monkeypatch.setattr(channel_module, "EXIT_WAIT_S", 0.2)
     spawns.mode = "cursor-hang"
@@ -165,13 +156,13 @@ def test_a_worker_that_does_not_answer_the_idle_close_is_killed(
     after()
 
 
-def test_closing_the_dispatcher_closes_an_open_cursor_and_frees_its_runtime(make_exec_d):
-    d = make_exec_d()
+def test_closing_the_dispatcher_closes_an_open_cursor_and_frees_its_runtime(make_d):
+    d = make_d()
     opened = d.dispatch("echo.fetch_many", n=9, batch=2, size=2, register="at-close")
     assert held()
     assert d.close() == []
     assert not held()
-    assert shown(make_exec_d(), opened.run_id)["status"] == "success"
+    assert shown(make_d(), opened.run_id)["status"] == "success"
 
 
 def test_a_real_worker_serves_a_cursor(d, spawns, capfd):

@@ -73,10 +73,16 @@ _CODES: dict[FrameKind, bytes] = {"ticket": b"T", "request": b"Q", "batch": b"B"
 _KINDS: dict[bytes, FrameKind] = {code: kind for kind, code in _CODES.items()}
 
 
-def worker_argv(python: str | os.PathLike[str]) -> list[str]:
-    """The command that starts a worker with a runtime's `python`. With TOFT_DEBUG=1 in main
-    it gets `--debug`: it starts with a clean set of variables, with no TOFT_* to read."""
-    return [os.fspath(python), "-m", WORKER_MODULE, *(["--debug"] if debugging() else [])]
+def worker_argv(
+    python: str | os.PathLike[str] | None = None, *, parent_pid: int | None = None
+) -> list[str]:
+    """The command that starts a worker with a runtime's `python`; without one, what follows
+    the interpreter (`storage.env_spawn` puts the runtime's own first). With `parent_pid` the
+    worker ends when that process does (`--parent-pid`, main's pid). With TOFT_DEBUG=1 in
+    main it gets `--debug`: it starts with a clean set of variables, with no TOFT_* to read."""
+    tie = [] if parent_pid is None else ["--parent-pid", str(parent_pid)]
+    debug = ["--debug"] if debugging() else []
+    return [*([] if python is None else [os.fspath(python)]), "-m", WORKER_MODULE, *tie, *debug]
 
 
 def write_frame(stream: IO[bytes], kind: FrameKind, payload: bytes) -> None:
@@ -296,10 +302,10 @@ class WorkerChannel:
         drain still reads it (closing a stream another thread reads waits for that read).
         Whether stdout is closed. Call it once the worker is stopped and the caller's own
         threads no longer read stdout."""
-        _close_quietly(self._process.stdin)
+        close_quietly(self._process.stdin)
         if self._drain is not None and self._drain.is_alive():
             return False  # something outside the worker holds its stdout open: left open
-        _close_quietly(self._process.stdout)
+        close_quietly(self._process.stdout)
         return True
 
     def stop(self) -> int | None:
@@ -351,7 +357,8 @@ def _not_exited(ticket_id: str | None, runtime: str | None, wait_s: float) -> Is
     )
 
 
-def _close_quietly(stream: IO[bytes] | None) -> None:
+def close_quietly(stream: IO[bytes] | None) -> None:
+    """Close one end of a worker's pipe; a broken pipe (the worker is gone) is no error."""
     if stream is not None:
         with contextlib.suppress(OSError):  # a broken pipe: the worker is gone
             stream.close()
