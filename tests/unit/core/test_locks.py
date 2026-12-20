@@ -66,6 +66,17 @@ def test_wait_for_retries_until_the_lock_is_free_or_the_wait_ends(tmp_path):
     locks.unlock(got)
 
 
+def test_wait_for_says_what_it_waits_for_when_the_wait_is_over_at_the_first_try(tmp_path):
+    # a slow first try (a loaded CI runner) can use up the whole wait: the person is still
+    # told what held them up, before the caller refuses
+    path = tmp_path / "a.lock"
+    first = locks.try_lock(path)
+    said: list[str] = []
+    got = locks.wait_for(lambda: locks.try_lock(path), wait_s=0, waiting=lambda: said.append("w"))
+    assert got is None and said == ["w"]
+    locks.unlock(first)
+
+
 def test_storage_uses_the_core_locks():
     from toft.storage import temp_locks, temp_sweep
 

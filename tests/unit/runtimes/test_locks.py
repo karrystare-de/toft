@@ -220,6 +220,20 @@ def test_waits_say_what_they_wait_for(tmp_path):
     use.release()
 
 
+def test_a_change_whose_wait_is_over_before_it_drains_still_says_what_holds_it(tmp_path):
+    # the deadline runs from taking the gate: on a loaded runner the change's own setup can
+    # use it all up before `drain` first looks, and the wait line must still come first
+    where = where_in(tmp_path)
+    said: list[str] = []
+    use = locks.for_use(where, wait_s=1)
+    gate = locks.for_change(where, wait_s=0, say=said.append)
+    busy(gate.drain)
+    busy(gate.drain)  # said once per wait, not once per look
+    assert said == ["waiting for 1 call or open cursor using it to end (up to 0 s)"]
+    gate.release()
+    use.release()
+
+
 def test_a_lock_whose_folder_is_removed_meanwhile_makes_it_again(tmp_path, monkeypatch):
     """Something may delete the lock folder between a lock making it and opening its file
     there (ticket 28's remove does): the lock makes it again instead of failing."""
