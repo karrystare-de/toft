@@ -10,7 +10,7 @@ dropped and restored, and every write keeps its values exactly or refuses them.
 **Blocked by:** 21 File sources and targets, 27 Selection, auto install, expiry, locks and the
 runtime executor
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Dataset (`toft-dataset`)", "Config, catalog and lakes", "In main", "In a
 runtime", "What runs where", "Lakes", "Settled when it was built (Task 18a)", "Settled when it
