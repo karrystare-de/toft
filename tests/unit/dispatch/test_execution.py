@@ -92,6 +92,9 @@ class Executor:
         self.open.discard(cursor_id)
         return Outcome(report={"rows": 3}, execution=WHERE)
 
+    def drain(self) -> None:
+        pass
+
     def close(self) -> None:
         self.open.clear()
 

@@ -57,6 +57,12 @@ class Executor(Protocol):
         abandons the cursor first."""
         ...
 
+    def drain(self) -> None:
+        """A safe point of main's Dispatcher, between its top-level calls: give back what
+        the values and batches released since held (their temp scopes, their files). Never
+        raises: what it cannot give back is logged, and the session's closing sweep takes it."""
+        ...
+
     def close(self) -> None:
         """Release everything the executor holds (workers, temp space, cursors still open,
         whose effects are dropped: the Dispatcher closes its cursors first)."""

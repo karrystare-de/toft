@@ -142,7 +142,8 @@ A runtime call runs as one job:
    output);
 5. the effects the worker asked for are applied in main, and the call's value is read
    memory-mapped from its file in the temp scope (the scope goes once the value is
-   released);
+   released: `del` it, and the next call of any kind, or the end of the one running, gives
+   it back);
 6. the worker is gone (killed if it still runs, with what it started), the runtime is free
    and the temp scope is discarded.
 

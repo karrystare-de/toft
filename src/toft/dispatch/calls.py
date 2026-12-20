@@ -184,8 +184,8 @@ class TempScopes:
         return discard_temp(self.context, temp)
 
     def drain(self) -> None:
-        """At a safe point (the executor's next step): let go of the scopes whose value was
-        released, and remove the files of released batches."""
+        """At a safe point (main's, between top-level calls, or the executor's next step): let
+        go of the scopes whose value was released, and remove the files of released batches."""
         while True:
             try:
                 temp, batch = self._waiting.get_nowait()

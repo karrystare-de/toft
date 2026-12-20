@@ -174,6 +174,9 @@ class RuntimeExecutor:
     def close_cursor(self, cursor_id: str) -> Outcome:
         return self._step(cursor_id, BatchRequest(close=True))
 
+    def drain(self) -> None:
+        self._temps.drain()
+
     def close(self) -> None:
         """Main's Dispatcher is closing (it closed its cursors first): abandon the cursors
         still open, without their effects, and leave the temp scopes still held to the

@@ -30,10 +30,12 @@
   cursor closes; its id is the run's. `next_batch` and `close_cursor` go to the executor
   inside that run (its log, its secrets, its effects' parent) and are no runs of their own;
   the step that closes the cursor finishes the run (its `rows` and `batches`). A cursor its
-  owner dropped (`release_cursor`, from a finalizer) is closed at the next safe point: a
-  top-level dispatch, a cursor step, `close_released`, `close_cursors` or `close()`, never
-  inside the garbage collector. `close()` closes the cursors still open before anything
-  else, their effects applied. Only a top-level call opens one (CURSOR_IN_CHILD).
+  owner dropped (`release_cursor`, from a finalizer) is closed at the next safe point: the
+  start and the end of a top-level dispatch, a cursor step, `close_released`,
+  `close_cursors` or `close()`, never inside the garbage collector. Each safe point also
+  lets the executor give back what released values and batches held (`Executor.drain`).
+  `close()` closes the cursors still open before anything else, their effects applied.
+  Only a top-level call opens one (CURSOR_IN_CHILD).
 - Worker mode (`grants=`, inside a runtime, for one ticket): the Dispatcher asks the
   ticket's `Grants` where it would ask main's rules (`toft.dispatch.grants`, one object for
   both). Runtime operations run right here, and a child call runs only as the ticket allows;
@@ -524,11 +526,15 @@ class Dispatcher:
         and `session_call` the session's (`session`), which runs child-only operations only.
         A module calls `context.dispatch` only: the architecture checker refuses its
         `dispatcher.session_call`."""
-        if self._frame.get() is None:  # outside any call: a safe point for dropped cursors
+        top = self._frame.get() is None  # outside any call: a safe point, before and after
+        if top:
             self.close_released()
-        return self._dispatch(
+        result = self._dispatch(
             operation, value, caller=None, parent_run_id=None, from_cli=from_cli, raw=raw
         )
+        if top:  # what was released while it ran goes now, not at the next call
+            self.close_released()
+        return result
 
     def _dispatch(
         self,
@@ -1069,8 +1075,11 @@ class Dispatcher:
         return self._cursors.get(cursor_id) is not None
 
     def close_released(self) -> None:
-        """Close the cursors released since the last safe point. What their closes reported
-        is logged (codes and safe messages): nobody waits for it."""
+        """A safe point: close the cursors released since the last one, and let the executor
+        give back what released values and batches held (their temp scopes, their files).
+        What their closes reported is logged (codes and safe messages): nobody waits for it."""
+        if (executor := self._executor) is not None:
+            executor.drain()
         for cursor_id, issue in self._close_released():
             logger.warning(
                 "dropped cursor %s closed with %s: %s; see: toft runs show %s",

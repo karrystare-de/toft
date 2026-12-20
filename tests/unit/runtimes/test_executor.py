@@ -77,8 +77,17 @@ def test_a_value_comes_back_memory_mapped_and_holds_its_scope_until_released(d):
     assert len(temps()) == 1 and not held()  # the value holds the scope, not the runtime
     del res
     gc.collect()
-    ok(d.dispatch("echo.say", text="next step"))  # the next step lets the scope go
+    ok(d.dispatch("runs.list"))  # any call's safe point lets the scope go, not only a runtime's
     assert temps() == []
+
+
+def test_a_value_released_during_a_call_is_given_back_when_that_call_ends(d, spawns):
+    """The safe point after each top-level call: a value dropped while another call runs
+    (by the garbage collector, or another thread) goes when that call ends."""
+    kept = [d.dispatch("echo.fetch_all", n=3, batch=2).value]
+    spawns.hook = lambda: (kept.clear(), gc.collect())  # inside the next call: only queued
+    ok(d.dispatch("echo.say", text="next"))
+    assert kept == [] and temps() == []
 
 
 def test_a_listing_keeps_its_shape_beside_where_it_ran(d, spawns):

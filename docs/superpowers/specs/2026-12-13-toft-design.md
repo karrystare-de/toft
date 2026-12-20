@@ -1212,9 +1212,11 @@ after it.
     (`temp/sessions/<id>.lock`). So a second notebook that is still open keeps its temp scopes
     *(call)*. The first temp operation of a session takes its lock, and storage holds it until
     it shuts down with the session; the OS drops it when the process dies.
-  - A value released while a call runs (the GC can free it anywhere) is discarded at the
-    executor's next step, never in the middle of a call. A session dropped without `close()`
-    leaves its temp scopes to the next session's sweep.
+  - A released value's scope is discarded at main's next safe point: the start or the end
+    of any top-level call (`Executor.drain`), never in the middle of one, since the GC can
+    free a value anywhere. So `del` and the next call of any kind give it back, and a value
+    dropped while a call runs goes when that call ends *(ticket 27 review)*. A session
+    dropped without `close()` leaves its temp scopes to the next session's sweep.
   - The sweep also removes what no row owns: anything in `temp/scopes/` without a row,
     whatever its name (a row is written before its folder and deleted after it, and toft
     puts nothing else there), and anything in `temp/projects/` that names no project (a
@@ -2206,7 +2208,7 @@ Running a call in a worker; cursors are 15c.
 - **Shared with the inline executor** (`toft.dispatch.calls`): the plan and ticket, the
   NOT_JSON check, and `TempScopes`, which holds a call's temp scope for the call and for the
   value read from it (a holds count, a finalizer on the value, a queue for values released
-  inside a call drained at the next step, TEMP_NOT_REMOVED when it stays). Every read of a
+  inside a call drained at main's next safe point, TEMP_NOT_REMOVED when it stays). Every read of a
   value file named by a runtime goes through `value_path`, which refuses a NUL byte with a
   plain check before it resolves the path.
 - **The tickets name main's plugin versions:** each `toft-<name>` distribution the ticket's

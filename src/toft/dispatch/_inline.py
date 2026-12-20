@@ -80,6 +80,9 @@ class InlineExecutor:
     def close_cursor(self, cursor_id: str) -> Outcome:
         return self._serve(cursor_id, BatchRequest(close=True))
 
+    def drain(self) -> None:
+        """Nothing to give back: a value passes straight through, holding no scope."""
+
     def close(self) -> None:
         """Abandon the cursors still open: close their sources, their effects dropped (main's
         Dispatcher closes its cursors before this). It is closed by now, so their temp

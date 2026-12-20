@@ -742,7 +742,9 @@ next batch:
 - `Dispatcher.release_cursor(cursor_id, reason=None)`: the owner dropped it, or its executor
   ended it (`reason`, an `Issue`: the runtimes module's idle watch). This only queues the id
   (safe in a finalizer and on any thread); the cursor is closed at the next safe point: the
-  next top-level call, a cursor step, `close_released()`, `close_cursors()` or `close()`. A
+  start or the end of a top-level call, a cursor step, `close_released()`,
+  `close_cursors()` or `close()`. Each safe point also calls the executor's `drain()`, which
+  gives back the temp scopes of released values and the files of released batches. A
   later step on a cursor closed that way gets `reason` instead of a bare `CURSOR_NOT_FOUND`
   (kept for the latest 256 such cursors).
 
