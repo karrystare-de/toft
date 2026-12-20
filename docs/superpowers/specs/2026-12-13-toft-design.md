@@ -744,8 +744,9 @@ included), and fails the build in these cases:
   `toft.testing`) may import only each module's and plugin's `cli` and `facade` submodules and
   `MODULE`, and the core packages and each other.
 - **A call around the Dispatcher:** a module or plugin that calls its context's Dispatcher
-  (`self.context.dispatcher.dispatch(...)`, anything but `modules()` and `session_id`) or
-  builds a `Dispatcher`. A call made that way has no caller, so it would run as a top-level
+  (`self.context.dispatcher.dispatch(...)`, anything but `modules()` and `session_id`; the
+  runtimes module's `executor.py` also `release_cursor`, its idle watch's way to main's
+  release queue, and no other file or plugin *(ticket 27 review)*) or builds a `Dispatcher`. A call made that way has no caller, so it would run as a top-level
   call; run another operation with `context.dispatch(...)`. The same goes for running a
   ticket itself (`TicketRun`, `InlineExecutor`), which would run runtime handlers with
   nothing recorded: they live in `toft.dispatch`'s private parts, for the worker and

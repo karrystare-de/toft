@@ -84,10 +84,14 @@ PLUGIN_DRIVERS = {
     "duckdb": frozenset({"dataset", "pipeline"}),
 }
 # what a module may use of its context's Dispatcher (the design's "Registered modules" and
-# "Session calls"); every call goes through context.dispatch, which records the caller. The
-# runtime executor keeps `release_cursor` too (Task 15c, "How the executor reaches the release
-# queue"): it only queues an idle cursor's id for main's next safe point
-DISPATCHER_READS = frozenset({"modules", "session_id", "release_cursor"})
+# "Session calls"); every call goes through context.dispatch, which records the caller
+DISPATCHER_READS = frozenset({"modules", "session_id"})
+# what one file may read besides, by its path from the checkout's root: the runtimes module's
+# executor keeps `release_cursor` (Task 15c, "How the executor reaches the release queue"),
+# which only queues an idle cursor's id for main's next safe point; no other file, no plugin
+FILE_READS: dict[str, frozenset[str]] = {
+    f"src/{TOP}/runtimes/executor.py": frozenset({"release_cursor"}),
+}
 # what runs a ticket in this process, its handlers unrecorded: the worker's and toft.testing's
 # only (toft.dispatch keeps them in private parts, `_ticketrun` and `_inline`)
 TICKET_RUNNERS = frozenset({"TicketRun", "InlineExecutor"})
@@ -567,14 +571,15 @@ def _driver_rule(source: Source, driver: str) -> str | None:
     return None if source.in_engine else f"import it lazily under {engine}"
 
 
-def _dispatch_bypasses(tree: ast.AST) -> Iterator[tuple[int, str]]:
-    """(line, what) for each use of the Dispatcher a module must leave to context.dispatch,
-    and each use of what runs a ticket (however it was reached: `sys.modules` too)."""
+def _dispatch_bypasses(tree: ast.AST, reads: frozenset[str]) -> Iterator[tuple[int, str]]:
+    """(line, what) for each use of the Dispatcher a module must leave to context.dispatch
+    (all but what it `reads`), and each use of what runs a ticket (however it was reached:
+    `sys.modules` too)."""
     for node in ast.walk(tree):
         named_here = getattr(node, "id", None) or getattr(node, "attr", None)
         if isinstance(node, ast.Name | ast.Attribute) and named_here in TICKET_RUNNERS:
             yield node.lineno, f"runs a ticket itself ({named_here})"
-        if isinstance(node, ast.Attribute) and node.attr not in DISPATCHER_READS:
+        if isinstance(node, ast.Attribute) and node.attr not in reads:
             owner = node.value  # `context.dispatcher.<attr>`, or a `dispatcher` taken from it
             named = owner.attr if isinstance(owner, ast.Attribute) else getattr(owner, "id", None)
             if named == "dispatcher":
@@ -1264,7 +1269,8 @@ def violations(
             add(line, Rule.SCOPED_PATH, "makes a ScopedPath", SCOPED_PATH_FIX)
     if source.kind is Kind.MODULE:
         fix = "run another operation with context.dispatch(...), which records the caller"
-        for line, what in _dispatch_bypasses(tree):
+        reads = DISPATCHER_READS | FILE_READS.get(source.file, frozenset())
+        for line, what in _dispatch_bypasses(tree, reads):
             add(line, Rule.DISPATCH, what, fix)
         for line, what in _access_changes(tree):  # storage too: it never changes one either
             add(line, Rule.PATH_ACCESS, what, ACCESS_FIX)

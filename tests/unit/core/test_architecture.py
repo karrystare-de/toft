@@ -402,6 +402,30 @@ def test_the_core_packages_and_the_roots_may_use_the_dispatcher(tmp_path, place)
     assert _find(tmp_path) == []
 
 
+RELEASES = (
+    "class Executor:\n"
+    "    def __init__(self, context):\n"
+    "        self._release = context.dispatcher.release_cursor\n"
+)
+
+
+def test_only_the_runtimes_executor_may_hand_main_a_cursor_to_release(tmp_path):
+    """`release_cursor` is the runtimes module's executor's way to main's release queue (its
+    idle watch): any other module, the runtimes module's other files and a plugin calling it
+    bypass context.dispatch."""
+    _main(tmp_path, "runtimes/executor.py", RELEASES)
+    _main(tmp_path, "runtimes/handlers.py", RELEASES)
+    _main(tmp_path, "a/executor.py", RELEASES)
+    _plugin(tmp_path, "p", "executor.py", RELEASES)
+    found = _find(tmp_path)
+    assert sorted(_where(found)) == [
+        "plugins/p/src/toft_p/executor.py:3: calls dispatcher.release_cursor",
+        "src/toft/a/executor.py:3: calls dispatcher.release_cursor",
+        "src/toft/runtimes/handlers.py:3: calls dispatcher.release_cursor",
+    ]
+    assert all(v.rule is Rule.DISPATCH for v in found)
+
+
 # what runs a ticket in this process: toft's own (the worker's, toft.testing's), never a module's
 RUNNERS = (
     "import sys\n"
