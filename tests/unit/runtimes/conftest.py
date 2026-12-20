@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+import toft_echo
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.checkout import feature_text, split_feature
@@ -23,11 +24,16 @@ from toft.core.packages import normal
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
 from toft.runs import MODULE as RUNS
+from toft.runs.catalog import RunsConfig
 from toft.runtimes import MODULE as RUNTIMES
 from toft.runtimes import common as runtimes_common
+from toft.runtimes import locks
 from toft.storage import envhandlers as real_env
 from toft.storage import handlers as real
 from toft.storage.configs import StorageConfig
+from toft.testing import MemorySecrets
+from toft.vault import MODULE as VAULT
+from toft.vault.configs import VaultConfig
 
 BUILT_AT = "2026-12-07T10:00:00+00:00"
 RESET_AT = "2026-12-08T10:00:00+00:00"
@@ -232,6 +238,16 @@ def fake_storage(state: FakeStorage) -> ModuleSpec:
             fetched = len(d.features) + len(d.packages)
             return {**report, "dry_run": False, "deleted": doomed, "fetched": fetched}
 
+    class EnvSync(_Fake):
+        name = "storage.env_sync"
+        params_cls = real_env.EnvScopeParams
+
+        def run(self, p):
+            d = state.runtime(p.scope)
+            state.stale.pop(p.scope, None)  # in line with the checkout again
+            d.built_at = d.built_at or BUILT_AT  # a missing environment is made again
+            return {"scope": p.scope, "features": list(d.features), "packages": list(d.packages)}
+
     class EnvDownload(_Fake):
         name = "storage.env_download"
         params_cls = real_env.EnvDownloadParams
@@ -242,7 +258,7 @@ def fake_storage(state: FakeStorage) -> ModuleSpec:
             got = [*p.features, *p.packages]
             return {"store": p.store, "features": list(p.features), "fetched": len(got)}
 
-    handlers = (Show, Create, EnvAdd, EnvRemove, EnvStatus, EnvReset, EnvDownload)
+    handlers = (Show, Create, EnvAdd, EnvRemove, EnvStatus, EnvSync, EnvReset, EnvDownload)
     return ModuleSpec("storage", StorageConfig, handlers)
 
 
@@ -371,22 +387,50 @@ def checkout_fixture(tmp_path, monkeypatch) -> Path:
     return ck
 
 
-@pytest.fixture
-def tenant(create) -> TenantContext:
-    create("acme")
+def acme() -> TenantContext:
+    """Tenant acme, which the `tenant` fixture creates: where every test's runtimes live."""
     return TenantContext.at(toft_home(), "acme")
 
 
-@pytest.fixture(name="make_d")
-def make_d_fixture(storage, checkout, tenant) -> Iterator[Callable[..., Dispatcher]]:
-    """make_d(**configs): a Dispatcher for tenant acme with the runtimes module, the fake
-    storage, the real artifacts module and the runs module (recording nothing)."""
-    made: list[Dispatcher] = []
+def free(name: str = "default") -> None:
+    """Nothing holds runtime `name`: a change gets it at once."""
+    with locks.for_change(locks.folder(acme(), name), wait_s=0.1) as gate:
+        gate.drain()
 
-    def make(**configs: Any) -> Dispatcher:
-        disp = Dispatcher(tenant, configs, NullRunStore())
-        for spec in (fake_storage(storage), RUNTIMES, ARTIFACTS, RUNS):
+
+@pytest.fixture
+def tenant(create) -> TenantContext:
+    create("acme")
+    return acme()
+
+
+@pytest.fixture(name="spawns")
+def spawns_fixture():
+    """What the fake `storage.env_spawn` starts (`executor_helpers.Spawns`)."""
+    from .executor_helpers import Spawns  # imported here: it imports this module's fakes
+
+    return Spawns()
+
+
+@pytest.fixture(name="make_d")
+def make_d_fixture(storage, checkout, tenant, spawns) -> Iterator[Callable[..., Dispatcher]]:
+    """make_d(**configs): a Dispatcher for tenant acme with the runtimes module (and its
+    executor), the fake storage with the real temp-scope operations and a fake env_spawn
+    (`spawns`), the real artifacts module, run history, the vault (its secrets in memory,
+    never the OS keyring) and the echo plugin, whose runtime calls run in the fake workers.
+    `history=False` records no run."""
+    from .executor_helpers import executor_storage  # imported here, as in `spawns`
+
+    made: list[Dispatcher] = []
+    secrets = MemorySecrets()  # shared by its Dispatchers
+
+    def make(*, history: bool = True, **configs: Any) -> Dispatcher:
+        configs.setdefault("vault", VaultConfig(secret_store=secrets))
+        runs = RUNS.run_store(tenant, RunsConfig()) if history else NullRunStore()
+        disp = Dispatcher(tenant, configs, runs)
+        for spec in (executor_storage(storage, spawns), RUNTIMES, ARTIFACTS, RUNS, VAULT):
             disp.register(spec)
+        disp.register(toft_echo.MODULE)
         made.append(disp)
         return disp
 

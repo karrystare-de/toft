@@ -79,6 +79,9 @@ class FakeExecutor:
             raise OSError(f"broken pipe, password {call.request.params.password}")
         return Outcome(report={"ran": call.request.operation}, value=call.request.value)
 
+    def drain(self) -> None:
+        pass
+
     def close(self) -> None:
         self.closed = True
 

@@ -12,8 +12,10 @@ changes them through storage's runtime operations (`storage.env_*`, see the stor
 runtime's folder itself. Each runtime is also an artifact of type `runtime`, so `@last` and
 the shell's completion find it.
 
-Choosing a runtime for a call, building one when a call needs it, and running the call in a
-worker come with the runtime executor (ticket 27). Until then you make runtimes by hand:
+You rarely need to make one by hand: the module's **runtime executor** runs every runtime
+call (an operation its plugin marks `runs_in="runtime"`) in a runtime, choosing one that has
+the call's features, or installing them, or building one, first (see "How a call runs"). To
+make and change runtimes yourself:
 
 ```sh
 uv run toft runtimes plugins                         # the features and kits a runtime can install
@@ -89,7 +91,7 @@ names the file and how to restore it.
 | `building` | A change is under way. |
 | `ready` | The last change worked. |
 | `broken` | The last change failed part way, or was stopped (Ctrl-C): `last_error_code` says why. Run the install again to finish it, or rebuild it: `toft runtimes reset NAME`. |
-| `expired` | Past its expiry (set by the maintenance operations, ticket 28). |
+| `expired` | Past its expiry: never chosen for a call. A call that sees one marks it; `default` and pipeline runtimes are rebuilt instead. |
 
 A change first marks the runtime `building`, runs storage's operation, then reads the runtime
 back (`storage.env_status`) into the catalog. When storage refuses before changing anything
@@ -108,11 +110,121 @@ lost.
 ### The catalog
 
 `catalogs/runtimes.sqlite` holds one row per runtime: `name`, `scope`, `status`, `made_by`
-(`manual`: by hand; `auto` and `pipeline` come with the executor and pipelines) with
+(`manual`: by hand; `auto`: by a call, `default` and the `auto-*` runtimes; `pipeline`: for
+a pipeline) with
 `made_for` (the pipeline's name), `features`, `packages`, `toft_version` (main's, when it last
 changed the runtime), `built_at`, `expires_at`, `created_at`, `last_used_at` and
 `last_error_code`. Storage's `runtime.toml` in the runtime's folder is the definition; the
 row is what the module knows of it.
+
+## How a call runs
+
+No first-party plugin has a runtime operation yet; the internal test plugin `echo` has
+(it is not on the CLI). From Python, in a session that registers it:
+
+```python
+import toft_echo
+from toft.modules import MODULES
+from toft.session import Session
+
+with Session("acme", specs=(*MODULES, toft_echo.MODULE)) as s:
+    said = s.echo.say(text="hi")  # the first runtime call: it makes `default` first
+    print(said["text"], said["runtime"])  # hi default
+```
+
+A runtime call runs as one job:
+
+1. a temp scope for the call (`storage.temp_create`), which the worker works in;
+2. the plan: the features it needs, main's answers, children and deferred writes;
+3. a runtime chosen and made ready (below), and held for the call;
+4. the worker, `python -m toft.worker` in the runtime (`storage.env_spawn`), gets one ticket
+   and sends one result back; what it prints reaches your stderr (in a notebook, the cell's
+   output);
+5. the effects the worker asked for are applied in main, and the call's value is read
+   memory-mapped from its file in the temp scope (the scope goes once the value is
+   released: `del` it, and the next call of any kind, or the end of the one running, gives
+   it back);
+6. the worker is gone (killed if it still runs, with what it started), the runtime is free
+   and the temp scope is discarded.
+
+The report and run history gain `runtime` (where it ran), `installed` (what was installed for
+it, comma separated) and `ticket_id`, under keys the operation's own report does not use; a
+listing still shows as a table, and `--json` shows them. The ticket itself, which carries
+the call's secrets, is never written anywhere.
+
+Ctrl-C during a call kills the worker and what it started, records the run `cancelled`,
+discards the temp scope and frees the runtime. A worker never outlives main: on Windows it
+runs in a job object that ends it when main ends, killed without warning too; on POSIX it
+watches main's pid (`--parent-pid`) and ends its own process group.
+
+### Choosing a runtime
+
+A call that names no runtime gets the first that fits: one that is `ready`, not past its
+expiry, built for main's toft version and holding every feature the call needs. `default`
+comes first, then the one with the fewest extra features, then the one used last. A
+pipeline's runtime is never chosen for another call.
+
+When none fits, the missing features are installed into `default` (`auto_install`). The first
+runtime call makes `default` with toft only, then installs what it needs. When the features
+clash with what `default` holds (`ENV_CONFLICT`), the call makes `auto-<8 hex>` instead
+(`auto_create`), named after the sorted features, with exactly those features, in one build.
+A package the store can't get (`PACKAGES_UNAVAILABLE`) never makes a runtime. With
+`auto_install` or `auto_create` off, the call fails with `FEATURE_MISSING`, whose hint is the
+command to run yourself:
+
+```sh
+uv run toft runtimes install default "db[oracle]"
+uv run toft runtimes create auto-1a2b3c4d --features "db[oracle]" --features dataset
+```
+
+A runtime the call (or its pipeline) names is used as it is: one that lacks a feature is
+`FEATURE_MISSING`, with nothing installed, and one that does not exist is
+`RUNTIME_NOT_FOUND`.
+
+Before a runtime is used it is made current: one past its expiry is marked `expired`, and
+`default` or a pipeline's runtime is rebuilt (`storage.env_reset`), as is a `broken` one
+(then the plan's features are installed again) and one built from another checkout. One
+built for another toft version, with a changed plugin `pyproject.toml`, or with its `.venv`
+missing is synced (`storage.env_sync`). A row still `building` whose builder died is marked
+`broken` (`INTERRUPTED`) and rebuilt.
+
+### Progress lines
+
+Each step that changes a runtime says so on stderr (in a notebook, in the cell's output):
+
+```text
+runtime default: creating it with toft only (first runtime call)
+runtime default: installing db[oracle] (first use)
+runtime auto-1a2b3c4d: creating it for db[oracle], dataset, which runtime default can't take (ENV_CONFLICT)
+runtime default: rebuilding it, as it expired on 2026-12-01
+runtime default: syncing it, as it was built for toft 0.1.0 (main: 0.2.0)
+runtime default: waiting for 1 call or open cursor using it to end (up to 60 s)
+```
+
+### Locks
+
+A runtime never changes while a call or an open cursor uses it. Each runtime has a lock
+folder in the tenant's temp folder, `temp/runtimes/NAME/`: a change holds its gate
+(`change.lock`), and each call or open cursor holds a use lock (`use-<id>.lock`) of its own.
+Calls share a runtime; a change (`install`, `uninstall`, `reset`, or a call that installs or
+rebuilds) takes the gate, waits for the uses to end and says so on stderr, and after
+`busy_wait_s` fails with `RUNTIME_BUSY`, naming what holds it. Two first calls at once build
+`default` once: the second waits, then finds it ready. A lock folder that can't be written is
+`RUNTIME_LOCK_FAILED`.
+
+### Cursors
+
+A `fetch_many` call opens a cursor in its worker, which keeps the worker, the runtime's use
+lock and the call's temp scope until the cursor closes. Each next batch is one request on the
+worker's channel; the batch the source runs out in closes the cursor, and every close (yours,
+the last batch, the session ending) applies the cursor's final result, its effects included,
+in main. A worker that dies closes the cursor `FAILED`, with nothing applied.
+
+A cursor with no request for `cursor_idle_s` seconds is closed by its idle watch: the worker
+is stopped and the runtime freed at once, and the effects are applied at the session's next
+call, with a `CURSOR_IDLE_CLOSED` warning in its run. A later step on it is
+`CURSOR_NOT_FOUND`, saying it idled; see what it fetched with `toft runs show RUN_ID`. A worker
+that does not answer the idle close in time is killed (`CURSOR_NOT_CLOSED`).
 
 ## Config
 
@@ -120,11 +232,11 @@ row is what the module knows of it.
 
 | Field | Default | What it is |
 |---|---|---|
-| `default` | `"default"` | The runtime a call uses when it names none (ticket 27). |
-| `auto_install` | `True` | A call may install the features it needs into `default` (ticket 27). |
-| `auto_create` | `True` | A call may make `default` or an `auto-*` runtime (ticket 27). |
-| `busy_wait_s` | 60 | How long a call waits for a runtime another change holds (ticket 27). |
-| `cursor_idle_s` | 600 | How long a worker keeps an idle cursor open (ticket 27). |
+| `default` | `"default"` | The runtime a call uses when none of its own fits. |
+| `auto_install` | `True` | A call may install the features it needs into `default`. |
+| `auto_create` | `True` | A call may make `default` or an `auto-*` runtime. |
+| `busy_wait_s` | 60 | How long a change waits for the calls and cursors using a runtime, or for another change. |
+| `cursor_idle_s` | 600 | How long an open cursor may go without a request before its worker is stopped. |
 | `keep_unused_days` | 30 | `gc` removes an `auto-*` runtime unused this long (ticket 28). |
 | `expire_after_days` | `None` | A new runtime's expiry in days, when `create` gives none (`None` or `0`: never). |
 
@@ -147,6 +259,15 @@ with the range in the hint.
 | `INVALID_PARAMS` | Nothing to uninstall, a package spec that is no plain requirement, a negative expiry. |
 | `RUNTIME_UNREAD` | (warning) The change worked, but reading the runtime back failed: its build time and expiry are not up to date. |
 | `RUNTIME_STALE` | (warning, `show`) The runtime no longer matches the checkout. |
+| `FEATURE_MISSING` | A call needs a feature that no runtime it may use holds: `auto_install` or `auto_create` is off (the hint names it, and the command to run), or the runtime the call names lacks it. |
+| `RUNTIME_BUSY` | A change waited `busy_wait_s` for the calls and cursors using the runtime, or for another change. |
+| `RUNTIME_LOCK_FAILED` | The runtime's lock folder (`temp/runtimes/NAME`) can't be written. |
+| `RUNTIME_CRASHED` | The worker exited before its result, with its exit code. What it printed is on stderr; then rebuild the runtime: `toft runtimes reset NAME`. |
+| `WORKER_NOT_EXITED` | (warning) The worker did not exit within 30 s of its result: it was killed, and its result still counts. |
+| `CURSOR_NOT_FOUND` | A step on a cursor that is closed; one its idle watch closed says so. |
+| `CURSOR_IDLE_CLOSED` | (warning) The cursor's idle watch closed it; what it fetched until then is complete. |
+| `CURSOR_NOT_CLOSED` | The worker did not answer the idle close in time and was stopped: its effects were not applied. |
+| `TICKET_MISMATCH`, `CHANNEL_CORRUPT` | The worker sent something main does not accept; it was stopped. |
 
 Storage's own codes (`ENV_CONFLICT`, `PACKAGES_UNAVAILABLE`, `UV_FAILED`, ...) pass through
 with storage's hint; see the storage README.
@@ -155,7 +276,11 @@ with storage's hint; see the storage README.
 
 | File | What it does |
 |---|---|
-| `handlers.py` | The operations above, and `RuntimeChanges`: the one place a runtime is made and changed. |
+| `handlers.py` | The operations above, and `RuntimeChanges`: the one place a runtime is made and changed, under its change lock. |
+| `executor.py` | The runtime executor: runs a call or a cursor in a runtime's worker, and the idle watch. |
+| `process.py` | One worker process seen from main: its channel, its stderr copied to main's, and `stop`. |
+| `select.py`, `ensure.py` | Choosing a runtime for a call, and making it ready (install, create, rebuild, sync). |
+| `locks.py` | A runtime's change gate and use locks (the files live in `toft.core.locks`). |
 | `processors.py` | The processor catalog: the plugins and kits a runtime can install, and checking the features a person names. |
 | `catalog.py` | `catalogs/runtimes.sqlite`: one row per runtime. |
 | `names.py` | A runtime's name rule and its scope. |

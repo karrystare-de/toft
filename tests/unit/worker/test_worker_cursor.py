@@ -244,6 +244,68 @@ def test_when_main_is_killed_the_worker_closes_the_source_and_exits(
     assert "Traceback" not in said and "Exception ignored" not in said
 
 
+# A stand-in for main as the runtime executor starts a worker: through `procs.start`, told
+# main's pid (`--parent-pid`). It hands the worker the ticket frame it reads on its stdin,
+# prints the worker's pid and waits to be killed; it never reads the worker's output.
+TIED_MAIN = """
+import os, sys, time
+from pathlib import Path
+from toft.dispatch.channel import WorkerChannel, read_frame
+from toft.contracts import Ticket
+from toft.storage import procs
+ticket = Ticket.from_bytes(read_frame(sys.stdin.buffer)[1])
+argv = [sys.executable, "-m", "toft.worker", "--parent-pid", str(os.getpid())]
+worker = procs.start(argv, cwd=Path.cwd(), env=dict(os.environ))
+WorkerChannel(worker).send_ticket(ticket)
+print(worker.pid, flush=True)
+time.sleep(600)
+"""
+
+
+def test_when_main_is_killed_a_worker_whose_source_hangs_is_gone_too(
+    runtime_variables, tmp_path, drip, wait_s, process_watch
+):
+    """Ticket 23's review: a source that hangs never lets the worker see main go. A worker
+    started as the executor starts it ends with main all the same: on Windows its job object
+    kills on close, on POSIX the worker watches main's pid and ends its own process group."""
+    ticket = drip(at=0, then="wait")  # the source hangs before its first batch
+    main = subprocess.Popen(
+        [sys.executable, "-c", TIED_MAIN],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        env=runtime_variables,
+        cwd=tmp_path,
+    )
+    main_watch = process_watch(main.pid)
+    write_frame(main.stdin, "ticket", ticket.to_bytes())
+    worker = process_watch(int(main.stdout.readline()))
+    waiting = Path(ticket.temp) / "waiting"
+    deadline = time.monotonic() + wait_s
+    while not waiting.exists():  # the source is hanging
+        assert time.monotonic() < deadline and main.poll() is None
+        time.sleep(0.05)
+    main.kill()  # without warning: nothing of main's runs again
+    main.wait(timeout=wait_s)
+    assert main_watch.gone_within(wait_s)
+    assert worker.gone_within(wait_s), "the worker outlived main"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX: Windows ends it with main's job")
+def test_the_parent_watch_ends_only_this_worker_when_it_leads_no_group(monkeypatch):
+    """A worker started by hand, in its starter's process group: when its parent goes it
+    ends itself alone, never the group it shares (a test runner's, a shell's)."""
+    killed: list[tuple[str, int]] = []
+    monkeypatch.setattr(worker_main.os, "getpgrp", lambda: 1)
+    monkeypatch.setattr(worker_main.os, "getpid", lambda: 7)
+    monkeypatch.setattr(worker_main.os, "killpg", lambda g, _: killed.append(("group", g)))
+    monkeypatch.setattr(worker_main.os, "kill", lambda p, _: killed.append(("process", p)))
+    worker_main.end_this_worker()
+    assert killed == [("process", 7)]
+    monkeypatch.setattr(worker_main.os, "getpgrp", lambda: 7, raising=False)
+    worker_main.end_this_worker()
+    assert killed[-1] == ("group", 7)
+
+
 def test_a_worker_killed_mid_batch_is_runtime_crashed_and_gone(worker, drip, wait_s):
     ticket = drip(at=4, then="wait")  # the second batch's look-ahead waits
     worker.channel.send_ticket(ticket)
@@ -339,7 +401,7 @@ def test_what_is_not_a_request_closes_the_cursor_failed_and_keeps_its_effects(
     error = failure(result)
     assert error.code == code and says in error.message
     if code == "CHANNEL_CORRUPT":
-        assert "toft runtimes doctor default" in error.hint
+        assert "toft runtimes reset default" in error.hint
     assert [e.call for e in result.effects] == [keep]
     assert w.exit_code() == 0
     w.close()

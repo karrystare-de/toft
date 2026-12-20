@@ -1,14 +1,19 @@
 """What every unit test may use: a link to a folder, of each kind the system makes, tenants
 made as the owner makes them, the runs a tenant recorded (`stored_runs`), and the machine the
 notebook module sees, faked for every test (`notebook_machine`), so no unit test starts
-JupyterLab or VS Code, opens a browser, or reads main's real packages, lock or PATH."""
+JupyterLab or VS Code, opens a browser, or reads main's real packages, lock or PATH. A test
+that starts a process watches it (`process_watch`): it says when the process is gone, and
+kills it if the test failed first."""
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import sqlite3
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -260,3 +265,81 @@ def notebook_machine() -> Iterator[FakeMachine]:
     real = machine.use(fake)
     yield fake
     machine.use(real)
+
+
+class ProcessWatch:
+    """Says when process `pid` is gone, by a handle opened while it runs (Windows: a pid can
+    be reused at once) or by its pid (POSIX: a dead process left as a zombie counts as gone).
+    `end()` kills it if it is still there, so a failed test leaves nothing running."""
+
+    def __init__(self, pid: int) -> None:
+        self.pid = pid
+        self._handle: int | None = None
+        if sys.platform == "win32":
+            self._handle = _k32().OpenProcess(0x00100000 | 0x0001, False, pid)  # SYNCHRONIZE
+            assert self._handle, "the process to watch is already gone"  # and TERMINATE
+
+    def gone_within(self, seconds: float) -> bool:
+        if self._handle is not None:
+            import ctypes
+
+            waited = _k32().WaitForSingleObject(ctypes.c_void_p(self._handle), int(seconds * 1000))
+            return waited == 0
+        deadline = time.monotonic() + seconds
+        while not _gone(self.pid):
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.05)
+        return True
+
+    def end(self) -> None:
+        if self._handle is not None:
+            import ctypes
+
+            k32 = _k32()
+            if k32.WaitForSingleObject(ctypes.c_void_p(self._handle), 0) != 0:
+                k32.TerminateProcess(ctypes.c_void_p(self._handle), 1)
+            k32.CloseHandle(ctypes.c_void_p(self._handle))
+            self._handle = None
+        elif not _gone(self.pid):
+            import signal
+
+            with contextlib.suppress(OSError):  # gone meanwhile
+                os.kill(self.pid, signal.SIGKILL)
+
+
+def _k32() -> Any:
+    import ctypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    k32.OpenProcess.restype = ctypes.c_void_p
+    return k32
+
+
+def _gone(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:  # another user's process now holds the pid: ours is gone
+        return True
+    stat = Path(f"/proc/{pid}/stat")
+    try:
+        return stat.read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0] == "Z"
+    except (OSError, IndexError):
+        return False
+
+
+@pytest.fixture
+def process_watch() -> Iterator[Callable[[int], ProcessWatch]]:
+    """`process_watch(pid)`: a `ProcessWatch` on a process a test started (a worker, a
+    stand-in for main); each one still running after the test is killed."""
+    made: list[ProcessWatch] = []
+
+    def watch(pid: int) -> ProcessWatch:
+        made.append(ProcessWatch(pid))
+        return made[-1]
+
+    yield watch
+    for w in made:
+        w.end()

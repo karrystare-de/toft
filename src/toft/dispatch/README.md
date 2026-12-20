@@ -22,7 +22,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `apply.py` | `apply_result`: what main does with a runtime's result, once (child runs recorded, then effects in order). |
 | `calls.py` | Main's side of a runtime call, for every executor: its temp scope, its plan and its ticket. |
 | `_inline.py` | `InlineExecutor` (private): the whole ticket path in this process, for tests (`toft.testing.inline_session`). |
-| `channel.py` | The frames between main and a worker (`write_frame`, `read_frame`, `MAX_FRAME`), main's end of them (`WorkerChannel`), the worker's result payload (`result_payload`), the command that starts a worker (`worker_argv`), and how a hint names a runtime and doctors it (`runtime_name`, `doctor_command`, `doctor_hint`). See `src/toft/worker/README.md`. |
+| `channel.py` | The frames between main and a worker (`write_frame`, `read_frame`, `MAX_FRAME`), main's end of them (`WorkerChannel`), the worker's result payload (`result_payload`), the command that starts a worker (`worker_argv`), and how a hint names a runtime and the command that fixes it (`runtime_name`, `doctor_hint`: `toft runtimes reset NAME` until ticket 28 adds `toft runtimes doctor`). See `src/toft/worker/README.md`. |
 | `values.py` | A call's Arrow value as a file in its temp scope, through `ScopedPath`: `write_value`, `write_value_in`, `read_value`, and `temp_scope`, a call's temp scope inside a runtime (`ticket_temp`, `files.staged_file`): the one `ScopedPath` maker outside storage. |
 | `debug.py` | `TOFT_DEBUG`: with it set to `1` (or `debug_on()`, the worker's `--debug`), a bug a call hits prints where it happened on stderr (`print_where`), its type, file and line, never its message. |
 
@@ -236,7 +236,12 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   or `cancelled` when Ctrl-C (or SIGTERM) stops it; the exception then carries the outermost
   stopped run's id, which `cancelled_run(exc)` reads (the CLI reports that run with
   `--json`). History keeps of a result only the report's `history_keys` with short values,
-  and each warning and error redacted; the caller still gets the whole result.
+  and each warning and error redacted; the caller still gets the whole result. An executor
+  says where it ran a call in `Outcome.placement`, a `Placement` (`runtime`, `installed`,
+  `ticket_id`): the report gains each under a key the handler's report does not use
+  (`ExecutionResult.executor_keys` names them, and `ExecutionResult.own_report()` leaves them
+  out, so a listing still shows as a table) and history keeps them too
+  (`EXECUTOR_HISTORY_KEYS`, `Placement`'s fields).
   `NullRunStore` records nothing (the tenant commands, shell completion). A store that fails
   never fails the call: the result gets a `RUN_NOT_RECORDED` warning, after `finished` is
   tried twice.
@@ -735,9 +740,14 @@ next batch:
   under 1 is `INVALID_PARAMS`, and the cursor stays open. An id with no open cursor is
   `CURSOR_NOT_FOUND`.
 - `Dispatcher.close_cursor(cursor_id)`: cancel the source and finish the cursor.
-- `Dispatcher.release_cursor(cursor_id)`: the owner dropped it. This only queues the id (safe
-  in a finalizer); the cursor is closed at the next safe point: the next top-level call, a
-  cursor step, `close_released()`, `close_cursors()` or `close()`.
+- `Dispatcher.release_cursor(cursor_id, reason=None)`: the owner dropped it, or its executor
+  ended it (`reason`, an `Issue`: the runtimes module's idle watch). This only queues the id
+  (safe in a finalizer and on any thread); the cursor is closed at the next safe point: the
+  start or the end of a top-level call, a cursor step, `close_released()`,
+  `close_cursors()` or `close()`. Each safe point also calls the executor's `drain()`, which
+  gives back the temp scopes of released values and the files of released batches. A
+  later step on a cursor closed that way gets `reason` instead of a bare `CURSOR_NOT_FOUND`
+  (kept for the latest 256 such cursors).
 
 The cursor's id is its run's id. **A cursor is one run**, `running` while it is open and
 finished when it closes: by `close_cursor`, by the batch in which its source runs out (the

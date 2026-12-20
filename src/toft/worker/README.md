@@ -41,8 +41,7 @@ or 120 when stderr has text it cannot write either (see "Main is gone" under Cur
 ticket itself is never written anywhere: it lives in the worker's memory only.
 
 A plugin that calls `sys.exit` or `os._exit` ends the worker without a result. Main then
-reports `RUNTIME_CRASHED` with the exit code, and the hint `toft runtimes doctor NAME, then
-toft runtimes reset NAME`. A `sys.exit` with a message exits 1, and stderr shows its type and
+reports `RUNTIME_CRASHED` with the exit code, and the hint `toft runtimes reset NAME`. A `sys.exit` with a message exits 1, and stderr shows its type and
 where it happened, never the message. While a plugin is imported, a `sys.exit` or a
 `KeyboardInterrupt` is `PLUGIN_BROKEN`.
 
@@ -153,6 +152,20 @@ toft: RuntimeError in probe.leak_bug (run 01MA3R0WHG1VWY7XZ32RS6RDF0)
   D:\...\src\toft\dispatch\handler.py:230 in handle
   D:\...\fixtures\plugins\toft_probe\__init__.py:146 in on_handle
 ```
+
+## Its life is main's: `--parent-pid`
+
+A worker never outlives main, even when main is killed without warning while a source
+hangs (the worker would never see its pipes break, and the secrets in its memory would stay).
+Main starts it through `storage.procs` and passes its own pid:
+
+- Windows: the worker runs in a job object that kills on close. When main dies its handle
+  to the job closes, and the job ends the worker and whatever it started. `--parent-pid`
+  does nothing there.
+- POSIX: the worker leads a session of its own. With `--parent-pid PID` a thread looks every
+  half second whether its parent is still PID; once it is not (main died, and the worker was
+  handed to another parent), the worker ends at once with its whole process group. One
+  started by hand, in its starter's group, ends only itself.
 
 ## Doctoring a runtime: `--doctor`
 

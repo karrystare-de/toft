@@ -30,10 +30,12 @@
   cursor closes; its id is the run's. `next_batch` and `close_cursor` go to the executor
   inside that run (its log, its secrets, its effects' parent) and are no runs of their own;
   the step that closes the cursor finishes the run (its `rows` and `batches`). A cursor its
-  owner dropped (`release_cursor`, from a finalizer) is closed at the next safe point: a
-  top-level dispatch, a cursor step, `close_released`, `close_cursors` or `close()`, never
-  inside the garbage collector. `close()` closes the cursors still open before anything
-  else, their effects applied. Only a top-level call opens one (CURSOR_IN_CHILD).
+  owner dropped (`release_cursor`, from a finalizer) is closed at the next safe point: the
+  start and the end of a top-level dispatch, a cursor step, `close_released`,
+  `close_cursors` or `close()`, never inside the garbage collector. Each safe point also
+  lets the executor give back what released values and batches held (`Executor.drain`).
+  `close()` closes the cursors still open before anything else, their effects applied.
+  Only a top-level call opens one (CURSOR_IN_CHILD).
 - Worker mode (`grants=`, inside a runtime, for one ticket): the Dispatcher asks the
   ticket's `Grants` where it would ask main's rules (`toft.dispatch.grants`, one object for
   both). Runtime operations run right here, and a child call runs only as the ticket allows;
@@ -66,6 +68,7 @@ import math
 import queue
 import re
 import threading
+from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -102,6 +105,7 @@ from toft.dispatch.handler import (
     HandlerContext,
     OperationInfo,
     Outcome,
+    Placement,
     Request,
     Returns,
     RunsIn,
@@ -131,6 +135,10 @@ DISPATCH_KEYWORDS = ("value", "check", "from_cli")
 OPERATION_RULE = "lower-case letters, digits and `_`, starting with a letter"
 _OPERATION = re.compile(r"[a-z][a-z0-9_]*")
 HISTORY_TEXT_MAX = 200  # run history keeps a report's text up to this long, no longer
+# where an executor ran a call (`Outcome.placement`), which run history keeps beside the
+# handler's own `history_keys`
+EXECUTOR_HISTORY_KEYS = tuple(f.name for f in dataclasses.fields(Placement))
+ENDED_KEPT = 256  # why a released cursor ended is kept for this many cursors, the latest
 
 
 Level = Literal["tenant", "personal"]
@@ -246,8 +254,10 @@ class _Cursors:
         self.in_runtime = in_runtime
         self._open: dict[str, _CursorRun] = {}
         self._lock = threading.Lock()
-        # dropped by their owner, closed at the next safe point (a finalizer only queues)
-        self._released: queue.SimpleQueue[str] = queue.SimpleQueue()
+        # dropped by their owner, closed at the next safe point (a finalizer only queues),
+        # each with why it ended when its executor gave a reason (the idle watch)
+        self._released: queue.SimpleQueue[tuple[str, Issue | None]] = queue.SimpleQueue()
+        self._ended: OrderedDict[str, Issue] = OrderedDict()  # why, for a later step
 
     def keep(self, cursor_id: str, run: _CursorRun) -> None:
         with self._lock:
@@ -270,17 +280,30 @@ class _Cursors:
         with self._lock:
             self._open.clear()
 
-    def release(self, cursor_id: str) -> None:
+    def release(self, cursor_id: str, reason: Issue | None = None) -> None:
         """Queue `cursor_id` to close at the next safe point; safe in a finalizer."""
-        self._released.put(cursor_id)
+        self._released.put((cursor_id, reason))
 
-    def released(self) -> Iterator[str]:
-        """The ids released since the last time, each once."""
+    def released(self) -> Iterator[tuple[str, Issue | None]]:
+        """The ids released since the last time, each once, with why they ended."""
         while True:
             try:
                 yield self._released.get_nowait()
             except queue.Empty:
                 return
+
+    def ended(self, cursor_id: str, reason: Issue) -> None:
+        """Remember why `cursor_id` ended, for a step that comes later (the latest
+        ENDED_KEPT only)."""
+        with self._lock:
+            self._ended[cursor_id] = reason
+            self._ended.move_to_end(cursor_id)
+            while len(self._ended) > ENDED_KEPT:
+                self._ended.popitem(last=False)
+
+    def why_ended(self, cursor_id: str) -> Issue | None:
+        with self._lock:
+            return self._ended.get(cursor_id)
 
 
 def _internal(code: str, message: str, hint: str) -> HandlerError:
@@ -504,11 +527,15 @@ class Dispatcher:
         and `session_call` the session's (`session`), which runs child-only operations only.
         A module calls `context.dispatch` only: the architecture checker refuses its
         `dispatcher.session_call`."""
-        if self._frame.get() is None:  # outside any call: a safe point for dropped cursors
+        top = self._frame.get() is None  # outside any call: a safe point, before and after
+        if top:
             self.close_released()
-        return self._dispatch(
+        result = self._dispatch(
             operation, value, caller=None, parent_run_id=None, from_cli=from_cli, raw=raw
         )
+        if top:  # what was released while it ran goes now, not at the next call
+            self.close_released()
+        return result
 
     def _dispatch(
         self,
@@ -893,7 +920,7 @@ class Dispatcher:
                 "once it is free (see them with: toft runs list)."
                 if why == "CATALOG_BUSY"
                 else "Free some disk space or fix the permissions of the tenant's catalogs "
-                "folder; toft doctor looks at the run history too."
+                "folder; `toft doctor` looks at the run history too."
             )
             return Issue(
                 "RUN_NOT_RECORDED",
@@ -1036,19 +1063,24 @@ class Dispatcher:
         self.close_released()
         return self._cursor_step(cursor_id, None, close=True)
 
-    def release_cursor(self, cursor_id: str) -> None:
-        """A cursor's owner dropped it: close it at the next safe point. Only queues the id,
-        so it is safe in a finalizer, which can run in the middle of anything (the cyclic
-        garbage collector) and on any thread. An id with no open cursor is let go there."""
-        self._cursors.release(cursor_id)
+    def release_cursor(self, cursor_id: str, reason: Issue | None = None) -> None:
+        """A cursor's owner dropped it, or its executor ended it (`reason`, why: an idle
+        cursor): close it at the next safe point. Only queues the id, so it is safe in a
+        finalizer, which can run in the middle of anything (the cyclic garbage collector) and
+        on any thread, and on an executor's own thread. An id with no open cursor is let go
+        there; once one that was open is closed, a later step on it gets `reason`."""
+        self._cursors.release(cursor_id, reason)
 
     def has_cursor(self, cursor_id: str) -> bool:
         """Whether cursor `cursor_id` is open here."""
         return self._cursors.get(cursor_id) is not None
 
     def close_released(self) -> None:
-        """Close the cursors released since the last safe point. What their closes reported
-        is logged (codes and safe messages): nobody waits for it."""
+        """A safe point: close the cursors released since the last one, and let the executor
+        give back what released values and batches held (their temp scopes, their files).
+        What their closes reported is logged (codes and safe messages): nobody waits for it."""
+        if (executor := self._executor) is not None:
+            executor.drain()
         for cursor_id, issue in self._close_released():
             logger.warning(
                 "dropped cursor %s closed with %s: %s; see: toft runs show %s",
@@ -1110,10 +1142,12 @@ class Dispatcher:
 
     def _close_released(self) -> list[tuple[str, Issue]]:
         problems: list[tuple[str, Issue]] = []
-        for cursor_id in self._cursors.released():
+        for cursor_id, reason in self._cursors.released():
             closed = self._close_open(cursor_id)
             if closed is not None:  # still open: not closed by its last batch, nor its owner
                 problems += [(cursor_id, i) for i in (*closed.errors, *closed.warnings)]
+                if reason is not None:
+                    self._cursors.ended(cursor_id, reason)
         return problems
 
     def _close_open(self, cursor_id: str) -> ExecutionResult | None:
@@ -1127,6 +1161,9 @@ class Dispatcher:
         # a close takes the cursor at once: no second close finishes its run
         cursor = self._cursors.take(cursor_id) if close else self._cursors.get(cursor_id)
         if cursor is None:
+            why = self._cursors.why_ended(cursor_id)
+            if why is not None:  # its executor ended it, and said why
+                return ExecutionResult.failed(cursor_id, step, why)
             return failed_result(step, cursor_not_found(cursor_id))
         if size is not None and (type(size) is not int or size < 1):
             refused = HandlerError(
@@ -1366,17 +1403,20 @@ def _result(run_id: str, operation: str, o: Outcome) -> ExecutionResult:
     errors = o.errors
     if o.status is Status.FAILED and not errors:
         errors = (failed_without_error(operation, run_id),)
+    placed = {} if o.placement is None else o.placement.report()
+    added = {k: v for k, v in placed.items() if k not in o.report}
     return ExecutionResult(
         run_id=run_id,
         operation=operation,
         status=o.status,
-        report=o.report,
+        report={**o.report, **added},
         warnings=o.warnings,
         errors=errors,
         metrics=o.metrics,
         classification=o.classification,
         artifacts=o.artifacts,
         value=o.value,
+        executor_keys=tuple(added),
     )
 
 
@@ -1407,8 +1447,10 @@ def _for_history(
 ) -> ExecutionResult:
     """The result as run history keeps it: of the report, only the handler's `history_keys`
     whose values are short text, numbers or yes/no (a report can quote rows, files and
-    secrets: `vault.secret` names none, so its secret is never stored); each warning and
-    error redacted with the call's `secrets`; never the value."""
+    secrets: `vault.secret` names none, so its secret is never stored), and those of
+    EXECUTOR_HISTORY_KEYS an executor added; each warning and error redacted with the call's
+    `secrets`; never the value."""
+    keys = (*keys, *(k for k in EXECUTOR_HISTORY_KEYS if k in result.executor_keys))
     report = {
         k: redact(v, secrets) if isinstance(v, str) else v
         for k in keys
@@ -1550,7 +1592,7 @@ def _record_invalid(why: str) -> HandlerError:
         ErrorCategory.PERMISSION,
         "RUN_RECORD_INVALID",
         f"a run the runtime sent back was not recorded: {why}",
-        f"The runtime is not running toft's worker as it should: {doctor_hint(None)}.",
+        f"The runtime is not running toft's worker as it should; rebuild it: {doctor_hint(None)}.",
     )
 
 

@@ -21,6 +21,7 @@ from typing import IO
 from urllib.parse import quote, urlsplit
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.packages import download_command, fetch_hint
 from toft.core.paths import LONG_PATHS_HINT, home_hidden, path_too_long
 from toft.storage import uv
 
@@ -40,11 +41,6 @@ CONFLICT = re.compile(r"(?i)no solution found|unsatisfiable|are incompatible|con
 # pip's refusal of a download (`THESE PACKAGES DO NOT MATCH THE HASHES ...`) and uv's of a
 # wheel the store's index lists with another hash (`Hash mismatch for ...`)
 HASHES = re.compile(r"(?i)do not match the hashes|hash mismatch for")
-NETWORK_VARIABLES_SAID = (
-    "Behind a proxy or a package mirror, set HTTPS_PROXY (and SSL_CERT_FILE for its "
-    "certificate) and the index uv reads, UV_INDEX_URL, UV_EXTRA_INDEX_URL, UV_INDEX or "
-    "UV_DEFAULT_INDEX, in the shell that starts toft."
-)
 # pip reads the index and its certificate from its own variables; the other indexes uv
 # searches (UV_INDEX's, then UV_EXTRA_INDEX_URL's) are pip's extra indexes
 PIP_FROM_UV = (
@@ -57,20 +53,6 @@ EXTRA_FROM_UV = ("UV_INDEX", "UV_EXTRA_INDEX_URL")
 def short(scope: str) -> str:
     """A runtime's name, as the runtimes commands take it: runtimes/dev -> dev."""
     return scope.rsplit("/", 1)[-1]
-
-
-def download_command(features: Sequence[str], packages: Sequence[str] = ()) -> str:
-    """The command that fetches `features` and the packages added by hand into the store."""
-    words = [*features, *(f'--package "{p}"' for p in packages)] or ["FEATURES"]
-    return f"toft runtimes download {' '.join(words)}"
-
-
-def fetch_hint(features: Sequence[str], packages: Sequence[str] = ()) -> str:
-    """PACKAGES_UNAVAILABLE's hint: download them while online, and the variables uv reads."""
-    return (
-        f"Download them while online: {download_command(features, packages)}. "
-        f"{NETWORK_VARIABLES_SAID}"
-    )
 
 
 def hash_hint(features: Sequence[str], packages: Sequence[str] = ()) -> str:

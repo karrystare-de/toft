@@ -47,7 +47,7 @@ from toft.dispatch.files import (
 )
 from toft.modules import MANAGING
 from toft.session import Session, TenantCommands
-from toft.testing import inline_session
+from toft.testing import inline_session, without_runtimes
 
 FOLDERS: list[str] = []  # what each download_targets returned
 STAGED: list[str] = []  # what each stage returned
@@ -186,7 +186,7 @@ LENDER = ModuleSpec("lender", ModuleConfig, (Lends,))
 def d() -> Iterator[Dispatcher]:
     TenantCommands().dispatch("tenant.create", name="acme").raise_for_error()
     dispatcher = Dispatcher(TenantContext.at(toft_home(), "acme"), {}, NullRunStore())
-    for spec in (*MANAGING, EXEC, DL):
+    for spec in (*without_runtimes(MANAGING), EXEC, DL):  # EXEC stands in for its executor
         dispatcher.register(spec)
     dispatcher.dispatch("storage.create", scope="pub").raise_for_error()
     yield dispatcher
@@ -405,7 +405,7 @@ def test_a_file_that_changes_while_it_is_staged_is_source_changed(d, outside, mo
 def test_stage_with_no_executor_is_no_executor(outside):
     TenantCommands().dispatch("tenant.create", name="acme").raise_for_error()
     bare = Dispatcher(TenantContext.at(toft_home(), "acme"), {}, NullRunStore())
-    for spec in (*MANAGING, LENDER, DL):
+    for spec in (*without_runtimes(MANAGING), LENDER, DL):  # no module provides an executor
         bare.register(spec)
     context = bare.dispatch("lender.lend").value
     lone = Planner(context, contexts=lambda module: context, run_id="R1", temp_scope="t1")

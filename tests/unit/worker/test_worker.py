@@ -39,7 +39,7 @@ from toft.worker import __main__ as worker_main
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SECRET = "TICKET_SECRET_9C4E"  # fits in an error code, as a plugin may put it there
-CRASH_HINT = "toft runtimes doctor NAME, then toft runtimes reset NAME"
+CRASH_HINT = "toft runtimes reset, naming the runtime the call ran in (toft runtimes list)"
 
 
 def errors_of(result: RuntimeResult) -> list:
@@ -155,7 +155,7 @@ def test_a_plugin_that_fails_to_import_is_plugin_broken(start_worker, make_ticke
     (error,) = errors_of(result)
     assert error.code == "PLUGIN_BROKEN" and f"toft-{plugin}" in error.message
     assert why in error.message
-    assert error.hint == "toft runtimes doctor default, then toft runtimes reset default"
+    assert error.hint == "toft runtimes reset default"
 
 
 def test_a_malformed_ticket_still_gets_one_result_saying_why(worker, make_ticket):
@@ -248,7 +248,7 @@ def test_a_worker_that_dies_names_its_runtime(start_worker, make_ticket):
     with pytest.raises(HandlerError) as e:
         w.channel.receive()
     assert e.value.code == "RUNTIME_CRASHED" and "exited with code 3" in e.value.message
-    assert e.value.hint == "toft runtimes doctor default, then toft runtimes reset default"
+    assert e.value.hint == "toft runtimes reset default"
 
 
 @pytest.mark.parametrize(

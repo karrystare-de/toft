@@ -88,11 +88,15 @@ def issue_lines(kind: str, issue: Issue) -> list[str]:
     return lines
 
 
-def plain(report: Mapping[str, Any]) -> str:
+def plain(report: Mapping[str, Any], shape: Mapping[str, Any] | None = None) -> str:
     """A report as a table (one list of records) or `key: value` lines, never a raw dict;
-    text of several lines as `key:` and its lines indented below."""
-    if is_table(report):
-        ((key, rows),) = report.items()
+    text of several lines as `key:` and its lines indented below. `shape` decides which
+    (the report itself by default): a result's `own_report()`, so the keys an executor added
+    to say where it ran the call do not keep a list of records from being a table, which then
+    shows alone; `--json` shows them."""
+    shape = report if shape is None else shape
+    if is_table(shape):
+        ((key, rows),) = shape.items()
         return text_table(rows) if rows else f"(no {heading(key)})"
     lines = []
     for key, v in report.items():
@@ -147,13 +151,13 @@ def render(
             data["value"] = value.to_pylist()
         print(json_text(data))
         return exit_code(result)
-    report = result.report
-    if not result.ok:  # a cursor's bookkeeping means nothing once the call failed
-        report = {k: v for k, v in report.items() if k not in CURSOR_KEYS}
+    report, shape = result.report, result.own_report()
+    if not result.ok:  # nor a cursor's bookkeeping nor where it ran mean anything now
+        report = shape = {k: v for k, v in shape.items() if k not in CURSOR_KEYS}
     if value is not None:
         print(table_text(value))
     elif report:
-        print(plain(report))
+        print(plain(report, shape))
     return issues(result)
 
 

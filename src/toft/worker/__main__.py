@@ -29,6 +29,13 @@ process first. stderr is UTF-8. `--debug` prints where a bug happened, file and 
 (main passes it when it runs with TOFT_DEBUG=1: the worker starts with a clean set of
 variables, with no TOFT_* among them). `--doctor` reports what imports here instead
 (`storage.env_doctor` runs it).
+
+`--parent-pid PID` ties the worker's life to main's (the runtime executor passes main's
+pid). On POSIX a thread watches the worker's parent; once it is no longer PID (main died,
+even killed without warning, and the worker was handed to another parent), the worker
+ends at once, with its process group when it leads one (`procs.start` makes it the leader
+of a session of its own), so a source that hangs never keeps it, and the secrets in its
+memory, alive. On Windows main's job object does this (`procs`), and the flag does nothing.
 """
 
 from __future__ import annotations
@@ -42,7 +49,10 @@ import json
 import os
 import platform
 import re
+import signal
 import sys
+import threading
+import time
 from collections.abc import Iterator, Sequence
 from importlib import metadata
 from typing import IO, Any
@@ -80,6 +90,7 @@ TOFT = "toft"
 _REQUIREMENT = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)")  # a requirement's name
 _EXTRA = re.compile(r"\bextra\s*==")  # its marker names an extra
 NO_MODULE_SPEC = "NO_MODULE_SPEC"  # in --doctor's `failed`: a plugin whose MODULE is no spec
+PARENT_POLL_S = 0.5  # how often a worker with --parent-pid looks whether main is still there
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -89,6 +100,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         debug_on()
     if args.doctor:
         return _doctor(_take_stdout())
+    if args.parent_pid is not None:
+        watch_parent(args.parent_pid)
     channel_in, channel_out = _take_std_streams()
     return serve(channel_in, channel_out)
 
@@ -133,12 +146,45 @@ def _parser() -> argparse.ArgumentParser:
         "versions as JSON, and exit 1 if one fails to import",
     )
     parser.add_argument(
+        "--parent-pid",
+        type=int,
+        metavar="PID",
+        help="end this worker, and its process group, once its parent is no longer process "
+        "PID (POSIX; on Windows main's job object does it); main passes its own pid",
+    )
+    parser.add_argument(
         "--debug",
         action="store_true",
         help="print where a bug happened (file and line, never its message) on stderr; main "
         "passes it when it runs with TOFT_DEBUG=1",
     )
     return parser
+
+
+def watch_parent(pid: int) -> None:
+    """Watch, on a thread of its own, that this worker's parent is still process `pid`
+    (main); once it is not, end the worker (`end_this_worker`). A parent gone before the
+    watch starts is seen at its first look. POSIX only: on Windows main's job object ends
+    the worker with main."""
+    if os.name == "nt":
+        return
+
+    def watch() -> None:
+        while os.getppid() == pid:
+            time.sleep(PARENT_POLL_S)
+        end_this_worker()
+
+    threading.Thread(target=watch, name="toft-parent-watch", daemon=True).start()
+
+
+def end_this_worker() -> None:
+    """End this worker at once, and what it started: its whole process group when it leads
+    one, else (started by hand, in its starter's group) only itself."""
+    me = os.getpid()
+    if os.getpgrp() == me:
+        os.killpg(me, signal.SIGKILL)
+    else:
+        os.kill(me, signal.SIGKILL)
 
 
 def _utf8_stderr() -> None:

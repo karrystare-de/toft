@@ -13,7 +13,16 @@ from typing import TYPE_CHECKING, Any
 
 from toft.api.cursor import Cursor, CursorSteps
 from toft.api.errors import OperationError, raise_or_warn
-from toft.api.rows import Item, Rows, cell, heading, is_table, table_text, text_table, visible
+from toft.api.rows import (
+    Item,
+    Rows,
+    cell,
+    heading,
+    is_table,
+    table_text,
+    text_table,
+    visible,
+)
 from toft.contracts import ExecutionResult
 from toft.core.errors import with_names
 from toft.core.params import describe
@@ -51,10 +60,12 @@ def wrap(
 ) -> Item | Rows:
     """A report that is one list of records becomes `Rows`; any other an `Item`, whose
     lists of records that `tables` declares are `Rows` too. A declared table's columns have
-    the types it gives (`Handler.tables`)."""
+    the types it gives (`Handler.tables`). The keys an executor added to say how it ran the
+    call (`result.executor_keys`) do not count: they stay in `rows.result.report`."""
     tables = tables or {}
-    if is_table(result.report):
-        ((key, only),) = result.report.items()
+    shape = result.own_report()
+    if is_table(shape):
+        ((key, only),) = shape.items()
         return Rows(only, result, tables.get(key))
     return Item(result.report, result, tables)
 

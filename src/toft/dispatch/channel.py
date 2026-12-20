@@ -73,10 +73,16 @@ _CODES: dict[FrameKind, bytes] = {"ticket": b"T", "request": b"Q", "batch": b"B"
 _KINDS: dict[bytes, FrameKind] = {code: kind for kind, code in _CODES.items()}
 
 
-def worker_argv(python: str | os.PathLike[str]) -> list[str]:
-    """The command that starts a worker with a runtime's `python`. With TOFT_DEBUG=1 in main
-    it gets `--debug`: it starts with a clean set of variables, with no TOFT_* to read."""
-    return [os.fspath(python), "-m", WORKER_MODULE, *(["--debug"] if debugging() else [])]
+def worker_argv(
+    python: str | os.PathLike[str] | None = None, *, parent_pid: int | None = None
+) -> list[str]:
+    """The command that starts a worker with a runtime's `python`; without one, what follows
+    the interpreter (`storage.env_spawn` puts the runtime's own first). With `parent_pid` the
+    worker ends when that process does (`--parent-pid`, main's pid). With TOFT_DEBUG=1 in
+    main it gets `--debug`: it starts with a clean set of variables, with no TOFT_* to read."""
+    tie = [] if parent_pid is None else ["--parent-pid", str(parent_pid)]
+    debug = ["--debug"] if debugging() else []
+    return [*([] if python is None else [os.fspath(python)]), "-m", WORKER_MODULE, *tie, *debug]
 
 
 def write_frame(stream: IO[bytes], kind: FrameKind, payload: bytes) -> None:
@@ -296,10 +302,10 @@ class WorkerChannel:
         drain still reads it (closing a stream another thread reads waits for that read).
         Whether stdout is closed. Call it once the worker is stopped and the caller's own
         threads no longer read stdout."""
-        _close_quietly(self._process.stdin)
+        close_quietly(self._process.stdin)
         if self._drain is not None and self._drain.is_alive():
             return False  # something outside the worker holds its stdout open: left open
-        _close_quietly(self._process.stdout)
+        close_quietly(self._process.stdout)
         return True
 
     def stop(self) -> int | None:
@@ -345,12 +351,14 @@ def _not_exited(ticket_id: str | None, runtime: str | None, wait_s: float) -> Is
         f"the worker for ticket {ticket_id} sent its result but did not exit within "
         f"{wait_s:g} s, so main stopped it",
         "Its result was applied: do not run the call again for this. If it repeats, "
-        "something the call starts keeps running after it: " + doctor_hint(runtime),
+        "something the call starts keeps running after it; rebuild the runtime: "
+        + doctor_hint(runtime),
         ErrorCategory.EXTERNAL,
     )
 
 
-def _close_quietly(stream: IO[bytes] | None) -> None:
+def close_quietly(stream: IO[bytes] | None) -> None:
+    """Close one end of a worker's pipe; a broken pipe (the worker is gone) is no error."""
     if stream is not None:
         with contextlib.suppress(OSError):  # a broken pipe: the worker is gone
             stream.close()
@@ -361,14 +369,14 @@ def runtime_name(runtime: str | None) -> str:
     return runtime or "NAME"
 
 
-def doctor_command(runtime: str | None) -> str:
-    """The command that doctors `runtime`, for every hint that names it."""
-    return f"toft runtimes doctor {runtime_name(runtime)}"
-
-
 def doctor_hint(runtime: str | None) -> str:
-    """The hint for a runtime that may be broken: doctor it, then reset it."""
-    return f"{doctor_command(runtime)}, then toft runtimes reset {runtime_name(runtime)}"
+    """The fix for a runtime that may be broken, for every hint that names one: rebuild it
+    (`toft runtimes reset NAME`). Where main does not know the runtime, the command names
+    none, so the person is asked for it. Ticket 28's `toft runtimes doctor NAME` comes first
+    once it exists."""
+    if runtime is None:
+        return "toft runtimes reset, naming the runtime the call ran in (toft runtimes list)"
+    return f"toft runtimes reset {runtime}"
 
 
 def _check_frame_size(size: int, kind: FrameKind = "result") -> None:
@@ -415,7 +423,7 @@ def _too_large(size: int, what: str, hint: str) -> HandlerError:
 
 def _read_hint(runtime: str | None) -> str:
     return (
-        f"Something wrote into the channel. Doctor the runtime: {doctor_command(runtime)}; if "
+        f"Something wrote into the channel. Rebuild the runtime: {doctor_hint(runtime)}; if "
         "it repeats, report it as a toft bug."
     )
 
@@ -446,7 +454,7 @@ def _mismatch(message: str, runtime: str | None) -> HandlerError:
         "TICKET_MISMATCH",
         message,
         "Main accepts one result per ticket, from the worker it started for it. Run the call "
-        f"again; if it repeats, doctor the runtime: {doctor_command(runtime)}.",
+        f"again; if it repeats, rebuild the runtime: {doctor_hint(runtime)}.",
     )
 
 

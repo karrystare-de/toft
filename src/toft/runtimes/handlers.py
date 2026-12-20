@@ -6,7 +6,8 @@ The module never touches a runtime's folder, runs uv or starts a process: every 
 of storage's runtime operations (`storage.env_*`), dispatched as a child run (the scope
 `runtimes/<name>`, the package store `runtimes/store`). Its own record is a row in the
 runtimes catalog, which it reads back from storage (`storage.env_status`) after each
-change."""
+change. Every change runs under the runtime's change lock (`locks`), so none runs while a
+call, an open cursor or another change uses it."""
 
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ from toft.core.params import Params
 from toft.core.shell import word
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, HandlerContext, Outcome, Request
+from toft.runtimes import locks
 from toft.runtimes.catalog import MadeBy, RuntimeCatalog, RuntimeRow
 from toft.runtimes.common import (
     DRY_RUN_HELP,
@@ -33,6 +35,7 @@ from toft.runtimes.common import (
     failure_code,
     install_command,
     not_found,
+    progress,
     summary,
     timestamp,
 )
@@ -206,7 +209,7 @@ def runtime_row(cat: RuntimeCatalog, name: str) -> RuntimeRow:
 
 class RuntimeChanges:
     """The one place a runtime changes (`change`) and is made (`make`). It needs only
-    `context`: a handler's (and, from ticket 27, the executor's)."""
+    `context`: a handler's, or the executor's (`toft.runtimes.ensure`)."""
 
     context: HandlerContext
 
@@ -214,12 +217,22 @@ class RuntimeChanges:
     def config(self) -> RuntimesConfig:
         return cast(RuntimesConfig, self.context.config)  # the Dispatcher checked its class
 
+    def change_lock(self, name: str) -> locks.ChangeLock:
+        """Runtime `name`'s change lock: no other change and no new call until it is
+        released. Waits up to `busy_wait_s` for another change to end, and later (`drain`)
+        for the calls using it (RUNTIME_BUSY), saying on stderr when a wait starts."""
+        where = locks.folder(cast(TenantContext, self.context.tenant), name)
+        return locks.for_change(
+            where, wait_s=self.config.busy_wait_s, say=lambda what: progress(name, what)
+        )
+
     def change(
         self,
         cat: RuntimeCatalog,
         row: RuntimeRow,
         op: str,
         *,
+        lock: locks.ChangeLock | None = None,
         artifact_id: str | None = None,
         **params: Any,
     ) -> Changed:
@@ -227,11 +240,19 @@ class RuntimeChanges:
         runtime now holds (`storage.env_status`) into its row, and register its artifact
         when it has none (a create that failed before it could).
 
+        It runs under the runtime's change lock: `lock` when the caller holds it already,
+        else taken here. Calls and cursors using the runtime end first (RUNTIME_BUSY after
+        `busy_wait_s`), and the row is read again under the lock.
+
         The row is `building` meanwhile. When `op` fails, however it fails (Ctrl-C too), the
         row keeps its status if storage refused before changing anything (REFUSED_FIRST),
         else it is `broken`; either way it records the code (`failure_code`). When `op`
         worked but the read-back fails, the runtime is `ready` with what `op` reported, and
         a RUNTIME_UNREAD warning says why the rest is not up to date."""
+        if lock is None:
+            with self.change_lock(row.name) as taken:
+                return self.change(cat, row, op, lock=taken, artifact_id=artifact_id, **params)
+        row = self.drained(cat, row.name, lock)
         cat.update(row.name, status="building")
         try:
             got = self.context.dispatch(op, scope=row.scope, **params)
@@ -254,6 +275,13 @@ class RuntimeChanges:
             artifact_id, more = self.artifact(row.name)
             warnings += more
         return Changed(runtime_row(cat, row.name), said, warnings, artifact_id)
+
+    def drained(self, cat: RuntimeCatalog, name: str, lock: locks.ChangeLock) -> RuntimeRow:
+        """Runtime `name`'s row once no call or cursor uses it (RUNTIME_BUSY after
+        `busy_wait_s`; `lock` is its change lock, which the caller holds), read again under
+        the lock: another process may have changed it meanwhile."""
+        lock.drain()
+        return runtime_row(cat, name)
 
     def read_back(self, cat: RuntimeCatalog, row: RuntimeRow) -> tuple[Issue, ...]:
         try:
@@ -326,15 +354,17 @@ class RuntimeChanges:
         cat: RuntimeCatalog,
         name: str,
         *,
+        lock: locks.ChangeLock,
         made_by: MadeBy,
         pipeline: str | None = None,
         features: Sequence[str] = (),
         days: int | None = None,
     ) -> tuple[Changed, tuple[Issue, ...]]:
-        """Make runtime `name`, which has no row: the package store if it is missing, its
-        scope, its row (`building`; a pipeline's own runtime names its `pipeline`), its
-        artifact, then `env_add` with `features`. Returns the change and the warnings about
-        what it took over. When it fails, the row stays, broken."""
+        """Make runtime `name`, which has no row, under its change lock `lock`: the package
+        store if it is missing, its scope, its row (`building`; a pipeline's own runtime
+        names its `pipeline`), its artifact, then `env_add` with `features`. Returns the
+        change and the warnings about what it took over. When it fails, the row stays,
+        broken."""
         self.make_store()
         scope = scope_of(name)
         adopted = self.make_scope(scope)
@@ -360,6 +390,7 @@ class RuntimeChanges:
                 cat,
                 row,
                 "storage.env_add",
+                lock=lock,
                 artifact_id=artifact_id,
                 features=list(features),
                 packages=[],
@@ -531,12 +562,17 @@ class Create(RuntimeChange):
                 "note": NOT_RUN,
             }
             return Outcome(report=report, warnings=found.warnings())
-        try:
-            changed, taken = self.make(cat, p.name, made_by="manual", features=feats, days=days)
-        except HandlerError as exc:
-            if exc.code != "RUNTIME_EXISTS" and cat.get(p.name) is not None:  # kept, broken
-                exc.hint = _finish_hint(exc.hint, p.name, feats, days)
-            raise
+        with self.change_lock(p.name) as lock:
+            if cat.get(p.name) is not None:  # made meanwhile, by another process
+                raise _exists(p.name)
+            try:
+                changed, taken = self.make(
+                    cat, p.name, lock=lock, made_by="manual", features=feats, days=days
+                )
+            except HandlerError as exc:
+                if exc.code != "RUNTIME_EXISTS" and cat.get(p.name) is not None:  # kept, broken
+                    exc.hint = _finish_hint(exc.hint, p.name, feats, days)
+                raise
         fetched = {"fetched": changed.storage_report.get("fetched", 0)}
         return outcome(changed, fetched, found.warnings() + taken)
 

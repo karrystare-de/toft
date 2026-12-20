@@ -744,8 +744,9 @@ included), and fails the build in these cases:
   `toft.testing`) may import only each module's and plugin's `cli` and `facade` submodules and
   `MODULE`, and the core packages and each other.
 - **A call around the Dispatcher:** a module or plugin that calls its context's Dispatcher
-  (`self.context.dispatcher.dispatch(...)`, anything but `modules()` and `session_id`) or
-  builds a `Dispatcher`. A call made that way has no caller, so it would run as a top-level
+  (`self.context.dispatcher.dispatch(...)`, anything but `modules()` and `session_id`; the
+  runtimes module's `executor.py` also `release_cursor`, its idle watch's way to main's
+  release queue, and no other file or plugin *(ticket 27 review)*) or builds a `Dispatcher`. A call made that way has no caller, so it would run as a top-level
   call; run another operation with `context.dispatch(...)`. The same goes for running a
   ticket itself (`TicketRun`, `InlineExecutor`), which would run runtime handlers with
   nothing recorded: they live in `toft.dispatch`'s private parts, for the worker and
@@ -1212,9 +1213,11 @@ after it.
     (`temp/sessions/<id>.lock`). So a second notebook that is still open keeps its temp scopes
     *(call)*. The first temp operation of a session takes its lock, and storage holds it until
     it shuts down with the session; the OS drops it when the process dies.
-  - A value released while a call runs (the GC can free it anywhere) is discarded at the
-    executor's next step, never in the middle of a call. A session dropped without `close()`
-    leaves its temp scopes to the next session's sweep.
+  - A released value's scope is discarded at main's next safe point: the start or the end
+    of any top-level call (`Executor.drain`), never in the middle of one, since the GC can
+    free a value anywhere. So `del` and the next call of any kind give it back, and a value
+    dropped while a call runs goes when that call ends *(ticket 27 review)*. A session
+    dropped without `close()` leaves its temp scopes to the next session's sweep.
   - The sweep also removes what no row owns: anything in `temp/scopes/` without a row,
     whatever its name (a row is written before its folder and deleted after it, and toft
     puts nothing else there), and anything in `temp/projects/` that names no project (a
@@ -1868,7 +1871,8 @@ When the worker exits, main:
    (from its start to now): a time outside it is clamped to its edge, since a runtime's clock
    is not main's. A record that is not one the worker writes (a field missing or of another
    type, the result of another run) is not recorded: `RUN_RECORD_INVALID` warns, its hint
-   naming `toft runtimes doctor NAME, then toft runtimes reset NAME` *(ticket 18 review)*.
+   naming `toft runtimes reset NAME` (`toft runtimes doctor NAME` first, once ticket 28
+   builds it) *(ticket 18 review; ticket 27 review)*.
 3. **Applies the effects in order,** each as a child dispatch from the effect's module, through
    the normal gates, and only those the ticket allowed. The first effect that does not fully
    succeed stops the effects after it, since they may depend on it: a FAILED effect and a
@@ -1890,8 +1894,9 @@ When the worker exits, main:
 
 Failures:
 - **A worker that dies** (crash, killed, non-zero exit without an envelope) fails the call with
-  `RUNTIME_CRASHED`, the exit code, and the hint
-  `toft runtimes doctor NAME, then toft runtimes reset NAME`.
+  `RUNTIME_CRASHED`, the exit code, and the hint `toft runtimes reset NAME`
+  (`toft runtimes doctor NAME` first, once ticket 28 builds it; no hint names a command that
+  does not exist yet) *(ticket 27 review)*.
 - **Ctrl-C in main** kills the worker, and the run is recorded as cancelled.
 - **A temp scope that cannot be removed** (on Windows, a file still open in it) is a
   `TEMP_NOT_REMOVED` warning, naming the folder to delete. The call keeps its result.
@@ -2190,21 +2195,23 @@ Running a call in a worker; cursors are 15c.
   of `python -m toft.worker`, one ticket out and one result in over `WorkerChannel`,
   `apply_result`, then the value read from its file. `Ready.lock` is released in a `finally`.
   The ticket names the runtime the call runs in (`Ticket.runtime`), so the worker's hints name
-  it. The executor reports how it ran the call in `Outcome.execution`: `runtime`,
+  it. The executor reports where it ran the call in `Outcome.placement`, a `Placement`
+  *(ticket 27 review: not `execution`, a word the glossary keeps from runs)*: `runtime`,
   `installed` (comma separated, ending "and N more" past the 200 characters history keeps)
-  and `ticket_id`, failed calls too once the runtime was chosen (`EXECUTOR_HISTORY_KEYS`).
+  and `ticket_id`, failed calls too once the runtime was chosen (`EXECUTOR_HISTORY_KEYS`,
+  its fields).
   The Dispatcher adds them to the report only under keys the handler's report does not use,
   and keeps the executor's values in run history on top of the handler's own keys. `wrap`
   and `plain` leave out the keys the executor added when they choose a report's shape
-  (`DispatchResult.executor_keys`, since 15c), so a listing stays `Rows` and a table. The
-  inline executor sets none: there is no runtime to name, and plugin tests compare reports
+  (`DispatchResult.executor_keys`, since 15c; `ExecutionResult.own_report()`), so a listing
+  stays `Rows` and a table. The inline executor sets none: there is no runtime to name, and plugin tests compare reports
   whole. A value main cannot read back (outside the temp scope, not Arrow)
   fails the call on top of what was applied, whose effects and files stay in the report. A
   call that opened a cursor was refused (`CURSOR_NOT_READY`) until 15c built cursors.
 - **Shared with the inline executor** (`toft.dispatch.calls`): the plan and ticket, the
   NOT_JSON check, and `TempScopes`, which holds a call's temp scope for the call and for the
   value read from it (a holds count, a finalizer on the value, a queue for values released
-  inside a call drained at the next step, TEMP_NOT_REMOVED when it stays). Every read of a
+  inside a call drained at main's next safe point, TEMP_NOT_REMOVED when it stays). Every read of a
   value file named by a runtime goes through `value_path`, which refuses a NUL byte with a
   plain check before it resolves the path.
 - **The tickets name main's plugin versions:** each `toft-<name>` distribution the ticket's
@@ -2251,6 +2258,11 @@ Running a call in a worker; cursors are 15c.
   exit needs the leader kept unreaped until then (`os.waitid` with `WNOWAIT`), and macOS has
   no `os.waitid`: the first plugin that starts processes owns that change, in its own task
   (the plan's rule under Task 16).
+- **When main dies without warning *(call, ticket 27)*,** a worker serving a hung source would
+  never see its pipes break. Windows: main's handle to the job closes with main, and the job
+  (kill-on-close until ticket 30 lets jobs outlive main) ends the worker. POSIX: main passes
+  its pid (`python -m toft.worker --parent-pid PID`); a thread in the worker looks every half
+  second, and once its parent is no longer PID it ends at once with its process group.
 - **Ctrl-C.** Main exchanges frames on a helper thread and waits in 0.1 s steps (a blocking
   pipe read cannot be interrupted on Windows): KeyboardInterrupt kills the worker, the run is
   recorded `cancelled`, the temp scope discarded, the runtime released, and it is raised on.
@@ -2268,7 +2280,7 @@ Running a call in a worker; cursors are 15c.
   at exit, never inside another session's call when the cyclic GC runs there.
 - **`Grants.use`** holds a lock from looking a grant up to marking it used, so two threads in
   a runtime never take one grant twice.
-- **The drift check runs before the change lock** (it ran under it in 15a). `ensure` looks
+- **The drift test runs before the change lock** (it ran under it in 15a). `ensure` looks
   at a ready, unexpired runtime with `storage.env_status` before it takes the lock; a look
   that finds no drift stands under the lock while the runtime's row (status, build time,
   toft version, features, packages) is the same, so calls with nothing to change never queue
