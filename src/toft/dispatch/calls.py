@@ -39,14 +39,13 @@ from toft.dispatch.wire import fields_to_json
 log = logging.getLogger("toft.calls")
 
 
-@dataclass(eq=False)
+@dataclass(frozen=True)
 class Temp:
-    """A call's temp scope: its name in storage, its folder, and how many still need it (the
-    call itself, and a value read from it: `TempScopes`)."""
+    """A call's temp scope: its name in storage and its folder. Who still needs it is
+    `TempScopes`'s to count."""
 
     scope: str
     path: Path
-    holds: int = 1
 
     def scoped(self, *, writable: bool) -> ScopedPath:
         """The scope, to write a value into or read one from."""
@@ -134,12 +133,14 @@ def logged(problem: Issue | None) -> None:
 
 
 class TempScopes:
-    """The temp scopes of one executor's calls, given back when their last holder lets go.
-    `context` is the executor module's context: it dispatches storage's temp operations."""
+    """The temp scopes of one executor's calls, given back when their last holder lets go:
+    the call itself, and a value read from it. `context` is the executor module's context:
+    it dispatches storage's temp operations."""
 
     def __init__(self, context: HandlerContext) -> None:
         self.context = context
         self._lock = threading.Lock()  # holds: a finalizer may run on any thread
+        self._holds: dict[str, int] = {}  # each scope's holders, by its name in storage
         # what waits for the next step: scopes whose value was released inside a call (let
         # go), and the files of released batches (removed)
         self._waiting: queue.SimpleQueue[tuple[Temp, str | None]] = queue.SimpleQueue()
@@ -147,7 +148,15 @@ class TempScopes:
 
     def make(self, call: RuntimeCall) -> Temp:
         """A new temp scope for `call`, held by the call."""
-        return make_temp(self.context, call)
+        temp = make_temp(self.context, call)
+        with self._lock:
+            self._holds[temp.scope] = 1
+        return temp
+
+    def holds(self, temp: Temp) -> int:
+        """How many still hold `temp`: 0 once it was given back."""
+        with self._lock:
+            return self._holds.get(temp.scope, 0)
 
     def value_of(self, outcome: Outcome, temp: Temp, name: str | None) -> Outcome:
         """`outcome`, applied already, with the call's value read memory-mapped from file
@@ -161,7 +170,7 @@ class TempScopes:
             errors = (*outcome.errors, Issue.from_error(exc))
             return dataclasses.replace(outcome, status=Status.FAILED, errors=errors)
         with self._lock:
-            temp.holds += 1
+            self._holds[temp.scope] += 1
         weakref.finalize(table, _released, weakref.ref(self), temp, None).atexit = False
         return dataclasses.replace(outcome, value=table)
 
@@ -178,8 +187,12 @@ class TempScopes:
         """One holder is done; the last one discards the scope. Once closed, the session's
         sweep does that instead (main's Dispatcher is closed)."""
         with self._lock:
-            temp.holds -= 1
-            if temp.holds > 0 or self._closed:
+            left = self._holds[temp.scope] - 1
+            if left > 0:
+                self._holds[temp.scope] = left
+                return None
+            del self._holds[temp.scope]
+            if self._closed:
                 return None
         return discard_temp(self.context, temp)
 

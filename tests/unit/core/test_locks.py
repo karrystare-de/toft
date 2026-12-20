@@ -1,9 +1,13 @@
-"""OS file locks (`toft.core.locks`): storage holds each session's lock with them."""
+"""OS file locks (`toft.core.locks`): storage holds each session's lock with them, and a
+module keeps a folder of them in a tenant's temp folder (`LockFolder`: the runtimes module's
+locks of each runtime)."""
 
 from __future__ import annotations
 
 import errno
 import os
+import shutil
+import stat
 import sys
 import threading
 import time
@@ -12,6 +16,8 @@ from pathlib import Path
 import pytest
 
 from toft.core import locks
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.locks import LockFolder
 
 
 def test_a_second_handle_in_this_process_is_refused(tmp_path):
@@ -116,3 +122,77 @@ def test_a_lock_file_that_cannot_be_looked_at_is_not_trusted(tmp_path, monkeypat
         fh = locks.try_lock(path)  # the refused try held nothing
         assert fh is not None
         locks.unlock(fh)
+
+
+# -- LockFolder: a module's folder of locks in a tenant's temp folder ----------------------------
+
+
+def test_a_lock_folder_has_one_gate_and_many_uses(tmp_path):
+    where = LockFolder(tmp_path / "temp", "area", "one")
+    assert where.path == tmp_path / "temp" / "area" / "one"
+    gate = where.take_gate()
+    assert gate is not None and (where.path / "change.lock").is_file()
+    assert where.take_gate() is None  # one holder at a time
+    uses = [where.take_use() for _ in range(3)]  # many at once, each its own file
+    assert all(u is not None for u in uses) and len({u[1] for u in uses}) == 3
+    assert all(u[1].name.startswith("use-") for u in uses) and where.held_uses() == 3
+    locks.unlock(uses[0][0])  # its holder let go without removing it (a process that died)
+    assert where.held_uses() == 2 and not uses[0][1].exists()  # counted out, and removed
+    for fh, path in uses[1:]:
+        locks.drop(fh, path)
+    locks.unlock(gate)
+    again = where.take_gate()  # free once let go
+    assert again is not None
+    locks.unlock(again)
+
+
+def test_a_lock_folder_takes_segments_never_paths(tmp_path):
+    for area, name in (("area", "../x"), ("area", "com0"), ("a/b", "x"), ("", "x")):
+        with pytest.raises(HandlerError) as refused:
+            LockFolder(tmp_path, area, name)
+        assert refused.value.code == "INVALID_NAME", (area, name)
+        assert refused.value.category == ErrorCategory.INVALID_INPUT
+
+
+def test_a_lock_folder_makes_what_is_missing_of_temp_privately_but_nothing_above(tmp_path):
+    tenant = tmp_path / "acme"
+    where = LockFolder(tenant / "temp", "area", "one")
+    with pytest.raises(OSError):  # no tenant folder: an error, not a folder to make
+        where.take_gate()
+    assert not tenant.exists()
+    tenant.mkdir()
+    fh = where.take_gate()  # temp/ made again (someone deleted it), and the rest
+    assert fh is not None
+    locks.unlock(fh)
+    if os.name != "nt":  # each private, like every tenant folder
+        for made in (tenant / "temp", where.path.parent, where.path):
+            assert stat.S_IMODE(made.stat().st_mode) == 0o700
+
+
+def test_a_lock_folder_removed_meanwhile_is_made_again(tmp_path, monkeypatch):
+    """Something may delete the folder between making it and opening a lock file there:
+    the lock makes it again instead of failing, a few times at most."""
+    where = LockFolder(tmp_path, "area", "one")
+    real = locks.try_lock
+    removed: list[Path] = []
+
+    def removed_first(path):
+        if len(removed) < locks.MAKE_TRIES - 1:
+            removed.append(path)
+            shutil.rmtree(where.path)  # another process's remove, just then
+        return real(path)
+
+    monkeypatch.setattr(locks, "try_lock", removed_first)
+    fh = where.take_gate()
+    assert fh is not None and len(removed) == locks.MAKE_TRIES - 1
+    locks.unlock(fh)
+    removed.clear()
+    monkeypatch.setattr(locks, "MAKE_TRIES", 1)  # it gives up once its tries are spent
+
+    def always_removed(path):
+        shutil.rmtree(where.path)
+        return real(path)
+
+    monkeypatch.setattr(locks, "try_lock", always_removed)
+    with pytest.raises(FileNotFoundError):
+        where.take_gate()
