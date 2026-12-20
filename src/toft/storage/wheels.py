@@ -32,19 +32,11 @@ from typing import Any
 from toft.core import locks
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
-from toft.core.packages import NAME, normal
+from toft.core.packages import NAME, download_command, fetch_hint, normal
 from toft.core.paths import shown_home
 from toft.core.scoped_paths import ScopedPath
 from toft.storage.catalog import now
-from toft.storage.envuv import (
-    HASHES,
-    EnvUv,
-    Ran,
-    download_command,
-    failure,
-    fetch_hint,
-    hash_hint,
-)
+from toft.storage.envuv import HASHES, EnvUv, Ran, failure, hash_hint
 from toft.storage.scopes import toml_str
 
 STORE_TOML = "store.toml"

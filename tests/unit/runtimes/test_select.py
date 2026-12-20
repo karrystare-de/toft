@@ -19,7 +19,7 @@ import pytest
 
 from toft.cli.main import PREFIX, _parse, build_parser
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.packages import toft_version
+from toft.core.packages import fetch_hint, toft_version
 from toft.core.tenant import TenantContext, toft_home
 from toft.runtimes import handlers as runtimes_handlers
 from toft.runtimes import locks
@@ -332,6 +332,18 @@ def test_a_refused_first_build_is_built_again_before_use(d, storage, capsys):
     ]
     assert adds(storage)[-1] == (DEFAULT, []) and "storage.env_reset" not in storage.ops()
     assert (ready.row.status, row("default").status) == ("ready", "ready")
+
+
+def test_a_store_without_toft_names_the_calls_features_to_download(d, storage):
+    """The first call, with a store that lacks even toft's wheels: default's toft-only build
+    is refused, and the hint downloads what the call needs, never a placeholder."""
+    storage.fail["storage.env_add"] = HandlerError(
+        ErrorCategory.EXTERNAL, "PACKAGES_UNAVAILABLE", "toft could not be found", fetch_hint(())
+    )
+    e = refused(lambda: ensure(d, "db[oracle]", "dataset"), "PACKAGES_UNAVAILABLE")
+    assert 'toft runtimes download dataset "db[oracle]".' in e.hint and "FEATURES" not in e.hint
+    assert "HTTPS_PROXY" in e.hint  # what uv reads behind a proxy, as storage says it
+    assert fetch_hint(()).startswith("Download them while online: toft runtimes download. ")
 
 
 def test_a_broken_runtime_rebuilt_empty_gets_the_plans_features_after(d, storage, capsys):

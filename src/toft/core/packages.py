@@ -6,10 +6,11 @@ package's position, never its value."""
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from importlib import metadata
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.shell import word
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")  # a requirement's name, at its start
 TOFT = "toft"
@@ -24,6 +25,28 @@ def package_name(spec: str) -> str:
     """The comparable name (`normal`) of requirement `spec`: `Requests>=2` is `requests`."""
     found = NAME.match(spec)
     return normal(found[0] if found else spec)
+
+
+NETWORK_VARIABLES_SAID = (
+    "Behind a proxy or a package mirror, set HTTPS_PROXY (and SSL_CERT_FILE for its "
+    "certificate) and the index uv reads, UV_INDEX_URL, UV_EXTRA_INDEX_URL, UV_INDEX or "
+    "UV_DEFAULT_INDEX, in the shell that starts toft."
+)
+
+
+def download_command(features: Sequence[str], packages: Sequence[str] = ()) -> str:
+    """The command that fetches `features` and the packages added by hand into the store
+    (with none, toft's own wheels): storage's hints and the runtimes module's say it alike."""
+    words = [*map(word, features), *(f'--package "{p}"' for p in packages)]
+    return " ".join(["toft runtimes download", *words])
+
+
+def fetch_hint(features: Sequence[str], packages: Sequence[str] = ()) -> str:
+    """PACKAGES_UNAVAILABLE's hint: download them while online, and the variables uv reads."""
+    return (
+        f"Download them while online: {download_command(features, packages)}. "
+        f"{NETWORK_VARIABLES_SAID}"
+    )
 
 
 def toft_version() -> str | None:

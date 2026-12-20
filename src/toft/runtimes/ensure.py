@@ -39,7 +39,7 @@ from typing import Any, Literal
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.packages import toft_version
+from toft.core.packages import fetch_hint, toft_version
 from toft.core.shell import word
 from toft.dispatch import HandlerContext
 from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
@@ -196,15 +196,24 @@ class _Ensure(RuntimeChanges):
             # features, in one build: a clash among them leaves it broken and never built,
             # and the next such call tries that build again (`renewal`)
             made_with = () if target.kind == "default" else self.needed
-            changed, taken = self.make(
-                cat,
-                target.name,
-                lock=gate,
-                made_by="pipeline" if target.kind == "dedicated" else "auto",
-                pipeline=target.made_for,
-                features=made_with,
-                days=self.expiry_days(None),
-            )
+            try:
+                changed, taken = self.make(
+                    cat,
+                    target.name,
+                    lock=gate,
+                    made_by="pipeline" if target.kind == "dedicated" else "auto",
+                    pipeline=target.made_for,
+                    features=made_with,
+                    days=self.expiry_days(None),
+                )
+            except HandlerError as exc:
+                if exc.code != "PACKAGES_UNAVAILABLE" or made_with:
+                    raise
+                # the store lacks toft itself: download what the call needs too, so the
+                # install that follows the build works offline as well
+                raise HandlerError(
+                    exc.category, exc.code, exc.message, fetch_hint(self.needed)
+                ) from None
             self.warnings += [*taken, *changed.warnings]
             row = changed.row
         else:
