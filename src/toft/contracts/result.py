@@ -32,7 +32,9 @@ class ExecutionResult:
     metrics, the classification of the data it gave (None when it gave none) and the ids of
     the artifacts it touched. Mappings are read-only copies, so a result never changes after
     the fact (and is not hashable). `value` is in-process data, such as an Arrow table: it is
-    never written down, compared or shown."""
+    never written down, compared or shown. `executor_keys` names the report's keys an
+    executor added to say how it ran the call (`runtime`, `installed`, `ticket_id`), so a
+    listing keeps its shape; in-process too, never written down."""
 
     run_id: str
     operation: str
@@ -45,6 +47,7 @@ class ExecutionResult:
     artifacts: tuple[str, ...] = ()
     schema_version: int = RESULT_SCHEMA_VERSION
     value: Any = field(default=None, compare=False, repr=False)
+    executor_keys: tuple[str, ...] = field(default=(), compare=False, repr=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "status", Status(self.status))

@@ -127,6 +127,9 @@ class Outcome:
     artifacts: tuple[str, ...] = ()
     # an executor's, never a handler's: the id of the cursor this call left open (fetch_many)
     cursor: str | None = None
+    # an executor's, never a handler's: how it ran the call (`runtime`, `installed`,
+    # `ticket_id`), added to the report under keys the handler's report does not use
+    execution: Mapping[str, Any] = field(default_factory=_empty)
 
 
 @dataclass(frozen=True)

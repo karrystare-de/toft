@@ -66,6 +66,7 @@ import math
 import queue
 import re
 import threading
+from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -131,6 +132,10 @@ DISPATCH_KEYWORDS = ("value", "check", "from_cli")
 OPERATION_RULE = "lower-case letters, digits and `_`, starting with a letter"
 _OPERATION = re.compile(r"[a-z][a-z0-9_]*")
 HISTORY_TEXT_MAX = 200  # run history keeps a report's text up to this long, no longer
+# what an executor says about how it ran a call (`Outcome.execution`), which run history
+# keeps beside the handler's own `history_keys`
+EXECUTOR_HISTORY_KEYS = ("runtime", "installed", "ticket_id")
+ENDED_KEPT = 256  # why a released cursor ended is kept for this many cursors, the latest
 
 
 Level = Literal["tenant", "personal"]
@@ -246,8 +251,10 @@ class _Cursors:
         self.in_runtime = in_runtime
         self._open: dict[str, _CursorRun] = {}
         self._lock = threading.Lock()
-        # dropped by their owner, closed at the next safe point (a finalizer only queues)
-        self._released: queue.SimpleQueue[str] = queue.SimpleQueue()
+        # dropped by their owner, closed at the next safe point (a finalizer only queues),
+        # each with why it ended when its executor gave a reason (the idle watch)
+        self._released: queue.SimpleQueue[tuple[str, Issue | None]] = queue.SimpleQueue()
+        self._ended: OrderedDict[str, Issue] = OrderedDict()  # why, for a later step
 
     def keep(self, cursor_id: str, run: _CursorRun) -> None:
         with self._lock:
@@ -270,17 +277,30 @@ class _Cursors:
         with self._lock:
             self._open.clear()
 
-    def release(self, cursor_id: str) -> None:
+    def release(self, cursor_id: str, reason: Issue | None = None) -> None:
         """Queue `cursor_id` to close at the next safe point; safe in a finalizer."""
-        self._released.put(cursor_id)
+        self._released.put((cursor_id, reason))
 
-    def released(self) -> Iterator[str]:
-        """The ids released since the last time, each once."""
+    def released(self) -> Iterator[tuple[str, Issue | None]]:
+        """The ids released since the last time, each once, with why they ended."""
         while True:
             try:
                 yield self._released.get_nowait()
             except queue.Empty:
                 return
+
+    def ended(self, cursor_id: str, reason: Issue) -> None:
+        """Remember why `cursor_id` ended, for a step that comes later (the latest
+        ENDED_KEPT only)."""
+        with self._lock:
+            self._ended[cursor_id] = reason
+            self._ended.move_to_end(cursor_id)
+            while len(self._ended) > ENDED_KEPT:
+                self._ended.popitem(last=False)
+
+    def why_ended(self, cursor_id: str) -> Issue | None:
+        with self._lock:
+            return self._ended.get(cursor_id)
 
 
 def _internal(code: str, message: str, hint: str) -> HandlerError:
@@ -1036,11 +1056,13 @@ class Dispatcher:
         self.close_released()
         return self._cursor_step(cursor_id, None, close=True)
 
-    def release_cursor(self, cursor_id: str) -> None:
-        """A cursor's owner dropped it: close it at the next safe point. Only queues the id,
-        so it is safe in a finalizer, which can run in the middle of anything (the cyclic
-        garbage collector) and on any thread. An id with no open cursor is let go there."""
-        self._cursors.release(cursor_id)
+    def release_cursor(self, cursor_id: str, reason: Issue | None = None) -> None:
+        """A cursor's owner dropped it, or its executor ended it (`reason`, why: an idle
+        cursor): close it at the next safe point. Only queues the id, so it is safe in a
+        finalizer, which can run in the middle of anything (the cyclic garbage collector) and
+        on any thread, and on an executor's own thread. An id with no open cursor is let go
+        there; once one that was open is closed, a later step on it gets `reason`."""
+        self._cursors.release(cursor_id, reason)
 
     def has_cursor(self, cursor_id: str) -> bool:
         """Whether cursor `cursor_id` is open here."""
@@ -1110,10 +1132,12 @@ class Dispatcher:
 
     def _close_released(self) -> list[tuple[str, Issue]]:
         problems: list[tuple[str, Issue]] = []
-        for cursor_id in self._cursors.released():
+        for cursor_id, reason in self._cursors.released():
             closed = self._close_open(cursor_id)
             if closed is not None:  # still open: not closed by its last batch, nor its owner
                 problems += [(cursor_id, i) for i in (*closed.errors, *closed.warnings)]
+                if reason is not None:
+                    self._cursors.ended(cursor_id, reason)
         return problems
 
     def _close_open(self, cursor_id: str) -> ExecutionResult | None:
@@ -1127,6 +1151,9 @@ class Dispatcher:
         # a close takes the cursor at once: no second close finishes its run
         cursor = self._cursors.take(cursor_id) if close else self._cursors.get(cursor_id)
         if cursor is None:
+            why = self._cursors.why_ended(cursor_id)
+            if why is not None:  # its executor ended it, and said why
+                return ExecutionResult.failed(cursor_id, step, why)
             return failed_result(step, cursor_not_found(cursor_id))
         if size is not None and (type(size) is not int or size < 1):
             refused = HandlerError(
@@ -1366,17 +1393,19 @@ def _result(run_id: str, operation: str, o: Outcome) -> ExecutionResult:
     errors = o.errors
     if o.status is Status.FAILED and not errors:
         errors = (failed_without_error(operation, run_id),)
+    added = {k: v for k, v in o.execution.items() if k not in o.report}
     return ExecutionResult(
         run_id=run_id,
         operation=operation,
         status=o.status,
-        report=o.report,
+        report={**o.report, **added},
         warnings=o.warnings,
         errors=errors,
         metrics=o.metrics,
         classification=o.classification,
         artifacts=o.artifacts,
         value=o.value,
+        executor_keys=tuple(added),
     )
 
 
@@ -1407,8 +1436,10 @@ def _for_history(
 ) -> ExecutionResult:
     """The result as run history keeps it: of the report, only the handler's `history_keys`
     whose values are short text, numbers or yes/no (a report can quote rows, files and
-    secrets: `vault.secret` names none, so its secret is never stored); each warning and
-    error redacted with the call's `secrets`; never the value."""
+    secrets: `vault.secret` names none, so its secret is never stored), and those of
+    EXECUTOR_HISTORY_KEYS an executor added; each warning and error redacted with the call's
+    `secrets`; never the value."""
+    keys = (*keys, *(k for k in EXECUTOR_HISTORY_KEYS if k in result.executor_keys))
     report = {
         k: redact(v, secrets) if isinstance(v, str) else v
         for k in keys

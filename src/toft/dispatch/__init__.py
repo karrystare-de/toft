@@ -7,6 +7,7 @@ from toft.dispatch.apply import apply_result
 from toft.dispatch.connectors import connector_schema_handler, platform_owners
 from toft.dispatch.dispatcher import (
     CLI_COMMANDS,
+    EXECUTOR_HISTORY_KEYS,
     HISTORY_TEXT_MAX,
     RUNTIMES_FOLDER,
     SESSION_CALLER,
@@ -63,6 +64,7 @@ from toft.dispatch.runlog import RunLog
 __all__ = [
     "CLI_COMMANDS",
     "DOCTOR",
+    "EXECUTOR_HISTORY_KEYS",
     "HISTORY_TEXT_MAX",
     "IF_EXISTS_FIELD",
     "RUNTIMES_FOLDER",

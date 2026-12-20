@@ -236,7 +236,11 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   or `cancelled` when Ctrl-C (or SIGTERM) stops it; the exception then carries the outermost
   stopped run's id, which `cancelled_run(exc)` reads (the CLI reports that run with
   `--json`). History keeps of a result only the report's `history_keys` with short values,
-  and each warning and error redacted; the caller still gets the whole result.
+  and each warning and error redacted; the caller still gets the whole result. An executor
+  says how it ran a call in `Outcome.execution` (the runtimes module's: `runtime`,
+  `installed`, `ticket_id`): the report gains each under a key the handler's report does not
+  use (`ExecutionResult.executor_keys` names them, so a listing still shows as a table) and
+  history keeps them too (`EXECUTOR_HISTORY_KEYS`).
   `NullRunStore` records nothing (the tenant commands, shell completion). A store that fails
   never fails the call: the result gets a `RUN_NOT_RECORDED` warning, after `finished` is
   tried twice.
@@ -735,9 +739,12 @@ next batch:
   under 1 is `INVALID_PARAMS`, and the cursor stays open. An id with no open cursor is
   `CURSOR_NOT_FOUND`.
 - `Dispatcher.close_cursor(cursor_id)`: cancel the source and finish the cursor.
-- `Dispatcher.release_cursor(cursor_id)`: the owner dropped it. This only queues the id (safe
-  in a finalizer); the cursor is closed at the next safe point: the next top-level call, a
-  cursor step, `close_released()`, `close_cursors()` or `close()`.
+- `Dispatcher.release_cursor(cursor_id, reason=None)`: the owner dropped it, or its executor
+  ended it (`reason`, an `Issue`: the runtimes module's idle watch). This only queues the id
+  (safe in a finalizer and on any thread); the cursor is closed at the next safe point: the
+  next top-level call, a cursor step, `close_released()`, `close_cursors()` or `close()`. A
+  later step on a cursor closed that way gets `reason` instead of a bare `CURSOR_NOT_FOUND`
+  (kept for the latest 256 such cursors).
 
 The cursor's id is its run's id. **A cursor is one run**, `running` while it is open and
 finished when it closes: by `close_cursor`, by the batch in which its source runs out (the

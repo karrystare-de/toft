@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import html
 import json
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, overload
 
 from toft.core.errors import ErrorCategory, HandlerError
@@ -263,3 +263,9 @@ def is_records(value: Any) -> bool:
 def is_table(report: Mapping[str, Any]) -> bool:
     """Whether a report is one list of records, which shows as a table."""
     return len(report) == 1 and is_records(next(iter(report.values())))
+
+
+def own_report(report: Mapping[str, Any], executor_keys: Collection[str]) -> dict[str, Any]:
+    """`report` without the keys an executor added to say how it ran the call (`runtime`,
+    `installed`, `ticket_id`): what decides how the report shows."""
+    return {k: v for k, v in report.items() if k not in executor_keys}
