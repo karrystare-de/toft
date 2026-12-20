@@ -1,7 +1,7 @@
 """OS file locks: an exclusive lock on a file that the OS drops when its handle closes or its
 process dies, so it never goes stale (no pid or heartbeat to judge). Storage holds each
-session's lock with them (`temp/sessions/<id>.lock`), and the runtimes module will hold its
-runtime locks the same way; a module may not import another one.
+session's lock with them (`temp/sessions/<id>.lock`), and the runtimes module holds its
+runtime locks in a `LockFolder`; a module may not import another one.
 
 Two handles conflict even inside one process, on one thread or two: Windows (`msvcrt`) locks
 per handle, and POSIX `flock` per open file description (an `fcntl` record lock would not)."""
@@ -12,10 +12,21 @@ import contextlib
 import os
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
-from typing import IO
+from typing import IO, TYPE_CHECKING
+
+from toft.core.ids import new_id
+from toft.core.names import validate_segment
+from toft.core.paths import PRIVATE
+
+if TYPE_CHECKING:
+    from toft.core.tenant import TenantContext
 
 POLL_S = 0.05
+GATE = "change.lock"  # a LockFolder's gate
+USES = "use-*.lock"  # a LockFolder's use locks
+MAKE_TRIES = 3  # a lock makes its folder again this often when something deletes it meanwhile
 
 
 def try_lock(path: Path) -> IO[bytes] | None:
@@ -99,3 +110,82 @@ def wait_for[T](
             waiting = None
         time.sleep(every_s)
     return got
+
+
+@dataclass(frozen=True)
+class LockFolder:
+    """A folder of locks a module keeps in a tenant's temp folder `temp`, `<area>/<name>/`
+    (the runtimes module's, `runtimes/<runtime>/`): a gate, `change.lock`, that one holder
+    takes at a time, and a `use-<id>.lock` for each use, which many hold at once. The module
+    never touches its files (only storage and the tenant module place folders): these
+    methods do, and each raises the OSError of a file or folder it can't open.
+
+    Taking a lock makes what is missing of the folder, `temp` too (someone may have deleted
+    it), each at 0700 like every tenant folder, but nothing above `temp`: a tenant that is
+    gone is an error, not a folder to make. `area` and `name` are segments, never paths
+    (INVALID_NAME otherwise)."""
+
+    temp: Path
+    area: str
+    name: str
+
+    def __post_init__(self) -> None:
+        validate_segment(self.area, "a lock folder's area")
+        validate_segment(self.name, "a lock folder's name")
+
+    @classmethod
+    def of(cls, tenant: TenantContext, area: str, name: str) -> LockFolder:
+        """`name`'s lock folder in `area`, in `tenant`'s temp folder."""
+        return cls(tenant.temp, area, name)
+
+    @property
+    def path(self) -> Path:
+        return self.temp / self.area / self.name
+
+    def take_gate(self) -> IO[bytes] | None:
+        """The gate's lock, or None while someone else holds it."""
+        return self._take(self.path / GATE)
+
+    def take_use(self) -> tuple[IO[bytes], Path] | None:
+        """A new use lock and its file, or None when the file system refuses to lock a file
+        nobody else knows of."""
+        path = self.path / f"use-{new_id()}.lock"
+        fh = self._take(path)
+        return None if fh is None else (fh, path)
+
+    def held_uses(self) -> int:
+        """How many use locks someone holds. Those nobody holds (their process ended) are
+        removed on the way."""
+        return sum(not _free(p) for p in sorted(self.path.glob(USES)))
+
+    def _take(self, path: Path) -> IO[bytes] | None:
+        """`try_lock(path)`, its folder made first. Something may delete the folder between
+        the two: then both again, up to MAKE_TRIES times (a path too long to open fails the
+        same way each time)."""
+        for _ in range(MAKE_TRIES - 1):
+            self.make()
+            with contextlib.suppress(FileNotFoundError):
+                return try_lock(path)
+        self.make()
+        return try_lock(path)
+
+    def make(self) -> None:
+        """The folder, with what is missing of `temp/<area>/`, each at 0700; never anything
+        above `temp`."""
+        for made in (self.temp, self.temp / self.area, self.path):
+            if not made.is_dir():
+                made.mkdir(mode=PRIVATE, exist_ok=True)  # another process may make it meanwhile
+                made.chmod(PRIVATE)  # mkdir's mode is masked by umask
+
+
+def _free(path: Path) -> bool:
+    """Whether nobody holds use lock `path`; a free one is removed. One that can't be opened
+    now (its holder is removing it) counts as held until the next look."""
+    try:
+        fh = try_lock(path)
+    except OSError:
+        return False
+    if fh is None:
+        return False
+    drop(fh, path)
+    return True

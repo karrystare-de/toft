@@ -5,6 +5,7 @@ failure's code, the command that finishes a change)."""
 from __future__ import annotations
 
 import difflib
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -31,6 +32,13 @@ class NameParams(Params):
 def timestamp() -> str:
     """Now, as the catalog records it."""
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def progress(name: str, what: str) -> None:
+    """One line on stderr saying what is done to runtime `name`, and why, or what it waits
+    for: `runtime default: installing db[oracle] (first use)`. A notebook shows it in the
+    cell's output, where a kernel sends stderr."""
+    print(f"runtime {name}: {what}", file=sys.stderr, flush=True)
 
 
 def failure_code(exc: BaseException) -> str:

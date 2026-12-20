@@ -8,6 +8,7 @@ import ast
 import json
 import os
 import subprocess
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -28,7 +29,8 @@ from toft.runs import RunHistory, RunsConfig
 from toft.runtimes import MODULE as RUNTIMES
 from toft.runtimes import common as runtimes_common
 from toft.runtimes import handlers as runtimes_handlers
-from toft.runtimes.catalog import RuntimeCatalog
+from toft.runtimes import locks
+from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
 from toft.runtimes.configs import RuntimesConfig
 from toft.session import Session
 from toft.storage import MODULE as STORAGE
@@ -229,15 +231,16 @@ def test_nothing_in_the_module_starts_a_process(d, storage, checkout, monkeypatc
     # every change is one of storage's operations, asked as the runtimes module
     assert {"storage.env_add", "storage.env_remove", "storage.env_reset"} <= set(storage.ops())
     assert {caller for _, caller, _ in storage.calls} == {"runtimes"}
-    # outside the runtimes catalog and the artifact catalog it registers its runtime in,
-    # nothing in TOFT_HOME and nothing in the checkout changed: every change is the fake
-    # storage's
+    # outside the runtimes catalog, the artifact catalog it registers its runtime in and
+    # the runtime's lock folder (in the tenant's temp folder), nothing in TOFT_HOME and
+    # nothing in the checkout changed: every change is the fake storage's
     home_after = files_of(toft_home())
     changed = {
         k for k in home_before.keys() | home_after.keys() if home_before.get(k) != home_after.get(k)
     }
     catalogs = "tenants/acme/catalogs/"
-    own = (catalogs + "runtimes.sqlite", catalogs + "artifacts.sqlite")
+    lock_folder = "tenants/acme/temp/runtimes/dev/"
+    own = (catalogs + "runtimes.sqlite", catalogs + "artifacts.sqlite", lock_folder)
     assert changed and all(k.startswith(own) for k in changed), sorted(changed)
     assert files_of(checkout) == checkout_before
 
@@ -892,3 +895,95 @@ def test_a_refused_package_spec_leaves_no_trace(tenant, storage, checkout, op, s
     stored = b"".join(p.read_bytes() for p in catalogs.glob("runs.sqlite*"))
     assert b"runtimes.create" in stored  # the run store is in use...
     assert b"SECRET-MARKER-9" not in stored and b"git+https" not in stored  # ...not for this
+
+
+# -- the change lock: no change while a call or an open cursor uses the runtime -----------------
+
+
+def test_a_reset_during_a_call_waits_for_it_then_is_runtime_busy(make_d, storage, tenant, capfd):
+    """A call holds a use lock on its runtime (`runtimes.locks.for_use`): a reset waits for
+    it, saying so on stderr, and after `busy_wait_s` is RUNTIME_BUSY, naming what holds it.
+    Nothing was changed: storage was never asked, and the row is still ready."""
+    d = make_d(runtimes=RuntimesConfig(busy_wait_s=0.2))
+    ok(d.dispatch("runtimes.create", name="dev", features=["db"]))
+    calls = len(storage.calls)
+    capfd.readouterr()
+    with locks.for_use(locks.folder(tenant, "dev"), wait_s=1):
+        e = err(d.dispatch("runtimes.reset", name="dev"), "RUNTIME_BUSY")
+    assert "in use (1 call or open cursor)" in e.message and "busy_wait_s" in e.hint
+    said = capfd.readouterr().err
+    assert "runtime dev: waiting for 1 call or open cursor using it to end (up to 0.2 s)" in said
+    assert storage.ops()[calls:] == [] and row("dev").status == "ready"
+    ok(d.dispatch("runtimes.reset", name="dev"))  # the call ended: the reset runs
+
+
+def test_a_reset_during_a_call_on_another_thread_runs_once_the_call_ends(
+    d, storage, tenant, monkeypatch
+):
+    ok(d.dispatch("runtimes.create", name="dev"))
+    use = locks.for_use(locks.folder(tenant, "dev"), wait_s=1)
+    draining = threading.Event()
+    real_drain = locks.ChangeLock.drain
+
+    def drain(self) -> None:  # the reset holds the gate and waits for the call
+        draining.set()
+        real_drain(self)
+
+    def call() -> None:  # a call on another thread, which ends once the reset waits for it
+        assert draining.wait(60)
+        use.release()
+
+    monkeypatch.setattr(locks.ChangeLock, "drain", drain)
+    storage.hooks["storage.env_reset"] = lambda: seen.append(use.held)
+    seen: list[bool] = []
+    caller = threading.Thread(target=call)
+    caller.start()
+    ok(d.dispatch("runtimes.reset", name="dev"))
+    caller.join(60)
+    assert seen == [False]  # storage rebuilt it only once the call had ended
+    assert row("dev").status == "ready" and row("dev").built_at == RESET_AT
+
+
+def test_a_change_waits_for_another_change_then_is_runtime_busy(make_d, storage, tenant, capfd):
+    d = make_d(runtimes=RuntimesConfig(busy_wait_s=0.2))
+    ok(d.dispatch("runtimes.create", name="dev"))
+    capfd.readouterr()
+    with locks.for_change(locks.folder(tenant, "dev"), wait_s=1):
+        e = err(d.dispatch("runtimes.install", name="dev", package=["requests"]), "RUNTIME_BUSY")
+        assert "being changed by another toft command" in e.message
+        err(d.dispatch("runtimes.create", name="dev"), "RUNTIME_EXISTS")  # before any wait
+    said = capfd.readouterr().err
+    assert said.count("runtime dev: waiting for another command changing it (up to 0.2 s)") == 1
+    assert row("dev").packages == () and row("dev").status == "ready"
+
+
+def test_a_create_reads_again_under_the_lock_and_builds_nothing_made_meanwhile(
+    d, storage, tenant, monkeypatch
+):
+    """Another process made the runtime between this create's check and its lock: under
+    the lock the create finds it (RUNTIME_EXISTS) and builds nothing."""
+    real_for_change = locks.for_change
+
+    def made_meanwhile(where, **kwargs):
+        with RuntimeCatalog.for_tenant(tenant) as cat:
+            cat.add(
+                RuntimeRow(
+                    name="dev",
+                    scope=DEV,
+                    status="ready",
+                    made_by="manual",
+                    toft_version=toft_version(),
+                    created_at=BUILT_AT,
+                )
+            )
+        return real_for_change(where, **kwargs)
+
+    monkeypatch.setattr(locks, "for_change", made_meanwhile)
+    err(d.dispatch("runtimes.create", name="dev"), "RUNTIME_EXISTS")
+    assert "storage.env_add" not in storage.ops() and DEV not in storage.scopes
+
+
+def test_an_unknown_runtime_leaves_no_lock_folder(d, tenant):
+    err(d.dispatch("runtimes.reset", name="nope"), "RUNTIME_NOT_FOUND")
+    err(d.dispatch("runtimes.install", name="nope", package=["requests"]), "RUNTIME_NOT_FOUND")
+    assert not locks.folder(tenant, "nope").path.exists()
