@@ -57,8 +57,9 @@ the cursor closes (a runtime with an open cursor is busy):
 - A worker that dies closes the cursor FAILED (RUNTIME_CRASHED, whose hint says where its
   stderr went). Ctrl-C during a step kills the worker, frees the runtime, discards the scope
   and drops the cursor without its effects; the KeyboardInterrupt goes on. Main tries for a
-  cursor's lock between short sleeps (`_taken`), so Ctrl-C is felt while the idle watch holds
-  it, and never with the lock just taken.
+  cursor's lock between short sleeps (`_take`), so Ctrl-C is felt while the idle watch holds
+  it, and never with the lock just taken; Ctrl-C there abandons the cursor too, as `close()`
+  does (the worker killed first, which ends the holder's wait).
 - `close()` abandons what main's Dispatcher left open (it closes its cursors first): the
   worker is stopped, the runtime freed, the effects dropped, and nothing raises or hangs (a
   cursor's lock is waited for at most `JOIN_S`).
@@ -183,12 +184,7 @@ class RuntimeExecutor:
         session's closing sweep. Never raises."""
         self._temps.close()
         for record in list(self._cursors.values()):
-            try:
-                self._abandon(record)
-            except Exception as exc:  # a boundary: the others still go; the type is logged
-                log.warning(
-                    "abandoned cursor %s not stopped: %s", record.cursor_id, type(exc).__name__
-                )
+            self._abandon_logged(record)
 
     # -- one call ----------------------------------------------------------------------
 
@@ -235,16 +231,9 @@ class RuntimeExecutor:
             argv=worker_channel.worker_argv(parent_pid=os.getpid()),
             temp=temp.scope,
         )
-        worker = None if spawned.value is None else Worker(spawned.value, ready.row.name)
-        try:
-            spawned.raise_for_error()
-            if worker is None:
-                raise _no_process(ready.row.name)
-        except BaseException:  # a process a failed spawn left is still stopped
-            if worker is not None:
-                worker.stop()
-            raise
-        return worker
+        if spawned.value is None:  # a failed spawn raised already: it started nothing
+            raise _no_process(ready.row.name)
+        return Worker(spawned.value, ready.row.name)
 
     # -- cursors -----------------------------------------------------------------------
 
@@ -287,7 +276,12 @@ class RuntimeExecutor:
         record = self._cursors.get(cursor_id)
         if record is None:
             raise cursor_not_found(cursor_id)
-        with _taken(record.lock):  # tried between sleeps, so Ctrl-C is felt while it waits
+        try:
+            _take(record.lock)  # tried between sleeps, so Ctrl-C is felt while it waits
+        except BaseException:  # Ctrl-C while another holds it: abandoned, as at any raise
+            self._abandon_logged(record)
+            raise
+        try:
             if record.ended.is_set():  # closed meanwhile (another step took it, or `close`)
                 raise cursor_not_found(cursor_id)
             record.last_request = time.monotonic()  # a request: the idle deadline moves
@@ -298,6 +292,8 @@ class RuntimeExecutor:
                 raise
             record.last_request = time.monotonic()  # and again once it is answered
             return dataclasses.replace(outcome, placement=record.placement)
+        finally:
+            record.lock.release()
 
     def _serve(self, record: _OpenCursor, request: BatchRequest) -> Outcome:
         """`request` to the open cursor `record` (its lock held)."""
@@ -414,6 +410,14 @@ class RuntimeExecutor:
                     )
                 self._drop(record)
 
+    def _abandon_logged(self, record: _OpenCursor) -> None:
+        """`_abandon`, which never raises: what stops it is logged by type, so the others
+        still go, and a Ctrl-C that abandoned it goes on."""
+        try:
+            self._abandon(record)
+        except Exception as exc:  # a boundary: the type is logged, never its message
+            log.warning("abandoned cursor %s not stopped: %s", record.cursor_id, type(exc).__name__)
+
     # -- the idle watch ----------------------------------------------------------------
 
     def _watch_idle(self, record: _OpenCursor) -> None:
@@ -478,8 +482,7 @@ class RuntimeExecutor:
         )
 
 
-@contextlib.contextmanager
-def _taken(lock: threading.Lock, limit: float | None = None) -> Iterator[bool]:
+def _take(lock: threading.Lock, limit: float | None = None) -> bool:
     """`lock`, tried between short sleeps; whether it was taken (always, unless `limit`
     seconds passed first). On Windows Ctrl-C is not felt while main waits for a lock, only as
     the wait returns: a wait that got the lock would raise with it held and nobody to let it
@@ -489,6 +492,13 @@ def _taken(lock: threading.Lock, limit: float | None = None) -> Iterator[bool]:
     while not taken and (deadline is None or time.monotonic() < deadline):
         time.sleep(POLL_S)
         taken = lock.acquire(blocking=False)
+    return taken
+
+
+@contextlib.contextmanager
+def _taken(lock: threading.Lock, limit: float | None = None) -> Iterator[bool]:
+    """`_take(lock, limit)` for a block, which lets go of it after."""
+    taken = _take(lock, limit)
     try:
         yield taken
     finally:

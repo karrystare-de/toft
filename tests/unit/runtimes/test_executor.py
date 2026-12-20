@@ -19,11 +19,13 @@ from toft.api import Rows, wrap
 from toft.cli.render import plain
 from toft.core.tenant import toft_home
 from toft.dispatch import channel as channel_module
+from toft.dispatch.values import read_value, temp_scope
 from toft.runtimes import executor as executor_module
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.executor import installed_text
+from toft.storage.temp_folders import SCOPES
 
-from .conftest import err, ok
+from .conftest import acme, err, ok
 from .executor_helpers import (
     OWN_KEYS,
     ROWS,
@@ -168,6 +170,78 @@ def test_a_failed_spawn_leaves_nothing_behind(d, storage):
     ok(d.dispatch("echo.say", text="first"))
     storage.fail["storage.env_spawn"] = failure("SPAWN_FAILED")
     err(d.dispatch("echo.say", text="hi"), "SPAWN_FAILED")
+    after()
+
+
+def test_a_call_the_runtime_lacks_a_feature_for_fails_as_a_dispatched_call(make_d, spawns):
+    """With auto_install off, `default` (made with toft alone) lacks echo: the call fails
+    FEATURE_MISSING with the command that installs it, records its run failed, starts no
+    worker, and gives its temp scope and the runtime back."""
+    d = make_d(runtimes=RuntimesConfig(auto_install=False))
+    res = d.dispatch("echo.say", text="hi")
+    e = err(res, "FEATURE_MISSING")
+    assert "auto_install is off" in e.hint
+    assert e.hint.endswith("Install it: toft runtimes install default echo")
+    assert "runtime" not in res.report  # it failed before it ran anywhere
+    assert spawns.started == [] and shown(d, res.run_id)["status"] == "failed"
+    after()
+
+
+def test_a_calls_input_value_reaches_the_worker_through_its_temp_scope(d, spawns):
+    ok(d.dispatch("echo.say", text="first"))
+    seen: list[list[int]] = []
+
+    def look() -> None:  # just before the worker starts: what its temp scope holds
+        (scope,) = temps()
+        folder = temp_scope(str(acme().temp / SCOPES / scope), writable=False)
+        names = [p.name for p in (acme().temp / SCOPES / scope).iterdir()]
+        seen.extend(read_value(folder, n).column("id").to_pylist() for n in names)
+
+    spawns.hook = look
+    ok(d.dispatch("echo.say", text="with a value", value=pa.table({"id": [4, 2]})))
+    assert seen == [[4, 2]]  # written into the call's scope, which the ticket names
+    after()  # and given back with the scope
+
+
+def test_an_input_value_that_is_no_table_is_refused_before_a_worker_starts(d, spawns):
+    ok(d.dispatch("echo.say", text="first"))
+    e = err(d.dispatch("echo.say", text="hi", value={"id": [1]}), "VALUE_NOT_ARROW")
+    assert "pyarrow" in e.hint or "table" in e.hint
+    assert len(spawns.started) == 1  # the first call's only
+    after()
+
+
+@pytest.mark.parametrize(
+    ("name", "code"),
+    [("../value-x.arrow", "VALUE_NOT_IN_TEMP"), ("value-missing.arrow", "VALUE_NOT_FOUND")],
+)
+def test_a_value_main_cannot_read_fails_the_call_but_keeps_its_effects(d, spawns, name, code):
+    ok(d.dispatch("echo.say", text="first"))
+    spawns.mode, spawns.arg = "bad-value", name
+    res = d.dispatch("echo.fetch_all", n=3, batch=2, register="kept")
+    assert [x.code for x in res.errors] == [code] and res.value is None
+    assert res.report["runtime"] == "default"  # what was applied stays: where it ran...
+    found = ok(d.dispatch("artifacts.find", type="echo"))["artifacts"]
+    assert [a["name"] for a in found] == ["kept"]  # ...and its effects
+    assert shown(d, res.run_id)["status"] == "failed"
+    after()
+
+
+def test_a_spawn_that_gives_no_process_fails_the_call_and_leaves_nothing_behind(d, spawns):
+    ok(d.dispatch("echo.say", text="first"))
+    spawns.answer = "none"
+    e = err(d.dispatch("echo.say", text="hi"), "SPAWN_FAILED")
+    assert "toft runtimes reset default" in e.hint
+    after()
+
+
+def test_a_one_shot_call_answered_with_a_batch_is_refused(d, spawns):
+    ok(d.dispatch("echo.say", text="first"))
+    spawns.mode = "batch-for-one-shot"
+    res = d.dispatch("echo.say", text="hi")
+    e = err(res, "TICKET_MISMATCH")
+    assert "toft runtimes reset default" in e.hint
+    assert shown(d, res.run_id)["status"] == "failed" and spawns.started[-1].gone
     after()
 
 

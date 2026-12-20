@@ -155,6 +155,12 @@ class FakeProcess:
         write_frame(self._out, "result", result_of(ticket, report=OWN_KEYS).to_bytes())
         return 0
 
+    def _batch_for_one_shot(self) -> int:
+        """Answers a one-shot ticket with a batch, which only a cursor sends."""
+        self._ticket()
+        write_frame(self._out, "batch", BatchMessage(rows=0, value_file=None, done=True).to_bytes())
+        return 0
+
     # -- a cursor's worker ------------------------------------------------------------------
 
     def _first_batch(self, name: str | None = None) -> Ticket:
@@ -188,11 +194,71 @@ class FakeProcess:
         write_frame(self._out, "result", with_effects(result_of(ticket), ticket).to_bytes())
         return 0
 
+    def _cursor_bad_second_batch(self) -> int:
+        """A good first batch, then one whose file name (`arg`) is not a plain name in the
+        temp scope; the close that follows is answered as `_cursor_bad_batch` does."""
+        ticket = self._first_batch()
+        self._request()
+        message = BatchMessage(rows=2, value_file=self.arg, done=False)
+        write_frame(self._out, "batch", message.to_bytes())
+        self._request()
+        write_frame(self._out, "result", with_effects(result_of(ticket), ticket).to_bytes())
+        return 0
+
+    def _cursor_result_on_request(self) -> int:
+        """Answers the request for its second batch with its final result and the effects its
+        ticket allows, as a worker that could not send that batch does."""
+        ticket = self._first_batch()
+        self._request()
+        write_frame(self._out, "result", with_effects(result_of(ticket), ticket).to_bytes())
+        return 0
+
+    def _cursor_batch_on_close(self) -> int:
+        """Answers the close with a batch where its final result is due."""
+        self._first_batch()
+        self._request()
+        write_frame(self._out, "batch", BatchMessage(rows=0, value_file=None, done=True).to_bytes())
+        return 0
+
+    def _cursor_wrong_result(self) -> int:
+        """Answers the close with `arg`: "ticket", a final result for another ticket, or
+        "call", one for this ticket that names another call; effects and all."""
+        ticket = self._first_batch()
+        self._request()
+        result = with_effects(result_of(ticket), ticket)
+        if self.arg == "ticket":
+            result = dataclasses.replace(result, ticket_id="other")
+        else:
+            other = dataclasses.replace(result.outcome, run_id="other")
+            result = dataclasses.replace(result, outcome=other)
+        write_frame(self._out, "result", result.to_bytes())
+        return 0
+
     def _cursor_hang(self) -> int:
         """Never answers a request, a close included."""
         self._first_batch()
         self._request()
         return self._until_killed()
+
+    def _cursor_slow_close(self) -> int:
+        """Takes `arg` seconds to close its source, then answers the close with its result
+        and the effects its ticket allows (unless it is killed first)."""
+        ticket = self._first_batch()
+        self._request()
+        if self.killed.wait(float(self.arg or 0)):
+            return -9
+        write_frame(self._out, "result", with_effects(result_of(ticket), ticket).to_bytes())
+        return 0
+
+    # -- a one-shot worker whose value main cannot read ------------------------------------
+
+    def _bad_value(self) -> int:
+        """A result whose value file (`arg`) main cannot read, with the effects its ticket
+        allows."""
+        ticket = self._ticket()
+        result = dataclasses.replace(with_effects(result_of(ticket), ticket), value_file=self.arg)
+        write_frame(self._out, "result", result.to_bytes())
+        return 0
 
 
 ROWS = [{"id": 1, "name": "a"}, {"id": 2, "name": "b"}]
@@ -225,6 +291,7 @@ class Spawns:
         self.argv: list[list[str]] = []
         self.started: list[Any] = []
         self.hook: Callable[[], None] | None = None  # runs before each start
+        self.answer = "process"  # what env_spawn answers: "process", or "none" (no process)
 
     def start(self, argv: list[str], folder: Path) -> Any:
         if self.hook is not None:
@@ -255,6 +322,8 @@ def executor_storage(state: FakeStorage, spawns: Spawns):
             state.calls.append((self.name, request.caller, {"scope": p.scope, "argv": p.argv}))
             if self.name in state.fail:
                 raise state.fail[self.name]
+            if spawns.answer == "none":
+                return Outcome(report={"scope": p.scope, "temp": p.temp})
             proc = spawns.start(list(p.argv), acme().temp / SCOPES / p.temp)
             return Outcome(report={"scope": p.scope, "temp": p.temp, "pid": proc.pid}, value=proc)
 
