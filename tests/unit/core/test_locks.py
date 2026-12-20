@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -196,3 +197,47 @@ def test_a_lock_folder_removed_meanwhile_is_made_again(tmp_path, monkeypatch):
     monkeypatch.setattr(locks, "try_lock", always_removed)
     with pytest.raises(FileNotFoundError):
         where.take_gate()
+
+
+def test_a_lock_folder_nobody_holds_is_removed(tmp_path):
+    """`remove` deletes the folder once nobody holds a lock in it (a runtime removed: its
+    lock folder goes), and says why one stays, never raising."""
+    where = LockFolder(tmp_path, "area", "one")
+    assert where.remove() is None  # none there: nothing to do
+    fh, path = where.take_use()
+    locks.unlock(fh)  # a use left by a process that died: nobody holds it
+    assert where.remove() is None and not where.path.exists()
+    fh, path = where.take_use()
+    assert where.remove() == f"{path.name} is held"
+    assert where.path.is_dir() and path.exists()
+    locks.drop(fh, path)
+    gate = where.take_gate()
+    assert where.remove() == "its change lock is held"
+    locks.unlock(gate)
+    assert where.remove() is None and not where.path.exists()
+
+
+def test_a_lock_folder_that_cannot_be_removed_says_why(tmp_path, monkeypatch):
+    where = LockFolder(tmp_path, "area", "one")
+    where.make()
+
+    def refused(self):
+        raise PermissionError(errno.EACCES, "in use")
+
+    monkeypatch.setattr(Path, "rmdir", refused)
+    assert where.remove() == "it can't be deleted (PermissionError)"
+    monkeypatch.undo()
+    monkeypatch.setattr(locks, "try_lock", lambda path: (_ for _ in ()).throw(OSError("bad")))
+    assert where.remove() == "its locks can't be looked at (OSError)"
+
+
+def test_the_lock_folders_of_an_area_are_listed_by_name(tmp_path):
+    """`in_area`: the lock folders an area holds, for a module to delete those of things that
+    are gone; a folder no lock folder could be named (not a segment) is never one."""
+    tenant = SimpleNamespace(temp=tmp_path / "temp")  # a TenantContext's temp folder
+    assert LockFolder.in_area(tenant, "area") == []
+    for name in ("b", "a", "com0", "has space"):
+        (tenant.temp / "area" / name).mkdir(parents=True)
+    (tenant.temp / "area" / "file.txt").write_text("not a folder", encoding="utf-8")
+    found = LockFolder.in_area(tenant, "area")
+    assert [w.name for w in found] == ["a", "b"] and found[0] == LockFolder.of(tenant, "area", "a")

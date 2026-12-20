@@ -19,6 +19,7 @@ from toft.core.params import Params
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
+from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
 from toft.storage import MODULE as STORAGE
 
 from .conftest import DEMO, MANAGING
@@ -90,6 +91,7 @@ def test_every_doctor_runs_and_a_clean_install_exits_0(run, acme):
         "artifacts.doctor: ok",
         "checkup.doctor: ok",
         "notebook.doctor: ok",  # it needs no tenant, and the machine is the unit tests' fake
+        "runtimes.doctor: ok",  # no runtime yet, and no package store
         "sessions.doctor: ok",
         "setup.doctor: ok",
         "  note CODE_MISSING: no `code` command",  # a note: shown, never counted
@@ -98,7 +100,7 @@ def test_every_doctor_runs_and_a_clean_install_exits_0(run, acme):
         # the vault's: keyring's fail backend (the root conftest), as on a headless machine,
         # and no profile with a secret to keep, so nothing found
         "vault.doctor: ok",
-        "7 doctors, 0 with findings",
+        "8 doctors, 0 with findings",
     ]
 
 
@@ -117,13 +119,13 @@ def test_a_finding_is_shown_with_its_fix_and_exits_5(run, acme):
     )
     assert "  hint: Rewrite it: toft storage mark erp --alias erp" in lines
     assert "  hint: Run: toft setup fix" in lines and "checkup.doctor: ok" in lines
-    assert lines[-1] == "7 doctors, 2 with findings"
+    assert lines[-1] == "8 doctors, 2 with findings"
     assert not lake_toml.exists()  # it only reads
     code, out, _ = run("--json", "doctor")
     by_name = {d["operation"]: d for d in json.loads(out)["doctors"]}
     assert code == 5 and sorted(by_name) == [
-        "artifacts.doctor", "checkup.doctor", "notebook.doctor", "sessions.doctor",
-        "setup.doctor", "storage.doctor", "vault.doctor",
+        "artifacts.doctor", "checkup.doctor", "notebook.doctor", "runtimes.doctor",
+        "sessions.doctor", "setup.doctor", "storage.doctor", "vault.doctor",
     ]  # fmt: skip
     assert by_name["storage.doctor"]["report"]["lake_toml_drift"] == [
         {"scope": "erp", "alias": "erp"}
@@ -133,12 +135,37 @@ def test_a_finding_is_shown_with_its_fix_and_exits_5(run, acme):
     assert run("doctor")[0] == 0
 
 
+def test_a_broken_runtime_is_a_finding_with_its_fix(run, acme):
+    """The runtimes module's doctor runs with the others: a runtime whose last change failed
+    is a finding, and its fix is the reset that rebuilds it."""
+    broken = RuntimeRow(
+        name="dev",
+        scope="runtimes/dev",
+        status="broken",
+        made_by="manual",
+        toft_version="0.1.0",
+        created_at="2026-12-01T10:00:00+00:00",
+        last_error_code="ENV_BUILD_FAILED",
+    )
+    with RuntimeCatalog.for_tenant(TenantContext.at(toft_home(), "acme")) as cat:
+        cat.add(broken)
+    code, out, _ = run("doctor")
+    lines = out.splitlines()
+    assert code == 5 and "runtimes.doctor: found" in lines
+    assert (
+        "  warning RUNTIME_BROKEN: runtime dev: its last change failed (ENV_BUILD_FAILED)"
+        in lines
+    )
+    assert "  hint: Rebuild it from its runtime.toml: toft runtimes reset dev " in out
+    assert lines[-1] == "8 doctors, 1 with findings"
+
+
 def test_a_doctor_that_fails_is_a_finding(run, acme):
     FOUND["fail"] = True
     code, out, _ = run("doctor")
     assert code == 5
     assert "checkup.doctor: failed" in out and "error CHECKUP_BROKEN: it broke" in out
-    assert out.splitlines()[-1] == "7 doctors, 1 with findings"
+    assert out.splitlines()[-1] == "8 doctors, 1 with findings"
 
 
 def test_with_no_tenant_chosen_the_tenants_doctors_are_skipped(run):
@@ -150,8 +177,8 @@ def test_with_no_tenant_chosen_the_tenants_doctors_are_skipped(run):
     assert "notebook.doctor: ok" in lines  # nor does this one
     assert "  hint: Run: toft tenant create NAME" in lines
     assert "artifacts.doctor: skipped" in lines and "sessions.doctor: skipped" in lines
-    assert "vault.doctor: skipped" in lines
-    assert lines[-1] == "7 doctors, 0 with findings, 5 skipped"
+    assert "vault.doctor: skipped" in lines and "runtimes.doctor: skipped" in lines
+    assert lines[-1] == "8 doctors, 0 with findings, 6 skipped"
     code, out, _ = run("--json", "doctor")
     docs = {d["operation"]: d for d in json.loads(out)["doctors"]}
     skipped = docs["storage.doctor"]  # a state of its own: it never ran, so it has no run

@@ -51,7 +51,7 @@ BUILDERS: dict[str, Callable[..., str]] = {
 # a command's text ends at the end of its sentence, clause, brackets or backticks
 END = re.compile(r"[.;,:](?:\s|$)|\)|`|\s\(|\s(?:then|or|and|for|if|in|with)\s|\n|$")
 # commands only operations nobody can run yet show: each ticket builds its own
-NOT_YET = {("runtimes", "test"): "ticket 28: runtimes test runs env_test, which shows it"}
+NOT_YET: dict[tuple[str, str], str] = {}
 
 
 def texts(path: Path) -> Iterator[str]:

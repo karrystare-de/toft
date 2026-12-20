@@ -598,7 +598,8 @@ def test_list_is_a_table_of_every_runtime(d, storage):
     ok(d.dispatch("runtimes.create", name="dev"))
     calls = len(storage.calls)
     rows = ok(d.dispatch("runtimes.list"))["runtimes"]
-    assert len(storage.calls) == calls  # the catalog alone
+    # the catalog, and each runtime's size from storage (test_maintenance)
+    assert {op for op, _, _ in storage.calls[calls:]} == {"storage.show"}
     assert [r["name"] for r in rows] == ["dev", "erp"]
     assert rows[1]["features"] == ["db[oracle]"] and rows[1]["status"] == "ready"
     assert rows[1]["made_by"] == "manual" and rows[1]["built_at"] == BUILT_AT

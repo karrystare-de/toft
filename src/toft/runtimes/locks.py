@@ -29,7 +29,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.locks import POLL_S, LockFolder, drop, unlock, wait_for
 from toft.core.paths import LONG_PATHS_HINT, path_too_long, shown_home
 from toft.core.tenant import TenantContext
-from toft.runtimes.names import check_name
+from toft.runtimes.names import check_name, usable
 
 FOLDER = "runtimes"  # tenants/<t>/temp/runtimes/<name>/
 
@@ -42,6 +42,21 @@ def folder(tenant: TenantContext, name: str) -> LockFolder:
     (`com0`) too."""
     check_name(name)
     return LockFolder.of(tenant, FOLDER, name)
+
+
+def folders(tenant: TenantContext) -> list[LockFolder]:
+    """The runtime lock folders there are, for runtimes gc to delete those of runtimes that
+    are gone. A folder no runtime could be named after is never one."""
+    return [w for w in LockFolder.in_area(tenant, FOLDER) if usable(w.name)]
+
+
+def remove(where: LockFolder) -> str | None:
+    """Delete the lock folder of a runtime that is gone (`runtimes remove`), after its change
+    lock was released: it takes the change lock again, so nobody holds it while its files
+    go. Returns why the folder stays (another process holds a lock in it, or a file there
+    can't be deleted), else None. It never raises: a folder left is harmless, and the next
+    `runtimes gc` tries again."""
+    return where.remove()
 
 
 class UseLock:

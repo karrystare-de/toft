@@ -22,6 +22,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import package_name, plain_packages, toft_version
 from toft.core.params import Params
 from toft.core.shell import word
+from toft.core.sizes import human_size
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, HandlerContext, Outcome, Request
 from toft.runtimes import locks
@@ -34,6 +35,7 @@ from toft.runtimes.common import (
     checkout_processors,
     failure_code,
     install_command,
+    not_being_removed,
     not_found,
     progress,
     summary,
@@ -242,7 +244,8 @@ class RuntimeChanges:
 
         It runs under the runtime's change lock: `lock` when the caller holds it already,
         else taken here. Calls and cursors using the runtime end first (RUNTIME_BUSY after
-        `busy_wait_s`), and the row is read again under the lock.
+        `busy_wait_s`), and the row is read again under the lock. A runtime a remove marked
+        (REMOVING) is refused before the lock and under it (RUNTIME_BEING_REMOVED).
 
         The row is `building` meanwhile. When `op` fails, however it fails (Ctrl-C too), the
         row keeps its status if storage refused before changing anything (REFUSED_FIRST),
@@ -250,9 +253,10 @@ class RuntimeChanges:
         worked but the read-back fails, the runtime is `ready` with what `op` reported, and
         a RUNTIME_UNREAD warning says why the rest is not up to date."""
         if lock is None:
+            not_being_removed(row)  # before the lock, which a running remove holds
             with self.change_lock(row.name) as taken:
                 return self.change(cat, row, op, lock=taken, artifact_id=artifact_id, **params)
-        row = self.drained(cat, row.name, lock)
+        row = not_being_removed(self.drained(cat, row.name, lock))
         cat.update(row.name, status="building")
         try:
             got = self.context.dispatch(op, scope=row.scope, **params)
@@ -547,8 +551,8 @@ class Create(RuntimeChange):
     def run(self, cat: RuntimeCatalog, p: CreateParams) -> Outcome:
         check_name(p.name, taken=cat.names())
         days = self.expiry_days(p.expires_after)
-        if cat.get(p.name) is not None:
-            raise _exists(p.name)
+        if (old := cat.get(p.name)) is not None:
+            raise _exists(not_being_removed(old).name)
         found = checkout_processors()
         feats = wanted(found, p.features, ())
         found.refuse_changes()
@@ -563,8 +567,8 @@ class Create(RuntimeChange):
             }
             return Outcome(report=report, warnings=found.warnings())
         with self.change_lock(p.name) as lock:
-            if cat.get(p.name) is not None:  # made meanwhile, by another process
-                raise _exists(p.name)
+            if (old := cat.get(p.name)) is not None:  # made meanwhile, by another process
+                raise _exists(not_being_removed(old).name)
             try:
                 changed, taken = self.make(
                     cat, p.name, lock=lock, made_by="manual", features=feats, days=days
@@ -585,7 +589,7 @@ class Install(RuntimeChange):
     history_keys = ("name", "status", "fetched", "dry_run")
 
     def run(self, cat: RuntimeCatalog, p: InstallParams) -> Outcome:
-        row = runtime_row(cat, p.name)
+        row = not_being_removed(runtime_row(cat, p.name))
         found = checkout_processors()
         feats = wanted(found, p.features, p.kit)
         found.refuse_changes()
@@ -617,7 +621,7 @@ class Uninstall(RuntimeChange):
     history_keys = ("name", "status", "dry_run")
 
     def run(self, cat: RuntimeCatalog, p: ChangeParams) -> Outcome:
-        row = runtime_row(cat, p.name)
+        row = not_being_removed(runtime_row(cat, p.name))
         feats = normalized(p.features, p.kit)
         pkgs = list(p.package)
         if not feats and not pkgs:
@@ -650,7 +654,7 @@ class Reset(RuntimeChange):
     history_keys = ("name", "status", "fetched", "dry_run")
 
     def run(self, cat: RuntimeCatalog, p: ResetParams) -> Outcome:
-        row = runtime_row(cat, p.name)
+        row = not_being_removed(runtime_row(cat, p.name))
         checkout_processors().refuse_changes()
         if p.dry_run:
             said = self.context.dispatch("storage.env_reset", scope=row.scope, dry_run=True)
@@ -677,11 +681,19 @@ class Download(RuntimeChange):
         said = self.context.dispatch(
             "storage.env_download", store=STORE, features=feats, packages=list(p.package)
         )
-        return Outcome(report=dict(said.report), warnings=found.warnings() + said.warnings)
+        report = dict(said.report)
+        report["note"] = (
+            "no runtime uses these wheels yet, so `toft runtimes gc` deletes them "
+            f"keep_unused_days ({self.config.keep_unused_days}) after this download, unless "
+            "a runtime installs them first: toft runtimes install NAME --package SPEC"
+        )
+        return Outcome(report=report, warnings=found.warnings() + said.warnings)
 
 
 class ListRuntimes(CatalogHandler):
-    """List runtimes: status, features, packages, how each was made, when built and used."""
+    """List runtimes: status, features, packages, size on disk, how each was made, when built
+    and used. The size is storage's walk of each runtime's folder, which counts a file uv
+    linked from its cache once per runtime: what toft storage gc frees may be less."""
 
     name = "runtimes.list"
     safety_tier = "S0"
@@ -691,6 +703,8 @@ class ListRuntimes(CatalogHandler):
             "status": str,
             "features": list,
             "packages": list,
+            "size": str,
+            "bytes": int,
             "made_by": str,
             "made_for": str,
             "built_at": str,
@@ -700,14 +714,36 @@ class ListRuntimes(CatalogHandler):
         }
     }
 
-    def run(self, cat: RuntimeCatalog, p: Params) -> dict[str, Any]:
+    def run(self, cat: RuntimeCatalog, p: Params) -> Outcome:
         columns = self.tables["runtimes"]
-        rows = [{k: v for k, v in r.to_dict().items() if k in columns} for r in cat.all()]
-        return {"runtimes": rows}
+        rows, warnings = [], []
+        for r in cat.all():
+            size, issue = self.size(r)
+            warnings += [issue] if issue else []
+            got = {**r.to_dict(), "size": None if size is None else human_size(size)}
+            rows.append({k: v for k, v in {**got, "bytes": size}.items() if k in columns})
+        return Outcome(report={"runtimes": rows}, warnings=tuple(warnings))
+
+    def size(self, row: RuntimeRow) -> tuple[int | None, Issue | None]:
+        """The runtime's bytes on disk, as storage measures its scope (one walk of the
+        folder per runtime, its venv included); None, with why, when storage can't say."""
+        seen = self.context.dispatch("storage.show", check=False, scope=row.scope, size=True)
+        if seen.ok:
+            return int(seen.report["bytes"]), None
+        why = seen.errors[0]
+        return None, Issue(
+            "SIZE_UNKNOWN",
+            f"runtime {row.name}'s size is unknown: {why.code}: {why.message}",
+            why.hint or f"See what is wrong: toft runtimes doctor {row.name}",
+        )
+
+
+RECENT_RUNS = 10  # the runs `runtimes show` lists
 
 
 class Show(CatalogHandler):
-    """Show a runtime: its row, its definition, its installed versions, unpinned packages."""
+    """Show a runtime: its row, its definition, its installed versions, unpinned packages
+    and its last 10 runs."""
 
     name = "runtimes.show"
     params_cls = NameParams
@@ -716,6 +752,7 @@ class Show(CatalogHandler):
     tables = {
         "packages": {"package": str, "lock": str},
         "installed": {"name": str, "version": str},
+        "recent_runs": {"run_id": str, "operation": str, "status": str, "started": str},
     }
 
     def run(self, cat: RuntimeCatalog, p: NameParams) -> Outcome:
@@ -723,10 +760,12 @@ class Show(CatalogHandler):
         report = row.to_dict()
         report["packages"] = [{"package": s, "lock": "unknown"} for s in row.packages]
         report["installed"] = []
+        report["recent_runs"], unread = self.recent_runs(row.name)
         try:
             got = self.context.dispatch("storage.env_status", scope=row.scope)
         except HandlerError as exc:  # the row still says what the module knows
-            return Outcome(Status.PARTIAL, report=report, warnings=(Issue.from_error(exc),))
+            warnings = (*unread, Issue.from_error(exc))
+            return Outcome(Status.PARTIAL, report=report, warnings=warnings)
         now = got.report
         loose = set(now["not_pinned"])
         report.update(
@@ -742,7 +781,7 @@ class Show(CatalogHandler):
             source=now["source"],  # storage shows the home folder as ~
             stale=sorted(now["stale"]),
         )
-        warnings = tuple(got.warnings)
+        warnings = (*unread, *got.warnings)
         if now["stale"]:
             said = ", ".join(sorted(now["stale"]))
             warnings += (
@@ -753,6 +792,17 @@ class Show(CatalogHandler):
                 ),
             )
         return Outcome(report=report, warnings=warnings)
+
+    def recent_runs(self, name: str) -> tuple[list[dict[str, Any]], tuple[Issue, ...]]:
+        """The last RECENT_RUNS runs that ran in runtime `name` (their history records
+        `runtime`, as the executor's do), newest first, from the runs module."""
+        got = self.context.dispatch(
+            "runs.list", check=False, where=f"runtime={name}", all=True, limit=RECENT_RUNS
+        )
+        if not got.ok:
+            return [], tuple(got.errors)
+        keep = ("run_id", "operation", "status", "started")
+        return [{k: r[k] for k in keep} for r in got.report["runs"]], ()
 
 
 HANDLERS = (ProcessorList, Create, Install, Uninstall, Reset, Download, ListRuntimes, Show)

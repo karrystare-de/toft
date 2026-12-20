@@ -1761,6 +1761,8 @@ def test_a_test_log_that_cannot_be_deleted_is_left_with_a_warning(
         return real(self, **kwargs)
 
     monkeypatch.setattr(ScopedPath, "unlink", busy)
+    # the user's home holds TOFT_HOME, as it does unless TOFT_HOME is set elsewhere
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home.parent))
     res = rt(d, "trash", scope=DEV)
     got = ok(res)
     assert got["trash_id"] and got["test_logs"] == [] and log.is_file()
@@ -1768,6 +1770,7 @@ def test_a_test_log_that_cannot_be_deleted_is_left_with_a_warning(
     assert w.code == "TEST_LOG_LEFT" and log.name in w.message and "PermissionError" in w.message
     assert "Close the program" in w.hint
     assert str(home) not in w.message  # the home folder shows as ~
+    assert w.message.startswith(str(Path("~") / home.name / "tenants"))
 
 
 def test_trashing_a_runtime_never_writes_a_store_linked_outside_the_tenant(

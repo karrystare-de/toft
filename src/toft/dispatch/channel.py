@@ -370,13 +370,16 @@ def runtime_name(runtime: str | None) -> str:
 
 
 def doctor_hint(runtime: str | None) -> str:
-    """The fix for a runtime that may be broken, for every hint that names one: rebuild it
-    (`toft runtimes reset NAME`). Where main does not know the runtime, the command names
-    none, so the person is asked for it. Ticket 28's `toft runtimes doctor NAME` comes first
-    once it exists."""
+    """The fix for a runtime that may be broken, for every hint that names one: test it in
+    place, then rebuild it (`toft runtimes doctor NAME, then toft runtimes reset NAME`).
+    Where main does not know the runtime, the commands name none: the doctor then checks
+    every runtime, and the reset asks for the name."""
     if runtime is None:
-        return "toft runtimes reset, naming the runtime the call ran in (toft runtimes list)"
-    return f"toft runtimes reset {runtime}"
+        return (
+            "toft runtimes doctor, then toft runtimes reset, naming the runtime the call ran "
+            "in (toft runtimes list)"
+        )
+    return f"toft runtimes doctor {runtime}, then toft runtimes reset {runtime}"
 
 
 def _check_frame_size(size: int, kind: FrameKind = "result") -> None:

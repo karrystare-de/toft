@@ -19,6 +19,9 @@ from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
 from toft.runtimes.names import ARTIFACT_TYPE, usable
 from toft.runtimes.processors import Processors, processors_in
 
+# the code a remove marks a runtime's row with (broken) before its folder goes: only remove
+# and gc act on such a runtime, until the remove is finished
+REMOVING = "REMOVING"
 RUNTIME_ARG = {"help": "The runtime's name.", "positional": True, "complete": ARTIFACT_TYPE}
 FEATURES_HELP = "Features to install, e.g. db[oracle] dataset (see toft runtimes plugins)."
 DRY_RUN_HELP = "Only say what would change; change nothing."
@@ -61,6 +64,27 @@ def not_found(cat: RuntimeCatalog, name: str) -> HandlerError:
         (f"Did you mean {near[0]}? " if near else "")
         + f"Make it: {make}; see them all: toft runtimes list",
     )
+
+
+def not_being_removed(row: RuntimeRow) -> RuntimeRow:
+    """`row`, unless a remove of it is running or stopped part-way (REMOVING):
+    RUNTIME_BEING_REMOVED. Rebuilding one would fail once its folder is in the trash (and
+    lose the mark), or bring back one its owner asked to remove; its row is left as it is."""
+    if row.last_error_code != REMOVING:
+        return row
+    raise HandlerError(
+        ErrorCategory.CONFLICT,
+        "RUNTIME_BEING_REMOVED",
+        f"runtime {row.name} is being removed, or a remove of it stopped part-way",
+        "If a remove is running, wait for it; otherwise finish it: "
+        f"toft runtimes remove {row.name} (or: toft runtimes gc, which finishes it too)",
+    )
+
+
+def aware(stamp: str) -> datetime:
+    """The catalog's time `stamp`, as a time in UTC when it names no zone."""
+    at = datetime.fromisoformat(stamp)
+    return at if at.tzinfo else at.replace(tzinfo=UTC)
 
 
 def summary(row: RuntimeRow) -> dict[str, Any]:

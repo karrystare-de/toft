@@ -90,8 +90,8 @@ def _users_left(gone: str, code: str, why: str, hint: str | None) -> Issue:
         "STORE_USERS_STALE",
         f"runtime {short(gone)} is in the trash, but store.toml still names it as a user of "
         f"its wheels: {said}",
-        "Nothing to fix now: toft runtimes gc counts only the runtimes that exist, so it "
-        "still deletes the wheels no other runtime uses."
+        "Nothing to fix now: gc (toft runtimes gc) counts only the runtimes that exist, so "
+        "it still deletes the wheels no other runtime uses."
         + (f" To fix store.toml: {hint}" if hint and not busy else ""),
     )
 
@@ -265,5 +265,5 @@ def _wheel_left(name: str, exc: OSError) -> Issue:
         "WHEEL_NOT_REMOVED",
         f"{name} in the package store could not be deleted ({type(exc).__name__}), so "
         "store.toml keeps it",
-        "Close the program that has it open (a uv or pip run), then run toft runtimes gc again.",
+        "Close the program that has it open (a uv or pip run), then run gc again: toft runtimes gc",
     )
