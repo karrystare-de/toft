@@ -26,7 +26,6 @@ from toft.core.errors import HandlerError
 from toft.dispatch import channel as channel_module
 from toft.dispatch.channel import (
     WorkerChannel,
-    doctor_command,
     read_frame,
     result_payload,
     runtime_name,
@@ -34,7 +33,7 @@ from toft.dispatch.channel import (
     write_frame,
 )
 
-CRASH_HINT = "toft runtimes doctor NAME, then toft runtimes reset NAME"
+CRASH_HINT = "toft runtimes reset, naming the runtime the call ran in (toft runtimes list)"
 
 
 def ticket(ticket_id: str = "T1") -> Ticket:
@@ -233,7 +232,7 @@ def test_frame_too_large_hint_fits_each_case(monkeypatch):
     with pytest.raises(HandlerError) as e:
         read_frame(io.BytesIO(big), runtime="default")
     assert e.value.code == "FRAME_TOO_LARGE"
-    assert "toft runtimes doctor default" in e.value.hint and "Arrow table" not in e.value.hint
+    assert "toft runtimes reset default" in e.value.hint and "Arrow table" not in e.value.hint
 
 
 def test_send_ticket_too_large_has_the_ticket_hint(monkeypatch):
@@ -366,7 +365,7 @@ def test_a_worker_that_does_not_exit_after_its_result_is_killed_and_its_result_k
     assert isinstance(got, RuntimeResult) and got.ticket_id == "T1"
     (warning,) = channel.warnings
     assert warning.code == "WORKER_NOT_EXITED" and "0.2 s" in warning.message
-    assert "applied" in warning.hint and "toft runtimes doctor default" in warning.hint
+    assert "applied" in warning.hint and "toft runtimes reset default" in warning.hint
     assert process.killed.is_set()
 
 
@@ -427,7 +426,7 @@ def test_crash_hint_names_the_runtime_when_known():
     with pytest.raises(HandlerError) as e:
         channel.receive()
     assert "exited with code -9" in e.value.message
-    assert e.value.hint == "toft runtimes doctor default, then toft runtimes reset default"
+    assert e.value.hint == "toft runtimes reset default"
 
 
 @pytest.mark.parametrize("out", [b"hello world!", frames(("ticket", b"{}"))])
@@ -437,7 +436,7 @@ def test_corrupt_hint_names_the_runtime(out):
     with pytest.raises(HandlerError) as e:
         channel.receive()
     assert e.value.code == "CHANNEL_CORRUPT"
-    assert "toft runtimes doctor default" in e.value.hint and "NAME" not in e.value.hint
+    assert "toft runtimes reset default" in e.value.hint and "NAME" not in e.value.hint
 
 
 @pytest.mark.parametrize(
@@ -453,7 +452,7 @@ def test_mismatch_hint_names_the_runtime(out):
     with pytest.raises(HandlerError) as e:
         channel.receive()
     assert e.value.code == "TICKET_MISMATCH"
-    assert "toft runtimes doctor default" in e.value.hint and "NAME" not in e.value.hint
+    assert "toft runtimes reset default" in e.value.hint and "NAME" not in e.value.hint
 
 
 @pytest.mark.parametrize(
@@ -649,15 +648,14 @@ def test_effects_are_dropped_only_when_even_they_do_not_fit(monkeypatch):
 # -- the hints that name a runtime ---------------------------------------------------------------
 
 
-def test_every_hint_that_doctors_a_runtime_names_it_the_same_way(monkeypatch):
-    """One helper writes `toft runtimes doctor NAME`; NAME when main does not know it."""
-    assert doctor_command("default") == "toft runtimes doctor default"
-    assert doctor_command(None) == "toft runtimes doctor NAME"
+def test_every_hint_that_fixes_a_runtime_names_it_the_same_way(monkeypatch):
+    """One helper writes the fix, `toft runtimes reset NAME` (ticket 28 puts its
+    `toft runtimes doctor NAME` first); where main does not know the runtime it names none,
+    so the person is asked for it, never a placeholder."""
     assert runtime_name(None) == "NAME" and runtime_name("default") == "default"
-    assert channel_module.doctor_hint("default") == (
-        "toft runtimes doctor default, then toft runtimes reset default"
-    )
+    assert channel_module.doctor_hint("default") == "toft runtimes reset default"
+    assert channel_module.doctor_hint(None) == CRASH_HINT
     corrupt = io.BytesIO(b"XXXX" + b"\x00" * 4)
     with pytest.raises(HandlerError) as e:
         read_frame(corrupt, runtime="default")
-    assert "Doctor the runtime: toft runtimes doctor default;" in e.value.hint
+    assert "Rebuild the runtime: toft runtimes reset default;" in e.value.hint

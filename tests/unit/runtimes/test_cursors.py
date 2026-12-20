@@ -91,7 +91,7 @@ def test_a_worker_that_dies_closes_the_cursor_failed_with_nothing_applied(d, spa
     opened = d.dispatch("echo.fetch_many", n=9, batch=2, size=2, register="never")
     assert opened.report["done"] is False
     e = err(d.next_batch(opened.run_id), "RUNTIME_CRASHED")
-    assert "toft runtimes doctor default, then toft runtimes reset default" in e.hint
+    assert "toft runtimes reset default" in e.hint
     assert shown(d, opened.run_id)["status"] == "failed"
     assert registered(d) == [] and spawns.started[-1].gone
     err(d.next_batch(opened.run_id), "CURSOR_NOT_FOUND")  # it is closed

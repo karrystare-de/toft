@@ -196,7 +196,7 @@ def _batch_for_one_shot(ticket_id: str, runtime: str) -> HandlerError:
         f"the worker sent a batch for ticket {ticket_id}, which opens no cursor; main "
         "accepts one result per ticket",
         "Main accepts one result per ticket, from the worker it started for it. Run the call "
-        f"again; if it repeats: {doctor_hint(runtime)}.",
+        f"again; if it repeats, rebuild the runtime: {doctor_hint(runtime)}.",
     )
 
 
@@ -206,8 +206,8 @@ def _batch_after_close(runtime: str) -> HandlerError:
         "TICKET_MISMATCH",
         "the worker sent a batch where its cursor's final result was due; main accepts only "
         "the result once a cursor closes",
-        "The cursor was closed without its effects. Run the call again; if it repeats: "
-        f"{doctor_hint(runtime)}.",
+        "The cursor was closed without its effects. Run the call again; if it repeats, "
+        f"rebuild the runtime: {doctor_hint(runtime)}.",
     )
 
 
@@ -218,6 +218,6 @@ def _not_closed(runtime: str, limit: float) -> HandlerError:
         f"the runtime's worker did not answer the idle close of its cursor within {limit:g} s, "
         "so main stopped it",
         "The batches already fetched are complete, but what the cursor would have written "
-        "was not done: run the call again for that. If it repeats, the source's close hangs: "
-        f"{doctor_hint(runtime)}.",
+        "was not done: run the call again for that. If it repeats, the source's close hangs; "
+        f"rebuild the runtime: {doctor_hint(runtime)}.",
     )

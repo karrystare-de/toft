@@ -248,7 +248,7 @@ with the range in the hint.
 | `FEATURE_MISSING` | A call needs a feature that no runtime it may use holds: `auto_install` or `auto_create` is off (the hint names it, and the command to run), or the runtime the call names lacks it. |
 | `RUNTIME_BUSY` | A change waited `busy_wait_s` for the calls and cursors using the runtime, or for another change. |
 | `RUNTIME_LOCK_FAILED` | The runtime's lock folder (`temp/runtimes/NAME`) can't be written. |
-| `RUNTIME_CRASHED` | The worker exited before its result, with its exit code. What it printed is on stderr; then `toft runtimes doctor NAME, then toft runtimes reset NAME`. |
+| `RUNTIME_CRASHED` | The worker exited before its result, with its exit code. What it printed is on stderr; then rebuild the runtime: `toft runtimes reset NAME`. |
 | `WORKER_NOT_EXITED` | (warning) The worker did not exit within 30 s of its result: it was killed, and its result still counts. |
 | `CURSOR_NOT_FOUND` | A step on a cursor that is closed; one its idle watch closed says so. |
 | `CURSOR_IDLE_CLOSED` | (warning) The cursor's idle watch closed it; what it fetched until then is complete. |

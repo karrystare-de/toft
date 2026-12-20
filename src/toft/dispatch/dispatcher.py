@@ -913,7 +913,7 @@ class Dispatcher:
                 "once it is free (see them with: toft runs list)."
                 if why == "CATALOG_BUSY"
                 else "Free some disk space or fix the permissions of the tenant's catalogs "
-                "folder; toft doctor looks at the run history too."
+                "folder; `toft doctor` looks at the run history too."
             )
             return Issue(
                 "RUN_NOT_RECORDED",
@@ -1581,7 +1581,8 @@ def _record_invalid(why: str) -> HandlerError:
         ErrorCategory.PERMISSION,
         "RUN_RECORD_INVALID",
         f"a run the runtime sent back was not recorded: {why}",
-        f"The runtime is not running toft's worker as it should: {doctor_hint(None)}.",
+        f"The runtime is not running toft's worker as it should; rebuild it: "
+        f"{doctor_hint(None)}.",
     )
 
 

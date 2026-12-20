@@ -109,7 +109,7 @@ def test_a_worker_that_dies_is_runtime_crashed_with_its_code_and_hint(d, spawns,
     spawns.mode = "crash"
     e = err(d.dispatch("echo.say", text="hi"), "RUNTIME_CRASHED")
     assert "code 3" in e.message
-    assert "toft runtimes doctor default, then toft runtimes reset default" in e.hint
+    assert "toft runtimes reset default" in e.hint
     assert e.hint.startswith("What the worker printed is above, on stderr")
     assert "worker: something broke" in capfd.readouterr().err  # copied to main's stderr
     assert spawns.started[-1].gone

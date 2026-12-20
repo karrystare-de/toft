@@ -51,7 +51,7 @@ run history", "Cursors (`fetch_many`)"
   from its file. The report and run history gain `runtime`, `installed` and `ticket_id`, never
   the ticket, and a listing keeps its own shape.
 - [x] A worker that dies is `RUNTIME_CRASHED` with its exit code and the hint
-  `toft runtimes doctor NAME, then toft runtimes reset NAME`. A worker that does not exit within
+  `toft runtimes reset NAME` (see the Comment of 2026-12-21). A worker that does not exit within
   30 s of its result is killed and its result still applied, with `WORKER_NOT_EXITED`; a channel
   failure kills and reaps the worker.
 - [x] Ctrl-C during a call kills the worker and what it started (on Windows through its job
@@ -99,3 +99,11 @@ run history", "Cursors (`fetch_many`)"
   meets the same scope: rebuilding it empty loses the features its create asked for, so
   install them after the rebuild (the plan's features), as `runtimes install` would. `reset`
   goes through `RuntimeChanges.change`, so the change lock this ticket adds covers it too.
+- 2026-12-21, from this ticket's review: no hint may name a command that does not exist yet,
+  and `toft runtimes doctor` is ticket 28's. Until it lands, every hint that fixes a runtime
+  leads with `toft runtimes reset NAME` (the shared `channel.doctor_hint`: RUNTIME_CRASHED,
+  WORKER_NOT_EXITED, CURSOR_NOT_CLOSED, TICKET_MISMATCH, CHANNEL_CORRUPT), so the RUNTIME_CRASHED
+  criterion above quotes that hint instead of `toft runtimes doctor NAME, then toft runtimes
+  reset NAME`. `tests/unit/runtimes/test_hints.py` now scans `dispatch/channel.py` and the other
+  files that build these hints and evaluates the builders, so it catches a command a builder
+  writes.

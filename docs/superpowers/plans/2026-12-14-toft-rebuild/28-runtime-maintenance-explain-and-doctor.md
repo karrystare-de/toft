@@ -81,3 +81,10 @@ was built (Task 16b)", "Doctor"
   ticket's parts: download's report saying `gc` deletes those wheels once `keep_unused_days`
   old, and the use lock of `doctor` and `test`. When `runtimes test` lands, take it out of
   `NOT_YET` in `tests/unit/runtimes/test_hints.py`; that test fails until you do.
+- 2026-12-21, from ticket 27's review: until `runtimes doctor` exists, the shared hint builder
+  `toft.dispatch.channel.doctor_hint` names only `toft runtimes reset NAME` (RUNTIME_CRASHED,
+  WORKER_NOT_EXITED, CURSOR_NOT_CLOSED, TICKET_MISMATCH, CHANNEL_CORRUPT, VALUE_UNREADABLE,
+  RUN_RECORD_INVALID). When `toft runtimes doctor NAME` lands, these hints name it first:
+  `toft runtimes doctor NAME, then toft runtimes reset NAME`, and the design's
+  "Settled when it was built (Task 15b)" hint text goes back to that.
+  `tests/unit/runtimes/test_hints.py` evaluates `doctor_hint`, so it checks the new command parses.

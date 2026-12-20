@@ -401,7 +401,7 @@ def test_what_is_not_a_request_closes_the_cursor_failed_and_keeps_its_effects(
     error = failure(result)
     assert error.code == code and says in error.message
     if code == "CHANNEL_CORRUPT":
-        assert "toft runtimes doctor default" in error.hint
+        assert "toft runtimes reset default" in error.hint
     assert [e.call for e in result.effects] == [keep]
     assert w.exit_code() == 0
     w.close()

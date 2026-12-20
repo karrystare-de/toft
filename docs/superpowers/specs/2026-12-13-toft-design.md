@@ -1868,7 +1868,8 @@ When the worker exits, main:
    (from its start to now): a time outside it is clamped to its edge, since a runtime's clock
    is not main's. A record that is not one the worker writes (a field missing or of another
    type, the result of another run) is not recorded: `RUN_RECORD_INVALID` warns, its hint
-   naming `toft runtimes doctor NAME, then toft runtimes reset NAME` *(ticket 18 review)*.
+   naming `toft runtimes reset NAME` (`toft runtimes doctor NAME` first, once ticket 28
+   builds it) *(ticket 18 review; ticket 27 review)*.
 3. **Applies the effects in order,** each as a child dispatch from the effect's module, through
    the normal gates, and only those the ticket allowed. The first effect that does not fully
    succeed stops the effects after it, since they may depend on it: a FAILED effect and a
@@ -1890,8 +1891,9 @@ When the worker exits, main:
 
 Failures:
 - **A worker that dies** (crash, killed, non-zero exit without an envelope) fails the call with
-  `RUNTIME_CRASHED`, the exit code, and the hint
-  `toft runtimes doctor NAME, then toft runtimes reset NAME`.
+  `RUNTIME_CRASHED`, the exit code, and the hint `toft runtimes reset NAME`
+  (`toft runtimes doctor NAME` first, once ticket 28 builds it; no hint names a command that
+  does not exist yet) *(ticket 27 review)*.
 - **Ctrl-C in main** kills the worker, and the run is recorded as cancelled.
 - **A temp scope that cannot be removed** (on Windows, a file still open in it) is a
   `TEMP_NOT_REMOVED` warning, naming the folder to delete. The call keeps its result.

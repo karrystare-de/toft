@@ -23,7 +23,7 @@ from toft.contracts import Ticket
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.scoped_paths import ScopedPath
-from toft.dispatch.channel import doctor_command
+from toft.dispatch.channel import doctor_hint
 
 if TYPE_CHECKING:  # imported when used: main's start-up does not need pyarrow
     import pyarrow as pa
@@ -128,7 +128,7 @@ def read_value(temp: ScopedPath, name: str) -> pa.Table:
             "VALUE_UNREADABLE",
             f"the call's value file {path.name} is not an Arrow IPC file ({type(exc).__name__})",
             "The file was damaged or not written by toft. Run the call again; if it repeats, "
-            f"doctor the runtime: {doctor_command(None)}.",
+            f"rebuild the runtime: {doctor_hint(None)}.",
         ) from None
 
 

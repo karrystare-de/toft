@@ -345,7 +345,8 @@ def _not_exited(ticket_id: str | None, runtime: str | None, wait_s: float) -> Is
         f"the worker for ticket {ticket_id} sent its result but did not exit within "
         f"{wait_s:g} s, so main stopped it",
         "Its result was applied: do not run the call again for this. If it repeats, "
-        "something the call starts keeps running after it: " + doctor_hint(runtime),
+        "something the call starts keeps running after it; rebuild the runtime: "
+        + doctor_hint(runtime),
         ErrorCategory.EXTERNAL,
     )
 
@@ -361,14 +362,14 @@ def runtime_name(runtime: str | None) -> str:
     return runtime or "NAME"
 
 
-def doctor_command(runtime: str | None) -> str:
-    """The command that doctors `runtime`, for every hint that names it."""
-    return f"toft runtimes doctor {runtime_name(runtime)}"
-
-
 def doctor_hint(runtime: str | None) -> str:
-    """The hint for a runtime that may be broken: doctor it, then reset it."""
-    return f"{doctor_command(runtime)}, then toft runtimes reset {runtime_name(runtime)}"
+    """The fix for a runtime that may be broken, for every hint that names one: rebuild it
+    (`toft runtimes reset NAME`). Where main does not know the runtime, the command names
+    none, so the person is asked for it. Ticket 28's `toft runtimes doctor NAME` comes first
+    once it exists."""
+    if runtime is None:
+        return "toft runtimes reset, naming the runtime the call ran in (toft runtimes list)"
+    return f"toft runtimes reset {runtime}"
 
 
 def _check_frame_size(size: int, kind: FrameKind = "result") -> None:
@@ -415,7 +416,7 @@ def _too_large(size: int, what: str, hint: str) -> HandlerError:
 
 def _read_hint(runtime: str | None) -> str:
     return (
-        f"Something wrote into the channel. Doctor the runtime: {doctor_command(runtime)}; if "
+        f"Something wrote into the channel. Rebuild the runtime: {doctor_hint(runtime)}; if "
         "it repeats, report it as a toft bug."
     )
 
@@ -446,7 +447,7 @@ def _mismatch(message: str, runtime: str | None) -> HandlerError:
         "TICKET_MISMATCH",
         message,
         "Main accepts one result per ticket, from the worker it started for it. Run the call "
-        f"again; if it repeats, doctor the runtime: {doctor_command(runtime)}.",
+        f"again; if it repeats, rebuild the runtime: {doctor_hint(runtime)}.",
     )
 
 

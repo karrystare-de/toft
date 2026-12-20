@@ -49,3 +49,12 @@ pipe.
 - [ ] The README and help text describe jobs that outlive their kernel, cancelling them, and
   the trade-off (a crash of main no longer stops its jobs), and the plan's ticket status is
   updated.
+
+## Comments
+- 2026-12-21, from ticket 27's review: ticket 27 kept the worker's job object with
+  KILL_ON_JOB_CLOSE (`src/toft/storage/procs.py`) and the POSIX parent watch
+  (`python -m toft.worker --parent-pid`), so today a worker never outlives main. When this
+  ticket removes kill-on-close and lets jobs outlive their kernel, also rewrite every "a worker
+  never outlives main" it leaves behind: the docstrings of `storage/procs.py`,
+  `runtimes/executor.py` and `worker/__main__.py`, and the runtimes, storage and worker
+  READMEs ("How a call runs", `env_spawn`, "Its life is main's: `--parent-pid`").
