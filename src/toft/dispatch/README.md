@@ -46,6 +46,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `tables` | The report's lists of records, each with its columns' Python types (`str`, `int`, `float`, `bool`): `{"nodes": {"id": str, ...}}`. A facade gives each as `Rows` whose `to_arrow()` has those typed columns even with no row (see `toft.api`). Default: none. |
 | `history_keys` | The report keys run history keeps, each when its value is a number, a yes/no or text of at most 200 characters (`HISTORY_TEXT_MAX`); `toft runs list --where KEY=VALUE` matches them. Default `()`: none (`vault.secret` names none, so its secret is never stored). |
 | `needs_tenant` | `False` only for the tenant commands, which run without a tenant (and refuse a tenant's Dispatcher). Default `True`. |
+| `value_required` | The hint for a call with no value, for an operation whose data comes only as the call's value (`dataset.write`'s rows). A top-level call with none is `VALUE_REQUIRED` once its params parse, before it plans or runs, with no run recorded; the CLI, which never has a value, refuses it before any prompt. A child call reaches the handler. Its facade method takes `value`. Default `None`. |
 
 The docstring's first line is its one-line help. `on_handle(request)` does the work and
 returns an `Outcome`: a status, a report, warnings, errors, metrics, a value, the data's
@@ -126,6 +127,7 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`:
 | `executor` | Set by the one module that runs runtime operations (`runtimes`): its context to the `Executor`. |
 | `names` | `complete` type to `NameSource(operation, key, field="name", where={}, given=(), params={})`: the operation whose report lists that type's names under `key` (each record's `field`, only those matching `where`). It runs with its fixed `params` (profiles: `artifacts.find` with `type="profile"`), plus the values of its `given` fields already typed for the command being completed (a project's tasks: `given=("scope",)`); with one of them not typed yet there are no names. The CLI's completion and prompts dispatch it. |
 | `shortcuts` | Shortcut word (`@last`, `@last-run`: `SHORTCUT_WORDS`) to `Shortcut(types, find)`: in a field whose `complete` type is in `types`, the word stands for `find(dispatch, complete)`, which dispatches at the level of the call it serves. The module that keeps what the word names fills it (artifacts `@last`, runs `@last-run`). |
+| `facade` | What wraps the module's command group facade (`s.<module>`, `toft.<module>`): the session calls it once with the generic facade and gives what it returns. `None` (the default) gives the generic facade. dataset's adds `s.dataset["alias.table"]`. |
 
 ### A module's doctor
 
@@ -368,13 +370,14 @@ hook may use:
 | `planner.feature(name)` | The runtime must install this feature, e.g. `db[oracle]`. |
 | `planner.profile(name)` | Resolves the profile (`vault.resolve`) and fetches its secret (`vault.secret`) now, keeping both answers for the job, and adds the feature of the plugin whose `connector_configs` holds the profile's platform: `db[oracle]` for an `oracle` profile. Returns the resolved profile, never the secret. A profile planned twice is fetched once. |
 | `planner.ask(operation, **params)` | Runs a main-side read now and keeps its report for the job, which gets it without asking main again. Only S0 operations: a write is planned with `defer`. Returns the report as the job sees it, in JSON values (a path as text, a set as a sorted list). |
+| `planner.path(scope, relative="", *, write=False)` | `ask("storage.path", ...)`, giving the `ScopedPath` main's answer holds. In the job, the same `storage.path` call gets the answer and, as its value, a `ScopedPath` of that folder: a runtime reaches a granted folder as main does, never by building a path. |
 | `planner.child(operation, **params)` | The job may run this runtime operation itself, in the same runtime (or a main one marked `child_in_runtime`). It is planned too: its features, profiles, questions and writes join the plan. |
 | `planner.defer(operation, allocate=(), path_under=None, **params)` | The job may ask main to run this main-side write once it finishes. Each `defer` grants one write. `allocate` names params main fills now with a new id each; `defer` returns them, and the job leaves them out. `path_under` grants a folder instead of one path, for `storage.write_file` only: a relative folder such as `orders/2026` (`""` is the scope itself) whose names Windows takes as they are. |
 | `planner.use_runtime(name, made_for=None)` | The call must run in this runtime (a pipeline's own). |
 | `planner.resolve_source(params)` | Checks a `FileSource` and asks storage for its file now (`storage.path`), so a scope's rules refuse it before any runtime starts. See "Files: sources and targets". |
 | `planner.stage(path)` | Copies an outside file into the call's temp scope now. |
 | `planner.download_targets(params, classification=...)` | Grants one `storage.write_file` per file under a `FileTarget`'s folder. |
-| `planner.fetch_targets(params)` | Plans `fetch_all(to=)`'s `dataset.write` child. |
+| `planner.fetch_targets(params, classification=None, level_from=None)` | Plans `fetch_all(to=)`'s `dataset.write` child, with the rows' planned level and what set it. |
 
 Those verbs are all a hook can do. It can read `planner.module` (the module it plans as),
 `planner.dry_run`, `planner.explain`, `planner.run_id` and `planner.planned_at`, but the
@@ -692,6 +695,19 @@ the same runtime and returns its report as `written`, with no table. The rows go
 the level the source reports (`classification`); a source that fails on the way fails the
 call with its own error. With no row,
 every verb returns an empty table that keeps the columns.
+
+The write's level is part of what its grant matches, so the plan holds it: the source's
+`planned_classification(params, ask)` classmethod says the level its rows will be (`ask` is
+`planner.ask` while planning and main's stored answer in the job), and
+`classification_origin(params, ask)` names where it comes from, which a
+`CLASSIFICATION_BLOCKED` hint gives ("The rows are confidential because of ..."). The write
+gets the stricter of the planned level and the one the source reports; a reported level the
+plan never saw (stricter than it, or no planned level at all) is
+`CLASSIFICATION_NOT_PLANNED` before any row is sent. A source whose rows have no columns (a
+JSON `[]`) writes nothing: the call succeeds with a `NO_RECORDS` warning naming
+`source_label(params)` ("the source" unless it says), and `written` has `rows` 0. `max_rows`
+with `to` is `INVALID_PARAMS`: a lake write takes every row. The verbs of a module that runs
+in main (dataset's) check their params in main as they would while planning.
 
 ```python
 from collections.abc import Iterator

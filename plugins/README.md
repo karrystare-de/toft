@@ -62,7 +62,16 @@ part with the drivers refused, and fails on a plugin laid out another way; CI ru
 - A first-party plugin (main installs it) is named in three places: the root
   `pyproject.toml`'s `main` extra, its `[tool.uv.sources]` (`{ workspace = true }`), and
   `toft.modules.FIRST_PARTY`. `toft.modules.MODULES` imports `toft_<name>` when it is first
-  read, never when `toft.modules` is imported.
+  read, never when `toft.modules` is imported. `dataset` is the example:
+  - the `main` extra names the plugin without its extras, bounded like any dependency, which
+    for a 0.x version caps the next minor (`"toft-dataset>=0.1,<0.2"`);
+  - a driver main itself runs the plugin with goes in the `main` extra by its own name, and
+    only with an ADR that says why (deltalake: ADR 0004). Its other drivers stay in the
+    plugin's `run` extra, which a runtime gets with the plugin's feature;
+  - run `uv lock`, commit `uv.lock`, then `uv run python scripts/gen_plugin_readmes.py`;
+  - main without the plugin is `NOT_INSTALLED` (hint `uv sync --extra main`), and CI's
+    `light main` job, which installs every workspace package with no extras, imports it
+    with its drivers missing.
 
 ## The README
 
@@ -121,6 +130,19 @@ Every handler declares `runs_in`, `"main"` (the default) or `"runtime"`:
 
 `Dispatcher.register` refuses anything else with `INVALID_RUNS_IN`.
 
+A `main` operation that a job runs too sets `child_in_runtime = True` (ADR 0004: dataset's
+lake reads and writes). It runs in main with no plan, so `on_handle` checks everything
+itself; inside a job it runs as a planned child, so its `plan()` asks main every question
+the runtime half will ask (`planner.path(...)` for the folder it writes) and `on_handle`
+asks the same ones: one `on_handle` serves both. In a job `request.planned` is set (its run
+id, when it was planned and its temp scope); in main it is `None`. A main operation whose
+data comes only as the call's value sets `value_required` to the hint a call without one
+gets (`dataset.write`).
+
+A plugin may wrap its command group's facade (`ModuleSpec.facade`, a callable given the
+generic facade): `toft_dataset.facade.DatasetFacade` adds `s.dataset["alias.table"]`. The
+wrapper is light, like the rest of the facade.
+
 **A value is the plugin's own data.** A runtime operation returns its rows as the call's
 value, an Arrow table the worker writes as a file in the call's temp scope. toft scrubs every
 secret the call met from the envelope it sends back to main (the report, its keys, the
@@ -152,7 +174,12 @@ A plugin that reads data writes no cursor of its own: it subclasses `FetchHandle
 `finally`), gives its module a config that extends `FetchConfig`, and registers
 `*MySource.verbs()`: `<module>.fetch_one`, `fetch_many` and `fetch_all`, runtime operations at
 S0. Echo's `Numbered` source is the example (`plugins/echo/src/toft_echo/handlers.py`); see
-`src/toft/dispatch/README.md`, "Fetch verbs and cursors".
+`src/toft/dispatch/README.md`, "Fetch verbs and cursors". A source whose rows have a level
+gives `planned_classification` (what its plan says the level will be), so its
+`fetch_all(to=)` write is granted at that level, and `classification_origin` and
+`source_label` for the hints. dataset's `Rows` reads lake tables in main: it makes its verbs
+`runs_in = "main"` with `child_in_runtime = True`, except `fetch_many`, whose cursor a runtime
+holds.
 
 ## Tests
 

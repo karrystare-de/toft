@@ -48,6 +48,7 @@ from toft.contracts import (
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.redact import Scrubber
+from toft.core.scoped_paths import ScopedPath, relative_parts
 from toft.core.tenant import TenantContext
 from toft.dispatch.dispatcher import Dispatcher, RunStart, failed_result, unexpected_error
 from toft.dispatch.fetch import SourceCursor
@@ -494,7 +495,9 @@ class TicketRun:
             if grant.secret:  # each of its texts is redacted from every result sent back
                 for text in _texts(grant.report):
                     context.mark_secret(text)
-            return Outcome(report=to_json(grant.report))  # a copy: the job may change it
+            report = to_json(grant.report)  # a copy: the job may change it
+            path = _answered_path(report) if request.operation == PATH_OPERATION else None
+            return Outcome(report=report, value=path)
         if kind != "deferred":
             raise not_granted(caller, request.operation)
         if request.value is not None:
@@ -526,3 +529,22 @@ class TicketRun:
         except HandlerError as exc:
             return failed_result(t.operation, exc, run_id=t.run_id)
         return dispatcher.dispatch(t.operation, self._value_in, **params)
+
+
+PATH_OPERATION = "storage.path"
+
+
+def _answered_path(report: Mapping[str, Any]) -> ScopedPath:
+    """The `ScopedPath` main's `storage.path` answer stands for, so a job reaches the path as
+    main's handler does (`.value`): storage placed the scope's folder in main, and its answer
+    says where (`path`, which holds `relative` below the folder). The path checks itself at
+    every use here too."""
+    folder = Path(report["path"])
+    for _ in relative_parts(report["relative"]):
+        folder = folder.parent
+    return ScopedPath(
+        scope=report["scope"],
+        folder=folder,
+        relative=report["relative"],
+        writable=bool(report["writable"]),
+    )

@@ -12,8 +12,10 @@ built from it, each returning a value. No module writes its own cursor.
   with TRUNCATED, and the source is cancelled. With `to=` it writes every row to that lake
   table instead, through the `dataset.write` child its plan declares
   (`Planner.fetch_targets`, with `lake_write_params`): the rows go to it as a
-  `pyarrow.RecordBatchReader`, read as the write asks, never all held at once, with the
-  level the source reports. The call returns that write's report as `written`.
+  `pyarrow.RecordBatchReader`, read as the write asks, never all held at once, at the level
+  the plan gave it (`planned_classification`): a source whose rows turn out stricter is
+  CLASSIFICATION_NOT_PLANNED, and one with no records writes nothing (NO_RECORDS). The call
+  returns that write's report as `written`.
 
 A source that reads a file from outside toft stages it in `stage_source`, the plan's last
 step: after the source's own `plan()` and fetch_all's write, so a call they refuse copies
@@ -37,7 +39,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol
 
 from toft.contracts import Issue, Status
-from toft.core.classification import Classification
+from toft.core.classification import LEVELS, Classification, strictest
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
@@ -52,6 +54,11 @@ log = logging.getLogger("toft.fetch")
 
 WriteMode = Literal["append", "overwrite", "merge"]
 LAKE_WRITE = "dataset.write"  # what fetch_all(to=) plans: the dataset plugin's lake write
+# the field type of a lake table name (alias.table), which the dataset module completes
+TABLE = "lake_table"
+# `planner.ask` while planning, or a job's child dispatch answered from the ticket: a read's
+# report, the same calls on both sides
+Ask = Callable[..., Mapping[str, Any]]
 
 
 class LakeTarget(Protocol):
@@ -71,16 +78,19 @@ class LakeTarget(Protocol):
     def allow_classification(self) -> Classification | None: ...
 
 
-def lake_write_params(params: LakeTarget, classification: Classification | None) -> dict[str, Any]:
-    """The params of fetch_all's `dataset.write` child, with the rows' level: what
-    `Planner.fetch_targets` plans and the job runs, the same on both sides, so the child that
-    runs is the one granted."""
+def lake_write_params(
+    params: LakeTarget, classification: Classification | None, level_from: str | None = None
+) -> dict[str, Any]:
+    """The params of fetch_all's `dataset.write` child, with the rows' level and what set it:
+    what `Planner.fetch_targets` plans and the job runs, the same on both sides, so the child
+    that runs is the one granted."""
     return {
         "table": params.to,
         "mode": params.mode,
         "keys": params.keys,
         "allow_classification": params.allow_classification,
         "classification": classification,
+        "level_from": level_from,
     }
 
 
@@ -294,6 +304,26 @@ class FetchHandler(Handler):
         return None
 
     @classmethod
+    def planned_classification(cls, params: Params, ask: Ask) -> Classification | None:
+        """Optional: the level `source_classification` will give, known while planning, from
+        main's answers (`ask`: `planner.ask` in the plan, the ticket's answers in the job, so
+        both agree). fetch_all(to=) plans its write at this level, and refuses rows that turn
+        out stricter (CLASSIFICATION_NOT_PLANNED). Ask only what `plan()` asks. None: the plan
+        knows none (then any level the source reports is refused for `to=`)."""
+        return None
+
+    @classmethod
+    def classification_origin(cls, params: Params, ask: Ask) -> str | None:
+        """Optional: what sets the rows' level, in a few words (`lake sales, where they are
+        read from`), asked as `planned_classification` is; a write's CLASSIFICATION_BLOCKED
+        hint starts with it."""
+        return None
+
+    def source_label(self, params: Params) -> str:
+        """What a message calls the source (`the source`; a file source names its file)."""
+        return "the source"
+
+    @classmethod
     def stage_source(cls, params: Params, planner: Planner) -> None:
         """Optional: copy what the source reads from outside toft into the call's temp scope
         (`planner.stage(params.outside)`). The verbs plan it last, after the source's own
@@ -318,8 +348,14 @@ class _Verb(FetchHandler):
         return []
 
     @classmethod
-    def plan(cls, params: Any, planner: Planner) -> None:
+    def check_params(cls, params: Any) -> None:
+        """The verb's own refusals of its params, which need no answer: asked while planning
+        and again where the call runs (main runs a main source's verbs unplanned)."""
         _no_target_level(params, cls.module)
+
+    @classmethod
+    def plan(cls, params: Any, planner: Planner) -> None:
+        cls.check_params(params)
         super().plan(params, planner)  # the source's own plan
         cls._plan_write(params, planner)
         cls.stage_source(params, planner)
@@ -346,6 +382,7 @@ class _Verb(FetchHandler):
     def _reading(self, params: Params, read: Callable[[Params, BatchReader], Outcome]) -> Outcome:
         """Open the source and `read` it. A source error fails the call with the source
         closed (`_failed`); a bug or Ctrl-C closes it on the way out (`_abort`)."""
+        self.check_params(params)
         reader = self._open(params)
         try:
             return read(params, reader)
@@ -464,9 +501,9 @@ class FetchMany(_Verb):
         return [("size", int | None, size), _allow_classification_field()]
 
     @classmethod
-    def plan(cls, params: Any, planner: Planner) -> None:
+    def check_params(cls, params: Any) -> None:
         _at_least_one("size", params.size)
-        super().plan(params, planner)
+        super().check_params(params)
 
     def on_handle(self, request: Request) -> Outcome:
         size = request.params.size or self._config().fetch_size
@@ -493,14 +530,15 @@ class FetchAll(_Verb):
         to = "Write every row to this lake table (alias.table) instead of returning them."
         return [
             ("max_rows", int | None, meta(None, cap)),
-            ("to", str | None, meta(None, to)),
+            # completes as the lake tables, @last too, once the dataset module lists them
+            ("to", str | None, field(default=None, metadata={"help": to, "complete": TABLE})),
             ("mode", WriteMode, meta("append", "How `to` is written (merge: by `keys`).")),
             ("keys", tuple[str, ...], meta((), "The key columns of a merge into `to`.")),
             _allow_classification_field(),
         ]
 
     @classmethod
-    def plan(cls, params: Any, planner: Planner) -> None:
+    def check_params(cls, params: Any) -> None:
         _at_least_one("max_rows", params.max_rows)
         if params.to is None and (params.mode != "append" or params.keys):
             raise HandlerError(
@@ -517,11 +555,16 @@ class FetchAll(_Verb):
                 "Leave out max_rows to write every row to the lake table, or read the first "
                 f"rows with {cls.module}.fetch_many.",
             )
-        super().plan(params, planner)
+        super().check_params(params)
 
     @classmethod
     def _plan_write(cls, params: Any, planner: Planner) -> None:
-        planner.fetch_targets(params)
+        """`to=`'s write, at the level the source will give and with what sets it."""
+        if params.to is None:
+            return
+        planned = cls.planned_classification(params, planner.ask)
+        origin = cls.classification_origin(params, planner.ask)
+        planner.fetch_targets(params, classification=planned, level_from=origin)
 
     def on_handle(self, request: Request) -> Outcome:
         if request.params.to is not None:
@@ -533,19 +576,28 @@ class FetchAll(_Verb):
         """Every row to the lake table `to`, through the `dataset.write` child the plan
         declared, with the same params (`lake_write_params`), so it is the one granted. The
         rows go as a `pyarrow.RecordBatchReader`: the first batch is read now, for the schema
-        and the level the source reports, the rest as the write reads them. A source that
-        fails on the way fails the call with its own error, not the write's."""
+        and the level the source reports, the rest as the write reads them. A level stricter
+        than the planned one is CLASSIFICATION_NOT_PLANNED, and a first batch with no
+        columns writes nothing (NO_RECORDS), both before the write is dispatched. A source
+        that fails on the way fails the call with its own error, not the write's."""
         import pyarrow as pa
 
+        planned = self.planned_classification(params, self._ask)
+        origin = self.classification_origin(params, self._ask)
         batches = reader.batches()
         first = next(batches, None)
         level = self.source_classification(params)
+        if level is not None and (planned is None or LEVELS.index(level) > LEVELS.index(planned)):
+            raise _not_planned(level, planned, self.name)
+        if not reader.schema.names:  # no table can take rows with no columns
+            return self._no_records(params, reader, planned)
         sent = _Sent()
         rows = pa.RecordBatchReader.from_batches(
             reader.schema, sent.counted(itertools.chain(() if first is None else (first,), batches))
         )
+        write = lake_write_params(params, planned, origin)
         try:
-            done = self.context.dispatch(LAKE_WRITE, rows, **lake_write_params(params, level))
+            done = self.context.dispatch(LAKE_WRITE, rows, **write)
         except HandlerError:
             if sent.failed is not None:
                 raise sent.failed from None
@@ -554,7 +606,41 @@ class FetchAll(_Verb):
         return Outcome(
             report={**self.source_report(), "written": dict(done.report)},
             warnings=(*((problem,) if problem else ()), *self.source_warnings()),
-            metrics={"rows": sent.rows},
+            metrics={**done.metrics, "rows": sent.rows},  # the write's, its batches too
+            classification=strictest(planned, level) if planned or level else None,
+        )
+
+    def _ask(self, operation: str, /, **params: Any) -> Mapping[str, Any]:
+        """A read's report, as the plan asked it (in a job, answered from the ticket)."""
+        return self.context.dispatch(operation, **params).report
+
+    def _no_records(
+        self, params: Any, reader: BatchReader, level: Classification | None
+    ) -> Outcome:
+        """NO_RECORDS: the source's first batch has no columns, so nothing is written and the
+        table stays as it was. `written` has a write's keys: no version was made."""
+        problem = reader.close()
+        said = f"{self.source_label(params)} holds no records: nothing was written to {params.to}"
+        if params.mode == "overwrite":  # true whether the table exists or not
+            said += "; an overwrite with no records leaves any earlier rows in place"
+        empty = Issue(
+            "NO_RECORDS",
+            said,
+            "Nothing to do if the export was empty today; otherwise check the file and its "
+            "records option.",
+        )
+        written = {
+            "table": params.to,
+            "version": None,
+            "rows": 0,
+            "mode": params.mode,
+            "created": False,
+            "dry_run": False,
+        }
+        return Outcome(
+            report={**self.source_report(), "written": written},
+            warnings=(empty, *((problem,) if problem else ()), *self.source_warnings()),
+            metrics={"rows": 0},
             classification=level,
         )
 
@@ -572,6 +658,22 @@ class FetchAll(_Verb):
             "table with to=<alias.table>, or pass a larger max_rows.",
         )
         return self._outcome(params, table, [truncated, *warnings], Status.PARTIAL)
+
+
+def _not_planned(
+    level: Classification, planned: Classification | None, operation: str
+) -> HandlerError:
+    """CLASSIFICATION_NOT_PLANNED: the source's rows are stricter than the level the plan
+    gave the write (or the plan gave none), so the write is never dispatched."""
+    saw = f"planned {planned}" if planned is not None else "planned no level"
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "CLASSIFICATION_NOT_PLANNED",
+        f"the rows of {operation} are {level}, and its write was {saw}: nothing was written",
+        "The source's level changed after the call was planned (its scope or lake was marked "
+        "meanwhile): run the call again. If it repeats, report it to the plugin's author: its "
+        "planned_classification must give the level its rows have.",
+    )
 
 
 def _verb_params() -> list[str]:

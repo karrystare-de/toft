@@ -79,6 +79,9 @@ class ModuleSpec:
     # shortcut word (one of SHORTCUT_WORDS) -> what it stands for: the module that keeps what
     # it names fills it (artifacts `@last`, runs `@last-run`); one module fills each word
     shortcuts: Mapping[str, Shortcut] = MappingProxyType({})
+    # wraps the module's own command group facade (`s.<module>`): the session calls it once,
+    # with the generic facade, and gives what it returns (dataset's adds `s.dataset["a.t"]`)
+    facade: Callable[[Any], Any] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "scope", self.scope or self.name)

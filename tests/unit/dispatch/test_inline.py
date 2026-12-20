@@ -325,6 +325,36 @@ class AskOther(Handler):
         return Outcome()
 
 
+class Scratch(Handler):
+    """Plan a write path into its own scope, then write a file through the path its answer
+    holds."""
+
+    name = "scratch.write"
+    module = "scratch"
+    safety_tier = "S1"
+    runs_in = "runtime"
+
+    @classmethod
+    def plan(cls, params, planner):
+        made = planner.path("scratch", "deep/x", write=True)
+        assert (made.scope, made.relative, made.writable) == ("scratch", "deep/x", True)
+
+    def on_handle(self, request: Request) -> Outcome:
+        res = self.context.dispatch("storage.path", scope="scratch", relative="deep/x", write=True)
+        path = res.value
+        path.mkdir(parents=True)
+        (path / "a.txt").write_text("from the runtime", encoding="utf-8")
+        return Outcome(
+            report={
+                "scope": path.scope,
+                "relative": path.relative,
+                "writable": path.writable,
+                "report_path": res.report["path"],
+                "os_path": str(path.os_path_to_read()),
+            }
+        )
+
+
 class Borrow(Handler):
     """Ask for a read its own plan never declared (its caller's plan did, as the caller)."""
 
@@ -493,6 +523,7 @@ SINK = ModuleSpec(
     + (Leak, Sneaky, Relay, Forge, Blurt, Spill, Slip),
 )
 BOSS = ModuleSpec("boss", ModuleConfig, (Lend,))
+SCRATCH = ModuleSpec("scratch", ModuleConfig, (Scratch,), owns_scope=True)
 ALL = (toft_echo.MODULE, LABDB, SINK, BOSS)
 
 
@@ -647,6 +678,18 @@ def test_a_planned_read_returns_mains_stored_report_exactly(s):
     assert dict(asked.report) == dict(direct.report)
     # main recorded the question once, while planning; the answer inside is no run
     assert len(runs("storage.path")) == 2  # the planning ask, then the direct call
+
+
+def test_a_planned_path_comes_back_as_a_scoped_path_the_runtime_writes_through():
+    """A runtime's storage.path answer is a ScopedPath (as in main), the folder main's answer
+    names: the runtime reaches the granted scope through it, never by building a path."""
+    with inline_session(modules=(SCRATCH,)) as s:
+        got = s.dispatch("scratch.write").raise_for_error().report
+        assert (got["scope"], got["relative"], got["writable"]) == ("scratch", "deep/x", True)
+        assert got["os_path"] == got["report_path"]
+        made = s.dispatch("storage.path", scope="scratch").raise_for_error().report["path"]
+        written = Path(made) / "deep" / "x" / "a.txt"
+        assert written.read_text(encoding="utf-8") == "from the runtime"
 
 
 def test_a_deferred_write_returns_at_once_and_main_applies_it_after_the_call(s):

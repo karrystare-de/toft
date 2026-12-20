@@ -111,6 +111,7 @@ from toft.dispatch.handler import (
     RunsIn,
     SafetyTier,
     Tenant,
+    value_required_error,
 )
 from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
 from toft.dispatch.planner import Planner
@@ -570,6 +571,8 @@ class Dispatcher:
             )
             if not ticket_call and caller is not None:
                 rules.allow(cls, caller, operation, params)
+            if caller is None and not ticket_call and value is None and cls.value_required:
+                raise value_required_error(operation, cls.value_required)
         except HandlerError as exc:
             return _failed(run_id, operation, exc)
         except Exception as exc:  # a params class's own bug: its message may hold a value
@@ -1285,6 +1288,7 @@ def _operation_info(handler: type[Handler]) -> OperationInfo:
         dry_run=any(f.name == "dry_run" for f in dataclasses.fields(handler.params_cls)),
         tables={name: dict(columns) for name, columns in handler.tables.items()},
         returns=handler.returns,
+        value_required=handler.value_required,
     )
 
 

@@ -426,6 +426,7 @@ class LakeWriteParams(Params):
     keys: tuple[str, ...] = ()
     allow_classification: Classification | None = None
     classification: Classification | None = field(default=None, metadata={"internal": True})
+    level_from: str | None = field(default=None, metadata={"internal": True})
 
 
 class LakeWrite(Handler):
@@ -462,6 +463,7 @@ def test_fetch_targets_plans_a_dataset_write_child_with_the_rows_level(d):
         "keys": ["id"],
         "allow_classification": "restricted",
         "classification": "confidential",
+        "level_from": None,
     }
 
 

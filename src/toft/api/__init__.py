@@ -79,7 +79,7 @@ def facade_result(
     returns = info.returns if info is not None else Returns.REPORT
     if returns is Returns.CURSOR:
         return Cursor(steps, result)
-    if returns is Returns.VALUE:
+    if returns is Returns.VALUE and result.value is not None:  # fetch_all(to=): the report
         return result.value
     return wrap(result, info.tables if info is not None else None)
 
@@ -112,31 +112,36 @@ def command_groups(
 
 def facade_method(info: OperationInfo, run: Run) -> Callable[..., Any]:
     """The method that runs `info`'s operation: `run(operation, **params)`. Its signature is
-    the params' public fields, keyword-only, with their types and defaults; its docstring is
-    the operation's help and each field's."""
+    the params' public fields, keyword-only, with their types and defaults, then `value` for
+    an operation that needs one (`value_required`); its docstring is the operation's help and
+    each field's."""
     fields = describe(info.params_cls)
     operation = info.name
 
     def method(**params: Any) -> Any:
         return run(operation, **params)
 
-    method.__name__ = method.__qualname__ = method_name(operation)
-    method.__signature__ = inspect.Signature(  # type: ignore[attr-defined]
-        [
-            inspect.Parameter(
-                f.name,
-                inspect.Parameter.KEYWORD_ONLY,
-                default=inspect.Parameter.empty if f.required else f.default,
-                annotation=f.type,
-            )
-            for f in fields
-        ],
-        return_annotation=_returns(info),
-    )
+    keyword = inspect.Parameter.KEYWORD_ONLY
+    signature = [
+        inspect.Parameter(
+            f.name,
+            keyword,
+            default=inspect.Parameter.empty if f.required else f.default,
+            annotation=f.type,
+        )
+        for f in fields
+    ]
     lines = [
         f"    {f.name}: {f.help or '-'}" + ("" if f.required else f" (default: {f.default!r})")
         for f in fields
     ]
+    if info.value_required:
+        signature.append(inspect.Parameter("value", keyword, annotation=Any))
+        lines.append("    value: The data it takes (a pyarrow.Table for a write).")
+    method.__name__ = method.__qualname__ = method_name(operation)
+    method.__signature__ = inspect.Signature(  # type: ignore[attr-defined]
+        signature, return_annotation=_returns(info)
+    )
     head = info.help or operation
     method.__doc__ = head + ("\n\nParameters:\n" + "\n".join(lines) if lines else "")
     return method

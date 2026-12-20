@@ -1,0 +1,32 @@
+[project]
+name = "toft-dataset"
+version = "0.1.0"
+description = "Lake tables: Delta tables in lake scopes, written and read through toft."
+requires-python = ">=3.12,<3.13"
+dependencies = ["toft"]
+
+[project.optional-dependencies]
+run = [
+    "pyarrow>=17,<27",  # the rows themselves (main's own bounds)
+    "deltalake>=1.7,<2",  # the Delta tables
+    "duckdb>=2.0,<3",  # SQL over the lakes
+]
+
+[tool.uv.sources]
+toft = { workspace = true }
+
+[tool.toft]
+title = "Dataset"
+summary = "Lake tables: write, read, list, show, drop and restore Delta tables in lake scopes."
+module = "dataset"
+tags = ["lake", "delta", "tables"]
+
+[tool.toft.features]
+run = "installs pyarrow, deltalake and duckdb: read and write lake tables"
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/toft_dataset"]

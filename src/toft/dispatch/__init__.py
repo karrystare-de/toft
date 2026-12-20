@@ -57,6 +57,7 @@ from toft.dispatch.handler import (
     RunsIn,
     SafetyTier,
     Tenant,
+    value_required_error,
 )
 from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec, NameSource, Shortcut
 from toft.dispatch.planner import Plan, Planner, call_of, ticket_params
@@ -129,4 +130,5 @@ __all__ = [
     "safe_name",
     "tenant_archived",
     "ticket_params",
+    "value_required_error",
 ]

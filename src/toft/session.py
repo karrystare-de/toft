@@ -60,6 +60,7 @@ import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Protocol
 
 import toft
@@ -208,11 +209,14 @@ class SessionGroups:
 
     reached: Mapping[str, Mapping[str, OperationInfo]]
     cli_only: frozenset[str] = frozenset()
+    # group -> what wraps its facade (`ModuleSpec.facade`), for the modules that have one
+    wrappers: Mapping[str, Callable[[Any], Any]] = MappingProxyType({})
 
     @classmethod
-    def of(cls, ops: Sequence[OperationInfo]) -> SessionGroups:
-        """The groups of `ops`, or FACADE_NAME_CLASH for one named like toft's own
-        (`toft.RESERVED`) or a session's own, which `toft.<group>` or `s.<group>` would hide."""
+    def of(cls, ops: Sequence[OperationInfo], specs: Iterable[ModuleSpec] = ()) -> SessionGroups:
+        """The groups of `ops`, each wrapped by its module's facade hook among `specs`, or
+        FACADE_NAME_CLASH for one named like toft's own (`toft.RESERVED`) or a session's own,
+        which `toft.<group>` or `s.<group>` would hide."""
         reached = command_groups(ops, needs_tenant=True)
         own = toft.RESERVED | SESSION_NAMES
         taken = sorted(set(reached) & own)
@@ -224,7 +228,8 @@ class SessionGroups:
                 f"Rename the `{taken[0]}.*` operations: these names are toft's own: "
                 f"{', '.join(sorted(own))}.",
             )
-        return cls(reached, frozenset(command_groups(ops, needs_tenant=False)))
+        wrappers = {s.name: s.facade for s in specs if s.facade is not None and s.name in reached}
+        return cls(reached, frozenset(command_groups(ops, needs_tenant=False)), wrappers)
 
     def tables(self, operation: str) -> Mapping[str, Mapping[str, type]]:
         """The tables `operation`'s report holds (`Handler.tables`); none for one not here."""
@@ -327,7 +332,7 @@ class _Facades:
 
     def __init__(self, groups: SessionGroups) -> None:
         self._groups = groups
-        self._facades: dict[str, Facade] = {}
+        self._facades: dict[str, Any] = {}  # a Facade, or what its module wraps it in
 
     @property
     def groups(self) -> frozenset[str]:
@@ -379,7 +384,9 @@ class _Facades:
         if name in groups.reached:
             facades = self.__dict__["_facades"]
             if name not in facades:
-                facades[name] = Facade(name, groups.reached[name].values(), self._run_method)
+                made = Facade(name, groups.reached[name].values(), self._run_method)
+                wrap = groups.wrappers.get(name)
+                facades[name] = made if wrap is None else wrap(made)
             return facades[name]
         raise AttributeError(groups.absent(name, f"{type(self).__name__} has no {name!r}."))
 
@@ -504,7 +511,7 @@ class Session(_Facades):
         ops = operations(self._specs)
         self._ops = {o.name: o for o in ops}
         self._shortcuts = shortcuts_of(self._specs)
-        super().__init__(SessionGroups.of(ops))
+        super().__init__(SessionGroups.of(ops, self._specs))
         self._notebook = notebook_path()
         self._belongs_to = notebook_tenant(self._home, self._notebook)  # its folder's tenant
         self._lock = threading.RLock()

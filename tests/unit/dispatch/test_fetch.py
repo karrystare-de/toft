@@ -32,9 +32,15 @@ from toft.dispatch import (
 )
 from toft.dispatch._inline import InlineExecutor
 from toft.dispatch._ticketrun import TicketRun
-from toft.dispatch.fetch import FetchAll
 from toft.session import Session
 from toft.testing import EXECUTOR_MODULE, inline_session, without_runtimes
+
+
+@pytest.fixture(autouse=True)
+def no_dataset_plugin(monkeypatch) -> None:
+    """Main's modules without the dataset plugin: these tests stand a stand-in in for its
+    lake write (LAKE), or have none."""
+    monkeypatch.setattr(modules, "MODULES", modules.MANAGING, raising=False)
 
 
 @pytest.fixture
@@ -217,6 +223,7 @@ class LakeWriteParams(Params):
     classification: Classification | None = dataclasses.field(
         default=None, metadata={"internal": True}
     )
+    level_from: str | None = dataclasses.field(default=None, metadata={"internal": True})
 
 
 class LakeWrite(Handler):
@@ -256,10 +263,14 @@ class CountedParams(Params):
     level: Classification | None = dataclasses.field(
         default=None, metadata={"help": "The level the source reports."}
     )
+    planned: Classification | None = dataclasses.field(
+        default=None, metadata={"help": "The level its plan says the rows will be."}
+    )
 
 
 class Counted(FetchHandler):
-    """Batches of one row each, counted in MADE as they are made; its rows' level is `level`."""
+    """Batches of one row each, counted in MADE as they are made; its rows' level is `level`,
+    and its plan says `planned`."""
 
     module = "count"
     source_cls = CountedParams
@@ -272,6 +283,10 @@ class Counted(FetchHandler):
 
     def source_classification(self, params: CountedParams) -> Classification | None:
         return params.level
+
+    @classmethod
+    def planned_classification(cls, params: CountedParams, ask) -> Classification | None:
+        return params.planned
 
 
 COUNT = ModuleSpec("count", FetchConfig, Counted.verbs())
@@ -320,26 +335,31 @@ def test_fetch_all_to_streams_the_rows_to_the_write_never_holding_them_all(lake)
     assert res.metrics == {"rows": 4}
 
 
-def test_the_rows_level_reaches_the_write_as_the_plan_planned_it(lake, monkeypatch):
+def test_the_rows_level_reaches_the_write_as_the_plan_planned_it(lake):
     """The write gets the level the source reports, and so does the call. A grant matches
-    every param, so the plan must hold the level too: ticket 31's planned_classification
-    plans it; here the plan is given it as that hook will."""
-
-    def plans_the_level(cls, params, planner) -> None:
-        planner.fetch_targets(params, classification=Classification.CONFIDENTIAL)
-
-    monkeypatch.setattr(FetchAll, "_plan_write", classmethod(plans_the_level))
-    res = lake.dispatch("count.fetch_all", level="confidential", to="sales.orders")
+    every param, so the plan holds the level too: the source's planned_classification."""
+    res = lake.dispatch(
+        "count.fetch_all", level="confidential", planned="confidential", to="sales.orders"
+    )
     assert res.ok, res.errors
     assert WRITES[0]["classification"] == Classification.CONFIDENTIAL
     assert res.classification == "confidential"
+    # a planned level stricter than the source's: the write gets the planned one, as granted
+    WRITES.clear()
+    res = lake.dispatch("count.fetch_all", level="internal", planned="restricted", to="t.o")
+    assert res.ok, res.errors
+    assert WRITES[0]["classification"] == Classification.RESTRICTED
 
 
-def test_a_level_the_plan_never_saw_writes_nothing(lake):
-    """The source reports a level nothing planned: the write is not the one granted, so it
-    never runs (ticket 31 names this CLASSIFICATION_NOT_PLANNED, before the write)."""
-    res = lake.dispatch("count.fetch_all", level="confidential", to="sales.orders")
-    assert res.status is Status.FAILED and res.errors[0].code == "NOT_GRANTED"
+@pytest.mark.parametrize("planned", [None, "internal"])
+def test_a_level_the_plan_never_saw_writes_nothing(lake, planned):
+    """The source reports a level stricter than its plan said (or its plan said none): the
+    write would not be the one granted, so it never runs: CLASSIFICATION_NOT_PLANNED."""
+    res = lake.dispatch("count.fetch_all", level="confidential", planned=planned, to="sales.orders")
+    assert res.status is Status.FAILED
+    (e,) = res.errors
+    assert (e.code, e.category) == ("CLASSIFICATION_NOT_PLANNED", ErrorCategory.PERMISSION)
+    assert "confidential" in e.message and e.hint
     assert WRITES == []
 
 

@@ -1,0 +1,446 @@
+"""Lake tables through deltalake: the only place the dataset plugin imports it.
+
+deltalake's own messages can hold row values (a value that does not cast to its column, a
+producer's exception text), so every error raised here names the exception's type only. A
+table's folder is a `ScopedPath` storage gave; deltalake gets its read form, or its write
+form where the write may change it.
+"""
+
+from __future__ import annotations
+
+import contextlib
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any, TypeVar
+
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
+from toft.core.scoped_paths import ScopedPath
+from toft_dataset.refs import DELTA_LOG, Located, table_not_found
+from toft_dataset.types.delta.columns import Fit, fits
+
+if TYPE_CHECKING:
+    import pyarrow as pa
+
+T = TypeVar("T")
+RUN_ID_KEY = "toft.run_id"  # the commit's custom metadata: which toft run wrote it
+
+
+@dataclass(frozen=True)
+class Written:
+    version: int
+    rows: int
+    batches: int
+    # each column whose timestamps lost their part below the microsecond: how many did
+    truncated: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Checked:
+    """A write's schema check passed: the version it would make, and the types its rows are
+    written as (`Fit`)."""
+
+    version: int
+    fit: Fit
+
+
+def deltalake() -> Any:
+    try:
+        import deltalake
+    except ModuleNotFoundError as exc:
+        if exc.name != "deltalake":  # deltalake is there; something it imports is not
+            raise
+        raise HandlerError(
+            ErrorCategory.UNSUPPORTED,
+            "NOT_INSTALLED",
+            "deltalake is not installed, so lake tables cannot be read or written",
+            "Main gets it with the `main` extra: uv sync --extra main (in a checkout: "
+            "uv sync --all-packages --all-extras); a runtime with the `dataset` feature "
+            "(toft runtimes install RUNTIME dataset).",
+        ) from None
+    return deltalake
+
+
+def _read_form(path: ScopedPath) -> str:
+    return str(path.os_path_to_read())
+
+
+def _write_form(path: ScopedPath) -> str:
+    return str(path.os_path_to_write())
+
+
+def exists(found: Located) -> bool:
+    return (found.path / DELTA_LOG).is_dir()
+
+
+def open_table(found: Located) -> Any:
+    """The table at its version (`@N`) or the latest. The latest is opened first, also for
+    `@N`: a damaged log is TABLE_UNREADABLE whatever version is asked for, and an N above
+    the newest is refused before deltalake looks for it (it can search for a huge N for
+    minutes)."""
+    dl = deltalake()
+    ref = found.ref
+    try:
+        table = dl.DeltaTable(_read_form(found.path))
+    except dl.exceptions.TableNotFoundError:
+        raise table_not_found(ref, found.lake_root) from None
+    except dl.exceptions.DeltaError as exc:
+        raise HandlerError(
+            ErrorCategory.EXTERNAL,
+            "TABLE_UNREADABLE",
+            f"the Delta log of {ref.name} could not be read ({type(exc).__name__})",
+            "If the lake's folder was changed outside toft, put the table back from a "
+            "backup; otherwise report it with the run id.",
+        ) from None
+    newest = table.version()
+    if ref.version is None or ref.version == newest:
+        return table
+    history = f"See its versions with: toft dataset history {ref.name}"
+    if ref.version > newest:
+        raise HandlerError(
+            ErrorCategory.NOT_FOUND,
+            "TABLE_VERSION_NOT_FOUND",
+            f"{ref.name} has no version {ref.version}: its newest is {newest}",
+            f"Read {ref.name}@{newest} or an older one, or leave out @ for the newest. {history}",
+        )
+    try:
+        table.load_as_version(ref.version)
+    except dl.exceptions.DeltaError:  # TableNotFoundError too: deltalake's word for it
+        raise HandlerError(
+            ErrorCategory.NOT_FOUND,
+            "TABLE_VERSION_NOT_FOUND",
+            f"version {ref.version} of {ref.name} cannot be read: its log entry is gone",
+            f"A cleaned-up log keeps only the newer versions. {history}",
+        ) from None
+    return table
+
+
+def arrow_value(value: Any) -> pa.Table | pa.RecordBatchReader:
+    """The rows a write was given: a Table, a RecordBatch (as a table) or a reader."""
+    import pyarrow as pa
+
+    if isinstance(value, pa.RecordBatch):
+        return pa.Table.from_batches([value])
+    if isinstance(value, pa.Table | pa.RecordBatchReader):
+        return value
+    raise HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "VALUE_NOT_ARROW",
+        f"dataset.write needs the rows as its value, not a {type(value).__name__}",
+        "Pass the rows as value=: a pyarrow.Table (or RecordBatch), e.g. "
+        "s.dataset.write('sales.orders', value=table); from a list of rows, "
+        "pyarrow.Table.from_pylist(rows). Read a pyarrow.RecordBatchReader into a table "
+        "first: value=reader.read_all().",
+    )
+
+
+def read_batches(found: Located, size: int) -> tuple[int, Iterator[pa.RecordBatch]]:
+    """The version read (the latest, or `@N`) and its rows in batches of up to `size`,
+    one empty batch when it has none. The table is opened now, the files as they are read."""
+    table = open_table(found)
+    return table.version(), _batches(table.to_pyarrow_dataset(), size)
+
+
+def _batches(dataset: Any, size: int) -> Iterator[pa.RecordBatch]:
+    import pyarrow as pa
+
+    empty = True
+    for batch in dataset.to_batches(batch_size=size):
+        empty = False
+        yield batch
+    if empty:  # the verbs keep the columns from it
+        yield pa.RecordBatch.from_pylist([], schema=dataset.schema)
+
+
+def describe(found: Located) -> dict[str, Any]:
+    """Version, rows, files, bytes and columns, from the Delta log (no data file is read).
+    The add actions also hold each file's min and max values: never report those."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    table = open_table(found)
+    files = pa.table(table.get_add_actions(flatten=True))
+    schema = _schema(table)
+    return {
+        "version": table.version(),
+        "rows": int(pc.sum(files.column("num_records")).as_py() or 0),
+        "files": files.num_rows,
+        "bytes": int(pc.sum(files.column("size_bytes")).as_py() or 0),
+        "columns": [{"name": f.name, "type": str(f.type)} for f in schema],
+    }
+
+
+def history(found: Located, limit: int) -> list[dict[str, Any]]:
+    """The newest `limit` versions: when, what, rows added and the toft run. Never the
+    operation's parameters: a delete's or a merge's predicate can hold values."""
+    commits = []
+    for commit in open_table(found).history(limit):
+        added = (commit.get("operationMetrics") or {}).get("num_added_rows")
+        run_id = commit.get(RUN_ID_KEY)
+        commits.append(
+            {
+                "version": int(commit["version"]),
+                "at": datetime.fromtimestamp(commit["timestamp"] / 1000, UTC).isoformat(),
+                "operation": str(commit.get("operation")),
+                "rows": None if added is None else int(added),
+                "run_id": None if run_id is None else str(run_id),
+            }
+        )
+    return sorted(commits, key=lambda c: c["version"], reverse=True)
+
+
+def dry_run(
+    found: Located,
+    data: pa.Table | pa.RecordBatchReader,
+    *,
+    mode: str,
+    batch_rows: int,
+    scratch: ScopedPath,
+) -> Written:
+    """What a write would make (version, rows, batches), writing nothing to the table. The
+    schema is checked as a write checks it (`check_schema`), and every batch is cast as a
+    write casts it, so a dry run fails exactly when the write would."""
+    checked = check_schema(found, data.schema, mode, scratch)
+    return Written(checked.version, *count(data, batch_rows, checked.fit))
+
+
+def count(
+    data: pa.Table | pa.RecordBatchReader, batch_rows: int, fit: Fit
+) -> tuple[int, int, dict[str, int]]:
+    """The rows and the batches a write would pass to deltalake, and the timestamps it would
+    cut, read through once and cast to the types they are written as (`Fit`), so a value
+    the write would refuse is refused here too."""
+    pieces = _Pieces(data, batch_rows, fit)
+    try:
+        for _ in pieces:
+            pass
+    except Exception:
+        if pieces.failed is None:  # not the producer: a bug, reported by its type
+            raise
+        raise _stream_failed(pieces.failed) from None
+    return pieces.rows, pieces.batches, dict(fit.truncated)
+
+
+def check_schema(found: Located, schema: pa.Schema, mode: str, scratch: ScopedPath) -> Checked:
+    """SCHEMA_MISMATCH unless rows of `schema` can be written with `mode`; the version the
+    write would make, and the types it writes them as. An append's columns must fit the
+    table's (`check_append`); then the rows' types are tried on an empty copy of the table in
+    `scratch` (a writable folder of the call's own), where deltalake refuses missing and
+    extra columns."""
+    if not exists(found):
+        return Checked(0, Fit(found.ref.name, schema, None))
+    dl = deltalake()
+    table = open_table(found)
+    if mode != "append":
+        return Checked(table.version() + 1, Fit(found.ref.name, schema, None))
+    current = _schema(table)
+    fit = Fit(found.ref.name, schema, current)  # TYPE_NOT_IN_DELTA before SCHEMA_MISMATCH
+    check_append(found, current, schema)
+    # nothing to remove afterwards: the call's scratch folder goes with the call
+    probe = _write_form(scratch / f"probe-{new_id()}")
+    try:
+        dl.write_deltalake(probe, current.empty_table())
+        dl.write_deltalake(probe, fit.schema.empty_table(), mode="append")
+    except dl.exceptions.SchemaMismatchError:
+        raise schema_mismatch(found, current, schema) from None
+    return Checked(table.version() + 1, fit)
+
+
+def check_append(found: Located, current: pa.Schema, given: pa.Schema) -> None:
+    """SCHEMA_MISMATCH when a column of `given` does not `fit` the table's column of that
+    name: deltalake would cast it to the table's type, also when that changes its values."""
+    if any(not fits(field.type, type_) for field, type_ in _shared(current, given)):
+        raise schema_mismatch(found, current, given)
+
+
+def _shared(current: pa.Schema, given: pa.Schema) -> list[tuple[pa.Field, pa.DataType]]:
+    """Each column of `given` that the table has too, with the table's type. By position:
+    `given` may hold a name twice (the table's names are unique)."""
+    names = set(current.names)
+    return [(field, current.field(field.name).type) for field in given if field.name in names]
+
+
+def write(
+    found: Located,
+    data: pa.Table | pa.RecordBatchReader,
+    *,
+    mode: str,
+    run_id: str,
+    batch_rows: int,
+) -> Written:
+    """Append to or overwrite the table (made if missing); overwrite replaces its columns
+    too. The commit carries `run_id`. Batches go to deltalake at most `batch_rows` at a time.
+
+    The version reported is the one this write committed, also when another writer commits
+    to the table at the same time: deltalake moves the DeltaTable it writes through to its
+    own commit. A table's first write has no DeltaTable to pass, so it reads the version
+    again, and a writer racing that first write can make it a later one. deltalake makes the
+    table's folder before it reads a row, so a first write that fails removes it again
+    (`_remove_made`)."""
+    import pyarrow as pa
+
+    dl = deltalake()
+    made = not found.path.exists()
+    pieces = _Pieces(data, batch_rows, None)
+    extra = {"schema_mode": "overwrite"} if mode == "overwrite" else {}
+    table = None
+    try:
+        table = _existing(found)  # in the try: a damaged log is TABLE_NOT_WRITTEN, as before
+        current = None if table is None or mode != "append" else _schema(table)
+        pieces.fit = Fit(found.ref.name, data.schema, current)  # TYPE_NOT_IN_DELTA first
+        if current is not None:  # deltalake casts what does not fit
+            check_append(found, current, data.schema)
+        reader = pa.RecordBatchReader.from_batches(pieces.fit.schema, iter(pieces))
+        dl.write_deltalake(
+            _write_form(found.path) if table is None else table,
+            reader,
+            mode=mode,
+            commit_properties=dl.CommitProperties(custom_metadata={RUN_ID_KEY: run_id}),
+            **extra,
+        )
+    except HandlerError:
+        _remove_made(found, made)
+        raise
+    except Exception as exc:  # deltalake's text can hold values: report the type only
+        _remove_made(found, made)
+        if pieces.failed is not None:
+            raise _stream_failed(pieces.failed) from None
+        if not _from_the_writer(exc):
+            raise  # a bug, not the table: the Dispatcher names its type (UNEXPECTED_ERROR)
+        if isinstance(exc, dl.exceptions.SchemaMismatchError):
+            current = _schema(dl.DeltaTable(_read_form(found.path)))
+            raise schema_mismatch(found, current, data.schema) from None
+        raise HandlerError(
+            ErrorCategory.EXTERNAL,
+            "TABLE_NOT_WRITTEN",
+            f"{found.ref.name} was not written ({type(exc).__name__})",
+            "Nothing was written. Check that every value fits its column's type (see them "
+            f"with: toft dataset show {found.ref.name}), or replace the table with "
+            "--mode overwrite; if it repeats, report it with the run id.",
+        ) from None
+    written = dl.DeltaTable(_read_form(found.path)) if table is None else table
+    return Written(written.version(), pieces.rows, pieces.batches, dict(pieces.fit.truncated))
+
+
+def _remove_made(found: Located, made: bool) -> None:
+    """The table folder a write made, once it is over, if nothing was written: no Delta log
+    in it, and empty. A folder that was there, or that holds a file (a concurrent first
+    write's), is left: toft never removes what it may not have written."""
+    if made and not exists(found):
+        with contextlib.suppress(OSError, HandlerError):
+            found.path.rmdir()
+
+
+def _schema(table: Any) -> pa.Schema:
+    """The table's columns, from its log: no data file is listed or read."""
+    import pyarrow as pa
+
+    return pa.schema(table.schema().to_arrow())
+
+
+def _existing(found: Located) -> Any | None:
+    """The table a write goes to, or None when it has none yet (the write makes it)."""
+    dl = deltalake()
+    try:
+        return dl.DeltaTable(_write_form(found.path))
+    except dl.exceptions.TableNotFoundError:
+        return None
+
+
+def _from_the_writer(exc: Exception) -> bool:
+    """A failed write as deltalake reports it: a DeltaError, an Arrow error, or a bare
+    Exception, which deltalake 1.7 raises when a value does not cast to its column."""
+    import pyarrow as pa
+
+    delta_error = deltalake().exceptions.DeltaError
+    return isinstance(exc, delta_error | pa.ArrowException) or type(exc) is Exception
+
+
+def _stream_failed(failed: BaseException | None) -> HandlerError:
+    """The producer's own error when it is a HandlerError (safe, with its hint); otherwise
+    VALUE_STREAM_FAILED, naming its type only."""
+    if isinstance(failed, HandlerError):
+        return failed
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "VALUE_STREAM_FAILED",
+        f"reading the value failed ({type(failed).__name__})",
+        "The value's data source failed while it was read; nothing was written. Fix or "
+        "re-run what produced it, then retry.",
+    )
+
+
+def schema_mismatch(found: Located, current: pa.Schema, given: pa.Schema) -> HandlerError:
+    name = found.ref.name
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "SCHEMA_MISMATCH",
+        f"the data's columns do not match {name}: {_differences(current, given)}",
+        f"Write the table's columns (see them with: toft dataset show {name}), or replace "
+        "the table, columns too, with --mode overwrite (older versions stay readable).",
+    )
+
+
+def _differences(current: pa.Schema, given: pa.Schema) -> str:
+    """Which columns differ, by name and type only: the missing and extra ones, and those
+    whose type does not `fit` the table's."""
+    extra = [n for n in given.names if n not in current.names]
+    missing = [n for n in current.names if n not in given.names]
+    changed = [
+        f"{field.name} ({field.type} for {type_})"
+        for field, type_ in _shared(current, given)
+        if not fits(field.type, type_)
+    ]
+    parts = []
+    if extra:
+        parts.append(f"the table has no {', '.join(extra)}")
+    if missing:
+        parts.append(f"the data has no {', '.join(missing)}")
+    if changed:
+        parts.append("types differ: " + ", ".join(changed))
+    return "; ".join(parts) or "they differ"
+
+
+class _Pieces:
+    """The value's batches cut to at most `size` rows each, counted, and cast by `fit` to
+    the types they are written as (as they are when it is None). A producer that fails, or
+    a value the cast refuses, is kept in `failed`: deltalake reports it in its own words,
+    which can hold values."""
+
+    def __init__(self, data: pa.Table | pa.RecordBatchReader, size: int, fit: Fit | None) -> None:
+        self._source: Iterable[pa.RecordBatch] = data
+        self._size = size
+        self.fit = fit
+        self.rows = 0
+        self.batches = 0
+        self.failed: BaseException | None = None
+
+    def __iter__(self) -> Iterator[pa.RecordBatch]:
+        import pyarrow as pa
+
+        source = self._source
+        if self.fit is not None and isinstance(source, pa.Table):
+            self._fitted(lambda: self.fit.require(source, every=True))  # the count is theirs
+        batches = iter(source.to_batches() if isinstance(source, pa.Table) else source)
+        while True:
+            try:
+                batch = next(batches)
+            except StopIteration:
+                return
+            except Exception as exc:
+                self.failed = exc
+                raise
+            for start in range(0, batch.num_rows, self._size):
+                piece = batch.slice(start, self._size)
+                self.rows += piece.num_rows
+                self.batches += 1
+                yield piece if self.fit is None else self._fitted(lambda p=piece: self.fit(p))
+
+    def _fitted(self, cast: Callable[[], T]) -> T:
+        """`cast()`, its refusal kept in `failed` for the writer's caller to raise."""
+        try:
+            return cast()
+        except HandlerError as exc:
+            self.failed = exc
+            raise
