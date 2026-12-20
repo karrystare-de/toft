@@ -269,6 +269,11 @@ def executor_storage(state: FakeStorage, spawns: Spawns):
     return dataclasses.replace(spec, handlers=(*spec.handlers, *temp_ops, Spawn))
 
 
+def faked_names(spec) -> set[str]:
+    """The operations a fake storage spec has."""
+    return {h.name for h in spec.handlers}
+
+
 def tenant() -> TenantContext:
     return TenantContext.at(toft_home(), "acme")
 

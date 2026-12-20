@@ -13,8 +13,8 @@ runtime's folder itself. Each runtime is also an artifact of type `runtime`, so 
 the shell's completion find it.
 
 You rarely need to make one by hand: the module's **runtime executor** runs every runtime
-call (`runs_in="runtime"`, such as `toft echo say hi`) in a runtime, choosing one that has the
-call's features, or installing them, or building one, first (see "How a call runs"). To
+call (an operation its plugin marks `runs_in="runtime"`) in a runtime, choosing one that has
+the call's features, or installing them, or building one, first (see "How a call runs"). To
 make and change runtimes yourself:
 
 ```sh
@@ -118,6 +118,19 @@ changed the runtime), `built_at`, `expires_at`, `created_at`, `last_used_at` and
 row is what the module knows of it.
 
 ## How a call runs
+
+No first-party plugin has a runtime operation yet; the internal test plugin `echo` has
+(it is not on the CLI). From Python, in a session that registers it:
+
+```python
+import toft_echo
+from toft.modules import MODULES
+from toft.session import Session
+
+with Session("acme", specs=(*MODULES, toft_echo.MODULE)) as s:
+    said = s.echo.say(text="hi")  # the first runtime call: it makes `default` first
+    print(said["text"], said["runtime"])  # hi default
+```
 
 A runtime call runs as one job:
 

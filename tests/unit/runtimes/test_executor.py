@@ -5,6 +5,7 @@ real `python -m toft.worker`."""
 
 from __future__ import annotations
 
+import dataclasses
 import gc
 import os
 import threading
@@ -13,6 +14,7 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 
+import toft.modules as modules_module
 from toft.api import Rows, wrap
 from toft.cli.render import plain
 from toft.core.tenant import toft_home
@@ -28,6 +30,8 @@ from .executor_helpers import (  # noqa: F401 - the *_fixture names are fixtures
     WAIT_S,
     after,
     exec_d_fixture,
+    executor_storage,
+    faked_names,
     held,
     make_exec_d_fixture,
     shown,
@@ -213,3 +217,18 @@ def test_a_real_worker_process_that_exits_without_a_result_is_crashed(d, spawns,
     assert "code 5" in e.message
     assert spawns.started[-1].poll() == 5
     after()
+
+
+def test_the_readme_example_runs(storage, spawns, tenant, monkeypatch, capsys):
+    """The runtimes README's Python example, as it is written there: in a real Session whose
+    storage runs its runtime operations on the fake (no uv), with every other module real."""
+    readme = (Path(executor_module.__file__).parent / "README.md").read_text(encoding="utf-8")
+    (example,) = [b for b in readme.split("```python\n")[1:] if "s.echo.say" in b]
+    real = {s.name: s for s in modules_module.MODULES}
+    faked = executor_storage(storage, spawns)
+    kept = tuple(h for h in real["storage"].handlers if h.name not in faked_names(faked))
+    store = dataclasses.replace(real["storage"], handlers=(*kept, *faked.handlers))
+    monkeypatch.setattr(modules_module, "MODULES", (*(real | {"storage": store}).values(),))
+    exec(compile(example.split("```")[0], "README.md", "exec"), {})
+    assert capsys.readouterr().out.split() == ["hi", "default"]
+    assert spawns.started[-1].gone
