@@ -246,6 +246,32 @@ def test_conflict_creates_auto_runtime_named_by_hash(d, storage, capsys):
     free(name)
 
 
+def test_a_selected_runtime_that_changed_meanwhile_gives_way_to_default(d, storage, capsys):
+    """The call chose `erp` for what it has, which changed before the call took its lock
+    (another session uninstalled from it, say): the call does not use it, but goes to
+    `default`, which gets what it lacks."""
+    ensure(d)  # default, with toft alone
+    ok(d.dispatch("runtimes.create", name="erp", features=["dataset", "db"]))
+    progress(capsys)
+    rows = [row("default"), row("erp")]
+    assert select(frozenset({"dataset", "db"}), rows, default="default", now=NOW).name == "erp"
+    changed = []
+
+    def meanwhile():  # the look before the lock: then another session changes erp
+        if not changed:
+            changed.append("erp")
+            update("erp", features=("dataset",))
+
+    storage.hooks["storage.env_status"] = meanwhile
+    ready = ensure(d, "dataset", "db")
+    assert changed == ["erp"] and ready.row.name == "default"
+    assert ready.installed == ("dataset", "db")
+    assert row("erp").features == ("dataset",)  # the call changed nothing there
+    assert progress(capsys) == ["runtime default: installing dataset, db (first use)"]
+    free("default")
+    free("erp")
+
+
 def test_a_conflict_in_another_runtime_is_the_calls_error(d, storage):
     """Only `default` gives way to an auto runtime: ENV_CONFLICT installing into a pipeline's
     own runtime is the call's error."""
