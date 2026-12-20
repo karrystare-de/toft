@@ -2258,6 +2258,11 @@ Running a call in a worker; cursors are 15c.
   exit needs the leader kept unreaped until then (`os.waitid` with `WNOWAIT`), and macOS has
   no `os.waitid`: the first plugin that starts processes owns that change, in its own task
   (the plan's rule under Task 16).
+- **When main dies without warning *(call, ticket 27)*,** a worker serving a hung source would
+  never see its pipes break. Windows: main's handle to the job closes with main, and the job
+  (kill-on-close until ticket 30 lets jobs outlive main) ends the worker. POSIX: main passes
+  its pid (`python -m toft.worker --parent-pid PID`); a thread in the worker looks every half
+  second, and once its parent is no longer PID it ends at once with its process group.
 - **Ctrl-C.** Main exchanges frames on a helper thread and waits in 0.1 s steps (a blocking
   pipe read cannot be interrupted on Windows): KeyboardInterrupt kills the worker, the run is
   recorded `cancelled`, the temp scope discarded, the runtime released, and it is raised on.
