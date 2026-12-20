@@ -34,6 +34,7 @@ from toft.contracts import (
 from toft.core.errors import HandlerError
 from toft.dispatch import channel as channel_module
 from toft.dispatch.channel import read_frame, worker_argv, write_frame
+from toft.dispatch.jobs import RESULT_FILE
 from toft.dispatch.values import read_value, ticket_temp, write_value_in
 from toft.worker import __main__ as worker_main
 
@@ -179,7 +180,7 @@ def test_an_output_value_is_an_arrow_ipc_file_in_the_temp_scope(worker, make_tic
     result = worker.run(ticket)
     assert result.outcome.status is Status.SUCCESS, result.outcome.errors
     temp = Path(ticket.temp)
-    assert [p.name for p in temp.iterdir()] == [result.value_file]
+    assert sorted(p.name for p in temp.iterdir()) == sorted([result.value_file, RESULT_FILE])
     with pa.OSFile(str(temp / result.value_file), "rb") as f:  # the IPC file format
         assert pa.ipc.open_file(f).num_record_batches >= 1
     table = read_value(ticket_temp(ticket), result.value_file)
@@ -194,7 +195,8 @@ def test_a_value_that_is_not_arrow_fails_and_its_effects_still_come_back(worker,
     result = worker.run(ticket)
     (error,) = errors_of(result)
     assert error.code == "VALUE_NOT_ARROW" and "dict" in error.message
-    assert result.value_file is None and list(Path(ticket.temp).iterdir()) == []
+    assert result.value_file is None
+    assert [p.name for p in Path(ticket.temp).iterdir()] == [RESULT_FILE]  # no value file
     assert dict(result.outcome.report) == {"rows": 1}  # the call's own report still goes back
     assert [e.call for e in result.effects] == [keep]
     assert worker.exit_code() == 0

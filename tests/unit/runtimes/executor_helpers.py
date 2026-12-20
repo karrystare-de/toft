@@ -31,8 +31,10 @@ from toft.contracts import (
     Status,
     Ticket,
 )
+from toft.core import processes
 from toft.dispatch import Dispatcher, Handler, Outcome, Request
 from toft.dispatch.channel import read_frame, write_frame
+from toft.dispatch.jobs import LOG_FILE
 from toft.dispatch.values import temp_scope, write_value
 from toft.runtimes import locks
 from toft.storage import envhandlers as real_env
@@ -289,18 +291,23 @@ class Spawns:
         self.mode = "serve"
         self.arg: str | None = None  # what the mode needs (FakeProcess.arg)
         self.argv: list[list[str]] = []
+        self.jobs: list[bool] = []  # whether each was started as a job's worker
         self.started: list[Any] = []
         self.hook: Callable[[], None] | None = None  # runs before each start
         self.answer = "process"  # what env_spawn answers: "process", or "none" (no process)
 
-    def start(self, argv: list[str], folder: Path) -> Any:
+    def start(self, argv: list[str], folder: Path, *, job: bool = False) -> Any:
         if self.hook is not None:
             self.hook()
         self.argv.append(argv)
+        self.jobs.append(job)
         if self.mode == "real":  # with `arg`, that Python code instead of the worker
             env = envs.spawn_variables(folder)
             run = argv if self.arg is None else ["-c", self.arg]
-            proc: Any = procs.start([sys.executable, "-I", *run], cwd=folder, env=env)
+            log = folder / LOG_FILE if job else None
+            proc: Any = procs.start(
+                [sys.executable, "-I", *run], cwd=folder, env=env, log=log, outlive_main=job
+            )
         else:
             proc = FakeProcess(self.mode, self.arg)
         self.started.append(proc)
@@ -324,8 +331,14 @@ def executor_storage(state: FakeStorage, spawns: Spawns):
                 raise state.fail[self.name]
             if spawns.answer == "none":
                 return Outcome(report={"scope": p.scope, "temp": p.temp})
-            proc = spawns.start(list(p.argv), acme().temp / SCOPES / p.temp)
-            return Outcome(report={"scope": p.scope, "temp": p.temp, "pid": proc.pid}, value=proc)
+            proc = spawns.start(list(p.argv), acme().temp / SCOPES / p.temp, job=p.job)
+            report = {"scope": p.scope, "temp": p.temp, "pid": proc.pid}
+            if p.job:
+                identity = processes.identify(proc.pid)
+                report.update(started=identity.started if identity else "", job_object=None)
+                if isinstance(proc, procs.RuntimeProcess):
+                    report.update(job_object=proc.identity().job)
+            return Outcome(report=report, value=proc)
 
     spec = fake_storage(state)
     temp_ops = (real.TempCreate, real.TempDiscard, real.TempSweep)

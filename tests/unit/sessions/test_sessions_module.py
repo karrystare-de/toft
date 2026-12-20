@@ -197,5 +197,11 @@ def test_the_session_s_own_operations_are_hidden(create):
         "sessions.list": False,
         "sessions.finish": False,
         "sessions.doctor": False,
+        # the jobs' grant records: steps of the runtimes, storage and runs modules' work
+        "sessions.job_started": True,
+        "sessions.job_ended": True,
+        "sessions.jobs_to_collect": True,
+        "sessions.job_temps": True,
+        "sessions.cancel_job": True,
     }
     assert {h.name: h.safety_tier for h in MODULE.handlers} == dict.fromkeys(hidden, "S0")

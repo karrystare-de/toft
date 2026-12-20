@@ -9,6 +9,7 @@ uv run toft --tenant acme runs list                  # the latest calls, newest 
 uv run toft --tenant acme runs list --failed --since 2d
 uv run toft --tenant acme runs show @last-run        # the last call: params, result, child runs
 uv run toft --tenant acme runs log @last-run         # what it wrote to stderr
+uv run toft --tenant acme runs cancel RUN_ID         # stop a running job
 ```
 
 ```python
@@ -36,7 +37,7 @@ completion record nothing.
 | `level` | `personal` for a run at personal (through `s.personal`, or in a personal session), else `tenant`. `runs list` shows it and filters on it. |
 | `parent_run_id`, `caller` | The run that started it, and the module that called it. Empty for a call you made. |
 | `session_id` | The session's token (a notebook's or a script's), or the CLI command's own id. |
-| `status` | `running`, `success`, `partial`, `failed` or `cancelled` (Ctrl-C or SIGTERM stopped it). A run still `running` whose process has ended, or whose session was finished (see the sessions README), shows as `interrupted`. |
+| `status` | `running`, `success`, `partial`, `failed` or `cancelled` (Ctrl-C or SIGTERM stopped it, or `toft runs cancel`). A run still `running` whose process has ended, or whose session was finished (see the sessions README), shows as `interrupted`; a job's run is its worker's, and runs while the worker does, its kernel gone or not. |
 | `started_at`, `finished_at` | When it started and ended, in UTC. A run inside a runtime keeps the runtime's times, held within its parent run's. |
 | `params` | Its params, sanitized: secret fields and bind values are `<redacted>`, and so is a secret quoted in any other text. |
 | `result` | The result contract as history keeps it: of the report, only the keys the operation names in `history_keys` (short values only), and every warning and error, redacted. |
@@ -52,7 +53,9 @@ recorded, and neither is the session's bookkeeping. So `@last-run` names your ow
 
 What a call writes to stderr still reaches the terminal (or the notebook's cell), and a copy
 is kept as its run's **log**. A call's child runs write into the same log, in order, so it
-reads as the call happened; `toft runs log CHILD` names the run that holds it.
+reads as the call happened; `toft runs log CHILD` names the run that holds it. A job's log
+(a runtime call's) is what its worker wrote, on stdout and stderr; a session that finishes the
+job after its kernel is gone keeps it the same way.
 
 - **Redacted, then capped.** Before anything is cut, a log has each secret of the call
   replaced (`toft.core.redact`): the values of its secret fields and bind values, and of
@@ -98,7 +101,9 @@ and a child process writing to the file descriptor itself, reaches the terminal 
 | `runs.show RUN_ID` | S0 | One run: its params, result, artifacts and child runs as a tree (each level indented). |
 | `runs.log RUN_ID` | S0 | The run's log, with how many bytes it wrote and how many were cut, or a note saying why there is none. |
 | `runs.recent` | S0 | The latest runs, child runs too, with the artifacts they touched (`--top-level` leaves child runs out). What `@last-run` and completion read. |
-| `runs.session_finished` | S0, hidden | Ends each run a finished session left running, so it shows as `interrupted`; its result is a failed result contract like any run's, whose error is `INTERRUPTED` (run it again). Child-only, run by the sessions module as it finishes a session (`SESSIONS_MODULE_ONLY` for any other); not a run itself. |
+| `runs.cancel RUN_ID` | S1 | Cancels a running job, from any session or a terminal: its worker is told to stop (the call is interrupted), ended with what it started after 5 s, and the run is recorded `cancelled`; nothing it would have written is applied. |
+| `runs.job_running` | S0, hidden | Makes a job's run its worker's (its pid), so it shows `running` while the worker runs, though the kernel that started it is gone. Child-only, run by the runtimes module as a job starts (`NOT_FOR_CALLER` for any other); not a run itself. |
+| `runs.session_finished` | S0, hidden | Ends each run a finished session left running, but its running jobs' (`keep`), so it shows as `interrupted`; its result is a failed result contract like any run's, whose error is `INTERRUPTED` (run it again). Child-only, run by the sessions module as it finishes a session (`SESSIONS_MODULE_ONLY` for any other); not a run itself. |
 
 ### Filters of `runs list`
 
@@ -140,6 +145,7 @@ latest run ids and `@last-run`.
 | `NO_RUNS` | `@last-run` before any run is recorded; from `s.personal`, any read that finds none. | Run an operation first, or pass an id; from `s.personal`, `s.runs.list(level="personal")`. |
 | `INVALID_PARAMS` | A bad filter: `--since`, `--where`, `--limit`, or `--failed` with another `--status`. | An example of each. |
 | `INVALID_CONFIG` | `RunsConfig` out of range (`max_log_bytes` below 0, `keep_log_days` below 1). | The range, with an example. |
+| `NOT_A_RUNNING_JOB` | `runs cancel` of a run that is no running job: it ended, or it is a cursor (which closes with its session). | `toft runs show RUN_ID`; the running jobs: `toft sessions list`. |
 
 ## For module authors
 

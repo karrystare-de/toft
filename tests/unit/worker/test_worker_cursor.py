@@ -244,18 +244,17 @@ def test_when_main_is_killed_the_worker_closes_the_source_and_exits(
     assert "Traceback" not in said and "Exception ignored" not in said
 
 
-# A stand-in for main as the runtime executor starts a worker: through `procs.start`, told
-# main's pid (`--parent-pid`). It hands the worker the ticket frame it reads on its stdin,
-# prints the worker's pid and waits to be killed; it never reads the worker's output.
+# A stand-in for main as the runtime executor starts a cursor's worker: through
+# `procs.start`. It hands the worker the ticket frame it reads on its stdin, prints the
+# worker's pid and waits to be killed; it never reads the worker's output.
 TIED_MAIN = """
 import os, sys, time
 from pathlib import Path
-from toft.dispatch.channel import WorkerChannel, read_frame
+from toft.dispatch.channel import WorkerChannel, read_frame, worker_argv
 from toft.contracts import Ticket
 from toft.storage import procs
 ticket = Ticket.from_bytes(read_frame(sys.stdin.buffer)[1])
-argv = [sys.executable, "-m", "toft.worker", "--parent-pid", str(os.getpid())]
-worker = procs.start(argv, cwd=Path.cwd(), env=dict(os.environ))
+worker = procs.start(worker_argv(sys.executable), cwd=Path.cwd(), env=dict(os.environ))
 WorkerChannel(worker).send_ticket(ticket)
 print(worker.pid, flush=True)
 time.sleep(600)
@@ -265,9 +264,11 @@ time.sleep(600)
 def test_when_main_is_killed_a_worker_whose_source_hangs_is_gone_too(
     runtime_variables, tmp_path, drip, wait_s, process_watch
 ):
-    """Ticket 23's review: a source that hangs never lets the worker see main go. A worker
-    started as the executor starts it ends with main all the same: on Windows its job object
-    kills on close, on POSIX the worker watches main's pid and ends its own process group."""
+    """Ticket 23's review: a source that hangs never lets the worker see main go. A cursor
+    is not a job: its worker started as the executor starts it ends with main all the same.
+    Its requests are read on a thread of their own, which sees stdin end, and the worker
+    ends itself and its process group once the cursor has not closed within the grace (on
+    Windows its job object kills on close too)."""
     ticket = drip(at=0, then="wait")  # the source hangs before its first batch
     main = subprocess.Popen(
         [sys.executable, "-c", TIED_MAIN],
@@ -287,13 +288,14 @@ def test_when_main_is_killed_a_worker_whose_source_hangs_is_gone_too(
     main.kill()  # without warning: nothing of main's runs again
     main.wait(timeout=wait_s)
     assert main_watch.gone_within(wait_s)
-    assert worker.gone_within(wait_s), "the worker outlived main"
+    assert worker.gone_within(worker_main.STDIN_GRACE_S + wait_s), "the worker outlived main"
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX: Windows ends it with main's job")
-def test_the_parent_watch_ends_only_this_worker_when_it_leads_no_group(monkeypatch):
-    """A worker started by hand, in its starter's process group: when its parent goes it
-    ends itself alone, never the group it shares (a test runner's, a shell's)."""
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX: Windows ends it with its exit")
+def test_ending_itself_ends_only_this_worker_when_it_leads_no_group(monkeypatch):
+    """A worker started by hand, in its starter's process group: when its stdin ends and
+    its cursor hangs it ends itself alone, never the group it shares (a test runner's, a
+    shell's)."""
     killed: list[tuple[str, int]] = []
     monkeypatch.setattr(worker_main.os, "getpgrp", lambda: 1)
     monkeypatch.setattr(worker_main.os, "getpid", lambda: 7)
@@ -304,6 +306,17 @@ def test_the_parent_watch_ends_only_this_worker_when_it_leads_no_group(monkeypat
     monkeypatch.setattr(worker_main.os, "getpgrp", lambda: 7, raising=False)
     worker_main.end_this_worker()
     assert killed[-1] == ("group", 7)
+
+
+def test_a_cursor_served_in_this_process_never_ends_it(serve, drip, monkeypatch, probe_here):
+    """Only the worker process ends itself (`main` serves with `ends_itself`): a cursor
+    served here whose stdin ends closes, and this process goes on."""
+    ended: list[bool] = []
+    monkeypatch.setattr(worker_main, "STDIN_GRACE_S", 0.0)
+    monkeypatch.setattr(worker_main, "end_this_worker", lambda: ended.append(True))
+    _, frames = serve(drip())  # stdin ends after the ticket: served, then exit 0
+    time.sleep(0.2)
+    assert [kind for kind, _ in frames] == ["batch", "result"] and ended == []
 
 
 def test_a_worker_killed_mid_batch_is_runtime_crashed_and_gone(worker, drip, wait_s):

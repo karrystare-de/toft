@@ -339,7 +339,7 @@ any other kind of scope with `NOT_A_RUNTIME`; `env_download` takes the store.
 | `env_doctor(scope)` | Runs the worker's doctor (`python -I -m toft.worker --doctor`) in the runtime: each feature's imports and versions. Its stdout must be exactly one JSON object of the doctor's shape (`toft`, `python`, `packages`, `failed`), whatever its exit code; anything else is `DOCTOR_FAILED`, saying what came instead (no answer, more than one, text after it, another shape). |
 | `env_status(scope)` | Reads the runtime's files only, starting nothing: its definition, whether `.venv` is built, what makes it stale, the versions its lock installs, `not_pinned` and `pin_now`. |
 | `env_test(scope, plugin)` | Runs the plugin's tests from the checkout in the runtime, with the lock's pytest as a `uv run --with` overlay, never installed. |
-| `env_spawn(scope, argv, temp)` | Starts the runtime's Python, isolated (`-I`), in the call's temp scope, with pipes for stdin, stdout and stderr, outside main's console group (a process group of its own on Windows, a session of its own elsewhere), so a Ctrl+C in main's terminal reaches main alone. On Windows it runs in a job object of its own that kills on close (`procs`): `kill()` ends what it started, and nothing it holds outlives main. Its handle, a `procs.RuntimeProcess`, is the value. |
+| `env_spawn(scope, argv, temp, job=False)` | Starts the runtime's Python, isolated (`-I`), in the call's temp scope, with pipes for stdin, stdout and stderr, outside main's console group (a process group of its own on Windows, a session of its own elsewhere), so a Ctrl+C in main's terminal reaches main alone. On Windows it runs in a job object of its own (`procs`): `kill()` ends what it started. A cursor's (`job=False`) kills on close, so nothing it holds outlives main. A job's (`job=True`) outlives main: its job object is named (`toft-job-<id>`) and held by the process itself, its stderr goes to `worker.log` in the temp scope, and the report names it for any process (`pid`, `started`, `job_object`), so a later session tells whether it runs and `toft runs cancel` ends it. Its handle, a `procs.RuntimeProcess`, is the value. |
 
 A runtime holds `runtime.toml`, its whole definition:
 
@@ -487,7 +487,8 @@ write to personal, and personal's folder gets none.
 - `storage.temp_sweep(session, closing)` is the session's alone (`SESSION_ONLY` for a module).
 - `storage.temp_finish(session)` is the sessions module's alone, as it finishes a session
   that is gone (`SESSIONS_MODULE_ONLY` for another; see the sessions README): it takes that
-  session's lock at once or not at all, and discards all its temp scopes with no time limit.
+  session's lock at once or not at all, and discards all its temp scopes with no time limit,
+  but those of its jobs still running: they are now the finishing session's (`handed`).
   It keeps the lock until the sessions module, done finishing, runs
   `storage.temp_release(session)` (or the finishing session shuts down), so nobody else
   finishes the same session meanwhile. A session whose lock is held, in this process or
@@ -504,6 +505,11 @@ lock another process holds is a session that is open there, so its temp scopes s
 sweep also removes what no row owns: anything in `temp/scopes/` with no row, whatever its
 name (a link as a link); anything in `temp/projects/` that names no project (one a trash
 could not remove, or a crash left); and the `temp/inline/` folder of earlier versions.
+
+Every sweep skips the temp scope of a job the `sessions` catalog lists as running, whichever
+session made it: a job outlives the kernel that started it, and works in its temp scope to
+its end (see the runtimes README, "Jobs outlive their kernel"). The session that finishes the
+job discards its scope.
 
 The sweep when a session opens stops after about a second (`OPEN_BUDGET_S`), between two
 deletions, so a big temp scope never holds up a session's start: the rest waits, its rows

@@ -1442,6 +1442,26 @@ def test_env_spawn_starts_the_runtimes_python_isolated_and_clean(
     assert beyond == set()
 
 
+def test_env_spawn_of_a_job_logs_its_stderr_and_names_it_for_any_process(d, uv, home, main_python):
+    """A job's worker outlives main: its stderr goes to the temp scope's worker.log, and the
+    report names it (its start time, and on Windows its job object) for whoever ends it."""
+    make_envs(d)
+    ok(rt(d, "env_add", scope=DEV, features=["echo"]))
+    temp = temp_scope(d)
+    code = "import sys; print('job says hi', file=sys.stderr); print('out')"
+    res = rt(d, "env_spawn", scope=DEV, argv=["-c", code], temp=temp, job=True)
+    got = ok(res)
+    out, errs = res.value.communicate(timeout=60)
+    assert res.value.returncode == 0 and errs is None and out.strip() == b"out"
+    log = home / "tenants/acme/temp/scopes" / temp / "worker.log"
+    assert log.read_text(encoding="utf-8").strip() == "job says hi"
+    assert got["pid"] == res.value.pid and got["started"]
+    if os.name == "nt":
+        assert got["job_object"].startswith(procs.JOB_PREFIX)
+    else:
+        assert got["job_object"] is None
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX: a process group of its own")
 def test_env_spawn_starts_the_python_in_a_session_of_its_own(d, uv, main_python):
     """A Ctrl+C in main's terminal goes to main's process group: the runtime's Python is

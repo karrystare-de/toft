@@ -2,19 +2,22 @@
 own bookkeeping: hidden, child-only, run only by the session (`Dispatcher.session_call`, caller
 `session`). They are S0, as they change nothing of the tenant's work, only the record of the
 session and of the gone ones it finishes, so an archived tenant's sessions record themselves
-too. `list` shows the open sessions, `finish` ends one whose process is gone, and `doctor`
-finishes every expired one (see `finish.py`)."""
+too. `list` shows the open sessions and their running jobs, `finish` ends one whose process is
+gone, and `doctor` finishes every expired one (see `finish.py`). A session that holds a job
+whose worker still runs does not expire (the jobs: `jobs.py`)."""
 
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import personal_read_only
+from toft.core.processes import alive
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, HandlerContext, Outcome, Request, refuse_unless_session
 from toft.sessions import catalog as sessions_catalog  # its `now` is the clock tests set
@@ -89,6 +92,37 @@ def _open_sessions(tenant: TenantContext, mine: str | None) -> list[SessionRecor
         return []
     with catalog:
         return [r for r in catalog.open_sessions() if r.token != mine]
+
+
+@dataclass(frozen=True)
+class _Jobs:
+    """The tenant's running jobs, read once: by the session that holds them, and the
+    sessions that hold one whose worker still runs (they do not expire)."""
+
+    held: dict[str, list[dict[str, Any]]]
+    busy: frozenset[str]
+
+    @classmethod
+    def read(cls, tenant: TenantContext) -> _Jobs:
+        catalog = SessionsCatalog.existing(tenant)
+        if catalog is None:
+            return cls({}, frozenset())
+        with catalog:
+            running = catalog.running_jobs()
+        held: dict[str, list[dict[str, Any]]] = {}
+        busy = set()
+        for job in running:
+            live = alive(job.worker)
+            held.setdefault(job.session, []).append(
+                {"run_id": job.run_id, "operation": job.operation, "running": live}
+            )
+            if live:
+                busy.add(job.session)
+        return cls(held, frozenset(busy))
+
+    def expired(self, record: SessionRecord, moment: datetime) -> bool:
+        """Whether `record` expired by `moment`: never while it holds a running job."""
+        return record.token not in self.busy and record.expired(moment)
 
 
 def _named(tenant: TenantContext, token: str, mine: str | None) -> SessionRecord:
@@ -200,18 +234,19 @@ class Resume(_SessionOnly):
         if not others and p.token is None:  # the common case: nothing to carry on from
             return Outcome(report={"resumed": None, "finished": []})
         moment = sessions_catalog.now()
+        jobs = _Jobs.read(tenant)
         warnings: list[Issue] = []
         if p.token is None:
-            resumed = self._notebooks(others, p.notebook, moment, warnings)
+            resumed = self._notebooks(others, p.notebook, moment, jobs, warnings)
         elif p.token == LAST:
-            resumed = self._last(others, moment)
+            resumed = self._last(others, moment, jobs)
         else:
             record = _named(tenant, p.token, mine)
-            if record.expired(moment):
+            if jobs.expired(record, moment):
                 raise expired(record, moment)
             resumed = finish(self.context, record)
         handled = {resumed.record.token} if resumed is not None else set()
-        finished, _ = _finish_expired(self.context, others, moment, handled, warnings)
+        finished, _ = _finish_expired(self.context, others, moment, handled, warnings, jobs)
         for done in (resumed, *finished):
             if done is not None:
                 warnings += done.warnings
@@ -226,6 +261,7 @@ class Resume(_SessionOnly):
         others: list[SessionRecord],
         notebook: str | None,
         moment: datetime,
+        jobs: _Jobs,
         warnings: list[Issue],
     ) -> Finished | None:
         """The notebook's most recent session whose process is gone and that has not expired,
@@ -233,7 +269,7 @@ class Resume(_SessionOnly):
         it is a warning: the new session opens fresh all the same."""
         if notebook is None:
             return None
-        own = [r for r in others if r.notebook == notebook and not r.expired(moment)]
+        own = [r for r in others if r.notebook == notebook and not jobs.expired(r, moment)]
         for record in by_activity(own):
             try:
                 done = finish_if_gone(self.context, record)
@@ -244,12 +280,12 @@ class Resume(_SessionOnly):
                 return done
         return None
 
-    def _last(self, others: list[SessionRecord], moment: datetime) -> Finished:
+    def _last(self, others: list[SessionRecord], moment: datetime, jobs: _Jobs) -> Finished:
         """The tenant's most recent session (its last call, else its opening) whose process
         is gone, finished; one open in a live process is passed over. SESSION_EXPIRED when
         the most recent one left has expired, SESSION_NOT_FOUND when there is none."""
         for record in by_activity(others):
-            if record.expired(moment):
+            if jobs.expired(record, moment):
                 raise expired(record, moment)
             done = finish_if_gone(self.context, record)
             if done is not None:
@@ -263,13 +299,14 @@ def _finish_expired(
     moment: datetime,
     handled: set[str],
     warnings: list[Issue],
+    jobs: _Jobs,
 ) -> tuple[list[Finished], list[SessionRecord]]:
     """Every expired session of `others` whose process is gone, finished, and those a live
     process still holds; one that fails is a warning, as this is housekeeping that never
-    stops a session's start."""
+    stops a session's start. One that holds a running job has not expired."""
     finished, live = [], []
     for record in others:
-        if record.token in handled or not record.expired(moment):
+        if record.token in handled or not jobs.expired(record, moment):
             continue
         try:
             done = finish_if_gone(context, record)
@@ -292,7 +329,8 @@ def _not_finished(record: SessionRecord, exc: HandlerError) -> Issue:
 
 
 class ListSessions(Handler):
-    """List the open sessions of this tenant: notebook, environment and expiry."""
+    """List the open sessions of this tenant: notebook, environment, expiry and the jobs each
+    holds (`running`: its worker still runs)."""
 
     name = "sessions.list"
     module = "sessions"
@@ -307,10 +345,16 @@ class ListSessions(Handler):
             with catalog:
                 records = catalog.open_sessions()
         moment = sessions_catalog.now()
+        jobs = _Jobs.read(self.context.tenant)
         return Outcome(
             report={
                 "sessions": [
-                    {**report_of(r), "expired": r.expired(moment), "current": r.token == mine}
+                    {
+                        **report_of(r),
+                        "expired": jobs.expired(r, moment),
+                        "current": r.token == mine,
+                        "jobs": jobs.held.get(r.token, []),
+                    }
                     for r in records
                 ]
             }
@@ -353,13 +397,14 @@ class Doctor(Handler):
             _refuse_read_only(tenant, self.name)
         moment = sessions_catalog.now()
         others = _open_sessions(tenant, self.context.dispatcher.session_id)
-        stale = [r for r in others if r.expired(moment)]
+        jobs = _Jobs.read(tenant)
+        stale = [r for r in others if jobs.expired(r, moment)]
         if dry_run:
             notes = [_note("SESSION_WOULD_FINISH", r, "would be finished") for r in stale]
             report = {"expired": [report_of(r) for r in stale], "finished": [], "live": []}
             return Outcome(report={**report, "dry_run": True, "notes": notes})
         warnings: list[Issue] = []
-        finished, live = _finish_expired(self.context, stale, moment, set(), warnings)
+        finished, live = _finish_expired(self.context, stale, moment, set(), warnings, jobs)
         for f in finished:
             warnings += f.warnings
         notes = [_note("SESSION_FINISHED", f.record, "was finished") for f in finished]

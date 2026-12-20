@@ -99,6 +99,8 @@ from toft.notebook import MODULE as NOTEBOOK
 
 log = logging.getLogger("toft.session")
 SWEEP = "storage.temp_sweep"  # what a session runs when it opens and when it closes
+COLLECT = "runtimes.collect"  # what it runs as it opens and before each call: gone jobs
+LIST = "sessions.list"  # where `current()` reads its running jobs
 HOLD = "storage.temp_hold"  # its lock, from its start: a session whose lock is free is gone
 RESUME = "sessions.resume"  # what a session runs as it opens: finish the one it carries on from
 LAST = "@last"  # a token that names the tenant's most recent session
@@ -128,8 +130,9 @@ def no_session(what: str) -> NoSessionError:
 @dataclass(frozen=True)
 class SessionInfo:
     """What `toft.current()` tells: the session's tenant, environment, token, when it expires
-    (ISO 8601, UTC) and its running jobs (none until jobs outlive their kernel, ticket 30). A
-    session that does not record itself (a CLI command's) has no token and no expiry."""
+    (ISO 8601, UTC) and the runs of its running jobs (`toft runs cancel RUN_ID` stops one). A
+    session that does not record itself (a CLI command's) has no token, no expiry and no
+    jobs."""
 
     tenant: str
     environment: str | None
@@ -562,7 +565,19 @@ class Session(_Facades):
             environment=self.context.environment,
             token=self.token,
             expires_at=self._expires_at,
+            jobs=self._jobs(),
         )
+
+    def _jobs(self) -> tuple[str, ...]:
+        """The runs of the jobs this session holds whose worker still runs (`sessions.list`);
+        none when it can't tell."""
+        if self._token is None or self._closed or LIST not in self._ops:
+            return ()
+        listed = self._own.dispatch(LIST)
+        for row in listed.report.get("sessions", ()) if listed.ok else ():
+            if row["token"] == self._token:
+                return tuple(j["run_id"] for j in row["jobs"] if j["running"])
+        return ()
 
     def __repr__(self) -> str:
         if self._closed:
@@ -614,6 +629,8 @@ class Session(_Facades):
         try:
             if other is not None and other is not dispatcher:  # its dropped cursors close too
                 other.close_released()
+            if not personal:
+                self._collect(dispatcher)
             result = dispatcher.dispatch(operation, value, from_cli=from_cli, **params)
         finally:
             self._ended(dispatcher)
@@ -765,6 +782,7 @@ class Session(_Facades):
             context = own_context(own, context)
         expires_at = self._record_open(own)
         self._sweep(own, closing=False)
+        self._collect(own)
         self._token, self._store, self._expires_at = token, store, expires_at
         self._context, self._own = context, own
 
@@ -937,6 +955,16 @@ class Session(_Facades):
         swept = dispatcher.session_call(SWEEP, session=dispatcher.session_id, closing=closing)
         for issue in (*swept.errors, *swept.warnings):
             log.debug("sweeping temp scopes: %s: %s", issue.code, issue.message)
+
+    def _collect(self, dispatcher: Dispatcher) -> None:
+        """Finish the jobs whose worker and main are both gone (`runtimes.collect`): a job a
+        restarted kernel left applies its result once, here. What fails goes to the debug
+        log: it never stops the session, and the job is finished at the next try."""
+        if not self._keeps_runs or COLLECT not in self._ops:
+            return
+        collected = dispatcher.session_call(COLLECT)
+        for issue in (*collected.errors, *collected.warnings):
+            log.debug("finishing jobs: %s: %s", issue.code, issue.message)
 
     def _close_record(self, dispatcher: Dispatcher) -> None:
         if not self._records:

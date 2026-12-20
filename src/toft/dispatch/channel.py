@@ -73,16 +73,12 @@ _CODES: dict[FrameKind, bytes] = {"ticket": b"T", "request": b"Q", "batch": b"B"
 _KINDS: dict[bytes, FrameKind] = {code: kind for kind, code in _CODES.items()}
 
 
-def worker_argv(
-    python: str | os.PathLike[str] | None = None, *, parent_pid: int | None = None
-) -> list[str]:
+def worker_argv(python: str | os.PathLike[str] | None = None) -> list[str]:
     """The command that starts a worker with a runtime's `python`; without one, what follows
-    the interpreter (`storage.env_spawn` puts the runtime's own first). With `parent_pid` the
-    worker ends when that process does (`--parent-pid`, main's pid). With TOFT_DEBUG=1 in
+    the interpreter (`storage.env_spawn` puts the runtime's own first). With TOFT_DEBUG=1 in
     main it gets `--debug`: it starts with a clean set of variables, with no TOFT_* to read."""
-    tie = [] if parent_pid is None else ["--parent-pid", str(parent_pid)]
     debug = ["--debug"] if debugging() else []
-    return [*([] if python is None else [os.fspath(python)]), "-m", WORKER_MODULE, *tie, *debug]
+    return [*([] if python is None else [os.fspath(python)]), "-m", WORKER_MODULE, *debug]
 
 
 def write_frame(stream: IO[bytes], kind: FrameKind, payload: bytes) -> None:

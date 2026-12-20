@@ -118,6 +118,13 @@ class EnvSpawnParams(Params):
         metadata={"help": 'Arguments for its Python: ["-m", "toft.worker"].'}
     )
     temp: str = field(metadata={"help": "The call's temp scope (made for the runtimes module)."})
+    job: bool = field(
+        default=False,
+        metadata={
+            "help": "A job's worker: it outlives main, its stderr goes to the temp scope's "
+            "worker.log, and the report names it for any process (pid, start time, job object)."
+        },
+    )
 
 
 type Report = dict[str, Any]
@@ -255,7 +262,8 @@ class EnvTest(EnvHandler[EnvTestParams]):
 
 class EnvSpawn(EnvHandler[EnvSpawnParams]):
     """Start the runtime's Python in the call's temp scope; its handle (a subprocess.Popen,
-    stdin, stdout and stderr each a pipe) is the value."""
+    stdin and stdout each a pipe, stderr a pipe or, for a job, the temp scope's worker.log)
+    is the value."""
 
     name = "storage.env_spawn"
     params_cls = EnvSpawnParams
@@ -263,7 +271,7 @@ class EnvSpawn(EnvHandler[EnvSpawnParams]):
     history_keys = ("scope", "pid")
 
     def env(self, ops: envs.EnvOps, p: EnvSpawnParams, request: Request) -> Done:
-        return ops.spawn(p.scope, p.argv, p.temp, request.caller)
+        return ops.spawn(p.scope, p.argv, p.temp, request.caller, job=p.job)
 
 
 HANDLERS = (

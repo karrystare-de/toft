@@ -86,6 +86,13 @@ class DripParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class JobParams(Params):
+    say: str = field(default="job says hi", metadata={"help": "What it prints on stderr first."})
+    wait: bool = field(default=True, metadata={"help": "Wait for `go` in the temp scope first."})
+    token: str = field(default="", metadata={"help": "A secret it prints too.", "secret": True})
+
+
+@dataclass(frozen=True, kw_only=True)
 class EscapeParams(Params):
     kind: str = field(metadata={"help": "interrupt (KeyboardInterrupt) or base (ProbeEscape)."})
 
@@ -113,6 +120,36 @@ class Table(_Runtime):
         n = request.params.n
         value = pa.table({"id": list(range(n)), "name": [f"row {i}" for i in range(n)]})
         return Outcome(report={"rows": n}, value=value)
+
+
+class Job(_Runtime):
+    """A job: says `say` (and its secret `token`, which its log must not keep) on stderr,
+    writes `waiting` into the temp scope, waits (in short sleeps, so a stop is felt at once;
+    WAIT_S at most) until `go` is there, then defers probe.keep. Interrupted, it says so on
+    stderr."""
+
+    name = "probe.job"
+    params_cls = JobParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        print(request.params.say, file=sys.stderr, flush=True)
+        if request.params.token:
+            print(f"probe token {request.params.token}", flush=True)  # stdout: stderr here
+        temp = self.context.tenant.temp
+        (temp / "waiting").touch()
+        deadline = time.monotonic() + WAIT_S
+        try:
+            while request.params.wait and not (temp / "go").exists():
+                if time.monotonic() > deadline:
+                    raise HandlerError(
+                        ErrorCategory.EXTERNAL, "PROBE_NO_GO", "no go came", "A test fixture."
+                    )
+                time.sleep(0.05)
+        except KeyboardInterrupt:
+            print("probe job interrupted", file=sys.stderr, flush=True)
+            raise
+        self.context.dispatch("probe.keep")
+        return Outcome(report={"done": True})
 
 
 class NotArrow(_Runtime):
@@ -382,7 +419,7 @@ MODULE = ModuleSpec(
     "probe",
     FetchConfig,  # a ModuleConfig, as the fetch verbs need
     (
-        *(Table, NotArrow, Big, Count, When, Inner, Leak, LeakChild, LeakError, LeakBug),
+        *(Table, Job, NotArrow, Big, Count, When, Inner, Leak, LeakChild, LeakError, LeakBug),
         *(Exit, ExitSaying, Escape, Noisy, Say, Keep, Secret, *Drip.verbs()),
     ),
 )

@@ -28,6 +28,7 @@ from toft.runs.catalog import RunsConfig
 from toft.runtimes import MODULE as RUNTIMES
 from toft.runtimes import common as runtimes_common
 from toft.runtimes import locks
+from toft.sessions import MODULE as SESSIONS
 from toft.storage import envhandlers as real_env
 from toft.storage import handlers as real
 from toft.storage.configs import StorageConfig
@@ -417,8 +418,8 @@ def make_d_fixture(storage, checkout, tenant, spawns) -> Iterator[Callable[..., 
     """make_d(**configs): a Dispatcher for tenant acme with the runtimes module (and its
     executor), the fake storage with the real temp-scope operations and a fake env_spawn
     (`spawns`), the real artifacts module, run history, the vault (its secrets in memory,
-    never the OS keyring) and the echo plugin, whose runtime calls run in the fake workers.
-    `history=False` records no run."""
+    never the OS keyring), the sessions module (its jobs' grant records) and the echo
+    plugin, whose runtime calls run in the fake workers. `history=False` records no run."""
     from .executor_helpers import executor_storage  # imported here, as in `spawns`
 
     made: list[Dispatcher] = []
@@ -428,7 +429,8 @@ def make_d_fixture(storage, checkout, tenant, spawns) -> Iterator[Callable[..., 
         configs.setdefault("vault", VaultConfig(secret_store=secrets))
         runs = RUNS.run_store(tenant, RunsConfig()) if history else NullRunStore()
         disp = Dispatcher(tenant, configs, runs)
-        for spec in (executor_storage(storage, spawns), RUNTIMES, ARTIFACTS, RUNS, VAULT):
+        specs = (executor_storage(storage, spawns), RUNTIMES, ARTIFACTS, RUNS, VAULT, SESSIONS)
+        for spec in specs:
             disp.register(spec)
         disp.register(toft_echo.MODULE)
         made.append(disp)

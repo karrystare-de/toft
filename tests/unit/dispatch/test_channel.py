@@ -249,9 +249,8 @@ def test_send_ticket_too_large_has_the_ticket_hint(monkeypatch):
 def test_worker_argv_runs_the_worker_module(monkeypatch):
     monkeypatch.delenv("TOFT_DEBUG", raising=False)
     assert worker_argv(sys.executable) == [sys.executable, "-m", "toft.worker"]
-    # what storage.env_spawn starts after the runtime's own Python, tied to main's pid
-    tied = ["-m", "toft.worker", "--parent-pid", "4242"]
-    assert worker_argv(parent_pid=4242) == tied
+    # what storage.env_spawn starts after the runtime's own Python: nothing ties it to main
+    assert worker_argv() == ["-m", "toft.worker"]
 
 
 def test_with_toft_debug_in_main_the_worker_gets_debug(monkeypatch):

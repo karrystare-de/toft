@@ -970,6 +970,35 @@ class Dispatcher:
                 notes.append(note)
         return notes
 
+    def finish_job(
+        self, context: HandlerContext, job: FinishedJob, collect: Callable[[], Outcome]
+    ) -> ExecutionResult:
+        """Finish the run of a job whose main is gone, in this session: `collect()` applies
+        its result inside a frame for its run (so `record_imported` takes it, once, and its
+        effects are that run's children), then the run ends in history, with the job's log
+        (`job.log`) as its log, redacted of `job.secrets`. A HandlerError of `collect` fails
+        the run with it. Only the executor's module may (NOT_EXECUTOR for any other)."""
+        holder = self.executor_module()
+        if context.module != holder:
+            raise _not_executor(context.module, "jobs", holder)
+        if not self._gave(context):
+            raise _not_a_handler_context(context.module)
+        capture = Capture(self._store.max_log_bytes)
+        capture.add_secrets(job.secrets)
+        if capture.keeps_log and job.log:
+            capture.write(job.log)
+        frame = _Frame((job.run_id,), (job.run_id,), capture, owns_log=True, started=job.started)
+        try:
+            with self._in(context.module, frame):
+                outcome = collect()
+        except HandlerError as exc:
+            result = _failed(job.run_id, job.operation, exc)
+        else:
+            result = _result(job.run_id, job.operation, outcome)
+        cls = self._ops.get(job.operation)
+        note = self._finished(result, cls.history_keys if cls else (), frame)
+        return _noted(result, note)
+
     def _keep(self, run: _ImportedRun) -> None:
         """Record one run a runtime sent back (`record_imported`)."""
         self._store.started(run.start)
@@ -1463,6 +1492,18 @@ def _for_history(
         errors=tuple(_redacted(e, secrets) for e in result.errors),
         value=None,
     )
+
+
+@dataclass(frozen=True)
+class FinishedJob:
+    """A job whose main is gone, as `Dispatcher.finish_job` finishes its run: its run and
+    operation, when it started, its log, and the secrets that log is redacted of."""
+
+    run_id: str
+    operation: str
+    started: datetime | None
+    log: str = ""
+    secrets: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)

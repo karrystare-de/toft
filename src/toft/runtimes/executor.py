@@ -9,12 +9,16 @@ One call, in order:
    children, deferred writes; the call's input value is written into the temp scope;
 3. the runtime, made ready and held (`ensure_runtime`): its use lock is released when the
    call ends, in a `finally`, never by a finalizer;
-4. the worker, `python -m toft.worker` in the runtime (`storage.env_spawn`, which ties it to
-   main: `storage.procs`): main sends it the ticket and receives its one result over the
-   channel (`WorkerChannel`), while the worker's stderr is copied to main's `sys.stderr` (in
-   a notebook, the cell's output): the worker process, seen from main, is
-   `toft.runtimes.process.Worker`;
-5. the effects the worker asked for, applied in main (`apply_result`);
+4. the worker, `python -m toft.worker` in the runtime (`storage.env_spawn`, a job's: it
+   outlives main, `storage.procs`), and the job's grant record in the `sessions` catalog
+   (`jobs.record_started`: ticket id, deferred writes with no secret, the worker's identity),
+   written before the ticket is sent: main sends it the ticket and receives its one result
+   over the channel (`WorkerChannel`), while the worker's log (its stderr, in the temp scope)
+   is followed to main's `sys.stderr` (in a notebook, the cell's output) and kept as the
+   call's run log: the worker process, seen from main, is `toft.runtimes.process.Worker`;
+5. the job's end, taken once (`sessions.job_ended`), then the effects the worker asked for,
+   applied in main (`apply_result`); an end another took (`toft runs cancel`) applies
+   nothing (JOB_CANCELLED);
 6. the call's value, read from its file in the temp scope (memory-mapped): the value holds
    the scope until it is released (`TempScopes`).
 
@@ -22,23 +26,28 @@ The report gains `runtime` (where it ran), `installed` (what was installed for i
 separated; a long list ends "and N more", so run history keeps it) and `ticket_id`, under
 keys the handler's own report does not use; run history keeps those three, never the ticket.
 
-Whatever happens after the spawn, the worker is gone when the call returns: killed if it
-still runs (with everything it started: `storage.procs`), reaped, its pipes closed. A
-worker that exits without a result is RUNTIME_CRASHED. Ctrl-C kills it, the run is
-recorded as cancelled, the temp scope is discarded, the runtime released, and the
-KeyboardInterrupt goes on. Main waits for the worker in short steps, never in a blocking
-pipe read, so Ctrl-C is felt at once (on Windows a blocking read cannot be interrupted).
+A one-shot call is a job (the design, "Sessions"): it outlives the kernel that started it.
+While main lives, the worker is gone when the call returns: killed if it still runs (with
+everything it started: `storage.procs`), reaped, its pipes closed. A worker that exits
+without a result is RUNTIME_CRASHED. Ctrl-C kills it, the run is recorded as cancelled, the
+temp scope is discarded, the runtime released, and the KeyboardInterrupt goes on. Main waits
+for the worker in short steps, never in a blocking pipe read, so Ctrl-C is felt at once (on
+Windows a blocking read cannot be interrupted). If main itself is killed, or its kernel
+restarted, the worker runs on to its end and keeps its result in the temp scope; a later
+session finishes the job from it (`runtimes.collect`, `jobs.py`). The trade-off: a crash of
+main no longer stops its jobs; `toft runs cancel RUN_ID` does.
 
 With TOFT_DEBUG=1 main starts the worker with `--debug`: the worker's clean environment
-has no TOFT_* variable to carry it. Main always passes its own pid (`--parent-pid`): on POSIX
-the worker ends when main does, even killed without warning (on Windows the job does it).
+has no TOFT_* variable to carry it.
 
-Cursors (`fetch_many`; the design, "Cursors (`fetch_many`)"). A cursor call runs steps 1 to 4 as any
-call does, but a cursor ticket's first message may be its result: the worker refused the
-ticket, or the source failed or was empty before its first batch. That result is applied
-and no cursor stays open. Otherwise the first message is the first batch, and the cursor
-stays open in its worker, which keeps the runtime's use lock and the call's temp scope until
-the cursor closes (a runtime with an open cursor is busy):
+Cursors (`fetch_many`; the design, "Cursors (`fetch_many`)"). A cursor is no job: no grant
+record, and its worker closes with its kernel (it exits when its stdin ends; on Windows its job
+object, closed with main, ends it). A cursor call runs steps 1 to 4 as any call does, but a
+cursor ticket's first message may be its result: the worker refused the ticket, or the source
+failed or was empty before its first batch. That result is applied and no cursor stays open.
+Otherwise the first message is the first batch, and the cursor stays open in its worker, which
+keeps the runtime's use lock and the call's temp scope until the cursor closes (a runtime with
+an open cursor is busy):
 
 - `next_batch` sends a request and gets the next batch back. The batch the source runs out in
   closes the cursor, and so does a request answered with the result (its batch could not be
@@ -86,7 +95,6 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import logging
-import os
 import threading
 import time
 from collections.abc import Iterator
@@ -109,7 +117,7 @@ from toft.dispatch import channel as worker_channel
 from toft.dispatch.calls import Temp, TempScopes, logged, plan_call, ticket_for, with_issue
 from toft.dispatch.channel import doctor_hint
 from toft.dispatch.dispatcher import unexpected_error
-from toft.runtimes import process
+from toft.runtimes import jobs, process
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.ensure import Ready, ensure_runtime
 from toft.runtimes.process import POLL_S, Worker
@@ -204,7 +212,7 @@ class RuntimeExecutor:
                 if call.handler.returns is Returns.CURSOR:
                     outcome = self._open(call.request.run_id, ready, ticket, temp, placement)
                 else:
-                    outcome = self._in_worker(ready, ticket, temp)
+                    outcome = self._job(call, ready, ticket, temp)
             except HandlerError as exc:
                 outcome = Outcome(Status.FAILED, errors=(Issue.from_error(exc),))
             warnings = (*ready.warnings, *outcome.warnings)
@@ -213,27 +221,50 @@ class RuntimeExecutor:
             if outcome is None or outcome.cursor is None:  # an open cursor keeps the runtime
                 ready.lock.release()
 
-    def _in_worker(self, ready: Ready, ticket: Ticket, temp: Temp) -> Outcome:
-        """Run the ticket in a worker in the runtime, then apply its result here."""
-        worker = self._spawn(ready, temp)
+    def _job(self, call: RuntimeCall, ready: Ready, ticket: Ticket, temp: Temp) -> Outcome:
+        """Run the ticket as a job, in a worker in the runtime, its grant record written
+        before the worker gets the ticket; then take the job's end once and apply its result
+        here. A job cancelled meanwhile (`toft runs cancel`) is JOB_CANCELLED, nothing of it
+        applied; Ctrl-C cancels it (the worker is stopped) and goes on."""
+        worker, spawned = self._spawn(ready, temp, job=True)
+        try:
+            jobs.record_started(
+                self.context, ticket, call.request.params, (temp.scope, str(temp.path)), spawned
+            )
+        except BaseException:  # no record, no ticket sent: nothing of the job runs
+            worker.stop()
+            raise
         try:
             result = worker.run(ticket)
-        finally:
+        except HandlerError as exc:  # the worker crashed, or was ended by a cancel
             worker.stop()
+            if not jobs.take_end(self.context, ticket.ticket_id, "lost"):
+                raise _cancelled(ticket) from None
+            raise exc from None
+        except BaseException:  # Ctrl-C: the job is cancelled with the call
+            worker.stop()
+            with contextlib.suppress(Exception):  # Ctrl-C goes on, whatever this says
+                jobs.take_end(self.context, ticket.ticket_id, "cancelled")
+            raise
+        worker.stop()
+        if not jobs.take_end(self.context, ticket.ticket_id, "done"):
+            raise _cancelled(ticket)
         outcome = _applied(self.context, ticket, result, worker)
         return self._temps.value_of(outcome, temp, result.value_file)
 
-    def _spawn(self, ready: Ready, temp: Temp) -> Worker:
-        """A worker for one ticket, in the runtime and the call's temp scope."""
+    def _spawn(self, ready: Ready, temp: Temp, *, job: bool = False) -> tuple[Worker, dict]:
+        """A worker for one ticket, in the runtime and the call's temp scope (a `job`'s
+        outlives main), and env_spawn's report, which names it."""
         spawned = self.context.dispatch(
             "storage.env_spawn",
             scope=ready.row.scope,
-            argv=worker_channel.worker_argv(parent_pid=os.getpid()),
+            argv=worker_channel.worker_argv(),
             temp=temp.scope,
+            job=job,
         )
         if spawned.value is None:  # a failed spawn raised already: it started nothing
             raise _no_process(ready.row.name)
-        return Worker(spawned.value, ready.row.name)
+        return Worker(spawned.value, ready.row.name), dict(spawned.report)
 
     # -- cursors -----------------------------------------------------------------------
 
@@ -242,7 +273,7 @@ class RuntimeExecutor:
     ) -> Outcome:
         """Run a cursor's call up to its first message; keep the cursor open unless that
         message was its result or its last batch."""
-        worker = self._spawn(ready, temp)
+        worker, _ = self._spawn(ready, temp)
         record: _OpenCursor | None = None
         try:
             got = worker.open(ticket)
@@ -525,6 +556,16 @@ def installed_text(names: tuple[str, ...], limit: int = HISTORY_TEXT_MAX) -> str
     if len(text) <= limit:
         return text
     return "1 feature" if len(names) == 1 else f"{len(names)} features"  # no name fits
+
+
+def _cancelled(ticket: Ticket) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "JOB_CANCELLED",
+        f"the job {ticket.operation} was cancelled while it ran (toft runs cancel)",
+        f"Nothing it would have written was done. Its log: toft runs log {ticket.run_id}. Run "
+        "the call again if it is still needed.",
+    )
 
 
 def _no_process(runtime: str) -> HandlerError:

@@ -234,9 +234,10 @@ class TicketRun:
 
     @property
     def marked(self) -> frozenset[str]:
-        """What the call marked secret in the runtime so far. Only for an executor that runs
-        the runtime in main's process (the inline one), to redact main's log of the call:
-        never part of what the runtime sends back."""
+        """What the call marked secret in the runtime so far. Only to redact a log of the
+        call: main's, for an executor that runs the runtime in main's process (the inline
+        one), or a job's, which its worker scrubs: never part of what the runtime sends
+        back."""
         return self._ran.ticket_secrets() if self._ran is not None else frozenset()
 
     @property
