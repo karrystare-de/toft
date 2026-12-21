@@ -100,7 +100,10 @@ class RuntimeProcess(subprocess.Popen[bytes]):
         outlive_main: bool = False,
     ) -> None:
         self._job: int | None = None
-        self.job_name: str | None = f"{JOB_PREFIX}{new_id()}" if outlive_main else None
+        # only Windows has job objects: elsewhere a job's worker is named by its pid and start
+        self.job_name: str | None = (
+            f"{JOB_PREFIX}{new_id()}" if outlive_main and sys.platform == "win32" else None
+        )
         self.log_path = log
         options = start_options(outlive_main=outlive_main)
         with _stderr(log) as stderr:
