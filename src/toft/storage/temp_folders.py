@@ -12,8 +12,10 @@ checked to lie where its name says (a link on the way that leads elsewhere is re
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import re
+import sys
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -84,6 +86,30 @@ def made(tenant: TenantContext, *names: str) -> ScopedPath:
             top.joinpath(*names[:depth]).mkdir(exist_ok=True)
     path = tenant.temp.joinpath(*names)
     return ScopedPath(scope=TEMP, folder=checked(tenant, path, "/".join(names)), writable=True)
+
+
+def tidy(tenant: TenantContext, *names: str) -> None:
+    """Remove `temp/<names>/` once it is empty, as the last of what it holds goes: storage
+    makes it for them (`made`), so a call's scratch leaves no folder behind. It stays when it
+    still holds something, when another session took it already, or when the OS says it is in
+    use (Windows, while a create makes a folder in it); every other failure is raised. The
+    removal acts on the folder itself through the checked one above it, never through a link
+    at its name: a link there is the doctor's to name (`TEMP_LINKED`), never removed here."""
+    if link_on_the_way(tenant, *names) is not None:
+        return
+    above = folder(tenant, *names[:-1])
+    if above is None:  # the tenant's temp folder is gone: nothing to tidy
+        return
+    try:
+        above.joinpath(names[-1]).rmdir()
+    except FileNotFoundError:
+        return
+    except PermissionError:
+        if sys.platform != "win32":  # Windows says so of a folder in use; POSIX means it
+            raise
+    except OSError as exc:
+        if exc.errno not in (errno.ENOTEMPTY, errno.EEXIST):  # POSIX says either when not empty
+            raise
 
 
 def link_on_the_way(tenant: TenantContext, *names: str) -> Path | None:

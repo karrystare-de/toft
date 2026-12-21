@@ -1183,12 +1183,17 @@ after it.
 - **Where.** `tenants/<t>/temp/scopes/<id>/` (0700), on the same disk as `files/` (the trash
   already needs that), so storage moves a staged file into a user scope with `os.replace`. It
   is a row in `scopes` with kind `temp`, the module it was made for, and the session that made
-  it *(call)*.
+  it *(call)*. `temp/scopes/` itself is made for the first one and goes with the last one
+  out, so a call's scratch leaves no folder behind *(ticket 31's review)*; a create that
+  races that removal makes it again.
 - **Who.** Only storage creates or deletes one, through hidden, child-only operations (a
   top-level call gets `CHILD_ONLY`). They are S0 (a fetch still runs on an archived tenant) and
   not recorded in run history (they are part of the call that needs them):
   - `storage.temp_create(purpose, session)`: dispatched by the executor (as `runtimes`) for
-    each ticket, with its Dispatcher's `session_id`. The scope is named by its id;
+    each ticket, with its Dispatcher's `session_id`. The scope is named by its id. A module
+    that needs scratch space in main, with no executor in the call, dispatches it as itself:
+    files' download, and `dataset.write`'s dry run, which tries an append's columns on an
+    empty copy of the table there *(ticket 31, call)*;
   - `storage.temp_discard(scope)`: only by the module it was made for (`SCOPE_OWNED`
     otherwise), in the session that made it; a scope that is gone already is no error;
   - `storage.temp_sweep(session, closing=False)`: dispatched by the session for itself
@@ -3390,7 +3395,8 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
 
 ### Config, catalog and lakes
 
-- **Config.** `DatasetConfig(FetchConfig)`: `write_batch_rows=100_000`, `sample_rows=20`.
+- **Config.** `DatasetConfig(FetchConfig)`: `write_batch_rows=100_000`. A check's
+  `sample_rows=20` comes with the check (ticket 33), not before.
 - **Catalog.** `DatasetCatalog` (`entries`: a table's note and contract, by the lake's scope
   id and the table's folder), written only in main (see "Contracts").
 - **Lakes** are storage scopes of kind `lake`, owned by `dataset` (see "Lakes").
@@ -3579,9 +3585,9 @@ docs.
   artifact_types=("lake_table",))`: storage gives lakes to `dataset` (`LAKE_OWNER`), and the
   module has no scope of its own. `DatasetConfig.write_batch_rows` is the most rows
   `dataset.write` passes to deltalake per batch; a bigger batch, or a reader's, is cut.
-  `sample_rows` (the violating rows a check keeps per rule, 0 to 1000) came with Task 20b,
-  `DatasetCatalog` comes with Task 21. Every operation runs in a
-  runtime; deltalake is imported only in `types/delta/`.
+  `sample_rows` (the violating rows a check keeps per rule, 0 to 1000) comes with the check
+  (ticket 33). The operations ticket 31 builds run in main (ADR 0004); deltalake is imported
+  only in `types/delta/`.
 - **Table names.** `table="alias.table"`, split on the first dot (aliases have no dots).
   `alias.table@N` names version N, for every read and `show`: `version` is a reserved global
   flag, so no operation has a `version` param. One parser, in the plugin's light part, refuses

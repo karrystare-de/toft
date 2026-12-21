@@ -4,6 +4,8 @@ made, nothing installed and no progress line."""
 
 from __future__ import annotations
 
+import pyarrow as pa
+
 from toft.contracts import Status
 from toft.core.tenant import TenantContext, toft_home
 
@@ -67,3 +69,24 @@ def test_a_notebook_s_cursor_on_a_lake_table_pages_in_main(main, capfd):
     assert cur.done
     cur.close()
     no_runtime_made(main, capfd)
+
+
+def tree() -> list[str]:
+    """Every path under TOFT_HOME."""
+    home = toft_home()
+    return sorted(p.relative_to(home).as_posix() for p in home.rglob("*"))
+
+
+def test_a_dry_run_leaves_nothing_on_disk(main):
+    """Not even the folder its scratch scope was made in: the first dry run of a session,
+    an append whose columns are tried on an empty copy of the table, changes no path."""
+    ok(write(main, "sales.orders", orders(2)))
+    before = tree()
+    narrower = orders(1).cast(orders(1).schema.set(0, pa.field("id", pa.int32())))
+    for table, rows in (
+        ("sales.orders", narrower),
+        ("sales.orders", orders(1)),
+        ("sales.new", orders(1)),
+    ):
+        assert ok(write(main, table, rows, dry_run=True)).report["dry_run"] is True
+        assert tree() == before

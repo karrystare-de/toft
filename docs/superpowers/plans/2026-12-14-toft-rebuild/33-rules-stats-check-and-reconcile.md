@@ -60,3 +60,9 @@ driver, so the pipeline's `check` step can use the same rules later.
   `.result.report["verdicts"]` holds the verdicts, and the facade returns rows over them.
 - [ ] The plugin's README and help text describe the rules, `stats`, `check` and `reconcile`, and
   the plan's ticket status is updated.
+
+## Comments
+
+- 2026-12-21, from ticket 31's review: `DatasetConfig.sample_rows` is not there yet. Ticket 31
+  removed it, since nothing used it. Add it here with the check (default 20, 0 to 1000,
+  `INVALID_CONFIG` outside), with its test in `plugins/dataset/tests/`.

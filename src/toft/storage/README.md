@@ -484,7 +484,8 @@ write to personal, and personal's folder gets none.
   in it. A crash leaves a row to sweep, never a folder nobody knows about.
 - `storage.temp_discard(scope)` deletes the folder, then the row: only the module it was
   made for, in the session that made it (`SCOPE_OWNED`, `SESSION_MISMATCH`). A scope already
-  gone is no error.
+  gone is no error. The last one out takes the empty `temp/scopes/` with it, so a call's
+  scratch leaves no folder behind; the next `temp_create` makes it again.
 - `storage.temp_hold(session)` is the session's alone (`SESSION_ONLY` for a module): a
   notebook's or script's session takes its lock with it as it starts, before the sessions
   module records it, and keeps it until it shuts down (an environment switch's new handlers

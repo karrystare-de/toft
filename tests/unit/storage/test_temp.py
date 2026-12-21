@@ -170,6 +170,35 @@ def test_temp_discard_deletes_the_folder_then_the_row(d, home):
     assert again["discarded"] is False and "gone already" in again["note"]  # no error
 
 
+def test_the_last_temp_scope_out_takes_the_empty_scopes_folder_with_it(d, home):
+    """Storage makes temp/scopes/ for the temp scopes it holds, so a call's scratch (a dry
+    run's, a runtime call's) leaves no folder behind once the last one is discarded."""
+    a, b = make(d), make(d)
+    ok(by(d, "runtimes", "storage.temp_discard", scope=a["scope"]))
+    assert os.listdir(scopes_folder(home)) == [b["scope"]]  # another is still in it
+    ok(by(d, "runtimes", "storage.temp_discard", scope=b["scope"]))
+    assert not scopes_folder(home).exists()
+    again = make(d)  # made again for the next one
+    assert os.listdir(scopes_folder(home)) == [again["scope"]]
+
+
+def test_a_create_racing_the_last_discard_makes_the_scopes_folder_again(d, home, monkeypatch):
+    real = temp_folders.made
+    raced: list[bool] = []
+
+    def tidied_meanwhile(tenant, *names):
+        made = real(tenant, *names)
+        if names == (temp_folders.SCOPES,) and not raced:
+            # another session's last discard takes it before the scope's folder is made in it
+            raced.append(True)
+            os.rmdir(scopes_folder(home))
+        return made
+
+    monkeypatch.setattr(temp_folders, "made", tidied_meanwhile)
+    report = make(d)
+    assert raced and (scopes_folder(home) / report["scope"]).is_dir()
+
+
 def test_a_read_only_file_in_it_goes_too(d, home):
     """A file written read-only (git does it, uv may) is made writable and deleted."""
     report = make(d)
@@ -711,7 +740,8 @@ def test_two_sessions_sweeping_at_once_remove_everything_once(home, tmp_path):
     for proc, (out, errs) in zip(procs, outs, strict=True):
         assert proc.returncode == 0, errs
         assert out.split() == ["success", "0", "0"], (out, errs)
-    assert os.listdir(scopes_folder(home)) == [] and catalog_rows(home) == []
+    # the last one out took temp/scopes/ with it
+    assert not scopes_folder(home).exists() and catalog_rows(home) == []
     assert os.listdir(lock_of(home, "x").parent) == []
 
 

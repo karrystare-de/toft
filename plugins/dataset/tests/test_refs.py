@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
@@ -104,10 +106,9 @@ def test_the_config_caps_the_rows_per_written_batch():
     with pytest.raises(HandlerError) as e:
         DatasetConfig(write_batch_rows=0)
     assert e.value.code == "INVALID_CONFIG" and "write_batch_rows" in e.value.hint
-    assert config.sample_rows == 20
-    with pytest.raises(HandlerError) as e:
-        DatasetConfig(sample_rows=1001)
-    assert e.value.code == "INVALID_CONFIG"
+    # the fetch verbs' and the write's only: a check's sample size is ticket 33's to add
+    names = {f.name for f in dataclasses.fields(DatasetConfig)}
+    assert names - {f.name for f in dataclasses.fields(FetchConfig)} == {"write_batch_rows"}
 
 
 def test_the_lake_fixture_has_one_lake(s):
