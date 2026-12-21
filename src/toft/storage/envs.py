@@ -33,6 +33,7 @@ from toft.core.paths import TEMP, home_hidden, path_too_long, shown_home
 from toft.core.redact import redact
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
+from toft.dispatch.jobs import LOG_FILE
 from toft.storage import procs, projects, scopes, temp, temp_folders, wheels
 from toft.storage import uv as uvmod
 from toft.storage.catalog import ScopeRow, StorageCatalog, now, read_catalog
@@ -643,14 +644,24 @@ class EnvOps:
     # -- env_spawn ------------------------------------------------------------------------
 
     def spawn(
-        self, scope: str, argv: Sequence[str], temp_scope: str, caller: str | None
+        self,
+        scope: str,
+        argv: Sequence[str],
+        temp_scope: str,
+        caller: str | None,
+        *,
+        outlives_main: bool = False,
     ) -> tuple[dict[str, Any], procs.RuntimeProcess]:
         """Start the runtime's Python, isolated (`-I`: no module from the temp folder or
         the user's site shadows the venv's), with `argv`, stdin, stdout and stderr as pipes,
         in the call's temp scope (TEMP, TMP and TMPDIR point at it) with the clean
-        variables, outside main's console group and tied to main (`procs.start`): a Ctrl+C
-        in main's terminal reaches main alone, which stops the worker through its channel,
-        and `kill()` ends what it started too."""
+        variables, outside main's console group (`procs.start`): a Ctrl+C in main's
+        terminal reaches main alone, which stops the worker through its channel, and
+        `kill()` ends what it started too. A cursor's ends with main; one that `outlives_main`
+        (a job's) has its stderr appended to the temp scope's worker.log. The report names it
+        for any process: `started` (its start time) and `job_object` (Windows: its job
+        object's name), and says whether it ends with main (`ends_with_main`: it does not
+        outlive main, or main's job object let it not break away)."""
         rt = self.runtime(scope)
         py = self.python(rt)
         holder = self.tenant.temp_home or self.tenant  # where this session's temp scopes are
@@ -664,11 +675,21 @@ class EnvOps:
             raise _temp_gone(row.name, rt.name)
         folder = Path(place.os_path_to_write())
         env = spawn_variables(folder)
+        log = folder / LOG_FILE if outlives_main else None
         try:
-            proc = procs.start([str(py), ISOLATED, *argv], cwd=folder, env=env)
+            proc = procs.start(
+                [str(py), ISOLATED, *argv], cwd=folder, env=env, log=log, outlive_main=outlives_main
+            )
         except OSError as exc:
             raise _not_started(rt.name, row.name, folder, exc) from None
-        return {"scope": rt.name, "temp": row.name, "pid": proc.pid}, proc
+        report: dict[str, Any] = {"scope": rt.name, "temp": row.name, "pid": proc.pid}
+        identity = proc.identity()
+        report.update(
+            started=identity.started,
+            job_object=identity.job_object,
+            ends_with_main=proc.ends_with_main,
+        )
+        return report, proc
 
     def python(self, rt: ScopeFolder) -> Path:
         py = venv_python(rt.root)

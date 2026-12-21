@@ -9,9 +9,15 @@ restart, expiry): what the dead kernel held is let go, and the session is marked
 - **One finisher.** The lock stays held until the finish is done (`storage.temp_release`),
   and the record is read again under it: a session another finisher ended meanwhile is
   SESSION_NOT_OPEN, as is one whose record is no longer open when it is marked.
-- **Its temp scopes** go through the sweep's guarded delete, all of them (`temp_finish`).
+- **Its temp scopes** go through the sweep's guarded delete, all of them (`temp_finish`) but
+  those of its jobs still running, which the finishing session now holds.
+- **Its jobs** still running are handed to the finishing session when that one is recorded
+  and open (a notebook's, a script's), so it lists them and does not expire while they run;
+  a CLI command's session is not recorded, so they stay with the finished one, and
+  `sessions list` shows them as held by no open session. Either way any session finishes
+  each once it ends (`runtimes.collect`), and their runs go on.
 - **Its runs** still `running` end as `interrupted` (`runs.session_finished`), when run
-  history is kept here.
+  history is kept here, but its jobs'.
 - **Its record** is marked `finished` last, so a finish that fails part way leaves it open,
   to be finished again.
 
@@ -56,6 +62,7 @@ class Finished:
     left: tuple[str, ...] = ()
     interrupted: int = 0
     warnings: tuple[Issue, ...] = ()
+    jobs: tuple[str, ...] = ()  # the runs of its jobs still running, taken over
 
     def report(self) -> Report:
         return {
@@ -63,6 +70,7 @@ class Finished:
             "temp_discarded": list(self.discarded),
             "temp_left": list(self.left),
             "runs_interrupted": self.interrupted,
+            "jobs_taken": list(self.jobs),
         }
 
 
@@ -81,7 +89,7 @@ def finish(context: HandlerContext, record: SessionRecord) -> Finished:
     SESSION_NOT_OPEN when its record ended before this finish could mark it."""
     temp = context.dispatch(TEMP_FINISH, check=False, session=record.token).raise_for_error()
     try:
-        done, interrupted, warnings = _while_held(context, record)
+        done, interrupted, warnings, jobs = _while_held(context, record)
     finally:
         released = context.dispatch(TEMP_RELEASE, check=False, session=record.token)
     kept = tuple(Issue(e.code, e.message, e.hint) for e in released.errors)
@@ -91,25 +99,33 @@ def finish(context: HandlerContext, record: SessionRecord) -> Finished:
         tuple(temp.report["left"]),
         interrupted,
         (*temp.warnings, *warnings, *kept),
+        jobs,
     )
 
 
 def _while_held(
     context: HandlerContext, record: SessionRecord
-) -> tuple[SessionRecord, int, tuple[Issue, ...]]:
-    """The finish's steps under the session's lock: read its record again, end its runs,
-    then mark it finished; its record now, and how many runs ended."""
+) -> tuple[SessionRecord, int, tuple[Issue, ...], tuple[str, ...]]:
+    """The finish's steps under the session's lock: read its record again, take over its
+    jobs still running, end its other runs, then mark it finished; its record now, how many
+    runs ended, and the runs of the jobs taken over."""
     with SessionsCatalog.for_tenant(context.tenant) as catalog:
         now = catalog.record(record.token)
-    if now is None or now.status is not SessionStatus.OPEN:
-        raise not_open(now or record)
-    interrupted, warnings = _end_runs(context, record.token)
+        if now is None or now.status is not SessionStatus.OPEN:
+            raise not_open(now or record)
+        heir = catalog.record(context.dispatcher.session_id or "")
+        if heir is not None and heir.status is SessionStatus.OPEN:
+            running = catalog.hand_over(record.token, heir.token)
+        else:  # a session no record names (a CLI command's) would hide them: they stay
+            running = catalog.running_jobs(record.token)
+    jobs = tuple(j.run_id for j in running)
+    interrupted, warnings = _end_runs(context, record.token, jobs)
     pause(record.token)
     with SessionsCatalog.for_tenant(context.tenant) as catalog:
         done = catalog.finished(record.token)
         if done is None:  # it changed no row: its record ended meanwhile
             raise not_open(catalog.record(record.token) or record)
-    return done, interrupted, warnings
+    return done, interrupted, warnings, jobs
 
 
 def finish_if_gone(context: HandlerContext, record: SessionRecord) -> Finished | None:
@@ -123,10 +139,13 @@ def finish_if_gone(context: HandlerContext, record: SessionRecord) -> Finished |
         raise
 
 
-def _end_runs(context: HandlerContext, token: str) -> tuple[int, tuple[Issue, ...]]:
-    """End the runs session `token` left running, when run history is kept here; a warning
-    when that fails (they show as interrupted anyway once their process is gone)."""
-    ended = context.dispatch(RUNS_FINISHED, check=False, session=token)
+def _end_runs(
+    context: HandlerContext, token: str, jobs: tuple[str, ...]
+) -> tuple[int, tuple[Issue, ...]]:
+    """End the runs session `token` left running, but those of its `jobs`, when run history
+    is kept here; a warning when that fails (they show as interrupted anyway once their
+    process is gone)."""
+    ended = context.dispatch(RUNS_FINISHED, check=False, session=token, keep=jobs)
     if ended.ok:
         return int(ended.report["interrupted"]), ()
     problem = ended.errors[0]

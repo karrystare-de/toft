@@ -86,6 +86,21 @@ class DripParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class JobParams(Params):
+    say: str = field(default="job says hi", metadata={"help": "What it prints on stderr first."})
+    wait: bool = field(default=True, metadata={"help": "Wait for `go` in the temp scope first."})
+    token: str = field(default="", metadata={"help": "A secret it prints too.", "secret": True})
+    leak: bool = field(
+        default=False,
+        metadata={
+            "help": "Write `token` every raw way too: os.write to descriptors 1 and 2 (to 2 in "
+            "two writes, a pause between), and from a child process."
+        },
+    )
+    filler: int = field(default=0, metadata={"help": "Then print this many bytes of x lines."})
+
+
+@dataclass(frozen=True, kw_only=True)
 class EscapeParams(Params):
     kind: str = field(metadata={"help": "interrupt (KeyboardInterrupt) or base (ProbeEscape)."})
 
@@ -113,6 +128,54 @@ class Table(_Runtime):
         n = request.params.n
         value = pa.table({"id": list(range(n)), "name": [f"row {i}" for i in range(n)]})
         return Outcome(report={"rows": n}, value=value)
+
+
+class Job(_Runtime):
+    """A job: says `say` (and its secret `token`, which its log must not keep) on stderr,
+    writes `waiting` into the temp scope, waits (in short sleeps, so a stop is felt at once;
+    WAIT_S at most) until `go` is there, then defers probe.keep. Interrupted, it says so on
+    stderr."""
+
+    name = "probe.job"
+    params_cls = JobParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: JobParams = request.params
+        print(p.say, file=sys.stderr, flush=True)
+        if p.token:
+            print(f"probe token {p.token}", flush=True)  # stdout: stderr here
+        if p.leak:
+            _leak(p.token)
+        for _ in range(p.filler // 64):
+            sys.stderr.write("x" * 63 + "\n")
+        sys.stderr.flush()
+        temp = self.context.tenant.temp
+        (temp / "waiting").touch()
+        deadline = time.monotonic() + WAIT_S
+        try:
+            while request.params.wait and not (temp / "go").exists():
+                if time.monotonic() > deadline:
+                    raise HandlerError(
+                        ErrorCategory.EXTERNAL, "PROBE_NO_GO", "no go came", "A test fixture."
+                    )
+                time.sleep(0.05)
+        except KeyboardInterrupt:
+            print("probe job interrupted", file=sys.stderr, flush=True)
+            raise
+        self.context.dispatch("probe.keep")
+        return Outcome(report={"done": True})
+
+
+def _leak(token: str) -> None:
+    """Write `token` past Python's streams: as C code or a child process would."""
+    os.write(1, f"fd1-write {token}\n".encode())
+    half = len(token) // 2
+    os.write(2, f"split-write {token[:half]}".encode())
+    time.sleep(0.3)  # the halves reach the log's reader apart
+    os.write(2, f"{token[half:]} end\n".encode())
+    code = "import os; print('child-write', os.environ['PROBE_TOKEN'], flush=True)"
+    env = {**os.environ, "PROBE_TOKEN": token}
+    subprocess.run([sys.executable, "-c", code], env=env, check=True)
 
 
 class NotArrow(_Runtime):
@@ -396,7 +459,7 @@ MODULE = ModuleSpec(
     "probe",
     FetchConfig,  # a ModuleConfig, as the fetch verbs need
     (
-        *(Table, NotArrow, Big, Count, When, Inner, Leak, LeakChild, LeakError, LeakBug),
+        *(Table, Job, NotArrow, Big, Count, When, Inner, Leak, LeakChild, LeakError, LeakBug),
         *(Exit, ExitSaying, Escape, Noisy, Say, Keep, Secret, WritePath, *Drip.verbs()),
     ),
 )
