@@ -1,0 +1,70 @@
+"""Params of the lookups operations (light: no driver)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from toft.core.params import Params
+
+LOOKUP = "lookup"  # the `complete` type of a lookup's name: `lookups.list` lists them
+NAME_HELP = (
+    "The lookup's name: lower-case letters, digits, `_`, `.` and `-` (`mappings.currency`). "
+    "From a tenant, personal:NAME is one of personal's."
+)
+# what a lookup's value may be: any JSON (the plugin checks inside lists and mappings)
+Json = str | int | float | bool | None | Sequence[Any] | Mapping[str, Any]
+
+
+def _name() -> Any:
+    return field(metadata={"help": NAME_HELP, "positional": True, "complete": LOOKUP})
+
+
+@dataclass(frozen=True, kw_only=True)
+class NameParams(Params):
+    name: str = _name()
+
+
+@dataclass(frozen=True, kw_only=True)
+class SetParams(Params):
+    name: str = _name()
+    data: Json = field(
+        metadata={
+            "help": "The value: any JSON, at most 1 MiB of it, never a secret. On the command "
+            "line a word is text (007 stays 007), several words are a list of texts, and "
+            "--json-value reads the word as JSON.",
+            "positional": True,
+        }
+    )
+    json_value: bool = field(
+        default=False,
+        metadata={
+            "help": "Read `data` (one text) as JSON: how the command line gives a number, a "
+            'list or a mapping, e.g. \'{"704": "VND"}\'.'
+        },
+    )
+    tags: tuple[str, ...] | None = field(
+        default=None, metadata={"help": "Its tags, replacing those it has (default: kept)."}
+    )
+    description: str | None = field(
+        default=None, metadata={"help": "What it is for, replacing what it says (default: kept)."}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class ListParams(Params):
+    tag: str | None = field(default=None, metadata={"help": "Only the lookups with this tag."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class SearchParams(Params):
+    text: str = field(
+        metadata={
+            "help": "The words to look for in the names, descriptions, tags and values; each "
+            "must match, in any case. A word that starts with - goes after --: search -- -x.",
+            "positional": True,
+            "unrecorded": True,
+        }
+    )
+    limit: int = field(default=20, metadata={"help": "At most this many (default 20)."})

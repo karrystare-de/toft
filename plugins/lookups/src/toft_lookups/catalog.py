@@ -1,0 +1,160 @@
+"""`LookupCatalog`: the tenant's lookups, `catalogs/lookups.sqlite`. Each lookup is a name, its
+value as JSON text, its tags (a JSON list) and its description.
+
+The full-text index that `lookups.search` reads (`lookups_search`, FTS5) holds each lookup's
+name, description, tags and value, under the lookup's rowid. Triggers keep it in step, so
+every write to a row writes the index in the same statement and no crash can fall between
+the two. Ported from debox dc3289409f21, `debox.registry.db` (migration 1) and
+`debox.registry.lookups.LookupStore`, where a lookup was a namespace and a key."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any, Self
+
+from toft.core.catalog import Catalog, CatalogPaths
+
+SEARCH = "lookups_search"
+# what the index holds of a row (`new`, `old` or the table), in the index's column order:
+# the tags as words (`fx iso`)
+_TAGS = "(SELECT group_concat(value, ' ') FROM json_each({0}.tags))"
+_INDEXED = "name, description, tags, value"
+
+
+def _indexed(row: str) -> str:
+    return f"{row}.name, {row}.description, {_TAGS.format(row)}, {row}.value"
+
+
+MIGRATIONS = (
+    f"""
+    CREATE TABLE lookups (
+        name TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        tags TEXT NOT NULL DEFAULT '[]',
+        description TEXT,
+        updated_at TEXT NOT NULL
+    );
+    CREATE VIRTUAL TABLE {SEARCH} USING fts5(
+        {_INDEXED}, tokenize = 'unicode61 remove_diacritics 2'
+    );
+    CREATE TRIGGER lookups_search_add AFTER INSERT ON lookups BEGIN
+        INSERT INTO {SEARCH} (rowid, {_INDEXED}) VALUES (new.rowid, {_indexed("new")});
+    END;
+    CREATE TRIGGER lookups_search_drop AFTER DELETE ON lookups BEGIN
+        DELETE FROM {SEARCH} WHERE rowid = old.rowid;
+    END;
+    CREATE TRIGGER lookups_search_change AFTER UPDATE ON lookups BEGIN
+        DELETE FROM {SEARCH} WHERE rowid = old.rowid;
+        INSERT INTO {SEARCH} (rowid, {_INDEXED}) VALUES (new.rowid, {_indexed("new")});
+    END
+    """,
+)
+# around each matched word of a search's snippet: **VND**
+MATCH = "**"
+# a snippet's words around the match, at most
+SNIPPET_WORDS = 12
+_COLUMNS = ("name", "value", "tags", "description", "updated_at")
+
+
+def _row(table: str = "") -> str:
+    """The columns a `LookupRow` is read from, of `table` (`l.`): the value's size too."""
+    columns = ", ".join(table + c for c in _COLUMNS)
+    return f"{columns}, length(CAST({table}value AS BLOB)) AS bytes"
+
+
+_ROW = _row()
+
+
+@dataclass(frozen=True, kw_only=True)
+class LookupRow:
+    """One lookup as the catalog keeps it: its value and tags as JSON text, and the value's
+    size in bytes of UTF-8."""
+
+    name: str
+    value: str
+    tags: str
+    description: str | None
+    updated_at: str
+    bytes: int
+
+    def same(self, value: str, tags: str, description: str | None) -> bool:
+        return (self.value, self.tags, self.description) == (value, tags, description)
+
+    def tag_list(self) -> list[str]:
+        return json.loads(self.tags)
+
+    def data(self) -> Any:
+        return json.loads(self.value)
+
+
+@dataclass(frozen=True, kw_only=True)
+class SearchHit:
+    """A lookup `lookups.search` found, and its snippet: the matched words between `MATCH`."""
+
+    row: LookupRow
+    snippet: str
+
+
+def now() -> str:
+    """A change's time: ISO 8601 in UTC, to the microsecond."""
+    return datetime.now(UTC).isoformat(timespec="microseconds")
+
+
+class LookupCatalog(Catalog):
+    NAME = "lookups"
+    MIGRATIONS = MIGRATIONS
+
+    @classmethod
+    def existing(cls, tenant: CatalogPaths) -> Self | None:
+        """The tenant's lookups, or None when it has none yet: a read makes nothing, so an
+        archived tenant, or personal read from a tenant, stays as it was."""
+        catalog = cls.for_tenant(tenant)
+        return catalog if catalog.path.is_file() else None
+
+    def entry(self, name: str) -> LookupRow | None:
+        return self.one(f"SELECT {_ROW} FROM lookups WHERE name = ?", (name,), row=LookupRow)
+
+    def entries(self, tag: str | None = None) -> list[LookupRow]:
+        """Every lookup by name; with `tag`, only those that have it."""
+        return self.query(
+            f"SELECT {_ROW} FROM lookups WHERE ? IS NULL"
+            " OR EXISTS (SELECT 1 FROM json_each(tags) WHERE value = ?) ORDER BY name",
+            (tag, tag),
+            row=LookupRow,
+        )
+
+    def names(self) -> list[str]:
+        return [r["name"] for r in self.query("SELECT name FROM lookups ORDER BY name")]
+
+    def put(self, name: str, value: str, tags: str, description: str | None) -> LookupRow:
+        """Keep `value` (JSON text) under `name`, made or replaced, changed now; the row."""
+        (row,) = self.execute(
+            "INSERT INTO lookups (name, value, tags, description, updated_at)"
+            " VALUES (?, ?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value,"
+            " tags = excluded.tags, description = excluded.description,"
+            f" updated_at = excluded.updated_at RETURNING {_ROW}",
+            (name, value, tags, description, now()),
+            row=LookupRow,
+        )
+        return row
+
+    def drop(self, name: str) -> None:
+        self.execute("DELETE FROM lookups WHERE name = ?", (name,))
+
+    def matching(self, query: str, limit: int) -> list[SearchHit]:
+        """The lookups an FTS5 `query` matches, the best first, up to `limit`."""
+        found = self.query(
+            f"SELECT {_row('l.')}, snippet({SEARCH}, -1, ?, ?, '…', {SNIPPET_WORDS}) AS snippet"
+            f" FROM {SEARCH} JOIN lookups l ON l.rowid = {SEARCH}.rowid"
+            f" WHERE {SEARCH} MATCH ? ORDER BY {SEARCH}.rank, l.name LIMIT ?",
+            (MATCH, MATCH, query, limit),
+        )
+        return [
+            SearchHit(row=LookupRow(**_without(r, "snippet")), snippet=r["snippet"]) for r in found
+        ]
+
+
+def _without(row: dict[str, Any], key: str) -> dict[str, Any]:
+    return {k: v for k, v in row.items() if k != key}
