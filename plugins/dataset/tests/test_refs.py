@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Mapping
+from typing import Any
 
 import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import FetchConfig
 from toft_dataset.configs import DatasetConfig
-from toft_dataset.handlers import Locating
 from toft_dataset.refs import TableRef, find_lake, locate, parse_table, table_not_found
 
-from .conftest import ok
+from .conftest import lake_folder, ok, orders, write
 
 
 def refused(text: str) -> HandlerError:
@@ -85,18 +87,29 @@ def test_a_table_is_found_in_its_lakes_folder_by_storage_s_path(s):
     assert root.scope == "work/sales" and root.relative == ""
     empty = table_not_found(TableRef("sales", "order"), root)
     assert "no tables yet" in empty.hint and "dataset.write" in empty.hint
-    owned = ask(s).path("work/sales", write=True)  # the dataset module owns a lake's folder
     for name in ("orders", "customers"):
-        (owned / name / "_delta_log").mkdir(parents=True)
-    (owned / "notes").mkdir()
+        ok(write(s, f"sales.{name}", orders()))
+    (lake_folder(s) / "notes").mkdir()  # a folder with no Delta log: no table
     e = table_not_found(TableRef("sales", "order"), root)
     assert (e.code, e.category) == ("TABLE_NOT_FOUND", ErrorCategory.NOT_FOUND)
     assert "Did you mean `sales.orders`?" in e.hint and "customers, orders" in e.hint
 
 
-def ask(s):
-    """A dataset handler's `Ask` in main, through a context the Dispatcher gives the module."""
-    return Locating(s._own._context("dataset"))
+class SessionLocator:
+    """A `refs.Locator` through the session's own reads, as a person's calls give them."""
+
+    def __init__(self, s) -> None:
+        self._s = s
+
+    def __call__(self, operation: str, /, **params: Any) -> Mapping[str, Any]:
+        return ok(self._s.dispatch(operation, **params)).report
+
+    def path(self, scope: str, relative: str = "", *, write: bool = False) -> ScopedPath:
+        return ok(self._s.dispatch("storage.path", scope=scope, relative=relative)).value
+
+
+def ask(s) -> SessionLocator:
+    return SessionLocator(s)
 
 
 def test_the_config_caps_the_rows_per_written_batch():

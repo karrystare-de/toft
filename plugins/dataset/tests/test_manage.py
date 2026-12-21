@@ -7,7 +7,8 @@ import sys
 
 import pytest
 
-from toft.artifacts import changes, reads
+import toft_dataset
+from toft.artifacts import changes
 from toft.contracts import Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft_dataset import manage
@@ -160,6 +161,9 @@ def test_a_busy_table_is_resource_busy_and_leaves_its_artifact_as_it_was(s, monk
     assert artifact_ids(s, "archived") == {"sales.orders": artifact} and again.report["trash_id"]
 
 
+# The artifacts module is main's own, and its catalog fails only as a whole: so to fail one
+# of a drop's or a restore's artifact steps and not the others, these tests stand that one
+# operation's `run` in for a busy catalog. No public seam fails one step alone.
 def busy_catalog(self, *args, **kwargs):
     raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "the catalog is busy", "Retry.")
 
@@ -309,23 +313,24 @@ def test_tables_asks_for_the_artifacts_once_and_never_loses_one_to_a_limit(s, mo
     for name in ("a", "b", "c"):
         ok(write(s, f"sales.{name}", orders(1)))
     ids = artifact_ids(s)
-    calls: list[str] = []
-    real = reads.Find.run
-
-    def counted(self, levels, p, r):
-        calls.append(p.name)
-        return real(self, levels, p, r)
-
-    monkeypatch.setattr(reads.Find, "run", counted)
     want = [(f"sales.{n}", ids[f"sales.{n}"], True) for n in ("a", "b", "c")]
-    assert [(t["table"], t["artifact_id"], t["registered"]) for t in tables(s)] == want
-    assert calls == [None]
-    calls.clear()
+
+    def listed_with_finds() -> int:
+        """The tables, as `want`; and how many artifacts.find runs the list made (its
+        child runs, which run history keeps)."""
+        res = ok(s.dispatch("dataset.tables"))
+        assert [
+            (t["table"], t["artifact_id"], t["registered"]) for t in res.report["tables"]
+        ] == want
+        children = ok(s.dispatch("runs.show", run_id=res.run_id)).report["children"]
+        return [c["operation"].strip() for c in children].count("artifacts.find")
+
+    assert listed_with_finds() == 1
     monkeypatch.setattr(manage, "FIND_LIMIT", 2)  # the list comes back cut: the newest two
-    assert [(t["table"], t["artifact_id"], t["registered"]) for t in tables(s)] == want
-    assert calls == [None, "sales.a"]
+    assert listed_with_finds() == 2  # then sales.a, which it missed, on its own
 
 
 @pytest.mark.parametrize("op", ["dataset.drop", "dataset.restore"])
 def test_drop_and_restore_are_s1(s, op):
-    assert s._own.handler_for(op).safety_tier == "S1"
+    (handler,) = [h for h in toft_dataset.MODULE.handlers if h.name == op]
+    assert handler.safety_tier == "S1"

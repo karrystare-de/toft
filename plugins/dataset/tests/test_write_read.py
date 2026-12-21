@@ -863,7 +863,7 @@ def test_a_cast_pyarrow_has_no_kernel_for_is_refused_by_its_type():
 
     fit = Fit("sales.t", pa.schema([("v", pa.int64())]), pa.schema([("v", pa.string())]))
     with pytest.raises(HandlerError) as raised:
-        fit._column("v", NoKernel(), pa.string())
+        fit.column("v", NoKernel(), pa.string())
     e = raised.value
     assert (e.code, e.category) == ("TYPE_NOT_IN_DELTA", ErrorCategory.UNSUPPORTED)
     assert (e.message, e.hint) == ("v is int64, which a lake table can't hold", NOT_IN_DELTA_HINT)

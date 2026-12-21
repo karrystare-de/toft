@@ -27,7 +27,7 @@ from toft.dispatch import (
     Planner,
     Request,
 )
-from toft.testing import folder_link, inline_session, remove_folder_link
+from toft.testing import folder_link, inline_session, plan_of, remove_folder_link
 from toft_dataset import handlers
 from toft_dataset.configs import DatasetConfig
 
@@ -162,13 +162,7 @@ def in_runtime(monkeypatch) -> list[bool]:
 
 def plan(j, operation: str, *, dry_run: bool = False, **params: Any):
     """The plan main makes of `operation` (a runtime call) with `params`."""
-    d = j._own
-    handler = d.handler_for(operation)
-    planner = Planner(
-        d._context(handler.module), contexts=d._context, run_id="R", temp_scope=None,
-        dry_run=dry_run,
-    )  # fmt: skip
-    return planner.plan(handler, handler.params_cls(**params))
+    return plan_of(j, operation, dry_run=dry_run, **params)
 
 
 def test_fetch_all_to_plans_the_write_as_a_child_with_its_path_and_register(j):

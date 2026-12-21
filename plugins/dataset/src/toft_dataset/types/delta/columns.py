@@ -381,12 +381,16 @@ class Fit:
         if batch.schema.equals(self.schema):
             return batch
         columns = [
-            self._column(field.name, values, to.type)
+            self.column(field.name, values, to.type)
             for values, field, to in zip(batch.columns, batch.schema, self.schema, strict=True)
         ]
         return pa.RecordBatch.from_arrays(columns, schema=self.schema)
 
-    def _column(self, name: str, values: pa.Array, to: pa.DataType) -> pa.Array:
+    def column(self, name: str, values: pa.Array, to: pa.DataType) -> pa.Array:
+        """Column `name`'s `values` cast to `to`, as a batch's columns are: timestamps cut to
+        microseconds (counted), integers widened into a decimal, every other value cast
+        safely. VALUE_DOES_NOT_FIT for a value the cast would change; TYPE_NOT_IN_DELTA when
+        pyarrow has no kernel for the cast. Never pyarrow's message, which holds values."""
         import pyarrow as pa
 
         given = values.type

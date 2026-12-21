@@ -28,7 +28,7 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_tenant_name
 from toft.core.tenant import read_tenants, toft_home
-from toft.dispatch import HandlerContext, ModuleSpec
+from toft.dispatch import HandlerContext, ModuleSpec, Plan
 from toft.dispatch._inline import InlineExecutor
 from toft.dispatch.explain import Explain
 from toft.session import Session, TenantCommands
@@ -149,6 +149,19 @@ def inline_session(
 
     runtimes = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, (InlineExplain,), executor=executor)
     return Session(tenant, environment, configs=configs, specs=(*specs, runtimes))
+
+
+def plan_of(session: Session, operation: str, *, dry_run: bool = False, **params: Any) -> Plan:
+    """The plan main makes of runtime call `operation` with `params` in `session` (an
+    `inline_session`), as its executor plans one: its answers, children and deferred writes,
+    granted as the call would be. Nothing runs. A plugin's tests read a plan here, never
+    through the session's Dispatcher."""
+    dispatcher = session._own  # toft's own seam: the executor's module plans, and only it
+    handler = dispatcher.handler_for(operation)
+    planner = dispatcher.planner_for(
+        dispatcher._context(EXECUTOR_MODULE), handler.module, run_id="R", dry_run=dry_run
+    )
+    return planner.plan(handler, handler.params_cls(**params))
 
 
 def _with_modules(

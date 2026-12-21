@@ -50,6 +50,7 @@ from toft.testing import (
     MemorySecrets,
     add_profile,
     inline_session,
+    plan_of,
     remove_folder_link,
     without_runtimes,
 )
@@ -598,6 +599,18 @@ def test_inline_session_explains_a_call_as_runtimes_explain_does_without_a_runti
     assert got.report["writes"] == ["artifacts.register"] and got.report["features"] == ["echo"]
     assert main_side.ok and main_side.report["runs_in"] == "main"
     assert runs("echo.register") == []  # planned only: it never ran
+
+
+def test_plan_of_gives_the_plan_the_inline_executor_would_run():
+    with inline_session(modules=(toft_echo.MODULE,)) as s:
+        plan = plan_of(s, "echo.register", name="x")
+        nested = plan_of(s, "echo.nested", text="hi")
+        dry = plan_of(s, "echo.register", name="x", dry_run=True)
+    (write,) = plan.deferred
+    assert write.call.operation == "artifacts.register"
+    assert (write.call.params["type"], write.call.params["name"]) == ("echo", "x")
+    assert [c.operation for c in nested.children] == ["echo.say"]
+    assert dry.deferred == ()  # a dry run is granted no write
 
 
 def test_without_runtimes_leaves_room_for_a_stand_in():
