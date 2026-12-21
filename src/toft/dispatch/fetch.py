@@ -542,14 +542,21 @@ class _Verb(FetchHandler):
             self._abort(reader)
             raise
 
-    def _failed(self, exc: HandlerError, reader: BatchReader) -> Outcome:
-        """The source failed while it was read: close it, and keep both problems."""
+    def _failed(
+        self,
+        exc: HandlerError,
+        reader: BatchReader,
+        classification: Classification | None = None,
+    ) -> Outcome:
+        """The source failed while it was read, or its rows were refused (`classification`:
+        their level, which the failed call keeps): close it, and keep both problems."""
         problem = reader.close()
         return Outcome(
             Status.FAILED,
             dict(self.source_report()),
             warnings=(*((problem,) if problem else ()), *self.source_warnings()),
             errors=(Issue.from_error(exc),),
+            classification=classification,
         )
 
     def _abort(self, reader: BatchReader) -> None:
@@ -731,7 +738,8 @@ class FetchAll(_Verb):
         and the level the source reports, the rest as the write reads them. A level stricter
         than the planned one is CLASSIFICATION_NOT_PLANNED, and a first batch with no
         columns writes nothing (NO_RECORDS), both before the write is dispatched. A source
-        that fails on the way fails the call with its own error, not the write's."""
+        that fails on the way fails the call with its own error, not the write's. The
+        write's warnings (TIMESTAMP_TRUNCATED) are the call's."""
         import pyarrow as pa
 
         planned = self.planned_classification(params, self._ask)
@@ -740,7 +748,8 @@ class FetchAll(_Verb):
         first = next(batches, None)
         level = self.source_classification(params)
         if level is not None and (planned is None or LEVELS.index(level) > LEVELS.index(planned)):
-            raise _not_planned(level, planned, self.name)
+            # the call keeps the source's level: what it read is that level, written or not
+            return self._failed(_not_planned(level, planned, self.name), reader, level)
         if not reader.schema.names:  # no table can take rows with no columns
             return self._no_records(params, reader, planned)
         sent = _Sent()
@@ -757,7 +766,8 @@ class FetchAll(_Verb):
         problem = reader.close()
         return Outcome(
             report={**self.source_report(), "written": dict(done.report)},
-            warnings=(*((problem,) if problem else ()), *self.source_warnings()),
+            # the write's own (a cut timestamp, a contract's) are the call's too
+            warnings=(*((problem,) if problem else ()), *self.source_warnings(), *done.warnings),
             metrics={**done.metrics, "rows": sent.rows},  # the write's, its batches too
             classification=strictest(planned, level) if planned or level else None,
         )

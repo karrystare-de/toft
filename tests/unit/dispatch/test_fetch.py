@@ -13,7 +13,7 @@ import pytest
 
 import toft_echo
 from toft import modules
-from toft.contracts import BatchMessage, Status, Ticket
+from toft.contracts import BatchMessage, Issue, Status, Ticket
 from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
@@ -251,7 +251,12 @@ class LakeWrite(Handler):
             rows += batch.num_rows
         given = dataclasses.asdict(request.params)
         WRITES.append({**given, "rows": rows, "value": type(request.value), "made": made})
-        return Outcome(report={"table": request.params.table, "rows": rows})
+        warned = request.params.table == "sales.warned"  # as a write that cut a value says
+        warnings = (Issue("TIMESTAMP_TRUNCATED", "cut to microseconds", "Round first."),)
+        return Outcome(
+            report={"table": request.params.table, "rows": rows},
+            warnings=warnings if warned else (),
+        )
 
 
 LAKE = ModuleSpec("dataset", ModuleConfig, (LakeWrite,))
@@ -324,6 +329,15 @@ def test_fetch_all_to_writes_every_row_through_a_planned_dataset_write_child(lak
     assert child["parent_run_id"] == res.run_id  # a child of the call, in its runtime
 
 
+def test_fetch_all_to_carries_the_write_s_warnings_into_its_result(lake):
+    """The design: TIMESTAMP_TRUNCATED comes through fetch_all(to=), as a contract's warning
+    will: the child write's warnings are the call's too."""
+    res = lake.dispatch("count.fetch_all", batches=2, to="sales.warned")
+    assert res.status is Status.SUCCESS, res.errors
+    assert [w.code for w in res.warnings] == ["TIMESTAMP_TRUNCATED"]
+    assert lake.dispatch("count.fetch_all", batches=2, to="sales.orders").warnings == ()
+
+
 def test_fetch_all_to_streams_the_rows_to_the_write_never_holding_them_all(lake):
     res = lake.dispatch("count.fetch_all", batches=4, to="sales.orders")
     assert res.ok, res.errors
@@ -361,6 +375,7 @@ def test_a_level_the_plan_never_saw_writes_nothing(lake, planned):
     assert (e.code, e.category) == ("CLASSIFICATION_NOT_PLANNED", ErrorCategory.PERMISSION)
     assert "confidential" in e.message and e.hint
     assert WRITES == []
+    assert res.classification == "confidential"  # the call keeps the source's level
 
 
 def test_a_source_that_fails_mid_stream_fails_the_call_with_its_own_error(lake):

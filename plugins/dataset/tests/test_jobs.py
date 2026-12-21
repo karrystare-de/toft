@@ -56,6 +56,7 @@ class SourceParams(Params):
     )
     empty: bool = field(default=False, metadata={"help": "No records: a batch of no columns."})
     fail: str | None = field(default=None, metadata={"help": "Break after a batch: how."})
+    nanos: bool = field(default=False, metadata={"help": "Timestamps in nanoseconds."})
 
 
 class Source(FetchHandler):
@@ -67,6 +68,9 @@ class Source(FetchHandler):
     def batches(self, params: SourceParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
         if params.empty:
             yield pa.RecordBatch.from_pylist([])  # a JSON `[]`: no records, no columns
+            return
+        if params.nanos:  # Delta keeps microseconds: the write cuts these
+            yield pa.record_batch({"ts": pa.array([1_000_000_001, 2], pa.timestamp("ns", "UTC"))})
             return
         schema = orders(0).schema
         for start in (0, 3):
@@ -251,6 +255,14 @@ def test_from_python_a_fetch_all_to_returns_the_report(j):
     assert got["written"]["rows"] == 6
 
 
+def test_a_cut_timestamp_s_warning_reaches_the_fetch_all_to_result(j):
+    """The design: TIMESTAMP_TRUNCATED comes on a first write and an append, and through
+    fetch_all(to=)."""
+    for _ in ("first", "append"):
+        res = ok(j.dispatch("feeder.fetch_all", nanos=True, to="sales.ns"))
+        assert [w.code for w in res.warnings] == ["TIMESTAMP_TRUNCATED"]
+
+
 def test_max_rows_with_to_is_refused(j):
     e = error(j.dispatch("feeder.fetch_all", to="sales.orders", max_rows=5))
     assert (e.code, e.category) == ("INVALID_PARAMS", ErrorCategory.INVALID_INPUT)
@@ -287,6 +299,7 @@ def test_a_level_the_plan_never_saw_is_refused_before_the_write(j, in_runtime):
         e = error(res)
         assert (e.code, e.category) == ("CLASSIFICATION_NOT_PLANNED", ErrorCategory.PERMISSION)
         assert "internal" in e.message
+        assert res.classification == "internal"  # the call keeps the source's level
     assert in_runtime == []  # no write was dispatched
     assert lake_table_artifacts(j) == [] and not (lake_folder(j) / "orders").exists()
     # a planned level stricter than the source's: the rows are written at the planned one

@@ -691,7 +691,8 @@ level: levels are checked only where data is written, so without `to` it is
 `INVALID_PARAMS`. `fetch_all` also takes `to`, `mode` and `keys`, which write every row to a
 lake table: its plan declares a `dataset.write` child (`planner.fetch_targets`, which is
 `NEEDS_DATASET` when no installed plugin provides `dataset.write`), and the call runs it in
-the same runtime and returns its report as `written`, with no table. The rows go to it as a
+the same runtime and returns its report as `written`, with no table, and its warnings
+(`TIMESTAMP_TRUNCATED`) as the call's. The rows go to it as a
 `pyarrow.RecordBatchReader`, read as the write asks for them, never all held at once, with
 the level the source reports (`classification`); a source that fails on the way fails the
 call with its own error. With no row,
@@ -704,7 +705,8 @@ The write's level is part of what its grant matches, so the plan holds it: the s
 `CLASSIFICATION_BLOCKED` hint gives ("The rows are confidential because of ..."). The write
 gets the stricter of the planned level and the one the source reports; a reported level the
 plan never saw (stricter than it, or no planned level at all) is
-`CLASSIFICATION_NOT_PLANNED` before any row is sent. A source whose rows have no columns (a
+`CLASSIFICATION_NOT_PLANNED` before any row is sent, and the failed call keeps that level as
+its `classification`. A source whose rows have no columns (a
 JSON `[]`) writes nothing: the call succeeds with a `NO_RECORDS` warning naming
 `source_label(params)` ("the source" unless it says), and `written` has `rows` 0. `max_rows`
 with `to` is `INVALID_PARAMS`: a lake write takes every row. The verbs of a module that runs
