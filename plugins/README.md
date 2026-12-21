@@ -177,9 +177,11 @@ S0. Echo's `Numbered` source is the example (`plugins/echo/src/toft_echo/handler
 `src/toft/dispatch/README.md`, "Fetch verbs and cursors". A source whose rows have a level
 gives `planned_classification` (what its plan says the level will be), so its
 `fetch_all(to=)` write is granted at that level, and `classification_origin` and
-`source_label` for the hints. dataset's `Rows` reads lake tables in main: it makes its verbs
-`runs_in = "main"` with `child_in_runtime = True`, except `fetch_many`, whose cursor a runtime
-holds.
+`source_label` for the hints. dataset's `Rows` reads lake tables in main: its verbs are
+`runs_in = "main"` with `child_in_runtime = True`, `fetch_many` too, whose cursor main then
+holds in memory (`HeldCursor`, closed after the module's `cursor_idle_s` without a request).
+A source that runs in main gets a handler of its own for each cursor, so it may keep what it
+read on `self` for `source_report`.
 
 ## Tests
 

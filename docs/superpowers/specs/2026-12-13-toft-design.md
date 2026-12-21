@@ -1915,7 +1915,8 @@ Run history keeps `runtime` and `ticket_id` (in `history_keys`), never the ticke
 ### Cursors (`fetch_many`)
 
 `fetch_many` works like a DB-API cursor *(owner)*: each call returns the next batch. So a
-cursor must keep its place between calls, and it does so in the worker *(call)*:
+cursor must keep its place between calls, and it does so in the worker *(call)*, or in main
+for a source that runs in main (see "A cursor main holds" below):
 - **Opening.** `fetch_many` is planned and ticketed like any call. The worker runs it up to
   the first batch, sends that batch, and waits. It keeps the connection and the source's
   position. Each batch frame names an Arrow file in the call's temp folder that holds its
@@ -1942,7 +1943,8 @@ cursor must keep its place between calls, and it does so in the worker *(call)*:
   - the source runs out;
   - `close()` is called, or the cursor object is garbage-collected (closed at the
     session's next call, or when it ends);
-  - no request comes for `RuntimesConfig.cursor_idle_s` (600 seconds);
+  - no request comes for `RuntimesConfig.cursor_idle_s` (600 seconds; for a cursor main
+    holds, its module's `FetchConfig.cursor_idle_s`, closed at the session's next call);
   - the session ends, or its environment changes (`toft.use(environment=...)` closes the
     cursors its old handlers held);
   - Ctrl-C answers the CLI's `more?` prompt: the command's session ends, as when the answer
@@ -1955,6 +1957,23 @@ cursor must keep its place between calls, and it does so in the worker *(call)*:
   batch that asks for a call the ticket did not grant fails the same way, with
   `NOT_GRANTED`. A source whose own cleanup fails is a `SOURCE_NOT_CLOSED` warning (its type
   only): the rows already read are complete. An open cursor object keeps its session alive.
+- **A cursor main holds** *(ticket 31's review, call)*. A source that runs in main
+  (`runs_in = "main"`: dataset's lake rows, ADR 0004) opens its cursor in main when main calls
+  `fetch_many`, with no runtime, no plan and no ticket. Main's Dispatcher holds it beside the
+  cursor's run (`toft.dispatch.fetch.HeldCursor`, over the same `SourceCursor` a runtime
+  keeps) and serves each step from memory: for dataset, the Delta scanner's batches. It
+  closes as a runtime's cursor closes: when its rows run out, on `close()` or a dropped
+  `Cursor`, when its source fails (FAILED with the source's error), and when the session ends
+  (`Dispatcher.close` closes it before the handlers stop). Its idle time is its module's
+  `FetchConfig.cursor_idle_s` (600 seconds): it holds no process, so no watch thread closes it
+  early; the next safe point (the session's next call, or a step on any cursor) closes a
+  cursor idle that long, with the `CURSOR_IDLE_CLOSED` warning on its run, and a later step on
+  its id says why (`CURSOR_NOT_FOUND`, naming the module's `cursor_idle_s`). Each cursor main
+  holds gets a handler of its own, started for it and shut down when it closes, as a ticket
+  gets a runtime of its own: cursors open at once each keep their source's state (what its
+  `source_report` says). Rejected: the module's shared handler, whose state a second cursor
+  would overwrite; and `RuntimesConfig.cursor_idle_s` for both, which would tie the
+  Dispatcher, a core package, to the runtimes module's config.
 - **Only a top-level call opens one.** A child `fetch_many` is refused with
   `CURSOR_IN_CHILD` (PERMISSION): nothing lets a handler step a cursor (`next_batch` and
   `close_cursor` are the session's, through the Dispatcher), so one a handler opened would
@@ -2777,8 +2796,8 @@ cur.close()
 - **One implementation per module *(call)*.** A module writes one method, `batches(params,
   context)`, that yields `pyarrow.RecordBatch`es. A shared base in `toft.dispatch`
   (`FetchHandler`) builds the three operations from it. No module writes its own cursor.
-- **The cursor lives in the runtime's worker,** which stays open while the cursor does (see
-  "Cursors (`fetch_many`)").
+- **The cursor lives in the runtime's worker,** which stays open while the cursor does, or
+  in main for a source that runs in main (see "Cursors (`fetch_many`)").
 - **In the CLI *(call)*,** a cursor can't outlive the command. In a terminal,
   `toft db fetch-many --size 1000 ...` shows 1,000 rows and asks whether to show more. With
   `--json`, or outside a terminal, it returns the first batch only.
@@ -3387,6 +3406,8 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
   worker start. deltalake is installed in main for this, and only dataset imports it. In a
   runtime they are a job's step (see "In a runtime"). This changes what was built. `show`
   and `history` run in main the same way, so the Lakes screen starts no job *(owner)*.
+  `fetch_many` from main keeps its cursor in main's memory (see "A cursor main holds" under
+  "Cursors (`fetch_many`)") *(ticket 31's review)*.
 - `tables(lake=None)`: the lakes' folders that hold a Delta log (`storage.list(kind=lake)`,
   `storage.path`), joined with their `lake_table` artifacts.
 - `annotate(table, note)`: a note kept with the table, shown by `dataset.show`.

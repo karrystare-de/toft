@@ -1,0 +1,172 @@
+"""A cursor main holds (`toft.dispatch.fetch.HeldCursor`): fetch_many of a source that runs in
+main, called from main (dataset's lake rows, ADR 0004). Main's Dispatcher serves its batches
+from memory, with no runtime, and closes it as it closes a runtime's: when its rows run out,
+when it is closed, when it got no request for its module's `cursor_idle_s` (at the next
+call), when its source fails, and when the session ends. Each one has a handler of its own."""
+
+from __future__ import annotations
+
+import math
+import time
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+
+import pyarrow as pa
+import pytest
+
+from toft.contracts import Status
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import Params
+from toft.core.tenant import RuntimeTenantContext
+from toft.dispatch import FetchConfig, FetchHandler, HandlerContext, ModuleSpec
+from toft.testing import inline_session
+
+EVENTS: list[str] = []  # what the source and its handlers did, in order
+
+
+@dataclass(frozen=True, kw_only=True)
+class LinesParams(Params):
+    n: int = field(default=5, metadata={"help": "How many rows: ids 0 to n-1."})
+    fail_at: int | None = field(default=None, metadata={"help": "Fail as it reaches this id."})
+
+
+class Lines(FetchHandler):
+    """Numbered lines, read in main."""
+
+    module = "lines"
+    source_cls = LinesParams
+    runs_in = "main"
+
+    def on_init(self, context: HandlerContext) -> None:
+        EVENTS.append("init")
+
+    def on_shutdown(self) -> None:
+        EVENTS.append("shutdown")
+
+    def batches(self, params: LinesParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+        self._n = params.n  # this handler's own, as a real source keeps what it read
+        where = "runtime" if isinstance(context.tenant, RuntimeTenantContext) else "main"
+        EVENTS.append(f"open {params.n} in {where}")
+        try:
+            for i in range(params.n):
+                if params.fail_at == i:
+                    raise HandlerError(
+                        ErrorCategory.EXTERNAL, "LINE_BROKE", "the line broke", "Mend it."
+                    )
+                yield pa.record_batch({"id": pa.array([i], pa.int64())})
+        finally:
+            EVENTS.append(f"close {params.n}")
+
+    def source_report(self) -> dict[str, int]:
+        return {"lines": self._n}
+
+
+LINES = ModuleSpec("lines", FetchConfig, Lines.verbs())
+
+
+@pytest.fixture(autouse=True)
+def events(monkeypatch) -> list[str]:
+    seen: list[str] = []
+    monkeypatch.setattr(f"{__name__}.EVENTS", seen)
+    return seen
+
+
+def ok(res):
+    assert res.status is Status.SUCCESS, res.errors
+    return res
+
+
+def ids(res) -> list[int]:
+    return res.value.column("id").to_pylist()
+
+
+def test_a_cursor_from_main_is_served_from_main_s_memory_until_its_rows_run_out(events):
+    with inline_session(modules=(LINES,)) as s:
+        cur = ok(s.dispatch("lines.fetch_many", n=5, size=2))
+        assert (ids(cur), cur.report["done"], cur.report["cursor"]) == ([0, 1], False, cur.run_id)
+        assert ids(ok(s.next_batch(cur.run_id, 2))) == [2, 3]
+        last = ok(s.next_batch(cur.run_id, 2))
+        assert (ids(last), last.report["done"], last.report["lines"]) == ([4], True, 5)
+        assert (last.metrics["rows"], last.metrics["batches"]) == (5, 3)
+        assert s.next_batch(cur.run_id).errors[0].code == "CURSOR_NOT_FOUND"
+        run = ok(s.dispatch("runs.show", run_id=cur.run_id)).report
+        assert run["status"] == "success"
+    assert events == ["init", "open 5 in main", "close 5", "shutdown"]
+
+
+def test_a_cursor_whose_first_batch_holds_every_row_is_closed_at_once(events):
+    with inline_session(modules=(LINES,)) as s:
+        cur = ok(s.dispatch("lines.fetch_many", n=2, size=5))
+        assert (ids(cur), cur.report["done"], cur.report["lines"]) == ([0, 1], True, 2)
+        assert events == ["init", "open 2 in main", "close 2", "shutdown"]
+        assert s.close_cursor(cur.run_id).errors[0].code == "CURSOR_NOT_FOUND"
+
+
+def test_closing_a_cursor_closes_its_source_and_says_what_it_read(events):
+    with inline_session(modules=(LINES,)) as s:
+        cur = ok(s.dispatch("lines.fetch_many", n=5, size=1))
+        closed = ok(s.close_cursor(cur.run_id))
+        assert (closed.report["lines"], closed.metrics["rows"]) == (5, 1)
+        assert events[-2:] == ["close 5", "shutdown"]
+
+
+def test_a_source_that_fails_in_a_batch_ends_its_cursor_failed_and_closed(events):
+    with inline_session(modules=(LINES,)) as s:
+        cur = ok(s.dispatch("lines.fetch_many", n=5, fail_at=3, size=2))
+        failed = s.next_batch(cur.run_id, 2)
+        assert failed.status is Status.FAILED
+        assert [e.code for e in failed.errors] == ["LINE_BROKE"]
+        assert failed.value.num_rows == 0 and failed.value.column_names == ["id"]
+        assert events[-2:] == ["close 5", "shutdown"]
+        assert s.next_batch(cur.run_id).errors[0].code == "CURSOR_NOT_FOUND"
+        assert ok(s.dispatch("runs.show", run_id=cur.run_id)).report["status"] == "failed"
+
+
+def test_an_idle_cursor_closes_at_the_next_call_and_its_next_step_says_why(events):
+    with inline_session(modules=(LINES,), lines=FetchConfig(cursor_idle_s=0.05)) as s:
+        cur = ok(s.dispatch("lines.fetch_many", n=5, size=1))
+        time.sleep(0.1)
+        ok(s.dispatch("lines.fetch_one", n=1))  # a safe point: the idle cursor goes
+        assert events.count("close 5") == 1
+        gone = s.next_batch(cur.run_id)
+        (error,) = gone.errors
+        assert error.code == "CURSOR_NOT_FOUND"
+        assert "it got no request for 0.05 s" in error.message
+        assert "lines config cursor_idle_s" in error.hint
+        run = ok(s.dispatch("runs.show", run_id=cur.run_id)).report
+        assert run["status"] == "success"
+        assert "CURSOR_IDLE_CLOSED" in [w["code"] for w in run["result"]["warnings"]]
+
+
+def test_a_cursor_in_use_is_not_idle(events):
+    with inline_session(modules=(LINES,), lines=FetchConfig(cursor_idle_s=0.2)) as s:
+        cur = ok(s.dispatch("lines.fetch_many", n=9, size=1))
+        for _ in range(4):
+            time.sleep(0.08)
+            ok(s.next_batch(cur.run_id, 1))  # each request moves its deadline
+        assert "close 9" not in events
+
+
+def test_the_session_s_end_closes_a_cursor_it_holds(events):
+    with inline_session(modules=(LINES,)) as s:
+        cur = ok(s.dispatch("lines.fetch_many", n=5, size=1))
+    assert events[-2:] == ["close 5", "shutdown"]
+    assert cur.run_id  # its run was finished as the session closed
+
+
+def test_each_cursor_main_holds_has_a_handler_of_its_own(events):
+    """Two cursors open at once each keep their source's state: each run reports its own."""
+    with inline_session(modules=(LINES,)) as s:
+        a = ok(s.dispatch("lines.fetch_many", n=3, size=1))
+        b = ok(s.dispatch("lines.fetch_many", n=4, size=1))
+        assert ok(s.close_cursor(a.run_id)).report["lines"] == 3
+        assert ok(s.close_cursor(b.run_id)).report["lines"] == 4
+    assert events.count("init") == 2 and events.count("shutdown") == 2
+
+
+@pytest.mark.parametrize("seconds", [0, -1, math.nan, math.inf])
+def test_cursor_idle_s_must_be_a_number_of_seconds_above_0(seconds):
+    with pytest.raises(HandlerError) as e:
+        FetchConfig(cursor_idle_s=seconds)
+    assert e.value.code == "INVALID_CONFIG" and "cursor_idle_s" in e.value.message
+    assert e.value.hint == "Set `cursor_idle_s` above 0 (default: 600)."

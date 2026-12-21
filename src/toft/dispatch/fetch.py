@@ -7,7 +7,9 @@ built from it, each returning a value. No module writes its own cursor.
 - `<module>.fetch_one` returns the first row as a one-row table, then closes the source.
 - `<module>.fetch_many` opens a cursor and returns its first `size` rows. The cursor
   (`SourceCursor`) stays where the call runs and keeps its place between batches; main asks
-  for each next batch through `Dispatcher.next_batch`.
+  for each next batch through `Dispatcher.next_batch`. A source that runs in main (dataset's
+  lake rows, ADR 0004) opens its cursor in main when main calls it: main's Dispatcher holds
+  it (`HeldCursor`) and serves its batches from memory, with no runtime.
 - `<module>.fetch_all` returns every row up to `max_rows`. At the cap the call is PARTIAL
   with TRUNCATED, and the source is cancelled. With `to=` it writes every row to that lake
   table instead, through the `dataset.write` child its plan declares
@@ -33,6 +35,8 @@ import functools
 import inspect
 import itertools
 import logging
+import math
+import time
 from abc import abstractmethod
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -105,6 +109,14 @@ class FetchConfig(ModuleConfig):
     fetch_size: int = field(
         default=10_000, metadata={"help": "fetch_many's rows per batch, when a call names none."}
     )
+    cursor_idle_s: float = field(
+        default=600,
+        metadata={
+            "help": "A cursor main holds (a source that runs in main) closes after this many "
+            "seconds without a request, at the session's next call. A runtime's cursor follows "
+            "the runtimes config's cursor_idle_s."
+        },
+    )
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -116,6 +128,13 @@ class FetchConfig(ModuleConfig):
                     f"{type(self).__name__}.{name} must be 1 or more",
                     f"Set `{name}` to 1 or more (default: {getattr(FetchConfig, name):_}).",
                 )
+        if not 0 < self.cursor_idle_s < math.inf:  # NaN is refused too
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_CONFIG",
+                f"{type(self).__name__}.cursor_idle_s must be a number of seconds above 0",
+                "Set `cursor_idle_s` above 0 (default: 600).",
+            )
 
 
 def _at_least_one(name: str, value: int | None) -> None:
@@ -226,16 +245,26 @@ class BatchReader:
 
 
 class SourceCursor:
-    """fetch_many's open source, kept where the call runs (a ticket's run) until it closes:
-    it hands out the next batch on each request and keeps its place. Main never holds one."""
+    """fetch_many's open source, kept where the call runs until it closes (a ticket's run, or
+    main's Dispatcher for a source that runs in main, `HeldCursor`): it hands out the next
+    batch on each request and keeps its place. `idle_s`: how long main holds it without a
+    request (its module's `cursor_idle_s`)."""
 
     def __init__(
-        self, handler: FetchHandler, reader: BatchReader, size: int, first: pa.Table
+        self,
+        handler: FetchHandler,
+        reader: BatchReader,
+        size: int,
+        first: pa.Table,
+        *,
+        idle_s: float,
     ) -> None:
         self.size = size  # rows per batch when a request names none
         self.first = first  # the batch taken when the cursor opened
         self.rows = first.num_rows  # rows handed out so far
         self.batches = int(first.num_rows > 0)  # batches handed out that held rows
+        self.module = handler.module
+        self.idle_s = idle_s
         self._handler = handler
         self._reader = reader
 
@@ -259,6 +288,13 @@ class SourceCursor:
         """No rows, with the source's columns."""
         return self._reader.schema.empty_table()
 
+    def abandon(self) -> None:
+        """Close the source on the way out (Ctrl-C or a bug): a failure to close is logged,
+        its code and type only."""
+        problem = self._reader.close()
+        if problem is not None:
+            log.warning("%s in %s: %s", problem.code, self._handler.name, problem.message)
+
     def close(self) -> Outcome:
         """Close the source; the cursor's final report, warnings, and its `rows` and
         `batches`."""
@@ -268,6 +304,120 @@ class SourceCursor:
             warnings=(*((problem,) if problem else ()), *self._handler.source_warnings()),
             metrics={"rows": self.rows, "batches": self.batches},
         )
+
+
+class HeldCursor:
+    """A cursor main holds: fetch_many of a source that runs in main, called from main
+    (dataset's lake rows, ADR 0004). Main's Dispatcher keeps it beside the cursor's run and
+    serves each step from memory, as a runtime serves its own (`TicketRun`): the batch in
+    which the source runs out closes it, as does `close()`. It is idle once no request came
+    for its module's `cursor_idle_s`; the Dispatcher then closes it at the next safe point
+    (the session's next call, or its end), as it closes a runtime's idle cursor. `opened` is
+    the opening call's outcome, whose value is the source's cursor; `shut_down` shuts down
+    the handler the cursor has to itself, once its source is closed, and says what failed."""
+
+    def __init__(
+        self, cursor_id: str, opened: Outcome, *, shut_down: Callable[[], Sequence[Issue]]
+    ) -> None:
+        assert isinstance(opened.value, SourceCursor)
+        self.cursor_id = cursor_id
+        self._opened = opened
+        self._source: SourceCursor = opened.value
+        self._shut_down = shut_down
+        self._last = time.monotonic()  # the last request, which an idle wait counts from
+        self._idled = False
+
+    def __repr__(self) -> str:
+        return f"HeldCursor({self.cursor_id}, {self._source!r})"
+
+    def opening(self) -> Outcome:
+        """The opening call's outcome, its first batch as the value: open (`cursor`), or
+        closed at once when that batch held every row."""
+        first = self._source.first
+        if self._source.done:
+            return dataclasses.replace(self.close(), value=first)
+        return dataclasses.replace(self._opened, value=first, cursor=self.cursor_id)
+
+    def step(self, size: int | None) -> Outcome:
+        """The next batch, up to `size` rows (default: the cursor's own size). The batch the
+        source runs out in closes it, as does a source that fails: FAILED with its error."""
+        self._last = time.monotonic()
+        try:
+            table = self._source.take(size)
+        except HandlerError as exc:  # the source failed: the cursor ends FAILED
+            return dataclasses.replace(
+                self.close(Issue.from_error(exc)), value=self._source.empty()
+            )
+        finally:
+            self._last = time.monotonic()  # a long batch is not idle time
+        if self._source.done:
+            return dataclasses.replace(self.close(), value=table)
+        return Outcome(value=table, cursor=self.cursor_id)
+
+    def idle_reason(self, now: float) -> Issue | None:
+        """Why the cursor is to close, once it got no request for `idle_s`: what a later
+        step on its id says. None while it is in use."""
+        idle_s = self._source.idle_s
+        if now - self._last < idle_s:
+            return None
+        self._idled = True
+        return Issue.from_error(
+            HandlerError(
+                ErrorCategory.NOT_FOUND,
+                "CURSOR_NOT_FOUND",
+                f"cursor {self.cursor_id} was closed: it got no request for {idle_s:g} s",
+                f"See what it fetched: toft runs show {self.cursor_id}. Open a new one with "
+                f"{self._source.module}.fetch_many; to keep cursors open longer, raise the "
+                f"{self._source.module} config cursor_idle_s.",
+            )
+        )
+
+    def close(self, failure: Issue | None = None) -> Outcome:
+        """Close the source: the cursor's final outcome, the opening call's with the source's
+        report, warnings and `rows` and `batches` added, FAILED with `failure` or with an
+        error the source's report raised."""
+        opened, source = self._opened, self._source
+        report, warnings = dict(opened.report), list(opened.warnings)
+        try:
+            final = source.close()
+        except HandlerError as exc:  # its report failed: the rows handed out are complete
+            failure = failure or Issue.from_error(exc)
+        else:
+            report.update(final.report)
+            warnings += final.warnings
+        finally:
+            warnings += self._shut_down()
+        if self._idled:
+            warnings.append(_idled(source))
+        return dataclasses.replace(
+            opened,
+            status=Status.FAILED if failure else opened.status,
+            report=report,
+            warnings=tuple(warnings),
+            errors=(*opened.errors, *((failure,) if failure else ())),
+            metrics={**opened.metrics, "rows": source.rows, "batches": source.batches},
+            value=None,
+            cursor=None,
+        )
+
+    def abandon(self) -> None:
+        """Close the source and shut its handler down with nothing reported: Ctrl-C or a bug
+        stopped a step, or the session ended while a close was stopped. What failed is
+        logged."""
+        try:
+            self._source.abandon()
+        finally:
+            for problem in self._shut_down():
+                log.warning("%s: %s", problem.code, problem.message)
+
+
+def _idled(source: SourceCursor) -> Issue:
+    return Issue(
+        "CURSOR_IDLE_CLOSED",
+        f"the cursor got no request for {source.idle_s:g} s, so it was closed; what it "
+        "fetched until then is complete",
+        f"To keep cursors open longer, raise the {source.module} config cursor_idle_s.",
+    )
 
 
 class FetchHandler(Handler):
@@ -514,7 +664,9 @@ class FetchMany(_Verb):
         reader.look_ahead()  # a cursor whose first batch holds every row is done at once
         # the cursor's run keeps the level: main reads it from the call when it closes
         level = self.source_classification(params)
-        return Outcome(value=SourceCursor(self, reader, size, first), classification=level)
+        idle_s = self._config().cursor_idle_s
+        cursor = SourceCursor(self, reader, size, first, idle_s=idle_s)
+        return Outcome(value=cursor, classification=level)
 
 
 class FetchAll(_Verb):

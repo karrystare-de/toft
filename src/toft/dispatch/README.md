@@ -736,7 +736,8 @@ MODULE = ModuleSpec("shop", FetchConfig, (*Orders.verbs(),))
 ```
 
 - The module's config extends `FetchConfig` (`max_rows=1_000_000`, `fetch_size=10_000`, each
-  1 or more: `INVALID_CONFIG`). A verb of a module without one is `NOT_A_FETCH_CONFIG`.
+  1 or more, and `cursor_idle_s=600`, above 0: else `INVALID_CONFIG`). A verb of a module
+  without one is `NOT_A_FETCH_CONFIG`. `cursor_idle_s` is only for a cursor main holds (below).
 - A source param named like a verb's own (`size`, `max_rows`, `to`, `mode`, `keys`,
   `allow_classification`) is `FETCH_PARAM_CLASH` when `verbs()` builds them.
 - `batches` yields one schema throughout (another is `SCHEMA_CHANGED`) and, with no rows,
@@ -783,6 +784,16 @@ nothing lets a handler step a cursor (read with `fetch_all` or `fetch_one` there
 in this process, and a runtime's worker keeps it there. Inside the runtime each step runs in
 the call's own frame (`Dispatcher.serving_cursor`), so what the source calls in a later
 batch is still that call's child, under the ticket's grants.
+
+**A cursor main holds.** A source that runs in main (`runs_in = "main"`: dataset's `Rows`)
+opens its cursor in main when main calls `fetch_many`: no executor, no plan, no ticket. The
+Dispatcher keeps it beside the cursor's run (`HeldCursor`, over the same `SourceCursor`) and
+serves `next_batch` and `close_cursor` from memory. It closes as any cursor closes (its rows
+run out, `close_cursor`, a dropped cursor, its source failing, the session's end), and once
+it got no request for its module's `FetchConfig.cursor_idle_s`: it holds no process, so the
+next safe point closes it, its run gets `CURSOR_IDLE_CLOSED`, and a later step on its id says
+why. Each one gets a handler of its own, started for it and shut down when it closes, so two
+cursors open at once each keep their source's state (`source_report`).
 
 **One thread per cursor.** A cursor takes no lock: use each from one thread, or share it only
 behind your own lock. In Python, `fetch_many` returns a `toft.api.Cursor`

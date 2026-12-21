@@ -18,7 +18,6 @@ import toft_dataset
 from toft.contracts import Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import Dispatcher, NullRunStore
-from toft.dispatch._inline import InlineExecutor
 from toft_dataset import handlers
 
 from .conftest import (
@@ -37,17 +36,6 @@ from .conftest import (
 SENTINEL = "ROW-SENTINEL-91c2"
 
 
-@pytest.fixture
-def no_runtime(monkeypatch):
-    """A call that reaches the stand-in runtime fails (UNEXPECTED_ERROR): one that passes ran
-    in main, with no runtime made or used."""
-
-    def ran(*args, **kwargs):
-        raise AssertionError("the call reached a runtime")
-
-    monkeypatch.setattr(InlineExecutor, "execute", ran)
-
-
 def test_the_plugin_registers_its_operations_with_whole_sentences_of_help():
     d = Dispatcher(None, {}, NullRunStore())
     d.register(toft_dataset.MODULE)
@@ -63,8 +51,8 @@ def test_the_plugin_registers_its_operations_with_whole_sentences_of_help():
         "dataset.drop",
         "dataset.restore",
     }
-    # a cursor is served by a runtime; every other operation runs in main (ADR 0004)
-    assert {n for n, o in ops.items() if o.runs_in == "runtime"} == {"dataset.fetch_many"}
+    # every operation runs in main, a cursor included (ADR 0004)
+    assert {n for n, o in ops.items() if o.runs_in == "runtime"} == set()
     assert [n for n, o in ops.items() if not o.help.endswith(".")] == []
     tiers = {n: o.safety_tier for n, o in ops.items() if o.safety_tier != "S0"}
     assert tiers == {"dataset.write": "S1", "dataset.drop": "S1", "dataset.restore": "S1"}
@@ -73,24 +61,12 @@ def test_the_plugin_registers_its_operations_with_whole_sentences_of_help():
     assert {n for n in ops if handler(n).child_in_runtime} == {
         "dataset.write",
         "dataset.fetch_one",
+        "dataset.fetch_many",  # refused all the same: a child opens no cursor
         "dataset.fetch_all",
     }
     spec = toft_dataset.MODULE
     assert (spec.owns_scope, spec.artifact_types) == (False, ("lake_table",))
     assert spec.config_cls.__name__ == "DatasetConfig"
-
-
-def test_main_writes_and_reads_a_table_with_no_runtime(s, no_runtime):
-    """ADR 0004: a notebook writes and reads a lake table in main, no worker started."""
-    t = orders(3)
-    out = ok(write(s, "sales.orders", t))
-    assert set(out.report) == {"table", "version", "rows", "mode", "created", "dry_run"}
-    ok(write(s, "sales.orders", orders(1), mode="overwrite"))
-    assert ok(read(s, "sales.orders@0")).value.equals(t)
-    assert ok(s.dispatch("dataset.fetch_one", table="sales.orders")).value.num_rows == 1
-    for op in ("dataset.show", "dataset.history"):
-        ok(s.dispatch(op, table="sales.orders"))
-    assert ok(write(s, "sales.orders", t, dry_run=True)).report["version"] == 2
 
 
 def test_each_commit_carries_its_run_id(s):

@@ -423,13 +423,4 @@ class Rows(FetchHandler):
         return f"lake {alias}, where they are read from"
 
 
-def _verbs() -> tuple[type[Handler], ...]:
-    """The fetch verbs of `Rows`. fetch_one and fetch_all run where they are called; a cursor
-    (fetch_many) is served by a runtime only, as main holds none."""
-    one, many, every = Rows.verbs()
-    attrs = {"runs_in": "runtime", "child_in_runtime": False, "__doc__": many.__doc__}
-    in_runtime = type(many.__name__, (many,), {**attrs, "__module__": __name__})
-    return (one, in_runtime, every)
-
-
-HANDLERS: tuple[type[Handler], ...] = (Write, Show, History, *_verbs())
+HANDLERS: tuple[type[Handler], ...] = (Write, Show, History, *Rows.verbs())

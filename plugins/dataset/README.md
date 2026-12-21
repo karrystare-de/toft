@@ -16,7 +16,7 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 |---|---|---|---|
 | `dataset.drop` | main | S1 | Drop a lake table: move its folder, every version, to the trash and archive its artifact. |
 | `dataset.fetch_all` | main | S0 | Fetch every row as one table, up to `max_rows`. |
-| `dataset.fetch_many` | runtime | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
+| `dataset.fetch_many` | main | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
 | `dataset.fetch_one` | main | S0 | Fetch the first row as a one-row table, then close the source. |
 | `dataset.history` | main | S0 | List a lake table's versions, newest first: when, the operation, rows added, the run. |
 | `dataset.restore` | main | S1 | Put a dropped lake table back from the trash, every version, and its artifact with it. |
@@ -52,8 +52,14 @@ s.dataset.write("sales.orders", value=table)  # append; the first write makes it
 s.dataset.write("sales.orders", value=table, mode="overwrite")
 orders = s.dataset["sales.orders"]  # or toft.dataset["sales.orders"]
 first = s.dataset.fetch_all(table="sales.orders@0")
+cur = s.dataset.fetch_many(table="sales.orders", size=1000)  # a cursor main holds
+more = cur.fetch_many()  # the next 1,000; cur.close() when done
 s.dataset.write("sales.orders", value=table, dry_run=True)  # checks; writes nothing
 ```
+
+A cursor from main keeps its place in main's memory and closes when its rows run out, on
+`close()`, when the session ends, and after `DatasetConfig.cursor_idle_s` (600 seconds)
+without a request, at the session's next call.
 
 The CLI has no rows to give a write, so `toft dataset write` is refused (`VALUE_REQUIRED`).
 Write a fetch's rows instead: every module's `fetch-all` takes `--to alias.table`, and in a job

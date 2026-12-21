@@ -15,13 +15,35 @@ import pytest
 
 import toft_dataset
 from toft.contracts import Issue, Status
+from toft.dispatch import Dispatcher, NullRunStore
+from toft.runtimes.configs import RuntimesConfig
 from toft.session import Session
-from toft.testing import inline_session
+from toft.tenants import MODULE as TENANTS
+from toft.testing import MemorySecrets, inline_session
+from toft.vault.configs import VaultConfig
 
 
 @pytest.fixture
 def s() -> Iterator[Session]:
     with inline_session(modules=(toft_dataset.MODULE,)) as session:
+        ok(session.dispatch("storage.create", scope="work/sales", kind="lake"))
+        yield session
+
+
+@pytest.fixture
+def main() -> Iterator[Session]:
+    """A real session on a fresh home, with lake `sales`, as a notebook opens one: its
+    runtimes are the real ones, set to make and install nothing, so a call that needs a
+    runtime fails (RUNTIME_NOT_FOUND) instead of starting one. A call that passes ran in
+    main (ADR 0004)."""
+    with Dispatcher(None, {}, NullRunStore()) as tenants:
+        tenants.register(TENANTS)
+        ok(tenants.dispatch("tenant.create", name="t"))
+    configs = {
+        "vault": VaultConfig(secret_store=MemorySecrets()),  # never the keychain
+        "runtimes": RuntimesConfig(auto_create=False, auto_install=False),
+    }
+    with Session("t", configs=configs) as session:
         ok(session.dispatch("storage.create", scope="work/sales", kind="lake"))
         yield session
 
