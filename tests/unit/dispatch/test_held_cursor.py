@@ -6,6 +6,7 @@ call), when its source fails, and when the session ends. Each one has a handler 
 
 from __future__ import annotations
 
+import importlib
 import math
 import time
 from collections.abc import Iterator
@@ -138,13 +139,30 @@ def test_an_idle_cursor_closes_at_the_next_call_and_its_next_step_says_why(event
         assert "CURSOR_IDLE_CLOSED" in [w["code"] for w in run["result"]["warnings"]]
 
 
-def test_a_cursor_in_use_is_not_idle(events):
-    with inline_session(modules=(LINES,), lines=FetchConfig(cursor_idle_s=0.2)) as s:
+class Clock:
+    """A monotonic clock a test moves itself: a held cursor's idle time is counted on it, so
+    a slow machine never turns a cursor in use idle."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+
+def test_a_cursor_in_use_is_not_idle(events, monkeypatch):
+    clock = Clock()
+    for counts_idle_time in ("toft.dispatch.fetch", "toft.dispatch.dispatcher"):
+        monkeypatch.setattr(importlib.import_module(counts_idle_time), "time", clock)
+    with inline_session(modules=(LINES,), lines=FetchConfig(cursor_idle_s=10)) as s:
         cur = ok(s.dispatch("lines.fetch_many", n=9, size=1))
         for _ in range(4):
-            time.sleep(0.08)
+            clock.now += 8  # under its idle time since the last request: 32 s in all
             ok(s.next_batch(cur.run_id, 1))  # each request moves its deadline
         assert "close 9" not in events
+        clock.now += 10
+        ok(s.dispatch("lines.fetch_one", n=1))  # a safe point, once 10 s went by unused
+        assert "close 9" in events
 
 
 def test_the_session_s_end_closes_a_cursor_it_holds(events):
