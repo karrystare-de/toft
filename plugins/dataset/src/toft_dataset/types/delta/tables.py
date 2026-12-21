@@ -8,7 +8,7 @@ form where the write may change it.
 
 from __future__ import annotations
 
-import contextlib
+import errno
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -299,37 +299,63 @@ def write(
             commit_properties=dl.CommitProperties(custom_metadata={RUN_ID_KEY: run_id}),
             **extra,
         )
-    except HandlerError:
-        _remove_made(found, made)
-        raise
+    except HandlerError as exc:
+        raise _and_left(exc, _remove_made(found, made)) from None
     except Exception as exc:  # deltalake's text can hold values: report the type only
-        _remove_made(found, made)
+        left = _remove_made(found, made)
         if pieces.failed is not None:
-            raise _stream_failed(pieces.failed) from None
+            raise _and_left(_stream_failed(pieces.failed), left) from None
         if not _from_the_writer(exc):
             raise  # a bug, not the table: the Dispatcher names its type (UNEXPECTED_ERROR)
         if isinstance(exc, dl.exceptions.SchemaMismatchError):
             current = _schema(dl.DeltaTable(_read_form(found.path)))
-            raise schema_mismatch(found, current, data.schema) from None
-        raise HandlerError(
+            raise _and_left(schema_mismatch(found, current, data.schema), left) from None
+        failed = HandlerError(
             ErrorCategory.EXTERNAL,
             "TABLE_NOT_WRITTEN",
             f"{found.ref.name} was not written ({type(exc).__name__})",
             "Nothing was written. Check that every value fits its column's type (see them "
             f"with: toft dataset show {found.ref.name}), or replace the table with "
             "--mode overwrite; if it repeats, report it with the run id.",
-        ) from None
+        )
+        raise _and_left(failed, left) from None
     written = dl.DeltaTable(_read_form(found.path)) if table is None else table
     return Written(written.version(), pieces.rows, pieces.batches, dict(pieces.fit.truncated))
 
 
-def _remove_made(found: Located, made: bool) -> None:
-    """The table folder a write made, once it is over, if nothing was written: no Delta log
-    in it, and empty. A folder that was there, or that holds a file (a concurrent first
-    write's), is left: toft never removes what it may not have written."""
-    if made and not exists(found):
-        with contextlib.suppress(OSError, HandlerError):
-            found.path.rmdir()
+def _remove_made(found: Located, made: bool) -> str | None:
+    """Remove the table folder a write made, once it is over, if nothing was written: no
+    Delta log in it, and empty. A folder that was there, or that holds a file (a concurrent
+    first write's), is left: toft never removes what it may not have written. What kept an
+    empty one (the OS, or a link at its name) comes back as a sentence for the error's hint;
+    None when nothing is left to say."""
+    if not made or exists(found):
+        return None
+    try:
+        found.path.rmdir()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        if exc.errno in (errno.ENOTEMPTY, errno.EEXIST):  # a file in it: not this write's
+            return None
+        why = type(exc).__name__
+    except HandlerError as exc:
+        why = exc.code
+    else:
+        return None
+    return (
+        f"The empty folder this write made stayed ({why}): remove the folder "
+        f"{found.ref.table} in the lake's folder by hand (toft storage show {found.scope} "
+        "gives its path), or write the table again."
+    )
+
+
+def _and_left(error: HandlerError, left: str | None) -> HandlerError:
+    """`error`, its hint followed by what `_remove_made` left, if anything."""
+    if left is None:
+        return error
+    hint = left if error.hint is None else f"{error.hint} {left}"
+    return HandlerError(error.category, error.code, error.message, hint)
 
 
 def _schema(table: Any) -> pa.Schema:

@@ -17,6 +17,7 @@ import pytest
 import toft_dataset
 from toft.contracts import Status
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import Dispatcher, NullRunStore
 from toft_dataset import handlers
 
@@ -1029,6 +1030,39 @@ def test_without_deltalake_the_call_says_how_to_install_it(s, monkeypatch):
         assert (e.code, e.category) == ("NOT_INSTALLED", ErrorCategory.UNSUPPORTED)
         assert "uv sync --extra main" in e.hint
         assert "toft runtimes install RUNTIME dataset" in e.hint
+
+
+def test_a_refused_first_write_whose_folder_stays_says_so_in_its_hint(s, monkeypatch):
+    """The empty folder a refused first write made, when the OS keeps it: the write's own
+    error still comes back, and its hint names the folder left and how to remove it."""
+    too_big = pa.table({"v": pa.array([2**63 + 5], pa.uint64())})
+
+    def refused(self):
+        raise PermissionError(13, "the OS's own words")
+
+    monkeypatch.setattr(ScopedPath, "rmdir", refused)
+    e = error(write(s, "sales.u64", too_big))
+    assert e.code == "VALUE_DOES_NOT_FIT"
+    assert (lake_folder(s) / "u64").is_dir() and "PermissionError" in e.hint
+    assert "remove the folder u64 in the lake's folder" in e.hint
+    assert "toft storage show work/sales gives its path" in e.hint
+    assert "the OS's own words" not in e.message + e.hint
+
+
+def test_a_dry_run_whose_scratch_stays_warns_with_storage_s_fix(s, monkeypatch):
+    """A dry run's scratch scope that storage cannot remove yet (a file still open): the
+    dry run's result carries storage's TEMP_NOT_REMOVED, never a silent leftover."""
+    ok(write(s, "sales.orders", orders()))
+
+    def busy(self, *args, **kwargs):
+        exc = PermissionError(13, "the OS's own words")
+        exc.winerror = 32
+        raise exc
+
+    monkeypatch.setattr(ScopedPath, "unlink", busy)
+    res = ok(write(s, "sales.orders", orders(), dry_run=True))
+    assert res.report["dry_run"] is True
+    assert [w.code for w in res.warnings] == ["TEMP_NOT_REMOVED"]
 
 
 def test_a_write_of_rows_with_no_columns_is_refused_before_delta_sees_it(s):

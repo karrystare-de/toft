@@ -11,6 +11,7 @@ reports, metrics and errors carry names, versions and counts.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 from collections.abc import Iterable, Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -123,16 +124,19 @@ class Write(DatasetHandler):
         _check_columns(ref, data)
         override = _check_level(p, found)
         batch_rows = self.context.config.write_batch_rows
+        left: tuple[Issue, ...] = ()
         if p.dry_run:
             with _scratch(self.context, request) as scratch:
                 done = delta.dry_run(
-                    found, data, mode=p.mode, batch_rows=batch_rows, scratch=scratch
+                    found, data, mode=p.mode, batch_rows=batch_rows, scratch=scratch.folder
                 )
+            left = scratch.left
         else:
             done = delta.write(
                 found, data, mode=p.mode, run_id=request.run_id, batch_rows=batch_rows
             )
-        return self._written(p, found, done, artifact, override)
+        outcome = self._written(p, found, done, artifact, override)
+        return dataclasses.replace(outcome, warnings=(*outcome.warnings, *left))
 
     def _written(
         self,
@@ -169,24 +173,35 @@ class Write(DatasetHandler):
         )
 
 
+@dataclasses.dataclass
+class _Scratch:
+    """A folder of the call's own, and what storage said as it threw it away: a scope it
+    could not remove yet (`TEMP_NOT_REMOVED`, with its fix) is the dry run's warning."""
+
+    folder: ScopedPath
+    left: tuple[Issue, ...] = ()
+
+
 @contextlib.contextmanager
-def _scratch(context: HandlerContext, request: Request) -> Iterator[ScopedPath]:
+def _scratch(context: HandlerContext, request: Request) -> Iterator[_Scratch]:
     """A folder of the call's own to try a write on an empty copy of the table: in a job,
     the call's temp scope (gone with the call); in main, a temp scope made for it and
     discarded after."""
     planned = request.planned
     if planned is not None and planned.temp is not None:
-        yield temp_scope(planned.temp, writable=True)
+        yield _Scratch(temp_scope(planned.temp, writable=True))
         return
     made = context.dispatch(
         "storage.temp_create",
         purpose=f"{request.operation} dry run {request.run_id}",
         session=context.dispatcher.session_id,
     )
+    scratch = _Scratch(made.value)
     try:
-        yield made.value
+        yield scratch
     finally:
-        context.dispatch("storage.temp_discard", scope=made.report["scope"], check=False)
+        gone = context.dispatch("storage.temp_discard", scope=made.report["scope"], check=False)
+        scratch.left = (*gone.errors, *gone.warnings)
 
 
 def _registration(found: refs.Located) -> dict[str, Any]:
