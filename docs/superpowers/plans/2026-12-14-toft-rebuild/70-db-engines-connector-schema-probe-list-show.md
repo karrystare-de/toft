@@ -10,7 +10,7 @@ driver runs as a job in a runtime that installs only that platform's feature, su
 **Blocked by:** 19 The vault, 21 File sources and targets, 23 Worker cursors, 27 Selection, auto
 install, expiry, locks and the runtime executor
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "db (`toft-db`)", "The same verbs for every module that connects to something",
 "Features", "Layout (the toolkit is the template)", "Vault and connectors (module `vault`,
