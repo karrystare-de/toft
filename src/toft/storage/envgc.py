@@ -204,8 +204,8 @@ class _Unused:
             reason = f"{why}, but {when} (kept {_days(keep_days)})"
         else:
             reason = f"{why}, {when}"
-        return {"wheel": self.wheel, "bytes": self.size, "age_days": self.age.days,
-                "reason": reason}  # fmt: skip
+        age = self.age.days
+        return {"wheel": self.wheel, "bytes": self.size, "age_days": age, "reason": reason}
 
 
 def _unused(

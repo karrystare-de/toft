@@ -1670,20 +1670,18 @@ def two_runtimes(d, uv, store_root) -> None:
     }
 
 
-def test_logs(home: Path) -> Path:
+def logs_folder(home: Path) -> Path:
+    """Where the runtimes' test logs are written: acme's temp/envs."""
     logs = home / "tenants" / "acme" / "temp" / "envs"
     logs.mkdir(parents=True, exist_ok=True)
     return logs
-
-
-test_logs.__test__ = False  # type: ignore[attr-defined]  # a helper, not a test
 
 
 def test_trashing_a_runtime_drops_its_store_users_and_test_logs(d, uv, home, root, store_root):
     """storage.trash of a runtime (its owner, runtimes remove) also drops it from store.toml's
     users and clears its env_test logs; a dry run says what it would."""
     two_runtimes(d, uv, store_root)
-    logs = test_logs(home)
+    logs = logs_folder(home)
     for name in ("test-dev-echo.log", "test-dev-x-echo.log", "test-devx-echo.log"):
         (logs / name).write_text("1 failed\n", encoding="utf-8")
     index = (store_root / wheels.INDEX).read_bytes()
@@ -1753,7 +1751,7 @@ def test_a_test_log_that_cannot_be_deleted_is_left_with_a_warning(
     d, uv, home, store_root, monkeypatch
 ):
     two_runtimes(d, uv, store_root)
-    log = test_logs(home) / "test-dev-echo.log"
+    log = logs_folder(home) / "test-dev-echo.log"
     log.write_text("1 failed\n", encoding="utf-8")
     real = ScopedPath.unlink
 

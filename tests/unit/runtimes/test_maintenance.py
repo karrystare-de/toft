@@ -12,18 +12,19 @@ import json
 import shlex
 import sqlite3
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from toft.artifacts import MODULE as ARTIFACTS
-from toft.artifacts import owners as artifacts_owners
-from toft.artifacts import reads as artifacts_reads
 from toft.cli.render import plain
 from toft.contracts import Issue, Status
+from toft.core import catalog as core_catalog
 from toft.core import locks as core_locks
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
@@ -57,6 +58,22 @@ from .test_manual import files_of
 from .test_select import ensure, refused
 
 GC_NOTE = "toft storage gc --older-than 0s"  # what frees the disk at once
+
+
+def artifacts_catalog() -> Path:
+    """Acme's artifacts catalog, which the real artifacts module keeps."""
+    return toft_home() / "tenants" / "acme" / "catalogs" / "artifacts.sqlite"
+
+
+@contextmanager
+def writing(path: Path) -> Iterator[None]:
+    """Another process holding the catalog's write lock, as a long write would."""
+    other = sqlite3.connect(path, autocommit=True)
+    try:
+        other.execute("BEGIN IMMEDIATE")
+        yield
+    finally:
+        other.close()
 
 
 def lock_folder(name: str):
@@ -552,18 +569,14 @@ def test_a_remove_that_fails_part_way_can_be_run_again(d, storage, monkeypatch):
     assert "fix RESOURCE_BUSY" in e.hint
     assert row("dev").status == "ready" and artifact(d, "dev") is not None
     del storage.fail["storage.trash"]
-    # the scope went to the trash, then the artifact's removal failed: the row stays marked
-    real_run = artifacts_owners.Remove.run
-
-    def refuse(self, levels, p, r):
-        raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "busy", "try again")
-
-    monkeypatch.setattr(artifacts_owners.Remove, "run", refuse)
-    e = err(d.dispatch("runtimes.remove", name="dev"), "CATALOG_BUSY")
+    # the scope went to the trash, then the artifact's removal failed (another process
+    # holds the artifacts catalog's write lock): the row stays marked
+    monkeypatch.setattr(core_catalog, "BUSY_TIMEOUT_MS", 50)  # wait 50 ms for it, not 5 s
+    with writing(artifacts_catalog()):
+        e = err(d.dispatch("runtimes.remove", name="dev"), "CATALOG_BUSY")
     assert "toft runtimes remove dev" in e.hint
     assert storage.trashed == [DEV] and artifact(d, "dev") is not None
     assert (row("dev").status, row("dev").last_error_code) == ("broken", "REMOVING")
-    monkeypatch.setattr(artifacts_owners.Remove, "run", real_run)
     # again: the scope is in the trash already, the rest goes
     got = ok(d.dispatch("runtimes.remove", name="dev"))
     assert got["trash_id"] is None and "already" in got["note"] and GC_NOTE in got["note"]
@@ -915,23 +928,21 @@ def test_gc_keeps_the_runtime_of_an_archived_pipeline(d, storage):
     assert ok(d.dispatch("runtimes.gc"))["items"] == [] and row("pipeline-old") is not None
 
 
-def test_gc_keeps_a_runtime_whose_pipeline_it_cannot_look_up_and_warns(d, storage, monkeypatch):
+def test_gc_keeps_a_runtime_whose_pipeline_it_cannot_look_up_and_warns(d, storage):
     ok(d.dispatch("runtimes.create", name="pipeline-sales"))
     set_row("pipeline-sales", made_by="pipeline", made_for="pipeline:sales")
-    real_run = artifacts_reads.Get.run
-
-    def busy(self, levels, p, r):
-        if p.type == "pipeline":
-            raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "busy", "try again")
-        return real_run(self, levels, p, r)
-
-    monkeypatch.setattr(artifacts_reads.Get, "run", busy)
+    # a newer toft migrated the artifacts catalog: this one can't read it
+    with closing(sqlite3.connect(artifacts_catalog(), autocommit=True)) as con:
+        con.execute("PRAGMA user_version = 999")
     for dry in (True, False):
         res = d.dispatch("runtimes.gc", dry_run=dry)
         assert res.status is Status.PARTIAL and res.report["items"] == []
         (w,) = res.warnings
-        assert w.code == "CATALOG_BUSY" and "pipeline-sales" in w.message
-        assert "pipeline sales" in w.message and w.hint == "try again"
+        assert w.code == "CATALOG_TOO_NEW" and "pipeline-sales" in w.message
+        assert (
+            "pipeline sales" in w.message
+            and w.hint == "A newer toft migrated it: upgrade toft to open it."
+        )
     assert row("pipeline-sales") is not None and storage.trashed == []
 
 
