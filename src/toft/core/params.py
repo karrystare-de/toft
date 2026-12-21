@@ -223,7 +223,7 @@ def _coerce(value: str, annotation: Any) -> Any:
                 return json.loads(value)  # a list for a tuple too: the caller reshapes it
             except ValueError:
                 continue
-            except RecursionError:  # JSON nested deeper than Python reads: no RecursionError
+            except RecursionError:  # JSON deeper than Python reads: refused as too deep
                 raise _TooDeep from None
     return value
 
