@@ -655,6 +655,10 @@ toft code a module or plugin may import.
   `safety_tier`, `module`, and `runs_in: Literal["main", "runtime"]`, default `"main"`
   *(call)*. `Dispatcher.register` refuses any other `runs_in` with `INVALID_RUNS_IN`.
 - **A runtime handler may implement `plan(params, planner)`** (see "Planning a call").
+- **An operation that needs its value** (dataset.write's rows) sets `value_required` to a
+  hint that says how to give one: main refuses a top-level call with none, `VALUE_REQUIRED`,
+  before any planning and with no run, and the CLI, which never has a value, refuses it
+  before it prompts *(ticket 31, call; see the dataset section)*.
 - **Expected failures** raise `HandlerError(category, CODE, message)` with a stable upper-case
   code and a `hint` that says how to fix it. It lives in `toft.core.errors` (core raises it
   too) and is re-exported from `toft.dispatch`.
@@ -673,7 +677,10 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`, with:
   contains a platform owns that platform's feature;
 - `run_store`: set by the module that keeps run history (`runs`); the session injects it;
 - `executor`: set by the one module that runs runtime operations (`runtimes`). A second module
-  that sets it is refused with `EXECUTOR_EXISTS`.
+  that sets it is refused with `EXECUTOR_EXISTS`;
+- `facade`: optional, a class the session wraps the module's generic group facade in, once
+  (`s.<group>` and `toft.<group>` are then that wrapper). dataset's `DatasetFacade` keeps
+  every operation and adds `s.dataset["alias.table"]` *(ticket 31, call)*.
 
 A module's doctor is its operation named `<module>.doctor`; no field names it (see
 "Doctor"). No module may be named `session`, nor like a command of toft's own beside the
@@ -1072,6 +1079,9 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   - **Removing a table:** `dataset.drop` child-dispatches `storage.trash(lake_table=True)`,
     which storage allows for the lake's owner; `dataset.restore` child-dispatches
     `storage.restore`, which refuses anyone else's restore of a lake table.
+    `storage.trash_list` (S0) lists every trash item, oldest first, as `gc` lists one, with
+    `lake_table` true for a table trashed from a lake, which only dataset restores
+    *(ticket 31, call)*.
 - **Classification is enforced, not just stored.**
   - **Carrying it:** `Outcome.classification` carries the strictest level of the data a call
     returns: the profile's level for a fetch from a source (part of the `vault.resolve`
@@ -1183,9 +1193,10 @@ after it.
 - **Where.** `tenants/<t>/temp/scopes/<id>/` (0700), on the same disk as `files/` (the trash
   already needs that), so storage moves a staged file into a user scope with `os.replace`. It
   is a row in `scopes` with kind `temp`, the module it was made for, and the session that made
-  it *(call)*. `temp/scopes/` itself is made for the first one and goes with the last one
-  out, so a call's scratch leaves no folder behind *(ticket 31's review)*; a create that
-  races that removal makes it again.
+  it *(call)*. `temp/scopes/` itself is made as a session takes its lock, with
+  `temp/sessions/` (never through a link), so a call's scratch made and discarded later
+  leaves the tenant's folder as it was *(ticket 31's review: removing it with the last scope
+  out raced another session's create)*.
 - **Who.** Only storage creates or deletes one, through hidden, child-only operations (a
   top-level call gets `CHILD_ONLY`). They are S0 (a fetch still runs on an archived tenant) and
   not recorded in run history (they are part of the call that needs them):
@@ -1445,6 +1456,10 @@ plugin's light part, and goes through the normal gates.
     planning, in a dry run and explain too, so it takes read-only (S0) operations only; a
     write is planned with `defer`. The answer is a JSON value: it crosses to the runtime as
     JSON;
+  - `planner.path(scope, relative="", write=False)`: `planner.ask` of `storage.path`, which
+    returns the `ScopedPath` storage gave, for a plan that must look inside a scope now
+    (dataset: whether a table's Delta log is there). The job gets the same path, carried as
+    data in its answer (`Answer.path`) *(ticket 31, call)*;
   - `planner.child(operation, **params)`: the call may run this runtime operation inside the
     runtime. It plans that operation too, recursively. Example: `db.fetch_all(to=...)` plans
     `dataset.write`;
@@ -3420,7 +3435,8 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
 - **Catalog.** `DatasetCatalog` (`entries`: a table's note and contract, by the lake's scope
   id and the table's folder), written only in main (see "Contracts").
 - **Lakes** are storage scopes of kind `lake`, owned by `dataset` (see "Lakes").
-- **Facade:** `toft.Datasets`.
+- **Facade:** `s.dataset` and `toft.dataset` (the current session's), wrapped by
+  `DatasetFacade`: every operation, and `s.dataset["alias.table"]` for a table's rows.
 - **CLI.** `toft dataset stats|check|reconcile|annotate|contract ...`. Rules come inline as
   JSON (`--rules`), or from a TOML file with the `[[rules]]` format (`--rules-scope` and
   `--rules-file`). A failed check exits 1 and prints its verdicts.
@@ -3739,7 +3755,8 @@ explain in `inline_session`.
   (`toft dataset restore <trash_id>`). `dry_run=True` reports what would go and changes
   nothing. The archived artifact is the run's artifact.
 - **`dataset.restore(trash_id, allow_classification=None)`** (main, S1): the trash item must be
-  a dropped table (kind `table`, or a stranded item from a lake): `TRASH_NOT_FOUND` with the
+  a dropped table (an item `storage.trash_list` marks `lake_table`: a folder trashed from a
+  lake): `TRASH_NOT_FOUND` with the
   closest dropped table's id, or `NOT_A_LAKE_TABLE` with the `storage restore` hint. Then
   `storage.restore` as the owner; its `LAKE_NOT_FOUND` and `RESTORE_CONFLICT` get hints a
   dataset user can follow (restore the lake first; drop the new table of that name first),
@@ -3805,15 +3822,13 @@ explain in `inline_session`.
   artifacts' names); `lake=` completes the lake aliases (`storage.list(kind="lake")`) and
   offers no `@last`: an alias is no artifact's name (storage's `lake` artifact is named by its
   scope), so `@last` there is `NOT_AVAILABLE`. `restore`'s `trash_id` completes as
-  `dropped_table`: the trash items restore takes (kind `table`, and a stranded item from a
-  lake), never a file's or another scope's, and no `@last`.
+  `dropped_table`: the trash items restore takes (those `storage.trash_list` marks
+  `lake_table`), never a file's or another scope's, and no `@last`.
 - **The facade hook.** `ModuleSpec.facade` wraps the module's own group facade: the session
   calls it once with the generic facade. The dataset plugin's `DatasetFacade` (its `facade.py`)
   delegates every operation and adds `s.dataset["alias.table"]` (`@N` too), the value of
-  `fetch_all(table=...)`. `toft.Datasets` is made on first use by the root package's
-  `__getattr__`, a subclass of the plugin's `Datasets` whose own session is the current one
-  (`toft.init()`; `toft.session()` is removed, see "Sessions"):
-  `Datasets(session=None)` delegates to `session.dataset` and closes only a session it opened.
+  `fetch_all(table=...)`. `toft.dataset` is the current session's (`toft.init()`), as every
+  group is; there is no `toft.Datasets` class *(ticket 31, call: the group already is one)*.
 - **The CLI cannot write a value.** `Handler.value_required` (a hint) makes main refuse a
   top-level call with no value right after its params parse, before planning and without a run
   (`VALUE_REQUIRED`); a child call is not refused, so `fetch_all(to=)` still plans its write

@@ -67,7 +67,8 @@ def create(
     )  # fmt: skip
     cat.add_temp(row, made_for, session)
     try:
-        folder = _made_folder(tenant, name)
+        temp_folders.made(tenant, SCOPES).joinpath(name).mkdir()
+        folder = checked(tenant, tenant.temp / SCOPES / name, f"{SCOPES}/{name}")
     except (OSError, HandlerError) as exc:
         cat.removed(name)
         why = exc.code if isinstance(exc, HandlerError) else type(exc).__name__
@@ -80,20 +81,6 @@ def create(
         ) from None
     report = {"scope": name, "path": str(folder)}
     return report, ScopedPath(scope=name, folder=folder, writable=True)
-
-
-def _made_folder(tenant: TenantContext, name: str) -> Path:
-    """Temp scope `name`'s folder, made in `temp/scopes/`, which is made first when missing.
-    Another session's last discard may take an empty `temp/scopes/` between the two steps
-    (`temp_folders.tidy`): then it is made again, once."""
-    for again in (False, True):
-        try:
-            temp_folders.made(tenant, SCOPES).joinpath(name).mkdir()
-            break
-        except FileNotFoundError:
-            if again:
-                raise
-    return checked(tenant, tenant.temp / SCOPES / name, f"{SCOPES}/{name}")
 
 
 def scoped(
@@ -127,7 +114,6 @@ def discard(
         cat.discard_failed(row.name, problem)
         return problem
     cat.removed(row.name)
-    temp_folders.tidy(tenant, SCOPES)  # the last one out takes temp/scopes/ with it
     return None
 
 

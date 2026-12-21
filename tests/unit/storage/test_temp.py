@@ -170,35 +170,6 @@ def test_temp_discard_deletes_the_folder_then_the_row(d, home):
     assert again["discarded"] is False and "gone already" in again["note"]  # no error
 
 
-def test_the_last_temp_scope_out_takes_the_empty_scopes_folder_with_it(d, home):
-    """Storage makes temp/scopes/ for the temp scopes it holds, so a call's scratch (a dry
-    run's, a runtime call's) leaves no folder behind once the last one is discarded."""
-    a, b = make(d), make(d)
-    ok(by(d, "runtimes", "storage.temp_discard", scope=a["scope"]))
-    assert os.listdir(scopes_folder(home)) == [b["scope"]]  # another is still in it
-    ok(by(d, "runtimes", "storage.temp_discard", scope=b["scope"]))
-    assert not scopes_folder(home).exists()
-    again = make(d)  # made again for the next one
-    assert os.listdir(scopes_folder(home)) == [again["scope"]]
-
-
-def test_a_create_racing_the_last_discard_makes_the_scopes_folder_again(d, home, monkeypatch):
-    real = temp_folders.made
-    raced: list[bool] = []
-
-    def tidied_meanwhile(tenant, *names):
-        made = real(tenant, *names)
-        if names == (temp_folders.SCOPES,) and not raced:
-            # another session's last discard takes it before the scope's folder is made in it
-            raced.append(True)
-            os.rmdir(scopes_folder(home))
-        return made
-
-    monkeypatch.setattr(temp_folders, "made", tidied_meanwhile)
-    report = make(d)
-    assert raced and (scopes_folder(home) / report["scope"]).is_dir()
-
-
 def test_a_read_only_file_in_it_goes_too(d, home):
     """A file written read-only (git does it, uv may) is made writable and deleted."""
     report = make(d)
@@ -452,6 +423,37 @@ def test_the_first_temp_operation_takes_the_sessions_lock_until_shutdown(home):
     assert fh is not None
     unlock(fh)
     lock.unlink()
+
+
+def test_the_session_s_lock_makes_the_scopes_folder_so_a_scratch_leaves_nothing(home):
+    """temp/scopes/ is made with temp/sessions/, as the session takes its lock: a call's
+    temp scope made and discarded later (a dry run's) leaves the tenant's folder as it was."""
+    d = dispatcher(home)
+    d.session_call("storage.temp_hold", session=d.session_id).raise_for_error()
+    assert scopes_folder(home).is_dir() and os.listdir(scopes_folder(home)) == []
+    tenant = home / "tenants" / "acme"
+    first = make(d)  # storage's catalog is made with the first row it keeps
+    ok(by(d, "runtimes", "storage.temp_discard", scope=first["scope"]))
+    before = sorted(p.relative_to(tenant).as_posix() for p in tenant.rglob("*"))
+    made = make(d)
+    ok(by(d, "runtimes", "storage.temp_discard", scope=made["scope"]))
+    assert sorted(p.relative_to(tenant).as_posix() for p in tenant.rglob("*")) == before
+    d.close()
+
+
+def test_a_link_at_the_scopes_folder_is_left_to_the_doctor_as_the_lock_is_taken(
+    home, link, link_kind, tmp_path
+):
+    """The lock is taken all the same, and nothing is made through the link."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    scopes_folder(home).parent.mkdir(parents=True, exist_ok=True)
+    link(scopes_folder(home), outside, link_kind)
+    d = dispatcher(home)
+    held = d.session_call("storage.temp_hold", session=d.session_id)
+    assert held.ok, held.errors
+    assert os.listdir(outside) == [] and lock_of(home, d.session_id).is_file()
+    d.close()
 
 
 def test_os_safety_of_names_on_disk(d, home):
@@ -740,8 +742,7 @@ def test_two_sessions_sweeping_at_once_remove_everything_once(home, tmp_path):
     for proc, (out, errs) in zip(procs, outs, strict=True):
         assert proc.returncode == 0, errs
         assert out.split() == ["success", "0", "0"], (out, errs)
-    # the last one out took temp/scopes/ with it
-    assert not scopes_folder(home).exists() and catalog_rows(home) == []
+    assert os.listdir(scopes_folder(home)) == [] and catalog_rows(home) == []
     assert os.listdir(lock_of(home, "x").parent) == []
 
 

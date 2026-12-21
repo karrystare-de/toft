@@ -203,7 +203,6 @@ def _remove_leftovers(tenant: TenantContext, deadline: tree.Deadline) -> list[Is
     issues: list[Issue] = []
     for name, owners in ((SCOPES, _temp_scopes), (PROJECTS, _projects)):
         issues += _remove_unowned(tenant, name, owners, deadline)
-    temp_folders.tidy(tenant, SCOPES)  # emptied: temp/scopes/ goes too, as with a discard
     top = temp_folders.folder(tenant)
     if top is not None and os.path.lexists(tenant.temp / INLINE):
         issues += _removed_or_issue(top, INLINE, INLINE, deadline)

@@ -12,6 +12,7 @@ process got going, once started so late on a busy machine that it swapped nothin
 
 from __future__ import annotations
 
+import os
 import queue
 import subprocess
 import sys
@@ -175,4 +176,4 @@ def test_a_link_swapped_in_while_temp_scopes_go_never_reaches_outside(home, tmp_
     with dispatcher(home) as d:  # nothing swaps now: what was kept goes
         sweep(d, closing=True)
     assert listed(outside) == before
-    assert not scopes_folder(home).exists(), outcomes  # the last one out took it
+    assert os.listdir(scopes_folder(home)) == [], outcomes
