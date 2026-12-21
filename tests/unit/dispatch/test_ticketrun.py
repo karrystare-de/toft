@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 import pyarrow as pa
 import pytest
@@ -13,7 +13,7 @@ import pytest
 from toft.contracts import Answer, Call, Status
 from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
-from toft.core.params import Params
+from toft.core.params import MAX_NESTING, Params
 from toft.core.scoped_paths import OutsidePath
 from toft.dispatch import (
     FetchConfig,
@@ -158,6 +158,41 @@ def test_a_ticket_runs_once(make_ticket, tmp_path):
     with pytest.raises(HandlerError) as e:
         run.result()
     assert e.value.code == "TICKET_USED" and opened == [str(source)]
+
+
+@dataclass(frozen=True, kw_only=True)
+class HoldParams(Params):
+    data: list[Any] = field(default_factory=list)
+
+
+class Hold(Handler):
+    """A runtime operation that takes any list."""
+
+    name = "hold.take"
+    module = "hold"
+    params_cls = HoldParams
+    safety_tier = "S0"
+    runs_in = "runtime"
+
+    def on_handle(self, request: Request) -> Outcome:
+        opened.append(self.name)
+        return Outcome()
+
+
+def test_a_ticket_with_a_value_nested_too_deep_is_refused_before_its_handler_runs(make_ticket):
+    """Main refuses such a value before it plans a ticket, and a ticket of one too deep for
+    JSON to read is INVALID_CONTRACT; one that JSON reads (made by hand here) is refused
+    where the job runs as main refuses it, before anything walks it."""
+    data: list[Any] = []
+    for _ in range(MAX_NESTING):
+        data = [data]
+    hold = ModuleSpec("hold", ModuleConfig, (Hold,))
+    outcome = TicketRun(make_ticket("hold.take", {"data": data}), (hold,)).result().outcome
+    (e,) = outcome.errors
+    assert outcome.status is Status.FAILED and e.code == "INVALID_PARAMS"
+    assert e.message == f"HoldParams: `data`: lists or mappings nested deeper than {MAX_NESTING}"
+    assert opened == []
+    assert TicketRun(make_ticket("hold.take", {"data": data[0]}), (hold,)).result().outcome.ok
 
 
 @pytest.mark.parametrize("operation", ["probe.keep", "probe.nope", "other.op"])

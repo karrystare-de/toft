@@ -529,6 +529,12 @@ toft code a module or plugin may import.
     whole type and what was given, with its items' types (`expected tuple[int, ...], got list
     of str`); the hint says what holds the values and what each one is, with an example
     (`Set ids to a list or tuple of int, e.g. ids=[1]`). Values are never echoed.
+  - A value nests at most `MAX_NESTING` (100) lists, tuples, sets, mappings or configs; a
+    deeper one (or one that holds itself) is `INVALID_PARAMS`, found level by level before
+    anything walks the value (its secrets, run history, a ticket's JSON all recurse, and
+    Python stops at about 1000 frames). One CLI JSON value too deep for Python to read is
+    refused the same way. *(Added by a bug fix: a value 5000 deep raised RecursionError out
+    of the Dispatcher.)*
   - `sanitize` drops secret fields and every bind value before a run is stored, and keeps an
     `unrecorded` field as its count.
 - **`toft.core.tenant`:**
