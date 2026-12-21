@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import random
 import string
-import time
+from typing import Any
 
 import pytest
 
@@ -224,7 +224,27 @@ def test_the_spans_are_where_text_would_be_replaced():
     assert scrubber.reach >= len("hunter22")
 
 
-def test_ten_thousand_values_over_a_mebibyte_take_well_under_a_second():
+class _Counted(str):
+    """Text that counts the scans made of it, each `find` and `startswith`: the work done,
+    which a busy machine cannot change, as it changes the time taken."""
+
+    finds = 0
+    starts = 0
+
+    def find(self, *args: Any) -> int:
+        self.finds += 1
+        return super().find(*args)
+
+    def startswith(self, *args: Any) -> bool:
+        self.starts += 1
+        return super().startswith(*args)
+
+
+def test_ten_thousand_values_over_a_mebibyte_are_found_without_a_scan_per_value():
+    """A scrubber of 10,000 values never looks for each one through the whole text (10,000
+    scans of 1 MiB): it finds them with a few scans, and tries values at one position in 50
+    at most. Work is counted, not time, which a busy machine changes. Measured: 2 finds and
+    13,244 startswith calls; 10 of the values take 36 finds."""
     rng = random.Random(9)
     alpha = string.ascii_letters + string.digits
     values = {"".join(rng.choices(alpha, k=rng.randint(4, 30))) for _ in range(10_000)}
@@ -244,17 +264,25 @@ def test_ten_thousand_values_over_a_mebibyte_take_well_under_a_second():
         "the",
     ]
     printed = sorted(values)
-    lines, size = [], 0
+    lines, ends, size = [], [], 0
     while size < 1 << 20:
         line = f"09:{rng.randint(0, 59):02d} " + " ".join(rng.choices(words, k=8))
-        line += f" {rng.randint(0, 99999)} {rng.choice(printed)}"  # most values, once or more
-        lines.append(line)
-        size += len(line) + 1
-    text = "\n".join(lines)
-    started = time.perf_counter()
-    out = redact(text, values)
-    took = time.perf_counter() - started
-    assert REDACTED in out and took < 2.0  # about 0.5 s on a laptop; CI runners are slower
+        number, value = rng.randint(0, 99999), rng.choice(printed)  # most values, once or more
+        lines.append(f"{line} {number} {value}")
+        ends.append(value)
+        size += len(lines[-1]) + 1
+    text = _Counted("\n".join(lines))
+    out = Scrubber(values).scrub(text)
+    # each line ends with a value: one long enough that no word or number holds it is gone
+    said = zip(out.split("\n"), ends, strict=True)
+    long = [(line, value) for line, value in said if len(value) >= 8]
+    assert len(long) > 1000
+    assert all(line.endswith(f" {REDACTED}") and value not in line for line, value in long)
+    assert text.finds < 10  # a scan per value would be 10,000
+    assert text.finds + text.starts < len(text) // 50
+    few = _Counted(text)
+    Scrubber([value for _, value in long[:10]]).scrub(few)
+    assert few.finds > 0  # the count sees the scrubber's scans: each of a few values is one
 
 
 # -- text that comes in pieces: StreamScrubber -------------------------------------------------

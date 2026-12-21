@@ -118,6 +118,12 @@ FetchParams: unknown parameter `tabel`; `columns`: expected tuple[str, ...], got
 Did you mean `table`? Set `columns` to a list or tuple of str, e.g. `columns=["id"]`. Pass `table` (str). Valid parameters: table, limit, order, columns, password.
 ```
 
+A value nests at most `MAX_NESTING` (100) lists, tuples, sets, mappings or configs, one
+inside another. A deeper one, or one that holds itself, is `INVALID_PARAMS` (`` `data`: lists
+or mappings nested deeper than 100``), checked level by level before anything walks the
+value: finding its secrets and what run history keeps recurse, and Python stops at about 1000
+frames. CLI JSON too deep for Python to read is refused with the same words.
+
 A field's choices are a `Literal` or a `StrEnum` (`Classification`, from
 `toft.core.classification`), optional or not (`Literal["a", "b"] | None`): the CLI lists and
 completes either, a value off the list is refused with the closest choice

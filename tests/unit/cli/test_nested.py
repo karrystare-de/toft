@@ -16,7 +16,7 @@ import sys
 import pytest
 
 from toft.cli.render import flagify
-from toft.core.params import describe
+from toft.core.params import MAX_NESTING, describe
 
 from .conftest import MARKER, SayParams
 from .test_prompts import answers
@@ -83,6 +83,21 @@ def test_params_takes_repeated_key_value_flags_before_or_after_the_operation(acm
     code, got, _ = explain(run, "demo.say", "--params", "text=hi", "--params", "color=green")
     (e,) = got["errors"]
     assert code == 2 and "`color`: expected one of red|blue" in e["message"]
+
+
+def test_params_nested_too_deep_are_refused_with_one_message_never_a_crash(acme, run):
+    """JSON Python reads (1500 deep) but no walk of a value could (its secrets, run history),
+    and JSON too deep for Python to read (5000 deep, a RecursionError, no ValueError), are
+    both refused as the Dispatcher refuses the same value from Python: one message, one hint."""
+    said = []
+    for levels in (1500, 5000):
+        text = '{"text": ' + "[" * levels + "]" * levels + ', "color": "red"}'
+        code, got, err = explain(run, "demo.say", "--params", text)
+        (e,) = got["errors"]
+        assert code == 2 and e["code"] == "INVALID_PARAMS", err
+        said.append((e["message"], e["hint"]))
+    message = f"ExplainParams: `--params`: lists or mappings nested deeper than {MAX_NESTING}"
+    assert said[0] == said[1] and said[0][0] == message
 
 
 def test_params_and_the_operations_own_flags_are_one_way_or_the_other(acme, run):
