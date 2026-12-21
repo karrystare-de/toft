@@ -7,7 +7,6 @@ The vault, storage and artifacts are toft's own; the vault keeps its secrets in 
 from __future__ import annotations
 
 import dataclasses
-import os
 import sqlite3
 import sys
 from collections.abc import Callable, Iterator
@@ -51,6 +50,7 @@ from toft.testing import (
     MemorySecrets,
     add_profile,
     inline_session,
+    remove_folder_link,
     without_runtimes,
 )
 from toft.vault.configs import VaultConfig
@@ -720,7 +720,7 @@ def test_a_job_s_path_is_refused_when_its_scope_folder_became_a_link_after_the_p
         try:
             res = s.dispatch("scratch.write")
         finally:
-            os.rmdir(folder)  # the link only
+            remove_folder_link(folder)
             moved.rename(folder)
     assert res.errors[0].code == "PATH_OUTSIDE_SCOPE", res.errors
     assert list(outside.iterdir()) == []

@@ -5,11 +5,9 @@ its write both run in main."""
 
 from __future__ import annotations
 
-import os
 import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
@@ -29,7 +27,7 @@ from toft.dispatch import (
     Planner,
     Request,
 )
-from toft.testing import inline_session
+from toft.testing import folder_link, inline_session, remove_folder_link
 from toft_dataset import handlers
 from toft_dataset.configs import DatasetConfig
 
@@ -221,19 +219,6 @@ def test_a_runtime_source_writes_a_lake_table_in_its_own_runtime(j, in_runtime):
     assert "effects" not in again.report
 
 
-def _link(path: Path, target: Path) -> None:
-    """A link at `path` to the folder `target`: a junction on Windows without the right to
-    make a symlink."""
-    try:
-        path.symlink_to(target, target_is_directory=True)
-    except OSError:
-        if sys.platform != "win32":
-            raise
-        import _winapi
-
-        _winapi.CreateJunction(str(target), str(path))
-
-
 def test_a_job_s_write_is_refused_when_the_lake_became_a_link_after_the_plan(
     j, tmp_path, monkeypatch
 ):
@@ -248,13 +233,13 @@ def test_a_job_s_write_is_refused_when_the_lake_became_a_link_after_the_plan(
 
     def swap() -> None:
         lake.rename(moved)
-        _link(lake, outside)
+        folder_link(lake, outside)
 
     monkeypatch.setattr(sys.modules[__name__], "BEFORE_WRITE", [swap])
     try:
         res = j.dispatch("feeder.feed", table="sales.orders")
     finally:
-        os.rmdir(lake)  # the link only
+        remove_folder_link(lake)
         moved.rename(lake)
     assert error(res).code == "PATH_OUTSIDE_SCOPE"
     assert list(outside.iterdir()) == []

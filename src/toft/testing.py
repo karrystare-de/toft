@@ -11,13 +11,17 @@ Dispatcher does not exist, so only there is that path closed. A green inline tes
 operation keeps to its ticket when it asks through its own context.
 
 Its vault keeps secrets in a `MemorySecrets`, never the OS keyring; `add_profile` adds a
-profile through `vault.add`, as a person would.
+profile through `vault.add`, as a person would. `folder_link` and `remove_folder_link` make
+and remove a link to a folder, as a test of a planted link needs, on every system.
 """
 
 from __future__ import annotations
 
+import os
+import sys
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Any, Protocol
+from pathlib import Path
+from typing import Any, Literal, Protocol
 
 from toft import modules as known_modules
 from toft.core.config import ModuleConfig
@@ -30,6 +34,30 @@ from toft.session import Session, TenantCommands
 
 EXECUTOR_MODULE = "runtimes"
 VAULT_MODULE = "vault"
+
+
+def folder_link(path: Path, target: Path, kind: Literal["symlink", "junction"] = "symlink") -> None:
+    """A link at `path` to the folder `target`: a symlink, or on Windows a junction (also what
+    a symlink falls back to on Windows without the right to make one)."""
+    if kind == "symlink":
+        try:
+            path.symlink_to(target, target_is_directory=True)
+            return
+        except OSError:
+            if sys.platform != "win32":
+                raise
+    import _winapi
+
+    _winapi.CreateJunction(str(target), str(path))
+
+
+def remove_folder_link(path: Path) -> None:
+    """Remove the link at `path`, never what it leads to: on Windows a folder link (a junction
+    or a symlink) goes with rmdir, elsewhere a symlink with unlink."""
+    if sys.platform == "win32":
+        os.rmdir(path)
+    else:
+        os.unlink(path)
 
 
 def without_runtimes(specs: Iterable[ModuleSpec]) -> tuple[ModuleSpec, ...]:
