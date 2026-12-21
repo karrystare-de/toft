@@ -168,7 +168,7 @@ def test_another_schema_version_is_result_version_with_a_hint_naming_a_real_comm
     assert error.message == (
         f"runtime result schema version {version} is not supported (this toft reads 1)"
     )
-    assert error.hint is not None and "`toft runtimes reset NAME`" in error.hint
+    assert error.hint is not None and "`toft runtimes reset`, naming the runtime" in error.hint
 
 
 def test_an_outcome_of_another_result_version_is_result_version_too(refusal):
@@ -190,7 +190,8 @@ def test_the_ticket_and_the_runtime_result_share_one_version_rule(refusal):
     result = {**result_data(), "schema_version": RUNTIME_RESULT_SCHEMA_VERSION + 1}
     rebuild = (
         "Main and the runtime run different tofts: rebuild the runtime with "
-        "`toft runtimes reset NAME`, then run the call again."
+        "`toft runtimes reset`, naming the runtime the call ran in (toft runtimes list), then "
+        "run the call again."
     )
 
     for cls, data, code in [
@@ -238,7 +239,7 @@ def test_malformed_data_is_an_invalid_contract_that_names_where_and_echoes_no_va
 
     assert (error.code, error.category) == ("INVALID_CONTRACT", ErrorCategory.INVALID_INPUT)
     assert error.message == said
-    assert error.hint is not None and "toft runtimes reset NAME" in error.hint
+    assert error.hint is not None and "`toft runtimes reset`, naming the runtime" in error.hint
 
 
 @pytest.mark.parametrize(("cls", "where"), [(RuntimeResult, "runtime result"), (Effect, "effect")])

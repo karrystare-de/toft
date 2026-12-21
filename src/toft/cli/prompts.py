@@ -15,6 +15,7 @@ from toft.cli.flags import flag
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import FieldInfo, cli_mismatch
 from toft.core.terminal import is_terminal
+from toft.dispatch import OPERATION_NAMES
 
 CONFIRM_TRIES = 3  # pairs a `confirm` field may be typed in before the command gives up
 
@@ -46,7 +47,8 @@ def _prompt(f: FieldInfo, finder: NameFinder, given: dict[str, Any]) -> str | No
     known names are numbered. Enter (or end of input) skips: the operation then reports a
     required value missing, and an optional one (`ask`) is left out. A secret is typed
     hidden and never shown back."""
-    options = values(f, finder, given)  # a project's tasks need the project given before
+    # a project's tasks need the project given before; every operation is too long a list
+    options = values(f, finder, given) if f.complete != OPERATION_NAMES else []
     for i, o in enumerate(options, 1):
         print(f"  {i}) {o}")
     label = f.name + (f" ({f.help.rstrip('.')})" if f.help else "")
@@ -105,7 +107,7 @@ def read_secrets(raw: dict[str, Any], fields: list[FieldInfo]) -> dict[str, Any]
     """`--password -`: type the secret hidden (a terminal) or read one line from stdin."""
     used = False
     for f in fields:
-        if not (f.secret and raw.get(f.name) == "-"):
+        if not (f.secret and raw.get(f.name) in ("-", ["-"])):  # a repeated flag's list too
             continue
         if is_terminal(sys.stdin):  # a pipe gives one line: only a terminal is asked twice
             raw[f.name] = _confirmed(f, lambda f=f: getpass.getpass(f"{f.name}: "))

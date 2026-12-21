@@ -31,13 +31,23 @@ uv run toft runtimes download "db[oracle]" --kit fixedwidth   # fill the store b
 uv run toft runtimes list                            # status, features, packages, when built
 uv run toft runtimes show dev                        # what it holds, installed versions, pins
 uv run toft runtimes show @last --json               # the runtime last made or changed
+uv run toft runtimes doctor                          # each runtime's first problem, with its fix
+uv run toft runtimes doctor dev                      # the worker's own doctor, run inside dev
+uv run toft runtimes test dev dataset                # the dataset plugin's tests, run in dev
+uv run toft runtimes remove dev --dry-run            # what removing it would trash
+uv run toft runtimes remove dev                      # trash it
+uv run toft storage gc --older-than 0s               # free the disk now: empty the whole trash
+uv run toft runtimes gc --dry-run                    # what gc would remove, and why
+uv run toft runtimes gc
+uv run toft runtimes explain storage.trash work/2026-q3   # what a call would need and be allowed
 ```
 
 Quote a feature with extras (`"db[oracle]"`): zsh reads the brackets as a pattern. A list
 param takes several values as words (`install dev "db[oracle]" dataset`), as a repeated flag
 (`--features db --features dataset`) or as one JSON list (`'["db[oracle]", "dataset"]'`).
 A required param you leave out is asked for in a terminal. Every command takes `--json`, and
-Tab completes runtime names, features (`--features`) and kits (`--kit`).
+Tab completes runtime names, features (`--features`), kits (`--kit`) and the plugin `test`
+runs.
 
 In Python: `s.runtimes.create(name="dev", features=["db[oracle]"])`,
 `s.runtimes.install(name="dev", kit=["fixedwidth"])`, `s.runtimes.show(name="@last")`.
@@ -52,9 +62,14 @@ A result shows as a table in a notebook and gives `to_arrow()`.
 | `install NAME [FEATURES...] [--kit K ...] [--package P ...] [--expires-after DAYS] [--dry-run]` | S1 | Add features, kits or plain libraries (`storage.env_add`), or set the expiry (`0`: never). |
 | `uninstall NAME [FEATURES...] [--kit K ...] [--package P ...] [--dry-run]` | S1 | Remove them (`storage.env_remove`). Removing the feature `db[oracle]` keeps `db`; removing `db` removes the plugin. |
 | `reset NAME [--dry-run]` | S1 | Rebuild the runtime from its `runtime.toml` (`storage.env_reset`): everything else in its folder is deleted and made again, with newer releases of packages that have no exact version. Its expiry starts again. The dry run lists what would be deleted. |
-| `download [FEATURES...] [--kit K ...] [--package P ...]` | S1 | Fill the package store ahead of time (`storage.env_download`), e.g. before going offline: the wheels the features, kits and packages need, and toft's own. Makes the store if it is missing. |
-| `list` | S0 | Every runtime from the catalog: status, features and packages (lists in `--json` and `to_arrow()`), how and for whom it was made, when built, when it expires, when last used, the last error's code. |
-| `show NAME` | S0 | The catalog row, then what storage reads from the runtime: its `runtime.toml`, the installed versions, each package `pinned` or `not pinned` by the workspace lock, and what no longer matches the checkout (`RUNTIME_STALE`). |
+| `download [FEATURES...] [--kit K ...] [--package P ...]` | S1 | Fill the package store ahead of time (`storage.env_download`), e.g. before going offline: the wheels the features, kits and packages need, and toft's own. Makes the store if it is missing. When some of them no runtime uses yet, the `note` counts them, says `gc` deletes them `keep_unused_days` after the download, and names the install that keeps them (`toft runtimes install NAME "db[oracle]" ...`). |
+| `list` | S0 | Every runtime from the catalog: status, features and packages (lists in `--json` and `to_arrow()`), how and for whom it was made, when built, when it expires, when last used, the last error's code, and its size on disk (`size`, readable, in the table; `bytes` too in `--json`), from `storage.show --size`. One storage can't measure is a `SIZE_UNKNOWN` warning, whose hint fits why: a half-removed runtime says to finish the remove, a folder that is gone says to remove the runtime. |
+| `show NAME` | S0 | The catalog row, then what storage reads from the runtime: its `runtime.toml`, the installed versions, each package `pinned` or `not pinned` by the workspace lock, and what no longer matches the checkout (`RUNTIME_STALE`); then its last 10 runs (`recent_runs`, from `runs.list --where runtime=NAME`). |
+| `doctor [NAME]` | S0 | Without a name: each runtime's first problem and the package store's size, each with the command that fixes it (see "Maintenance"). With a name: the worker's own doctor in that runtime (`storage.env_doctor`), under a use lock. |
+| `test NAME PLUGIN` | S1 | Run a plugin's tests in the runtime (`storage.env_test`), under a use lock; the log goes to the tenant's temp folder. A plugin the checkout lacks is `FEATURE_UNKNOWN`, with the close names. |
+| `remove NAME [--dry-run]` | S2 | Trash the runtime: its scope, its store users, its test logs, its artifact and its row. Refuses `default` (`DEFAULT_RESET_ONLY`). |
+| `gc [--dry-run]` | S1 | Remove expired, unused and orphaned runtimes, finish a remove that stopped, and delete the store's wheels no runtime uses (see "Maintenance"). |
+| `explain OPERATION [--FLAG VALUE ...] [--params KEY=VALUE ...]` | S0 | What a call would need and be allowed, without running it (see "Explain"). |
 
 ### Features, kits and packages
 
@@ -226,6 +241,95 @@ call, with a `CURSOR_IDLE_CLOSED` warning in its run. A later step on it is
 `CURSOR_NOT_FOUND`, saying it idled; see what it fetched with `toft runs show RUN_ID`. A worker
 that does not answer the idle close in time is killed (`CURSOR_NOT_CLOSED`).
 
+## Maintenance
+
+A runtime holds nothing worth keeping, so the fix for most problems is to rebuild it
+(`reset`) or to remove it. `doctor NAME` and `test NAME PLUGIN` look inside one: each holds a
+use lock, as a call does, so no change runs meanwhile. One that does not pass is `PARTIAL`
+with storage's warnings (`doctor NAME` adds `RUNTIME_DOCTOR_FAILED` when storage gave none,
+whose hint is the reset and the test to run).
+
+`toft runtimes doctor` with no name looks at the catalog and the store, never inside a
+runtime, so it is quick. It lists each runtime's first problem, one finding each:
+
+| Code | Problem | Fix |
+|---|---|---|
+| `RUNTIME_HALF_REMOVED` | A remove stopped part-way (the row says `REMOVING`). | `toft runtimes remove NAME` |
+| `RUNTIME_EXPIRED` | Past its expiry, so no call picks it (`default` and pipelines' runtimes are rebuilt at their next use instead). | `toft runtimes gc`, or keep it: `toft runtimes reset NAME` |
+| `RUNTIME_UNUSED` | An `auto-*` runtime unused for `keep_unused_days`. | `toft runtimes gc` |
+| `RUNTIME_BROKEN` | Its last change failed or was stopped. | `toft runtimes reset NAME` |
+| `RUNTIME_STALE` | It no longer matches the checkout (its next use rebuilds or syncs it anyway). | `toft runtimes reset NAME` |
+| `RUNTIME_UNPINNED` | Packages the workspace lock does not pin. | `toft runtimes install NAME --package "NAME==VERSION"` |
+| `STORE_LARGE` | The package store is over 2 GiB. | `toft runtimes gc` |
+
+A ready runtime's own warnings from storage (`storage.env_status`) are findings too, with
+storage's fix, and so is a runtime it could not look at. Each fix line is quoted to
+paste into bash, cmd.exe and PowerShell alike. `toft doctor` runs
+`runtimes doctor` with the other doctors and exits 5 when any of them finds something.
+
+`remove NAME` waits for the calls using the runtime, marks its row `REMOVING`, moves its
+scope to the tenant's trash (`storage.trash`, which also drops the runtime from the store's
+users and deletes its test logs), removes its artifact (`artifacts.remove`), then deletes the
+row, and its lock folder once the lock is released (one another process holds stays, and
+the `note` says why; the next `gc` deletes it). Its `note` says how to free the disk now
+(`toft storage gc --older-than 0s`, which empties the tenant's whole trash; a plain `toft
+storage gc` empties only what went there 7 days ago or more) and how to make the runtime
+again. A remove stopped part-way leaves the row `REMOVING`: calls, changes and
+`create` of that name refuse with `RUNTIME_BEING_REMOVED` until `remove` or `gc` finishes it.
+
+`gc` removes, as `remove` does:
+
+- expired runtimes, except `default` and pipelines' runtimes, which are rebuilt instead;
+- `auto-*` runtimes unused for `keep_unused_days` (30);
+- the runtimes of pipelines whose artifact is gone (an archived pipeline keeps its runtime);
+- runtimes a remove left half done;
+
+and deletes the store's wheels no runtime uses, once their last download is
+`keep_unused_days` old (`storage.env_gc_store`); the younger ones are listed under `kept`. A
+runtime in use is skipped with a warning, and the result is `PARTIAL`. `--dry-run` takes no
+lock and lists the runtimes and wheels in one table (`items`: kind, name, reason, bytes).
+The lock folders of runtimes that are gone go too; one another process holds stays, listed
+under `lock_folders_kept` with why, and the next `gc` tries again.
+
+The sizes `list`, `remove` and `gc` show may overstate what `toft storage gc` frees: uv
+installs files as hard links to its cache where it can, and the size counts a linked file
+once for each runtime that links it.
+
+## Explain
+
+`toft runtimes explain OPERATION` shows what a call would need and be allowed, by name,
+without running it. It takes the operation's own flags after its name, or its params with
+`--params KEY=VALUE` (repeat the flag) or as one JSON object (`--params '{"name": "x"}'`),
+and asks for a missing required one in a terminal. What the operation's own command refuses
+is refused with the same message and hint:
+
+```sh
+uv run toft runtimes explain storage.trash work/2026-q3 --dry-run
+uv run toft runtimes explain storage.trash --params scope=work/2026-q3 --params dry_run=true
+uv run toft runtimes explain storage.trash --params '{"scope": "work/2026-q3"}' --json
+```
+
+`storage.trash` runs in main, so its explain says only that. No first-party plugin has a
+runtime operation yet; with the test plugin `echo` registered (see "How a call runs"), the
+CLI's `toft runtimes explain echo.register --name x` is, in Python:
+
+```python
+plan = s.runtimes.explain(operation="echo.register", params={"name": "x"})
+print(plan["runtime"], plan["would"], plan["writes"])
+# default create runtime default with toft only (first runtime call); then install echo into it ['artifacts.register']
+```
+
+The report says where the call runs (`runs_in`), the features it needs, the runtime it would
+use and what would happen to it (`would`: create, install, sync or rebuild it first, or use
+it; `stop: CODE: message` when the call would be refused, with that refusal as a warning),
+what it would install (`install`), and the profiles, scopes and operations it would be
+allowed (`profiles`, `scopes`, and the operation names under `reads`, `children` and
+`writes`). When `default` could not take the features, `on_conflict` says what the call
+would make instead.
+Explaining fetches no secret, grants no write and never shows a value; run history keeps
+its `params` redacted. A main-side operation is said to run in main, with nothing to plan.
+Tab completes operation names after `explain`, then that operation's own flags.
+
 ## Config
 
 `RuntimesConfig` holds what every module's config holds, and:
@@ -237,7 +341,7 @@ that does not answer the idle close in time is killed (`CURSOR_NOT_CLOSED`).
 | `auto_create` | `True` | A call may make `default` or an `auto-*` runtime. |
 | `busy_wait_s` | 60 | How long a change waits for the calls and cursors using a runtime, or for another change. |
 | `cursor_idle_s` | 600 | How long an open cursor may go without a request before its worker is stopped. |
-| `keep_unused_days` | 30 | `gc` removes an `auto-*` runtime unused this long (ticket 28). |
+| `keep_unused_days` | 30 | `gc` removes an `auto-*` runtime unused this long, and the store's wheels no runtime uses once their last download is this old. |
 | `expire_after_days` | `None` | A new runtime's expiry in days, when `create` gives none (`None` or `0`: never). |
 
 `busy_wait_s` and `cursor_idle_s` must be above 0 and at most `threading.TIMEOUT_MAX`; the
@@ -262,12 +366,17 @@ with the range in the hint.
 | `FEATURE_MISSING` | A call needs a feature that no runtime it may use holds: `auto_install` or `auto_create` is off (the hint names it, and the command to run), or the runtime the call names lacks it. |
 | `RUNTIME_BUSY` | A change waited `busy_wait_s` for the calls and cursors using the runtime, or for another change. |
 | `RUNTIME_LOCK_FAILED` | The runtime's lock folder (`temp/runtimes/NAME`) can't be written. |
-| `RUNTIME_CRASHED` | The worker exited before its result, with its exit code. What it printed is on stderr; then rebuild the runtime: `toft runtimes reset NAME`. |
+| `RUNTIME_CRASHED` | The worker exited before its result, with its exit code. What it printed is on stderr; then fix the runtime: `toft runtimes doctor NAME`, then `toft runtimes reset NAME`. |
 | `WORKER_NOT_EXITED` | (warning) The worker did not exit within 30 s of its result: it was killed, and its result still counts. |
 | `CURSOR_NOT_FOUND` | A step on a cursor that is closed; one its idle watch closed says so. |
 | `CURSOR_IDLE_CLOSED` | (warning) The cursor's idle watch closed it; what it fetched until then is complete. |
 | `CURSOR_NOT_CLOSED` | The worker did not answer the idle close in time and was stopped: its effects were not applied. |
 | `TICKET_MISMATCH`, `CHANNEL_CORRUPT` | The worker sent something main does not accept; it was stopped. |
+| `DEFAULT_RESET_ONLY` | `remove` of the default runtime: reset it or uninstall from it instead. |
+| `RUNTIME_BEING_REMOVED` | A call, change or `create` of a runtime whose remove is running or stopped part-way: wait, or finish it with `toft runtimes remove NAME` (or `gc`). |
+| `RUNTIME_DOCTOR_FAILED` | (`doctor NAME`, with `PARTIAL`) The worker's doctor did not pass in the runtime, and storage's warnings did not say why. |
+| `SIZE_UNKNOWN` | (warning, `list`) A runtime's folder was not measured: a remove of it stopped part-way, its folder is gone, or storage could not measure it. |
+| `STORE_LARGE`, `RUNTIME_*` findings | (`doctor`) See "Maintenance". |
 
 Storage's own codes (`ENV_CONFLICT`, `PACKAGES_UNAVAILABLE`, `UV_FAILED`, ...) pass through
 with storage's hint; see the storage README.
@@ -279,7 +388,10 @@ with storage's hint; see the storage README.
 | `handlers.py` | The operations above, and `RuntimeChanges`: the one place a runtime is made and changed, under its change lock. |
 | `executor.py` | The runtime executor: runs a call or a cursor in a runtime's worker, and the idle watch. |
 | `process.py` | One worker process seen from main: its channel, its stderr copied to main's, and `stop`. |
-| `select.py`, `ensure.py` | Choosing a runtime for a call, and making it ready (install, create, rebuild, sync). |
+| `select.py`, `ensure.py` | Choosing a runtime for a call, and making it ready (install, create, rebuild, sync); `foresee` says what that would do, changing nothing. |
+| `maintenance.py` | `doctor NAME`, `test`, `remove` and `gc`, and which runtimes gc removes (`GcRules`). |
+| `doctor.py` | `runtimes doctor`: the findings, or one runtime's own doctor. |
+| `explain.py` | `runtimes explain`, on the dispatcher's explain mode (`toft.dispatch.explain`). |
 | `locks.py` | A runtime's change gate and use locks (the files live in `toft.core.locks`). |
 | `processors.py` | The processor catalog: the plugins and kits a runtime can install, and checking the features a person names. |
 | `catalog.py` | `catalogs/runtimes.sqlite`: one row per runtime. |

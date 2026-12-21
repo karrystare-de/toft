@@ -283,7 +283,7 @@ def test_another_schema_version_is_ticket_version_with_a_hint_naming_a_real_comm
 
     assert (error.code, error.category) == ("TICKET_VERSION", ErrorCategory.UNSUPPORTED)
     assert error.message == f"ticket schema version {version} is not supported (this toft reads 1)"
-    assert error.hint is not None and "`toft runtimes reset NAME`" in error.hint
+    assert error.hint is not None and "`toft runtimes reset`, naming the runtime" in error.hint
 
 
 # -- malformed tickets -------------------------------------------------------------------
@@ -368,7 +368,7 @@ def test_malformed_data_is_an_invalid_contract_that_names_where_and_echoes_no_va
 
     assert (error.code, error.category) == ("INVALID_CONTRACT", ErrorCategory.INVALID_INPUT)
     assert error.message == said
-    assert error.hint is not None and "toft runtimes reset NAME" in error.hint
+    assert error.hint is not None and "`toft runtimes reset`, naming the runtime" in error.hint
 
 
 @pytest.mark.parametrize(

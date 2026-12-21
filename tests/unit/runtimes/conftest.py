@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -28,9 +29,12 @@ from toft.runs.catalog import RunsConfig
 from toft.runtimes import MODULE as RUNTIMES
 from toft.runtimes import common as runtimes_common
 from toft.runtimes import locks
+from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
 from toft.storage import envhandlers as real_env
 from toft.storage import handlers as real
 from toft.storage.configs import StorageConfig
+from toft.storage.envdef import pin_at
+from toft.storage.envgc import UNUSED
 from toft.testing import MemorySecrets
 from toft.vault import MODULE as VAULT
 from toft.vault.configs import VaultConfig
@@ -66,7 +70,19 @@ class FakeStorage:
     pinned: set[str] = field(default_factory=lambda: {"pyarrow"})
     # what env_status reports as stale, by scope (envdef.drift)
     stale: dict[str, dict[str, dict[str, str | None]]] = field(default_factory=dict)
+    # env_status of these scopes as storage gives it when a file can't be read: its warnings,
+    # and the pins (generated pyproject.toml) or the installed versions (uv.lock) unknown
     status_warnings: dict[str, list[Issue]] = field(default_factory=dict)
+    pins_unread: set[str] = field(default_factory=set)
+    lock_unread: set[str] = field(default_factory=set)
+    doctor_warnings: dict[str, list[Issue]] = field(default_factory=dict)  # env_doctor's
+    sizes: dict[str, int] = field(default_factory=dict)  # storage.show --size, by scope
+    trashed: list[str] = field(default_factory=list)  # scopes storage.trash moved away
+    # the store's wheels for env_gc_store: wheel -> (bytes, the runtimes using it, how many
+    # days ago a fetch last needed it)
+    wheels: dict[str, tuple[int, tuple[str, ...], int]] = field(default_factory=dict)
+    # env_download's `unused`: the wheels it needed that no runtime uses
+    unused: list[str] = field(default_factory=lambda: ["fake.whl"])
 
     def ops(self) -> list[str]:
         return [op for op, _, _ in self.calls]
@@ -124,7 +140,8 @@ def fake_storage(state: FakeStorage) -> ModuleSpec:
         def run(self, p):
             if p.scope not in state.scopes:
                 raise no_scope(p.scope)
-            return {"name": p.scope, "kind": state.scopes[p.scope]}
+            size = {"bytes": state.sizes.get(p.scope, 0)} if p.size else {}
+            return {"name": p.scope, "kind": state.scopes[p.scope], **size}
 
     class Create(_Fake):
         name = "storage.create"
@@ -206,6 +223,10 @@ def fake_storage(state: FakeStorage) -> ModuleSpec:
             if not d.built_at:
                 installed = {}
             loose = [s for s in d.packages if _name(s) not in state.pinned and "==" not in s]
+            if p.scope in state.pins_unread:  # every package looks loose
+                loose = list(d.packages)
+            if p.scope in state.lock_unread:  # no installed version is known
+                installed = {}
             report = {
                 "scope": p.scope,
                 "built": d.built_at is not None,
@@ -218,8 +239,8 @@ def fake_storage(state: FakeStorage) -> ModuleSpec:
                 "stale": dict(state.stale.get(p.scope, {})),
                 "installed": installed,
                 "not_pinned": loose,
-                "pins_read": True,
-                "pin_now": {s: f"{_name(s)}==1.0" for s in loose if installed},
+                "pins_read": p.scope not in state.pins_unread,
+                "pin_now": {s: pin_at(s, "1.0") for s in loose if installed},  # storage's
             }
             warnings = tuple(state.status_warnings.get(p.scope, ()))
             return Outcome(report=report, warnings=warnings)
@@ -256,9 +277,97 @@ def fake_storage(state: FakeStorage) -> ModuleSpec:
             if state.scopes.get(p.store) != "store":
                 raise no_scope(p.store)
             got = [*p.features, *p.packages]
-            return {"store": p.store, "features": list(p.features), "fetched": len(got)}
+            report = {"store": p.store, "features": list(p.features), "fetched": len(got)}
+            return {**report, "unused": list(state.unused)}
+
+    class EnvDoctor(_Fake):
+        name = "storage.env_doctor"
+        params_cls = real_env.EnvScopeParams
+        safety_tier = "S0"
+
+        def run(self, p):
+            d = state.runtime(p.scope)
+            stale = dict(state.stale.get(p.scope, {}))
+            warnings = tuple(state.doctor_warnings.get(p.scope, ()))
+            report = {
+                "scope": p.scope,
+                "ok": not stale and not warnings,
+                "python": "3.12",
+                "toft": "0.1.0",
+                "packages": {_name(s): "1.0" for s in d.packages},
+                "failed": {},
+                "stale": stale,
+            }
+            return Outcome(report=report, warnings=warnings)
+
+    class EnvTest(_Fake):
+        name = "storage.env_test"
+        params_cls = real_env.EnvTestParams
+
+        def run(self, p):
+            state.runtime(p.scope)
+            return {"scope": p.scope, "plugin": p.plugin, "exit_code": 0, "passed": True}
+
+    class Trash(_Fake):
+        name = "storage.trash"
+        params_cls = real.TrashParams
+
+        def run(self, p):
+            if p.scope not in state.scopes:
+                raise no_scope(p.scope)
+            report = {
+                "scope": p.scope,
+                "kind": "scope",
+                "path": None,
+                "bytes": state.sizes.get(p.scope, 0),
+                "store_wheels": 2,
+                "test_logs": [f"test-{p.scope.rsplit('/', 1)[-1]}-echo.log"],
+            }
+            if p.dry_run:
+                return {**report, "dry_run": True}
+            del state.scopes[p.scope]
+            state.defs.pop(p.scope, None)
+            state.trashed.append(p.scope)
+            tid = f"T{len(state.trashed)}"
+            return {"trash_id": tid, **report, "restore": f"toft storage restore {tid}"}
+
+    class EnvGcStore(_Fake):
+        name = "storage.env_gc_store"
+        params_cls = real_env.EnvGcStoreParams
+
+        def run(self, p):
+            if STORE not in state.scopes:
+                raise HandlerError(
+                    ErrorCategory.NOT_FOUND, "STORE_NOT_FOUND", "no store", "toft runtimes create"
+                )
+            live = {s for s, kind in state.scopes.items() if kind == "runtime"} - set(p.gone)
+            unused = [
+                (w, size, age)
+                for w, (size, users, age) in sorted(state.wheels.items())
+                if not live & set(users)
+            ]
+            gone = [
+                {"wheel": w, "bytes": size, "age_days": age,
+                 "reason": f"{UNUSED}, fetched {age} days ago"}
+                for w, size, age in unused
+                if age >= p.keep_days
+            ]  # fmt: skip
+            kept = [
+                {"wheel": w, "bytes": size, "age_days": age,
+                 "reason": f"{UNUSED}, but fetched {age} days ago (kept {p.keep_days} days)"}
+                for w, size, age in unused
+                if age < p.keep_days
+            ]  # fmt: skip
+            report = {"store": STORE, "dry_run": p.dry_run, "keep_days": p.keep_days}
+            report |= {"wheels": gone, "kept": kept, "bytes": sum(i["bytes"] for i in gone)}
+            if p.dry_run:
+                return report
+            for item in gone:
+                del state.wheels[item["wheel"]]
+            return {**report, "removed": len(gone)}
 
     handlers = (Show, Create, EnvAdd, EnvRemove, EnvStatus, EnvSync, EnvReset, EnvDownload)
+    handlers += (EnvDoctor, EnvTest, Trash, EnvGcStore)
     return ModuleSpec("storage", StorageConfig, handlers)
 
 
@@ -390,6 +499,28 @@ def checkout_fixture(tmp_path, monkeypatch) -> Path:
 def acme() -> TenantContext:
     """Tenant acme, which the `tenant` fixture creates: where every test's runtimes live."""
     return TenantContext.at(toft_home(), "acme")
+
+
+def row(name: str) -> RuntimeRow | None:
+    """Runtime `name`'s row in acme's catalog, as it is now."""
+    with RuntimeCatalog.for_tenant(acme()) as cat:
+        return cat.get(name)
+
+
+def rows() -> list[RuntimeRow]:
+    with RuntimeCatalog.for_tenant(acme()) as cat:
+        return cat.all()
+
+
+def set_row(name: str, **changes: Any) -> None:
+    """Change runtime `name`'s row in place, as a test's setup (no lock, no storage)."""
+    with RuntimeCatalog.for_tenant(acme()) as cat:
+        cat.update(name, **changes)
+
+
+def ago(days: float) -> str:
+    """The time `days` before now, as the catalog writes one."""
+    return (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="seconds")
 
 
 def free(name: str = "default") -> None:

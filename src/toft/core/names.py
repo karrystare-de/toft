@@ -84,14 +84,26 @@ def name_problem(name: str) -> str | None:
 def validate_segment(segment: str, what: str = "scope segment") -> str:
     """`segment` when it follows the segment rule; else INVALID_NAME, whose hint states the
     rule. Neither message nor hint holds the segment or a name made from it: what was typed
-    may be anything. A trailing dot passes the pattern, but Windows drops it, so the name on
-    disk would be another one."""
-    why = _broken(segment, SEGMENT)
-    if why is None and segment.endswith("."):
-        why = "ends in a dot, which Windows drops"
+    may be anything."""
+    why = _segment_problem(segment)
     if why is None:
         return segment
     raise _invalid(what, why, SEGMENT_HINT)
+
+
+def is_segment(segment: object) -> bool:
+    """Whether `segment` follows the segment rule (what `validate_segment` takes), for a
+    name read from disk, which may be anything."""
+    return _segment_problem(segment) is None
+
+
+def _segment_problem(segment: object) -> str | None:
+    """Why `segment` breaks the segment rule, or None. A trailing dot passes the pattern, but
+    Windows drops it, so the name on disk would be another one."""
+    why = _broken(segment, SEGMENT)
+    if why is None and isinstance(segment, str) and segment.endswith("."):
+        why = "ends in a dot, which Windows drops"
+    return why
 
 
 def validate_tenant_name(name: str, what: str = "tenant name") -> str:

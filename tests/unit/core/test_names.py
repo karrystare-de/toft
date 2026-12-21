@@ -15,6 +15,14 @@ def test_a_segment_that_follows_the_rule_is_taken(ok):
     assert names.SEGMENT.fullmatch(ok)
     assert not names.is_reserved(ok)
     assert names.validate_segment(ok) == ok
+    assert names.is_segment(ok)
+
+
+@pytest.mark.parametrize("bad", ["", "Dev", "a b", "com1", "con.txt", "x.", "-a", "x" * 101, 7])
+def test_is_segment_says_whether_validate_segment_takes_it_without_raising(bad):
+    assert not names.is_segment(bad)
+    with pytest.raises(HandlerError):
+        names.validate_segment(bad)
 
 
 def refused(segment: str) -> HandlerError:

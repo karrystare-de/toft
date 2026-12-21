@@ -40,6 +40,9 @@ class NameSource:
 
 # the shortcut words a field marked `complete` takes, in the CLI and the facades
 SHORTCUT_WORDS = ("@last", "@last-run")
+# the `complete` of a field that names an operation (explain's OPERATION): its names are
+# the operations there are, so no module's NameSource lists them
+OPERATION_NAMES = "operation"
 
 type Dispatch = Callable[..., ExecutionResult]  # dispatch(operation, **params), at one level
 

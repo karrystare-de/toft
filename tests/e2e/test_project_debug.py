@@ -130,17 +130,30 @@ def other_addresses() -> list[str]:
     return sorted(a for a in found if not a.startswith("127.") and a != "0.0.0.0")
 
 
-def end_tree(pid: int) -> None:
+def end_debug_run(pid: int, port: int) -> None:
+    """End debugpy's process tree and its adapter. On POSIX the adapter daemonizes (a double
+    fork, then setsid), so it is in no tree and no process group of the run's; it keeps the
+    stderr it was given, and the run's reader would wait on that pipe for as long as the
+    adapter lives. It is found by its own command line: the adapter for `--port PORT`."""
     import psutil
 
-    try:
+    found: list[psutil.Process] = []
+    with contextlib.suppress(psutil.NoSuchProcess):
         root = psutil.Process(pid)
-        tree = [*root.children(recursive=True), root]
-    except psutil.NoSuchProcess:
-        return
-    for process in tree:
+        found = [*root.children(recursive=True), root]
+    for process in psutil.process_iter(["cmdline"]):
+        argv = process.info["cmdline"] or []  # None when it may not be read
+        if "--for-server" in argv and _flag(argv, "--port") == str(port):
+            found.append(process)
+    for process in found:
         with contextlib.suppress(psutil.NoSuchProcess):
             process.kill()
+
+
+def _flag(argv: list[str], name: str) -> str | None:
+    """The word after flag `name` in `argv`, or None."""
+    at = argv.index(name) if name in argv else -1
+    return argv[at + 1] if 0 <= at < len(argv) - 1 else None
 
 
 def test_debugpy_waits_for_vs_code_on_127_0_0_1_at_the_project_s_port_only(d, debugpy):
@@ -150,8 +163,9 @@ def test_debugpy_waits_for_vs_code_on_127_0_0_1_at_the_project_s_port_only(d, de
     with StorageCatalog.for_tenant(TenantContext.at(toft_home(), "acme")) as cat:
         port = cat.debug_port(cat.scope("p").id)
     results: list[ExecutionResult] = []
-    thread = threading.Thread(
-        target=lambda: results.append(d.dispatch("storage.debug", scope="p", task="probe"))
+    thread = threading.Thread(  # a daemon: a run that never ends must not keep pytest open
+        target=lambda: results.append(d.dispatch("storage.debug", scope="p", task="probe")),
+        daemon=True,
     )
     thread.start()
     try:
@@ -164,7 +178,7 @@ def test_debugpy_waits_for_vs_code_on_127_0_0_1_at_the_project_s_port_only(d, de
         assert results == []  # still waiting for a client
     finally:
         if debugpy.process is not None:
-            end_tree(debugpy.process.pid)
+            end_debug_run(debugpy.process.pid, port)
         thread.join(60)
     assert not thread.is_alive()
     (result,) = results  # ended without a client: recorded as it ended
