@@ -3769,11 +3769,14 @@ explain in `inline_session`.
   no table can take that: `fetch_all(to=)` dispatches no write, so the table is left as it
   was, and succeeds with `NO_RECORDS`, "<source> holds no records: nothing was written to
   <table>", adding "; an overwrite with no records leaves any earlier rows in place" when
-  `mode` is overwrite (true whether the table exists or not, so nothing looks it up), hint
-  "Nothing to do if the export was empty today; otherwise check the file and its records
-  option.". `written` has a write's keys: `rows` 0, `version` None (none was made),
-  `created` false. `FetchHandler.source_label(params)` (default "the source") names the
-  source; the files plugin's names the file, or "every file <pattern> matches".
+  `mode` is overwrite (true whether the table exists or not, so nothing looks it up). Its
+  hint is the source's own fix, `FetchHandler.no_records_fix(params)` *(ticket 31's
+  review)*: the files plugin's "Nothing to do if the export was empty today; otherwise check
+  the file and its records option.", a database's its query's, and by default "Nothing to do
+  if the source was empty this time; otherwise check that the call reads what you meant (its
+  params), and run it again.". `written` has a write's keys: `rows` 0, `version` None (none
+  was made), `created` false. `FetchHandler.source_label(params)` (default "the source")
+  names the source; the files plugin's names the file, or "every file <pattern> matches".
 - **A child write's own `dry_run`** plans no deferred `artifacts.register` (it would never be
   applied), so a parent's explain lists none.
 - **`@last` and completion.** A real write to an existing table lists its artifact on the run

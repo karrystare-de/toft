@@ -61,6 +61,7 @@ LAKE_WRITE = "dataset.write"  # what fetch_all(to=) plans: the dataset plugin's 
 # a lake table (alias.table): the dataset plugin's artifact type, the field type its name
 # completes as, and a type `@last` fills; core's, so main without the plugin knows it too
 LAKE_TABLE = "lake_table"
+WRITE_TO = "to"  # fetch_all's param naming the lake table its rows go to
 
 
 class Ask(Protocol):
@@ -489,6 +490,14 @@ class FetchHandler(Handler):
         """What a message calls the source (`the source`; a file source names its file)."""
         return "the source"
 
+    def no_records_fix(self, params: Params) -> str:
+        """NO_RECORDS's hint: how to fix a source that held no records, in its own terms (a
+        file source: check the file and its records option; a query: check its filter)."""
+        return (
+            "Nothing to do if the source was empty this time; otherwise check that the call "
+            "reads what you meant (its params), and run it again."
+        )
+
     @classmethod
     def stage_source(cls, params: Params, planner: Planner) -> None:
         """Optional: copy what the source reads from outside toft into the call's temp scope
@@ -706,7 +715,11 @@ class FetchAll(_Verb):
         return [
             ("max_rows", int | None, meta(None, cap)),
             # completes as the lake tables, @last too, once the dataset module lists them
-            ("to", str | None, field(default=None, metadata={"help": to, "complete": LAKE_TABLE})),
+            (
+                WRITE_TO,
+                str | None,
+                field(default=None, metadata={"help": to, "complete": LAKE_TABLE}),
+            ),
             ("mode", WriteMode, meta("append", "How `to` is written (merge: by `keys`).")),
             ("keys", tuple[str, ...], meta((), "The key columns of a merge into `to`.")),
             _allow_classification_field(),
@@ -798,12 +811,7 @@ class FetchAll(_Verb):
         said = f"{self.source_label(params)} holds no records: nothing was written to {params.to}"
         if params.mode == "overwrite":  # true whether the table exists or not
             said += "; an overwrite with no records leaves any earlier rows in place"
-        empty = Issue(
-            "NO_RECORDS",
-            said,
-            "Nothing to do if the export was empty today; otherwise check the file and its "
-            "records option.",
-        )
+        empty = Issue("NO_RECORDS", said, self.no_records_fix(params))
         written = {
             "table": params.to,
             "version": None,

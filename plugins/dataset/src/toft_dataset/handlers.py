@@ -315,6 +315,7 @@ class Show(DatasetHandler):
     name = "dataset.show"
     params_cls = TableParams
     history_keys = ("table", "version", "rows")
+    tables = {"columns": {"name": str, "type": str}}  # a notebook's to_arrow(), typed
 
     def on_handle(self, request: Request) -> Outcome:
         ask = Locating(self.context)

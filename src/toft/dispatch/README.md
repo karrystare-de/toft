@@ -708,9 +708,12 @@ plan never saw (stricter than it, or no planned level at all) is
 `CLASSIFICATION_NOT_PLANNED` before any row is sent, and the failed call keeps that level as
 its `classification`. A source whose rows have no columns (a
 JSON `[]`) writes nothing: the call succeeds with a `NO_RECORDS` warning naming
-`source_label(params)` ("the source" unless it says), and `written` has `rows` 0. `max_rows`
-with `to` is `INVALID_PARAMS`: a lake write takes every row. The verbs of a module that runs
-in main (dataset's) check their params in main as they would while planning.
+`source_label(params)` ("the source" unless it says), whose hint is the source's own fix,
+`no_records_fix(params)` (a file's: check the file and its records option; by default:
+check what the call reads), and `written` has `rows` 0. `max_rows` with `to` is
+`INVALID_PARAMS`: a lake write takes every row. The verbs of a module that runs in main
+(dataset's) validate their params in main as they would while planning
+(`validate_params`).
 
 ```python
 from collections.abc import Iterator

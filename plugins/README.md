@@ -176,8 +176,8 @@ A plugin that reads data writes no cursor of its own: it subclasses `FetchHandle
 S0. Echo's `Numbered` source is the example (`plugins/echo/src/toft_echo/handlers.py`); see
 `src/toft/dispatch/README.md`, "Fetch verbs and cursors". A source whose rows have a level
 gives `planned_classification` (what its plan says the level will be), so its
-`fetch_all(to=)` write is granted at that level, and `classification_origin` and
-`source_label` for the hints. dataset's `Rows` reads lake tables in main: its verbs are
+`fetch_all(to=)` write is granted at that level, and `classification_origin`,
+`source_label` and `no_records_fix` for the hints. dataset's `Rows` reads lake tables in main: its verbs are
 `runs_in = "main"` with `child_in_runtime = True`, `fetch_many` too, whose cursor main then
 holds in memory (`HeldCursor`, closed after the module's `cursor_idle_s` without a request).
 A source that runs in main gets a handler of its own for each cursor, so it may keep what it

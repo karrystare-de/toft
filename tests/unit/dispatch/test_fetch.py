@@ -243,6 +243,12 @@ class Counted(FetchHandler):
     def planned_classification(cls, params: CountedParams, ask) -> Classification | None:
         return params.planned
 
+    def source_label(self, params: CountedParams) -> str:
+        return "the counted batches"
+
+    def no_records_fix(self, params: CountedParams) -> str:
+        return "Nothing to do if that is right; otherwise pass --batches 1 or more."
+
 
 COUNT = ModuleSpec("count", FetchConfig, Counted.verbs())
 
@@ -290,6 +296,25 @@ def test_fetch_all_to_carries_the_write_s_warnings_into_its_result(lake):
     assert res.status is Status.SUCCESS, res.errors
     assert [w.code for w in res.warnings] == ["TIMESTAMP_TRUNCATED"]
     assert lake.dispatch("count.fetch_all", batches=2, to="sales.orders").warnings == ()
+
+
+def test_a_source_with_no_records_writes_nothing_and_its_hint_is_the_source_s_fix(lake):
+    """NO_RECORDS names the source (`source_label`) and says how to fix what the call read
+    (`no_records_fix`): a file source's fix is not a database's, so each source gives its
+    own, and one that gives none gets the general fix."""
+    res = lake.dispatch("count.fetch_all", batches=0, to="sales.orders", mode="overwrite")
+    assert res.status is Status.SUCCESS, res.errors
+    (w,) = res.warnings
+    assert w.code == "NO_RECORDS" and w.message == (
+        "the counted batches holds no records: nothing was written to sales.orders; an "
+        "overwrite with no records leaves any earlier rows in place"
+    )
+    assert w.hint == "Nothing to do if that is right; otherwise pass --batches 1 or more."
+    assert WRITES == [] and res.report["written"]["rows"] == 0
+    assert FetchHandler.no_records_fix(None, None) == (  # a source that gives no fix: the default
+        "Nothing to do if the source was empty this time; otherwise check that the call "
+        "reads what you meant (its params), and run it again."
+    )
 
 
 def test_fetch_all_to_streams_the_rows_to_the_write_never_holding_them_all(lake):

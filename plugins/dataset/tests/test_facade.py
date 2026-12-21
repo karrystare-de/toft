@@ -45,6 +45,17 @@ def test_the_facade_reads_a_table_by_name(s):
     assert e.value.code == "VALUE_REQUIRED"
 
 
+def test_show_s_columns_are_typed_rows(s):
+    """show declares its `columns` (`Handler.tables`), so a notebook gets Rows with a typed
+    `to_arrow()`, as history's versions and the tables list are."""
+    ok(write(s, "sales.orders", orders()))
+    columns = s.dataset.show(table="sales.orders")["columns"]
+    assert isinstance(columns, Rows)
+    arrow = columns.to_arrow()
+    assert arrow.column("name").to_pylist() == ["id", "amt", "ts", "note"]
+    assert arrow.column("type").to_pylist()[0] == "int64"
+
+
 def test_the_facades_signatures_are_the_operations_params(s):
     for handler in toft_dataset.MODULE.handlers:
         method = getattr(s.dataset, handler.name.partition(".")[2])

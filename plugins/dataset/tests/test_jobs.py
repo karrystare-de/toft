@@ -280,9 +280,9 @@ def test_a_source_with_no_records_writes_nothing(j, mode):
     if mode == "overwrite":
         said += "; an overwrite with no records leaves any earlier rows in place"
     assert (w.code, w.message) == ("NO_RECORDS", said)
-    assert w.hint == (
-        "Nothing to do if the export was empty today; otherwise check the file and its "
-        "records option."
+    assert w.hint == (  # a source with no fix of its own: the general one
+        "Nothing to do if the source was empty this time; otherwise check that the call "
+        "reads what you meant (its params), and run it again."
     )
     written = res.report["written"]
     assert (written["rows"], written["version"], written["created"]) == (0, None, False)

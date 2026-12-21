@@ -475,7 +475,11 @@ def test_the_facades_signatures_say_what_each_verb_returns(s):
     import inspect
 
     assert inspect.signature(s.echo.fetch_many).return_annotation is Cursor
-    assert inspect.signature(s.echo.fetch_all).return_annotation == "pyarrow.Table"
+    assert inspect.signature(s.echo.fetch_one).return_annotation == "pyarrow.Table"
+    # fetch_all(to=) writes the rows and returns the write's report instead
+    assert inspect.signature(s.echo.fetch_all).return_annotation == "pyarrow.Table | Item"
+    assert "Returns the rows (a pyarrow.Table); with `to`, " in s.echo.fetch_all.__doc__
+    assert "Returns" not in s.echo.fetch_one.__doc__
     assert "size" in inspect.signature(s.echo.fetch_many).parameters
 
 

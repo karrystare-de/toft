@@ -93,7 +93,9 @@ g.links.to_arrow()  # id, source, type, target, written_by
 
 A fetch returns the table itself: `s.<module>.fetch_all(...)` and `fetch_one(...)` give a
 `pyarrow.Table` (their signatures say so), and a `TRUNCATED` fetch warns and returns the rows
-it read. `fetch_many(...)` returns a `Cursor`, which works like a DB-API cursor
+it read. `fetch_all(to="alias.table")` writes the rows instead and returns the write's report
+as an `Item`, so its signature says `pyarrow.Table | Item` and its help says when each
+comes back (a generated method has no overloads). `fetch_many(...)` returns a `Cursor`, which works like a DB-API cursor
 (`src/toft/dispatch/README.md`, "Fetch verbs and cursors"):
 
 ```python
