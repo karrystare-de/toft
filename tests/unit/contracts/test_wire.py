@@ -214,8 +214,8 @@ def test_every_runtime_contract_says_to_rebuild_the_runtime_when_it_is_damaged(r
         assert error.message == f"{cls.WHERE}: expected an object"
         assert error.hint == (
             f"This {cls.WHERE} is not as toft wrote it: main and the runtime may run different "
-            "tofts, so rebuild the runtime with `toft runtimes reset NAME`, then run the call "
-            "again."
+            "tofts, so rebuild the runtime with `toft runtimes reset`, naming the runtime the "
+            "call ran in (toft runtimes list), then run the call again."
         )
 
 
@@ -235,7 +235,7 @@ def test_a_new_runtime_contract_is_never_stored_without_saying_so(refusal):
 
     assert Lease.from_bytes(Lease("main").to_bytes()) == Lease("main")
     hint = refusal(lambda: Lease.from_bytes(b'{"holder": 1}')).hint
-    assert hint is not None and "`toft runtimes reset NAME`" in hint
+    assert hint is not None and "`toft runtimes reset`, naming the runtime" in hint
 
 
 def test_a_runtime_contract_must_name_itself_and_read_and_write_itself():

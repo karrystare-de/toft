@@ -114,7 +114,10 @@ def test_invalid_contract_names_the_contract_in_its_advice():
     assert invalid_contract("result", "x", "Fix it.").hint == "Fix it."
 
 
-REBUILD = "rebuild the runtime with `toft runtimes reset NAME`, then run the call again."
+REBUILD = (
+    "rebuild the runtime with `toft runtimes reset`, naming the runtime the call ran in "
+    "(toft runtimes list), then run the call again."
+)
 
 
 @pytest.mark.parametrize("version", [0, 2])

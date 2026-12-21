@@ -190,6 +190,15 @@ def wanted(catalog: Processors, features: Iterable[str], kits: Iterable[str]) ->
     return list(dict.fromkeys(out))
 
 
+def known_plugin(catalog: Processors, name: str) -> None:
+    """Refuse plugin `name` unless the catalog has it: FEATURE_UNKNOWN with the close names
+    (a kit's name says how to install the kit), BAD_PROCESSOR for a broken one."""
+    plugins = {p.name: p for p in catalog if p.kind == "plugin"}
+    if name not in plugins:
+        catalog.refuse("plugin", name)
+        raise _no_plugin(name, plugins, {k.name: k for k in catalog if k.kind == "kit"})
+
+
 def normalized(features: Iterable[str], kits: Iterable[str]) -> list[str]:
     """What to uninstall, normalized but not checked: a runtime may hold a feature the
     checkout no longer has, and storage says what it does not hold."""

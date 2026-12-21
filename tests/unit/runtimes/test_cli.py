@@ -8,6 +8,7 @@ from __future__ import annotations
 import builtins
 import json
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -126,3 +127,25 @@ def test_tab_completes_runtime_names_features_and_kits(run, storage):
         "fixedwidth",
     ]
     assert offered("runtimes", "uninstall", "dev", "--kit", "f") == ["fixedwidth"]
+    # the maintenance operations name a runtime the same way, from the artifacts alone
+    walked = []
+    real_iterdir = Path.iterdir
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(Path, "iterdir", lambda self: walked.append(self) or real_iterdir(self))
+        for op in ("doctor", "test", "remove", "reset"):
+            assert offered("runtimes", op, "") == ["dev", "erp", "@last"], op
+    assert not [p for p in walked if "runtimes" in p.parts], walked  # no runtime folder read
+    # a plugin's name, each once (a plugin has a row per feature), internal ones too
+    assert offered("runtimes", "test", "dev", "") == ["dataset", "db", "echo", "toolkit"]
+    assert offered("runtimes", "test", "dev", "d") == ["dataset", "db"]
+
+
+def test_at_last_finds_the_last_runtime_for_the_maintenance_operations(run, storage):
+    assert run("runtimes", "create", "dev")[0] == 0
+    assert run("runtimes", "create", "erp")[0] == 0
+    code, out, err = run("--json", "runtimes", "doctor", "@last")
+    assert code == 0, err
+    assert json.loads(out)["report"]["name"] == "erp"
+    code, out, err = run("--json", "runtimes", "remove", "@last", "--dry-run")
+    assert code == 0, err
+    assert json.loads(out)["report"]["name"] == "erp"

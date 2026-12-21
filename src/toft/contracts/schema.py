@@ -18,7 +18,11 @@ _REQUIRED: Any = object()  # no default: the field must be there
 # The contracts toft never stores, by name: the messages main and a runtime exchange for one
 # job. Each runtime contract adds itself when it is defined (`WireContract`).
 _NEVER_STORED: set[str] = set()
-_REBUILD = "rebuild the runtime with `toft runtimes reset NAME`, then run the call again."
+# the runtime's name is not known where a contract is read: the reset asks for it
+_REBUILD = (
+    "rebuild the runtime with `toft runtimes reset`, naming the runtime the call ran in "
+    "(toft runtimes list), then run the call again."
+)
 
 
 def never_stored(contract: str) -> None:

@@ -492,8 +492,8 @@ def refuse_config_commands(git: str, root: Path, env: Mapping[str, str], scope: 
             f"the git config of {scope} sets keys that run a command: {', '.join(found)}",
             f"Check each one, then remove it in the project's folder (toft storage show "
             f"{scope} gives it): git config --local --unset KEY, or delete its line in "
-            ".git/config (or in the file an include names). toft runs no command a project's "
-            "own config names; your global git config stays yours.",
+            ".git/config (or in the file an include names). toft itself runs no command a "
+            "project's own config names; your global git config stays yours.",
         )
 
 

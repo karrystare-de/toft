@@ -96,7 +96,7 @@ def owned(row: ArtifactRow, caller: str | None) -> None:
             f"{row.type} {row.name!r} belongs to the {row.module} module",
             f"Change it through the {row.module} module's operations (toft {row.module} "
             "--help); tags, descriptions, status, stage and links are open to everyone "
-            "(toft artifacts tag|describe|set_status|set_stage|link).",
+            "(toft artifacts tag, describe, set-status, set-stage or link).",
         )
 
 

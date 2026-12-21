@@ -33,7 +33,11 @@ from toft.dispatch.channel import (
     write_frame,
 )
 
-CRASH_HINT = "toft runtimes reset, naming the runtime the call ran in (toft runtimes list)"
+FIX_DEFAULT = "toft runtimes doctor default, then toft runtimes reset default"
+CRASH_HINT = (
+    "toft runtimes doctor, then toft runtimes reset, naming the runtime the call ran in "
+    "(toft runtimes list)"
+)
 
 
 def ticket(ticket_id: str = "T1") -> Ticket:
@@ -428,7 +432,7 @@ def test_crash_hint_names_the_runtime_when_known():
     with pytest.raises(HandlerError) as e:
         channel.receive()
     assert "exited with code -9" in e.value.message
-    assert e.value.hint == "toft runtimes reset default"
+    assert e.value.hint == FIX_DEFAULT
 
 
 @pytest.mark.parametrize("out", [b"hello world!", frames(("ticket", b"{}"))])
@@ -651,13 +655,16 @@ def test_effects_are_dropped_only_when_even_they_do_not_fit(monkeypatch):
 
 
 def test_every_hint_that_fixes_a_runtime_names_it_the_same_way(monkeypatch):
-    """One helper writes the fix, `toft runtimes reset NAME` (ticket 28 puts its
-    `toft runtimes doctor NAME` first); where main does not know the runtime it names none,
-    so the person is asked for it, never a placeholder."""
+    """One helper writes the fix, `toft runtimes doctor NAME, then toft runtimes reset NAME`;
+    where main does not know the runtime it names none, so the person is asked for it, never
+    a placeholder."""
     assert runtime_name(None) == "NAME" and runtime_name("default") == "default"
-    assert channel_module.doctor_hint("default") == "toft runtimes reset default"
+    assert channel_module.doctor_hint("default") == FIX_DEFAULT
     assert channel_module.doctor_hint(None) == CRASH_HINT
     corrupt = io.BytesIO(b"XXXX" + b"\x00" * 4)
     with pytest.raises(HandlerError) as e:
         read_frame(corrupt, runtime="default")
-    assert "Rebuild the runtime: toft runtimes reset default;" in e.value.hint
+    assert (
+        "Fix the runtime: toft runtimes doctor default, then toft runtimes reset default;"
+        in e.value.hint
+    )

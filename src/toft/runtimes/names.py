@@ -9,7 +9,7 @@ import itertools
 from collections.abc import Collection
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.names import SEGMENT_HINT, slug, validate_segment
+from toft.core.names import SEGMENT_HINT, is_segment, slug, validate_segment
 from toft.dispatch import RUNTIMES_FOLDER
 
 MODULE_NAME = "runtimes"
@@ -26,11 +26,7 @@ NAME_RULE = (
 
 def usable(name: str) -> bool:
     """Whether `name` can name a runtime: a segment by storage's rule, and not `store`."""
-    try:
-        validate_segment(name, WHAT)
-    except HandlerError:
-        return False
-    return name != STORE_NAME
+    return is_segment(name) and name != STORE_NAME
 
 
 def check_name(name: str, taken: Collection[str] = ()) -> str:

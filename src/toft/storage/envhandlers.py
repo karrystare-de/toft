@@ -9,6 +9,7 @@ import subprocess
 from collections import deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any, ClassVar
 
@@ -16,8 +17,9 @@ from toft.core.checkout import split_feature
 from toft.core.packages import plain_packages
 from toft.core.params import Params
 from toft.dispatch import Outcome, Request
-from toft.storage import envs, projects, scopes
+from toft.storage import envgc, envs, projects, scopes
 from toft.storage.base import StorageHandler
+from toft.storage.catalog import read_catalog
 from toft.storage.writing import invalid_params
 
 _RUNTIME = {"help": "The runtime's scope, e.g. runtimes/dev.", "positional": True,
@@ -109,6 +111,42 @@ class EnvResetParams(Params):
 class EnvTestParams(Params):
     scope: str = field(metadata=_RUNTIME)
     plugin: str = field(metadata={"help": "The plugin whose tests run, e.g. echo."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class EnvGcStoreParams(Params):
+    dry_run: bool = field(
+        default=False, metadata={"help": "Only list the wheels it would delete, with their size."}
+    )
+    gone: tuple[str, ...] = field(
+        default=(),
+        metadata={
+            "help": "With --dry-run: runtime scopes to count as removed already (the ones "
+            "runtimes gc would remove first).",
+            "complete": "scope",
+        },
+    )
+    keep_days: int = field(
+        default=30,
+        metadata={
+            "help": "Keep a wheel no runtime uses while its last fetch is fewer than this many "
+            "days ago (runtimes gc passes keep_unused_days); 0 keeps none."
+        },
+    )
+
+    def __post_init__(self) -> None:
+        if self.gone and not self.dry_run:
+            raise invalid_params(
+                "gone is only for a dry run: a gc deletes only what no runtime that exists uses",
+                "Remove those runtimes first (toft runtimes remove NAME); with --dry-run, gone "
+                "says what removing them would free.",
+            )
+        if self.keep_days < 0:
+            raise invalid_params(
+                f"keep_days is {self.keep_days}: an unused wheel can't be kept for fewer than "
+                "0 days",
+                "Give keep_days 0 or more (0: delete every wheel no runtime uses).",
+            )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -261,6 +299,32 @@ class EnvTest(EnvHandler[EnvTestParams]):
         return ops.test(p.scope, p.plugin), None
 
 
+class EnvGcStore(EnvHandler[EnvGcStoreParams]):
+    """Delete the package store's wheels no runtime uses (runtimes gc): none of their users
+    is a runtime that exists, or store.toml does not record them (a fetch that died between
+    moving them in and recording them), once they were fetched `keep_days` or more days ago.
+    --dry-run lists them with their size; it may count the runtimes `gone` as removed."""
+
+    name = "storage.env_gc_store"
+    params_cls = EnvGcStoreParams
+    history_keys = ("dry_run", "bytes", "removed")
+
+    def env(self, ops: envs.EnvOps, p: EnvGcStoreParams, request: Request) -> Done:
+        store = ops.store().files
+        with read_catalog(ops.tenant) as cat:
+            live = {r.name for r in cat.scopes("runtime")} if cat is not None else set()
+        report, warnings = envgc.gc_store(
+            store,
+            live,
+            dry_run=p.dry_run,
+            gone=p.gone,
+            keep_days=p.keep_days,
+            now=datetime.now(UTC),
+        )
+        ops.warnings += warnings
+        return report, None
+
+
 class EnvSpawn(EnvHandler[EnvSpawnParams]):
     """Start the runtime's Python in the call's temp scope; its handle (a subprocess.Popen,
     stdin and stdout each a pipe, stderr a pipe or, for a job, the temp scope's worker.log)
@@ -284,5 +348,6 @@ HANDLERS = (
     EnvStatus,
     EnvDoctor,
     EnvTest,
+    EnvGcStore,
     EnvSpawn,
 )

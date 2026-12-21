@@ -59,7 +59,13 @@ from toft.dispatch.handler import (
     SafetyTier,
     Tenant,
 )
-from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec, NameSource, Shortcut
+from toft.dispatch.module import (
+    OPERATION_NAMES,
+    SHORTCUT_WORDS,
+    ModuleSpec,
+    NameSource,
+    Shortcut,
+)
 from toft.dispatch.planner import Plan, Planner, call_of, ticket_params
 from toft.dispatch.runlog import RunLog
 
@@ -69,6 +75,7 @@ __all__ = [
     "EXECUTOR_HISTORY_KEYS",
     "HISTORY_TEXT_MAX",
     "IF_EXISTS_FIELD",
+    "OPERATION_NAMES",
     "RUNTIMES_FOLDER",
     "SESSIONS_MODULE",
     "SESSION_CALLER",

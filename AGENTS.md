@@ -282,6 +282,7 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal     # every unit test
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/4  # one CI part
 uv run toft --version
+uv run pytest -m e2e                       # end to end, on its own: needs the network once and builds a runtime's venv
 # toolkit changes, from toolkit/ (all its tests, or only the kits you changed):
 uv sync --locked
 uv run ruff check . && uv run ruff format --check .
@@ -291,4 +292,4 @@ uv run pytest -m "not integration" -n logical --dist worksteal
 uv run pytest -m "not integration" -n logical --dist worksteal tests/test_kit_contract.py tools/<name>/tests
 ```
 
-Tickets add their commands here as they build them: the end-to-end test (28).
+Tickets add their commands here as they build them.

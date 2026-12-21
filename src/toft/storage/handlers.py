@@ -29,7 +29,16 @@ from toft.dispatch import (
     refuse_unless_session,
     refuse_unless_sessions_module,
 )
-from toft.storage import doctor, projects, registration, scopes, temp, temp_locks, temp_sweep
+from toft.storage import (
+    doctor,
+    envgc,
+    projects,
+    registration,
+    scopes,
+    temp,
+    temp_locks,
+    temp_sweep,
+)
 from toft.storage.base import SCOPE_FIELD, StorageHandler
 from toft.storage.catalog import Kind, Status, StorageCatalog, TempRow, read_catalog
 from toft.storage.configs import ProjectConfig
@@ -358,9 +367,12 @@ class Trash(StorageHandler):
             report = trash(
                 cat, self.tenant, p.scope, p.path, dry_run=p.dry_run, who=self.requester(request)
             )
+            warnings: list[Issue] = []
+            if whole is not None and whole.kind == "runtime":  # only its owner trashes one
+                more, left = envgc.forget(cat, self.tenant, whole.name, dry_run=p.dry_run)
+                report, warnings = {**report, **more}, [*left]
         if whole is None or p.dry_run:
-            return Outcome(report=report)
-        warnings: list[Issue] = []
+            return Outcome(report=report, warnings=tuple(warnings))
         if whole.kind == "project":
             left = projects.discard_temp(self.tenant, whole)  # caches: a restore makes new ones
             warnings += [left] if left else []

@@ -62,8 +62,8 @@ _SEALED: dict[Kind, _Sealed] = {
         shape=f"{RUNTIMES_FOLDER}/NAME",
         made="Run: toft runtimes create NAME",
         changes=f"Only the {RUNTIMES} module changes a runtime, through storage's runtime "
-        "operations: toft runtimes install NAME, toft runtimes reset NAME or toft runtimes "
-        "remove NAME.",
+        "operations, each naming the runtime: toft runtimes install, toft runtimes reset or "
+        "toft runtimes remove.",
     ),
     "store": _Sealed(
         what="the package store",

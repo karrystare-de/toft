@@ -38,6 +38,7 @@ def test_echo_registers_and_every_operation_runs_in_a_runtime():
         "echo.secret",
         "echo.sneak",
         "echo.stdin",
+        "echo.token",
         "echo.wait",
     ]
     for name, h in handlers.items():
@@ -83,6 +84,18 @@ def test_echo_stdin_reports_what_reading_stdin_gives(monkeypatch):
     monkeypatch.setattr(sys, "stdin", io.StringIO("line one\nrest"))
     with inline_session(modules=(toft_echo.MODULE,)) as s:
         assert dict(s.dispatch("echo.stdin").report) == {"input": "line one", "read": "rest"}
+
+
+def test_echo_token_reports_its_length_and_history_keeps_it_redacted():
+    marker = "ECHO-T0KEN-MARKER-3"
+    with inline_session(modules=(toft_echo.MODULE,)) as s:
+        res = s.dispatch("echo.token", token=marker)
+        assert res.status is Status.SUCCESS, res.errors
+        assert dict(res.report) == {"length": len(marker)}
+        run = s.dispatch("runs.show", run_id=res.run_id).report
+    assert run["params"] == {"token": "<redacted>"} and marker not in repr(run)
+    (token,) = describe(toft_echo.handlers.Token.params_cls)
+    assert token.secret and token.required
 
 
 def test_echo_nested_runs_a_granted_child_and_sneak_is_not_granted():

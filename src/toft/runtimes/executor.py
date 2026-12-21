@@ -595,5 +595,5 @@ def _no_process(runtime: str) -> HandlerError:
         ErrorCategory.INTERNAL,
         "SPAWN_FAILED",
         f"storage.env_spawn gave no process for runtime {runtime}",
-        f"This is a toft bug: report it. Meanwhile, rebuild the runtime: {doctor_hint(runtime)}.",
+        f"This is a toft bug: report it. Meanwhile, fix the runtime: {doctor_hint(runtime)}.",
     )

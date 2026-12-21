@@ -450,8 +450,8 @@ def _readme(t: Template, package: str) -> str:
 
 {_one_line(t.config.purpose) or "What this project is for."}
 
-A toft project of kind {t.config.kind.value}. Work on it in VS Code; toft runs its tasks from
-main, each with a clean set of variables, and records the run:
+A toft project of kind {t.config.kind.value}. Work on it in VS Code; toft itself runs its tasks
+from main, each with a clean set of variables, and records the run:
 
 ```sh
 toft storage lint {scope}

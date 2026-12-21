@@ -1633,7 +1633,7 @@ def _record_invalid(why: str) -> HandlerError:
         ErrorCategory.PERMISSION,
         "RUN_RECORD_INVALID",
         f"a run the runtime sent back was not recorded: {why}",
-        f"The runtime is not running toft's worker as it should; rebuild it: {doctor_hint(None)}.",
+        f"The runtime is not running toft's worker as it should; fix it: {doctor_hint(None)}.",
     )
 
 

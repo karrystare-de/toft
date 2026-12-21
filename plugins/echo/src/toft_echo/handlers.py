@@ -2,9 +2,9 @@
 one part of a runtime call: routing (`say`; `shout` prints), the worker's clean set of
 variables (`env`) and its stdin (`stdin`), answered reads (`ask_path`), deferred writes
 (`register`), a job that waits (`wait`), refusals (`sneak`), child runs (`nested`), secrets
-(`secret`), the fetch verbs and cursors (`fetch_one`, `fetch_many`, `fetch_all`, over
-`Numbered`), and the plugin side of `toft vault test` (`probe`) and of the vault's connector
-tests (`connector_schema`)."""
+(`secret`; `token`, a secret param), the fetch verbs and cursors (`fetch_one`, `fetch_many`,
+`fetch_all`, over `Numbered`), and the plugin side of `toft vault test` (`probe`) and of the
+vault's connector tests (`connector_schema`)."""
 
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ from toft_echo.params import (
     SayParams,
     ScopeParams,
     ShoutParams,
+    TokenParams,
     WaitParams,
 )
 
@@ -201,6 +202,16 @@ class Secret(_Echo):
         return Outcome(report={"length": len(secret)})
 
 
+class Token(_Echo):
+    """Report the length of a token, never the token (a fixture for secret params)."""
+
+    name = "echo.token"
+    params_cls = TokenParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report={"length": len(request.params.token)})
+
+
 class Probe(_Echo):
     """Test a profile on the echo platform: whether its secret came, never the secret.
 
@@ -288,6 +299,7 @@ HANDLERS: tuple[type[Handler], ...] = (
     Sneak,
     Nested,
     Secret,
+    Token,
     *Numbered.verbs(),
     Probe,
     connector_schema_handler("echo"),

@@ -5,14 +5,14 @@ storage's runtime operations, and the executor that runs every runtime call in o
 from __future__ import annotations
 
 from toft.dispatch import ModuleSpec, NameSource
+from toft.runtimes import doctor, explain, handlers, jobs, maintenance
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.executor import RuntimeExecutor
-from toft.runtimes.handlers import HANDLERS
-from toft.runtimes.jobs import HANDLERS as JOB_HANDLERS
 from toft.runtimes.names import ARTIFACT_TYPE, MODULE_NAME
 
 # runtime names come from the artifacts (a runtime is an artifact of type `runtime`), so a Tab
-# press never walks the runtimes' folders; features and kits from the checkout's catalog
+# press never walks the runtimes' folders; features, plugins and kits from the checkout's
+# catalog (a plugin's tests can run in a runtime that installed an internal one)
 NAMES = {
     "runtime": NameSource(
         "artifacts.find", key="artifacts", params={"type": ARTIFACT_TYPE, "limit": 10_000}
@@ -20,13 +20,25 @@ NAMES = {
     "feature": NameSource(
         "runtimes.plugins", key="features", field="feature", params={"kind": "plugin"}
     ),
+    "plugin": NameSource(
+        "runtimes.plugins",
+        key="features",
+        field="name",
+        params={"kind": "plugin", "internal": True},
+    ),
     "kit": NameSource("runtimes.plugins", key="features", field="name", params={"kind": "kit"}),
 }
 
 MODULE = ModuleSpec(
     MODULE_NAME,
     RuntimesConfig,
-    (*HANDLERS, *JOB_HANDLERS),
+    (
+        *handlers.HANDLERS,
+        *jobs.HANDLERS,
+        *maintenance.HANDLERS,
+        *doctor.HANDLERS,
+        *explain.HANDLERS,
+    ),
     artifact_types=(ARTIFACT_TYPE,),
     names=NAMES,
     executor=RuntimeExecutor,
