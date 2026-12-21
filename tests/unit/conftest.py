@@ -23,7 +23,7 @@ from typing import Any
 import pytest
 
 from toft.core import jupyter
-from toft.core.processes import kernel32
+from toft.core.processes import Liveness, ProcessIdentity, kernel32, liveness, start_or_empty
 from toft.notebook import machine
 
 # Windows has junctions as well as symlinks; a planted link of either kind must be caught.
@@ -270,8 +270,9 @@ def notebook_machine() -> Iterator[FakeMachine]:
 
 class ProcessWatch:
     """Says when process `pid` is gone, by a handle opened while it runs (Windows: a pid can
-    be reused at once) or by its pid (POSIX: a dead process left as a zombie counts as gone).
-    `end()` kills it if it is still there, so a failed test leaves nothing running."""
+    be reused at once) or by its identity (POSIX, `toft.core.processes`: a dead process left
+    as a zombie counts as gone, and so does one whose pid another process now has). `end()`
+    kills it if it is still there, so a failed test leaves nothing running."""
 
     def __init__(self, pid: int) -> None:
         self.pid = pid
@@ -279,12 +280,13 @@ class ProcessWatch:
         if sys.platform == "win32":
             self._handle = kernel32().OpenProcess(0x00100000 | 0x0001, False, pid)  # SYNCHRONIZE
             assert self._handle, "the process to watch is already gone"  # and TERMINATE
+        self._identity = ProcessIdentity(pid, start_or_empty(pid))
 
     def gone_within(self, seconds: float) -> bool:
         if self._handle is not None:
             return kernel32().WaitForSingleObject(self._handle, int(seconds * 1000)) == 0
         deadline = time.monotonic() + seconds
-        while not _gone(self.pid):
+        while not self._gone():
             if time.monotonic() >= deadline:
                 return False
             time.sleep(0.05)
@@ -297,25 +299,14 @@ class ProcessWatch:
                 k32.TerminateProcess(self._handle, 1)
             k32.CloseHandle(self._handle)
             self._handle = None
-        elif not _gone(self.pid):
+        elif not self._gone():
             import signal
 
             with contextlib.suppress(OSError):  # gone meanwhile
                 os.kill(self.pid, signal.SIGKILL)
 
-
-def _gone(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return True
-    except PermissionError:  # another user's process now holds the pid: ours is gone
-        return True
-    stat = Path(f"/proc/{pid}/stat")
-    try:
-        return stat.read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0] == "Z"
-    except (OSError, IndexError):
-        return False
+    def _gone(self) -> bool:
+        return liveness(self._identity) is Liveness.GONE
 
 
 @pytest.fixture

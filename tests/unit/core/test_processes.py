@@ -63,12 +63,37 @@ def test_a_start_that_was_not_known_is_unknown_never_gone():
     assert processes.start_or_empty(os.getpid()) == named(os.getpid()).started
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows: System refuses to be opened")
-def test_a_process_this_one_may_not_open_is_unknown():
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows: a process's own access list")
+def test_a_process_this_one_may_not_open_is_unknown_never_gone(sleeper):
+    """A process whose access list lets nobody query it (as a service's may): its start
+    can't be told, so it is unknown, never gone, and nothing of it is ended."""
+    proc, _ = sleeper
+    identity = named(proc.pid)
+    _deny_everyone(proc.pid)
     with pytest.raises(processes.StartUnknown):
-        processes.started_at(4)  # System: access denied
-    assert processes.liveness(ProcessIdentity(4, "any")) is Liveness.UNKNOWN
-    assert processes.start_or_empty(4) == ""
+        processes.started_at(proc.pid)
+    assert processes.liveness(identity) is Liveness.UNKNOWN
+    assert processes.start_or_empty(proc.pid) == ""
+    assert not processes.end(identity) and proc.poll() is None
+
+
+def _deny_everyone(pid: int) -> None:
+    """Give process `pid` an empty access list: only its owner may change it again."""
+    import ctypes
+
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    k32 = processes.kernel32()
+    handle = k32.OpenProcess(0x00040000, False, pid)  # WRITE_DAC
+    assert handle, ctypes.get_last_error()
+    try:
+        empty = ctypes.create_string_buffer(64)
+        assert advapi.InitializeAcl(empty, len(empty), 2)  # ACL_REVISION
+        kernel_object, dacl_only = 6, 4  # SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION
+        set_info = advapi.SetSecurityInfo
+        set_info.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_uint32, *[ctypes.c_void_p] * 4)
+        assert set_info(handle, kernel_object, dacl_only, None, None, empty, None) == 0
+    finally:
+        k32.CloseHandle(handle)
 
 
 def test_end_ends_a_process_with_no_job_object_or_group_of_its_own(sleeper):
@@ -77,8 +102,8 @@ def test_end_ends_a_process_with_no_job_object_or_group_of_its_own(sleeper):
     proc, watch = sleeper
     identity = named(proc.pid)
     assert processes.end(identity)
+    proc.wait(60)  # reaped: POSIX keeps a child it killed as a zombie until then
     assert watch.gone_within(60)
-    proc.wait(60)
     assert processes.liveness(identity) is Liveness.GONE
     assert not processes.end(identity)  # gone: nothing more to end
 

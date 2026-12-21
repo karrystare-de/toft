@@ -292,31 +292,22 @@ def test_when_main_is_killed_a_worker_whose_source_hangs_is_gone_too(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX: Windows ends it with its exit")
-def test_ending_itself_ends_only_this_worker_when_it_leads_no_group(monkeypatch):
-    """A worker started by hand, in its starter's process group: when its stdin ends and
-    its cursor hangs it ends itself alone, never the group it shares (a test runner's, a
-    shell's)."""
-    killed: list[tuple[str, int]] = []
-    monkeypatch.setattr(worker_main.os, "getpgrp", lambda: 1)
-    monkeypatch.setattr(worker_main.os, "getpid", lambda: 7)
-    monkeypatch.setattr(worker_main.os, "killpg", lambda g, _: killed.append(("group", g)))
-    monkeypatch.setattr(worker_main.os, "kill", lambda p, _: killed.append(("process", p)))
-    worker_main.end_this_worker()
-    assert killed == [("process", 7)]
-    monkeypatch.setattr(worker_main.os, "getpgrp", lambda: 7, raising=False)
-    worker_main.end_this_worker()
-    assert killed[-1] == ("group", 7)
-
-
-def test_a_cursor_served_in_this_process_never_ends_it(serve, drip, monkeypatch, probe_here):
-    """Only the worker process ends itself (`main` sets `_ENDS_ITSELF`): a cursor
-    served here whose stdin ends closes, and this process goes on."""
-    ended: list[bool] = []
-    monkeypatch.setattr(worker_main, "STDIN_GRACE_S", 0.0)
-    monkeypatch.setattr(worker_main, "end_this_worker", lambda: ended.append(True))
-    _, frames = serve(drip())  # stdin ends after the ticket: served, then exit 0
-    time.sleep(0.2)
-    assert [kind for kind, _ in frames] == ["batch", "result"] and ended == []
+def test_a_worker_started_by_hand_ends_only_itself(worker, drip, wait_s, process_watch):
+    """A worker started by hand shares its starter's process group (here, this test's):
+    when its stdin hangs up and its cursor hangs, it ends itself alone, never the group it
+    shares. This test going on is the proof."""
+    ticket = drip(at=0, then="wait")  # the source hangs before its first batch
+    watch = process_watch(worker.process.pid)
+    assert os.getpgid(worker.process.pid) == os.getpgid(0)  # this test's group
+    worker.channel.send_ticket(ticket)
+    waiting = Path(ticket.temp) / "waiting"
+    deadline = time.monotonic() + wait_s
+    while not waiting.exists():
+        assert time.monotonic() < deadline and worker.process.poll() is None
+        time.sleep(0.05)
+    worker.process.stdin.close()  # main's end goes away
+    assert worker.process.wait(timeout=worker_main.STDIN_GRACE_S + wait_s) == -signal.SIGKILL
+    assert watch.gone_within(wait_s)
 
 
 def test_a_worker_killed_mid_batch_is_runtime_crashed_and_gone(worker, drip, wait_s):
