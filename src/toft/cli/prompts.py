@@ -10,11 +10,12 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
-from toft.cli.complete import OPERATION, NameFinder, values
+from toft.cli.complete import NameFinder, values
 from toft.cli.flags import flag
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import FieldInfo, cli_mismatch
 from toft.core.terminal import is_terminal
+from toft.dispatch import OPERATION_NAMES
 
 CONFIRM_TRIES = 3  # pairs a `confirm` field may be typed in before the command gives up
 
@@ -47,7 +48,7 @@ def _prompt(f: FieldInfo, finder: NameFinder, given: dict[str, Any]) -> str | No
     required value missing, and an optional one (`ask`) is left out. A secret is typed
     hidden and never shown back."""
     # a project's tasks need the project given before; every operation is too long a list
-    options = values(f, finder, given) if f.complete != OPERATION else []
+    options = values(f, finder, given) if f.complete != OPERATION_NAMES else []
     for i, o in enumerate(options, 1):
         print(f"  {i}) {o}")
     label = f.name + (f" ({f.help.rstrip('.')})" if f.help else "")

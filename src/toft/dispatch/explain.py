@@ -22,9 +22,8 @@ from toft.core.params import Params
 from toft.dispatch.calls import explain_plan
 from toft.dispatch.dispatcher import Dispatcher
 from toft.dispatch.handler import Handler, Outcome, Request
+from toft.dispatch.module import OPERATION_NAMES
 from toft.dispatch.planner import Plan
-
-OPERATION = "operation"  # the `complete` of a param that names an operation
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -33,7 +32,7 @@ class ExplainParams(Params):
         metadata={
             "help": "The operation to explain, e.g. echo.register.",
             "positional": True,
-            "complete": OPERATION,
+            "complete": OPERATION_NAMES,
         }
     )
     # the call's params can hold values (binds, a query's text): kept out of the run history
@@ -44,7 +43,7 @@ class ExplainParams(Params):
             "(repeat the flag) or one JSON object (in Python: a dict). Explain parses them as "
             "the call would; it never shows them.",
             "secret": True,
-            "params_of": OPERATION,  # the CLI: OPERATION's own flags follow it
+            "params_of": "operation",  # the field it holds the params of: OPERATION's
         },
     )
 

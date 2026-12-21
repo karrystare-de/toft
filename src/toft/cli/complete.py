@@ -15,10 +15,8 @@ from toft.cli.flags import GLOBALS, PASS_ON, TOP_FLAGS, flag, is_bool, operation
 from toft.cli.runners import Runner
 from toft.core.errors import HandlerError
 from toft.core.params import FieldInfo, describe, list_type
-from toft.dispatch import SHORTCUT_WORDS, ModuleSpec, NameSource, OperationInfo
+from toft.dispatch import OPERATION_NAMES, SHORTCUT_WORDS, ModuleSpec, NameSource, OperationInfo
 from toft.session import Session, TenantCommands, filling, shortcuts_of
-
-OPERATION = "operation"  # the `complete` type of a field that names an operation
 
 
 @dataclass
@@ -68,7 +66,7 @@ class NameFinder:
         """The names of type `kind`; `known` holds the values already given for the command
         being completed, which a name list may need (`NameSource.given`). An operation's
         name (explain's OPERATION) is one of the operations the CLI knows."""
-        if kind == OPERATION:
+        if kind == OPERATION_NAMES:
             return sorted(self._needs_tenant)
         source = self._sources.get(kind) if kind else None
         if source is None:

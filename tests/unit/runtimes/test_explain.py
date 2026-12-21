@@ -37,7 +37,7 @@ from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.select import auto_name
 from toft.session import Session, operations
 
-from .conftest import BUILT_AT, Defined, acme, err, fake_storage, ok
+from .conftest import BUILT_AT, Defined, acme, err, fake_storage, ok, rows
 from .test_manual import files_of
 
 MARKER = "EXPLAIN-S3CRET-MARKER-41"
@@ -195,11 +195,6 @@ def add_runtime(storage, name: str, *features: str, **fields) -> None:
         cat.add(row)
     storage.scopes[scope] = "runtime"
     storage.defs[scope] = Defined(features=list(features), built_at=BUILT_AT)
-
-
-def rows() -> list[RuntimeRow]:
-    with RuntimeCatalog.for_tenant(acme()) as cat:
-        return cat.all()
 
 
 def runs(sql: str = "SELECT * FROM runs", args: tuple = ()) -> list[dict]:

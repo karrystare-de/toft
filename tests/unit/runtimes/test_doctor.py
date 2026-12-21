@@ -8,29 +8,13 @@ from __future__ import annotations
 
 import re
 import shlex
-from datetime import UTC, datetime, timedelta
 
 from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import describe
-from toft.runtimes.catalog import RuntimeCatalog
 from toft.session import operations
 
-from .conftest import STORE, acme, ok
-
-
-def set_row(name: str, **changes) -> None:
-    with RuntimeCatalog.for_tenant(acme()) as cat:
-        cat.update(name, **changes)
-
-
-def rows():
-    with RuntimeCatalog.for_tenant(acme()) as cat:
-        return cat.all()
-
-
-def ago(days: float) -> str:
-    return (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="seconds")
+from .conftest import STORE, ago, ok, rows, set_row
 
 
 def commands(text: str) -> list[str]:

@@ -16,9 +16,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, TYPE_CHECKING
 
-from toft.core.errors import HandlerError
 from toft.core.ids import new_id
-from toft.core.names import is_reserved, validate_segment
+from toft.core.names import is_segment, validate_segment
 from toft.core.paths import PRIVATE
 
 if TYPE_CHECKING:
@@ -147,7 +146,7 @@ class LockFolder:
         validate_segment(area, "a lock folder's area")
         root = tenant.temp / area
         names = sorted(p.name for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
-        return [cls(tenant.temp, area, n) for n in names if _segment(n)]
+        return [cls(tenant.temp, area, n) for n in names if is_segment(n)]
 
     @property
     def path(self) -> Path:
@@ -219,14 +218,6 @@ class LockFolder:
                 f"it can't be deleted ({type(exc).__name__}): another process has a file in it open"
             )
         return None
-
-
-def _segment(name: str) -> bool:
-    try:
-        validate_segment(name)
-    except HandlerError:
-        return False
-    return not is_reserved(name)
 
 
 def _free(path: Path) -> bool:

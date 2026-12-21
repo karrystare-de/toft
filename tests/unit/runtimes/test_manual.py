@@ -46,12 +46,8 @@ from .conftest import (
     failure,
     fake_storage,
     ok,
+    row,
 )
-
-
-def row(name: str):
-    with RuntimeCatalog.for_tenant(acme()) as cat:
-        return cat.get(name)
 
 
 def listed(d) -> dict[str, dict]:

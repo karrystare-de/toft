@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,7 @@ from toft.runs.catalog import RunsConfig
 from toft.runtimes import MODULE as RUNTIMES
 from toft.runtimes import common as runtimes_common
 from toft.runtimes import locks
+from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
 from toft.storage import envhandlers as real_env
 from toft.storage import handlers as real
 from toft.storage.configs import StorageConfig
@@ -497,6 +499,28 @@ def checkout_fixture(tmp_path, monkeypatch) -> Path:
 def acme() -> TenantContext:
     """Tenant acme, which the `tenant` fixture creates: where every test's runtimes live."""
     return TenantContext.at(toft_home(), "acme")
+
+
+def row(name: str) -> RuntimeRow | None:
+    """Runtime `name`'s row in acme's catalog, as it is now."""
+    with RuntimeCatalog.for_tenant(acme()) as cat:
+        return cat.get(name)
+
+
+def rows() -> list[RuntimeRow]:
+    with RuntimeCatalog.for_tenant(acme()) as cat:
+        return cat.all()
+
+
+def set_row(name: str, **changes: Any) -> None:
+    """Change runtime `name`'s row in place, as a test's setup (no lock, no storage)."""
+    with RuntimeCatalog.for_tenant(acme()) as cat:
+        cat.update(name, **changes)
+
+
+def ago(days: float) -> str:
+    """The time `days` before now, as the catalog writes one."""
+    return (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="seconds")
 
 
 def free(name: str = "default") -> None:

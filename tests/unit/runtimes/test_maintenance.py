@@ -13,7 +13,6 @@ import logging
 import shlex
 import sqlite3
 import subprocess
-import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -42,21 +41,23 @@ from toft.session import Session
 from toft.storage import MODULE as STORAGE
 from toft.storage import wheels
 
-from .conftest import BUILT_AT, DEV, STORE, acme, err, failure, fake_storage, ok
+from .conftest import (
+    BUILT_AT,
+    DEV,
+    STORE,
+    acme,
+    ago,
+    err,
+    failure,
+    fake_storage,
+    ok,
+    row,
+    set_row,
+)
 from .test_manual import files_of
 from .test_select import ensure, refused
 
 GC_NOTE = "toft storage gc --older-than 0s"  # what frees the disk at once
-
-
-def row(name: str):
-    with RuntimeCatalog.for_tenant(acme()) as cat:
-        return cat.get(name)
-
-
-def set_row(name: str, **changes) -> None:
-    with RuntimeCatalog.for_tenant(acme()) as cat:
-        cat.update(name, **changes)
 
 
 def lock_folder(name: str):
@@ -71,10 +72,6 @@ def hold(name: str) -> locks.UseLock:
 def artifact(d, name: str, type_: str = "runtime") -> dict | None:
     got = d.dispatch("artifacts.get", type=type_, name=name)
     return got.report if got.ok else None
-
-
-def ago(days: float) -> str:
-    return (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="seconds")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -843,8 +840,9 @@ def test_gc_keeps_a_runtime_used_after_it_looked(d, storage):
 
 def test_gc_keeps_a_runtime_a_call_took_since_it_looked_without_waiting(make_d, storage):
     """A runtime a call took since gc listed it is kept as soon as gc holds its change lock,
-    before it would wait for that call (busy_wait_s, then RUNTIME_BUSY)."""
-    d = make_d(runtimes=RuntimesConfig(busy_wait_s=5))
+    before it would wait for that call (busy_wait_s, then RUNTIME_BUSY). The wait is so short
+    that one would end in RUNTIME_BUSY, a warning: the result says it never waited."""
+    d = make_d(runtimes=RuntimesConfig(busy_wait_s=0.01))
     for name in ("auto-a", "auto-b"):
         ok(d.dispatch("runtimes.create", name=name))
         set_row(name, made_by="auto", last_used_at=ago(40))
@@ -855,13 +853,11 @@ def test_gc_keeps_a_runtime_a_call_took_since_it_looked_without_waiting(make_d, 
         set_row("auto-b", last_used_at=ago(0))
 
     storage.hooks["storage.trash"] = a_call_takes_auto_b
-    start = time.monotonic()
     try:
         res = d.dispatch("runtimes.gc")
     finally:
         for use in taken:
             use.release()
-    assert time.monotonic() - start < 2  # no wait for the call
     assert res.status is Status.SUCCESS and res.warnings == ()
     assert [i["name"] for i in res.report["items"]] == ["auto-a"] and row("auto-b") is not None
 
