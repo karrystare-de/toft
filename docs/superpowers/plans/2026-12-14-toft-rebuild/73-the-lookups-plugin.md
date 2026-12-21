@@ -8,7 +8,7 @@ value reaches a job only through its ticket.
 **Blocked by:** 23 Worker cursors, 27 Selection, auto install, expiry, locks and the runtime
 executor
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "lookups (`toft-lookups`)", "The plugins at a glance", "Planning a call: features
 and the ticket", "Catalogs"
