@@ -28,7 +28,7 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 
 | Feature | What it adds |
 |---|---|
-| `run` | installs pyarrow, deltalake and duckdb: read and write lake tables |
+| `dataset` | installs pyarrow, deltalake and duckdb: read and write lake tables |
 
 ## Tests
 

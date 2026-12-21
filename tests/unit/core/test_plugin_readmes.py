@@ -92,10 +92,10 @@ def test_the_features_get_a_table(tmp_path):
     toml.write_text(text, encoding="utf-8")
     gen.sync(plugins, check=False)
     readme = (plugins / "echo" / "README.md").read_text(encoding="utf-8")
-    assert (
+    assert (  # by the feature's name: the base `echo` (its `run` extra), then `echo[oracle]`
         "## Features\n\n| Feature | What it adds |\n|---|---|\n"
-        "| `run` | nothing more |\n"
-        "| `oracle` | installs oracledb: Oracle \\| any version |\n"
+        "| `echo` | nothing more |\n"
+        "| `echo[oracle]` | installs oracledb: Oracle \\| any version |\n"
     ) in readme
 
 

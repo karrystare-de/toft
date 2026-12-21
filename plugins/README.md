@@ -63,11 +63,14 @@ part with the drivers refused, and fails on a plugin laid out another way; CI ru
   `pyproject.toml`'s `main` extra, its `[tool.uv.sources]` (`{ workspace = true }`), and
   `toft.modules.FIRST_PARTY`. `toft.modules.MODULES` imports `toft_<name>` when it is first
   read, never when `toft.modules` is imported. `dataset` is the example:
-  - the `main` extra names the plugin without its extras, bounded like any dependency, which
-    for a 0.x version caps the next minor (`"toft-dataset>=0.1,<0.2"`);
+  - the `main` extra names the plugin without its extras, with a lower bound only
+    (`"toft-dataset>=0.1"`): it comes from the workspace beside main, as toft comes to a
+    plugin, so a cap would only block the plugin's own next release
+    (`tests/unit/core/test_dependencies.py` refuses one);
   - a driver main itself runs the plugin with goes in the `main` extra by its own name, and
     only with an ADR that says why (deltalake: ADR 0004). Its other drivers stay in the
-    plugin's `run` extra, which a runtime gets with the plugin's feature;
+    plugin's `run` extra, which a runtime gets with the plugin's feature. A package both
+    name (pyarrow, deltalake) takes the same bound in both, which the same test checks;
   - run `uv lock`, commit `uv.lock`, then `uv run python scripts/gen_plugin_readmes.py`;
   - main without the plugin is `NOT_INSTALLED` (hint `uv sync --extra main`), and CI's
     `light main` job, which installs every workspace package with no extras, imports it
@@ -93,10 +96,12 @@ uv run python scripts/gen_plugin_readmes.py --check   # name them and change not
 - An engine feature is `<plugin>[<platform>]`. A profile's platform names the feature
   directly; the plugin whose `ModuleSpec.connector_configs` holds that platform owns it, so
   `db[oracle]` is the db plugin's `oracle` extra.
-- Every dependency has a lower bound and a cap on the next major. The one exception is
-  toft itself: a plugin names it bare (`dependencies = ["toft"]`) and takes it from the
+- Every dependency has a lower bound and a cap on the next major. The exceptions come from
+  the workspace: a plugin names toft bare (`dependencies = ["toft"]`) and takes it from the
   workspace (`[tool.uv.sources] toft = { workspace = true }`), so it always gets the toft
-  beside it.
+  beside it, and main names a first-party plugin with a lower bound only.
+- The README's Features table names each feature as a runtime installs it: `<plugin>` for
+  the `run` extra, `<plugin>[<extra>]` for another.
 
 ## Platforms and profiles
 
