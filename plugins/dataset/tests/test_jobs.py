@@ -378,6 +378,26 @@ def test_a_child_write_that_is_a_dry_run_plans_no_register_and_no_write_path(j):
     assert lake_table_artifacts(j) == [] and not (lake_folder(j) / "fed").exists()
 
 
+def test_runtimes_explain_lists_a_new_table_s_deferred_register(j):
+    """`toft runtimes explain` plans a job as the executor would: its dataset.write child,
+    and for a table that is not there yet the lake_table register main applies once the job
+    is done (names only). An existing table, or a child write that is a dry run, has none."""
+
+    def explained(**params: Any) -> dict[str, Any]:
+        got = ok(j.dispatch("runtimes.explain", operation="feeder.feed", params=params))
+        return dict(got.report)
+
+    new = explained(table="sales.fed")
+    assert (new["runs_in"], new["children"]) == ("runtime", ["dataset.write"])
+    assert new["writes"] == ["artifacts.register"]
+    assert "sales.fed" not in str(new)  # a param's value: never shown
+    ok(write(j, "sales.orders", orders()))
+    assert explained(table="sales.orders")["writes"] == []
+    assert explained(table="sales.fed", probe=True)["writes"] == []
+    assert len(lake_table_artifacts(j)) == 1  # sales.orders: explain registered none
+    assert not (lake_folder(j) / "fed").exists()
+
+
 def test_a_dry_run_call_whose_child_would_write_is_refused(j):
     with pytest.raises(HandlerError) as e:
         plan(j, "feeder.feed", table="sales.fed", dry_run=True)
