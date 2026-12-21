@@ -38,7 +38,9 @@ class JobStartedParams(Params):
     temp_scope: str = field(metadata={"help": "Its temp scope's name."})
     temp_folder: str = field(metadata={"help": "Its temp scope's folder."})
     grants: str = field(metadata={"help": "JSON: its caller, planned_at and deferred writes."})
-    withheld: int = field(default=0, metadata={"help": "Deferred writes held back: a secret."})
+    ends_with_main: bool = field(
+        default=False, metadata={"help": "Its worker ends with main: nothing of it outlives it."}
+    )
     pid: int = field(metadata={"help": "Its worker's pid."})
     process_started: str = field(metadata={"help": "When its worker started (its identity)."})
     job_object: str | None = field(default=None, metadata={"help": "Windows: its job's name."})
@@ -106,7 +108,7 @@ class JobStarted(_JobStep):
             temp_scope=p.temp_scope,
             temp_folder=p.temp_folder,
             grants=p.grants,
-            withheld=p.withheld,
+            ends_with_main=p.ends_with_main,
             pid=p.pid,
             process_started=p.process_started,
             job_object=p.job_object,
@@ -222,7 +224,7 @@ def job_report(job: JobRecord) -> dict[str, Any]:
         "temp_scope": job.temp_scope,
         "temp_folder": job.temp_folder,
         "grants": job.grants,
-        "withheld": job.withheld,
+        "ends_with_main": job.ends_with_main,
         "pid": job.pid,
         "status": job.status.value,
         "started_at": job.started_at,

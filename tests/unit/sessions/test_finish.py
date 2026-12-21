@@ -567,7 +567,7 @@ def a_job(home: Path, dead: Dead, worker: processes.ProcessIdentity) -> catalog.
         temp_scope=dead.temp.name,
         temp_folder=str(dead.temp),
         grants=json.dumps({"version": 1, "caller": None, "planned_at": "", "deferred": []}),
-        withheld=0,
+        ends_with_main=False,
         pid=worker.pid,
         process_started=worker.started,
         job_object=None,

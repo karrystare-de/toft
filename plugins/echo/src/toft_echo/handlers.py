@@ -139,7 +139,7 @@ class Wait(_Echo):
 
     @classmethod
     def plan(cls, params: WaitParams, planner: Planner) -> None:
-        planner.defer("artifacts.register", type="echo", name=params.name)
+        planner.defer("artifacts.register", **_registered(params))
 
     def on_handle(self, request: Request) -> Outcome:
         p: WaitParams = request.params
@@ -148,8 +148,13 @@ class Wait(_Echo):
         deadline = time.monotonic() + p.seconds
         while time.monotonic() < deadline:
             time.sleep(0.05)
-        res = self.context.dispatch("artifacts.register", type="echo", name=p.name)
+        res = self.context.dispatch("artifacts.register", **_registered(p))
         return Outcome(report=dict(res.report))
+
+
+def _registered(p: WaitParams) -> dict[str, str]:
+    """What echo.wait registers: its artifact, described by its `token` when it has one."""
+    return {"type": "echo", "name": p.name, **({"description": p.token} if p.token else {})}
 
 
 class Sneak(_Echo):

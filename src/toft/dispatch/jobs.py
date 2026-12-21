@@ -15,15 +15,18 @@ started them). A job is a one-shot runtime call; a cursor is never one.
 
 Each name is a plain file in the temp scope, reached through a `ScopedPath`.
 
-The grant record's grants (`job_grants`) hold no secret: a deferred write whose params hold one
-(a secret field, or a value the call met as one) is withheld, counted only, so no session
-applies it after main. `finish_job` applies a job's kept result once main is gone, as
-`apply_result` applies a live one: held against the grant record, through the normal gates."""
+The grant record's grants (`job_grants`) hold no secret. A job a deferred write of which holds
+one (a secret field, or a value the call met as one) ends with main instead (the design,
+"Sessions": the owner's call): its record keeps none of its deferred writes, its worker keeps
+no result file (`--ends-with-main`), and nothing of it is applied after main. `finish_job`
+applies a job's kept result once main is gone, as `apply_result` applies a live one: held
+against the grant record, through the normal gates."""
 
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from importlib.metadata import version
 from typing import Any
@@ -35,7 +38,7 @@ from toft.core.redact import Scrubber
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch.apply import apply_result
 from toft.dispatch.dispatcher import FinishedJob
-from toft.dispatch.handler import HandlerContext, Outcome
+from toft.dispatch.handler import Handler, HandlerContext, Outcome
 from toft.dispatch.values import temp_scope
 from toft.dispatch.wire import fields_from_json
 
@@ -99,29 +102,40 @@ def stop_asked(temp: ScopedPath) -> bool:
 # -- the grant record ------------------------------------------------------------------
 
 
-def job_grants(context: HandlerContext, ticket: Ticket, params: Params) -> tuple[str, int]:
-    """The grant record's `grants` (JSON: the caller, when the call was planned, its deferred
-    writes) and how many deferred writes were withheld: those whose params hold a secret."""
-    scrub = Scrubber(_secrets(ticket, params)).scrub
-    kept: list[dict[str, Any]] = []
-    withheld = 0
-    for grant in ticket.deferred:
-        if _holds_secret(context, grant.call, scrub):
-            withheld += 1
-        else:
-            kept.append(grant.to_dict())
+@dataclass(frozen=True)
+class JobGrants:
+    """What a job's grant record keeps of its ticket: `text`, JSON (the caller, when the call
+    was planned, its deferred writes), and whether the job `ends_with_main`: a deferred write
+    it may ask for holds a secret, so the record keeps none of them."""
+
+    text: str
+    ends_with_main: bool
+
+
+def grants_for(context: HandlerContext, ticket: Ticket, params: Params) -> JobGrants:
+    """`job_grants` for a call `context`'s Dispatcher plans."""
+    return job_grants(ticket, params, context.dispatcher.handler_for)
+
+
+def job_grants(
+    ticket: Ticket, params: Params, handler_for: Callable[[str], type[Handler]]
+) -> JobGrants:
+    """The grant record's grants for `ticket`, whose call has `params` (`handler_for`: the
+    Dispatcher's, which names each deferred write's handler)."""
+    scrubber = Scrubber(_secrets(ticket, params))
+    tied = any(_holds_secret(handler_for, g.call, scrubber) for g in ticket.deferred)
     grants = {
         "version": GRANTS_VERSION,
         "caller": ticket.caller,
         "planned_at": ticket.planned_at.isoformat(),
-        "deferred": kept,
+        "deferred": [] if tied else [g.to_dict() for g in ticket.deferred],
     }
-    return json.dumps(grants, sort_keys=True), withheld
+    return JobGrants(json.dumps(grants, sort_keys=True), tied)
 
 
 def grant_ticket(context: HandlerContext, job: Mapping[str, Any]) -> Ticket:
     """The ticket as far as the grant record keeps it: its id, run, operation, temp scope,
-    caller, when it was planned and the deferred writes not withheld; no params."""
+    caller, when it was planned and its deferred writes; no params."""
     grants = json.loads(job["grants"])
     return Ticket(
         ticket_id=job["ticket_id"],
@@ -162,14 +176,16 @@ def finish_job(
     return context.dispatcher.finish_job(context, finishing, apply)
 
 
-def _holds_secret(context: HandlerContext, call: Call, scrub: Any) -> bool:
+def _holds_secret(
+    handler_for: Callable[[str], type[Handler]], call: Call, scrubber: Scrubber
+) -> bool:
     """Whether a deferred write's params hold a secret: a value the call met as one, or a
-    field its operation keeps secret. One whose params can't be read is held back too."""
+    field its operation keeps secret. One whose params can't be read counts as one too."""
     text = json.dumps(call.to_dict(), sort_keys=True, default=str)
-    if scrub(text) != text:
+    if scrubber.scrub(text) != text:
         return True
     try:
-        cls = context.dispatcher.handler_for(call.operation)
+        cls = handler_for(call.operation)
         raw = fields_from_json(cls.params_cls, dict(call.params))
         params = parse(cls.params_cls, raw, caller=call.module)  # as its child dispatch
     except HandlerError:

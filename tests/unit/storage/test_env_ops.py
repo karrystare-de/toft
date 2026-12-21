@@ -1427,7 +1427,15 @@ def test_env_spawn_starts_the_runtimes_python_isolated_and_clean(
     out, errs = res.value.communicate(timeout=60)
     assert res.value.returncode == 0, errs
     seen = json.loads(out)
-    assert got == {"scope": DEV, "temp": temp, "pid": res.value.pid}
+    assert got == {
+        "scope": DEV,
+        "temp": temp,
+        "pid": res.value.pid,
+        "started": got["started"],
+        "job_object": None,  # a cursor's: only main holds its job object
+        "ends_with_main": True,
+    }
+    assert got["started"]
     env = seen["env"]
     assert not any(k.upper().startswith("TOFT_") for k in env)
     assert "PYTHONPATH" not in env and "SOMETHING_ELSE" not in env

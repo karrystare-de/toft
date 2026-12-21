@@ -118,6 +118,7 @@ from toft.dispatch import channel as worker_channel
 from toft.dispatch.calls import Temp, TempScopes, logged, plan_call, ticket_for, with_issue
 from toft.dispatch.channel import doctor_hint
 from toft.dispatch.dispatcher import unexpected_error
+from toft.dispatch.jobs import grants_for
 from toft.runtimes import jobs, process
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.ensure import Ready, ensure_runtime
@@ -232,14 +233,14 @@ class RuntimeExecutor:
         applied; Ctrl-C cancels it (the worker is stopped) and goes on. A worker that ends
         with main anyway (main's job object lets nothing break away) is said at once, on
         stderr and in `said`, the run's warnings."""
-        worker, spawned = self._spawn(ready, temp, outlives_main=True)
-        if spawned.get("ends_with_main"):
+        granted = grants_for(self.context, ticket, call.request.params)
+        tied = granted.ends_with_main  # a deferred write holds a secret: it ends with main
+        worker, spawned = self._spawn(ready, temp, outlives_main=not tied)
+        if spawned["ends_with_main"] and not tied:
             said.append(_ends_with_main(ticket))
             print(f"toft: warning: {said[-1].code}: {said[-1].message}", file=sys.stderr)
         try:
-            jobs.record_started(
-                self.context, ticket, call.request.params, (temp.scope, str(temp.path)), spawned
-            )
+            jobs.record_started(self.context, ticket, granted, temp, spawned)
         except BaseException:  # no record, no ticket sent: nothing of the job runs
             worker.stop()
             raise
@@ -269,7 +270,7 @@ class RuntimeExecutor:
         spawned = self.context.dispatch(
             "storage.env_spawn",
             scope=ready.row.scope,
-            argv=worker_channel.worker_argv(),
+            argv=worker_channel.worker_argv(ends_with_main=not outlives_main),
             temp=temp.scope,
             outlives_main=outlives_main,
         )

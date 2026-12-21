@@ -3,9 +3,10 @@
 A job is a one-shot runtime call; a cursor never is. As its worker starts, the executor writes
 the job's grant record (`record_started`, through `sessions.job_started`): the ticket id, the
 deferred writes it may still have main apply with their allocated ids, its temp scope, and its
-worker's identity. No secret goes in it, and never the ticket: a deferred write whose params
-hold a secret (a secret field, or a value the call met as one) is withheld, counted only, so
-no session applies it after main.
+worker's identity. No secret goes in it, and never the ticket. A job one of whose deferred
+writes holds a secret (a secret field, or a value the call met as one) ends with main instead,
+as a cursor does (the owner's call): its record keeps no deferred write, and once main is gone
+its run is JOB_ENDED_WITH_MAIN, to be run again.
 
 When main lives, the executor takes the job's end once (`sessions.job_ended`) and applies its
 result as any call's. When main is gone (a kernel restarted, a process killed), the job runs to
@@ -23,9 +24,9 @@ from typing import Any
 
 from toft.contracts import ExecutionResult, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.params import Params
 from toft.dispatch import Handler, HandlerContext, Outcome, Request, refuse_unless_session
-from toft.dispatch.jobs import finish_job, job_grants, read_result
+from toft.dispatch.calls import Temp
+from toft.dispatch.jobs import JobGrants, finish_job, read_result
 
 JOB_STARTED = "sessions.job_started"
 JOB_ENDED = "sessions.job_ended"
@@ -36,23 +37,22 @@ JOB_RUNNING = "runs.job_running"
 def record_started(
     context: HandlerContext,
     ticket: Ticket,
-    params: Params,
-    temp: tuple[str, str],
+    granted: JobGrants,
+    temp: Temp,
     spawned: Mapping[str, Any],
 ) -> None:
-    """Write the job's grant record (`temp`: its temp scope's name and folder; `spawned`:
-    env_spawn's report, which names the worker)."""
-    grants, withheld = job_grants(context, ticket, params)
+    """Write the job's grant record (`temp`: its temp scope; `spawned`: env_spawn's report,
+    which names the worker and says whether it ends with main)."""
     context.dispatch(
         JOB_STARTED,
         ticket_id=ticket.ticket_id,
         run_id=ticket.run_id,
         operation=ticket.operation,
         runtime=ticket.runtime or "",
-        temp_scope=temp[0],
-        temp_folder=temp[1],
-        grants=grants,
-        withheld=withheld,
+        temp_scope=temp.scope,
+        temp_folder=str(temp.path),
+        grants=granted.text,
+        ends_with_main=bool(spawned["ends_with_main"]),
         pid=int(spawned["pid"]),
         process_started=str(spawned.get("started") or ""),
         job_object=spawned.get("job_object"),
@@ -89,7 +89,8 @@ def _collect_one(context: HandlerContext, job: Mapping[str, Any]) -> ExecutionRe
         kept, problem = None, exc
     if not take_end(context, job["ticket_id"], "done" if kept is not None else "lost"):
         return None
-    finished = finish_job(context, job, kept, problem or _lost(job))
+    missing = _ended_with_main(job) if job["ends_with_main"] else _lost(job)
+    finished = finish_job(context, job, kept, problem or missing)
     # the job's temp scope: discarded when this session holds it, else the next sweep's
     context.dispatch("storage.temp_discard", check=False, scope=job["temp_scope"])
     return finished
@@ -104,6 +105,19 @@ def _lost(job: Mapping[str, Any]) -> HandlerError:
         "Its worker crashed or was ended before it could keep its result, so nothing it "
         f"would have written was done. Its log: toft runs log {job['run_id']}. Run the call "
         "again.",
+    )
+
+
+def _ended_with_main(job: Mapping[str, Any]) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.EXTERNAL,
+        "JOB_ENDED_WITH_MAIN",
+        f"the job {job['operation']} ended with the session that started it, before its "
+        "result was applied",
+        "A job ends with its kernel when a deferred write it asks for holds a secret (toft "
+        "keeps no secret for a later session), or when its kernel ran in a Windows job object "
+        "that let nothing break away. Nothing it would have written was done. Run the call "
+        f"again; what it was given: toft runs show {job['run_id']}",
     )
 
 

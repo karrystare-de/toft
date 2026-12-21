@@ -919,6 +919,23 @@ to one tenant, an environment, and the jobs it started.
     or is cancelled. This reverses the earlier rule that nothing outlives the job object's
     handle (see "The worker's process"). How cancel reaches an orphan on Windows is left to
     the builder, with a test that kills main mid-job.
+  - **A job whose deferred write holds a secret closes with its kernel *(owner, 2026-12-21)*.**
+    A secret is never kept for a later session, so such a job (a deferred write whose params
+    hold a secret field, or a value the call met as one) runs as a cursor's worker does: on
+    Windows in a job object that kills on close, on POSIX ending itself once stdin hangs up
+    (`--ends-with-main`). Its grant record keeps none of its deferred writes and its worker
+    keeps no result file. If main dies, a later session records the run failed,
+    `JOB_ENDED_WITH_MAIN`, whose hint says to run the call again. Every other job still
+    outlives its kernel.
+  - **What is told of a worker *(call, ticket 30)*:** running, gone, or unknown (its start
+    time can't be read: access denied, `ps` too slow). Unknown is never gone: such a job is
+    reported, never collected or ended. A job's worker that main's Windows job object keeps
+    from breaking away (a launcher's) ends with main too: its run warns `JOB_ENDS_WITH_MAIN`
+    as it starts.
+  - **Its log is scrubbed in the worker *(call, ticket 30)*.** After a restart main can't know
+    the call's secrets, so the worker pipes its descriptors 1 and 2 through a thread that
+    scrubs what comes across writes before the log file: nothing unscrubbed is written to
+    disk.
 - **Temp scopes.** Every session sweeps its temp scopes when it opens and when it closes (see
   "Temp scopes"). A finishing session's temp scopes stay while its jobs run.
 - **Module configs travel in the ticket** (see "Planning a call"). Configs are typed and never
@@ -2258,11 +2275,14 @@ Running a call in a worker; cursors are 15c.
   exit needs the leader kept unreaped until then (`os.waitid` with `WNOWAIT`), and macOS has
   no `os.waitid`: the first plugin that starts processes owns that change, in its own task
   (the plan's rule under Task 16).
-- **When main dies without warning *(call, ticket 27)*,** a worker serving a hung source would
-  never see its pipes break. Windows: main's handle to the job closes with main, and the job
-  (kill-on-close until ticket 30 lets jobs outlive main) ends the worker. POSIX: main passes
-  its pid (`python -m toft.worker --parent-pid PID`); a thread in the worker looks every half
-  second, and once its parent is no longer PID it ends at once with its process group.
+- **When main dies without warning *(call, ticket 27; changed by ticket 30)*,** a job runs on
+  to its end (see "Jobs outlive the kernel" under Sessions): on Windows its job object is
+  named, kills on nothing, and the worker holds a handle to it; on POSIX it leads a session
+  of its own. A cursor, and a job whose deferred write holds a secret, close with main
+  instead. Windows: their job object kills on close, and main holds its only handle. POSIX:
+  the worker keeps stdin open, and a thread polls it for its hang-up while a batch (or such a
+  job) runs; once it hangs up and the call has not ended within `STDIN_GRACE_S` (5 s), the
+  worker ends at once, with its process group when it leads one. Main passes no pid.
 - **Ctrl-C.** Main exchanges frames on a helper thread and waits in 0.1 s steps (a blocking
   pipe read cannot be interrupted on Windows): KeyboardInterrupt kills the worker, the run is
   recorded `cancelled`, the temp scope discarded, the runtime released, and it is raised on.

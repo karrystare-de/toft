@@ -7,6 +7,7 @@ it: its grant record, its run and the result file."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import subprocess
@@ -15,7 +16,6 @@ import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -96,7 +96,7 @@ def test_a_job_writes_its_grant_record_as_it_starts_and_its_end_once(make_d, d, 
     assert [g["call"]["operation"] for g in grants["deferred"]] == ["artifacts.register"]
     called = grants["deferred"][0]["call"]["params"]
     assert (called["type"], called["name"]) == ("echo", "w1")
-    assert job.withheld == 0 and Path(job.temp_folder).is_dir()
+    assert not job.ends_with_main and Path(job.temp_folder).is_dir()  # it outlives main
     for path in Path(toft_home()).rglob("*"):  # no file holds the ticket, mid-job either
         # a lock file, and SQLite's shared-memory index (no rows; Windows locks it while
         # another connection is open), hold nothing written
@@ -118,10 +118,11 @@ def test_a_job_writes_its_grant_record_as_it_starts_and_its_end_once(make_d, d, 
     after()
 
 
-def test_a_jobs_grant_record_holds_no_deferred_write_that_holds_a_secret(d):
+def test_a_job_whose_deferred_write_holds_a_secret_keeps_none_and_ends_with_main(d):
     """A deferred write whose params hold a secret (a value the call met as one, or a field
-    its operation keeps secret) is withheld from the record, counted only: no session
-    applies it after main."""
+    its operation keeps secret) is never kept for a later session: the job ends with main
+    (the owner's call), and its record keeps no deferred write at all. One with none keeps
+    them all, and outlives main."""
     marker = "jg-5ecret-marker-77"
     ticket = Ticket(
         ticket_id=new_id(),
@@ -141,9 +142,37 @@ def test_a_jobs_grant_record_holds_no_deferred_write_that_holds_a_secret(d):
         planned_at=datetime.now(UTC),
     )
     params = AddParams(name="erp", platform="echo", secret=marker)
-    grants, withheld = job_grants(SimpleNamespace(dispatcher=d), ticket, params)
-    assert withheld == 2 and marker not in grants and "other" not in grants
-    assert [g["call"] for g in json.loads(grants)["deferred"]] == [GRANT.to_dict()]
+    for deferred in ticket.deferred[:2]:  # a value met as secret; a secret field
+        one = dataclasses.replace(ticket, deferred=(deferred, DeferredGrant(GRANT)))
+        granted = job_grants(one, params, d.handler_for)
+        assert granted.ends_with_main and json.loads(granted.text)["deferred"] == []
+        assert marker not in granted.text and "other" not in granted.text
+    free = job_grants(
+        dataclasses.replace(ticket, deferred=(DeferredGrant(GRANT),)), params, d.handler_for
+    )
+    assert not free.ends_with_main
+    assert [g["call"] for g in json.loads(free.text)["deferred"]] == [GRANT.to_dict()]
+
+
+def test_a_job_whose_deferred_write_holds_a_secret_closes_with_its_kernel(d, spawns):
+    """Its worker is started as a cursor's is (it ends with main: `--ends-with-main`, and on
+    Windows a job object that kills on close), its record says so and keeps none of its
+    deferred writes; while main lives it runs to its end and main takes its result, as for
+    any job."""
+    ok(d.dispatch("echo.say", text="first"))
+    spawns.mode = "real"
+    marker = "MRKtied-5ecret-31"
+    thread, box = in_a_thread(d, "echo.wait", name="w1", token=marker, seconds=2)
+    job = wait_for_a_running_job()
+    assert job.ends_with_main and json.loads(job.grants)["deferred"] == []
+    assert marker not in job.grants
+    assert spawns.jobs[-1] is False and "--ends-with-main" in spawns.argv[-1]
+    assert processes.liveness(job.worker) is processes.Liveness.RUNNING
+    thread.join(WAIT_S)
+    assert box["res"].run_id == job.run_id
+    assert a_job(job.ticket_id).status is JobStatus.DONE
+    assert processes.liveness(job.worker) is processes.Liveness.GONE
+    after()
 
 
 def test_a_job_that_ends_with_main_anyway_says_so_as_it_starts(d, spawns, capfd):
@@ -239,6 +268,7 @@ def orphan(
     effects: tuple[Effect, ...] | None = None,
     ticket_id: str | None = None,
     kept: bool = True,
+    ends_with_main: bool = False,
 ) -> JobRecord:
     """What a main killed mid-job leaves when the job then ends: its grant record (worker
     and main both gone), its run `running`, and in its temp folder the result its worker
@@ -287,7 +317,7 @@ def orphan(
         temp_scope="t-of-the-job",
         temp_folder=str(folder),
         grants=json.dumps(grants),
-        withheld=0,
+        ends_with_main=ends_with_main,
         pid=gone.pid,
         process_started=gone.started,
         job_object=None,
@@ -351,6 +381,19 @@ def test_a_job_that_kept_no_result_is_lost_and_applies_nothing(make_d, d, gone, 
     run = shown(d, job.run_id)
     (error,) = run["result"]["errors"]
     assert error["code"] == "JOB_LOST" and "toft runs log" in error["hint"]
+    assert a_job(job.ticket_id).status is JobStatus.LOST
+    assert found(d) == []
+
+
+def test_a_job_that_ended_with_main_is_recorded_so_and_applies_nothing(make_d, d, gone, tmp_path):
+    """A job that ends with main (a deferred write it asks for holds a secret) and whose
+    main died: its run is recorded failed with its own code, whose hint says to run the call
+    again, never NOT_GRANTED."""
+    job = orphan(d, gone, tmp_path / "job", kept=False, ends_with_main=True)
+    assert collect(make_d()) == [{"run_id": job.run_id, "status": "failed"}]
+    (error,) = shown(d, job.run_id)["result"]["errors"]
+    assert error["code"] == "JOB_ENDED_WITH_MAIN"
+    assert "Run the call again" in error["hint"] and f"toft runs show {job.run_id}" in error["hint"]
     assert a_job(job.ticket_id).status is JobStatus.LOST
     assert found(d) == []
 

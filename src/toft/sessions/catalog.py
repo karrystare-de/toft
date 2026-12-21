@@ -94,8 +94,9 @@ class JobStatus(StrEnum):
 class JobRecord:
     """A job's grant record. `session` holds it (the one that started it, until a session
     that finishes that one takes it over); `grants` is JSON: the caller, when the call was
-    planned and its deferred writes (`DeferredGrant`s, their ids included), but for the
-    `withheld` ones whose params hold a secret, which no session may apply after main."""
+    planned and its deferred writes (`DeferredGrant`s, their ids included). A job that
+    `ends_with_main` keeps none: one of them holds a secret (or main's job object let its
+    worker not break away), so its worker ends with main and nothing of it is applied after."""
 
     ticket_id: str
     run_id: str
@@ -106,7 +107,7 @@ class JobRecord:
     temp_scope: str
     temp_folder: str
     grants: str
-    withheld: int
+    ends_with_main: bool
     pid: int
     process_started: str
     job_object: str | None
@@ -118,6 +119,7 @@ class JobRecord:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "status", JobStatus(self.status))
+        object.__setattr__(self, "ends_with_main", bool(self.ends_with_main))
 
     @property
     def worker(self) -> ProcessIdentity:
@@ -166,7 +168,7 @@ class SessionsCatalog(Catalog):
             temp_scope TEXT NOT NULL,
             temp_folder TEXT NOT NULL,
             grants TEXT NOT NULL,
-            withheld INTEGER NOT NULL,
+            ends_with_main INTEGER NOT NULL,
             pid INTEGER NOT NULL,
             process_started TEXT NOT NULL,
             job_object TEXT,

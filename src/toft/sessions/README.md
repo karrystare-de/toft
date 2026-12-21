@@ -234,9 +234,10 @@ process dies with a cursor open leaves its run `running`; finishing that session
 A one-shot runtime call is a job, and outlives the kernel that started it: restart the
 kernel, or kill main mid-call, and the job runs on to its end (the runtimes README, "Jobs
 outlive their kernel"). As a job starts, main writes its grant record to the `sessions`
-catalog's `jobs` table: its ticket id, the deferred writes it may ask for (any whose params
-hold a secret is withheld, counted in `withheld`), the worker's identity (pid and start time,
-on Windows its job object's name) and main's. No secret, and never the ticket.
+catalog's `jobs` table: its ticket id, the deferred writes it may ask for, the worker's
+identity (pid and start time, on Windows its job object's name) and main's. No secret, and
+never the ticket: a job one of whose deferred writes holds a secret keeps none of them, and
+ends with its kernel (`ends_with_main`; the runtimes README says how).
 
 ```sh
 toft sessions list             # each open session and its jobs; `running`: its worker runs

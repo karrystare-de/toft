@@ -7,7 +7,9 @@
 2. Read exactly one ticket frame. Close stdin, unless the call opens a cursor (fetch_many):
    then serve it (`_serve_cursor`), a batch frame per request, until the source runs out, a
    close request arrives or stdin ends, and then the final result. A one-shot call is a
-   job (`toft.dispatch.jobs`): it runs to its end whatever happens to main.
+   job (`toft.dispatch.jobs`): it runs to its end whatever happens to main, unless main
+   started it `--ends-with-main` (a deferred write it asks for holds a secret, the owner's
+   call): then it keeps stdin, as a cursor does, and closes with main.
 3. Check the ticket's schema version (`TICKET_VERSION`) and that this runtime has main's toft
    and plugin versions (`RUNTIME_STALE`).
 4. Register the modules the ticket names (its operation, children, answers and deferred
@@ -20,7 +22,8 @@
    frame limit goes back failed with `FRAME_TOO_LARGE`, keeping what main must still do:
    the call's effects (`result_payload`). A cursor's batches are value files the same way,
    each named in its batch frame. A job's result frame is written into its temp scope
-   first (`result.json`), so a session can finish the job once main is gone.
+   first (`result.json`), so a session can finish the job once main is gone; never one that
+   ends with main, whose result may hold a secret.
 
 A ticket that is refused still gets a failed result, so main learns why. Only a stream that
 never carries a whole ticket (or a ticket id) ends without one: exit 2, and the reason on
@@ -42,13 +45,14 @@ gets. Told to stop (`toft runs cancel` writes the stop file into its temp scope)
 interrupts the call (a KeyboardInterrupt, as Ctrl-C would), and the canceller ends the worker
 anyway once its wait is over.
 
-A cursor is not a job: it closes with its kernel, and its worker exits when its stdin ends.
-Between batches it reads stdin's end as main going away and closes the cursor. While a batch
-runs, a thread polls stdin for its hang-up without reading it (POSIX); once it hangs up and
-the cursor has not closed within `STDIN_GRACE_S`, the worker ends itself at once, with its
-process group when it leads one (`procs.start` makes it the leader of a session of its own),
-so a source that hangs never keeps it, and the secrets in its memory, alive. On Windows a
-cursor's job object ends it with main (`procs`).
+A cursor is not a job: it closes with its kernel, and its worker exits when its stdin ends; so
+does a job started `--ends-with-main`. Between batches a cursor reads stdin's end as main
+going away and closes. While a batch (or such a job) runs, a thread polls stdin for its
+hang-up without reading it (POSIX); once it hangs up and the call has not ended within
+`STDIN_GRACE_S`, the worker ends itself at once, with its process group when it leads one
+(`procs.start` makes it the leader of a session of its own), so a source that hangs never
+keeps it, and the secrets in its memory, alive. On Windows their job object ends them with
+main (`procs`).
 """
 
 from __future__ import annotations
@@ -122,12 +126,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     channel_in, channel_out = _take_std_streams()
     global _ENDS_ITSELF
     _ENDS_ITSELF = True
-    return serve(channel_in, channel_out)
+    return serve(channel_in, channel_out, ends_with_main=args.ends_with_main)
 
 
-def serve(channel_in: IO[bytes], channel_out: IO[bytes]) -> int:
+def serve(channel_in: IO[bytes], channel_out: IO[bytes], *, ends_with_main: bool = False) -> int:
     """Answer the one ticket that arrives on `channel_in`, and its cursor's requests after
-    it, on `channel_out` (the worker loop, without the process set-up); the exit code."""
+    it, on `channel_out` (the worker loop, without the process set-up); the exit code.
+    `ends_with_main`: a one-shot call closes with main, as a cursor does, and keeps no
+    result file."""
     try:
         raw = _read_ticket(channel_in)
     except EOFError:
@@ -137,7 +143,7 @@ def serve(channel_in: IO[bytes], channel_out: IO[bytes]) -> int:
         _say(exc.code, exc.message, exc.hint)
         return EXIT_NO_TICKET
     try:
-        result = _answer(raw, channel_in, channel_out)
+        result = _answer(raw, channel_in, channel_out, ends_with_main)
     finally:
         channel_in.close()  # one ticket per worker, and its cursor's requests: nothing more
     if result is None:
@@ -163,6 +169,12 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="import toft, every installed plugin and the packages they need, print their "
         "versions as JSON, and exit 1 if one fails to import",
+    )
+    parser.add_argument(
+        "--ends-with-main",
+        action="store_true",
+        help="a one-shot call closes with main, as a cursor does, and keeps no result in its "
+        "temp scope; main passes it when a deferred write the call asks for holds a secret",
     )
     parser.add_argument(
         "--debug",
@@ -245,11 +257,13 @@ def _say(code: str, message: str, hint: str | None) -> None:
 # -- one ticket ----------------------------------------------------------------------------
 
 
-def _answer(raw: bytes, channel_in: IO[bytes], channel_out: IO[bytes]) -> RuntimeResult | None:
+def _answer(
+    raw: bytes, channel_in: IO[bytes], channel_out: IO[bytes], ends_with_main: bool
+) -> RuntimeResult | None:
     """The result for the ticket in `raw`: its run's, or a failed one saying why it was
     refused. None when `raw` names no ticket to answer."""
     try:
-        return _run(Ticket.from_bytes(raw), channel_in, channel_out)
+        return _run(Ticket.from_bytes(raw), channel_in, channel_out, ends_with_main)
     except HandlerError as exc:
         issue = Issue.from_error(exc)
     except SystemExit:  # a plugin ended the process: main sees RUNTIME_CRASHED (the design)
@@ -260,7 +274,9 @@ def _answer(raw: bytes, channel_in: IO[bytes], channel_out: IO[bytes]) -> Runtim
     return _refusal(raw, issue)
 
 
-def _run(ticket: Ticket, channel_in: IO[bytes], channel_out: IO[bytes]) -> RuntimeResult:
+def _run(
+    ticket: Ticket, channel_in: IO[bytes], channel_out: IO[bytes], ends_with_main: bool
+) -> RuntimeResult:
     _check_versions(ticket)
     specs = _specs(ticket)
     temp = ticket_temp(ticket)
@@ -268,8 +284,22 @@ def _run(ticket: Ticket, channel_in: IO[bytes], channel_out: IO[bytes]) -> Runti
     run = TicketRun(ticket, specs, value_in)
     if run.opens_cursor:
         return _cursor(run, channel_in, channel_out)
+    if ends_with_main:  # stdin stays open: its end is main's
+        return _tied_job(run, temp, channel_in)
     channel_in.close()  # one ticket per worker: nothing more is read
     return _kept(temp, _job(run, temp))
+
+
+def _tied_job(run: TicketRun, temp: ScopedPath, channel_in: IO[bytes]) -> RuntimeResult:
+    """Run a job that ends with main: in the worker process, watch stdin's hang-up meanwhile
+    (`_watch_hangup`); its result goes over the channel only."""
+    ended = threading.Event()
+    if _ENDS_ITSELF:
+        _watch_hangup(channel_in, ended)
+    try:
+        return _job(run, temp)
+    finally:
+        ended.set()
 
 
 def _cursor(run: TicketRun, channel_in: IO[bytes], channel_out: IO[bytes]) -> RuntimeResult:
@@ -522,11 +552,12 @@ def _next_request(channel_in: IO[bytes], runtime: str | None) -> BatchRequest | 
 
 
 def _watch_hangup(channel_in: IO[bytes], served: threading.Event) -> None:
-    """Watch, on a thread of its own, for the end of stdin while the cursor is served, without
-    reading it (the cursor reads its requests itself, between batches): once main's end is
-    closed (main closed it, or is gone, even killed without warning) and the cursor has not
-    been served `STDIN_GRACE_S` later (its source hangs), end this worker. POSIX only: a
-    pipe's hang-up is polled for; on Windows a cursor's job object ends it with main."""
+    """Watch, on a thread of its own, for the end of stdin while a cursor is served (or a job
+    that ends with main runs), without reading it (a cursor reads its requests itself,
+    between batches): once main's end is closed (main closed it, or is gone, even killed
+    without warning) and the call has not been `served` `STDIN_GRACE_S` later (its source
+    hangs), end this worker. POSIX only: a pipe's hang-up is polled for; on Windows their
+    job object ends them with main."""
     if os.name == "nt":
         return
     try:

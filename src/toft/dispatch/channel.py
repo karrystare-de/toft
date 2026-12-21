@@ -73,12 +73,15 @@ _CODES: dict[FrameKind, bytes] = {"ticket": b"T", "request": b"Q", "batch": b"B"
 _KINDS: dict[bytes, FrameKind] = {code: kind for kind, code in _CODES.items()}
 
 
-def worker_argv(python: str | os.PathLike[str] | None = None) -> list[str]:
+def worker_argv(
+    python: str | os.PathLike[str] | None = None, *, ends_with_main: bool = False
+) -> list[str]:
     """The command that starts a worker with a runtime's `python`; without one, what follows
     the interpreter (`storage.env_spawn` puts the runtime's own first). With TOFT_DEBUG=1 in
-    main it gets `--debug`: it starts with a clean set of variables, with no TOFT_* to read."""
-    debug = ["--debug"] if debugging() else []
-    return [*([] if python is None else [os.fspath(python)]), "-m", WORKER_MODULE, *debug]
+    main it gets `--debug`: it starts with a clean set of variables, with no TOFT_* to read.
+    `ends_with_main`: a one-shot call closes with main (`--ends-with-main`)."""
+    flags = [*(["--debug"] if debugging() else []), *(["--ends-with-main"] * ends_with_main)]
+    return [*([] if python is None else [os.fspath(python)]), "-m", WORKER_MODULE, *flags]
 
 
 def write_frame(stream: IO[bytes], kind: FrameKind, payload: bytes) -> None:

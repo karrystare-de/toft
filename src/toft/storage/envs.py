@@ -658,10 +658,10 @@ class EnvOps:
         variables, outside main's console group (`procs.start`): a Ctrl+C in main's
         terminal reaches main alone, which stops the worker through its channel, and
         `kill()` ends what it started too. A cursor's ends with main; one that `outlives_main`
-        (a job's) has its stderr appended to the temp scope's worker.log, and the report names
-        it for any process: `started` (its start time) and `job_object` (Windows: its job
-        object's name), and says whether it ends with main anyway (`ends_with_main`: main's
-        job object lets nothing break away)."""
+        (a job's) has its stderr appended to the temp scope's worker.log. The report names it
+        for any process: `started` (its start time) and `job_object` (Windows: its job
+        object's name), and says whether it ends with main (`ends_with_main`: it does not
+        outlive main, or main's job object let it not break away)."""
         rt = self.runtime(scope)
         py = self.python(rt)
         holder = self.tenant.temp_home or self.tenant  # where this session's temp scopes are
@@ -683,13 +683,12 @@ class EnvOps:
         except OSError as exc:
             raise _not_started(rt.name, row.name, folder, exc) from None
         report: dict[str, Any] = {"scope": rt.name, "temp": row.name, "pid": proc.pid}
-        if outlives_main:
-            identity = proc.identity()
-            report.update(
-                started=identity.started,
-                job_object=identity.job_object,
-                ends_with_main=proc.ends_with_main,
-            )
+        identity = proc.identity()
+        report.update(
+            started=identity.started,
+            job_object=identity.job_object,
+            ends_with_main=proc.ends_with_main,
+        )
         return report, proc
 
     def python(self, rt: ScopeFolder) -> Path:

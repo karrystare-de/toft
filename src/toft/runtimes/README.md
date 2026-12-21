@@ -187,6 +187,20 @@ nothing it would have written is applied. A run that is not a running job is
 The trade-off: a crash of main no longer stops its jobs. A job that runs away is stopped
 with `toft runs cancel`, not by closing the notebook.
 
+Two kinds of job end with their kernel, as a cursor does:
+
+- **A job whose deferred write holds a secret** (a secret field, or a value the call met as
+  one), the owner's call: toft keeps no secret for a later session. Its worker is tied to main
+  (Windows: a job object that kills on close; POSIX: it ends itself once stdin hangs up), its
+  grant record keeps none of its deferred writes, and it keeps no result file. If main dies,
+  the next session records the run `JOB_ENDED_WITH_MAIN`: run the call again.
+- **A job whose kernel runs in a Windows job object that lets nothing break away** (some
+  launchers and IDEs): the run warns `JOB_ENDS_WITH_MAIN` as it starts. Start Jupyter or
+  Python from a terminal for jobs that outlive it.
+
+A worker whose start time can't be read (access denied) is neither running nor gone to toft:
+its job is never collected or ended on a guess.
+
 ### Choosing a runtime
 
 A call that names no runtime gets the first that fits: one that is `ready`, not past its
@@ -298,6 +312,8 @@ with the range in the hint.
 | `WORKER_NOT_EXITED` | (warning) The worker did not exit within 30 s of its result: it was killed, and its result still counts. |
 | `JOB_CANCELLED` | The job was cancelled (`toft runs cancel`) while the call waited for it: nothing it would have written was applied. What it printed: `toft runs log RUN_ID`. |
 | `JOB_LOST` | A job whose session was gone ended without keeping a result (its worker crashed or was ended): nothing was applied. |
+| `JOB_ENDED_WITH_MAIN` | A job that ends with its kernel (a deferred write holds a secret, or nothing could break away) lost its main before its result was applied: nothing was applied. Run the call again; what it was given: `toft runs show RUN_ID`. |
+| `JOB_ENDS_WITH_MAIN` (warning) | The kernel runs in a Windows job object that lets nothing break away, so this job ends if the kernel does. Keep it running until the call ends, or start Jupyter or Python from a terminal. |
 | `CURSOR_NOT_FOUND` | A step on a cursor that is closed; one its idle watch closed says so. |
 | `CURSOR_IDLE_CLOSED` | (warning) The cursor's idle watch closed it; what it fetched until then is complete. |
 | `CURSOR_NOT_CLOSED` | The worker did not answer the idle close in time and was stopped: its effects were not applied. |

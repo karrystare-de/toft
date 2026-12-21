@@ -10,7 +10,7 @@ job's stored grant record, and applies its effects through the normal gates.
 **Blocked by:** 27 Selection, auto install, expiry, locks and the runtime executor, 29 Session
 resume and expiry
 
-**Status:** done
+**Status:** claimed
 
 **Design:** "Sessions" (Jobs outlive the kernel that started them), "Runs (module `runs`)",
 "Temp scopes", "Single use, spelled out", "Settled when it was built (Task 15b)"
@@ -28,14 +28,14 @@ pipe.
   ever holds the ticket.
 - [x] Restarting the kernel, or killing main mid-job, leaves the job running to its end; a test
   kills main mid-job on Linux and on Windows.
-- [x] A job's stdout and stderr go to its run log (`toft runs log RUN_ID`), redacted and capped
+- [ ] A job's stdout and stderr go to its run log (`toft runs log RUN_ID`), redacted and capped
   like any run log, and a live call shows them by following the log.
 - [x] The worker writes its result into the job's temp scope as well as to its channel. The
   session that finishes the old one reads it once by ticket id and holds it against the grant
   record (`TICKET_MISMATCH` for another ticket; an effect without a free grant is never
   applied), then applies its effects through the normal gates. Two sessions finishing the same
   one apply the effects once.
-- [x] A finishing session hands its running jobs to the session that resumes it, and its temp
+- [ ] A finishing session hands its running jobs to the session that resumes it, and its temp
   scopes stay until those jobs end; every sweep skips the temp scope of a job the `sessions`
   catalog lists as running.
 - [x] A running job keeps its session from expiring, and `toft sessions list` shows each
@@ -45,8 +45,13 @@ pipe.
   job is refused with a hint.
 - [x] A cursor is not a job: it closes with its kernel, and its worker exits when its stdin
   ends.
-- [x] No secret appears in the grant record, the run log, the result file or run history.
-- [x] The README and help text describe jobs that outlive their kernel, cancelling them, and
+- [x] A job a deferred write of which holds a secret closes with its kernel, as a cursor does
+  (the owner's call, 2026-12-21): its grant record keeps no deferred write, its worker keeps no
+  result file, and once main is gone its run is recorded `JOB_ENDED_WITH_MAIN`, with a hint to
+  run it again. A test kills main mid-job; another shows a job without one still outlives
+  main.
+- [ ] No secret appears in the grant record, the run log, the result file or run history.
+- [ ] The README and help text describe jobs that outlive their kernel, cancelling them, and
   the trade-off (a crash of main no longer stops its jobs), and the plan's ticket status is
   updated.
 

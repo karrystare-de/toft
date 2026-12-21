@@ -339,15 +339,14 @@ def executor_storage(state: FakeStorage, spawns: Spawns):
             folder = acme().temp / SCOPES / p.temp
             proc = spawns.start(list(p.argv), folder, outlives_main=p.outlives_main)
             report = {"scope": p.scope, "temp": p.temp, "pid": proc.pid}
-            if p.outlives_main:
-                started = processes.start_or_empty(proc.pid)
-                ends = spawns.ends_with_main
-                report.update(started=started, job_object=None, ends_with_main=ends)
-                if isinstance(proc, procs.RuntimeProcess):
-                    report.update(
-                        job_object=proc.identity().job_object,
-                        ends_with_main=ends or proc.ends_with_main,
-                    )
+            ends = spawns.ends_with_main or not p.outlives_main
+            started = processes.start_or_empty(proc.pid)
+            report.update(started=started, job_object=None, ends_with_main=ends)
+            if isinstance(proc, procs.RuntimeProcess):
+                report.update(
+                    job_object=proc.identity().job_object,
+                    ends_with_main=ends or proc.ends_with_main,
+                )
             return Outcome(report=report, value=proc)
 
     spec = fake_storage(state)

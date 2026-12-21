@@ -3,9 +3,11 @@ gone, or can't be told (unknown is never gone), and ending it with what it start
 
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess
 import sys
+from collections.abc import Iterator
 
 import pytest
 
@@ -70,11 +72,45 @@ def test_a_process_this_one_may_not_open_is_unknown_never_gone(sleeper):
     proc, _ = sleeper
     identity = named(proc.pid)
     _deny_everyone(proc.pid)
-    with pytest.raises(processes.StartUnknown):
-        processes.started_at(proc.pid)
-    assert processes.liveness(identity) is Liveness.UNKNOWN
-    assert processes.start_or_empty(proc.pid) == ""
-    assert not processes.end(identity) and proc.poll() is None
+    with _without_debug_privilege():
+        with pytest.raises(processes.StartUnknown):
+            processes.started_at(proc.pid)
+        assert processes.liveness(identity) is Liveness.UNKNOWN
+        assert processes.start_or_empty(proc.pid) == ""
+        assert not processes.end(identity) and proc.poll() is None
+
+
+@contextlib.contextmanager
+def _without_debug_privilege() -> Iterator[None]:
+    """This thread, without the debug privilege an elevated admin (a CI runner) may hold
+    enabled, which opens a process whatever its access list says: it impersonates a copy of
+    this process's token with the privilege disabled, until the block ends."""
+    import ctypes
+    from ctypes import wintypes
+
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.GetCurrentThread.restype = wintypes.HANDLE
+
+    class Privilege(ctypes.Structure):  # TOKEN_PRIVILEGES with one LUID_AND_ATTRIBUTES
+        _fields_ = (("count", wintypes.DWORD), ("luid", ctypes.c_int64), ("attrs", wintypes.DWORD))
+
+    assert advapi.ImpersonateSelf(2), ctypes.get_last_error()  # SecurityImpersonation
+    try:
+        token = wintypes.HANDLE()
+        adjust_and_query = 0x0020 | 0x0008  # TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY
+        thread = wintypes.HANDLE(k32.GetCurrentThread())
+        assert advapi.OpenThreadToken(thread, adjust_and_query, True, ctypes.byref(token))
+        try:
+            luid = ctypes.c_int64()
+            assert advapi.LookupPrivilegeValueW(None, "SeDebugPrivilege", ctypes.byref(luid))
+            off = Privilege(1, luid.value, 0)  # attributes 0: disabled
+            assert advapi.AdjustTokenPrivileges(token, False, ctypes.byref(off), 0, None, None)
+            yield
+        finally:
+            k32.CloseHandle(token)
+    finally:
+        assert advapi.RevertToSelf()
 
 
 def _deny_everyone(pid: int) -> None:
