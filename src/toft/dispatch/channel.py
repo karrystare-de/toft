@@ -372,8 +372,8 @@ def runtime_name(runtime: str | None) -> str:
 def doctor_hint(runtime: str | None) -> str:
     """The fix for a runtime that may be broken, for every hint that names one: test it in
     place, then rebuild it (`toft runtimes doctor NAME, then toft runtimes reset NAME`).
-    Where main does not know the runtime, the commands name none: the doctor then checks
-    every runtime, and the reset asks for the name."""
+    Where main does not know the runtime, the commands name none: the doctor then looks
+    over every runtime, and the reset asks for the name."""
     if runtime is None:
         return (
             "toft runtimes doctor, then toft runtimes reset, naming the runtime the call ran "

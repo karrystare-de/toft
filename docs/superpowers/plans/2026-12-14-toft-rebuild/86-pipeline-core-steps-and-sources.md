@@ -57,3 +57,9 @@ Pipelines screen
       step still runs in main.
 - [ ] The plugin's README lists the steps with an example each, and this ticket's status in
       the plan is updated.
+
+## Comments
+
+- 2026-12-22, from ticket 28's review: `CHECK_FAILED` is this ticket's alone, for a data
+  check. The runtimes doctor used the same code for a runtime whose doctor run did not pass;
+  it is now `RUNTIME_DOCTOR_FAILED`, so this ticket can take `CHECK_FAILED` as written.
