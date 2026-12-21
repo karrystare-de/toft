@@ -104,11 +104,11 @@ def wait_for[T](
     `waiting` is called once, when the first try fails, to say what it waits for."""
     deadline = time.monotonic() + wait_s
     while (got := take()) is None:
-        if time.monotonic() >= deadline:
-            return None
-        if waiting is not None:
+        if waiting is not None:  # before the deadline: a slow first try may use the wait up
             waiting()
             waiting = None
+        if time.monotonic() >= deadline:
+            return None
         time.sleep(every_s)
     return got
 
