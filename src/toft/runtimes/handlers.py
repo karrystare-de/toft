@@ -30,6 +30,7 @@ from toft.runtimes.catalog import MadeBy, RuntimeCatalog, RuntimeRow
 from toft.runtimes.common import (
     DRY_RUN_HELP,
     FEATURES_HELP,
+    REMOVING,
     RUNTIME_ARG,
     NameParams,
     checkout_processors,
@@ -209,15 +210,19 @@ def runtime_row(cat: RuntimeCatalog, name: str) -> RuntimeRow:
     return row
 
 
-class RuntimeChanges:
-    """The one place a runtime changes (`change`) and is made (`make`). It needs only
-    `context`: a handler's, or the executor's (`toft.runtimes.ensure`)."""
+class Configured:
+    """The module's config, for whatever has its `context`: a handler, or the executor."""
 
     context: HandlerContext
 
     @property
     def config(self) -> RuntimesConfig:
         return cast(RuntimesConfig, self.context.config)  # the Dispatcher checked its class
+
+
+class RuntimeChanges(Configured):
+    """The one place a runtime changes (`change`) and is made (`make`). It needs only
+    `context`: a handler's, or the executor's (`toft.runtimes.ensure`)."""
 
     def change_lock(self, name: str) -> locks.ChangeLock:
         """Runtime `name`'s change lock: no other change and no new call until it is
@@ -489,7 +494,7 @@ def _dry_run(row: RuntimeRow, **report: Any) -> dict[str, Any]:
 # -- handlers ---------------------------------------------------------------------------------
 
 
-class CatalogHandler(Handler):
+class CatalogHandler(Configured, Handler):
     """An operation on the tenant's runtimes catalog: `run(cat, params)`."""
 
     module = MODULE_NAME
@@ -684,11 +689,14 @@ class Download(RuntimeChange):
             "storage.env_download", store=STORE, features=feats, packages=list(p.package)
         )
         report = dict(said.report)
-        report["note"] = (
-            "no runtime uses these wheels yet, so `toft runtimes gc` deletes them "
-            f"keep_unused_days ({self.config.keep_unused_days}) after this download, unless "
-            "a runtime installs them first: toft runtimes install NAME --package SPEC"
-        )
+        if unused := report.get("unused"):
+            install = install_command("NAME", feats)
+            install += "".join(f" --package {word(spec)}" for spec in p.package)
+            report["note"] = (
+                f"no runtime uses {len(unused)} of these wheels yet, so `toft runtimes gc` "
+                f"deletes them keep_unused_days ({self.config.keep_unused_days}) after this "
+                f"download, unless a runtime installs them first: {install}"
+            )
         return Outcome(report=report, warnings=found.warnings() + said.warnings)
 
 
@@ -729,16 +737,27 @@ class ListRuntimes(CatalogHandler):
 
     def size(self, row: RuntimeRow) -> tuple[int | None, Issue | None]:
         """The runtime's bytes on disk, as storage measures its scope (one walk of the
-        folder per runtime, its venv included); None, with why, when storage can't say."""
+        folder per runtime, its venv included); None, with why, when storage can't say. A
+        runtime whose remove stopped is not measured: its folder may be in the trash."""
+        name = row.name
+        if row.last_error_code == REMOVING:
+            why = f"runtime {name}'s size is unknown: a remove of it stopped part-way"
+            return None, Issue(
+                "SIZE_UNKNOWN", why, f"Finish the remove: toft runtimes remove {name}"
+            )
         seen = self.context.dispatch("storage.show", check=False, scope=row.scope, size=True)
         if seen.ok:
             return int(seen.report["bytes"]), None
-        why = seen.errors[0]
-        return None, Issue(
-            "SIZE_UNKNOWN",
-            f"runtime {row.name}'s size is unknown: {why.code}: {why.message}",
-            why.hint or f"See what is wrong: toft runtimes doctor {row.name}",
-        )
+        error = seen.errors[0]
+        if error.code == "SCOPE_NOT_FOUND":  # storage's close name would be its own name
+            hint = (
+                f"Its folder is gone: remove the runtime (toft runtimes remove {name}), then "
+                "make it again if you need it"
+            )
+        else:
+            hint = error.hint or f"See what is wrong: toft runtimes doctor {name}"
+        why = f"runtime {name}'s size is unknown: {error.code}: {error.message}"
+        return None, Issue("SIZE_UNKNOWN", why, hint)
 
 
 RECENT_RUNS = 10  # the runs `runtimes show` lists

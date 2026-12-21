@@ -351,7 +351,7 @@ def _not_exited(ticket_id: str | None, runtime: str | None, wait_s: float) -> Is
         f"the worker for ticket {ticket_id} sent its result but did not exit within "
         f"{wait_s:g} s, so main stopped it",
         "Its result was applied: do not run the call again for this. If it repeats, "
-        "something the call starts keeps running after it; rebuild the runtime: "
+        "something the call starts keeps running after it; fix the runtime: "
         + doctor_hint(runtime),
         ErrorCategory.EXTERNAL,
     )
@@ -426,7 +426,7 @@ def _too_large(size: int, what: str, hint: str) -> HandlerError:
 
 def _read_hint(runtime: str | None) -> str:
     return (
-        f"Something wrote into the channel. Rebuild the runtime: {doctor_hint(runtime)}; if "
+        f"Something wrote into the channel. Fix the runtime: {doctor_hint(runtime)}; if "
         "it repeats, report it as a toft bug."
     )
 
@@ -457,7 +457,7 @@ def _mismatch(message: str, runtime: str | None) -> HandlerError:
         "TICKET_MISMATCH",
         message,
         "Main accepts one result per ticket, from the worker it started for it. Run the call "
-        f"again; if it repeats, rebuild the runtime: {doctor_hint(runtime)}.",
+        f"again; if it repeats, fix the runtime: {doctor_hint(runtime)}.",
     )
 
 

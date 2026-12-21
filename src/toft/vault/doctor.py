@@ -138,7 +138,7 @@ class Doctor(ProfileHandler):
         fix = (
             "See what the artifacts catalog says: toft artifacts doctor; to register it "
             f"again, archive the profile and add it anew (toft vault archive {row.name}, "
-            f"then toft vault add {row.name} ...)."
+            f"then toft vault add {row.name} --platform {row.platform})."
         )
         return [Finding(row.name, "PROFILE_ARTIFACT_MISSING", why, fix)]
 

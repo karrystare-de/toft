@@ -666,6 +666,6 @@ def test_every_hint_that_fixes_a_runtime_names_it_the_same_way(monkeypatch):
     with pytest.raises(HandlerError) as e:
         read_frame(corrupt, runtime="default")
     assert (
-        "Rebuild the runtime: toft runtimes doctor default, then toft runtimes reset default;"
+        "Fix the runtime: toft runtimes doctor default, then toft runtimes reset default;"
         in e.value.hint
     )

@@ -84,15 +84,17 @@ class _Formatter(argparse.HelpFormatter):
 
 class Parser(argparse.ArgumentParser):
     """argparse's parser, which never takes an abbreviated flag (`--colo` is no `--color`:
-    a typo must not run a command) and says how to fix an error instead of printing usage."""
+    a typo must not run a command) and says how to fix an error instead of printing usage.
+    `own` is the command whose help the hint names (default: this parser's own)."""
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, own: str | None = None, **kwargs: Any) -> None:
         kwargs.setdefault("allow_abbrev", False)
         kwargs.setdefault("formatter_class", _Formatter)
         super().__init__(*args, **kwargs)
+        self.own = own
 
     def error(self, message: str) -> NoReturn:
-        hint = f"Run: {self.prog} --help"
+        hint = f"Run: {self.own or self.prog} --help"
         m = re.search(r"invalid choice: '([^']*)' \(choose from (.*)\)", message)
         if m and not message.startswith("argument -"):  # a sub-command: its name is no value
             near = difflib.get_close_matches(m[1], re.findall(r"[\w.-]+", m[2]), n=1)
@@ -220,9 +222,9 @@ def _field_help(f: FieldInfo) -> str:
 
 
 def _takes_pairs(f: FieldInfo) -> bool:
-    """A mapping field that takes KEY=VALUE flags (not explain's `params`: its operation's
-    own flags follow it, or one JSON value)."""
-    return pairs_type(f.type) is not None and not f.positional and not f.params_of
+    """A mapping field that takes KEY=VALUE flags, explain's `params` too (the fallback for
+    its operation's own flags)."""
+    return pairs_type(f.type) is not None and not f.positional
 
 
 def _add_field(p: argparse.ArgumentParser, f: FieldInfo, *, nested: bool = True) -> None:
@@ -231,8 +233,8 @@ def _add_field(p: argparse.ArgumentParser, f: FieldInfo, *, nested: bool = True)
     list included. A mapping field is a repeated flag too: one KEY=VALUE each, or one JSON
     object. A `rest` field takes the plain words after the positionals before it; `main`
     adds every word after `--` (`split_passed`). A `params_of` field (explain's `params`) is
-    a flag that takes JSON, and the words after its operation are kept for that operation's
-    own parser (`_nested`)."""
+    such a mapping, and the words after its operation are kept for that operation's own
+    parser (`_nested`)."""
     dest, help_ = PREFIX + f.name, _field_help(f)
     many = list_type(f.type) is not None or _takes_pairs(f)
     if f.positional:
@@ -436,7 +438,8 @@ def _nested(
     --environment) are this command's. None without such a field, for an unknown operation
     (the call reports it, with a close name) or when the params come as JSON (`--params`,
     the fallback, before or after the operation). What its own command refuses is refused
-    with the same message and hint, as its own INVALID_PARAMS."""
+    with the same message and hint, as its own INVALID_PARAMS: the hint names the help of
+    its own command, which lists the same flags."""
     f = next((g for g in fields if g.params_of), None)
     target = None if f is None else _operation(ops, raw.get(f.params_of or ""))
     if f is None or target is None:
@@ -446,13 +449,14 @@ def _nested(
     if not any(t.name == f.name for t in own):  # else the flag is the operation's own
         rest = _take_flag(rest, flag(f), raw, f.name)
     prog = f"toft {args.command} {args.op} {target.name}"
-    parser = Parser(prog=prog, description=target.help)
+    command = f"toft {target.name.replace('.', ' ', 1)}"  # the operation's own command
+    parser = Parser(prog=prog, description=target.help, own=command)
     _fill(parser, target, nested=False)
     try:
         ns, extra = parser.parse_known_args(rest)
     except ArgError as exc:  # what its own command says for the same words, as its error
         args.json = args.json or JSON.spelled in rest
-        raise _refused(target, exc.message, exc.hint) from None
+        raise _refused(exc.message, exc.hint) from None
     for g in GLOBALS:
         if g.name in vars(ns):
             setattr(args, g.name, getattr(ns, g.name))
@@ -467,14 +471,14 @@ def _nested(
         return None
     if extra:  # refused as its own command refuses them: the flag named, never a value
         valid = operation_flags(target, own)
-        raise _refused(target, *_unrecognized(extra, target, prog, valid))
+        raise _refused(*_unrecognized(extra, target, command, valid))
     return _Nested(f, target, given)
 
 
-def _refused(target: OperationInfo, message: str, hint: str) -> HandlerError:
-    """What the operation's own command says of its words, as its own INVALID_PARAMS."""
-    cls = target.params_cls.__name__
-    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", f"{cls}: {message}", hint)
+def _refused(message: str, hint: str) -> HandlerError:
+    """What the operation's own command says of its words, as INVALID_PARAMS: the words are
+    the operation's params."""
+    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", message, hint)
 
 
 def _operation(ops: list[OperationInfo], name: object) -> OperationInfo | None:
@@ -482,14 +486,15 @@ def _operation(ops: list[OperationInfo], name: object) -> OperationInfo | None:
 
 
 def _take_flag(words: list[str], name: str, raw: dict[str, Any], key: str) -> list[str]:
-    """`words` without flag `name` (and its value), which goes into `raw[key]`."""
+    """`words` without flag `name` (and its value), a repeated one: each value is added to
+    the list `raw[key]` holds, which the flags before the operation began."""
     out: list[str] = []
     it = iter(words)
     for w in it:
         if w == name:
-            raw[key] = next(it, "")
+            raw.setdefault(key, []).append(next(it, ""))
         elif w.startswith(name + "="):
-            raw[key] = w.split("=", 1)[1]
+            raw.setdefault(key, []).append(w.split("=", 1)[1])
         else:
             out.append(w)
     return out

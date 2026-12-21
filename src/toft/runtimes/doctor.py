@@ -1,4 +1,4 @@
-"""`runtimes doctor`: with a name, the worker's doctor in that runtime (`Maintenance.check`,
+"""`runtimes doctor`: with a name, the worker's doctor in that runtime (`RuntimeUse.doctor_in`,
 under a use lock); without, what is wrong with the tenant's runtimes, each with the command
 that fixes it, for `toft doctor` (the design, "Settled when it was built (Task 16b)"). The
 overview changes nothing: it reads the runtimes catalog, each ready runtime's
@@ -26,7 +26,7 @@ from toft.dispatch import Outcome
 from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
 from toft.runtimes.common import REMOVING
 from toft.runtimes.ensure import behind
-from toft.runtimes.maintenance import GcRules, Maintenance
+from toft.runtimes.maintenance import GcRules, RuntimeUse
 from toft.runtimes.names import ARTIFACT_TYPE, STORE
 from toft.runtimes.select import expired
 
@@ -41,7 +41,7 @@ class DoctorParams(Params):
         default=None,
         metadata={
             "help": "A runtime to run the worker's doctor in (its imports and versions, under "
-            "a use lock). Default: check every runtime and the package store.",
+            "a use lock). Default: look over every runtime and the package store.",
             "positional": True,
             "complete": ARTIFACT_TYPE,
         },
@@ -64,8 +64,8 @@ class Finding:
         return Issue(self.code, f"runtime {self.runtime}: {self.why}", self.fix)
 
 
-class Doctor(GcRules, Maintenance):
-    """Check the runtimes and the package store, each finding with the command that fixes it.
+class Doctor(GcRules, RuntimeUse):
+    """Look over the runtimes and the package store, each problem with the command that fixes it.
 
     Half-removed, expired, unused, broken or stale runtimes, packages no lock pins, and the
     store's size; it changes nothing. With NAME, run the worker's doctor in that runtime."""
@@ -78,7 +78,7 @@ class Doctor(GcRules, Maintenance):
 
     def run(self, cat: RuntimeCatalog, p: DoctorParams) -> Outcome:
         if p.name is not None:
-            return self.check(cat, p.name)
+            return self.doctor_in(cat, p.name)
         now = datetime.now(UTC)
         found: list[Finding] = []
         every = cat.all()
@@ -86,7 +86,7 @@ class Doctor(GcRules, Maintenance):
             try:
                 found += self.findings(row, now)
             except HandlerError as exc:  # storage or artifacts could not say: kept, unjudged
-                why = f"could not be checked: {exc.message}"
+                why = f"could not be looked at: {exc.message}"
                 found.append(Finding(row.name, exc.code, why, exc.hint or ""))
         size, store = self.store()
         found += store
@@ -128,9 +128,9 @@ class Doctor(GcRules, Maintenance):
             return [Finding(name, "RUNTIME_BROKEN", why, fix)]
         if row.status != "ready":  # building: a change runs, or a call finishes it
             return []
-        return self.checked(row)
+        return self.ready_findings(row)
 
-    def checked(self, row: RuntimeRow) -> list[Finding]:
+    def ready_findings(self, row: RuntimeRow) -> list[Finding]:
         """A ready runtime, against its files: what storage could not read, stale, or
         packages no lock pins."""
         name = row.name

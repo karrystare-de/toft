@@ -431,7 +431,7 @@ def test_explain_in_the_cli_refuses_a_bad_flag_as_the_operation_would(cli):
     )
     (e,) = json.loads(out)["errors"]
     assert code != 0 and e["code"] == "INVALID_PARAMS"
-    assert e["message"] == "LoadParams: unknown flag `--limt` (and 1 word not shown)"
+    assert e["message"] == "unknown flag `--limt` (and 1 word not shown)"  # as its command says
     assert "Did you mean `--limit`?" in e["hint"]
     # two misspelled flags in a row: the first is named; the second may be its value, so not
     code, out, _ = cli("runtimes", "explain", "fakeload.load", "--tabels", "--limt", "--json")
@@ -465,11 +465,12 @@ def test_explain_in_the_cli_parses_the_words_as_the_operations_own_command(cli, 
     code, out, err = cli("runtimes", "explain", *words, "--json")
     (e,) = json.loads(out)["errors"]
     assert (code, e["code"]) == (2, "INVALID_PARAMS"), err
-    cls = {"runtimes.install": "InstallParams", "runtimes.remove": "RemoveParams"}[words[0]]
-    assert e["message"] == f"{cls}: {own['message']}" and "unknown flag `" in e["message"]
+    # the same message and hint: its own command's help lists the same flags
+    assert (e["message"], e["hint"]) == (own["message"], own["hint"])
+    assert "unknown flag `" in e["message"]
     if near is not None:
-        assert f"Did you mean `{near}`?" in e["hint"] and f"Did you mean `{near}`?" in own["hint"]
-    assert f"Run: toft runtimes explain {words[0]} --help" in e["hint"]
+        assert f"Did you mean `{near}`?" in e["hint"]
+    assert f"Run: toft {group} {op} --help" in e["hint"]
 
 
 def test_last_in_the_operations_params_names_what_it_would_in_its_own_call(cli):
@@ -541,11 +542,10 @@ def test_explain_in_the_cli_never_echoes_a_value_after_an_equals_sign(cli, words
 )
 def test_explain_in_the_cli_reports_what_the_operations_parser_refuses(cli, words, says):
     # the operation's own parser refused them: a rendered error, never a traceback
-    help_ = f"Run: toft runtimes explain {words[0]} --help"
+    help_ = f"Run: toft {words[0].replace('.', ' ')} --help"  # its own command's help
     code, out, err = cli("runtimes", "explain", *words, "--json")
     (e,) = json.loads(out)["errors"]
     assert (code, e["code"]) == (2, "INVALID_PARAMS") and says in e["message"], err
-    assert e["message"].split(": ")[0] in ("LoadParams", "InstallParams", "RemoveParams")
     assert help_ in e["hint"]
     code, out, err = cli("runtimes", "explain", *words)
     assert (code, out) == (2, "") and "INVALID_PARAMS" in err and says in err

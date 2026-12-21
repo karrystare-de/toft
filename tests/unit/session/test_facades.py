@@ -9,6 +9,7 @@ import sqlite3
 from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -58,7 +59,27 @@ class Recent(Handler):
         return Outcome(report={"name": f"newest-of-{self.context.tenant.name}"})
 
 
-PICKS = ModuleSpec("picks", ModuleConfig, (Pick, Recent))
+@dataclass(frozen=True, kw_only=True)
+class NestParams(Params):
+    operation: str = field(metadata={"help": "An operation.", "complete": "operation"})
+    params: dict[str, Any] = field(
+        default_factory=dict, metadata={"help": "Its params.", "params_of": "operation"}
+    )
+
+
+class Nest(Handler):
+    """Report another operation's params as the session gave them (as explain takes them)."""
+
+    name = "picks.nest"
+    module = "picks"
+    params_cls = NestParams
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report={"params": dict(request.params.params)})
+
+
+PICKS = ModuleSpec("picks", ModuleConfig, (Pick, Recent, Nest))
 
 
 @pytest.fixture
@@ -173,6 +194,25 @@ def test_at_last_is_resolved_through_the_hook_at_the_calls_own_level(home, picks
         assert s.personal.picks.pick(table="@last").table == "newest-of-personal"
     assert asked == ["table", "table"]
     assert s.dispatch("picks.pick", table="@last-run").errors[0].code == "NOT_AVAILABLE"
+
+
+def test_at_last_in_another_operations_params_resolves_as_in_that_operations_call(
+    home, picks, monkeypatch
+):
+    """A `params_of` field holds the params of the operation another field names: `@last`
+    in them is resolved with that operation's fields (`resolve_shortcuts(ops=)`)."""
+    filled(monkeypatch, last=Shortcut({"table"}, lambda dispatch, complete: "orders"))
+    s = toft.init()
+    params = {"table": "@last", "note": "@last"}  # note completes nothing: plain text
+    got = s.dispatch("picks.nest", operation="picks.pick", params=params)
+    assert got.report["params"] == {"table": "orders", "note": "@last"}
+    assert params == {"table": "@last", "note": "@last"}  # the caller's dict is left as it is
+    # an operation the session does not know: its params stay, for the call to refuse
+    got = s.dispatch("picks.nest", operation="picks.nope", params={"table": "@last"})
+    assert got.report["params"] == {"table": "@last"}
+    # a word nothing fills for that operation's field is refused as in its own call
+    error = s.dispatch("picks.nest", operation="picks.pick", params={"table": "@last-run"})
+    assert error.errors[0].code == "NOT_AVAILABLE"
 
 
 def test_at_last_in_a_field_whose_type_it_does_not_name_is_not_available(home, picks, monkeypatch):

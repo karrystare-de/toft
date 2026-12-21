@@ -79,6 +79,8 @@ class FakeStorage:
     # the store's wheels for env_gc_store: wheel -> (bytes, the runtimes using it, how many
     # days ago a fetch last needed it)
     wheels: dict[str, tuple[int, tuple[str, ...], int]] = field(default_factory=dict)
+    # env_download's `unused`: the wheels it needed that no runtime uses
+    unused: list[str] = field(default_factory=lambda: ["fake.whl"])
 
     def ops(self) -> list[str]:
         return [op for op, _, _ in self.calls]
@@ -273,7 +275,8 @@ def fake_storage(state: FakeStorage) -> ModuleSpec:
             if state.scopes.get(p.store) != "store":
                 raise no_scope(p.store)
             got = [*p.features, *p.packages]
-            return {"store": p.store, "features": list(p.features), "fetched": len(got)}
+            report = {"store": p.store, "features": list(p.features), "fetched": len(got)}
+            return {**report, "unused": list(state.unused)}
 
     class EnvDoctor(_Fake):
         name = "storage.env_doctor"

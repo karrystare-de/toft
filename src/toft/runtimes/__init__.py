@@ -11,13 +11,20 @@ from toft.runtimes.executor import RuntimeExecutor
 from toft.runtimes.names import ARTIFACT_TYPE, MODULE_NAME
 
 # runtime names come from the artifacts (a runtime is an artifact of type `runtime`), so a Tab
-# press never walks the runtimes' folders; features and kits from the checkout's catalog
+# press never walks the runtimes' folders; features, plugins and kits from the checkout's
+# catalog (a plugin's tests can run in a runtime that installed an internal one)
 NAMES = {
     "runtime": NameSource(
         "artifacts.find", key="artifacts", params={"type": ARTIFACT_TYPE, "limit": 10_000}
     ),
     "feature": NameSource(
         "runtimes.plugins", key="features", field="feature", params={"kind": "plugin"}
+    ),
+    "plugin": NameSource(
+        "runtimes.plugins",
+        key="features",
+        field="name",
+        params={"kind": "plugin", "internal": True},
     ),
     "kit": NameSource("runtimes.plugins", key="features", field="name", params={"kind": "kit"}),
 }

@@ -40,9 +40,9 @@ class ExplainParams(Params):
     params: dict[str, Any] = field(
         default_factory=dict,
         metadata={
-            "help": "Its params as one JSON value, the fallback for OPERATION's own flags after "
-            "it (in Python: a dict). Explain checks them as the call would; it never shows "
-            "them.",
+            "help": "Its params, the fallback for OPERATION's own flags after it: KEY=VALUE "
+            "(repeat the flag) or one JSON object (in Python: a dict). Explain parses them as "
+            "the call would; it never shows them.",
             "secret": True,
             "params_of": OPERATION,  # the CLI: OPERATION's own flags follow it
         },

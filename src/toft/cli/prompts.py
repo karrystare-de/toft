@@ -106,7 +106,7 @@ def read_secrets(raw: dict[str, Any], fields: list[FieldInfo]) -> dict[str, Any]
     """`--password -`: type the secret hidden (a terminal) or read one line from stdin."""
     used = False
     for f in fields:
-        if not (f.secret and raw.get(f.name) == "-"):
+        if not (f.secret and raw.get(f.name) in ("-", ["-"])):  # a repeated flag's list too
             continue
         if is_terminal(sys.stdin):  # a pipe gives one line: only a terminal is asked twice
             raw[f.name] = _confirmed(f, lambda f=f: getpass.getpass(f"{f.name}: "))

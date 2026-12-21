@@ -771,6 +771,7 @@ def test_env_download_resolves_against_the_lock_with_hashes(d, uv, store_root):
     assert got["pins"] == ["pyarrow==26.0.1"]
     assert got["build_wheels"] == sorted([EDITABLES, HATCHLING])  # the build backend's too
     assert got["fetched"] == 3 and got["present"] == 0
+    assert got["unused"] == []  # dev uses every one of them
     data = tomllib.loads((store_root / "store.toml").read_text(encoding="utf-8"))
     pyarrow = data["wheels"][PYARROW]
     assert pyarrow["sha256"] == digest("pyarrow", "26.0.1") and pyarrow["users"] == [DEV]
@@ -779,7 +780,8 @@ def test_env_download_resolves_against_the_lock_with_hashes(d, uv, store_root):
 
 def test_env_download_downloads_only_what_the_store_lacks(d, uv, store_root):
     make_envs(d)
-    ok(rt(d, "env_download", store=STORE, features=["echo"]))
+    got = ok(rt(d, "env_download", store=STORE, features=["echo"]))
+    assert len(got["unused"]) == 3 and PYARROW in got["unused"]  # no runtime uses them yet
     first = (store_root / "wheels" / PYARROW).stat().st_mtime_ns
     asked: list[str] = []
     uv.hooks["pip download"] = lambda c: asked.append(Path(c.opt("-r")).read_text("utf-8"))

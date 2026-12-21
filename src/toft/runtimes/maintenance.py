@@ -19,14 +19,13 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, cast
+from typing import Any
 
 from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.shell import quoted, word
 from toft.core.sizes import human_size
-from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext, Outcome
 from toft.runtimes import locks
 from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
@@ -35,20 +34,26 @@ from toft.runtimes.common import (
     RUNTIME_ARG,
     NameParams,
     aware,
+    checkout_processors,
     not_being_removed,
     not_found,
     progress,
 )
 from toft.runtimes.configs import RuntimesConfig
-from toft.runtimes.handlers import RuntimeChange, runtime_row
+from toft.runtimes.handlers import CatalogHandler, RuntimeChange, runtime_row
 from toft.runtimes.names import ARTIFACT_TYPE, MODULE_NAME
+from toft.runtimes.processors import known_plugin
 from toft.runtimes.select import AUTO, expired
 
 log = logging.getLogger(__name__)
 
 Keep = Callable[[RuntimeRow], bool]  # a runtime that must stay, seen under its change lock
 
-GC_NOTE = "free the disk with toft storage gc, which empties the tenant's trash"
+# a plain `toft storage gc` empties only what went to the trash trash_days (7) ago or more
+GC_NOTE = (
+    "free the disk now with toft storage gc --older-than 0s, which empties the tenant's "
+    "whole trash (without --older-than it empties only what went there 7 days ago or more)"
+)
 
 
 # -- params -----------------------------------------------------------------------------------
@@ -61,6 +66,7 @@ class PluginTestParams(Params):
         metadata={
             "help": "The plugin whose tests run, e.g. echo (one the runtime has).",
             "positional": True,
+            "complete": "plugin",
         }
     )
 
@@ -82,12 +88,9 @@ class GcParams(Params):
 # -- handlers ---------------------------------------------------------------------------------
 
 
-class Maintenance(RuntimeChange):
-    """What the maintenance operations share: a runtime held for use, as a call holds it."""
-
-    @property
-    def tenant_context(self) -> TenantContext:
-        return cast(TenantContext, self.context.tenant)
+class RuntimeUse(CatalogHandler):
+    """What `doctor NAME` and `test` share: a runtime held for use, as a call holds it. They
+    never change one, so they have none of `RuntimeChanges`' machinery."""
 
     @contextmanager
     def held(self, cat: RuntimeCatalog, name: str) -> Iterator[RuntimeRow]:
@@ -96,7 +99,7 @@ class Maintenance(RuntimeChange):
         (RUNTIME_BUSY). One removed before the lock was taken is RUNTIME_NOT_FOUND, and the
         lock folder the lock made again goes; one being removed is RUNTIME_BEING_REMOVED."""
         not_being_removed(runtime_row(cat, name))  # before the lock: a typo makes no folder
-        where = locks.folder(self.tenant_context, name)
+        where = locks.folder(self.tenant, name)
         use = locks.for_use(
             where, wait_s=self.config.busy_wait_s, say=lambda what: progress(name, what)
         )
@@ -108,10 +111,10 @@ class Maintenance(RuntimeChange):
         locks.remove(where)  # its lock released first: remove takes the change lock
         raise not_found(cat, name)
 
-    def check(self, cat: RuntimeCatalog, name: str) -> Outcome:
+    def doctor_in(self, cat: RuntimeCatalog, name: str) -> Outcome:
         """`runtimes doctor NAME`: the worker's doctor in runtime `name` (storage's
         `env_doctor`), under a use lock. One that does not pass is PARTIAL, with storage's
-        warnings, or CHECK_FAILED when storage gave none."""
+        warnings, or RUNTIME_DOCTOR_FAILED when storage gave none."""
         with self.held(cat, name) as row:
             got = self.context.dispatch("storage.env_doctor", scope=row.scope)
         report = {"name": row.name, **{k: v for k, v in got.report.items() if k != "scope"}}
@@ -121,7 +124,7 @@ class Maintenance(RuntimeChange):
         if not warnings:  # storage says what failed when it can tell
             warnings = (
                 Issue(
-                    "CHECK_FAILED",
+                    "RUNTIME_DOCTOR_FAILED",
                     f"runtime {row.name}'s doctor did not pass",
                     f"Rebuild it: toft runtimes reset {row.name}; if that does not help, run "
                     f"a plugin's tests there: toft runtimes test {row.name} PLUGIN",
@@ -130,14 +133,16 @@ class Maintenance(RuntimeChange):
         return Outcome(Status.PARTIAL, report=report, warnings=warnings)
 
 
-class PluginTests(Maintenance):
+class PluginTests(RuntimeUse):
     """Run a plugin's tests from the checkout inside a runtime (pytest, not integration)."""
 
     name = "runtimes.test"
+    safety_tier = "S1"
     params_cls = PluginTestParams
     history_keys = ("name", "plugin", "passed")
 
     def run(self, cat: RuntimeCatalog, p: PluginTestParams) -> Outcome:
+        known_plugin(checkout_processors(), p.plugin)  # else its hint would install it
         with self.held(cat, p.name) as row:
             got = self.context.dispatch("storage.env_test", scope=row.scope, plugin=p.plugin)
         report = {"name": row.name, "plugin": p.plugin}
@@ -145,7 +150,7 @@ class PluginTests(Maintenance):
         return Outcome(report=report, warnings=tuple(got.warnings))
 
 
-class Removing(Maintenance):
+class Removing(RuntimeChange):
     """What remove and gc share: one way to remove a runtime."""
 
     def remove(
@@ -177,7 +182,7 @@ class Removing(Maintenance):
             except BaseException as exc:
                 _stopped(cat, row, exc, trashed=trashed is not None)
                 raise
-        stays = self.drop_lock_folder(locks.folder(self.tenant_context, name))
+        stays = self.drop_lock_folder(locks.folder(self.tenant, name))
         size = trashed.get("bytes", 0)
         if trashed:
             note = f"its files ({human_size(size)}) are in the tenant's trash: {GC_NOTE}"
@@ -245,7 +250,7 @@ class Removing(Maintenance):
 
 
 class Remove(Removing):
-    """Remove a runtime into the tenant's trash; toft storage gc frees the disk.
+    """Remove a runtime into the tenant's trash, from where toft storage gc deletes it.
 
     Its artifact and its record go too. The default runtime can only be reset."""
 
@@ -477,7 +482,7 @@ class Gc(GcRules, Removing):
 
     def drop_leftovers(self, cat: RuntimeCatalog) -> None:
         """The lock folders of runtimes that are gone (a remove left one someone held)."""
-        for where in locks.folders(self.tenant_context):
+        for where in locks.folders(self.tenant):
             if cat.get(where.name) is None:
                 self.drop_lock_folder(where)
 

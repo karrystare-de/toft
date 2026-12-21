@@ -124,15 +124,15 @@ def test_doctor_says_what_it_could_not_check(d, storage):
         ErrorCategory.EXTERNAL, "DISK_GONE", "the disk is gone", "plug it in"
     )
     res = d.dispatch("runtimes.doctor")
-    got = ok(res)  # a check that could not run is a finding, not a failed doctor
+    got = ok(res)  # a runtime it could not look at is a finding, not a failed doctor
     assert got["store_bytes"] is None and got["found"] == 2
     lock, disk = got["findings"]
     assert (lock["code"], lock["runtime"]) == ("LOCK_UNREADABLE", "dev")
-    assert lock["why"].startswith("could not be checked: ") and lock["fix"].startswith("fix it")
+    assert lock["why"].startswith("could not be looked at: ") and lock["fix"].startswith("fix it")
     assert (disk["code"], disk["runtime"]) == ("DISK_GONE", None)
     assert "package store's size is unknown" in disk["why"]
     assert [w.code for w in res.warnings] == ["LOCK_UNREADABLE", "DISK_GONE"]
-    assert res.warnings[0].message.startswith("runtime dev: could not be checked: ")
+    assert res.warnings[0].message.startswith("runtime dev: could not be looked at: ")
 
 
 def test_doctor_pin_fix_pastes_into_a_shell_with_a_marker_in_single_quotes(d):
@@ -184,3 +184,17 @@ def test_doctor_is_s0_takes_no_lock_and_runs_with_every_other_doctor(d, storage)
     info = {o.name: o for o in operations()}["runtimes.doctor"]
     assert info.safety_tier == "S0" and info.runs_in == "main" and not info.hidden
     assert all(not f.required for f in describe(info.params_cls))
+
+
+def test_the_doctor_and_the_plugin_tests_never_call_themselves_a_check():
+    """The glossary keeps "check" for data rules (`dataset.check`): the doctor's help, its
+    params' help and its methods say what they do another way."""
+    from toft.runtimes import MODULE, doctor, maintenance
+
+    infos = {h.name: h for h in MODULE.handlers}
+    for name in ("runtimes.doctor", "runtimes.test"):
+        h = infos[name]
+        said = [h.__doc__ or "", *(f.help or "" for f in describe(h.params_cls))]
+        assert not [t for t in said if re.search(r"\bcheck(s|ed|ing)?\b", t, re.I)], said
+    assert not hasattr(maintenance.RuntimeUse, "check")
+    assert not hasattr(doctor.Doctor, "checked")

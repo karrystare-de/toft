@@ -135,7 +135,9 @@ def test_tab_completes_runtime_names_features_and_kits(run, storage):
         for op in ("doctor", "test", "remove", "reset"):
             assert offered("runtimes", op, "") == ["dev", "erp", "@last"], op
     assert not [p for p in walked if "runtimes" in p.parts], walked  # no runtime folder read
-    assert offered("runtimes", "test", "dev", "") == []  # a plugin's name: no list of them
+    # a plugin's name, each once (a plugin has a row per feature), internal ones too
+    assert offered("runtimes", "test", "dev", "") == ["dataset", "db", "echo", "toolkit"]
+    assert offered("runtimes", "test", "dev", "d") == ["dataset", "db"]
 
 
 def test_at_last_finds_the_last_runtime_for_the_maintenance_operations(run, storage):

@@ -591,6 +591,8 @@ class Fetch:
             "fetched": len(downloaded),
             "build_wheels": sorted(builds),
             "pins": sorted({p.spec for p in pins}),
+            # what `runtimes gc` deletes once keep_unused_days old, unless a runtime uses it
+            "unused": sorted(n for n in found if not updated[n].users),
         }
 
     def export(self) -> list[Requirement]:

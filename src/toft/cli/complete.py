@@ -87,12 +87,14 @@ class NameFinder:
             return []
         records = result.report.get(source.key) or []
         wanted = source.where.items()
-        return sorted(
-            str(r[source.field])
-            for r in records
-            if isinstance(r, Mapping)
-            and source.field in r
-            and all(r.get(k) == v for k, v in wanted)
+        return sorted(  # each once: a plugin has a row per feature
+            {
+                str(r[source.field])
+                for r in records
+                if isinstance(r, Mapping)
+                and source.field in r
+                and all(r.get(k) == v for k, v in wanted)
+            }
         )
 
     def close(self) -> None:

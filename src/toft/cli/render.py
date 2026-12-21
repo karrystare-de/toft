@@ -102,14 +102,14 @@ def plain(report: Mapping[str, Any], shape: Mapping[str, Any] | None = None) -> 
     shape = report if shape is None else shape
     if is_table(shape):
         ((key, rows),) = shape.items()
-        return text_table(rows) if rows else f"(no {heading(key)})"
+        return text_table(for_people(rows)) if rows else f"(no {heading(key)})"
     lines = []
     for key, v in report.items():
         k = heading(key)  # a key is escaped as a value is
         if isinstance(v, Mapping | list | tuple) and not v:
             lines.append(f"{k}: none")  # JSON keeps the empty container; plain says so
         elif is_table({key: v}):
-            lines += [f"{k}:", *("  " + x for x in text_table(v).splitlines())]
+            lines += [f"{k}:", *("  " + x for x in text_table(for_people(v)).splitlines())]
         elif isinstance(v, list | tuple) and not any(isinstance(x, Mapping | list) for x in v):
             lines.append(f"{k}: {', '.join(map(cell, v))}")  # names read better bare
         elif isinstance(v, str) and "\n" in v:  # a log, say: it reads as lines
@@ -117,6 +117,18 @@ def plain(report: Mapping[str, Any], shape: Mapping[str, Any] | None = None) -> 
         else:
             lines.append(f"{k}: {cell(v)}")
     return "\n".join(lines)
+
+
+SIZE_COLUMNS = ("size", "bytes")  # a readable size, and the same in bytes for programs
+
+
+def for_people(rows: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """A table's rows as plain output shows them: a `bytes` column goes where a `size`
+    column says the same number readably (`1.2 GiB`); `--json` and `to_arrow()` keep both."""
+    size, raw = SIZE_COLUMNS
+    if not all(isinstance(r, Mapping) and size in r for r in rows):
+        return list(rows)
+    return [{k: v for k, v in r.items() if k != raw} for r in rows]
 
 
 def json_text(data: Any) -> str:

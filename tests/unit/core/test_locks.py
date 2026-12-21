@@ -219,11 +219,12 @@ def test_a_lock_folder_nobody_holds_is_removed(tmp_path):
     locks.unlock(fh)  # a use left by a process that died: nobody holds it
     assert where.remove() is None and not where.path.exists()
     fh, path = where.take_use()
-    assert where.remove() == f"{path.name} is held"
+    assert where.remove() == f"{path.name} is held by another process"
+    assert where.remove(users="a call") == f"{path.name} is held by a call"  # the owner's words
     assert where.path.is_dir() and path.exists()
     locks.drop(fh, path)
     gate = where.take_gate()
-    assert where.remove() == "its change lock is held"
+    assert where.remove() == "another process holds its change lock"
     locks.unlock(gate)
     assert where.remove() is None and not where.path.exists()
 
@@ -236,7 +237,9 @@ def test_a_lock_folder_that_cannot_be_removed_says_why(tmp_path, monkeypatch):
         raise PermissionError(errno.EACCES, "in use")
 
     monkeypatch.setattr(Path, "rmdir", refused)
-    assert where.remove() == "it can't be deleted (PermissionError)"
+    assert where.remove() == (
+        "it can't be deleted (PermissionError): another process has a file in it open"
+    )
     monkeypatch.undo()
     monkeypatch.setattr(locks, "try_lock", lambda path: (_ for _ in ()).throw(OSError("bad")))
     assert where.remove() == "its locks can't be looked at (OSError)"

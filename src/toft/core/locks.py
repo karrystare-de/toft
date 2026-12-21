@@ -188,11 +188,12 @@ class LockFolder:
                 made.mkdir(mode=PRIVATE, exist_ok=True)  # another process may make it meanwhile
                 made.chmod(PRIVATE)  # mkdir's mode is masked by umask
 
-    def remove(self) -> str | None:
+    def remove(self, *, users: str = "another process") -> str | None:
         """Delete the folder, once nobody holds a lock in it (what it locked is gone): it
         takes the gate first, so nobody takes one while its files go. Returns why it stays
         (someone holds a lock there, or a file there can't be looked at or deleted), else
-        None. It never raises: a folder left is harmless, for the next remove to delete."""
+        None; `users` says who holds a use lock, in the owner's words. It never raises: a
+        folder left is harmless, for the next remove to delete."""
         path = self.path
         if not path.is_dir():
             return None
@@ -201,7 +202,7 @@ class LockFolder:
         except OSError as exc:
             return f"its locks can't be looked at ({type(exc).__name__})"
         if gate is None:
-            return "its change lock is held"
+            return "another process holds its change lock"
         try:
             held = [p.name for p in sorted(path.glob(USES)) if not _free(p)]
         except OSError as exc:
@@ -209,12 +210,14 @@ class LockFolder:
             return f"its locks can't be looked at ({type(exc).__name__})"
         if held:
             unlock(gate)
-            return f"{held[0]} is held"
+            return f"{held[0]} is held by {users}"
         drop(gate, path / GATE)
         try:
             path.rmdir()
         except OSError as exc:  # Windows: a file someone opened meanwhile can't go
-            return f"it can't be deleted ({type(exc).__name__})"
+            return (
+                f"it can't be deleted ({type(exc).__name__}): another process has a file in it open"
+            )
         return None
 
 

@@ -56,7 +56,7 @@ def remove(where: LockFolder) -> str | None:
     go. Returns why the folder stays (another process holds a lock in it, or a file there
     can't be deleted), else None. It never raises: a folder left is harmless, and the next
     `runtimes gc` tries again."""
-    return where.remove()
+    return where.remove(users="a call or an open cursor")
 
 
 class UseLock:

@@ -46,7 +46,7 @@ from .conftest import BUILT_AT, DEV, STORE, acme, err, failure, fake_storage, ok
 from .test_manual import files_of
 from .test_select import ensure, refused
 
-GC_NOTE = "toft storage gc"
+GC_NOTE = "toft storage gc --older-than 0s"  # what frees the disk at once
 
 
 def row(name: str):
@@ -204,7 +204,33 @@ def test_list_shows_each_runtime_size_from_storage(d, storage):
     assert {r["name"]: r["bytes"] for r in res.report["runtimes"]} == {"dev": None, "erp": None}
     assert {r["name"]: r["size"] for r in res.report["runtimes"]} == {"dev": None, "erp": None}
     assert [w.code for w in res.warnings] == ["SIZE_UNKNOWN", "SIZE_UNKNOWN"]
-    assert "dev" in res.warnings[0].message and res.warnings[0].hint
+    assert "dev" in res.warnings[0].message
+    # its folder is gone: storage's close scope name would be the same name; remove says how
+    assert res.warnings[0].hint == (
+        "Its folder is gone: remove the runtime (toft runtimes remove dev), then make it "
+        "again if you need it"
+    )
+
+
+def test_list_shows_people_the_readable_size_and_json_the_bytes(d, storage):
+    ok(d.dispatch("runtimes.create", name="dev"))
+    storage.sizes = {DEV: 1288490189}
+    got = d.dispatch("runtimes.list")
+    header = plain(got.report).splitlines()[0].split()
+    assert "size" in header and "bytes" not in header
+    assert got.report["runtimes"][0]["bytes"] == 1288490189  # --json and to_arrow() keep it
+
+
+def test_list_says_a_half_removed_runtime_has_a_remove_to_finish(d, storage):
+    ok(d.dispatch("runtimes.create", name="dev"))
+    set_row("dev", status="broken", last_error_code="REMOVING")
+    storage.trashed.append(DEV)
+    storage.scopes.pop(DEV)  # its remove stopped after the trash
+    before = len(storage.calls)
+    (w,) = d.dispatch("runtimes.list").warnings
+    assert w.code == "SIZE_UNKNOWN" and "a remove of it stopped part-way" in w.message
+    assert w.hint == "Finish the remove: toft runtimes remove dev" and "Did you mean" not in w.hint
+    assert "storage.show" not in [c[0] for c in storage.calls[before:]]  # nothing to measure
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -353,7 +379,7 @@ def test_doctor_name_runs_the_workers_doctor_while_holding_the_runtime(d, storag
     res = d.dispatch("runtimes.doctor", name="dev")
     assert res.status is Status.PARTIAL and res.report["ok"] is False
     (w,) = res.warnings
-    assert w.code == "CHECK_FAILED" and "toft runtimes reset dev" in w.hint
+    assert w.code == "RUNTIME_DOCTOR_FAILED" and "toft runtimes reset dev" in w.hint
     assert "toft runtimes test dev PLUGIN" in w.hint
     # storage's failure carries storage's hint
     storage.fail["storage.env_doctor"] = failure("DOCTOR_FAILED")
@@ -367,7 +393,7 @@ def test_a_doctor_that_does_not_pass_gives_storages_warnings(d, storage):
     storage.doctor_warnings[DEV] = [said]
     res = d.dispatch("runtimes.doctor", name="dev")
     assert res.status is Status.PARTIAL and res.report["ok"] is False
-    assert res.warnings == (said,)  # storage's own, with its hint; no CHECK_FAILED besides
+    assert res.warnings == (said,)  # storage's own, with its hint; no RUNTIME_DOCTOR_FAILED besides
 
 
 def test_test_runs_a_plugins_tests_in_the_runtime(d, storage):
@@ -384,6 +410,14 @@ def test_test_runs_a_plugins_tests_in_the_runtime(d, storage):
     e = err(d.dispatch("runtimes.test", name="dev", plugin="db"), "TESTS_FAILED")
     assert "fix TESTS_FAILED" in e.hint
     assert not list(lock_folder("dev").path.glob("use-*.lock"))
+
+
+def test_test_of_a_plugin_the_checkout_lacks_names_the_close_ones(d, storage):
+    ok(d.dispatch("runtimes.create", name="dev", features=["db"]))
+    e = err(d.dispatch("runtimes.test", name="dev", plugin="dbb"), "FEATURE_UNKNOWN")
+    assert "Did you mean db?" in e.hint and "toft runtimes plugins" in e.hint
+    assert "toft runtimes install" not in e.hint  # installing an unknown plugin fails too
+    assert "storage.env_test" not in storage.ops()
 
 
 def test_doctor_name_and_test_wait_for_a_change(make_d, storage):
@@ -427,11 +461,19 @@ def test_doctor_and_test_of_a_runtime_removed_before_its_lock_say_it_is_gone(
 
 def test_download_says_gc_deletes_what_no_runtime_installs(make_d, storage):
     d = make_d(runtimes=RuntimesConfig(keep_unused_days=7))
-    got = ok(d.dispatch("runtimes.download", features=["db"]))
+    storage.unused = ["a.whl", "b.whl"]
+    got = ok(d.dispatch("runtimes.download", features=["db[oracle]"], kit=["fixedwidth"]))
     assert storage.last("storage.env_download")["runtime"] is None  # no runtime is a user
-    assert "no runtime uses these wheels" in got["note"]
+    assert "no runtime uses 2 of these wheels yet" in got["note"]
     assert "toft runtimes gc" in got["note"] and "keep_unused_days (7)" in got["note"]
-    assert "toft runtimes install NAME --package SPEC" in got["note"]
+    # the command that installs what was downloaded, quoted for every shell
+    assert 'toft runtimes install NAME "db[oracle]" "toolkit[fixedwidth]"' in got["note"]
+
+
+def test_download_says_nothing_of_gc_when_runtimes_use_every_wheel(d, storage):
+    storage.unused = []  # dev and default use all of them
+    got = ok(d.dispatch("runtimes.download", features=["db"]))
+    assert "note" not in got and "gc" not in plain(got)
 
 
 # -- remove ---------------------------------------------------------------------------------
@@ -742,7 +784,8 @@ def test_remove_leaves_a_lock_folder_someone_holds_and_says_why(d, storage, capl
         (said,) = [r for r in caplog.records if "lock folder" in r.getMessage()]
         assert said.name == "toft.runtimes.maintenance"
         assert "dev" in said.getMessage() and "use-other.lock" in said.getMessage()
-        assert "use-other.lock" in got["note"] and "runtimes gc" in got["note"]
+        assert "use-other.lock is held by a call or an open cursor" in got["note"]
+        assert "runtimes gc" in got["note"]
     finally:
         core_locks.unlock(held[0])
     # the next gc deletes it
