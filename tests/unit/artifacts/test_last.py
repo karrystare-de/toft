@@ -4,15 +4,21 @@ touched, in the CLI and the facade; `personal:<name>` names a personal artifact 
 
 from __future__ import annotations
 
+import dataclasses
 import json
+from dataclasses import dataclass, field
 
 import pytest
 
 import toft
+from toft import modules
 from toft.cli import main
+from toft.core.params import Params
+from toft.dispatch import Handler, NameSource, Outcome, Request
+from toft.dispatch.fetch import LAKE_TABLE
 from toft.session import Session
 
-from .conftest import err, ok, reg
+from .conftest import err, ok, reg, stand_in
 
 
 @pytest.fixture
@@ -154,3 +160,49 @@ def test_at_last_in_a_project_field_names_the_last_project(s):
     ok(s.dispatch("artifacts.tag", id="first", tags=["x"]))  # touching it makes it the last
     assert ok(s.dispatch("storage.tasks", scope="@last"))["scope"] == "first"
     assert ok(s.dispatch("storage.show", scope="@last"))["name"] == "first"  # a scope too
+
+
+@dataclass(frozen=True, kw_only=True)
+class ShowParams(Params):
+    table: str = field(metadata={"help": "alias.table", "complete": LAKE_TABLE})
+
+
+class Show(Handler):
+    """Name the lake table it is given, as dataset.show takes one."""
+
+    name = "lakes.show"
+    module = "lakes"
+    params_cls = ShowParams
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report={"table": request.params.table})
+
+
+class Names(Handler):
+    """The lake tables' names (none: @last reads the artifacts, not these)."""
+
+    name = "lakes.names"
+    module = "lakes"
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report={"tables": []})
+
+
+_LAKES = stand_in("lakes", (LAKE_TABLE,))
+LAKES = dataclasses.replace(
+    _LAKES,
+    handlers=(*_LAKES.handlers, Show, Names),
+    names={LAKE_TABLE: NameSource("lakes.names", key="tables")},
+)
+
+
+def test_at_last_in_a_lake_table_field_names_the_last_lake_table(home, monkeypatch):
+    """The dataset plugin's `table=` and `to=` fields (`complete="lake_table"`)."""
+    monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, LAKES), raising=False)
+    with toft.init(tenant="acme") as s:
+        made = {"type": LAKE_TABLE, "name": "sales.orders"}
+        ok(s.dispatch("lakes.call", op="artifacts.register", args=made))
+        reg(s, "a report")  # touched later, but no lake table
+        assert ok(s.dispatch("lakes.show", table="@last"))["table"] == "sales.orders"

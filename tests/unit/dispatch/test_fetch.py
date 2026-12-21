@@ -38,8 +38,11 @@ from toft.testing import EXECUTOR_MODULE, inline_session, without_runtimes
 
 @pytest.fixture(autouse=True)
 def no_dataset_plugin(monkeypatch) -> None:
-    """Main's modules without the dataset plugin: these tests stand a stand-in in for its
-    lake write (conftest's `lake_write`), or have none."""
+    """Main's modules without the dataset plugin. These are core's tests: they run where the
+    dataset plugin is not installed (CI's light-main job), so they must not need it; and the
+    real `dataset` module would clash with conftest's stand-in lake write under the same name
+    (MODULE_EXISTS). The plugin's own tests (plugins/dataset/tests) run fetch_all(to=) against
+    the real write."""
     monkeypatch.setattr(modules, "MODULES", modules.MANAGING, raising=False)
 
 
@@ -243,6 +246,10 @@ class Counted(FetchHandler):
     def planned_classification(cls, params: CountedParams, ask) -> Classification | None:
         return params.planned
 
+    @classmethod
+    def classification_origin(cls, params: CountedParams, ask) -> str | None:
+        return "the counted batches' own level" if params.planned is not None else None
+
     def source_label(self, params: CountedParams) -> str:
         return "the counted batches"
 
@@ -336,6 +343,7 @@ def test_the_rows_level_reaches_the_write_as_the_plan_planned_it(lake):
     )
     assert res.ok, res.errors
     assert WRITES[0]["classification"] == Classification.CONFIDENTIAL
+    assert WRITES[0]["level_from"] == "the counted batches' own level"  # for its hint
     assert res.classification == "confidential"
     # a planned level stricter than the source's: the write gets the planned one, as granted
     WRITES.clear()

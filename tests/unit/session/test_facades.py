@@ -19,7 +19,16 @@ from toft.api import Item, OperationError, Rows
 from toft.contracts import ExecutionResult, Issue
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
-from toft.dispatch import Handler, ModuleSpec, Outcome, Request, RunLog, RunStart, Shortcut
+from toft.dispatch import (
+    Handler,
+    ModuleSpec,
+    Outcome,
+    Request,
+    Returns,
+    RunLog,
+    RunStart,
+    Shortcut,
+)
 from toft.session import Session
 
 from .conftest import MANAGING, PROBE
@@ -264,3 +273,95 @@ def test_a_session_opened_with_runs_false_records_no_run(home, monkeypatch):
     with Session(record=False) as command:
         command.probe.look()
     assert store.operations == ["probe.look"]
+
+
+# -- a module's facade hook and an operation that takes a value --------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class KeepParams(Params):
+    name: str = field(metadata={"help": "Where it goes.", "positional": True})
+
+
+class Keep(Handler):
+    """Keep the value it is given."""
+
+    name = "shelf.keep"
+    module = "shelf"
+    params_cls = KeepParams
+    safety_tier = "S1"
+    value_required = "Pass what to keep as the value: s.shelf.keep(name='a', value=[1])."
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report={"name": request.params.name, "kept": list(request.value)})
+
+
+class Give(Handler):
+    """Give back a value, or with `name` a report."""
+
+    name = "shelf.give"
+    module = "shelf"
+    params_cls = KeepParams
+    safety_tier = "S0"
+    returns = Returns.VALUE
+
+    def on_handle(self, request: Request) -> Outcome:
+        if request.params.name == "report":
+            return Outcome(report={"name": "report"})
+        return Outcome(value=[request.params.name])
+
+
+WRAPPED: list[Any] = []
+
+
+class Shelf:
+    """A module's own face over its generic facade (`ModuleSpec.facade`)."""
+
+    def __init__(self, generic: Any) -> None:
+        WRAPPED.append(generic)
+        self._generic = generic
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._generic, name)
+
+    def __getitem__(self, name: str) -> Any:
+        return self._generic.give(name=name)
+
+
+SHELF = ModuleSpec("shelf", ModuleConfig, (Keep, Give), facade=Shelf)
+
+
+@pytest.fixture
+def shelf(monkeypatch) -> ModuleSpec:
+    WRAPPED.clear()
+    monkeypatch.setattr(modules, "MODULES", (*MANAGING, PROBE, PICKS, SHELF), raising=False)
+    return SHELF
+
+
+def test_a_module_s_facade_hook_wraps_its_group_once_for_the_session_and_toft(home, shelf):
+    s = toft.init()
+    assert isinstance(s.shelf, Shelf) and s.shelf is s.shelf and s.shelf is toft.shelf
+    (generic,) = WRAPPED
+    assert {"keep", "give"} <= set(dir(generic))
+    assert s.shelf["x"] == ["x"]  # the wrapper's own, through the generic facade
+    assert not isinstance(s.picks, Shelf)  # a group with no hook keeps the generic facade
+
+
+def test_an_operation_that_needs_a_value_takes_it_as_a_keyword(home, shelf):
+    s = toft.init()
+    sig = inspect.signature(s.shelf.keep)
+    assert list(sig.parameters) == ["name", "value"]
+    assert "value: The data it takes" in s.shelf.keep.__doc__
+    assert s.shelf.keep(name="a", value=[1, 2]).kept == [1, 2]
+    with pytest.raises(OperationError) as e:
+        s.shelf.keep(name="a")
+    assert e.value.code == "VALUE_REQUIRED" and "value=[1]" in e.value.hint
+    assert "value" not in inspect.signature(s.shelf.give).parameters
+
+
+def test_an_operation_that_returns_a_value_gives_it_or_its_report_when_it_has_none(home, shelf):
+    s = toft.init()
+    assert s.shelf.give(name="x") == ["x"]
+    report = s.shelf.give(name="report")
+    assert isinstance(report, Item) and report.name == "report"
+    assert inspect.signature(s.shelf.give).return_annotation == "pyarrow.Table"
