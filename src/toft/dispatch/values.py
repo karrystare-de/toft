@@ -148,7 +148,7 @@ def read_value(temp: ScopedPath, name: str) -> pa.Table:
             "VALUE_UNREADABLE",
             f"the call's value file {path.name} is not an Arrow IPC file ({type(exc).__name__})",
             "The file was damaged or not written by toft. Run the call again; if it repeats, "
-            f"rebuild the runtime: {doctor_hint(None)}.",
+            f"fix the runtime: {doctor_hint(None)}.",
         ) from None
 
 

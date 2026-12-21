@@ -1885,8 +1885,8 @@ When the worker exits, main:
    (from its start to now): a time outside it is clamped to its edge, since a runtime's clock
    is not main's. A record that is not one the worker writes (a field missing or of another
    type, the result of another run) is not recorded: `RUN_RECORD_INVALID` warns, its hint
-   naming `toft runtimes reset NAME` (`toft runtimes doctor NAME` first, once ticket 28
-   builds it) *(ticket 18 review; ticket 27 review)*.
+   naming `toft runtimes doctor NAME, then toft runtimes reset NAME` *(ticket 18 review;
+   ticket 27 review; ticket 28 review)*.
 3. **Applies the effects in order,** each as a child dispatch from the effect's module, through
    the normal gates, and only those the ticket allowed. The first effect that does not fully
    succeed stops the effects after it, since they may depend on it: a FAILED effect and a
@@ -1908,9 +1908,8 @@ When the worker exits, main:
 
 Failures:
 - **A worker that dies** (crash, killed, non-zero exit without an envelope) fails the call with
-  `RUNTIME_CRASHED`, the exit code, and the hint `toft runtimes reset NAME`
-  (`toft runtimes doctor NAME` first, once ticket 28 builds it; no hint names a command that
-  does not exist yet) *(ticket 27 review)*.
+  `RUNTIME_CRASHED`, the exit code, and the hint "Fix the runtime: `toft runtimes doctor
+  NAME, then toft runtimes reset NAME`" *(ticket 27 review; ticket 28 review)*.
 - **Ctrl-C in main** kills the worker, and the run is recorded as cancelled.
 - **A temp scope that cannot be removed** (on Windows, a file still open in it) is a
   `TEMP_NOT_REMOVED` warning, naming the folder to delete. The call keeps its result.
@@ -2062,7 +2061,7 @@ Everything goes through storage's environment operations, like an automatic inst
 
 | Operation | Tier | What it does |
 |---|---|---|
-| `runtimes.list` | S0 | name, features, status, size (`storage.show --size`: human, and bytes in `--json`), last used |
+| `runtimes.list` | S0 | name, features, status, size (`storage.show --size`: human in the table, and bytes too in `--json`), last used |
 | `runtimes.show NAME` | S0 | `runtime.toml`, installed packages and versions, recent runs (the last 10 whose history records `runtime=NAME`, through `runs.list --where`) |
 | `runtimes.plugins` | S0 | the processor catalog: plugins and kits, their features, one-line help |
 | `runtimes.explain OPERATION [--param value ...]` | S0 | plans a call without running it. Shows the features, the runtime it would use, what it would install, and the profile, scope and operation names it would be allowed. Never values. |
@@ -2072,7 +2071,7 @@ Everything goes through storage's environment operations, like an automatic inst
 | `runtimes.reset NAME [--dry-run]` | S1 | delete and rebuild from `runtime.toml`; the expiry starts again |
 | `runtimes.doctor NAME` / `runtimes.test NAME PLUGIN` | S0 / S1 | `storage.env_doctor` / `env_test`, under a use lock |
 | `runtimes.download [FEATURES...] [--kit ...] [--package ...]` | S1 | fill the store ahead of time, for example before going offline |
-| `runtimes.remove NAME [--dry-run]` | S2 | trash a runtime (`toft storage gc` frees the disk). `default` can only be reset (`DEFAULT_RESET_ONLY`). |
+| `runtimes.remove NAME [--dry-run]` | S2 | trash a runtime (`toft storage gc --older-than 0s` frees the disk now). `default` can only be reset (`DEFAULT_RESET_ONLY`). |
 | `runtimes.gc [--dry-run]` | S1 | remove expired runtimes (except `default` and pipeline runtimes, which are rebuilt), `auto-*` runtimes unused for `keep_unused_days`, runtimes of pipelines that no longer exist, runtimes a stopped remove left marked (`REMOVING`), and store wheels no runtime uses |
 | `runtimes.doctor` (no name) | S0 | stale, broken, expired, unused or half-removed (`REMOVING`) runtimes, unpinned packages, store size, each with its fix |
 
@@ -2460,7 +2459,7 @@ Maintenance operations, list size, recent runs, completion.
   finishes. A marked row is the remove's alone (fix round 2): rebuilding it would fail once
   its folder is in the trash, and overwrite the mark, or bring back a runtime its owner asked
   to remove. So `ensure` (the plan's runtime, a pipeline's own, an `auto-*` target after
-  `ENV_CONFLICT`: before the change lock and again under it), `check` and `test` (before the
+  `ENV_CONFLICT`: before the change lock and again under it), `doctor NAME` and `test` (before the
   use lock and again under it), every change (`RuntimeChanges.change`: `reset`, `install`,
   `uninstall`) and `create` refuse it with `RUNTIME_BEING_REMOVED` ("runtime X is being
   removed, or a remove of it stopped part-way", hint "If a remove is running, wait for it;
@@ -2469,14 +2468,19 @@ Maintenance operations, list size, recent runs, completion.
   `select` chose that was marked since gives way to `default`, as one that no longer fits
   does. Last, with the change lock released, the lock folder goes
   (`locks.remove`: it takes the change lock again and deletes the files nobody holds); one
-  another process holds stays, with the reason in the report's `note` and logged on
-  `toft.runtimes.maintenance`, and `gc` deletes it later (it deletes every lock folder whose
-  runtime has no row). Deleting `change.lock` let two
+  another process holds stays, with the reason in the report's `note` ("use-x.lock is held
+  by a call or an open cursor", "another process holds its change lock", or "another
+  process has a file in it open"), and `gc` deletes it later (it deletes every lock folder
+  whose runtime has no row; those that stay are in its report, `lock_folders_kept`, each
+  with its reason) *(ticket 28 review: no reason is only logged)*. Deleting `change.lock` let two
   processes lock two files at one path on POSIX, so `toft.core.locks.try_lock` now refuses a
   lock on a file that was removed between its open and its lock, and a lock whose folder a
   remove deleted makes it again.
 - **The disk.** A removed runtime's files stay in the tenant's trash until `toft storage gc`
-  empties it; `remove`'s and `gc`'s reports say so (`note`), with the size.
+  empties it; `remove`'s and `gc`'s reports say so (`note`), with the size, and name the
+  command that frees the disk now: `toft storage gc --older-than 0s`, which empties the
+  tenant's whole trash. A plain `toft storage gc` empties only what went there `trash_days`
+  (7) ago or more, so it frees nothing right after a remove *(ticket 28 review)*.
 - **No restore.** `storage.trash` returns a `restore` command, but `toft storage restore`
   refuses a runtime's scope for anyone but the runtimes module (`SCOPE_OWNED`), and no runtimes
   operation restores one, so `remove`'s report leaves the command out. Its `note` says how to
@@ -2512,18 +2516,31 @@ Maintenance operations, list size, recent runs, completion.
   the tests use the runtime. They read the row again under the lock: a runtime removed between
   the first read and the lock is `RUNTIME_NOT_FOUND` with close names, not storage's error, and
   the lock folder the lock made again is deleted at once (`locks.remove`; not making it at all
-  would need a lock that never makes its folder, for this one race). A check that does not
-  pass is PARTIAL, with storage's warnings (or `CHECK_FAILED` when storage gave none).
-- **fetch** makes the store if it is missing and checks the features against the catalog
-  first (`FEATURE_UNKNOWN` fetches nothing). It records no runtime as a user, so `gc` deletes
-  what was fetched ahead once that fetch is `keep_unused_days` old, unless a runtime installed
-  it meanwhile; the report says so.
+  would need a lock that never makes its folder, for this one race; one a call holds
+  meanwhile stays, and the error's hint says so, with why). A doctor run that does not
+  pass is PARTIAL, with storage's warnings (or `RUNTIME_DOCTOR_FAILED` when storage gave
+  none; ticket 28 review: not `CHECK_FAILED`, which is the data checks'). `test` of a plugin
+  the checkout lacks is `FEATURE_UNKNOWN`, before any lock, with close names and `toft
+  runtimes plugins`; PLUGIN completes from `runtimes.plugins`. Both share `RuntimeUse`, a
+  base without `RuntimeChanges`, since they never change a runtime.
+- **fetch** (`download`) makes the store if it is missing and checks the features against
+  the catalog first (`FEATURE_UNKNOWN` fetches nothing). It records no runtime as a user, so
+  `gc` deletes what was fetched ahead once that fetch is `keep_unused_days` old, unless a
+  runtime installed it meanwhile. `storage.env_download` reports the wheels no runtime uses
+  (`unused`), and the note counts those and names the install that keeps them (`toft
+  runtimes install NAME <the features> [--package ...]`); when runtimes use them all there is
+  no note *(ticket 28 review)*.
 - **list size** costs one `storage.show --size` per runtime, which walks its folder (about
   0.2 s for 13,000 files on the Windows machine it was built on). uv installs files as hard
   links to the store's cache where it can, and the walk counts a file once per runtime that
   links it, so `list`'s, `remove`'s and `gc`'s bytes can overstate what `toft storage gc`
   frees; the README says so. A runtime storage can't
-  measure has no size, with `SIZE_UNKNOWN`.
+  measure has no size, with `SIZE_UNKNOWN`, whose hint fits why: a half-removed one
+  (`REMOVING`) is not measured, and says to finish the remove; a folder that is gone says to
+  remove the runtime; otherwise storage's hint, or the doctor. The plain table shows the
+  size people read and leaves `bytes` to `--json` (`toft.cli.render.for_people`, which drops
+  `bytes` from a table whose every row has `size`, storage's trash listings too)
+  *(ticket 28 review)*.
 - **Completion** reads the `runtime` artifacts (`artifacts.find`), not `runtimes.list`, so a
   Tab press never walks the runtimes' folders; a runtime whose artifact is missing
   (`ARTIFACT_MISSING`) does not complete until its next change registers one. `@last` already
@@ -2563,7 +2580,9 @@ Maintenance operations, list size, recent runs, completion.
   OPERATION go to OPERATION's own generated parser (`_add_field` over its params class), so they take its
   flags, its types (a list as a repeated flag) and its help (`toft runtimes explain
   OPERATION --help`); the global flags among them stay global. What its own command refuses
-  is refused with the same message and hint, as OPERATION's own `INVALID_PARAMS`: a flag
+  is refused with the same message and hint, as OPERATION's own `INVALID_PARAMS` (the hint
+  names its own command's help, `toft GROUP OP --help`, which lists the same flags; ticket
+  28 review): a flag
   with no value, a flag it does not know (only the first unknown `--flag` is named, with the
   close one: `--expires_after`: "Did you mean `--expires-after`?"; any other word may be a
   value, so it is counted, never shown), a positional field given as a flag. The CLI then
@@ -2571,8 +2590,9 @@ Maintenance operations, list size, recent runs, completion.
   OPERATION's own call: `Session._shortcuts` goes into a `params_of` field's dict with the
   named operation's fields (the CLI and the Python API alike). A required param it lacks is
   asked for in a terminal. Plain words need no quotes, so one line runs in bash, cmd.exe and
-  PowerShell 5.1. `--params JSON` stays the fallback (as Task 14 kept JSON next to the
-  portable forms), before or after OPERATION but not with its flags (`INVALID_ARGS`). The Python API takes the dict:
+  PowerShell 5.1. `--params` stays the fallback (as Task 14 kept JSON next to the portable
+  forms): `KEY=VALUE`, repeated and merged, before or after OPERATION, or one JSON object
+  (ticket 28 review: a repeat kept only the last), but not with its flags (`INVALID_ARGS`). The Python API takes the dict:
   `runtimes.explain(operation, params={...})`. Completion offers OPERATION's flags after it.
 - **Names, never values.** `params` is a secret field, so run history keeps it redacted;
   the history keys are `operation` and `runs_in` (not `runtime`, which would put explains
@@ -2591,7 +2611,7 @@ Maintenance operations, list size, recent runs, completion.
   function (`ensure.behind`), so doctor says what gc and a call would do in the same words.
 - **The store's size** is always in the report (`store_bytes`, `store_size`; none before the
   first runtime), and a finding (`STORE_LARGE`) only past 2 GiB, so a healthy store does not
-  make `toft doctor` exit 5. A runtime doctor can't check (storage refused `env_status`) is a
+  make `toft doctor` exit 5. A runtime doctor can't look at (storage refused `env_status`) is a
   finding with storage's code and hint; the doctor itself succeeds. So is each warning
   `env_status` gives (`LOCK_UNREADABLE` for an unreadable `uv.lock` or `pyproject.toml`, fixed
   by `reset NAME`). Every finding, the store's included (`runtime` null), is in `findings`,

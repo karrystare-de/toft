@@ -30,6 +30,7 @@ from toft.core.names import validate_tenant_name
 from toft.core.tenant import read_tenants, toft_home
 from toft.dispatch import HandlerContext, ModuleSpec
 from toft.dispatch._inline import InlineExecutor
+from toft.dispatch.explain import Explain
 from toft.session import Session, TenantCommands
 
 EXECUTOR_MODULE = "runtimes"
@@ -102,6 +103,16 @@ class MemorySecrets:
         return None  # memory always keeps
 
 
+class InlineExplain(Explain):
+    """Show what a call would need and be allowed, by name, without running it.
+
+    The stand-in for `runtimes explain`: calls run inline here, so it names no runtime and
+    nothing to install. Never values; nothing is made or fetched."""
+
+    name = f"{EXECUTOR_MODULE}.explain"
+    module = EXECUTOR_MODULE
+
+
 def inline_session(
     tenant: str = "t",
     *,
@@ -111,7 +122,9 @@ def inline_session(
 ) -> Session:
     """A session for `tenant` (created in TOFT_HOME if missing) with every module
     `toft.modules` lists, `modules`, and a stand-in `runtimes` module whose executor runs
-    every runtime call inline (`InlineExecutor`, toft's own: no module may import it). A
+    every runtime call inline (`InlineExecutor`, toft's own: no module may import it), and
+    whose `runtimes.explain` plans a call as `toft runtimes explain` does, without the
+    runtime part. A
     module in both (a first-party plugin's MODULE) is registered once; another module with a
     listed name is MODULE_EXISTS. `configs` are per-module configs, as for `toft.init()`.
     The vault keeps its secrets where its config says (`vault=VaultConfig(secret_store=...)`,
@@ -134,7 +147,7 @@ def inline_session(
     def executor(context: HandlerContext) -> InlineExecutor:
         return InlineExecutor(context, specs)
 
-    runtimes = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, (), executor=executor)
+    runtimes = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, (InlineExplain,), executor=executor)
     return Session(tenant, environment, configs=configs, specs=(*specs, runtimes))
 
 

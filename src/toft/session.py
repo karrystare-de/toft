@@ -305,15 +305,24 @@ def resolve_shortcuts(
     params: Mapping[str, Any],
     dispatch: Callable[..., ExecutionResult] | None,
     shortcuts: Mapping[str, Shortcut],
+    ops: Mapping[str, OperationInfo] | None = None,
 ) -> dict[str, Any]:
     """`params` with each shortcut word (`@last`, `@last-run`) in a field marked `complete`
     replaced by the name it stands for (`shortcuts`, through `dispatch`); NOT_AVAILABLE when
     nothing fills that word for the field's type, or there is no `dispatch` to ask with (a
-    call without a tenant). Other fields keep the words as they are."""
+    call without a tenant). Other fields keep the words as they are. A `params_of` field
+    (explain's `params`) holds the params of the operation another field names (`ops`): its
+    words resolve as they would in that operation's own call."""
     if info is None:
         return dict(params)
-    marked = {f.name: f.complete for f in describe(info.params_cls) if f.complete}
+    fields = describe(info.params_cls)
+    marked = {f.name: f.complete for f in fields if f.complete}
     out = dict(params)
+    for f in fields:
+        inner, named = params.get(f.name), params.get(f.params_of or "")
+        target = (ops or {}).get(named) if f.params_of and isinstance(named, str) else None
+        if target is not None and isinstance(inner, Mapping):
+            out[f.name] = resolve_shortcuts(target, inner, dispatch, shortcuts)
     for key, value in params.items():
         if key not in marked or not isinstance(value, str) or value not in SHORTCUT_WORDS:
             continue
@@ -603,7 +612,9 @@ class Session(_Facades):
         session's, the process's), and each call is recorded as its last."""
         level = functools.partial(self._call_plain, personal=personal)
         try:
-            params = resolve_shortcuts(self._ops.get(operation), params, level, self._shortcuts)
+            params = resolve_shortcuts(
+                self._ops.get(operation), params, level, self._shortcuts, self._ops
+            )
         except HandlerError as exc:
             return failed_result(operation, exc)
         with _PROCESS.lock, self._lock:
@@ -1131,7 +1142,9 @@ class TenantCommands:
     ) -> ExecutionResult:
         """Run `operation`; every failure is in the result, nothing is raised."""
         try:
-            params = resolve_shortcuts(self._ops.get(operation), params, None, self._shortcuts)
+            params = resolve_shortcuts(
+                self._ops.get(operation), params, None, self._shortcuts, self._ops
+            )
         except HandlerError as exc:
             return failed_result(operation, exc)
         return self._dispatcher.dispatch(operation, value, from_cli=from_cli, **params)

@@ -17,6 +17,7 @@ import sys
 import tomllib
 import venv
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,7 @@ from toft.core import locks
 from toft.core.config import ModuleConfig
 from toft.core.paths import shown_home
 from toft.core.redact import Scrubber
+from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, Outcome, Request
 from toft.storage import MODULE as STORAGE
@@ -385,6 +387,7 @@ OPS: dict[str, dict[str, Any]] = {
     "env_status": {"scope": DEV},
     "env_test": {"scope": DEV, "plugin": "echo"},
     "env_spawn": {"scope": DEV, "argv": ["-c", "pass"], "temp": "x" * 26},
+    "env_gc_store": {"dry_run": True},
 }
 
 
@@ -451,7 +454,7 @@ def test_env_ops_refuse_a_project_or_folder(d, uv, kind):
     make_envs(d)
     ok(d.dispatch("storage.create", scope="work", kind=kind))
     for op, args in OPS.items():
-        if op == "env_download":  # it takes the store, not a runtime
+        if op in ("env_download", "env_gc_store"):  # they take the store, not a runtime
             continue
         e = err(rt(d, op, **{**args, "scope": "work"}), "NOT_A_RUNTIME")
         assert f"work is a {kind}" in e.message and "toft runtimes create" in e.hint
@@ -768,6 +771,7 @@ def test_env_download_resolves_against_the_lock_with_hashes(d, uv, store_root):
     assert got["pins"] == ["pyarrow==26.0.1"]
     assert got["build_wheels"] == sorted([EDITABLES, HATCHLING])  # the build backend's too
     assert got["fetched"] == 3 and got["present"] == 0
+    assert got["unused"] == []  # dev uses every one of them
     data = tomllib.loads((store_root / "store.toml").read_text(encoding="utf-8"))
     pyarrow = data["wheels"][PYARROW]
     assert pyarrow["sha256"] == digest("pyarrow", "26.0.1") and pyarrow["users"] == [DEV]
@@ -776,7 +780,8 @@ def test_env_download_resolves_against_the_lock_with_hashes(d, uv, store_root):
 
 def test_env_download_downloads_only_what_the_store_lacks(d, uv, store_root):
     make_envs(d)
-    ok(rt(d, "env_download", store=STORE, features=["echo"]))
+    got = ok(rt(d, "env_download", store=STORE, features=["echo"]))
+    assert len(got["unused"]) == 3 and PYARROW in got["unused"]  # no runtime uses them yet
     first = (store_root / "wheels" / PYARROW).stat().st_mtime_ns
     asked: list[str] = []
     uv.hooks["pip download"] = lambda c: asked.append(Path(c.opt("-r")).read_text("utf-8"))
@@ -1641,3 +1646,306 @@ def test_no_home_folder_reaches_an_error_or_run_history(d, uv, runs, root, monke
             assert not any(form.lower() in seen.lower() for seen in records), form
     status = ok(rt(d, "env_status", scope=DEV))
     assert status["source"] == shown_home(CHECKOUT)  # the checkout, as a message shows it
+
+
+# -- what trashing a runtime drops, and the store's gc ----------------------------------------
+# Ported from debox 1291f13: tests/unit/storage/test_envs.py (ticket 28).
+
+DEV_X = "runtimes/dev-x"
+
+
+def two_runtimes(d, uv, store_root) -> None:
+    """dev uses every wheel (requests too); dev-x the same but requests."""
+    make_envs(d)
+    ok(rt(d, "create", scope=DEV_X, kind="runtime"))
+    ok(rt(d, "env_add", scope=DEV, features=["echo"], packages=["requests"]))
+    uv.locked = [PYARROW]  # dev-x's lock: pyarrow; its fetch adds the build backend's wheels
+    ok(rt(d, "env_add", scope=DEV_X, features=["echo"]))
+    uv.locked = None
+    assert users(store_root) == {
+        EDITABLES: [DEV, DEV_X],
+        HATCHLING: [DEV, DEV_X],
+        PYARROW: [DEV, DEV_X],
+        REQUESTS: [DEV],
+    }
+
+
+def logs_folder(home: Path) -> Path:
+    """Where the runtimes' test logs are written: acme's temp/envs."""
+    logs = home / "tenants" / "acme" / "temp" / "envs"
+    logs.mkdir(parents=True, exist_ok=True)
+    return logs
+
+
+def test_trashing_a_runtime_drops_its_store_users_and_test_logs(d, uv, home, root, store_root):
+    """storage.trash of a runtime (its owner, runtimes remove) also drops it from store.toml's
+    users and clears its env_test logs; a dry run says what it would."""
+    two_runtimes(d, uv, store_root)
+    logs = logs_folder(home)
+    for name in ("test-dev-echo.log", "test-dev-x-echo.log", "test-devx-echo.log"):
+        (logs / name).write_text("1 failed\n", encoding="utf-8")
+    index = (store_root / wheels.INDEX).read_bytes()
+    dry = ok(rt(d, "trash", scope=DEV, dry_run=True))
+    assert dry["store_wheels"] == 4 and dry["test_logs"] == ["test-dev-echo.log"]
+    assert root.is_dir() and DEV in users(store_root)[REQUESTS]
+    assert (logs / "test-dev-echo.log").is_file()
+    got = ok(rt(d, "trash", scope=DEV))
+    assert got["kind"] == "scope" and got["trash_id"]
+    assert got["store_wheels"] == 4 and got["test_logs"] == ["test-dev-echo.log"]
+    assert not root.exists()
+    assert users(store_root) == {
+        EDITABLES: [DEV_X],
+        HATCHLING: [DEV_X],
+        PYARROW: [DEV_X],
+        REQUESTS: [],
+    }
+    # dev-x's log is its own (a runtime dev-x exists); devx's never was dev's
+    assert sorted(p.name for p in logs.glob("test-*.log")) == [
+        "test-dev-x-echo.log",
+        "test-devx-echo.log",
+    ]
+    assert (store_root / wheels.INDEX).read_bytes() == index  # it lists the same wheels
+
+
+def test_trashing_a_runtime_while_the_store_is_busy_warns(d, uv, root, store_root, monkeypatch):
+    two_runtimes(d, uv, store_root)
+    monkeypatch.setattr(wheels, "STORE_WAIT", 0.0)
+    held = locks.try_lock(store_root / ".store.lock")
+    assert held is not None
+    try:
+        res = rt(d, "trash", scope=DEV)
+    finally:
+        locks.unlock(held)
+    got = ok(res)
+    assert got["trash_id"] and not root.exists()
+    (w,) = res.warnings
+    assert w.code == "STORE_USERS_STALE" and "dev" in w.message
+    assert "toft runtimes gc" in w.hint
+    assert DEV in users(store_root)[REQUESTS]  # still named: env_gc_store counts what exists
+
+
+def test_trashing_a_runtime_when_store_toml_cannot_be_written_warns(
+    d, uv, root, store_root, monkeypatch
+):
+    """The scope is in the trash before store.toml changes, so a write that fails (Windows:
+    a reader has it open; a full disk) is a warning, never a failed trash."""
+    two_runtimes(d, uv, store_root)
+    real = ScopedPath.write_bytes
+
+    def refused(self, data):
+        if self.name == wheels.STORE_TOML:
+            raise PermissionError(errno.EACCES, "in use")
+        return real(self, data)
+
+    monkeypatch.setattr(ScopedPath, "write_bytes", refused)
+    res = rt(d, "trash", scope=DEV)
+    got = ok(res)
+    assert got["trash_id"] and not root.exists()
+    (w,) = res.warnings
+    assert w.code == "STORE_USERS_STALE" and "PermissionError" in w.message
+    assert "toft runtimes gc" in w.hint
+    assert DEV in users(store_root)[REQUESTS]
+
+
+def test_a_test_log_that_cannot_be_deleted_is_left_with_a_warning(
+    d, uv, home, store_root, monkeypatch
+):
+    two_runtimes(d, uv, store_root)
+    log = logs_folder(home) / "test-dev-echo.log"
+    log.write_text("1 failed\n", encoding="utf-8")
+    real = ScopedPath.unlink
+
+    def busy(self, **kwargs):
+        if self.name == log.name:
+            raise PermissionError(errno.EACCES, "in use")
+        return real(self, **kwargs)
+
+    monkeypatch.setattr(ScopedPath, "unlink", busy)
+    # the user's home holds TOFT_HOME, as it does unless TOFT_HOME is set elsewhere
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home.parent))
+    res = rt(d, "trash", scope=DEV)
+    got = ok(res)
+    assert got["trash_id"] and got["test_logs"] == [] and log.is_file()
+    (w,) = res.warnings
+    assert w.code == "TEST_LOG_LEFT" and log.name in w.message and "PermissionError" in w.message
+    assert "Close the program" in w.hint
+    assert str(home) not in w.message  # the home folder shows as ~
+    assert w.message.startswith(str(Path("~") / home.name / "tenants"))
+
+
+def test_trashing_a_runtime_never_writes_a_store_linked_outside_the_tenant(
+    d, uv, root, store_root, tmp_path, link
+):
+    """store.toml is found as the env operations find the store: a store folder that is a
+    link out of the tenant is refused, with a warning, not written."""
+    two_runtimes(d, uv, store_root)
+    elsewhere = tmp_path / "elsewhere"
+    shutil.copytree(store_root, elsewhere)
+    before = (elsewhere / "store.toml").read_bytes()
+    shutil.rmtree(store_root)
+    link(store_root, elsewhere)
+    res = rt(d, "trash", scope=DEV)
+    assert ok(res)["trash_id"] and not root.exists()
+    (w,) = res.warnings
+    assert w.code == "STORE_USERS_STALE"
+    assert (elsewhere / "store.toml").read_bytes() == before
+
+
+def test_env_gc_store_removes_the_wheels_no_runtime_uses(d, uv, store_root):
+    two_runtimes(d, uv, store_root)
+    folder = store_root / "wheels"
+    size = len(blob("requests", "2.32.3"))
+    # nothing unused while both runtimes exist; a dry run may count some as gone already
+    assert ok(rt(d, "env_gc_store", dry_run=True, keep_days=0))["wheels"] == []
+    dry = ok(rt(d, "env_gc_store", dry_run=True, gone=[DEV], keep_days=0))
+    assert dry["dry_run"] is True and dry["bytes"] == size and dry["keep_days"] == 0
+    assert dry["wheels"] == [
+        {
+            "wheel": REQUESTS,
+            "bytes": size,
+            "age_days": 0,
+            "reason": "no runtime uses it, fetched 0 days ago",
+        }
+    ]
+    assert (folder / REQUESTS).is_file()
+    e = err(rt(d, "env_gc_store", gone=[DEV]), "INVALID_PARAMS")
+    assert "--dry-run" in e.hint
+    ok(rt(d, "trash", scope=DEV))
+    (folder / "stray-1.0-py3-none-any.whl").write_bytes(b"12345")  # a fetch that died
+    (folder / "README.txt").write_text("not a wheel\n", encoding="utf-8")
+    got = ok(rt(d, "env_gc_store", keep_days=0))
+    assert got["dry_run"] is False and got["removed"] == 2 and got["bytes"] == size + 5
+    assert {w["wheel"]: w["reason"] for w in got["wheels"]} == {
+        REQUESTS: "no runtime uses it, fetched 0 days ago",
+        "stray-1.0-py3-none-any.whl": "not in store.toml, written 0 days ago",
+    }
+    assert sorted(p.name for p in folder.iterdir()) == sorted(
+        [PYARROW, HATCHLING, EDITABLES, "README.txt"]
+    )
+    assert REQUESTS not in users(store_root)
+    # the index every install reads lists only what store.toml still records
+    assert REQUESTS not in (store_root / wheels.INDEX).read_text(encoding="utf-8")
+    assert PYARROW in (store_root / wheels.INDEX).read_text(encoding="utf-8")
+    assert ok(rt(d, "env_gc_store", keep_days=0))["wheels"] == []
+
+
+def fetched(store_root: Path, days_ago: float | None, *names: str) -> None:
+    """Record the store's wheels `names` (all, if none) as fetched `days_ago` days ago, or
+    with no fetch time (None), as a store.toml written before toft recorded it."""
+    path = store_root / wheels.STORE_TOML
+    records = tomllib.loads(path.read_text(encoding="utf-8"))["wheels"]
+    at = None
+    if days_ago is not None:
+        at = (datetime.now(UTC) - timedelta(days=days_ago)).isoformat(timespec="seconds")
+    updated = {
+        name: wheels.StoreWheel(
+            w["sha256"], w["size"], w.get("build", False), tuple(w["users"]), w.get("fetched_at")
+        )
+        for name, w in records.items()
+    }
+    for name in names or list(updated):
+        updated[name] = dataclasses.replace(updated[name], fetched_at=at)
+    path.write_text(wheels.store_text(updated), encoding="utf-8")
+
+
+def fetch_time(store_root: Path, name: str) -> str | None:
+    data = tomllib.loads((store_root / wheels.STORE_TOML).read_text(encoding="utf-8"))
+    return data["wheels"][name].get("fetched_at")
+
+
+def test_env_gc_store_keeps_an_unused_wheel_fetched_lately(d, uv, store_root):
+    """keep_days (runtimes gc passes keep_unused_days): an unused wheel fetched fewer days
+    ago stays, so a download ahead of time (runtimes download) or the pytest wheels of
+    runtimes test survive a gc soon after. The age counts from the last fetch that needed it."""
+    two_runtimes(d, uv, store_root)
+    ok(rt(d, "trash", scope=DEV))
+    size = len(blob("requests", "2.32.3"))
+    got = ok(rt(d, "env_gc_store", keep_days=30))
+    assert got["wheels"] == [] and got["removed"] == 0 and got["bytes"] == 0
+    (kept,) = got["kept"]
+    assert kept["wheel"] == REQUESTS and kept["bytes"] == size and kept["age_days"] == 0
+    assert "fetched 0 days ago" in kept["reason"] and "30" in kept["reason"]
+    assert (store_root / "wheels" / REQUESTS).is_file() and REQUESTS in users(store_root)
+    fetched(store_root, 40, REQUESTS)
+    dry = ok(rt(d, "env_gc_store", dry_run=True, keep_days=30))
+    (item,) = dry["wheels"]
+    assert item["wheel"] == REQUESTS and item["age_days"] == 40
+    assert "no runtime uses it" in item["reason"] and "40 days ago" in item["reason"]
+    assert dry["kept"] == [] and (store_root / "wheels" / REQUESTS).is_file()
+    got = ok(rt(d, "env_gc_store", keep_days=30))
+    assert [w["wheel"] for w in got["wheels"]] == [REQUESTS] and REQUESTS not in users(store_root)
+    e = err(rt(d, "env_gc_store", keep_days=-1), "INVALID_PARAMS")
+    assert "0 or more" in e.hint
+
+
+def test_env_gc_store_counts_a_wheel_with_no_fetch_time_as_fetched_now(d, uv, store_root):
+    """A store.toml from before fetch times were recorded: its unused wheels are kept by the
+    first gc, which records now as their time, so they age from then."""
+    two_runtimes(d, uv, store_root)
+    ok(rt(d, "trash", scope=DEV))
+    fetched(store_root, None)
+    dry = ok(rt(d, "env_gc_store", dry_run=True, keep_days=30))
+    (kept,) = dry["kept"]
+    assert kept["wheel"] == REQUESTS and kept["age_days"] == 0
+    assert "no fetch time" in kept["reason"]
+    assert fetch_time(store_root, REQUESTS) is None
+    got = ok(rt(d, "env_gc_store", keep_days=30))
+    assert got["wheels"] == [] and [k["wheel"] for k in got["kept"]] == [REQUESTS]
+    assert fetch_time(store_root, REQUESTS) is not None
+    # the wheels a runtime uses are none of gc's business: no time is written for them
+    assert fetch_time(store_root, PYARROW) is None
+
+
+def test_env_gc_store_ages_a_wheel_store_toml_does_not_record_by_its_file(d, uv, store_root):
+    """A wheel a fetch that died left unrecorded counts its age from its file's time."""
+    two_runtimes(d, uv, store_root)
+    stray = store_root / "wheels" / "stray-1.0-py3-none-any.whl"
+    stray.write_bytes(b"12345")
+    got = ok(rt(d, "env_gc_store", keep_days=30))
+    assert [k["wheel"] for k in got["kept"]] == [stray.name] and stray.is_file()
+    assert "not in store.toml" in got["kept"][0]["reason"]
+    old = (datetime.now(UTC) - timedelta(days=40)).timestamp()
+    os.utime(stray, (old, old))
+    got = ok(rt(d, "env_gc_store", keep_days=30))
+    (item,) = got["wheels"]
+    assert item["wheel"] == stray.name and item["age_days"] == 40 and not stray.exists()
+    assert "not in store.toml" in item["reason"]
+
+
+def test_env_gc_store_counts_a_user_that_is_gone_as_none(d, uv, store_root, monkeypatch):
+    """A runtime trashed while the store was busy is still named in store.toml: gc goes by
+    the runtimes that exist."""
+    two_runtimes(d, uv, store_root)
+    monkeypatch.setattr(wheels, "STORE_WAIT", 0.0)
+    held = locks.try_lock(store_root / ".store.lock")
+    try:
+        ok(rt(d, "trash", scope=DEV))
+    finally:
+        locks.unlock(held)
+    got = ok(rt(d, "env_gc_store", keep_days=0))
+    assert [w["wheel"] for w in got["wheels"]] == [REQUESTS]
+    assert REQUESTS not in users(store_root) and users(store_root)[PYARROW] == [DEV, DEV_X]
+
+
+def test_env_gc_store_keeps_the_record_of_a_wheel_it_cannot_delete(d, uv, store_root, monkeypatch):
+    two_runtimes(d, uv, store_root)
+    ok(rt(d, "trash", scope=DEV))
+    real = ScopedPath.unlink
+
+    def busy(self, **kwargs):
+        if self.name == REQUESTS:
+            raise PermissionError(errno.EACCES, "in use")
+        return real(self, **kwargs)
+
+    monkeypatch.setattr(ScopedPath, "unlink", busy)
+    res = rt(d, "env_gc_store", keep_days=0)
+    got = ok(res)
+    assert got["removed"] == 0 and REQUESTS in users(store_root)
+    (w,) = res.warnings
+    assert w.code == "WHEEL_NOT_REMOVED" and REQUESTS in w.message and "again" in w.hint
+
+
+def test_env_gc_store_needs_the_store(d, uv):
+    make_envs(d, store=False)
+    e = err(rt(d, "env_gc_store"), "STORE_NOT_FOUND")
+    assert "toft runtimes create" in e.hint

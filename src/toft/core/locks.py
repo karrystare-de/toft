@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING
 
 from toft.core.ids import new_id
-from toft.core.names import validate_segment
+from toft.core.names import is_segment, validate_segment
 from toft.core.paths import PRIVATE
 
 if TYPE_CHECKING:
@@ -138,6 +138,16 @@ class LockFolder:
         """`name`'s lock folder in `area`, in `tenant`'s temp folder."""
         return cls(tenant.temp, area, name)
 
+    @classmethod
+    def in_area(cls, tenant: TenantContext, area: str) -> list[LockFolder]:
+        """The lock folders `area` holds in `tenant`'s temp folder, by name, for a module to
+        delete those of things that are gone. A folder whose name is no segment is never
+        one."""
+        validate_segment(area, "a lock folder's area")
+        root = tenant.temp / area
+        names = sorted(p.name for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
+        return [cls(tenant.temp, area, n) for n in names if is_segment(n)]
+
     @property
     def path(self) -> Path:
         return self.temp / self.area / self.name
@@ -176,6 +186,38 @@ class LockFolder:
             if not made.is_dir():
                 made.mkdir(mode=PRIVATE, exist_ok=True)  # another process may make it meanwhile
                 made.chmod(PRIVATE)  # mkdir's mode is masked by umask
+
+    def remove(self, *, users: str = "another process") -> str | None:
+        """Delete the folder, once nobody holds a lock in it (what it locked is gone): it
+        takes the gate first, so nobody takes one while its files go. Returns why it stays
+        (someone holds a lock there, or a file there can't be looked at or deleted), else
+        None; `users` says who holds a use lock, in the owner's words. It never raises: a
+        folder left is harmless, for the next remove to delete."""
+        path = self.path
+        if not path.is_dir():
+            return None
+        try:
+            gate = try_lock(path / GATE)
+        except OSError as exc:
+            return f"its locks can't be looked at ({type(exc).__name__})"
+        if gate is None:
+            return "another process holds its change lock"
+        try:
+            held = [p.name for p in sorted(path.glob(USES)) if not _free(p)]
+        except OSError as exc:
+            unlock(gate)
+            return f"its locks can't be looked at ({type(exc).__name__})"
+        if held:
+            unlock(gate)
+            return f"{held[0]} is held by {users}"
+        drop(gate, path / GATE)
+        try:
+            path.rmdir()
+        except OSError as exc:  # Windows: a file someone opened meanwhile can't go
+            return (
+                f"it can't be deleted ({type(exc).__name__}): another process has a file in it open"
+            )
+        return None
 
 
 def _free(path: Path) -> bool:

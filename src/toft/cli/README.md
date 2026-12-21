@@ -43,7 +43,9 @@ toft --help                    # every command group and its operations
   repeated flag (`--kit a --kit b`), or one JSON list (`--kit '["a", "b"]'`). A mapping
   field with text keys takes `--settings KEY=VALUE` once per key, each VALUE read as JSON
   only when it reads back the same (`1521`, `true` and `[1,2]` do; `3.10`, `01` and `True`
-  stay text), or one JSON object (`--settings '{"host": "db1"}'`).
+  stay text), or one JSON object (`--settings '{"host": "db1"}'`). Explain's `--params` is
+  such a field: its KEY=VALUE flags merge, before and after OPERATION
+  (`src/toft/runtimes/README.md`, "Explain").
 - **A file** (an operation that takes `FileSource`) is one `DIR/NAME` word, split at its
   last `/` when `--dir` is not given: `toft files fetch-all landing 2026/12/orders.csv` reads
   `orders.csv` in the folder `2026/12` of the scope `landing`. A bare name is in the scope's
@@ -96,7 +98,8 @@ that can fix what it finds takes a param for it (`toft artifacts doctor --repair
 
 Plain output is a short table (a report that is one list of records) or `key: value` lines,
 never a raw dict: `None` is `-`, a bool is `yes`/`no`, a long cell is cut, and text of
-several lines (a run's log) is `key:` with its lines indented below. Control
+several lines (a run's log) is `key:` with its lines indented below. A table whose every row
+has a readable `size` leaves out its `bytes`, which `--json` keeps. Control
 characters in a value show as escapes, so a value cannot break the table or recolor the
 terminal; a character the output's code page lacks (a Windows pipe) shows as its escape:
 `☃` as `\u2603`.

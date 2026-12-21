@@ -284,7 +284,7 @@ except HandlerError as e:
 
 ```text
 TICKET_VERSION
-This toft reads ticket schema version 1. Main and the runtime run different tofts: rebuild the runtime with `toft runtimes reset NAME`, then run the call again.
+This toft reads ticket schema version 1. Main and the runtime run different tofts: rebuild the runtime with `toft runtimes reset`, naming the runtime the call ran in (toft runtimes list), then run the call again.
 ```
 
 A malformed runtime contract gets the same advice, since none is ever stored: no backup holds

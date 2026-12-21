@@ -14,7 +14,8 @@ was built (Task 15a)"). `ensure_runtime` is what the executor calls before it ru
      features `default` can't take, a pipeline's own for its pipeline);
    - one left `building` by a process that died, `broken` by a failed change, or past its
      expiry is rebuilt (`env_reset`), and so is one built from another checkout; one whose
-     first build storage refused before changing anything is built again (`env_add`);
+     first build storage refused before changing anything is built again (`env_add`); one a
+     remove left marked (`REMOVING`) is refused (RUNTIME_BEING_REMOVED), never rebuilt;
    - one built for another toft version, whose plugins' `pyproject.toml` changed, or whose
      venv is missing, is synced (`env_sync`);
    - what it lacks is installed (`env_add`), after a rebuild too: a runtime whose create
@@ -43,7 +44,13 @@ from toft.core.packages import fetch_hint, toft_version
 from toft.core.shell import word
 from toft.dispatch import HandlerContext
 from toft.runtimes.catalog import MadeBy, RuntimeCatalog, RuntimeRow
-from toft.runtimes.common import install_command, not_found, progress, timestamp
+from toft.runtimes.common import (
+    install_command,
+    not_being_removed,
+    not_found,
+    progress,
+    timestamp,
+)
 from toft.runtimes.handlers import REFUSED_FIRST, RuntimeChanges, runtime_row
 from toft.runtimes.locks import ChangeLock, UseLock
 from toft.runtimes.names import check_name
@@ -110,6 +117,23 @@ class _Target:
         return RULES[self.kind]
 
 
+@dataclass(frozen=True)
+class Foreseen:
+    """What `ensure_runtime` would do for a call, worked out without doing it (`runtimes
+    explain`): the runtime; `create`, why it would be made ("" when it exists), with
+    `create_with`; a rebuild, sync or build `first`, as (verb, why); what it would `install`
+    then; the `auto-*` runtime an ENV_CONFLICT would make instead (`conflict`); and the error
+    the call would stop with (`refused`; then the rest says how far it would get)."""
+
+    runtime: str
+    create: str = ""
+    create_with: tuple[str, ...] = ()
+    first: tuple[str, str] | None = None
+    install: tuple[str, ...] = ()
+    conflict: str | None = None
+    refused: HandlerError | None = None
+
+
 def ensure_runtime(
     context: HandlerContext,
     features: Iterable[str],
@@ -122,6 +146,20 @@ def ensure_runtime(
     with `made_for` it is made and filled for the plan; without, it must have every feature.
     `context` is the runtimes module's (the executor's): every change is its child run."""
     return _Ensure(context, features).run(runtime, made_for)
+
+
+def foresee(
+    context: HandlerContext,
+    features: Iterable[str],
+    *,
+    runtime: str | None = None,
+    made_for: str | None = None,
+) -> Foreseen:
+    """What `ensure_runtime` would do with the same arguments, by the same rules, doing none
+    of it: nothing is made, changed, marked (not an expiry, not a lost build) or locked. It
+    reads the catalog, and the chosen runtime's `storage.env_status` when it would check it
+    for drift."""
+    return _Ensure(context, features).foresee(runtime, made_for)
 
 
 @dataclass(frozen=True)
@@ -159,6 +197,51 @@ class _Ensure(RuntimeChanges):
                     return got
                 target = got
 
+    def foresee(self, runtime: str | None, made_for: str | None) -> Foreseen:
+        now = datetime.now(UTC)
+        with RuntimeCatalog.for_tenant(self.context.tenant) as cat:  # type: ignore[arg-type]
+            target: _Target | None = None
+            try:
+                target = self.first(cat, runtime, made_for, now)
+                return self.foreseen(cat, target, cat.get(target.name), now)
+            except HandlerError as exc:
+                name = target.name if target is not None else runtime or self.config.default
+                return Foreseen(name, refused=exc)
+
+    def foreseen(
+        self, cat: RuntimeCatalog, target: _Target, row: RuntimeRow | None, now: datetime
+    ) -> Foreseen:
+        """`attempt` and `prepare` for `target`, as far as a call would get, read only; an
+        error the call would stop with is raised."""
+        conflict = auto_name(self.needed) if target.rules.gives_way else None
+        if row is None:
+            rules = target.rules
+            if rules.create == "never":
+                raise not_found(cat, target.name)
+            if rules.create == "auto_create" and not self.config.auto_create:
+                raise _missing(target, self.needed, exists=False, flag="auto_create")
+            made_with = () if rules.toft_only else self.needed
+            todo = lacking(self.needed, made_with)
+            self.may_install(target, todo)
+            return Foreseen(
+                target.name,
+                create=target.why,
+                create_with=made_with,
+                install=todo,
+                conflict=conflict if todo else None,
+            )
+        not_being_removed(row)
+        todo = lacking(self.needed, row.features)
+        self.may_install(target, todo)
+        step: tuple[str, str] | None = None
+        if row.status == "building":  # its builder may still run: the call waits for it
+            step = ("rebuild", "a change of it stopped part-way (or runs: the call waits)")
+        elif (renew := self.renewal(row, now)) != ("", ""):
+            step = ("rebuild", renew[0]) if renew[0] else ("sync", renew[1])
+        elif row.status == "broken":  # a first build storage refused: built again
+            step = ("build", f"its first build was refused ({row.last_error_code})")
+        return Foreseen(target.name, first=step, install=todo, conflict=conflict if todo else None)
+
     def first(
         self, cat: RuntimeCatalog, runtime: str | None, made_for: str | None, now: datetime
     ) -> _Target:
@@ -182,9 +265,14 @@ class _Ensure(RuntimeChanges):
     def attempt(self, cat: RuntimeCatalog, target: _Target, now: datetime) -> Ready | _Target:
         """Make `target` ready under its change lock and hold it, or say which runtime to
         try instead: a selected one that changed since it was chosen gives way to
-        `default`, and `default` that can't take the features (ENV_CONFLICT) to `auto-*`."""
-        if target.rules.create == "never" and cat.get(target.name) is None:
+        `default`, and `default` that can't take the features (ENV_CONFLICT) to `auto-*`.
+        One a remove left marked (REMOVING) is refused, before the lock and under it: only
+        remove (or gc) finishes it."""
+        before = cat.get(target.name)
+        if target.rules.create == "never" and before is None:
             raise not_found(cat, target.name)  # before its lock: a typo leaves no lock folder
+        if before is not None and not target.rules.recheck:
+            not_being_removed(before)  # before its lock, which a running remove holds
         self.look(cat, target.name, now)
         gate = self.change_lock(target.name)
         try:
@@ -193,7 +281,9 @@ class _Ensure(RuntimeChanges):
                 row is not None and fits(row, units(self.needed), now, toft_version())
             ):
                 gate.release()
-                return self.default()  # it changed since it was chosen
+                return self.default()  # it changed since it was chosen (a remove marked it)
+            if row is not None:
+                not_being_removed(row)
             installed = self.prepare(cat, target, row, gate, now)
             use = gate.downgrade()
         except HandlerError as exc:

@@ -1,5 +1,6 @@
 """Main's side of a runtime call, shared by every executor (the inline one, and the runtimes
-module's): the call's temp scope, its plan and its ticket.
+module's): the call's temp scope, its plan and its ticket, and the plan `explain` shows
+(`explain_plan`).
 
 Each call gets its own temp scope from storage (`storage.temp_create`, made for the
 executor's module in the session) and gives it back when it ends (`storage.temp_discard`).
@@ -23,15 +24,17 @@ import logging
 import queue
 import threading
 import weakref
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from toft.contracts import Issue, Status, Ticket
-from toft.core.errors import HandlerError
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import parse
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch.executor import RuntimeCall
-from toft.dispatch.handler import HandlerContext, Outcome
+from toft.dispatch.handler import Handler, HandlerContext, Outcome
 from toft.dispatch.planner import Plan, ticket_params
 from toft.dispatch.values import read_value, temp_scope, value_file, write_value_in
 from toft.dispatch.wire import fields_to_json
@@ -90,6 +93,40 @@ def plan_call(context: HandlerContext, call: RuntimeCall, temp: Temp) -> Plan:
         dry_run=getattr(request.params, "dry_run", False) is True,
     )
     return planner.plan(call.handler, request.params)
+
+
+def explain_plan(
+    context: HandlerContext, operation: str, params: Mapping[str, Any]
+) -> tuple[type[Handler], Plan | None]:
+    """The handler of `operation`, and the plan a top-level call of it with `params` would
+    get, made in explain mode: as its own module, with no secret fetched and nothing granted
+    (`Plan.would_ask` and `Plan.would_defer` name what would be; a call that is a dry run
+    itself would be granted no write, so it names none). No plan for an operation that runs
+    in main: it never gets one. Raises what the call would: UNKNOWN_OPERATION (with a close
+    name), its own INVALID_PARAMS, a planner error. Only the executor's module may
+    (NOT_EXECUTOR): planning asks main's questions as the plugin."""
+    dispatcher = context.dispatcher
+    holder = dispatcher.executor_module()
+    if holder != context.module:  # a main-side operation too: the refusal does not depend on it
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "NOT_EXECUTOR",
+            f"module {context.module!r} cannot plan a call on behalf of a plugin",
+            "Only the module that provides the executor plans calls; see what a call would "
+            "do with: toft runtimes explain OPERATION"
+            + (f" (the executor is `{holder}`)." if holder else "."),
+        )
+    cls = dispatcher.handler_for(operation)
+    parsed = parse(cls.params_cls, params)  # as a top-level call: its internal fields refused
+    if cls.runs_in != "runtime":
+        return cls, None
+    planner = dispatcher.planner_for(
+        context,
+        cls.module,
+        dry_run=getattr(parsed, "dry_run", False) is True,  # its writes would not be granted
+        explain=True,
+    )
+    return cls, planner.plan(cls, parsed)
 
 
 def ticket_for(

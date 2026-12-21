@@ -62,7 +62,7 @@ def test_a_malformed_batch_request_is_an_invalid_contract(data, said, refusal):
 
     assert (error.code, error.category) == ("INVALID_CONTRACT", ErrorCategory.INVALID_INPUT)
     assert error.message == said
-    assert error.hint is not None and "toft runtimes reset NAME" in error.hint
+    assert error.hint is not None and "`toft runtimes reset`, naming the runtime" in error.hint
 
 
 def test_a_batch_message_carries_rows_a_value_file_and_done():

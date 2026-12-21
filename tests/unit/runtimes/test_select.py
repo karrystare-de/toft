@@ -28,7 +28,7 @@ from toft.runtimes.ensure import Ready, ensure_runtime
 from toft.runtimes.select import auto_name, lacking, select
 from toft.session import operations
 
-from .conftest import acme, free, ok
+from .conftest import acme, free, ok, row, set_row
 from .test_locks import kill, start_holder
 
 DEFAULT = "runtimes/default"
@@ -45,16 +45,6 @@ def rt(name: str, *features: str, **fields) -> RuntimeRow:
         "created_at": "2026-12-01T00:00:00+00:00",
     }
     return RuntimeRow(name=name, scope=f"runtimes/{name}", features=features, **{**base, **fields})
-
-
-def row(name: str) -> RuntimeRow | None:
-    with RuntimeCatalog.for_tenant(acme()) as cat:
-        return cat.get(name)
-
-
-def update(name: str, **changes) -> None:
-    with RuntimeCatalog.for_tenant(acme()) as cat:
-        cat.update(name, **changes)
 
 
 def ensure(d, *features: str, hold: bool = False, **plan) -> Ready:
@@ -245,7 +235,7 @@ def test_a_selected_runtime_that_changed_meanwhile_gives_way_to_default(d, stora
     def meanwhile():  # the look before the lock: then another session changes erp
         if not changed:
             changed.append("erp")
-            update("erp", features=("dataset",))
+            set_row("erp", features=("dataset",))
 
     storage.hooks["storage.env_status"] = meanwhile
     ready = ensure(d, "dataset", "db")
@@ -317,7 +307,7 @@ def test_an_expired_auto_runtime_needed_again_is_rebuilt(d, storage, capsys):
 
     storage.hooks["storage.env_add"] = conflict
     name = ensure(d, "db[postgres]").row.name
-    update(name, expires_at=PAST)
+    set_row(name, expires_at=PAST)
     progress(capsys)
     assert ensure(d, "db[postgres]").row.name == name
     assert progress(capsys) == [
@@ -458,7 +448,7 @@ def test_expired_default_rebuilt_with_progress(d, storage, capsys):
     # built long ago, to expire 30 days later
     storage.defs[DEFAULT].expires_after_days = 30
     storage.defs[DEFAULT].built_at = "2026-01-01T00:00:00+00:00"
-    update("default", built_at="2026-01-01T00:00:00+00:00", expires_at=PAST)
+    set_row("default", built_at="2026-01-01T00:00:00+00:00", expires_at=PAST)
     progress(capsys)
     ready = ensure(d, "db")
     assert progress(capsys) == ["runtime default: rebuilding it, as it expired on 2026-01-31"]
@@ -469,7 +459,7 @@ def test_expired_default_rebuilt_with_progress(d, storage, capsys):
 
     # another runtime past its expiry is never chosen: marked expired, as if it didn't exist
     ok(d.dispatch("runtimes.create", name="erp", features=["dataset"]))
-    update("erp", expires_at=PAST)
+    set_row("erp", expires_at=PAST)
     assert ensure(d, "dataset").row.name == "default"
     assert row("erp").status == "expired"
     assert [c["scope"] for op, _, c in storage.calls if op == "storage.env_reset"] == [DEFAULT]
@@ -510,7 +500,7 @@ def test_dedicated_runtime_created_with_plan_features_only(d, storage, capsys):
     ensure(d, "db", "dataset", "echo", **plan)
     assert adds(storage)[-1] == ("runtimes/pipeline-sales", ["echo"])
     # past its expiry, a pipeline's own runtime is rebuilt like default
-    update("pipeline-sales", expires_at=PAST)
+    set_row("pipeline-sales", expires_at=PAST)
     progress(capsys)
     ensure(d, "db", **plan)
     said = "runtime pipeline-sales: rebuilding it, as it expired on 2026-01-31"
@@ -613,7 +603,7 @@ def test_interrupted_build_recovered(make_d, storage, capsys):
     next call rebuilds it, and never waits on it forever."""
     d = make_d(runtimes=RuntimesConfig(busy_wait_s=0.3))
     ensure(d, "db")
-    update("default", status="building")  # what a process killed mid-install leaves
+    set_row("default", status="building")  # what a process killed mid-install leaves
     progress(capsys)
     seen = []
     storage.hooks["storage.env_reset"] = lambda: seen.append(row("default").last_error_code)
@@ -628,7 +618,7 @@ def test_interrupted_build_recovered(make_d, storage, capsys):
     assert (r.status, r.last_error_code, ready.row.status) == ("ready", None, "ready")
 
     # a build still running (its builder holds the lock) is waited for, never taken over
-    update("default", status="building")
+    set_row("default", status="building")
     calls = len(storage.calls)
     with locks.for_change(locks.folder(acme(), "default"), wait_s=1):
         e = refused(lambda: ensure(d, "db"), "RUNTIME_BUSY")
@@ -701,7 +691,7 @@ def test_waits_are_said_before_the_change(make_d, storage, capsys, on_wait):
         "runtime default: installing dataset (first use)",
     ]
     held.append(locks.for_use(locks.folder(acme(), "default"), wait_s=1))
-    update("default", status="broken", last_error_code="UV_FAILED")
+    set_row("default", status="broken", last_error_code="UV_FAILED")
     ensure(d, "dataset")
     assert progress(capsys) == [
         f"runtime default: waiting for 1 call or open cursor using it to end (up to {WAIT_S} s)",
@@ -717,7 +707,7 @@ def test_a_killed_builder_is_recovered(make_d, storage, capsys, tmp_path):
     ensure(d, "db")
     where = locks.folder(acme(), "default")
     builder = start_holder(where, "change", tmp_path / "ready")
-    update("default", status="building")  # what it was doing when it was killed
+    set_row("default", status="building")  # what it was doing when it was killed
     kill(builder)
     # Windows frees a dead process's lock after a delay that grows with the machine's load;
     # wait for that, so the call below meets a free lock and a row still building.
@@ -741,7 +731,7 @@ def test_plugin_pyproject_change_triggers_sync(d, storage, capsys):
     assert progress(capsys) == ["runtime default: syncing it, as plugins/db/pyproject.toml changed"]
     assert storage.last("storage.env_sync") == {"scope": DEFAULT}
     # built for another toft version: synced too
-    update("default", toft_version="0.0.0-old")
+    set_row("default", toft_version="0.0.0-old")
     ensure(d, "db")
     assert progress(capsys) == [
         f"runtime default: syncing it, as it was built for toft 0.0.0-old (main: {toft_version()})"

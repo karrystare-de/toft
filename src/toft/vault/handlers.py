@@ -398,14 +398,15 @@ def exists(name: str, held: str) -> HandlerError:
             ErrorCategory.CONFLICT,
             "PROFILE_EXISTS",
             f"profile `{name}` already exists",
-            f"Change it: toft vault edit {name} ...; or archive it first: toft vault archive "
-            f"{name}",
+            f"Change it: toft vault edit {name} --settings KEY=VALUE (see toft vault edit "
+            f"--help); or archive it first: toft vault archive {name}",
         )
     return HandlerError(
         ErrorCategory.CONFLICT,
         "PROFILE_EXISTS",
         f"profile `{name}` is taken by `{held}`: profile names are compared without case",
-        f"Choose another name, or change the one here: toft vault edit {held} ...",
+        f"Choose another name, or change the one here: toft vault edit {held} --settings "
+        "KEY=VALUE (see toft vault edit --help)",
     )
 
 

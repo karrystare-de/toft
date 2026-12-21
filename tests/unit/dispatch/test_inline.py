@@ -590,6 +590,16 @@ def test_inline_session_refuses_another_module_under_a_listed_name():
         assert s.dispatch("echo.say", text="x").ok
 
 
+def test_inline_session_explains_a_call_as_runtimes_explain_does_without_a_runtime():
+    with inline_session(modules=(toft_echo.MODULE,)) as s:
+        got = s.dispatch("runtimes.explain", operation="echo.register", params={"name": "x"})
+        main_side = s.dispatch("runtimes.explain", operation="artifacts.find")
+    assert got.ok and got.report["runs_in"] == "runtime" and "runtime" not in got.report
+    assert got.report["writes"] == ["artifacts.register"] and got.report["features"] == ["echo"]
+    assert main_side.ok and main_side.report["runs_in"] == "main"
+    assert runs("echo.register") == []  # planned only: it never ran
+
+
 def test_without_runtimes_leaves_room_for_a_stand_in():
     kept = without_runtimes(modules.MODULES)
     assert [m.name for m in kept] == [m.name for m in modules.MODULES if m.name != "runtimes"]
