@@ -4,7 +4,7 @@ They run in main when called from main, so a notebook reads and writes a lake wi
 worker start (ADR 0004). `write` and the fetch verbs run in a runtime too, as a job's planned
 child (`child_in_runtime`): there `plan()` asked main where the table is (`refs.locate`), and
 the handler asks again with the same params, answered from the ticket. One function makes
-both sets of calls (`refs.Ask`), so they always match. Rows travel only as the call's value;
+both sets of calls (`refs.Locator`), so they always match. Rows travel only as the call's value;
 reports, metrics and errors carry names, versions and counts.
 """
 
@@ -20,6 +20,7 @@ from toft.core.classification import Classification, check_classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import FetchHandler, Handler, HandlerContext, Outcome, Request
+from toft.dispatch.fetch import Ask
 from toft.dispatch.values import temp_scope
 from toft_dataset import refs
 from toft_dataset.params import HistoryParams, RowsParams, TableParams, WriteParams
@@ -42,7 +43,7 @@ def delta_engine() -> Any:
 
 
 class Asking:
-    """`refs.Ask` where a handler runs: its own child dispatch (in a job, answered from the
+    """`refs.Locator` where a handler runs: its own child dispatch (in a job, answered from the
     ticket, the path too)."""
 
     def __init__(self, context: HandlerContext) -> None:
@@ -57,7 +58,7 @@ class Asking:
 
 
 class Planning:
-    """`refs.Ask` while planning: `planner.ask`, and `planner.path` for the path."""
+    """`refs.Locator` while planning: `planner.ask`, and `planner.path` for the path."""
 
     def __init__(self, planner: Planner) -> None:
         self._planner = planner
@@ -428,12 +429,12 @@ class Rows(FetchHandler):
         return self._level  # the lake's effective level
 
     @classmethod
-    def planned_classification(cls, params: RowsParams, ask: Any) -> Classification:
+    def planned_classification(cls, params: RowsParams, ask: Ask) -> Classification:
         """The lake's level, from the calls plan() makes anyway."""
-        return refs.lake_of(ask, refs.parse_table(params.table))[2]
+        return refs.lake_of(ask, refs.parse_table(params.table)).level
 
     @classmethod
-    def classification_origin(cls, params: RowsParams, ask: Any) -> str:
+    def classification_origin(cls, params: RowsParams, ask: Ask) -> str:
         alias = refs.parse_table(params.table).alias
         return f"lake {alias}, where they are read from"
 

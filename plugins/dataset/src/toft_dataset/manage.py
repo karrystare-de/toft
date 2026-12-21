@@ -8,11 +8,13 @@ restored."""
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from enum import StrEnum
+from typing import Any, NamedTuple
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.dispatch import Handler, Outcome, Request
+from toft.dispatch.fetch import Ask
 from toft_dataset import refs
 from toft_dataset.handlers import Asking
 from toft_dataset.params import DropParams, RestoreParams, TablesParams
@@ -21,6 +23,24 @@ TRASH_LIST = "toft storage trash-list"
 # the active lake_table artifacts `tables` reads in one ask; past it, it asks the tables the
 # list missed one by one, so a cut list never makes a table look unregistered
 FIND_LIMIT = 10_000
+
+
+class Restored(StrEnum):
+    """How a restored table's artifact came back (`dataset.restore`'s `artifact`)."""
+
+    ACTIVE = "active"  # it was never archived, or an active one of the name was found
+    REACTIVATED = "reactivated"  # the one its drop archived is active again
+    REGISTERED = "registered"  # it had none: a new one, tagged as a write tags one
+    MISSING = "missing"  # that failed: the table is back, with ARTIFACT_MISSING
+
+
+class ArtifactBack(NamedTuple):
+    """The restored table's artifact (None when it is missing), how it came back, and what
+    went wrong on the way."""
+
+    id: str | None
+    how: Restored
+    warnings: tuple[Issue, ...] = ()
 
 
 class InMain(Handler):
@@ -71,7 +91,7 @@ class Tables(InMain):
         return Outcome(report={"tables": rows}, metrics={"tables": len(rows)})
 
 
-def _active_artifacts(ask: refs.Ask) -> Callable[[refs.TableRef], str | None]:
+def _active_artifacts(ask: Ask) -> Callable[[refs.TableRef], str | None]:
     """The active lake_table artifact of a table, by its name: one `artifacts.find` for all,
     and, when that list is cut at its limit, an exact ask for a table it missed."""
     found = ask("artifacts.find", type=refs.ARTIFACT_TYPE, limit=FIND_LIMIT)["artifacts"]
@@ -190,15 +210,13 @@ class Restore(InMain):
             "table": ref.name,
             "scope": back["scope"],
             "artifact_id": artifact,
-            "artifact": how,
+            "artifact": how.value,
         }
         if "classification_override" in back:
             report["classification_override"] = back["classification_override"]
         return Outcome(report=report, warnings=warnings, artifacts=_touched(artifact))
 
-    def _artifact(
-        self, ask: refs.Ask, ref: refs.TableRef, lake_id: str, tid: str
-    ) -> tuple[str | None, str, tuple[Issue, ...]]:
+    def _artifact(self, ask: Ask, ref: refs.TableRef, lake_id: str, tid: str) -> ArtifactBack:
         """The restored table's artifact, how it came back, and ARTIFACT_MISSING if that
         failed (the table is back either way). The one its drop tagged with this trash id
         comes back (`reactivated`; `active` if it was never archived) and loses the tag.
@@ -212,7 +230,7 @@ class Restore(InMain):
             return self._reactivate(ref, str(tagged[0]["id"]), tagged[0]["status"], tag)
         active = refs.artifact_id(ask, ref)
         if active is not None:
-            return active, "active", ()
+            return ArtifactBack(active, Restored.ACTIVE)
         res = self.context.dispatch(
             "artifacts.register",
             check=False,
@@ -221,15 +239,14 @@ class Restore(InMain):
             tags=[refs.lake_tag(lake_id)],
         )
         if res.ok:
-            return str(res.report["id"]), "registered", ()
+            return ArtifactBack(str(res.report["id"]), Restored.REGISTERED)
         fix = "The table's next write registers it (dataset.write, or fetch_all with to=)."
-        return None, "missing", (_missing(ref, "registered", res.errors[0].code, fix),)
+        missing = _missing(ref, "registered", res.errors[0].code, fix)
+        return ArtifactBack(None, Restored.MISSING, (missing,))
 
-    def _reactivate(
-        self, ref: refs.TableRef, artifact: str, status: str, tag: str
-    ) -> tuple[str | None, str, tuple[Issue, ...]]:
+    def _reactivate(self, ref: refs.TableRef, artifact: str, status: str, tag: str) -> ArtifactBack:
         """Make the tagged artifact active again, then take its tag off."""
-        how = "active"
+        how = Restored.ACTIVE
         if status != "active":
             res = self.context.dispatch(
                 "artifacts.set_status", check=False, id=artifact, status="active"
@@ -239,17 +256,18 @@ class Restore(InMain):
                     f"Make it active: toft artifacts set-status {artifact} active; then "
                     f"toft artifacts untag {artifact} {tag}"
                 )
-                return None, "missing", (_missing(ref, "reactivated", res.errors[0].code, fix),)
-            how = "reactivated"
+                missing = _missing(ref, "reactivated", res.errors[0].code, fix)
+                return ArtifactBack(None, Restored.MISSING, (missing,))
+            how = Restored.REACTIVATED
         res = self.context.dispatch("artifacts.untag", check=False, id=artifact, tags=[tag])
         if res.ok:
-            return artifact, how, ()
+            return ArtifactBack(artifact, how)
         left = Issue(
             "ARTIFACT_TAG_LEFT",
             f"{ref.name}'s artifact is back, but keeps the tag {tag} ({res.errors[0].code})",
             f"Remove it: toft artifacts untag {artifact} {tag}",
         )
-        return artifact, how, (left,)
+        return ArtifactBack(artifact, how, (left,))
 
 
 def _missing(ref: refs.TableRef, what: str, code: str, fix: str) -> Issue:

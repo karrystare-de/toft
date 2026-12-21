@@ -60,9 +60,13 @@ WriteMode = Literal["append", "overwrite", "merge"]
 LAKE_WRITE = "dataset.write"  # what fetch_all(to=) plans: the dataset plugin's lake write
 # the field type of a lake table name (alias.table), which the dataset module completes
 TABLE = "lake_table"
-# `planner.ask` while planning, or a job's child dispatch answered from the ticket: a read's
-# report, the same calls on both sides
-Ask = Callable[..., Mapping[str, Any]]
+
+
+class Ask(Protocol):
+    """`planner.ask` while planning, or a job's child dispatch answered from the ticket: a
+    read's report, the same calls on both sides."""
+
+    def __call__(self, operation: str, /, **params: Any) -> Mapping[str, Any]: ...
 
 
 class LakeTarget(Protocol):

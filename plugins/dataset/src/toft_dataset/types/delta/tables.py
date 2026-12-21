@@ -23,6 +23,8 @@ from toft_dataset.types.delta.columns import Fit, fits
 if TYPE_CHECKING:
     import pyarrow as pa
 
+    from toft.dispatch.fetch import WriteMode
+
 T = TypeVar("T")
 RUN_ID_KEY = "toft.run_id"  # the commit's custom metadata: which toft run wrote it
 
@@ -194,7 +196,7 @@ def dry_run(
     found: Located,
     data: pa.Table | pa.RecordBatchReader,
     *,
-    mode: str,
+    mode: WriteMode,
     batch_rows: int,
     scratch: ScopedPath,
 ) -> Written:
@@ -222,7 +224,9 @@ def count(
     return pieces.rows, pieces.batches, dict(fit.truncated)
 
 
-def check_schema(found: Located, schema: pa.Schema, mode: str, scratch: ScopedPath) -> Checked:
+def check_schema(
+    found: Located, schema: pa.Schema, mode: WriteMode, scratch: ScopedPath
+) -> Checked:
     """SCHEMA_MISMATCH unless rows of `schema` can be written with `mode`; the version the
     write would make, and the types it writes them as. An append's columns must fit the
     table's (`check_append`); then the rows' types are tried on an empty copy of the table in
@@ -265,7 +269,7 @@ def write(
     found: Located,
     data: pa.Table | pa.RecordBatchReader,
     *,
-    mode: str,
+    mode: WriteMode,
     run_id: str,
     batch_rows: int,
 ) -> Written:

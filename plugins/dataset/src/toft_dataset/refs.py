@@ -11,12 +11,13 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 
 from toft.core.classification import Classification, strictest
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import RESERVED_TEXT, is_reserved
 from toft.core.scoped_paths import ScopedPath
+from toft.dispatch.fetch import Ask
 
 ARTIFACT_TYPE = "lake_table"
 DELTA_LOG = "_delta_log"
@@ -26,14 +27,20 @@ MAX_VERSION = 2**63 - 1  # a Delta version is a signed 64-bit integer
 LIST_LAKES = "toft storage list --kind lake"
 
 
-class Ask(Protocol):
-    """What a table is found with: a read's report (`ask("storage.show", scope=...)`), and
-    the `ScopedPath` storage gives for a path in a scope (`path`), to read or, for its owner,
-    to write. Main, a plan and a runtime each answer the same calls."""
-
-    def __call__(self, operation: str, /, **params: Any) -> Mapping[str, Any]: ...
+class Locator(Ask, Protocol):
+    """What a table is found with: an `Ask` for a read's report (`ask("storage.show",
+    scope=...)`), and the `ScopedPath` storage gives for a path in a scope (`path`), to read
+    or, for its owner, to write. Main, a plan and a runtime each answer the same calls."""
 
     def path(self, scope: str, relative: str = "", *, write: bool = False) -> ScopedPath: ...
+
+
+class Lake(NamedTuple):
+    """A table's lake: its scope, its scope id and its level."""
+
+    scope: str
+    id: str
+    level: Classification
 
 
 @dataclass(frozen=True)
@@ -178,14 +185,13 @@ def level_of(lake: Mapping[str, Any]) -> Classification:
     return strictest(lake.get("classification"))
 
 
-def lake_of(ask: Ask, ref: TableRef) -> tuple[str, str, Classification]:
-    """The table's lake: its scope, its scope id and its level (`storage.list`), the call
-    `locate` makes first."""
+def lake_of(ask: Ask, ref: TableRef) -> Lake:
+    """The table's lake (`storage.list`), the call `locate` makes first."""
     lake = find_lake(lakes(ask), ref.alias)
-    return str(lake["name"]), str(lake["id"]), level_of(lake)
+    return Lake(str(lake["name"]), str(lake["id"]), level_of(lake))
 
 
-def locate(ask: Ask, ref: TableRef, *, write: bool = False) -> Located:
+def locate(ask: Locator, ref: TableRef, *, write: bool = False) -> Located:
     """Find the table's lake (`lake_of`) and its folder (`storage.path`; `write`: the
     owner's write path)."""
     scope, lake_id, level = lake_of(ask, ref)
@@ -200,7 +206,7 @@ def require_table(found: Located) -> None:
         raise table_not_found(found.ref, found.lake_root)
 
 
-def find_table(ask: Ask, ref: TableRef) -> Located:
+def find_table(ask: Locator, ref: TableRef) -> Located:
     """An existing table: TABLE_NOT_FOUND, with close names, otherwise."""
     found = locate(ask, ref)
     require_table(found)
