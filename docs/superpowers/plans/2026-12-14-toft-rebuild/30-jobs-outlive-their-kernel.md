@@ -10,7 +10,7 @@ job's stored grant record, and applies its effects through the normal gates.
 **Blocked by:** 27 Selection, auto install, expiry, locks and the runtime executor, 29 Session
 resume and expiry
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Sessions" (Jobs outlive the kernel that started them), "Runs (module `runs`)",
 "Temp scopes", "Single use, spelled out", "Settled when it was built (Task 15b)"
@@ -22,31 +22,31 @@ pipe.
 
 ## Acceptance criteria
 
-- [ ] When a job starts, main writes its grant record to the `sessions` catalog: the ticket id,
+- [x] When a job starts, main writes its grant record to the `sessions` catalog: the ticket id,
   the effects it may have, its deferred writes and allocated ids, and the worker's identity (pid
   and start time, and on Windows its job object's name). The record holds no secret, and no file
   ever holds the ticket.
-- [ ] Restarting the kernel, or killing main mid-job, leaves the job running to its end; a test
+- [x] Restarting the kernel, or killing main mid-job, leaves the job running to its end; a test
   kills main mid-job on Linux and on Windows.
-- [ ] A job's stdout and stderr go to its run log (`toft runs log RUN_ID`), redacted and capped
+- [x] A job's stdout and stderr go to its run log (`toft runs log RUN_ID`), redacted and capped
   like any run log, and a live call shows them by following the log.
-- [ ] The worker writes its result into the job's temp scope as well as to its channel. The
+- [x] The worker writes its result into the job's temp scope as well as to its channel. The
   session that finishes the old one reads it once by ticket id and holds it against the grant
   record (`TICKET_MISMATCH` for another ticket; an effect without a free grant is never
   applied), then applies its effects through the normal gates. Two sessions finishing the same
   one apply the effects once.
-- [ ] A finishing session hands its running jobs to the session that resumes it, and its temp
+- [x] A finishing session hands its running jobs to the session that resumes it, and its temp
   scopes stay until those jobs end; every sweep skips the temp scope of a job the `sessions`
   catalog lists as running.
-- [ ] A running job keeps its session from expiring, and `toft sessions list` shows each
+- [x] A running job keeps its session from expiring, and `toft sessions list` shows each
   session's running jobs.
-- [ ] `toft runs cancel RUN_ID`, from any session or the CLI, tells the job's worker to stop,
+- [x] `toft runs cancel RUN_ID`, from any session or the CLI, tells the job's worker to stop,
   then ends it and what it started, and records the run `cancelled`; a run that is not a running
   job is refused with a hint.
-- [ ] A cursor is not a job: it closes with its kernel, and its worker exits when its stdin
+- [x] A cursor is not a job: it closes with its kernel, and its worker exits when its stdin
   ends.
-- [ ] No secret appears in the grant record, the run log, the result file or run history.
-- [ ] The README and help text describe jobs that outlive their kernel, cancelling them, and
+- [x] No secret appears in the grant record, the run log, the result file or run history.
+- [x] The README and help text describe jobs that outlive their kernel, cancelling them, and
   the trade-off (a crash of main no longer stops its jobs), and the plan's ticket status is
   updated.
 

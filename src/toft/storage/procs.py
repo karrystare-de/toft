@@ -25,8 +25,8 @@ the kernel's group does not reach it.
 
 **A cursor's worker ends with main** (the default). Windows: its job kills on close, so when
 main's handle goes (this object is collected, or main dies, killed without warning) nothing
-it held keeps running. POSIX has no job to close: the worker watches main itself
-(`toft.worker`'s `--parent-pid`) and ends its group when main is gone.
+it held keeps running. POSIX has no job to close: the worker watches its stdin while a
+cursor is open (`toft.worker`), and once main's end of the pipe closes it ends its group.
 
 On POSIX `kill()` signals the whole group while the process is not yet reaped (after that,
 the group's id may belong to another process).
@@ -35,7 +35,7 @@ Ctrl-C: on Windows the process is in a new process group, without a console wind
 own; on POSIX it is out of the terminal's foreground group. Either way Ctrl-C in main's
 console reaches main only, and main decides what happens to the worker.
 
-stdin and stdout are pipes. stderr goes to `log`, a file, when one is given (a worker's: it
+stdin and stdout are pipes. stderr goes to `log`, a file, when one is given (a job's: it
 must outlive main, and main follows it), else to a pipe that the caller must read, or the
 process blocks once it is full.
 """
