@@ -3,6 +3,7 @@ the file column, and the refusals made while planning (a lake's files, a missing
 
 from __future__ import annotations
 
+import sys
 from typing import get_args
 
 import pyarrow as pa
@@ -14,6 +15,9 @@ from toft_files.handlers import READERS, Read
 from toft_files.params import SourceParams
 
 from .files_helpers import (
+    CLOSE_IT,
+    READ_IT,
+    cannot_open,
     error,
     explain,
     fetch,
@@ -108,6 +112,55 @@ def test_unreadable_parquet_names_the_file_never_its_content(s):
     assert e.code == "PARQUET_UNREADABLE"
     assert "broken.parquet" in e.message
     never_shown(s, res, "hunter2")
+
+
+@pytest.mark.parametrize(
+    ("name", "code", "options"),
+    [
+        ("a.csv", "CSV_UNREADABLE", {}),
+        ("a.json", "JSON_UNREADABLE", {}),
+        ("a.jsonl", "JSON_UNREADABLE", {}),
+        ("a.parquet", "PARQUET_UNREADABLE", {}),
+        ("a.xlsx", "EXCEL_UNREADABLE", {}),
+        ("a.xml", "XML_UNREADABLE", {"xml": {"records": "r/o"}}),
+    ],
+    ids=["csv", "json", "jsonl", "parquet", "excel", "xml"],
+)
+@pytest.mark.parametrize(
+    ("winerror", "hint", "category"),
+    [(32, CLOSE_IT, ErrorCategory.RESOURCE), (None, READ_IT, ErrorCategory.PERMISSION)],
+    ids=["held-open", "not-readable"],
+)
+def test_a_file_that_cannot_be_opened_says_why_in_every_reader(
+    s, monkeypatch, name, code, options, winerror, hint, category
+):
+    """Every reader names a file it can't open alike: its code, the file, and a hint for a
+    file another program holds open (Excel's) or one the user may not read, not the hint
+    about a broken file in another format."""
+    put(s, f"in/{name}", "id\n1\n")
+    cannot_open(monkeypatch, name, winerror)
+    e = error(fetch(s, f"in/{name}", **options))
+    assert (e.code, e.category, e.hint) == (code, category, hint)
+    assert e.message == f"in/{name} could not be read (PermissionError)"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' sharing modes")
+@pytest.mark.parametrize(
+    ("name", "code"), [("held.json", "JSON_UNREADABLE"), ("held.xlsx", "EXCEL_UNREADABLE")]
+)
+def test_a_file_held_open_for_real_says_to_close_the_program(s, name, code):
+    """Held with no sharing, as Excel holds a file it shows: Python's open() says errno 13
+    alone, and the reader still tells it from a permission."""
+    import _winapi
+
+    path = put(s, f"in/{name}", '[{"id": 1}]')
+    handle = _winapi.CreateFile(str(path), _winapi.GENERIC_READ, 0, 0, _winapi.OPEN_EXISTING, 0, 0)
+    try:
+        e = error(fetch(s, f"in/{name}"))
+    finally:
+        _winapi.CloseHandle(handle)
+    assert (e.code, e.category, e.hint) == (code, ErrorCategory.RESOURCE, CLOSE_IT)
+    assert "Excel" in e.hint
 
 
 def test_columns_pick_and_order_the_columns(s):
