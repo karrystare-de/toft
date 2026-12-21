@@ -18,7 +18,7 @@ module = "lookups"
 tags = ["lookups", "reference", "mappings"]
 
 [tool.toft.features]
-run = "installs only the plugin, which a job needs when its plan asks lookups.get: the worker loads it to answer from the ticket"
+run = "installs only the plugin: a job whose plan asks lookups.get gets it, for the worker to answer from the ticket"
 
 [build-system]
 requires = ["hatchling>=1.27,<2"]

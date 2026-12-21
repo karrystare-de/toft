@@ -1504,6 +1504,12 @@ plugin's light part, and goes through the normal gates.
   `planner.profile` automatically, and the plugin's base `run` feature is always added. A
   `dry_run=True` call is planned with no write answers and no deferred writes, so it cannot
   write by construction.
+- **An asked plugin is a feature.** The worker loads every module the ticket names (its
+  operation, children, answers and deferred writes), so each plugin an answer or a deferred
+  grant names joins the plan's features as its base feature: `ask lookups.get(name)` alone
+  adds `lookups`. A module with no `toft-<name>` distribution (a managing one) comes with
+  toft and adds none, the rule the ticket's `plugin_versions` uses. Explain names them as the
+  call would; a dry run, which defers nothing, adds none for its writes *(ticket 73)*.
 - **Explain mode.** `Planner.for_explain` plans like a dry run: a write ask is refused, no
   grant is deferred, and no secret is fetched. `profile` still resolves the profile.
 - **Planner errors.** Each one has a hint that says how to fix it:
@@ -2809,7 +2815,7 @@ to select which package to install")*.
 | mail | `mail` (none), `mail[ews]` (exchangelib) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
 | toolkit | `toolkit` (none), `toolkit[<kit>]` (that kit's dependencies) | kits whose dependencies main lacks | list, show, bundle, verify, cache, doctor, and kits whose dependencies main has | `toolkit` | none |
 | backup | none | none | create, list, restore, prune | none | none |
-| lookups | none | none | set, get, list, remove, search (grows into Dictionaries, later phase) | LookupCatalog | none |
+| lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search (grows into Dictionaries, later phase) | LookupCatalog | none |
 | pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, diff, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
 | docs | none | none | documents, templates, versions, search, library, context, doctor | DocsCatalog; `library` | document, library_file |
 | work | none | none | tasks, initiatives | WorkCatalog | task, initiative |

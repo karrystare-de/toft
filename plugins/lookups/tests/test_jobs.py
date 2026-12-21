@@ -1,7 +1,8 @@
 """A lookup reaches a job only through its ticket: a runtime operation that plans
 `ask lookups.get(name)` gets main's answer in its ticket, and the runtime's stand-in for
-`lookups.get` answers from there, never from the catalog. `reader` is a test module with one
-such runtime operation."""
+`lookups.get` answers from there, never from the catalog. The ask alone makes `lookups` one of
+the plan's features, so the runtime has the plugin the worker loads to answer. `reader` is a
+test module with one such runtime operation."""
 
 from __future__ import annotations
 
@@ -41,7 +42,6 @@ class Read(Handler):
 
     @classmethod
     def plan(cls, params: ReadParams, planner: Planner) -> None:
-        planner.feature("lookups")  # the worker loads lookups to answer from the ticket
         planner.ask("lookups.get", name=params.name)
         for step in cls.after_plan:
             step()
@@ -65,7 +65,7 @@ def s() -> Iterator[Session]:
 def test_the_plan_carries_the_value_in_its_answer(s):
     put(s, "currency", CURRENCY)
     plan = plan_of(s, "reader.read", name="currency")
-    assert "lookups" in plan.features
+    assert plan.features == ("reader", "lookups")  # the worker loads lookups to answer
     (answer,) = plan.answers
     assert (answer.call.module, answer.call.operation) == ("reader", "lookups.get")
     assert answer.report["value"] == CURRENCY and not answer.secret

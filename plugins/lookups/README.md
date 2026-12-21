@@ -24,7 +24,7 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
 
 | Feature | What it adds |
 |---|---|
-| `lookups` | installs only the plugin, which a job needs when its plan asks lookups.get: the worker loads it to answer from the ticket |
+| `lookups` | installs only the plugin: a job whose plan asks lookups.get gets it, for the worker to answer from the ticket |
 
 ## Tests
 
@@ -69,13 +69,12 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
   `PERSONAL_READ_ONLY`. In a personal session the prefix names its own.
 - **In a job.** A runtime operation reads a lookup only through its ticket: its plan asks for
   it, and the runtime's stand-in for `lookups.get` answers from the ticket, never from the
-  catalog. The worker loads the lookups module to give that answer, so the plan adds the
-  `lookups` feature too (it installs nothing beyond the plugin):
+  catalog. The worker loads the lookups module to give that answer, so the ask also makes
+  `lookups` one of the plan's features, and the runtime gets the plugin (nothing more):
 
   ```python
   @classmethod
   def plan(cls, params, planner):
-      planner.feature("lookups")
       planner.ask("lookups.get", name=params.mapping)
 
 
