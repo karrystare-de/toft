@@ -16,13 +16,18 @@ toft = "toft.cli:main"
 # What main itself uses and the first-party plugins; the tickets that need them fill it.
 main = [
     "cryptography>=44,<47",
+    "deltalake>=1.7,<2",  # dataset reads and writes lake tables in main too (ADR 0004)
     "keyring>=25.6,<26",
+    "toft-dataset>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
 ]
 # JupyterLab for the main notebooks (`toft notebook start`), with ipykernel for VS Code.
 notebook = [
     "ipykernel>=6.29,<8",
     "jupyterlab>=4.4,<5",
 ]
+
+[tool.uv.sources]
+toft-dataset = { workspace = true }
 
 [tool.uv.workspace]
 members = ["plugins/*"]

@@ -68,6 +68,7 @@ import math
 import queue
 import re
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextvars import ContextVar
@@ -99,6 +100,7 @@ from toft.dispatch.connectors import (
 from toft.dispatch.debug import print_where
 from toft.dispatch.doctor import refuse_unrunnable_doctor
 from toft.dispatch.executor import Executor, RuntimeCall, cursor_not_found, no_executor
+from toft.dispatch.fetch import HeldCursor, SourceCursor
 from toft.dispatch.grants import IN_MAIN, CallRules, Grants
 from toft.dispatch.handler import (
     Handler,
@@ -111,6 +113,7 @@ from toft.dispatch.handler import (
     RunsIn,
     SafetyTier,
     Tenant,
+    value_required_error,
 )
 from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
 from toft.dispatch.planner import Planner
@@ -235,13 +238,15 @@ class _Frame:
 @dataclass(frozen=True)
 class _CursorRun:
     """An open cursor's run: the call that opened it, as it was framed (its run, log and
-    secrets), finished when the cursor closes; `recorded` when run history holds it."""
+    secrets), finished when the cursor closes; `recorded` when run history holds it. `held`:
+    the cursor itself, when main holds it (a source that runs in main), else the executor's."""
 
     operation: str
     module: str
     history_keys: tuple[str, ...]
     frame: _Frame
     recorded: bool
+    held: HeldCursor | None = None
 
 
 class _Cursors:
@@ -276,9 +281,12 @@ class _Cursors:
         with self._lock:
             return list(self._open)
 
-    def clear(self) -> None:
+    def clear(self) -> list[_CursorRun]:
+        """Forget every open cursor; the ones forgotten."""
         with self._lock:
+            runs = list(self._open.values())
             self._open.clear()
+            return runs
 
     def release(self, cursor_id: str, reason: Issue | None = None) -> None:
         """Queue `cursor_id` to close at the next safe point; safe in a finalizer."""
@@ -344,6 +352,8 @@ class Dispatcher:
         # frame of its own, and takes its module's latest
         self._calls: dict[str, list[_Frame]] = {}
         self._cursors = _Cursors(in_runtime=self._rules.in_runtime)  # fetch_many's, by id
+        # a cursor main holds, from its opening call until its run keeps it (`_keep_if_open`)
+        self._opening: dict[str, HeldCursor] = {}
         self._closed = False
         self._ticket_capture: Capture | None = None  # in a runtime: its secrets (see below)
 
@@ -570,6 +580,8 @@ class Dispatcher:
             )
             if not ticket_call and caller is not None:
                 rules.allow(cls, caller, operation, params)
+            if caller is None and not ticket_call and value is None and cls.value_required:
+                raise value_required_error(operation, cls.value_required)
         except HandlerError as exc:
             return _failed(run_id, operation, exc)
         except Exception as exc:  # a params class's own bug: its message may hold a value
@@ -788,7 +800,36 @@ class Dispatcher:
             outcome = self._executor_for_call().execute(call)
             opened = cls.returns is Returns.CURSOR
             return _cursor_outcome(outcome, request.run_id) if opened else outcome
+        if cls.returns is Returns.CURSOR and not self._rules.in_runtime:
+            return self._open_held(cls, request, notes)
         return self._acquire(cls, notes).handle(request)
+
+    def _open_held(self, cls: type[Handler], request: Request, notes: list[Issue]) -> Outcome:
+        """fetch_many of a source that runs in main, called here: main holds the cursor
+        (`HeldCursor`) and serves its steps from memory; its run keeps it once the call is
+        done. The cursor gets a handler of its own, as a ticket gets a runtime of its own, so
+        cursors open at once each keep their source's state; it is shut down with the
+        cursor."""
+        handler = cls()
+        try:
+            self._init(handler)
+            outcome = handler.handle(request)
+        except BaseException:  # its init or its source failed: nothing is held
+            notes.extend(_shut_down(handler))
+            raise
+        if not isinstance(outcome.value, SourceCursor):  # it failed before its source opened
+            notes.extend(_shut_down(handler))
+            return _cursor_outcome(outcome, request.run_id)
+        held = HeldCursor(request.run_id, outcome, shut_down=lambda: _shut_down(handler))
+        try:
+            opened = held.opening()
+        except BaseException:  # a bug or Ctrl-C closing a cursor done at once
+            held.abandon()
+            raise
+        if opened.cursor is not None:
+            with self._lock:
+                self._opening[request.run_id] = held
+        return _cursor_outcome(opened, request.run_id)
 
     def _executor_for_call(self) -> Executor:
         """The executor, built on the first runtime call from its own module's context."""
@@ -890,21 +931,27 @@ class Dispatcher:
             handler = cls()
             self._started.append(handler)
             try:
-                handler.init(self._context(cls.module))
+                self._init(handler)
             except HandlerError:
                 self._failed_inits[cls.name] = handler
                 raise
-            except Exception as exc:  # its message may hold what it failed to open
-                self._failed_inits[cls.name] = handler
-                print_where(exc, f"{cls.name} (starting it)")
-                raise _internal(
-                    "HANDLER_INIT_FAILED",
-                    f"{type(exc).__name__} while starting {cls.name}",
-                    "Run `toft doctor` to see whether the module's config and drivers work, "
-                    "then try again.",
-                ) from None
             self._ready[cls.name] = handler
             return handler
+
+    def _init(self, handler: Handler) -> None:
+        """Start `handler` (its `on_init`): a bug there is HANDLER_INIT_FAILED."""
+        try:
+            handler.init(self._context(handler.module))
+        except HandlerError:
+            raise
+        except Exception as exc:  # its message may hold what it failed to open
+            print_where(exc, f"{handler.name} (starting it)")
+            raise _internal(
+                "HANDLER_INIT_FAILED",
+                f"{type(exc).__name__} while starting {handler.name}",
+                "Run `toft doctor` to see whether the module's config and drivers work, "
+                "then try again.",
+            ) from None
 
     def _record(self, event: str, write: Callable[[], None]) -> Issue | None:
         """Write one run event (`event` names it in the log); a failure becomes a note on
@@ -1081,6 +1128,7 @@ class Dispatcher:
         What their closes reported is logged (codes and safe messages): nobody waits for it."""
         if (executor := self._executor) is not None:
             executor.drain()
+        self._release_idle()
         for cursor_id, issue in self._close_released():
             logger.warning(
                 "dropped cursor %s closed with %s: %s; see: toft runs show %s",
@@ -1135,10 +1183,26 @@ class Dispatcher:
             opened = result.status is not Status.FAILED  # its value is the source's cursor
         else:
             opened = result.report.get("done") is False
+        with self._lock:
+            held = self._opening.pop(result.run_id, None)
+        if held is not None and not opened:  # its call failed after the source opened
+            held.abandon()
+            held = None
         if opened:
-            run = _CursorRun(cls.name, cls.module, cls.history_keys, frame, recorded)
+            run = _CursorRun(cls.name, cls.module, cls.history_keys, frame, recorded, held)
             self._cursors.keep(result.run_id, run)
         return opened and not in_runtime
+
+    def _release_idle(self) -> None:
+        """Queue to close the cursors main holds that got no request for their idle time,
+        each with why: closed at this safe point, as a runtime's idle cursor is."""
+        now = time.monotonic()
+        for cursor_id in self._cursors.ids():
+            cursor = self._cursors.get(cursor_id)
+            held = cursor.held if cursor is not None else None
+            reason = held.idle_reason(now) if held is not None else None
+            if reason is not None:
+                self._cursors.release(cursor_id, reason)
 
     def _close_released(self) -> list[tuple[str, Issue]]:
         problems: list[tuple[str, Issue]] = []
@@ -1203,9 +1267,12 @@ class Dispatcher:
     def _executor_step(
         self, cursor_id: str, cursor: _CursorRun, size: int | None, *, close: bool
     ) -> Outcome:
-        """One step in the executor; a failure ends the cursor, failed."""
+        """One step in the executor, or here for a cursor main holds; a failure ends the
+        cursor, failed."""
         executor = self._executor
         try:
+            if cursor.held is not None:
+                return _held_step(cursor.held, size, close=close)
             if executor is None:  # only a cursor opened through it is ever open
                 raise cursor_not_found(cursor_id)
             if close:
@@ -1237,7 +1304,10 @@ class Dispatcher:
             self._ready.clear()
             self._failed_inits.clear()
             self._contexts.clear()
-        self._cursors.clear()  # left by a close that Ctrl-C stopped: the executor drops them
+        # left by a close that Ctrl-C stopped: the executor drops its own, main its sources
+        for left in self._cursors.clear():
+            if left.held is not None:
+                left.held.abandon()
         if executor is not None:
             try:
                 executor.close()
@@ -1285,6 +1355,7 @@ def _operation_info(handler: type[Handler]) -> OperationInfo:
         dry_run=any(f.name == "dry_run" for f in dataclasses.fields(handler.params_cls)),
         tables={name: dict(columns) for name, columns in handler.tables.items()},
         returns=handler.returns,
+        value_required=handler.value_required,
     )
 
 
@@ -1321,6 +1392,16 @@ def _cursor_in_child(cls: type[Handler]) -> HandlerError:
 def _noted(result: ExecutionResult, note: Issue | None) -> ExecutionResult:
     """`result` with `note` (a problem recording its run) added to its warnings."""
     return dataclasses.replace(result, warnings=(*result.warnings, note)) if note else result
+
+
+def _held_step(held: HeldCursor, size: int | None, *, close: bool) -> Outcome:
+    """One step of a cursor main holds. A bug or Ctrl-C in it closes its source on the way
+    out: the cursor ends with the step."""
+    try:
+        return held.close() if close else held.step(size)
+    except BaseException:
+        held.abandon()
+        raise
 
 
 def _cursor_outcome(outcome: Outcome, cursor_id: str) -> Outcome:

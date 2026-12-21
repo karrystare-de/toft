@@ -32,9 +32,18 @@ from toft.dispatch import (
 )
 from toft.dispatch._inline import InlineExecutor
 from toft.dispatch._ticketrun import TicketRun
-from toft.dispatch.fetch import FetchAll
 from toft.session import Session
 from toft.testing import EXECUTOR_MODULE, inline_session, without_runtimes
+
+
+@pytest.fixture(autouse=True)
+def no_dataset_plugin(monkeypatch) -> None:
+    """Main's modules without the dataset plugin. These are core's tests: they run where the
+    dataset plugin is not installed (CI's light-main job), so they must not need it; and the
+    real `dataset` module would clash with conftest's stand-in lake write under the same name
+    (MODULE_EXISTS). The plugin's own tests (plugins/dataset/tests) run fetch_all(to=) against
+    the real write."""
+    monkeypatch.setattr(modules, "MODULES", modules.MANAGING, raising=False)
 
 
 @pytest.fixture
@@ -207,59 +216,19 @@ MADE: list[int] = []  # one entry per batch the counted source made, as it made 
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class LakeWriteParams(Params):
-    """The dataset plugin's lake write, as fetch_all(to=) plans it."""
-
-    table: str
-    mode: str = "append"
-    keys: tuple[str, ...] = ()
-    allow_classification: Classification | None = None
-    classification: Classification | None = dataclasses.field(
-        default=None, metadata={"internal": True}
-    )
-
-
-class LakeWrite(Handler):
-    """A stand-in for dataset.write, which runs in main and, in a runtime, as a job's planned
-    child (ADR 0004). It keeps what it was given, and how many batches the source had made
-    when it read each one."""
-
-    name = "dataset.write"
-    module = "dataset"
-    params_cls = LakeWriteParams
-    safety_tier = "S1"
-    child_in_runtime = True
-
-    @classmethod
-    def plan(cls, params: LakeWriteParams, planner) -> None:
-        if params.table == "nowhere.orders":
-            raise HandlerError(
-                ErrorCategory.NOT_FOUND, "LAKE_NOT_FOUND", "no lake `nowhere`", "Make it first."
-            )
-
-    def on_handle(self, request: Request) -> Outcome:
-        made, rows = [], 0
-        for batch in request.value:  # as dataset.write reads it: one batch at a time
-            made.append(len(MADE))
-            rows += batch.num_rows
-        given = dataclasses.asdict(request.params)
-        WRITES.append({**given, "rows": rows, "value": type(request.value), "made": made})
-        return Outcome(report={"table": request.params.table, "rows": rows})
-
-
-LAKE = ModuleSpec("dataset", ModuleConfig, (LakeWrite,))
-
-
-@dataclasses.dataclass(frozen=True, kw_only=True)
 class CountedParams(Params):
     batches: int = dataclasses.field(default=4, metadata={"help": "Batches of one row."})
     level: Classification | None = dataclasses.field(
         default=None, metadata={"help": "The level the source reports."}
     )
+    planned: Classification | None = dataclasses.field(
+        default=None, metadata={"help": "The level its plan says the rows will be."}
+    )
 
 
 class Counted(FetchHandler):
-    """Batches of one row each, counted in MADE as they are made; its rows' level is `level`."""
+    """Batches of one row each, counted in MADE as they are made; its rows' level is `level`,
+    and its plan says `planned`."""
 
     module = "count"
     source_cls = CountedParams
@@ -273,15 +242,33 @@ class Counted(FetchHandler):
     def source_classification(self, params: CountedParams) -> Classification | None:
         return params.level
 
+    @classmethod
+    def planned_classification(cls, params: CountedParams, ask) -> Classification | None:
+        return params.planned
+
+    @classmethod
+    def classification_origin(cls, params: CountedParams, ask) -> str | None:
+        return "the counted batches' own level" if params.planned is not None else None
+
+    def source_label(self, params: CountedParams) -> str:
+        return "the counted batches"
+
+    def no_records_fix(self, params: CountedParams) -> str:
+        return "Nothing to do if that is right; otherwise pass --batches 1 or more."
+
 
 COUNT = ModuleSpec("count", FetchConfig, Counted.verbs())
 
 
 @pytest.fixture
-def lake() -> Iterator[Session]:
+def lake(lake_write, lake_module, monkeypatch) -> Iterator[Session]:
+    """A session with the stand-in lake write (conftest's), whose writes go to WRITES, each
+    with how many batches the counted source had made as the write read it (MADE)."""
     WRITES.clear()
     MADE.clear()
-    with inline_session(modules=(toft_echo.MODULE, COUNT, LAKE)) as session:
+    monkeypatch.setattr(lake_write, "writes", WRITES)
+    monkeypatch.setattr(lake_write, "progress", staticmethod(lambda: len(MADE)))
+    with inline_session(modules=(toft_echo.MODULE, COUNT, lake_module)) as session:
         yield session
 
 
@@ -309,6 +296,34 @@ def test_fetch_all_to_writes_every_row_through_a_planned_dataset_write_child(lak
     assert child["parent_run_id"] == res.run_id  # a child of the call, in its runtime
 
 
+def test_fetch_all_to_carries_the_write_s_warnings_into_its_result(lake):
+    """The design: TIMESTAMP_TRUNCATED comes through fetch_all(to=), as a contract's warning
+    will: the child write's warnings are the call's too."""
+    res = lake.dispatch("count.fetch_all", batches=2, to="sales.warned")
+    assert res.status is Status.SUCCESS, res.errors
+    assert [w.code for w in res.warnings] == ["TIMESTAMP_TRUNCATED"]
+    assert lake.dispatch("count.fetch_all", batches=2, to="sales.orders").warnings == ()
+
+
+def test_a_source_with_no_records_writes_nothing_and_its_hint_is_the_source_s_fix(lake):
+    """NO_RECORDS names the source (`source_label`) and says how to fix what the call read
+    (`no_records_fix`): a file source's fix is not a database's, so each source gives its
+    own, and one that gives none gets the general fix."""
+    res = lake.dispatch("count.fetch_all", batches=0, to="sales.orders", mode="overwrite")
+    assert res.status is Status.SUCCESS, res.errors
+    (w,) = res.warnings
+    assert w.code == "NO_RECORDS" and w.message == (
+        "the counted batches holds no records: nothing was written to sales.orders; an "
+        "overwrite with no records leaves any earlier rows in place"
+    )
+    assert w.hint == "Nothing to do if that is right; otherwise pass --batches 1 or more."
+    assert WRITES == [] and res.report["written"]["rows"] == 0
+    assert FetchHandler.no_records_fix(None, None) == (  # a source that gives no fix: the default
+        "Nothing to do if the source was empty this time; otherwise check that the call "
+        "reads what you meant (its params), and run it again."
+    )
+
+
 def test_fetch_all_to_streams_the_rows_to_the_write_never_holding_them_all(lake):
     res = lake.dispatch("count.fetch_all", batches=4, to="sales.orders")
     assert res.ok, res.errors
@@ -320,27 +335,34 @@ def test_fetch_all_to_streams_the_rows_to_the_write_never_holding_them_all(lake)
     assert res.metrics == {"rows": 4}
 
 
-def test_the_rows_level_reaches_the_write_as_the_plan_planned_it(lake, monkeypatch):
+def test_the_rows_level_reaches_the_write_as_the_plan_planned_it(lake):
     """The write gets the level the source reports, and so does the call. A grant matches
-    every param, so the plan must hold the level too: ticket 31's planned_classification
-    plans it; here the plan is given it as that hook will."""
-
-    def plans_the_level(cls, params, planner) -> None:
-        planner.fetch_targets(params, classification=Classification.CONFIDENTIAL)
-
-    monkeypatch.setattr(FetchAll, "_plan_write", classmethod(plans_the_level))
-    res = lake.dispatch("count.fetch_all", level="confidential", to="sales.orders")
+    every param, so the plan holds the level too: the source's planned_classification."""
+    res = lake.dispatch(
+        "count.fetch_all", level="confidential", planned="confidential", to="sales.orders"
+    )
     assert res.ok, res.errors
     assert WRITES[0]["classification"] == Classification.CONFIDENTIAL
+    assert WRITES[0]["level_from"] == "the counted batches' own level"  # for its hint
     assert res.classification == "confidential"
+    # a planned level stricter than the source's: the write gets the planned one, as granted
+    WRITES.clear()
+    res = lake.dispatch("count.fetch_all", level="internal", planned="restricted", to="t.o")
+    assert res.ok, res.errors
+    assert WRITES[0]["classification"] == Classification.RESTRICTED
 
 
-def test_a_level_the_plan_never_saw_writes_nothing(lake):
-    """The source reports a level nothing planned: the write is not the one granted, so it
-    never runs (ticket 31 names this CLASSIFICATION_NOT_PLANNED, before the write)."""
-    res = lake.dispatch("count.fetch_all", level="confidential", to="sales.orders")
-    assert res.status is Status.FAILED and res.errors[0].code == "NOT_GRANTED"
+@pytest.mark.parametrize("planned", [None, "internal"])
+def test_a_level_the_plan_never_saw_writes_nothing(lake, planned):
+    """The source reports a level stricter than its plan said (or its plan said none): the
+    write would not be the one granted, so it never runs: CLASSIFICATION_NOT_PLANNED."""
+    res = lake.dispatch("count.fetch_all", level="confidential", planned=planned, to="sales.orders")
+    assert res.status is Status.FAILED
+    (e,) = res.errors
+    assert (e.code, e.category) == ("CLASSIFICATION_NOT_PLANNED", ErrorCategory.PERMISSION)
+    assert "confidential" in e.message and e.hint
     assert WRITES == []
+    assert res.classification == "confidential"  # the call keeps the source's level
 
 
 def test_a_source_that_fails_mid_stream_fails_the_call_with_its_own_error(lake):
@@ -393,9 +415,9 @@ def test_stage_source_runs_last_after_the_sources_plan(verb):
     assert STEPS == ["source", "stage"]
 
 
-def test_a_write_refused_while_planning_stages_nothing():
+def test_a_write_refused_while_planning_stages_nothing(lake_module):
     STEPS.clear()
-    with inline_session(modules=(STAGING, LAKE)) as s:
+    with inline_session(modules=(STAGING, lake_module)) as s:
         res = s.dispatch("staging.fetch_all", to="nowhere.orders")
     assert res.errors[0].code == "LAKE_NOT_FOUND" and STEPS == ["source"]
 

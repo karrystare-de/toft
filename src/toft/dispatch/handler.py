@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol
 
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.config import ModuleConfig
-from toft.core.errors import HandlerError
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 
 if TYPE_CHECKING:
@@ -244,6 +244,11 @@ class Handler(ABC):
     # so a facade gives each as a table whose Arrow columns are typed even with no row
     tables: ClassVar[Mapping[str, Mapping[str, type]]] = MappingProxyType({})
     returns: ClassVar[Returns] = Returns.REPORT  # a fetch's VALUE; fetch_many's CURSOR
+    # set (to a hint: how to give the value) for an operation that needs its value
+    # (dataset.write's rows): main refuses a top-level call with none, VALUE_REQUIRED, right
+    # after its params parse, before any planning and with no run; a child call is never
+    # refused (fetch_all(to=) plans its write before a row exists)
+    value_required: ClassVar[str | None] = None
 
     def __init__(self) -> None:
         self.state = HandlerState.CREATED
@@ -317,3 +322,15 @@ class OperationInfo:
     dry_run: bool
     tables: Mapping[str, Mapping[str, type]] = field(default_factory=dict, hash=False)
     returns: Returns = Returns.REPORT
+    value_required: str | None = None  # `Handler.value_required`: the CLI refuses it itself
+
+
+def value_required_error(operation: str, hint: str) -> HandlerError:
+    """VALUE_REQUIRED: `operation` needs a value (`Handler.value_required`), and the call
+    gave none; `hint` says how to give one. Main and the CLI refuse alike."""
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "VALUE_REQUIRED",
+        f"{operation} needs a value, and none was given",
+        hint,
+    )

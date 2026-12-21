@@ -25,7 +25,8 @@ one `Facade(group, ops, run)` per group whose operations run in a tenant
 alone (`toft tenant list`). A method:
 
 - has a real keyword-only signature: each public field of its params, with its type and
-  default, so Jupyter's `?` and Tab show them;
+  default, so Jupyter's `?` and Tab show them, then `value` for an operation that needs one
+  (`value_required`: `s.dataset.write(table=..., value=rows)`);
 - has the operation's one-line help and each field's help as its docstring;
 - is named after the operation, with a trailing underscore when that is a Python keyword
   (`vault.import` is `s.vault.import_()`; the CLI keeps `toft vault import`);
@@ -45,6 +46,11 @@ s.close()
 ```
 
 A name that is no operation gets the closest one and the full list (`AttributeError`).
+
+A module may wrap its facade (`ModuleSpec.facade`): the session builds the generic one and
+gives what the wrapper returns. The dataset plugin's adds `s.dataset["sales.orders"]` (the
+table's rows, as `fetch_all` returns them) and takes the table first in
+`s.dataset.write("sales.orders", value=table)`.
 
 A field marked `complete` takes `@last` (and a run field `@last-run`), as the CLI does: the
 newest name of its type at the call's own level, which the artifacts and runs modules fill
@@ -87,7 +93,9 @@ g.links.to_arrow()  # id, source, type, target, written_by
 
 A fetch returns the table itself: `s.<module>.fetch_all(...)` and `fetch_one(...)` give a
 `pyarrow.Table` (their signatures say so), and a `TRUNCATED` fetch warns and returns the rows
-it read. `fetch_many(...)` returns a `Cursor`, which works like a DB-API cursor
+it read. `fetch_all(to="alias.table")` writes the rows instead and returns the write's report
+as an `Item`, so its signature says `pyarrow.Table | Item` and its help says when each
+comes back (a generated method has no overloads). `fetch_many(...)` returns a `Cursor`, which works like a DB-API cursor
 (`src/toft/dispatch/README.md`, "Fetch verbs and cursors"):
 
 ```python

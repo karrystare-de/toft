@@ -53,7 +53,13 @@ from toft.cli.scripts import unix_lines
 from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import FieldInfo, describe, list_type, pairs_type, parse
-from toft.dispatch import OperationInfo, Returns, cancelled_run, failed_result
+from toft.dispatch import (
+    OperationInfo,
+    Returns,
+    cancelled_run,
+    failed_result,
+    value_required_error,
+)
 from toft.dispatch.files import split_dir_name
 from toft.session import operations
 
@@ -379,6 +385,9 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
     raw = {k[len(PREFIX) :]: v for k, v in vars(args).items() if k.startswith(PREFIX)}
     runner: Runner | None = None
     finder: NameFinder | None = None
+    if info.value_required:  # the CLI never has a value: refused before a prompt or a session
+        refused = value_required_error(info.name, info.value_required)
+        return render(failed_result(info.name, refused), as_json=args.json, fields=fields)
     nested: _Nested | None = None
     said = fields  # what an error names by flag: none for one phrased for the CLI already
     try:

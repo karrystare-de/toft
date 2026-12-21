@@ -56,6 +56,7 @@ from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request, Ret
 from toft.dispatch.module import ModuleSpec
 from toft.dispatch.planner import call_of
 from toft.dispatch.runlog import RunLog
+from toft.dispatch.values import answered_path
 from toft.dispatch.wire import fields_from_json, to_json
 
 
@@ -494,7 +495,9 @@ class TicketRun:
             if grant.secret:  # each of its texts is redacted from every result sent back
                 for text in _texts(grant.report):
                     context.mark_secret(text)
-            return Outcome(report=to_json(grant.report))  # a copy: the job may change it
+            report = to_json(grant.report)  # a copy: the job may change it
+            path = None if grant.path is None else answered_path(grant.path)
+            return Outcome(report=report, value=path)
         if kind != "deferred":
             raise not_granted(caller, request.operation)
         if request.value is not None:

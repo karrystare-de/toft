@@ -8,7 +8,14 @@ from toft.contracts.envelope import RUNTIME_RESULT_SCHEMA_VERSION, Effect, Runti
 from toft.contracts.issue import Issue
 from toft.contracts.result import RESULT_SCHEMA_VERSION, ExecutionResult, Status
 from toft.contracts.schema import not_json
-from toft.contracts.ticket import TICKET_SCHEMA_VERSION, Answer, Call, DeferredGrant, Ticket
+from toft.contracts.ticket import (
+    TICKET_SCHEMA_VERSION,
+    Answer,
+    AnsweredPath,
+    Call,
+    DeferredGrant,
+    Ticket,
+)
 from toft.core.errors import ErrorCategory
 
 __all__ = [
@@ -16,6 +23,7 @@ __all__ = [
     "RUNTIME_RESULT_SCHEMA_VERSION",
     "TICKET_SCHEMA_VERSION",
     "Answer",
+    "AnsweredPath",
     "BatchMessage",
     "BatchRequest",
     "Call",

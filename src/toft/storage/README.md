@@ -413,7 +413,12 @@ toft storage restore 01J9ZK3M7TQ8V5R2X4N6B1C0DE
 toft storage restore 01J9ZK3M7TQ8V5R2X4N6B1C0DE --as a-old.csv
 toft storage gc --dry-run              # what is older than 7 days, with sizes
 toft storage gc --older-than 0s        # empty all of it
+toft storage trash-list                # every item, oldest first
 ```
+
+`trash_list` lists every item in the trash, oldest first, as `gc` lists one (its id, scope,
+path, kind, size and age), and `lake_table`: true for a lake's table, which only the dataset
+module restores (`toft dataset restore ID`, whose completion offers just those).
 
 `restore TRASH_ID` puts the item back where it was: a whole scope with its row, id,
 classification and purpose (its artifact is made active again), a file or folder into its
@@ -492,7 +497,9 @@ write to personal, and personal's folder gets none.
   gone is no error.
 - `storage.temp_hold(session)` is the session's alone (`SESSION_ONLY` for a module): a
   notebook's or script's session takes its lock with it as it starts, before the sessions
-  module records it, and keeps it until it shuts down (an environment switch's new handlers
+  module records it, and keeps it until it shuts down. Taking it makes `temp/sessions/` and
+  `temp/scopes/` (not through a link), so a call's scratch made and discarded later (a dry
+  run's) leaves the tenant's folder as it was (an environment switch's new handlers
   take it before the old ones let go).
 - `storage.temp_sweep(session, closing)` is the session's alone (`SESSION_ONLY` for a module).
 - `storage.temp_finish(session)` is the sessions module's alone, as it finishes a session

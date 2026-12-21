@@ -419,28 +419,6 @@ def test_stage_with_no_executor_is_no_executor(outside):
 # -- fetch_targets ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, kw_only=True)
-class LakeWriteParams(Params):
-    table: str
-    mode: str = "append"
-    keys: tuple[str, ...] = ()
-    allow_classification: Classification | None = None
-    classification: Classification | None = field(default=None, metadata={"internal": True})
-
-
-class LakeWrite(Handler):
-    """A stand-in for the dataset plugin's lake write: main's, and a job's planned child."""
-
-    name = "dataset.write"
-    module = "dataset"
-    params_cls = LakeWriteParams
-    safety_tier = "S1"
-    child_in_runtime = True
-
-    def on_handle(self, request: Request) -> Outcome:
-        return Outcome()
-
-
 @dataclass(frozen=True)
 class ToLake:
     to: str | None
@@ -449,8 +427,8 @@ class ToLake:
     allow_classification: Classification | None = None
 
 
-def test_fetch_targets_plans_a_dataset_write_child_with_the_rows_level(d):
-    d.register(ModuleSpec("dataset", ModuleConfig, (LakeWrite,)))
+def test_fetch_targets_plans_a_dataset_write_child_with_the_rows_level(d, lake_module):
+    d.register(lake_module)
     planned = planner(d)
     target = ToLake("sales.orders", "merge", ("id",), Classification.RESTRICTED)
     planned.fetch_targets(target, classification=Classification.CONFIDENTIAL)
@@ -462,6 +440,7 @@ def test_fetch_targets_plans_a_dataset_write_child_with_the_rows_level(d):
         "keys": ["id"],
         "allow_classification": "restricted",
         "classification": "confidential",
+        "level_from": None,
     }
 
 

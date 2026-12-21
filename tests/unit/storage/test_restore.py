@@ -468,3 +468,19 @@ def test_a_module_restores_into_a_user_scope_as_it_writes_there(d, work):
     tid = trash(d, path="raw/a.csv")
     report = ok(as_(d, "notes", "storage.restore", trash_id=tid))
     assert report["path"] == "raw/a.csv" and (work / "raw/a.csv").read_bytes() == b"12345"
+
+
+def test_trash_list_lists_every_item_and_marks_the_dropped_lake_tables(d, work):
+    assert ok(d.dispatch("storage.trash_list")) == {"trash": []}
+    ok(d.dispatch("storage.create", scope="erp", kind="lake"))
+    ok(d.dispatch("dataset.write", scope="erp", relative="orders/part-0.parquet"))
+    plain = trash(d, path="raw/a.csv")
+    table = ok(as_(d, "dataset", "storage.trash", scope="erp", path="orders"))["trash_id"]
+    listed = ok(d.dispatch("storage.trash_list"))["trash"]
+    assert [(i["trash_id"], i["scope"], i["path"], i["kind"], i["lake_table"]) for i in listed] == [
+        (plain, "work/q3", "raw/a.csv", "file", False),
+        (table, "erp", "orders", "folder", True),
+    ]
+    assert {"bytes", "size", "deleted_at", "age"} <= set(listed[0])
+    result = d.dispatch("storage.trash_list")
+    assert (result.metrics["items"], result.classification) == (2, None)
