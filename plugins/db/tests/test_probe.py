@@ -1,0 +1,189 @@
+"""`db.probe` (criterion 4): it logs in, runs one trivial call and says what the login may do;
+it plans the profile's engine feature (`db[oracle]` for an oracle profile); `toft vault test
+NAME` reaches it; and a refused login is LOGIN_FAILED with a hint. Every call runs through
+the inline executor (the whole ticket path) with a fake driver."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from toft.core.packages import fetch_hint
+from toft.testing import add_profile, plan_of
+
+from .conftest import SECRET, failed, ok
+from .fakes import OracleDatabaseError, PgOperationalError
+
+DRIVER_WORDS = "db1.example:1521/ORCL as scott"  # what a driver's message may say
+
+
+def test_probe_plans_the_profiles_engine_feature(s, erp, shop, local):
+    assert plan_of(s, "db.probe", profile=erp).features == ("db", "db[oracle]")
+    assert plan_of(s, "db.probe", profile=shop).features == ("db", "db[postgres]")
+    plan = plan_of(s, "db.probe", profile=local)
+    assert plan.features == ("db", "db[sqlite]")
+    assert [c.operation for c in plan.children] == ["db.sqlite"]  # its file, an outside path
+
+
+def test_offline_the_missing_feature_is_named_in_the_download_hint(s, erp):
+    """A runtime without oracledb, offline: storage's PACKAGES_UNAVAILABLE names the plan's
+    features in its download command, so `db[oracle]` is the one to fetch."""
+    hint = fetch_hint(plan_of(s, "db.probe", profile=erp).features)
+    assert 'toft runtimes download db "db[oracle]"' in hint
+
+
+def test_an_oracle_probe_says_what_the_login_may_do(s, erp, oracle):
+    oracle.roles = ["CONNECT", "SELECT_CATALOG_ROLE"]
+    oracle.privileges = ["CREATE SESSION", "CREATE TABLE", "SELECT ANY TABLE"]
+    report = ok(s.dispatch("db.probe", profile=erp)).report
+    assert report == {
+        "platform": "oracle",
+        "ok": True,
+        "server": "19.3.0.0.0",
+        "user": "SCOTT",
+        "schema": "SCOTT",
+        "may": ["connect", "create table", "read any table", "read the dictionary"],
+        "roles": ["CONNECT", "SELECT_CATALOG_ROLE"],
+        "privileges": ["CREATE SESSION", "CREATE TABLE", "SELECT ANY TABLE"],
+    }
+    (login,) = oracle.logins
+    assert (login["user"], login["dsn"], login["password"]) == ("scott", "db1:1521/ORCL", SECRET)
+    assert oracle.cursors[0]["sql"] == "SELECT 1 FROM dual"  # the trivial call first
+    assert all(c.closed for c in oracle.connections)
+
+
+def test_a_postgres_probe_says_what_the_login_may_do(s, shop, postgres):
+    report = ok(s.dispatch("db.probe", profile=shop)).report
+    assert report["may"] == [
+        "connect",
+        "create databases",
+        "create in schema public",
+        "read any table",
+    ]
+    assert (report["server"], report["user"], report["schema"]) == ("16.2", "app", "public")
+    assert report["roles"] == ["pg_read_all_data", "readers"]
+    assert report["privileges"] == ["CREATEDB"]
+    (login,) = postgres.logins
+    assert (login["host"], login["port"], login["dbname"]) == ("db2", 5432, "shop")
+    assert "default_transaction_read_only=on" in login["options"]  # nothing here writes
+    assert postgres.connections[0].queries[0][0] == "SELECT 1"
+    assert all(c.closed for c in postgres.connections)
+
+
+def test_an_sqlite_probe_opens_its_file_read_only(s, local, app_db):
+    before = sorted(p.name for p in app_db.parent.iterdir())
+    report = ok(s.dispatch("db.probe", profile=local)).report
+    assert report["platform"] == "sqlite" and report["ok"] is True
+    assert report["server"].startswith("SQLite 3.") and report["may"] == ["read"]
+    assert sorted(p.name for p in app_db.parent.iterdir()) == before  # no journal beside it
+
+
+def test_vault_test_reaches_the_probe(s, erp, local):
+    report = ok(s.dispatch("vault.test", name=erp)).report
+    assert (report["name"], report["platform"], report["ok"]) == ("erp", "oracle", True)
+    assert report["user"] == "SCOTT"
+    assert ok(s.dispatch("vault.test", name=local)).report["platform"] == "sqlite"
+
+
+def test_vault_test_on_the_command_line(cli, oracle):
+    assert (
+        cli(
+            "vault",
+            "add",
+            "erp",
+            "--platform",
+            "oracle",
+            "--settings",
+            "dsn=db1/ORCL",
+            "--settings",
+            "user=scott",
+        )[0]
+        == 0
+    )
+    code, out, err = cli("--json", "vault", "test", "erp")
+    error = json.loads(out)["errors"][0]
+    assert code != 0 and error["code"] == "NO_SECRET", out + err  # added without one
+    assert "toft vault edit erp --secret -" in error["hint"]
+
+
+def test_a_refused_login_is_login_failed_with_a_hint(s, erp, oracle):
+    oracle.password = "another"
+    error = failed(s.dispatch("db.probe", profile=erp), "LOGIN_FAILED")
+    assert "ORA-01017" in error.message and "user name or password" in error.message
+    assert "toft vault edit erp --secret -" in error.hint
+    error = failed(s.dispatch("vault.test", name=erp), "LOGIN_FAILED")  # the probe's own
+
+
+def test_a_refused_postgres_login_is_login_failed(s, shop, postgres):
+    postgres.password = "another"
+    error = failed(s.dispatch("db.probe", profile=shop), "LOGIN_FAILED")
+    assert "SQLSTATE 28P01" in error.message and "db2" not in error.message
+
+
+@pytest.mark.parametrize(
+    ("words", "code", "named"),
+    [
+        ("ORA-28000: the account is locked", "LOGIN_FAILED", "ORA-28000"),
+        ("DPY-6005: cannot connect\nORA-12514: no service", "DB_SETTINGS_WRONG", "ORA-12514"),
+        ("DPY-6005: cannot connect to", "DB_UNREACHABLE", "DPY-6005"),
+        ("ORA-12541: TNS:no listener", "DB_UNREACHABLE", "ORA-12541"),
+        ("ORA-99999: something odd", "DB_FAILED", "ORA-99999"),
+    ],
+)
+def test_each_oracle_refusal_has_its_own_code(s, erp, oracle, words, code, named):
+    oracle.login_error = OracleDatabaseError(f"{words} {DRIVER_WORDS}")
+    error = failed(s.dispatch("db.probe", profile=erp), code)
+    said = error.message + error.hint
+    assert named in said and DRIVER_WORDS not in said  # its code, never its words
+
+
+@pytest.mark.parametrize(
+    ("raised", "code"),
+    [
+        (
+            PgOperationalError(
+                f'connection to server at "{DRIVER_WORDS}" failed: Connection refused'
+            ),
+            "DB_UNREACHABLE",
+        ),
+        (
+            PgOperationalError(f'FATAL:  database "{DRIVER_WORDS}" does not exist'),
+            "DB_SETTINGS_WRONG",
+        ),
+        (PgOperationalError(f'FATAL:  role "{DRIVER_WORDS}" does not exist'), "LOGIN_FAILED"),
+        (PgOperationalError(f"server closed the connection {DRIVER_WORDS}"), "DB_UNREACHABLE"),
+    ],
+)
+def test_each_postgres_refusal_has_its_own_code(s, shop, postgres, raised, code):
+    postgres.login_error = raised
+    error = failed(s.dispatch("db.probe", profile=shop), code)
+    assert DRIVER_WORDS not in error.message + error.hint
+
+
+@pytest.mark.parametrize(
+    ("settings", "said"),
+    [
+        ({"user": "scott"}, "no `host`"),
+        ({"dsn": "db1/ORCL"}, "no `user`"),
+        ({"dsn": "scott@db1/ORCL", "user": "scott"}, "holds a login"),
+        ({"dsn": "db1/ORCL", "host": "db1", "user": "scott"}, "both `dsn` and `host`"),
+        ({"host": "db1", "service": "ORCL", "port": "x", "user": "scott"}, "`port`"),
+    ],
+)
+def test_settings_that_cannot_connect_are_refused_while_planning(s, oracle, settings, said):
+    add_profile(s, "bad", "oracle", secret=SECRET, settings=settings)
+    error = failed(s.dispatch("db.probe", profile="bad"), "SETTINGS_INVALID")
+    assert said in error.message and "toft vault edit bad" in error.hint
+    assert "scott@" not in error.message + error.hint
+    assert oracle.logins == []  # before any runtime starts
+
+
+def test_a_profile_no_database_owns_is_refused():
+    import toft_echo
+    from toft.testing import inline_session
+
+    with inline_session(modules=(toft_echo.MODULE,)) as both:
+        add_profile(both, "hello", "echo")
+        error = failed(both.dispatch("db.probe", profile="hello"), "NOT_A_DATABASE_PROFILE")
+    assert "oracle, postgres, sqlite" in error.hint

@@ -1,0 +1,134 @@
+"""The `sqlite` engine: Python's own sqlite3 on an SQLite profile's database file.
+
+The file comes as an outside path (`db.sqlite`'s `database`), opened through its read form
+read-only (`mode=ro`, then `query_only`), so SQLite writes no journal beside it and nothing
+is changed. A file has one schema, `main`; DDL is the SQL SQLite keeps for each object. Ported
+from debox (dc3289409f21, src/debox/modules/database/types/sqlite/: adapter.py, catalog.py).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import sqlite3
+from collections.abc import Iterator
+
+from toft.core.catalog import read_only_uri
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.scoped_paths import OutsidePath
+from toft.core.shell import word
+from toft_db.engines import Access, Column, DbObject
+from toft_db.errors import Refusal, refused
+
+SCHEMA = "main"
+BUSY_TIMEOUT_S = 5  # how long a read waits for another program's write to finish
+_LISTED = ("table", "view", "trigger")
+_WITH_COLUMNS = ("table", "view")
+
+
+@contextlib.contextmanager
+def opened(database: OutsidePath, profile: str) -> Iterator[SqliteDatabase]:
+    """Open profile `profile`'s database file read-only; it closes however the block ends."""
+    try:
+        conn = sqlite3.connect(
+            read_only_uri(database.os_path_to_read()), uri=True, timeout=BUSY_TIMEOUT_S
+        )
+    except sqlite3.Error as exc:
+        raise _refused(profile, exc) from None
+    try:
+        conn.execute("PRAGMA query_only = ON")
+        yield SqliteDatabase(conn)
+    except sqlite3.Error as exc:
+        raise _refused(profile, exc) from None
+    finally:
+        conn.close()
+
+
+class SqliteDatabase:
+    """An open SQLite file, as the db operations ask of it."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def access(self) -> Access:
+        # the one trivial call reads the file's header: a file that is no database fails here
+        self._conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        (version,) = self._conn.execute("SELECT sqlite_version()").fetchone()
+        return Access(f"SQLite {version}", None, SCHEMA, ("read",))
+
+    def fold(self, name: str) -> str:
+        return name  # SQLite matches names in any case: `show` falls back to that
+
+    def default_schema(self) -> str:
+        return SCHEMA
+
+    def schemas(self) -> list[str]:
+        return [SCHEMA]
+
+    def objects(self, schema: str | None) -> list[DbObject]:
+        if schema is not None and schema.casefold() != SCHEMA:  # any case, as SQLite reads it
+            return []
+        listed = ", ".join(f"'{t}'" for t in _LISTED)
+        rows = self._conn.execute(
+            f"SELECT name, type FROM sqlite_master WHERE type IN ({listed}) "
+            "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name, type"
+        ).fetchall()
+        return [DbObject(SCHEMA, name, kind) for name, kind in rows]
+
+    def columns(self, obj: DbObject) -> list[Column]:
+        if obj.type not in _WITH_COLUMNS:
+            return []
+        rows = self._conn.execute(f"PRAGMA main.table_xinfo({_quoted(obj.name)})").fetchall()
+        return [
+            Column(cid + 1, name, declared or "", not notnull and not pk, default)
+            for cid, name, declared, notnull, default, pk, hidden in rows
+            if hidden != 1  # a virtual table's hidden column
+        ]
+
+    def ddl(self, obj: DbObject) -> str:
+        (own,) = self._conn.execute(
+            "SELECT sql FROM sqlite_master WHERE name = ? AND type = ?", (obj.name, obj.type)
+        ).fetchone()
+        texts = [own]
+        if obj.type == "table":  # its indexes and triggers come with it
+            texts += [
+                sql
+                for (sql,) in self._conn.execute(
+                    "SELECT sql FROM sqlite_master WHERE tbl_name = ? AND type IN "
+                    "('index', 'trigger') AND sql IS NOT NULL ORDER BY type, name",
+                    (obj.name,),
+                )
+            ]
+        return "".join(f"{text.rstrip().rstrip(';')};\n" for text in texts if text)
+
+
+def _quoted(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _refused(profile: str, exc: sqlite3.Error) -> HandlerError:
+    # only sqlite3's words are read, to tell the failure; its message goes no further
+    text = str(exc).lower()
+    if "not a database" in text or "malformed" in text:
+        return HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "NOT_A_DATABASE",
+            f"the file of profile {profile!r} is not an SQLite database, or is damaged",
+            f"Point the profile at an SQLite file: toft vault edit {word(profile)} --settings "
+            "path=FILE",
+        )
+    if "locked" in text or "busy" in text:
+        return HandlerError(
+            ErrorCategory.CONFLICT,
+            "DB_LOCKED",
+            f"the database file of profile {profile!r} is locked by another program's write",
+            "Run it again once that program has finished writing.",
+        )
+    if "unable to open" in text:
+        return HandlerError(
+            ErrorCategory.RESOURCE,
+            "DB_NOT_OPENED",
+            f"the database file of profile {profile!r} could not be opened",
+            "Check that this account may read the file and its folder; a database in WAL mode "
+            "also needs its -wal and -shm files beside it.",
+        )
+    return refused(Refusal.OTHER, profile, type(exc).__name__, "the call failed")
