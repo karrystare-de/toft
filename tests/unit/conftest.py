@@ -23,6 +23,7 @@ from typing import Any
 import pytest
 
 from toft.core import jupyter
+from toft.core.processes import kernel32
 from toft.notebook import machine
 
 # Windows has junctions as well as symlinks; a planted link of either kind must be caught.
@@ -276,15 +277,12 @@ class ProcessWatch:
         self.pid = pid
         self._handle: int | None = None
         if sys.platform == "win32":
-            self._handle = _k32().OpenProcess(0x00100000 | 0x0001, False, pid)  # SYNCHRONIZE
+            self._handle = kernel32().OpenProcess(0x00100000 | 0x0001, False, pid)  # SYNCHRONIZE
             assert self._handle, "the process to watch is already gone"  # and TERMINATE
 
     def gone_within(self, seconds: float) -> bool:
         if self._handle is not None:
-            import ctypes
-
-            waited = _k32().WaitForSingleObject(ctypes.c_void_p(self._handle), int(seconds * 1000))
-            return waited == 0
+            return kernel32().WaitForSingleObject(self._handle, int(seconds * 1000)) == 0
         deadline = time.monotonic() + seconds
         while not _gone(self.pid):
             if time.monotonic() >= deadline:
@@ -294,26 +292,16 @@ class ProcessWatch:
 
     def end(self) -> None:
         if self._handle is not None:
-            import ctypes
-
-            k32 = _k32()
-            if k32.WaitForSingleObject(ctypes.c_void_p(self._handle), 0) != 0:
-                k32.TerminateProcess(ctypes.c_void_p(self._handle), 1)
-            k32.CloseHandle(ctypes.c_void_p(self._handle))
+            k32 = kernel32()
+            if k32.WaitForSingleObject(self._handle, 0) != 0:
+                k32.TerminateProcess(self._handle, 1)
+            k32.CloseHandle(self._handle)
             self._handle = None
         elif not _gone(self.pid):
             import signal
 
             with contextlib.suppress(OSError):  # gone meanwhile
                 os.kill(self.pid, signal.SIGKILL)
-
-
-def _k32() -> Any:
-    import ctypes
-
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
-    k32.OpenProcess.restype = ctypes.c_void_p
-    return k32
 
 
 def _gone(pid: int) -> bool:

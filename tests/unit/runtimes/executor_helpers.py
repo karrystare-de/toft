@@ -295,18 +295,23 @@ class Spawns:
         self.started: list[Any] = []
         self.hook: Callable[[], None] | None = None  # runs before each start
         self.answer = "process"  # what env_spawn answers: "process", or "none" (no process)
+        self.ends_with_main = False  # what it says of a job's worker: it ends with main anyway
 
-    def start(self, argv: list[str], folder: Path, *, job: bool = False) -> Any:
+    def start(self, argv: list[str], folder: Path, *, outlives_main: bool = False) -> Any:
         if self.hook is not None:
             self.hook()
         self.argv.append(argv)
-        self.jobs.append(job)
+        self.jobs.append(outlives_main)
         if self.mode == "real":  # with `arg`, that Python code instead of the worker
             env = envs.spawn_variables(folder)
             run = argv if self.arg is None else ["-c", self.arg]
-            log = folder / LOG_FILE if job else None
+            log = folder / LOG_FILE if outlives_main else None
             proc: Any = procs.start(
-                [sys.executable, "-I", *run], cwd=folder, env=env, log=log, outlive_main=job
+                [sys.executable, "-I", *run],
+                cwd=folder,
+                env=env,
+                log=log,
+                outlive_main=outlives_main,
             )
         else:
             proc = FakeProcess(self.mode, self.arg)
@@ -331,13 +336,18 @@ def executor_storage(state: FakeStorage, spawns: Spawns):
                 raise state.fail[self.name]
             if spawns.answer == "none":
                 return Outcome(report={"scope": p.scope, "temp": p.temp})
-            proc = spawns.start(list(p.argv), acme().temp / SCOPES / p.temp, job=p.job)
+            folder = acme().temp / SCOPES / p.temp
+            proc = spawns.start(list(p.argv), folder, outlives_main=p.outlives_main)
             report = {"scope": p.scope, "temp": p.temp, "pid": proc.pid}
-            if p.job:
-                identity = processes.identify(proc.pid)
-                report.update(started=identity.started if identity else "", job_object=None)
+            if p.outlives_main:
+                started = processes.start_or_empty(proc.pid)
+                ends = spawns.ends_with_main
+                report.update(started=started, job_object=None, ends_with_main=ends)
                 if isinstance(proc, procs.RuntimeProcess):
-                    report.update(job_object=proc.identity().job)
+                    report.update(
+                        job_object=proc.identity().job_object,
+                        ends_with_main=ends or proc.ends_with_main,
+                    )
             return Outcome(report=report, value=proc)
 
     spec = fake_storage(state)

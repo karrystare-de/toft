@@ -18,7 +18,7 @@ from typing import Any
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import personal_read_only
-from toft.core.processes import alive, end, started_at
+from toft.core.processes import Liveness, end, liveness, start_or_empty
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, Outcome, Request
 from toft.dispatch.jobs import ask_to_stop
@@ -111,7 +111,7 @@ class JobStarted(_JobStep):
             process_started=p.process_started,
             job_object=p.job_object,
             main_pid=me,
-            main_started=started_at(me) or "",
+            main_started=start_or_empty(me),
             status=JobStatus.RUNNING,
             started_at=_now(),
         )
@@ -152,8 +152,12 @@ class JobsToCollect(_JobStep):
         self.catalog(request)  # the caller's check
         with catalog:
             jobs = catalog.running_jobs()
-        gone = [j for j in jobs if not alive(j.worker) and not alive(j.main)]
-        return Outcome(report={"jobs": [job_report(j) for j in gone]})
+        found = [(j, liveness(j.worker), liveness(j.main)) for j in jobs]
+        gone = [j for j, worker, main in found if worker is main is Liveness.GONE]
+        # a worker or main whose start can't be told may still run: never collected
+        unknown = [j for j, worker, main in found if Liveness.UNKNOWN in (worker, main)]
+        report = {"jobs": [job_report(j) for j in gone], "unknown": [j.run_id for j in unknown]}
+        return Outcome(report=report)
 
 
 class JobTemps(_JobStep):
@@ -201,7 +205,7 @@ class CancelJob(_JobStep):
 
 def _gone_within(job: JobRecord, seconds: float) -> bool:
     deadline = time.monotonic() + seconds
-    while alive(job.worker):
+    while liveness(job.worker) is not Liveness.GONE:
         if time.monotonic() >= deadline:
             return False
         time.sleep(_POLL_S)

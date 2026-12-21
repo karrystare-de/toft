@@ -95,6 +95,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import logging
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -202,6 +203,7 @@ class RuntimeExecutor:
             self.context, plan.features, runtime=plan.runtime, made_for=plan.made_for
         )
         outcome = None
+        said: list[Issue] = []  # what a job said as it started
         try:
             placement = Placement(runtime=ready.row.name, installed=installed_text(ready.installed))
             try:  # the ticket names the runtime it runs in, for the worker's hints
@@ -212,21 +214,28 @@ class RuntimeExecutor:
                 if call.handler.returns is Returns.CURSOR:
                     outcome = self._open(call.request.run_id, ready, ticket, temp, placement)
                 else:
-                    outcome = self._job(call, ready, ticket, temp)
+                    outcome = self._job(call, ready, ticket, temp, said)
             except HandlerError as exc:
                 outcome = Outcome(Status.FAILED, errors=(Issue.from_error(exc),))
-            warnings = (*ready.warnings, *outcome.warnings)
+            warnings = (*ready.warnings, *said, *outcome.warnings)
             return dataclasses.replace(outcome, warnings=warnings, placement=placement)
         finally:
             if outcome is None or outcome.cursor is None:  # an open cursor keeps the runtime
                 ready.lock.release()
 
-    def _job(self, call: RuntimeCall, ready: Ready, ticket: Ticket, temp: Temp) -> Outcome:
+    def _job(
+        self, call: RuntimeCall, ready: Ready, ticket: Ticket, temp: Temp, said: list[Issue]
+    ) -> Outcome:
         """Run the ticket as a job, in a worker in the runtime, its grant record written
         before the worker gets the ticket; then take the job's end once and apply its result
         here. A job cancelled meanwhile (`toft runs cancel`) is JOB_CANCELLED, nothing of it
-        applied; Ctrl-C cancels it (the worker is stopped) and goes on."""
-        worker, spawned = self._spawn(ready, temp, job=True)
+        applied; Ctrl-C cancels it (the worker is stopped) and goes on. A worker that ends
+        with main anyway (main's job object lets nothing break away) is said at once, on
+        stderr and in `said`, the run's warnings."""
+        worker, spawned = self._spawn(ready, temp, outlives_main=True)
+        if spawned.get("ends_with_main"):
+            said.append(_ends_with_main(ticket))
+            print(f"toft: warning: {said[-1].code}: {said[-1].message}", file=sys.stderr)
         try:
             jobs.record_started(
                 self.context, ticket, call.request.params, (temp.scope, str(temp.path)), spawned
@@ -252,15 +261,17 @@ class RuntimeExecutor:
         outcome = _applied(self.context, ticket, result, worker)
         return self._temps.value_of(outcome, temp, result.value_file)
 
-    def _spawn(self, ready: Ready, temp: Temp, *, job: bool = False) -> tuple[Worker, dict]:
-        """A worker for one ticket, in the runtime and the call's temp scope (a `job`'s
-        outlives main), and env_spawn's report, which names it."""
+    def _spawn(
+        self, ready: Ready, temp: Temp, *, outlives_main: bool = False
+    ) -> tuple[Worker, dict]:
+        """A worker for one ticket, in the runtime and the call's temp scope (a job's
+        `outlives_main`), and env_spawn's report, which names it."""
         spawned = self.context.dispatch(
             "storage.env_spawn",
             scope=ready.row.scope,
             argv=worker_channel.worker_argv(),
             temp=temp.scope,
-            job=job,
+            outlives_main=outlives_main,
         )
         if spawned.value is None:  # a failed spawn raised already: it started nothing
             raise _no_process(ready.row.name)
@@ -556,6 +567,16 @@ def installed_text(names: tuple[str, ...], limit: int = HISTORY_TEXT_MAX) -> str
     if len(text) <= limit:
         return text
     return "1 feature" if len(names) == 1 else f"{len(names)} features"  # no name fits
+
+
+def _ends_with_main(ticket: Ticket) -> Issue:
+    return Issue(
+        "JOB_ENDS_WITH_MAIN",
+        f"the job {ticket.operation} ends if this kernel does: it runs in a Windows job object "
+        "(a launcher's, an IDE's) that lets no process break away",
+        "Keep this kernel running until the call ends; for jobs that outlive their kernel, "
+        "start Jupyter or Python from a terminal, outside that launcher.",
+    )
 
 
 def _cancelled(ticket: Ticket) -> HandlerError:

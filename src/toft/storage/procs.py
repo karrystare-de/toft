@@ -18,8 +18,10 @@ which CPython does not document).
 (`toft-job-<id>`) and never kills on close, and a handle to it is put in the process itself,
 so the job, and its name, last as long as the process does, whatever happens to main: any
 process can then end it by name (`toft.core.processes.end`, which `toft runs cancel` uses).
-It is started away from any job main runs in (CREATE_BREAKAWAY_FROM_JOB, where that job
-allows it), so a launcher or kernel manager that ends main's job does not end it. POSIX: it
+It is started away from any job object main runs in (CREATE_BREAKAWAY_FROM_JOB), so a
+launcher or kernel manager that ends main's job object does not end it. Where that job object
+allows no breakaway, the worker starts inside it and `ends_with_main` says so: it ends when
+main's job object does, which the caller tells the person at once. POSIX: it
 leads a session of its own, out of main's process group, so a kernel restart that signals
 the kernel's group does not reach it.
 
@@ -43,8 +45,6 @@ process blocks once it is full.
 from __future__ import annotations
 
 import contextlib
-import os
-import signal
 import subprocess
 import sys
 import weakref
@@ -53,7 +53,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from toft.core.ids import new_id
-from toft.core.processes import ProcessIdentity, started_at
+from toft.core.processes import ProcessIdentity, kernel32, kill_group, start_or_empty
 
 CREATE_SUSPENDED = 0x00000004  # Windows: the process runs no code until it is resumed
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000  # Windows: not in the job main runs in
@@ -101,9 +101,10 @@ class RuntimeProcess(subprocess.Popen[bytes]):
     ) -> None:
         self._job: int | None = None
         # only Windows has job objects: elsewhere a job's worker is named by its pid and start
-        self.job_name: str | None = (
+        self.job_object: str | None = (
             f"{JOB_PREFIX}{new_id()}" if outlive_main and sys.platform == "win32" else None
         )
+        self.ends_with_main = False  # a job's worker that main's job object holds anyway
         self.log_path = log
         options = start_options(outlive_main=outlive_main)
         with _stderr(log) as stderr:
@@ -117,6 +118,7 @@ class RuntimeProcess(subprocess.Popen[bytes]):
                     raise
                 options["creationflags"] = flags & ~CREATE_BREAKAWAY_FROM_JOB
                 self._popen(argv, cwd, env, stderr, options)
+                self.ends_with_main = True
         if sys.platform == "win32":
             try:
                 self._join_job()
@@ -148,16 +150,15 @@ class RuntimeProcess(subprocess.Popen[bytes]):
     def identity(self) -> ProcessIdentity:
         """The process as another process finds it again: its pid, when it started and, on
         Windows, its job's name (None for a job that kills on close: only main holds it)."""
-        return ProcessIdentity(self.pid, started_at(self.pid) or "", self.job_name)
+        return ProcessIdentity(self.pid, start_or_empty(self.pid), self.job_object)
 
     def kill(self) -> None:
         """End the process and what it started (the real Python behind a venv launcher, a
         driver's helpers). Harmless once it has exited."""
         if self._job is not None:
-            _k32.TerminateJobObject(self._job, 1)  # ends every process in the job
-        elif sys.platform != "win32" and self.returncode is None:
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(self.pid, signal.SIGKILL)
+            kernel32().TerminateJobObject(self._job, 1)  # ends every process in the job
+        elif sys.platform != "win32" and self.returncode is None:  # not reaped: still its pid
+            kill_group(self.pid)
         super().kill()
 
     def close_pipes(self) -> None:
@@ -171,27 +172,27 @@ class RuntimeProcess(subprocess.Popen[bytes]):
     def _join_job(self) -> None:
         """Put the (still suspended) process in a new job: one that ends with main's handle,
         or, for a job's worker, a named one whose handle the process holds itself."""
-        job = _k32.CreateJobObjectW(None, self.job_name)
+        job = kernel32().CreateJobObjectW(None, self.job_object)
         if not job:
             raise _win_error()
         try:
-            if self.job_name is None:
+            if self.job_object is None:
                 info = _ExtendedLimit()
                 info.BasicLimitInformation.LimitFlags = _KILL_ON_JOB_CLOSE
-                if not _k32.SetInformationJobObject(
+                if not kernel32().SetInformationJobObject(
                     job, _EXTENDED_LIMIT_INFORMATION, ctypes.byref(info), ctypes.sizeof(info)
                 ):
                     raise _win_error()
             process = int(self._handle)  # type: ignore[attr-defined]
-            if not _k32.AssignProcessToJobObject(job, process):
+            if not kernel32().AssignProcessToJobObject(job, process):
                 raise _win_error()
-            if self.job_name is not None:
+            if self.job_object is not None:
                 _give_handle(job, process)
         except BaseException:
-            _k32.CloseHandle(job)
+            kernel32().CloseHandle(job)
             raise
         self._job = job
-        weakref.finalize(self, _k32.CloseHandle, job)
+        weakref.finalize(self, kernel32().CloseHandle, job)
 
 
 @contextlib.contextmanager
@@ -209,7 +210,6 @@ if sys.platform == "win32":
     import ctypes
     from ctypes import wintypes
 
-    _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     _EXTENDED_LIMIT_INFORMATION = 9  # JobObjectExtendedLimitInformation
     _KILL_ON_JOB_CLOSE = 0x00002000
     _SNAP_THREADS = 0x00000004  # TH32CS_SNAPTHREAD
@@ -257,36 +257,6 @@ if sys.platform == "win32":
             ("dwFlags", wintypes.DWORD),
         ]
 
-    _k32.CreateJobObjectW.restype = wintypes.HANDLE
-    _k32.CreateJobObjectW.argtypes = (wintypes.LPVOID, wintypes.LPCWSTR)
-    _k32.SetInformationJobObject.argtypes = (
-        wintypes.HANDLE,
-        ctypes.c_int,
-        wintypes.LPVOID,
-        wintypes.DWORD,
-    )
-    _k32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
-    _k32.TerminateJobObject.argtypes = (wintypes.HANDLE, wintypes.UINT)
-    _k32.CloseHandle.argtypes = (wintypes.HANDLE,)
-    _k32.GetCurrentProcess.restype = wintypes.HANDLE
-    _k32.DuplicateHandle.argtypes = (
-        wintypes.HANDLE,
-        wintypes.HANDLE,
-        wintypes.HANDLE,
-        ctypes.POINTER(wintypes.HANDLE),
-        wintypes.DWORD,
-        wintypes.BOOL,
-        wintypes.DWORD,
-    )
-    _k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-    _k32.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
-    _k32.Thread32First.argtypes = (wintypes.HANDLE, ctypes.POINTER(_ThreadEntry))
-    _k32.Thread32Next.argtypes = (wintypes.HANDLE, ctypes.POINTER(_ThreadEntry))
-    _k32.OpenThread.restype = wintypes.HANDLE
-    _k32.OpenThread.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
-    _k32.ResumeThread.restype = wintypes.DWORD
-    _k32.ResumeThread.argtypes = (wintypes.HANDLE,)
-
     def _win_error() -> OSError:
         return ctypes.WinError(ctypes.get_last_error())
 
@@ -294,35 +264,37 @@ if sys.platform == "win32":
         """Put a handle to `job` in `process`: a named job's name lasts while any handle to
         it is open, so it lasts as long as the process, after main's handle is gone."""
         held = wintypes.HANDLE()
-        if not _k32.DuplicateHandle(
-            _k32.GetCurrentProcess(), job, process, ctypes.byref(held), 0, False, _SAME_ACCESS
+        if not kernel32().DuplicateHandle(
+            kernel32().GetCurrentProcess(), job, process, ctypes.byref(held), 0, False, _SAME_ACCESS
         ):
             raise _win_error()
 
     def _resume(pid: int) -> None:
         """Resume the threads of process `pid` (one: it was started suspended). Popen
         closes the thread handle CreateProcess gave it, so the thread is found again."""
-        snap = _k32.CreateToolhelp32Snapshot(_SNAP_THREADS, 0)
+        snap = kernel32().CreateToolhelp32Snapshot(_SNAP_THREADS, 0)
         if not snap or snap == _INVALID_HANDLE:
             raise _win_error()
         resumed = 0
         try:
             entry = _ThreadEntry()
             entry.dwSize = ctypes.sizeof(entry)
-            more = _k32.Thread32First(snap, ctypes.byref(entry))
+            more = kernel32().Thread32First(snap, ctypes.byref(entry))
             while more:
                 if entry.th32OwnerProcessID == pid:
-                    thread = _k32.OpenThread(_THREAD_SUSPEND_RESUME, False, entry.th32ThreadID)
+                    thread = kernel32().OpenThread(  # its first thread, suspended
+                        _THREAD_SUSPEND_RESUME, False, entry.th32ThreadID
+                    )
                     if not thread:
                         raise _win_error()
                     try:
-                        if _k32.ResumeThread(thread) == 0xFFFFFFFF:
+                        if kernel32().ResumeThread(thread) == 0xFFFFFFFF:
                             raise _win_error()
                     finally:
-                        _k32.CloseHandle(thread)
+                        kernel32().CloseHandle(thread)
                     resumed += 1
-                more = _k32.Thread32Next(snap, ctypes.byref(entry))
+                more = kernel32().Thread32Next(snap, ctypes.byref(entry))
         finally:
-            _k32.CloseHandle(snap)
+            kernel32().CloseHandle(snap)
         if not resumed:
             raise OSError(f"process {pid} has no thread to resume")

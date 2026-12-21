@@ -650,16 +650,18 @@ class EnvOps:
         temp_scope: str,
         caller: str | None,
         *,
-        job: bool = False,
+        outlives_main: bool = False,
     ) -> tuple[dict[str, Any], procs.RuntimeProcess]:
         """Start the runtime's Python, isolated (`-I`: no module from the temp folder or
         the user's site shadows the venv's), with `argv`, stdin, stdout and stderr as pipes,
         in the call's temp scope (TEMP, TMP and TMPDIR point at it) with the clean
         variables, outside main's console group (`procs.start`): a Ctrl+C in main's
         terminal reaches main alone, which stops the worker through its channel, and
-        `kill()` ends what it started too. A cursor's ends with main; a `job`'s outlives it,
-        its stderr appended to the temp scope's worker.log, and the report names it for any
-        process: `started` (its start time) and `job_object` (Windows: its job's name)."""
+        `kill()` ends what it started too. A cursor's ends with main; one that `outlives_main`
+        (a job's) has its stderr appended to the temp scope's worker.log, and the report names
+        it for any process: `started` (its start time) and `job_object` (Windows: its job
+        object's name), and says whether it ends with main anyway (`ends_with_main`: main's
+        job object lets nothing break away)."""
         rt = self.runtime(scope)
         py = self.python(rt)
         holder = self.tenant.temp_home or self.tenant  # where this session's temp scopes are
@@ -673,17 +675,21 @@ class EnvOps:
             raise _temp_gone(row.name, rt.name)
         folder = Path(place.os_path_to_write())
         env = spawn_variables(folder)
-        log = folder / LOG_FILE if job else None
+        log = folder / LOG_FILE if outlives_main else None
         try:
             proc = procs.start(
-                [str(py), ISOLATED, *argv], cwd=folder, env=env, log=log, outlive_main=job
+                [str(py), ISOLATED, *argv], cwd=folder, env=env, log=log, outlive_main=outlives_main
             )
         except OSError as exc:
             raise _not_started(rt.name, row.name, folder, exc) from None
         report: dict[str, Any] = {"scope": rt.name, "temp": row.name, "pid": proc.pid}
-        if job:
+        if outlives_main:
             identity = proc.identity()
-            report.update(started=identity.started, job_object=identity.job)
+            report.update(
+                started=identity.started,
+                job_object=identity.job_object,
+                ends_with_main=proc.ends_with_main,
+            )
         return report, proc
 
     def python(self, rt: ScopeFolder) -> Path:

@@ -85,8 +85,9 @@ def test_a_job_writes_its_grant_record_as_it_starts_and_its_end_once(make_d, d, 
     thread, box = in_a_thread(d, "echo.wait", name="w1", say="job says hi", seconds=3)
     job = wait_for_a_running_job()
     assert (job.operation, job.session, job.started_by) == ("echo.wait", *[d.session_id] * 2)
-    assert job.pid == spawns.started[-1].pid and processes.alive(job.worker)
-    assert job.process_started and processes.alive(job.main)  # main is this process
+    assert job.pid == spawns.started[-1].pid and job.process_started
+    assert processes.liveness(job.worker) is processes.Liveness.RUNNING
+    assert processes.liveness(job.main) is processes.Liveness.RUNNING  # main is this process
     if sys.platform == "win32":
         assert job.job_object and job.job_object.startswith("toft-job-")
     else:
@@ -97,12 +98,14 @@ def test_a_job_writes_its_grant_record_as_it_starts_and_its_end_once(make_d, d, 
     assert (called["type"], called["name"]) == ("echo", "w1")
     assert job.withheld == 0 and Path(job.temp_folder).is_dir()
     for path in Path(toft_home()).rglob("*"):  # no file holds the ticket, mid-job either
-        if path.is_file() and path.suffix != ".lock":
+        # a lock file, and SQLite's shared-memory index (no rows; Windows locks it while
+        # another connection is open), hold nothing written
+        if path.is_file() and path.suffix != ".lock" and not path.name.endswith("-shm"):
             assert b'"plugin_versions"' not in path.read_bytes(), path
     # its session lists it, running; another session sees it too
     listed = ok(make_d().dispatch("sessions.list"))["sessions"]
     (mine,) = [s for s in listed if s["token"] == d.session_id]
-    assert mine["jobs"] == [{"run_id": job.run_id, "operation": "echo.wait", "running": True}]
+    assert mine["jobs"] == [{"run_id": job.run_id, "operation": "echo.wait", "worker": "running"}]
     thread.join(WAIT_S)
     res = box["res"]
     assert ok(res)["effects"][0]["name"] == "w1" and res.run_id == job.run_id
@@ -143,6 +146,23 @@ def test_a_jobs_grant_record_holds_no_deferred_write_that_holds_a_secret(d):
     assert [g["call"] for g in json.loads(grants)["deferred"]] == [GRANT.to_dict()]
 
 
+def test_a_job_that_ends_with_main_anyway_says_so_as_it_starts(d, spawns, capfd):
+    """Main runs in a job object that lets nothing break away (a launcher's, an IDE's): the
+    job's worker ends with main. The run says so from its start, never as a quiet loss
+    later."""
+    ok(d.dispatch("echo.say", text="first"))
+    capfd.readouterr()
+    spawns.ends_with_main = True  # what env_spawn reports of such a worker (`procs`)
+    res = d.dispatch("echo.say", text="hi")
+    assert ok(res)["text"] == "hi"
+    (warning,) = [w for w in res.warnings if w.code == "JOB_ENDS_WITH_MAIN"]
+    assert "break away" in warning.message and warning.hint
+    assert "JOB_ENDS_WITH_MAIN" in capfd.readouterr().err  # said as it starts
+    kept = shown(d, res.run_id)["result"]["warnings"]
+    assert [w["code"] for w in kept] == ["JOB_ENDS_WITH_MAIN"]
+    after()
+
+
 def test_a_failed_job_is_ended_and_its_worker_gone(d, spawns):
     ok(d.dispatch("echo.say", text="first"))
     spawns.mode, spawns.arg = "real", "raise SystemExit(5)"  # this code, not the worker
@@ -151,7 +171,7 @@ def test_a_failed_job_is_ended_and_its_worker_gone(d, spawns):
     with SessionsCatalog.for_tenant(acme()) as catalog:
         job = catalog.job_of_run(res.run_id)
     assert job is not None and job.status is JobStatus.LOST
-    assert not processes.alive(job.worker)
+    assert processes.liveness(job.worker) is processes.Liveness.GONE
     after()
 
 
@@ -167,7 +187,7 @@ def test_runs_cancel_stops_a_running_job_from_another_session(make_d, d, spawns)
     report = ok(other.dispatch("runs.cancel", run_id=job.run_id))
     assert (report["run_id"], report["status"]) == (job.run_id, "cancelled")
     assert report["ticket_id"] == job.ticket_id
-    assert not processes.alive(job.worker)
+    assert processes.liveness(job.worker) is processes.Liveness.GONE
     thread.join(WAIT_S)
     assert not thread.is_alive()
     e = err(box["res"], "JOB_CANCELLED")
@@ -338,8 +358,7 @@ def test_a_job_that_kept_no_result_is_lost_and_applies_nothing(make_d, d, gone, 
 def test_a_job_whose_worker_still_runs_is_left_to_run(make_d, d, gone, tmp_path):
     job = orphan(d, gone, tmp_path / "job")
     with SessionsCatalog.for_tenant(acme()) as catalog:  # its worker: this live process
-        me = processes.identify(os.getpid())
-        assert me is not None
+        me = processes.ProcessIdentity(os.getpid(), processes.start_or_empty(os.getpid()))
         catalog.execute(
             "UPDATE jobs SET pid = ?, process_started = ? WHERE ticket_id = ?",
             (me.pid, me.started, job.ticket_id),

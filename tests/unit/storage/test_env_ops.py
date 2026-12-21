@@ -1449,7 +1449,7 @@ def test_env_spawn_of_a_job_logs_its_stderr_and_names_it_for_any_process(d, uv, 
     ok(rt(d, "env_add", scope=DEV, features=["echo"]))
     temp = temp_scope(d)
     code = "import sys; print('job says hi', file=sys.stderr); print('out')"
-    res = rt(d, "env_spawn", scope=DEV, argv=["-c", code], temp=temp, job=True)
+    res = rt(d, "env_spawn", scope=DEV, argv=["-c", code], temp=temp, outlives_main=True)
     got = ok(res)
     out, errs = res.value.communicate(timeout=60)
     assert res.value.returncode == 0 and errs is None and out.strip() == b"out"
@@ -1460,6 +1460,7 @@ def test_env_spawn_of_a_job_logs_its_stderr_and_names_it_for_any_process(d, uv, 
         assert got["job_object"].startswith(procs.JOB_PREFIX)
     else:
         assert got["job_object"] is None
+    assert got["ends_with_main"] is False  # this test's main lets it break away
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX: a process group of its own")

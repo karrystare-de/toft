@@ -576,7 +576,7 @@ class Session(_Facades):
         listed = self._own.dispatch(LIST)
         for row in listed.report.get("sessions", ()) if listed.ok else ():
             if row["token"] == self._token:
-                return tuple(j["run_id"] for j in row["jobs"] if j["running"])
+                return tuple(j["run_id"] for j in row["jobs"] if j["worker"] != "gone")
         return ()
 
     def __repr__(self) -> str:

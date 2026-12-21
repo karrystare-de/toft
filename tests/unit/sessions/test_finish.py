@@ -546,9 +546,9 @@ def worker(process_watch) -> Iterator[processes.ProcessIdentity]:
     """A job's worker that still runs (a stand-in, ended after the test)."""
     proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
     watch = process_watch(proc.pid)
-    found = processes.identify(proc.pid)
-    assert found is not None
-    yield found
+    started = processes.started_at(proc.pid)
+    assert started is not None
+    yield processes.ProcessIdentity(proc.pid, started)
     proc.kill()
     proc.wait(60)
     assert watch.gone_within(60)
@@ -621,7 +621,7 @@ def test_a_session_holding_a_running_job_never_expires(home, me, clock, worker):
     listed = {s["token"]: s for s in ok(me.dispatch("sessions.list"))["sessions"]}
     assert listed[dead.token]["expired"] is False
     assert listed[dead.token]["jobs"] == [
-        {"run_id": job.run_id, "operation": "scratch.make", "running": True}
+        {"run_id": job.run_id, "operation": "scratch.make", "worker": "running"}
     ]
     assert listed[me.session_id]["jobs"] == []
     assert ok(me.dispatch("sessions.doctor"))["finished"] == []
@@ -638,5 +638,5 @@ def test_a_session_whose_job_ended_expires_as_any_other(home, me, clock):
     clock.passes(hours=13)
     listed = {s["token"]: s for s in ok(me.dispatch("sessions.list"))["sessions"]}
     assert listed[dead.token]["expired"] is True
-    assert listed[dead.token]["jobs"][0]["running"] is False
+    assert listed[dead.token]["jobs"][0]["worker"] == "gone"
     err(resume(me, dead.token), "SESSION_EXPIRED")

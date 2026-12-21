@@ -118,11 +118,12 @@ class EnvSpawnParams(Params):
         metadata={"help": 'Arguments for its Python: ["-m", "toft.worker"].'}
     )
     temp: str = field(metadata={"help": "The call's temp scope (made for the runtimes module)."})
-    job: bool = field(
+    outlives_main: bool = field(
         default=False,
         metadata={
-            "help": "A job's worker: it outlives main, its stderr goes to the temp scope's "
-            "worker.log, and the report names it for any process (pid, start time, job object)."
+            "help": "A job's worker that outlives main: its stderr goes to the temp scope's "
+            "worker.log, and the report names it for any process (pid, start time, job "
+            "object) and says whether it ends with main anyway (ends_with_main)."
         },
     )
 
@@ -271,7 +272,7 @@ class EnvSpawn(EnvHandler[EnvSpawnParams]):
     history_keys = ("scope", "pid")
 
     def env(self, ops: envs.EnvOps, p: EnvSpawnParams, request: Request) -> Done:
-        return ops.spawn(p.scope, p.argv, p.temp, request.caller, job=p.job)
+        return ops.spawn(p.scope, p.argv, p.temp, request.caller, outlives_main=p.outlives_main)
 
 
 HANDLERS = (

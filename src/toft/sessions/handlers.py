@@ -17,7 +17,7 @@ from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import personal_read_only
-from toft.core.processes import alive
+from toft.core.processes import Liveness, liveness
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, HandlerContext, Outcome, Request, refuse_unless_session
 from toft.sessions import catalog as sessions_catalog  # its `now` is the clock tests set
@@ -112,11 +112,11 @@ class _Jobs:
         held: dict[str, list[dict[str, Any]]] = {}
         busy = set()
         for job in running:
-            live = alive(job.worker)
+            worker = liveness(job.worker)
             held.setdefault(job.session, []).append(
-                {"run_id": job.run_id, "operation": job.operation, "running": live}
+                {"run_id": job.run_id, "operation": job.operation, "worker": worker.value}
             )
-            if live:
+            if worker is not Liveness.GONE:  # one that can't be told may still run
                 busy.add(job.session)
         return cls(held, frozenset(busy))
 
