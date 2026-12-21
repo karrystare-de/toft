@@ -7,7 +7,6 @@ stand-in for `lookups.get` gives it from there. Ported from debox dc3289409f21,
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, cast
@@ -123,17 +122,17 @@ class Set(LookupHandler):
         p: SetParams = request.params
         at = self.lookup(p.name)
         self.refuse_change(at)
-        value = encode(self.data(p))
-        tags = None if p.tags is None else json.dumps(sorted(set(p.tags)), ensure_ascii=False)
+        value_json = encode(self.data(p))
         with LookupCatalog.for_tenant(self.tenant) as catalog, catalog.transaction():
             old = catalog.entry(at.name)
+            tags = p.tags
             if tags is None:
-                tags = old.tags if old is not None else "[]"
+                tags = old.tags if old is not None else ()
             description = p.description
             if description is None and old is not None:
                 description = old.description
-            changed = old is None or not old.same(value, tags, description)
-            row = catalog.put(at.name, value, tags, description) if changed else old
+            changed = old is None or not old.same(value_json, tags, description)
+            row = catalog.put(at.name, value_json, tags, description) if changed else old
         report = {**entry_report(row, at), "changed": changed}
         return Outcome(report=report, metrics={"changed": int(changed)})
 
@@ -232,8 +231,8 @@ def entry_report(row: LookupRow, at: LookupName) -> dict[str, Any]:
     """A lookup as `get` gives it, named as the call's level names it."""
     return {
         "name": at.shown,
-        "value": row.data(),
-        "tags": row.tag_list(),
+        "value": row.value(),
+        "tags": list(row.tags),
         "description": row.description,
         "updated_at": row.updated_at,
     }
@@ -243,7 +242,7 @@ def line(row: LookupRow, personal: bool) -> dict[str, Any]:
     """A lookup as `list` and `search` give it: never its value, which may be 1 MiB."""
     return {
         "name": PREFIX + row.name if personal else row.name,
-        "tags": row.tag_list(),
+        "tags": list(row.tags),
         "description": row.description,
         "bytes": row.bytes,
         "size": human_size(row.bytes),

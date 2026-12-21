@@ -12,6 +12,7 @@ Ported from debox dc3289409f21, `debox.registry.db` (migration 1) and
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -86,7 +87,7 @@ SNIPPET_WORDS = 12
 # then a tag, then the description and the value, so a lookup named by the words comes first.
 WEIGHTS = {"name": 8.0, "description": 1.0, "tags": 2.0, "value": 1.0}
 _RANK = f"bm25({SEARCH}, {', '.join(map(str, WEIGHTS.values()))})"
-_COLUMNS = ("name", "value", "tags", "description", "updated_at")
+_COLUMNS = ("name", "value AS value_json", "tags", "description", "updated_at")
 
 
 def _row(table: str = "") -> str:
@@ -98,26 +99,35 @@ def _row(table: str = "") -> str:
 _ROW = _row()
 
 
+def tag_set(tags: Iterable[str]) -> tuple[str, ...]:
+    """Tags as the catalog keeps them: each once, sorted."""
+    return tuple(sorted(set(tags)))
+
+
 @dataclass(frozen=True, kw_only=True)
 class LookupRow:
-    """One lookup as the catalog keeps it: its value and tags as JSON text, and the value's
-    size in bytes of UTF-8."""
+    """One lookup as the catalog keeps it: its value as JSON text (`value_json`; `value()`
+    reads it), its tags (`tag_set`'s), and the value's size in bytes of UTF-8."""
 
     name: str
-    value: str
-    tags: str
+    value_json: str
+    tags: tuple[str, ...]
     description: str | None
     updated_at: str
     bytes: int
 
-    def same(self, value: str, tags: str, description: str | None) -> bool:
-        return (self.value, self.tags, self.description) == (value, tags, description)
+    @classmethod
+    def read(cls, *, tags: str, **columns: Any) -> LookupRow:
+        """The row from its columns: the tags read from their JSON list."""
+        return cls(tags=tuple(json.loads(tags)), **columns)
 
-    def tag_list(self) -> list[str]:
-        return json.loads(self.tags)
+    def same(self, value_json: str, tags: Iterable[str], description: str | None) -> bool:
+        """Whether the row holds this value, these tags and this description already."""
+        kept = (self.value_json, self.tags, self.description)
+        return kept == (value_json, tag_set(tags), description)
 
-    def data(self) -> Any:
-        return json.loads(self.value)
+    def value(self) -> Any:
+        return json.loads(self.value_json)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -140,7 +150,7 @@ class LookupCatalog(IndexedCatalog):
     INDEX = INDEX
 
     def entry(self, name: str) -> LookupRow | None:
-        return self.one(f"SELECT {_ROW} FROM lookups WHERE name = ?", (name,), row=LookupRow)
+        return self.one(f"SELECT {_ROW} FROM lookups WHERE name = ?", (name,), row=LookupRow.read)
 
     def entries(self, tag: str | None = None) -> list[LookupRow]:
         """Every lookup by name; with `tag`, only those that have it."""
@@ -148,21 +158,25 @@ class LookupCatalog(IndexedCatalog):
             f"SELECT {_ROW} FROM lookups WHERE ? IS NULL"
             " OR EXISTS (SELECT 1 FROM json_each(tags) WHERE value = ?) ORDER BY name",
             (tag, tag),
-            row=LookupRow,
+            row=LookupRow.read,
         )
 
     def names(self) -> list[str]:
         return [r["name"] for r in self.query("SELECT name FROM lookups ORDER BY name")]
 
-    def put(self, name: str, value: str, tags: str, description: str | None) -> LookupRow:
-        """Keep `value` (JSON text) under `name`, made or replaced, changed now; the row."""
+    def put(
+        self, name: str, value_json: str, tags: Iterable[str], description: str | None
+    ) -> LookupRow:
+        """Keep `value_json` under `name` with `tags` (kept as `tag_set` gives them), made or
+        replaced, changed now; the row."""
+        tags_json = json.dumps(list(tag_set(tags)), ensure_ascii=False)
         (row,) = self.execute(
             "INSERT INTO lookups (name, value, tags, description, updated_at)"
             " VALUES (?, ?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value,"
             " tags = excluded.tags, description = excluded.description,"
             f" updated_at = excluded.updated_at RETURNING {_ROW}",
-            (name, value, tags, description, now()),
-            row=LookupRow,
+            (name, value_json, tags_json, description, now()),
+            row=LookupRow.read,
         )
         return row
 
@@ -179,7 +193,8 @@ class LookupCatalog(IndexedCatalog):
         )
         return [
             SearchHit(
-                row=LookupRow(**_without(r, "snippet")), snippet=bounded_snippet(r["snippet"])
+                row=LookupRow.read(**_without(r, "snippet")),
+                snippet=bounded_snippet(r["snippet"]),
             )
             for r in found
         ]
