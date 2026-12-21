@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Self, get_args
@@ -30,7 +30,7 @@ from toft.dispatch import Level, RunLog, RunStart, failed_result
 # row whose process is gone, or that ended with its session (`status_of`).
 RunStatus = Literal["running", "interrupted", "success", "partial", "failed", "cancelled"]
 STATUSES: tuple[str, ...] = get_args(RunStatus)
-RUNNING, INTERRUPTED = "running", "interrupted"
+RUNNING, INTERRUPTED, CANCELLED = "running", "interrupted", "cancelled"
 STORED = tuple(s for s in STATUSES if s != INTERRUPTED)
 LIVE = (RUNNING, INTERRUPTED)  # both stored as `running`; told apart by the pid
 LEVELS: tuple[str, ...] = get_args(Level)
@@ -263,10 +263,19 @@ class RunHistory:
         )
 
     def cancelled(
-        self, run_id: str, reason: str, *, log: RunLog | None = None, at: datetime | None = None
+        self,
+        run_id: str,
+        reason: str,
+        *,
+        log: RunLog | None = None,
+        at: datetime | None = None,
+        report: Mapping[str, Any] | None = None,
     ) -> None:
-        body = json.dumps({"status": "cancelled", "reason": reason})
-        self._ended(run_id, "cancelled", body, None, log, at)
+        """Record run `run_id` cancelled, for `reason`; `report`: what its history keeps of
+        it all the same (where a job ran). One cancelled already stays as it is; a log kept
+        before stays when `log` is None."""
+        body = {"status": "cancelled", "reason": reason, **({"report": report} if report else {})}
+        self._ended(run_id, "cancelled", json.dumps(body), None, log, at)
 
     def _ended(
         self,
@@ -296,10 +305,12 @@ class RunHistory:
         log: RunLog | None,
         moment: datetime,
     ) -> int:
-        """Record the run's end and keep its log; how many old logs were pruned."""
+        """Record the run's end and keep its log; how many old logs were pruned. A run
+        cancelled already (`toft runs cancel`) stays cancelled: only its log is kept."""
         cat.execute(
             "UPDATE runs SET status = ?, finished_at = ?, result_json = ?, "
-            "artifacts_json = coalesce(?, artifacts_json), log_written = ? WHERE id = ?",
+            "artifacts_json = coalesce(?, artifacts_json), log_written = coalesce(?, log_written) "
+            "WHERE id = ? AND status != 'cancelled'",
             (
                 status,
                 stamp(finished_at),
@@ -348,16 +359,17 @@ def interrupted_result(run_id: str, operation: str, session: str) -> ExecutionRe
     return failed_result(operation, error, run_id=run_id)
 
 
-def end_session(cat: RunCatalog, session: str, moment: datetime) -> int:
+def end_session(cat: RunCatalog, session: str, moment: datetime, keep: Sequence[str] = ()) -> int:
     """End each run session `session` left `running` at `moment`, with its result contract
     (`interrupted_result`), so readers show it `interrupted` whatever process now has its
-    pid: how many."""
+    pid: how many. The runs in `keep` (its jobs still running) go on."""
     with cat.transaction():
         left = cat.query(
             "SELECT id, operation FROM runs "
             "WHERE session_id = ? AND status = ? AND finished_at IS NULL",
             (session, RUNNING),
         )
+        left = [row for row in left if row["id"] not in keep]
         for row in left:
             result = interrupted_result(row["id"], row["operation"], session)
             cat.execute(
@@ -365,6 +377,16 @@ def end_session(cat: RunCatalog, session: str, moment: datetime) -> int:
                 (stamp(moment), json.dumps(_fit(result.to_dict()), default=str), row["id"]),
             )
     return len(left)
+
+
+def job_running(cat: RunCatalog, run_id: str, pid: int) -> bool:
+    """Run `run_id` is a job, run by worker `pid`: it shows as running while that process
+    lives, though main, which started it, is gone. Whether it was running."""
+    found = cat.execute(
+        "UPDATE runs SET pid = ? WHERE id = ? AND status = ? RETURNING id",
+        (pid, run_id, RUNNING),
+    )
+    return bool(found)
 
 
 def pid_alive(pid: int) -> bool:

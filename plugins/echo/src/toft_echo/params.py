@@ -31,6 +31,21 @@ class NameParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class WaitParams(Params):
+    name: str = field(metadata={"help": "The echo artifact to register once it is done."})
+    say: str = field(default="", metadata={"help": "What it prints on stderr first."})
+    seconds: float = field(default=1.0, metadata={"help": "How long it waits."})
+    token: str = field(
+        default="",
+        metadata={
+            "help": "A secret the artifact's description holds: its deferred write holds a "
+            "secret, so the job ends with its kernel.",
+            "secret": True,
+        },
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class OperationParams(Params):
     operation: str = field(metadata={"help": "An operation the plan never declared."})
 

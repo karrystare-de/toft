@@ -39,6 +39,7 @@ def test_echo_registers_and_every_operation_runs_in_a_runtime():
         "echo.sneak",
         "echo.stdin",
         "echo.token",
+        "echo.wait",
     ]
     for name, h in handlers.items():
         # the vault's connector check runs in main, beside the vault; the rest in a runtime

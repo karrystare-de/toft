@@ -1,5 +1,7 @@
 """One worker process, seen from main (the runtime executor's step 4): its channel, its
 stderr copied to main's `sys.stderr` as it comes, and a `stop` that leaves nothing running.
+A job's stderr goes to its log file in the temp scope, which main follows as it grows (so the
+log outlives main); a cursor's comes over a pipe.
 
 `Worker` sends the ticket and the cursor's requests and receives the worker's messages on a
 helper thread, while main's thread waits in short steps (`POLL_S`): a blocking pipe read
@@ -13,6 +15,7 @@ from __future__ import annotations
 
 import codecs
 import contextlib
+import contextvars
 import sys
 import threading
 import time
@@ -35,14 +38,21 @@ class _NoAnswer(Exception):
 
 class Worker:
     """One worker process for one ticket: its channel, its stderr copied to main's, and a
-    `stop` that leaves nothing running."""
+    `stop` that leaves nothing running. `log` opens a job's log, which its stderr goes to
+    when it has no pipe for it (it outlives main): that is followed instead."""
 
-    def __init__(self, process: WorkerProcess, runtime: str) -> None:
+    def __init__(
+        self, process: WorkerProcess, runtime: str, log: Callable[[], IO[bytes]] | None = None
+    ) -> None:
         self.process = process
         self.runtime = runtime
         self.channel = WorkerChannel(process, runtime=runtime)
         stderr: IO[bytes] | None = getattr(process, "stderr", None)
-        self._stderr = None if stderr is None else _Forward(stderr)
+        self._stderr: _Forward | _Follow | None = None
+        if stderr is not None:
+            self._stderr = _Forward(stderr)
+        elif log is not None:
+            self._stderr = _Follow(log)
         self._step: threading.Thread | None = None
 
     def run(self, ticket: Ticket) -> RuntimeResult:
@@ -136,8 +146,10 @@ class Worker:
         self.channel.stop()
         if _joined(self._step):
             self.channel.close_pipes()
-        if self._stderr is not None and _joined(self._stderr):
-            close_quietly(self._stderr.stream)
+        if self._stderr is not None:
+            self._stderr.finish()
+            if _joined(self._stderr):
+                self._stderr.close()
 
 
 class _Forward(threading.Thread):
@@ -155,6 +167,50 @@ class _Forward(threading.Thread):
             while chunk := read(_CHUNK):
                 _write(decode(chunk))
         _write(decode(b"", final=True))
+
+    def finish(self) -> None:
+        """Nothing to do: the copy ends when the worker's end of the pipe closes."""
+
+    def close(self) -> None:
+        close_quietly(self.stream)
+
+
+class _Follow(threading.Thread):
+    """Copies a job's log file to main's `sys.stderr` as it grows, decoded as UTF-8, until
+    `finish()` (the worker is gone), then what is left. It copies in the context of the call
+    that started the job, so the call's run log keeps what the job wrote (`runlog`)."""
+
+    def __init__(self, log: Callable[[], IO[bytes]]) -> None:
+        super().__init__(name="toft-worker-log", daemon=True)
+        self.log = log
+        self._done = threading.Event()
+        self._call = contextvars.copy_context()
+
+    def run(self) -> None:
+        self._call.run(self._copy)
+
+    def _copy(self) -> None:
+        decode = codecs.getincrementaldecoder("utf-8")(errors="replace").decode
+        try:
+            with self.log() as log:
+                while True:
+                    finishing = self._done.is_set()  # read once more after it is set
+                    while chunk := log.read(_CHUNK):
+                        _write(decode(chunk))
+                    if finishing:
+                        break
+                    self._done.wait(POLL_S)
+        except OSError:  # the log is gone (its temp scope was removed): nothing to copy
+            pass
+        except HandlerError as exc:  # its scope may not read it (a link out of it)
+            _write(f"toft: the job's log can't be followed ({exc.code}): {exc.message}\n")
+        _write(decode(b"", final=True))
+
+    def finish(self) -> None:
+        self._done.set()
+
+    def close(self) -> None:
+        """Nothing to close: the thread closed the log."""
 
 
 def _write(text: str) -> None:

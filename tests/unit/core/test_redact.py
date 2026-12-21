@@ -11,8 +11,10 @@ import pytest
 
 from toft.core.redact import (
     CONNECTION_STRING,
+    MAX_SPAN,
     REDACTED,
     Scrubber,
+    StreamScrubber,
     is_secret_name,
     redact,
 )
@@ -253,3 +255,57 @@ def test_ten_thousand_values_over_a_mebibyte_take_well_under_a_second():
     out = redact(text, values)
     took = time.perf_counter() - started
     assert REDACTED in out and took < 2.0  # about 0.5 s on a laptop; CI runners are slower
+
+
+# -- text that comes in pieces: StreamScrubber -------------------------------------------------
+
+
+def _streamed(pieces: list[str], secrets: tuple[str, ...] = (), idle_after: int = -1) -> str:
+    stream = StreamScrubber(lambda: secrets)
+    out = []
+    for i, piece in enumerate(pieces):
+        out.append(stream.feed(piece))
+        if i == idle_after:
+            out.append(stream.idle())
+    out.append(stream.finish())
+    return "".join(out)
+
+
+def test_a_secret_written_in_pieces_is_scrubbed_whole():
+    """Cut anywhere, and given back whole lines in a pause after the first piece: the secret
+    and the value after a secret's name go, as they would from the whole text."""
+    marker = "MRKsecret-7Q4Z"
+    text = f"first line\nconnecting with {marker} now\n"
+    named = "first line\nPGPASSWORD=MRKsecret-7Q4Z here\n"
+    for cut in range(1, len(text)):
+        said = _streamed([text[:cut], text[cut:]], (marker,), idle_after=0)
+        assert marker[:6] not in said and said == redact(text, (marker,))
+    for cut in range(1, len(named)):
+        said = _streamed([named[:cut], named[cut:]], idle_after=0)
+        assert marker[:6] not in said and said == redact(named)
+
+
+def test_what_is_given_back_is_final_and_the_end_is_held_until_more_comes():
+    stream = StreamScrubber(lambda: ("MRKsecret-7Q4Z",))
+    assert stream.feed("one line\nhalf a line") == ""  # within reach of the end: held
+    assert stream.idle() == "one line\n"  # idle: its whole lines, scrubbed
+    assert stream.feed(" MRKsec") == ""
+    assert stream.idle() == ""
+    assert stream.feed("ret-7Q4Z done\n") == ""
+    assert stream.finish() == "half a line <redacted> done\n"
+
+
+def test_a_long_stream_is_given_back_as_it_comes_but_its_last_reach():
+    stream = StreamScrubber(lambda: ())
+    filler = "x" * (MAX_SPAN * 3)
+    given = stream.feed(filler)
+    assert given == filler[: len(filler) - MAX_SPAN]
+    assert stream.finish() == filler[-MAX_SPAN:]
+
+
+def test_a_secret_marked_meanwhile_is_scrubbed_from_what_is_still_held():
+    found: list[str] = []
+    stream = StreamScrubber(lambda: found)
+    assert stream.feed("token MRKlater-9X ") == ""
+    found.append("MRKlater-9X")
+    assert "MRKlater" not in stream.finish()

@@ -6,7 +6,10 @@
    owner's terminal on stderr, which main copies to its own.
 2. Read exactly one ticket frame. Close stdin, unless the call opens a cursor (fetch_many):
    then serve it (`_serve_cursor`), a batch frame per request, until the source runs out, a
-   close request arrives or stdin ends, and then the final result.
+   close request arrives or stdin ends, and then the final result. A one-shot call is a
+   job (`toft.dispatch.jobs`): it runs to its end whatever happens to main, unless main
+   started it `--ends-with-main` (a deferred write it asks for holds a secret, the owner's
+   call): then it keeps stdin, as a cursor does, and closes with main.
 3. Check the ticket's schema version (`TICKET_VERSION`) and that this runtime has main's toft
    and plugin versions (`RUNTIME_STALE`).
 4. Register the modules the ticket names (its operation, children, answers and deferred
@@ -18,29 +21,44 @@
    IPC file (`toft.dispatch.values`), send the result frame and exit 0. A result over the
    frame limit goes back failed with `FRAME_TOO_LARGE`, keeping what main must still do:
    the call's effects (`result_payload`). A cursor's batches are value files the same way,
-   each named in its batch frame.
+   each named in its batch frame. A job's result frame is written into its temp scope
+   first (`result.json`), so a session can finish the job once main is gone; never one that
+   ends with main, whose result may hold a secret.
 
 A ticket that is refused still gets a failed result, so main learns why. Only a stream that
 never carries a whole ticket (or a ticket id) ends without one: exit 2, and the reason on
 stderr. The ticket is never written anywhere: it lives in this process's memory only.
 
 `serve(channel_in, channel_out)` is steps 2 to 5 over any pair of streams; `main` sets up the
-process first. stderr is UTF-8. `--debug` prints where a bug happened, file and line only
-(main passes it when it runs with TOFT_DEBUG=1: the worker starts with a clean set of
-variables, with no TOFT_* among them). `--doctor` reports what imports here instead
-(`storage.env_doctor` runs it).
+process first, and only the worker process ends itself (`_ENDS_ITSELF`). stderr is UTF-8.
+`--debug` prints where a bug happened, file and line only (main passes it when it runs with
+TOFT_DEBUG=1: the worker starts with a clean set of variables, with no TOFT_* among them).
+`--doctor` reports what imports here instead (`storage.env_doctor` runs it).
 
-`--parent-pid PID` ties the worker's life to main's (the runtime executor passes main's
-pid). On POSIX a thread watches the worker's parent; once it is no longer PID (main died,
-even killed without warning, and the worker was handed to another parent), the worker
-ends at once, with its process group when it leads one (`procs.start` makes it the leader
-of a session of its own), so a source that hangs never keeps it, and the secrets in its
-memory, alive. On Windows main's job object does this (`procs`), and the flag does nothing.
+A job outlives main (the design, "Sessions": jobs outlive the kernel that started them): it
+runs to its end, its result kept in its temp scope as well as sent, and what it prints goes to
+its log file there (`storage.procs`). Everything written to descriptors 1 and 2 while it runs
+(`print`, `os.write`, a driver's C code, a child process) goes through a pipe to a thread that
+scrubs it of the secrets the call met, across writes (`StreamScrubber`), before it reaches the
+log: nothing unscrubbed is written to disk, and after a restart this is the only scrub its log
+gets. Told to stop (`toft runs cancel` writes the stop file into its temp scope), a thread
+interrupts the call (a KeyboardInterrupt, as Ctrl-C would), and the canceller ends the worker
+anyway once its wait is over.
+
+A cursor is not a job: it closes with its kernel, and its worker exits when its stdin ends; so
+does a job started `--ends-with-main`. Between batches a cursor reads stdin's end as main
+going away and closes. While a batch (or such a job) runs, a thread polls stdin for its
+hang-up without reading it (POSIX); once it hangs up and the call has not ended within
+`STDIN_GRACE_S`, the worker ends itself at once, with its process group when it leads one
+(`procs.start` makes it the leader of a session of its own), so a source that hangs never
+keeps it, and the secrets in its memory, alive. On Windows their job object ends them with
+main (`procs`).
 """
 
 from __future__ import annotations
 
 import argparse
+import codecs
 import contextlib
 import dataclasses
 import importlib
@@ -49,11 +67,9 @@ import json
 import os
 import platform
 import re
-import signal
 import sys
 import threading
-import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from importlib import metadata
 from typing import IO, Any
 
@@ -68,6 +84,8 @@ from toft.contracts import (
 )
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import normal
+from toft.core.processes import kill_group
+from toft.core.redact import StreamScrubber
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import ModuleSpec
 from toft.dispatch._ticketrun import TicketRun
@@ -81,6 +99,7 @@ from toft.dispatch.channel import (
 )
 from toft.dispatch.debug import debug_on, where_it_happened
 from toft.dispatch.dispatcher import unexpected_error
+from toft.dispatch.jobs import stop_asked, write_result
 from toft.dispatch.values import read_value, ticket_temp, write_value
 
 EXIT_OK = 0
@@ -90,7 +109,11 @@ TOFT = "toft"
 _REQUIREMENT = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)")  # a requirement's name
 _EXTRA = re.compile(r"\bextra\s*==")  # its marker names an extra
 NO_MODULE_SPEC = "NO_MODULE_SPEC"  # in --doctor's `failed`: a plugin whose MODULE is no spec
-PARENT_POLL_S = 0.5  # how often a worker with --parent-pid looks whether main is still there
+STDIN_GRACE_S = 5.0  # how long a cursor's worker may take to close once stdin has ended
+STOP_POLL_S = 0.2  # how often a job's worker looks whether it was told to stop
+LOG_IDLE_S = 0.2  # how long a job's log waits for more before its whole lines go on
+LOG_DRAIN_S = 5.0  # how long the log waits for what a job's child processes still write
+_ENDS_ITSELF = False  # the worker process (`main`), never a test's serve, ends itself
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -100,15 +123,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         debug_on()
     if args.doctor:
         return _doctor(_take_stdout())
-    if args.parent_pid is not None:
-        watch_parent(args.parent_pid)
     channel_in, channel_out = _take_std_streams()
-    return serve(channel_in, channel_out)
+    global _ENDS_ITSELF
+    _ENDS_ITSELF = True
+    return serve(channel_in, channel_out, ends_with_main=args.ends_with_main)
 
 
-def serve(channel_in: IO[bytes], channel_out: IO[bytes]) -> int:
+def serve(channel_in: IO[bytes], channel_out: IO[bytes], *, ends_with_main: bool = False) -> int:
     """Answer the one ticket that arrives on `channel_in`, and its cursor's requests after
-    it, on `channel_out` (the worker loop, without the process set-up); the exit code."""
+    it, on `channel_out` (the worker loop, without the process set-up); the exit code.
+    `ends_with_main`: a one-shot call closes with main, as a cursor does, and keeps no
+    result file."""
     try:
         raw = _read_ticket(channel_in)
     except EOFError:
@@ -118,7 +143,7 @@ def serve(channel_in: IO[bytes], channel_out: IO[bytes]) -> int:
         _say(exc.code, exc.message, exc.hint)
         return EXIT_NO_TICKET
     try:
-        result = _answer(raw, channel_in, channel_out)
+        result = _answer(raw, channel_in, channel_out, ends_with_main)
     finally:
         channel_in.close()  # one ticket per worker, and its cursor's requests: nothing more
     if result is None:
@@ -146,11 +171,10 @@ def _parser() -> argparse.ArgumentParser:
         "versions as JSON, and exit 1 if one fails to import",
     )
     parser.add_argument(
-        "--parent-pid",
-        type=int,
-        metavar="PID",
-        help="end this worker, and its process group, once its parent is no longer process "
-        "PID (POSIX; on Windows main's job object does it); main passes its own pid",
+        "--ends-with-main",
+        action="store_true",
+        help="a one-shot call closes with main, as a cursor does, and keeps no result in its "
+        "temp scope; main passes it when a deferred write the call asks for holds a secret",
     )
     parser.add_argument(
         "--debug",
@@ -161,30 +185,11 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def watch_parent(pid: int) -> None:
-    """Watch, on a thread of its own, that this worker's parent is still process `pid`
-    (main); once it is not, end the worker (`end_this_worker`). A parent gone before the
-    watch starts is seen at its first look. POSIX only: on Windows main's job object ends
-    the worker with main."""
-    if os.name == "nt":
-        return
-
-    def watch() -> None:
-        while os.getppid() == pid:
-            time.sleep(PARENT_POLL_S)
-        end_this_worker()
-
-    threading.Thread(target=watch, name="toft-parent-watch", daemon=True).start()
-
-
 def end_this_worker() -> None:
     """End this worker at once, and what it started: its whole process group when it leads
-    one, else (started by hand, in its starter's group) only itself."""
-    me = os.getpid()
-    if os.getpgrp() == me:
-        os.killpg(me, signal.SIGKILL)
-    else:
-        os.kill(me, signal.SIGKILL)
+    one, else (started by hand, in its starter's group) only itself (POSIX: on Windows its
+    job object ends it with main)."""
+    kill_group(os.getpid())
 
 
 def _utf8_stderr() -> None:
@@ -252,11 +257,13 @@ def _say(code: str, message: str, hint: str | None) -> None:
 # -- one ticket ----------------------------------------------------------------------------
 
 
-def _answer(raw: bytes, channel_in: IO[bytes], channel_out: IO[bytes]) -> RuntimeResult | None:
+def _answer(
+    raw: bytes, channel_in: IO[bytes], channel_out: IO[bytes], ends_with_main: bool
+) -> RuntimeResult | None:
     """The result for the ticket in `raw`: its run's, or a failed one saying why it was
     refused. None when `raw` names no ticket to answer."""
     try:
-        return _run(Ticket.from_bytes(raw), channel_in, channel_out)
+        return _run(Ticket.from_bytes(raw), channel_in, channel_out, ends_with_main)
     except HandlerError as exc:
         issue = Issue.from_error(exc)
     except SystemExit:  # a plugin ended the process: main sees RUNTIME_CRASHED (the design)
@@ -267,22 +274,64 @@ def _answer(raw: bytes, channel_in: IO[bytes], channel_out: IO[bytes]) -> Runtim
     return _refusal(raw, issue)
 
 
-def _run(ticket: Ticket, channel_in: IO[bytes], channel_out: IO[bytes]) -> RuntimeResult:
+def _run(
+    ticket: Ticket, channel_in: IO[bytes], channel_out: IO[bytes], ends_with_main: bool
+) -> RuntimeResult:
     _check_versions(ticket)
     specs = _specs(ticket)
     temp = ticket_temp(ticket)
     value_in = None if ticket.value_in is None else read_value(temp, ticket.value_in)
     run = TicketRun(ticket, specs, value_in)
-    if not run.opens_cursor:  # one ticket per worker: nothing more is read
-        channel_in.close()
+    if run.opens_cursor:
+        return _cursor(run, channel_in, channel_out)
+    if ends_with_main:  # stdin stays open: its end is main's
+        return _tied_job(run, temp, channel_in)
+    channel_in.close()  # one ticket per worker: nothing more is read
+    return _kept(temp, _job(run, temp))
+
+
+def _tied_job(run: TicketRun, temp: ScopedPath, channel_in: IO[bytes]) -> RuntimeResult:
+    """Run a job that ends with main: in the worker process, watch stdin's hang-up meanwhile
+    (`_watch_hangup`); its result goes over the channel only."""
+    ended = threading.Event()
+    if _ENDS_ITSELF:
+        _watch_hangup(channel_in, ended)
     try:
-        if run.opens_cursor:
-            return _serve_cursor(_Cursor(run, channel_in, channel_out))
-        result = run.result()
+        return _job(run, temp)
+    finally:
+        ended.set()
+
+
+def _cursor(run: TicketRun, channel_in: IO[bytes], channel_out: IO[bytes]) -> RuntimeResult:
+    """Serve a cursor until it closes; in the worker process (`_ENDS_ITSELF`), watch stdin's
+    hang-up meanwhile."""
+    served = threading.Event()
+    if _ENDS_ITSELF:
+        _watch_hangup(channel_in, served)
+    try:
+        return _serve_cursor(_Cursor(run, channel_in, channel_out))
+    except (HandlerError, SystemExit):  # as for a job (`_job`)
+        raise
+    except BaseException as exc:  # escaped its first batch: no cursor is open yet
+        return run.escaped(exc)
+    finally:
+        served.set()
+
+
+def _job(run: TicketRun, temp: ScopedPath) -> RuntimeResult:
+    """Run a one-shot call to its end, interrupted only if it is told to stop. What it writes
+    to descriptors 1 and 2 (its run log) is scrubbed of the secrets it met (`_scrubbed_log`)."""
+    ended = threading.Event()
+    _watch_stop(temp, ended)
+    try:
+        with _scrubbed_log(lambda: run.marked):
+            result = run.result()
     except (HandlerError, SystemExit):  # refused before the call ran (`_answer` says why), or
         raise  # a plugin ended the process: main sees RUNTIME_CRASHED (the design)
     except BaseException as exc:  # not an Exception, so nothing caught it: effects still go
         return run.escaped(exc)
+    finally:
+        ended.set()
     if run.value is None:
         return result
     try:
@@ -290,6 +339,116 @@ def _run(ticket: Ticket, channel_in: IO[bytes], channel_out: IO[bytes]) -> Runti
     except HandlerError as exc:  # the call ran: its effects and child runs still go back
         return _failed(result, Issue.from_error(exc))
     return dataclasses.replace(result, value_file=name)
+
+
+@contextlib.contextmanager
+def _scrubbed_log(secrets: Callable[[], Iterable[str]]) -> Iterator[None]:
+    """While the call runs, descriptors 1 and 2 (this process's, and so its child processes')
+    write into a pipe, which a thread reads, scrubs of `secrets()` across writes and writes
+    on to stderr (the job's log): nothing unscrubbed reaches it. Afterwards both point where
+    they did; what a child process still writes is scrubbed too, `LOG_DRAIN_S` at most."""
+    for stream in (sys.stdout, sys.stderr):
+        stream.flush()
+    log, before = os.dup(2), os.dup(1)
+    source, sink = os.pipe()
+    os.dup2(sink, 1)
+    os.dup2(sink, 2)
+    os.close(sink)
+    scrubbing = _LogScrubber(source, log, secrets)
+    scrubbing.start()
+    try:
+        yield
+    finally:
+        for stream in (sys.stdout, sys.stderr):
+            with contextlib.suppress(OSError, ValueError):
+                stream.flush()
+        os.dup2(log, 2)
+        os.dup2(before, 1)
+        os.close(before)
+        scrubbing.drain(LOG_DRAIN_S)
+
+
+class _LogScrubber(threading.Thread):
+    """Reads what the job writes (`source`, a pipe), scrubs it as it comes (`StreamScrubber`)
+    and writes it to `sink`, the job's log: all but what a secret could still run across at
+    once, whole lines after `LOG_IDLE_S` with nothing new, and the rest at the pipe's end."""
+
+    def __init__(self, source: int, sink: int, secrets: Callable[[], Iterable[str]]) -> None:
+        super().__init__(name="toft-log-scrub", daemon=True)
+        self._source, self._sink = source, sink
+        self._stream = StreamScrubber(secrets)
+        self._decode = codecs.getincrementaldecoder("utf-8")(errors="replace").decode
+        self._lock = threading.Lock()
+        self._ended = threading.Event()
+
+    def run(self) -> None:
+        idle = threading.Thread(target=self._idle, name="toft-log-idle", daemon=True)
+        idle.start()
+        try:
+            while chunk := os.read(self._source, 65536):
+                with self._lock:
+                    self._write(self._stream.feed(self._decode(chunk)))
+        finally:
+            self._ended.set()
+            with self._lock:
+                self._write(self._stream.feed(self._decode(b"", final=True)))
+                self._write(self._stream.finish())
+            os.close(self._source)
+
+    def drain(self, seconds: float) -> None:
+        """Wait for the pipe's end (`seconds` at most: a child process may still hold it);
+        then write what is held, and close the log once nothing more can come."""
+        self.join(seconds)
+        if self.is_alive():  # a child still writes: what it writes later is scrubbed alone
+            with self._lock:
+                self._write(self._stream.finish())
+            return
+        os.close(self._sink)
+
+    def _idle(self) -> None:
+        while not self._ended.wait(LOG_IDLE_S):
+            with self._lock:
+                self._write(self._stream.idle())
+
+    def _write(self, text: str) -> None:
+        data = text.encode("utf-8", errors="backslashreplace")
+        while data:
+            try:
+                data = data[os.write(self._sink, data) :]
+            except OSError:  # the log is gone (its disk full, say): what is left is dropped
+                return
+
+
+def _watch_stop(temp: ScopedPath, ended: threading.Event) -> None:
+    """Watch, on a thread of its own, whether the job was told to stop (its temp scope's
+    stop file, `toft runs cancel`); once it is, interrupt the call, as Ctrl-C would."""
+
+    def watch() -> None:
+        while not ended.wait(STOP_POLL_S):
+            if stop_asked(temp):
+                print("toft worker: told to stop: the call is interrupted", file=sys.stderr)
+                import _thread
+
+                _thread.interrupt_main()
+                return
+
+    threading.Thread(target=watch, name="toft-stop-watch", daemon=True).start()
+
+
+def _kept(temp: ScopedPath, result: RuntimeResult) -> RuntimeResult:
+    """`result`, its frame's payload kept in the job's temp scope (`result.json`) first, so a
+    session finishes the job if main is gone. A file that can't be written is said on stderr:
+    the channel still carries the result to a main that lives."""
+    try:
+        write_result(temp, result_payload(result))
+    except (OSError, HandlerError) as exc:
+        why = f"the result was not kept in the temp scope ({type(exc).__name__})"
+        hint = (
+            "Main applies it as it arrives. If main is gone, the run ends JOB_LOST: see it "
+            f"with toft runs show {result.outcome.run_id}, then run the call again."
+        )
+        _say("RESULT_NOT_KEPT", why, hint)
+    return result
 
 
 def _failed(result: RuntimeResult, issue: Issue) -> RuntimeResult:
@@ -394,6 +553,33 @@ def _next_request(channel_in: IO[bytes], runtime: str | None) -> BatchRequest | 
     if kind != "request":
         raise channel_corrupt(f"a {kind} frame where it expected a request", runtime)
     return BatchRequest.from_bytes(payload)
+
+
+def _watch_hangup(channel_in: IO[bytes], served: threading.Event) -> None:
+    """Watch, on a thread of its own, for the end of stdin while a cursor is served (or a job
+    that ends with main runs), without reading it (a cursor reads its requests itself,
+    between batches): once main's end is closed (main closed it, or is gone, even killed
+    without warning) and the call has not been `served` `STDIN_GRACE_S` later (its source
+    hangs), end this worker. POSIX only: a pipe's hang-up is polled for; on Windows their
+    job object ends them with main."""
+    if os.name == "nt":
+        return
+    try:
+        fd = channel_in.fileno()
+    except (OSError, ValueError):  # not a stream of the process's own (a test's serve)
+        return
+    import select
+
+    def watch() -> None:
+        hangup = select.poll()
+        hangup.register(fd, 0)  # a hang-up is always polled for; nothing is read
+        while not served.is_set():
+            if hangup.poll(int(STOP_POLL_S * 1000)):
+                if not served.wait(STDIN_GRACE_S):
+                    end_this_worker()
+                return
+
+    threading.Thread(target=watch, name="toft-stdin-watch", daemon=True).start()
 
 
 def _check_versions(ticket: Ticket) -> None:

@@ -20,13 +20,17 @@ history or logs).
   naming two or more of its keys (`host=... user=... dbname=...`, `Server=...;Uid=...;`).
 
 Every pattern replaces at most `MAX_SPAN` characters, so text cut anywhere loses no more than
-`Scrubber.reach` characters around the cut to a secret it could not recognise there."""
+`Scrubber.reach` characters around the cut to a secret it could not recognise there.
+
+`StreamScrubber(secrets)` scrubs text that comes in pieces (a job's log, read from its process
+as it is written): it gives text back only where no secret can still run across the cut, and
+keeps `reach` characters before it to see the next piece in context."""
 
 from __future__ import annotations
 
 import functools
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from urllib.parse import quote, quote_plus, unquote, unquote_plus
 
 REDACTED = "<redacted>"
@@ -289,6 +293,59 @@ def _around(
                 yield m.start(), m.end(), replacement
                 done = m.end()
         at = text.find(mark, at + 1)
+
+
+class StreamScrubber:
+    """Scrubs text that comes in pieces, the secrets read again for each (`secrets()`: what a
+    call marks secret while it runs counts from then on). What it gives back is final: given
+    back once, text is never given again. `feed` gives back all but the last `reach`
+    characters; `idle` (nothing came for a while) the whole lines held; `finish` the rest.
+    A cut never falls inside a replacement, and a replacement found later to start in text
+    given back already has its rest dropped, never given."""
+
+    def __init__(self, secrets: Callable[[], Iterable[str]]) -> None:
+        self._secrets = secrets
+        self._held = ""  # some text given back already (context), then what is still held
+        self._given = 0  # how much of _held was given back
+
+    def feed(self, text: str) -> str:
+        """Take `text`; give back what no later text can change."""
+        self._held += text
+        scrubber = self._scrubber()
+        return self._give(scrubber, len(self._held) - scrubber.reach)
+
+    def idle(self) -> str:
+        """Give back the whole lines held (nothing more came for a while)."""
+        return self._give(self._scrubber(), self._held.rfind("\n") + 1)
+
+    def finish(self) -> str:
+        """Give back everything held; what comes next starts afresh."""
+        given = self._give(self._scrubber(), len(self._held))
+        self._held, self._given = "", 0
+        return given
+
+    def _scrubber(self) -> Scrubber:
+        return _scrubber(frozenset(self._secrets()))
+
+    def _give(self, scrubber: Scrubber, at: int) -> str:
+        regions = scrubber._regions(self._held)
+        for start, end, _ in regions:  # begun in what was given: drop its rest
+            if start < self._given < end:
+                self._given = end
+        for start, end, _ in regions:  # never cut inside a replacement
+            if self._given <= start < at < end:
+                at = start
+        if at <= self._given:
+            return ""
+        out, pos = [], self._given
+        for start, end, replacement in regions:
+            if pos <= start and end <= at:
+                out += [self._held[pos:start], replacement]
+                pos = end
+        out.append(self._held[pos:at])
+        keep = max(0, at - scrubber.reach)
+        self._held, self._given = self._held[keep:], at - keep
+        return "".join(out)
 
 
 @functools.lru_cache(maxsize=64)

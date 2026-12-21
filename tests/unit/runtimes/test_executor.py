@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import dataclasses
 import gc
-import os
 import threading
 from pathlib import Path
 
@@ -50,7 +49,7 @@ def test_a_call_runs_in_a_worker_and_its_report_says_where(d, spawns, storage, c
     (proc,) = spawns.started
     assert proc.gone  # killed if it still ran, reaped, its pipes closed
     (argv,) = spawns.argv
-    assert argv[:2] == ["-m", "toft.worker"] and argv[2:4] == ["--parent-pid", str(os.getpid())]
+    assert argv == ["-m", "toft.worker"]
     spawned = [c for c in storage.calls if c[0] == "storage.env_spawn"]
     assert [(c[1], c[2]["scope"]) for c in spawned] == [("runtimes", "runtimes/default")]
     run = shown(d, res.run_id)  # run history keeps where it ran, never the ticket
@@ -111,15 +110,15 @@ def test_installed_text_fits_run_history():
     assert installed_text(("x" * 300,)) == "1 feature"
 
 
-def test_the_worker_is_told_main_s_pid_and_gets_debug_as_a_flag(d, spawns, monkeypatch):
-    """What env_spawn is asked to start after the runtime's Python: the worker, tied to main
-    (`--parent-pid`), and `--debug` when main runs with TOFT_DEBUG=1 (a worker's variables
-    are clean, so it could not read it)."""
+def test_the_worker_is_a_jobs_and_gets_debug_as_a_flag(d, spawns, monkeypatch):
+    """What env_spawn is asked to start after the runtime's Python: the worker, a job's (it
+    outlives main: nothing ties it to main's pid), and `--debug` when main runs with
+    TOFT_DEBUG=1 (a worker's variables are clean, so it could not read it)."""
     ok(d.dispatch("echo.say", text="plain"))
     monkeypatch.setenv("TOFT_DEBUG", "1")
     ok(d.dispatch("echo.say", text="debugging"))
-    tie = ["--parent-pid", str(os.getpid())]
-    assert spawns.argv == [["-m", "toft.worker", *tie], ["-m", "toft.worker", *tie, "--debug"]]
+    assert spawns.argv == [["-m", "toft.worker"], ["-m", "toft.worker", "--debug"]]
+    assert spawns.jobs == [True, True]
 
 
 def test_a_worker_that_dies_is_runtime_crashed_with_its_code_and_hint(d, spawns, capfd):
@@ -160,6 +159,20 @@ def test_ctrl_c_kills_the_worker_cancels_the_run_and_frees_everything(d, spawns)
         d.dispatch("echo.say", text="hi")
     run_id = stopped.value.toft_run_id
     assert shown(d, run_id)["status"] == "cancelled"
+    assert spawns.started[-1].killed.is_set() and spawns.started[-1].gone
+    after()
+
+
+def test_ctrl_c_says_what_kept_the_jobs_end_from_being_recorded(d, spawns, capfd):
+    """Ctrl-C goes on whatever the job's end does, but a failure to record it is said, never
+    swallowed: here its grant record is gone with its catalog."""
+    ok(d.dispatch("echo.say", text="first"))
+    spawns.mode = "ctrl-c-record-lost"
+    with pytest.raises(KeyboardInterrupt) as stopped:
+        d.dispatch("echo.say", text="hi")
+    assert shown(d, stopped.value.toft_run_id)["status"] == "cancelled"
+    said = capfd.readouterr().err
+    assert "toft: warning: JOB_NOT_FOUND: the job's end was not recorded" in said
     assert spawns.started[-1].killed.is_set() and spawns.started[-1].gone
     after()
 
