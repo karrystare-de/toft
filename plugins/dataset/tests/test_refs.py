@@ -9,7 +9,7 @@ import pytest
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import FetchConfig
 from toft_dataset.configs import DatasetConfig
-from toft_dataset.handlers import Asking
+from toft_dataset.handlers import Locating
 from toft_dataset.refs import TableRef, find_lake, locate, parse_table, table_not_found
 
 from .conftest import ok
@@ -96,7 +96,7 @@ def test_a_table_is_found_in_its_lakes_folder_by_storage_s_path(s):
 
 def ask(s):
     """A dataset handler's `Ask` in main, through a context the Dispatcher gives the module."""
-    return Asking(s._own._context("dataset"))
+    return Locating(s._own._context("dataset"))
 
 
 def test_the_config_caps_the_rows_per_written_batch():
@@ -114,3 +114,14 @@ def test_the_config_caps_the_rows_per_written_batch():
 def test_the_lake_fixture_has_one_lake(s):
     (lake,) = ok(s.dispatch("storage.list", kind="lake")).report["scopes"]
     assert (lake["name"], lake["alias"]) == ("work/sales", "sales")
+
+
+def test_a_lake_table_is_named_once_in_core():
+    """`lake_table` is the plugin's artifact type, the field type a table name completes as,
+    and a type `@last` fills: one constant, core's, which the light-main job has too."""
+    from toft.artifacts import LAST
+    from toft.dispatch.fetch import LAKE_TABLE
+    from toft_dataset import MODULE
+
+    assert MODULE.artifact_types == (LAKE_TABLE,) and LAKE_TABLE in MODULE.names
+    assert LAKE_TABLE in LAST

@@ -6,10 +6,9 @@ from dataclasses import dataclass, field
 
 from toft.core.classification import Classification
 from toft.core.params import Params
-from toft.dispatch.fetch import WriteMode
+from toft.dispatch.fetch import LAKE_TABLE, WriteMode
 
 _TABLE = "A lake table: alias.table (e.g. sales.orders)"
-LAKE_TABLE = "lake_table"  # what a table field completes as: the active lake_table artifacts
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -14,9 +14,9 @@ from typing import Any, NamedTuple
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.dispatch import Handler, Outcome, Request
-from toft.dispatch.fetch import Ask
+from toft.dispatch.fetch import LAKE_TABLE, Ask
 from toft_dataset import refs
-from toft_dataset.handlers import Asking, DatasetHandler
+from toft_dataset.handlers import DatasetHandler, Locating
 from toft_dataset.params import DropParams, RestoreParams, TablesParams
 
 TRASH_LIST = "toft storage trash-list"
@@ -62,7 +62,7 @@ class Tables(DatasetHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: TablesParams = request.params
-        ask = Asking(self.context)
+        ask = Locating(self.context)
         lakes: Sequence[Mapping[str, Any]] = refs.lakes(ask)
         if p.lake is not None:
             lakes = [refs.find_lake(lakes, p.lake)]
@@ -88,7 +88,7 @@ class Tables(DatasetHandler):
 def _active_artifacts(ask: Ask) -> Callable[[refs.TableRef], str | None]:
     """The active lake_table artifact of a table, by its name: one `artifacts.find` for all,
     and, when that list is cut at its limit, an exact ask for a table it missed."""
-    found = ask("artifacts.find", type=refs.ARTIFACT_TYPE, limit=FIND_LIMIT)["artifacts"]
+    found = ask("artifacts.find", type=LAKE_TABLE, limit=FIND_LIMIT)["artifacts"]
     by_name = {str(a["name"]): str(a["id"]) for a in found}
     cut = len(found) >= FIND_LIMIT
 
@@ -120,7 +120,7 @@ class Drop(DatasetHandler):
         p: DropParams = request.params
         ref = refs.parse_table(p.table)
         refs.no_version(ref, "a drop takes every version of the table")
-        ask = Asking(self.context)
+        ask = Locating(self.context)
         found = refs.find_table(ask, ref)
         artifact = refs.artifact_id(ask, ref)
         # the folder first: a failed move (a file held open) leaves the artifact as it was
@@ -182,7 +182,7 @@ class Restore(DatasetHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: RestoreParams = request.params
-        ask = Asking(self.context)
+        ask = Locating(self.context)
         lakes = refs.lakes(ask)
         item = dropped(ask("storage.trash_list")["trash"], p.trash_id)
         aliases = {row["name"]: str(row["alias"]) for row in lakes}
@@ -218,7 +218,7 @@ class Restore(DatasetHandler):
         of the name (`active`), else a new one (`registered`, tagged with its lake's id as a
         write tags one)."""
         tag = trash_tag(tid)
-        found = ask("artifacts.find", type=refs.ARTIFACT_TYPE, tags=[tag], status="all", limit=1)
+        found = ask("artifacts.find", type=LAKE_TABLE, tags=[tag], status="all", limit=1)
         tagged = found["artifacts"]
         if tagged:
             return self._reactivate(ref, str(tagged[0]["id"]), tagged[0]["status"], tag)
@@ -228,7 +228,7 @@ class Restore(DatasetHandler):
         res = self.context.dispatch(
             "artifacts.register",
             check=False,
-            type=refs.ARTIFACT_TYPE,
+            type=LAKE_TABLE,
             name=ref.name,
             tags=[refs.lake_tag(lake_id)],
         )

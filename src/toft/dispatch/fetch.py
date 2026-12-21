@@ -58,8 +58,9 @@ log = logging.getLogger("toft.fetch")
 
 WriteMode = Literal["append", "overwrite", "merge"]
 LAKE_WRITE = "dataset.write"  # what fetch_all(to=) plans: the dataset plugin's lake write
-# the field type of a lake table name (alias.table), which the dataset module completes
-TABLE = "lake_table"
+# a lake table (alias.table): the dataset plugin's artifact type, the field type its name
+# completes as, and a type `@last` fills; core's, so main without the plugin knows it too
+LAKE_TABLE = "lake_table"
 
 
 class Ask(Protocol):
@@ -67,6 +68,17 @@ class Ask(Protocol):
     read's report, the same calls on both sides."""
 
     def __call__(self, operation: str, /, **params: Any) -> Mapping[str, Any]: ...
+
+
+class Asking:
+    """An `Ask` where a handler runs: its own child dispatch, a read's report (in a job,
+    answered from the ticket, as the plan asked it)."""
+
+    def __init__(self, context: HandlerContext) -> None:
+        self._context = context
+
+    def __call__(self, operation: str, /, **params: Any) -> Mapping[str, Any]:
+        return self._context.dispatch(operation, **params).report
 
 
 class LakeTarget(Protocol):
@@ -694,7 +706,7 @@ class FetchAll(_Verb):
         return [
             ("max_rows", int | None, meta(None, cap)),
             # completes as the lake tables, @last too, once the dataset module lists them
-            ("to", str | None, field(default=None, metadata={"help": to, "complete": TABLE})),
+            ("to", str | None, field(default=None, metadata={"help": to, "complete": LAKE_TABLE})),
             ("mode", WriteMode, meta("append", "How `to` is written (merge: by `keys`).")),
             ("keys", tuple[str, ...], meta((), "The key columns of a merge into `to`.")),
             _allow_classification_field(),
@@ -746,8 +758,9 @@ class FetchAll(_Verb):
         write's warnings (TIMESTAMP_TRUNCATED) are the call's."""
         import pyarrow as pa
 
-        planned = self.planned_classification(params, self._ask)
-        origin = self.classification_origin(params, self._ask)
+        ask = Asking(self.context)
+        planned = self.planned_classification(params, ask)
+        origin = self.classification_origin(params, ask)
         batches = reader.batches()
         first = next(batches, None)
         level = self.source_classification(params)
@@ -775,10 +788,6 @@ class FetchAll(_Verb):
             metrics={**done.metrics, "rows": sent.rows},  # the write's, its batches too
             classification=strictest(planned, level) if planned or level else None,
         )
-
-    def _ask(self, operation: str, /, **params: Any) -> Mapping[str, Any]:
-        """A read's report, as the plan asked it (in a job, answered from the ticket)."""
-        return self.context.dispatch(operation, **params).report
 
     def _no_records(
         self, params: Any, reader: BatchReader, level: Classification | None

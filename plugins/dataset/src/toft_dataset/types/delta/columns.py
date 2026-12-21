@@ -177,18 +177,54 @@ def _view(type_: pa.DataType) -> bool:
 
 def _holds(type_: pa.DataType, kind: Callable[[pa.DataType], bool]) -> bool:
     """Whether `type_` is of `kind`, or holds one in a list, map, struct or dictionary."""
+    return kind(type_) or any(_holds(inner, kind) for inner in _inner(type_))
+
+
+def _inner(type_: pa.DataType) -> list[pa.DataType]:
+    """The types `type_` holds one level down: a struct's fields', a map's key and item, a
+    list's or dictionary's values; none for a plain type."""
     import pyarrow as pa
 
     t = pa.types
-    if kind(type_):
-        return True
-    if t.is_dictionary(type_):
-        return _holds(type_.value_type, kind)
     if t.is_struct(type_):
-        return any(_holds(field.type, kind) for field in type_)
+        return [field.type for field in type_]
     if t.is_map(type_):
-        return _holds(type_.key_type, kind) or _holds(type_.item_type, kind)
-    return _is_list(type_) and _holds(type_.value_type, kind)
+        return [type_.key_type, type_.item_type]
+    if t.is_dictionary(type_) or _is_list(type_):
+        return [type_.value_type]
+    return []
+
+
+def repeated_names(fields: Iterable[pa.Field], path: str = "") -> list[str]:
+    """Each name given more than once among `fields`, ignoring case (Delta takes `a` and `A`
+    as one column), by its path, in the order first given (`id twice`, or `a and A` when the
+    cases differ); then those of each struct a field is or holds, in a list, map (its key
+    too) or dictionary (`s.a and s.A`)."""
+    groups: dict[str, list[str]] = {}
+    for field in fields:
+        groups.setdefault(field.name.casefold(), []).append(path + field.name)
+    said: list[str] = []
+    for group in (group for group in groups.values() if len(group) > 1):
+        if len(set(group)) == 1:
+            times = "twice" if len(group) == 2 else f"{len(group)} times"
+            said.append(f"{group[0]} {times}")
+        else:
+            said.append(f"{', '.join(group[:-1])} and {group[-1]}")
+    for field in fields:
+        for struct in _structs(field.type):
+            said += repeated_names(struct, f"{path}{field.name}.")
+    return said
+
+
+def _structs(type_: pa.DataType) -> Iterator[pa.StructType]:
+    """The struct `type_` is, or the first ones it holds in lists, maps and dictionaries."""
+    import pyarrow as pa
+
+    if pa.types.is_struct(type_):
+        yield type_
+        return
+    for inner in _inner(type_):
+        yield from _structs(inner)
 
 
 def _unview(values: pa.Array) -> pa.Array:

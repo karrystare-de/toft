@@ -13,7 +13,7 @@ import pytest
 
 import toft_echo
 from toft import modules
-from toft.contracts import BatchMessage, Issue, Status, Ticket
+from toft.contracts import BatchMessage, Status, Ticket
 from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
@@ -39,7 +39,7 @@ from toft.testing import EXECUTOR_MODULE, inline_session, without_runtimes
 @pytest.fixture(autouse=True)
 def no_dataset_plugin(monkeypatch) -> None:
     """Main's modules without the dataset plugin: these tests stand a stand-in in for its
-    lake write (LAKE), or have none."""
+    lake write (conftest's `lake_write`), or have none."""
     monkeypatch.setattr(modules, "MODULES", modules.MANAGING, raising=False)
 
 
@@ -213,56 +213,6 @@ MADE: list[int] = []  # one entry per batch the counted source made, as it made 
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class LakeWriteParams(Params):
-    """The dataset plugin's lake write, as fetch_all(to=) plans it."""
-
-    table: str
-    mode: str = "append"
-    keys: tuple[str, ...] = ()
-    allow_classification: Classification | None = None
-    classification: Classification | None = dataclasses.field(
-        default=None, metadata={"internal": True}
-    )
-    level_from: str | None = dataclasses.field(default=None, metadata={"internal": True})
-
-
-class LakeWrite(Handler):
-    """A stand-in for dataset.write, which runs in main and, in a runtime, as a job's planned
-    child (ADR 0004). It keeps what it was given, and how many batches the source had made
-    when it read each one."""
-
-    name = "dataset.write"
-    module = "dataset"
-    params_cls = LakeWriteParams
-    safety_tier = "S1"
-    child_in_runtime = True
-
-    @classmethod
-    def plan(cls, params: LakeWriteParams, planner) -> None:
-        if params.table == "nowhere.orders":
-            raise HandlerError(
-                ErrorCategory.NOT_FOUND, "LAKE_NOT_FOUND", "no lake `nowhere`", "Make it first."
-            )
-
-    def on_handle(self, request: Request) -> Outcome:
-        made, rows = [], 0
-        for batch in request.value:  # as dataset.write reads it: one batch at a time
-            made.append(len(MADE))
-            rows += batch.num_rows
-        given = dataclasses.asdict(request.params)
-        WRITES.append({**given, "rows": rows, "value": type(request.value), "made": made})
-        warned = request.params.table == "sales.warned"  # as a write that cut a value says
-        warnings = (Issue("TIMESTAMP_TRUNCATED", "cut to microseconds", "Round first."),)
-        return Outcome(
-            report={"table": request.params.table, "rows": rows},
-            warnings=warnings if warned else (),
-        )
-
-
-LAKE = ModuleSpec("dataset", ModuleConfig, (LakeWrite,))
-
-
-@dataclasses.dataclass(frozen=True, kw_only=True)
 class CountedParams(Params):
     batches: int = dataclasses.field(default=4, metadata={"help": "Batches of one row."})
     level: Classification | None = dataclasses.field(
@@ -298,10 +248,14 @@ COUNT = ModuleSpec("count", FetchConfig, Counted.verbs())
 
 
 @pytest.fixture
-def lake() -> Iterator[Session]:
+def lake(lake_write, lake_module, monkeypatch) -> Iterator[Session]:
+    """A session with the stand-in lake write (conftest's), whose writes go to WRITES, each
+    with how many batches the counted source had made as the write read it (MADE)."""
     WRITES.clear()
     MADE.clear()
-    with inline_session(modules=(toft_echo.MODULE, COUNT, LAKE)) as session:
+    monkeypatch.setattr(lake_write, "writes", WRITES)
+    monkeypatch.setattr(lake_write, "progress", staticmethod(lambda: len(MADE)))
+    with inline_session(modules=(toft_echo.MODULE, COUNT, lake_module)) as session:
         yield session
 
 
@@ -428,9 +382,9 @@ def test_stage_source_runs_last_after_the_sources_plan(verb):
     assert STEPS == ["source", "stage"]
 
 
-def test_a_write_refused_while_planning_stages_nothing():
+def test_a_write_refused_while_planning_stages_nothing(lake_module):
     STEPS.clear()
-    with inline_session(modules=(STAGING, LAKE)) as s:
+    with inline_session(modules=(STAGING, lake_module)) as s:
         res = s.dispatch("staging.fetch_all", to="nowhere.orders")
     assert res.errors[0].code == "LAKE_NOT_FOUND" and STEPS == ["source"]
 

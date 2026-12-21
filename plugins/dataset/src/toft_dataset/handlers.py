@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
 from toft.contracts import Issue
@@ -20,7 +20,7 @@ from toft.core.classification import Classification, check_classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import FetchHandler, Handler, HandlerContext, Outcome, Request
-from toft.dispatch.fetch import Ask
+from toft.dispatch.fetch import LAKE_TABLE, Ask, Asking
 from toft.dispatch.values import temp_scope
 from toft_dataset import refs
 from toft_dataset.params import HistoryParams, RowsParams, TableParams, WriteParams
@@ -42,15 +42,9 @@ def delta_engine() -> Any:
     return tables
 
 
-class Asking:
+class Locating(Asking):
     """`refs.Locator` where a handler runs: its own child dispatch (in a job, answered from the
     ticket, the path too)."""
-
-    def __init__(self, context: HandlerContext) -> None:
-        self._context = context
-
-    def __call__(self, operation: str, /, **params: Any) -> Mapping[str, Any]:
-        return self._context.dispatch(operation, **params).report
 
     def path(self, scope: str, relative: str = "", *, write: bool = False) -> ScopedPath:
         found = self._context.dispatch("storage.path", scope=scope, relative=relative, write=write)
@@ -119,7 +113,7 @@ class Write(DatasetHandler):
     def on_handle(self, request: Request) -> Outcome:
         p: WriteParams = request.params
         ref = _target(p)
-        ask = Asking(self.context)
+        ask = Locating(self.context)
         found = refs.locate(ask, ref, write=not p.dry_run)
         artifact = refs.artifact_id(ask, ref)
         delta = delta_engine()
@@ -211,7 +205,7 @@ def _registration(found: refs.Located) -> dict[str, Any]:
     """A new table's `artifacts.register` params, as `plan()` defers them and the handler
     asks: named alias.table, and tagged with its lake's scope id (`refs.lake_tag`)."""
     return {
-        "type": refs.ARTIFACT_TYPE,
+        "type": LAKE_TABLE,
         "name": found.ref.name,
         "tags": [refs.lake_tag(found.lake_id)],
     }
@@ -274,6 +268,8 @@ def _validate_columns(ref: refs.TableRef, data: pa.Table | pa.RecordBatchReader)
     struct) of one name, as Delta takes `a` and `A` as one: refused here, not by Delta, whose
     error says only that the table was not written, or by a pyarrow error that names no
     column."""
+    from toft_dataset.types.delta.columns import repeated_names
+
     if not data.schema.names:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
@@ -281,7 +277,7 @@ def _validate_columns(ref: refs.TableRef, data: pa.Table | pa.RecordBatchReader)
             f"the rows passed have no columns, so {ref.name} was not written",
             "Pass a table with at least one column.",
         )
-    if repeated := _repeated(data.schema):
+    if repeated := repeated_names(data.schema):
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "DUPLICATE_COLUMNS",
@@ -289,40 +285,6 @@ def _validate_columns(ref: refs.TableRef, data: pa.Table | pa.RecordBatchReader)
             f"{'; '.join(repeated)}; {ref.name} was not written",
             "Rename or drop one of each pair, then write again.",
         )
-
-
-def _repeated(fields: Iterable[pa.Field], path: str = "") -> list[str]:
-    """Each name given more than once among `fields`, ignoring case, by its path, in the
-    order first given (`id twice`, or `a and A` when the cases differ); then those inside
-    each struct, also one in a list, map or dictionary (`s.a and s.A`)."""
-    groups: dict[str, list[str]] = {}
-    for field in fields:
-        groups.setdefault(field.name.casefold(), []).append(path + field.name)
-    said: list[str] = []
-    for group in (group for group in groups.values() if len(group) > 1):
-        if len(set(group)) == 1:
-            times = "twice" if len(group) == 2 else f"{len(group)} times"
-            said.append(f"{group[0]} {times}")
-        else:
-            said.append(f"{', '.join(group[:-1])} and {group[-1]}")
-    for field in fields:
-        said += _repeated(_struct_fields(field.type), f"{path}{field.name}.")
-    return said
-
-
-def _struct_fields(type_: pa.DataType) -> list[pa.Field]:
-    """The fields of the struct `type_` is or holds: in a list or dictionary its values',
-    in a map its items'. None for any other type."""
-    import pyarrow as pa
-
-    while not pa.types.is_struct(type_):
-        if pa.types.is_map(type_):
-            type_ = type_.item_type
-            continue
-        type_ = getattr(type_, "value_type", None)  # every list kind, and a dictionary
-        if type_ is None:
-            return []
-    return list(type_)
 
 
 def _target(params: WriteParams) -> refs.TableRef:
@@ -355,7 +317,7 @@ class Show(DatasetHandler):
     history_keys = ("table", "version", "rows")
 
     def on_handle(self, request: Request) -> Outcome:
-        ask = Asking(self.context)
+        ask = Locating(self.context)
         found = refs.find_table(ask, refs.parse_table(request.params.table))
         facts = delta_engine().describe(found)
         return Outcome(
@@ -389,7 +351,7 @@ class History(DatasetHandler):
             )
         ref = refs.parse_table(p.table)
         refs.no_version(ref, "history lists every version of the table")
-        found = refs.find_table(Asking(self.context), ref)
+        found = refs.find_table(Locating(self.context), ref)
         versions = delta_engine().history(found, p.limit)
         return Outcome(
             report={"table": found.ref.name, "versions": versions},
@@ -418,7 +380,7 @@ class Rows(FetchHandler):
 
     def batches(self, params: RowsParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
         self._read, self._level = {}, None
-        found = refs.find_table(Asking(context), refs.parse_table(params.table))
+        found = refs.find_table(Locating(context), refs.parse_table(params.table))
         self._level = found.level
         version, batches = delta_engine().read_batches(found, context.config.fetch_size)
         self._read = {"table": found.ref.name, "version": version}

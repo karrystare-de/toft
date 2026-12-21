@@ -17,6 +17,7 @@ from toft.contracts import ExecutionResult
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import ModuleSpec, NameSource, Shortcut
+from toft.dispatch.fetch import LAKE_TABLE
 
 HANDLERS = (*_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, Views, Doctor)
 
@@ -24,7 +25,7 @@ HANDLERS = (*_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, Views, Doctor)
 # lake, by name), `project` (a project, by name), `profile` (a vault profile, by name),
 # `runtime` (a runtime, by name) and `lake_table` (a lake table, alias.table); `artifacts.recent
 # --of` reads which artifact types a field type takes from the module that lists its names
-LAST = frozenset({"artifact", "scope", "project", "profile", "runtime", "lake_table"})
+LAST = frozenset({"artifact", "scope", "project", "profile", "runtime", LAKE_TABLE})
 
 
 def last_artifact(dispatch: Callable[..., ExecutionResult], complete: str) -> str:

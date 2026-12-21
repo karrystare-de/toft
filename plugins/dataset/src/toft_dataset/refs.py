@@ -15,14 +15,13 @@ from typing import Any, NamedTuple, Protocol
 
 from toft.core.classification import Classification, strictest
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
-from toft.core.names import RESERVED_TEXT, is_reserved
+from toft.core.names import RESERVED_TEXT, TENANT_NAME_RULE, is_reserved
 from toft.core.scoped_paths import ScopedPath
-from toft.dispatch.fetch import Ask
+from toft.dispatch.fetch import LAKE_TABLE, Ask
 
-ARTIFACT_TYPE = "lake_table"
 DELTA_LOG = "_delta_log"
-# a table is a folder name: the lake alias rule (storage's)
-TABLE_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,99}$")
+# a table is a folder name: the rule a tenant's and a lake alias's name follow
+TABLE_NAME = re.compile(TENANT_NAME_RULE)
 MAX_VERSION = 2**63 - 1  # a Delta version is a signed 64-bit integer
 LIST_LAKES = "toft storage list --kind lake"
 
@@ -227,5 +226,5 @@ def artifact_id(ask: Ask, ref: TableRef) -> str | None:
     """The table's active `lake_table` artifact; None for a new table. `exact`: a plain
     `find` matches part of a name and keeps the newest 100, so newer names that contain
     this one could hide it."""
-    found = ask("artifacts.find", type=ARTIFACT_TYPE, name=ref.name, exact=True)["artifacts"]
+    found = ask("artifacts.find", type=LAKE_TABLE, name=ref.name, exact=True)["artifacts"]
     return next((str(a["id"]) for a in found if a["name"] == ref.name), None)  # a guard
