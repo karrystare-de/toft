@@ -2815,7 +2815,7 @@ to select which package to install")*.
 | mail | `mail` (none), `mail[ews]` (exchangelib) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
 | toolkit | `toolkit` (none), `toolkit[<kit>]` (that kit's dependencies) | kits whose dependencies main lacks | list, show, bundle, verify, cache, doctor, and kits whose dependencies main has | `toolkit` | none |
 | backup | none | none | create, list, restore, prune | none | none |
-| lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search (grows into Dictionaries, later phase) | LookupCatalog | none |
+| lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search, doctor (grows into Dictionaries, later phase) | LookupCatalog | none |
 | pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, diff, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
 | docs | none | none | documents, templates, versions, search, library, context, doctor | DocsCatalog; `library` | document, library_file |
 | work | none | none | tasks, initiatives | WorkCatalog | task, initiative |
@@ -4800,9 +4800,28 @@ Ported from `git show dc3289409f21:src/debox/queries/`.
 
 Ported from `git show dc3289409f21:src/debox/registry/lookups.py`. Small named reference
 values.
-- **Everything runs in main.** `LookupCatalog`.
-- **Operations:** `set`, `get`, `list`, `remove` and `search`. Planners read values with
-  `ask lookups.get(name)`.
+- **Everything runs in main.** `LookupCatalog`, with its search index of each lookup's name,
+  description, tags and value.
+- **Operations:** `set`, `get`, `list`, `remove`, `search` and `doctor`. Planners read values
+  with `ask lookups.get(name)`, which alone makes `lookups` a feature of the job (see
+  "Planning a call: features"). History, diff, export and import are not ported *(ticket 73)*.
+- **A value is JSON, at most 1 MiB** *(ticket 73)*. The param is `data` (`value` is
+  dispatch's own keyword). A value JSON cannot hold, or nested more than 100 deep, is
+  `INVALID_VALUE`; a date, a set or bytes as the whole value stops at the params check
+  (`INVALID_PARAMS`), since a params field is never `Any`. A word on the CLI is text (`007`
+  stays `007`). Run history keeps a value's size, never the value.
+- **No credential in a lookup** *(ticket 73)*. A key that names or holds a secret, and a text
+  that holds a credential (a URL with a login, a connection string, a token), is
+  `SECRET_IN_SETTINGS`, by the vault's rule (`holds_credential`, `is_secret_name`).
+- **Names are catalog rows, not files** *(ticket 73)*: the row name rule
+  (`validate_row_name`), the segment's pattern without Windows' file rules.
+- **Levels** as artifacts' *(ticket 73)*: from a tenant, `personal:NAME` reads personal's,
+  read-only; list and search give personal's after the tenant's and leave an outdated
+  personal out with a `CATALOG_OUTDATED` warning. `list` and `search` never give a value; a
+  search's snippet is a few words around the match, and a lookup named by the words ranks
+  first.
+- **Doctor** *(ticket 73)*: `SEARCH_INDEX_STALE` (`--repair` makes the index again from the
+  rows) and, from a tenant, `CATALOG_OUTDATED` for personal's.
 
 ### httpapi (`toft-httpapi`)
 

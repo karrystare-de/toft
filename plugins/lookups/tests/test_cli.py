@@ -6,12 +6,12 @@ from __future__ import annotations
 
 import builtins
 import json
-import sys
 from collections.abc import Callable
 
 import pytest
 
 from toft.cli import main
+from toft.testing import run_cli
 
 from .conftest import CURRENCY, put, tenant_command
 
@@ -25,11 +25,7 @@ def run(capsys, monkeypatch) -> Run:
     tenant_command("tenant.create", name="t")
 
     def call(*argv: str) -> tuple[int, str, str]:
-        monkeypatch.setattr(sys.stdin, "isatty", lambda: call.tty)
-        monkeypatch.setattr(sys.stdout, "isatty", lambda: call.tty)
-        code = main(["--tenant", "t", *argv])
-        out, err = capsys.readouterr()
-        return code, out, err
+        return run_cli(["--tenant", "t", *argv], capsys, monkeypatch, tty=call.tty)
 
     call.tty = False
     return call

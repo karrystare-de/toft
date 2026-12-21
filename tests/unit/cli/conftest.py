@@ -12,7 +12,6 @@ which a command that needs no tenant lists; `demo.import` is a Python keyword;
 
 from __future__ import annotations
 
-import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Literal
@@ -20,12 +19,12 @@ from typing import Literal
 import pytest
 
 from toft import modules
-from toft.cli import main
 from toft.contracts import Issue, Status
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Handler, ModuleSpec, NameSource, Outcome, Request, Shortcut
+from toft.testing import run_cli
 
 MARKER = "hunter2-marker-secret"  # a secret: it must appear nowhere the CLI writes
 
@@ -324,13 +323,7 @@ def run(capsys, monkeypatch, terminal) -> Run:
     terminal or not at each call, as pytest swaps its own stdout in after the fixtures."""
 
     def call(*argv: str) -> tuple[int, str, str]:
-        tty = terminal["tty"]
-        if tty is not None:
-            monkeypatch.setattr(sys.stdin, "isatty", lambda: tty)
-            monkeypatch.setattr(sys.stdout, "isatty", lambda: tty)
-        code = main(list(argv))
-        out, err = capsys.readouterr()
-        return code, out, err
+        return run_cli(argv, capsys, monkeypatch, tty=terminal["tty"])
 
     return call
 

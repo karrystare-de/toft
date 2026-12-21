@@ -1,6 +1,6 @@
 """The lookups operations through the Dispatcher: set and get a JSON value under a name, list
-and search them, remove one, and every refusal. Ported from debox dc3289409f21,
-`tests/unit/test_registry.py`, where a lookup was a namespace and a key."""
+and search them, remove one, and every refusal; every one runs in main. Ported from debox
+dc3289409f21, `tests/unit/test_registry.py`, where a lookup was a namespace and a key."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import sqlite3
 
 import pytest
 
+import toft_lookups
 from toft.core.errors import ErrorCategory
 from toft.core.names import ROW_NAME_RULE
 from toft.core.tenant import TenantContext, toft_home
@@ -359,3 +360,23 @@ def test_a_failed_write_leaves_the_lookup_and_its_search_as_they_were(s):
     found = ok(s.dispatch("lookups.search", text="before")).report["lookups"]
     assert [r["name"] for r in found] == ["k"]
     assert ok(s.dispatch("lookups.search", text="after")).report["lookups"] == []
+
+
+def test_every_operation_runs_in_main():
+    assert {h.name: h.runs_in for h in toft_lookups.MODULE.handlers} == dict.fromkeys(
+        ("lookups.set", "lookups.get", "lookups.list", "lookups.search", "lookups.remove",
+         "lookups.doctor"),
+        "main",
+    )  # fmt: skip
+
+
+def test_a_real_session_runs_them_all_without_a_runtime(main, capfd):
+    ok(main.dispatch("lookups.set", name="currency", data=CURRENCY, tags=("fx",)))
+    assert ok(main.dispatch("lookups.get", name="currency")).report["value"] == CURRENCY
+    ok(main.dispatch("lookups.list"))
+    ok(main.dispatch("lookups.search", text="VND"))
+    ok(main.dispatch("lookups.doctor"))
+    ok(main.dispatch("lookups.remove", name="currency"))
+    assert ok(main.dispatch("runtimes.list")).report["runtimes"] == []
+    assert not (TenantContext.at(toft_home(), "t").files_root / "runtimes").exists()
+    assert capfd.readouterr().err == ""  # no progress line
