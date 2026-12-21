@@ -193,8 +193,8 @@ def _where(params: SourceParams) -> str:
 
 def _file(params: SourceParams, found: Place) -> ScopedPath:
     """The file `params` names: storage's path of it, or for a name holding a pattern's
-    character the entry of that name in the folder storage gave (a drive, `Q:x[1].csv`, is
-    the scoped path's own PATH_OUTSIDE_SCOPE)."""
+    character (and none Windows refuses: `is_pattern` asks first) the entry of that name in
+    the folder storage gave."""
     if not patterned(params.name):
         return found.path
     return found.path / str(params.name)
