@@ -10,7 +10,7 @@ import math
 import re
 import types
 import typing
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -56,6 +56,14 @@ TYPES_TEXT = (
 # The CLI's global flags (`--json`, `--tenant`, ...). A public field may share one of these
 # names only if it is an option block: the CLI spells it --<name>-opts (FileSource.json).
 GLOBAL_FLAG_NAMES = ("json", "tenant", "environment", "help", "version")
+# The most lists, tuples, sets, mappings and configs a param's value nests, one inside another.
+# What reads a value walks it a Python frame or two a level (its secrets, what run history
+# keeps, a ticket's JSON), and Python stops at 1000 frames, fewer in a deep stack (a child
+# call, a notebook's kernel): `parse` refuses a deeper value before anything walks it.
+MAX_NESTING = 100
+_TOO_DEEP = f"lists or mappings nested deeper than {MAX_NESTING}"
+_HOLDERS = (Config, Mapping, list, tuple, set, frozenset)
+_LEAVES = frozenset(_SCALARS)  # by exact type: a much cheaper test than against Mapping
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -213,9 +221,46 @@ def _coerce(value: str, annotation: Any) -> Any:
         if _holds_several(a):
             try:
                 return json.loads(value)  # a list for a tuple too: the caller reshapes it
-            except (ValueError, RecursionError):  # RecursionError: nested too deep to read
+            except ValueError:
                 continue
+            except RecursionError:  # JSON nested deeper than Python reads: no RecursionError
+                raise _TooDeep from None
     return value
+
+
+class _TooDeep(Exception):
+    """A value nested deeper than `MAX_NESTING`, or CLI JSON too deep for Python to read:
+    `parse` refuses either with the same words."""
+
+
+def _taken(value: Any, annotation: Any, *, from_cli: bool) -> Any:
+    """`value`, CLI words read as `annotation` when `from_cli` (`cli_value`); `_TooDeep`
+    when it nests deeper than `MAX_NESTING`, before anything walks it."""
+    if from_cli:
+        value = cli_value(value, annotation)
+    if _nested_too_deep(value):
+        raise _TooDeep
+    return value
+
+
+def _nested_too_deep(value: Any) -> bool:
+    """Whether `value` nests more than `MAX_NESTING` lists, tuples, sets, mappings or configs,
+    one inside another. Found a level at a time, never by recursing, so a value that holds
+    itself is too deep too."""
+    level = [value]
+    for _ in range(MAX_NESTING + 1):
+        level = [v for v in level if type(v) not in _LEAVES and isinstance(v, _HOLDERS)]
+        if not level:
+            return False
+        level = [item for v in level for item in _held(v)]
+    return True
+
+
+def _held(value: Any) -> Iterable[Any]:
+    """What a list, tuple, set, mapping (its values) or config (its fields) holds."""
+    if isinstance(value, Config):
+        return [getattr(value, f.name) for f in dataclasses.fields(value)]
+    return value.values() if isinstance(value, Mapping) else value
 
 
 def _is_container(annotation: Any, kind: type | types.UnionType) -> bool:
@@ -341,8 +386,11 @@ def cli_value(value: str | Sequence[str], annotation: Any) -> Any:
 
 def cli_mismatch(text: str, annotation: Any) -> str | None:
     """None when CLI text is a value of `annotation`, else what was expected
-    (`expected int`): a terminal asks again."""
-    value = as_declared(cli_value(text, annotation), annotation)  # a JSON list for a tuple
+    (`expected int`) or that it is nested too deep: a terminal asks again."""
+    try:
+        value = as_declared(_taken(text, annotation, from_cli=True), annotation)
+    except _TooDeep:
+        return _TOO_DEEP
     return None if matches_type(value, annotation) else f"expected {type_text(annotation)}"
 
 
@@ -399,8 +447,16 @@ def parse[P: Params](
             problems.append(f"`{key}` is internal and cannot be set directly")
             fixes.append(f"Remove `{key}`.")
         else:
-            if from_cli and isinstance(value, str | list) and not fields[key].metadata.get("rest"):
-                value = cli_value(value, hints[key])  # a `rest` field's words stay as given
+            words = isinstance(value, str | list) and not fields[key].metadata.get("rest")
+            try:  # a `rest` field's words stay as given
+                value = _taken(value, hints[key], from_cli=from_cli and words)
+            except _TooDeep:
+                problems.append(f"`{key}`: {_TOO_DEEP}")
+                fixes.append(
+                    f"Give `{key}` at most {MAX_NESTING} lists or mappings one inside another; "
+                    "keep data nested deeper in a file."
+                )
+                continue
             value = as_declared(value, hints[key])
             if matches_type(value, hints[key]):
                 values[key] = value

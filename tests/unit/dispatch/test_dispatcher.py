@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 import pytest
 
 from toft.contracts import ErrorCategory, ExecutionResult, Issue, Status
 from toft.core.config import ModuleConfig
-from toft.core.params import Params
+from toft.core.params import MAX_NESTING, Params
 from toft.dispatch import (
     Dispatcher,
     Handler,
@@ -191,6 +192,61 @@ def test_bad_params_fail_with_invalid_params_and_the_handler_never_runs(tenant, 
     assert err(d.dispatch("a.echo", name=1)).code == "INVALID_PARAMS"
     assert err(d.dispatch("a.echo", name="x", token="t")).code == "INVALID_PARAMS"  # internal
     assert SEEN == [] and store.events == []  # refused before anything ran: not recorded
+
+
+@dataclass(frozen=True, kw_only=True)
+class KeepParams(Params):
+    data: list[Any] = field(default_factory=list)
+    key: list[Any] = field(default_factory=list, metadata={"secret": True})
+    child: bool = False
+
+
+class Keep(Handler):
+    """Keeps what it is given; with `child`, gives its `data` in a list to itself as a child
+    call, one level deeper."""
+
+    name = "k.keep"
+    module = "k"
+    params_cls = KeepParams
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        if request.params.child:
+            res = self.context.dispatch("k.keep", check=False, data=[request.params.data])
+            return Outcome(report={"child": res.errors[0].message if res.errors else ""})
+        SEEN.append(request)
+        return Outcome()
+
+
+def _nested(levels: int) -> list[Any]:
+    """`levels` lists, each inside the next: `[[]]` is 2."""
+    value: list[Any] = []
+    for _ in range(levels - 1):
+        value = [value]
+    return value
+
+
+@pytest.mark.parametrize("name", ["data", "key"])  # a plain field, and a secret one
+def test_a_value_nested_5000_deep_is_invalid_params_never_raised(tenant, store, name):
+    """The walk that finds a call's secrets ran before any check, and Python stops it about
+    1000 levels down: a value 5000 deep raised RecursionError out of the Dispatcher. Any value
+    nested deeper than MAX_NESTING is refused while its params are built, before anything
+    walks it, with one message and hint, from a child call too."""
+    d = make(tenant, store)
+    d.register(ModuleSpec("k", ModuleConfig, (Keep,)))
+    refused = [err(d.dispatch("k.keep", **{name: _nested(n)})) for n in (5000, MAX_NESTING + 1)]
+    assert {(e.code, e.message, e.hint) for e in refused} == {
+        (
+            "INVALID_PARAMS",
+            f"KeepParams: `{name}`: lists or mappings nested deeper than {MAX_NESTING}",
+            refused[0].hint,
+        )
+    }
+    assert SEEN == [] and store.events == []  # refused before anything ran: not recorded
+    assert d.dispatch("k.keep", **{name: _nested(MAX_NESTING)}).ok and len(SEEN) == 1
+    res = d.dispatch("k.keep", child=True, data=_nested(MAX_NESTING))  # one deeper in the child
+    deeper = f"KeepParams: `data`: lists or mappings nested deeper than {MAX_NESTING}"
+    assert res.ok and res.report["child"] == deeper and len(SEEN) == 1
 
 
 def test_a_top_level_call_cannot_forge_its_caller(tenant):

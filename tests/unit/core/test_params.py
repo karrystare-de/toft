@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import typing
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
@@ -17,6 +17,7 @@ from toft.core.config import Config
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import (
     GLOBAL_FLAG_NAMES,
+    MAX_NESTING,
     FieldInfo,
     Params,
     cli_mismatch,
@@ -799,14 +800,74 @@ def test_cli_mapping_keeps_the_text_of_a_value_json_would_change():
 
 
 def test_cli_mapping_keeps_json_nested_too_deep_to_read_as_text():
-    """JSON nested past Python's recursion limit raises RecursionError, no ValueError: it is
-    kept as the text, as any value JSON can't read, never a crash."""
+    """JSON nested past Python's recursion limit raises RecursionError, no ValueError: as a
+    KEY=VALUE word's VALUE it is kept as the text, as any value JSON can't read, never a
+    crash. One word read as the whole mapping is refused as nested too deep, as the same value
+    given in Python is."""
     deep = "[" * 100_000 + "]" * 100_000
     got = parse(Pairs, {"anything": [f"deep={deep}", "n=1"]}, from_cli=True).anything
     assert got == {"deep": deep, "n": 1}
-    with pytest.raises(HandlerError) as e:  # one word: read as the whole mapping, then refused
-        parse(Pairs, {"anything": deep}, from_cli=True)
-    assert e.value.code == "INVALID_PARAMS"
+    in_python = err({"anything": {"v": _nested(5000, _in_list)}}, Pairs)
+    for text in ('{"v": ' + deep + "}", '{"v": ' + "[" * 1500 + "]" * 1500 + "}"):
+        e = err({"anything": text}, Pairs, from_cli=True)  # too deep to read, or to take
+        assert (e.message, e.hint) == (in_python.message, in_python.hint)
+        # a terminal asks again, saying why
+        assert (
+            cli_mismatch(text, Mapping[str, Any])
+            == f"lists or mappings nested deeper than {MAX_NESTING}"
+        )
+
+
+def _in_list(value: Any) -> list[Any]:
+    return [value]
+
+
+def _in_tuple(value: Any) -> tuple[Any, ...]:
+    return (value,)
+
+
+def _in_mapping(value: Any) -> dict[str, Any]:
+    return {"k": value}
+
+
+def _nested(levels: int, wrap: Callable[[Any], Any]) -> Any:
+    """`levels` containers, each `wrap` around the next: `[[]]` is 2."""
+    value = wrap(None)
+    for _ in range(levels - 1):
+        value = wrap(value)
+    return value
+
+
+@dataclass(frozen=True, kw_only=True)
+class Holder(Config):
+    data: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Held(Params):
+    holder: Holder | None = None
+
+
+@pytest.mark.parametrize("wrap", [_in_list, _in_tuple, _in_mapping])
+def test_a_value_nested_deeper_than_the_bound_is_invalid_params_never_a_recursion_error(wrap):
+    """Walks of a value (its secrets, what run history keeps, a ticket's JSON) recurse, and
+    Python stops one about 1000 frames down, fewer in a deep stack (a child call, a notebook's
+    kernel): a value nests at most MAX_NESTING lists, tuples, sets, mappings or configs, and
+    one nested deeper is refused before anything walks it. The mapping is one level."""
+    kept = parse(Pairs, {"anything": {"v": _nested(MAX_NESTING - 1, wrap)}})
+    assert secret_values(kept) == set() and sanitize(kept)["anything"]["v"]
+    for levels in (MAX_NESTING, 5000):
+        e = err({"anything": {"v": _nested(levels, wrap)}}, Pairs)
+        assert f"`anything`: lists or mappings nested deeper than {MAX_NESTING}" in e.message
+        assert f"at most {MAX_NESTING}" in e.hint
+    e = err({"holder": Holder(data={"v": _nested(5000, wrap)})}, Held)  # a config: a level
+    assert "`holder`: lists or mappings nested deeper than" in e.message
+
+
+def test_a_value_that_holds_itself_is_nested_too_deep():
+    loop: list[Any] = []
+    loop.append(loop)
+    assert "nested deeper than" in err({"anything": {"v": loop}}, Pairs).message
 
 
 @pytest.mark.parametrize("words", [["host"], ["=s3cret"], ["host=s3cret", "port"], ["ok=[1]"]])
