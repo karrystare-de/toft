@@ -97,8 +97,9 @@ def local(s, app_db) -> str:
 
 @pytest.fixture
 def cli(capsys, monkeypatch) -> Run:
-    """`cli(*argv)` on tenant acme: the exit code, stdout and stderr. Every command runs in an
-    inline session, and the sessions share one memory store for secrets."""
+    """`cli(*argv, tty=False)` on tenant acme: the exit code, stdout and stderr, stdin and
+    stdout a terminal when `tty`. Every command runs in an inline session, and the sessions
+    share one memory store for secrets."""
     assert main(["tenant", "create", "acme"]) == 0
     capsys.readouterr()
     store = MemorySecrets()
@@ -117,8 +118,11 @@ def cli(capsys, monkeypatch) -> Run:
 
     monkeypatch.setattr(runners, "runner_for", runner_for)
 
-    def call(*argv: str) -> tuple[int, str, str]:
-        code = main(["--tenant", "acme", *argv])
+    def call(*argv: str, tty: bool = False) -> tuple[int, str, str]:
+        # set at each call: pytest swaps its own stdout in after the fixtures
+        monkeypatch.setattr(sys.stdin, "isatty", lambda: tty)
+        monkeypatch.setattr(sys.stdout, "isatty", lambda: tty)
+        code = main(list(argv) if argv[:1] == ("_complete",) else ["--tenant", "acme", *argv])
         out, err = capsys.readouterr()
         return code, out, err
 

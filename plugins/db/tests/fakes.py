@@ -5,12 +5,11 @@ job runs inline in the test's process, so the engine's lazy `import oracledb` ge
 A fake answers by the words of each query (`FROM all_objects`, `pg_get_viewdef`), as the
 engines write them, and records what it was asked: every login's params, each cursor's
 `arraysize` and `prefetchrows`, the connection's `call_timeout`, and that it was closed.
-`fail` makes the next matching query raise a driver error with any text a test plants in
-it (a password, a dsn), as a real driver's message may hold one."""
+`fail` makes each query holding its words raise the error given, with any text a test
+plants in it (a password, a dsn), as a real driver's message may hold one."""
 
 from __future__ import annotations
 
-import fnmatch
 import types
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -328,7 +327,3 @@ class PgConnection:
 
     def close(self) -> None:
         self.closed = True
-
-
-def matching(names: list[str], pattern: str) -> list[str]:
-    return [n for n in names if fnmatch.fnmatchcase(n.casefold(), pattern.casefold())]

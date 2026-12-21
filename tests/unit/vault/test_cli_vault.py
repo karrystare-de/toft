@@ -142,7 +142,9 @@ def test_platform_and_profile_names_complete_with_last(secrets, monkeypatch, run
         assert code == 0, err
         return out.split()
 
-    assert complete("vault", "add", "x", "--platform", "") == ["echo"]  # no @last: not one
+    owned = sorted({p for spec in modules.MODULES for p in spec.connector_configs})
+    assert "echo" in owned  # with each first-party plugin's (db's oracle, say)
+    assert complete("vault", "add", "x", "--platform", "") == owned  # no @last: not one
     for op in ("show", "test", "archive"):
         assert complete("vault", op, "") == ["erp", "warehouse", "@last"], op
     ops = complete("vault", "")
