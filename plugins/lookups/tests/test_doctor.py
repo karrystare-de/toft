@@ -83,3 +83,8 @@ def test_repair_is_refused_where_nothing_may_change(s):
         refused(old.dispatch("lookups.doctor", repair=True), "TENANT_ARCHIVED")
         assert codes(old.dispatch("lookups.doctor")) == []  # a plain run reads, archived too
     refused(s.personal.dispatch("lookups.doctor", repair=True), "PERSONAL_READ_ONLY")
+
+
+def test_personal_read_from_a_tenant_is_checked_without_a_write(s, personal):
+    put(personal, "rates", CURRENCY)
+    assert codes(s.personal.dispatch("lookups.doctor")) == []

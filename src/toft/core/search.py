@@ -128,7 +128,9 @@ class IndexedCatalog(Catalog):
     def index_problem(self) -> str | None:
         """What is wrong with the index, or None when it is whole and in step: it is missing,
         a trigger that keeps it in step is gone, FTS5's integrity check fails (a damaged
-        block), or it holds other text than the rows (a VACUUM renumbered them)."""
+        block), or it holds other text than the rows (a VACUUM renumbered them). The
+        integrity check is an INSERT, so a read-only catalog (personal's, read from a
+        tenant) leaves it out; a damaged block there still fails a search, saying so."""
         index = self.INDEX
         held = self.query("SELECT name FROM sqlite_master WHERE type IN ('table', 'trigger')")
         missing = {index.name, *index.triggers} - {r["name"] for r in held}
@@ -137,7 +139,8 @@ class IndexedCatalog(Catalog):
         if missing:
             return "changes no longer reach the search index: a trigger is missing"
         try:
-            self.execute(f"INSERT INTO {index.name} ({index.name}) VALUES ('integrity-check')")
+            if not self.read_only:
+                self.execute(f"INSERT INTO {index.name} ({index.name}) VALUES ('integrity-check')")
         except HandlerError as exc:
             if exc.code != INDEX_STALE:
                 raise

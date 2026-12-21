@@ -116,3 +116,17 @@ def test_a_write_the_missing_index_fails_says_how_to_make_it_again(notes):
     assert raised.value.code == INDEX_STALE
     assert raised.value.message.endswith("is missing; the notes are whole")
     assert raised.value.hint == "Make it again from the notes: toft notes doctor --repair"
+
+
+def test_a_read_only_catalog_checks_its_index_without_writing(tmp_path):
+    """FTS5's integrity check is an INSERT, which a read-only catalog (personal's, read from
+    a tenant) refuses: it is left out there, and the rest of the check still runs."""
+    path = tmp_path / "notes.sqlite"
+    with Notes(path) as catalog:
+        catalog.execute("INSERT INTO notes (body) VALUES ('plum')")
+    with Notes(path, read_only=True) as catalog:
+        assert catalog.index_problem() is None
+    with Notes(path) as catalog:
+        catalog.execute("DELETE FROM notes_search")
+    with Notes(path, read_only=True) as catalog:
+        assert "holds other text than the notes" in (catalog.index_problem() or "")
