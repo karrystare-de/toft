@@ -543,6 +543,9 @@ class TempFinishParams(Params):
     session: str = field(metadata={"help": "The session being finished, one that is gone."})
 
 
+JOB_TEMPS = "sessions.job_temps"  # the temp scopes of the jobs still running
+
+
 class _Temp(StorageHandler):
     """Temp scopes, for the modules that need scratch space and the session only (the design,
     "Temp scopes"). A session makes, discards and sweeps its own temp scopes only. The handler
@@ -582,6 +585,15 @@ class _Temp(StorageHandler):
         if self.tenant.read_only:
             raise personal_read_only(self.tenant.name, self.name)
         return self.own(self.context.dispatcher.session_id)
+
+    def job_temps(self) -> frozenset[str]:
+        """The temp scopes of the jobs still running, which every sweep keeps (the sessions
+        catalog lists them; a Dispatcher without the sessions module runs no job)."""
+        modules = self.context.dispatcher.modules()
+        if not any(h.name == JOB_TEMPS for m in modules for h in m.handlers):
+            return frozenset()
+        found = self.context.dispatch(JOB_TEMPS)
+        return frozenset(found.report["scopes"])
 
     def hold(self, session: str) -> None:
         with self._holding:
@@ -661,7 +673,7 @@ class TempSweep(_Temp):
             "stayed, run: toft doctor",
         )
         self.hold(self.own(p.session))
-        swept = temp_sweep.sweep(self.temp_tenant, p.session, p.closing)
+        swept = temp_sweep.sweep(self.temp_tenant, p.session, p.closing, self.job_temps())
         return Outcome(report=swept.report(), warnings=tuple(swept.issues))
 
 
@@ -711,11 +723,15 @@ class TempFinish(_Temp):
             where = "this process" if temp_locks.held_here(path) else "another process"
             raise temp_sweep.session_live(p.session, where)
         try:
-            swept = temp_sweep.finish(self.tenant, p.session)
+            swept = temp_sweep.finish(self.tenant, p.session, self.job_temps())
         except BaseException:
             temp_locks.unclaim(path, by)
             raise
-        report = {"session": p.session, "discarded": swept.discarded, "left": swept.left}
+        report = {
+            "session": p.session,
+            "discarded": swept.discarded,
+            "left": swept.left,
+        }
         return Outcome(report=report, warnings=tuple(swept.issues))
 
 

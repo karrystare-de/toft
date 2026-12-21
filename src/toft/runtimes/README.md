@@ -152,13 +152,18 @@ A runtime call runs as one job:
 1. a temp scope for the call (`storage.temp_create`), which the worker works in;
 2. the plan: the features it needs, main's answers, children and deferred writes;
 3. a runtime chosen and made ready (below), and held for the call;
-4. the worker, `python -m toft.worker` in the runtime (`storage.env_spawn`), gets one ticket
-   and sends one result back; what it prints reaches your stderr (in a notebook, the cell's
-   output);
-5. the effects the worker asked for are applied in main, and the call's value is read
-   memory-mapped from its file in the temp scope (the scope goes once the value is
-   released: `del` it, and the next call of any kind, or the end of the one running, gives
-   it back);
+4. the worker, `python -m toft.worker` in the runtime (`storage.env_spawn`), starts, and main
+   writes the job's grant record to the `sessions` catalog: its ticket id, the deferred
+   writes it may ask for (none that holds a secret), and the worker's identity (pid and
+   start time; on Windows its job object's name). The worker gets one ticket and sends one
+   result back, and keeps that result in the temp scope too (`result.json`). What it prints
+   goes to its log (`worker.log` in the temp scope), redacted, which main follows to your
+   stderr (in a notebook, the cell's output) and keeps as the run's log:
+   `toft runs log RUN_ID`;
+5. main takes the job's end, once; the effects the worker asked for are applied in main, and
+   the call's value is read memory-mapped from its file in the temp scope (the scope goes
+   once the value is released: `del` it, and the next call of any kind, or the end of the
+   one running, gives it back);
 6. the worker is gone (killed if it still runs, with what it started), the runtime is free
    and the temp scope is discarded.
 
@@ -168,9 +173,55 @@ listing still shows as a table, and `--json` shows them. The ticket itself, whic
 the call's secrets, is never written anywhere.
 
 Ctrl-C during a call kills the worker and what it started, records the run `cancelled`,
-discards the temp scope and frees the runtime. A worker never outlives main: on Windows it
-runs in a job object that ends it when main ends, killed without warning too; on POSIX it
-watches main's pid (`--parent-pid`) and ends its own process group.
+discards the temp scope and frees the runtime.
+
+### Jobs outlive their kernel
+
+A job keeps running when its kernel restarts, or main is killed mid-call: its worker is not
+tied to main (on Windows it runs in a job object of its own that outlives main; on POSIX it
+leads a session of its own). It runs to its end and keeps its result in its temp scope. The
+next session to open, or to make a call, finishes it (`runtimes.collect`): it reads the
+result once by ticket id, holds it against the grant record (`TICKET_MISMATCH` for another
+ticket; an effect without a free grant is never applied) and applies the effects through the
+normal gates. Two sessions finishing the same job apply its effects once. Until then the job's
+temp scope stays, whoever sweeps, and the session that started it does not expire; a session
+that finishes it hands its running jobs to the one that resumes, and `toft sessions list`
+shows each session's running jobs.
+
+```sh
+toft sessions list            # each session's running jobs
+toft runs log RUN_ID          # what a job printed, redacted
+toft runs cancel RUN_ID       # stop a running job, from any session or a terminal
+```
+
+`toft runs cancel RUN_ID` tells the job's worker to stop (the call is interrupted, as Ctrl-C
+would), gives it 5 s, then ends it and what it started, and records the run `cancelled`;
+nothing it would have written is applied. A run that is not a running job is
+`NOT_A_RUNNING_JOB`.
+
+The trade-off: a crash of main no longer stops its jobs. A job that runs away is stopped
+with `toft runs cancel`, not by closing the notebook.
+
+Only a session of the job's own tenant and environment finishes it, so a job started in
+`prod` is never collected by a `dev` command, and its writes are recorded as `prod`'s. Its
+run keeps where it ran (`runtime`, `installed`, `ticket_id`), as a live job's run does, and
+its whole log, redacted before it is cut. A kept result that is no file of its temp scope (a
+link out of it, a hard link) fails the run with that error, never `JOB_LOST`, and a grant
+record of another schema version applies nothing (`UNSUPPORTED_SCHEMA_VERSION`).
+
+Two kinds of job end with their kernel, as a cursor does:
+
+- **A job whose deferred write holds a secret** (a secret field, or a value the call met as
+  one), the owner's call: toft keeps no secret for a later session. Its worker is tied to main
+  (Windows: a job object that kills on close; POSIX: it ends itself once stdin hangs up), its
+  grant record keeps none of its deferred writes, and it keeps no result file. If main dies,
+  the next session records the run `JOB_ENDED_WITH_MAIN`: run the call again.
+- **A job whose kernel runs in a Windows job object that lets nothing break away** (some
+  launchers and IDEs): the run warns `JOB_ENDS_WITH_MAIN` as it starts. Start Jupyter or
+  Python from a terminal for jobs that outlive it.
+
+A worker whose start time can't be read (access denied) is neither running nor gone to toft:
+its job is never collected or ended on a guess.
 
 ### Choosing a runtime
 
@@ -230,7 +281,9 @@ rebuilds) takes the gate, waits for the uses to end and says so on stderr, and a
 ### Cursors
 
 A `fetch_many` call opens a cursor in its worker, which keeps the worker, the runtime's use
-lock and the call's temp scope until the cursor closes. Each next batch is one request on the
+lock and the call's temp scope until the cursor closes. A cursor is not a job: it has no
+grant record, it can't be cancelled, and it closes with its kernel (its worker exits when its
+stdin ends; on Windows its job object ends it with main). Each next batch is one request on the
 worker's channel; the batch the source runs out in closes the cursor, and every close (yours,
 the last batch, the session ending) applies the cursor's final result, its effects included,
 in main. A worker that dies closes the cursor `FAILED`, with nothing applied.
@@ -368,6 +421,10 @@ with the range in the hint.
 | `RUNTIME_LOCK_FAILED` | The runtime's lock folder (`temp/runtimes/NAME`) can't be written. |
 | `RUNTIME_CRASHED` | The worker exited before its result, with its exit code. What it printed is on stderr; then fix the runtime: `toft runtimes doctor NAME`, then `toft runtimes reset NAME`. |
 | `WORKER_NOT_EXITED` | (warning) The worker did not exit within 30 s of its result: it was killed, and its result still counts. |
+| `JOB_CANCELLED` | The job was cancelled (`toft runs cancel`) while the call waited for it: nothing it would have written was applied. What it printed: `toft runs log RUN_ID`. |
+| `JOB_LOST` | A job whose session was gone ended without keeping a result (its worker crashed or was ended): nothing was applied. |
+| `JOB_ENDED_WITH_MAIN` | A job that ends with its kernel (a deferred write holds a secret, or nothing could break away) lost its main before its result was applied: nothing was applied. Run the call again; what it was given: `toft runs show RUN_ID`. |
+| `JOB_ENDS_WITH_MAIN` (warning) | The kernel runs in a Windows job object that lets nothing break away, so this job ends if the kernel does. Keep it running until the call ends, or start Jupyter or Python from a terminal. |
 | `CURSOR_NOT_FOUND` | A step on a cursor that is closed; one its idle watch closed says so. |
 | `CURSOR_IDLE_CLOSED` | (warning) The cursor's idle watch closed it; what it fetched until then is complete. |
 | `CURSOR_NOT_CLOSED` | The worker did not answer the idle close in time and was stopped: its effects were not applied. |

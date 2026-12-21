@@ -30,6 +30,7 @@ Plugin `toft-echo` (import `toft_echo`), module `echo`.
 | `echo.sneak` | runtime | S0 | Call an operation the plan never declared (a fixture for NOT_GRANTED). |
 | `echo.stdin` | runtime | S0 | Report what input() and sys.stdin.read() give (a fixture for the worker's stdin). |
 | `echo.token` | runtime | S0 | Report the length of a token, never the token (a fixture for secret params). |
+| `echo.wait` | runtime | S1 | Wait a while, then register an echo artifact (a fixture for jobs). |
 
 ## Tests
 

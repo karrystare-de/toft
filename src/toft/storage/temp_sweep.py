@@ -14,6 +14,9 @@ nothing else there), each through the guarded delete, a link as a link; the lock
 sessions that ended with nothing left, and `temp/inline/`, where earlier versions kept a
 call's files.
 
+Every sweep keeps the temp scopes of the jobs still running (`keep`: the sessions catalog
+lists them), whatever session made them: a job outlives the kernel that started it.
+
 Finishing a session that is gone (`finish`, for the sessions module) discards its temp scopes
 the same way, with no time limit, while the finisher holds its lock (`temp_locks.claim`); a
 session whose lock is held is open or being finished, and is SESSION_LIVE."""
@@ -72,12 +75,15 @@ class Swept:
                 self.issues.append(not_removed(tenant, row, problem))
 
 
-def sweep(tenant: TenantContext, session: str, closing: bool) -> Swept:
+def sweep(
+    tenant: TenantContext, session: str, closing: bool, keep: frozenset[str] = frozenset()
+) -> Swept:
     """Discard the temp scopes of sessions that are gone, and `session`'s own when it is
-    closing; then remove what no row owns. Not closing, it stops after OPEN_BUDGET_S."""
+    closing, but those in `keep` (running jobs'); then remove what no row owns. Not closing,
+    it stops after OPEN_BUDGET_S."""
     swept = Swept(deadline=tree.Deadline.within(None if closing else OPEN_BUDGET_S, clock))
     try:
-        owners = _sweep_rows(tenant, session, closing, swept)
+        owners = _sweep_rows(tenant, session, closing, swept, keep)
         _remove_free_locks(tenant, owners | {session})
         swept.issues += _remove_leftovers(tenant, swept.deadline)
     except tree.OutOfTime:
@@ -110,8 +116,10 @@ def _note_backlog(tenant: TenantContext, backlog: bool) -> list[Issue]:
     return []
 
 
-def _sweep_rows(tenant: TenantContext, session: str, closing: bool, swept: Swept) -> set[str]:
-    """Sweep each session's temp scopes; the sessions that have any."""
+def _sweep_rows(
+    tenant: TenantContext, session: str, closing: bool, swept: Swept, keep: frozenset[str]
+) -> set[str]:
+    """Sweep each session's temp scopes but those in `keep`; the sessions that have any."""
     catalog = StorageCatalog.existing(tenant)  # none yet: no temp scope was ever made
     if catalog is None:
         return set()
@@ -119,7 +127,10 @@ def _sweep_rows(tenant: TenantContext, session: str, closing: bool, swept: Swept
         groups: dict[str, list[TempRow]] = {}
         for row in cat.temps():
             groups.setdefault(row.session_id or "", []).append(row)
-        for owner, rows in groups.items():
+        for owner, all_rows in groups.items():
+            rows = [r for r in all_rows if r.name not in keep]
+            if not rows:
+                continue
             if owner == session:
                 if closing:
                     swept.discard(cat, tenant, rows)
@@ -159,15 +170,17 @@ def _while_gone(tenant: TenantContext, owner: str, work: Callable[[], None]) -> 
     return True
 
 
-def finish(tenant: TenantContext, owner: str) -> Swept:
+def finish(tenant: TenantContext, owner: str, keep: frozenset[str] = frozenset()) -> Swept:
     """Discard every temp scope of session `owner`, which is gone and whose lock the caller
-    claimed (`temp_locks.claim`), with no time limit: what finishing it needs."""
+    claimed (`temp_locks.claim`), with no time limit: what finishing it needs. Those in
+    `keep` (its jobs still running) stay, as every sweep keeps them, until the job ends."""
     swept = Swept()
     catalog = StorageCatalog.existing(tenant)  # none yet: no temp scope was ever made
     if catalog is None:
         return swept
     with catalog as cat:
-        swept.discard(cat, tenant, [r for r in cat.temps() if r.session_id == owner])
+        rows = [r for r in cat.temps() if r.session_id == owner and r.name not in keep]
+        swept.discard(cat, tenant, rows)
     return swept
 
 

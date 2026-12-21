@@ -1,0 +1,156 @@
+"""Jobs, from main's side (the design, "Sessions": jobs outlive the kernel that started them).
+
+A job is a one-shot runtime call; a cursor never is. As its worker starts, the executor writes
+the job's grant record (`record_started`, through `sessions.job_started`): the ticket id, the
+deferred writes it may still have main apply with their allocated ids, its temp scope, and its
+worker's identity. No secret goes in it, and never the ticket. A job one of whose deferred
+writes holds a secret (a secret field, or a value the call met as one) ends with main instead,
+as a cursor does (the owner's call): its record keeps no deferred write, and once main is gone
+its run is JOB_ENDED_WITH_MAIN, to be run again.
+
+When main lives, the executor takes the job's end once (`sessions.job_ended`) and applies its
+result as any call's. When main is gone (a kernel restarted, a process killed), the job runs to
+its end all the same, and a session finishes it (`collect`, the session runs
+`runtimes.collect`): once its worker and main are both gone, it takes the job's end once, reads
+the result the worker kept in the temp scope (`toft.dispatch.jobs`), holds it against the grant
+record (TICKET_MISMATCH for another ticket; an effect the record does not grant, or whose grant
+is used, is never applied), applies it through the normal gates, and finishes the job's run
+with the worker's log as its run log."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from toft.contracts import ExecutionResult, Ticket
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.dispatch import Handler, HandlerContext, Outcome, Request, refuse_unless_session
+from toft.dispatch.calls import Temp
+from toft.dispatch.jobs import JobGrants, JobReport, finish_job, read_result
+
+JOB_STARTED = "sessions.job_started"
+JOB_ENDED = "sessions.job_ended"
+TO_COLLECT = "sessions.jobs_to_collect"
+JOB_RUNNING = "runs.job_running"
+
+
+def record_started(
+    context: HandlerContext,
+    ticket: Ticket,
+    granted: JobGrants,
+    temp: Temp,
+    spawned: Mapping[str, Any],
+    installed: str,
+) -> None:
+    """Write the job's grant record (`temp`: its temp scope; `spawned`: env_spawn's report,
+    which names the worker and says whether it ends with main; `installed`: what was
+    installed for the call, as its run's history keeps it)."""
+    context.dispatch(
+        JOB_STARTED,
+        ticket_id=ticket.ticket_id,
+        run_id=ticket.run_id,
+        operation=ticket.operation,
+        runtime=ticket.runtime or "",
+        installed=installed,
+        temp_scope=temp.scope,
+        temp_folder=str(temp.path),
+        grants=granted.text,
+        ends_with_main=bool(spawned["ends_with_main"]),
+        pid=int(spawned["pid"]),
+        process_started=str(spawned.get("started") or ""),
+        job_object=spawned.get("job_object"),
+    )
+    # its run shows as running while its worker lives, main gone or not; where no run
+    # history is kept (no runs module) there is no run to show
+    context.dispatch(JOB_RUNNING, check=False, run_id=ticket.run_id, pid=int(spawned["pid"]))
+
+
+def take_end(context: HandlerContext, ticket_id: str, status: str) -> bool:
+    """Take the job's end once (`done`, `cancelled` or `lost`); False when it was not
+    running any more (it was cancelled, or another session took it)."""
+    ended = context.dispatch(JOB_ENDED, ticket_id=ticket_id, status=status)
+    return bool(ended.report["claimed"])
+
+
+def collect(context: HandlerContext) -> list[ExecutionResult]:
+    """Finish every job whose worker and main are both gone: the runs finished here."""
+    jobs = [JobReport.from_dict(j) for j in context.dispatch(TO_COLLECT).report["jobs"]]
+    finished = []
+    for job in jobs:
+        result = _collect_one(context, job)
+        if result is not None:
+            finished.append(result)
+    return finished
+
+
+def _collect_one(context: HandlerContext, job: JobReport) -> ExecutionResult | None:
+    """Finish one job, once: None when another session took it first."""
+    problem: HandlerError | None = None
+    try:
+        kept = read_result(job.temp_folder)
+    except HandlerError as exc:  # a file that is no result: the run fails with what it was
+        kept, problem = None, exc
+    if not take_end(context, job.ticket_id, "done" if kept is not None else "lost"):
+        return None
+    missing = _ended_with_main(job) if job.ends_with_main else _lost(job)
+    finished = finish_job(context, job, kept, problem or missing)
+    # the job's temp scope: discarded when this session holds it, else the next sweep's
+    context.dispatch("storage.temp_discard", check=False, scope=job.temp_scope)
+    return finished
+
+
+def _lost(job: JobReport) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.EXTERNAL,
+        "JOB_LOST",
+        f"the job {job.operation} ended without a result, after the session that started "
+        "it was gone",
+        "Its worker crashed or was ended before it could keep its result, so nothing it "
+        f"would have written was done. Its log: toft runs log {job.run_id}. Run the call "
+        "again.",
+    )
+
+
+def _ended_with_main(job: JobReport) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.EXTERNAL,
+        "JOB_ENDED_WITH_MAIN",
+        f"the job {job.operation} ended with the session that started it, before its "
+        "result was applied",
+        "A job ends with its kernel when a deferred write it asks for holds a secret (toft "
+        "keeps no secret for a later session), or when its kernel ran in a Windows job object "
+        "that let nothing break away. Nothing it would have written was done. Run the call "
+        f"again; what it was given: toft runs show {job.run_id}",
+    )
+
+
+class Collect(Handler):
+    """Finish the jobs whose session is gone, each once.
+
+    What the session runs as it opens and before each call (`toft.session`), so a job a
+    restarted kernel left applies its result once."""
+
+    name = "runtimes.collect"
+    module = "runtimes"
+    safety_tier = "S0"  # a gone call's end: in an archived tenant too
+    hidden = True
+    child_only = True
+    session_runs = True  # Dispatcher.session_call runs it
+    recorded = False  # the job's own run is finished, never a run of this
+
+    def on_handle(self, request: Request) -> Outcome:
+        refuse_unless_session(
+            request,
+            self.name,
+            "Nothing to do: a session finishes the jobs left to it. See them with: toft "
+            "sessions list",
+        )
+        tenant = self.context.tenant
+        if (tenant.temp_home or tenant).read_only:  # its jobs are where its temp scopes are
+            return Outcome(report={"collected": []})
+        finished = collect(self.context)
+        report = [{"run_id": r.run_id, "status": r.status.value} for r in finished]
+        return Outcome(report={"collected": report})
+
+
+HANDLERS: tuple[type[Handler], ...] = (Collect,)
