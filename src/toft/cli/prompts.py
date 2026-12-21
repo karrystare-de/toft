@@ -1,7 +1,7 @@
 """What a terminal asks for: a missing required value, an optional one marked `ask`, a secret
-typed hidden, a `confirm` field typed twice, whether to show a cursor's next batch; and a
-secret passed as `-`, typed hidden in a terminal or read as one line of stdin. Off a terminal
-nothing is asked."""
+typed hidden, a `confirm` field typed twice, whether to show a cursor's next batch, a field
+a call was refused for leaving out (ASK_AFTER: a file's format); and a secret passed as `-`,
+typed hidden in a terminal or read as one line of stdin. Off a terminal nothing is asked."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from typing import Any
 
 from toft.cli.complete import NameFinder, values
 from toft.cli.flags import flag
+from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import FieldInfo, cli_mismatch
 from toft.core.terminal import is_terminal
@@ -40,6 +41,26 @@ def ask_missing(raw: dict[str, Any], fields: list[FieldInfo], finder: NameFinder
             answer = _prompt(f, finder, raw)
             if answer is not None:
                 raw[f.name] = answer
+
+
+# a refusal for a field the person left out and can answer: its code, and the field
+ASK_AFTER = {"FORMAT_REQUIRED": "format"}  # a file whose name says no format (toft files)
+
+
+def asked_after(
+    result: ExecutionResult, raw: dict[str, Any], fields: list[FieldInfo], finder: NameFinder
+) -> dict[str, Any] | None:
+    """The params to run a refused call again with, when it was refused for a field the
+    person left out and can answer (ASK_AFTER): the refusal is shown, then the field asked
+    for once. None when it was not, or no answer came: the refusal stands."""
+    code = result.errors[0].code if len(result.errors) == 1 else None
+    name = ASK_AFTER.get(code or "")
+    field = next((f for f in fields if f.name == name), None)
+    if result.ok or field is None or name in raw:
+        return None
+    print(f"{result.errors[0].message}:", file=sys.stderr)
+    answer = _prompt(field, finder, raw)
+    return None if answer is None else {**raw, field.name: answer}
 
 
 def _prompt(f: FieldInfo, finder: NameFinder, given: dict[str, Any]) -> str | None:

@@ -33,5 +33,294 @@ Plugin `toft-files` (import `toft_files`), module `files`.
 ## Notes
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
-- (none yet)
+### Reading a file
+
+Name the scope, then the file as `DIR/NAME`; the extension gives the format (`--format`
+when it does not). The read runs in a runtime:
+
+```sh
+toft files fetch-all landing 2026/12/orders.csv
+toft files fetch-many landing 2026/12/orders.parquet --size 1000
+toft files fetch-all landing 2026/12/orders.csv --columns id --columns amount --add-file-column _file
+toft files fetch-all landing orders.csv --to sales.orders     # every row into a lake table
+```
+
+In Python: `s.files.fetch_all(scope="landing", dir="2026/12", name="orders.csv")`.
+
+- The report has `inputs` (each file's path and bytes), `input_count`, `format` and
+  `options`, the format options that differ from their defaults.
+- The rows take the level of the scope that holds the file (`storage.path` says it, as
+  `level`): a restricted scope's file reads as restricted, an unclassified scope's as
+  internal.
+- Without an extension, pass `--format`; a terminal asks for it (`FORMAT_REQUIRED`).
+- A missing file is `FILE_NOT_FOUND` with up to three close names from its folder and the
+  `toft storage search` that lists them.
+- A lake's files are refused (`LAKE_FILES_REFUSED`): they are its tables' versions, deleted
+  rows included. Read a table with `toft dataset fetch-all sales.orders`.
+- `--columns` picks and orders the columns; a wrong name is `COLUMN_NOT_FOUND` with the close
+  one and how many columns the file has, never the whole list: a file with no header row read
+  with the default `header: true` takes its first row, values, for names.
+  `--add-file-column NAME` adds a text column with each row's file (`dir/name`); a name the
+  file already has is `FILE_COLUMN_CLASH`.
+- `fetch-one` and `fetch-many` of a CSV, XML or JSON (not JSON Lines) file read the whole
+  file before the first row: CSV and XML to type each column from all of its values, a JSON
+  document because it is parsed whole. Excel takes its types from the first 10,000 rows, and
+  JSON Lines and Parquet start at once.
+- `--to` writes the rows through `dataset.write`, in the same runtime, and its warnings
+  (`TIMESTAMP_TRUNCATED`) are the call's. A file that holds no records (a JSON `[]`, an empty
+  JSON Lines file, XML whose records' parent is empty) writes nothing and warns
+  `NO_RECORDS`: the table is left as it was, also with `--mode overwrite`.
+- Every file is opened through the scoped path storage gave: a link swapped in since the plan
+  is `PATH_OUTSIDE_SCOPE`, and a file with other names (hard-linked) `HARD_LINKED_FILE`,
+  naming the file.
+- A file that can't be read is the reader's own code (`CSV_UNREADABLE`, `JSON_UNREADABLE`,
+  `PARQUET_UNREADABLE`, `EXCEL_UNREADABLE`, `XML_UNREADABLE`), naming the file and the
+  error's type, never its text. One another program holds open (Excel holds a file it shows,
+  on Windows) is a RESOURCE error whose hint says to close it; one you may not read is a
+  PERMISSION error; for a broken file the hint says to check it is complete and in the
+  format its name says.
+
+### Patterns
+
+A `NAME` with `*`, `?` or `[` reads every regular file it matches in one folder (never its
+subfolders), sorted by name, as one table. A regular file that has exactly that name is read
+instead (`'in/Invoice [2026-01].csv'` is that file; a link or junction with that name never
+is):
+
+```sh
+toft files fetch-all landing 'in/orders_*.csv' --add-file-column _file
+```
+
+- Dotfiles, `*.part` files, folders and links are left out; a `LINKS_SKIPPED` warning counts
+  the links. Matching ignores case on Windows, as its file system does.
+- The files need the same columns, in any order (each is put in the first file's order);
+  otherwise `SCHEMA_MISMATCH` names the first file that differs and the columns. Files that
+  share no column are named without any (their names may be a first row of values), and for
+  CSV the hint gives one cause: files with no header row, read them with
+  `--csv '{"header": false}'`.
+- The rows take the level of the scope that holds the folder (`storage.path`'s
+  `scope_level`).
+- Each file is checked as it is read: a hard-linked one is `HARD_LINKED_FILE`, naming it.
+- No match is `FILE_NOT_FOUND`, with close names from the folder; for a name holding `[`
+  the hint adds that `[` starts a pattern and `[[]` matches a literal `[`. The plan lists the
+  folder, so `toft runtimes explain` fails the same way.
+- Without an extension in the pattern, the files' own extensions give the format
+  (`FORMAT_MIXED` when they differ); with none, pass `--format`. A terminal asks for it.
+
+### Files outside toft
+
+```sh
+toft files fetch-all --outside D:/drop/orders.csv
+```
+
+Main copies the file into the call's temp scope (`storage.copy_in`), and the runtime reads the
+copy; the original is untouched. It is copied last, once every check of the call has passed
+(a `--to` table's too), so a refused call copies nothing, and explain or a dry run never
+copies. The rows are internal. A `READ_FROM_OUTSIDE` warning says how to read the file more
+than once: copy it in once with `toft storage copy-in SCOPE PATH`.
+
+- `--outside` must name a file outside `TOFT_HOME`: a folder is `OUTSIDE_NOT_A_FILE`, another
+  tenant's folder `OTHER_TENANT_PATH`, and anywhere else in `TOFT_HOME` (this tenant's
+  scopes, toft's own state) `INSIDE_TOFT_HOME`: read a scope's file by its scope and name.
+  They are refused before the call is planned, explain included, and before the format is
+  looked at. A missing file is `FILE_NOT_FOUND`. `--outside` is always a path: `raw:a.csv`
+  is the file `raw:a.csv` in the current folder, never `copy-in`'s `SCOPE:PATH`.
+- A file over 1 GiB (`StorageConfig.copy_warn_bytes`) asks first, in a terminal; no is
+  `COPY_NOT_CONFIRMED`, and nothing was copied or read. A file over 10 GiB
+  (`StorageConfig.max_copy_bytes`) is `COPY_TOO_LARGE`, before anything is copied.
+- A file another program holds open (Excel holds a file it shows) is `RESOURCE_BUSY`, and one
+  you may not read `SOURCE_NOT_READABLE`; nothing is copied.
+- `STAGED_FILE_MISSING` (the runtime found no copy where main put it) is a bug: run the call
+  again, and report it with the run id if it repeats.
+
+### CSV (`--csv '{...}'`)
+
+Every column is read as text, then typed from all of its values (in every file a pattern
+reads), so nothing is lost on the way. That plan reads the whole file before the first row,
+`fetch-one` too:
+
+| Values | Type |
+|---|---|
+| numbers with a leading zero (`007`, `-007`) | text, as written |
+| whole numbers | `int64` (`decimal128(38, 0)` past it) |
+| numbers with a decimal point | `decimal128(38, widest scale)`: exact, never a double |
+| more than 38 digits, an exponent, `NaN`, `inf` | text, with a `CSV_KEPT_AS_TEXT` warning |
+| `true`/`false`, `t`/`f`, `yes`/`no` (any case) | `bool` |
+| `2026-01-02` | `date32` (`2026-02-30` keeps the column text) |
+| `31/12/2026`, `12/31/2026` | text: a day-first or month-first date is never guessed |
+| `2026-01-02 03:04:05`, with or without `T` and fractions | `timestamp[us]` |
+| the same with `Z` or an offset on every value | `timestamp[us, tz=UTC]` |
+| `03:04:05` | `time64[us]` |
+
+Values are trimmed before they are typed. Options: `delimiter` (`,`), `quote` (`"`),
+`header` (true; false names the columns `column_1`, ...), `encoding` (`utf-8`), `skip_rows`
+(lines before the header), `null_values` (`[""]`) and `types`, which sets a column's type:
+
+```sh
+toft files fetch-all landing in/codes.csv --csv '{"delimiter": ";", "types": {"amount": "decimal128(10, 2)", "zip": "string"}}'
+```
+
+- The bytes are decoded strictly: a file that is not in `encoding` fails with
+  `ENCODING_MISMATCH`, the offset of the first bad byte and an encoding that works
+  (`{"encoding": "cp1252"}`). A UTF-8 byte order mark is fine.
+- A row with too many or too few fields is `CSV_BAD_ROW`; a value that does not fit a type
+  from `types` is `CSV_CAST_FAILED`. Both name the file, the column and the row (rows count
+  from 1 with the header and skipped lines; blank lines are not rows), never the value.
+- A quote that opens a value and never closes (a file cut short) is
+  `CSV_UNTERMINATED_QUOTE`, naming the row where it opened, rather than one value holding
+  the rest of the file. A quote opens a value only at its start, `""` inside one is a quote,
+  and any other quote (`5" pipe`) is a character.
+- An empty file is `CSV_EMPTY`; a header alone gives no rows, every column text. Repeated or
+  empty header names become `a_2`, `column_3` (`COLUMNS_RENAMED`), and a file with one column
+  whose header holds `;`, a tab or `|` warns `CSV_ONE_COLUMN` with the delimiter to pass.
+
+### JSON and JSON Lines (`--json-opts '{...}'`)
+
+A `.json` file holds a list of objects, or an object with one inside (`records`, a dotted
+path: `{"records": "data.items"}`); a `.jsonl` or `.ndjson` file holds one object per line.
+A `.json` document is parsed whole, so it is held in memory whole, and `fetch-one` waits for
+it: write a large export as JSON Lines, which is read a line at a time. A document with no
+list of records (or whose `records` names none), or a record that is not an object, is
+`NOT_RECORDS`. Numbers never pass through a float: whole numbers are `int64`
+(`decimal128(38, 0)` past it), decimals `decimal128(38, widest scale)`, as CSV's.
+
+- `flatten`: `dotted` (default: nested objects become `who.name` columns, lists and empty
+  objects JSON text), `struct` (Arrow structs) or `none` (one `json` text column). A key
+  `a.b` next to a nested `{"a": {"b": ...}}` is `JSON_KEY_COLLISION`, naming the column: read
+  such a file with `struct`. With `struct`, a field whose values share no one type is
+  `JSON_TYPE_CONFLICT`: read it with `dotted`, or set its type with `types`.
+- The types come from the first `sample_rows` records (10,000); `types` sets a single
+  column's type, as for CSV (`COLUMN_NOT_FOUND` for one the file has not). Mixed values widen,
+  with `JSON_TYPE_WIDENED` naming the column; a key first seen after the sample fails with
+  `SCHEMA_DRIFT` rather than being dropped, and so does a value the column's type cannot hold
+  exactly. Text is never cast into a column the sample made a number: `"0012"` after `1` is
+  `SCHEMA_DRIFT`, never `12` (set the column's type with `types` to read it).
+- A pattern's files need the keys of the first file with records, each in some record
+  (`SCHEMA_MISMATCH` otherwise); a file with no records adds nothing.
+- A bad line is `JSON_BAD_LINE` with its number; a key twice in one object warns
+  `JSON_DUPLICATE_KEY` (the last value is kept).
+
+### Parquet
+
+Read as written, a batch at a time. A pattern's files need the same columns and types.
+
+### Excel (`--excel '{...}'`)
+
+`.xlsx` and `.xlsm` workbooks, with the `files[excel]` feature (openpyxl and defusedxml): the
+plan adds it, so the runtime installs it. Macros never run. One sheet is read:
+
+```sh
+toft files fetch-all landing in/sales.xlsx --excel '{"sheet": "Q1", "range": "B3:F500"}'
+toft files fetch-all landing 'in/sales_*.xlsx' --excel '{"sheet": 0, "header_row": 2, "skip_rows": 1}'
+```
+
+- `sheet`: a name (any case) or a position from 0; the first sheet by default. A wrong one
+  is `SHEET_NOT_FOUND`, with the close name and the workbook's sheets.
+- `header_row` (from 1) or `range` (`B2:F100`, its first row the header), not both;
+  `skip_rows` skips rows below the header. A header row with no names in it is
+  `EMPTY_SHEET`.
+- The header's cells, up to the last one that is not empty, are the columns (`column_3` for
+  an empty one, `a_2` for a second `a`: `COLUMNS_RENAMED`). Cells right of them are left out
+  with an `EXCEL_CELLS_IGNORED` warning; blank rows are skipped.
+- Types come from the first 10,000 rows: whole numbers `int64`, other numbers `double` (what
+  Excel stores), dates `date32` when all are at midnight and `timestamp[us]` otherwise, times
+  `time64[us]`, durations `duration[us]`, booleans `bool`, text as written (`001` keeps its
+  zeros). A mix is text, with `EXCEL_TYPE_WIDENED` naming the column. A later value the type
+  cannot hold exactly is `SCHEMA_DRIFT` naming the sheet, row and column.
+- `types` sets a column's type, as for CSV: its cells are read as text (`TRUE`, ISO dates,
+  `2` for a whole number) and cast, so an amount typed as text in one cell and as a number in
+  the next reads as one decimal. A cell that does not fit is `EXCEL_CAST_FAILED`, naming the
+  sheet and the row, never the value:
+  `toft files fetch-all landing in/sales.xlsx --excel '{"types": {"amount": "decimal128(18, 2)"}}'`.
+- A merged area takes its top-left value (`EXCEL_MERGED_CELLS`). A formula with no saved
+  value (a file written by a tool that does not calculate) is `FORMULA_NOT_CACHED`: open
+  and save it in Excel or LibreOffice.
+- A cell formatted as a date that holds a number past Excel's dates is read as the error
+  `#VALUE!`, with an `EXCEL_DATE_OUT_OF_RANGE` warning naming the first such cell.
+- An Excel 97-2003 workbook (`.xls`) is `XLS_NOT_SUPPORTED`, by its name while planning and
+  by its first bytes in the runtime: save it as `.xlsx`. A broken workbook (damaged zipped
+  bytes included) is `EXCEL_UNREADABLE`, and one whose XML declares entities `XML_UNSAFE`.
+- A workbook is a zip of XML, and a small file can unpack to gigabytes. Before openpyxl opens
+  it, from the sizes its package declares, in a fraction of a second: a part over 1 MiB that
+  unpacks to more than 100 times its zipped size is `WORKBOOK_UNSAFE` (spreadsheet XML zips
+  to about a tenth), and so is a `[Content_Types].xml` over 16 MiB (a workbook's is a few
+  KiB). Parts that unpack to more than `max_unpack_bytes` (10 GiB) in all, or shared strings
+  (the workbook's text, held in memory whole) over `max_shared_strings_bytes` (512 MiB), are
+  `WORKBOOK_TOO_LARGE`; see [Limits](#limits-filesconfig). A row of more than 16,384 cells
+  (past column XFD, which Excel never writes) is `EXCEL_ROW_TOO_WIDE`, counted as the sheet's
+  XML streams. Each says to export the sheet as CSV.
+
+#### What changed from the old Excel reader
+
+- The header's cells, up to the last one that is not empty, are the columns; cells right of
+  them are counted in an `EXCEL_CELLS_IGNORED` warning (the old reader dropped them silently).
+- Types come from a sample (10,000 rows, every workbook in order), and a later value the type
+  cannot hold exactly is `SCHEMA_DRIFT` naming the sheet, row and column (the old reader
+  truncated a time of day into a date column).
+- Times are `time64[us]` and durations `duration[us]` (the old reader made them text, with a
+  wrong mixed-type warning); `EXCEL_TYPE_WIDENED` is one code, naming the column.
+- A text formula saved as empty (`t="str"`, an empty `<v>`) is a value, not
+  `FORMULA_NOT_CACHED`.
+- A bomb or an oversized workbook is refused before it is opened (`WORKBOOK_UNSAFE`,
+  `WORKBOOK_TOO_LARGE`, `EXCEL_ROW_TOO_WIDE`): the old reader let openpyxl hold it.
+
+### XML (`--xml '{...}'`)
+
+`.xml` files, with the `files[xml]` feature (defusedxml). `records` names the element that
+repeats, one row each, as a path of element names: from the root (`orders/order`) or at any
+depth (`//order`, `feed//order`). It is required, and checked while planning
+(`INVALID_PARAMS`):
+
+```sh
+toft files fetch-all landing in/orders.xml --xml '{"records": "orders/order"}'
+toft files fetch-all landing in/feed.xml --xml '{"records": "//order", "types": {"@id": "int64", "amount": "decimal128(10, 2)"}}'
+```
+
+From `<order id="7"><amount unit="kg">5</amount><customer><name>An</name></customer></order>`
+the columns are `@id`, `amount`, `amount/@unit` and `customer/name`; text beside child
+elements is `#text`. Namespaces are left out, in `records` and in the columns.
+
+- Values are text as written (an empty element is null); `types` sets a column's type, as
+  for CSV. A value that does not fit is `XML_CAST_FAILED`, naming the record.
+- An element may appear once in a record: a repeated one is `XML_REPEATED_ELEMENT` as soon
+  as it starts, and its hint gives the `records` that reads one row per repeat
+  (`orders/order/line`).
+- A predicate, attribute, wildcard or axis in `records` is `XML_RECORDS_UNSUPPORTED`. A path
+  that matches nothing is `RECORD_PATH_NOT_FOUND`, with the close path and the elements that
+  repeat. A file whose records' parent is there and empty (`<orders/>`) reads no rows.
+- A pattern's files need the columns of the first file with records (`SCHEMA_MISMATCH`).
+- A record with nothing in it (no attribute, element or text: `<order/>`) is not a row: an
+  `XML_RECORDS_EMPTY` warning counts them and names the first.
+- Every parse goes through defusedxml: a document that declares entities or refers to an
+  outside one is `XML_UNSAFE`, and nothing is expanded or fetched. Broken XML is
+  `XML_UNREADABLE` with its line and column; elements nested more than 256 deep are
+  `XML_TOO_DEEP`.
+- The parser reads UTF-8, UTF-16 and encodings of one byte a character (`windows-1252`,
+  `ISO-8859-1`, ...). A file in another (`Shift_JIS`, `EUC-KR`) or in one it does not know is
+  `XML_ENCODING_UNSUPPORTED`, naming the encoding the file declares: save it as UTF-8.
+- Each file is read twice, streaming both times (the columns and the refusals first, then
+  the rows), so the first row comes once every file has been read through, `fetch-one` too.
+  A record is held whole until it ends, so `records` names the element that repeats, not the
+  list: `records='orders'` fails at the second `<order>`, before it holds the rest of the
+  file.
+
+Every message names the file, the sheet or record, the row and the column, never a value.
+
+### Limits (`FilesConfig`)
+
+The files module's config sets, besides the fetch verbs' `max_rows`, `fetch_size` and
+`cursor_idle_s`, how much a workbook may unpack to. Raise a limit for one session in Python:
+
+```python
+import toft
+from toft_files.configs import FilesConfig
+
+with toft.init(files=FilesConfig(max_shared_strings_bytes=2 * 2**30)) as s:
+    s.files.fetch_all(scope="landing", dir="in", name="huge.xlsx")
+```
+
+| Field | Default | Refused past it |
+|---|---|---|
+| `max_unpack_bytes` | 10 GiB | a workbook whose parts unpack to more in all (`WORKBOOK_TOO_LARGE`) |
+| `max_shared_strings_bytes` | 512 MiB | a workbook's shared strings, held in memory whole (`WORKBOOK_TOO_LARGE`) |
 <!-- notes: end -->

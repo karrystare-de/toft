@@ -44,7 +44,7 @@ def test_outside_staged_into_temp_and_classified_internal(s, tmp_path):
     assert (copy["parent_run_id"], copy["status"]) == (res.run_id, "success")
 
 
-def test_outside_not_copied_on_explain_or_a_dry_run(s, tmp_path):
+def test_outside_not_copied_on_explain(s, tmp_path):
     source = tmp_path / "orders.csv"
     source.write_text("id\n1\n", encoding="utf-8")
     planned = ok(explain(s, outside=str(source)))
