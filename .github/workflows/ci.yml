@@ -168,6 +168,7 @@ jobs:
   # (pytest exits 5).
   e2e:
     name: e2e
+    timeout-minutes: 20  # a real process that hangs must not hold the runner for six hours
     runs-on: ubuntu-latest
     defaults:
       run:

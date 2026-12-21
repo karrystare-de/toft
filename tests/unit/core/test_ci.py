@@ -241,6 +241,12 @@ def test_e2e_runs_the_end_to_end_tests_on_their_own_with_every_extra():
     assert (ROOT / "tests" / "e2e" / "test_runtime_e2e.py").is_file()
 
 
+def test_e2e_ends_within_twenty_minutes_however_a_test_hangs():
+    """A real process that never ends (debugpy's adapter once did) must not hold a runner
+    for GitHub's six-hour default."""
+    assert re.search(r"^  e2e:\n    name: e2e\n    timeout-minutes: 20(  #.*)?$", CI, re.M)
+
+
 # -- .github/scripts/ci_changes.py, with real git -------------------------------------------
 
 
