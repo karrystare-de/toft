@@ -44,7 +44,7 @@ from toft.storage.catalog import Kind, Status, StorageCatalog, TempRow, read_cat
 from toft.storage.configs import ProjectConfig
 from toft.storage.temp_folders import check_session
 from toft.storage.temp_problems import not_removed
-from toft.storage.trash import gc, restore, trash
+from toft.storage.trash import gc, restore, trash, trash_list
 
 type Report = dict[str, Any]
 
@@ -419,6 +419,30 @@ class Gc(StorageHandler):
         return Outcome(report=report, warnings=tuple(issues))
 
 
+@dataclass(frozen=True, kw_only=True)
+class TrashListParams(Params):
+    pass
+
+
+class TrashList(StorageHandler):
+    """List what is in the trash, oldest first: each item's id, scope, path, kind and size."""
+
+    name = "storage.trash_list"
+    params_cls = TrashListParams
+    safety_tier = "S0"
+    tables = {
+        "trash": {
+            "trash_id": str, "scope": str, "path": str, "kind": str, "bytes": int,
+            "size": str, "deleted_at": str, "age": str, "lake_table": bool,
+        }
+    }  # fmt: skip
+
+    def on_handle(self, request: Request) -> Outcome:
+        with read_catalog(self.tenant) as cat:
+            items = [] if cat is None else trash_list(cat)
+        return Outcome(report={"trash": items}, metrics={"items": len(items)})
+
+
 class ResolvePath(StorageHandler):
     """Give a scoped path inside a scope: to read, or (`--write`) to write for its owner."""
 
@@ -758,5 +782,6 @@ class SyncArtifact(StorageHandler):
 
 
 HANDLERS = (Create, Show, ListScopes, Mark, Rename, Move, Trash, Restore, Gc, ResolvePath)
+HANDLERS += (TrashList,)
 HANDLERS += (TempCreate, TempDiscard, TempHold, TempSweep, TempFinish, TempRelease)
 HANDLERS += (Doctor, SyncArtifact)

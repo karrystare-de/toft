@@ -21,7 +21,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.locks import drop, try_lock, wait_for
 from toft.core.tenant import TenantContext
 from toft.storage import temp_folders
-from toft.storage.temp_folders import SESSIONS, check_session
+from toft.storage.temp_folders import SCOPES, SESSIONS, check_session
 
 LOCK_WAIT = 2.0  # seconds `hold` retries a lock a sweep is testing or a session releasing
 
@@ -155,6 +155,11 @@ def take_free(tenant: TenantContext, path: Path) -> IO[bytes] | None:
     `toft.core.locks.drop`."""
     try:
         temp_folders.made(tenant, SESSIONS)
+        # the temp scopes' folder too, as the session starts: a call's temp scope made and
+        # discarded later (a dry run's) then leaves the tenant's folder as it was. A link
+        # there is the doctor's to name (TEMP_LINKED): nothing is made through it
+        if temp_folders.link_on_the_way(tenant, SCOPES) is None:
+            temp_folders.made(tenant, SCOPES)
         return try_lock(path)
     except OSError as exc:
         raise HandlerError(

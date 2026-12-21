@@ -421,6 +421,20 @@ class Keep(Handler):
         return Outcome(report={"kept": request.params.name})
 
 
+class WritePath(_Runtime):
+    """Write a file through the path main's storage.path answered while planning (scope
+    `work`, `out`, to write), as a lake write does."""
+
+    name = "probe.write_path"
+    safety_tier = "S1"
+
+    def on_handle(self, request: Request) -> Outcome:
+        res = self.context.dispatch("storage.path", scope="work", relative="out", write=True)
+        path = res.raise_for_error().value
+        (path / "a.txt").write_text("from the worker", encoding="utf-8")
+        return Outcome(report={"written": str(path / "a.txt")})
+
+
 class Secret(Handler):
     """A main-side read that answers with a secret: it never runs in a runtime."""
 
@@ -446,6 +460,6 @@ MODULE = ModuleSpec(
     FetchConfig,  # a ModuleConfig, as the fetch verbs need
     (
         *(Table, Job, NotArrow, Big, Count, When, Inner, Leak, LeakChild, LeakError, LeakBug),
-        *(Exit, ExitSaying, Escape, Noisy, Say, Keep, Secret, *Drip.verbs()),
+        *(Exit, ExitSaying, Escape, Noisy, Say, Keep, Secret, WritePath, *Drip.verbs()),
     ),
 )

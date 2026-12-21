@@ -59,6 +59,7 @@ from toft.dispatch.handler import (
     RunsIn,
     SafetyTier,
     Tenant,
+    value_required_error,
 )
 from toft.dispatch.module import (
     OPERATION_NAMES,
@@ -140,4 +141,5 @@ __all__ = [
     "safe_name",
     "tenant_archived",
     "ticket_params",
+    "value_required_error",
 ]

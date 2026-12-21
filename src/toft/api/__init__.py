@@ -27,6 +27,7 @@ from toft.contracts import ExecutionResult
 from toft.core.errors import with_names
 from toft.core.params import describe
 from toft.dispatch import OperationInfo, Returns
+from toft.dispatch.fetch import WRITE_TO
 
 if TYPE_CHECKING:
     import pyarrow
@@ -79,7 +80,7 @@ def facade_result(
     returns = info.returns if info is not None else Returns.REPORT
     if returns is Returns.CURSOR:
         return Cursor(steps, result)
-    if returns is Returns.VALUE:
+    if returns is Returns.VALUE and result.value is not None:  # fetch_all(to=): the report
         return result.value
     return wrap(result, info.tables if info is not None else None)
 
@@ -112,42 +113,54 @@ def command_groups(
 
 def facade_method(info: OperationInfo, run: Run) -> Callable[..., Any]:
     """The method that runs `info`'s operation: `run(operation, **params)`. Its signature is
-    the params' public fields, keyword-only, with their types and defaults; its docstring is
-    the operation's help and each field's."""
+    the params' public fields, keyword-only, with their types and defaults, then `value` for
+    an operation that needs one (`value_required`); its docstring is the operation's help and
+    each field's."""
     fields = describe(info.params_cls)
     operation = info.name
 
     def method(**params: Any) -> Any:
         return run(operation, **params)
 
-    method.__name__ = method.__qualname__ = method_name(operation)
-    method.__signature__ = inspect.Signature(  # type: ignore[attr-defined]
-        [
-            inspect.Parameter(
-                f.name,
-                inspect.Parameter.KEYWORD_ONLY,
-                default=inspect.Parameter.empty if f.required else f.default,
-                annotation=f.type,
-            )
-            for f in fields
-        ],
-        return_annotation=_returns(info),
-    )
+    keyword = inspect.Parameter.KEYWORD_ONLY
+    signature = [
+        inspect.Parameter(
+            f.name,
+            keyword,
+            default=inspect.Parameter.empty if f.required else f.default,
+            annotation=f.type,
+        )
+        for f in fields
+    ]
     lines = [
         f"    {f.name}: {f.help or '-'}" + ("" if f.required else f" (default: {f.default!r})")
         for f in fields
     ]
+    if info.value_required:
+        signature.append(inspect.Parameter("value", keyword, annotation=Any))
+        lines.append("    value: The data it takes (a pyarrow.Table for a write).")
+    method.__name__ = method.__qualname__ = method_name(operation)
+    writes = info.returns is Returns.VALUE and any(f.name == WRITE_TO for f in fields)
+    method.__signature__ = inspect.Signature(  # type: ignore[attr-defined]
+        signature, return_annotation=_returns(info, writes)
+    )
     head = info.help or operation
+    if writes:  # fetch_all(to=): what facade_result gives back for each
+        head += (
+            "\n\nReturns the rows (a pyarrow.Table); with `to`, the write's report (an Item) "
+            "instead, as the rows went to the table."
+        )
     method.__doc__ = head + ("\n\nParameters:\n" + "\n".join(lines) if lines else "")
     return method
 
 
-def _returns(info: OperationInfo) -> Any:
-    """What a facade method's signature says it returns."""
+def _returns(info: OperationInfo, writes: bool) -> Any:
+    """What a facade method's signature says it returns: one fetch verb that can write its
+    rows (`writes`, fetch_all's `to`) says both, as a generated method has no overloads."""
     if info.returns is Returns.CURSOR:
         return Cursor
-    if info.returns is Returns.VALUE:
-        return "pyarrow.Table"  # named, not imported: pyarrow loads with the first fetch
+    if info.returns is Returns.VALUE:  # named, not imported: pyarrow loads with the first fetch
+        return "pyarrow.Table | Item" if writes else "pyarrow.Table"
     return Item | Rows
 
 

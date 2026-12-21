@@ -9,7 +9,7 @@ from __future__ import annotations
 import dataclasses
 import sqlite3
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -50,6 +50,8 @@ from toft.testing import (
     MemorySecrets,
     add_profile,
     inline_session,
+    plan_of,
+    remove_folder_link,
     without_runtimes,
 )
 from toft.vault.configs import VaultConfig
@@ -325,6 +327,41 @@ class AskOther(Handler):
         return Outcome()
 
 
+BEFORE_USE: list[Callable[[], None]] = []
+
+
+class Scratch(Handler):
+    """Plan a write path into its own scope, then write a file through the path its answer
+    holds."""
+
+    name = "scratch.write"
+    module = "scratch"
+    safety_tier = "S1"
+    runs_in = "runtime"
+
+    @classmethod
+    def plan(cls, params, planner):
+        made = planner.path("scratch", "deep/x", write=True)
+        assert (made.scope, made.relative, made.writable) == ("scratch", "deep/x", True)
+
+    def on_handle(self, request: Request) -> Outcome:
+        for step in BEFORE_USE:  # a test's change between the plan and the job's use
+            step()
+        res = self.context.dispatch("storage.path", scope="scratch", relative="deep/x", write=True)
+        path = res.value
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "a.txt").write_text("from the runtime", encoding="utf-8")
+        return Outcome(
+            report={
+                "scope": path.scope,
+                "relative": path.relative,
+                "writable": path.writable,
+                "report_path": res.report["path"],
+                "os_path": str(path.os_path_to_read()),
+            }
+        )
+
+
 class Borrow(Handler):
     """Ask for a read its own plan never declared (its caller's plan did, as the caller)."""
 
@@ -493,6 +530,7 @@ SINK = ModuleSpec(
     + (Leak, Sneaky, Relay, Forge, Blurt, Spill, Slip),
 )
 BOSS = ModuleSpec("boss", ModuleConfig, (Lend,))
+SCRATCH = ModuleSpec("scratch", ModuleConfig, (Scratch,), owns_scope=True)
 ALL = (toft_echo.MODULE, LABDB, SINK, BOSS)
 
 
@@ -561,6 +599,18 @@ def test_inline_session_explains_a_call_as_runtimes_explain_does_without_a_runti
     assert got.report["writes"] == ["artifacts.register"] and got.report["features"] == ["echo"]
     assert main_side.ok and main_side.report["runs_in"] == "main"
     assert runs("echo.register") == []  # planned only: it never ran
+
+
+def test_plan_of_gives_the_plan_the_inline_executor_would_run():
+    with inline_session(modules=(toft_echo.MODULE,)) as s:
+        plan = plan_of(s, "echo.register", name="x")
+        nested = plan_of(s, "echo.nested", text="hi")
+        dry = plan_of(s, "echo.register", name="x", dry_run=True)
+    (write,) = plan.deferred
+    assert write.call.operation == "artifacts.register"
+    assert (write.call.params["type"], write.call.params["name"]) == ("echo", "x")
+    assert [c.operation for c in nested.children] == ["echo.say"]
+    assert dry.deferred == ()  # a dry run is granted no write
 
 
 def test_without_runtimes_leaves_room_for_a_stand_in():
@@ -657,6 +707,46 @@ def test_a_planned_read_returns_mains_stored_report_exactly(s):
     assert dict(asked.report) == dict(direct.report)
     # main recorded the question once, while planning; the answer inside is no run
     assert len(runs("storage.path")) == 2  # the planning ask, then the direct call
+
+
+def test_a_planned_path_comes_back_as_a_scoped_path_the_runtime_writes_through():
+    """A runtime's storage.path answer is a ScopedPath (as in main), the folder main's answer
+    names: the runtime reaches the granted scope through it, never by building a path."""
+    with inline_session(modules=(SCRATCH,)) as s:
+        got = s.dispatch("scratch.write").raise_for_error().report
+        assert (got["scope"], got["relative"], got["writable"]) == ("scratch", "deep/x", True)
+        assert got["os_path"] == got["report_path"]
+        made = s.dispatch("storage.path", scope="scratch").raise_for_error().report["path"]
+        written = Path(made) / "deep" / "x" / "a.txt"
+        assert written.read_text(encoding="utf-8") == "from the runtime"
+
+
+def test_a_job_s_path_is_refused_when_its_scope_folder_became_a_link_after_the_plan(
+    link, link_kind, tmp_path, monkeypatch
+):
+    """The design: a link that leads out of the scope's folder, whenever it was made, is
+    PATH_OUTSIDE_SCOPE at the use it would redirect. The job's path keeps the folder's real
+    place as storage found it while planning, so a swap made since is refused, as in main."""
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    with inline_session(modules=(SCRATCH,)) as s:
+        s.dispatch("scratch.write").raise_for_error()  # made the scope's folder
+        made = s.dispatch("storage.path", scope="scratch").raise_for_error().report["path"]
+        folder = Path(made)
+        moved = folder.with_name("scratch-moved")
+
+        def swap() -> None:
+            folder.rename(moved)
+            link(folder, outside, link_kind)
+
+        monkeypatch.setattr(sys.modules[__name__], "BEFORE_USE", [swap])
+        try:
+            res = s.dispatch("scratch.write")
+        finally:
+            remove_folder_link(folder)
+            moved.rename(folder)
+    assert res.errors[0].code == "PATH_OUTSIDE_SCOPE", res.errors
+    assert list(outside.iterdir()) == []
 
 
 def test_a_deferred_write_returns_at_once_and_main_applies_it_after_the_call(s):

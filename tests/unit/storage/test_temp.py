@@ -425,6 +425,37 @@ def test_the_first_temp_operation_takes_the_sessions_lock_until_shutdown(home):
     lock.unlink()
 
 
+def test_the_session_s_lock_makes_the_scopes_folder_so_a_scratch_leaves_nothing(home):
+    """temp/scopes/ is made with temp/sessions/, as the session takes its lock: a call's
+    temp scope made and discarded later (a dry run's) leaves the tenant's folder as it was."""
+    d = dispatcher(home)
+    d.session_call("storage.temp_hold", session=d.session_id).raise_for_error()
+    assert scopes_folder(home).is_dir() and os.listdir(scopes_folder(home)) == []
+    tenant = home / "tenants" / "acme"
+    first = make(d)  # storage's catalog is made with the first row it keeps
+    ok(by(d, "runtimes", "storage.temp_discard", scope=first["scope"]))
+    before = sorted(p.relative_to(tenant).as_posix() for p in tenant.rglob("*"))
+    made = make(d)
+    ok(by(d, "runtimes", "storage.temp_discard", scope=made["scope"]))
+    assert sorted(p.relative_to(tenant).as_posix() for p in tenant.rglob("*")) == before
+    d.close()
+
+
+def test_a_link_at_the_scopes_folder_is_left_to_the_doctor_as_the_lock_is_taken(
+    home, link, link_kind, tmp_path
+):
+    """The lock is taken all the same, and nothing is made through the link."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    scopes_folder(home).parent.mkdir(parents=True, exist_ok=True)
+    link(scopes_folder(home), outside, link_kind)
+    d = dispatcher(home)
+    held = d.session_call("storage.temp_hold", session=d.session_id)
+    assert held.ok, held.errors
+    assert os.listdir(outside) == [] and lock_of(home, d.session_id).is_file()
+    d.close()
+
+
 def test_os_safety_of_names_on_disk(d, home):
     """A temp scope is named by a lower-case id: a valid scope name, never a path."""
     report = make(d)

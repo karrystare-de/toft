@@ -7,13 +7,17 @@ built from it, each returning a value. No module writes its own cursor.
 - `<module>.fetch_one` returns the first row as a one-row table, then closes the source.
 - `<module>.fetch_many` opens a cursor and returns its first `size` rows. The cursor
   (`SourceCursor`) stays where the call runs and keeps its place between batches; main asks
-  for each next batch through `Dispatcher.next_batch`.
+  for each next batch through `Dispatcher.next_batch`. A source that runs in main (dataset's
+  lake rows, ADR 0004) opens its cursor in main when main calls it: main's Dispatcher holds
+  it (`HeldCursor`) and serves its batches from memory, with no runtime.
 - `<module>.fetch_all` returns every row up to `max_rows`. At the cap the call is PARTIAL
   with TRUNCATED, and the source is cancelled. With `to=` it writes every row to that lake
   table instead, through the `dataset.write` child its plan declares
   (`Planner.fetch_targets`, with `lake_write_params`): the rows go to it as a
-  `pyarrow.RecordBatchReader`, read as the write asks, never all held at once, with the
-  level the source reports. The call returns that write's report as `written`.
+  `pyarrow.RecordBatchReader`, read as the write asks, never all held at once, at the level
+  the plan gave it (`planned_classification`): a source whose rows turn out stricter is
+  CLASSIFICATION_NOT_PLANNED, and one with no records writes nothing (NO_RECORDS). The call
+  returns that write's report as `written`.
 
 A source that reads a file from outside toft stages it in `stage_source`, the plan's last
 step: after the source's own `plan()` and fetch_all's write, so a call they refuse copies
@@ -31,13 +35,15 @@ import functools
 import inspect
 import itertools
 import logging
+import math
+import time
 from abc import abstractmethod
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol
 
 from toft.contracts import Issue, Status
-from toft.core.classification import Classification
+from toft.core.classification import LEVELS, Classification, strictest
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
@@ -52,6 +58,28 @@ log = logging.getLogger("toft.fetch")
 
 WriteMode = Literal["append", "overwrite", "merge"]
 LAKE_WRITE = "dataset.write"  # what fetch_all(to=) plans: the dataset plugin's lake write
+# a lake table (alias.table): the dataset plugin's artifact type, the field type its name
+# completes as, and a type `@last` fills; core's, so main without the plugin knows it too
+LAKE_TABLE = "lake_table"
+WRITE_TO = "to"  # fetch_all's param naming the lake table its rows go to
+
+
+class Ask(Protocol):
+    """`planner.ask` while planning, or a job's child dispatch answered from the ticket: a
+    read's report, the same calls on both sides."""
+
+    def __call__(self, operation: str, /, **params: Any) -> Mapping[str, Any]: ...
+
+
+class Asking:
+    """An `Ask` where a handler runs: its own child dispatch, a read's report (in a job,
+    answered from the ticket, as the plan asked it)."""
+
+    def __init__(self, context: HandlerContext) -> None:
+        self._context = context
+
+    def __call__(self, operation: str, /, **params: Any) -> Mapping[str, Any]:
+        return self._context.dispatch(operation, **params).report
 
 
 class LakeTarget(Protocol):
@@ -71,16 +99,19 @@ class LakeTarget(Protocol):
     def allow_classification(self) -> Classification | None: ...
 
 
-def lake_write_params(params: LakeTarget, classification: Classification | None) -> dict[str, Any]:
-    """The params of fetch_all's `dataset.write` child, with the rows' level: what
-    `Planner.fetch_targets` plans and the job runs, the same on both sides, so the child that
-    runs is the one granted."""
+def lake_write_params(
+    params: LakeTarget, classification: Classification | None, level_from: str | None = None
+) -> dict[str, Any]:
+    """The params of fetch_all's `dataset.write` child, with the rows' level and what set it:
+    what `Planner.fetch_targets` plans and the job runs, the same on both sides, so the child
+    that runs is the one granted."""
     return {
         "table": params.to,
         "mode": params.mode,
         "keys": params.keys,
         "allow_classification": params.allow_classification,
         "classification": classification,
+        "level_from": level_from,
     }
 
 
@@ -95,6 +126,14 @@ class FetchConfig(ModuleConfig):
     fetch_size: int = field(
         default=10_000, metadata={"help": "fetch_many's rows per batch, when a call names none."}
     )
+    cursor_idle_s: float = field(
+        default=600,
+        metadata={
+            "help": "A cursor main holds (a source that runs in main) closes after this many "
+            "seconds without a request, at the session's next call. A runtime's cursor follows "
+            "the runtimes config's cursor_idle_s."
+        },
+    )
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -106,6 +145,13 @@ class FetchConfig(ModuleConfig):
                     f"{type(self).__name__}.{name} must be 1 or more",
                     f"Set `{name}` to 1 or more (default: {getattr(FetchConfig, name):_}).",
                 )
+        if not 0 < self.cursor_idle_s < math.inf:  # NaN is refused too
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_CONFIG",
+                f"{type(self).__name__}.cursor_idle_s must be a number of seconds above 0",
+                "Set `cursor_idle_s` above 0 (default: 600).",
+            )
 
 
 def _at_least_one(name: str, value: int | None) -> None:
@@ -216,16 +262,26 @@ class BatchReader:
 
 
 class SourceCursor:
-    """fetch_many's open source, kept where the call runs (a ticket's run) until it closes:
-    it hands out the next batch on each request and keeps its place. Main never holds one."""
+    """fetch_many's open source, kept where the call runs until it closes (a ticket's run, or
+    main's Dispatcher for a source that runs in main, `HeldCursor`): it hands out the next
+    batch on each request and keeps its place. `idle_s`: how long main holds it without a
+    request (its module's `cursor_idle_s`)."""
 
     def __init__(
-        self, handler: FetchHandler, reader: BatchReader, size: int, first: pa.Table
+        self,
+        handler: FetchHandler,
+        reader: BatchReader,
+        size: int,
+        first: pa.Table,
+        *,
+        idle_s: float,
     ) -> None:
         self.size = size  # rows per batch when a request names none
         self.first = first  # the batch taken when the cursor opened
         self.rows = first.num_rows  # rows handed out so far
         self.batches = int(first.num_rows > 0)  # batches handed out that held rows
+        self.module = handler.module
+        self.idle_s = idle_s
         self._handler = handler
         self._reader = reader
 
@@ -249,6 +305,13 @@ class SourceCursor:
         """No rows, with the source's columns."""
         return self._reader.schema.empty_table()
 
+    def abandon(self) -> None:
+        """Close the source on the way out (Ctrl-C or a bug): a failure to close is logged,
+        its code and type only."""
+        problem = self._reader.close()
+        if problem is not None:
+            log.warning("%s in %s: %s", problem.code, self._handler.name, problem.message)
+
     def close(self) -> Outcome:
         """Close the source; the cursor's final report, warnings, and its `rows` and
         `batches`."""
@@ -258,6 +321,120 @@ class SourceCursor:
             warnings=(*((problem,) if problem else ()), *self._handler.source_warnings()),
             metrics={"rows": self.rows, "batches": self.batches},
         )
+
+
+class HeldCursor:
+    """A cursor main holds: fetch_many of a source that runs in main, called from main
+    (dataset's lake rows, ADR 0004). Main's Dispatcher keeps it beside the cursor's run and
+    serves each step from memory, as a runtime serves its own (`TicketRun`): the batch in
+    which the source runs out closes it, as does `close()`. It is idle once no request came
+    for its module's `cursor_idle_s`; the Dispatcher then closes it at the next safe point
+    (the session's next call, or its end), as it closes a runtime's idle cursor. `opened` is
+    the opening call's outcome, whose value is the source's cursor; `shut_down` shuts down
+    the handler the cursor has to itself, once its source is closed, and says what failed."""
+
+    def __init__(
+        self, cursor_id: str, opened: Outcome, *, shut_down: Callable[[], Sequence[Issue]]
+    ) -> None:
+        assert isinstance(opened.value, SourceCursor)
+        self.cursor_id = cursor_id
+        self._opened = opened
+        self._source: SourceCursor = opened.value
+        self._shut_down = shut_down
+        self._last = time.monotonic()  # the last request, which an idle wait counts from
+        self._idled = False
+
+    def __repr__(self) -> str:
+        return f"HeldCursor({self.cursor_id}, {self._source!r})"
+
+    def opening(self) -> Outcome:
+        """The opening call's outcome, its first batch as the value: open (`cursor`), or
+        closed at once when that batch held every row."""
+        first = self._source.first
+        if self._source.done:
+            return dataclasses.replace(self.close(), value=first)
+        return dataclasses.replace(self._opened, value=first, cursor=self.cursor_id)
+
+    def step(self, size: int | None) -> Outcome:
+        """The next batch, up to `size` rows (default: the cursor's own size). The batch the
+        source runs out in closes it, as does a source that fails: FAILED with its error."""
+        self._last = time.monotonic()
+        try:
+            table = self._source.take(size)
+        except HandlerError as exc:  # the source failed: the cursor ends FAILED
+            return dataclasses.replace(
+                self.close(Issue.from_error(exc)), value=self._source.empty()
+            )
+        finally:
+            self._last = time.monotonic()  # a long batch is not idle time
+        if self._source.done:
+            return dataclasses.replace(self.close(), value=table)
+        return Outcome(value=table, cursor=self.cursor_id)
+
+    def idle_reason(self, now: float) -> Issue | None:
+        """Why the cursor is to close, once it got no request for `idle_s`: what a later
+        step on its id says. None while it is in use."""
+        idle_s = self._source.idle_s
+        if now - self._last < idle_s:
+            return None
+        self._idled = True
+        return Issue.from_error(
+            HandlerError(
+                ErrorCategory.NOT_FOUND,
+                "CURSOR_NOT_FOUND",
+                f"cursor {self.cursor_id} was closed: it got no request for {idle_s:g} s",
+                f"See what it fetched: toft runs show {self.cursor_id}. Open a new one with "
+                f"{self._source.module}.fetch_many; to keep cursors open longer, raise the "
+                f"{self._source.module} config cursor_idle_s.",
+            )
+        )
+
+    def close(self, failure: Issue | None = None) -> Outcome:
+        """Close the source: the cursor's final outcome, the opening call's with the source's
+        report, warnings and `rows` and `batches` added, FAILED with `failure` or with an
+        error the source's report raised."""
+        opened, source = self._opened, self._source
+        report, warnings = dict(opened.report), list(opened.warnings)
+        try:
+            final = source.close()
+        except HandlerError as exc:  # its report failed: the rows handed out are complete
+            failure = failure or Issue.from_error(exc)
+        else:
+            report.update(final.report)
+            warnings += final.warnings
+        finally:
+            warnings += self._shut_down()
+        if self._idled:
+            warnings.append(_idled(source))
+        return dataclasses.replace(
+            opened,
+            status=Status.FAILED if failure else opened.status,
+            report=report,
+            warnings=tuple(warnings),
+            errors=(*opened.errors, *((failure,) if failure else ())),
+            metrics={**opened.metrics, "rows": source.rows, "batches": source.batches},
+            value=None,
+            cursor=None,
+        )
+
+    def abandon(self) -> None:
+        """Close the source and shut its handler down with nothing reported: Ctrl-C or a bug
+        stopped a step, or the session ended while a close was stopped. What failed is
+        logged."""
+        try:
+            self._source.abandon()
+        finally:
+            for problem in self._shut_down():
+                log.warning("%s: %s", problem.code, problem.message)
+
+
+def _idled(source: SourceCursor) -> Issue:
+    return Issue(
+        "CURSOR_IDLE_CLOSED",
+        f"the cursor got no request for {source.idle_s:g} s, so it was closed; what it "
+        "fetched until then is complete",
+        f"To keep cursors open longer, raise the {source.module} config cursor_idle_s.",
+    )
 
 
 class FetchHandler(Handler):
@@ -294,6 +471,34 @@ class FetchHandler(Handler):
         return None
 
     @classmethod
+    def planned_classification(cls, params: Params, ask: Ask) -> Classification | None:
+        """Optional: the level `source_classification` will give, known while planning, from
+        main's answers (`ask`: `planner.ask` in the plan, the ticket's answers in the job, so
+        both agree). fetch_all(to=) plans its write at this level, and refuses rows that turn
+        out stricter (CLASSIFICATION_NOT_PLANNED). Ask only what `plan()` asks. None: the plan
+        knows none (then any level the source reports is refused for `to=`)."""
+        return None
+
+    @classmethod
+    def classification_origin(cls, params: Params, ask: Ask) -> str | None:
+        """Optional: what sets the rows' level, in a few words (`lake sales, where they are
+        read from`), asked as `planned_classification` is; a write's CLASSIFICATION_BLOCKED
+        hint starts with it."""
+        return None
+
+    def source_label(self, params: Params) -> str:
+        """What a message calls the source (`the source`; a file source names its file)."""
+        return "the source"
+
+    def no_records_fix(self, params: Params) -> str:
+        """NO_RECORDS's hint: how to fix a source that held no records, in its own terms (a
+        file source: check the file and its records option; a query: check its filter)."""
+        return (
+            "Nothing to do if the source was empty this time; otherwise check that the call "
+            "reads what you meant (its params), and run it again."
+        )
+
+    @classmethod
     def stage_source(cls, params: Params, planner: Planner) -> None:
         """Optional: copy what the source reads from outside toft into the call's temp scope
         (`planner.stage(params.outside)`). The verbs plan it last, after the source's own
@@ -318,8 +523,14 @@ class _Verb(FetchHandler):
         return []
 
     @classmethod
-    def plan(cls, params: Any, planner: Planner) -> None:
+    def validate_params(cls, params: Any) -> None:
+        """The verb's own refusals of its params, which need no answer: asked while planning
+        and again where the call runs (main runs a main source's verbs unplanned)."""
         _no_target_level(params, cls.module)
+
+    @classmethod
+    def plan(cls, params: Any, planner: Planner) -> None:
+        cls.validate_params(params)
         super().plan(params, planner)  # the source's own plan
         cls._plan_write(params, planner)
         cls.stage_source(params, planner)
@@ -346,6 +557,7 @@ class _Verb(FetchHandler):
     def _reading(self, params: Params, read: Callable[[Params, BatchReader], Outcome]) -> Outcome:
         """Open the source and `read` it. A source error fails the call with the source
         closed (`_failed`); a bug or Ctrl-C closes it on the way out (`_abort`)."""
+        self.validate_params(params)
         reader = self._open(params)
         try:
             return read(params, reader)
@@ -355,14 +567,21 @@ class _Verb(FetchHandler):
             self._abort(reader)
             raise
 
-    def _failed(self, exc: HandlerError, reader: BatchReader) -> Outcome:
-        """The source failed while it was read: close it, and keep both problems."""
+    def _failed(
+        self,
+        exc: HandlerError,
+        reader: BatchReader,
+        classification: Classification | None = None,
+    ) -> Outcome:
+        """The source failed while it was read, or its rows were refused (`classification`:
+        their level, which the failed call keeps): close it, and keep both problems."""
         problem = reader.close()
         return Outcome(
             Status.FAILED,
             dict(self.source_report()),
             warnings=(*((problem,) if problem else ()), *self.source_warnings()),
             errors=(Issue.from_error(exc),),
+            classification=classification,
         )
 
     def _abort(self, reader: BatchReader) -> None:
@@ -464,9 +683,9 @@ class FetchMany(_Verb):
         return [("size", int | None, size), _allow_classification_field()]
 
     @classmethod
-    def plan(cls, params: Any, planner: Planner) -> None:
+    def validate_params(cls, params: Any) -> None:
         _at_least_one("size", params.size)
-        super().plan(params, planner)
+        super().validate_params(params)
 
     def on_handle(self, request: Request) -> Outcome:
         size = request.params.size or self._config().fetch_size
@@ -477,7 +696,9 @@ class FetchMany(_Verb):
         reader.look_ahead()  # a cursor whose first batch holds every row is done at once
         # the cursor's run keeps the level: main reads it from the call when it closes
         level = self.source_classification(params)
-        return Outcome(value=SourceCursor(self, reader, size, first), classification=level)
+        idle_s = self._config().cursor_idle_s
+        cursor = SourceCursor(self, reader, size, first, idle_s=idle_s)
+        return Outcome(value=cursor, classification=level)
 
 
 class FetchAll(_Verb):
@@ -493,14 +714,19 @@ class FetchAll(_Verb):
         to = "Write every row to this lake table (alias.table) instead of returning them."
         return [
             ("max_rows", int | None, meta(None, cap)),
-            ("to", str | None, meta(None, to)),
+            # completes as the lake tables, @last too, once the dataset module lists them
+            (
+                WRITE_TO,
+                str | None,
+                field(default=None, metadata={"help": to, "complete": LAKE_TABLE}),
+            ),
             ("mode", WriteMode, meta("append", "How `to` is written (merge: by `keys`).")),
             ("keys", tuple[str, ...], meta((), "The key columns of a merge into `to`.")),
             _allow_classification_field(),
         ]
 
     @classmethod
-    def plan(cls, params: Any, planner: Planner) -> None:
+    def validate_params(cls, params: Any) -> None:
         _at_least_one("max_rows", params.max_rows)
         if params.to is None and (params.mode != "append" or params.keys):
             raise HandlerError(
@@ -517,11 +743,16 @@ class FetchAll(_Verb):
                 "Leave out max_rows to write every row to the lake table, or read the first "
                 f"rows with {cls.module}.fetch_many.",
             )
-        super().plan(params, planner)
+        super().validate_params(params)
 
     @classmethod
     def _plan_write(cls, params: Any, planner: Planner) -> None:
-        planner.fetch_targets(params)
+        """`to=`'s write, at the level the source will give and with what sets it."""
+        if params.to is None:
+            return
+        planned = cls.planned_classification(params, planner.ask)
+        origin = cls.classification_origin(params, planner.ask)
+        planner.fetch_targets(params, classification=planned, level_from=origin)
 
     def on_handle(self, request: Request) -> Outcome:
         if request.params.to is not None:
@@ -533,19 +764,31 @@ class FetchAll(_Verb):
         """Every row to the lake table `to`, through the `dataset.write` child the plan
         declared, with the same params (`lake_write_params`), so it is the one granted. The
         rows go as a `pyarrow.RecordBatchReader`: the first batch is read now, for the schema
-        and the level the source reports, the rest as the write reads them. A source that
-        fails on the way fails the call with its own error, not the write's."""
+        and the level the source reports, the rest as the write reads them. A level stricter
+        than the planned one is CLASSIFICATION_NOT_PLANNED, and a first batch with no
+        columns writes nothing (NO_RECORDS), both before the write is dispatched. A source
+        that fails on the way fails the call with its own error, not the write's. The
+        write's warnings (TIMESTAMP_TRUNCATED) are the call's."""
         import pyarrow as pa
 
+        ask = Asking(self.context)
+        planned = self.planned_classification(params, ask)
+        origin = self.classification_origin(params, ask)
         batches = reader.batches()
         first = next(batches, None)
         level = self.source_classification(params)
+        if level is not None and (planned is None or LEVELS.index(level) > LEVELS.index(planned)):
+            # the call keeps the source's level: what it read is that level, written or not
+            return self._failed(_not_planned(level, planned, self.name), reader, level)
+        if not reader.schema.names:  # no table can take rows with no columns
+            return self._no_records(params, reader, planned)
         sent = _Sent()
         rows = pa.RecordBatchReader.from_batches(
             reader.schema, sent.counted(itertools.chain(() if first is None else (first,), batches))
         )
+        write = lake_write_params(params, planned, origin)
         try:
-            done = self.context.dispatch(LAKE_WRITE, rows, **lake_write_params(params, level))
+            done = self.context.dispatch(LAKE_WRITE, rows, **write)
         except HandlerError:
             if sent.failed is not None:
                 raise sent.failed from None
@@ -553,8 +796,34 @@ class FetchAll(_Verb):
         problem = reader.close()
         return Outcome(
             report={**self.source_report(), "written": dict(done.report)},
-            warnings=(*((problem,) if problem else ()), *self.source_warnings()),
-            metrics={"rows": sent.rows},
+            # the write's own (a cut timestamp, a contract's) are the call's too
+            warnings=(*((problem,) if problem else ()), *self.source_warnings(), *done.warnings),
+            metrics={**done.metrics, "rows": sent.rows},  # the write's, its batches too
+            classification=strictest(planned, level) if planned or level else None,
+        )
+
+    def _no_records(
+        self, params: Any, reader: BatchReader, level: Classification | None
+    ) -> Outcome:
+        """NO_RECORDS: the source's first batch has no columns, so nothing is written and the
+        table stays as it was. `written` has a write's keys: no version was made."""
+        problem = reader.close()
+        said = f"{self.source_label(params)} holds no records: nothing was written to {params.to}"
+        if params.mode == "overwrite":  # true whether the table exists or not
+            said += "; an overwrite with no records leaves any earlier rows in place"
+        empty = Issue("NO_RECORDS", said, self.no_records_fix(params))
+        written = {
+            "table": params.to,
+            "version": None,
+            "rows": 0,
+            "mode": params.mode,
+            "created": False,
+            "dry_run": False,
+        }
+        return Outcome(
+            report={**self.source_report(), "written": written},
+            warnings=(empty, *((problem,) if problem else ()), *self.source_warnings()),
+            metrics={"rows": 0},
             classification=level,
         )
 
@@ -572,6 +841,22 @@ class FetchAll(_Verb):
             "table with to=<alias.table>, or pass a larger max_rows.",
         )
         return self._outcome(params, table, [truncated, *warnings], Status.PARTIAL)
+
+
+def _not_planned(
+    level: Classification, planned: Classification | None, operation: str
+) -> HandlerError:
+    """CLASSIFICATION_NOT_PLANNED: the source's rows are stricter than the level the plan
+    gave the write (or the plan gave none), so the write is never dispatched."""
+    saw = f"planned {planned}" if planned is not None else "planned no level"
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "CLASSIFICATION_NOT_PLANNED",
+        f"the rows of {operation} are {level}, and its write was {saw}: nothing was written",
+        "The source's level changed after the call was planned (its scope or lake was marked "
+        "meanwhile): run the call again. If it repeats, report it to the plugin's author: its "
+        "planned_classification must give the level its rows have.",
+    )
 
 
 def _verb_params() -> list[str]:

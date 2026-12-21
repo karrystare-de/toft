@@ -35,23 +35,10 @@ from toft.dispatch.channel import write_frame
 from toft.dispatch.jobs import GRANTS_VERSION
 from toft.notebook import machine
 from toft.sessions.catalog import JobRecord, JobStatus
+from toft.testing import folder_link
 
 # Windows has junctions as well as symlinks; a planted link of either kind must be caught.
 LINK_KINDS = ("symlink", "junction") if sys.platform == "win32" else ("symlink",)
-
-
-def _link(path: Path, target: Path, kind: str = "symlink") -> None:
-    if kind == "symlink":
-        try:
-            path.symlink_to(target, target_is_directory=True)
-            return
-        except OSError:
-            if sys.platform != "win32":
-                raise
-            # Windows without the right to make symlinks still makes junctions
-    import _winapi
-
-    _winapi.CreateJunction(str(target), str(path))
 
 
 @pytest.fixture
@@ -59,7 +46,7 @@ def link() -> Callable[..., None]:
     """`link(path, target, kind="symlink")`: a link at `path` to the folder `target`. `kind`
     is `symlink` or, on Windows, `junction` (also what a symlink falls back to on Windows
     without the right to make one)."""
-    return _link
+    return folder_link
 
 
 @pytest.fixture(params=LINK_KINDS)

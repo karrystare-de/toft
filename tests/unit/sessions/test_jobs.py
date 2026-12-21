@@ -5,6 +5,7 @@ never collected. Driven through a Dispatcher, as those modules drive them: by ch
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -16,7 +17,7 @@ import pytest
 from toft.contracts import ExecutionResult, Status
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
-from toft.core.processes import ProcessIdentity
+from toft.core.processes import ProcessIdentity, start_or_empty
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
 from toft.sessions import MODULE
@@ -125,6 +126,21 @@ def test_a_step_refuses_any_other_caller_before_it_reads_anything(create, operat
     assert not (home / "tenants" / "acme" / "catalogs" / "sessions.sqlite").exists()
     res = d.dispatch(operation, **PARAMS[operation])
     assert [e.code for e in res.errors] == ["CHILD_ONLY"]  # never a direct call either
+
+
+def test_the_held_jobs_read_is_the_sessions_own_never_a_modules(create, tmp_path, gone):
+    """`current()`'s read: SESSION_ONLY for a module, and the session gets only the jobs it
+    holds whose worker is not gone."""
+    home = create("acme")
+    d = dispatcher(home)
+    refused = step(d, "intruder", "sessions.held_jobs")
+    assert refused["errors"] == ["SESSION_ONLY"] and "toft sessions list" in refused["hints"][0]
+    assert d.session_call("sessions.held_jobs").report == {"jobs": []}  # no catalog yet
+    me, this = d.session_id, ProcessIdentity(os.getpid(), start_or_empty(os.getpid()))
+    running = recorded(home, job_record(temp=tmp_path, worker=this, session=me))
+    recorded(home, job_record(temp=tmp_path, worker=gone, session=me))  # its worker is gone
+    recorded(home, job_record(temp=tmp_path, worker=this, session="another session"))
+    assert d.session_call("sessions.held_jobs").report == {"jobs": [running.run_id]}
 
 
 def test_the_refusal_names_commands_that_help_and_the_caller_is_served(create):

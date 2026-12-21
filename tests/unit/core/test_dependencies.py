@@ -41,6 +41,9 @@ def broken_rules(pyproject: dict, locked: Mapping[str, str]) -> list[str]:
     ]
     build = [Requirement(r) for r in pyproject.get("build-system", {}).get("requires", [])]
     locked = {canonicalize_name(name): version for name, version in locked.items()}
+    sources = pyproject.get("tool", {}).get("uv", {}).get("sources", {})
+    # a workspace plugin comes from beside main: a lower bound, no cap (plugins/README.md)
+    workspace = {canonicalize_name(n) for n, s in sources.items() if s.get("workspace")}
 
     problems = []
     named = {canonicalize_name(req.name): req for req in base}
@@ -61,6 +64,11 @@ def broken_rules(pyproject: dict, locked: Mapping[str, str]) -> list[str]:
         caps = [Version(spec.version) for spec in req.specifier if spec.operator == "<"]
         if not any(spec.operator == ">=" for spec in req.specifier):
             problems.append(f"{name}: add a lower bound")
+        elif name in workspace:
+            if caps:
+                problems.append(
+                    f"{name}: drop its cap; a workspace plugin takes a lower bound only"
+                )
         elif name in NO_CAP:
             continue
         elif not caps:
@@ -102,9 +110,78 @@ def test_tzdata_is_windows_only_and_needs_no_cap():
     ]
 
 
+def test_a_workspace_plugin_takes_a_lower_bound_only():
+    """A first-party plugin main installs comes from the workspace beside it
+    (`[tool.uv.sources]`), so it takes a lower bound and no cap, as a plugin takes toft."""
+    pyproject = {
+        "project": {
+            "dependencies": ["pyarrow>=17,<27", "tzdata>=2024.1; sys_platform == 'win32'"],
+            "optional-dependencies": {"main": ["toft-dataset>=0.1", "toft-files"]},
+        },
+        "tool": {"uv": {"sources": {"toft-dataset": {"workspace": True}}}},
+    }
+    locked = {"pyarrow": "26.0.1", "toft-dataset": "0.1.0", "toft-files": "0.1.0"}
+
+    # toft-files is no workspace source here: the rule for any dependency
+    assert broken_rules(pyproject, locked) == ["toft-files: add a lower bound"]
+    pyproject["project"]["optional-dependencies"]["main"] = ["toft-dataset>=0.1,<0.2"]
+    assert broken_rules(pyproject, locked) == [
+        "toft-dataset: drop its cap; a workspace plugin takes a lower bound only"
+    ]
+
+
 def test_mains_dependencies_follow_the_rules():
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
     locked = {p["name"]: p["version"] for p in lock["package"] if "version" in p}
 
     assert broken_rules(pyproject, locked) == []
+
+
+def differing_bounds(main: dict, plugins: Mapping[str, dict]) -> list[str]:
+    """Each package a plugin's extra bounds unlike main does (its base or an extra): one
+    bound for each, so main and the runtimes that install the plugin's feature agree."""
+    project = main["project"]
+    mains = [*project.get("dependencies", [])]
+    mains += [r for rs in project.get("optional-dependencies", {}).values() for r in rs]
+    bound = {canonicalize_name(Requirement(r).name): Requirement(r).specifier for r in mains}
+    problems = []
+    for plugin, pyproject in sorted(plugins.items()):
+        extras = pyproject["project"].get("optional-dependencies", {})
+        for extra, reqs in extras.items():
+            for req in map(Requirement, reqs):
+                name = canonicalize_name(req.name)
+                if name in bound and req.specifier != bound[name]:
+                    problems.append(
+                        f"{name}: {plugin}'s {extra} extra says {req.specifier}, main says "
+                        f"{bound[name]}; give both one bound"
+                    )
+    return problems
+
+
+def test_differing_bounds_names_each_package_bounded_twice():
+    main = {
+        "project": {
+            "dependencies": ["pyarrow>=17,<27"],
+            "optional-dependencies": {"main": ["deltalake>=1.7,<2"]},
+        }
+    }
+    plugin = {"project": {"optional-dependencies": {"run": ["pyarrow>=18,<27", "duckdb>=2,<3"]}}}
+    assert differing_bounds(main, {"dataset": plugin}) == [
+        "pyarrow: dataset's run extra says <27,>=18, main says <27,>=17; give both one bound"
+    ]
+
+
+def test_main_and_its_first_party_plugins_bound_each_package_alike():
+    def read(path: Path) -> dict:
+        return tomllib.loads(path.read_text(encoding="utf-8"))
+
+    main = read(ROOT / "pyproject.toml")
+    sources = main["tool"]["uv"]["sources"]
+    plugins = {
+        folder.name: read(folder / "pyproject.toml")
+        for folder in sorted((ROOT / "plugins").iterdir())
+        if f"toft-{folder.name}" in sources
+    }
+    assert "dataset" in plugins  # deltalake and pyarrow: main's and the dataset feature's
+    assert differing_bounds(main, plugins) == []

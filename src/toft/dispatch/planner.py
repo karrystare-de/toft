@@ -47,12 +47,12 @@ from enum import StrEnum
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
-from toft.contracts import Answer, Call, DeferredGrant, Ticket
+from toft.contracts import Answer, AnsweredPath, Call, DeferredGrant, Ticket
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.params import Params, parse
-from toft.core.scoped_paths import OutsidePath, scope_path
+from toft.core.scoped_paths import OutsidePath, ScopedPath, scope_path
 from toft.core.tenant import tenant_required
 from toft.dispatch import files
 from toft.dispatch.connectors import platform_owners
@@ -86,6 +86,22 @@ def call_of(caller: str, operation: str, params: Params) -> Call:
     JSON values. Planning and the runtime's grants both build calls with this, so they match
     whether a param was given or left to its default."""
     return Call(caller, operation, fields_to_json(params, f"the params of {operation}"))
+
+
+def _answered(value: Any) -> AnsweredPath | None:
+    """A read's value as an answer carries it: a `ScopedPath` as the data a runtime makes the
+    same path from (where storage placed its scope, and the folder's real path then)."""
+    if not isinstance(value, ScopedPath):
+        return None
+    placed = value.placed()
+    return AnsweredPath(
+        scope=value.scope,
+        folder=placed.folder,
+        root=placed.root,
+        relative=value.relative,
+        writable=value.writable,
+        read_only=value.read_only,
+    )
 
 
 def ticket_params(params: Params, caller: str | None) -> dict[str, Any]:
@@ -382,6 +398,14 @@ class Planner:
         secret with `profile`."""
         return self._ask(operation, params)[0]
 
+    def path(self, scope: str, relative: str = "", *, write: bool = False) -> ScopedPath:
+        """`ask storage.path(scope, relative, write)`, returning the `ScopedPath` storage gave,
+        for a plan that must look inside a scope now (dataset: whether a table's Delta log is
+        there). The job gets the same path when it asks the same. `write=True` is refused in a
+        dry run, as `ask` refuses it."""
+        params = {"scope": scope, "relative": relative, "write": write}
+        return self._ask("storage.path", params)[1]
+
     def _ask(self, operation: str, params: dict[str, Any]) -> tuple[Mapping[str, Any], Any]:
         """`ask`, returning the call's value too (storage.path's `ScopedPath`), which stays in
         main."""
@@ -419,18 +443,26 @@ class Planner:
         self, operation: str, params: dict[str, Any], parsed: Params
     ) -> tuple[Mapping[str, Any], Any]:
         """Run `operation` now, as this module, and keep its report as an answer. Returns the
-        report and the call's value (storage.path's `ScopedPath`), which stays in main."""
+        report and the call's value (storage.path's `ScopedPath`), which stays in main: the
+        answer carries a `ScopedPath` as data, so the job's same read gets the same path."""
         done = self._context.dispatch(operation, **params)
         report = to_json(done.report, f"the report of {operation}")
-        self._keep(operation, parsed, report)
+        self._keep(operation, parsed, report, _answered(done.value))
         return report, done.value
 
-    def _keep(self, operation: str, parsed: Params, report: Mapping[str, Any]) -> None:
-        """Keep `report` as this module's answer to `operation` with `parsed` params."""
+    def _keep(
+        self,
+        operation: str,
+        parsed: Params,
+        report: Mapping[str, Any],
+        path: AnsweredPath | None = None,
+    ) -> None:
+        """Keep `report` (and `path`, the read's ScopedPath as data) as this module's answer to
+        `operation` with `parsed` params."""
         call = call_of(self._context.module, operation, parsed)
         # a profile's secret: the runtime marks it, so no result it sends back holds it
         secret = operation == SECRET_OPERATION
-        self._state.answers[call.key()] = Answer(call, report, secret=secret)
+        self._state.answers[call.key()] = Answer(call, report, secret=secret, path=path)
 
     def child(self, operation: str, /, **params: Any) -> None:
         """The job may run the runtime operation `operation` itself, in the same runtime (or a
@@ -600,13 +632,17 @@ class Planner:
         return to_dir
 
     def fetch_targets(
-        self, params: LakeTarget, *, classification: Classification | None = None
+        self,
+        params: LakeTarget,
+        *,
+        classification: Classification | None = None,
+        level_from: str | None = None,
     ) -> None:
         """Plan `fetch_all(to=...)`'s write: a `dataset.write` child the job runs (a main
         operation a runtime runs as a planned child, ADR 0004), carrying `to`, `mode`, `keys`,
-        `allow_classification` and the rows' level (`classification`, None when the plan
-        knows none), whose own plan checks the table. Nothing without `to`; NEEDS_DATASET
-        when no installed plugin provides `dataset.write`."""
+        `allow_classification`, the rows' level (`classification`, None when the plan knows
+        none) and what set it (`level_from`), whose own plan checks the table. Nothing
+        without `to`; NEEDS_DATASET when no installed plugin provides `dataset.write`."""
         if params.to is None:
             return
         if not any(o.name == LAKE_WRITE for o in self._context.dispatcher.operations()):
@@ -618,7 +654,7 @@ class Planner:
                 f"here. Call {self.module}.fetch_all without `to` (and `mode`, `keys`) to get "
                 "the rows back as a table.",
             )
-        self.child(LAKE_WRITE, **lake_write_params(params, classification))
+        self.child(LAKE_WRITE, **lake_write_params(params, classification, level_from))
 
     # -- checks -------------------------------------------------------------------------
 

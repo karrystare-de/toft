@@ -119,6 +119,12 @@ def read_plugin(folder: Path) -> PluginInfo:
     )
 
 
+def feature(plugin: str, extra: str) -> str:
+    """The feature an extra installs, as a runtime names it: the base feature `<plugin>` is
+    its `run` extra, and every other is `<plugin>[<extra>]` (plugins/README.md, "Features")."""
+    return plugin if extra == "run" else f"{plugin}[{extra}]"
+
+
 def render(folder: Path, notes: str) -> str:
     name = folder.name
     info = read_plugin(folder)
@@ -137,7 +143,7 @@ def render(folder: Path, notes: str) -> str:
     out += ["| Operation | Runs in | Tier | Help |", "|---|---|---|---|", *operation_rows(name), ""]
     if info.features:
         out += ["## Features", "", "| Feature | What it adds |", "|---|---|"]
-        out += [f"| `{k}` | {_cell(v)} |" for k, v in info.features.items()]
+        out += [f"| `{feature(name, k)}` | {_cell(v)} |" for k, v in info.features.items()]
         out += [""]
     out += [
         "## Tests",

@@ -1,20 +1,27 @@
 """What the Dispatcher's tests share: a tenant, a run store that keeps what it is told, a
-secret that must appear in no result, message or stored run, and tickets made by hand.
+secret that must appear in no result, message or stored run, tickets made by hand, and a
+stand-in for the dataset plugin's lake write (`lake_write`), which main's light job lacks.
 
 The echo plugin's tests keep their own tenant: a plugin's tests stand alone."""
 
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Any, ClassVar
 
 import pytest
 
-from toft.contracts import ExecutionResult, Ticket
+from toft.contracts import ExecutionResult, Issue, Ticket
+from toft.core.classification import Classification
+from toft.core.config import ModuleConfig
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
-from toft.dispatch import RunLog, RunStart
+from toft.core.params import Params
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request, RunLog, RunStart
 
 
 @dataclass(frozen=True)
@@ -103,3 +110,69 @@ def make_ticket(tmp_path):
         )
 
     return make
+
+
+# -- a stand-in for dataset.write ---------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class LakeWriteParams(Params):
+    """The dataset plugin's lake write, as fetch_all(to=) plans it."""
+
+    table: str
+    mode: str = "append"
+    keys: tuple[str, ...] = ()
+    allow_classification: Classification | None = None
+    classification: Classification | None = dataclasses.field(
+        default=None, metadata={"internal": True}
+    )
+    level_from: str | None = dataclasses.field(default=None, metadata={"internal": True})
+
+
+class LakeWrite(Handler):
+    """A stand-in for dataset.write, which runs in main and, in a runtime, as a job's planned
+    child (ADR 0004). It keeps what it was given in `writes`, with `progress()` as it read
+    each batch (a test points it at its source's count). A table in lake `nowhere` has no
+    lake while planning; `sales.warned` warns as a write that cut a value does."""
+
+    name = "dataset.write"
+    module = "dataset"
+    params_cls = LakeWriteParams
+    safety_tier = "S1"
+    child_in_runtime = True
+    writes: ClassVar[list[dict[str, Any]]] = []
+    progress: ClassVar[Callable[[], int]] = staticmethod(lambda: 0)
+
+    @classmethod
+    def plan(cls, params: LakeWriteParams, planner) -> None:
+        if params.table == "nowhere.orders":
+            raise HandlerError(
+                ErrorCategory.NOT_FOUND, "LAKE_NOT_FOUND", "no lake `nowhere`", "Make it first."
+            )
+
+    def on_handle(self, request: Request) -> Outcome:
+        made, rows = [], 0
+        for batch in request.value:  # as dataset.write reads it: one batch at a time
+            made.append(type(self).progress())
+            rows += batch.num_rows
+        given = dataclasses.asdict(request.params)
+        self.writes.append({**given, "rows": rows, "value": type(request.value), "made": made})
+        warned = request.params.table == "sales.warned"
+        warnings = (Issue("TIMESTAMP_TRUNCATED", "cut to microseconds", "Round first."),)
+        return Outcome(
+            report={"table": request.params.table, "rows": rows},
+            warnings=warnings if warned else (),
+        )
+
+
+@pytest.fixture
+def lake_write(monkeypatch) -> Iterator[type[LakeWrite]]:
+    """The stand-in lake write, keeping this test's writes only."""
+    monkeypatch.setattr(LakeWrite, "writes", [])
+    yield LakeWrite
+
+
+@pytest.fixture
+def lake_module(lake_write) -> ModuleSpec:
+    """A `dataset` module of the stand-in alone."""
+    return ModuleSpec("dataset", ModuleConfig, (lake_write,))

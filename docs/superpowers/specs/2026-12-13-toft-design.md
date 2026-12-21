@@ -620,6 +620,15 @@ toft code a module or plugin may import.
     It serves `values.ticket_temp` and, read-only, `files.staged_file(request, outside)`, the
     copy `planner.stage` made of an outside file, found from the call's own params (its
     folder comes in `Request.planned.temp`) *(ticket 21's review)*.
+  - **A job's `storage.path` answer carries its path as data** *(ticket 31's review)*: an
+    `Answer` whose read gave a `ScopedPath` (`planner.path`, `planner.ask` of `storage.path`)
+    carries it as an `AnsweredPath` (scope, folder, the folder's real path when storage placed
+    it, relative, access), a field readers that do not know it ignore. The job's same
+    `storage.path` call gets, as its value, the path `values.answered_path` makes from it
+    through `values.temp_scope`, still the one maker; the runtime machinery never builds it
+    from the report, whose `path` is for people. Every use compares the folder's real path to
+    the one storage found while planning, so a link that replaced the folder since the plan is
+    `PATH_OUTSIDE_SCOPE` at the use it would redirect, in a runtime as in main.
 
 ### `toft.contracts`
 
@@ -646,6 +655,10 @@ toft code a module or plugin may import.
   `safety_tier`, `module`, and `runs_in: Literal["main", "runtime"]`, default `"main"`
   *(call)*. `Dispatcher.register` refuses any other `runs_in` with `INVALID_RUNS_IN`.
 - **A runtime handler may implement `plan(params, planner)`** (see "Planning a call").
+- **An operation that needs its value** (dataset.write's rows) sets `value_required` to a
+  hint that says how to give one: main refuses a top-level call with none, `VALUE_REQUIRED`,
+  before any planning and with no run, and the CLI, which never has a value, refuses it
+  before it prompts *(ticket 31, call; see the dataset section)*.
 - **Expected failures** raise `HandlerError(category, CODE, message)` with a stable upper-case
   code and a `hint` that says how to fix it. It lives in `toft.core.errors` (core raises it
   too) and is re-exported from `toft.dispatch`.
@@ -664,7 +677,10 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`, with:
   contains a platform owns that platform's feature;
 - `run_store`: set by the module that keeps run history (`runs`); the session injects it;
 - `executor`: set by the one module that runs runtime operations (`runtimes`). A second module
-  that sets it is refused with `EXECUTOR_EXISTS`.
+  that sets it is refused with `EXECUTOR_EXISTS`;
+- `facade`: optional, a class the session wraps the module's generic group facade in, once
+  (`s.<group>` and `toft.<group>` are then that wrapper). dataset's `DatasetFacade` keeps
+  every operation and adds `s.dataset["alias.table"]` *(ticket 31, call)*.
 
 A module's doctor is its operation named `<module>.doctor`; no field names it (see
 "Doctor"). No module may be named `session`, nor like a command of toft's own beside the
@@ -1087,6 +1103,9 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   - **Removing a table:** `dataset.drop` child-dispatches `storage.trash(lake_table=True)`,
     which storage allows for the lake's owner; `dataset.restore` child-dispatches
     `storage.restore`, which refuses anyone else's restore of a lake table.
+    `storage.trash_list` (S0) lists every trash item, oldest first, as `gc` lists one, with
+    `lake_table` true for a table trashed from a lake, which only dataset restores
+    *(ticket 31, call)*.
 - **Classification is enforced, not just stored.**
   - **Carrying it:** `Outcome.classification` carries the strictest level of the data a call
     returns: the profile's level for a fetch from a source (part of the `vault.resolve`
@@ -1198,12 +1217,18 @@ after it.
 - **Where.** `tenants/<t>/temp/scopes/<id>/` (0700), on the same disk as `files/` (the trash
   already needs that), so storage moves a staged file into a user scope with `os.replace`. It
   is a row in `scopes` with kind `temp`, the module it was made for, and the session that made
-  it *(call)*.
+  it *(call)*. `temp/scopes/` itself is made as a session takes its lock, with
+  `temp/sessions/` (never through a link), so a call's scratch made and discarded later
+  leaves the tenant's folder as it was *(ticket 31's review: removing it with the last scope
+  out raced another session's create)*.
 - **Who.** Only storage creates or deletes one, through hidden, child-only operations (a
   top-level call gets `CHILD_ONLY`). They are S0 (a fetch still runs on an archived tenant) and
   not recorded in run history (they are part of the call that needs them):
   - `storage.temp_create(purpose, session)`: dispatched by the executor (as `runtimes`) for
-    each ticket, with its Dispatcher's `session_id`. The scope is named by its id;
+    each ticket, with its Dispatcher's `session_id`. The scope is named by its id. A module
+    that needs scratch space in main, with no executor in the call, dispatches it as itself:
+    files' download, and `dataset.write`'s dry run, which tries an append's columns on an
+    empty copy of the table there *(ticket 31, call)*;
   - `storage.temp_discard(scope)`: only by the module it was made for (`SCOPE_OWNED`
     otherwise), in the session that made it; a scope that is gone already is no error;
   - `storage.temp_sweep(session, closing=False)`: dispatched by the session for itself
@@ -1455,6 +1480,10 @@ plugin's light part, and goes through the normal gates.
     planning, in a dry run and explain too, so it takes read-only (S0) operations only; a
     write is planned with `defer`. The answer is a JSON value: it crosses to the runtime as
     JSON;
+  - `planner.path(scope, relative="", write=False)`: `planner.ask` of `storage.path`, which
+    returns the `ScopedPath` storage gave, for a plan that must look inside a scope now
+    (dataset: whether a table's Delta log is there). The job gets the same path, carried as
+    data in its answer (`Answer.path`) *(ticket 31, call)*;
   - `planner.child(operation, **params)`: the call may run this runtime operation inside the
     runtime. It plans that operation too, recursively. Example: `db.fetch_all(to=...)` plans
     `dataset.write`;
@@ -1929,7 +1958,8 @@ Run history keeps `runtime` and `ticket_id` (in `history_keys`), never the ticke
 ### Cursors (`fetch_many`)
 
 `fetch_many` works like a DB-API cursor *(owner)*: each call returns the next batch. So a
-cursor must keep its place between calls, and it does so in the worker *(call)*:
+cursor must keep its place between calls, and it does so in the worker *(call)*, or in main
+for a source that runs in main (see "A cursor main holds" below):
 - **Opening.** `fetch_many` is planned and ticketed like any call. The worker runs it up to
   the first batch, sends that batch, and waits. It keeps the connection and the source's
   position. Each batch frame names an Arrow file in the call's temp folder that holds its
@@ -1956,7 +1986,8 @@ cursor must keep its place between calls, and it does so in the worker *(call)*:
   - the source runs out;
   - `close()` is called, or the cursor object is garbage-collected (closed at the
     session's next call, or when it ends);
-  - no request comes for `RuntimesConfig.cursor_idle_s` (600 seconds);
+  - no request comes for `RuntimesConfig.cursor_idle_s` (600 seconds; for a cursor main
+    holds, its module's `FetchConfig.cursor_idle_s`, closed at the session's next call);
   - the session ends, or its environment changes (`toft.use(environment=...)` closes the
     cursors its old handlers held);
   - Ctrl-C answers the CLI's `more?` prompt: the command's session ends, as when the answer
@@ -1969,6 +2000,23 @@ cursor must keep its place between calls, and it does so in the worker *(call)*:
   batch that asks for a call the ticket did not grant fails the same way, with
   `NOT_GRANTED`. A source whose own cleanup fails is a `SOURCE_NOT_CLOSED` warning (its type
   only): the rows already read are complete. An open cursor object keeps its session alive.
+- **A cursor main holds** *(ticket 31's review, call)*. A source that runs in main
+  (`runs_in = "main"`: dataset's lake rows, ADR 0004) opens its cursor in main when main calls
+  `fetch_many`, with no runtime, no plan and no ticket. Main's Dispatcher holds it beside the
+  cursor's run (`toft.dispatch.fetch.HeldCursor`, over the same `SourceCursor` a runtime
+  keeps) and serves each step from memory: for dataset, the Delta scanner's batches. It
+  closes as a runtime's cursor closes: when its rows run out, on `close()` or a dropped
+  `Cursor`, when its source fails (FAILED with the source's error), and when the session ends
+  (`Dispatcher.close` closes it before the handlers stop). Its idle time is its module's
+  `FetchConfig.cursor_idle_s` (600 seconds): it holds no process, so no watch thread closes it
+  early; the next safe point (the session's next call, or a step on any cursor) closes a
+  cursor idle that long, with the `CURSOR_IDLE_CLOSED` warning on its run, and a later step on
+  its id says why (`CURSOR_NOT_FOUND`, naming the module's `cursor_idle_s`). Each cursor main
+  holds gets a handler of its own, started for it and shut down when it closes, as a ticket
+  gets a runtime of its own: cursors open at once each keep their source's state (what its
+  `source_report` says). Rejected: the module's shared handler, whose state a second cursor
+  would overwrite; and `RuntimesConfig.cursor_idle_s` for both, which would tie the
+  Dispatcher, a core package, to the runtimes module's config.
 - **Only a top-level call opens one.** A child `fetch_many` is refused with
   `CURSOR_IN_CHILD` (PERMISSION): nothing lets a handler step a cursor (`next_batch` and
   `close_cursor` are the session's, through the Dispatcher), so one a handler opened would
@@ -2815,8 +2863,8 @@ cur.close()
 - **One implementation per module *(call)*.** A module writes one method, `batches(params,
   context)`, that yields `pyarrow.RecordBatch`es. A shared base in `toft.dispatch`
   (`FetchHandler`) builds the three operations from it. No module writes its own cursor.
-- **The cursor lives in the runtime's worker,** which stays open while the cursor does (see
-  "Cursors (`fetch_many`)").
+- **The cursor lives in the runtime's worker,** which stays open while the cursor does, or
+  in main for a source that runs in main (see "Cursors (`fetch_many`)").
 - **In the CLI *(call)*,** a cursor can't outlive the command. In a terminal,
   `toft db fetch-many --size 1000 ...` shows 1,000 rows and asks whether to show more. With
   `--json`, or outside a terminal, it returns the first batch only.
@@ -3409,11 +3457,13 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
 
 ### Config, catalog and lakes
 
-- **Config.** `DatasetConfig(FetchConfig)`: `write_batch_rows=100_000`, `sample_rows=20`.
+- **Config.** `DatasetConfig(FetchConfig)`: `write_batch_rows=100_000`. A check's
+  `sample_rows=20` comes with the check (ticket 33), not before.
 - **Catalog.** `DatasetCatalog` (`entries`: a table's note and contract, by the lake's scope
   id and the table's folder), written only in main (see "Contracts").
 - **Lakes** are storage scopes of kind `lake`, owned by `dataset` (see "Lakes").
-- **Facade:** `toft.Datasets`.
+- **Facade:** `s.dataset` and `toft.dataset` (the current session's), wrapped by
+  `DatasetFacade`: every operation, and `s.dataset["alias.table"]` for a table's rows.
 - **CLI.** `toft dataset stats|check|reconcile|annotate|contract ...`. Rules come inline as
   JSON (`--rules`), or from a TOML file with the `[[rules]]` format (`--rules-scope` and
   `--rules-file`). A failed check exits 1 and prints its verdicts.
@@ -3425,6 +3475,8 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
   worker start. deltalake is installed in main for this, and only dataset imports it. In a
   runtime they are a job's step (see "In a runtime"). This changes what was built. `show`
   and `history` run in main the same way, so the Lakes screen starts no job *(owner)*.
+  `fetch_many` from main keeps its cursor in main's memory (see "A cursor main holds" under
+  "Cursors (`fetch_many`)") *(ticket 31's review)*.
 - `tables(lake=None)`: the lakes' folders that hold a Delta log (`storage.list(kind=lake)`,
   `storage.path`), joined with their `lake_table` artifacts.
 - `annotate(table, note)`: a note kept with the table, shown by `dataset.show`.
@@ -3596,9 +3648,9 @@ docs.
   artifact_types=("lake_table",))`: storage gives lakes to `dataset` (`LAKE_OWNER`), and the
   module has no scope of its own. `DatasetConfig.write_batch_rows` is the most rows
   `dataset.write` passes to deltalake per batch; a bigger batch, or a reader's, is cut.
-  `sample_rows` (the violating rows a check keeps per rule, 0 to 1000) came with Task 20b,
-  `DatasetCatalog` comes with Task 21. Every operation runs in a
-  runtime; deltalake is imported only in `types/delta/`.
+  `sample_rows` (the violating rows a check keeps per rule, 0 to 1000) comes with the check
+  (ticket 33). The operations ticket 31 builds run in main (ADR 0004); deltalake is imported
+  only in `types/delta/`.
 - **Table names.** `table="alias.table"`, split on the first dot (aliases have no dots).
   `alias.table@N` names version N, for every read and `show`: `version` is a reserved global
   flag, so no operation has a `version` param. One parser, in the plugin's light part, refuses
@@ -3730,7 +3782,8 @@ explain in `inline_session`.
   (`toft dataset restore <trash_id>`). `dry_run=True` reports what would go and changes
   nothing. The archived artifact is the run's artifact.
 - **`dataset.restore(trash_id, allow_classification=None)`** (main, S1): the trash item must be
-  a dropped table (kind `table`, or a stranded item from a lake): `TRASH_NOT_FOUND` with the
+  a dropped table (an item `storage.trash_list` marks `lake_table`: a folder trashed from a
+  lake): `TRASH_NOT_FOUND` with the
   closest dropped table's id, or `NOT_A_LAKE_TABLE` with the `storage restore` hint. Then
   `storage.restore` as the owner; its `LAKE_NOT_FOUND` and `RESTORE_CONFLICT` get hints a
   dataset user can follow (restore the lake first; drop the new table of that name first),
@@ -3780,11 +3833,14 @@ explain in `inline_session`.
   no table can take that: `fetch_all(to=)` dispatches no write, so the table is left as it
   was, and succeeds with `NO_RECORDS`, "<source> holds no records: nothing was written to
   <table>", adding "; an overwrite with no records leaves any earlier rows in place" when
-  `mode` is overwrite (true whether the table exists or not, so nothing looks it up), hint
-  "Nothing to do if the export was empty today; otherwise check the file and its records
-  option.". `written` has a write's keys: `rows` 0, `version` None (none was made),
-  `created` false. `FetchHandler.source_label(params)` (default "the source") names the
-  source; the files plugin's names the file, or "every file <pattern> matches".
+  `mode` is overwrite (true whether the table exists or not, so nothing looks it up). Its
+  hint is the source's own fix, `FetchHandler.no_records_fix(params)` *(ticket 31's
+  review)*: the files plugin's "Nothing to do if the export was empty today; otherwise check
+  the file and its records option.", a database's its query's, and by default "Nothing to do
+  if the source was empty this time; otherwise check that the call reads what you meant (its
+  params), and run it again.". `written` has a write's keys: `rows` 0, `version` None (none
+  was made), `created` false. `FetchHandler.source_label(params)` (default "the source")
+  names the source; the files plugin's names the file, or "every file <pattern> matches".
 - **A child write's own `dry_run`** plans no deferred `artifacts.register` (it would never be
   applied), so a parent's explain lists none.
 - **`@last` and completion.** A real write to an existing table lists its artifact on the run
@@ -3793,15 +3849,13 @@ explain in `inline_session`.
   artifacts' names); `lake=` completes the lake aliases (`storage.list(kind="lake")`) and
   offers no `@last`: an alias is no artifact's name (storage's `lake` artifact is named by its
   scope), so `@last` there is `NOT_AVAILABLE`. `restore`'s `trash_id` completes as
-  `dropped_table`: the trash items restore takes (kind `table`, and a stranded item from a
-  lake), never a file's or another scope's, and no `@last`.
+  `dropped_table`: the trash items restore takes (those `storage.trash_list` marks
+  `lake_table`), never a file's or another scope's, and no `@last`.
 - **The facade hook.** `ModuleSpec.facade` wraps the module's own group facade: the session
   calls it once with the generic facade. The dataset plugin's `DatasetFacade` (its `facade.py`)
   delegates every operation and adds `s.dataset["alias.table"]` (`@N` too), the value of
-  `fetch_all(table=...)`. `toft.Datasets` is made on first use by the root package's
-  `__getattr__`, a subclass of the plugin's `Datasets` whose own session is the current one
-  (`toft.init()`; `toft.session()` is removed, see "Sessions"):
-  `Datasets(session=None)` delegates to `session.dataset` and closes only a session it opened.
+  `fetch_all(table=...)`. `toft.dataset` is the current session's (`toft.init()`), as every
+  group is; there is no `toft.Datasets` class *(ticket 31, call: the group already is one)*.
 - **The CLI cannot write a value.** `Handler.value_required` (a hint) makes main refuse a
   top-level call with no value right after its params parse, before planning and without a run
   (`VALUE_REQUIRED`); a child call is not refused, so `fetch_all(to=)` still plans its write
@@ -3980,7 +4034,7 @@ Notes and contracts, and the contract every write checks. `dataset.doctor` came 
   folder, note, rules_json, updated_at, trash_id)`, primary key `(lake_id, folder)`);
   `contracts.py` holds `annotate`, `contract`, `contract_rules` and `entry`, all in main;
   `handlers.py`'s `Write` checks the contract; `types/delta/tables.py` gains `write_lock`,
-  `staged`, `check_schema` and `count`; `types/duckdb/engine.py` gains `contract`.
+  `staged`, `fit_for_write` and `count`; `types/duckdb/engine.py` gains `contract`.
 - **The key** is the lake's scope id (`refs.Located.lake_id`, from `storage.list`) and the
   table's folder name. An alias change or a scope rename keeps a table's entry. A
   relationship rule's `to` stays an `alias.table` the user wrote; a target not found while

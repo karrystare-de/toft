@@ -811,6 +811,14 @@ class _StagedWrite:
             self._held.close()
 
 
+@dataclass(frozen=True)
+class Placed:
+    """Where storage placed a scope: its folder, and the folder's real path then (`root`)."""
+
+    folder: str
+    root: str
+
+
 class ScopedPath(_Guarded):
     """A path inside one scope (`scope`, and `relative`, the path inside it, `/` between
     names) that can never point outside it. Only storage makes one, from a scope's name
@@ -831,9 +839,19 @@ class ScopedPath(_Guarded):
 
     __slots__ = ("read_only", "relative", "scope", "writable")
 
-    def __init__(self, *, scope: str, folder: Path, relative: str = "", writable: bool) -> None:
+    def __init__(
+        self,
+        *,
+        scope: str,
+        folder: Path,
+        relative: str = "",
+        writable: bool,
+        root: str | None = None,
+    ) -> None:
         """For storage only (the architecture checker refuses one made anywhere else):
-        `folder` is the scope's folder, which storage has placed."""
+        `folder` is the scope's folder, which storage has placed. `root` is the folder's real
+        path when storage placed it, when that was before now: a runtime's copy of a path
+        main's storage placed while planning keeps main's (`toft.dispatch.values`)."""
         parts = relative_parts(relative)
         read_only = isinstance(folder, ReadOnlyPath)
         _fill(
@@ -841,7 +859,7 @@ class ScopedPath(_Guarded):
             _folder=folder,
             _parts=parts,
             # the scope's folder as it was when storage placed it: every use compares to it
-            _root=os.path.realpath(folder),
+            _root=os.path.realpath(folder) if root is None else root,
             scope=scope,
             relative="/".join(parts),
             read_only=read_only,
@@ -918,6 +936,11 @@ class ScopedPath(_Guarded):
     def name(self) -> str:
         """The last name of the path; "" for the scope's own folder."""
         return self._parts[-1] if self._parts else ""
+
+    def placed(self) -> Placed:
+        """Where storage placed this path's scope: for a plan only, so a runtime makes the same
+        path again (`toft.contracts.AnsweredPath`), never to build a path from."""
+        return Placed(folder=str(self._folder), root=self._root)
 
     def __str__(self) -> str:
         return f"{self.scope}:{self.relative}"

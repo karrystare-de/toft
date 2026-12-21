@@ -9,7 +9,14 @@ from typing import Any
 
 import pytest
 
-from toft.contracts import TICKET_SCHEMA_VERSION, Answer, Call, DeferredGrant, Ticket
+from toft.contracts import (
+    TICKET_SCHEMA_VERSION,
+    Answer,
+    AnsweredPath,
+    Call,
+    DeferredGrant,
+    Ticket,
+)
 from toft.core.errors import ErrorCategory
 
 SECRET = "SECRET-MARKER"
@@ -111,6 +118,7 @@ def test_a_ticket_turns_into_compact_json_bytes():
                 },
                 "report": {"password": SECRET},
                 "secret": True,
+                "path": None,
             }
         ],
         "children": [{"module": "echo", "operation": "echo.say", "params": {"text": "hi"}}],
@@ -534,3 +542,20 @@ def test_params_nested_deeper_than_python_can_freeze_are_an_invalid_contract(ref
     error = refusal(lambda: Call.from_bytes(raw))
 
     assert (error.code, error.message) == ("INVALID_CONTRACT", "call: nested too deeply")
+
+
+def test_an_answer_carries_a_path_as_data_and_one_written_without_it_has_none(refusal):
+    """A read whose value is a ScopedPath (storage.path) carries it as data beside its report:
+    where storage placed the scope and the folder's real path then, for the runtime to make
+    the same path (`values.answered_path`)."""
+    placed = AnsweredPath("work", "C:/f/work", "C:/real/work", "a/b", writable=True)
+    call = Call("echo", "storage.path", {"scope": "work"})
+    made = dataclasses.replace(a_ticket(), answers=(Answer(call, {"path": "x"}, path=placed),))
+    (back,) = Ticket.from_bytes(made.to_bytes()).answers
+    assert (back.path, back.report) == (placed, {"path": "x"})
+    assert back.path.read_only is False
+    old = ticket_data()
+    del old["answers"][0]["path"]
+    assert read(old).answers[0].path is None
+    old["answers"][0]["path"] = {"scope": "work"}
+    assert "missing `folder`" in refusal(lambda: read(old)).message

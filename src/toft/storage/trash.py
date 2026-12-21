@@ -483,6 +483,13 @@ def _remove(holder: ScopedPath, name: str, issues: list[Issue]) -> None:
         )
 
 
+def trash_list(cat: StorageCatalog) -> list[dict[str, Any]]:
+    """Every trash item, oldest first, as gc lists one, and whether it is a dropped lake
+    table (only the dataset module restores one)."""
+    moment = datetime.now(UTC)
+    return [{**_listed(r, moment), "lake_table": bool(r.lake_table)} for r in cat.trash_items()]
+
+
 def _listed(row: TrashRow, moment: datetime) -> dict[str, Any]:
     """What gc lists of an item: where it came from, what it is, its size and age."""
     age = (moment - datetime.fromisoformat(row.deleted_at)).total_seconds()
