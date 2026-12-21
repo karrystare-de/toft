@@ -115,6 +115,14 @@ class Catalog:
             )
         return cls(tenant.catalog_path(cls.NAME))
 
+    @classmethod
+    def existing(cls, tenant: CatalogPaths) -> Self | None:
+        """The subclass's catalog in `tenant`, or None when it has none yet: a read makes
+        nothing, so a read of personal from a tenant session, or of an archived tenant,
+        leaves it as it was."""
+        catalog = cls.for_tenant(tenant)
+        return catalog if catalog.path.exists() else None
+
     def __enter__(self) -> Self:
         self.open()
         return self

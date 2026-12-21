@@ -15,10 +15,9 @@ from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_segment
-from toft.core.personal import PERSONAL
+from toft.core.personal import PREFIX, personal_part
 from toft.core.redact import holds_credential, is_secret_name
 
-PREFIX = f"{PERSONAL}:"
 MAX_VALUE_BYTES = 1024 * 1024
 # The most lists and mappings a value nests, one inside another: as many as a call's params
 # may (toft.core.params, once it refuses deeper ones), never fewer, so a lookup keeps any
@@ -54,10 +53,10 @@ def lookup_name(text: str, *, from_tenant: bool) -> LookupName:
     """The lookup `text` names; INVALID_NAME, whose hint states the rule, when the name (what
     follows `personal:`) breaks it. `from_tenant`: the call runs in a tenant, from which the
     prefix reaches personal."""
-    personal = text.startswith(PREFIX)
-    name = text[len(PREFIX) :] if personal else text
+    part = personal_part(text)
+    name = text if part is None else part
     validate_segment(name, "the lookup's name")
-    return LookupName(name, personal=personal and from_tenant)
+    return LookupName(name, personal=part is not None and from_tenant)
 
 
 def encode(value: Any) -> str:

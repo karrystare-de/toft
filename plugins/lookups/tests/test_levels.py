@@ -4,22 +4,11 @@ tenant session reads personal's with the `personal:` prefix and changes none of 
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-
-import pytest
-
 import toft_lookups
-from toft.session import Session
 from toft.testing import inline_session
+from toft_lookups.catalog import MIGRATIONS, LookupCatalog
 
 from .conftest import CURRENCY, ok, put, refused, tenant_command
-
-
-@pytest.fixture
-def personal(s) -> Iterator[Session]:
-    """A personal session beside `s` (tenant t, which made personal with it)."""
-    with inline_session("personal", modules=(toft_lookups.MODULE,)) as session:
-        yield session
 
 
 def names(result) -> list[str]:
@@ -89,3 +78,49 @@ def test_a_personal_session_s_prefix_names_its_own(s, personal):
     ok(personal.dispatch("lookups.remove", name="personal:currency"))
     assert names(personal.dispatch("lookups.list")) == []
     assert names(s.dispatch("lookups.list")) == []  # a personal session reads no tenant
+
+
+def test_a_name_only_personal_has_is_suggested_with_its_prefix(s, personal):
+    put(personal, "mine", 1)
+    put(s, "mind", 2)
+    error = refused(s.dispatch("lookups.get", name="mine"), "LOOKUP_NOT_FOUND").errors[0]
+    assert error.hint.startswith("Did you mean `personal:mine`?")
+    error = refused(s.dispatch("lookups.get", name="mnd"), "LOOKUP_NOT_FOUND").errors[0]
+    assert error.hint.startswith("Did you mean `mind`?")  # personal's is no closer here
+
+
+UPGRADE = "toft --tenant personal lookups doctor"
+
+
+def outdate(monkeypatch) -> None:
+    """Make every catalog older than this toft: it knows one migration more than they were
+    made with, as when an older toft left them (a tenant only reads personal's, so it never
+    brings it up to date)."""
+    monkeypatch.setattr(LookupCatalog, "MIGRATIONS", (*MIGRATIONS, "CREATE TABLE later (x)"))
+
+
+def left_out(result) -> None:
+    """`result` succeeded with one warning: personal is left out, and how to bring it in."""
+    assert result.ok, result.errors
+    (w,) = result.warnings
+    assert w.code == "CATALOG_OUTDATED" and UPGRADE in (w.hint or ""), result.warnings
+    assert w.message.startswith("personal's lookups are left out: ")
+
+
+def test_an_outdated_personal_is_left_out_of_a_tenant_s_reads_with_a_warning(
+    s, personal, monkeypatch
+):
+    put(personal, "rates", CURRENCY)
+    put(s, "currency", CURRENCY)
+    outdate(monkeypatch)
+    listed = s.dispatch("lookups.list")
+    left_out(listed)
+    assert names(listed) == ["currency"]
+    found = s.dispatch("lookups.search", text="VND")
+    left_out(found)
+    assert names(found) == ["currency"]
+    error = refused(s.dispatch("lookups.get", name="personal:rates"), "CATALOG_OUTDATED")
+    assert UPGRADE in error.errors[0].hint  # one named: it stops
+    assert ok(s.dispatch("lookups.get", name="currency")).warnings == ()  # the tenant's own
+    assert names(personal.dispatch("lookups.list")) == ["rates"]  # personal brings it up
+    assert ok(s.dispatch("lookups.list")).warnings == ()

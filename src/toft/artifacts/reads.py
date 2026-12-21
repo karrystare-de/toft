@@ -16,9 +16,10 @@ from toft.artifacts.catalog import (
     LinkRow,
     Stage,
 )
-from toft.artifacts.levels import PREFIX, RUN, UNREAD, Found, Levels, as_seen, is_run
+from toft.artifacts.levels import RUN, UNREAD, Found, Levels, as_seen, is_run
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft.core.personal import PREFIX
 from toft.core.search import check_limit
 from toft.dispatch import Request
 

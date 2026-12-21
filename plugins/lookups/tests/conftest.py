@@ -1,5 +1,6 @@
-"""The lookups plugin's fixtures: an inline session in tenant t (`s`), a real one whose
-runtimes make nothing (`main`), and what the tests share to check a result."""
+"""The lookups plugin's fixtures: an inline session in tenant t (`s`), one in personal beside
+it (`personal`), a real one whose runtimes make nothing (`main`), and what the tests share to
+check a result."""
 
 from __future__ import annotations
 
@@ -20,6 +21,13 @@ CURRENCY = {"704": "VND", "840": "USD"}  # the README's example
 @pytest.fixture
 def s() -> Iterator[Session]:
     with inline_session(modules=(toft_lookups.MODULE,)) as session:
+        yield session
+
+
+@pytest.fixture
+def personal(s) -> Iterator[Session]:
+    """A personal session beside `s` (tenant t, which made personal with it)."""
+    with inline_session("personal", modules=(toft_lookups.MODULE,)) as session:
         yield session
 
 

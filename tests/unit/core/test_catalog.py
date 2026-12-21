@@ -280,6 +280,17 @@ def test_a_subclass_adds_its_tables_as_migrations_at_the_tenants_catalogs_folder
     assert tables(home() / "tenants" / "acme" / "catalogs" / "runs.sqlite") == {"runs"}
 
 
+def test_an_existing_catalog_is_none_until_its_file_is_made_and_is_never_opened():
+    acme = Tenant(home() / "tenants" / "acme")
+    assert Probe.existing(acme) is None
+    assert not acme.catalog_path("probe").parent.exists()  # a read makes nothing
+    with Probe.for_tenant(acme):
+        pass
+    found = Probe.existing(acme)
+    assert isinstance(found, Probe) and found.path == acme.catalog_path("probe")
+    assert found._con is None  # the caller opens it
+
+
 def test_a_subclass_without_a_name_has_no_tenant_path():
     class Nameless(Catalog):
         MIGRATIONS = ("CREATE TABLE t (id INTEGER)",)

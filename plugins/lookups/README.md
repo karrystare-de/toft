@@ -14,6 +14,7 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
 
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
+| `lookups.doctor` | main | S0 | List what is out of step in the level's lookups, each with its fix; --repair fixes it. |
 | `lookups.get` | main | S0 | Get a lookup: its value, tags and description. |
 | `lookups.list` | main | S0 | List the lookups by name: the tenant's, then, from a tenant, personal's (personal:NAME). |
 | `lookups.remove` | main | S1 | Remove a lookup; its report is what it held. |
@@ -74,7 +75,17 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
 - **Levels.** An archived tenant reads its lookups, and `set` and `remove` are
   `TENANT_ARCHIVED`. From a tenant, `personal:NAME` reads one of personal's (read-only), and
   `list` and `search` show personal's after the tenant's, named so; changing one is
-  `PERSONAL_READ_ONLY`. In a personal session the prefix names its own.
+  `PERSONAL_READ_ONLY`. In a personal session the prefix names its own. A name the tenant
+  lacks and personal has is suggested as `personal:NAME`. A tenant reads personal's catalog
+  read-only, so it never brings an older one up to date: `list` and `search` then leave
+  personal out with a `CATALOG_OUTDATED` warning, `get personal:NAME` stops with it, and
+  `toft --tenant personal lookups doctor` brings it up to date.
+- **Doctor.** `toft lookups doctor` (and `toft doctor`, which runs it) finds the search index
+  out of step with the lookups (`SEARCH_INDEX_STALE`: missing, a trigger gone, damaged, or
+  other text than the rows) and, from a tenant, personal's catalog outdated
+  (`CATALOG_OUTDATED`). `toft lookups doctor --repair` makes the index again from the
+  lookups, which are whole; it is refused in an archived tenant and on personal read from a
+  tenant.
 - **In a job.** A runtime operation reads a lookup only through its ticket: its plan asks for
   it, and the runtime's stand-in for `lookups.get` answers from the ticket, never from the
   catalog. The worker loads the lookups module to give that answer, so the ask also makes

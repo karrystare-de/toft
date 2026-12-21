@@ -72,3 +72,11 @@ class SearchParams(Params):
         }
     )
     limit: int = field(default=20, metadata={"help": "At most this many (default 20)."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class DoctorParams(Params):
+    repair: bool = field(
+        default=False,
+        metadata={"help": "Fix what is found; without it, only list it and how to fix it."},
+    )

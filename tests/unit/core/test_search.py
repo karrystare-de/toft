@@ -1,5 +1,5 @@
 """Search over a catalog: the FTS5 query a person's words make, a snippet cut around its
-matches, and the limit check."""
+matches, the limit check, and a search index found out of step and made again."""
 
 from __future__ import annotations
 
@@ -8,7 +8,10 @@ import pytest
 from toft.core.errors import HandlerError
 from toft.core.search import (
     AROUND_CHARS,
+    INDEX_STALE,
     MATCH_CHARS,
+    IndexedCatalog,
+    SearchIndex,
     bounded_snippet,
     check_limit,
     fts_query,
@@ -48,3 +51,68 @@ def test_a_limit_below_1_is_refused(limit):
         check_limit(limit)
     assert (raised.value.code, raised.value.message) == ("INVALID_PARAMS", "`limit` is below 1")
     check_limit(1)
+
+
+TRIGGERS = ("notes_search_add",)
+
+
+def _values(row: str) -> str:
+    return f"{row}.body"
+
+
+class Notes(IndexedCatalog):
+    NAME = "notes"
+    INDEX = SearchIndex(
+        name="notes_search",
+        rows="notes",
+        what="the notes",
+        columns=("body",),
+        values=_values,
+        triggers=TRIGGERS,
+        statements=(
+            "CREATE VIRTUAL TABLE notes_search USING fts5(body)",
+            "CREATE TRIGGER notes_search_add AFTER INSERT ON notes BEGIN"
+            " INSERT INTO notes_search (rowid, body) VALUES (new.rowid, new.body); END",
+            "INSERT INTO notes_search (rowid, body) SELECT rowid, body FROM notes",
+        ),
+        repair="toft notes doctor --repair",
+        personal_repair="toft --tenant personal notes doctor --repair",
+    )
+    MIGRATIONS = (";\n".join(("CREATE TABLE notes (body TEXT)", *INDEX.statements)),)
+
+
+@pytest.fixture
+def notes(tmp_path):
+    with Notes(tmp_path / "notes.sqlite") as catalog:
+        catalog.execute("INSERT INTO notes (body) VALUES ('plum')")
+        yield catalog
+
+
+def test_a_sound_index_has_no_problem(notes):
+    assert notes.index_problem() is None
+
+
+@pytest.mark.parametrize(
+    "sql, problem",
+    [
+        ("DROP TABLE notes_search", "the search index is missing"),
+        ("DROP TRIGGER notes_search_add", "a trigger is missing"),
+        ("DELETE FROM notes_search", "the search index holds other text than the notes"),
+    ],
+)
+def test_an_index_out_of_step_is_named_and_rebuilt_from_the_rows(notes, sql, problem):
+    notes.execute(sql)
+    assert problem in (notes.index_problem() or "")
+    notes.rebuild_index()
+    assert notes.index_problem() is None
+    notes.execute("INSERT INTO notes (body) VALUES ('pear')")
+    assert notes.query("SELECT rowid FROM notes_search WHERE notes_search MATCH 'pear'")
+
+
+def test_a_write_the_missing_index_fails_says_how_to_make_it_again(notes):
+    notes.execute("DROP TABLE notes_search")
+    with pytest.raises(HandlerError) as raised:
+        notes.execute("INSERT INTO notes (body) VALUES ('pear')")
+    assert raised.value.code == INDEX_STALE
+    assert raised.value.message.endswith("is missing; the notes are whole")
+    assert raised.value.hint == "Make it again from the notes: toft notes doctor --repair"

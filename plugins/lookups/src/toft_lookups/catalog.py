@@ -1,10 +1,12 @@
 """`LookupCatalog`: the tenant's lookups, `catalogs/lookups.sqlite`. Each lookup is a name, its
 value as JSON text, its tags (a JSON list) and its description.
 
-The full-text index that `lookups.search` reads (`lookups_search`, FTS5) holds each lookup's
+The search index that `lookups.search` reads (`lookups_search`, FTS5) holds each lookup's
 name, description, tags and value, under the lookup's rowid. Triggers keep it in step, so
 every write to a row writes the index in the same statement and no crash can fall between
-the two. Ported from debox dc3289409f21, `debox.registry.db` (migration 1) and
+the two; `lookups.doctor` finds it out of step and makes it again from the rows.
+
+Ported from debox dc3289409f21, `debox.registry.db` (migration 1) and
 `debox.registry.lookups.LookupStore`, where a lookup was a namespace and a key."""
 
 from __future__ import annotations
@@ -12,10 +14,9 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Self
+from typing import Any
 
-from toft.core.catalog import Catalog, CatalogPaths
-from toft.core.search import HIGHLIGHT, bounded_snippet
+from toft.core.search import HIGHLIGHT, IndexedCatalog, SearchIndex, bounded_snippet
 
 SEARCH = "lookups_search"
 # what the index holds of a row (`new`, `old` or the table), in the index's column order:
@@ -28,29 +29,56 @@ def _indexed(row: str) -> str:
     return f"{row}.name, {row}.description, {_TAGS.format(row)}, {row}.value"
 
 
+TRIGGERS = ("lookups_search_add", "lookups_search_drop", "lookups_search_change")
+# The search index and what keeps it in step, filled from the rows: migration 1 makes it, and
+# `rebuild_index` makes it again.
+SEARCH_INDEX = (
+    f"""CREATE VIRTUAL TABLE {SEARCH} USING fts5(
+        {_INDEXED}, tokenize = 'unicode61 remove_diacritics 2'
+    )""",
+    f"""CREATE TRIGGER {TRIGGERS[0]} AFTER INSERT ON lookups BEGIN
+        INSERT INTO {SEARCH} (rowid, {_INDEXED}) VALUES (new.rowid, {_indexed("new")});
+    END""",
+    f"""CREATE TRIGGER {TRIGGERS[1]} AFTER DELETE ON lookups BEGIN
+        DELETE FROM {SEARCH} WHERE rowid = old.rowid;
+    END""",
+    f"""CREATE TRIGGER {TRIGGERS[2]} AFTER UPDATE ON lookups BEGIN
+        DELETE FROM {SEARCH} WHERE rowid = old.rowid;
+        INSERT INTO {SEARCH} (rowid, {_INDEXED}) VALUES (new.rowid, {_indexed("new")});
+    END""",
+    f"""INSERT INTO {SEARCH} (rowid, {_INDEXED})
+        SELECT rowid, {_indexed("lookups")} FROM lookups""",
+)
+# how a person rebuilds the index of their level, and of personal from a tenant
+REPAIR = "toft lookups doctor --repair"
+PERSONAL_REPAIR = "toft --tenant personal lookups doctor --repair"
+# how a person brings personal's catalog up to date: a personal session opens it to write
+UPGRADE = "toft --tenant personal lookups doctor"
+INDEX = SearchIndex(
+    name=SEARCH,
+    rows="lookups",
+    what="the lookups",
+    columns=tuple(_INDEXED.split(", ")),
+    values=_indexed,
+    triggers=TRIGGERS,
+    statements=SEARCH_INDEX,
+    repair=REPAIR,
+    personal_repair=PERSONAL_REPAIR,
+)
+
 MIGRATIONS = (
-    f"""
-    CREATE TABLE lookups (
+    ";\n".join(
+        (
+            """CREATE TABLE lookups (
         name TEXT PRIMARY KEY,
         value TEXT NOT NULL,
         tags TEXT NOT NULL DEFAULT '[]',
         description TEXT,
         updated_at TEXT NOT NULL
-    );
-    CREATE VIRTUAL TABLE {SEARCH} USING fts5(
-        {_INDEXED}, tokenize = 'unicode61 remove_diacritics 2'
-    );
-    CREATE TRIGGER lookups_search_add AFTER INSERT ON lookups BEGIN
-        INSERT INTO {SEARCH} (rowid, {_INDEXED}) VALUES (new.rowid, {_indexed("new")});
-    END;
-    CREATE TRIGGER lookups_search_drop AFTER DELETE ON lookups BEGIN
-        DELETE FROM {SEARCH} WHERE rowid = old.rowid;
-    END;
-    CREATE TRIGGER lookups_search_change AFTER UPDATE ON lookups BEGIN
-        DELETE FROM {SEARCH} WHERE rowid = old.rowid;
-        INSERT INTO {SEARCH} (rowid, {_INDEXED}) VALUES (new.rowid, {_indexed("new")});
-    END
-    """,
+    )""",
+            *SEARCH_INDEX,
+        )
+    ),
 )
 # a snippet's words around the match, at most (each cut by `bounded_snippet` too)
 SNIPPET_WORDS = 12
@@ -106,16 +134,10 @@ def now() -> str:
     return datetime.now(UTC).isoformat(timespec="microseconds")
 
 
-class LookupCatalog(Catalog):
+class LookupCatalog(IndexedCatalog):
     NAME = "lookups"
     MIGRATIONS = MIGRATIONS
-
-    @classmethod
-    def existing(cls, tenant: CatalogPaths) -> Self | None:
-        """The tenant's lookups, or None when it has none yet: a read makes nothing, so an
-        archived tenant, or personal read from a tenant, stays as it was."""
-        catalog = cls.for_tenant(tenant)
-        return catalog if catalog.path.is_file() else None
+    INDEX = INDEX
 
     def entry(self, name: str) -> LookupRow | None:
         return self.one(f"SELECT {_ROW} FROM lookups WHERE name = ?", (name,), row=LookupRow)

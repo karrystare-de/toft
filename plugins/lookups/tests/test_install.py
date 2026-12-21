@@ -42,7 +42,14 @@ def test_its_feature_installs_nothing_but_the_plugin():
 
 def test_every_operation_runs_in_main():
     assert {h.name: h.runs_in for h in toft_lookups.MODULE.handlers} == dict.fromkeys(
-        ("lookups.set", "lookups.get", "lookups.list", "lookups.search", "lookups.remove"),
+        (
+            "lookups.set",
+            "lookups.get",
+            "lookups.list",
+            "lookups.search",
+            "lookups.remove",
+            "lookups.doctor",
+        ),  # fmt: skip
         "main",
     )
 

@@ -1,18 +1,24 @@
 """Search over a catalog: the FTS5 query a person's words make (`fts_query`), the mark around
 each matched word of a snippet (`HIGHLIGHT`), a snippet cut to a few words around its matches
-(`bounded_snippet`), and the limit a search or a list takes (`check_limit`). The artifacts
-module and the lookups plugin search their search indexes with these.
+(`bounded_snippet`), the limit a search or a list takes (`check_limit`), and a catalog's
+search index, which a doctor checks and makes again (`SearchIndex`, `IndexedCatalog`). The
+artifacts module and the lookups plugin search their search indexes with these.
 
 `fts_query` is ported from debox dc3289409f21, `debox.state.sqlite.fts_query`."""
 
 from __future__ import annotations
 
+import sqlite3
 import unicodedata
 from collections.abc import Callable
+from dataclasses import dataclass
+from typing import ClassVar
 
+from toft.core.catalog import Catalog
 from toft.core.errors import ErrorCategory, HandlerError
 
 HIGHLIGHT = "**"  # around each matched word of a snippet: **revenue**
+INDEX_STALE = "SEARCH_INDEX_STALE"  # a search index out of step, damaged or gone
 # how much of a snippet `bounded_snippet` keeps: of each matched word, and of the text before
 # the first match, between two, and after the last
 MATCH_CHARS = 40
@@ -89,3 +95,107 @@ def _middle(text: str, size: int) -> str:
         return text
     half = (size - 1) // 2
     return text[:half] + CUT + text[-half:]
+
+
+@dataclass(frozen=True, kw_only=True)
+class SearchIndex:
+    """A catalog's search index: an FTS5 table (`name`, the catalog's only virtual table) of
+    the rows of `rows`, its columns (`columns`) filled with each row's `values(<table>)`, kept
+    in step by `triggers`, so every write to a row writes the index in the same statement.
+    `statements` make the table, its triggers and its rows. `what` names the rows in a
+    message (`the lookups`); `repair` and `personal_repair` are the commands that make it
+    again, at the caller's level and at personal's read from a tenant."""
+
+    name: str
+    rows: str
+    what: str
+    columns: tuple[str, ...]
+    values: Callable[[str], str]
+    triggers: tuple[str, ...]
+    statements: tuple[str, ...]
+    repair: str
+    personal_repair: str
+
+
+class IndexedCatalog(Catalog):
+    """A catalog with a search index (`INDEX`). A damaged index, or a write that fails
+    because the index is gone (a trigger writes to it), is SEARCH_INDEX_STALE, whose hint
+    rebuilds it from the rows: they are whole, so it is never restored from a backup.
+    `index_problem` tells a doctor what is wrong with it; `rebuild_index` makes it again."""
+
+    INDEX: ClassVar[SearchIndex]
+
+    def index_problem(self) -> str | None:
+        """What is wrong with the index, or None when it is whole and in step: it is missing,
+        a trigger that keeps it in step is gone, FTS5's integrity check fails (a damaged
+        block), or it holds other text than the rows (a VACUUM renumbered them)."""
+        index = self.INDEX
+        held = self.query("SELECT name FROM sqlite_master WHERE type IN ('table', 'trigger')")
+        missing = {index.name, *index.triggers} - {r["name"] for r in held}
+        if index.name in missing:
+            return "the search index is missing"
+        if missing:
+            return "changes no longer reach the search index: a trigger is missing"
+        try:
+            self.execute(f"INSERT INTO {index.name} ({index.name}) VALUES ('integrity-check')")
+        except HandlerError as exc:
+            if exc.code != INDEX_STALE:
+                raise
+            return "the search index is damaged"
+        columns = ", ".join(index.columns)
+        text = self.query(f"SELECT rowid, {columns} FROM {index.name} ORDER BY rowid")
+        rows = self.query(
+            f"SELECT rowid, {index.values(index.rows)} FROM {index.rows} ORDER BY rowid"
+        )
+        if [tuple(r.values()) for r in text] != [tuple(r.values()) for r in rows]:
+            return f"the search index holds other text than {index.what}"
+        return None
+
+    def rebuild_index(self) -> None:
+        """Make the index and its triggers again, from the rows: dropping it reads none of
+        it, so a damaged one goes too."""
+        index = self.INDEX
+        with self.transaction():
+            for trigger in index.triggers:
+                self.execute(f"DROP TRIGGER IF EXISTS {trigger}")
+            self.execute(f"DROP TABLE IF EXISTS {index.name}")
+            for statement in index.statements:
+                self.execute(statement)
+
+    def _damaged(self, name: str) -> HandlerError:
+        """A damaged virtual table is the search index (the catalog's only one)."""
+        if name != "SQLITE_CORRUPT_VTAB":
+            return super()._damaged(name)
+        return self._index_broken("is damaged")
+
+    def _statement_failed(self, code: int, name: str) -> HandlerError:
+        """A statement that failed while the search index is gone (a trigger writes to it)
+        failed for that."""
+        if code == sqlite3.SQLITE_ERROR and self._index_gone():
+            return self._index_broken("is missing")
+        return super()._statement_failed(code, name)
+
+    def _index_gone(self) -> bool:
+        """Whether the index's table is gone, asked of the open connection itself: a refusal
+        is being chosen, so nothing here may fail into another."""
+        con = self._con
+        if con is None:
+            return False
+        try:
+            found = con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+                (self.INDEX.name,),
+            ).fetchone()
+        except sqlite3.Error:
+            return False
+        return found is None
+
+    def _index_broken(self, what: str) -> HandlerError:
+        index = self.INDEX
+        repair = index.personal_repair if self.read_only else index.repair
+        return HandlerError(
+            ErrorCategory.RESOURCE,
+            INDEX_STALE,
+            f"the search index in {self.path.name} {what}; {index.what} are whole",
+            f"Make it again from {index.what}: {repair}",
+        )
