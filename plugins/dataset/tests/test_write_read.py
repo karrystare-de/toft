@@ -51,19 +51,27 @@ def test_the_plugin_registers_its_operations_with_whole_sentences_of_help():
         "dataset.tables",
         "dataset.drop",
         "dataset.restore",
+        "dataset.stats",
+        "dataset.check",
+        "dataset.reconcile",
+        "dataset.read_rules",
     }
     # every operation runs in main, a cursor included (ADR 0004)
     assert {n for n, o in ops.items() if o.runs_in == "runtime"} == set()
     assert [n for n, o in ops.items() if not o.help.endswith(".")] == []
     tiers = {n: o.safety_tier for n, o in ops.items() if o.safety_tier != "S0"}
     assert tiers == {"dataset.write": "S1", "dataset.drop": "S1", "dataset.restore": "S1"}
-    # a job runs the lake write and reads itself, as granted children
+    # a job runs the lake write and reads itself, as granted children; a rules file is read
+    # in main (dataset.read_rules), never in a runtime
     handler = d.handler_for
     assert {n for n in ops if handler(n).child_in_runtime} == {
         "dataset.write",
         "dataset.fetch_one",
         "dataset.fetch_many",  # refused all the same: a child opens no cursor
         "dataset.fetch_all",
+        "dataset.stats",
+        "dataset.check",
+        "dataset.reconcile",
     }
     spec = toft_dataset.MODULE
     assert (spec.owns_scope, spec.artifact_types) == (False, ("lake_table",))
