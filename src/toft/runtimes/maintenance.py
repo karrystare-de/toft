@@ -13,7 +13,6 @@ which `doctor` runs; its `fetch` is `download`)."""
 
 from __future__ import annotations
 
-import logging
 import math
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -44,8 +43,6 @@ from toft.runtimes.handlers import CatalogHandler, RuntimeChange, runtime_row
 from toft.runtimes.names import ARTIFACT_TYPE, MODULE_NAME
 from toft.runtimes.processors import known_plugin
 from toft.runtimes.select import AUTO, expired
-
-log = logging.getLogger(__name__)
 
 Keep = Callable[[RuntimeRow], bool]  # a runtime that must stay, seen under its change lock
 
@@ -97,7 +94,8 @@ class RuntimeUse(CatalogHandler):
         """Runtime `name`'s row, read again under a use lock, which it holds as a call does:
         no change runs meanwhile. Waits up to `busy_wait_s` for a change to end
         (RUNTIME_BUSY). One removed before the lock was taken is RUNTIME_NOT_FOUND, and the
-        lock folder the lock made again goes; one being removed is RUNTIME_BEING_REMOVED."""
+        lock folder the lock made again goes (when one stays, its hint says why); one being
+        removed is RUNTIME_BEING_REMOVED."""
         not_being_removed(runtime_row(cat, name))  # before the lock: a typo makes no folder
         where = locks.folder(self.tenant, name)
         use = locks.for_use(
@@ -108,8 +106,11 @@ class RuntimeUse(CatalogHandler):
             if row is not None:
                 yield not_being_removed(row)
                 return
-        locks.remove(where)  # its lock released first: remove takes the change lock
-        raise not_found(cat, name)
+        stays = locks.remove(where)  # its lock released first: remove takes the change lock
+        gone = not_found(cat, name)
+        if stays is not None:
+            gone.hint += f"; its lock folder stays: {stays} (the next toft runtimes gc deletes it)"
+        raise gone
 
     def doctor_in(self, cat: RuntimeCatalog, name: str) -> Outcome:
         """`runtimes doctor NAME`: the worker's doctor in runtime `name` (storage's
@@ -182,7 +183,7 @@ class Removing(RuntimeChange):
             except BaseException as exc:
                 _stopped(cat, row, exc, trashed=trashed is not None)
                 raise
-        stays = self.drop_lock_folder(locks.folder(self.tenant, name))
+        stays = locks.remove(locks.folder(self.tenant, name))
         size = trashed.get("bytes", 0)
         if trashed:
             note = f"its files ({human_size(size)}) are in the tenant's trash: {GC_NOTE}"
@@ -238,15 +239,6 @@ class Removing(RuntimeChange):
             got.raise_for_error()
         mine = got.report["module"] == MODULE_NAME and got.report["status"] == "active"
         return str(got.report["id"]) if mine else None
-
-    @staticmethod
-    def drop_lock_folder(where: locks.LockFolder) -> str | None:
-        """Delete a lock folder whose runtime is gone; one another process holds stays (the
-        next runtimes gc tries again), and the reason is logged and returned."""
-        why = locks.remove(where)
-        if why is not None:
-            log.info("runtime %s: its lock folder %s stays: %s", where.name, where.path, why)
-        return why
 
 
 class Remove(Removing):
@@ -395,6 +387,7 @@ class Gc(GcRules, Removing):
     tables = {
         "items": {"kind": str, "name": str, "reason": str, "bytes": int},
         "kept": {"kind": str, "name": str, "reason": str, "bytes": int},
+        "lock_folders_kept": {"name": str, "reason": str},
     }
 
     def run(self, cat: RuntimeCatalog, p: GcParams) -> Outcome:
@@ -425,8 +418,8 @@ class Gc(GcRules, Removing):
                 items.append(_item("runtime", r.name, why, got["bytes"]))
                 found += more
         wheels, kept, left = self.wheels(dry_run=False, gone=[])
-        self.drop_leftovers(cat)
         report: dict[str, Any] = {"dry_run": False, "items": items + wheels, "kept": kept}
+        report["lock_folders_kept"] = self.drop_leftovers(cat)
         if items:
             report["note"] = f"the runtimes' files are in the tenant's trash: {GC_NOTE}"
         return self.done(report, (*found, *left), partial=skipped or bool(left))
@@ -480,11 +473,14 @@ class Gc(GcRules, Removing):
 
         return said("wheels"), said("kept"), tuple(got.warnings)
 
-    def drop_leftovers(self, cat: RuntimeCatalog) -> None:
-        """The lock folders of runtimes that are gone (a remove left one someone held)."""
+    def drop_leftovers(self, cat: RuntimeCatalog) -> list[dict[str, str]]:
+        """Delete the lock folders of runtimes that are gone (a remove left one someone
+        held); those that stay, each with why (the next gc tries again)."""
+        kept = []
         for where in locks.folders(self.tenant):
-            if cat.get(where.name) is None:
-                self.drop_lock_folder(where)
+            if cat.get(where.name) is None and (why := locks.remove(where)) is not None:
+                kept.append({"name": where.name, "reason": why})
+        return kept
 
 
 def _made_for(row: RuntimeRow) -> str:

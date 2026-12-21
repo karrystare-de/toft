@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import errno
 import json
-import logging
 import shlex
 import sqlite3
 import subprocess
@@ -456,6 +455,34 @@ def test_doctor_and_test_of_a_runtime_removed_before_its_lock_say_it_is_gone(
     assert not lock_folder("dev").path.exists()
 
 
+def test_doctor_of_a_runtime_removed_before_its_lock_says_why_its_lock_folder_stays(
+    d, storage, monkeypatch
+):
+    """The folder the use lock made again stays when a call took a lock in it meanwhile:
+    RUNTIME_NOT_FOUND says so, with why, and that the next gc deletes it."""
+    ok(d.dispatch("runtimes.create", name="dev"))
+    real = locks.for_use
+    taken = []
+
+    def removed_first(where, **kwargs):
+        monkeypatch.setattr(locks, "for_use", real)
+        ok(d.dispatch("runtimes.remove", name="dev"))
+        use = real(where, **kwargs)
+        taken.append(core_locks.try_lock(where.path / "use-other.lock"))  # another call
+        return use
+
+    monkeypatch.setattr(locks, "for_use", removed_first)
+    try:
+        e = err(d.dispatch("runtimes.doctor", name="dev"), "RUNTIME_NOT_FOUND")
+        assert lock_folder("dev").path.is_dir()
+        assert "its lock folder stays: use-other.lock is held by a call or an open cursor" in (
+            e.hint
+        )
+        assert "toft runtimes gc deletes it" in e.hint and "Make it: " in e.hint
+    finally:
+        core_locks.unlock(taken[0])
+
+
 def test_download_says_gc_deletes_what_no_runtime_installs(make_d, storage):
     d = make_d(runtimes=RuntimesConfig(keep_unused_days=7))
     storage.unused = ["a.whl", "b.whl"]
@@ -765,7 +792,7 @@ def test_the_remove_note_quotes_a_bracketed_feature(d, storage):
     assert shlex.split(again)[-2:] == ["--features", "db[oracle]"]
 
 
-def test_remove_leaves_a_lock_folder_someone_holds_and_says_why(d, storage, caplog):
+def test_remove_leaves_a_lock_folder_someone_holds_and_says_why(d, storage):
     ok(d.dispatch("runtimes.create", name="dev"))
     held = []
     folder = lock_folder("dev").path
@@ -773,14 +800,10 @@ def test_remove_leaves_a_lock_folder_someone_holds_and_says_why(d, storage, capl
     storage.hooks["storage.trash"] = lambda: held.append(
         core_locks.try_lock(folder / "use-other.lock")
     )
-    with caplog.at_level(logging.INFO, logger="toft.runtimes"):
-        got = ok(d.dispatch("runtimes.remove", name="dev"))
+    got = ok(d.dispatch("runtimes.remove", name="dev"))
     try:
         assert row("dev") is None and got["trash_id"]
         assert folder.is_dir() and (folder / "use-other.lock").exists()
-        (said,) = [r for r in caplog.records if "lock folder" in r.getMessage()]
-        assert said.name == "toft.runtimes.maintenance"
-        assert "dev" in said.getMessage() and "use-other.lock" in said.getMessage()
         assert "use-other.lock is held by a call or an open cursor" in got["note"]
         assert "runtimes gc" in got["note"]
     finally:
@@ -940,6 +963,7 @@ def test_gc_removes_store_wheels_no_runtime_uses(d, storage):
         "dry_run": False,
         "items": [],
         "kept": [],
+        "lock_folders_kept": [],
         "bytes": 0,
         "removed": 0,
     }  # no runtime, no store: nothing to do
@@ -1003,11 +1027,17 @@ def test_gc_deletes_the_lock_folders_of_runtimes_that_are_gone(d, storage):
         pass  # made, then let go: a runtime removed while its folder was held
     held = locks.for_change(lock_folder("busy"), wait_s=1)  # one being made right now
     try:
-        ok(d.dispatch("runtimes.gc"))
+        got = ok(d.dispatch("runtimes.gc"))
         assert not ghost.path.exists() and lock_folder("busy").path.is_dir()
         assert lock_folder("dev").path.is_dir()  # a runtime that exists keeps its folder
+        # the one that stays is in the report, with why: the next gc tries again
+        assert got["lock_folders_kept"] == [
+            {"name": "busy", "reason": "another process holds its change lock"}
+        ]
     finally:
         held.release()
+    assert ok(d.dispatch("runtimes.gc"))["lock_folders_kept"] == []
+    assert not lock_folder("busy").path.exists()
 
 
 # -- the fakes answer like the real storage -----------------------------------------------------
