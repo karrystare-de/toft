@@ -39,9 +39,9 @@ class Written:
 
 
 @dataclass(frozen=True)
-class Checked:
-    """A write's schema check passed: the version it would make, and the types its rows are
-    written as (`Fit`)."""
+class Writable:
+    """Rows a write takes: the version it would make, and the types its rows are written as
+    (`Fit`)."""
 
     version: int
     fit: Fit
@@ -201,10 +201,10 @@ def dry_run(
     scratch: ScopedPath,
 ) -> Written:
     """What a write would make (version, rows, batches), writing nothing to the table. The
-    schema is checked as a write checks it (`check_schema`), and every batch is cast as a
+    schema is tried as a write tries it (`fit_for_write`), and every batch is cast as a
     write casts it, so a dry run fails exactly when the write would."""
-    checked = check_schema(found, data.schema, mode, scratch)
-    return Written(checked.version, *count(data, batch_rows, checked.fit))
+    fits = fit_for_write(found, data.schema, mode, scratch)
+    return Written(fits.version, *count(data, batch_rows, fits.fit))
 
 
 def count(
@@ -224,23 +224,23 @@ def count(
     return pieces.rows, pieces.batches, dict(fit.truncated)
 
 
-def check_schema(
+def fit_for_write(
     found: Located, schema: pa.Schema, mode: WriteMode, scratch: ScopedPath
-) -> Checked:
+) -> Writable:
     """SCHEMA_MISMATCH unless rows of `schema` can be written with `mode`; the version the
     write would make, and the types it writes them as. An append's columns must fit the
-    table's (`check_append`); then the rows' types are tried on an empty copy of the table in
+    table's (`require_append_fits`); then the rows' types are tried on an empty copy of the table in
     `scratch` (a writable folder of the call's own), where deltalake refuses missing and
     extra columns."""
     if not exists(found):
-        return Checked(0, Fit(found.ref.name, schema, None))
+        return Writable(0, Fit(found.ref.name, schema, None))
     dl = deltalake()
     table = open_table(found)
     if mode != "append":
-        return Checked(table.version() + 1, Fit(found.ref.name, schema, None))
+        return Writable(table.version() + 1, Fit(found.ref.name, schema, None))
     current = _schema(table)
     fit = Fit(found.ref.name, schema, current)  # TYPE_NOT_IN_DELTA before SCHEMA_MISMATCH
-    check_append(found, current, schema)
+    require_append_fits(found, current, schema)
     # nothing to remove afterwards: the call's scratch folder goes with the call
     probe = _write_form(scratch / f"probe-{new_id()}")
     try:
@@ -248,10 +248,10 @@ def check_schema(
         dl.write_deltalake(probe, fit.schema.empty_table(), mode="append")
     except dl.exceptions.SchemaMismatchError:
         raise schema_mismatch(found, current, schema) from None
-    return Checked(table.version() + 1, fit)
+    return Writable(table.version() + 1, fit)
 
 
-def check_append(found: Located, current: pa.Schema, given: pa.Schema) -> None:
+def require_append_fits(found: Located, current: pa.Schema, given: pa.Schema) -> None:
     """SCHEMA_MISMATCH when a column of `given` does not `fit` the table's column of that
     name: deltalake would cast it to the table's type, also when that changes its values."""
     if any(not fits(field.type, type_) for field, type_ in _shared(current, given)):
@@ -294,7 +294,7 @@ def write(
         current = None if table is None or mode != "append" else _schema(table)
         pieces.fit = Fit(found.ref.name, data.schema, current)  # TYPE_NOT_IN_DELTA first
         if current is not None:  # deltalake casts what does not fit
-            check_append(found, current, data.schema)
+            require_append_fits(found, current, data.schema)
         reader = pa.RecordBatchReader.from_batches(pieces.fit.schema, iter(pieces))
         dl.write_deltalake(
             _write_form(found.path) if table is None else table,

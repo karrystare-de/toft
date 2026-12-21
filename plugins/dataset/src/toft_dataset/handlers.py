@@ -71,6 +71,8 @@ class Planning:
 
 
 class DatasetHandler(Handler):
+    """A dataset operation. Each one runs in main (ADR 0004): `runs_in` stays "main"."""
+
     module = "dataset"
     safety_tier = "S0"
 
@@ -109,7 +111,7 @@ class Write(DatasetHandler):
         ref = _target(params)
         ask = Planning(planner)
         found = refs.locate(ask, ref, write=not (planner.dry_run or params.dry_run))
-        _check_level(params, found)  # before a runtime starts or a row is read
+        _allowed_level(params, found)  # before a runtime starts or a row is read
         # a write that is a dry run itself registers nothing, so it plans no register
         if refs.artifact_id(ask, ref) is None and not params.dry_run:
             planner.defer("artifacts.register", **_registration(found))
@@ -122,8 +124,8 @@ class Write(DatasetHandler):
         artifact = refs.artifact_id(ask, ref)
         delta = delta_engine()
         data = delta.arrow_value(request.value)
-        _check_columns(ref, data)
-        override = _check_level(p, found)
+        _validate_columns(ref, data)
+        override = _allowed_level(p, found)
         batch_rows = self.context.config.write_batch_rows
         left: tuple[Issue, ...] = ()
         if p.dry_run:
@@ -228,7 +230,7 @@ def _truncated_warning(ref: refs.TableRef, cut: Mapping[str, int]) -> Issue:
     )
 
 
-def _check_level(params: WriteParams, found: refs.Located) -> dict[str, str] | None:
+def _allowed_level(params: WriteParams, found: refs.Located) -> dict[str, str] | None:
     """The rows' level (their producer's, else a top-level value's) against the lake's:
     CLASSIFICATION_BLOCKED, whose hint starts with what set the rows' level, or the
     override `allow_classification` records."""
@@ -267,7 +269,7 @@ def _no_real_write_in_a_dry_run(params: WriteParams, planner: Planner) -> None:
         )
 
 
-def _check_columns(ref: refs.TableRef, data: pa.Table | pa.RecordBatchReader) -> None:
+def _validate_columns(ref: refs.TableRef, data: pa.Table | pa.RecordBatchReader) -> None:
     """No table can hold rows with no columns, or with two columns (or two fields of a
     struct) of one name, as Delta takes `a` and `A` as one: refused here, not by Delta, whose
     error says only that the table was not written, or by a pyarrow error that names no

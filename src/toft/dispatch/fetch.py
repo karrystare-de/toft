@@ -502,14 +502,14 @@ class _Verb(FetchHandler):
         return []
 
     @classmethod
-    def check_params(cls, params: Any) -> None:
+    def validate_params(cls, params: Any) -> None:
         """The verb's own refusals of its params, which need no answer: asked while planning
         and again where the call runs (main runs a main source's verbs unplanned)."""
         _no_target_level(params, cls.module)
 
     @classmethod
     def plan(cls, params: Any, planner: Planner) -> None:
-        cls.check_params(params)
+        cls.validate_params(params)
         super().plan(params, planner)  # the source's own plan
         cls._plan_write(params, planner)
         cls.stage_source(params, planner)
@@ -536,7 +536,7 @@ class _Verb(FetchHandler):
     def _reading(self, params: Params, read: Callable[[Params, BatchReader], Outcome]) -> Outcome:
         """Open the source and `read` it. A source error fails the call with the source
         closed (`_failed`); a bug or Ctrl-C closes it on the way out (`_abort`)."""
-        self.check_params(params)
+        self.validate_params(params)
         reader = self._open(params)
         try:
             return read(params, reader)
@@ -662,9 +662,9 @@ class FetchMany(_Verb):
         return [("size", int | None, size), _allow_classification_field()]
 
     @classmethod
-    def check_params(cls, params: Any) -> None:
+    def validate_params(cls, params: Any) -> None:
         _at_least_one("size", params.size)
-        super().check_params(params)
+        super().validate_params(params)
 
     def on_handle(self, request: Request) -> Outcome:
         size = request.params.size or self._config().fetch_size
@@ -701,7 +701,7 @@ class FetchAll(_Verb):
         ]
 
     @classmethod
-    def check_params(cls, params: Any) -> None:
+    def validate_params(cls, params: Any) -> None:
         _at_least_one("max_rows", params.max_rows)
         if params.to is None and (params.mode != "append" or params.keys):
             raise HandlerError(
@@ -718,7 +718,7 @@ class FetchAll(_Verb):
                 "Leave out max_rows to write every row to the lake table, or read the first "
                 f"rows with {cls.module}.fetch_many.",
             )
-        super().check_params(params)
+        super().validate_params(params)
 
     @classmethod
     def _plan_write(cls, params: Any, planner: Planner) -> None:

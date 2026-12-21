@@ -3969,7 +3969,7 @@ Notes and contracts, and the contract every write checks. `dataset.doctor` came 
   folder, note, rules_json, updated_at, trash_id)`, primary key `(lake_id, folder)`);
   `contracts.py` holds `annotate`, `contract`, `contract_rules` and `entry`, all in main;
   `handlers.py`'s `Write` checks the contract; `types/delta/tables.py` gains `write_lock`,
-  `staged`, `check_schema` and `count`; `types/duckdb/engine.py` gains `contract`.
+  `staged`, `fit_for_write` and `count`; `types/duckdb/engine.py` gains `contract`.
 - **The key** is the lake's scope id (`refs.Located.lake_id`, from `storage.list`) and the
   table's folder name. An alias change or a scope rename keeps a table's entry. A
   relationship rule's `to` stays an `alias.table` the user wrote; a target not found while

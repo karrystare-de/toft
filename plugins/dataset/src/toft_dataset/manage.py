@@ -16,7 +16,7 @@ from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.dispatch import Handler, Outcome, Request
 from toft.dispatch.fetch import Ask
 from toft_dataset import refs
-from toft_dataset.handlers import Asking
+from toft_dataset.handlers import Asking, DatasetHandler
 from toft_dataset.params import DropParams, RestoreParams, TablesParams
 
 TRASH_LIST = "toft storage trash-list"
@@ -43,13 +43,7 @@ class ArtifactBack(NamedTuple):
     warnings: tuple[Issue, ...] = ()
 
 
-class InMain(Handler):
-    """A dataset operation that runs in main: it never opens a table."""
-
-    module = "dataset"
-
-
-class Tables(InMain):
+class Tables(DatasetHandler):
     """List the lakes' tables: each folder that holds a Delta log, its level and artifact.
 
     `registered` is false for a table folder with no active lake_table artifact (made by
@@ -111,7 +105,7 @@ def trash_tag(trash_id: str) -> str:
     return f"trash-{trash_id}"
 
 
-class Drop(InMain):
+class Drop(DatasetHandler):
     """Drop a lake table: move its folder, every version, to the trash and archive its artifact.
 
     `toft dataset restore TRASH_ID` brings both back, until the trash is emptied
@@ -175,7 +169,7 @@ class Drop(InMain):
         return ()
 
 
-class Restore(InMain):
+class Restore(DatasetHandler):
     """Put a dropped lake table back from the trash, every version, and its artifact with it.
 
     The archived lake_table artifact is made active again; a table that has none left is
