@@ -24,7 +24,7 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
 
 | Feature | What it adds |
 |---|---|
-| `lookups` | installs nothing beyond the plugin: a job whose plan asks lookups.get has it, so its ticket's answer is read there |
+| `lookups` | installs only the plugin, which a job needs when its plan asks lookups.get: the worker loads it to answer from the ticket |
 
 ## Tests
 

@@ -4,6 +4,7 @@ and search them, remove one, and every refusal. Ported from debox dc3289409f21,
 
 from __future__ import annotations
 
+import datetime
 import json
 import sqlite3
 
@@ -211,6 +212,14 @@ def test_a_bad_name_is_refused_with_the_name_rule_in_the_hint(s, name):
 )
 def test_unknown_and_missing_params_are_invalid_params(s, params):
     refused(s.dispatch("lookups.set", **params), "INVALID_PARAMS")
+
+
+@pytest.mark.parametrize("data", [datetime.date(2026, 12, 22), {1, 2}, b"bytes"])
+def test_a_value_no_params_type_holds_is_refused_before_the_handler(s, data):
+    """A type no params field takes is refused by the params check, which lists the JSON
+    types; inside a list or a mapping, the same type is INVALID_VALUE (above)."""
+    error = refused(s.dispatch("lookups.set", name="v", data=data), "INVALID_PARAMS").errors[0]
+    assert "`data`: expected str | int | float | bool | None" in error.message
 
 
 def test_reading_before_any_set_makes_no_catalog(s):
