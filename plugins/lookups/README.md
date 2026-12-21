@@ -57,9 +57,9 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
 - **Search** finds lookups whose name, tags, description or value hold every word, in any
   case: a lookup named by the words first, then by a tag, then the rest. Each hit's snippet is
   a few words around the matched ones (`**VND**`), never a whole value.
-- **Names** follow the scope segment rule: lower-case letters, digits, `_`, `.` and `-`,
-  starting with a letter or digit, at most 100 characters (`INVALID_NAME`, whose hint states
-  it). An unknown name is `LOOKUP_NOT_FOUND`, with the closest name. Names complete on Tab, and
+- **Names** follow the row name rule: lower-case letters, digits, `_`, `.` and `-`, starting
+  with a letter or digit, at most 100 characters (`INVALID_NAME`, whose hint states it). A
+  name is no file, so Windows' file rules don't apply: `aux.codes` and `x.` are names. An unknown name is `LOOKUP_NOT_FOUND`, with the closest name. Names complete on Tab, and
   a terminal asks for a missing one, listing the known names.
 - **Values.** `set` refuses with `INVALID_VALUE` a value JSON cannot hold (NaN, infinity, a
   set or a date inside it, a mapping key that is no text), one nested more than 100 lists or

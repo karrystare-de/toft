@@ -12,7 +12,7 @@ tenant a call runs in:
 | `redact.py` | `redact`, `Scrubber` and `is_secret_name`: text with every secret, bound value and connection string taken out; `holds_credential`: whether text holds what `redact` hides, for what refuses it. |
 | `config.py` | `Config`, `ModuleConfig` and `ConnectorConfig`. |
 | `ids.py` | `new_id()`: a 26-character ULID that sorts in the order it was made. |
-| `names.py` | The name rules: `validate_segment` (scopes), `validate_tenant_name` (tenants, environments), `is_reserved`, `slug`. |
+| `names.py` | The name rules: `validate_segment` (scopes), `validate_tenant_name` (tenants, environments), `validate_row_name` (a catalog row's name, such as a lookup's: the segment's pattern alone, as it is no file), `is_reserved`, `slug`. |
 | `sizes.py` | `human_size` (`3.4 GiB`) and `Progress`, a long copy's progress lines. |
 | `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`; `parse_moment`: an age back from now, or an ISO time; `stamp`: a moment as UTC ISO text to the millisecond, so stamps compare as text. |
 | `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps; `for_tenant` gives a tenant's, `existing` gives it only when the file is there (a read makes nothing). |

@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.names import validate_segment
+from toft.core.names import validate_row_name
 from toft.core.personal import PREFIX, personal_part
 from toft.core.redact import holds_credential, is_secret_name
 
@@ -55,7 +55,7 @@ def lookup_name(text: str, *, from_tenant: bool) -> LookupName:
     prefix reaches personal."""
     part = personal_part(text)
     name = text if part is None else part
-    validate_segment(name, "the lookup's name")
+    validate_row_name(name, "the lookup's name")
     return LookupName(name, personal=part is not None and from_tenant)
 
 

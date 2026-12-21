@@ -11,7 +11,7 @@ import sqlite3
 import pytest
 
 from toft.core.errors import ErrorCategory
-from toft.core.names import SEGMENT_RULE
+from toft.core.names import ROW_NAME_RULE
 from toft.core.tenant import TenantContext, toft_home
 from toft_lookups.values import MAX_NESTING
 
@@ -257,7 +257,7 @@ def test_a_secret_named_key_lists_every_key_once(s):
     assert "`password`, `pwd`" in error.errors[0].message
 
 
-@pytest.mark.parametrize("name", ["Bad Name", "", "a/b", "personal:", "-x", "x."])
+@pytest.mark.parametrize("name", ["Bad Name", "", "a/b", "personal:", "-x", "x" * 101])
 def test_a_bad_name_is_refused_with_the_name_rule_in_the_hint(s, name):
     for op, params in (
         ("lookups.set", {"data": 1}),
@@ -265,9 +265,15 @@ def test_a_bad_name_is_refused_with_the_name_rule_in_the_hint(s, name):
         ("lookups.remove", {}),
     ):
         error = refused(s.dispatch(op, name=name, **params), "INVALID_NAME").errors[0]
-        assert SEGMENT_RULE in error.hint, op
+        assert ROW_NAME_RULE in error.hint and "Windows" not in error.hint, op
         if name:
             assert name not in error.message
+
+
+@pytest.mark.parametrize("name", ["aux.codes", "x.", "con", "nul.txt", "com1"])
+def test_a_name_is_no_file_so_windows_file_rules_never_refuse_it(s, name):
+    put(s, name, 1)
+    assert ok(s.dispatch("lookups.get", name=name)).report["value"] == 1
 
 
 @pytest.mark.parametrize(
