@@ -87,6 +87,7 @@ class ChangeLock:
         self._wait_s = wait_s
         self._say = say
         self._drained = False
+        self._said = False  # the wait line is said once per wait, not once per look
         self._release = weakref.finalize(self, unlock, fh)
 
     @property
@@ -96,20 +97,21 @@ class ChangeLock:
     def drain(self) -> None:
         """Wait until no call or cursor uses the runtime (RUNTIME_BUSY when the change's wait
         runs out). Use files nobody holds are removed on the way."""
-        said = False
         while not self._drained:
             held = _locked(self.where, self.where.held_uses)
             if not held:
                 self._drained = True
-            elif time.monotonic() >= self._deadline:
+                continue
+            # said before the deadline is looked at: the change's own setup may have used the
+            # whole wait up, and the person still learns what held them up
+            if not self._said and self._say is not None:
+                self._say(
+                    f"waiting for {_holders(held)} using it to end (up to {self._wait_s:g} s)"
+                )
+            self._said = True
+            if time.monotonic() >= self._deadline:
                 raise _in_use(self.name, held, self._wait_s)
-            else:
-                if not said and self._say is not None:
-                    self._say(
-                        f"waiting for {_holders(held)} using it to end (up to {self._wait_s:g} s)"
-                    )
-                said = True
-                time.sleep(POLL_S)
+            time.sleep(POLL_S)
 
     def downgrade(self) -> UseLock:
         """A use lock for the caller, then the gate released."""
