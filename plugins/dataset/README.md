@@ -150,7 +150,7 @@ the call succeeds. The result is as strict as the strictest of the table's lake 
 relationship targets' lakes.
 
 ```python
-s.dataset.stats(table="sales.orders")   # Rows, one per column
+s.dataset.stats(table="sales.orders")  # Rows, one per column
 try:
     s.dataset.check(table="sales.orders", rules=[{"type": "unique", "columns": ["id"]}])
 except toft.OperationError as e:
