@@ -1,12 +1,15 @@
 """Main imports every plugin's light part with no driver installed (the design, "Rules every
 plugin follows"). CI's `light main` job runs this file with main installed without any plugin
-extras; elsewhere an import hook refuses the drivers that are installed."""
+extras; elsewhere an import hook refuses the drivers that are installed, and what every
+plugin's extras beyond `run` install (files' openpyxl and defusedxml)."""
 
 from __future__ import annotations
 
 import importlib
 import importlib.util
+import re
 import sys
+import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -19,14 +22,37 @@ _spec = importlib.util.spec_from_file_location("architecture", ROOT / "scripts" 
 arch = importlib.util.module_from_spec(_spec)
 sys.modules["architecture"] = arch  # its dataclasses look their module up there
 _spec.loader.exec_module(arch)
+_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def _extra_packages(repo: Path) -> frozenset[str]:
+    """The import name of every package a plugin's extras beyond `run` install (`run` is
+    what every call of the plugin needs, pyarrow among it, which main has): a runtime that
+    reads one format installs them, main never needs them."""
+    names = set()
+    for folder in arch.plugin_folders(repo):
+        project = tomllib.loads((folder / "pyproject.toml").read_text(encoding="utf-8"))
+        extras = project["project"].get("optional-dependencies", {})
+        for extra, requirements in extras.items():
+            if extra == "run":
+                continue
+            for requirement in requirements:
+                found = _NAME.match(requirement)
+                assert found, requirement
+                names.add(found.group().lower().replace("-", "_").replace(".", "_"))
+    return frozenset(names)
+
+
 DRIVERS = arch.DRIVERS  # the checker's list: one list of drivers
+REFUSED = DRIVERS | _extra_packages(ROOT)
 
 
 class _Refuse:
-    """A meta-path finder that fails every import of a driver, as where it is not installed."""
+    """A meta-path finder that fails every import of a driver, or of a package a plugin's
+    extra installs, as where it is not installed."""
 
     def find_spec(self, name, path=None, target=None):
-        if name.split(".")[0] in DRIVERS:
+        if name.split(".")[0] in REFUSED:
             raise ModuleNotFoundError(f"No module named {name!r} (refused by the test)", name=name)
         return None
 
@@ -60,7 +86,7 @@ def no_drivers() -> Iterator[None]:
     saved = dict(sys.modules)
     for name in list(sys.modules):
         top = name.split(".")[0]
-        if top in DRIVERS or top.startswith(arch.PLUGIN_PREFIX):
+        if top in REFUSED or top.startswith(arch.PLUGIN_PREFIX):
             del sys.modules[name]
     # toft.modules stays imported and keeps MODULES once read: one built here would hold
     # the fresh plugins' specs after the real ones are back
@@ -111,10 +137,16 @@ def test_plugins_import_without_drivers(no_drivers, capsys, monkeypatch):
     assert main(["completion", "bash"]) == 0
 
 
-@pytest.mark.parametrize("driver", sorted(DRIVERS))
+@pytest.mark.parametrize("driver", sorted(REFUSED))
 def test_every_driver_is_refused(no_drivers, driver):
     with pytest.raises(ModuleNotFoundError, match="refused by the test"):
         importlib.import_module(driver)
+
+
+def test_the_extras_beyond_run_are_refused_too():
+    """files reads workbooks with openpyxl and XML with defusedxml, in a runtime only."""
+    assert {"openpyxl", "defusedxml"} <= _extra_packages(ROOT)
+    assert "pyarrow" not in REFUSED  # main's own, in dataset's `run`
 
 
 def test_a_plugin_that_imports_a_driver_in_its_light_part_fails(no_drivers, tmp_path):

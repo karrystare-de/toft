@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from toft.contracts import Issue
 from toft.core.ages import parse_age
-from toft.core.classification import Classification
+from toft.core.classification import DEFAULT_LEVEL, Classification, strictest
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_segment
 from toft.core.params import Params
@@ -444,7 +444,10 @@ class TrashList(StorageHandler):
 
 
 class ResolvePath(StorageHandler):
-    """Give a scoped path inside a scope: to read, or (`--write`) to write for its owner."""
+    """Give a scoped path inside a scope: to read, or (`--write`) to write for its owner. The
+    report says the scope's kind and level (`scope_level`), and the level of what is under
+    the path (`level`): no scope lies inside another, so they are one level, a scope nobody
+    classified (and a temp scope) internal. A reader rates its rows by them."""
 
     name = "storage.path"
     params_cls = PathParams
@@ -471,14 +474,15 @@ class ResolvePath(StorageHandler):
                 held = cat.temp(row.name) if cat is not None and row.kind == "temp" else None
             if held is not None:
                 path, folder = self.in_temp(held, p, request)
-                return Outcome(report=_where(held.name, "temp", path, folder), value=path)
+                report = _where(held.name, "temp", DEFAULT_LEVEL, path, folder)
+                return Outcome(report=report, value=path)
         if p.write:
             scopes.refuse_write(row, who, "writing")
             folder = scopes.folder_to_change(self.tenant, row.name, who, "writing inside it")
             scopes.make_folders(self.tenant.files_root, folder)
         path = scopes.scoped(self.tenant, row, p.relative, writable=p.write)
         folder = scopes.named_folder(self.tenant.files_root, row.name)
-        report = _where(row.name, row.kind, path, folder)
+        report = _where(row.name, row.kind, strictest(row.classification), path, folder)
         return Outcome(report=report, value=path, warnings=warnings)
 
     def in_temp(self, held: TempRow, p: PathParams, request: Request) -> tuple[ScopedPath, Path]:
@@ -490,12 +494,17 @@ class ResolvePath(StorageHandler):
         return temp.scoped(self.tenant, held, p.relative, writable=p.write)
 
 
-def _where(scope: str, kind: str, path: ScopedPath, folder: Path) -> dict[str, Any]:
-    """What `storage.path` says of `path` in `scope`, whose folder is `folder`."""
+def _where(
+    scope: str, kind: str, level: Classification, path: ScopedPath, folder: Path
+) -> dict[str, Any]:
+    """What `storage.path` says of `path` in `scope` (of `kind`, at `level`), whose folder is
+    `folder`."""
     return {
         "scope": scope,
         "relative": path.relative,
         "kind": kind,
+        "scope_level": level,
+        "level": level,  # what is under the path: its scope's, as no scope holds another
         "writable": path.writable,
         # where it is, for people: a library gets one of the path's two forms instead
         "path": str(folder.joinpath(*path.relative.split("/")) if path.relative else folder),

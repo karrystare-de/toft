@@ -446,12 +446,15 @@ class FetchHandler(Handler):
     safety_tier = "S0"
     returns = Returns.VALUE
     source_cls: ClassVar[type[Params]] = Params
+    # the call being read, set by its verb before `batches` runs: what a source finds by the
+    # call's own params needs it (`files.staged_file(self.request, params.outside)`)
+    request: Request | None = None
 
     @abstractmethod
     def batches(self, params: Params, context: HandlerContext) -> Iterator[pa.RecordBatch]:
         """Yield the source's rows as record batches with one schema; with no rows, one
         empty batch with the schema. Release what you open in a `finally`: closing the
-        generator is how a verb cancels the source."""
+        generator is how a verb cancels the source. The call is `self.request`."""
 
     def source_report(self) -> Mapping[str, Any]:
         """Optional: what the call's report says about the source, asked once it is closed."""
@@ -554,9 +557,10 @@ class _Verb(FetchHandler):
         self._config()  # every verb refuses a module without a FetchConfig, alike
         return BatchReader(self.batches(params, self.context))
 
-    def _reading(self, params: Params, read: Callable[[Params, BatchReader], Outcome]) -> Outcome:
-        """Open the source and `read` it. A source error fails the call with the source
-        closed (`_failed`); a bug or Ctrl-C closes it on the way out (`_abort`)."""
+    def _reading(self, request: Request, read: Callable[[Params, BatchReader], Outcome]) -> Outcome:
+        """Open the source of `request` and `read` it. A source error fails the call with the
+        source closed (`_failed`); a bug or Ctrl-C closes it on the way out (`_abort`)."""
+        self.request, params = request, request.params
         self.validate_params(params)
         reader = self._open(params)
         try:
@@ -660,7 +664,7 @@ class FetchOne(_Verb):
         return [_allow_classification_field()]
 
     def on_handle(self, request: Request) -> Outcome:
-        return self._reading(request.params, self._first)
+        return self._reading(request, self._first)
 
     def _first(self, params: Params, reader: BatchReader) -> Outcome:
         table = reader.take(1)
@@ -689,7 +693,7 @@ class FetchMany(_Verb):
 
     def on_handle(self, request: Request) -> Outcome:
         size = request.params.size or self._config().fetch_size
-        return self._reading(request.params, functools.partial(self._cursor, size=size))
+        return self._reading(request, functools.partial(self._cursor, size=size))
 
     def _cursor(self, params: Params, reader: BatchReader, *, size: int) -> Outcome:
         first = reader.take(size)
@@ -756,9 +760,9 @@ class FetchAll(_Verb):
 
     def on_handle(self, request: Request) -> Outcome:
         if request.params.to is not None:
-            return self._reading(request.params, self._write)
+            return self._reading(request, self._write)
         cap = request.params.max_rows or self._config().max_rows
-        return self._reading(request.params, functools.partial(self._all, cap=cap))
+        return self._reading(request, functools.partial(self._all, cap=cap))
 
     def _write(self, params: Any, reader: BatchReader) -> Outcome:
         """Every row to the lake table `to`, through the `dataset.write` child the plan

@@ -396,6 +396,7 @@ def test_the_owner_can_list_and_show_a_temp_scope_and_nothing_more(d, home, file
     given = by(d, "runtimes", "storage.path", scope=scope, relative="a.txt", write=True)
     assert given.value.read_text() == "x" and given.value.writable
     assert given.report["path"] == str(folder / "a.txt") and given.report["kind"] == "temp"
+    assert (given.report["scope_level"], given.report["level"]) == ("internal", "internal")
 
 
 def test_a_near_miss_never_suggests_a_temp_scope(d):
