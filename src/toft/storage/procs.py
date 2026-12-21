@@ -106,7 +106,6 @@ class RuntimeProcess(subprocess.Popen[bytes]):
         )
         # whether it ends with main: it does not outlive it, or main's job object holds it
         self.ends_with_main = not outlive_main
-        self.log_path = log
         options = start_options(outlive_main=outlive_main)
         with _stderr(log) as stderr:
             try:

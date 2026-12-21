@@ -102,6 +102,17 @@ class _Jobs:
     held: dict[str, list[dict[str, Any]]]
     busy: frozenset[str]
 
+    def unheld(self, records: list[SessionRecord]) -> list[dict[str, Any]]:
+        """The running jobs no open session of `records` holds (their session was finished
+        by a CLI command's, which is not recorded), each with the session that started it."""
+        open_tokens = {r.token for r in records}
+        return [
+            {**job, "session": token}
+            for token, jobs in sorted(self.held.items())
+            if token not in open_tokens
+            for job in jobs
+        ]
+
     @classmethod
     def read(cls, tenant: TenantContext) -> _Jobs:
         catalog = SessionsCatalog.existing(tenant)
@@ -329,8 +340,12 @@ def _not_finished(record: SessionRecord, exc: HandlerError) -> Issue:
 
 
 class ListSessions(Handler):
-    """List the open sessions of this tenant: notebook, environment, expiry and the jobs each
-    holds (`running`: its worker still runs)."""
+    """List the open sessions of this tenant, with their running jobs.
+
+    Each session's notebook, environment, expiry and the jobs it holds (`worker`: whether
+    its worker still runs: running, gone or unknown). A finished session that still holds a
+    running job (a CLI command finished it, and took none) is listed too, so no running job
+    is out of sight."""
 
     name = "sessions.list"
     module = "sessions"
@@ -339,13 +354,15 @@ class ListSessions(Handler):
     def on_handle(self, request: Request) -> Outcome:
         mine = self.context.dispatcher.session_id
         catalog = SessionsCatalog.existing(self.context.tenant)
-        if catalog is None:
-            records = []
-        else:
+        jobs = _Jobs.read(self.context.tenant)
+        records: list[SessionRecord] = []
+        if catalog is not None:
             with catalog:
                 records = catalog.open_sessions()
+                listed = {r.token for r in records}
+                holders = (catalog.record(t) for t in sorted(jobs.held) if t not in listed)
+                records += [r for r in holders if r is not None]
         moment = sessions_catalog.now()
-        jobs = _Jobs.read(self.context.tenant)
         return Outcome(
             report={
                 "sessions": [
@@ -401,6 +418,7 @@ class Doctor(Handler):
         stale = [r for r in others if jobs.expired(r, moment)]
         if dry_run:
             notes = [_note("SESSION_WOULD_FINISH", r, "would be finished") for r in stale]
+            notes += _unheld_notes(tenant)
             report = {"expired": [report_of(r) for r in stale], "finished": [], "live": []}
             return Outcome(report={**report, "dry_run": True, "notes": notes})
         warnings: list[Issue] = []
@@ -409,6 +427,7 @@ class Doctor(Handler):
             warnings += f.warnings
         notes = [_note("SESSION_FINISHED", f.record, "was finished") for f in finished]
         notes += [_note("SESSION_IDLE", r, "is held by its live process") for r in live]
+        notes += _unheld_notes(tenant)  # read again: the finishes may have changed them
         report = {
             "expired": [report_of(r) for r in stale],
             "finished": [f.report() for f in finished],
@@ -425,6 +444,25 @@ _NOTE_HINTS = {
     "SESSION_IDLE": "Its next call renews it. If it is not needed, close it where it runs "
     "(s.close()), or restart that kernel.",
 }
+
+
+def _unheld_notes(tenant: TenantContext) -> list[dict[str, str]]:
+    """A doctor's note on each running job no open session holds."""
+    catalog = SessionsCatalog.existing(tenant)
+    if catalog is None:
+        return []
+    with catalog:
+        records = catalog.open_sessions()
+    return [
+        {
+            "code": "JOB_UNHELD",
+            "message": f"job {job['run_id']} ({job['operation']}) runs on, held by no open "
+            f"session: session {job['session']}, which held it, was finished",
+            "hint": "Nothing to do: the next session to open or make a call finishes it once "
+            f"it ends. Stop it with: toft runs cancel {job['run_id']}",
+        }
+        for job in _Jobs.read(tenant).unheld(records)
+    ]
 
 
 def _note(code: str, record: SessionRecord, what: str) -> dict[str, str]:

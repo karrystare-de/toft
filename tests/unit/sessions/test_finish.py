@@ -32,6 +32,8 @@ from toft.sessions import catalog
 from toft.sessions import finish as finishing
 from toft.storage import MODULE as STORAGE
 
+from ..conftest import job_record
+
 T0 = datetime(2026, 12, 17, 9, 0, 0, tzinfo=UTC)
 
 
@@ -557,23 +559,14 @@ def worker(process_watch) -> Iterator[processes.ProcessIdentity]:
 def a_job(home: Path, dead: Dead, worker: processes.ProcessIdentity) -> catalog.JobRecord:
     """A running job of `dead`'s, its worker `worker`, its main gone: its run is the dead
     kernel's run in flight, its temp scope the dead kernel's."""
-    job = catalog.JobRecord(
-        ticket_id=new_id(),
+    job = job_record(
+        temp=dead.temp,
+        worker=worker,
+        main=processes.ProcessIdentity(worker.pid, "a main long gone"),
         run_id=dead.run_id,
         operation="scratch.make",
         session=dead.token,
         started_by=dead.token,
-        runtime="default",
-        temp_scope=dead.temp.name,
-        temp_folder=str(dead.temp),
-        grants=json.dumps({"version": 1, "caller": None, "planned_at": "", "deferred": []}),
-        ends_with_main=False,
-        pid=worker.pid,
-        process_started=worker.started,
-        job_object=None,
-        main_pid=worker.pid,
-        main_started="a main long gone",
-        status=catalog.JobStatus.RUNNING,
         started_at=T0.isoformat(),
     )
     tenant = TenantContext.at(home, "acme")
@@ -582,18 +575,12 @@ def a_job(home: Path, dead: Dead, worker: processes.ProcessIdentity) -> catalog.
     return job
 
 
-def job_rows(home: Path) -> dict[str, dict[str, Any]]:
-    path = home / "tenants" / "acme" / "catalogs" / "sessions.sqlite"
-    with closing(sqlite3.connect(path)) as con:
-        con.row_factory = sqlite3.Row
-        return {r["ticket_id"]: dict(r) for r in con.execute("SELECT * FROM jobs")}
-
-
-def temp_owner(home: Path, name: str) -> str | None:
-    path = home / "tenants" / "acme" / "catalogs" / "storage.sqlite"
-    with closing(sqlite3.connect(path)) as con:
-        (found,) = con.execute("SELECT session_id FROM scopes WHERE name = ?", (name,)).fetchone()
-    return found
+def holder(home: Path, job: catalog.JobRecord) -> str:
+    """The session that holds `job` now."""
+    with catalog.SessionsCatalog.for_tenant(TenantContext.at(home, "acme")) as cat:
+        now = cat.job(job.ticket_id)
+    assert now is not None
+    return now.session
 
 
 def test_finish_hands_a_gone_sessions_running_jobs_to_the_finisher(home, me, worker):
@@ -603,8 +590,11 @@ def test_finish_hands_a_gone_sessions_running_jobs_to_the_finisher(home, me, wor
     assert report["jobs_taken"] == [dead.run_id] and report["status"] == "finished"
     assert report["temp_discarded"] == [] and dead.temp.is_dir()  # it stays till the job ends
     assert report["runs_interrupted"] == 0 and run_status(me, dead.run_id) == "running"
-    assert job_rows(home)[job.ticket_id]["session"] == me.session_id
-    assert temp_owner(home, dead.temp.name) == me.session_id
+    assert holder(home, job) == me.session_id
+    listed = ok(me.dispatch("sessions.list"))
+    (mine,) = [s for s in listed["sessions"] if s["token"] == me.session_id]
+    assert [j["run_id"] for j in mine["jobs"]] == [job.run_id]
+    assert dead.token not in {s["token"] for s in listed["sessions"]}
     # every sweep keeps it while the job runs: another session's, and the finisher's own close
     with session(home) as other:
         other.session_call("sessions.open").raise_for_error()
@@ -612,6 +602,30 @@ def test_finish_hands_a_gone_sessions_running_jobs_to_the_finisher(home, me, wor
         assert dead.temp.name not in swept["discarded"]
     me.session_call("storage.temp_sweep", session=me.session_id, closing=True).raise_for_error()
     assert dead.temp.is_dir() and (dead.temp / "part.arrow").read_bytes() == b"ARROW1"
+
+
+def test_a_session_no_record_names_takes_no_job_and_the_jobs_stay_listed(home, me, worker):
+    """Ticket 30's review: a CLI command's session is not recorded, so a job handed to it
+    would vanish from `sessions list`. Finished by one, the jobs stay with the finished
+    session, which `sessions list` still shows with them, and `sessions doctor` notes them
+    as held by no open session."""
+    dead = dead_kernel(home)
+    job = a_job(home, dead, worker)
+    with session(home) as command:  # a CLI command's: it opens no record
+        report = ok(command.dispatch("sessions.finish", token=dead.token))
+    assert report["jobs_taken"] == [dead.run_id] and report["status"] == "finished"
+    assert run_status(me, dead.run_id) == "running" and dead.temp.is_dir()
+    assert holder(home, job) == dead.token
+    listed = {s["token"]: s for s in ok(me.dispatch("sessions.list"))["sessions"]}
+    assert listed[dead.token]["status"] == "finished" and not listed[dead.token]["current"]
+    assert listed[dead.token]["jobs"] == [
+        {"run_id": job.run_id, "operation": "scratch.make", "worker": "running"}
+    ]
+    assert listed[me.session_id]["jobs"] == []
+    for dry_run in (True, False):
+        notes = ok(me.dispatch("sessions.doctor", dry_run=dry_run))["notes"]
+        (note,) = [n for n in notes if n["code"] == "JOB_UNHELD"]
+        assert job.run_id in note["message"] and f"toft runs cancel {job.run_id}" in note["hint"]
 
 
 def test_a_session_holding_a_running_job_never_expires(home, me, clock, worker):

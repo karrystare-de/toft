@@ -32,6 +32,7 @@ from toft.contracts import (
     Ticket,
 )
 from toft.core import processes
+from toft.core.tenant import toft_home
 from toft.dispatch import Dispatcher, Handler, Outcome, Request
 from toft.dispatch.channel import read_frame, write_frame
 from toft.dispatch.jobs import LOG_FILE
@@ -134,6 +135,15 @@ class FakeProcess:
     def _ctrl_c(self) -> int:
         self._ticket()
         _thread.interrupt_main()  # Ctrl-C in main while it waits for the result
+        return self._until_killed()
+
+    def _ctrl_c_record_lost(self) -> int:
+        """Ctrl-C, once the jobs' catalog is lost (deleted): the job's end can't be taken."""
+        self._ticket()
+        folder = toft_home() / "tenants" / "acme" / "catalogs"
+        for path in folder.glob("sessions.sqlite*"):
+            path.unlink()
+        _thread.interrupt_main()
         return self._until_killed()
 
     def _linger(self) -> int:

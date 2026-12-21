@@ -69,7 +69,7 @@ import queue
 import re
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -976,25 +976,26 @@ class Dispatcher:
         """Finish the run of a job whose main is gone, in this session: `collect()` applies
         its result inside a frame for its run (so `record_imported` takes it, once, and its
         effects are that run's children), then the run ends in history, with the job's log
-        (`job.log`) as its log, redacted of `job.secrets`. A HandlerError of `collect` fails
-        the run with it. Only the executor's module may (NOT_EXECUTOR for any other)."""
+        (`job.log`, read whole: redacted, then cut) as its log and `job.placement` among its
+        history keys. A HandlerError of `collect` fails the run with it. Only the executor's
+        module may (NOT_EXECUTOR for any other)."""
         holder = self.executor_module()
         if context.module != holder:
             raise _not_executor(context.module, "jobs", holder)
         if not self._gave(context):
             raise _not_a_handler_context(context.module)
         capture = Capture(self._store.max_log_bytes)
-        capture.add_secrets(job.secrets)
-        if capture.keeps_log and job.log:
-            capture.write(job.log)
+        if capture.keeps_log:
+            for piece in job.log:
+                capture.write(piece)
         frame = _Frame((job.run_id,), (job.run_id,), capture, owns_log=True, started=job.started)
         try:
             with self._in(context.module, frame):
                 outcome = collect()
         except HandlerError as exc:
-            result = _failed(job.run_id, job.operation, exc)
-        else:
-            result = _result(job.run_id, job.operation, outcome)
+            outcome = Outcome(Status.FAILED, errors=(Issue.from_error(exc),))
+        placed = dataclasses.replace(outcome, placement=job.placement)
+        result = _result(job.run_id, job.operation, placed)
         cls = self._ops.get(job.operation)
         note = self._finished(result, cls.history_keys if cls else (), frame)
         return _noted(result, note)
@@ -1391,6 +1392,21 @@ def refuse_unless_session(request: Request, operation: str, hint: str) -> None:
         )
 
 
+def refuse_unless_caller(
+    request: Request, operation: str, callers: Sequence[str], hint: str
+) -> None:
+    """NOT_FOR_CALLER unless one of the modules `callers` runs `operation`: a step of their
+    work (a job's grant record, its run), never another's."""
+    if request.caller not in callers:
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "NOT_FOR_CALLER",
+            f"{operation} is a step of the {' or '.join(callers)} module's work, not for "
+            f"{request.caller or 'a direct call'}",
+            hint,
+        )
+
+
 def refuse_unless_sessions_module(request: Request, operation: str) -> None:
     """SESSIONS_MODULE_ONLY unless the sessions module runs `operation`: a step of finishing
     a session whose process is gone."""
@@ -1497,13 +1513,14 @@ def _for_history(
 @dataclass(frozen=True)
 class FinishedJob:
     """A job whose main is gone, as `Dispatcher.finish_job` finishes its run: its run and
-    operation, when it started, its log, and the secrets that log is redacted of."""
+    operation, when it started, its whole log in pieces (its worker scrubbed it; run history
+    redacts it again, then cuts it), and where it ran (`placement`, kept in its history)."""
 
     run_id: str
     operation: str
     started: datetime | None
-    log: str = ""
-    secrets: frozenset[str] = frozenset()
+    log: Iterable[str] = ()
+    placement: Placement | None = None
 
 
 @dataclass(frozen=True)

@@ -94,13 +94,14 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import logging
 import sys
 import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import cast
+from typing import Any, cast
 
 from toft.contracts import BatchRequest, Issue, RuntimeResult, Status, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
@@ -118,7 +119,7 @@ from toft.dispatch import channel as worker_channel
 from toft.dispatch.calls import Temp, TempScopes, logged, plan_call, ticket_for, with_issue
 from toft.dispatch.channel import doctor_hint
 from toft.dispatch.dispatcher import unexpected_error
-from toft.dispatch.jobs import grants_for
+from toft.dispatch.jobs import grants_for, open_log
 from toft.runtimes import jobs, process
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.ensure import Ready, ensure_runtime
@@ -240,7 +241,8 @@ class RuntimeExecutor:
             said.append(_ends_with_main(ticket))
             print(f"toft: warning: {said[-1].code}: {said[-1].message}", file=sys.stderr)
         try:
-            jobs.record_started(self.context, ticket, granted, temp, spawned)
+            installed = installed_text(ready.installed)
+            jobs.record_started(self.context, ticket, granted, temp, spawned, installed)
         except BaseException:  # no record, no ticket sent: nothing of the job runs
             worker.stop()
             raise
@@ -253,8 +255,13 @@ class RuntimeExecutor:
             raise exc from None
         except BaseException:  # Ctrl-C: the job is cancelled with the call
             worker.stop()
-            with contextlib.suppress(Exception):  # Ctrl-C goes on, whatever this says
+            try:
                 jobs.take_end(self.context, ticket.ticket_id, "cancelled")
+            except HandlerError as exc:  # Ctrl-C goes on; what kept its end is said
+                print(
+                    f"toft: warning: {exc.code}: the job's end was not recorded: {exc}",
+                    file=sys.stderr,
+                )
             raise
         worker.stop()
         if not jobs.take_end(self.context, ticket.ticket_id, "done"):
@@ -264,7 +271,7 @@ class RuntimeExecutor:
 
     def _spawn(
         self, ready: Ready, temp: Temp, *, outlives_main: bool = False
-    ) -> tuple[Worker, dict]:
+    ) -> tuple[Worker, dict[str, Any]]:
         """A worker for one ticket, in the runtime and the call's temp scope (a job's
         `outlives_main`), and env_spawn's report, which names it."""
         spawned = self.context.dispatch(
@@ -276,7 +283,8 @@ class RuntimeExecutor:
         )
         if spawned.value is None:  # a failed spawn raised already: it started nothing
             raise _no_process(ready.row.name)
-        return Worker(spawned.value, ready.row.name), dict(spawned.report)
+        log = functools.partial(open_log, str(temp.path)) if outlives_main else None
+        return Worker(spawned.value, ready.row.name, log), dict(spawned.report)
 
     # -- cursors -----------------------------------------------------------------------
 

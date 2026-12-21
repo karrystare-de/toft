@@ -20,7 +20,6 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from pathlib import Path
 from typing import IO, Any
 
 from toft.contracts import BatchMessage, BatchRequest, RuntimeResult, Ticket
@@ -39,19 +38,21 @@ class _NoAnswer(Exception):
 
 class Worker:
     """One worker process for one ticket: its channel, its stderr copied to main's, and a
-    `stop` that leaves nothing running."""
+    `stop` that leaves nothing running. `log` opens a job's log, which its stderr goes to
+    when it has no pipe for it (it outlives main): that is followed instead."""
 
-    def __init__(self, process: WorkerProcess, runtime: str) -> None:
+    def __init__(
+        self, process: WorkerProcess, runtime: str, log: Callable[[], IO[bytes]] | None = None
+    ) -> None:
         self.process = process
         self.runtime = runtime
         self.channel = WorkerChannel(process, runtime=runtime)
-        log: Path | None = getattr(process, "log_path", None)
         stderr: IO[bytes] | None = getattr(process, "stderr", None)
         self._stderr: _Forward | _Follow | None = None
-        if log is not None:
-            self._stderr = _Follow(log)
-        elif stderr is not None:
+        if stderr is not None:
             self._stderr = _Forward(stderr)
+        elif log is not None:
+            self._stderr = _Follow(log)
         self._step: threading.Thread | None = None
 
     def run(self, ticket: Ticket) -> RuntimeResult:
@@ -179,9 +180,9 @@ class _Follow(threading.Thread):
     `finish()` (the worker is gone), then what is left. It copies in the context of the call
     that started the job, so the call's run log keeps what the job wrote (`runlog`)."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, log: Callable[[], IO[bytes]]) -> None:
         super().__init__(name="toft-worker-log", daemon=True)
-        self.path = path
+        self.log = log
         self._done = threading.Event()
         self._call = contextvars.copy_context()
 
@@ -191,7 +192,7 @@ class _Follow(threading.Thread):
     def _copy(self) -> None:
         decode = codecs.getincrementaldecoder("utf-8")(errors="replace").decode
         try:
-            with self.path.open("rb") as log:
+            with self.log() as log:
                 while True:
                     finishing = self._done.is_set()  # read once more after it is set
                     while chunk := log.read(_CHUNK):
@@ -201,6 +202,8 @@ class _Follow(threading.Thread):
                     self._done.wait(POLL_S)
         except OSError:  # the log is gone (its temp scope was removed): nothing to copy
             pass
+        except HandlerError as exc:  # its scope may not read it (a link out of it)
+            _write(f"toft: the job's log can't be followed ({exc.code}): {exc.message}\n")
         _write(decode(b"", final=True))
 
     def finish(self) -> None:

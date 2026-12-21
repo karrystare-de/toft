@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Self, get_args
@@ -263,10 +263,19 @@ class RunHistory:
         )
 
     def cancelled(
-        self, run_id: str, reason: str, *, log: RunLog | None = None, at: datetime | None = None
+        self,
+        run_id: str,
+        reason: str,
+        *,
+        log: RunLog | None = None,
+        at: datetime | None = None,
+        report: Mapping[str, Any] | None = None,
     ) -> None:
-        body = json.dumps({"status": "cancelled", "reason": reason})
-        self._ended(run_id, "cancelled", body, None, log, at)
+        """Record run `run_id` cancelled, for `reason`; `report`: what its history keeps of
+        it all the same (where a job ran). One cancelled already stays as it is; a log kept
+        before stays when `log` is None."""
+        body = {"status": "cancelled", "reason": reason, **({"report": report} if report else {})}
+        self._ended(run_id, "cancelled", json.dumps(body), None, log, at)
 
     def _ended(
         self,
@@ -300,7 +309,7 @@ class RunHistory:
         cancelled already (`toft runs cancel`) stays cancelled: only its log is kept."""
         cat.execute(
             "UPDATE runs SET status = ?, finished_at = ?, result_json = ?, "
-            "artifacts_json = coalesce(?, artifacts_json), log_written = ? "
+            "artifacts_json = coalesce(?, artifacts_json), log_written = coalesce(?, log_written) "
             "WHERE id = ? AND status != 'cancelled'",
             (
                 status,
@@ -368,19 +377,6 @@ def end_session(cat: RunCatalog, session: str, moment: datetime, keep: Sequence[
                 (stamp(moment), json.dumps(_fit(result.to_dict()), default=str), row["id"]),
             )
     return len(left)
-
-
-def cancel_run(cat: RunCatalog, run_id: str, moment: datetime, reason: str) -> bool:
-    """Record job run `run_id` cancelled at `moment`; whether it was not yet. The cancel
-    took the job's end, so what its call recorded meanwhile (its worker interrupted, or ended:
-    JOB_CANCELLED) is the cancel's doing, and gives way; its log stays."""
-    body = json.dumps({"status": CANCELLED, "reason": reason})
-    found = cat.execute(
-        "UPDATE runs SET status = ?, finished_at = COALESCE(finished_at, ?), result_json = ? "
-        "WHERE id = ? AND status != ? RETURNING id",
-        (CANCELLED, stamp(moment), body, run_id, CANCELLED),
-    )
-    return bool(found)
 
 
 def job_running(cat: RunCatalog, run_id: str, pid: int) -> bool:

@@ -498,7 +498,7 @@ write to personal, and personal's folder gets none.
 - `storage.temp_finish(session)` is the sessions module's alone, as it finishes a session
   that is gone (`SESSIONS_MODULE_ONLY` for another; see the sessions README): it takes that
   session's lock at once or not at all, and discards all its temp scopes with no time limit,
-  but those of its jobs still running: they are now the finishing session's (`handed`).
+  but those of its jobs still running, which every sweep keeps until the job ends.
   It keeps the lock until the sessions module, done finishing, runs
   `storage.temp_release(session)` (or the finishing session shuts down), so nobody else
   finishes the same session meanwhile. A session whose lock is held, in this process or

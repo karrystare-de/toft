@@ -166,10 +166,15 @@ mid-call, leaves it running to its end. Main starts it through `storage.procs`:
 
 The job's worker reads its ticket, closes its stdin and works in its temp scope. What it
 prints, on stderr and stdout, goes to `worker.log` there, scrubbed of the secrets the call
-met (text a driver writes to the descriptor itself is not scrubbed). It sends its result on
-its channel and keeps the very same bytes in `result.json` first, so a session finishes the
-job if main is gone. It watches the scope's `stop` file: once `toft runs cancel` writes it,
+met at the descriptors, across writes, before it reaches the disk: what a driver's C code or
+a child process writes there too. It sends its result on its channel and keeps the very same
+bytes in `result.json` first, so a session finishes the job if main is gone (one it can't
+keep is said, `RESULT_NOT_KEPT`, with the command that shows the run). It watches the scope's `stop` file: once `toft runs cancel` writes it,
 the call is interrupted, as Ctrl-C would, and the (failed) result still goes back.
+
+A job a deferred write of which holds a secret closes with its kernel, as a cursor does
+(`--ends-with-main`, the owner's call): toft keeps no secret for a later session, so it keeps
+no `result.json` either, and on POSIX it watches its stdin as a cursor's worker does.
 
 A cursor is not a job: its worker closes with its kernel. On Windows it runs in a job object
 that kills on close, so main's end ends it and whatever it started. On POSIX a thread watches

@@ -96,14 +96,19 @@ class JobRecord:
     that finishes that one takes it over); `grants` is JSON: the caller, when the call was
     planned and its deferred writes (`DeferredGrant`s, their ids included). A job that
     `ends_with_main` keeps none: one of them holds a secret (or main's job object let its
-    worker not break away), so its worker ends with main and nothing of it is applied after."""
+    worker not break away), so its worker ends with main and nothing of it is applied after.
+    `tenant` and `environment` are the call's: only a session of both finishes it; `runtime`
+    and `installed` are where it ran, as its run's history keeps them."""
 
     ticket_id: str
     run_id: str
     operation: str
     session: str
     started_by: str
+    tenant: str
+    environment: str | None
     runtime: str
+    installed: str
     temp_scope: str
     temp_folder: str
     grants: str
@@ -164,7 +169,10 @@ class SessionsCatalog(Catalog):
             operation TEXT NOT NULL,
             session TEXT NOT NULL,
             started_by TEXT NOT NULL,
+            tenant TEXT NOT NULL,
+            environment TEXT,
             runtime TEXT NOT NULL,
+            installed TEXT NOT NULL,
             temp_scope TEXT NOT NULL,
             temp_folder TEXT NOT NULL,
             grants TEXT NOT NULL,

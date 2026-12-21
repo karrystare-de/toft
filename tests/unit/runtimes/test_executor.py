@@ -163,6 +163,20 @@ def test_ctrl_c_kills_the_worker_cancels_the_run_and_frees_everything(d, spawns)
     after()
 
 
+def test_ctrl_c_says_what_kept_the_jobs_end_from_being_recorded(d, spawns, capfd):
+    """Ctrl-C goes on whatever the job's end does, but a failure to record it is said, never
+    swallowed: here its grant record is gone with its catalog."""
+    ok(d.dispatch("echo.say", text="first"))
+    spawns.mode = "ctrl-c-record-lost"
+    with pytest.raises(KeyboardInterrupt) as stopped:
+        d.dispatch("echo.say", text="hi")
+    assert shown(d, stopped.value.toft_run_id)["status"] == "cancelled"
+    said = capfd.readouterr().err
+    assert "toft: warning: JOB_NOT_FOUND: the job's end was not recorded" in said
+    assert spawns.started[-1].killed.is_set() and spawns.started[-1].gone
+    after()
+
+
 def test_a_failed_spawn_leaves_nothing_behind(d, storage):
     from .conftest import failure
 

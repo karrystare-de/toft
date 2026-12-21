@@ -3,28 +3,38 @@ made as the owner makes them, the runs a tenant recorded (`stored_runs`), and th
 notebook module sees, faked for every test (`notebook_machine`), so no unit test starts
 JupyterLab or VS Code, opens a browser, or reads main's real packages, lock or PATH. A test
 that starts a process watches it (`process_watch`): it says when the process is gone, and
-kills it if the test failed first."""
+kills it if the test failed first. A job's grant record (`job_record`, `job_grants_text`) and a
+stand-in for main that starts a worker as the runtime executor does (`start_main`) are built
+here once, for every test of jobs and cursors."""
 
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import os
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import closing
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from toft.contracts import DeferredGrant, Ticket
 from toft.core import jupyter
+from toft.core.ids import new_id
 from toft.core.processes import Liveness, ProcessIdentity, kernel32, liveness, start_or_empty
+from toft.dispatch.channel import write_frame
+from toft.dispatch.jobs import GRANTS_VERSION
 from toft.notebook import machine
+from toft.sessions.catalog import JobRecord, JobStatus
 
 # Windows has junctions as well as symlinks; a planted link of either kind must be caught.
 LINK_KINDS = ("symlink", "junction") if sys.platform == "win32" else ("symlink",)
@@ -322,3 +332,101 @@ def process_watch() -> Iterator[Callable[[int], ProcessWatch]]:
     yield watch
     for w in made:
         w.end()
+
+
+# -- jobs: the grant record main writes as a job starts, and a stand-in for main -------------
+
+
+def job_grants_text(
+    *deferred: DeferredGrant,
+    caller: str | None = None,
+    planned_at: str = "2026-12-21T10:00:00+00:00",
+    schema_version: int = GRANTS_VERSION,
+) -> str:
+    """A job's grants as its grant record keeps them (`toft.dispatch.jobs.job_grants`)."""
+    grants = {
+        "schema_version": schema_version,
+        "caller": caller,
+        "planned_at": planned_at,
+        "deferred": [g.to_dict() for g in deferred],
+    }
+    return json.dumps(grants, sort_keys=True)
+
+
+def job_record(
+    *, temp: Path, worker: ProcessIdentity, main: ProcessIdentity | None = None, **fields: Any
+) -> JobRecord:
+    """A running job's grant record as `sessions.job_started` writes it: its temp scope's
+    folder `temp`, its worker `worker` and its main `main` (the worker's identity when none
+    is given: a main as gone as it is); `fields` set the rest (its run, session, grants)."""
+    main = main or worker
+    job = JobRecord(
+        ticket_id=new_id(),
+        run_id=new_id(),
+        operation="echo.register",
+        session="a-killed-kernel",
+        started_by="a-killed-kernel",
+        tenant="acme",
+        environment=None,
+        runtime="default",
+        installed="",
+        temp_scope=temp.name,
+        temp_folder=str(temp),
+        grants=job_grants_text(),
+        ends_with_main=False,
+        pid=worker.pid,
+        process_started=worker.started,
+        job_object=None,
+        main_pid=main.pid,
+        main_started=main.started,
+        status=JobStatus.RUNNING,
+        started_at=datetime.now(UTC).isoformat(timespec="seconds"),
+    )
+    return dataclasses.replace(job, **fields)
+
+
+# A stand-in for main as the runtime executor starts a worker, through `procs.start`: a
+# cursor's (argv[1] "cursor": it ends with main), a job's ("job": it outlives main, its stderr
+# to the job's log) or that of a job that ends with main ("tied": `--ends-with-main`, as for a
+# deferred write that holds a secret). It hands the worker the ticket frame it reads on its
+# stdin, prints the worker's pid and waits to be killed, never reading the worker's output.
+MAIN_STAND_IN = """
+import os, sys, time
+from pathlib import Path
+from toft.contracts import Ticket
+from toft.dispatch.channel import WorkerChannel, read_frame, worker_argv
+from toft.dispatch.jobs import LOG_FILE
+from toft.storage import procs
+kind = sys.argv[1]
+ticket = Ticket.from_bytes(read_frame(sys.stdin.buffer)[1])
+temp = Path(ticket.temp)
+job = kind != "cursor"
+worker = procs.start(
+    worker_argv(sys.executable, ends_with_main=kind == "tied"),
+    cwd=temp if job else Path.cwd(),
+    env=dict(os.environ),
+    log=temp / LOG_FILE if job else None,
+    outlive_main=kind == "job",
+)
+WorkerChannel(worker).send_ticket(ticket)
+print(worker.pid, flush=True)
+time.sleep(600)
+"""
+
+
+def start_main(
+    kind: str, ticket: Ticket, env: Mapping[str, str], cwd: Path
+) -> subprocess.Popen[bytes]:
+    """`MAIN_STAND_IN` started for a worker of `kind` (`cursor`, `job` or `tied`), handed
+    `ticket`; it prints the worker's pid on its stdout."""
+    main = subprocess.Popen(
+        [sys.executable, "-c", MAIN_STAND_IN, kind],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        env=dict(env),
+        cwd=cwd,
+    )
+    assert main.stdin is not None
+    write_frame(main.stdin, "ticket", ticket.to_bytes())
+    main.stdin.close()
+    return main

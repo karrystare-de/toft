@@ -1,0 +1,159 @@
+"""The jobs table's steps (`toft.sessions.jobs`): each is a step of one module's work, refused
+for any other caller before anything is read; a job's end is taken once; only a session of
+the job's own tenant and environment collects it; and one whose worker can't be told is
+never collected. Driven through a Dispatcher, as those modules drive them: by child calls."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from toft.contracts import ExecutionResult, Status
+from toft.core.config import ModuleConfig
+from toft.core.params import Params
+from toft.core.processes import ProcessIdentity
+from toft.core.tenant import TenantContext
+from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
+from toft.sessions import MODULE
+from toft.sessions.catalog import JobRecord, SessionsCatalog
+
+from ..conftest import job_record
+
+STEPS = {
+    "sessions.job_started": "runtimes",
+    "sessions.job_ended": "runtimes",
+    "sessions.jobs_to_collect": "runtimes",
+    "sessions.job_temps": "storage",
+    "sessions.cancel_job": "runs",
+}
+# what each step is given, so the caller's refusal is all that can stop it
+PARAMS: dict[str, dict[str, Any]] = {
+    "sessions.job_started": {
+        "ticket_id": "T",
+        "run_id": "R",
+        "operation": "echo.wait",
+        "runtime": "default",
+        "temp_scope": "t",
+        "temp_folder": "t",
+        "grants": "{}",
+        "pid": 1,
+        "process_started": "x",
+    },
+    "sessions.job_ended": {"ticket_id": "T", "status": "done"},
+    "sessions.jobs_to_collect": {},
+    "sessions.job_temps": {},
+    "sessions.cancel_job": {"run_id": "R"},
+}
+
+
+@dataclass(frozen=True, kw_only=True)
+class StepParams(Params):
+    step: str = field(metadata={"help": "The step to run."})
+    params: dict[str, Any] = field(default_factory=dict, metadata={"help": "Its params."})
+
+
+def _module(name: str) -> ModuleSpec:
+    class Caller(Handler):
+        """Runs a jobs step as module `name`'s child call."""
+
+        safety_tier = "S0"
+        params_cls = StepParams
+
+        def on_handle(self, request: Request) -> Outcome:
+            p: StepParams = request.params
+            child = self.context.dispatch(p.step, check=False, **p.params)
+            report = {
+                "ok": child.ok,
+                "errors": [e.code for e in child.errors],
+                "hints": [e.hint for e in child.errors],
+                "report": dict(child.report),
+            }
+            return Outcome(report=report)
+
+    Caller.name, Caller.module = f"{name}.step", name
+    return ModuleSpec(name, ModuleConfig, (Caller,))
+
+
+def dispatcher(home: Path, environment: str | None = None) -> Dispatcher:
+    """A Dispatcher on acme with the sessions module and a stand-in for each module a step
+    serves (and `intruder`, which none serves)."""
+    tenant = TenantContext.at(home, "acme", environment=environment)
+    d = Dispatcher(tenant, {}, NullRunStore(), session_id="01JSESSI0N0000000000000000")
+    d.register(MODULE)
+    for name in ("runtimes", "storage", "runs", "intruder"):
+        d.register(_module(name))
+    return d
+
+
+def step(d: Dispatcher, caller: str, operation: str, /, **params: Any) -> dict[str, Any]:
+    """`operation` run as module `caller`'s child call: whether it ran, its errors' codes and
+    hints, and its report."""
+    res: ExecutionResult = d.dispatch(f"{caller}.step", step=operation, params=params)
+    assert res.status is Status.SUCCESS, res.errors
+    return dict(res.report)
+
+
+def _collected(d: Dispatcher) -> list[dict[str, Any]]:
+    """What `sessions.jobs_to_collect` gives the runtimes module."""
+    return step(d, "runtimes", "sessions.jobs_to_collect")["report"]["jobs"]
+
+
+@pytest.fixture
+def gone() -> ProcessIdentity:
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    proc.wait(60)
+    return ProcessIdentity(proc.pid, "a start long gone")
+
+
+def recorded(home: Path, job: JobRecord) -> JobRecord:
+    with SessionsCatalog.for_tenant(TenantContext.at(home, "acme")) as catalog:
+        catalog.job_started(job)
+    return job
+
+
+@pytest.mark.parametrize("operation", sorted(STEPS))
+def test_a_step_refuses_any_other_caller_before_it_reads_anything(create, operation):
+    """Before any job was recorded too: the refusal comes first, and makes no catalog."""
+    home = create("acme")
+    d = dispatcher(home)
+    assert step(d, "intruder", operation, **PARAMS[operation])["errors"] == ["NOT_FOR_CALLER"]
+    assert not (home / "tenants" / "acme" / "catalogs" / "sessions.sqlite").exists()
+    res = d.dispatch(operation, **PARAMS[operation])
+    assert [e.code for e in res.errors] == ["CHILD_ONLY"]  # never a direct call either
+
+
+def test_the_refusal_names_commands_that_help_and_the_caller_is_served(create):
+    d = dispatcher(create("acme"))
+    (hint,) = step(d, "intruder", "sessions.job_temps")["hints"]
+    assert "toft sessions list" in hint and "toft runs cancel RUN_ID" in hint
+    assert step(d, "storage", "sessions.job_temps")["report"] == {"scopes": []}
+
+
+def test_a_jobs_end_takes_a_known_status_only_and_once(create, tmp_path, gone):
+    home = create("acme")
+    d = dispatcher(home)
+    job = recorded(home, job_record(temp=tmp_path, worker=gone))
+    ended = "sessions.job_ended"
+    said = step(d, "runtimes", ended, ticket_id=job.ticket_id, status="finished")
+    assert said["errors"] == ["INVALID_PARAMS"]
+    said = step(d, "runtimes", ended, ticket_id=job.ticket_id, status="done")
+    assert said["report"]["claimed"] is True and said["report"]["status"] == "done"
+    again = step(d, "runtimes", ended, ticket_id=job.ticket_id, status="lost")
+    assert again["report"]["claimed"] is False and again["report"]["status"] == "done"
+
+
+def test_only_a_session_of_the_jobs_own_environment_collects_it(create, tmp_path, gone):
+    """Ticket 30's review: a job started in prod was collected by a dev command, and its
+    writes recorded as dev's. It waits for a prod session."""
+    home = create("acme")
+    job = recorded(home, job_record(temp=tmp_path, worker=gone, environment="prod"))
+    for environment in (None, "dev"):
+        assert _collected(dispatcher(home, environment)) == []
+    collected = _collected(dispatcher(home, "prod"))
+    assert [j["run_id"] for j in collected] == [job.run_id]
+    assert (collected[0]["tenant"], collected[0]["environment"]) == ("acme", "prod")

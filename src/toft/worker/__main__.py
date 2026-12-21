@@ -443,7 +443,11 @@ def _kept(temp: ScopedPath, result: RuntimeResult) -> RuntimeResult:
         write_result(temp, result_payload(result))
     except (OSError, HandlerError) as exc:
         why = f"the result was not kept in the temp scope ({type(exc).__name__})"
-        _say("RESULT_NOT_KEPT", why, "Main applies it as it arrives; if main is gone, it is lost.")
+        hint = (
+            "Main applies it as it arrives. If main is gone, the run ends JOB_LOST: see it "
+            f"with toft runs show {result.outcome.run_id}, then run the call again."
+        )
+        _say("RESULT_NOT_KEPT", why, hint)
     return result
 
 

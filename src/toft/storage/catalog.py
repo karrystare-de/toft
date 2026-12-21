@@ -289,14 +289,6 @@ class StorageCatalog(Catalog):
             row=TempRow,
         )
 
-    def temp_held_by(self, name: str, session: str) -> None:
-        """Temp scope `name` now belongs to session `session` (a running job's, taken over by
-        the session that finished the one that made it)."""
-        self.execute(
-            "UPDATE scopes SET session_id = ?, updated_at = ? WHERE name = ? AND kind = 'temp'",
-            (session, now(), name),
-        )
-
     def discard_failed(self, name: str, problem: str) -> None:
         """Mark temp scope `name`'s discard failed now, for `problem` (its code)."""
         moment = now()

@@ -690,7 +690,7 @@ class TempFinish(_Temp):
             where = "this process" if temp_locks.held_here(path) else "another process"
             raise temp_sweep.session_live(p.session, where)
         try:
-            swept = temp_sweep.finish(self.tenant, p.session, self.job_temps(), mine)
+            swept = temp_sweep.finish(self.tenant, p.session, self.job_temps())
         except BaseException:
             temp_locks.unclaim(path, by)
             raise
@@ -698,7 +698,6 @@ class TempFinish(_Temp):
             "session": p.session,
             "discarded": swept.discarded,
             "left": swept.left,
-            "handed": swept.handed,  # its running jobs' temp scopes, now this session's
         }
         return Outcome(report=report, warnings=tuple(swept.issues))
 

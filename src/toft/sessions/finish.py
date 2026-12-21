@@ -11,8 +11,11 @@ restart, expiry): what the dead kernel held is let go, and the session is marked
   SESSION_NOT_OPEN, as is one whose record is no longer open when it is marked.
 - **Its temp scopes** go through the sweep's guarded delete, all of them (`temp_finish`) but
   those of its jobs still running, which the finishing session now holds.
-- **Its jobs** still running are handed to the finishing session, which finishes each once
-  it ends (`runtimes.collect`); their runs go on.
+- **Its jobs** still running are handed to the finishing session when that one is recorded
+  and open (a notebook's, a script's), so it lists them and does not expire while they run;
+  a CLI command's session is not recorded, so they stay with the finished one, and
+  `sessions list` shows them as held by no open session. Either way any session finishes
+  each once it ends (`runtimes.collect`), and their runs go on.
 - **Its runs** still `running` end as `interrupted` (`runs.session_finished`), when run
   history is kept here, but its jobs'.
 - **Its record** is marked `finished` last, so a finish that fails part way leaves it open,
@@ -110,8 +113,12 @@ def _while_held(
         now = catalog.record(record.token)
         if now is None or now.status is not SessionStatus.OPEN:
             raise not_open(now or record)
-        taken = catalog.hand_over(record.token, context.dispatcher.session_id)
-    jobs = tuple(j.run_id for j in taken)
+        heir = catalog.record(context.dispatcher.session_id or "")
+        if heir is not None and heir.status is SessionStatus.OPEN:
+            running = catalog.hand_over(record.token, heir.token)
+        else:  # a session no record names (a CLI command's) would hide them: they stay
+            running = catalog.running_jobs(record.token)
+    jobs = tuple(j.run_id for j in running)
     interrupted, warnings = _end_runs(context, record.token, jobs)
     pause(record.token)
     with SessionsCatalog.for_tenant(context.tenant) as catalog:

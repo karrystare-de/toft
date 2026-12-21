@@ -203,5 +203,6 @@ def test_the_session_s_own_operations_are_hidden(create):
         "sessions.jobs_to_collect": True,
         "sessions.job_temps": True,
         "sessions.cancel_job": True,
+        "sessions.held_jobs": True,  # what `toft.current()` reads, recording no run
     }
     assert {h.name: h.safety_tier for h in MODULE.handlers} == dict.fromkeys(hidden, "S0")

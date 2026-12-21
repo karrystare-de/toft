@@ -41,6 +41,8 @@ from toft.dispatch.channel import read_frame, write_frame
 from toft.dispatch.values import read_value, ticket_temp
 from toft.worker import __main__ as worker_main
 
+from ..conftest import start_main
+
 SAY = Call("probe", "probe.say", {"text": "hi"})  # the child the source runs on opening
 CLOSED = "probe source closed"  # what the source says on stderr when it is closed
 SHUT_DOWN = "probe shut down"  # what its handler says when the Dispatcher shuts it down
@@ -244,23 +246,6 @@ def test_when_main_is_killed_the_worker_closes_the_source_and_exits(
     assert "Traceback" not in said and "Exception ignored" not in said
 
 
-# A stand-in for main as the runtime executor starts a cursor's worker: through
-# `procs.start`. It hands the worker the ticket frame it reads on its stdin, prints the
-# worker's pid and waits to be killed; it never reads the worker's output.
-TIED_MAIN = """
-import os, sys, time
-from pathlib import Path
-from toft.dispatch.channel import WorkerChannel, read_frame, worker_argv
-from toft.contracts import Ticket
-from toft.storage import procs
-ticket = Ticket.from_bytes(read_frame(sys.stdin.buffer)[1])
-worker = procs.start(worker_argv(sys.executable), cwd=Path.cwd(), env=dict(os.environ))
-WorkerChannel(worker).send_ticket(ticket)
-print(worker.pid, flush=True)
-time.sleep(600)
-"""
-
-
 def test_when_main_is_killed_a_worker_whose_source_hangs_is_gone_too(
     runtime_variables, tmp_path, drip, wait_s, process_watch
 ):
@@ -270,15 +255,8 @@ def test_when_main_is_killed_a_worker_whose_source_hangs_is_gone_too(
     ends itself and its process group once the cursor has not closed within the grace (on
     Windows its job object kills on close too)."""
     ticket = drip(at=0, then="wait")  # the source hangs before its first batch
-    main = subprocess.Popen(
-        [sys.executable, "-c", TIED_MAIN],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        env=runtime_variables,
-        cwd=tmp_path,
-    )
+    main = start_main("cursor", ticket, runtime_variables, tmp_path)
     main_watch = process_watch(main.pid)
-    write_frame(main.stdin, "ticket", ticket.to_bytes())
     worker = process_watch(int(main.stdout.readline()))
     waiting = Path(ticket.temp) / "waiting"
     deadline = time.monotonic() + wait_s

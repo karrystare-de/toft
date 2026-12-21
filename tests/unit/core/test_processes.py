@@ -3,11 +3,9 @@ gone, or can't be told (unknown is never gone), and ending it with what it start
 
 from __future__ import annotations
 
-import contextlib
 import os
 import subprocess
 import sys
-from collections.abc import Iterator
 
 import pytest
 
@@ -65,71 +63,40 @@ def test_a_start_that_was_not_known_is_unknown_never_gone():
     assert processes.start_or_empty(os.getpid()) == named(os.getpid()).started
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows: a process's own access list")
-def test_a_process_this_one_may_not_open_is_unknown_never_gone(sleeper):
-    """A process whose access list lets nobody query it (as a service's may): its start
-    can't be told, so it is unknown, never gone, and nothing of it is ended."""
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows: OpenProcess refused")
+def test_a_process_this_one_may_not_open_is_unknown_never_gone(sleeper, monkeypatch):
+    """A process Windows refuses to open (a service's, whose access list lets nobody query
+    it): its start can't be told, so it is unknown, never gone, and nothing of it is ended.
+    Windows refuses it here, not by an access list: an elevated admin (a CI runner) opens a
+    process whatever its access list says."""
     proc, _ = sleeper
     identity = named(proc.pid)
-    _deny_everyone(proc.pid)
-    with _without_debug_privilege():
-        with pytest.raises(processes.StartUnknown):
-            processes.started_at(proc.pid)
-        assert processes.liveness(identity) is Liveness.UNKNOWN
-        assert processes.start_or_empty(proc.pid) == ""
-        assert not processes.end(identity) and proc.poll() is None
+    refusing = _Refusing(proc.pid, processes.kernel32())
+    monkeypatch.setattr(processes, "kernel32", lambda: refusing)
+    with pytest.raises(processes.StartUnknown, match="Windows error 5"):
+        processes.started_at(proc.pid)
+    assert processes.liveness(identity) is Liveness.UNKNOWN
+    assert processes.start_or_empty(proc.pid) == ""
+    assert not processes.end(identity) and proc.poll() is None
 
 
-@contextlib.contextmanager
-def _without_debug_privilege() -> Iterator[None]:
-    """This thread, without the debug privilege an elevated admin (a CI runner) may hold
-    enabled, which opens a process whatever its access list says: it impersonates a copy of
-    this process's token with the privilege disabled, until the block ends."""
-    import ctypes
-    from ctypes import wintypes
+class _Refusing:
+    """kernel32, whose OpenProcess of process `pid` is refused: ERROR_ACCESS_DENIED."""
 
-    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.GetCurrentThread.restype = wintypes.HANDLE
+    def __init__(self, pid: int, real: object) -> None:
+        self._pid = pid
+        self._real = real
 
-    class Privilege(ctypes.Structure):  # TOKEN_PRIVILEGES with one LUID_AND_ATTRIBUTES
-        _fields_ = (("count", wintypes.DWORD), ("luid", ctypes.c_int64), ("attrs", wintypes.DWORD))
+    def OpenProcess(self, access: int, inherit: bool, pid: int) -> int:  # noqa: N802
+        if pid != self._pid:
+            return self._real.OpenProcess(access, inherit, pid)
+        import ctypes
 
-    assert advapi.ImpersonateSelf(2), ctypes.get_last_error()  # SecurityImpersonation
-    try:
-        token = wintypes.HANDLE()
-        adjust_and_query = 0x0020 | 0x0008  # TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY
-        thread = wintypes.HANDLE(k32.GetCurrentThread())
-        assert advapi.OpenThreadToken(thread, adjust_and_query, True, ctypes.byref(token))
-        try:
-            luid = ctypes.c_int64()
-            assert advapi.LookupPrivilegeValueW(None, "SeDebugPrivilege", ctypes.byref(luid))
-            off = Privilege(1, luid.value, 0)  # attributes 0: disabled
-            assert advapi.AdjustTokenPrivileges(token, False, ctypes.byref(off), 0, None, None)
-            yield
-        finally:
-            k32.CloseHandle(token)
-    finally:
-        assert advapi.RevertToSelf()
+        ctypes.set_last_error(5)  # ERROR_ACCESS_DENIED
+        return 0
 
-
-def _deny_everyone(pid: int) -> None:
-    """Give process `pid` an empty access list: only its owner may change it again."""
-    import ctypes
-
-    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
-    k32 = processes.kernel32()
-    handle = k32.OpenProcess(0x00040000, False, pid)  # WRITE_DAC
-    assert handle, ctypes.get_last_error()
-    try:
-        empty = ctypes.create_string_buffer(64)
-        assert advapi.InitializeAcl(empty, len(empty), 2)  # ACL_REVISION
-        kernel_object, dacl_only = 6, 4  # SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION
-        set_info = advapi.SetSecurityInfo
-        set_info.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_uint32, *[ctypes.c_void_p] * 4)
-        assert set_info(handle, kernel_object, dacl_only, None, None, empty, None) == 0
-    finally:
-        k32.CloseHandle(handle)
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._real, name)
 
 
 def test_end_ends_a_process_with_no_job_object_or_group_of_its_own(sleeper):

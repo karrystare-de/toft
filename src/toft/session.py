@@ -100,7 +100,7 @@ from toft.notebook import MODULE as NOTEBOOK
 log = logging.getLogger("toft.session")
 SWEEP = "storage.temp_sweep"  # what a session runs when it opens and when it closes
 COLLECT = "runtimes.collect"  # what it runs as it opens and before each call: gone jobs
-LIST = "sessions.list"  # where `current()` reads its running jobs
+HELD = "sessions.held_jobs"  # where `current()` reads its running jobs, recording no run
 HOLD = "storage.temp_hold"  # its lock, from its start: a session whose lock is free is gone
 RESUME = "sessions.resume"  # what a session runs as it opens: finish the one it carries on from
 LAST = "@last"  # a token that names the tenant's most recent session
@@ -578,15 +578,12 @@ class Session(_Facades):
         )
 
     def _jobs(self) -> tuple[str, ...]:
-        """The runs of the jobs this session holds whose worker still runs (`sessions.list`);
-        none when it can't tell."""
-        if self._token is None or self._closed or LIST not in self._ops:
+        """The runs of the jobs this session holds whose worker may still run
+        (`sessions.held_jobs`); none when it can't tell."""
+        if self._token is None or self._closed or HELD not in self._ops:
             return ()
-        listed = self._own.dispatch(LIST)
-        for row in listed.report.get("sessions", ()) if listed.ok else ():
-            if row["token"] == self._token:
-                return tuple(j["run_id"] for j in row["jobs"] if j["worker"] != "gone")
-        return ()
+        held = self._own.session_call(HELD)
+        return tuple(held.report["jobs"]) if held.ok else ()
 
     def __repr__(self) -> str:
         if self._closed:
@@ -640,8 +637,7 @@ class Session(_Facades):
         try:
             if other is not None and other is not dispatcher:  # its dropped cursors close too
                 other.close_released()
-            if not personal:
-                self._collect(dispatcher)
+            self._collect(dispatcher)  # personal's jobs are collected by personal's
             result = dispatcher.dispatch(operation, value, from_cli=from_cli, **params)
         finally:
             self._ended(dispatcher)

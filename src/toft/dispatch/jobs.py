@@ -2,9 +2,10 @@
 started them). A job is a one-shot runtime call; a cursor is never one.
 
 - `worker.log`: the worker's stderr (and stdout: the worker points it at stderr), written by
-  the worker as it runs (`storage.procs`). Main follows it as it grows, so a live call shows
-  it, and a call's run log gets it redacted and capped like any run log; a session that
-  finishes the job after main is gone reads it whole.
+  the worker as it runs (`storage.procs`), scrubbed by the worker before it is written. Main
+  follows it as it grows, so a live call shows it, and a call's run log gets it redacted and
+  capped like any run log; a session that finishes the job after main is gone reads it whole
+  (`log_chunks`), so run history redacts it before it cuts it.
 - `result.json`: the worker's result, the bytes of its result frame, written whole before the
   frame is sent. Main reads the channel while it lives; a session that finishes the job after
   main is gone reads this file, once, by ticket id (`read_result`), and holds it against the
@@ -24,26 +25,30 @@ against the grant record, through the normal gates."""
 
 from __future__ import annotations
 
+import codecs
+import dataclasses
 import json
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from importlib.metadata import version
-from typing import Any
+from pathlib import Path
+from typing import IO, Any, Self
 
 from toft.contracts import Call, DeferredGrant, ExecutionResult, RuntimeResult, Ticket
+from toft.contracts.schema import refuse_other_version
 from toft.core.errors import HandlerError
 from toft.core.params import Params, parse, secret_values
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch.apply import apply_result
 from toft.dispatch.dispatcher import FinishedJob
-from toft.dispatch.handler import Handler, HandlerContext, Outcome
+from toft.dispatch.handler import Handler, HandlerContext, Outcome, Placement
 from toft.dispatch.values import temp_scope
 from toft.dispatch.wire import fields_from_json
 
 GRANTS_VERSION = 1
-LOG_LIMIT = 1024 * 1024  # what of a job's log a session reads; run history caps it again
+LOG_CHUNK = 64 * 1024  # how much of a job's log a session reads at a time
 LOG_FILE = "worker.log"
 RESULT_FILE = "result.json"
 STOP_FILE = "stop"
@@ -58,27 +63,42 @@ def write_result(temp: ScopedPath, payload: bytes) -> None:
 
 def read_result(folder: str) -> RuntimeResult | None:
     """The result the job's worker kept in its temp scope `folder`; None when there is none
-    (the worker never got that far: it crashed, or was ended). A file that is not a result
-    raises the contract's HandlerError (INVALID_CONTRACT)."""
-    path = temp_scope(folder, writable=False) / RESULT_FILE
-    try:
-        raw = path.read_bytes()
-    except FileNotFoundError:
+    (the worker never got that far: it crashed, or was ended; or its scope is gone). A file
+    the scope may not read (a link out of it, a hard link) raises the scope's HandlerError,
+    and one that is not a result the contract's (INVALID_CONTRACT): what failed is said."""
+    if not Path(folder).is_dir():
         return None
-    except HandlerError:  # a link that leads out of the scope: no result of the job's
+    try:
+        raw = (temp_scope(folder, writable=False) / RESULT_FILE).read_bytes()
+    except FileNotFoundError:
         return None
     return RuntimeResult.from_bytes(raw)
 
 
-def read_log(folder: str, limit: int) -> str:
-    """The end of the job's log in its temp scope `folder`, at most `limit` bytes, decoded as
-    UTF-8 (the worker writes UTF-8); "" when there is none."""
-    path = temp_scope(folder, writable=False) / LOG_FILE
+def open_log(folder: str) -> IO[bytes]:
+    """The job's log in its temp scope `folder`, open to read as its worker writes it: what
+    a live call follows. OSError, or the scope's HandlerError, when it can't be opened."""
+    return (temp_scope(folder, writable=False) / LOG_FILE).open("rb")
+
+
+def log_chunks(folder: str) -> Iterator[str]:
+    """The job's whole log in its temp scope `folder`, in pieces of about `LOG_CHUNK` bytes
+    decoded as UTF-8 (the worker writes UTF-8; a character is never split): run history
+    redacts it, then cuts it (`Capture`). Nothing when there is none; a log the scope may
+    not read is one line saying why, in its place."""
+    if not Path(folder).is_dir():
+        return
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
     try:
-        raw = path.read_bytes()
-    except (FileNotFoundError, HandlerError):
-        return ""
-    return raw[-limit:].decode("utf-8", errors="replace") if limit > 0 else ""
+        with (temp_scope(folder, writable=False) / LOG_FILE).open("rb") as source:
+            while piece := source.read(LOG_CHUNK):
+                yield decoder.decode(piece)
+    except FileNotFoundError:
+        return
+    except HandlerError as exc:
+        yield f"toft: the job's log was not read ({exc.code}): {exc.message}\n"
+        return
+    yield decoder.decode(b"", final=True)
 
 
 def ask_to_stop(folder: str) -> bool:
@@ -100,6 +120,42 @@ def stop_asked(temp: ScopedPath) -> bool:
 
 
 # -- the grant record ------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class JobReport:
+    """A job's grant record as the sessions module reports it (`sessions.job_started`,
+    `job_ended`, `jobs_to_collect`, `cancel_job`), as the runtimes and runs modules read it:
+    no secret, never the ticket. Readers ignore the keys it does not name."""
+
+    ticket_id: str
+    run_id: str
+    operation: str
+    session: str
+    tenant: str
+    environment: str | None
+    runtime: str
+    installed: str
+    temp_scope: str
+    temp_folder: str
+    grants: str
+    ends_with_main: bool
+    pid: int
+    status: str
+    started_at: str
+    ended_at: str | None
+
+    def to_dict(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> Self:
+        return cls(**{f.name: data[f.name] for f in dataclasses.fields(cls)})
+
+    @property
+    def placement(self) -> Placement:
+        """Where it ran, as run history keeps it for a live job's run."""
+        return Placement(runtime=self.runtime, installed=self.installed, ticket_id=self.ticket_id)
 
 
 @dataclass(frozen=True)
@@ -125,7 +181,7 @@ def job_grants(
     scrubber = Scrubber(_secrets(ticket, params))
     tied = any(_holds_secret(handler_for, g.call, scrubber) for g in ticket.deferred)
     grants = {
-        "version": GRANTS_VERSION,
+        "schema_version": GRANTS_VERSION,
         "caller": ticket.caller,
         "planned_at": ticket.planned_at.isoformat(),
         "deferred": [] if tied else [g.to_dict() for g in ticket.deferred],
@@ -133,45 +189,49 @@ def job_grants(
     return JobGrants(json.dumps(grants, sort_keys=True), tied)
 
 
-def grant_ticket(context: HandlerContext, job: Mapping[str, Any]) -> Ticket:
+def grant_ticket(job: JobReport, *, tenant: str) -> Ticket:
     """The ticket as far as the grant record keeps it: its id, run, operation, temp scope,
-    caller, when it was planned and its deferred writes; no params."""
-    grants = json.loads(job["grants"])
+    caller, when it was planned and its deferred writes; no params. A record of another
+    schema version is UNSUPPORTED_SCHEMA_VERSION."""
+    grants = json.loads(job.grants)
+    refuse_other_version(grants, GRANTS_VERSION, "job_grants")
     return Ticket(
-        ticket_id=job["ticket_id"],
+        ticket_id=job.ticket_id,
         toft_version=version("toft"),
-        tenant=context.tenant.name,
-        runtime=job["runtime"] or None,
-        run_id=job["run_id"],
-        operation=job["operation"],
+        tenant=tenant,
+        runtime=job.runtime or None,
+        run_id=job.run_id,
+        operation=job.operation,
         params={},
         caller=grants["caller"],
         deferred=tuple(DeferredGrant.from_dict(d) for d in grants["deferred"]),
-        temp=job["temp_folder"],
+        temp=job.temp_folder,
         planned_at=datetime.fromisoformat(grants["planned_at"]),
     )
 
 
 def finish_job(
     context: HandlerContext,
-    job: Mapping[str, Any],
+    job: JobReport,
     kept: RuntimeResult | None,
     missing: HandlerError,
 ) -> ExecutionResult:
     """Finish the run of `job` (its grant record), whose main is gone, with the result its
     worker `kept` (None: the run fails with `missing`): applied as `apply_result` applies a
-    live one, held against the grant record, and the worker's log as its run log."""
+    live one, held against the grant record, with the worker's whole log as its run log and
+    where it ran (`JobReport.placement`) in its history."""
     finishing = FinishedJob(
-        run_id=job["run_id"],
-        operation=job["operation"],
-        started=_moment(job["started_at"]),
-        log=read_log(job["temp_folder"], LOG_LIMIT),
+        run_id=job.run_id,
+        operation=job.operation,
+        started=_moment(job.started_at),
+        log=log_chunks(job.temp_folder),
+        placement=job.placement,
     )
 
     def apply() -> Outcome:
         if kept is None:
             raise missing
-        return apply_result(context, grant_ticket(context, job), kept)
+        return apply_result(context, grant_ticket(job, tenant=context.tenant.name), kept)
 
     return context.dispatcher.finish_job(context, finishing, apply)
 
@@ -180,7 +240,8 @@ def _holds_secret(
     handler_for: Callable[[str], type[Handler]], call: Call, scrubber: Scrubber
 ) -> bool:
     """Whether a deferred write's params hold a secret: a value the call met as one, or a
-    field its operation keeps secret. One whose params can't be read counts as one too."""
+    field its operation keeps secret, not left empty. One whose params can't be read counts
+    as one too."""
     text = json.dumps(call.to_dict(), sort_keys=True, default=str)
     if scrubber.scrub(text) != text:
         return True
@@ -190,7 +251,7 @@ def _holds_secret(
         params = parse(cls.params_cls, raw, caller=call.module)  # as its child dispatch
     except HandlerError:
         return True
-    return bool(secret_values(params))
+    return any(secret_values(params))
 
 
 def _secrets(ticket: Ticket, params: Params) -> set[str]:

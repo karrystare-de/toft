@@ -7,7 +7,6 @@ it: its grant record, its run and the result file."""
 
 from __future__ import annotations
 
-import dataclasses
 import json
 import os
 import subprocess
@@ -27,12 +26,12 @@ from toft.core.processes import ProcessIdentity
 from toft.core.tenant import toft_home
 from toft.dispatch import Dispatcher, RunStart
 from toft.dispatch.channel import result_payload
-from toft.dispatch.jobs import LOG_FILE, job_grants, write_result
+from toft.dispatch.jobs import LOG_FILE, RESULT_FILE, write_result
 from toft.dispatch.values import temp_scope
 from toft.runs.catalog import RunHistory, RunsConfig
 from toft.sessions.catalog import JobRecord, JobStatus, SessionsCatalog
-from toft.vault.handlers import AddParams
 
+from ..conftest import job_grants_text, job_record
 from .conftest import acme, err, ok
 from .executor_helpers import WAIT_S, after, result_of, shown, with_effects
 
@@ -63,7 +62,9 @@ def wait_for_a_running_job() -> JobRecord:
     return job
 
 
-def in_a_thread(d: Dispatcher, operation: str, **params: Any) -> tuple[threading.Thread, dict]:
+def in_a_thread(
+    d: Dispatcher, operation: str, **params: Any
+) -> tuple[threading.Thread, dict[str, Any]]:
     """Dispatch on a thread of its own, as a kernel would while the test looks on."""
     box: dict[str, Any] = {}
     thread = threading.Thread(target=lambda: box.update(res=d.dispatch(operation, **params)))
@@ -116,42 +117,6 @@ def test_a_job_writes_its_grant_record_as_it_starts_and_its_end_once(make_d, d, 
     assert "job says hi" in logged
     assert found(d) == ["w1"]
     after()
-
-
-def test_a_job_whose_deferred_write_holds_a_secret_keeps_none_and_ends_with_main(d):
-    """A deferred write whose params hold a secret (a value the call met as one, or a field
-    its operation keeps secret) is never kept for a later session: the job ends with main
-    (the owner's call), and its record keeps no deferred write at all. One with none keeps
-    them all, and outlives main."""
-    marker = "jg-5ecret-marker-77"
-    ticket = Ticket(
-        ticket_id=new_id(),
-        toft_version="0",
-        tenant="acme",
-        run_id=new_id(),
-        operation="vault.add",
-        params={},
-        deferred=(
-            DeferredGrant(Call("echo", "artifacts.register", {"type": "echo", "name": marker})),
-            DeferredGrant(
-                Call("echo", "vault.add", {"name": "x", "platform": "echo", "secret": "other"})
-            ),
-            DeferredGrant(GRANT),
-        ),
-        temp="t",
-        planned_at=datetime.now(UTC),
-    )
-    params = AddParams(name="erp", platform="echo", secret=marker)
-    for deferred in ticket.deferred[:2]:  # a value met as secret; a secret field
-        one = dataclasses.replace(ticket, deferred=(deferred, DeferredGrant(GRANT)))
-        granted = job_grants(one, params, d.handler_for)
-        assert granted.ends_with_main and json.loads(granted.text)["deferred"] == []
-        assert marker not in granted.text and "other" not in granted.text
-    free = job_grants(
-        dataclasses.replace(ticket, deferred=(DeferredGrant(GRANT),)), params, d.handler_for
-    )
-    assert not free.ends_with_main
-    assert [g["call"] for g in json.loads(free.text)["deferred"]] == [GRANT.to_dict()]
 
 
 def test_a_job_whose_deferred_write_holds_a_secret_closes_with_its_kernel(d, spawns):
@@ -207,7 +172,9 @@ def test_a_failed_job_is_ended_and_its_worker_gone(d, spawns):
 # -- cancel ----------------------------------------------------------------------------------
 
 
-def test_runs_cancel_stops_a_running_job_from_another_session(make_d, d, spawns):
+def test_a_job_cancelled_from_another_session_ends_its_call_cancelled(make_d, d, spawns):
+    """The executor's side of `toft runs cancel` (the runs module's tests hold the rest): the
+    call that waits for the job ends JOB_CANCELLED, and nothing it would write is applied."""
     ok(d.dispatch("echo.say", text="first"))
     spawns.mode = "real"
     thread, box = in_a_thread(d, "echo.wait", name="never", seconds=WAIT_S)
@@ -227,14 +194,6 @@ def test_runs_cancel_stops_a_running_job_from_another_session(make_d, d, spawns)
     e = err(other.dispatch("runs.cancel", run_id=job.run_id), "NOT_A_RUNNING_JOB")
     assert "toft runs show" in e.hint
     after()
-
-
-def test_runs_cancel_refuses_a_run_that_is_no_running_job(d):
-    said = d.dispatch("echo.say", text="hi")
-    ok(said)
-    e = err(d.dispatch("runs.cancel", run_id=said.run_id), "NOT_A_RUNNING_JOB")
-    assert "toft sessions list" in e.hint and "is success" in e.message
-    err(d.dispatch("runs.cancel", run_id=new_id()), "RUN_NOT_FOUND")
 
 
 def test_a_cursor_is_no_job_and_cannot_be_cancelled(d):
@@ -268,11 +227,14 @@ def orphan(
     effects: tuple[Effect, ...] | None = None,
     ticket_id: str | None = None,
     kept: bool = True,
-    ends_with_main: bool = False,
+    worker: ProcessIdentity | None = None,
+    log: str = "the job said this\n",
+    **record: Any,
 ) -> JobRecord:
-    """What a main killed mid-job leaves when the job then ends: its grant record (worker
-    and main both gone), its run `running`, and in its temp folder the result its worker
-    kept (`kept`), asking for `effects` (default: one under its one grant)."""
+    """What a main killed mid-job leaves when the job then ends: its grant record (main
+    gone, its worker `worker` or gone too), its run `running`, its log, and in its temp
+    folder the result its worker kept (`kept`), asking for `effects` (default: one under
+    its one grant); `record` sets the rest of the grant record."""
     folder.mkdir(parents=True, exist_ok=True)
     ticket = Ticket(
         ticket_id=new_id(),
@@ -301,34 +263,16 @@ def orphan(
             params={"name": "kept"},
         )
     )
-    grants = {
-        "version": 1,
-        "caller": None,
-        "planned_at": ticket.planned_at.isoformat(),
-        "deferred": [DeferredGrant(GRANT).to_dict()],
-    }
-    job = JobRecord(
-        ticket_id=ticket.ticket_id,
-        run_id=ticket.run_id,
-        operation=ticket.operation,
-        session="a-killed-kernel",
-        started_by="a-killed-kernel",
-        runtime="default",
-        temp_scope="t-of-the-job",
-        temp_folder=str(folder),
-        grants=json.dumps(grants),
-        ends_with_main=ends_with_main,
-        pid=gone.pid,
-        process_started=gone.started,
-        job_object=None,
-        main_pid=gone.pid,
-        main_started=gone.started,
-        status=JobStatus.RUNNING,
-        started_at=datetime.now(UTC).isoformat(timespec="seconds"),
+    grants = job_grants_text(DeferredGrant(GRANT), planned_at=ticket.planned_at.isoformat())
+    job = job_record(
+        temp=folder,
+        worker=worker or gone,
+        main=gone,
+        **{"ticket_id": ticket.ticket_id, "run_id": ticket.run_id, "grants": grants, **record},
     )
     with SessionsCatalog.for_tenant(acme()) as catalog:
         catalog.job_started(job)
-    (folder / LOG_FILE).write_text("the job said this\n", encoding="utf-8")
+    (folder / LOG_FILE).write_bytes(log.encode("utf-8"))
     if kept:
         result = with_effects(result_of(ticket, {"name": "kept"}), ticket)
         result = RuntimeResult(
@@ -399,12 +343,63 @@ def test_a_job_that_ended_with_main_is_recorded_so_and_applies_nothing(make_d, d
 
 
 def test_a_job_whose_worker_still_runs_is_left_to_run(make_d, d, gone, tmp_path):
-    job = orphan(d, gone, tmp_path / "job")
-    with SessionsCatalog.for_tenant(acme()) as catalog:  # its worker: this live process
-        me = processes.ProcessIdentity(os.getpid(), processes.start_or_empty(os.getpid()))
-        catalog.execute(
-            "UPDATE jobs SET pid = ?, process_started = ? WHERE ticket_id = ?",
-            (me.pid, me.started, job.ticket_id),
-        )
+    me = ProcessIdentity(os.getpid(), processes.start_or_empty(os.getpid()))
+    job = orphan(d, gone, tmp_path / "job", worker=me)  # its worker: this live process
     assert collect(make_d()) == []
     assert a_job(job.ticket_id).status is JobStatus.RUNNING
+
+
+def test_a_kept_result_that_is_no_file_of_its_scope_fails_the_run_saying_why(
+    make_d, d, gone, tmp_path
+):
+    """A result file hard linked to a file elsewhere is no result of the job's: the run fails
+    with what was wrong (HARD_LINKED_FILE), never JOB_LOST, and nothing is applied."""
+    folder = tmp_path / "job"
+    job = orphan(d, gone, folder, kept=False)
+    elsewhere = tmp_path / "elsewhere.json"
+    elsewhere.write_bytes(b"{}")
+    os.link(elsewhere, folder / RESULT_FILE)
+    assert collect(make_d()) == [{"run_id": job.run_id, "status": "failed"}]
+    (error,) = shown(d, job.run_id)["result"]["errors"]
+    assert error["code"] == "HARD_LINKED_FILE"
+    assert found(d) == []
+
+
+def test_a_grant_record_of_another_schema_version_applies_nothing(make_d, d, gone, tmp_path):
+    grants = job_grants_text(DeferredGrant(GRANT), schema_version=2)
+    job = orphan(d, gone, tmp_path / "job", grants=grants)
+    assert collect(make_d()) == [{"run_id": job.run_id, "status": "failed"}]
+    (error,) = shown(d, job.run_id)["result"]["errors"]
+    assert error["code"] == "UNSUPPORTED_SCHEMA_VERSION"
+    assert found(d) == []
+
+
+def test_a_long_log_is_redacted_before_it_is_cut_and_its_cut_said(make_d, d, gone, tmp_path):
+    """Ticket 30's review: a log just over what run history keeps, a secret at its front
+    whose name the cut falls after. The run keeps the log redacted, then cut, from a line
+    start, and says how much it cut."""
+    limit = RunsConfig().max_log_bytes
+    secret = "LEAKMARK" * 25
+    head = f"PGPASSWORD={secret}\n"
+    log = head + "x" * 63 + "\n"
+    log += ("y" * 1023 + "\n") * ((limit - len(log) + 145) // 1024 + 1)
+    assert len(log) - limit > len("PGPASSWORD=")  # the raw cut falls inside the secret
+    job = orphan(d, gone, tmp_path / "job", log=log)
+    assert collect(make_d()) == [{"run_id": job.run_id, "status": "success"}]
+    kept = ok(d.dispatch("runs.log", run_id=job.run_id))
+    assert "LEAKMARK" not in kept["log"] and kept["cut"] > 0
+    assert kept["written"] == len(log) and kept["log"].startswith("y")
+
+
+def test_a_collected_run_keeps_where_it_ran(make_d, d, gone, tmp_path):
+    """Its runtime, what was installed for it and its ticket, as a live job's run keeps
+    them (run history's executor keys), whether it applied or failed."""
+    done = orphan(d, gone, tmp_path / "done", runtime="etl", installed="dataset")
+    lost = orphan(d, gone, tmp_path / "lost", kept=False, runtime="etl", installed="dataset")
+    collect(make_d())
+    for job in (done, lost):
+        report = shown(d, job.run_id)["result"]["report"]
+        assert (report["runtime"], report["installed"]) == ("etl", "dataset")
+        assert report["ticket_id"] == job.ticket_id
+    listed = ok(d.dispatch("runs.list", where="runtime=etl", all=True))
+    assert {r["run_id"] for r in listed["runs"]} >= {done.run_id, lost.run_id}

@@ -935,7 +935,14 @@ to one tenant, an environment, and the jobs it started.
   - **Its log is scrubbed in the worker *(call, ticket 30)*.** After a restart main can't know
     the call's secrets, so the worker pipes its descriptors 1 and 2 through a thread that
     scrubs what comes across writes before the log file: nothing unscrubbed is written to
-    disk.
+    disk. A session that finishes the job reads the whole log, redacts it, then cuts it.
+  - **Who finishes a job *(call, ticket 30)*.** Only a session of the job's own tenant and
+    environment, so its writes are recorded as its own. A session finished by a CLI command,
+    whose session is not recorded, keeps its running jobs: `sessions list` still shows it
+    with them, and `sessions doctor` notes each (`JOB_UNHELD`) until a session finishes it.
+  - **`current()` records no run *(call, ticket 30)*.** It reads the session's running jobs
+    with a hidden step of the session's own (`sessions.held_jobs`), so `@last-run` stays on
+    the user's call.
 - **Temp scopes.** Every session sweeps its temp scopes when it opens and when it closes (see
   "Temp scopes"). A finishing session's temp scopes stay while its jobs run.
 - **Module configs travel in the ticket** (see "Planning a call"). Configs are typed and never

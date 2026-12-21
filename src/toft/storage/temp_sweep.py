@@ -52,7 +52,6 @@ class Swept:
 
     discarded: list[str] = field(default_factory=list)
     left: list[str] = field(default_factory=list)
-    handed: list[str] = field(default_factory=list)  # running jobs' kept for the finisher
     sessions_gone: int = 0
     issues: list[Issue] = field(default_factory=list)
     deadline: tree.Deadline = tree.NO_LIMIT
@@ -171,23 +170,17 @@ def _while_gone(tenant: TenantContext, owner: str, work: Callable[[], None]) -> 
     return True
 
 
-def finish(
-    tenant: TenantContext, owner: str, keep: frozenset[str] = frozenset(), to: str = ""
-) -> Swept:
+def finish(tenant: TenantContext, owner: str, keep: frozenset[str] = frozenset()) -> Swept:
     """Discard every temp scope of session `owner`, which is gone and whose lock the caller
     claimed (`temp_locks.claim`), with no time limit: what finishing it needs. Those in
-    `keep` (its jobs still running) stay, now held by session `to`, the finishing one."""
+    `keep` (its jobs still running) stay, as every sweep keeps them, until the job ends."""
     swept = Swept()
     catalog = StorageCatalog.existing(tenant)  # none yet: no temp scope was ever made
     if catalog is None:
         return swept
     with catalog as cat:
-        rows = [r for r in cat.temps() if r.session_id == owner]
-        for row in rows:
-            if row.name in keep:
-                cat.temp_held_by(row.name, to)
-                swept.handed.append(row.name)
-        swept.discard(cat, tenant, [r for r in rows if r.name not in keep])
+        rows = [r for r in cat.temps() if r.session_id == owner and r.name not in keep]
+        swept.discard(cat, tenant, rows)
     return swept
 
 

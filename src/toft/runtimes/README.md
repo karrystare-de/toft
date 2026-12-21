@@ -202,6 +202,13 @@ nothing it would have written is applied. A run that is not a running job is
 The trade-off: a crash of main no longer stops its jobs. A job that runs away is stopped
 with `toft runs cancel`, not by closing the notebook.
 
+Only a session of the job's own tenant and environment finishes it, so a job started in
+`prod` is never collected by a `dev` command, and its writes are recorded as `prod`'s. Its
+run keeps where it ran (`runtime`, `installed`, `ticket_id`), as a live job's run does, and
+its whole log, redacted before it is cut. A kept result that is no file of its temp scope (a
+link out of it, a hard link) fails the run with that error, never `JOB_LOST`, and a grant
+record of another schema version applies nothing (`UNSUPPORTED_SCHEMA_VERSION`).
+
 Two kinds of job end with their kernel, as a cursor does:
 
 - **A job whose deferred write holds a secret** (a secret field, or a value the call met as
