@@ -43,7 +43,7 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
   toft lookups set codes 001 002               # several words are a list of texts
   toft lookups get currency
   toft lookups list --tag fx                   # names, tags, sizes; `get` gives a value
-  toft lookups search VND                      # names, descriptions, tags and values
+  toft lookups search VND                      # a name first, then tags, descriptions, values
   toft lookups remove codes
   ```
 
@@ -53,6 +53,9 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
   s.lookups.list().to_arrow()  # typed columns, even with no lookup
   ```
 
+- **Search** finds lookups whose name, tags, description or value hold every word, in any
+  case: a lookup named by the words first, then by a tag, then the rest. Each hit's snippet is
+  a few words around the matched ones (`**VND**`), never a whole value.
 - **Names** follow the scope segment rule: lower-case letters, digits, `_`, `.` and `-`,
   starting with a letter or digit, at most 100 characters (`INVALID_NAME`, whose hint states
   it). An unknown name is `LOOKUP_NOT_FOUND`, with the closest name. Names complete on Tab, and

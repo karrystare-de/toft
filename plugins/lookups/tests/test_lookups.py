@@ -122,7 +122,23 @@ def test_search_stops_at_its_limit(s):
         put(s, f"code-{n}", {"kind": "code"})
     found = ok(s.dispatch("lookups.search", text="code", limit=2)).report["lookups"]
     assert len(found) == 2
-    refused(s.dispatch("lookups.search", text="code", limit=0), "INVALID_PARAMS")
+    out = refused(s.dispatch("lookups.search", text="code", limit=0), "INVALID_PARAMS")
+    assert out.errors[0].message == "`limit` is below 1"
+
+
+def test_a_snippet_is_a_few_words_around_the_match_never_the_whole_value(s):
+    put(s, "big", ["VND", "z" * (1024 * 1024 - 20)])
+    put(s, "spread", "!" * 5000 + " VND " + "?" * 5000)  # what lies between words, too
+    for hit in ok(s.dispatch("lookups.search", text="VND")).report["lookups"]:
+        assert "**VND**" in hit["snippet"] and len(hit["snippet"]) < 200, hit["name"]
+
+
+def test_a_lookup_named_by_the_words_ranks_above_values_that_hold_them(s):
+    put(s, "currency", CURRENCY)
+    put(s, "rates", {"usd": "VND VND", "note": "VND per USD"}, description="VND rates")
+    put(s, "vnd", {"code": 704})
+    found = ok(s.dispatch("lookups.search", text="vnd")).report["lookups"]
+    assert [r["name"] for r in found][0] == "vnd"
 
 
 def test_remove_deletes_one(s):

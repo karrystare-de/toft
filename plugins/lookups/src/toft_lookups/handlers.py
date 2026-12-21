@@ -8,12 +8,12 @@ stand-in for `lookups.get` gives it from there. Ported from debox dc3289409f21,
 from __future__ import annotations
 
 import json
-import unicodedata
 from collections.abc import Iterator
 from typing import Any, cast
 
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.personal import PERSONAL, personal_read_only
+from toft.core.search import check_limit, fts_query
 from toft.core.sizes import human_size
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Handler, Outcome, Request
@@ -157,14 +157,8 @@ class Search(LookupHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: SearchParams = request.params
-        query = fts_query(p.text)
-        if p.limit < 1:
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "INVALID_PARAMS",
-                "limit must be 1 or more",
-                "Pass --limit 1 or more (default 20).",
-            )
+        query = fts_query(p.text, SEARCH_EXAMPLE)
+        check_limit(p.limit)
         rows: list[dict[str, Any]] = []
         for personal, cat in self.readable():
             if len(rows) < p.limit:
@@ -229,23 +223,6 @@ def not_found(at: LookupName, names: list[str]) -> HandlerError:
         f"there is no lookup `{at.shown}` {where}",
         f"{near} List them: {LIST}".lstrip(),
     )
-
-
-def fts_query(text: str) -> str:
-    """`text` as an FTS5 query that holds no syntax: each word a quoted phrase with its `"`
-    doubled, so `ORA-01031`, `NEAR`, `a*` and a lone `"` are plain words, and every word must
-    match. A character that shows nothing separates words. INVALID_PARAMS when no word is left.
-    Ported from debox dc3289409f21, `debox.state.sqlite.fts_query`."""
-    shown = "".join(c if c.isprintable() else " " for c in unicodedata.normalize("NFC", text))
-    words = shown.split()
-    if not words:
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "INVALID_PARAMS",
-            "there is no text to search for",
-            f"Pass the words: {SEARCH_EXAMPLE}",
-        )
-    return " AND ".join('"' + word.replace('"', '""') + '"' for word in words)
 
 
 HANDLERS = (Set, Get, List, Search, Remove)

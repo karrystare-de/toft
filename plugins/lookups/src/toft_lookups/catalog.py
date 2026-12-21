@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from typing import Any, Self
 
 from toft.core.catalog import Catalog, CatalogPaths
+from toft.core.search import HIGHLIGHT, bounded_snippet
 
 SEARCH = "lookups_search"
 # what the index holds of a row (`new`, `old` or the table), in the index's column order:
@@ -51,10 +52,12 @@ MIGRATIONS = (
     END
     """,
 )
-# around each matched word of a search's snippet: **VND**
-MATCH = "**"
-# a snippet's words around the match, at most
+# a snippet's words around the match, at most (each cut by `bounded_snippet` too)
 SNIPPET_WORDS = 12
+# How much a match counts in each indexed column (bm25), in the index's order: the name most,
+# then a tag, then the description and the value, so a lookup named by the words comes first.
+WEIGHTS = {"name": 8.0, "description": 1.0, "tags": 2.0, "value": 1.0}
+_RANK = f"bm25({SEARCH}, {', '.join(map(str, WEIGHTS.values()))})"
 _COLUMNS = ("name", "value", "tags", "description", "updated_at")
 
 
@@ -91,7 +94,8 @@ class LookupRow:
 
 @dataclass(frozen=True, kw_only=True)
 class SearchHit:
-    """A lookup `lookups.search` found, and its snippet: the matched words between `MATCH`."""
+    """A lookup `lookups.search` found, and its snippet: a few words around the matched ones,
+    each between `HIGHLIGHT`s."""
 
     row: LookupRow
     snippet: str
@@ -148,11 +152,14 @@ class LookupCatalog(Catalog):
         found = self.query(
             f"SELECT {_row('l.')}, snippet({SEARCH}, -1, ?, ?, '…', {SNIPPET_WORDS}) AS snippet"
             f" FROM {SEARCH} JOIN lookups l ON l.rowid = {SEARCH}.rowid"
-            f" WHERE {SEARCH} MATCH ? ORDER BY {SEARCH}.rank, l.name LIMIT ?",
-            (MATCH, MATCH, query, limit),
+            f" WHERE {SEARCH} MATCH ? ORDER BY {_RANK}, l.name LIMIT ?",
+            (HIGHLIGHT, HIGHLIGHT, query, limit),
         )
         return [
-            SearchHit(row=LookupRow(**_without(r, "snippet")), snippet=r["snippet"]) for r in found
+            SearchHit(
+                row=LookupRow(**_without(r, "snippet")), snippet=bounded_snippet(r["snippet"])
+            )
+            for r in found
         ]
 
 
