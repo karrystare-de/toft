@@ -23,7 +23,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `calls.py` | Main's side of a runtime call, for every executor: its temp scope, its plan and its ticket. |
 | `_inline.py` | `InlineExecutor` (private): the whole ticket path in this process, for tests (`toft.testing.inline_session`). |
 | `channel.py` | The frames between main and a worker (`write_frame`, `read_frame`, `MAX_FRAME`), main's end of them (`WorkerChannel`), the worker's result payload (`result_payload`), the command that starts a worker (`worker_argv`), and how a hint names a runtime and the command that fixes it (`runtime_name`, `doctor_hint`: `toft runtimes reset NAME` until ticket 28 adds `toft runtimes doctor`). See `src/toft/worker/README.md`. |
-| `values.py` | A call's Arrow value as a file in its temp scope, through `ScopedPath`: `write_value`, `write_value_in`, `read_value`, and `temp_scope`, a call's temp scope inside a runtime (`ticket_temp`, `files.staged_file`): the one `ScopedPath` maker outside storage. |
+| `values.py` | A call's Arrow value as a file in its temp scope, through `ScopedPath`: `write_value`, `write_value_in`, `read_value`, and `temp_scope`, a call's temp scope inside a runtime (`ticket_temp`, `files.staged_file`) and the path a `storage.path` answer carries (`answered_path`): the one `ScopedPath` maker outside storage. |
 | `debug.py` | `TOFT_DEBUG`: with it set to `1` (or `debug_on()`, the worker's `--debug`), a bug a call hits prints where it happened on stderr (`print_where`), its type, file and line, never its message. |
 
 `HandlerError` (from `toft.core.errors`) is exported here too.
@@ -370,7 +370,7 @@ hook may use:
 | `planner.feature(name)` | The runtime must install this feature, e.g. `db[oracle]`. |
 | `planner.profile(name)` | Resolves the profile (`vault.resolve`) and fetches its secret (`vault.secret`) now, keeping both answers for the job, and adds the feature of the plugin whose `connector_configs` holds the profile's platform: `db[oracle]` for an `oracle` profile. Returns the resolved profile, never the secret. A profile planned twice is fetched once. |
 | `planner.ask(operation, **params)` | Runs a main-side read now and keeps its report for the job, which gets it without asking main again. Only S0 operations: a write is planned with `defer`. Returns the report as the job sees it, in JSON values (a path as text, a set as a sorted list). |
-| `planner.path(scope, relative="", *, write=False)` | `ask("storage.path", ...)`, giving the `ScopedPath` main's answer holds. In the job, the same `storage.path` call gets the answer and, as its value, a `ScopedPath` of that folder: a runtime reaches a granted folder as main does, never by building a path. |
+| `planner.path(scope, relative="", *, write=False)` | `ask("storage.path", ...)`, giving the `ScopedPath` main's answer holds. The answer carries that path as data (`AnsweredPath`: where storage placed the scope and the folder's real path then), so in the job the same `storage.path` call gets, as its value, the same `ScopedPath` (`values.answered_path`). A runtime reaches a granted folder as main does, never by building a path, and a link that replaced the folder since the plan is PATH_OUTSIDE_SCOPE at the use, as in main. |
 | `planner.child(operation, **params)` | The job may run this runtime operation itself, in the same runtime (or a main one marked `child_in_runtime`). It is planned too: its features, profiles, questions and writes join the plan. |
 | `planner.defer(operation, allocate=(), path_under=None, **params)` | The job may ask main to run this main-side write once it finishes. Each `defer` grants one write. `allocate` names params main fills now with a new id each; `defer` returns them, and the job leaves them out. `path_under` grants a folder instead of one path, for `storage.write_file` only: a relative folder such as `orders/2026` (`""` is the scope itself) whose names Windows takes as they are. |
 | `planner.use_runtime(name, made_for=None)` | The call must run in this runtime (a pipeline's own). |
@@ -513,7 +513,8 @@ the executor's module that gives back its own context to plan with.
 
 ### The plan and its ticket
 
-`Plan` holds the features, the answers (`Answer`: the call and its report), the children
+`Plan` holds the features, the answers (`Answer`: the call, its report and, for a read whose
+value is a `ScopedPath`, that path as data), the children
 (`Call`), the deferred writes (`DeferredGrant`, with `path_under` and the allocated `ids`),
 the runtime, the tenant and its environment, the run id, the call's temp scope and
 `planned_at`: main's local time, with its UTC offset, when planning started. The runtime

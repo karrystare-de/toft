@@ -9,7 +9,7 @@ console, and the runtime contracts, the messages main and a runtime exchange for
 |---|---|
 | `result.py` | `ExecutionResult`, `Status` and `RESULT_SCHEMA_VERSION`. |
 | `issue.py` | `Issue`: one warning or error in a result. |
-| `ticket.py` | `Ticket` and `TICKET_SCHEMA_VERSION`, with the calls in it: `Call`, `Answer` and `DeferredGrant`. |
+| `ticket.py` | `Ticket` and `TICKET_SCHEMA_VERSION`, with the calls in it: `Call`, `Answer` (and the `AnsweredPath` it may carry) and `DeferredGrant`. |
 | `envelope.py` | `RuntimeResult` and `RUNTIME_RESULT_SCHEMA_VERSION`, with the `Effect`s in it. |
 | `cursor.py` | A cursor's messages: `BatchRequest` and `BatchMessage`. |
 | `schema.py` | How every contract is read and kept: `field_of`, `enum_of`, `located_items`, `refuse_other_version`, `invalid_contract`, `not_json`, `frozen` and `never_stored`. |
@@ -205,7 +205,7 @@ start:
 | `caller` | The module that called the operation in main, or None for a top-level call. |
 | `features` | The features the call needs, such as `db[oracle]`. |
 | `configs` | The session's configs of the plugin modules its operations use, by module. |
-| `answers` | `Answer`s: what main already got for a read while planning (a `Call` and its report, secrets included), and whether the report is a secret (`secret`: a profile's, which the runtime redacts from every result it sends back; read as false when missing). |
+| `answers` | `Answer`s: what main already got for a read while planning (a `Call` and its report, secrets included), and whether the report is a secret (`secret`: a profile's, which the runtime redacts from every result it sends back; read as false when missing). `path`: for a read whose value is a `ScopedPath` (`storage.path`), that path as data, an `AnsweredPath` (`scope`, `folder`, `root`: the folder's real path when storage placed it, `relative`, `writable`, `read_only`); the runtime makes the same path from it, never from the report. Read as null when missing. |
 | `children` | `Call`s: the runtime operations the job may run inside the runtime. |
 | `deferred` | `DeferredGrant`s: the main-side writes the job may ask for, each a `Call`, a `path_under` folder for a `storage.write_file`, and the `ids` main allocated for it. |
 | `temp` | The path of the job's temp scope. |

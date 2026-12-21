@@ -32,10 +32,10 @@ checkout.
   (`.writable`, `.read_only`, by assignment, `setattr` or `object.__setattr__`): a
   ScopedPath refuses it at run time too (PATH_FIXED).
 - Only storage makes a `ScopedPath`, in a core package, a root or the tenant module too. The
-  exceptions (`SCOPED_PATH_MAKERS`) are a runtime's, which has no storage to ask:
+  one exception (`SCOPED_PATH_MAKERS`) is a runtime's, which has no storage to ask:
   `toft.dispatch.values.temp_scope`, its side of the temp scope storage made for a call
-  (`ticket_temp`, and `files.staged_file` for a file main staged there), and the path a
-  job's `storage.path` answer stands for (`_ticketrun._answered_path`).
+  (`ticket_temp`, and `files.staged_file` for a file main staged there) and of the path a
+  `storage.path` answer carries as data (`answered_path`).
 
 Plain Python only: it imports nothing of toft, so it runs before anything is installed. It
 reads toft's core packages and roots (`CORE_PACKAGES`, `ROOTS`) from `src/toft/__init__.py`
@@ -119,15 +119,10 @@ OUTSIDE_FIELDS: dict[str, dict[str, frozenset[str]]] = {
     "backup": {"BackupConfig": frozenset({"dir"})},
 }
 PATH_TYPES = ("ScopedPath", "OutsidePath")
-# the places outside storage that make a ScopedPath, by file and function: a runtime's, which
-# has no storage to ask: its side of the temp scope storage made for a ticket
-SCOPED_PATH_MAKERS = frozenset(
-    {
-        ("src/toft/dispatch/values.py", "temp_scope"),
-        # a job's side of main's storage.path answer (`.value`, as in main)
-        ("src/toft/dispatch/_ticketrun.py", "_answered_path"),
-    }
-)
+# the one place outside storage that makes a ScopedPath, by file and function: a runtime's,
+# which has no storage to ask: its side of the temp scope storage made for a ticket, and of
+# the path a storage.path answer carries as data (`answered_path` calls it)
+SCOPED_PATH_MAKERS = frozenset({("src/toft/dispatch/values.py", "temp_scope")})
 SCOPED_PATH_FIX = (
     "only storage makes a ScopedPath (and, in a runtime, toft.dispatch.values.temp_scope "
     "for the call's temp scope; a staged file is files.staged_file): ask storage for one with "

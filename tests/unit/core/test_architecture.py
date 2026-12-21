@@ -728,6 +728,18 @@ def test_outside_storage_only_values_temp_scope_makes_a_scoped_path(tmp_path):
     assert all("temp_scope" in v.fix and "storage.path" in v.fix for v in found)
 
 
+def test_a_second_maker_in_the_runtime_machinery_is_flagged(tmp_path):
+    """values.temp_scope is the one maker outside storage: a job's answered path is made by
+    storage's own code (`Handler.answer_value`), never by the runtime machinery."""
+    answered = MAKES_SCOPED.replace("def other(folder):", "def _answered_path(folder):")
+    _main(tmp_path, "dispatch/_ticketrun.py", answered)
+    assert sorted(_where(_find(tmp_path))) == [
+        "src/toft/dispatch/_ticketrun.py:4: makes a ScopedPath",
+        "src/toft/dispatch/_ticketrun.py:6: makes a ScopedPath",
+    ]
+    assert {("src/toft/dispatch/values.py", "temp_scope")} == arch.SCOPED_PATH_MAKERS
+
+
 CHANGES_ACCESS = (
     "class H:\n"  # 1
     "    def on_handle(self, request):\n"

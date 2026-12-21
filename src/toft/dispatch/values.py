@@ -19,10 +19,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from toft.contracts import Ticket
+from toft.contracts import AnsweredPath, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
-from toft.core.scoped_paths import ScopedPath
+from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
 from toft.dispatch.channel import doctor_hint
 
 if TYPE_CHECKING:  # imported when used: main's start-up does not need pyarrow
@@ -37,14 +37,34 @@ def ticket_temp(ticket: Ticket) -> ScopedPath:
     return temp_scope(ticket.temp, writable=True)
 
 
-def temp_scope(folder: str, *, writable: bool) -> ScopedPath:
+def temp_scope(folder: str, *, writable: bool, placed: AnsweredPath | None = None) -> ScopedPath:
     """A call's temp scope, from its folder: the one place outside storage that makes a
     `ScopedPath`. Storage made the scope in main for the call (`storage.temp_create`), and a
     runtime has no storage to ask, so it is scoped here from the folder the ticket carries,
     named as storage names it: by its folder. `writable=False` for a handler that only reads
-    what main staged there (`files.staged_file`)."""
-    path = Path(folder)
-    return ScopedPath(scope=path.name, folder=path, writable=writable)
+    what main staged there (`files.staged_file`).
+
+    With `placed` (`answered_path`), the path a main-side read gave while planning: its scope,
+    path and access, and the folder's real path as storage found it then, which every use
+    compares to."""
+    if placed is None:
+        path = Path(folder)
+        return ScopedPath(scope=path.name, folder=path, writable=writable)
+    at = ReadOnlyPath(folder) if placed.read_only else Path(folder)
+    return ScopedPath(
+        scope=placed.scope,
+        folder=at,
+        relative=placed.relative,
+        writable=writable,
+        root=placed.root,
+    )
+
+
+def answered_path(placed: AnsweredPath) -> ScopedPath:
+    """The `ScopedPath` a main-side read (`storage.path`) gave while planning, for the job's
+    same read: made from the answer's data, never from its report. A link that replaced the
+    scope's folder since is PATH_OUTSIDE_SCOPE at the use it would redirect, as in main."""
+    return temp_scope(placed.folder, writable=placed.writable, placed=placed)
 
 
 def write_value(value: Any, temp: ScopedPath) -> str:

@@ -5,8 +5,11 @@ its write both run in main."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import os
+import sys
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
@@ -96,6 +99,9 @@ class FeedParams(Params):
     )
 
 
+BEFORE_WRITE: list[Callable[[], None]] = []
+
+
 class Feed(Handler):
     """Write two batches of three rows to a lake table as a reader, from the runtime."""
 
@@ -110,6 +116,8 @@ class Feed(Handler):
         planner.child("dataset.write", table=params.table, dry_run=params.dry_run or params.probe)
 
     def on_handle(self, request: Request) -> Outcome:
+        for step in BEFORE_WRITE:  # a test's change between the plan and the write
+            step()
         schema = orders(0).schema
 
         def batches() -> Iterator[pa.RecordBatch]:
@@ -211,6 +219,46 @@ def test_a_runtime_source_writes_a_lake_table_in_its_own_runtime(j, in_runtime):
     again = ok(j.dispatch("feeder.fetch_all", to="sales.orders", mode="overwrite"))
     assert (again.report["written"]["version"], again.report["written"]["created"]) == (1, False)
     assert "effects" not in again.report
+
+
+def _link(path: Path, target: Path) -> None:
+    """A link at `path` to the folder `target`: a junction on Windows without the right to
+    make a symlink."""
+    try:
+        path.symlink_to(target, target_is_directory=True)
+    except OSError:
+        if sys.platform != "win32":
+            raise
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(path))
+
+
+def test_a_job_s_write_is_refused_when_the_lake_became_a_link_after_the_plan(
+    j, tmp_path, monkeypatch
+):
+    """The lake's folder swapped for a link to a folder outside TOFT_HOME between the plan
+    and the job's write: refused as main refuses it (PATH_OUTSIDE_SCOPE), nothing written
+    outside."""
+    ok(write(j, "sales.orders", orders()))
+    lake = lake_folder(j, "work/sales")
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    moved = lake.with_name("sales-moved")
+
+    def swap() -> None:
+        lake.rename(moved)
+        _link(lake, outside)
+
+    monkeypatch.setattr(sys.modules[__name__], "BEFORE_WRITE", [swap])
+    try:
+        res = j.dispatch("feeder.feed", table="sales.orders")
+    finally:
+        os.rmdir(lake)  # the link only
+        moved.rename(lake)
+    assert error(res).code == "PATH_OUTSIDE_SCOPE"
+    assert list(outside.iterdir()) == []
+    assert ok(j.dispatch("dataset.show", table="sales.orders")).report["version"] == 0
 
 
 def test_from_python_a_fetch_all_to_returns_the_report(j):

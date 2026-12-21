@@ -45,7 +45,7 @@ from enum import StrEnum
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
-from toft.contracts import Answer, Call, DeferredGrant, Ticket
+from toft.contracts import Answer, AnsweredPath, Call, DeferredGrant, Ticket
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
@@ -84,6 +84,22 @@ def call_of(caller: str, operation: str, params: Params) -> Call:
     JSON values. Planning and the runtime's grants both build calls with this, so they match
     whether a param was given or left to its default."""
     return Call(caller, operation, fields_to_json(params, f"the params of {operation}"))
+
+
+def _answered(value: Any) -> AnsweredPath | None:
+    """A read's value as an answer carries it: a `ScopedPath` as the data a runtime makes the
+    same path from (where storage placed its scope, and the folder's real path then)."""
+    if not isinstance(value, ScopedPath):
+        return None
+    placed = value.placed()
+    return AnsweredPath(
+        scope=value.scope,
+        folder=placed.folder,
+        root=placed.root,
+        relative=value.relative,
+        writable=value.writable,
+        read_only=value.read_only,
+    )
 
 
 def ticket_params(params: Params, caller: str | None) -> dict[str, Any]:
@@ -404,18 +420,26 @@ class Planner:
         self, operation: str, params: dict[str, Any], parsed: Params
     ) -> tuple[Mapping[str, Any], Any]:
         """Run `operation` now, as this module, and keep its report as an answer. Returns the
-        report and the call's value (storage.path's `ScopedPath`), which stays in main."""
+        report and the call's value (storage.path's `ScopedPath`), which stays in main: the
+        answer carries a `ScopedPath` as data, so the job's same read gets the same path."""
         done = self._context.dispatch(operation, **params)
         report = to_json(done.report, f"the report of {operation}")
-        self._keep(operation, parsed, report)
+        self._keep(operation, parsed, report, _answered(done.value))
         return report, done.value
 
-    def _keep(self, operation: str, parsed: Params, report: Mapping[str, Any]) -> None:
-        """Keep `report` as this module's answer to `operation` with `parsed` params."""
+    def _keep(
+        self,
+        operation: str,
+        parsed: Params,
+        report: Mapping[str, Any],
+        path: AnsweredPath | None = None,
+    ) -> None:
+        """Keep `report` (and `path`, the read's ScopedPath as data) as this module's answer to
+        `operation` with `parsed` params."""
         call = call_of(self._context.module, operation, parsed)
         # a profile's secret: the runtime marks it, so no result it sends back holds it
         secret = operation == SECRET_OPERATION
-        self._state.answers[call.key()] = Answer(call, report, secret=secret)
+        self._state.answers[call.key()] = Answer(call, report, secret=secret, path=path)
 
     def child(self, operation: str, /, **params: Any) -> None:
         """The job may run the runtime operation `operation` itself, in the same runtime (or a

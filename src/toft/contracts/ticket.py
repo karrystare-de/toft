@@ -62,17 +62,60 @@ class Call(WireContract):
 
 
 @dataclass(frozen=True)
+class AnsweredPath(WireContract):
+    """The `ScopedPath` a main-side read gave while planning (`storage.path`), as data, so the
+    job's read gets the same path (`toft.dispatch.values.answered_path`). `folder` is the
+    scope's folder storage placed and `root` its real path then: the runtime's path compares
+    every use to `root`, so a link that replaced the folder since is PATH_OUTSIDE_SCOPE at
+    the use it would redirect, as in main. `relative`, `writable` and `read_only` are the
+    path's own. Never built from the report's `path`, which is for people."""
+
+    WHERE: ClassVar[str] = "answered path"
+
+    scope: str
+    folder: str
+    root: str
+    relative: str = ""
+    writable: bool = False
+    read_only: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "scope": self.scope,
+            "folder": self.folder,
+            "root": self.root,
+            "relative": self.relative,
+            "writable": self.writable,
+            "read_only": self.read_only,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Any, where: str = WHERE) -> AnsweredPath:
+        return cls(
+            field_of(data, "scope", str, where),
+            field_of(data, "folder", str, where),
+            field_of(data, "root", str, where),
+            field_of(data, "relative", str, where, ""),
+            field_of(data, "writable", bool, where, False),
+            field_of(data, "read_only", bool, where, False),
+        )
+
+
+@dataclass(frozen=True)
 class Answer(WireContract):
     """The report main got for a main-side read while planning (`planner.ask`, a profile's
     secret), so the job gets it without asking main again. `secret`: the report is a secret
     (a profile's, from the vault), so the runtime marks each of its texts as one and no
-    result it sends back holds them. Written by every writer; read as False when missing."""
+    result it sends back holds them. Written by every writer; read as False when missing.
+    `path`: the read's value was a `ScopedPath`, carried as data (None for any other read,
+    and read as None when missing); the runtime machinery never looks inside the report."""
 
     WHERE: ClassVar[str] = "answer"
 
     call: Call
     report: Mapping[str, Any] = field(repr=False)
     secret: bool = False
+    path: AnsweredPath | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "report", frozen(self.report, self.WHERE))
@@ -82,14 +125,17 @@ class Answer(WireContract):
             "call": self.call.to_dict(),
             "report": json_value(self.report),
             "secret": self.secret,
+            "path": None if self.path is None else self.path.to_dict(),
         }
 
     @classmethod
     def from_dict(cls, data: Any, where: str = WHERE) -> Answer:
+        path = field_of(data, "path", dict | None, where, None)
         return cls(
             Call.from_dict(field_of(data, "call", dict, where), f"{where}.call"),
             field_of(data, "report", dict[str, Any], where),
             field_of(data, "secret", bool, where, False),
+            None if path is None else AnsweredPath.from_dict(path, f"{where}.path"),
         )
 
 

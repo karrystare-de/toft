@@ -620,6 +620,15 @@ toft code a module or plugin may import.
     It serves `values.ticket_temp` and, read-only, `files.staged_file(request, outside)`, the
     copy `planner.stage` made of an outside file, found from the call's own params (its
     folder comes in `Request.planned.temp`) *(ticket 21's review)*.
+  - **A job's `storage.path` answer carries its path as data** *(ticket 31's review)*: an
+    `Answer` whose read gave a `ScopedPath` (`planner.path`, `planner.ask` of `storage.path`)
+    carries it as an `AnsweredPath` (scope, folder, the folder's real path when storage placed
+    it, relative, access), a field readers that do not know it ignore. The job's same
+    `storage.path` call gets, as its value, the path `values.answered_path` makes from it
+    through `values.temp_scope`, still the one maker; the runtime machinery never builds it
+    from the report, whose `path` is for people. Every use compares the folder's real path to
+    the one storage found while planning, so a link that replaced the folder since the plan is
+    `PATH_OUTSIDE_SCOPE` at the use it would redirect, in a runtime as in main.
 
 ### `toft.contracts`
 

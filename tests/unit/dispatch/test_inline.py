@@ -7,9 +7,10 @@ The vault, storage and artifacts are toft's own; the vault keeps its secrets in 
 from __future__ import annotations
 
 import dataclasses
+import os
 import sqlite3
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -325,6 +326,9 @@ class AskOther(Handler):
         return Outcome()
 
 
+BEFORE_USE: list[Callable[[], None]] = []
+
+
 class Scratch(Handler):
     """Plan a write path into its own scope, then write a file through the path its answer
     holds."""
@@ -340,9 +344,11 @@ class Scratch(Handler):
         assert (made.scope, made.relative, made.writable) == ("scratch", "deep/x", True)
 
     def on_handle(self, request: Request) -> Outcome:
+        for step in BEFORE_USE:  # a test's change between the plan and the job's use
+            step()
         res = self.context.dispatch("storage.path", scope="scratch", relative="deep/x", write=True)
         path = res.value
-        path.mkdir(parents=True)
+        path.mkdir(parents=True, exist_ok=True)
         (path / "a.txt").write_text("from the runtime", encoding="utf-8")
         return Outcome(
             report={
@@ -690,6 +696,34 @@ def test_a_planned_path_comes_back_as_a_scoped_path_the_runtime_writes_through()
         made = s.dispatch("storage.path", scope="scratch").raise_for_error().report["path"]
         written = Path(made) / "deep" / "x" / "a.txt"
         assert written.read_text(encoding="utf-8") == "from the runtime"
+
+
+def test_a_job_s_path_is_refused_when_its_scope_folder_became_a_link_after_the_plan(
+    link, link_kind, tmp_path, monkeypatch
+):
+    """The design: a link that leads out of the scope's folder, whenever it was made, is
+    PATH_OUTSIDE_SCOPE at the use it would redirect. The job's path keeps the folder's real
+    place as storage found it while planning, so a swap made since is refused, as in main."""
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    with inline_session(modules=(SCRATCH,)) as s:
+        s.dispatch("scratch.write").raise_for_error()  # made the scope's folder
+        made = s.dispatch("storage.path", scope="scratch").raise_for_error().report["path"]
+        folder = Path(made)
+        moved = folder.with_name("scratch-moved")
+
+        def swap() -> None:
+            folder.rename(moved)
+            link(folder, outside, link_kind)
+
+        monkeypatch.setattr(sys.modules[__name__], "BEFORE_USE", [swap])
+        try:
+            res = s.dispatch("scratch.write")
+        finally:
+            os.rmdir(folder)  # the link only
+            moved.rename(folder)
+    assert res.errors[0].code == "PATH_OUTSIDE_SCOPE", res.errors
+    assert list(outside.iterdir()) == []
 
 
 def test_a_deferred_write_returns_at_once_and_main_applies_it_after_the_call(s):
