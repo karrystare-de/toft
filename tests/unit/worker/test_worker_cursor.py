@@ -309,7 +309,7 @@ def test_ending_itself_ends_only_this_worker_when_it_leads_no_group(monkeypatch)
 
 
 def test_a_cursor_served_in_this_process_never_ends_it(serve, drip, monkeypatch, probe_here):
-    """Only the worker process ends itself (`main` serves with `ends_itself`): a cursor
+    """Only the worker process ends itself (`main` sets `_ENDS_ITSELF`): a cursor
     served here whose stdin ends closes, and this process goes on."""
     ended: list[bool] = []
     monkeypatch.setattr(worker_main, "STDIN_GRACE_S", 0.0)

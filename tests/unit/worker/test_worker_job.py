@@ -55,6 +55,27 @@ def test_what_a_job_prints_is_scrubbed_of_its_secrets(worker, make_ticket):
     assert secret.encode() not in (Path(ticket.temp) / RESULT_FILE).read_bytes()
 
 
+def test_what_a_job_writes_past_python_is_scrubbed_before_its_log(worker, make_ticket):
+    """What reaches descriptors 1 and 2 directly (os.write, a driver's C code, a child
+    process), a secret split over two writes too, is scrubbed before it reaches the log
+    file: nothing unscrubbed is ever written to disk. After a restart main can't know the
+    call's secrets, so this is the only scrub a resumed job's log gets."""
+    marker = "MRKsecret-7Q4Z"
+    ticket = make_ticket(
+        "probe.job",
+        {"wait": False, "token": marker, "leak": True},
+        deferred=(DeferredGrant(KEEP),),
+    )
+    result = worker.run(ticket)
+    assert result.outcome.status is Status.SUCCESS, result.outcome.errors
+    assert worker.exit_code() == 0
+    on_disk = worker.err_path.read_bytes().decode("utf-8")
+    for said in ("fd1-write <redacted>", "split-write <redacted> end", "child-write <redacted>"):
+        assert said in on_disk, on_disk
+    assert marker[:6] not in on_disk and marker[-6:] not in on_disk
+    assert marker.encode() not in (Path(ticket.temp) / RESULT_FILE).read_bytes()
+
+
 def test_a_cursor_keeps_no_result_file(worker, make_ticket):
     """A cursor is not a job: its result goes over the channel only."""
     ticket = make_ticket("echo.fetch_many", {"n": 1, "size": 5})

@@ -90,6 +90,14 @@ class JobParams(Params):
     say: str = field(default="job says hi", metadata={"help": "What it prints on stderr first."})
     wait: bool = field(default=True, metadata={"help": "Wait for `go` in the temp scope first."})
     token: str = field(default="", metadata={"help": "A secret it prints too.", "secret": True})
+    leak: bool = field(
+        default=False,
+        metadata={
+            "help": "Write `token` every raw way too: os.write to descriptors 1 and 2 (to 2 in "
+            "two writes, a pause between), and from a child process."
+        },
+    )
+    filler: int = field(default=0, metadata={"help": "Then print this many bytes of x lines."})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -132,9 +140,15 @@ class Job(_Runtime):
     params_cls = JobParams
 
     def on_handle(self, request: Request) -> Outcome:
-        print(request.params.say, file=sys.stderr, flush=True)
-        if request.params.token:
-            print(f"probe token {request.params.token}", flush=True)  # stdout: stderr here
+        p: JobParams = request.params
+        print(p.say, file=sys.stderr, flush=True)
+        if p.token:
+            print(f"probe token {p.token}", flush=True)  # stdout: stderr here
+        if p.leak:
+            _leak(p.token)
+        for _ in range(p.filler // 64):
+            sys.stderr.write("x" * 63 + "\n")
+        sys.stderr.flush()
         temp = self.context.tenant.temp
         (temp / "waiting").touch()
         deadline = time.monotonic() + WAIT_S
@@ -150,6 +164,18 @@ class Job(_Runtime):
             raise
         self.context.dispatch("probe.keep")
         return Outcome(report={"done": True})
+
+
+def _leak(token: str) -> None:
+    """Write `token` past Python's streams: as C code or a child process would."""
+    os.write(1, f"fd1-write {token}\n".encode())
+    half = len(token) // 2
+    os.write(2, f"split-write {token[:half]}".encode())
+    time.sleep(0.3)  # the halves reach the log's reader apart
+    os.write(2, f"{token[half:]} end\n".encode())
+    code = "import os; print('child-write', os.environ['PROBE_TOKEN'], flush=True)"
+    env = {**os.environ, "PROBE_TOKEN": token}
+    subprocess.run([sys.executable, "-c", code], env=env, check=True)
 
 
 class NotArrow(_Runtime):
