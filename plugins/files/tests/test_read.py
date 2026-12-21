@@ -80,6 +80,13 @@ def test_missing_file_suggests_close_names_and_the_search_that_lists_them(s):
     assert error(planned).code == "FILE_NOT_FOUND"
 
 
+def test_missing_file_gives_three_close_names_at_most(s):
+    for n in range(5):
+        put(s, f"d/orders_{n}.csv", "id\n1\n")
+    e = error(fetch(s, "d/orders_.csv"))
+    assert e.hint.count("`orders_") == 3
+
+
 def test_a_folder_is_not_a_file(s):
     put_parquet(s, "2026/orders.parquet", ORDERS)
     e = error(fetch(s, "2026", format="parquet"))
@@ -167,3 +174,20 @@ def test_a_stricter_level_the_calling_operation_passes_is_kept():
         params = SourceParams(scope="01TEMP", name="a.csv", classification=given)
         assert Read.planned_classification(params, ask) == expected
         assert Read.classification_origin(params, ask) == "scope:01TEMP"
+
+
+def test_a_file_without_an_extension_needs_format(s):
+    put(s, "x/export", "id\n1\n")
+    e = error(fetch(s, "x/export"))
+    assert e.code == "FORMAT_REQUIRED" and "format='csv'" in e.hint
+    assert ok(fetch(s, "x/export", format="csv")).value.num_rows == 1
+
+
+def test_run_history_keeps_the_format_and_the_input_count(s):
+    put(s, "d/a_1.csv", "id\n1\n")
+    put(s, "d/a_2.csv", "id\n2\n")
+    res = ok(fetch(s, "d/a_*.csv"))
+    assert res.report["input_count"] == 2 and len(res.report["inputs"]) == 2
+    kept = ok(s.dispatch("runs.show", run_id=res.run_id)).report["result"]
+    assert kept["report"] == {"format": "csv", "input_count": 2}
+    assert kept["metrics"] == {"rows": 2}
