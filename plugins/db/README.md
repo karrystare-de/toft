@@ -45,7 +45,7 @@ Plugin `toft-db` (import `toft_db`), module `db`.
     --settings database=shop --settings user=app --secret -` (`port`, 5432 by default;
     or `dsn=db2:5432/shop`);
   - sqlite: `toft vault add local --platform sqlite --settings path=C:/data/app.db`
-    (no secret; the file must be outside TOFT_HOME, and is opened read-only).
+    (no secret; a full path to a file outside TOFT_HOME, opened read-only).
 - **Test, list, show.** `toft vault test erp` (or `toft db probe erp`) logs in, runs
   one trivial call and says what the login may do. `toft db list erp --schema SALES
   --pattern "ORD*"` lists objects; `toft db show erp SALES.ORDERS` gives one object's

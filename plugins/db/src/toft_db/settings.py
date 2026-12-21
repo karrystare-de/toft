@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import PurePath
 from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
@@ -96,8 +97,14 @@ def postgres(profile: str, settings: Mapping[str, Any]) -> PostgresSettings:
 
 
 def sqlite_path(profile: str, settings: Mapping[str, Any]) -> str:
-    """An sqlite profile's database file, as its `path` setting gives it."""
-    return _text(profile, settings, "path", "--settings path=C:/data/app.db")
+    """An sqlite profile's database file, as its `path` setting gives it: a full path (or
+    one from `~`), as a profile is used from any folder and a relative one would name a
+    different file in each."""
+    fix = "--settings path=C:/data/app.db"
+    path = _text(profile, settings, "path", fix)
+    if not (path.startswith("~") or PurePath(path).is_absolute()):
+        raise settings_invalid(profile, "its `path` setting is not a full path", fix)
+    return path
 
 
 def secret_of(profile: str, secret: str | None) -> str:

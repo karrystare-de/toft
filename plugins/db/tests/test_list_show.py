@@ -155,6 +155,15 @@ def test_an_sqlite_file_in_toft_home_is_refused(s, tmp_path, monkeypatch):
     assert not inside.exists()  # a read never makes the file
 
 
+def test_a_relative_file_is_refused_while_planning(s):
+    """A profile is used from any folder: a relative path would name a different file in
+    each."""
+    add_profile(s, "near", "sqlite", settings={"path": "here/shop.db"})
+    error = failed(s.dispatch("db.probe", profile="near"), "SETTINGS_INVALID")
+    assert "full path" in error.message and "toft vault edit near --settings path=" in error.hint
+    assert "here/shop.db" not in error.message + error.hint
+
+
 def test_a_file_that_is_no_database_is_refused(s, tmp_path):
     text = tmp_path / "notes.db"
     text.write_text("not a database at all, just some text " * 40, encoding="utf-8")
