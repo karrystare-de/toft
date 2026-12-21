@@ -9,7 +9,7 @@ driver, so the pipeline's `check` step can use the same rules later.
 
 **Blocked by:** 31 Lake tables, read and written in main
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Stats, check and reconcile", "Quality rules", "`toft.core`" (`toft.core.dsl`,
 `toft.core.rules`), "Settled when it was built (Task 20a)", "Settled when it was built (Task
