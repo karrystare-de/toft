@@ -1,8 +1,9 @@
-"""Run-history operations: `list`, `show`, `recent` and `log`, and `session_finished`, which
-ends the runs a finished session left running. Reading the history is not
-itself recorded (`recorded = False`), so `@last-run` names the owner's own last run. Read
-from a tenant session, personal's history has none of the session's runs at personal: they
-are in the tenant's, and finding nothing there says so (`elsewhere`)."""
+"""Run-history operations: `list`, `show`, `recent` and `log`; `cancel`, which stops a running
+job (a runtime call, which outlives the kernel that started it); and `session_finished`, which
+ends the runs a finished session left running, its jobs still running aside. Reading the
+history is not itself recorded (`recorded = False`), so `@last-run` names the owner's own last
+run. Read from a tenant session, personal's history has none of the session's runs at
+personal: they are in the tenant's, and finding nothing there says so (`elsewhere`)."""
 
 from __future__ import annotations
 
@@ -12,12 +13,21 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from toft.contracts import Issue
 from toft.core.ages import parse_moment, stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import personal_read_only
 from toft.core.sizes import human_size
-from toft.dispatch import Handler, Level, Outcome, Request, refuse_unless_sessions_module
+from toft.dispatch import (
+    Handler,
+    Level,
+    Outcome,
+    Request,
+    refuse_unless_caller,
+    refuse_unless_sessions_module,
+)
+from toft.dispatch.jobs import JobReport
 from toft.runs.catalog import (
     INTERRUPTED,
     LIVE,
@@ -25,11 +35,13 @@ from toft.runs.catalog import (
     ListedRow,
     LogRow,
     RunCatalog,
+    RunHistory,
     RunRow,
     RunsConfig,
     RunStatus,
     TreeRow,
     end_session,
+    job_running,
     log_cutoff,
     status_of,
     utc_now,
@@ -426,6 +438,9 @@ def _top_level(cat: RunCatalog, run_id: str) -> str:
 @dataclass(frozen=True, kw_only=True)
 class SessionFinishedParams(Params):
     session: str = field(metadata={"help": "The token of the session that was finished."})
+    keep: tuple[str, ...] = field(
+        default=(), metadata={"help": "The runs of its jobs still running: they go on."}
+    )
 
 
 class SessionFinished(Handler):
@@ -452,8 +467,106 @@ class SessionFinished(Handler):
         if cat is None:  # no history yet: no run to end, and nothing is made
             return Outcome(report={"session": p.session, "interrupted": 0})
         with cat:
-            count = end_session(cat, p.session, utc_now())
+            count = end_session(cat, p.session, utc_now(), p.keep)
         return Outcome(report={"session": p.session, "interrupted": count})
 
 
-HANDLERS: tuple[type[Handler], ...] = (ListRuns, Show, Recent, Log, SessionFinished)
+class Cancel(Handler):
+    """Cancel a running job: runtime calls outlive their kernel, so closing it stops none.
+
+    From any session or a terminal. Its worker is told to stop, so the call is interrupted;
+    after 5 s it is ended with what it started, and the run is recorded cancelled. Nothing it
+    would have written is applied. A run that is no running job (it ended, or is a cursor)
+    is NOT_A_RUNNING_JOB."""
+
+    name = "runs.cancel"
+    module = "runs"
+    safety_tier = "S1"  # it stops a call's work part way
+    params_cls = RunParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: RunParams = request.params
+        tenant = self.context.tenant
+        if tenant.read_only:
+            raise personal_read_only(tenant.name, self.name)
+        cat = RunCatalog.existing(tenant)
+        if cat is None:
+            raise find(None, p.run_id)  # RUN_NOT_FOUND
+        with cat:
+            row = find(cat, p.run_id)
+        stopped = self.context.dispatch("sessions.cancel_job", check=False, run_id=row.id)
+        if not stopped.ok:
+            raise _not_cancelled(row, stopped.errors[0])
+        job = JobReport.from_dict(stopped.report)
+        # the cancel took the job's end, so what its call recorded meanwhile (JOB_CANCELLED)
+        # gives way; its log stays, and so does where it ran
+        history = RunHistory.for_session(tenant, self.context.config)
+        placed = job.placement.report()
+        history.cancelled(row.id, "cancelled with toft runs cancel", report=placed)
+        report = {
+            "run_id": row.id,
+            "operation": row.operation,
+            "status": "cancelled",
+            "ticket_id": job.ticket_id,
+            "stopped": stopped.report["stopped"],  # it stopped when told to, before its end
+        }
+        return Outcome(report=report)
+
+
+@dataclass(frozen=True, kw_only=True)
+class JobRunParams(Params):
+    run_id: str = field(metadata={"help": "The job's run."})
+    pid: int = field(metadata={"help": "Its worker's pid."})
+
+
+class JobRunning(Handler):
+    """Run a job's run as its worker's: it shows as running while the worker lives, though
+    main, which started it, is gone (the runtimes module's executor runs it)."""
+
+    name = "runs.job_running"
+    module = "runs"
+    safety_tier = "S0"
+    params_cls = JobRunParams
+    hidden = True
+    child_only = True
+    recorded = False
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: JobRunParams = request.params
+        refuse_unless_caller(
+            request,
+            self.name,
+            ("runtimes",),
+            "Nothing to do here: toft makes a job's run its worker's itself. See the running "
+            "jobs with: toft sessions list",
+        )
+        cat = RunCatalog.existing(self.context.tenant)
+        if cat is None or self.context.tenant.read_only:  # no history kept here
+            return Outcome(report={"run_id": p.run_id, "running": False})
+        with cat:
+            running = job_running(cat, p.run_id, p.pid)
+        return Outcome(report={"run_id": p.run_id, "running": running})
+
+
+def _not_cancelled(row: RunRow, refused: Issue) -> HandlerError:
+    """The cancel's refusal: the sessions module's NOT_A_RUNNING_JOB (its hint), saying what
+    the run is; with no sessions module no job runs at all, and it is that refusal too."""
+    if refused.code in ("NOT_A_RUNNING_JOB", "UNKNOWN_OPERATION"):
+        what = "a cursor" if row.operation.endswith(".fetch_many") else status_of(row)
+        hint = refused.hint if refused.code == "NOT_A_RUNNING_JOB" else None
+        return HandlerError(
+            ErrorCategory.CONFLICT,
+            "NOT_A_RUNNING_JOB",
+            f"run {row.id} ({row.operation}) is not a running job: it is {what}",
+            hint or f"See what it did: toft runs show {row.id}",
+        )
+    return HandlerError(
+        ErrorCategory.EXTERNAL,
+        "NOT_CANCELLED",
+        f"run {row.id} was not cancelled ({refused.code})",
+        f"Try again; see it with: toft runs show {row.id}",
+    )
+
+
+HANDLERS: tuple[type[Handler], ...] = (ListRuns, Show, Recent, Log, Cancel, SessionFinished)
+HANDLERS += (JobRunning,)

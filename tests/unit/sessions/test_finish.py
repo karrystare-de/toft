@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 
 from toft.contracts import ExecutionResult, Issue, Status
+from toft.core import processes
 from toft.core.config import ModuleConfig
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext
@@ -30,6 +31,8 @@ from toft.sessions import MODULE as SESSIONS
 from toft.sessions import catalog
 from toft.sessions import finish as finishing
 from toft.storage import MODULE as STORAGE
+
+from ..conftest import job_record
 
 T0 = datetime(2026, 12, 17, 9, 0, 0, tzinfo=UTC)
 
@@ -526,7 +529,7 @@ def test_a_session_doctor_cannot_finish_is_a_finding_with_the_command(home, me, 
     dead = dead_kernel(home)
     clock.passes(hours=13)
 
-    def broken(tenant, owner):
+    def broken(tenant, owner, *kept):
         raise OSError("the disk")
 
     monkeypatch.setattr(temp_sweep, "finish", broken)
@@ -535,3 +538,119 @@ def test_a_session_doctor_cannot_finish_is_a_finding_with_the_command(home, me, 
     assert warning.code == "SESSION_NOT_FINISHED" and dead.token in warning.message
     assert f"toft sessions finish {dead.token}" in (warning.hint or "")
     assert rows(home)[dead.token]["status"] == "open"
+
+
+# -- jobs: they outlive the kernel that started them -------------------------------------------
+
+
+@pytest.fixture
+def worker(process_watch) -> Iterator[processes.ProcessIdentity]:
+    """A job's worker that still runs (a stand-in, ended after the test)."""
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    watch = process_watch(proc.pid)
+    started = processes.started_at(proc.pid)
+    assert started is not None
+    yield processes.ProcessIdentity(proc.pid, started)
+    proc.kill()
+    proc.wait(60)
+    assert watch.gone_within(60)
+
+
+def a_job(home: Path, dead: Dead, worker: processes.ProcessIdentity) -> catalog.JobRecord:
+    """A running job of `dead`'s, its worker `worker`, its main gone: its run is the dead
+    kernel's run in flight, its temp scope the dead kernel's."""
+    job = job_record(
+        temp=dead.temp,
+        worker=worker,
+        main=processes.ProcessIdentity(worker.pid, "a main long gone"),
+        run_id=dead.run_id,
+        operation="scratch.make",
+        session=dead.token,
+        started_by=dead.token,
+        started_at=T0.isoformat(),
+    )
+    tenant = TenantContext.at(home, "acme")
+    with catalog.SessionsCatalog.for_tenant(tenant) as cat:
+        cat.job_started(job)
+    return job
+
+
+def holder(home: Path, job: catalog.JobRecord) -> str:
+    """The session that holds `job` now."""
+    with catalog.SessionsCatalog.for_tenant(TenantContext.at(home, "acme")) as cat:
+        now = cat.job(job.ticket_id)
+    assert now is not None
+    return now.session
+
+
+def test_finish_hands_a_gone_sessions_running_jobs_to_the_finisher(home, me, worker):
+    dead = dead_kernel(home)
+    job = a_job(home, dead, worker)
+    report = ok(me.dispatch("sessions.finish", token=dead.token))
+    assert report["jobs_taken"] == [dead.run_id] and report["status"] == "finished"
+    assert report["temp_discarded"] == [] and dead.temp.is_dir()  # it stays till the job ends
+    assert report["runs_interrupted"] == 0 and run_status(me, dead.run_id) == "running"
+    assert holder(home, job) == me.session_id
+    listed = ok(me.dispatch("sessions.list"))
+    (mine,) = [s for s in listed["sessions"] if s["token"] == me.session_id]
+    assert [j["run_id"] for j in mine["jobs"]] == [job.run_id]
+    assert dead.token not in {s["token"] for s in listed["sessions"]}
+    # every sweep keeps it while the job runs: another session's, and the finisher's own close
+    with session(home) as other:
+        other.session_call("sessions.open").raise_for_error()
+        swept = ok(other.session_call("storage.temp_sweep", session=other.session_id))
+        assert dead.temp.name not in swept["discarded"]
+    me.session_call("storage.temp_sweep", session=me.session_id, closing=True).raise_for_error()
+    assert dead.temp.is_dir() and (dead.temp / "part.arrow").read_bytes() == b"ARROW1"
+
+
+def test_a_session_no_record_names_takes_no_job_and_the_jobs_stay_listed(home, me, worker):
+    """Ticket 30's review: a CLI command's session is not recorded, so a job handed to it
+    would vanish from `sessions list`. Finished by one, the jobs stay with the finished
+    session, which `sessions list` still shows with them, and `sessions doctor` notes them
+    as held by no open session."""
+    dead = dead_kernel(home)
+    job = a_job(home, dead, worker)
+    with session(home) as command:  # a CLI command's: it opens no record
+        report = ok(command.dispatch("sessions.finish", token=dead.token))
+    assert report["jobs_taken"] == [dead.run_id] and report["status"] == "finished"
+    assert run_status(me, dead.run_id) == "running" and dead.temp.is_dir()
+    assert holder(home, job) == dead.token
+    listed = {s["token"]: s for s in ok(me.dispatch("sessions.list"))["sessions"]}
+    assert listed[dead.token]["status"] == "finished" and not listed[dead.token]["current"]
+    assert listed[dead.token]["jobs"] == [
+        {"run_id": job.run_id, "operation": "scratch.make", "worker": "running"}
+    ]
+    assert listed[me.session_id]["jobs"] == []
+    for dry_run in (True, False):
+        notes = ok(me.dispatch("sessions.doctor", dry_run=dry_run))["notes"]
+        (note,) = [n for n in notes if n["code"] == "JOB_UNHELD"]
+        assert job.run_id in note["message"] and f"toft runs cancel {job.run_id}" in note["hint"]
+
+
+def test_a_session_holding_a_running_job_never_expires(home, me, clock, worker):
+    dead = dead_kernel(home)
+    job = a_job(home, dead, worker)
+    clock.passes(hours=13)
+    listed = {s["token"]: s for s in ok(me.dispatch("sessions.list"))["sessions"]}
+    assert listed[dead.token]["expired"] is False
+    assert listed[dead.token]["jobs"] == [
+        {"run_id": job.run_id, "operation": "scratch.make", "worker": "running"}
+    ]
+    assert listed[me.session_id]["jobs"] == []
+    assert ok(me.dispatch("sessions.doctor"))["finished"] == []
+    assert rows(home)[dead.token]["status"] == "open"
+    resumed = ok(resume(me, dead.token))  # not SESSION_EXPIRED: its job holds it
+    assert resumed["resumed"]["jobs_taken"] == [job.run_id]
+
+
+def test_a_session_whose_job_ended_expires_as_any_other(home, me, clock):
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait(60)
+    dead = dead_kernel(home)
+    a_job(home, dead, processes.ProcessIdentity(gone.pid, "a start long gone"))
+    clock.passes(hours=13)
+    listed = {s["token"]: s for s in ok(me.dispatch("sessions.list"))["sessions"]}
+    assert listed[dead.token]["expired"] is True
+    assert listed[dead.token]["jobs"][0]["worker"] == "gone"
+    err(resume(me, dead.token), "SESSION_EXPIRED")

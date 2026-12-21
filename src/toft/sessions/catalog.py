@@ -1,14 +1,23 @@
 """The `sessions` catalog: one row per notebook's or script's session in the tenant, keyed by
-its token (its id, a ULID). The token is not a password: it may be shown."""
+its token (its id, a ULID). The token is not a password: it may be shown.
+
+Its `jobs` table holds each job's grant record (the design, "Sessions": jobs outlive the
+kernel that started them), keyed by ticket id: what the job may still have main do (its
+deferred writes and their allocated ids), where it runs (its temp scope), the session that
+holds it, and who runs it: its worker's identity and main's (`toft.core.processes`). A job is
+`running` until its result is taken once (`done`), it is cancelled, or its worker ended
+without a result (`lost`); a claim moves it from `running` only once, so two sessions
+finishing the same job apply its effects once. It holds no secret and never the ticket."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass, fields
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Self
 
 from toft.core.catalog import Catalog, CatalogPaths
+from toft.core.processes import ProcessIdentity
 
 # A session expires after this long without a call (the design, "Sessions": owner).
 IDLE = timedelta(hours=12)
@@ -74,6 +83,61 @@ class SessionRecord:
         return expires
 
 
+class JobStatus(StrEnum):
+    RUNNING = "running"
+    DONE = "done"  # its result was taken, once: by main, or by a session that finished it
+    CANCELLED = "cancelled"  # `toft runs cancel`, or Ctrl-C in main
+    LOST = "lost"  # its worker ended without a result
+
+
+@dataclass(frozen=True)
+class JobRecord:
+    """A job's grant record. `session` holds it (the one that started it, until a session
+    that finishes that one takes it over); `grants` is JSON: the caller, when the call was
+    planned and its deferred writes (`DeferredGrant`s, their ids included). A job that
+    `ends_with_main` keeps none: one of them holds a secret (or main's job object let its
+    worker not break away), so its worker ends with main and nothing of it is applied after.
+    `tenant` and `environment` are the call's: only a session of both finishes it; `runtime`
+    and `installed` are where it ran, as its run's history keeps them."""
+
+    ticket_id: str
+    run_id: str
+    operation: str
+    session: str
+    started_by: str
+    tenant: str
+    environment: str | None
+    runtime: str
+    installed: str
+    temp_scope: str
+    temp_folder: str
+    grants: str
+    ends_with_main: bool
+    pid: int
+    process_started: str
+    job_object: str | None
+    main_pid: int
+    main_started: str
+    status: JobStatus
+    started_at: str
+    ended_at: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "status", JobStatus(self.status))
+        object.__setattr__(self, "ends_with_main", bool(self.ends_with_main))
+
+    @property
+    def worker(self) -> ProcessIdentity:
+        return ProcessIdentity(self.pid, self.process_started, self.job_object)
+
+    @property
+    def main(self) -> ProcessIdentity:
+        return ProcessIdentity(self.main_pid, self.main_started)
+
+
+JOB_COLUMNS = ", ".join(f.name for f in fields(JobRecord))
+
+
 def now() -> datetime:
     return datetime.now(UTC).replace(microsecond=0)
 
@@ -99,6 +163,31 @@ class SessionsCatalog(Catalog):
             status TEXT NOT NULL DEFAULT 'open',
             closed_at TEXT
         )""",
+        """CREATE TABLE jobs (
+            ticket_id TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            operation TEXT NOT NULL,
+            session TEXT NOT NULL,
+            started_by TEXT NOT NULL,
+            tenant TEXT NOT NULL,
+            environment TEXT,
+            runtime TEXT NOT NULL,
+            installed TEXT NOT NULL,
+            temp_scope TEXT NOT NULL,
+            temp_folder TEXT NOT NULL,
+            grants TEXT NOT NULL,
+            ends_with_main INTEGER NOT NULL,
+            pid INTEGER NOT NULL,
+            process_started TEXT NOT NULL,
+            job_object TEXT,
+            main_pid INTEGER NOT NULL,
+            main_started TEXT NOT NULL,
+            status TEXT NOT NULL,
+            started_at TEXT NOT NULL,
+            ended_at TEXT
+        );
+        CREATE INDEX jobs_by_run ON jobs (run_id);
+        CREATE INDEX jobs_by_status ON jobs (status, session)""",
     )
     COLUMNS = (
         "token, tenant, environment, notebook, pid, opened_at, last_call_at, expires_at, "
@@ -183,3 +272,52 @@ class SessionsCatalog(Catalog):
             row=SessionRecord,
         )
         return found[0] if found else None
+
+    # -- jobs -----------------------------------------------------------------------------
+
+    def job_started(self, job: JobRecord) -> None:
+        marks = ", ".join("?" * len(fields(JobRecord)))
+        self.execute(f"INSERT INTO jobs ({JOB_COLUMNS}) VALUES ({marks})", astuple(job))
+
+    def job(self, ticket_id: str) -> JobRecord | None:
+        return self.one(
+            f"SELECT {JOB_COLUMNS} FROM jobs WHERE ticket_id = ?", (ticket_id,), row=JobRecord
+        )
+
+    def job_of_run(self, run_id: str) -> JobRecord | None:
+        """The job of run `run_id`, the latest if there were several; None if it is none."""
+        return self.one(
+            f"SELECT {JOB_COLUMNS} FROM jobs WHERE run_id = ? ORDER BY started_at DESC LIMIT 1",
+            (run_id,),
+            row=JobRecord,
+        )
+
+    def running_jobs(self, session: str | None = None) -> list[JobRecord]:
+        """Every running job (those `session` holds), the oldest first."""
+        where, args = ("AND session = ?", (session,)) if session else ("", ())
+        return self.query(
+            f"SELECT {JOB_COLUMNS} FROM jobs WHERE status = ? {where} "
+            "ORDER BY started_at, ticket_id",
+            (JobStatus.RUNNING.value, *args),
+            row=JobRecord,
+        )
+
+    def job_ended(self, ticket_id: str, status: JobStatus) -> JobRecord | None:
+        """Move running job `ticket_id` to `status` now: its record, or None when it was not
+        running (another took it first)."""
+        found = self.execute(
+            f"""UPDATE jobs SET status = ?, ended_at = ? WHERE ticket_id = ? AND status = ?
+                RETURNING {JOB_COLUMNS}""",
+            (status.value, _text(now()), ticket_id, JobStatus.RUNNING.value),
+            row=JobRecord,
+        )
+        return found[0] if found else None
+
+    def hand_over(self, session: str, to: str) -> list[JobRecord]:
+        """Give the running jobs session `session` holds to session `to`; those jobs."""
+        return self.execute(
+            f"""UPDATE jobs SET session = ? WHERE session = ? AND status = ?
+                RETURNING {JOB_COLUMNS}""",
+            (to, session, JobStatus.RUNNING.value),
+            row=JobRecord,
+        )

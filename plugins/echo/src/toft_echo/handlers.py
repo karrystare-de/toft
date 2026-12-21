@@ -1,15 +1,16 @@
 """Handlers of the echo test plugin (light: no driver at import time). Each is a fixture for
 one part of a runtime call: routing (`say`; `shout` prints), the worker's clean set of
 variables (`env`) and its stdin (`stdin`), answered reads (`ask_path`), deferred writes
-(`register`), refusals (`sneak`), child runs (`nested`), secrets (`secret`; `token`, a
-secret param), the fetch verbs
-and cursors (`fetch_one`, `fetch_many`, `fetch_all`, over `Numbered`), and the plugin side of
-`toft vault test` (`probe`) and of the vault's connector tests (`connector_schema`)."""
+(`register`), a job that waits (`wait`), refusals (`sneak`), child runs (`nested`), secrets
+(`secret`; `token`, a secret param), the fetch verbs and cursors (`fetch_one`, `fetch_many`,
+`fetch_all`, over `Numbered`), and the plugin side of `toft vault test` (`probe`) and of the
+vault's connector tests (`connector_schema`)."""
 
 from __future__ import annotations
 
 import os
 import sys
+import time
 from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -33,6 +34,7 @@ from toft_echo.params import (
     ScopeParams,
     ShoutParams,
     TokenParams,
+    WaitParams,
 )
 
 if TYPE_CHECKING:
@@ -124,6 +126,36 @@ class Register(_Echo):
     def on_handle(self, request: Request) -> Outcome:
         res = self.context.dispatch("artifacts.register", type="echo", name=request.params.name)
         return Outcome(report=dict(res.report))
+
+
+class Wait(_Echo):
+    """Wait a while, then register an echo artifact (a fixture for jobs).
+
+    It says `say` on stderr, waits `seconds` (in short sleeps, so a stop is felt at once),
+    then registers the artifact after the call: a job long enough to watch, or cancel."""
+
+    name = "echo.wait"
+    params_cls = WaitParams
+    safety_tier = "S1"
+
+    @classmethod
+    def plan(cls, params: WaitParams, planner: Planner) -> None:
+        planner.defer("artifacts.register", **_registered(params))
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: WaitParams = request.params
+        if p.say:
+            print(p.say, file=sys.stderr, flush=True)
+        deadline = time.monotonic() + p.seconds
+        while time.monotonic() < deadline:
+            time.sleep(0.05)
+        res = self.context.dispatch("artifacts.register", **_registered(p))
+        return Outcome(report=dict(res.report))
+
+
+def _registered(p: WaitParams) -> dict[str, str]:
+    """What echo.wait registers: its artifact, described by its `token` when it has one."""
+    return {"type": "echo", "name": p.name, **({"description": p.token} if p.token else {})}
 
 
 class Sneak(_Echo):
@@ -263,6 +295,7 @@ HANDLERS: tuple[type[Handler], ...] = (
     Stdin,
     AskPath,
     Register,
+    Wait,
     Sneak,
     Nested,
     Secret,

@@ -482,3 +482,11 @@ def test_runs_config_fields_have_help_and_refuse_a_value_out_of_range():
         with pytest.raises(HandlerError) as e:
             RunsConfig(**bad)
         assert e.value.code == "INVALID_CONFIG" and e.value.hint
+
+
+def test_the_sessions_running_jobs_are_read_without_recording_a_run(s):
+    """Ticket 30's review: `current()` read them with `sessions.list`, a run of its own,
+    which moved `@last-run` off the call the user made."""
+    assert s.dispatch("probe.ok").ok
+    assert toft.current().jobs == () and s.current().jobs == ()
+    assert [r["operation"] for r in runs(s, all=True)] == ["probe.ok"]

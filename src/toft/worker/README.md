@@ -153,19 +153,34 @@ toft: RuntimeError in probe.leak_bug (run 01MA3R0WHG1VWY7XZ32RS6RDF0)
   D:\...\fixtures\plugins\toft_probe\__init__.py:146 in on_handle
 ```
 
-## Its life is main's: `--parent-pid`
+## Its life: a job outlives main, a cursor does not
 
-A worker never outlives main, even when main is killed without warning while a source
-hangs (the worker would never see its pipes break, and the secrets in its memory would stay).
-Main starts it through `storage.procs` and passes its own pid:
+A one-shot call is a job, and its worker outlives main: a kernel restarted, or main killed
+mid-call, leaves it running to its end. Main starts it through `storage.procs`:
 
-- Windows: the worker runs in a job object that kills on close. When main dies its handle
-  to the job closes, and the job ends the worker and whatever it started. `--parent-pid`
-  does nothing there.
-- POSIX: the worker leads a session of its own. With `--parent-pid PID` a thread looks every
-  half second whether its parent is still PID; once it is not (main died, and the worker was
-  handed to another parent), the worker ends at once with its whole process group. One
-  started by hand, in its starter's group, ends only itself.
+- Windows: the worker runs in a job object of its own, named `toft-job-<id>`, that does not
+  end when main does. The worker's own process holds a handle to it, so any process can end
+  the job by its name (`toft runs cancel`) while the worker lives.
+- POSIX: the worker leads a session of its own; ending its process group ends what it
+  started.
+
+The job's worker reads its ticket, closes its stdin and works in its temp scope. What it
+prints, on stderr and stdout, goes to `worker.log` there, scrubbed of the secrets the call
+met at the descriptors, across writes, before it reaches the disk: what a driver's C code or
+a child process writes there too. It sends its result on its channel and keeps the very same
+bytes in `result.json` first, so a session finishes the job if main is gone (one it can't
+keep is said, `RESULT_NOT_KEPT`, with the command that shows the run). It watches the scope's `stop` file: once `toft runs cancel` writes it,
+the call is interrupted, as Ctrl-C would, and the (failed) result still goes back.
+
+A job a deferred write of which holds a secret closes with its kernel, as a cursor does
+(`--ends-with-main`, the owner's call): toft keeps no secret for a later session, so it keeps
+no `result.json` either, and on POSIX it watches its stdin as a cursor's worker does.
+
+A cursor is not a job: its worker closes with its kernel. On Windows it runs in a job object
+that kills on close, so main's end ends it and whatever it started. On POSIX a thread watches
+its stdin while a cursor is open: once main's end of the pipe closes (main died), the worker
+gives the cursor `5` seconds and then ends itself with its process group. One started by
+hand, in its starter's group, ends only itself.
 
 ## Doctoring a runtime: `--doctor`
 
