@@ -11,7 +11,7 @@ table.
 **Blocked by:** 21 File sources and targets, 27 Selection, auto install, expiry, locks and the
 runtime executor, 31 Lake tables, read and written in main
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "files (`toft-files`)", "Settled when it was built (Task 23a)", "Settled when it
 was built (Task 23b)", "Settled in the final review (PR 7a1)", "Reading a file
