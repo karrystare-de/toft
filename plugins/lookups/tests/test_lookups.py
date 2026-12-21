@@ -13,6 +13,7 @@ import pytest
 from toft.core.errors import ErrorCategory
 from toft.core.names import SEGMENT_RULE
 from toft.core.tenant import TenantContext, toft_home
+from toft_lookups.values import MAX_NESTING
 
 from .conftest import CURRENCY, ok, put, refused
 
@@ -187,6 +188,53 @@ def test_a_key_that_names_a_secret_is_refused_naming_the_key_never_the_value(s, 
     assert MARKER not in json.dumps(shown, default=str)
 
 
+def stored_anywhere(s, marker: str) -> bool:
+    """Whether `marker` is in the catalog's file or in run history (every run, shown)."""
+    runs = ok(s.dispatch("runs.list", limit=100)).report["runs"]
+    shown = [ok(s.dispatch("runs.show", run_id=r["run_id"])).report for r in runs]
+    in_file = catalog_file().is_file() and marker.encode() in catalog_file().read_bytes()
+    return in_file or marker in json.dumps(shown, default=str)
+
+
+@pytest.mark.parametrize(
+    "data, where",
+    [
+        (f"postgresql://app:{MARKER}@db1/sales", "the value holds"),
+        ({"erp": {"dsn": f"scott/{MARKER}@db1"}}, "the value at `erp.dsn` holds"),
+        ([1, f"Bearer {MARKER}xyz"], "the value at `[1]` holds"),
+    ],
+)
+def test_a_value_that_holds_a_credential_is_refused_and_kept_nowhere(s, data, where):
+    out = s.dispatch("lookups.set", name="conn", data=data)
+    error = refused(out, "SECRET_IN_SETTINGS").errors[0]
+    assert error.message.startswith(f"a lookup never holds a secret, and {where} a credential")
+    assert MARKER not in error.message + error.hint and "toft vault add" in error.hint
+    assert not stored_anywhere(s, MARKER)
+
+
+@pytest.mark.parametrize(
+    "key", [f"api_key ghp_{'A' * 36}", "password=Hunter2xyz", f"https://u:{MARKER}@h"]
+)
+def test_a_key_that_holds_a_credential_is_refused_without_naming_it(s, key):
+    out = s.dispatch("lookups.set", name="conn", data={"ok": {key: 1}})
+    error = refused(out, "SECRET_IN_SETTINGS").errors[0]
+    assert error.message == "a lookup never holds a secret, and a key in it holds a credential"
+    for part in ("ghp_", "Hunter2xyz", MARKER):
+        assert part not in error.message + error.hint
+        assert not stored_anywhere(s, part)
+
+
+def test_run_history_keeps_no_value_of_a_set(s):
+    plain = "plain-lookups-marker-7"
+    put(s, "note", {"text": plain, "n": 1})
+    put(s, "n", 7)  # a number has no length: it counts as one
+    runs = ok(s.dispatch("runs.list", limit=100)).report["runs"]
+    shown = [ok(s.dispatch("runs.show", run_id=r["run_id"])).report for r in runs]
+    assert plain not in json.dumps(shown, default=str)
+    kept = sorted(r["params"]["data"] for r in shown if r["operation"] == "lookups.set")
+    assert kept == ["<1 not recorded>", "<2 not recorded>"]
+
+
 def test_a_secret_named_key_lists_every_key_once(s):
     data = [{"password": 1}, {"password": 2, "nested": {"pwd": 3}}]
     error = refused(s.dispatch("lookups.set", name="x", data=data), "SECRET_IN_SETTINGS")
@@ -214,12 +262,55 @@ def test_unknown_and_missing_params_are_invalid_params(s, params):
     refused(s.dispatch("lookups.set", **params), "INVALID_PARAMS")
 
 
+@pytest.mark.parametrize(
+    "data, holds",
+    [
+        ({1: "a"}, "it holds a mapping key that is no text (an int)"),
+        ({"k": {7: "a"}}, "it holds a mapping key that is no text (an int)"),
+        ([datetime.date(2026, 12, 22)], "it holds a date"),
+        ({"when": {1, 2}}, "it holds a set"),
+        (float("nan"), "it is a number JSON cannot hold (NaN or infinity)"),
+    ],
+)
+def test_a_value_json_cannot_hold_is_invalid_value_at_the_top_as_inside(s, data, holds):
+    error = refused(s.dispatch("lookups.set", name="v", data=data), "INVALID_VALUE").errors[0]
+    assert error.message == f"the value is not JSON: {holds}"
+    assert error.hint.startswith("A lookup holds text, numbers")
+
+
 @pytest.mark.parametrize("data", [datetime.date(2026, 12, 22), {1, 2}, b"bytes"])
-def test_a_value_no_params_type_holds_is_refused_before_the_handler(s, data):
-    """A type no params field takes is refused by the params check, which lists the JSON
-    types; inside a list or a mapping, the same type is INVALID_VALUE (above)."""
+def test_a_value_of_no_params_type_is_refused_by_the_params_check_naming_the_types(s, data):
+    """A params field is never `Any` (toft.core.params), so a value of no JSON type at the
+    top stops at the params check: its hint names the types, never a list's shape."""
     error = refused(s.dispatch("lookups.set", name="v", data=data), "INVALID_PARAMS").errors[0]
-    assert "`data`: expected str | int | float | bool | None" in error.message
+    assert "Set `data` to a value of type str | int | float | bool | None" in error.hint
+
+
+def nested(levels: int):
+    """`levels` lists, one inside another, around a 1."""
+    value = 1
+    for _ in range(levels):
+        value = [value]
+    return value
+
+
+def test_a_value_nested_deeper_than_the_limit_is_invalid_value_saying_the_limit(s):
+    put(s, "deep", nested(MAX_NESTING))  # exactly the limit is kept
+    assert value_of(s, "deep") == nested(MAX_NESTING)
+    too_deep = json.dumps(nested(MAX_NESTING + 1))
+    for text in (too_deep, "[" * 100_000 + "]" * 100_000):  # Python could not read that one
+        out = s.dispatch("lookups.set", name="v", data=text, json_value=True)
+        error = refused(out, "INVALID_VALUE").errors[0]
+        assert error.message == f"the value nests lists or mappings deeper than {MAX_NESTING}"
+        assert f"at most {MAX_NESTING}" in error.hint
+
+
+def test_a_value_over_1_mib_says_both_sizes_exactly(s):
+    out = s.dispatch("lookups.set", name="big", data="x" * (1024 * 1024 - 1))
+    error = refused(out, "INVALID_VALUE").errors[0]
+    assert error.message == (
+        "the value is 1,048,577 bytes as JSON, and a lookup holds at most 1,048,576 (1 MiB)"
+    )
 
 
 def test_reading_before_any_set_makes_no_catalog(s):

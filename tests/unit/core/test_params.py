@@ -425,6 +425,20 @@ def test_sanitize_keeps_an_unrecorded_field_that_is_none():
 
 
 @dataclass(frozen=True, kw_only=True)
+class AnyValue(Params):
+    data: str | int | float | bool | Sequence[Any] = field(metadata={"unrecorded": True})
+
+
+@pytest.mark.parametrize("data", [7, 2.5, True])
+def test_an_unrecorded_value_with_no_length_counts_as_one(data):
+    """A field that takes a number too (a lookup's value) is still never recorded: a value
+    with no length is one item."""
+    p = parse(AnyValue, {"data": data})
+    assert sanitize(p) == {"data": "<1 not recorded>"}
+    assert repr(data) not in repr(p)
+
+
+@dataclass(frozen=True, kw_only=True)
 class Pairs(Params):
     settings: Mapping[str, str | int | float | bool] = field(default_factory=dict)
     anything: Mapping[str, Any] | None = None

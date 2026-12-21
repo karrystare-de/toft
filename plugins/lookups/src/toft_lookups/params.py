@@ -13,8 +13,11 @@ NAME_HELP = (
     "The lookup's name: lower-case letters, digits, `_`, `.` and `-` (`mappings.currency`). "
     "From a tenant, personal:NAME is one of personal's."
 )
-# what a lookup's value may be: any JSON (the plugin checks inside lists and mappings)
-Json = str | int | float | bool | None | Sequence[Any] | Mapping[str, Any]
+# What a lookup's value may be: any JSON. The params check takes the JSON types at the top
+# (a params field is never `Any`), any mapping too, and anything inside: the plugin's own
+# check refuses inside what JSON cannot hold, and a mapping key that is no text, at the top
+# as inside (INVALID_VALUE). On the command line a word is text, several words a list.
+Json = str | int | float | bool | None | Sequence[Any] | Mapping[Any, Any]
 
 
 def _name() -> Any:
@@ -35,6 +38,7 @@ class SetParams(Params):
             "line a word is text (007 stays 007), several words are a list of texts, and "
             "--json-value reads the word as JSON.",
             "positional": True,
+            "unrecorded": True,  # run history keeps its size: it may hold anything
         }
     )
     json_value: bool = field(

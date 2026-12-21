@@ -9,7 +9,7 @@ tenant a call runs in:
 |---|---|
 | `errors.py` | `HandlerError`, `ErrorCategory`, `did_you_mean` and `with_names`. |
 | `params.py` | `Params`, `parse`, `describe`, `sanitize`, `secret_values`, `global_flag_clashes`, and how the CLI reads words (`cli_value`, `cli_mismatch`, `list_type`, `pairs_type`). |
-| `redact.py` | `redact`, `Scrubber` and `is_secret_name`: text with every secret, bound value and connection string taken out. |
+| `redact.py` | `redact`, `Scrubber` and `is_secret_name`: text with every secret, bound value and connection string taken out; `holds_credential`: whether text holds what `redact` hides, for what refuses it. |
 | `config.py` | `Config`, `ModuleConfig` and `ConnectorConfig`. |
 | `ids.py` | `new_id()`: a 26-character ULID that sorts in the order it was made. |
 | `names.py` | The name rules: `validate_segment` (scopes), `validate_tenant_name` (tenants, environments), `is_reserved`, `slug`. |
@@ -158,7 +158,7 @@ Field metadata says more about a field; the CLI, the facade and run history read
 |---|---|
 | `help` | The field's help, for `--help`, the facade's docstring and the console's forms. |
 | `secret` | Never recorded: run history keeps `<redacted>`. The CLI asks for it hidden. |
-| `unrecorded` | Run history keeps how many items it holds (`<2 not recorded>`), never the items. None stays None. |
+| `unrecorded` | Run history keeps how many items it holds (`<2 not recorded>`; a number is one), never the items. None stays None. |
 | `names_only` | A mapping: run history keeps its names, sorted, never its values, and `<redacted>` for a key no name looks like (a profile's settings and connector values, where a person may type a secret by mistake). |
 | `complete` | What the shell completes for it: `profile`, `scope` or `operation`. |
 | `internal` | Only a child call may set it. A top-level caller gets `INVALID_PARAMS`. |

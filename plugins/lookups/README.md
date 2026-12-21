@@ -57,12 +57,17 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
   starting with a letter or digit, at most 100 characters (`INVALID_NAME`, whose hint states
   it). An unknown name is `LOOKUP_NOT_FOUND`, with the closest name. Names complete on Tab, and
   a terminal asks for a missing one, listing the known names.
-- **Values.** `set` refuses a value JSON cannot hold (NaN, infinity, a set, a mapping key that
-  is no text) or over 1 MiB as JSON with `INVALID_VALUE`, and a mapping key that names a
-  secret (`password`, `api_key`, at any depth) with `SECRET_IN_SETTINGS`, naming the key and
-  never the value: a credential belongs in the vault. Setting the same value, tags and
-  description again writes nothing (`changed: no`); tags and the description are kept unless
-  given. The parameter is `data`, since `value` is dispatch's own keyword.
+- **Values.** `set` refuses with `INVALID_VALUE` a value JSON cannot hold (NaN, infinity, a
+  set or a date inside it, a mapping key that is no text), one nested more than 100 lists or
+  mappings deep, and one over 1 MiB (1,048,576 bytes) as JSON, saying its exact size. A date,
+  a set or bytes as the whole value stops at the params check (`INVALID_PARAMS`), as a params
+  field is never `Any`. A credential belongs in the vault, so `SECRET_IN_SETTINGS` refuses a
+  mapping key that names a secret (`password`, `api_key`, at any depth: the refusal names the
+  key), a key that holds one, and a text that holds one (`postgresql://user:pw@host/db`, a
+  token: the refusal names where it is), never repeating a value. Run history keeps the
+  value's size only (`<3 not recorded>`). Setting the same value, tags and description again
+  writes nothing (`changed: no`); tags and the description are kept unless given. The
+  parameter is `data`, since `value` is dispatch's own keyword.
 - **Levels.** An archived tenant reads its lookups, and `set` and `remove` are
   `TENANT_ARCHIVED`. From a tenant, `personal:NAME` reads one of personal's (read-only), and
   `list` and `search` show personal's after the tenant's, named so; changing one is

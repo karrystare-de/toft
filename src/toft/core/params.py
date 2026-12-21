@@ -454,7 +454,8 @@ def _walked(params: Params, scrub: Callable[[str], str]) -> tuple[dict[str, Any]
     for f in dataclasses.fields(params):
         value = getattr(params, f.name)
         if f.metadata.get("unrecorded") and value is not None:
-            kept[f.name] = f"<{len(value)} not recorded>"
+            count = len(value) if hasattr(value, "__len__") else 1  # a number is one
+            kept[f.name] = f"<{count} not recorded>"
         elif f.metadata.get("names_only") and isinstance(value, Mapping):
             kept[f.name] = sorted(_name_only(k) for k in value)
         else:
