@@ -114,8 +114,8 @@ def _hint(error: Issue, rows: StepFile | None) -> str:
         return (
             f"The rows are {rows.level} because of {rows.level_from}. Write them to a lake that "
             f"holds {rows.level} data: toft storage create SCOPE --kind lake --classification "
-            f"{rows.level} makes one. Or raise the level of the scope this names: toft storage "
-            f"mark SCOPE --classification {rows.level}"
+            f"{rows.level} makes one. Or raise the level of the scope that blocked it: toft "
+            f"storage mark SCOPE --classification {rows.level}"
         )
     if hint.startswith(_NOTHING):
         hint = f"This step wrote nothing.{hint.removeprefix(_NOTHING)}"

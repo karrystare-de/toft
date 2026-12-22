@@ -158,6 +158,50 @@ what the run operation calls; `dry_run=True` and `rows=N` make it a dry run. It 
 in order, in the process it is called in. With these ops that is main: no runtime starts, and
 run history holds one run, with a child run for each read and write (`toft runs show`).
 
+This document reads `sales.orders`, keeps its big orders since a day, and replaces `sales.big`
+with them:
+
+```json
+{
+  "schema_version": 1,
+  "name": "big_orders",
+  "vars": {"since": "2026-03-03"},
+  "steps": [
+    {"id": "orders", "op": "lake", "args": {"table": "sales.orders"}},
+    {"id": "big", "op": "filter", "inputs": ["orders"],
+     "args": {"expr": "amount >= 3 and day >= :since"}},
+    {"id": "store", "op": "write", "inputs": ["big"],
+     "args": {"table": "sales.big", "mode": "overwrite"}}
+  ]
+}
+```
+
+`PipelineDocument.from_json(text)` reads it. With six orders in the table, of which three are
+kept, its run gives this report:
+
+```json
+{
+  "name": "big_orders",
+  "dry_run": false,
+  "steps": [
+    {"id": "orders", "op": "lake", "rows": 6,
+     "columns": {"id": "BIGINT", "amount": "DOUBLE", "day": "DATE"},
+     "first_rows": null, "seconds": 0.139, "findings": [], "error": null},
+    {"id": "big", "op": "filter", "rows": 3,
+     "columns": {"id": "BIGINT", "amount": "DOUBLE", "day": "DATE"},
+     "first_rows": null, "seconds": 0.021, "findings": [], "error": null},
+    {"id": "store", "op": "write", "rows": 3,
+     "columns": {"id": "BIGINT", "amount": "DOUBLE", "day": "DATE"},
+     "first_rows": null, "seconds": 0.264, "findings": [], "error": null}
+  ],
+  "failed": null,
+  "variables": [{"name": "since", "kind": "scalar"}],
+  "writes": [{"step": "store", "table": "sales.big", "version": 0, "rows": 3}],
+  "samples": {},
+  "verdicts": []
+}
+```
+
 | Op | Args | What it does |
 |---|---|---|
 | `lake` | `table` | Reads a lake table: `sales.orders`, or `sales.orders@3` for version 3. |
@@ -166,30 +210,49 @@ run history holds one run, with a child run for each read and write (`toft runs 
 
 - **Each step's rows are a file,** `<step id>.parquet`, in a temp scope the run gets and gives
   back. Memory holds a step's file name, columns, row count and level, never its rows.
-- **The report** has the pipeline's `name`, `dry_run`, each step's id, op, rows, columns with
-  their types, seconds, findings (the contract rules a write failed) and error, `failed` (the
-  first step that did), each variable's name and kind, and each write's table, version and
-  rows. A variable's value is never in it.
-- **A dry run** reads at most `rows` rows of each source (`dry_run_rows` by default), runs every
-  step, tests each target's contract, and writes nothing. Its report also has five sample rows
-  of each step, with long values cut. A failed contract is a finding: the steps after it still
-  run, and the dry run ends as failed. A step that reads a table the same pipeline writes sees
-  it as it was. Keep `steps` out of run history: it holds those rows (`history_keys`).
+- **The report.** A variable's value is never in it.
+
+  | Key | What it holds |
+  |---|---|
+  | `steps` | Each step that ran: how many rows it made (a write: how many it wrote), their columns with their DuckDB types, its seconds, its error, and as `findings` the contract rules its write failed: each rule's place in the contract, type, level and number of violations. |
+  | `failed` | The id of the first step that failed. |
+  | `writes` | Each committed write: its step, table, version and rows. In a dry run, those it would have made. |
+  | `samples` | In a dry run, the first five rows of each step, by its id, with long values cut. |
+  | `verdicts` | All that each write's contract said, passed or not, with the rule's name and up to `sample_rows` rows that broke it. |
+
+  Only `samples` and `verdicts` hold rows. An operation that gives this report leaves those two
+  out of run history (`history_keys`); it may keep `steps` and `writes`.
+- **A dry run** reads at most `rows` rows of each source (`dry_run_rows` by default, 1000), runs
+  every step, tests each target's contract, and writes nothing. A step that reads a table the
+  same pipeline writes sees it as it was.
+  - **It says what it left out.** A `FIRST_ROWS_ONLY` warning names each source of which it read
+    `rows` rows and no more (one of exactly that many too, as nothing says it has no more), and
+    `first_rows` stands beside each step and each verdict whose rows come from one.
+  - **A contract can come out otherwise on those rows.** `row_count` with `min=2000` fails a
+    source of 3,000 rows of which 1,000 were read, and `unique` can pass where the whole has a
+    double. The error says so. Give the dry run `rows` above the source's count to be sure.
+  - **It goes on after a write that is refused,** whatever refused it: a contract, a level,
+    other columns, no such lake. The write changed nothing, and the steps after it take the rows
+    it was given. So one dry run finds every such fault, and it ends as failed.
 - **Levels.** A step's rows are as strict as its strictest input, and so is the report. A write
-  into a lake below them is `CLASSIFICATION_BLOCKED`, before a row is written.
+  into a lake below them is `CLASSIFICATION_BLOCKED`, before a row is written. No pipeline can
+  override that yet: write to a lake that holds that level.
 - **When a step fails,** the steps after it don't run. The error starts with the step
   (``step `big` (filter): ...``), and its hint lists what was written before it. Those writes
-  stay: there is no transaction over several tables.
+  stay: there is no transaction over several tables. A write can fail after its commit, when the
+  new table can't be registered. It is then in `writes`, and the hint says that its rows are
+  there: running the pipeline again would add them again.
 - **What is left.** A run that ends in any way but a killed process takes its files with it.
   Ctrl-C stops a query within a second; the run is recorded as cancelled, with its writes under
-  it. The files of a killed process go when the next session opens.
+  it. A second Ctrl-C, pressed while the run removes its files, leaves them until the session
+  closes. The files of a killed process go when the next session opens.
 - **Refused before a row is read:** a document that does not validate, a list variable
   (`LIST_VARIABLE_NOT_RUNNABLE`), and a step this toft can save and not run
   (`STEP_NOT_RUNNABLE`). Two columns of one name, in any case, are `DUPLICATE_COLUMNS` when
   their step runs.
 
-**What a step's SQL can reach.** Each run has one DuckDB, in memory, with the sandbox of
-`dataset.sql`: its only files are those in the run's temp scope, it loads no extension, attaches
+**What a step's SQL can reach.** Each run has one DuckDB, in memory, with the sandbox that
+`dataset.fetch_all(sql=...)` has: its only files are those in the run's temp scope, it loads no extension, attaches
 no database and changes no setting, and a step's SQL is read as exactly one SELECT. It can read
 the files of the run's other steps, by their path in that temp scope. An op that takes free SQL
 must count their levels too.
@@ -221,7 +284,13 @@ a kind that is no `OpKind`, or an expression arg the op doesn't have, is `INVALI
 `sql="query"` names the arg that holds a source's SQL, whose sha256 `show` gives. `columns` gives an op's output columns from its args, for the steps after it.
 How it runs is one of two functions: an SQL op's `select` gives a SELECT over its inputs' views,
 and a source's or a write's `call` gives the operation to dispatch and its params. The other
-kind's function is `INVALID_OP`. An op with neither can be saved, and not run yet.
+kind's function is `INVALID_OP`. An op with neither can be saved, and not run yet, and so can one
+of a kind the runner does not know (`python`, `check` and `slice`).
+
+`toft_pipeline.ops.child_call` makes a source's or a write's whole call from that: with the file
+its rows go to or come from, their level, and what a dry run changes. The run dispatches what it
+gives, and a plan has to name the same, so both ask it. A source op that gives `max_rows` itself
+keeps it: the lower of it and a dry run's cap holds.
 
 **Config.** `PipelineConfig(dry_run_rows=1000, memory_bytes=2 * 2**30, threads=4)`: the most
 rows a dry run reads from each source when it is given no `rows` of its own, and the most

@@ -19,6 +19,7 @@ from toft.core.classification import Classification
 from toft.core.scoped_paths import ScopedPath
 from toft.session import Session
 from toft_pipeline.configs import PipelineConfig
+from toft_pipeline.document import PipelineDocument
 from toft_pipeline.ops import OPS, Call, Op, OpKind, StepFile, child_call
 
 from .conftest import ok, real_session, refused
@@ -86,6 +87,19 @@ def test_a_lake_s_rows_are_filtered_and_written(lakes):
     assert again["writes"][0]["version"] == 1 and ids(lakes, "sales.big") == [3, 4, 5] * 2
     over = ok(run(lakes, LAKE, BIG, write(mode="overwrite")))
     assert over["writes"][0]["version"] == 2 and ids(lakes, "sales.big") == [3, 4, 5]
+
+
+def test_the_readme_s_document_runs_as_it_is_written(lakes):
+    """And gives the report the README says it does, its seconds aside."""
+    text = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
+    section = text.split("**Running a pipeline.**")[1]
+    document, report = (json.loads(b.split("```")[0]) for b in section.split("```json")[1:3])
+    kept = orders(6).drop_columns(["note"])
+    lakes.dispatch("dataset.write", kept, table="sales.orders", mode="overwrite").raise_for_error()
+    assert PipelineDocument.from_json(json.dumps(document)).to_dict()["name"] == "big_orders"
+    res = lakes.dispatch("pipeline.run", document=document)
+    assert timeless(ok(res)) == timeless(report)
+    assert ids(lakes, "sales.big") == [3, 4, 5]
 
 
 def test_a_write_s_rows_are_those_it_wrote(lakes):
