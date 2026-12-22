@@ -30,6 +30,17 @@ export const START = {
 const NO_RUNS = { runs: [], more: false, warnings: [] }
 const NO_COUNTS = { counts: [{ filter: 'total', value: null, runs: 0 }], warnings: [] }
 
+/** What a level with no artifacts and no operations answers. */
+const NOTHING: Record<string, object> = {
+  '/artifacts': { artifacts: [], more: false },
+  '/artifacts/counts': { counts: [{ filter: 'total', value: null, artifacts: 0 }] },
+  '/artifacts/words': { types: [], stages: [], links: [] },
+  '/views': { views: [], pins: [], recent: [] },
+  '/commands': { operations: [] },
+  '/search': { artifacts: [], more: false },
+  '/search/matches': { artifacts: 0, more: false },
+}
+
 let app: VueApp | undefined
 
 export class ShownPage {
@@ -55,6 +66,7 @@ export class ShownPage {
     if (answer === undefined && name.endsWith('/runs')) answer = NO_RUNS
     if (answer === undefined && name.endsWith('/runs/counts')) answer = NO_COUNTS
     if (answer === undefined && name.endsWith('/sessions')) answer = { sessions: [] }
+    if (answer === undefined) answer = NOTHING[name.replace(/^\/api\/levels\/[^/]+/, '')]
     if (answer === undefined) answer = refused(404, 'NOT_FOUND', `no answer for ${name}`, 'Add it.')
     const said = await (typeof answer === 'function' ? answer(asked) : answer)
     init.signal?.throwIfAborted()
@@ -116,6 +128,18 @@ export class ShownPage {
     await settled()
   }
 
+  /** Type `text` in the field named `field`, in any kind of field, and let no time pass. */
+  async fill(field: string, text: string): Promise<void> {
+    const named = this.all<HTMLInputElement>('input, textarea, select').filter((input) =>
+      [input.getAttribute('aria-label'), ...[...input.labels ?? []].map((label) => label.textContent?.trim())].includes(field))
+    if (named.length !== 1) throw new Error(`${named.length} fields are named "${field}": ${this.text}`)
+    const [input] = named as [HTMLInputElement]
+    input.focus()
+    input.value = text
+    input.dispatchEvent(new Event(input.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
+    await settled()
+  }
+
   async type(field: string, text: string): Promise<void> {
     const input = this.the('input[type=search]', field) as HTMLInputElement
     input.value = text
@@ -123,6 +147,10 @@ export class ShownPage {
     await later(1000)
   }
 }
+
+/** What the button that has the focus says; null when the focus is anywhere else. */
+export const focused = (): string | null =>
+  document.activeElement instanceof HTMLButtonElement ? document.activeElement.textContent : null
 
 /** Let every answer arrive and the page show it; no time passes. */
 export async function settled(): Promise<void> {

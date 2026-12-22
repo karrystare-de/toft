@@ -11,7 +11,6 @@ import KeyHint from '../../components/KeyHint.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
-import WarningList from '../../components/WarningList.vue'
 import { type Count, countOf, type Counts } from '../../counts'
 import { useFilters } from '../../filters'
 import { useKey } from '../../keys'
@@ -40,7 +39,7 @@ const text = typing('text')
 const textBox = useTemplateRef('textBox')
 useKey(() => 'Alt+Q', () => textBox.value?.focus())
 
-const { rows, more, warnings, failure, loading, loadOlder, olderLoading, olderFailure } = useList<RunRow, Filters>({
+const { rows, more, failure, loading, loadOlder, olderLoading, olderFailure } = useList<RunRow, Filters>({
   question: () => filters.value,
   ask: async (of, before, signal) => {
     const { runs, ...page } = await get<RunPage>(inLevel(props.level, 'runs'), { ...askedOf(of), before }, signal)
@@ -93,7 +92,10 @@ const total = computed(() => (counts.value.length ? countOf(counts.value, 'total
           <label class="check"><input ref="childrenBox" v-model="children" type="checkbox">Show child runs <KeyHint keys="Alt+K" /></label>
           <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Clear filters</KeyButton>
         </div>
-        <WarningList :warnings="warnings" />
+        <div v-if="filters.artifact" class="row tight">
+          <span class="chip">touched <RouterLink :to="pageIn(level, 'artifacts', filters.artifact)">{{ visible(filters.artifact) }}</RouterLink></span>
+          <KeyButton alike small @press="one('artifact').value = ''">Any artifact</KeyButton>
+        </div>
         <div v-if="rows.length" class="scroll">
           <table class="runs">
             <thead>

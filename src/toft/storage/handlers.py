@@ -374,6 +374,10 @@ class Trash(StorageHandler):
     """Move a scope, or a file or folder in one, to the trash."""
 
     name = "storage.trash"
+    asks_first = (
+        "It goes to the trash. toft storage restore puts it back, until the trash is emptied "
+        "(toft storage gc)."
+    )
     params_cls = TrashParams
 
     def on_handle(self, request: Request) -> Outcome:
@@ -423,6 +427,7 @@ class Gc(StorageHandler):
     """Empty the trash of what is older than --older-than (default: 7 days)."""
 
     name = "storage.gc"
+    asks_first = "What has been in the trash longer than older_than is deleted for good."
     params_cls = GcParams
     history_keys = ("total_bytes", "dry_run")
 

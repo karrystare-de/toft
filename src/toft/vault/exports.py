@@ -206,7 +206,11 @@ class ImportParams(Params):
         default=None,
         metadata={
             "help": "For a profile whose name is taken: skip it, rename it (NAME-2) or replace "
-            "the one here (archived). Default: import nothing and list them."
+            "the one here (archived). Default: import nothing and list them.",
+            "asks_first": {
+                "replace": "Each profile here whose name is taken is archived, and its secret is "
+                "deleted from the OS keyring."
+            },
         },
     )
     dry_run: bool = field(

@@ -1436,10 +1436,17 @@ after it.
   - **owner-only** (`request.caller` must equal the artifact's module): `register`, `rename`,
     `remove`, `set_classification`;
   - **open:** `get`, `find` (type, part of a name or with `exact` the whole name, tags,
-    text), `search`, `recent`, `related` (both directions), `graph` (nodes and links for a
+    text; search's filters, both levels and sorted *(ticket 47)*), `counts` (how many each
+    filter of `find` would leave *(ticket 47)*), `search`, `recent`, `related` (both
+    directions), `graph` (nodes and links for a
     filter, or an artifact's neighbours to a depth), `tag`, `untag`, `describe`, `set_status`
-    (archive, supersede), `set_stage`, `sort` (clears `unsorted`), `link`, `unlink`,
+    (archive, supersede), `set_stage`, `sort` (clears `unsorted`), `link`, `unlink`, `undo`,
     `views` and `doctor`.
+  - **Undo *(call, ticket 47)*.** Each of those changes keeps what it replaced, in the catalog
+    and under its run's id, the last 100 of a level and for an hour: what was replaced may be
+    a secret typed by mistake, so the catalog overwrites what it drops. `artifacts.undo` puts
+    it back in one transaction, and is `CHANGED_SINCE` once a later change set the same thing:
+    it takes back one change, never two.
 - **Types registered by modules:**
   - `scope`, `project`, `lake` (storage);
   - `lake_table` (dataset);
@@ -6259,13 +6266,18 @@ criteria come from this text and its mockup.
 ### Console QoL
 
 - **Ctrl+K** opens search and commands from anywhere: any artifact by part of its name, any
-  operation, recent and pinned items.
+  operation, recent and pinned items. An operation whose params or answer are rows for code
+  is not offered *(call, ticket 47)*: a notebook runs it.
 - **Quick capture** is Ctrl+Shift+Space anywhere in the console *(owner)*.
 - Every change shows a notice with **Undo** where it can be undone.
 - Tabs, two pages side by side, back and forward; keyboard hints on every button; empty
-  states that say what to do next.
+  states that say what to do next. The tabs are the page's own, by level, and in its memory
+  only: a reload leaves the page the owner is on *(call, ticket 47)*.
 - Every run form is built from the operation's typed params (`params.describe`,
-  `Dispatcher.operations`), with the same defaults, prompts and validation as the CLI.
+  `Dispatcher.operations`), with the same defaults, prompts and validation as the CLI. A
+  call that deletes, stops or replaces something says so and asks first (the operation's
+  `asks_first`), and each call runs in a session of its own, so a long one holds up nothing
+  *(call, ticket 47)*.
 
 ## Knowledge base *(owner)*
 

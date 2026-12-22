@@ -187,6 +187,38 @@ def test_find_takes_the_first_part_of_a_run_id_and_an_artifacts_id(s):
     assert [r["run_id"] for r in runs(s, find="a1")] == [said.run_id]
 
 
+def test_an_artifacts_runs_are_those_that_touched_it(home, reader):
+    aid, other = new_id(), new_id()
+    history = RunHistory(TenantContext.at(home, "acme"), RunsConfig())
+    touched = []
+    for artifacts in ((aid,), (other, f"personal:{aid}"), (other,), ()):
+        run_id = record(home, status=None, params={"about": aid})  # named by each: not touched
+        history.finished(
+            ExecutionResult(
+                run_id=run_id, operation="etl.load", status=Status.SUCCESS, artifacts=artifacts
+            )
+        )
+        touched.append(run_id)
+    assert ids(reader, artifact=aid) == touched[1::-1]
+    assert ids(reader, artifact=f"personal:{aid.lower()}") == touched[1::-1]
+    assert ids(reader, artifact=new_id()) == []
+    e = err(reader.dispatch("runs.list", artifact="orders"))
+    assert "toft artifacts find" in e.hint and "orders" not in e.message
+
+
+def test_a_sessions_runs_are_those_it_made(home, reader):
+    token = new_id()
+    mine = [record(home, session_id=token) for _ in range(2)]
+    record(home)
+
+    def of(session: str, **more: Any) -> list[str]:
+        return [r["run_id"] for r in ok(reader.read("runs.list", session=session, **more))["runs"]]
+
+    assert of(token) == mine[::-1]
+    assert of(token.lower(), limit=1) == mine[1:]
+    assert of(new_id()) == []
+
+
 def test_find_reads_text_history_keeps_escaped(home, reader):
     named = record(home, params={"name": 'Größe "42" \\ x'})
     record(home, params={"name": "other"})

@@ -195,6 +195,7 @@ class Stop(_Notebook):
     """Stop this tenant's JupyterLab."""
 
     name = "notebook.stop"
+    asks_first = "JupyterLab stops with every kernel it runs, and what they hold in memory is gone."
     # stopping changes no data: it works in an archived tenant too, where a server started
     # before the archive would go on writing; the artifacts' sync is skipped there
     safety_tier = "S0"

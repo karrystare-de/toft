@@ -19,13 +19,14 @@ from typing import Any
 
 import pytest
 
-from toft.artifacts.catalog import ArtifactCatalog
+from toft.artifacts.catalog import ArtifactCatalog, LinkRow, now
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch.jobs import LOG_FILE
 from toft.session import Session, TenantCommands
 
-from .conftest import make_tenants, over_own_sessions
+from .conftest import Browser, make_tenants, over_own_sessions
+from .test_commands import begin, ended
 
 FILE = Path(__file__).parents[3] / "console" / "tests" / "answers.json"
 ID = re.compile(r"\b[0-7][0-9A-HJKMNP-TV-Z]{25}\b")
@@ -33,13 +34,18 @@ SAME = {
     "started_at": "2026-12-22T14:00:00.000+00:00",
     "finished_at": "2026-12-22T14:00:07.000+00:00",
     "started": "2026-12-22 14:00:00",
+    "updated": "2026-12-22 14:00:00",
     "opened_at": "2026-12-22T10:00:00+00:00",
     "last_call_at": "2026-12-22T14:00:00+00:00",
     "expires_at": "2026-12-23T02:00:00+00:00",
     "duration": "12ms",
     "pid": 1234,
     "version": "1.2.3",
+    "at": "2026-12-22T14:00:00.000+00:00",
+    "created_at": "2026-12-22T14:00:00.000+00:00",
+    "updated_at": "2026-12-22T14:00:00.000+00:00",
 }  # fmt: skip
+FORMS = ("storage.create", "storage.trash", "vault.export", "runtimes.explain")
 
 
 def settled(value: Any) -> Any:
@@ -55,6 +61,63 @@ def settled(value: Any) -> Any:
     text = json.dumps(same(value), indent=2, ensure_ascii=False)
     ids = {found: f"01K{at:023d}" for at, found in enumerate(sorted(set(ID.findall(text))), 1)}
     return json.loads(ID.sub(lambda m: ids[m[0]], text))
+
+
+def artifacts_of(browser: Browser, s: Session) -> dict[str, Any]:
+    """What is said of artifacts and of operations, of a level that holds some of each kind."""
+    at = "levels/acme"
+
+    def get(path: str) -> Any:
+        return browser.get(f"/api/{at}/{path}").json()
+
+    with Session("personal", opened_by="script") as mine:
+        mine.dispatch("storage.create", scope="snippets", kind="folder").raise_for_error()
+    sales, old = (
+        s.dispatch("storage.create", scope=scope, kind="folder", purpose=purpose).artifacts[0]
+        for scope, purpose in (
+            ("sales", "What the <b>sales</b> reports are made of."),
+            ("old", "x"),
+        )
+    )
+    raw = next(a["id"] for a in get("artifacts?text=raw")["artifacts"])
+    for operation, params in (
+        ("tag", {"id": sales, "tags": ["orders", "orders/eu"]}),
+        ("set_stage", {"id": sales, "stage": "building"}),
+        ("link", {"source": sales, "type": "derived_from", "target": raw}),
+        ("link", {"source": old, "type": "references", "target": sales}),
+        ("set_status", {"id": old, "status": "superseded", "superseded_by": sales}),
+        ("views", {"action": "save", "name": "mine", "filter": {"tags": ["orders"]}}),
+        ("views", {"action": "pin", "name": "mine"}),
+        ("views", {"action": "pin", "id": raw}),
+        ("visit", {"id": sales}),
+    ):
+        s.dispatch(f"artifacts.{operation}", **params).raise_for_error()
+    with ArtifactCatalog.for_tenant(TenantContext.at(toft_home(), "acme")) as catalog:
+        catalog.add_link(LinkRow(new_id(), sales, "supports", new_id(), now(), "owner"))
+
+    return {
+        "artifacts": get("artifacts?status=all&level=all"),
+        "artifact_counts": get("artifacts/counts?status=all&level=all"),
+        "words": get("artifacts/words"),
+        "artifact": {"linked": get(f"artifacts/{sales}"), "superseded": get(f"artifacts/{old}")},
+        "touched": get(f"artifacts/{sales}/runs"),
+        "changed": browser.post(f"/api/{at}/artifacts/{sales}/tag", {"tags": ["eu"]}).json(),
+        "search": get("search?text=sales&part=true"),
+        "matches": get("search/matches?text=sales&part=true"),
+        "views": get("views?counted=true"),
+        "operations": [one for one in get("commands")["operations"] if one["name"] in FORMS],
+        "forms": {operation: get(f"commands/{operation}") for operation in FORMS},
+        "begun": {
+            "wrong": begin(browser, "storage.trash").json(),
+            "asks": begin(browser, "storage.trash", scope="sales").json(),
+        },
+        "ended": {
+            "table": ended(browser, begin(browser, "storage.list").json()["started"]),
+            "refused": ended(
+                browser, begin(browser, "storage.show", "k2", scope="sale").json()["started"]
+            ),
+        },
+    }
 
 
 @pytest.fixture
@@ -108,6 +171,7 @@ def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
                 },
                 "sessions": get("levels/acme/sessions"),
                 "refused": of(new_id()),
+                **artifacts_of(browser, s),
             }
         )
 

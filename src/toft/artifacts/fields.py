@@ -108,6 +108,10 @@ def name_key(value: str) -> str:
     return unicodedata.normalize("NFC", unicodedata.normalize("NFC", value).strip().casefold())
 
 
+def name_keys(values: Sequence[str]) -> set[str]:
+    return {name_key(value) for value in values}
+
+
 def kind(value: str | None) -> str | None:
     """A kind, as its module names it within a type (a document's `design`), or None."""
     return None if value is None else one_line(value, "kind", KIND_MAX)
