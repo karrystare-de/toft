@@ -285,6 +285,7 @@ def test_a_worker_started_by_hand_ends_only_itself(worker, drip, wait_s, process
         time.sleep(0.05)
     worker.process.stdin.close()  # main's end goes away
     assert worker.process.wait(timeout=worker_main.STDIN_GRACE_S + wait_s) == -signal.SIGKILL
+    assert not worker.timed_out, "the test's timer killed it: it never ended itself"
     assert watch.gone_within(wait_s)
 
 
