@@ -43,7 +43,7 @@ An operation is a class that subclasses `Handler`. It declares:
 |---|---|
 | `name` | `<module>.<operation>`, stable once it is out: `hello.greet`. |
 | `module` | The module it belongs to: the first part of `name`. |
-| `params_cls` | Its keyword-only `Params` (see `toft.core.params`). The base `Params` takes none. |
+| `params_cls` | Its keyword-only `Params` (see `toft.core.params`). The base `Params` takes none. `LateParams(read)` for params that are slow to load (a kit's script holds them): they are read when the operation is described, planned or run, never when it is registered or listed. |
 | `safety_tier` | `S0` reads only; `S1` changes something; `S2` changes something for good. |
 | `runs_in` | `"main"` (the default) or `"runtime"`, for anything that touches a driver or a remote system. A runtime operation may also have a `plan()` hook (see "Planning a runtime call"). |
 | `child_in_runtime` | `True`: a main operation a runtime runs too, as a job's planned child (`planner.child`), never a stand-in there: dataset's lake reads and writes (ADR 0004). Default `False`. |

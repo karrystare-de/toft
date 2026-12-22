@@ -14,9 +14,11 @@ must tolerate a partial init.
 
 from __future__ import annotations
 
+import dataclasses
+import inspect
 import re
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -26,7 +28,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.params import Params
+from toft.core.params import GLOBAL_FLAG_NAMES, Params, global_flag_clashes
 
 if TYPE_CHECKING:
     from toft.dispatch.dispatcher import Dispatcher
@@ -34,6 +36,9 @@ if TYPE_CHECKING:
 
 SafetyTier = Literal["S0", "S1", "S2"]
 RunsIn = Literal["main", "runtime"]
+# what `dispatch` and `context.dispatch` take themselves: a param of these names could never
+# be passed
+DISPATCH_KEYWORDS = ("value", "check", "from_cli")
 # the note a failed child's error carries up to its parent: which child run failed, and,
 # from further down, how many levels down and in which run
 _CHILD_RUN = re.compile(
@@ -218,11 +223,66 @@ def with_child_run(hint: str | None, run_id: str) -> str:
     return f"{hint[: found.start()]} {note}".lstrip()
 
 
+def refuse_reserved_params(operation: str, params_cls: type[Params]) -> None:
+    """PARAM_NAME_RESERVED for a field of `operation`'s params that dispatch or the CLI would
+    take as its own, so it could never be passed."""
+    names = [f.name for f in dataclasses.fields(params_cls)]
+    taken = next((n for n in names if n in DISPATCH_KEYWORDS), None)
+    if taken is not None:
+        raise HandlerError(
+            ErrorCategory.INTERNAL,
+            "PARAM_NAME_RESERVED",
+            f"{operation} has a param `{taken}`, which dispatch takes as its own keyword",
+            f"Rename `{taken}` in {params_cls.__name__} (e.g. `{taken}_name`): "
+            f"{', '.join(DISPATCH_KEYWORDS)} are dispatch's own keywords, so a param of one "
+            "of these names could never be passed.",
+        )
+    clash = global_flag_clashes(params_cls)
+    if clash:
+        name, flag = clash[0], "--" + clash[0].rstrip("_")
+        raise HandlerError(
+            ErrorCategory.INTERNAL,
+            "PARAM_NAME_RESERVED",
+            f"{operation} has a param `{name}`, which the CLI would read as its global {flag} flag",
+            f"Rename `{name}` in {params_cls.__name__} (e.g. `{name.rstrip('_')}_name`). "
+            "The CLI keeps "
+            + ", ".join("--" + n for n in GLOBAL_FLAG_NAMES)
+            + "; only an option block (a Config field) may share one of these names, and the "
+            "CLI shows it as --<name>-opts.",
+        )
+
+
+class LateParams:
+    """A handler's `params_cls` that `read` gives when it is first asked for, for an operation
+    whose params are slow to load (a kit's script): registering it, listing it
+    (`Dispatcher.operations`) and answering for it in a runtime read nothing. They keep the
+    rules of every handler's params (`refuse_reserved_params`), tested as they are read, so
+    ones that can't be read fail their own operation only, and are read again the next time.
+    One for each handler class."""
+
+    def __init__(self, read: Callable[[], type[Params]]) -> None:
+        self._read = read
+        self._found: type[Params] | None = None
+
+    def __get__(self, handler: Handler | None, owner: type[Handler]) -> type[Params]:
+        if self._found is None:  # two calls at once read it twice, and find the same
+            found = self._read()
+            refuse_reserved_params(owner.name, found)
+            self._found = found
+        return self._found
+
+
+def has_late_params(handler: type[Handler]) -> bool:
+    """Whether reading `handler.params_cls` may load something: its params are `LateParams`."""
+    return isinstance(inspect.getattr_static(handler, "params_cls"), LateParams)
+
+
 class Handler(ABC):
     """The base of every operation. The docstring's first line is its one-line help."""
 
     name: ClassVar[str]  # "<module>.<operation>"
     module: ClassVar[str]
+    # `LateParams` for the few whose params are slow to load
     params_cls: ClassVar[type[Params]] = Params
     safety_tier: ClassVar[SafetyTier]
     # "main": needs only main's own dependencies; "runtime": touches a driver or a remote
@@ -315,24 +375,37 @@ class Handler(ABC):
 @dataclass(frozen=True, kw_only=True)
 class OperationInfo:
     """What one operation declares, as the CLI's help, shell completion and the facades read
-    it: its name and module, its tier, its one-line help (the docstring's first line), its
-    params, where it runs, whether it needs a tenant, is hidden or child-only, whether its
-    params take `dry_run`, its report's tables (`Handler.tables`), and whether it returns a
-    value or opens a cursor (the fetch verbs), or a preview."""
+    it: its name and module, its tier, its one-line help (the docstring's first line), where
+    it runs, whether it needs a tenant, is hidden or child-only, its report's tables
+    (`Handler.tables`), and whether it returns a value or opens a cursor (the fetch verbs), or
+    a preview. Its params, and whether they take `dry_run`, are read from its handler when
+    asked for: with `late` that loads something, so ask it of the operation at hand, never of
+    every one."""
 
     name: str
     module: str
     safety_tier: SafetyTier
     help: str
-    params_cls: type[Params]
+    handler: type[Handler] = field(repr=False)
     needs_tenant: bool
     hidden: bool
     child_only: bool
     runs_in: RunsIn
-    dry_run: bool
     tables: Mapping[str, Mapping[str, type]] = field(default_factory=dict, hash=False)
     returns: Returns = Returns.REPORT
     value_required: str | None = None  # `Handler.value_required`: the CLI refuses it itself
+
+    @property
+    def late(self) -> bool:
+        return has_late_params(self.handler)
+
+    @property
+    def params_cls(self) -> type[Params]:
+        return self.handler.params_cls
+
+    @property
+    def dry_run(self) -> bool:
+        return any(f.name == "dry_run" for f in dataclasses.fields(self.params_cls))
 
 
 # operations of debox that toft has under another name, for whoever types the old one
