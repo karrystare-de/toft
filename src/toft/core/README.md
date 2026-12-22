@@ -482,7 +482,7 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
 | `CATALOG_MIGRATION_FAILED` | `INTERNAL` | A migration failed; it was rolled back and the file kept its version (a new one was not made). | Report the bug. |
 | `CATALOG_BUSY` | `RESOURCE` | Another process held the lock past the busy timeout. | Try again in a moment. |
 | `CATALOG_CORRUPT` | `RESOURCE` | SQLite cannot read the file. | Move it aside with its `-wal` and `-shm` files, then restore a backup. |
-| `CATALOG_UNAVAILABLE` | `RESOURCE` | The file cannot be opened or written: a full disk, no permission. | Check space and permissions. |
+| `CATALOG_UNAVAILABLE` | `RESOURCE` | The file cannot be opened or written: a full disk, no permission, a share whose files can't be locked. | Check space and permissions, or keep `TOFT_HOME` on a local disk. |
 | `CATALOG_DUPLICATE` | `CONFLICT` | A write broke a `UNIQUE` or primary key. | Pick another name. |
 | `CATALOG_CONSTRAINT` | `CONFLICT` | A write broke another rule: a foreign key, a `CHECK`, `NOT NULL`, a `STRICT` type, a trigger's `RAISE`. | Check the values given. |
 | `CATALOG_STATEMENT_FAILED` | `INTERNAL` | Any other failure: bad SQL, a value SQLite cannot take. | Run the statement in the sqlite3 shell to see why. |

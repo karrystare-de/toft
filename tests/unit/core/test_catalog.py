@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import importlib
 import json
 import os
 import re
@@ -23,6 +24,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 import pytest
 
 from toft.core import catalog as catalog_module
+from toft.core import locks
 from toft.core.catalog import Catalog, read_only_uri
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import ReadOnlyPath
@@ -620,6 +622,123 @@ def test_a_new_catalog_a_scanner_reads_for_a_moment_is_moved_once_it_is_let_go(p
 
     assert refused == ["probe.sqlite"] * 3
     assert names(path.parent) == ["probe.sqlite"]
+
+
+def test_a_new_catalog_whose_move_is_refused_is_unavailable_at_once(path, monkeypatch):
+    """Only a file someone holds open is worth a second try: access denied stays so."""
+    refused: list[str] = []
+
+    def denied(source: str, target: str) -> None:
+        refused.append(target)
+        exc = PermissionError(errno.EACCES, "Permission denied")
+        exc.winerror = 5
+        raise exc
+
+    on_each_move(monkeypatch, denied)
+    with pytest.raises(HandlerError) as caught:
+        Probe(path).open()
+
+    assert caught.value.code == "CATALOG_UNAVAILABLE"
+    assert refused == ["probe.sqlite"] and names(path.parent) == []
+
+
+@contextmanager
+def no_new_files(folder: Path) -> Iterator[None]:
+    """`folder` as one this user may read and not write in."""
+    if sys.platform == "win32":
+        everyone, add_file = "*S-1-1-0", "(WD)"
+        subprocess.run(
+            ["icacls", str(folder), "/deny", f"{everyone}:{add_file}"],
+            check=True,
+            capture_output=True,
+        )
+    else:
+        folder.chmod(0o500)
+    try:
+        yield
+    finally:
+        if sys.platform == "win32":
+            subprocess.run(
+                ["icacls", str(folder), "/remove:d", everyone], check=True, capture_output=True
+            )
+        else:
+            folder.chmod(0o700)
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32" and os.geteuid() == 0, reason="root may write in every folder"
+)
+def test_a_folder_that_cannot_be_written_is_unavailable_at_once(path):
+    path.parent.mkdir(parents=True)
+    with no_new_files(path.parent):
+        start = time.monotonic()
+        with pytest.raises(HandlerError) as caught:
+            Probe(path).open()
+        took = time.monotonic() - start
+
+    assert caught.value.code == "CATALOG_UNAVAILABLE"
+    assert str(path.parent) in caught.value.hint and names(path.parent) == []
+    assert took < locks.DENIED_S / 2
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="POSIX opens a file that is held open")
+def test_a_leftover_that_cannot_be_looked_at_keeps_no_open_waiting(path):
+    """A virus scanner may hold what a dead process left, with no sharing. Each such file
+    was waited for, at every open of a catalog in the folder."""
+    import _winapi
+
+    path.parent.mkdir(parents=True)
+    left = [path.with_name(f".new-0000000{n}.lock") for n in range(3)]
+    share_nothing, alone = 0, []
+    for file in left:
+        file.touch()
+        alone.append(
+            _winapi.CreateFile(
+                str(file), _winapi.GENERIC_READ, share_nothing, 0, _winapi.OPEN_EXISTING, 0, 0
+            )
+        )
+    try:
+        start = time.monotonic()
+        with Probe(path):
+            pass
+        took = time.monotonic() - start
+    finally:
+        for handle in alone:
+            _winapi.CloseHandle(handle)
+
+    assert took < locks.DENIED_S / 2
+    with Probe(path):  # let go: they are removed now
+        pass
+    assert names(path.parent) == ["probe.sqlite"]
+
+
+@pytest.mark.parametrize("times", [1, None], ids=["once", "always"])
+def test_a_new_catalog_needs_a_folder_whose_files_can_be_locked(path, monkeypatch, times):
+    """Another process that looks for leftovers may hold a new file's lock for a moment. A
+    share or a mounted folder may take no locks at all, and more disk space is no help."""
+    module, call = ("msvcrt", "locking") if sys.platform == "win32" else ("fcntl", "flock")
+    system = importlib.import_module(module)
+    real, refused = getattr(system, call), []
+
+    def lock(*args):
+        if times is None or len(refused) < times:
+            refused.append(args)
+            raise OSError(errno.ENOLCK, os.strerror(errno.ENOLCK))
+        return real(*args)
+
+    monkeypatch.setattr(system, call, lock)
+    if times is not None:
+        with Probe(path) as cat:
+            assert cat.query("SELECT * FROM a") == []
+        assert names(path.parent) == ["probe.sqlite"]
+        return
+    with pytest.raises(HandlerError) as caught:
+        Probe(path).open()
+
+    assert caught.value.code == "CATALOG_UNAVAILABLE"
+    assert "local disk" in caught.value.hint and "TOFT_HOME" in caught.value.hint
+    assert "space" not in caught.value.hint
+    assert names(path.parent) == []
 
 
 @pytest.mark.parametrize("link", [False, True], ids=["a file", "a link"])

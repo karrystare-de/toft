@@ -30,6 +30,7 @@ from typing import IO, Any, Protocol, Self, overload
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.locks import DENIED_POLL_S, DENIED_S, MAKE_TRIES, drop, try_lock, unlock
+from toft.core.paths import held_open
 from toft.core.scoped_paths import ReadOnlyPath, move_new_file
 
 BUSY_TIMEOUT_MS = 5000
@@ -42,6 +43,7 @@ SYNCHRONOUS = "FULL"
 _NEW = ".new-"
 _LOCK = ".lock"
 _FILES = ("", "-journal", "-wal", "-shm")  # a catalog's file, and what SQLite makes beside it
+_NO_LOCKS = os.strerror(errno.ENOLCK)  # the system's name for "files can't be locked here"
 
 type Row = dict[str, Any]
 # An error's SQLite code (0 when it has none) and name (SQLITE_ERROR) to its refusal.
@@ -210,11 +212,14 @@ class Catalog:
         )
 
     def _unavailable(self, code: int, name: str) -> HandlerError:
+        hint = f"Check the disk has space and {self.path.parent} can be written to."
+        if name == _NO_LOCKS:
+            hint = "Keep TOFT_HOME on a local disk: no file can be locked where it is now."
         return HandlerError(
             ErrorCategory.RESOURCE,
             "CATALOG_UNAVAILABLE",
             f"{self.path.name} cannot be opened or written ({name})",
-            f"Check the disk has space and {self.path.parent} can be written to.",
+            hint,
         )
 
     def _statement_failed(self, code: int, name: str) -> HandlerError:
@@ -504,11 +509,15 @@ def _new_file(beside: Path) -> Iterator[Path]:
     was moved. Its lock is held from before it is there until after it is gone (`_NEW`)."""
     for _ in range(MAKE_TRIES):
         made = beside / f"{_NEW}{os.urandom(4).hex()}"
-        lock = try_lock(_lock_of(made))
-        if lock is not None:  # None: another process looked at the lock's new file just then
+        lock = try_lock(_lock_of(made), denied_s=0)
+        if lock is not None:
             break
+        # Another process looks for leftovers and has the new file just then, or no file in
+        # this folder can be locked.
+        with contextlib.suppress(OSError):
+            os.unlink(_lock_of(made))
     else:
-        raise OSError(errno.ENOLCK, os.strerror(errno.ENOLCK))
+        raise OSError(errno.ENOLCK, _NO_LOCKS)
     try:
         _make_private_file(made)
         yield made
@@ -546,23 +555,23 @@ def _remove_abandoned(beside: Path) -> None:
         for name in os.listdir(beside):
             if name.startswith(_NEW) and name.endswith(_LOCK):
                 with contextlib.suppress(OSError):  # its maker is deleting it
-                    if (lock := try_lock(beside / name)) is not None:
+                    if (lock := try_lock(beside / name, denied_s=0)) is not None:
                         _remove(beside / name.removesuffix(_LOCK), lock)
 
 
 def _move_in(made: Path, place: Path) -> bool:
     """Move the catalog `made` to its `place`, unless another process's came first. False,
     with nothing moved, where a move can't promise to replace nothing (`move_new_file`).
-    Windows refuses to move a file someone has open, and a virus scanner reads each new one
-    for a moment: it is tried again for up to DENIED_S."""
+    Windows refuses to move a file someone holds open, and a virus scanner reads each new one
+    for a moment: it is tried again for up to DENIED_S. Any other refusal raises at once."""
     deadline = time.monotonic() + DENIED_S
     while True:
         try:
             return move_new_file(made, place)
         except FileExistsError:
             return True
-        except PermissionError:
-            if os.name != "nt" or time.monotonic() >= deadline:
+        except PermissionError as exc:
+            if not held_open(exc) or time.monotonic() >= deadline:
                 raise
         time.sleep(DENIED_POLL_S)
 
