@@ -68,6 +68,20 @@ def test_a_name_that_only_looks_like_a_secrets_is_not_one(name):
     assert not is_secret_name(name)
 
 
+@pytest.mark.parametrize("name", ["", "password!", "a password", "token\n", "x/secret", "é token"])
+def test_a_text_with_a_character_no_name_has_is_no_secrets_name(name):
+    assert not is_secret_name(name)
+
+
+@pytest.mark.parametrize("piece", ["secret", "pass_", "api_"])
+def test_a_long_name_is_read_in_time_that_grows_with_its_length(piece):
+    """`secret` 40,000 times and a `!` took two minutes: each `secret` was tried, and each
+    read the rest of the name. The bound is far above what a slow machine needs."""
+    started = time.perf_counter()
+    assert not is_secret_name(piece * 40_000 + "!")
+    assert time.perf_counter() - started < 1
+
+
 # -- a value after a secret's name -------------------------------------------------------------
 
 

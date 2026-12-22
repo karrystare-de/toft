@@ -42,14 +42,14 @@ MAX_SPAN = 8192  # the most text one pattern takes: what a cut must keep away fr
 
 # A secret's name, in any case: these words with anything before them (PGPASSWORD,
 # client_secret, x-api-key), and the short ones alone or after a separator (pwd, db_pwd,
-# x-auth; never bypass).
-_LONG_NAMES = (
-    r"pass(?:word|wd|phrase)|token|signature|credentials?"
-    r"|(?:api|access|account|private|sas|secret)[_-]?key|secret[\w.-]*"
-)
-_SHORT_NAMES = r"pwd|pass|sig|sas|auth|authorization"
-SECRET_NAME = re.compile(
-    rf"[\w.-]*?(?:{_LONG_NAMES})|(?:[\w.-]*[_.-])?(?:{_SHORT_NAMES})", re.IGNORECASE
+# x-auth; never bypass). `secret` counts wherever it is. Each word is looked for by itself, so
+# a long name takes no longer than its length.
+_NAME = re.compile(r"[\w.-]+")
+_SECRET_NAME = re.compile(
+    r"secret|(?:pass(?:word|wd|phrase)|token|signature|credentials?"
+    r"|(?:api|access|account|private|sas)[_-]?key)\Z"
+    r"|(?<![^_.-])(?:pwd|pass|sig|sas|auth|authorization)\Z",
+    re.IGNORECASE,
 )
 
 # A URL with user info, from its scheme: up to the last @ before ? or # is the user's. Each
@@ -126,7 +126,7 @@ _SOME = 512
 def is_secret_name(name: str) -> bool:
     """Whether `name` (a mapping's key, a setting) names a secret: `password`, `PGPASSWORD`,
     `client_secret`, `api_key`, `sig`; never `token_url` or `keyspace`."""
-    return SECRET_NAME.fullmatch(name) is not None
+    return _NAME.fullmatch(name) is not None and _SECRET_NAME.search(name) is not None
 
 
 def forms(value: str) -> set[str]:

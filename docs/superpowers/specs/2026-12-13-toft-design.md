@@ -3257,11 +3257,11 @@ and the end-to-end secret path are Task 17b.
   `passphrase`, `token` and `*_token`, `api_key`/`apikey`, `private_key`/`privatekey`,
   `credential`/`credentials`, while `token_url` or `keyspace` are no secret's name) in a
   param's mappings, at any depth (through nested mappings, lists and tuples), is redacted in
-  every operation's run history (`toft.core.params.SECRET_KEY`), so a refused setting is
+  every operation's run history (`toft.core.redact.is_secret_name`), so a refused setting is
   never kept either.
 - **Settings are never secrets.** Each setting is a name of letters, digits and `_` (it
   becomes `<PREFIX>_<SETTING>`) with one text, number or true/false; a key matching
-  `SECRET_KEY` is refused with `SECRET_IN_SETTINGS`, which names the key, never the value.
+  `is_secret_name` is refused with `SECRET_IN_SETTINGS`, which names the key, never the value.
   Two names that differ only in case (`host`, `HOST`) would be one variable:
   `SETTING_NAME_CLASH`.
 - **The secret store.** `SecretStore` (`get`, `set`, `delete`) in `toft.vault.store`; the
