@@ -27,13 +27,11 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import HandlerError, add_hint
+from toft.dispatch.http import Answer, Body, Call, HttpClient
 from toft.dispatch.jsonrows import JsonRows, Record, too_deep
 from toft_httpapi import errors
-from toft_httpapi.bodies import Body
-from toft_httpapi.client import Call, HttpClient
 from toft_httpapi.configs import HttpApiConfig, HttpConfig, Paginate, Style
 from toft_httpapi.templates import Filled
-from toft_httpapi.transport import Answer
 
 DEFAULT_LIMIT = 100  # records a page for `offset` with a limit_param and no limit anywhere
 MAX_CURSOR = 8_000  # characters: longer than any address a server takes

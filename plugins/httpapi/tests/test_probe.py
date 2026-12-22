@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import pytest
 
+from toft.dispatch.http import Failure
 from toft.testing import failed, ok, plan_of
-from toft_httpapi.transport import Failure
+from toft.testing import http_answer as answer
+from toft.testing import http_broken as broken
 
 from .conftest import SECRET, add_http
-from .fakes import answer, broken
 
 
 def test_vault_test_reaches_the_probe(s, server, crm):

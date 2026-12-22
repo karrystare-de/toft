@@ -1,0 +1,38 @@
+[project]
+name = "toft-mail"
+version = "0.1.0"
+description = "Mailboxes on Exchange: a profile's mailbox, probed, its messages listed, and their attachments downloaded or read as rows through toft."
+requires-python = ">=3.12,<3.13"
+dependencies = ["toft"]
+
+[project.optional-dependencies]
+run = [
+    "pyarrow>=17,<27",  # the rows of an attachment a fetch reads (main's own bounds)
+]
+owa = []  # Python's own http.client: Exchange Online needs nothing more
+ews = [
+    "exchangelib>=5.5,<6",  # Exchange Web Services, with an NTLM login: your own servers
+    "requests>=2.32,<3",  # what exchangelib sends with, held to toft's own limits
+    "urllib3>=2.2,<3",  # what that reads an answer with
+]
+
+[tool.uv.sources]
+toft = { workspace = true }
+
+[tool.toft]
+title = "Mail"
+summary = "Mailboxes on Exchange, only read: test a mailbox's profile, list its messages, download their attachments into a scope, and read one as rows."
+module = "mail"
+tags = ["mail", "exchange", "outlook", "attachments", "download"]
+
+[tool.toft.features]
+run = "installs pyarrow: the rows of an attachment a fetch reads"
+owa = "installs nothing more (Python's http.client): profiles on the owa platform, Exchange Online"
+ews = "installs exchangelib: profiles on the ews platform, Exchange on your own servers"
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/toft_mail"]

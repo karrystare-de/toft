@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from toft.core.config import Config, ConnectorConfig, at_least
+from toft.core.config import Config, ConnectorConfig, at_least, up_to
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import FetchConfig
 
@@ -101,11 +101,7 @@ class HttpConfig(ConnectorConfig):
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        if not 0 < self.timeout_s <= MAX_TIMEOUT_S:  # false for a NaN too
-            raise _bad_config(
-                f"HttpConfig.timeout_s must be above 0 and at most {MAX_TIMEOUT_S}",
-                "Set `timeout_s` to seconds, e.g. 30.",
-            )
+        up_to(self, "timeout_s", MAX_TIMEOUT_S)
         at_least(self, "retries", 0)
         if self.retries > MAX_RETRIES:
             raise _bad_config(

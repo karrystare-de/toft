@@ -10,7 +10,14 @@ from typing import Literal
 
 import pytest
 
-from toft.core.config import Config, ConnectorConfig, ModuleConfig, at_least, matches_type
+from toft.core.config import (
+    Config,
+    ConnectorConfig,
+    ModuleConfig,
+    at_least,
+    matches_type,
+    up_to,
+)
 from toft.core.errors import ErrorCategory, HandlerError
 
 
@@ -287,6 +294,28 @@ def test_at_least_refuses_a_value_below_with_its_default_as_it_is_typed():
     assert (e.value.code, e.value.message) == ("INVALID_CONFIG", "_Knobs.batch must be 1 or more")
     assert e.value.hint == "Set `batch` to 1 or more (default: 10000)."  # not 10_000: JSON
     assert _Knobs(batch=1).batch == 1
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Patient(ConnectorConfig):
+    timeout_s: float = 30
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        up_to(self, "timeout_s", 3600)
+
+
+@pytest.mark.parametrize("seconds", [0, -1, 3600.5, float("nan"), float("inf")])
+def test_up_to_refuses_what_is_not_above_zero_and_within_the_most(seconds):
+    with pytest.raises(HandlerError) as e:
+        _Patient(timeout_s=seconds)
+    said = "_Patient.timeout_s must be above 0 and at most 3600"
+    assert (e.value.code, e.value.message) == ("INVALID_CONFIG", said)
+    assert e.value.hint == "Set `timeout_s` to a number above 0, 3600 at most (default: 30)."
+
+
+def test_up_to_takes_the_most_itself():
+    assert _Patient(timeout_s=3600).timeout_s == 3600 and _Patient(timeout_s=0.5)
 
 
 def test_field_default_is_a_field_s_default_its_factory_s_or_missing():
