@@ -101,7 +101,7 @@ class LoadedPipeline:
 @dataclass(frozen=True, kw_only=True)
 class PipelineLine:
     """A pipeline as a listing shows it: its latest revision, or why it can't be loaded
-    (`problem`, with the code and the hint loading it gives), as far as that is known without
+    (`problem`, with the code loading it gives and a hint), as far as that is known without
     reading its document."""
 
     id: str

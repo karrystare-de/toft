@@ -109,8 +109,8 @@ folder and no file.
 - **Revisions.** Saving validates the document and keeps its canonical JSON with its sha256,
   as the next number: 1, 2, 3. A number is never used again, even when its row was lost, as
   long as the latest, another revision or a run still tells of it. A document the pipeline
-  has kept before is that revision again, and nothing new is stored. The latest revision is the one
-  saved last, so saving an earlier document again takes a change back.
+  has kept before is that revision again, and nothing new is stored. The latest revision is
+  the one saved last, so saving an earlier document again takes a change back.
 - **A field no document has is refused** when one is saved, in the document and in each step,
   with the close name: `arg` for `args` would otherwise be lost without a word.
 - **Names** follow the row name rule: lower-case letters, digits, `_`, `.` and `-`, starting
@@ -125,9 +125,10 @@ folder and no file.
   `PIPELINE_CORRUPT`. Save its document again, under the name the pipeline has now, and that
   name loads it: the same revision is put back when only its text was changed, and it is a
   new one when its sha256 was, or when the pipeline was renamed since. One of personal's is
-  saved again in a personal session. A document that does not validate any more is `INVALID_PIPELINE`, and one from a toft with another schema version
-  `UNSUPPORTED_SCHEMA_VERSION`. None of them runs. Fields a newer toft added are left out with
-  a `PIPELINE_FIELDS_IGNORED` warning: saving that document from here would lose them.
+  saved again in a personal session. A document that does not validate any more is
+  `INVALID_PIPELINE`, and one from a toft with another schema version
+  `UNSUPPORTED_SCHEMA_VERSION`. None of them runs. Fields a newer toft added are left out
+  with a `PIPELINE_FIELDS_IGNORED` warning: saving that document from here would lose them.
 - **What the hash can't tell.** It finds a changed text or a changed sha256, not both changed
   to match, which reads as another document and only has to validate. Nor does it cover the
   rest of a row: a revision whose number was changed is found by the new number, and the
@@ -136,8 +137,8 @@ folder and no file.
 - **What is lost is said.** When the latest revision, all of them, or the record of which is
   the latest is gone from the catalog, loading by name is `PIPELINE_CORRUPT` and says which.
   The revisions there are still load by their numbers.
-- **A listing reads no document.** It says why a pipeline can't be loaded, with the code and
-  the hint loading it would give, when that shows without one (another schema version, an op
+- **A listing reads no document.** It says why a pipeline can't be loaded, with the code
+  loading it would give and a hint, when that shows without one (another schema version, an op
   this toft does not have, no revision), and lists the rest as usual. Changed text shows once
   the pipeline is shown or loaded. `show` reads its newest 20 revisions, or `limit`, and
   always the latest, which is an older one when an earlier document was saved again.
