@@ -15,7 +15,7 @@ from __future__ import annotations
 import errno
 import os
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from toft.contracts import Issue, Status
@@ -28,6 +28,7 @@ from toft.dispatch import IF_EXISTS_FIELD, IfExists, Outcome, Request, files
 from toft.storage.base import SCOPE_FIELD, StorageHandler
 from toft.storage.catalog import read_catalog
 from toft.storage.scopes import CLOSE_HINT
+from toft.storage.temp_moves import Moves
 from toft.storage.writing import (
     ON_EXISTING,
     WOULD,
@@ -115,20 +116,34 @@ class WriteFiles(StorageHandler):
         with read_catalog(self.tenant) as cat:
             who = self.requester(request)
             folder = target(cat, self.tenant, p.scope, p.dir, who, "writing")
-            staged = None
+            staged = moves = None
             if p.staged is not None:
                 session = self.context.dispatcher.session_id
                 staged = staged_folder(cat, self.tenant, p.staged, session)
+                moves = Moves(cat, self.tenant, staged, folder.where)
         override = level_check(folder.row, p.classification, p.allow_classification)
-        targets = self._targets(folder.path, p)
-        sources = {} if staged is None else _sources(staged, p, targets)
         extra = {"classification_override": override} if override else {}
+        before = moves.made_of(p.names, staged, folder.path) if staged and moves else {}
+        written_before = [(folder.path / name).relative for name in before]
+        p = replace(p, names=tuple(n for n in p.names if n not in before))
+        try:
+            targets = self._targets(folder.path, p)
+            sources = {} if staged is None else _sources(staged, p, targets)
+        except HandlerError as exc:
+            if not before:
+                raise
+            report = _report(p, written_before, [], {**extra, "bytes": sum(before.values())})
+            return Outcome(status=Status.PARTIAL, report=report, errors=(Issue.from_error(exc),))
         kept = [t.rel for t in targets if t.action == "skipped"]
         to_write = [t for t in targets if t.action != "skipped"]
         if p.dry_run:
             extra["actions"] = {t.rel: WOULD[t.action] for t in targets}
             return Outcome(report=_report(p, [t.rel for t in to_write], kept, extra))
-        return self._write(p, to_write, sources, kept, extra)
+        if moves:
+            sizes = {p.names[t.place - 1]: sources[t.rel].size for t in to_write}
+            moves.keep({**before, **sizes})
+        extra["bytes"] = sum(before.values())
+        return self._write(p, to_write, sources, kept, extra, written_before)
 
     @staticmethod
     def _names(p: WriteFilesParams) -> None:
@@ -165,11 +180,11 @@ class WriteFiles(StorageHandler):
         sources: dict[str, Source],
         kept: list[str],
         extra: dict[str, Any],
+        done: list[str],
     ) -> Outcome:
-        """Move each staged file into place, as write_file moves one."""
-        done: list[str] = []
+        """Move each staged file into place, as write_file moves one, after those `done`."""
         made: set[str] = set()  # the folders files of this call went to: there already
-        size = 0
+        size = extra["bytes"]
         problem: Issue | None = None
         with HeldFolders() as folders:
             for t in targets:

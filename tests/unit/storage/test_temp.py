@@ -12,7 +12,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
@@ -608,6 +608,7 @@ def test_sweep_takes_rows_no_session_can_hold(d, home):
         names.append(name)
     swept = ok(sweep(d))
     assert sorted(swept["discarded"]) == sorted(names) and swept["left"] == []
+    assert swept["sessions_gone"] == 0  # no session was found gone
     assert not any((scopes_folder(home) / n).exists() for n in names)
     assert len(catalog_rows(home)) == 1  # the session's own, open
 
@@ -709,6 +710,8 @@ with Dispatcher(TenantContext.at(toft_home(), "acme"), {}, NullRunStore()) as d:
     d.register(MODULE)
     res = d.session_call("storage.temp_sweep", session=d.session_id, closing=True)
     print(res.status.value, len(res.warnings), len(res.errors))
+    for issue in (*res.warnings, *res.errors):  # what a failure shows
+        print(issue.code, issue.message, issue.hint, file=sys.stderr)
 """
 
 
@@ -745,6 +748,134 @@ def test_two_sessions_sweeping_at_once_remove_everything_once(home, tmp_path):
         assert out.split() == ["success", "0", "0"], (out, errs)
     assert os.listdir(scopes_folder(home)) == [] and catalog_rows(home) == []
     assert os.listdir(lock_of(home, "x").parent) == []
+
+
+def test_a_sweep_leaves_alone_what_another_one_is_removing(home, monkeypatch):
+    """One sweep is stopped as it deletes a folder in a leftover, while it holds the folder
+    around it (on Windows nobody else can delete that one then), and another sweep runs
+    whole. The other says nothing of the leftover: the first removes it."""
+    leftover = scopes_folder(home) / new_id().lower()
+    (leftover / "sub").mkdir(parents=True)
+    real, meanwhile = os.rmdir, []
+
+    def rmdir(path, *args, **kwargs):
+        if Path(path).name == "sub" and not meanwhile:
+            meanwhile.append(None)  # once: the other sweep's own deletions are let through
+            with dispatcher(home) as other:
+                meanwhile[0] = sweep(other, closing=True)
+        real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "rmdir", rmdir)
+    with dispatcher(home) as me:
+        mine = sweep(me, closing=True)
+    for swept in (mine, *meanwhile):
+        assert ok(swept) and swept.warnings == ()
+    assert os.listdir(scopes_folder(home)) == []
+
+
+def test_a_temp_scope_made_as_a_sweep_looks_for_leftovers_is_kept(home, monkeypatch):
+    """A live session makes one just as the sweep lists the folder: its row is found."""
+    real, made = os.listdir, []
+
+    def listdir(path="."):
+        if os.path.basename(os.fspath(path)) == "scopes" and not made:
+            made.append({})  # once: making it lists the folder too
+            made[0] = make(other)
+        return real(path)
+
+    with dispatcher(home) as other, dispatcher(home) as me:
+        make(me)
+        monkeypatch.setattr(os, "listdir", listdir)
+        ok(sweep(me))
+        assert len(made) == 1 and Path(made[0]["path"]).is_dir()
+        assert ok(by(other, "runtimes", "storage.temp_discard", scope=made[0]["scope"]))
+
+
+def leftover_and_backlog(home: Path) -> tuple[Path, Path]:
+    """What a sweep that ran out of time left: a folder no row owns, and its note."""
+    leftover = scopes_folder(home) / new_id().lower()
+    leftover.mkdir(parents=True)
+    backlog = home / "tenants" / "acme" / "temp" / "backlog"
+    backlog.write_text(now(), encoding="utf-8")
+    return leftover, backlog
+
+
+def leftovers_lock(home: Path) -> Path:
+    return home / "tenants" / "acme" / "temp" / "leftovers.lock"
+
+
+def test_a_sweep_that_leaves_leftovers_to_another_keeps_the_note_of_them(home, tmp_path):
+    leftover, backlog = leftover_and_backlog(home)
+    with dispatcher(home) as me:
+        with held_by_another_process(leftovers_lock(home), tmp_path / "ready"):
+            swept = sweep(me)
+            assert ok(swept)["backlog"] is True and swept.warnings == ()
+            assert leftover.is_dir() and backlog.is_file()
+        assert ok(sweep(me))["backlog"] is False
+        assert not leftover.exists() and not backlog.exists()
+
+
+def test_a_sweep_that_finds_no_leftovers_removes_the_note_another_holds_nothing_of(home, tmp_path):
+    leftover, backlog = leftover_and_backlog(home)
+    leftover.rmdir()
+    with (
+        dispatcher(home) as me,
+        held_by_another_process(leftovers_lock(home), tmp_path / "ready"),
+    ):
+        assert ok(sweep(me))["backlog"] is False and not backlog.exists()
+
+
+@pytest.fixture(params=["a folder", "read-only"])
+def unusable(request) -> Iterator[Callable[[Path], None]]:
+    """`unusable(lock)`: something in a lock file's place that no lock can be taken on."""
+    made: list[Path] = []
+
+    def put(lock: Path) -> None:
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        if request.param == "a folder":
+            lock.mkdir()
+        else:
+            lock.touch()
+            lock.chmod(stat.S_IREAD)
+        made.append(lock)
+
+    yield put
+    for lock in made:
+        if lock.is_file():
+            lock.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+
+def test_a_leftovers_lock_that_cannot_be_used_is_named_and_stops_nothing_else(home, unusable):
+    with dispatcher(home) as gone:
+        scope = make(gone)["scope"]
+    leftover, backlog = leftover_and_backlog(home)
+    unusable(leftovers_lock(home))
+    with dispatcher(home) as me:
+        swept = sweep(me)
+        report = ok(swept)
+        assert (report["discarded"], report["sessions_gone"], report["backlog"]) == (
+            [scope],
+            1,
+            True,
+        )
+        (warning,) = swept.warnings
+        assert warning.code == "TEMP_LOCK_FAILED" and "temp/leftovers.lock" in warning.message
+        assert "temp/leftovers.lock" in (warning.hint or "") and "session" not in warning.message
+        assert leftover.is_dir() and backlog.is_file()
+
+
+def test_a_gone_session_s_lock_that_cannot_be_used_is_named_and_stops_no_other(home, unusable):
+    with dispatcher(home) as stuck, dispatcher(home) as gone:
+        make(stuck)
+        taken = make(gone)["scope"]
+    lock = lock_of(home, stuck.session_id)
+    unusable(lock)
+    with dispatcher(home) as me:
+        swept = sweep(me)
+        assert ok(swept)["discarded"] == [taken]
+        (warning,) = swept.warnings
+        assert warning.code == "TEMP_LOCK_FAILED"
+        assert f"temp/sessions/{lock.name}" in warning.message
 
 
 def test_an_interrupted_sweep_is_finished_by_the_next(home, monkeypatch):

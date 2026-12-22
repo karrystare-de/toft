@@ -251,7 +251,8 @@ class RunHistory:
                 "INSERT INTO runs (id, operation, module, safety_tier, tenant, level, "
                 "environment, parent_run_id, caller, session_id, status, pid, started_at, "
                 "params_json, opened_by, notebook, handed_by) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT (id) DO NOTHING",  # a runtime's run, imported before a crash
                 (
                     run.run_id,
                     run.operation,

@@ -268,6 +268,26 @@ def _final_path_of_file(fd: int) -> str:
     return _final_path(msvcrt.get_osfhandle(fd))
 
 
+def _open_shared(real: Path) -> int:
+    """`real` opened to read on Windows as POSIX opens it: others may move or remove it
+    meanwhile, which Python's own open refuses them."""
+    import _winapi
+    import msvcrt
+
+    try:
+        handle = _winapi.CreateFile(
+            str(real), _winapi.GENERIC_READ, _SHARE_ALL, 0, _winapi.OPEN_EXISTING, 0, 0
+        )
+    except OSError as exc:
+        exc.filename = str(real)  # as os.open names it
+        raise
+    try:
+        return msvcrt.open_osfhandle(handle, _READING)
+    except BaseException:
+        _winapi.CloseHandle(handle)
+        raise
+
+
 _DELETE = 0x00010000
 _FILE_READ_ATTRIBUTES = 0x80
 _SHARE_ALL = 0x1 | 0x2 | 0x4
@@ -694,14 +714,15 @@ class _Guarded:
             object.__setattr__(child, "note", unservable(entry))  # a ScopedPath is fixed
             yield child
 
-    def open(self, mode: str = "r", *, encoding: str = "utf-8") -> IO[Any]:
+    def open(self, mode: str = "r", *, encoding: str = "utf-8", shared: bool = False) -> IO[Any]:
         """Open the file to read (`r`, `rb`), or to write it whole (`w`, `wb`): written to a
         staged file that replaces it when closed, and is dropped if the block raises. `x` and
         `xb` write it only where nothing is: FileExistsError now, or when it is closed if one
         came meanwhile. Text is UTF-8 unless `encoding` says otherwise, whatever the system's
-        locale."""
+        locale. `shared`: others may move or remove the file while it is open to read, on
+        Windows too (POSIX always lets them)."""
         if mode in _READ_MODES:
-            fd = self._open_to_read(self._real())
+            fd = self._open_to_read(self._real(), shared)
             return os.fdopen(fd, mode, encoding=None if "b" in mode else encoding)
         if mode not in _WRITE_MODES:
             raise HandlerError(
@@ -716,7 +737,7 @@ class _Guarded:
             raise FileExistsError(errno.EEXIST, "something is there", self.name)
         return _StagedWrite(self, mode, encoding)  # type: ignore[return-value]
 
-    def _open_to_read(self, real: Path) -> int:
+    def _open_to_read(self, real: Path, shared: bool = False) -> int:
         """`real` opened to read, and checked to be the file meant: on POSIX opened next to a
         held folder without following a link, on Windows checked by the path its handle
         gives, so a link swapped in after `_real()` is refused, never read through. A pipe is
@@ -730,7 +751,7 @@ class _Guarded:
                         raise self._led_out() from None
                     raise
         else:
-            fd = os.open(real, _READING)
+            fd = _open_shared(real) if shared and _WINDOWS else os.open(real, _READING)
             if _WINDOWS and not _same_path(_final_path_of_file(fd), real):
                 os.close(fd)
                 raise self._led_out()

@@ -35,6 +35,7 @@ from toft.dispatch import (
     HandlerContext,
     Outcome,
     Request,
+    refuse_unless_caller,
     refuse_unless_session,
     refuse_unless_sessions_module,
 )
@@ -585,14 +586,22 @@ class TempFinishParams(Params):
     session: str = field(metadata={"help": "The session being finished, one that is gone."})
 
 
+@dataclass(frozen=True, kw_only=True)
+class TempTakeOverParams(Params):
+    scope: str = field(metadata={"help": "The job's temp scope, as its grant record names it."})
+
+
 JOB_TEMPS = "sessions.job_temps"  # the temp scopes of the jobs still running
+ENDED_JOBS = "sessions.jobs_to_collect"  # the jobs whose worker and main are both gone
+GONE_ALREADY = "it was gone already"  # what a discard or a takeover says of no temp scope
 
 
 class _Temp(StorageHandler):
     """Temp scopes, for the modules that need scratch space and the session only (the design,
-    "Temp scopes"). A session makes, discards and sweeps its own temp scopes only. The handler
-    holds the lock of the session it served until it shuts down with it, so a sweep in
-    another process sees the session is open."""
+    "Temp scopes"). A session makes, discards and sweeps its own temp scopes only, but for the
+    job it finishes for a session that is gone, whose temp scope it takes over first. The
+    handler holds the lock of the session it served until it shuts down with it, so a sweep
+    in another process sees the session is open."""
 
     hidden = True
     child_only = True
@@ -677,8 +686,7 @@ class TempDiscard(_Temp):
         session = self.own(self.context.dispatcher.session_id)
         with read_catalog(self.temp_tenant) as cat:
             if cat is None or cat.scope(p.scope) is None:
-                note = "it was gone already"
-                return Outcome(report={"scope": p.scope, "discarded": False, "note": note})
+                return Outcome(report={"scope": p.scope, "discarded": False, "note": GONE_ALREADY})
         with StorageCatalog.for_tenant(self.temp_tenant) as cat:
             row = cat.temp(p.scope)
             if row is None:
@@ -696,6 +704,56 @@ class TempDiscard(_Temp):
             return Outcome(report=report)
         warning = not_removed(self.temp_tenant, row, problem)
         return Outcome(report={**report, "problem": problem}, warnings=(warning,))
+
+
+class TempTakeOver(_Temp):
+    """Take over the temp scope of a job that ended after its session was gone.
+
+    The session that finishes such a job (the runtimes module's collect) runs it before it
+    takes the job's end: the scope, and the files the job staged there, are then its own to
+    move into place and to discard. SESSION_LIVE while the session it belongs to is open
+    (or another one took it over), JOB_NOT_ENDED for a scope of no job that ended."""
+
+    name = "storage.temp_take_over"
+    params_cls = TempTakeOverParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: TempTakeOverParams = request.params
+        refuse_unless_caller(
+            request,
+            self.name,
+            ("runtimes",),
+            "Nothing to do here: a session takes over what it needs as it finishes a job whose "
+            "kernel is gone. See the running jobs with: toft sessions list",
+        )
+        session = self.own(self.context.dispatcher.session_id)
+        gone = {"scope": p.scope, "taken": False, "note": GONE_ALREADY}
+        with read_catalog(self.temp_tenant) as cat:
+            row = None if cat is None else cat.temp(p.scope)
+        if row is None:
+            return Outcome(report=gone)
+        temp.refuse_other_module(row, request.caller)
+        self._refuse_unless_ended(row.name)
+        self.hold(session)
+        with StorageCatalog.for_tenant(self.temp_tenant) as cat:
+            if not temp.take_over(cat, self.temp_tenant, row, session):
+                return Outcome(report=gone)
+        report = {"scope": row.name, "taken": True, "from_session": row.session_id}
+        return Outcome(report=report)
+
+    def _refuse_unless_ended(self, scope: str) -> None:
+        """JOB_NOT_ENDED unless `scope` is that of a job whose worker and main are both gone
+        and whose end nobody took, of this session's tenant and environment."""
+        ended = self.context.dispatch(ENDED_JOBS).report["jobs"]
+        if not any(job["temp_scope"] == scope for job in ended):
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "JOB_NOT_ENDED",
+                f"temp scope {scope} is of no job that ended and waits to be finished here",
+                "A session takes over the temp scope of a job whose worker and kernel are both "
+                "gone, in the job's own tenant and environment. See the running jobs with: "
+                "toft sessions list",
+            )
 
 
 class TempSweep(_Temp):
@@ -762,8 +820,7 @@ class TempFinish(_Temp):
         path = temp_locks.lock_path(self.tenant, p.session)
         by = temp_locks.claimer(self.context.dispatcher)
         if temp_locks.claim(self.tenant, p.session, by) is None:
-            where = "this process" if temp_locks.held_here(path) else "another process"
-            raise temp_sweep.session_live(p.session, where)
+            raise temp_locks.session_live(self.tenant, p.session)
         try:
             swept = temp_sweep.finish(self.tenant, p.session, self.job_temps())
         except BaseException:
@@ -835,4 +892,5 @@ class SyncArtifact(StorageHandler):
 HANDLERS = (Create, Show, ListScopes, Mark, Rename, Move, Trash, Restore, Gc, ResolvePath)
 HANDLERS += (TrashList,)
 HANDLERS += (TempCreate, TempDiscard, TempHold, TempSweep, TempFinish, TempRelease)
+HANDLERS += (TempTakeOver,)
 HANDLERS += (Doctor, SyncArtifact)

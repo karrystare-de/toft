@@ -7,6 +7,7 @@ checked to lie where its name says (a link on the way that leads elsewhere is re
   removed by the sweep once no project's row names it;
 - `temp/inline/`: where earlier versions kept a call's files, removed by the sweep;
 - `temp/envs/`: the runtimes' uv scratch (its TEMP) and `env_test` logs;
+- `temp/leftovers.lock`: held by the sweep that removes what no row owns, while it does;
 - `temp/backlog`: when the last sweep ran out of time, while it has more to remove."""
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ SESSIONS = "sessions"
 PROJECTS = "projects"
 INLINE = "inline"
 BACKLOG = "backlog"  # temp/backlog: when the last sweep ran out of time, if it did
+LEFTOVERS_LOCK = "leftovers.lock"  # temp/leftovers.lock: one sweep at a time removes them
 ENVS = "envs"  # temp/envs: uv's scratch for runtimes, and env_test logs
 SESSION = re.compile(r"^[0-9A-Za-z]{1,64}$")  # a session id is a name, never a path
 NAME = re.compile(r"^[0-9a-z]{26}$")  # a temp scope is named by its id, in lower case
