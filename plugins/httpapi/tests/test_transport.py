@@ -3,9 +3,7 @@ bytes that go out, and what a server that misbehaves gets. Nothing else touches 
 
 from __future__ import annotations
 
-import datetime
 import gzip
-import ipaddress
 import json
 import socket
 import ssl
@@ -14,18 +12,13 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from typing import Any
 
 import pytest
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.x509.oid import NameOID
 
 import toft_httpapi
 from toft.core.tenant import toft_home
-from toft.testing import failed, inline_session, ok
+from toft.testing import failed, inline_session, ok, server_certificate
 from toft_httpapi.configs import HttpApiConfig
 
 from .conftest import SECRET, add_http
@@ -276,37 +269,8 @@ def test_a_proxy_of_this_computer_s_settings_is_used(s, local, monkeypatch):
 # -- TLS -----------------------------------------------------------------------------------------
 
 
-def certificate(folder: Path, name: str, ip: str) -> tuple[Path, ssl.SSLContext]:
-    """A certificate for `ip` that signs itself: its file, and a server's context with it."""
-    key = ec.generate_private_key(ec.SECP256R1())
-    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
-    now = datetime.datetime.now(datetime.UTC)
-    names = x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address(ip))])
-    made = (
-        x509.CertificateBuilder()
-        .subject_name(subject)
-        .issuer_name(subject)
-        .public_key(key.public_key())
-        .serial_number(x509.random_serial_number())
-        .not_valid_before(now - datetime.timedelta(days=1))
-        .not_valid_after(now + datetime.timedelta(days=1))
-        .add_extension(names, critical=False)
-        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
-        .sign(key, hashes.SHA256())
-    )
-    pem = serialization.Encoding.PEM
-    cert_file, key_file = folder / f"{name}.pem", folder / f"{name}.key"
-    cert_file.write_bytes(made.public_bytes(pem))
-    key_file.write_bytes(
-        key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
-    )
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(cert_file, key_file)
-    return cert_file, context
-
-
 def test_a_certificate_nobody_vouches_for_gets_no_request(s, tmp_path):
-    _, context = certificate(tmp_path, "self", "127.0.0.1")
+    _, context = server_certificate(tmp_path, "self", "127.0.0.1")
     with serving(context) as local:
         local.json([{"id": 1}])
         error = failed(fetch(s, profile(s, local.port, scheme="https")), "TLS_FAILED")
@@ -314,8 +278,8 @@ def test_a_certificate_nobody_vouches_for_gets_no_request(s, tmp_path):
 
 
 def test_a_certificate_the_computer_trusts_is_verified_by_name_too(s, tmp_path, monkeypatch):
-    ours, context = certificate(tmp_path, "ours", "127.0.0.1")
-    other, wrong = certificate(tmp_path, "other", "127.0.0.9")
+    ours, context = server_certificate(tmp_path, "ours", "127.0.0.1")
+    other, wrong = server_certificate(tmp_path, "other", "127.0.0.9")
     both = tmp_path / "both.pem"
     both.write_bytes(ours.read_bytes() + other.read_bytes())
     monkeypatch.setenv("SSL_CERT_FILE", str(both))
