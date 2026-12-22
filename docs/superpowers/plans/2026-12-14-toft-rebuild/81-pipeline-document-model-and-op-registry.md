@@ -7,7 +7,7 @@ later tickets add steps by registering them there.
 
 **Blocked by:** 80 Pipeline: plugin and expression DSL
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The pipeline document", "Step catalogue", "Approaches considered (what a saved
 pipeline is)", "Classification, sources and limits"
