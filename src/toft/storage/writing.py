@@ -45,6 +45,7 @@ from toft.storage.scopes import (
     validate_scope_name,
 )
 from toft.storage.temp_folders import SCOPES
+from toft.storage.temp_moves import Moves
 
 type Action = Literal["written", "overwritten", "skipped"]
 # what each rule but `fail` does with a file that is there
@@ -145,13 +146,24 @@ def target_in(
     tenant: TenantContext, row: ScopeRow, relative: str, who: Requester, action: str
 ) -> Target:
     """Who may write into scope `row` (`refuse_writing`), and a `ScopedPath` to write
-    `relative` there, which refuses a path that leaves the scope (PATH_OUTSIDE_SCOPE)."""
+    `relative` there, which refuses a path that leaves the scope (PATH_OUTSIDE_SCOPE). A scope
+    whose folder is gone is SCOPE_FOLDER_MISSING: making it again would hide where it went."""
     refuse_writing(row, who, action)
     try:
         path = scoped(tenant, row, relative, writable=True)
     except OSError as exc:
         raise too_long(exc, relative) or exc from exc
-    return Target(row, path, named_folder(tenant.files_root, row.name))
+    folder = named_folder(tenant.files_root, row.name)
+    if not folder.is_dir():
+        raise HandlerError(
+            ErrorCategory.NOT_FOUND,
+            "SCOPE_FOLDER_MISSING",
+            f"the folder of scope {row.name!r} is missing",
+            f"Put it back where it was (toft storage show {row.name} says where), or make an "
+            f"empty one there; if the scope is gone for good, trash it: toft storage trash "
+            f"{row.name}",
+        )
+    return Target(row, path, folder)
 
 
 def refuse_scope_folder(where: Target, example: str) -> None:
@@ -371,7 +383,8 @@ def sha256_of(path: ScopedPath) -> str:
 
 
 def on_disk(path: ScopedPath) -> dict[str, Any]:
-    """What a skipped write reports: the size and SHA-256 of the file that is there."""
+    """The size and SHA-256 of the file at `path`: a staged one, or the one a skipped write
+    left there."""
     return {"size": path.stat().st_size, "sha256": sha256_of(path)}
 
 
@@ -446,11 +459,16 @@ def staged_file(
     its real path (links followed, `..` and short names resolved): NOT_STAGED for any other
     path, FILE_NOT_FOUND when it is missing. The path given back reads it and moves it."""
     path = in_temp(cat, tenant, staged, session, "a file")
+    refuse_unstaged(path)
+    return path
+
+
+def refuse_unstaged(path: ScopedPath) -> None:
+    """Refuse `path`, in a temp scope, when it is no regular file (`staged_file`)."""
     if not path.relative:
         raise staged_error("`staged` is a temp scope's own folder, not a file in it")
     if not is_regular_file(path.os_path_itself()):
         raise not_regular(path)
-    return path
 
 
 def staged_folder(
@@ -545,12 +563,20 @@ class WriteFile(StorageHandler):
     def on_handle(self, request: Request) -> Outcome:
         p: WriteFileParams = request.params
         check_names(p.path)
-        staged = self.source(p, request)
+        self.source(p, request)
+        staged = moves = None
         with read_catalog(self.tenant) as cat:
             if p.staged is not None:
                 session = self.context.dispatcher.session_id
-                staged = staged_file(cat, self.tenant, p.staged, session)
+                staged = in_temp(cat, self.tenant, p.staged, session, "a file")
+                moves = Moves(cat, self.tenant, staged, f"{p.scope}:{p.path}")
+                if not moves.kept:
+                    refuse_unstaged(staged)
             where = target(cat, self.tenant, p.scope, p.path, self.requester(request), "writing")
+        if staged and moves and moves.kept:
+            if moves.made("", staged, where.path):
+                return Outcome(report=moves.kept[""])
+            refuse_unstaged(staged)
         refuse_scope_folder(where, "raw/data.csv")
         override = level_check(where.row, p.classification, p.allow_classification)
         action = write_action(where.path, p.if_exists)
@@ -568,10 +594,15 @@ class WriteFile(StorageHandler):
         if action != "skipped":
             # nothing was there: one that came since is replaced only if `overwrite` said so
             new = action == "written" and p.if_exists != "overwrite"
-            report.update(self.write(where.path, request.value, staged, new=new))
+            if staged and moves:
+                report.update(on_disk(staged))
+                moves.keep({"": {**report, "action": action, "dry_run": False}})
+                written(where.path, moved_in(staged, new=new))
+            else:
+                report.update(self.write(where.path, request.value, new=new))
         return Outcome(report={**report, "action": action, "dry_run": False})
 
-    def source(self, p: WriteFileParams, request: Request) -> ScopedPath | None:
+    def source(self, p: WriteFileParams, request: Request) -> None:
         """Check the source given: bytes, or a staged file (resolved later), never both. A
         dry run with neither checks the target alone."""
         data = request.value
@@ -581,9 +612,9 @@ class WriteFile(StorageHandler):
                     "`staged` and a value were both given",
                     "Give one source: staged=PATH, or the bytes as the value.",
                 )
-            return None
+            return
         if data is None and p.dry_run:
-            return None
+            return
         if isinstance(data, str):
             raise invalid_params("the value is text, not bytes", "Pass value=text.encode('utf-8').")
         if not isinstance(data, bytes | bytearray | memoryview):
@@ -592,20 +623,11 @@ class WriteFile(StorageHandler):
                 "Pass value=b'...' from Python; from the command line, copy a file in with: "
                 "toft storage copy-in SCOPE SOURCE --path PATH",
             )
-        return None
 
-    def write(
-        self, path: ScopedPath, data: Any, staged: ScopedPath | None, *, new: bool
-    ) -> dict[str, Any]:
-        """Write the bytes, or move the staged file into place (`new`: only where nothing
-        is); its size and SHA-256."""
-        if staged is not None:
-            digest = sha256_of(staged)
-            written(path, moved_in(staged, new=new))
-        else:
-            digest = hashlib.sha256(data).hexdigest()
-            written(path, lambda p: write_bytes(p, data, new=new))
-        return {"size": path.stat().st_size, "sha256": digest}
+    def write(self, path: ScopedPath, data: Any, *, new: bool) -> dict[str, Any]:
+        """Write the bytes (`new`: only where nothing is); their size and SHA-256."""
+        written(path, lambda p: write_bytes(p, data, new=new))
+        return {"size": path.stat().st_size, "sha256": hashlib.sha256(data).hexdigest()}
 
 
 class Mkdir(StorageHandler):

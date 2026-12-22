@@ -95,8 +95,9 @@ class TrashRow:
 @dataclass(frozen=True)
 class TempRow:
     """A temp scope's row: what every scope's row holds that a temp scope uses, the module it
-    was made for and the session that made it, and when and why its discard failed (None
-    while nothing failed)."""
+    was made for and the session that has it, when and why its discard failed (None while
+    nothing failed), and the moves out of it (`temp_moves`; None unless a session took it
+    over)."""
 
     id: str
     name: str
@@ -106,6 +107,7 @@ class TempRow:
     discard_failed: str | None
     discard_problem: str | None
     created_at: str
+    moving: str | None = None
 
 
 TEMP_COLUMNS = ", ".join(TempRow.__dataclass_fields__)
@@ -190,6 +192,8 @@ class StorageCatalog(Catalog):
             scope_id TEXT PRIMARY KEY,
             port INTEGER NOT NULL UNIQUE
         )""",
+        # the moves out of a temp scope that a session took over, for the one after it
+        "ALTER TABLE scopes ADD COLUMN moving TEXT",
     )
 
     def scope(self, name: str) -> ScopeRow | None:
@@ -281,6 +285,20 @@ class StorageCatalog(Catalog):
             f"SELECT {TEMP_COLUMNS} FROM scopes WHERE kind = 'temp'{failed} ORDER BY name",
             row=TempRow,
         )
+
+    def hand_temp(self, name: str, owner: str | None, to: str) -> bool:
+        """Make temp scope `name`, session `owner`'s, session `to`'s, its moves kept from now
+        on; False when it is not `owner`'s any more."""
+        found = self.execute(
+            "UPDATE scopes SET session_id = ?, updated_at = ?, moving = COALESCE(moving, '{}') "
+            "WHERE name = ? AND kind = 'temp' AND session_id IS ? RETURNING name",
+            (to, now(), name, owner),
+        )
+        return bool(found)
+
+    def moving(self, name: str, moves: str) -> None:
+        """Keep `moves` (JSON), the moves out of temp scope `name` about to be made."""
+        self.execute("UPDATE scopes SET moving = ? WHERE name = ?", (moves, name))
 
     def discard_failed(self, name: str, problem: str) -> None:
         """Mark temp scope `name`'s discard failed now, for `problem` (its code)."""

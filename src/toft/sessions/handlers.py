@@ -28,7 +28,7 @@ from toft.dispatch import (
     refuse_unless_session,
 )
 from toft.sessions import catalog as sessions_catalog  # its `now` is the clock tests set
-from toft.sessions.catalog import Opening, SessionRecord, SessionsCatalog
+from toft.sessions.catalog import JobRecord, Opening, SessionRecord, SessionsCatalog
 from toft.sessions.finish import (
     LAST,
     Finished,
@@ -111,17 +111,6 @@ class _Jobs:
 
     held: dict[str, list[dict[str, Any]]]
     busy: frozenset[str]
-
-    def unheld(self, records: list[SessionRecord]) -> list[dict[str, Any]]:
-        """The running jobs no open session of `records` holds (their session was finished
-        by a CLI command's, which is not recorded), each with the session that started it."""
-        open_tokens = {r.token for r in records}
-        return [
-            {**job, "session": token}
-            for token, jobs in sorted(self.held.items())
-            if token not in open_tokens
-            for job in jobs
-        ]
 
     @classmethod
     def read(cls, tenant: TenantContext) -> _Jobs:
@@ -431,7 +420,7 @@ class Doctor(Handler):
         stale = [r for r in others if jobs.expired(r, moment)]
         if dry_run:
             notes = [_note("SESSION_WOULD_FINISH", r, "would be finished") for r in stale]
-            notes += _unheld_notes(tenant)
+            notes += _job_notes(tenant)
             report = {"expired": [report_of(r) for r in stale], "finished": [], "live": []}
             return Outcome(report={**report, "dry_run": True, "notes": notes})
         warnings: list[Issue] = []
@@ -440,7 +429,7 @@ class Doctor(Handler):
             warnings += f.warnings
         notes = [_note("SESSION_FINISHED", f.record, "was finished") for f in finished]
         notes += [_note("SESSION_IDLE", r, "is held by its live process") for r in live]
-        notes += _unheld_notes(tenant)  # read again: the finishes may have changed them
+        notes += _job_notes(tenant)  # read again: the finishes may have changed them
         report = {
             "expired": [report_of(r) for r in stale],
             "finished": [f.report() for f in finished],
@@ -459,23 +448,38 @@ _NOTE_HINTS = {
 }
 
 
-def _unheld_notes(tenant: TenantContext) -> list[dict[str, str]]:
-    """A doctor's note on each running job no open session holds."""
+def _job_notes(tenant: TenantContext) -> list[dict[str, str]]:
+    """A doctor's note on each job that ended and is not finished, and on each one that still
+    runs and no open session holds."""
     catalog = SessionsCatalog.existing(tenant)
     if catalog is None:
         return []
     with catalog:
-        records = catalog.open_sessions()
-    return [
-        {
-            "code": "JOB_UNHELD",
-            "message": f"job {job['run_id']} ({job['operation']}) runs on, held by no open "
-            f"session: session {job['session']}, which held it, was finished",
-            "hint": "Nothing to do: the next session to open or make a call finishes it once "
-            f"it ends. Stop it with: toft runs cancel {job['run_id']}",
-        }
-        for job in _Jobs.read(tenant).unheld(records)
-    ]
+        open_tokens = {r.token for r in catalog.open_sessions()}
+        jobs = [(j, j.ended) for j in catalog.running_jobs()]
+    waiting = [_not_finished_yet(j) for j, ended in jobs if ended]
+    return waiting + [_unheld(j) for j, ended in jobs if not ended and j.session not in open_tokens]
+
+
+def _not_finished_yet(job: JobRecord) -> dict[str, str]:
+    where = f" with environment {job.environment}" if job.environment else ""
+    return {
+        "code": "JOB_NOT_FINISHED",
+        "message": f"job {job.run_id} ({job.operation}) ended after its kernel was gone, and "
+        "no session has finished it: what it made is not in place yet",
+        "hint": f"The next session{where} to open or make a call finishes it, or an open one "
+        "is doing so. If this stays, toft storage doctor names a lock file that is in the way.",
+    }
+
+
+def _unheld(job: JobRecord) -> dict[str, str]:
+    return {
+        "code": "JOB_UNHELD",
+        "message": f"job {job.run_id} ({job.operation}) runs on, held by no open "
+        f"session: session {job.session}, which held it, was finished",
+        "hint": "Nothing to do: the next session to open or make a call finishes it once "
+        f"it ends. Stop it with: toft runs cancel {job.run_id}",
+    }
 
 
 def _note(code: str, record: SessionRecord, what: str) -> dict[str, str]:
