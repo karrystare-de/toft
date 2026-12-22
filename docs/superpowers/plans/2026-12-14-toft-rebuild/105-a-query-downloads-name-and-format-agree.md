@@ -6,7 +6,7 @@ is `parquet` unless it is given. `files.write` refuses such a name; db follows t
 
 **Blocked by:** 71 db: `fetch_*` and `download`
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "db (`toft-db`)", "files (`toft-files`)" (`files.write`: "an extension naming another
 format is `INVALID_PARAMS` with the right name"), "Writing files (`FileTarget`)"
