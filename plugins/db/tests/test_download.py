@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import hashlib
 import io
+import re
 import sqlite3
 from decimal import Decimal
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pyarrow as pa
 import pyarrow.csv as pacsv
@@ -18,6 +19,7 @@ import pytest
 
 import toft_db
 from toft.contracts import Status
+from toft.core.names import WINDOWS_NAME_RULE
 from toft.core.tenant import toft_home
 from toft.dispatch import files
 from toft.session import TenantCommands
@@ -112,6 +114,105 @@ def test_rows_with_no_to_name_are_invalid_params_off_a_terminal(s, erp, oracle, 
 def test_a_rows_to_name_cannot_name_a_source_it_does_not_have(s, erp, oracle, out):
     res = download(s, profile=erp, sql=ORDERS, to_scope=out, to_name="{stem}.parquet")
     assert not res.ok and "{stem}" in res.errors[0].message + res.errors[0].hint
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize(
+    ("to_name", "given", "said", "ways"),
+    [
+        ("orders.csv", {}, "csv", ("orders.parquet", "--format csv", "format='csv'")),
+        ("orders.csv", {"format": "parquet"}, "csv", ("orders.parquet", "--format csv")),
+        ("ORDERS.CSV", {}, "csv", ("ORDERS.parquet", "--format csv")),
+        ("a.csv.parquet", {"format": "csv"}, "parquet", ("Name it a.csv,", "--format parquet")),
+        # the name in the hint keeps its fields, for a call made every day
+        ("orders_{date}.csv", {}, "csv", ("orders_{date}.parquet", "--format csv")),
+        # formats a query's rows are not written as: only the name can give way
+        ("orders.json", {}, "json", ("orders.parquet", "parquet or csv")),
+        ("orders.xlsm", {"format": "csv"}, "xlsx", ("orders.csv", "parquet or csv")),
+        ("orders.sql", {}, "sql", ("orders.parquet", "parquet or csv")),
+        ("ORDERS.SQL", {}, "sql", ("ORDERS.parquet", "parquet or csv")),
+    ],
+)  # fmt: skip
+def test_a_to_name_whose_ending_is_another_formats_is_invalid_params(
+    s, erp, oracle, out, to_name, given, said, ways, dry_run
+):
+    e = failed(download(s, profile=erp, sql=ORDERS, to_scope=out, to_name=to_name,
+                        dry_run=dry_run, **given), "INVALID_PARAMS")  # fmt: skip
+    assert "`to_name`" in e.message and said in e.message
+    assert given.get("format", "parquet") in e.message
+    assert all(way in e.hint for way in ways), e.hint
+    assert ("--format" in e.hint) == (said in ("parquet", "csv"))  # never a way that is refused
+    assert not oracle.connections and list(exports().rglob("*")) == []
+
+
+def test_a_name_that_can_t_be_is_refused_before_the_password_is_read(postgres):
+    class Watched(MemorySecrets):
+        reads = 0
+
+        def get(self, service: str, key: str) -> str | None:
+            self.reads += 1
+            return super().get(service, key)
+
+    store = Watched()
+    postgres.queries["SELECT 1"] = Result([PgColumn("a", 23)], [(1,)])
+    vault = VaultConfig(secret_store=store)
+    with inline_session("t", modules=(toft_db.MODULE,), vault=vault) as s:
+        add_profile(s, "shop", "postgres", secret=SECRET,
+                    settings={"host": "db2", "database": "shop", "user": "app"})  # fmt: skip
+        ok(s.dispatch("storage.create", scope="exports"))
+        params = {"profile": "shop", "sql": "SELECT 1", "to_scope": "exports", "to_name": "a.csv"}
+        before = store.reads
+        for to_name, code in (
+            ("a.csv", "INVALID_PARAMS"),
+            ("2026/a.csv", "INVALID_PARAMS"),
+            ("{stem}.csv", "INVALID_PARAMS"),
+            ("CON.csv", "INVALID_NAME"),
+        ):
+            failed(download(s, **{**params, "to_name": to_name}), code)
+        assert store.reads == before and not postgres.connections
+        ok(download(s, **params, format="csv"))
+        assert store.reads > before  # what the test watches is what a download reads
+
+
+@pytest.mark.parametrize("to_name", ["orders.dat", "orders", "orders.csv.gz", "orders.2026"])
+def test_an_ending_no_format_has_is_kept(s, erp, oracle, out, to_name):
+    oracle.queries[ORDERS] = ora_orders(1)
+    (row,) = ok(download(s, profile=erp, sql=ORDERS, to_scope=out, to_name=to_name)).report["files"]
+    assert row["to_name"] == to_name and (exports() / to_name).read_bytes()[:4] == b"PAR1"
+
+
+@pytest.mark.parametrize("to_name", ["2026/orders.csv", "sub\\a.csv"])
+def test_a_folder_in_the_name_of_another_format_is_said_first(s, erp, oracle, out, to_name):
+    oracle.queries[ORDERS] = ora_orders(1)
+    params = {"profile": erp, "sql": ORDERS, "to_scope": out}
+    e = failed(download(s, **params, to_name=to_name), "INVALID_PARAMS")
+    assert "folder" in e.message and "--format" not in e.hint and "Name it" not in e.hint
+    said = dict(re.findall(r"(to_dir|to_name)='([^']+)'", e.hint))  # what it says to pass
+    (row,) = ok(download(s, **params, **said)).report["files"]
+    assert row["to_dir"] == said["to_dir"] and row["to_name"].endswith(".parquet")
+    # the caller's own folder and name, each where the hint says: then the ending is judged
+    folder, name = re.split(r"[\\/]", to_name)
+    e = failed(download(s, **params, to_dir=folder, to_name=name), "INVALID_PARAMS")
+    right = re.match(r"Name it (\S+),", e.hint)[1]
+    (row,) = ok(download(s, **params, to_dir=folder, to_name=right)).report["files"]
+    assert (row["to_dir"], row["to_name"]) == (folder, f"{PurePosixPath(name).stem}.parquet")
+
+
+def test_a_field_a_query_has_not_is_said_before_the_name_s_format(s, erp, oracle, out):
+    oracle.queries[ORDERS] = ora_orders(1)
+    params = {"profile": erp, "sql": ORDERS, "to_scope": out}
+    e = failed(download(s, **params, to_name="{stem}.csv"), "INVALID_PARAMS")
+    assert "{stem}" in e.message and "--format" not in e.hint and "Name it" not in e.hint
+    fields = "_".join(re.findall(r"\{\w+\}", e.hint))  # every field it says works
+    assert fields == "{date}_{time}_{run_id}"
+    ok(download(s, **params, to_name=f"{fields}.parquet"))
+
+
+@pytest.mark.parametrize("to_name", ["CON.csv", "a:b.csv", "orders.csv.", "orders.csv "])
+def test_a_name_no_file_can_have_is_said_before_its_format(s, erp, oracle, out, to_name):
+    e = failed(download(s, profile=erp, sql=ORDERS, to_scope=out, to_name=to_name), "INVALID_NAME")
+    assert e.hint == f"Give another name: {WINDOWS_NAME_RULE}."  # and no name that is refused
+    assert not oracle.connections
 
 
 @pytest.mark.parametrize(
@@ -234,6 +335,13 @@ def test_format_sql_of_an_sqlite_file_reads_each_object_through_its_child(s, loc
                       to_name="{stem}_ddl{ext}"))  # fmt: skip
     assert [r["to_name"] for r in res.report["files"]] == ["orders_ddl.sql", "big_ddl.sql"]
     assert "CREATE VIEW big" in (exports() / "big_ddl.sql").read_text(encoding="utf-8")
+
+
+def test_the_name_given_to_a_file_of_ddl_is_kept_whatever_its_ending(s, shop, postgres, out):
+    res = ok(download(s, profile=shop, objects=("orders",), format="sql", to_scope=out,
+                      to_name="leads.csv"))  # fmt: skip
+    assert [r["to_name"] for r in res.report["files"]] == ["leads.csv"]
+    assert "CREATE TABLE" in (exports() / "leads.csv").read_text(encoding="utf-8")
 
 
 def test_one_fixed_to_name_for_several_objects_is_invalid_params(s, shop, postgres, out):
