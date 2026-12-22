@@ -100,6 +100,24 @@ def test_two_queries_read_at_once_are_told_apart_in_the_history(s, local):
 
 
 @pytest.mark.parametrize("verb", ["fetch_one", "fetch_all", "fetch_many"])
+def test_explain_says_what_the_db_call_beneath_would_need(s, local, verb):
+    """The query itself runs in main, and a runtime is made all the same."""
+    save(s)
+    call = {"name": "orders", "profile": local, "binds": {"region": "EU-planted"}}
+    res = s.dispatch("runtimes.explain", operation=f"query.{verb}", params=call)
+    told = ok(res)
+    assert (told["operation"], told["runs_in"]) == (f"query.{verb}", "main")
+    assert told["calls"] == f"db.{verb}"
+    assert told["profiles"] == ["local"] and "db" in " ".join(told["features"])
+    assert f"runs db.{verb} in a runtime" in told["note"] and "uses no runtime" not in told["note"]
+    assert "EU-planted" not in str(res) and "SELECT" not in str(res)
+    assert not [op for op, _ in runs(s) if op.startswith("db.fetch")]
+    call = {"name": "none", "profile": local}
+    refused(s.dispatch("runtimes.explain", operation=f"query.{verb}", params=call),
+            "QUERY_NOT_FOUND")  # fmt: skip
+
+
+@pytest.mark.parametrize("verb", ["fetch_one", "fetch_all", "fetch_many"])
 def test_a_run_db_refuses_is_a_failed_run_of_the_query(s, local, verb):
     save(s, sql="DELETE FROM orders")
     res = s.dispatch(f"query.{verb}", name="orders", profile=local)

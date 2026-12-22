@@ -423,7 +423,8 @@ would be granted; none when the call is a dry run itself). A plan made any other
 executor's own `explain` operation (`runtimes.explain`; `toft.dispatch.explain.Explain` is
 its base): it parses `params` with the operation's own params class (`INVALID_PARAMS`
 otherwise) and gives back the handler and, for a runtime operation, its explain plan (None
-for a main-side one, which has nothing to plan). Another module's context is
+for a main-side one, which has nothing to plan, unless its `Handler.runtime_call` names the
+runtime call it makes: then both are that call's). Another module's context is
 `NOT_EXECUTOR`.
 
 Here a stand-in executor plans each runtime call and gives back the plan instead of running

@@ -13,7 +13,7 @@ just saved. Ported from debox dc3289409f21,
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import Any, ClassVar
 
 from toft.contracts import Issue
@@ -21,7 +21,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import LevelName, from_tenant
 from toft.core.search import INDEX_STALE, check_limit, search_words
 from toft.core.sql_text import bind_names
-from toft.dispatch import Handler, HandOff, Outcome, Request, Returns
+from toft.dispatch import Handler, HandOff, Outcome, Planner, Request, Returns
 from toft.dispatch.fetch import FetchAll, FetchMany, FetchOne
 from toft.dispatch.handler import raised_or_errors
 from toft.dispatch.named import ranges
@@ -258,6 +258,18 @@ class QueryFetch(QueryHandler):
     operation: ClassVar[str]  # db's verb
     verb: ClassVar[type[FetchOne] | type[FetchMany] | type[FetchAll]]
 
+    @classmethod
+    def runtime_call(cls, params: FetchParams, planner: Planner) -> tuple[str, dict[str, Any]]:
+        """Db's call, for an explain: `call` without what it refuses."""
+        sql = planner.ask("query.text", name=params.name, rev=params.rev)["sql"]
+        return cls.operation, cls.db_params(params, sql, params.binds)
+
+    @classmethod
+    def db_params(cls, p: FetchParams, sql: str, binds: Mapping[str, Any]) -> dict[str, Any]:
+        """The params of db's verb that run `sql`: its own options are given on."""
+        options = {option: getattr(p, option) for option, *_ in cls.verb.own_fields()}
+        return {"profile": p.profile, "sql": sql, "binds": binds, **options}
+
     def call(self, request: Request) -> tuple[QueryAt, dict[str, Any]]:
         """The query's revision, and the params of db's verb that run it. Refused in this
         order: a query that may not run here, a profile on another platform, a text that is not
@@ -270,8 +282,7 @@ class QueryFetch(QueryHandler):
         sql = saved.text(at)
         engine = at.query.engine
         binds = matched(bind_names(sql, engine), p.binds, engine=engine, query=name.shown)
-        own = {option: getattr(p, option) for option, *_ in self.verb.own_fields()}
-        return at, {"profile": p.profile, "sql": sql, "binds": binds, **own}
+        return at, self.db_params(p, sql, binds)
 
     def refuse_personal(self, name: LevelName) -> None:
         """PERSONAL_NOT_COPIED for one of personal's queries in a tenant session, through the

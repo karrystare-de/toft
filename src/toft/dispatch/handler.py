@@ -317,6 +317,13 @@ class Handler(ABC):
         has already added the plugin's base feature and planned every `complete="profile"`
         param."""
 
+    @classmethod
+    def runtime_call(cls, params: Params, planner: Planner) -> tuple[str, Mapping[str, Any]] | None:
+        """Optional, for a main operation whose work is one call of a runtime operation (a saved
+        query's fetch is db's): that operation and its params, so an explain can say what the
+        call needs. `planner` answers main's questions, as in `plan`. None: it makes none."""
+        return None
+
     def on_init(self, context: HandlerContext) -> None:  # noqa: B027 - optional hook
         """Optional: make sure the config and drivers are usable, open long-lived resources."""
 
