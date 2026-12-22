@@ -55,3 +55,22 @@ runs to its end, and then its files are refused and swept away.
   rounds with 4 busy processes, passes before and after (its race never came up here), so
   `test_a_sweep_leaves_alone_what_another_one_is_removing` makes the moment itself: it failed
   with that very warning before. The CI test's sweepers now print each warning they give.
+- 2026-12-23, the fault first seen in a test with a real worker (echo's new `echo.stage`, its
+  kernel a process killed half way): `('partial', ['NOT_STAGED'])`, 3 runs of 3. Now
+  `runtimes.collect` runs `storage.temp_take_over` before it takes the job's end. That order,
+  since until the end is taken every sweep keeps the scope as a running job's, and from then
+  on it is an open session's: at no moment can a sweep take it. The other order (the end, then
+  the scope) leaves a moment when the scope is a gone session's and no running job's.
+- 2026-12-23, when another open session has the scope, or its lock can't be taken, the collect
+  leaves the job for the next try. A scope no try can take (gone, or not the runtimes
+  module's) stops nothing: the run ends with what is wrong.
+- 2026-12-23, a session that dies after it took the end, half way through the files, leaves
+  those not yet moved unmoved: the next sweep removes them with the scope. Applying them later
+  would need a record of what was applied, so that no file is written twice. As before this
+  ticket, its run then stays `running` in the catalog and shows as `interrupted`.
+- 2026-12-23, who stages files in a job today: `db.download`, `httpapi.download` and
+  `transfer.download`, each with a test (`test_left_job.py`). The `files` plugin's
+  `write`, `pack` and `unpack` stage in main, with no job, so nothing of theirs is collected.
+  No operation defers `storage.write_files` from a job yet: `echo.stage` with `folder` stands
+  in for one. Run history keeps no `files` of any run, so the report that lists them is
+  `runtimes.collect`'s own (`collected[].files`).

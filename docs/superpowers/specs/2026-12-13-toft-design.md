@@ -937,7 +937,8 @@ to one tenant, an environment, and the jobs it started.
   Doctor finishes it the same way.
 - **Jobs outlive the kernel that started them *(owner)*.** A worker writes its result
   envelope into the job's temp scope as well as to its channel, and runs apart from the
-  kernel's process group. The session that finishes the old one reads that envelope once (by
+  kernel's process group. The session that finishes the old one takes over the job's temp scope,
+  with the files it staged (see "Temp scopes"), reads that envelope once (by
   ticket id, so effects are applied once) and applies its effects through the normal gates. A
   cursor is not a job: it closes with its kernel. How *(call)*:
   - **The grant record.** When a job starts, main writes the ticket's grants without a
@@ -949,6 +950,14 @@ to one tenant, an environment, and the jobs it started.
   - **Output.** A job's stdout and stderr go to its run log, not to pipes, so they survive
     the kernel; a live call shows them by following the log.
   - **The sweep** skips the temp scopes of every job the `sessions` catalog lists as running.
+  - **Its files *(ticket 104, call)*.** The session takes the temp scope over before it takes
+    the job's end: until then the job counts as running, so every sweep keeps its scope, and
+    from then on the scope is an open session's. While another open session has the scope,
+    this one leaves the job to it. A session that dies between the two leaves the job as it
+    found it, for the next one. One that dies after the end was taken leaves what it had not
+    yet applied undone, never done twice, and the next sweep removes the scope. The deferred
+    writes are judged as a live job's: against the grant record, `if_exists` and the scope's
+    classification, at that moment.
   - **The trade-off.** A crash of main no longer kills its workers: a job runs until it ends
     or is cancelled. This reverses the earlier rule that nothing outlives the job object's
     handle (see "The worker's process"). How cancel reaches an orphan on Windows is left to
@@ -1254,14 +1263,23 @@ after it.
     files' download, and `dataset.write`'s dry run, which tries an append's columns on an
     empty copy of the table there *(ticket 31, call)*;
   - `storage.temp_discard(scope)`: only by the module it was made for (`SCOPE_OWNED`
-    otherwise), in the session that made it; a scope that is gone already is no error;
+    otherwise), in the session it belongs to; a scope that is gone already is no error;
+  - `storage.temp_take_over(scope)` *(ticket 104, call)*: only by the runtimes module
+    (`NOT_FOR_CALLER` otherwise), as a session finishes a job whose kernel is gone. The
+    scope's row then names this session. Refused for a scope made for another module
+    (`SCOPE_OWNED`), for one of no job that ended and waits to be finished in this tenant and
+    environment (`JOB_NOT_ENDED`), and while the session it belongs to is open
+    (`SESSION_LIVE`): storage holds that session's lock as the row changes hands, so of two
+    sessions at once one has it. A scope that is gone already is no error;
   - `storage.temp_sweep(session, closing=False)`: dispatched by the session for itself
     (`Dispatcher.session_call`, caller `session`); a module gets `SESSION_ONLY`, and no
     module may be named `session` (`MODULE_NAME_RESERVED`).
 
-  A session makes, discards and sweeps its own temp scopes only: a `session` that is not the
+  A session uses, discards and sweeps its own temp scopes only: a `session` that is not the
   Dispatcher's `session_id`, or another session's scope, is refused with `SESSION_MISMATCH`.
-  So no session holds another one's lock or removes its scopes while it is open.
+  The one scope that changes its session is that of a job it finishes for a session that is
+  gone, which it takes over first. So no session holds another one's lock, uses its scopes or
+  removes them while it is open.
 
   A top-level `storage.create --kind temp` is refused with `KIND_RESERVED`. The worker writes
   inside its own temp scope only; in main, `storage.copy_in` into it is allowed for the module
