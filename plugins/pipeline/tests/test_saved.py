@@ -164,20 +164,24 @@ def by_hand(sql: str, module: str = "pipeline") -> None:
 FAILS = "CREATE TRIGGER fails BEFORE {} BEGIN SELECT RAISE(ABORT, 'full'); END"
 
 
-def test_a_first_save_that_fails_leaves_no_artifact(s):
+def test_a_first_save_that_fails_says_that_it_left_the_name_and_the_next_one_completes_it(s):
     save(s, "customers")
     by_hand(FAILS.format("INSERT ON revisions"))
-    refused(s.dispatch("pipeline.save", document=document()), "CATALOG_CONSTRAINT")
-    assert artifacts(s) == [] and list(listed(s)) == ["customers"]
-    refused(
-        s.dispatch("pipeline.save", document=document("customers", "a > 2")), "CATALOG_CONSTRAINT"
-    )
-    assert ok(load(s, "customers"))["rev"] == 1  # only what this save made is undone
+    hint = refused(s.dispatch("pipeline.save", document=document()), "CATALOG_CONSTRAINT").hint
+    (left,) = artifacts(s)
+    assert "The pipeline `orders` has its artifact" in hint and left["id"] in hint
+    line = listed(s)["orders"]
+    assert line["rev"] is None
+    assert "its first save has not finished" in problem(line, "PIPELINE_NOT_FOUND")
+    later = s.dispatch("pipeline.save", document=document("customers", "a > 2"))
+    assert "again completes it" not in refused(later, "CATALOG_CONSTRAINT").hint
+    assert ok(load(s, "customers"))["rev"] == 1  # what was there stays as it was
     by_hand("DROP TRIGGER fails")
-    assert save(s)["rev"] == 1
+    kept = save(s)
+    assert (kept["id"], kept["rev"], kept["new"]) == (left["id"], 1, True)
 
 
-def test_an_interrupted_first_save_leaves_no_artifact(s, monkeypatch):
+def test_a_first_save_that_is_stopped_leaves_its_name_and_the_next_one_completes_it(s, monkeypatch):
     def interrupted(*_: Any) -> None:
         raise KeyboardInterrupt
 
@@ -185,40 +189,18 @@ def test_an_interrupted_first_save_leaves_no_artifact(s, monkeypatch):
         patched.setattr(PipelineCatalog, "keep", interrupted)
         with pytest.raises(KeyboardInterrupt):
             s.dispatch("pipeline.save", document=document())
-    assert artifacts(s) == [] and listed(s) == {}
-    assert save(s)["rev"] == 1
-
-
-def test_a_failed_first_save_says_when_its_artifact_is_left(s):
-    save(s, "customers")
-    by_hand(FAILS.format("INSERT ON revisions"))
-    by_hand(FAILS.format("DELETE ON artifacts"), module="artifacts")
-    result = s.dispatch("pipeline.save", document=document())
-    hint = refused(result, "CATALOG_CONSTRAINT").hint
     (left,) = artifacts(s)
-    assert left["id"] in hint and "saving `orders` again completes it" in hint
-    by_hand("DROP TRIGGER fails")
-    assert save(s)["id"] == left["id"]
+    assert listed(s)["orders"]["rev"] is None
+    kept = save(s)
+    assert (kept["id"], kept["rev"]) == (left["id"], 1)
 
 
-def test_a_failed_first_save_leaves_what_another_save_has_completed_since(s, monkeypatch):
-    """The lock is free between the failure and its undo: another save of the name may take
-    the artifact over there."""
+def test_a_save_whose_catalog_cannot_open_registers_no_name(s, monkeypatch):
     save(s, "customers")
-    by_hand(FAILS.format("INSERT ON revisions"))
-    real, calls = PipelineCatalog.transaction, []
-    with inline_session() as other:
-
-        def transaction(self: PipelineCatalog) -> Any:
-            calls.append(self)
-            if len(calls) == 2:  # the undo's
-                by_hand("DROP TRIGGER fails")
-                save(other)
-            return real(self)
-
-        monkeypatch.setattr(PipelineCatalog, "transaction", transaction)
-        refused(s.dispatch("pipeline.save", document=document()), "CATALOG_CONSTRAINT")
-    assert len(calls) == 3 and ok(load(s))["rev"] == 1
+    older = PipelineCatalog.MIGRATIONS
+    monkeypatch.setattr(PipelineCatalog, "MIGRATIONS", older[:-1])  # a newer toft migrated it
+    refused(s.dispatch("pipeline.save", document=document()), "CATALOG_TOO_NEW")
+    assert artifacts(s) == []
 
 
 @pytest.mark.parametrize("name", ["", "Orders", "a b", "a" * 101, "đơn", ".x", "a/b", "a:b"])

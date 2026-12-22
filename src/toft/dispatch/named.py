@@ -5,16 +5,24 @@ an archive or a tag changes one catalog, and the plugin's own never disagrees wi
 `NamedArtifacts` finds those of one artifact type at the call's level and, from a tenant, at
 personal's (`personal:NAME`, read-only), by child dispatch of `artifacts.find`; a name that is
 none is refused with the plugin's own code, saying what became of an archived one, or with the
-closest name. `ranges` says revision numbers in a few words."""
+closest name. `ranges` says revision numbers in a few words.
+
+**A save is two steps, and never goes back.** `for_save` gives the artifact, registered when
+there is none of its name, and then the plugin keeps the revision under its id, in its own
+catalog's transaction. The first step is operations, which write to catalogs of their own, so it
+comes before the transaction, never in it (`toft.core.catalog`). Between the two another save may
+find the artifact, so no save removes one: a save that fails, or whose process dies, leaves it
+with no revision. A listing says so, and the next save of the name completes it."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 from toft.contracts import Issue
-from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.errors import ErrorCategory, HandlerError, add_hint, did_you_mean
 from toft.core.personal import OUTDATED, PERSONAL, PREFIX, LevelName, from_tenant, personal_part
 from toft.core.tenant import TenantContext
 
@@ -22,6 +30,7 @@ if TYPE_CHECKING:
     from toft.dispatch.handler import HandlerContext
 
 _EVERY_ARTIFACT = 1_000_000  # artifacts.find's limit: more than a level has
+_REGISTER_TRIES = 5  # each one fails only when the name was taken, and let go again, meanwhile
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -110,6 +119,40 @@ class NamedArtifacts:
 
     def not_found(self, message: str, hint: str) -> HandlerError:
         return HandlerError(ErrorCategory.NOT_FOUND, self.code, message, hint)
+
+    @contextmanager
+    def for_save(self, name: LevelName, description: str | None = None) -> Iterator[NamedArtifact]:
+        """The active one called `name`, for the block to keep a revision under: when there is
+        none, one is registered with `description`. An error from the block then says that the
+        name stays, with no revision, and what completes it."""
+        found, made = self._find_or_register(name, description)
+        try:
+            yield found
+        except HandlerError as exc:
+            if made:
+                left = f"The {self.type} `{found.name.name}` has its artifact, {found.id}, and no "
+                add_hint(exc, f"{left}revision yet: saving it again completes it.")
+            raise
+
+    def _find_or_register(
+        self, name: LevelName, description: str | None
+    ) -> tuple[NamedArtifact, bool]:
+        """The active one called `name`, and whether this call registered it. When another call
+        takes the name between the two steps (a save, a rename), that one is it."""
+        for last in range(_REGISTER_TRIES - 1, -1, -1):
+            found = self.active(name)
+            if found is not None:
+                return found, False
+            try:
+                made = self.register(name.name, description)
+            except HandlerError as exc:
+                if exc.code != "ARTIFACT_EXISTS" or not last:
+                    raise
+            else:
+                break
+        return NamedArtifact(
+            id=made, name=name, status="active", description=description, tags=()
+        ), True
 
     def register(self, name: str, description: str | None) -> str:
         """Register a new one; its id."""

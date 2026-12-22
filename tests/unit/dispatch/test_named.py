@@ -1,18 +1,21 @@
 """What a plugin keeps by name (`toft.dispatch.named`): its artifacts found at the call's level
 and at personal's, a name that is none refused with the plugin's own code and what may have
-been meant, and a first save's artifact registered and taken back. `box` is a test module that
-keeps `note`s so."""
+been meant, and the artifact of a save found, or registered when there is none. `box` is a test
+module that keeps `note`s so."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 import pytest
 
 from toft.artifacts.catalog import ArtifactCatalog
+from toft.artifacts.owners import Register
 from toft.contracts import ExecutionResult
 from toft.core.config import ModuleConfig
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import level_name
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
@@ -42,14 +45,17 @@ class Box(Handler):
             found, warnings = notes.every(personal=p.act == "personal")
             return Outcome(report={"names": [n.name.shown for n in found]}, warnings=warnings)
         name = level_name(p.name, "the note's name", from_tenant=notes.from_tenant)
+        if p.act in ("save", "fail"):
+            with notes.for_save(name, p.text) as one:
+                if p.act == "fail":
+                    raise HandlerError(ErrorCategory.RESOURCE, "FULL", "no space", "Free some.")
+            return Outcome(report={"id": one.id, "description": one.description})
         if p.act == "active":
             one = notes.active(name)
             return Outcome(report={"id": None if one is None else one.id})
         one = notes.found(name)
         if p.act == "describe":
             notes.describe(one, p.text or "")
-        if p.act == "take back":
-            notes.take_back(one.id)
         said = {"id": one.id, "shown_id": one.shown_id, "status": one.status, "where": one.where}
         said |= {"name": one.name.shown, "description": one.description, "tags": list(one.tags)}
         return Outcome(report=said)
@@ -106,8 +112,73 @@ def test_one_is_found_by_its_name_with_what_the_owner_says_of_it(s):
     do(s, "describe", "orders", "")
     assert do(s, "found", "orders")["description"] is None
     assert do(s, "every") == {"names": ["orders"]} and do(s, "active", "nope") == {"id": None}
-    do(s, "take back", "orders")
-    assert do(s, "every") == {"names": []}
+
+
+def test_a_save_registers_the_name_when_there_is_none_and_then_finds_it(s):
+    made = do(s, "save", "orders", "weekly")
+    assert made == {"id": do(s, "found", "orders")["id"], "description": "weekly"}
+    assert do(s, "save", "orders", "daily") == made  # for the save to describe, or not
+    assert do(s, "every") == {"names": ["orders"]}
+
+
+def test_a_first_save_that_fails_leaves_the_name_and_says_so(s):
+    error = failed(s.dispatch("box.do", act="fail", name="orders"), "FULL")
+    id_ = do(s, "found", "orders")["id"]
+    left = f"The note `orders` has its artifact, {id_}, and no revision yet: saving it again"
+    assert error.hint == f"Free some. {left} completes it."
+    assert do(s, "save", "orders")["id"] == id_
+    assert failed(s.dispatch("box.do", act="fail", name="orders"), "FULL").hint == "Free some."
+
+
+def around_register(
+    monkeypatch, before: Callable[[], Any], after: Callable[[], Any] = lambda: None, times: int = 1
+) -> None:
+    """The next `times` a save, which found no such name, is about to register it, `before` runs
+    first, and `after` runs once it did, or was refused."""
+    real, left = Register.on_handle, [times]
+
+    def on_handle(self: Register, request: Request) -> Outcome:
+        if not left[0]:
+            return real(self, request)
+        left[0] -= 1
+        times_left, left[0] = left[0], 0  # what `before` registers is not a save's
+        before()
+        try:
+            return real(self, request)
+        finally:
+            after()
+            left[0] = times_left
+
+    monkeypatch.setattr(Register, "on_handle", on_handle)
+
+
+def test_a_name_another_save_took_before_it_was_registered_is_that_one(s, monkeypatch):
+    with inline_session(modules=(BOX,)) as other:
+        ids: list[str] = []
+        around_register(monkeypatch, lambda: ids.append(do(other, "register", "orders")["id"]))
+        assert do(s, "save", "orders", "weekly") == {"id": ids[0], "description": None}
+    assert do(s, "every") == {"names": ["orders"]}
+
+
+def test_a_name_taken_and_let_go_again_meanwhile_is_registered(s, monkeypatch):
+    with inline_session(modules=(BOX,)) as other:
+        ids: list[str] = []
+
+        def take() -> None:
+            ids.append(do(other, "register", "orders")["id"])
+
+        def let_go() -> None:
+            ok(other.dispatch("artifacts.set_status", id=ids[-1], status="archived"))
+
+        around_register(monkeypatch, take, let_go)
+        made = do(s, "save", "orders")["id"]
+        assert len(ids) == 1 and made != ids[0]
+        assert do(s, "found", "orders")["id"] == made
+        ok(s.dispatch("artifacts.set_status", id=made, status="archived"))
+        # someone else's every time: it ends all the same, and says that the name is taken
+        around_register(monkeypatch, take, let_go, times=100)
+        failed(s.dispatch("box.do", act="save", name="orders"), "ARTIFACT_EXISTS")
+        assert 2 < len(ids) < 100
 
 
 def test_personal_s_are_found_with_the_prefix_and_named_so(s, personal):
