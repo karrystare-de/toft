@@ -3146,7 +3146,11 @@ also be called on its own.
   a byte.
 - **Built once in dispatch *(ticket 74)*:** `toft.dispatch.shortcuts` plans and runs both
   children, and `toft.dispatch.downloads.Delivery` is how a `download` writes, into a scope or
-  for a shortcut. A module names its download (`FetchHandler.remote_file`). The limits
+  for a shortcut. A module names its download (`FetchHandler.remote_file`). `downloads` also
+  holds what every `download` shares when only the job learns what the source calls its file:
+  its params (`DownloadInto`), `fixed_name`, `source_name` and a dry run's `would_write`; and
+  `toft.dispatch.profiles` the refusals of a profile's settings (`port_setting`, `no_secret`,
+  ...). The limits
   (`max_rows`, `fetch_size`) are the calling module's, never files', and without the files
   plugin the call is `NEEDS_FILES`.
 - **A shortcut takes the read options** of `FileSource` (`format`, `columns`, `csv`, `excel`,

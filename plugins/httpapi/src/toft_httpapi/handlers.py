@@ -9,7 +9,6 @@ into a scope. `probe` is what `toft vault test NAME` reaches.
 from __future__ import annotations
 
 import itertools
-import re
 from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -28,8 +27,9 @@ from toft.dispatch import (
     Request,
     connector_schema_handler,
 )
+from toft.dispatch.downloads import fixed_name, source_name, would_write
 from toft.dispatch.fetch import Ask, Asking
-from toft.dispatch.files import planned_dir, planned_name, safe_name
+from toft.dispatch.files import planned_name
 from toft.dispatch.jsonrows import JsonRows, Limits, Record
 from toft.dispatch.profiles import level_from, level_of
 from toft_httpapi import errors
@@ -40,7 +40,7 @@ from toft_httpapi.engines import RESOLVE, Profile, job_profile, open_client, pla
 from toft_httpapi.names import disposition_name
 from toft_httpapi.paging import Page, Pages, page_query
 from toft_httpapi.params import DownloadParams, ProbeParams, RequestParams, SourceParams
-from toft_httpapi.templates import LOOKUP_GET, Filled, fill, refuse_secret
+from toft_httpapi.templates import LOOKUP_GET, fill, refuse_secret
 from toft_httpapi.transport import Answer
 
 if TYPE_CHECKING:
@@ -52,7 +52,6 @@ MODULE_NAME = "httpapi"
 DOWNLOAD = "httpapi.download"
 LIMITS = Limits(columns=4_096)  # how wide an answer's records may be
 MAX_CELLS = 50_000_000  # of one page: records of few keys each, no two alike, fill it with nothing
-_FROM_SOURCE = re.compile(r"\{(?:name|stem|ext)\}")
 
 
 class Probe(Handler):
@@ -296,19 +295,15 @@ class Download(Handler):
             params,
             classification=profile.level,
             # a name the caller fixed is known now, so a file already there is refused now
-            sources=("file",) if _own_name(params) else (),
+            sources=("file",) if fixed_name(params) else (),
             level_from=level_from(params.profile),
         )
 
     def on_handle(self, request: Request) -> Outcome:
         p: DownloadParams = request.params
         if p.dry_run:  # main tested the request, the scope and the folder: nothing is sent
-            would = {
-                "to_scope": p.to_scope,
-                "to_dir": planned_dir(p, request),
-                "to_name": planned_name(p, request, "file") if _own_name(p) else None,
-            }
-            return Outcome(report={"profile": p.profile, "dry_run": True, "would_write": [would]})
+            would = would_write(request, [None])  # the API names its file once it answers
+            return Outcome(report={"profile": p.profile, "dry_run": True, "would_write": would})
         config = self.context.config
         assert isinstance(config, HttpApiConfig)
         profile = job_profile(p.profile, self.context)
@@ -318,7 +313,8 @@ class Download(Handler):
         staged = delivery.staging()
 
         def read(answer: Answer, body: Body) -> tuple[str, int]:
-            name = _name_of(p, answer, filled)
+            given = disposition_name(answer.header("Content-Disposition"))
+            name = source_name(p, given or filled.last_segment)
             planned_name(p, request, name)  # INVALID_NAME before the file is read
             with staged.open("wb") as sink:
                 for piece in body.chunks():
@@ -346,26 +342,6 @@ class Download(Handler):
             metrics={"bytes": size},
             classification=profile.level,
         )
-
-
-def _own_name(p: DownloadParams) -> bool:
-    """Whether `to_name` alone names the file, whatever the server calls it."""
-    return p.to_name is not None and _FROM_SOURCE.search(p.to_name) is None
-
-
-def _name_of(p: DownloadParams, answer: Answer, filled: Filled) -> str:
-    """What the file is called at its source, made safe."""
-    given = disposition_name(answer.header("Content-Disposition"))
-    if _own_name(p):  # the source's name is only told, so one that is no name stops nothing
-        try:
-            return safe_name(given or filled.last_segment)
-        except HandlerError:
-            return "file"
-    try:
-        return safe_name(given or filled.last_segment)
-    except HandlerError as exc:
-        exc.hint = f"Name the file yourself: to_name='orders.csv'. {exc.hint}"
-        raise
 
 
 def _planned_request(

@@ -12,14 +12,20 @@ the call's own temp scope (`Planner.call_scope`), and reads the file there with 
 the plain name the shortcut chose, until the call ends and storage drops the temp scope. One
 file only: `Delivery.refuse_many` is MULTIPLE_FILES for more, before any is downloaded.
 
+`DownloadInto` is the params' part all of them share. What a remote source calls its file may be
+known only in the job, so `fixed_name` says whether the plan can refuse one already there,
+`source_name` makes the source's own name safe, and `would_write` is a dry run's answer.
+
 `kept_file` is the reading side: the file a shortcut's download kept, for a reader whose
 `scope` is the call's own temp scope and for no other scope.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
 
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
@@ -34,7 +40,58 @@ if TYPE_CHECKING:
 WRITE_FILE = "storage.write_file"
 # the call's temp scope in a plan that has none (explain): never a scope's name
 NO_CALL_SCOPE = "(the call's temp scope)"
+_FROM_SOURCE = re.compile(r"\{(?:name|stem|ext)\}")
 SHOWN_FILES = 20  # how many names MULTIPLE_FILES lists before "N more"
+
+
+@dataclass(frozen=True, kw_only=True)
+class DownloadInto(files.FileTarget):
+    """Where a `download` writes: a `FileTarget`, and the level the call lets its scope take
+    (`Planner.download_targets` reads both)."""
+
+    allow_classification: Classification | None = field(
+        default=None,
+        metadata={
+            "help": "Write into a scope below the files' level, up to this one, for this call."
+        },
+    )
+
+
+def fixed_name(params: files.DownloadTarget) -> bool:
+    """Whether `to_name` alone names the file, whatever its source calls it: a file already
+    there can then be refused while planning (`download_targets(sources=...)`), though the
+    source's name is known only in the job."""
+    return params.to_name is not None and _FROM_SOURCE.search(params.to_name) is None
+
+
+def source_name(params: files.DownloadTarget, raw: str) -> str:
+    """What the source calls its file, made safe (`files.safe_name`). One that can't be a
+    file's name is INVALID_NAME, or `file` where the call names the file itself: the source's
+    is then only told."""
+    try:
+        return files.safe_name(raw)
+    except HandlerError as exc:
+        if fixed_name(params):
+            return "file"
+        exc.hint = f"Name the file yourself: to_name='orders.csv'. {exc.hint}"
+        raise
+
+
+def would_write(request: Request, sources: Sequence[str | None]) -> list[dict[str, Any]]:
+    """A dry run's `would_write`: where each of `sources` (what the source calls its files)
+    would go. None is a name only the job learns: its `to_name` is None too, unless the call
+    fixes it."""
+    p = request.params
+    folder = files.planned_dir(p, request)
+
+    def name(source: str | None) -> str | None:
+        if source is None and not fixed_name(p):
+            return None
+        return files.planned_name(p, request, "file" if source is None else source)
+
+    return [
+        {"source": s, "to_scope": p.to_scope, "to_dir": folder, "to_name": name(s)} for s in sources
+    ]
 
 
 def call_scope(temp: str | None) -> str:

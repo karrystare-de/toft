@@ -14,9 +14,9 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations, with a cursor's steps; `no_executor`, the refusal where no module provides one. |
 | `fetch.py` | The fetch verbs: `FetchConfig`, `FetchHandler` and the `fetch_one`, `fetch_many`, `fetch_all` it gives a module. |
 | `files.py` | How a file is named: `FileSource` and `FileTarget`, the format option blocks (`CsvOptions`, `ExcelOptions`, `JsonOptions`, `XmlOptions`, `ParquetOptions`), `safe_name`, the name templates (`check_name_template`), the one folder rule (`check_folder`), `planned_dir` / `planned_name` / `planned_path`, `staged_name` / `staged_file` (an outside file main staged), and `download_report` (a call's `files` rows). |
-| `downloads.py` | Where a `download` operation puts its files: `Delivery` (a scope, through one deferred write a file; or, in a shortcut, the call's own temp scope), and `kept_file`, how a reader finds the file a shortcut kept. |
+| `downloads.py` | Where a `download` operation puts its files: `Delivery` (a scope, through one deferred write a file; or, in a shortcut, the call's own temp scope), `DownloadInto`, the params they share, `fixed_name` / `source_name` / `would_write` for a file whose name only the job learns, and `kept_file`, how a reader finds the file a shortcut kept. |
 | `shortcuts.py` | A fetch that reads one remote file: `RemoteFile`, what a module gives to name its download, and the two child calls made of it. See "Shortcuts: a fetch that downloads its file". |
-| `profiles.py` | What a plugin that connects with a profile does with `vault.resolve`'s answer, in the same words everywhere: its level (`level_of`, `level_from`) and its settings' refusals (`settings_invalid`, `known_settings`, `text_setting`), which name the setting and never its value. |
+| `profiles.py` | What a plugin that connects with a profile does with `vault.resolve`'s answer, in the same words everywhere: its level (`level_of`, `level_from`) and its settings' refusals (`settings_invalid`, `known_settings`, `text_setting`, `port_setting`, `no_secret`), which name the setting and never its value. |
 | `jsonrows.py` | JSON records as Arrow rows, for a file (files) and an answer (httpapi) alike: `JsonRows` (flattening, types, exact numbers), `too_deep`, and `Limits` for how wide records may be. |
 | `jsonvalues.py` | JSON values as Arrow arrays, each unchanged or refused (`Unfit`): pyarrow alone reads 10.75 into a column of whole numbers as 10. |
 | `planner.py` | The `Planner` and its `Plan`: what main works out before a runtime call runs, and the `Ticket` it builds. |
@@ -980,6 +980,7 @@ change (`a:b.csv`, `CON.csv`, `a.csv.`, an empty name: `INVALID_NAME`), with a h
   with `mode`, `keys`, `allow_classification` and the rows' level.
 
 In the runtime a download makes one `Delivery(context, request, classification=level)`:
+(its params are a `DownloadInto`, `FileTarget` and `allow_classification`).
 `delivery.staging()` is where the next file is written, in the temp scope, and
 `delivery.put(staged, source_name)` moves it into place with
 `storage.write_file(scope=to_scope, path=planned_path(...), staged=..., if_exists=...,
@@ -998,6 +999,17 @@ name it was staged under; `None` when the write named none):
 ```
 
 `action` is `written`, `overwritten` or `skipped`.
+
+A dry run's report has `would_write`, one row a file with the same `source`, `to_scope`,
+`to_dir` and `to_name` (`downloads.would_write(request, sources)`). A server may name its file
+only when it answers:
+- the plan gives `download_targets(sources=("file",) if fixed_name(params) else ())`: where
+  `to_name` holds none of the source's `{name}`, `{stem}` and `{ext}`, a file already there is
+  refused before anything is read;
+- the job calls `source_name(params, raw)`, which makes the server's name safe, or refuses it
+  (`INVALID_NAME`) before the file is read;
+- a dry run gives `would_write(request, [None])`: its `source` is `None`, and `to_name` too
+  unless the call fixes it.
 
 **On the command line** a file can be one `DIR/NAME` argument, split at its last `/` when
 `--dir` is not given: `toft files fetch-all landing 2026/12/orders.csv` reads `orders.csv`

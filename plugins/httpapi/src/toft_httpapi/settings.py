@@ -25,9 +25,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.shell import word
-from toft.dispatch.profiles import known_settings, settings_invalid
+from toft.dispatch.profiles import known_settings, no_secret, settings_invalid
 from toft_httpapi.configs import HTTP
 from toft_httpapi.logins import LOGINS, NOT_HEADERS, Login, LoginKind
 from toft_httpapi.sites import Site, parse_site
@@ -85,12 +83,7 @@ def http_settings(profile: str, settings: Mapping[str, Any]) -> HttpSettings:
 def refuse_no_secret(profile: str, settings: HttpSettings, has_secret: bool) -> None:
     """NO_SECRET for a profile that logs in and has none."""
     if settings.logs_in and not has_secret:
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "NO_SECRET",
-            f"profile {profile!r} logs in with {settings.login.kind} and has no secret",
-            f"Give it one: toft vault edit {word(profile)} --secret -",
-        )
+        raise no_secret(profile, f"logs in with {settings.login.kind} and has no secret")
 
 
 def refuse_unused_secret(profile: str, settings: Mapping[str, Any], has_secret: bool) -> None:

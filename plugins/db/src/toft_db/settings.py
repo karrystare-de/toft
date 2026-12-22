@@ -20,9 +20,14 @@ from dataclasses import dataclass
 from pathlib import PurePath
 from typing import Any
 
-from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.shell import word
-from toft.dispatch.profiles import known_settings, settings_invalid, text_setting
+from toft.dispatch.profiles import (
+    known_settings,
+    no_secret,
+    port_in_range,
+    port_setting,
+    settings_invalid,
+    text_setting,
+)
 
 ORACLE_PORT = 1521
 POSTGRES_PORT = 5432
@@ -75,7 +80,7 @@ def oracle(profile: str, settings: Mapping[str, Any]) -> OracleSettings:
         return OracleSettings(dsn, user)
     host = text_setting(profile, settings, "host", "--settings host=HOST")
     service = text_setting(profile, settings, "service", "--settings service=SERVICE")
-    port = _port(profile, settings, ORACLE_PORT)
+    port = port_setting(profile, settings, ORACLE_PORT)
     return OracleSettings(f"{host}:{port}/{service}", user)
 
 
@@ -97,11 +102,11 @@ def postgres(profile: str, settings: Mapping[str, Any]) -> PostgresSettings:
                 "--settings dsn=HOST:5432/DATABASE",
             )
         port = int(found["port"] or POSTGRES_PORT)
-        _port_in_range(profile, port)
+        port_in_range(profile, port)
         return PostgresSettings(found["host"].strip("[]"), port, found["database"], user)
     host = text_setting(profile, settings, "host", "--settings host=HOST")
     database = text_setting(profile, settings, "database", "--settings database=DATABASE")
-    return PostgresSettings(host, _port(profile, settings, POSTGRES_PORT), database, user)
+    return PostgresSettings(host, port_setting(profile, settings, POSTGRES_PORT), database, user)
 
 
 def sqlite_path(profile: str, settings: Mapping[str, Any]) -> str:
@@ -119,12 +124,7 @@ def sqlite_path(profile: str, settings: Mapping[str, Any]) -> str:
 def secret_of(profile: str, secret: str | None) -> str:
     """A server profile's password: NO_SECRET when it has none."""
     if not secret:
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "NO_SECRET",
-            f"profile {profile!r} has no password to log in with",
-            f"Give it one: toft vault edit {word(profile)} --secret -",
-        )
+        raise no_secret(profile, "has no password to log in with")
     return secret
 
 
@@ -132,18 +132,3 @@ def _either(profile: str, settings: Mapping[str, Any], fix: str) -> None:
     """SETTINGS_INVALID when a server profile has neither a `dsn` nor a `host`."""
     if settings.get("dsn") is None and settings.get("host") is None:
         raise settings_invalid(profile, "its settings have neither `dsn` nor `host`", fix)
-
-
-def _port(profile: str, settings: Mapping[str, Any], default: int) -> int:
-    value = settings.get("port", default)
-    if isinstance(value, str) and value.strip().isdigit():
-        value = int(value)
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise settings_invalid(profile, "its `port` setting is not a number", "--settings port=N")
-    _port_in_range(profile, value)
-    return value
-
-
-def _port_in_range(profile: str, port: int) -> None:
-    if not 0 < port < 65536:
-        raise settings_invalid(profile, "its port is not 1 to 65535", "--settings port=N")

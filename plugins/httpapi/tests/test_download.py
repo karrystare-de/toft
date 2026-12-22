@@ -181,7 +181,7 @@ def test_a_dry_run_sends_nothing_and_fetches_no_secret(s, server, crm, out):
     for given, name in (("a.csv", "a.csv"), (None, None), ("{stem}.x", None)):
         res = ok(download(s, crm, "/r", dry_run=True, to_dir="d", to_name=given))
         assert res.report["would_write"] == [
-            {"to_scope": "exports", "to_dir": "d", "to_name": name}
+            {"source": None, "to_scope": "exports", "to_dir": "d", "to_name": name}
         ]
     assert server.sent == [] and not list(exports().rglob("*.csv"))
     failed(download(s, crm, "/../r", dry_run=True), "INVALID_PATH")

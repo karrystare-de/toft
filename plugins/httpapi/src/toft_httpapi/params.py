@@ -6,9 +6,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from toft.core.classification import Classification
 from toft.core.params import Params
-from toft.dispatch.files import FileFormat, FileTarget, JsonOptions, ReadOptions
+from toft.dispatch.downloads import DownloadInto
+from toft.dispatch.files import FileFormat, JsonOptions, ReadOptions
 from toft_httpapi.configs import Paginate
 
 PROFILE = {
@@ -101,7 +101,7 @@ class SourceParams(ReadOptions, RequestParams):
 
 
 @dataclass(frozen=True, kw_only=True)
-class DownloadParams(RequestParams, FileTarget):
+class DownloadParams(RequestParams, DownloadInto):
     """`httpapi.download`'s: a request, and where its file goes."""
 
     to_name: str | None = field(
@@ -110,11 +110,5 @@ class DownloadParams(RequestParams, FileTarget):
             "help": "The file name (default: the name the API gives in Content-Disposition, else "
             "the path's last part). May use {date}, {time} and {run_id}, and that name's "
             "{name}, {stem} and {ext}."
-        },
-    )
-    allow_classification: Classification | None = field(
-        default=None,
-        metadata={
-            "help": "Write into a scope below the profile's level, up to this one, for this call."
         },
     )

@@ -37,8 +37,7 @@ from toft.dispatch import (
     Returns,
     connector_schema_handler,
 )
-from toft.dispatch.downloads import Delivery
-from toft.dispatch.files import planned_dir, planned_name
+from toft.dispatch.downloads import Delivery, would_write
 from toft.dispatch.profiles import level_from, level_of
 from toft_db import downloads, reports
 from toft_db import settings as profile_settings
@@ -392,12 +391,8 @@ class Download(Handler):
         p: DownloadParams = request.params
         files = downloads.planned_files(p)
         if p.dry_run:  # main checked the scope, the folder and every name: nothing is read
-            folder = planned_dir(p, request)
-            would = [
-                {"source": f.source, "to_scope": p.to_scope, "to_dir": folder,
-                 "to_name": planned_name(p, request, f.source_name)}
-                for f in files
-            ]  # fmt: skip
+            rows = would_write(request, [f.source_name for f in files])
+            would = [{**row, "source": f.source} for row, f in zip(rows, files, strict=True)]
             return Outcome(report={"dry_run": True, "would_write": would, "format": p.format})
         profile = resolved_profile(self.context, p.profile)
         if p.sql is not None:
