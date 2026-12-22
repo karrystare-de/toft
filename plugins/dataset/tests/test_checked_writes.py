@@ -590,6 +590,17 @@ def test_a_table_whose_folder_was_removed_by_hand_is_made_again_under_its_contra
     assert res.report["version"] == 0 and not lock_file(t).exists()
 
 
+def test_a_file_where_the_table_was_refuses_a_checked_write_by_its_type(t):
+    ok(contract(t, rules=UNIQUE))
+    folder = lake_folder(t) / "orders"
+    folder.rename(lake_folder(t).parent / "moved")
+    folder.write_text("mine", encoding="utf-8")  # no folder for the table, or its lock
+    e = error(write(t, "sales.orders", with_ids(5)))
+    assert (e.code, e.category) == ("TABLE_LOCK_FAILED", ErrorCategory.RESOURCE)
+    assert "FileExistsError" in e.message and str(folder.parent) not in e.message
+    assert folder.read_text(encoding="utf-8") == "mine"
+
+
 def test_a_link_at_the_lock_s_name_is_refused_not_followed(t, tmp_path):
     """The lock is made inside the lake: a link planted at its name never makes, or locks, a
     file outside it."""

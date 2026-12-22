@@ -88,13 +88,7 @@ def take(found: Located, *, wait_s: float, busy: str) -> Held:
     except FileNotFoundError:
         raise
     except OSError as exc:
-        raise HandlerError(
-            ErrorCategory.RESOURCE,
-            "TABLE_LOCK_FAILED",
-            f"the write lock of {name} could not be taken ({type(exc).__name__})",
-            "Check the disk has space and the lake's folder can be written to (toft storage "
-            f"show {found.scope} gives its path), then run it again.",
-        ) from None
+        raise lock_failed(found, exc) from None
     if held is None:
         raise HandlerError(
             ErrorCategory.CONFLICT,
@@ -103,6 +97,19 @@ def take(found: Located, *, wait_s: float, busy: str) -> Held:
             busy,
         )
     return held
+
+
+def lock_failed(found: Located, exc: OSError) -> HandlerError:
+    """TABLE_LOCK_FAILED: the system refused the lock's file, or the folder it goes in; by
+    the error's type only, as its message holds a path."""
+    return HandlerError(
+        ErrorCategory.RESOURCE,
+        "TABLE_LOCK_FAILED",
+        f"the write lock of {found.ref.name} could not be taken ({type(exc).__name__})",
+        "Check the disk has space, the lake's folder can be written to and no file stands "
+        f"where the table's folder goes (toft storage show {found.scope} gives its path), "
+        "then run it again.",
+    )
 
 
 def _placed(found: Located) -> Path | None:

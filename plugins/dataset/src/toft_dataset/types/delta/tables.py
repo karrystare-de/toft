@@ -368,7 +368,10 @@ def write_lock(found: Located, *, there: bool) -> Iterator[None]:
     the lock, and removed again when nothing was written to it."""
     made = not there and not found.path.exists()
     if not there:
-        found.path.mkdir(exist_ok=True)
+        try:
+            found.path.mkdir(exist_ok=True)
+        except OSError as exc:  # a file in its place, or a lake folder toft can't write to
+            raise locking.lock_failed(found, exc) from None
     try:
         held = locking.take(
             found,
