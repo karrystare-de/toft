@@ -19,7 +19,7 @@ from toft.dispatch import (
     refuse_unless_caller,
     refuse_unless_sessions_module,
 )
-from toft.dispatch.jobs import JobReport
+from toft.dispatch.jobs import JobReport, left_log
 from toft.runs.catalog import (
     RUNNING,
     RunCatalog,
@@ -200,8 +200,12 @@ class Cancel(Handler):
         # the cancel took the job's end, so what its call recorded meanwhile (JOB_CANCELLED)
         # gives way; its log stays, and so does where it ran
         history = RunHistory.for_session(tenant, self.context.config)
-        placed = job.placement.report()
-        history.cancelled(row.id, "cancelled with toft runs cancel", report=placed)
+        history.cancelled(
+            row.id,
+            "cancelled with toft runs cancel",
+            worker_log=left_log(job.temp_folder, history.max_log_bytes),
+            report=job.placement.report(),
+        )
         report = {
             "run_id": row.id,
             "operation": row.operation,

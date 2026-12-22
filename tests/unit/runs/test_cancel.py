@@ -7,10 +7,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from toft.contracts import ErrorCategory
+import pytest
+
+from toft.contracts import ErrorCategory, ExecutionResult, Status
 from toft.core.ids import new_id
 from toft.core.processes import Liveness, liveness
 from toft.core.tenant import TenantContext
+from toft.dispatch.jobs import LOG_FILE
+from toft.dispatch.runlog import RunLog
+from toft.runs.catalog import RunHistory, RunsConfig
 from toft.sessions.catalog import JobRecord, JobStatus, SessionsCatalog
 
 from .conftest import err, ok, show
@@ -35,12 +40,51 @@ def test_cancel_stops_a_running_job_and_records_its_run_cancelled(home, s, runni
     assert shown["result"]["reason"] == "cancelled with toft runs cancel"
     placed = shown["result"]["report"]  # where it ran, as a live job's run keeps it
     assert placed == {"runtime": "etl", "installed": "dataset", "ticket_id": running_job.ticket_id}
-    log = ok(s.dispatch("runs.log", run_id=running_job.run_id))  # its main is not there to keep it
-    assert log["log"] is None and "cancelled" in log["note"] and "kernel" in log["note"]
     e = err(s.dispatch("runs.cancel", run_id=running_job.run_id))
     assert (e.code, e.category) == ("NOT_A_RUNNING_JOB", ErrorCategory.CONFLICT)
     assert f"toft runs show {running_job.run_id}" in e.hint and "toft sessions list" in e.hint
     assert "is cancelled" in e.message
+
+
+def test_a_cancelled_job_keeps_what_it_wrote_though_its_kernel_is_gone(s, running_job):
+    """Nobody else would keep it: main keeps a job's log, and is not there."""
+    written = "read 10 rows\ncannot reach postgresql://me:hunter2@db/erp\nread 20 r"
+    (Path(running_job.temp_folder) / LOG_FILE).write_text(written, encoding="utf-8", newline="\n")
+    ok(s.dispatch("runs.cancel", run_id=running_job.run_id))
+    log = ok(s.dispatch("runs.log", run_id=running_job.run_id))
+    assert log["log"].startswith("read 10 rows\ncannot reach") and log["log"].endswith(
+        "\nread 20 r"
+    )
+    assert "hunter2" not in log["log"]  # as any kept log is
+    assert log["written"] == len(written) and log["cut"] == 0
+
+
+def test_a_cancelled_job_with_no_log_says_so(s, running_job):
+    ok(s.dispatch("runs.cancel", run_id=running_job.run_id))
+    log = ok(s.dispatch("runs.log", run_id=running_job.run_id))
+    assert log["log"] is None and log["note"] == "it wrote nothing to stderr"
+
+
+@pytest.mark.parametrize("first", ["main", "cancel"])
+def test_the_log_a_live_main_keeps_of_a_cancelled_job_is_the_one_that_stays(
+    home, s, running_job, first
+):
+    """It has what main wrote too. Either may record its end of the run first."""
+    history = RunHistory.for_session(TenantContext.at(home, "acme"), RunsConfig())
+    ended = ExecutionResult(
+        run_id=running_job.run_id, operation="etl.load", status=Status.FAILED, report={}
+    )
+    ends = {
+        "main": lambda: history.finished(ended, log=RunLog("main says\nread 10 rows\n", 23)),
+        "cancel": lambda: history.cancelled(
+            running_job.run_id, "asked to", worker_log=RunLog("read 10 rows\n", 13)
+        ),
+    }
+    ends.pop(first)()
+    ends.popitem()[1]()
+    assert show(s, running_job.run_id)["status"] == "cancelled"
+    log = ok(s.dispatch("runs.log", run_id=running_job.run_id))
+    assert log["log"] == "main says\nread 10 rows\n" and log["written"] == 23
 
 
 def test_cancel_refuses_a_run_that_is_no_running_job(s):

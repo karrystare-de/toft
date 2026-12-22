@@ -285,15 +285,17 @@ class RunHistory:
         reason: str,
         *,
         log: RunLog | None = None,
+        worker_log: RunLog | None = None,
         at: datetime | None = None,
         report: Mapping[str, Any] | None = None,
     ) -> None:
         """Record run `run_id` cancelled, for `reason`; `report`: what its history keeps of
         it all the same (where a job ran). One cancelled already stays as it is; a log kept
-        before stays when `log` is None."""
+        before stays when `log` is None. `worker_log`: what a job's worker wrote, kept when
+        main keeps no log of the job: main's has its own lines too, whichever comes first."""
         body = {"status": "cancelled", "reason": reason, **({"report": report} if report else {})}
         runtime = (report or {}).get("runtime")
-        self._ended(run_id, "cancelled", json.dumps(body), None, log, at, runtime)
+        self._ended(run_id, "cancelled", json.dumps(body), None, log, at, runtime, worker_log)
 
     def _ended(
         self,
@@ -304,11 +306,14 @@ class RunHistory:
         log: RunLog | None,
         at: datetime | None,
         runtime: str | None,
+        worker_log: RunLog | None = None,
     ) -> None:
         moment = self._clock()  # the run's end, unless it came with its own; prunes logs
         ended = (run_id, status, result_json, artifacts_json, runtime, at or moment)
         with RunCatalog.for_tenant(self.tenant) as cat:
             with cat.transaction():
+                if log is None and worker_log is not None and not _log_known(cat, run_id):
+                    log = worker_log
                 pruned = self._update(cat, *ended, log, moment)
             if pruned:  # the WAL still holds the pruned text: fold it in, empty it
                 cat.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -329,22 +334,14 @@ class RunHistory:
         cancelled already (`toft runs cancel`) stays cancelled: only its log is kept."""
         cat.execute(
             "UPDATE runs SET status = ?, finished_at = ?, result_json = ?, "
-            "artifacts_json = coalesce(?, artifacts_json), runtime = coalesce(?, runtime), "
-            "log_written = coalesce(?, log_written) "
+            "artifacts_json = coalesce(?, artifacts_json), runtime = coalesce(?, runtime) "
             "WHERE id = ? AND status != 'cancelled'",
-            (
-                status,
-                stamp(finished_at),
-                result_json,
-                artifacts_json,
-                runtime,
-                log.written if log is not None else None,
-                run_id,
-            ),
+            (status, stamp(finished_at), result_json, artifacts_json, runtime, run_id),
         )
-        if log is None or not log.written:
+        if log is None:
             return 0
-        return self._keep(cat, run_id, log, moment)
+        cat.execute("UPDATE runs SET log_written = ? WHERE id = ?", (log.written, run_id))
+        return self._keep(cat, run_id, log, moment) if log.written else 0
 
     def _keep(self, cat: RunCatalog, run_id: str, log: RunLog, moment: datetime) -> int:
         """Keep `log` for `run_id`, and prune the logs older than `keep_log_days`: how many."""
@@ -358,6 +355,12 @@ class RunHistory:
             (log_cutoff(moment, self.keep_log_days),),
         )
         return len(pruned)
+
+
+def _log_known(cat: RunCatalog, run_id: str) -> bool:
+    """Whether what the run wrote is recorded: a log, or that it wrote none."""
+    known = "SELECT 1 FROM runs WHERE id = ? AND log_written IS NOT NULL"
+    return bool(cat.execute(known, (run_id,)))
 
 
 def status_of(row: RunRow) -> str:

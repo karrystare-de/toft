@@ -1454,8 +1454,8 @@ after it.
   A running job's log is read as it is written. `runs.log` gives a log whole or a part at a
   time, so a long one is followed and read back quickly *(ticket 46)*.
 - **Cancel *(owner)*.** `runs.cancel(run_id)` stops a running job (its worker is told to stop,
-  then ended) and records it as `cancelled`, as Ctrl-C does. The console's Runs and jobs
-  screen has the button.
+  then ended) and records it as `cancelled`, as Ctrl-C does. What its worker wrote is kept as
+  its log, though its kernel is gone. The console's Runs and jobs screen has the button.
 - **Re-run *(owner)*.** `runs.rerun(run_id)` dispatches the same operation with the saved
   params. Anything the record dropped (secret fields, bind values, unrecorded items) is asked
   for again: prompted in a terminal, a form in the console, `MISSING_PARAMS` with the names
