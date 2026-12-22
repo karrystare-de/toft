@@ -5,6 +5,7 @@ nothing. No secret's value appears in the CLI's output, its errors or its prompt
 from __future__ import annotations
 
 import builtins
+import dataclasses
 import getpass
 import io
 import json
@@ -13,6 +14,9 @@ import sys
 
 import pytest
 
+from toft.cli.complete import LazyRunner, NameFinder
+from toft.cli.prompts import ask_missing
+from toft.core.params import Params, describe
 from toft.core.terminal import is_terminal
 
 from .conftest import MARKER
@@ -284,3 +288,24 @@ def test_a_confirm_field_read_from_a_pipe_is_read_once(acme, run, no_tty, monkey
     code, out, err = run("demo", "seal", "--path", "f", "--passphrase", "-")
     assert code == 0, out + err
     assert asked == [] and "length: 10" in out
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class EitherParams(Params):
+    table: str | None = dataclasses.field(
+        default=None, metadata={"help": "A table.", "ask": True, "ask_unless": ("sql",)}
+    )
+    sql: str | None = dataclasses.field(default=None, metadata={"help": "A query."})
+
+
+def test_an_ask_field_is_not_asked_when_a_field_that_stands_in_for_it_is_given(monkeypatch):
+    """`ask_unless`: a lake table is asked for when no query is given, and not when one is."""
+    fields = describe(EitherParams)
+    asked = answers(monkeypatch, "sales.orders")
+    raw: dict[str, object] = {}
+    ask_missing(raw, fields, NameFinder((), (), in_tenant=LazyRunner()))
+    assert raw == {"table": "sales.orders"} and [p.split(" ")[0] for _, p in asked] == ["table"]
+    asked = answers(monkeypatch)
+    raw = {"sql": "SELECT 1"}
+    ask_missing(raw, fields, NameFinder((), (), in_tenant=LazyRunner()))
+    assert raw == {"sql": "SELECT 1"} and asked == []

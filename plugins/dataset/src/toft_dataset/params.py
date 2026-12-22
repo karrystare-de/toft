@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -38,6 +39,8 @@ class RowsParams(Params):
             "help": f"{_TABLE}; alias.table@3 reads version 3 (default: the latest). Not with sql.",
             "positional": True,
             "complete": LAKE_TABLE,
+            "ask": True,  # a terminal asks for the table, as when it was required
+            "ask_unless": ("sql",),  # but not when a query stands in for it
         },
     )
     sql: str | None = field(
@@ -54,12 +57,13 @@ class RowsParams(Params):
     def __post_init__(self) -> None:
         if (self.table is None) == (self.sql is None):
             both = self.table is not None
+            verb = _command(self)
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
                 "TABLE_OR_SQL",
                 "pass table or sql, not both" if both else "pass a table or an SQL query to read",
-                "Read one table with table= (toft dataset fetch-all sales.orders), or query the "
-                "lakes with sql= (toft dataset fetch-all --sql 'SELECT * FROM sales.orders').",
+                f"Read one table with table= (toft dataset {verb} sales.orders), or query the "
+                f"lakes with sql= (toft dataset {verb} --sql 'SELECT * FROM sales.orders').",
             )
         if self.sql is not None and not self.sql.strip():
             raise HandlerError(
@@ -69,6 +73,13 @@ class RowsParams(Params):
                 "Pass one SELECT, e.g. sql='SELECT * FROM sales.orders', or read a table with "
                 "table=.",
             )
+
+
+def _command(params: RowsParams) -> str:
+    """The CLI verb whose params these are, for a hint: toft.dispatch.fetch names each verb's
+    params after the verb (FetchOneParams: fetch-one)."""
+    verb = re.sub(r"(?<!^)(?=[A-Z])", "-", type(params).__name__.removesuffix("Params")).lower()
+    return verb if verb.startswith("fetch-") else "fetch-all"
 
 
 @dataclass(frozen=True, kw_only=True)
