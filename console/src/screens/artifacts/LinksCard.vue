@@ -8,11 +8,11 @@ import { pageIn } from '../../levels'
 import { visible } from '../../text'
 import LinkForm from './LinkForm.vue'
 import type { Artifact, Link } from './shapes'
-import type { useChanges } from './changes'
+import type { Change } from './changes'
 
 const props = defineProps<{
   level: string; artifact: Artifact; links: Link[]; types: string[]; fixed: string | null
-  change: ReturnType<typeof useChanges>
+  change: Change
 }>()
 const out = computed(() => props.links.filter((link) => link.direction === '->'))
 const into = computed(() => props.links.filter((link) => link.direction === '<-'))

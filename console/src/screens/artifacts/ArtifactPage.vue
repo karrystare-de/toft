@@ -55,7 +55,7 @@ const fixed = computed(() => {
   return status && status !== 'active' ? `${name.value} is ${status}: nothing in it can be changed` : null
 })
 
-const change = useChanges(() => props.level, now)
+const { change, making } = useChanges(() => props.level, now)
 const superseding = ref(false)
 const supersedeButton = useTemplateRef('supersedeButton')
 async function close(): Promise<void> {
@@ -115,7 +115,7 @@ const facts = computed(() => {
           <StatusPill :status="artifact.status" />
         </div>
         <KeyButton v-if="!superseding" ref="supersedeButton" keys="Alt+S" :unavailable="fixed ?? (active ? null : `It is ${artifact.status}`)" @press="superseding = true">Supersede…</KeyButton>
-        <KeyButton keys="E" :unavailable="fixed" @press="toggleArchive">{{ active ? 'Archive' : 'Make active' }}</KeyButton>
+        <KeyButton keys="E" :unavailable="fixed ?? making" @press="toggleArchive">{{ active ? 'Archive' : 'Make active' }}</KeyButton>
         <KeyButton keys="Alt+C" @press="copyLink">Copy link</KeyButton>
       </div>
       <SupersedeForm v-if="superseding" :level="level" :artifact="artifact" @pick="supersede" @cancel="close" />
@@ -127,7 +127,7 @@ const facts = computed(() => {
         </div>
         <section class="card" aria-label="Details">
           <h2>Details</h2>
-          <StageField :artifact="artifact" :stages="words.stages" :fixed="fixed" :change="change" />
+          <StageField :artifact="artifact" :stages="words.stages" :fixed="fixed" :change="change" :making="making" />
           <dl>
             <template v-if="artifact.superseded_by">
               <dt>Superseded by</dt>

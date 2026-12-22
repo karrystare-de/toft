@@ -189,6 +189,54 @@ describe('a change', () => {
     await page.click(page.the('.link button', 'Remove'))
     expect(did(page)).toEqual([[`links/${mine?.link_id}/unlink`, {}]])
   })
+  const press: [string, string, (page: Page) => Promise<void>][] = [
+    ['E', 'status', async () => undefined],
+    ['Enter', 'tag', async (page) => {
+      await page.press('Alt+G')
+      await page.fill('A tag; it may be nested: orders/daily', 'eu')
+    }],
+    ['Ctrl+Enter', 'describe', async (page) => {
+      await page.press('Alt+E')
+      await page.fill('Description', 'New.')
+    }],
+    ['Alt+M', 'stage', async (page) => page.fill('Stage', 'captured')],
+  ]
+  it.each(press)('is made once for two quick presses, and keeps its Undo (%s: %s)', async (keys, what, ready) => {
+    let say: (body: object) => void = () => undefined
+    const later_ = () => new Promise<object>((ok) => { say = ok })
+    const page = await show({ ...changes(`artifacts/${ID}/${what}`), [`POST ${AT}/${what}`]: later_ })
+    await ready(page)
+    await page.press(keys)
+    await later(60)
+    await page.press(keys)
+    expect(did(page)).toHaveLength(1)
+    say(REAL.changed)
+    await settled()
+    page.answers[`POST ${AT}/${what}`] = { ...REAL.changed, undo: null } // it is so by now
+    await later(60)
+    await page.press(keys) // nor when the answer came between the two
+    expect(did(page)).toHaveLength(1)
+    expect(notice(page)).toContain('Undo')
+    expect(notice(page)).not.toContain('Nothing changed')
+    await later(1000)
+    await page.press('E', document.body) // the next one is made
+    expect(did(page)).toHaveLength(2)
+  })
+  it('says that one is being made, while it takes long', async () => {
+    const page = await show({ [`POST ${AT}/status`]: () => new Promise(() => undefined) })
+    await page.press('E')
+    expect(page.button('Archive').getAttribute('aria-disabled')).toBe('true')
+    expect(page.button('Archive').textContent).toContain('A change of it is being made')
+  })
+  it('that can’t be undone any more shows what is there now', async () => {
+    const page = await show({ ...changes(`artifacts/${ID}/tag`), [`POST ${LEVEL}/changes/${RUN}/undo`]: refused(409, 'CHANGED_SINCE', 'it was changed since', 'Change it by hand.') })
+    await page.press('Alt+G')
+    await page.fill('A tag; it may be nested: orders/daily', 'eu')
+    await page.press('Enter')
+    page.answers[AT] = { ...linked, artifact: { ...linked.artifact, description: 'By a notebook, meanwhile.' } }
+    await page.press('Alt+Z')
+    expect(card(page, 'Description').textContent).toContain('By a notebook, meanwhile.')
+  })
   it('is undone in the level it was made in, wherever the reader is by then', async () => {
     const page = await show(changes(`artifacts/${ID}/status`))
     await page.press('E')

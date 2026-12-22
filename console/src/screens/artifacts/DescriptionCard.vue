@@ -5,12 +5,12 @@ import { get, inLevel } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import { attempt } from '../../notices'
 import { visible } from '../../text'
-import type { useChanges } from './changes'
+import type { Change } from './changes'
 import NameForm from './NameForm.vue'
 import type { Artifact, ArtifactCount } from './shapes'
 import TextForm from './TextForm.vue'
 
-const props = defineProps<{ level: string; artifact: Artifact; fixed: string | null; change: ReturnType<typeof useChanges> }>()
+const props = defineProps<{ level: string; artifact: Artifact; fixed: string | null; change: Change }>()
 const editing = ref(false)
 const editButton = useTemplateRef('editButton')
 const tagging = ref(false)
