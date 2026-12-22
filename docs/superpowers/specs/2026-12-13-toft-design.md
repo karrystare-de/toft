@@ -553,9 +553,13 @@ toft code a module or plugin may import.
       is refused with `code` (the `sql` rule passes `INVALID_RULES`); blank SQL before it is
       parsed. `con` is the caller's DuckDB connection, typed by the `Statements` protocol
       (`extract_statements`, each statement's `.type.name`).
-    - `sql_error(exc)`: a DuckDB error as a `HandlerError`, judged by its class name.
+    - `sql_error(exc, sql, bound=())`: the DuckDB error of `sql`, run with the values `bound`,
+      as a `HandlerError`, judged by its class name.
       `ParserException`, `BinderException` and `CatalogException` keep DuckDB's words
-      (`SQL_ERROR`), less a bad JSON path, which is a literal of the query's;
+      (`SQL_ERROR`), with `...` for what they repeat of the query's texts, its numbers of four
+      digits or more and its bound values, in some twenty ways *(ticket 83's review)*: a
+      struct's key, a pattern, a table named in a text. A name the query writes as a name
+      stays;
       `PermissionException` is `SQL_SANDBOX_REFUSED`; any other names its type
       only (`SQL_ERROR`), because DuckDB puts row values in its other messages. A plain
       `OSError` (Arrow's, for a failure while a result streams) names DuckDB's kind from the

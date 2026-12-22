@@ -538,6 +538,21 @@ def test_permission_exception_is_the_sandbox_refusal():
     assert "/etc/x" not in exc.value.message and exc.value.hint
 
 
+@pytest.mark.parametrize(
+    "rule",
+    [
+        {"type": "sql", "sql": f"SELECT * FROM data WHERE s['{SENTINEL}'] = 1"},
+        {"type": "expect", "expr": f"json_get(country, '{SENTINEL}') == 'a'"},
+    ],
+)
+def test_a_rule_s_own_text_is_not_in_the_error_that_is_kept(rule):
+    err = BinderException(f'Binder Error: Could not find key "{SENTINEL}" in struct')
+    with pytest.raises(HandlerError) as exc:
+        _run([rule], FakeConnection(fail=("count(*) FROM (", err)))
+    assert exc.value.code == "INVALID_RULES" and SENTINEL not in str(exc.value.message)
+    assert 'Could not find key "..." in struct' in exc.value.message
+
+
 def test_a_rule_s_json_path_is_not_in_the_error_that_is_kept():
     """DuckDB repeats the path of a `json_get` in an expect rule, a literal of its author's."""
     err = BinderException(f"Binder Error: JSON path error near '.[{SENTINEL}'")

@@ -16,8 +16,12 @@ import pyarrow.parquet as pq
 import pytest
 
 from toft.contracts import Status
+from toft.core.dsl import Compiled
+from toft.core.errors import HandlerError
 from toft.core.tenant import TenantContext, toft_home
+from toft.dispatch.values import temp_scope
 from toft.testing import ctrl_c
+from toft_pipeline.types.duckdb import engine
 
 from .conftest import ok, real_session, refused
 from .running import Look, Numbers, chain, ids, lake_files, orders, run, temp_scopes
@@ -365,6 +369,19 @@ def test_a_variable_and_a_literal_are_never_kept(lakes, capfd, expr, dry_run):
     res = run(lakes, LAKE, ("filter", {"expr": expr}), vars={"v": MARKER}, dry_run=dry_run)
     assert res.status in (Status.SUCCESS, Status.FAILED)
     assert MARKER not in kept(lakes, res, capfd)
+
+
+def test_a_variable_that_free_sql_gives_duckdb_is_never_kept(tmp_path):
+    """DuckDB binds a query again with its values, and then repeats one it can't use."""
+    folder = temp_scope(str(tmp_path), writable=True)
+    query = Compiled("SELECT struct_extract({'a': 1}, $v)", scalars=("v",))
+    with (
+        engine.opened(folder, memory_bytes=2**28, threads=1) as files,
+        pytest.raises(HandlerError) as e,
+    ):
+        files.make(query, {"v": MARKER}, "s1.parquet", ())
+    assert e.value.code == "SQL_ERROR" and "Could not find key" in e.value.message
+    assert MARKER not in f"{e.value.message} {e.value.hint}"
 
 
 def test_a_row_is_in_a_dry_run_s_report_and_nowhere_else(lakes, capfd):

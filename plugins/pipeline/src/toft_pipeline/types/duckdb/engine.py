@@ -134,7 +134,7 @@ def _ran(
         cursor = con.execute(sql, dict(bound))
         return [column[0] for column in cursor.description or ()], list(cursor.fetchall())
     except duckdb.Error as exc:
-        error = sql_error(exc)
+        error = sql_error(exc, sql, bound.values())
         if isinstance(exc, duckdb.OutOfMemoryException):
             error.hint = _MORE_MEMORY
         raise error from None

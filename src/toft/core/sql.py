@@ -14,7 +14,7 @@ import json
 import re
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future
 from pathlib import Path
 from queue import SimpleQueue
@@ -38,6 +38,19 @@ STREAM_ERROR_KINDS = ("Conversion", "Invalid Input", "Out of Range", "Out of Mem
 _STREAM_KIND = re.compile("(" + "|".join(map(re.escape, STREAM_ERROR_KINDS)) + ") Error:")
 
 _JSON_PATH = re.compile(r"(JSON path error)\b.*", re.DOTALL)
+# How SQL writes a text or a long number, and what is passed over to find one: a comment, a
+# name in quotes. One that is left open goes on to the end.
+_PARTS = re.compile(
+    r"""(?P<comment>--[^\n]*|/\*)
+    | (?P<name>"(?:[^"]|"")*(?:"|$))
+    | \b[eE]'(?P<escaped>(?:[^'\\]|''|\\.)*)(?:'|$)
+    | '(?P<text>(?:[^']|'')*)(?:'|$)
+    | (?P<tag>\$(?:[^\W\d]\w*)?\$)(?P<dollars>.*?)(?:(?P=tag)|$)
+    | (?<![\w.])(?P<number>\d[\d_.]{3,})""",
+    re.VERBOSE | re.DOTALL,
+)
+_CHUNK = re.compile(r"""[^\s"'(),]+""")
+_WORD = re.compile(r"\w+")
 
 _ONE_SELECT = (
     "Pass exactly one SELECT statement (a WITH ... SELECT is one): no ;-joined statements, "
@@ -119,7 +132,7 @@ def single_select(con: Statements, sql: str, *, code: str = READ_ONLY_SQL) -> No
     except (AttributeError, TypeError):  # the caller's bug, not the SQL's: let it show
         raise
     except Exception as exc:  # the driver's boundary: core cannot name its classes
-        raise sql_error(exc) from None
+        raise sql_error(exc, sql) from None
     types = [s.type.name for s in statements]
     if types == ["SELECT"]:
         _refuse_changes(con, sql, code)
@@ -146,7 +159,7 @@ def _refuse_changes(con: Statements, sql: str, code: str) -> None:
     except (AttributeError, TypeError):  # the caller's bug, not the SQL's: let it show
         raise
     except Exception as exc:  # the driver's boundary: core cannot name its classes
-        raise sql_error(exc) from None
+        raise sql_error(exc, sql) from None
     tree = json.loads(rows[0][0]) if rows else {"error": True}
     if tree.get("error", True):
         raise HandlerError(
@@ -181,18 +194,20 @@ def _parts(tree: Any) -> Iterator[str]:
             yield from _parts(value)
 
 
-def sql_error(exc: BaseException) -> HandlerError:
-    """A DuckDB error as a HandlerError that is safe to keep in run history. Errors about the
-    SQL text and the schema keep DuckDB's words (without the query excerpt); the sandbox's
-    refusal is SQL_SANDBOX_REFUSED; any other error names its type only, because DuckDB puts
-    row values in conversion, constraint and range errors. A failure while a result streams
-    comes as Arrow's OSError: it names DuckDB's kind instead, when that is on the allowlist."""
+def sql_error(exc: BaseException, sql: str, bound: Iterable[Any] = ()) -> HandlerError:
+    """The DuckDB error of `sql`, run with the values `bound`, as a HandlerError that is safe
+    to keep in run history. Errors about the SQL text and the schema keep DuckDB's words,
+    without the query excerpt and what they repeat of its texts and values
+    (`without_literals`); the sandbox's refusal is SQL_SANDBOX_REFUSED; any other error names
+    its type only, because DuckDB puts row values in conversion, constraint and range errors. A
+    failure while a result streams comes as Arrow's OSError: it names DuckDB's kind instead,
+    when that is on the allowlist."""
     kind = type(exc).__name__
     if kind in SQL_TEXT_ERRORS:
         return HandlerError(
             ErrorCategory.INVALID_INPUT,
             SQL_ERROR,
-            without_literals(_words(str(exc))) or kind,
+            without_literals(_words(str(exc)), sql, bound) or kind,
             "Fix the query and run it again: the message says what DuckDB could not read.",
         )
     if kind == SANDBOX_ERROR:
@@ -378,11 +393,68 @@ def _quoted(path: Path) -> str:
     return literal(str(path))
 
 
-def without_literals(words: str) -> str:
-    """DuckDB's words about SQL text or a schema (`SQL_TEXT_ERRORS`) with no literal of the
-    query's. Only one such error repeats one, a bad JSON path (`json_get(note, '$.[')`): its
-    words end where the path would start."""
-    return _JSON_PATH.sub(r"\1", words)
+def without_literals(words: str, sql: str, bound: Iterable[Any] = ()) -> str:
+    """DuckDB's words about `sql` (`SQL_TEXT_ERRORS`), with `...` for what they repeat of its
+    texts, of its numbers of four digits or more and of the values `bound`: a struct's key, a
+    pattern, a table named in a text. DuckDB may give a part of one, in another case. A name
+    that `sql` writes as a name stays: it says what to fix. A bad JSON path's words end where
+    the path would start."""
+    outside, texts = _read(sql)
+    texts += [text for value in bound for text in _as_texts(value)]
+    # and as DuckDB reads them: a quote is written twice, or after a backslash
+    texts += [re.sub(r"\\(.)", r"\1", text.replace("''", "'")) for text in texts]
+    names = {word.casefold() for word in _WORD.findall(outside)}
+    said = kept = _JSON_PATH.sub(r"\1", words)
+    for text in sorted(set(texts), key=len, reverse=True):
+        if text.casefold() in said.casefold() and text.casefold() not in names:
+            kept = re.sub(rf"(?<!\w){re.escape(text)}(?!\w)", "...", kept, flags=re.IGNORECASE)
+    held = "\0".join(texts).casefold()
+    whole = set(_WORD.findall(held))
+
+    def repeats(word: str) -> bool:
+        return word not in names and (word in whole or (len(word) > 3 and word in held))
+
+    def looked_at(chunk: re.Match[str]) -> str:
+        return "..." if any(map(repeats, _WORD.findall(chunk[0].casefold()))) else chunk[0]
+
+    kept = _CHUNK.sub(looked_at, kept)
+    return kept if kept == said else f"{kept} (... is a text of the query's, which is not kept)"
+
+
+def _read(sql: str) -> tuple[str, list[str]]:
+    """`sql` in two: what it writes outside its texts and comments, and those texts."""
+    outside, texts, at = [], [], 0
+    while part := _PARTS.search(sql, at):
+        outside.append(sql[at : part.start()])
+        at = part.end()
+        if part["comment"] == "/*":
+            at = _comment_end(sql, at)
+        elif part["name"]:
+            outside.append(part["name"])
+        elif not part["comment"]:
+            found = (part["escaped"], part["text"], part["dollars"], part["number"])
+            texts += filter(None, found)
+    outside.append(sql[at:])
+    return " ".join(outside), texts
+
+
+def _comment_end(sql: str, at: int) -> int:
+    """Where the comment whose text starts at `at` ends: DuckDB reads one inside another."""
+    depth = 1
+    for mark in re.finditer(r"/\*|\*/", sql[at:]):
+        depth += 1 if mark[0] == "/*" else -1
+        if not depth:
+            return at + mark.end()
+    return len(sql)
+
+
+def _as_texts(value: Any) -> list[str]:
+    if isinstance(value, list | tuple):
+        return [text for one in value for text in _as_texts(one)]
+    if value is None or isinstance(value, bool):  # a word of DuckDB's own
+        return []
+    text = str(value)
+    return [text] if isinstance(value, str) or len(text) > 3 else []
 
 
 def _words(text: str) -> str:

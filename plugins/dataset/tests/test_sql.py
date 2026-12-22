@@ -9,6 +9,7 @@ job's step. The result is as strict as the strictest lake the query can see (fai
 from __future__ import annotations
 
 import decimal
+import json
 import math
 import os
 import shutil
@@ -576,6 +577,47 @@ def test_the_sandbox_locks_every_setting(tmp_path):
         assert con.sql("SELECT current_setting('TimeZone')").fetchall() == [("UTC",)]
     finally:
         con.close()
+
+
+REPEATED = "PLANTED7f3e"
+REPEATS = [  # what DuckDB 2.0's own words repeat
+    "SELECT struct_extract({{'a': 1}}, '{0}')",
+    "SELECT {{'a': 1}}['{0}']",
+    "SELECT list_aggregate([1], '{0}')",
+    "SELECT * FROM query_table('{0}')",
+    "SELECT current_setting('{0}')",
+    "SELECT nextval('{0}')",
+    'SELECT json_transform(note, \'{{"a": "{0}"}}\') FROM sales.orders',
+    "SELECT from_json(note, '\"{0}\"') FROM sales.orders",
+    "SELECT * FROM sales.orders USING SAMPLE '{0}'",
+    "SELECT COLUMNS('{0}') FROM sales.orders",
+    "SELECT COLUMNS('({0}') FROM sales.orders",
+    "SELECT note->>'$.[{0}' FROM sales.orders",
+    "SELECT json_extract(note, ['$.[{0}']) FROM sales.orders",
+    "SELECT * FROM json_each('{{}}', '$.[{0}')",
+    "SELECT * FROM '{0}.xyz'",
+    "SELECT row('{0}').x",
+    "SELECT MAP{{'{0}': 1}}.b.c",
+    "SELECT union_extract(union_value(a := 1), '{0}')",
+    "SELECT * FROM pragma_table_info('{0}')",
+    "SELECT * EXCLUDE ('{0}') FROM sales.orders",
+    "SELECT * FROM sales.orders PIVOT (sum(id) FOR note IN ('{0}', '{0}'))",
+]
+
+
+@pytest.mark.parametrize("form", REPEATS)
+def test_no_text_of_a_query_s_is_kept_when_it_fails(lakes, form, capfd):
+    """Neither in the answer nor in what the run keeps of it; the words round it are. (The
+    query itself is kept, as what the call was given.)"""
+    res = sql(lakes, form.format(REPEATED))
+    e = error(res)
+    assert e.code == "SQL_ERROR" and "Error: " in e.message
+    shown = dict(ok(lakes.dispatch("runs.show", run_id=res.run_id)).report)
+    given = (shown.pop("params")["sql"], shown.pop("about"))
+    assert all("PLANTED" in text for text in given)
+    log = ok(lakes.dispatch("runs.log", run_id=res.run_id)).to_dict()
+    said = json.dumps([res.to_dict(), shown, log], default=str) + capfd.readouterr().err
+    assert "PLANTED" not in said and "7f3e" not in said
 
 
 def test_a_python_variable_is_no_table(tmp_path):

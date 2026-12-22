@@ -535,7 +535,7 @@ def evaluate(
         except (AttributeError, TypeError):  # the caller's bug, not the rule's: let it show
             raise
         except Exception as exc:  # the driver's boundary: core cannot name its classes
-            safe = _driver_error(exc, rule["type"], columns)
+            safe = _driver_error(exc, rule, columns)
             not_run = RuleNotRun(safe, n, rule, rule_is_wrong=type(exc).__name__ in _RULE_ERRORS)
         else:
             verdicts.append(verdict(n, rule, not failed, count, rows, detail))
@@ -668,16 +668,21 @@ def _key(key: Any) -> str:
 # -- errors -------------------------------------------------------------------------------
 
 
-def _driver_error(exc: BaseException, kind: str, columns: Mapping[str, str]) -> HandlerError:
+def _driver_error(
+    exc: BaseException, rule: Mapping[str, Any], columns: Mapping[str, str]
+) -> HandlerError:
     """A driver error as a HandlerError safe to keep. Errors about the SQL text or the schema
-    keep the driver's first line (INVALID_RULES); the sandbox's refusal and any other
-    error go through `sql_error`, which keeps no row values."""
+    keep the driver's first line, without the rule's own texts (INVALID_RULES); the sandbox's
+    refusal and any other error go through `sql_error`, which keeps no row values."""
+    kind, sql = rule["type"], rule.get("sql", "")
+    if kind == "expect":
+        sql = dsl.to_sql(rule["expr"], columns).sql
     name = type(exc).__name__
     if name in SQL_TEXT_ERRORS:
         first = (str(exc).strip().splitlines() or [name])[0]
-        line = without_literals(first)[:MESSAGE_CHARS]
+        line = without_literals(first, sql)[:MESSAGE_CHARS]
         return _invalid(line, _text_error_hint(line, kind, columns))
-    safe = sql_error(exc)
+    safe = sql_error(exc, sql)
     hint = safe.hint
     if name == SANDBOX_ERROR:
         hint = "A rule reads only the table it checks (as `data` in a sql rule): no files, "

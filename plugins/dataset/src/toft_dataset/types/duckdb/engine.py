@@ -113,7 +113,7 @@ def stats(found: Located, *, spill: ScopedPath) -> tuple[int, list[dict[str, Any
             summary = [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
             nulls = _null_counts(con, [c["column_name"] for c in summary])
         except (db.Error, pa.ArrowException, OSError) as exc:
-            raise sql_error(exc) from None
+            raise sql_error(exc, "") from None
         return version, core_rules.json_safe([_column(c, nulls) for c in summary])
 
 
@@ -214,7 +214,7 @@ def contract(
         try:
             con.execute(f"CREATE VIEW {ident(DATA)} AS {rows}")
         except db.Error as exc:
-            raise sql_error(exc) from None
+            raise sql_error(exc, "") from None
         return version, _verdicts(con, found, rules, targets, now=now, sample=sample)
 
 
@@ -302,9 +302,9 @@ class Query:
             try:
                 reader = con.run(lambda db: db.sql(self.sql).to_arrow_reader(self.size))
             except (db.Error, pa.ArrowException, OSError) as exc:
-                raise _query_error(db, exc, views) from None
+                raise _query_error(db, exc, self.sql, views) from None
             try:
-                yield from _rows(db, con, reader)
+                yield from _rows(db, con, reader, self.sql)
             finally:
                 con.run(lambda _: reader.close())
 
@@ -367,9 +367,9 @@ def _skipped(ref: TableRef, exc: BaseException) -> Issue:
 
 
 def _rows(
-    db: Any, con: core_sql.Stoppable[Any], reader: pa.RecordBatchReader
+    db: Any, con: core_sql.Stoppable[Any], reader: pa.RecordBatchReader, sql: str
 ) -> Iterator[pa.RecordBatch]:
-    """The reader's batches. A failure while they stream (a value that does not cast) comes
+    """The batches of `sql`'s reader. A failure while they stream (a value that does not cast) comes
     through Arrow with DuckDB's message, which can hold the value: `sql_error` keeps only
     its type, or DuckDB's kind."""
     import pyarrow as pa
@@ -380,7 +380,7 @@ def _rows(
         try:
             batch = con.run(lambda _: next(batches, None))
         except (db.Error, pa.ArrowException, OSError) as exc:
-            raise sql_error(exc) from None
+            raise sql_error(exc, sql) from None
         if batch is None:
             break
         empty = False
@@ -389,10 +389,10 @@ def _rows(
         yield pa.RecordBatch.from_pylist([], schema=reader.schema)
 
 
-def _query_error(db: Any, exc: BaseException, views: Sequence[TableRef]) -> HandlerError:
+def _query_error(db: Any, exc: BaseException, sql: str, views: Sequence[TableRef]) -> HandlerError:
     """`sql_error`, with close view names in the hint for an unknown table, the sandbox's
     built-in functions for an unknown function, and `toft dataset show` for a column."""
-    error = sql_error(exc)
+    error = sql_error(exc, sql)
     if not isinstance(exc, db.CatalogException | db.BinderException):
         return error
     hint = _names_hint(error.message, views)

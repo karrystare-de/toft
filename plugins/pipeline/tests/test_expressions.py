@@ -233,7 +233,7 @@ def test_no_literal_is_in_a_message_that_is_kept(con):
         try:
             con.execute(f"SELECT {compiled.sql} FROM t").fetchall()
         except duckdb.Error as exc:
-            e = sql_error(exc)
+            e = sql_error(exc, "")  # as DuckDB says it: nothing is left out by the SQL
             kept.append(f"{e.message} {e.hint}")
     assert len(kept) > 50  # it did meet refusals of many kinds
     assert [m for m in kept if MARKER in m or str(NUMBER) in m] == []
