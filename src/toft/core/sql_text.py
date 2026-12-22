@@ -7,14 +7,15 @@ which binds a text needs, outside strings, comments and quoted names:
 
 | Platform | A bind | Not a bind |
 |---|---|---|
-| Oracle | `:region`, in any case | a colon after a string: `JSON_OBJECT('id':id)` |
+| Oracle | `:region`, in any case, and `: region` | a colon after a string: `JSON_OBJECT('id':id)` |
 | PostgreSQL | `%(region)s` (or `b`, `t`): psycopg's form | `:region`, `day::date`, `a[1:2]` |
 | SQLite | `:region`, `@region`, `$region` | `day::date` |
 
 A text whose binds can't be read is refused with SQL_UNREADABLE: a quote, a quoted name or a
-comment that never ends; a bind with no plain name (`?`, `:1`, `:"Region"`), which no call can
-give a value; and on PostgreSQL, in a text with binds, any other `%`, since psycopg then reads
-each one as a bind's start, in strings and comments too.
+comment that never ends; a bind with no plain name (`?`, `:1`, `:"Region"`, `%s`,
+`%(order-id)s`), which no call can give a value; and on PostgreSQL, in a text with binds, any
+other `%` (`has_stray_percent`), since psycopg then reads each one as a bind's start, in strings
+and comments too.
 
 Light: no driver. A message never holds the text's own words.
 """
@@ -37,8 +38,16 @@ SQL_UNREADABLE = "SQL_UNREADABLE"
 
 BIND_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
 # psycopg reads each % of a query with binds: %% is one %, %(name)s (or b, t) a bind (a name
-# longer than a bind's is none, so a text of many "%(" is not searched to its end each time)
-PSYCOPG_PERCENT = re.compile(r"%(?:%|\((?P<name>[^)]{0,128})\)[sbt])")
+# longer than a bind's is none, so a text of many "%(" is not searched to its end each time),
+# %s one with no name, and any other an error
+_PSYCOPG_PERCENT = re.compile(
+    r"%(?:(?P<one>%)|\((?P<name>[^)]{0,128})\)[sbt]|(?P<unnamed>[sbt])(?![\w$]))?"
+)
+STRAY_PERCENT = (  # a refusal's message and hint
+    "the SQL holds a % that is no bind: with binds, psycopg reads each % as a bind's start, in "
+    "strings and comments too",
+    "Write each % that is no bind as %%: WHERE name LIKE 'A%%' AND region = %(region)s.",
+)
 _Q_CLOSE = {"[": "]", "{": "}", "<": ">", "(": ")"}
 _DOLLAR_TAG = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$")
 
@@ -69,7 +78,7 @@ _DIALECTS = {
     ORACLE: _Dialect(
         re.compile(r"[A-Za-z][A-Za-z0-9_$#]*"),
         {'"': '"'},
-        bind=re.compile(r':(?P<name>[\w$#]+|")'),
+        bind=re.compile(r':\s*(?P<name>[\w$#]+|")'),
         q_quotes=True,
     ),
     POSTGRES: _Dialect(
@@ -191,11 +200,12 @@ def _marked_names(sql: str, platform: str) -> list[str]:
         after_string = token.kind == "string"
         if found is not None:
             name = found["name"]
-            if name is None or not BIND_NAME.fullmatch(name):
+            plain = name is not None and BIND_NAME.fullmatch(name)
+            if not plain or (platform == ORACLE and name.startswith("_")):
                 raise _unreadable(
                     'the SQL holds a bind with no plain name (?, :1, :"Region" ...), so no '
                     "call can give it a value",
-                    "Name each bind with a letter or _, then letters, digits and _: :region.",
+                    "Name each bind with a letter, then letters, digits and _: :region.",
                 )
             names.append(name)
             past = found.end()
@@ -204,7 +214,9 @@ def _marked_names(sql: str, platform: str) -> list[str]:
 
 def _psycopg_names(sql: str) -> list[str]:
     """PostgreSQL's binds. A text with none of them is sent as it is, so there each % is
-    itself; in one with a bind, any other % is refused (see the module)."""
+    itself; in one with a bind, any other % is refused (see the module). Outside quotes `%s`
+    and `%(order-id)s` are binds, though no call can fill them: a modulo of a column `s` is
+    refused for it, and a space after its % says what it is."""
     quoted = [t for t in sql_tokens(sql, POSTGRES) if t.kind not in ("word", "other")]
     starts = [t.start for t in quoted]
 
@@ -213,20 +225,30 @@ def _psycopg_names(sql: str) -> list[str]:
         return place >= 0 and at < quoted[place].end
 
     names, other = [], False
-    for found in PSYCOPG_PERCENT.finditer(sql):
-        if (name := found["name"]) is None:
-            continue  # %%
-        if BIND_NAME.fullmatch(name) and not in_quotes(found.start()):
+    for found in _PSYCOPG_PERCENT.finditer(sql):
+        name = found["name"]
+        if (name is None and found["unnamed"] is None) or in_quotes(found.start()):
+            other = other or not found["one"]
+        elif name is not None and BIND_NAME.fullmatch(name):
             names.append(name)
         else:
-            other = True
-    if names and (other or "%" in PSYCOPG_PERCENT.sub("", sql)):
-        raise _unreadable(
-            "the SQL holds a % that is no bind: with binds, psycopg reads each % as a bind's "
-            "start, in strings and comments too",
-            "Write each % that is no bind as %%: WHERE name LIKE 'A%%' AND region = %(region)s.",
-        )
+            raise _unreadable(
+                "the SQL holds a bind with no plain name (%s, %(order-id)s ...), so no call can "
+                "give it a value",
+                "Name each bind with a letter, then letters, digits and _: %(region)s. When the "
+                "% is a modulo, write a space after it: a % s.",
+            )
+    if names and other:
+        raise _unreadable(*STRAY_PERCENT)
     return names
+
+
+def has_stray_percent(sql: str) -> bool:
+    """Whether psycopg, given binds, would fail on a % of `sql`: one that is neither `%%` nor a
+    bind with a name."""
+    return any(
+        not found["one"] and found["name"] is None for found in _PSYCOPG_PERCENT.finditer(sql)
+    )
 
 
 def _quoted_name(sql: str, start: int, closing: str) -> tuple[str, int]:

@@ -32,10 +32,11 @@ from toft.core.sql_text import (
     BIND_NAME,
     ORACLE,
     POSTGRES,
-    PSYCOPG_PERCENT,
+    STRAY_PERCENT,
     SqlToken,
     UnendedSql,
     bind_label,
+    has_stray_percent,
     sql_tokens,
     sql_words,
 )
@@ -96,12 +97,8 @@ def validate_binds(binds: Mapping[str, Any], *, sql: str | None, platform: str) 
                 "Pass a date or a decimal as text and convert it in the query, e.g. "
                 "TO_DATE(:day, 'YYYY-MM-DD') on Oracle or CAST(%(day)s AS date) on PostgreSQL.",
             )
-    if platform == POSTGRES and binds and sql is not None and "%" in PSYCOPG_PERCENT.sub("", sql):
-        raise _invalid(
-            "the SQL holds a % that is no bind: with binds, psycopg reads each % as a bind's "
-            "start, in strings and comments too",
-            "Write each % that is no bind as %%: WHERE name LIKE 'A%%' AND region = %(region)s.",
-        )
+    if platform == POSTGRES and binds and sql is not None and has_stray_percent(sql):
+        raise _invalid(*STRAY_PERCENT)
 
 
 def _refuse_first(code: list[SqlToken], platform: str) -> None:

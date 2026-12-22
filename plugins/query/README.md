@@ -91,11 +91,13 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   then, with a `DIFF_COARSE` warning, and the diff, true all the same, takes out and puts in
   lines that did not change.
 - **What a save refuses:** SQL whose binds can't be read (`SQL_UNREADABLE`: an unended quote or
-  comment, a bind with no name such as `?` or `:1`), and SQL that holds a password or a token
+  comment, or a bind that no call can give a value: one with no name, `?`, `:1` or `%s`, or
+  with another than letters, digits and `_`, `%(order-id)s`; a modulo in PostgreSQL's SQL has a
+  space after its `%`: `a % s`), and SQL that holds a password or a token
   (`SECRET_IN_TEXT`: a query runs with a profile, and a value it needs is a bind). It does not
   ask whether the SQL is one SELECT: db does, at each run.
 - **Binds** are what the SQL declares, as its engine reads it, outside strings, comments and
-  quoted names: `:region` on Oracle (in any case) and SQLite, `%(region)s` on PostgreSQL.
+  quoted names: `:region` on Oracle (in any case, `: region` too) and SQLite, `%(region)s` on PostgreSQL.
   `day::date`, `'12:30:00'` and `JSON_OBJECT('id':id)` declare none. A fetch gives a value for
   each and no other, else `BIND_MISMATCH`, which names the binds, never a value. Values reach
   only the database: no result, error, run, log or file of toft holds one. A value written in

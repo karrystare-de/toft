@@ -30,6 +30,8 @@ MARKER = "hunter2_Marker"
         (ORACLE, "SELECT JSON_OBJECT('id':id, 'at' : :at, 'n'::n) FROM t", ("at", "n")),
         (ORACLE, "SELECT t.doc.a.b, JSON_VALUE(doc, '$.x:y') FROM t", ()),
         (ORACLE, "BEGIN x := 1; END;", ()),
+        (ORACLE, "SELECT : a, :\n b FROM t WHERE x BETWEEN :c AND : A", ("a", "b", "c")),
+        (ORACLE, "SELECT JSON_OBJECT('id' : id), a : -- b\n c FROM t", ()),
         (SQLITE, "SELECT :a, @b, $c, x$d FROM t WHERE n = :a", ("a", "b", "c")),
         (SQLITE, "SELECT ':no', [:no], `:no`, \":no\", doc->'$.a:b', :yes", ("yes",)),
         (SQLITE, "SELECT day::date FROM t", ()),  # no SQLite cast, and no bind either
@@ -40,7 +42,8 @@ MARKER = "hunter2_Marker"
         (POSTGRES, "SELECT * FROM t WHERE name LIKE 'A%' AND n % 2 = 0", ()),  # % is itself
         (POSTGRES, "SELECT '%(no)s', $$%(no)s$$, \"%(no)s\" -- %(no)s", ()),
         (POSTGRES, "SELECT '%%(no)s', 'A%%' /* 5%% */ WHERE x = %(yes)s", ("yes",)),
-        (POSTGRES, "SELECT 7 %(3)s", ()),  # 7 modulo 3, called s
+        (POSTGRES, "SELECT 7 % (3) s, 7 % s, 7 %span, 7 %(3) FROM t", ()),  # modulo, each one
+        (POSTGRES, "SELECT '%s', $$%(order-id)s$$ /* %b */ WHERE n LIKE '%s'", ()),  # text
     ],
 )
 def test_the_binds_a_text_declares(platform, sql, names):
@@ -53,6 +56,8 @@ def test_the_binds_a_text_declares(platform, sql, names):
         (ORACLE, f"SELECT :1, '{MARKER}' FROM dual", "a bind with no plain name"),
         (ORACLE, f'SELECT :"{MARKER}" FROM dual', "a bind with no plain name"),
         (ORACLE, f"SELECT :{MARKER}$ FROM dual", "a bind with no plain name"),
+        (ORACLE, f"SELECT :_{MARKER} FROM dual", "a bind with no plain name"),  # no letter first
+        (ORACLE, "SELECT : 1 FROM dual", "a bind with no plain name"),
         (SQLITE, f"SELECT :{MARKER}é", "a bind with no plain name"),
         (SQLITE, "SELECT * FROM t WHERE id = ?", "a bind with no plain name"),
         (SQLITE, "SELECT * FROM t WHERE id = ?1", "a bind with no plain name"),
@@ -61,7 +66,13 @@ def test_the_binds_a_text_declares(platform, sql, names):
         (POSTGRES, f"SELECT '%({MARKER})s' WHERE x = %(yes)s", "a % that is no bind"),
         (POSTGRES, f"SELECT 1 WHERE x = %(yes)s -- %({MARKER})s", "a % that is no bind"),
         (POSTGRES, "SELECT n % 2 WHERE x = %(yes)s", "a % that is no bind"),
-        (POSTGRES, "SELECT %s WHERE x = %(yes)s", "a % that is no bind"),
+        (POSTGRES, "SELECT %s WHERE x = %(yes)s", "a bind with no plain name"),
+        (POSTGRES, "SELECT id FROM t WHERE region = %s", "a bind with no plain name"),
+        (POSTGRES, "SELECT id FROM t WHERE region = %b LIMIT %t", "a bind with no plain name"),
+        (POSTGRES, f"SELECT id FROM t WHERE x = %({MARKER}-vùng)s", "a bind with no plain name"),
+        (POSTGRES, "SELECT id FROM t WHERE x = %(vùng)s", "a bind with no plain name"),
+        (POSTGRES, "SELECT id FROM t WHERE x = %(order-id)s", "a bind with no plain name"),
+        (POSTGRES, "SELECT 7 %(3)s", "a bind with no plain name"),  # psycopg reads it so
         (ORACLE, f"SELECT '{MARKER}", "a quote that never ends"),
         (POSTGRES, f"SELECT 1 /* {MARKER}", "a comment that never ends"),
         (SQLITE, f"SELECT [{MARKER}", "a quoted name that never ends"),

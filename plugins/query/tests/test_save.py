@@ -168,8 +168,13 @@ def test_an_unknown_engine_is_refused_with_those_there_are(s):
     assert "oracle" in (e.hint or "") + e.message and "sqlite" in (e.hint or "") + e.message
 
 
-def test_a_text_whose_binds_cannot_be_read_is_refused_before_it_is_kept(s):
-    res = s.dispatch("query.save", name="orders", sql="SELECT 1 WHERE a = ?", engine="sqlite")
+@pytest.mark.parametrize(
+    "engine, bind",
+    [("sqlite", "?"), ("oracle", ":1"), ("oracle", ":_a"), ("postgres", "%s"),
+     ("postgres", "%(vùng)s"), ("postgres", "%(order-id)s")],
+)  # fmt: skip
+def test_a_text_whose_binds_cannot_be_read_is_refused_before_it_is_kept(s, engine, bind):
+    res = s.dispatch("query.save", name="orders", sql=f"SELECT 1 WHERE a = {bind}", engine=engine)
     refused(res, "SQL_UNREADABLE")
     assert files() == {} and names(s.dispatch("query.list")) == []
 
