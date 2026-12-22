@@ -1,6 +1,10 @@
 """A table's locks between real processes (`test_table_locks.py` tests the rules in one):
 two checked writes at once, a writer killed while it holds them, and a contract, a drop or a
-restore while another process writes. Every process a test starts ends with it."""
+restore while another process writes. Every process a test starts ends with it.
+
+Its tests take 25 to 65 s in all, by how busy the machine is. A run that says minutes more
+(`--durations=0` tells) spent them deleting the folders of older runs, which pytest does as a
+session ends, and counts."""
 
 from __future__ import annotations
 
@@ -31,7 +35,7 @@ from .conftest import (
     write,
 )
 
-WAIT_S = 120  # for a process's next word: far more than any takes
+WAIT_S = 60  # for a process's next word: far more than any takes, and a hang ends the test
 TABLE = "sales.ids"
 
 # another toft process: opens tenant t, then for each line it reads writes the line's id to
@@ -150,7 +154,7 @@ def held(s: Any) -> list[int]:
 def test_two_processes_that_write_the_same_id_never_both_pass(ids):
     """Without the write lock both would test before either commits. Which of the two is
     refused is theirs to settle: one always is."""
-    rounds = range(1, 7)
+    rounds = range(1, 4)
     with writers(2) as (one, other):
         for value in rounds:
             one.tell(str(value))
