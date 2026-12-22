@@ -5150,6 +5150,8 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
     unopened, which needs a way for a handler to hold a cursor it can't step; and no
     `query.fetch_many`, which would leave each caller to join `text` and `db.fetch_many`
     itself, past the bind and platform refusals.
+- **`@last`** is the query saved or renamed last: a read and a fetch name no artifact, as
+  toft's other reads.
 - **Levels.** From a tenant, personal's queries are read as `personal:NAME`; changing one is
   `PERSONAL_READ_ONLY`, and running one, by its prefix, through `s.personal`, or by asking for
   its text from another operation or a plan, is `PERSONAL_NOT_COPIED` (Copy to use), whose hint

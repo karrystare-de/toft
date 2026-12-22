@@ -71,7 +71,7 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   with a letter or digit, at most 100 characters (`BAD_QUERY_NAME`, whose hint states it). A
   name is no file: the files are named by the query's id, so `aux` and `orders.` are names
   too. An unknown one is `QUERY_NOT_FOUND`, with the closest name. Names complete on Tab, and
-  `@last` is the query saved, shown or run last.
+  `@last` is the query saved or renamed last.
 - **Revisions.** Another text is a new revision; the same text again is not. A text the query
   has kept before is that revision again, and the latest one from then on. The SQL is kept
   byte for byte, at most 1,000,000 bytes of UTF-8 (`QUERY_TOO_LARGE`; more with

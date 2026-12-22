@@ -93,12 +93,23 @@ def test_names_complete_with_last_and_personal_s_after_the_tenant_s(cli, orders)
     ]
 
 
-def test_last_is_the_query_saved_or_run_last(cli, orders, local):
+def test_last_is_the_query_saved_or_renamed_last(cli, orders, local):
     cli("query", "save", "customers", "SELECT 1", "--engine", "sqlite")
     assert report(cli, "query", "show", "@last")["name"] == "customers"
-    argv = ("fetch-one", "orders", "local", "--binds", "region=EU")
-    assert cli("query", *argv)[0] == 0
-    assert report(cli, "query", "show", "@last")["name"] == "orders"
+    assert cli("query", "rename", "orders", "sales")[0] == 0
+    assert report(cli, "query", "show", "@last")["name"] == "sales"
+
+
+def test_a_read_or_a_run_of_a_query_never_moves_last(cli, orders, local):
+    cli("query", "save", "customers", "SELECT 1", "--engine", "sqlite")
+    for argv in (
+        ("show", "orders"),
+        ("diff", "orders", "1", "1"),
+        ("fetch-one", "orders", "local", "--binds", "region=EU"),
+        ("fetch-all", "orders", "local", "--binds", "region=EU"),
+    ):
+        assert cli("query", *argv)[0] == 0, argv
+        assert report(cli, "query", "show", "@last")["name"] == "customers", argv
 
 
 def test_a_missing_name_is_asked_for_in_a_terminal_with_the_known_names(cli, orders, monkeypatch):

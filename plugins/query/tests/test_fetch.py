@@ -28,7 +28,7 @@ def runs(s) -> list[tuple[str, str | None]]:
 
 
 def test_fetch_one_and_fetch_all_give_db_s_rows(s, local):
-    made = save(s)
+    save(s)
     one = s.dispatch("query.fetch_one", name="orders", profile=local, binds={"region": "EU"})
     assert one.value.to_pylist() == EU[:1]
     all_ = s.dispatch("query.fetch_all", name="orders", profile=local, binds={"region": "EU"})
@@ -36,7 +36,7 @@ def test_fetch_one_and_fetch_all_give_db_s_rows(s, local):
     report = ok(all_)
     assert (report["query"], report["rev"], report["engine"]) == ("orders", 1, "sqlite")
     assert (report["profile"], report["platform"], all_.metrics["rows"]) == ("local", "sqlite", 3)
-    assert all_.artifacts == (made["id"],)
+    assert all_.artifacts == ()  # a read: it touches nothing
     assert ("db.fetch_all", "query.fetch_all") in runs(s)
     table = s.query.fetch_all(name="orders", profile=local, binds={"region": "US"})
     assert table.num_rows == 2

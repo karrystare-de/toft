@@ -3,7 +3,11 @@ the plugin starts no runtime and opens no connection. A fetch turns the saved qu
 call db takes (its SQL, the profile, its binds) and makes it: `fetch_one` and `fetch_all` as a
 child, so db's screen, its read-only connection and the profile's level hold as for SQL typed by
 hand; `fetch_many` hands its call off (`toft.dispatch.HandOff`), because the caller steps and
-closes the cursor, and only a top-level call opens one. Ported from debox dc3289409f21,
+closes the cursor, and only a top-level call opens one.
+
+A save and a rename name the query's artifact on their run, which `@last` reads. A read and a
+fetch name none, as toft's other reads: looking at one query never moves `@last` off the one
+just saved. Ported from debox dc3289409f21,
 `debox.queries.handlers`."""
 
 from __future__ import annotations
@@ -122,7 +126,7 @@ class Show(QueryHandler):
             "revisions": [revision_line(row) for row in revisions],
             "count": count,
         }
-        return Outcome(report=report, warnings=warnings, artifacts=touched(at))
+        return Outcome(report=report, warnings=warnings)
 
 
 class Text(QueryHandler):
@@ -149,7 +153,7 @@ class Text(QueryHandler):
             "binds": list(bind_names(sql, at.query.engine)),
             "sql": sql,
         }
-        return Outcome(report=report, artifacts=touched(at))
+        return Outcome(report=report)
 
 
 class List(QueryHandler):
@@ -218,7 +222,7 @@ class Diff(QueryHandler):
             "removed": diff.removed,
             "diff": diff.text,
         }
-        return Outcome(report=report, artifacts=touched(one))
+        return Outcome(report=report)
 
 
 class Rename(QueryHandler):
@@ -310,7 +314,6 @@ class ChildFetch(QueryFetch):
             warnings=tuple(self.own(w) for w in done.warnings),
             metrics=done.metrics,
             classification=done.classification,
-            artifacts=touched(at),
         )
 
     def own(self, warning: Issue) -> Issue:
@@ -357,13 +360,7 @@ class QueryFetchMany(QueryFetch):
     def on_handle(self, request: Request) -> Outcome:
         at, params = self.call(request)
         call = HandOff(self.operation, params)
-        return Outcome(report=self.source(at), value=call, artifacts=touched(at))
-
-
-def touched(at: QueryAt) -> tuple[str, ...]:
-    """The query's artifact, for the run to name: this level's own only, since a run links to
-    nothing of personal's."""
-    return () if at.artifact.name.personal else (at.artifact.id,)
+        return Outcome(report=self.source(at), value=call)
 
 
 def revision_line(row: RevisionRow) -> Report:
