@@ -66,9 +66,7 @@ def orders_db(app_db) -> Path:
 # -- fetch_all -------------------------------------------------------------------------------
 
 
-def test_fetch_all_on_oracle_reads_arraysize_rows_at_a_time_in_a_read_only_transaction(
-    s, erp, oracle
-):
+def test_fetch_all_on_oracle_reads_arraysize_rows_at_a_time_as_decimals(s, erp, oracle):
     oracle.queries[ORA_ORDERS] = ora_orders(25)
     before = scope_files()
     res = ok(
@@ -87,8 +85,8 @@ def test_fetch_all_on_oracle_reads_arraysize_rows_at_a_time_in_a_read_only_trans
     assert ran.binds == {"region": "EU"} and ran.fetches == [10, 10, 10, 10]
     assert ran.options == {"fetch_lobs": False, "fetch_decimals": True}
     sent = [c["sql"] for c in oracle.cursors]
-    assert sent == ["SET TRANSACTION READ ONLY", ORA_ORDERS]  # the transaction's first
-    assert oracle.cursors[1]["arraysize"] == 10
+    assert sent == [ORA_ORDERS]  # the query alone: no statement before or after it
+    assert oracle.cursors[0]["arraysize"] == 10
     assert ran.closed and not ran.cancelled and oracle.connections[0].closed
     assert res.report["profile"] == erp and res.report["platform"] == "oracle"
     assert scope_files() == before  # the rows are the result: no file in any scope
@@ -254,15 +252,15 @@ def test_an_oracle_with_that_declares_plsql_is_refused(s, erp, oracle):
     assert ok(s.dispatch("db.fetch_all", profile=erp, sql=ok_with)).value.num_rows == 1
 
 
-def test_an_oracle_write_inside_the_read_only_transaction_is_read_only_sql(s, erp, oracle):
-    """A function the query calls writes: the read-only transaction refuses it (ORA-01456)."""
+def test_an_oracle_write_by_a_function_the_query_calls_is_read_only_sql(s, erp, oracle):
+    """A function the query calls writes: Oracle refuses DML inside a query (ORA-14551)."""
     from .fakes import OracleDatabaseError
 
     sql = "SELECT writes_a_row() FROM dual"
     oracle.queries[sql] = Result([("X", NUMBER, 2, None, 1, 0, False)], [])
-    oracle.fail[sql] = OracleDatabaseError("ORA-01456: may not perform insert/delete/update")
+    oracle.fail[sql] = OracleDatabaseError("ORA-14551: cannot perform a DML operation inside")
     e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "READ_ONLY_SQL")
-    assert "ORA-01456" in e.message and "may not perform" not in e.message
+    assert "ORA-14551" in e.message and "cannot perform" not in e.message
 
 
 def test_a_postgres_write_inside_the_read_only_transaction_is_read_only_sql(s, shop, postgres):

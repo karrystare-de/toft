@@ -152,8 +152,6 @@ class OracleServer:
                 raise error
         if sql.strip() == "SELECT 1 FROM dual":
             return [(1,)]
-        if sql == "SET TRANSACTION READ ONLY":
-            return []
         if "SESSION_USER" in sql:
             return [(self.user, self.schema)]
         if "CURRENT_SCHEMA" in sql:

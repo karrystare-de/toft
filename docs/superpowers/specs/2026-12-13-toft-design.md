@@ -4774,7 +4774,7 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
 | `db.probe(profile)` | runtime | S0 | profile | `connection_test`, `permissions` |
 | `db.list(profile, schema=None, pattern=None)` | runtime | S0 | profile | `catalog` |
 | `db.show(profile, object)` | runtime | S0 | profile | `catalog` for one object, and `ddl` as text |
-| `db.sqlite(profile, database, verb, schema=None, pattern=None, object=None)`: hidden, child-only | runtime | S0 | none | |
+| `db.sqlite(profile, database, verb, schema=None, pattern=None, object=None, sql=None, binds={})`: hidden, child-only | runtime | S0 | none | |
 | `db.fetch_*(profile, sql, binds={}, oracle={}, postgres={})` | runtime | S0 | profile; `fetch_targets` | `extract` |
 | `db.download(profile, sql=None, objects=(), format="parquet", csv={}, parquet={}, +FileTarget)` | runtime | S1 | profile; `download_targets` | `extract` to a file, and `ddl` |
 
@@ -4819,10 +4819,32 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
     bare). It refuses every other action, an unknown one included.
   - PostgreSQL: the login's `default_transaction_read_only=on` guards db's own catalog
     queries only. Any statement can turn it off (`SET default_transaction_read_only = off`,
-    `BEGIN READ WRITE`), so a call that runs the caller's SQL (`db.fetch_*`, ticket 71)
-    needs a real guard: a login whose role may only read, or the session's settings
-    refused (a `SET` or `RESET` of it, `BEGIN READ WRITE`, `SET TRANSACTION READ WRITE`),
-    decided there.
+    `BEGIN READ WRITE`), so a call that runs the caller's SQL (`db.fetch_*`, `db.download`)
+    has a guard of its own, the next point.
+- **The caller's SQL can't write** *(ticket 71)*. Main refuses, while planning, SQL whose
+  first word (after comments and brackets) is not SELECT, WITH, VALUES or TABLE
+  (`READ_ONLY_SQL`), so `SET`, `RESET`, `BEGIN` and every DML or DDL statement stop there.
+  That check is only words, so each engine stops a write itself as well:
+  - PostgreSQL runs the SQL only as the query of a server-side cursor, `DECLARE <name>
+    CURSOR FOR <sql>`, inside `BEGIN READ ONLY`. The server then refuses each way out:
+    DECLARE takes one SELECT or VALUES (no `SET`, no data-modifying WITH: 0A000); psycopg
+    sends it by the extended protocol, which runs one statement (a `;`-joined one is
+    42601); the transaction refuses any write a function makes (25006); and its read-only
+    mode can't be changed once it has run a query (25001).
+  - Oracle: a cursor runs one statement, so no `;`-joined statement or PL/SQL block follows;
+    main refuses a WITH that declares PL/SQL (`WITH FUNCTION`); and Oracle refuses any
+    change a function makes from inside a query (ORA-14551, ORA-14552). No `SET
+    TRANSACTION READ ONLY`: it adds no guard against a write, and it refuses to read a table
+    changed in the last few seconds (ORA-01466), as one an ETL job has just truncated is.
+  - SQLite: the authorizer above, and sqlite3 runs one statement at a time.
+  - What none of these stops: a function the login may call that writes through a
+    transaction or a connection of its own (Oracle's `PRAGMA AUTONOMOUS_TRANSACTION`,
+    PostgreSQL's `dblink`), and Oracle's `SELECT ... FOR UPDATE`, which locks rows until
+    the call ends. Only the login stops those: give a db profile a login whose grants only
+    read (Oracle's READ, not SELECT; PostgreSQL's `pg_read_all_data` or SELECT grants, and
+    no EXECUTE on such functions). Rejected: a textual parse of the whole SQL for `;` and
+    every writing construct, as each dialect's quoting (`q'[...]'`, `$$...$$`) makes it a
+    parser to keep, and the servers refuse those already.
 - **Not ported *(call)*:** the old `--reuse` extraction cache. Extracts land in the lake, which
   keeps versions.
 

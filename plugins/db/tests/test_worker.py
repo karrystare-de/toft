@@ -7,20 +7,23 @@ worker gets is what a runtime would."""
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import os
 import sqlite3
 import subprocess
 import sys
 import threading
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-from toft.contracts import RuntimeResult, Ticket
+from toft.contracts import BatchMessage, BatchRequest, RuntimeResult, Status, Ticket
 from toft.core.errors import HandlerError
 from toft.core.tenant import toft_home
 from toft.dispatch.channel import WorkerChannel
+from toft.dispatch.values import read_value, ticket_temp
 from toft.testing import add_profile, plan_of
 
 TIMEOUT_S = 120  # a hung worker is killed, so the test fails instead of hanging
@@ -35,10 +38,12 @@ def _database(path: Path, table: str) -> Path:
     return path
 
 
-def _run_worker(tmp_path: Path, ticket: Ticket) -> RuntimeResult:
-    """`ticket` run by `python -m toft.worker`, with a runtime's variables: no TOFT_*, the
+@contextlib.contextmanager
+def _worker(tmp_path: Path, ticket: Ticket) -> Iterator[tuple[subprocess.Popen, WorkerChannel]]:
+    """`python -m toft.worker` with `ticket` sent, as a runtime starts one: no TOFT_*, the
     temp variables at the ticket's temp scope, and a user folder of its own, so a home it
-    guessed (`~/.toft`) is nowhere near the real one."""
+    guessed (`~/.toft`) is nowhere near the real one. It is killed and reaped however the
+    block ends: a worker may outlive main, so none is left running."""
     user = tmp_path / "user"
     user.mkdir(exist_ok=True)
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("TOFT_")}
@@ -59,7 +64,7 @@ def _run_worker(tmp_path: Path, ticket: Ticket) -> RuntimeResult:
         try:
             channel = WorkerChannel(proc)
             channel.send_ticket(ticket)
-            result = channel.receive()
+            yield proc, channel
         finally:
             timer.cancel()
             proc.kill()
@@ -67,6 +72,12 @@ def _run_worker(tmp_path: Path, ticket: Ticket) -> RuntimeResult:
             for stream in (proc.stdin, proc.stdout):
                 if stream is not None:
                     stream.close()
+
+
+def _run_worker(tmp_path: Path, ticket: Ticket) -> RuntimeResult:
+    """`ticket` run by a worker (`_worker`): its result."""
+    with _worker(tmp_path, ticket) as (_, channel):
+        result = channel.receive()
     if not isinstance(result, RuntimeResult):
         raise AssertionError(f"the worker sent {type(result).__name__}, not a result")
     return result
@@ -118,3 +129,60 @@ def test_a_real_worker_never_binds_an_outside_path_main_did_not_check(s, tmp_pat
     outcome = _run_worker(tmp_path, ticket).outcome
     (error,) = outcome.errors
     assert error.code == "OUTSIDE_PATH_NOT_PLANNED"
+
+
+BY_ID = "SELECT id FROM orders WHERE id >= :least ORDER BY id"
+
+
+def _cursor_ticket(s, tmp_path: Path, **params) -> Ticket:
+    temp = tmp_path / "temp"
+    temp.mkdir(exist_ok=True)
+    plan = dataclasses.replace(plan_of(s, "db.fetch_many", **params), temp=str(temp))
+    return plan.ticket(operation="db.fetch_many", params=params, configs={})
+
+
+def _ids(ticket: Ticket, message: BatchMessage) -> list[int]:
+    assert isinstance(message, BatchMessage), message
+    assert message.value_file is not None
+    table = read_value(ticket_temp(ticket), message.value_file)
+    ids = table.column("id").to_pylist()
+    del table  # Windows: the memory map holds the file until the table is gone
+    return ids
+
+
+@pytest.fixture
+def orders(app_db) -> Path:
+    with sqlite3.connect(app_db) as conn:
+        conn.executemany("INSERT INTO orders (id) VALUES (?)", [(i,) for i in range(25)])
+    conn.close()
+    return app_db
+
+
+def test_a_real_worker_serves_a_cursor_from_one_open_file_until_it_is_closed(s, tmp_path, orders):
+    add_profile(s, "local", "sqlite", settings={"path": str(orders)})
+    params = {"profile": "local", "sql": BY_ID, "binds": {"least": 3}, "size": 10}
+    ticket = _cursor_ticket(s, tmp_path, **params)
+    with _worker(tmp_path, ticket) as (proc, channel):
+        assert _ids(ticket, channel.receive()) == list(range(3, 13))
+        channel.request(BatchRequest(size=5))
+        assert _ids(ticket, channel.receive()) == list(range(13, 18))
+        channel.request(BatchRequest(close=True))  # answered by the result, no batch
+        result = channel.receive()
+        assert isinstance(result, RuntimeResult), result
+        assert result.outcome.status is Status.SUCCESS, result.outcome.errors
+        assert result.outcome.metrics["rows"] == 15
+        assert proc.wait(timeout=TIMEOUT_S) == 0
+
+
+def test_a_real_worker_whose_main_goes_away_closes_its_cursor_and_exits(s, tmp_path, orders):
+    add_profile(s, "local", "sqlite", settings={"path": str(orders)})
+    params = {"profile": "local", "sql": BY_ID, "binds": {"least": 0}, "size": 10}
+    ticket = _cursor_ticket(s, tmp_path, **params)
+    with _worker(tmp_path, ticket) as (proc, channel):
+        assert _ids(ticket, channel.receive()) == list(range(10))
+        assert proc.stdin is not None
+        proc.stdin.close()  # main is gone: the worker cancels the query and ends
+        proc.wait(timeout=TIMEOUT_S)
+    with sqlite3.connect(orders) as conn:  # the file was closed: it opens for writing
+        conn.execute("INSERT INTO orders (id) VALUES (99)")
+    conn.close()

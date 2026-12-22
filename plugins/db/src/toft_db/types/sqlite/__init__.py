@@ -95,7 +95,12 @@ def opened(database: OutsidePath, profile: str) -> Iterator[SqliteDatabase]:
 def _connect(database: OutsidePath, profile: str) -> sqlite3.Connection:
     """The file, open read-only and immutable, with the authorizer that refuses changes."""
     try:
-        conn = sqlite3.connect(read_only_uri(database.os_path_to_read(), immutable=True), uri=True)
+        # a lake write reads the rows on a thread of its own; one reader at a time reads them
+        conn = sqlite3.connect(
+            read_only_uri(database.os_path_to_read(), immutable=True),
+            uri=True,
+            check_same_thread=False,
+        )
     except sqlite3.Error as exc:
         raise _refused(profile, exc) from None
     try:

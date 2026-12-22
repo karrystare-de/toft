@@ -224,7 +224,7 @@ def _field_help(f: FieldInfo) -> str:
         text += " (several: " + ("one word each)" if f.positional else "repeat the flag)")
     elif _takes_pairs(f):
         text += " (KEY=VALUE, repeat the flag; or one JSON object)"
-    return text.strip()
+    return text.strip().replace("%", "%%")  # argparse fills %(...)s in help: keep a % as typed
 
 
 def _takes_pairs(f: FieldInfo) -> bool:

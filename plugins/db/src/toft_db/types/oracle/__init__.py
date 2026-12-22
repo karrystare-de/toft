@@ -3,12 +3,17 @@
 It reads the `ALL_*` dictionary views, so a login sees what it owns or was granted, and
 DBMS_METADATA for DDL (another schema's DDL needs SELECT_CATALOG_ROLE). Nothing here writes.
 
-The caller's query (`query`) runs in a read-only transaction (`SET TRANSACTION READ ONLY`,
-its first statement), so the transaction refuses every write in it (ORA-01456); main has
-already refused SQL that is no query, and a WITH that declares PL/SQL (`toft_db.queries`).
-What neither stops is a function the login may call that writes in a transaction of its own
-(PRAGMA AUTONOMOUS_TRANSACTION): only a login whose role may only read stops that. Each
-column's Arrow type comes from the cursor's description before a row is fetched: NUMBER(p,s)
+The caller's query (`query`) can't write. Main has refused SQL that is no query, and a WITH
+that declares PL/SQL (`toft_db.queries`); a cursor runs one statement, so no `;`-joined or
+PL/SQL block follows; and Oracle refuses any change a function makes from inside a query
+(ORA-14551 for DML, ORA-14552 for DDL or a commit). What none of these stops is a function
+the login may call that writes in a transaction of its own (PRAGMA AUTONOMOUS_TRANSACTION),
+or a SELECT ... FOR UPDATE that locks rows until the call ends: only a login whose grants are
+READ, not SELECT, stops those. No `SET TRANSACTION READ ONLY` is added: it stops neither,
+and it refuses to read a table changed in the last few seconds (ORA-01466), as a table an
+ETL job has just truncated is.
+
+Each column's Arrow type comes from the cursor's description before a row is fetched: NUMBER(p,s)
 is a decimal, NUMBER(p) up to 18 digits an int64, a NUMBER with no scale a decimal at
 `number_scale` places (UNCONSTRAINED_NUMBER), DATE and TIMESTAMP timestamps, text and LOBs
 text or bytes; numbers are fetched as decimals, so none is rounded through a float.
@@ -67,6 +72,8 @@ _CODES: dict[str, tuple[Refusal, str]] = {
     "DPY-4024": (Refusal.TIMEOUT, "the call took longer than call_timeout_ms"),
     "ORA-01013": (Refusal.TIMEOUT, "the call was cancelled"),
     "ORA-01456": (Refusal.READ_ONLY, "it tried to write in a read-only transaction"),
+    "ORA-14551": (Refusal.READ_ONLY, "a function it called tried to change data in a query"),
+    "ORA-14552": (Refusal.READ_ONLY, "a function it called tried DDL or a commit in a query"),
 }
 # Oracle describes CAST(x AS NUMBER) and FLOAT with scale -127, and an expression such as
 # SUM(x) with no precision or scale at all: both have no declared scale
@@ -207,14 +214,12 @@ class OracleDatabase:
         self, sql: str, binds: Mapping[str, Any], warnings: list[Issue]
     ) -> Iterator[pa.RecordBatch]:
         oracledb = _driver()
-        with self._conn.cursor() as cur:  # the transaction's first statement
-            cur.execute("SET TRANSACTION READ ONLY")
         cur = self._conn.cursor()
         try:
             cur.arraysize = self._config.arraysize
             cur.prefetchrows = self._config.prefetchrows
             cur.execute(sql, dict(binds), fetch_lobs=self._config.fetch_lobs, fetch_decimals=True)
-            if cur.description is None:  # it ran, in the read-only transaction: no rows
+            if cur.description is None:  # it ran, and gave no rows: no query
                 raise _not_a_query()
             scale = self._config.number_scale
             columns = [_column(oracledb, d, scale, warnings) for d in cur.description]

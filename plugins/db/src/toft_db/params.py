@@ -39,13 +39,16 @@ class ProbeParams(Params):
     profile: str = field(metadata=PROFILE)
 
 
-def _call_values(platform: str) -> Any:
-    """A call's own connector values for `platform` (`oracle={"arraysize": 500}`)."""
+def _call_values(platform: str, *, query: bool = False) -> Any:
+    """A call's own connector values for `platform` (`oracle={"arraysize": 500}`); the help's
+    example acts on a query's cursor when `query`."""
+    known = PLATFORMS[platform]
+    example = known.query_example if query else known.example
     return field(
         default_factory=dict,
         # a person typed them: run history keeps their names, never a value in the wrong place
         metadata={
-            "help": _CALL_HELP.format(platform=platform, example=PLATFORMS[platform].example),
+            "help": _CALL_HELP.format(platform=platform, example=example),
             "names_only": True,
         },
     )
@@ -93,8 +96,8 @@ class SourceParams(Params):
     profile: str = field(metadata=PROFILE)
     sql: str = field(metadata={"help": SQL_HELP, "positional": True})
     binds: Mapping[str, Any] = field(default_factory=dict, metadata={"help": BINDS_HELP})
-    oracle: Mapping[str, Any] = _call_values("oracle")
-    postgres: Mapping[str, Any] = _call_values("postgres")
+    oracle: Mapping[str, Any] = _call_values("oracle", query=True)
+    postgres: Mapping[str, Any] = _call_values("postgres", query=True)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -139,8 +142,8 @@ class DownloadParams(FileTarget):
         default=None,
         metadata={"help": "Let the scope take files up to this level, for this call."},
     )
-    oracle: Mapping[str, Any] = _call_values("oracle")
-    postgres: Mapping[str, Any] = _call_values("postgres")
+    oracle: Mapping[str, Any] = _call_values("oracle", query=True)
+    postgres: Mapping[str, Any] = _call_values("postgres", query=True)
 
 
 @dataclass(frozen=True, kw_only=True)

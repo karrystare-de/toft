@@ -176,7 +176,7 @@ class Show(DbHandler):
 
 
 class Sqlite(Handler):
-    """Probe, list or show an SQLite profile's database file, read only.
+    """Probe, list, show or query an SQLite profile's database file, read only.
 
     The child of db.probe, db.list, db.show, the fetch verbs and db.download for an sqlite
     profile: its `database`, the profile's `path` setting, is an outside path, which main

@@ -246,6 +246,15 @@ def test_fetch_all_to_plans_a_dataset_write_with_the_profiles_level(s, oracle):
     assert ok(s.dispatch("dataset.fetch_all", table="sales.orders")).value.num_rows == 4
 
 
+def test_fetch_all_to_writes_an_sqlite_query_s_rows_to_a_lake_table(s, local, orders_db):
+    ok(s.dispatch("storage.create", scope="work/sales", kind="lake"))
+    sql = "SELECT id, amount FROM orders ORDER BY id"
+    res = ok(s.dispatch("db.fetch_all", profile=local, sql=sql, to="sales.orders"))
+    assert res.value is None and res.report["written"]["rows"] == 5
+    table = ok(s.dispatch("dataset.fetch_all", table="sales.orders")).value
+    assert table.column("id").to_pylist() == list(range(5))
+
+
 def test_fetch_all_to_a_lake_below_the_profiles_level_is_classification_blocked(s, oracle):
     add_profile(s, "hr", "oracle", secret=SECRET, classification="confidential",
                 settings={"dsn": "db1:1521/ORCL", "user": "scott"})  # fmt: skip

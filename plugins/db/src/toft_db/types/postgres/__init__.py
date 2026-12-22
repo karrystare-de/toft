@@ -54,6 +54,7 @@ _CODES: dict[str, tuple[Refusal, str]] = {
     "3D000": (Refusal.SETTINGS, "the database does not exist"),
     "57014": (Refusal.TIMEOUT, "the statement took longer than statement_timeout_ms"),
     "08006": (Refusal.NETWORK, "the connection to the server was lost"),
+    "25001": (Refusal.READ_ONLY, "it tried to change the read-only transaction it runs in"),
     "25006": (Refusal.READ_ONLY, "it tried to write in a read-only transaction"),
 }
 # the builtin types' oids read as an Arrow type of their own; every other is read as text
